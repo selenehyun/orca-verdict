@@ -7796,7 +7796,7 @@ if (process.argv[5] === 'gh') {
     await ev(`document.querySelector('.diff').scrollTop += 2600`)
     await sleep(500)
     const codeLines = `[...document.querySelectorAll('${file} .editor.modified .view-line')]`
-    const reading = await ev(`${codeLines}.find((e) => { const { top } = e.getBoundingClientRect(); return top > 300 && top < 600 }).textContent`)
+    const [reading, lineHeight] = await ev(`(() => { const line = ${codeLines}.find((e) => { const { top } = e.getBoundingClientRect(); return top > 300 && top < 600 }); return [line.textContent, line.offsetHeight] })()`)
     /** Where the line is in the frames of a refresh, each place once with its count. A ResizeObserver reports right before the paint. */
     const frames = async (text, top) => {
       await ev(`(() => {
@@ -7813,9 +7813,9 @@ if (process.argv[5] === 'gh') {
       return ev(`__tops.reduce((all, x) => (all.at(-1)?.[0] === x ? all.at(-1)[1]++ : all.push([x, 1]), all), [])`)
     }
     const still = await frames('ninth'), added = await frames('tenth', 3)
-    console.log(JSON.stringify({ reading, still, added }))
+    console.log(JSON.stringify({ reading, lineHeight, still, added }))
     assert.equal(still.length, 1, 'the line being read stays put')
-    assert.deepEqual(added.map(([at]) => at), [still[0][0], still[0][0] + 60], 'it moves once, by the lines above it')
+    assert.deepEqual(added.map(([at]) => at), [still[0][0], still[0][0] + 3 * lineHeight], 'it moves once, by the lines above it')
     assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [], 'nothing was thrown')
     console.log('PASS focus-refresh')
     process.exit(0)
