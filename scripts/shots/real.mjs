@@ -4313,6 +4313,50 @@ if (process.argv[5] === 'pr-intent') {
   console.log(`PASS: a question sends ${pr ? (pr.body ? 'the PR title and description' : 'a PR without a description') : 'no PR'}`)
   process.exit(0)
 }
+// The PR arrives late (LOCAL=intent-late) and its button makes the finding's card taller: the code under it goes down with the card, once.
+// No frame shows the card over the code, or the code at a third place. Where the buttons wrap depends on the font, so it looks for that width.
+if (process.argv[5] === 'pr-arrives') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 200; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(expr)
+  }
+  let grew
+  for (let width = 1400; width >= 1240 && !grew; width -= 20) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.reload')
+    await sleep(300)
+    await until(`!!window.__loadPr && !!document.querySelector('.card')?.offsetHeight`)
+    await sleep(1500)
+    await cdp('Emulation.setCPUThrottlingRate', { rate: 4 })
+    // Read after each frame is drawn: how tall the card is, and how far under it the next line of code is.
+    await ev(`(() => {
+      const seen = window.__seen = []
+      const read = () => {
+        const card = document.querySelector('.card'), r = card.getBoundingClientRect()
+        const tops = [...document.querySelectorAll('.editor.modified .view-line')].filter((e) => !e.closest('.view-zones')).map((e) => e.getBoundingClientRect().top)
+        const now = [card.offsetHeight, Math.round(Math.min(...tops.filter((y) => y > r.top)) - r.bottom)]
+        if (seen.at(-1)?.join() !== now.join()) seen.push(now)
+        requestAnimationFrame(() => { const drawn = new MessageChannel(); drawn.port1.onmessage = read; drawn.port2.postMessage(0) })
+      }
+      read()
+    })()`)
+    await ev('window.__loadPr()')
+    await until(`!!document.querySelector('[data-anchor="header.github"]')`)
+    await sleep(700)
+    await cdp('Emulation.setCPUThrottlingRate', { rate: 1 })
+    const seen = await ev('window.__seen')
+    console.log(width, JSON.stringify(seen))
+    assert.equal(new Set(seen.map(([, gap]) => gap)).size, 1, `at ${width} px the code stays right under the card`)
+    if (seen.at(-1)[0] > seen[0][0]) grew = assert.equal(seen.length, 2, `at ${width} px the card grows once`) ?? true
+  }
+  assert.ok(grew, 'the button took a second row at some width')
+  console.log('PASS pr-arrives')
+  process.exit(0)
+}
 // SHOTS_DIR=.shots/walk-first node scripts/shots/real.mjs quiet sample unified walk-first
 if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
   const retry = process.argv[5] === 'walk-first-retry'

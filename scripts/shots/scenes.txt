@@ -163,6 +163,7 @@
 5 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified pr-intent
 6 node scripts/shots/real.mjs off sample unified pr-intent
 9 GH=checkout EXPLAIN_LINE_HEIGHT=18 LOCAL=intent-late node scripts/shots/real.mjs quiet sample unified pr-intent
+15 GH=checkout EXPLAIN_LINE_HEIGHT=18 LOCAL=intent-late node scripts/shots/real.mjs quiet sample unified pr-arrives
 9 GH=remote MOVED=1 LOCAL=intent node scripts/shots/real.mjs quiet sandbox-pr1 unified pr-intent
 29 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
 9 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group
