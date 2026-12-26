@@ -323,9 +323,10 @@ function draftRow(id: RowId = 'skills-md') {
   const known = draftKnown()
   if (!known || !host.draftable() || host.review()?.files.some((f) => f.path === 'REVIEW.md')) return ''
   const { kind, project, terminalId, asks, starting } = known.draft ?? {}
-  const why = !kind ? t('skills.noReviewMdWhy') : starting ? t('skills.draftStarting') : ''
+  // Only while it can be true: an agent that works after all is no failure.
+  const failed = (!kind || kind === 'stopped' || starting) && draftIn.get(draftKey()) === id ? failNote(presses, draftKey(), starting ? () => draft(id) : undefined) : null
+  const why = !kind ? t('skills.noReviewMdWhy') : starting && !failed?.textContent.includes(t('skills.draftStarting')) ? t('skills.draftStarting') : ''
   const make = (label: string) => busyBtn(label, { class: 'btn sm', 'aria-describedby': why ? `${id}-why` : undefined }, presses.busy(draftKey()), () => draft(id))
-  const failed = draftIn.get(draftKey()) === id ? failNote(presses, draftKey(), kind && kind !== 'stopped' ? () => draft(id) : undefined) : null
   const title = h('b', { id }, asks ? t('agent.blocked', { agent: asks }) : t(kind === 'writing' ? 'skills.draftWriting' : kind === 'ready' ? 'skills.draftReady' : kind === 'stopped' ? 'skills.draftStopped' : 'skills.noReviewMd'))
   const inList = id === 'invite-md'
   return h('div', { class: 'skills-md', role: 'group', 'aria-labelledby': id },
