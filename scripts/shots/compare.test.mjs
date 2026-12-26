@@ -31,6 +31,13 @@ test('a difference in every play is found, one that a commit has with itself is 
   assert.deepEqual(names(differences([play(step()), blink, blink], [blink])), { unsteady: ['picture after key j'] })
 })
 
+test('a page that no longer comes to rest is found, and one that never did is not compared', () => {
+  const calm = play(step()), wild = play(step({ restless: true }))
+  assert.deepEqual(names(differences([calm], [wild])), { found: ['restless after key j'] })
+  assert.deepEqual(names(differences([wild], [calm])), { found: ['restless after key j'] })
+  assert.deepEqual(names(differences([wild], [wild])), { unsteady: ['restless after key j'] })
+})
+
 test('what only the new side does now and then is no noise', () => {
   const good = play(step()), row = (n) => [0, n, n, n, n, n, n], tall = (n) => png(row(n), row(n), row(n))
   for (const [name, bad] of [
@@ -124,58 +131,92 @@ test('records before and after a step, and fails when the page gives nothing', a
   } finally { rmSync(folder, { recursive: true }) }
 })
 
-test('the page notes a deleted draft, a saved setting and an opened page', async () => {
+/** The recorder's page script in a page that is no more than what it uses; `tell` is Chrome's own event, `change` a change of the page. */
+async function recorded(over = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
-  try {
-    let source
-    await traced(folder, async (_, params) => { source = params.source })
-    const kept = {}, page = {
-      location: { protocol: 'http:' }, sessionStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v) } }, performance: { now: () => 0 }, setTimeout, clearTimeout, MessageChannel: class {},
-      MutationObserver: class { observe() {} }, document: {}, addEventListener() {}, requestAnimationFrame() {}
-    }
-    runInNewContext(source, page)
-    page.orca = { plugin: {}, storage: { set() {}, delete() {} }, settings: { set() {} }, document: {} }
-    page.orca.storage.set('draft:s:1:one', 'text')
-    page.orca.storage.delete('draft:s:1:one')
-    page.orca.settings.set('cursorLevel', 'calm')
-    page.orca.shell.openExternal('https://a.test/1')
-    const opened = [], own = { openExternal: (url) => opened.push(url) }
-    page.orca.shell = own
-    // As a scene does: replace it, then put back what it read.
-    const { openExternal } = page.orca.shell
-    page.orca.shell.openExternal = openExternal
-    page.orca.shell.openExternal('https://a.test/2')
-    assert.deepEqual(opened, ['https://a.test/2'])
-    assert.deepEqual(JSON.parse(kept['trace.sent']), [
-      { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: '"text"' }, { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: 'deleted' }, 'settings "cursorLevel" "calm"',
-      'open "https://a.test/1"', 'open "https://a.test/2"', 'open "https://a.test/2"'
-    ])
-  } finally { rmSync(folder, { recursive: true }) }
+  let source, change
+  try { await traced(folder, async (_, params) => { source = params.source }) } finally { rmSync(folder, { recursive: true }) }
+  class Element { get scrollTop() { return 0 } set scrollTop(_) {} scrollTo() {} scrollBy() {} scrollIntoView() {} }
+  const kept = {}, heard = {}
+  const page = {
+    Element, HTMLElement: class extends Element { focus() {} }, Event: class { constructor(type) { this.type = type } }, location: { protocol: 'http:' }, performance: { now: () => performance.now() }, setTimeout, clearTimeout,
+    sessionStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v) }, removeItem: (k) => { delete kept[k] } }, fetch: async () => new Response(''),
+    MessageChannel: class { port1 = {}; port2 = { postMessage: () => setImmediate(() => this.port1.onmessage()) } }, MutationObserver: class { constructor(fn) { change = () => fn([]) } observe() {} },
+    document: { readyState: 'complete', timeline: {}, querySelector: () => ({}), querySelectorAll: () => [], getAnimations: () => [] },
+    addEventListener: (type, fn) => (heard[type] ??= []).push(fn), requestAnimationFrame: (fn) => setImmediate(fn), ...over
+  }
+  runInNewContext(source, page)
+  const tell = (type, target) => { let through = true; heard[type]?.forEach((fn) => fn({ isTrusted: true, target, stopImmediatePropagation: () => { through = false } })); return through }
+  return { page, kept, tell, change }
+}
+
+test('the page notes a deleted draft, a saved setting and an opened page', async () => {
+  const { page, kept } = await recorded()
+  page.orca = { plugin: {}, storage: { set() {}, delete() {} }, settings: { set() {} }, document: {} }
+  page.orca.storage.set('draft:s:1:one', 'text')
+  page.orca.storage.delete('draft:s:1:one')
+  page.orca.settings.set('cursorLevel', 'calm')
+  page.orca.shell.openExternal('https://a.test/1')
+  const opened = [], own = { openExternal: (url) => opened.push(url) }
+  page.orca.shell = own
+  // As a scene does: replace it, then put back what it read.
+  const { openExternal } = page.orca.shell
+  page.orca.shell.openExternal = openExternal
+  page.orca.shell.openExternal('https://a.test/2')
+  assert.deepEqual(opened, ['https://a.test/2'])
+  assert.deepEqual(JSON.parse(kept['trace.sent']), [
+    { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: '"text"' }, { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: 'deleted' }, 'settings "cursorLevel" "calm"',
+    'open "https://a.test/1"', 'open "https://a.test/2"', 'open "https://a.test/2"'
+  ])
 })
 
 test("the page's timers and frames come in the order of its own clock, which only the scene moves", async () => {
-  const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
-  try {
-    let source
-    await traced(folder, async (_, params) => { source = params.source })
-    const page = {
-      location: { protocol: 'http:' }, sessionStorage: { getItem: () => null, setItem() {} }, performance: { now: () => performance.now() }, setTimeout, clearTimeout,
-      MessageChannel: class { port1 = {}; port2 = { postMessage: () => setImmediate(() => this.port1.onmessage()) } },
-      MutationObserver: class { observe() {} }, document: { readyState: 'complete', querySelector: () => ({}), getAnimations: () => [] }, addEventListener() {}, requestAnimationFrame: (fn) => setImmediate(fn)
-    }
-    runInNewContext(source, page)
-    const ran = [], note = (what) => () => ran.push(`${what} ${Math.round(page.performance.now())}`)
-    page.setTimeout(note('late'), 60)
-    page.setTimeout(note('early'), 10.2)
-    page.clearTimeout(page.setTimeout(note('cleared'), 20))
-    page.requestAnimationFrame(note('frame'))
-    await new Promise((r) => setTimeout(r, 80))
-    assert.deepEqual(ran, [])
-    await page.__trace.pass(50)
-    assert.deepEqual(ran, ['early 11', 'frame 17'])
-    await page.__trace.during(new Promise((r) => page.setTimeout(r, 30)))
-    assert.deepEqual(ran, ['early 11', 'frame 17', 'late 60'])
-    // A scene that keeps the page busy.
-    for (const end = page.performance.now() + 1700; page.performance.now() < end;);
-  } finally { rmSync(folder, { recursive: true }) }
+  const { page } = await recorded()
+  const ran = [], note = (what) => () => ran.push(`${what} ${Math.round(page.performance.now())}`)
+  page.setTimeout(note('late'), 60)
+  page.setTimeout(note('early'), 10.2)
+  page.clearTimeout(page.setTimeout(note('cleared'), 20))
+  page.requestAnimationFrame(note('frame'))
+  await new Promise((r) => setTimeout(r, 80))
+  assert.deepEqual(ran, [])
+  await page.__trace.pass(50)
+  assert.deepEqual(ran, ['early 11', 'frame 17'])
+  await page.__trace.during(new Promise((r) => page.setTimeout(r, 30)))
+  assert.deepEqual(ran, ['early 11', 'frame 17', 'late 60'])
+  // A scene that keeps the page busy.
+  for (const end = page.performance.now() + 1700; page.performance.now() < end;);
+})
+
+test('the page hears a scroll before its end, and one in a frame at once', async () => {
+  const heard = [], box = { dispatchEvent: (e) => heard.push(e.type) }
+  const { page, tell } = await recorded()
+  assert.deepEqual([tell('scroll', box), tell('scrollend', box)], [false, false])
+  await page.__trace.pass(50)
+  assert.deepEqual(heard, ['scroll', 'scrollend'])
+  // It has heard of the scroll already.
+  assert.equal(tell('scrollend', box), true)
+  const inner = await recorded({ parent: {} })
+  assert.deepEqual([inner.tell('scroll', box), inner.tell('scrollend', box)], [true, true])
+})
+
+test('a record waits from its step on, and says when the page did not come to rest', async () => {
+  const { page, change } = await recorded(), { __trace: trace } = page, ran = []
+  await trace.pass(700)
+  page.setTimeout(() => ran.push('late'), 300)
+  assert.equal((await trace.rest(true, false)).restless, undefined)
+  assert.deepEqual(ran, ['late'])
+  trace.go()
+  await trace.pass(700)
+  page.setInterval(change, 50)
+  assert.equal((await trace.rest(true, false)).restless, true)
+})
+
+test('a record says when an answer is still out after 5 s', async () => {
+  // Each look at the clock takes 0.1 s.
+  let now = 0
+  const { page } = await recorded({ performance: { now: () => (now += 100) }, fetch: () => new Promise(() => {}) })
+  assert.equal((await page.__trace.rest(true, false)).restless, undefined)
+  page.__trace.go()
+  page.fetch('/slow')
+  assert.equal((await page.__trace.rest(true, false)).restless, true)
 })

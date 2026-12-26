@@ -24,18 +24,16 @@ function page() {
   const { setTimeout: start, clearTimeout: stop, requestAnimationFrame: paint, fetch: load } = globalThis, real = performance.now.bind(performance)
   const timers = new Map(), frames = new Map()
   let clock = 0, painted = 0, asked = 0, last = 0, stirred = real(), own = false, loads = 0, keys = 1e9, reads = 0
-  const scrolled = new Set()
+  const scrolled = new Set(), ended = new Set(), top = globalThis.parent === globalThis.self
   // Real frames since the page began a scroll or Chrome told of one: its first word comes some frames after the call.
   let still = 3
-  if (globalThis.Element) {
-    const { get, set, ...top } = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
-    Object.defineProperty(Element.prototype, 'scrollTop', { ...top, get, set(v) { still = 0; set.call(this, v) } })
-    for (const [of, name] of [[Element, 'scrollTo'], [Element, 'scrollBy'], [Element, 'scrollIntoView'], [HTMLElement, 'focus']]) {
-      const call = of.prototype[name]
-      of.prototype[name] = function (...a) { still = 0; return call.apply(this, a) }
-    }
+  const { set, ...rest } = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+  Object.defineProperty(Element.prototype, 'scrollTop', { ...rest, set(v) { still = 0; set.call(this, v) } })
+  for (const [of, name] of [[Element, 'scrollTo'], [Element, 'scrollBy'], [Element, 'scrollIntoView'], [HTMLElement, 'focus']]) {
+    const call = of.prototype[name]
+    of.prototype[name] = function (...a) { still = 0; return call.apply(this, a) }
   }
-  const hear = () => { for (const el of [...scrolled]) scrolled.delete(el), el.dispatchEvent(new Event('scroll', { bubbles: el === document })) }
+  const hear = () => { for (const [type, of] of [['scroll', scrolled], ['scrollend', ended]]) for (const el of [...of]) of.delete(el), el.dispatchEvent(new Event(type, { bubbles: el === document })) }
   const add = (fn, ms, every) => {
     // Of about a second or more: the time a record takes does not count for it, so a message goes after the same step each time.
     timers.set(++keys, { key: keys, fn, from: clock, at: clock + ms, long: ms >= 990, every })
@@ -44,11 +42,11 @@ function page() {
   const drop = (key) => { timers.delete(key) || stop(key) }
   // Whole and never 0: one that is set for what is left of a wait, a rounding error, would come again and again while the clock stands.
   const least = (ms, min) => Math.max(min, Math.ceil(ms) || 0)
-  // A frame inside the page (a scene's own) keeps the real clock: nobody moves that one.
-  if (globalThis.parent === globalThis.self) {
+  // A frame inside the page (a scene's own) keeps the real clock and Chrome's own scroll events: nobody moves that one.
+  if (top) {
     // A scene that keeps the page busy reads the time until enough of it is gone.
     performance.now = () => (++reads > 10_000 ? ++clock : clock)
-    if (document.timeline) Object.defineProperty(document.timeline, 'currentTime', { get: () => clock })
+    Object.defineProperty(document.timeline, 'currentTime', { get: () => clock })
     Object.assign(globalThis, {
       setTimeout: (fn, ms, ...args) => typeof fn === 'function' ? add(() => fn(...args), least(ms, 1)) : start(fn, ms),
       // The 30 s heartbeat never comes: how many fall in a scene depends on the machine.
@@ -59,7 +57,7 @@ function page() {
     })
   }
   // An answer takes real time, also its body.
-  if (load) globalThis.fetch = async (...args) => {
+  globalThis.fetch = async (...args) => {
     loads++
     try {
       const answer = await load(...args)
@@ -145,13 +143,19 @@ function page() {
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
   for (const type of ['focusin', 'focusout']) addEventListener(type, touch, true)
   // Whether Chrome draws between two scrolls, and so tells of one or of two, depends on the machine: the page hears once in a frame of its clock.
-  addEventListener('scroll', (e) => {
+  if (top) addEventListener('scroll', (e) => {
     if (!e.isTrusted) return
     touch()
     stirred = real()
     still = 0
     e.stopImmediatePropagation()
     scrolled.add(e.target)
+  }, true)
+  // The end of a scroll that the page has not heard of yet comes after it.
+  addEventListener('scrollend', (e) => {
+    if (!e.isTrusted || !scrolled.has(e.target)) return
+    e.stopImmediatePropagation()
+    ended.add(e.target)
   }, true)
   addEventListener('DOMContentLoaded', () => {
     const style = new CSSStyleSheet()
@@ -201,11 +205,12 @@ function page() {
     // At the end the long timers go on too, and what a scene did not wait for gets the time to come. Below 1 s: a wait counts its seconds.
     async rest(step, end) {
       free = await mine()
-      if (step) stirred = real()
+      if (step) stirred = real(), last = clock // from the step on, also when nothing changed for long before it
       const from = clock, most = from + (end ? 4000 : 2500), limit = () => Math.min(most, last + (end ? 900 : 600))
       await pump(limit, { all: end, settle: () => { for (const a of moving()) if (!endless(a)) a.finish() } })
       clock = Math.max(clock, limit())
-      const restless = clock >= most || undefined
+      // Also when an answer is still out: the pump waits 5 s for it.
+      const restless = clock >= most || loads > 0 || undefined
       if (!end) for (const t of timers.values()) if (t.long) t.at += clock - Math.max(from, t.from)
       if (step) now += 1000
       sessionStorage.setItem('trace.clock', now - RealDate.parse('2026-12-21T09:00:00Z'))
