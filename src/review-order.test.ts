@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { ReviewFile } from './format'
-import { bundlesOf, byReason, guidedReason, guideOrder, refineOrder, requestOrder, restoreReviewOrder, reviewRules, type ReviewOrder, ruleOrder } from './panel-model'
+import { bundlesOf, byReason, guidedReason, guideOrder, nextUnseen, refineOrder, requestOrder, restoreReviewOrder, reviewRules, type ReviewOrder, ruleOrder } from './panel-model'
 
 const core = 'src/quote.ts'
 const api = 'src/types.ts'
@@ -87,6 +87,27 @@ test('images, fonts and other binary files are for skimming, whatever word is in
   assert.deepEqual(order.steps.map(({ id, paths }) => [id, ...paths]), [
     [0, 'src/card-type.ts'], [4, 'src/assets/card-type-preview.png', 'src/api/Logo.SVG', 'assets/fonts/plain.woff2', 'data/schema.bin']
   ])
+})
+
+test('mocks and stories are for skimming, a test of them or a product’s own mock or story is not', () => {
+  const order = ruleOrder([
+    { path: 'src/views/Quote.stories.tsx' }, { path: 'src/quote.story.mdx' }, { path: 'src/__mocks__/fs.ts' }, { path: 'test/mocks/handlers.ts' }, { path: 'src/user.mock.ts' }, { path: 'store/mock_store.go' }, { path: 'store/store_mock.go' },
+    { path: 'src/stories/feed.ts' }, { path: 'src/user-story.ts' }, { path: 'app/models/mock_exam.rb' }, { path: 'src/mock/exam.ts' }, { path: 'src/start-mock.ts' },
+    { path: 'src/user.mock.test.ts' }, { path: 'tests/test_mock.py' }, { path: 'store/mock_store_test.go' }, { path: 'src/mocks/handlers.test.ts' }, { path: 'src/mocks/test_handlers.py' }
+  ], 'en')
+  assert.deepEqual(order.steps.map(({ id, paths }) => [id, ...paths]), [
+    [1, 'src/stories/feed.ts', 'src/user-story.ts', 'app/models/mock_exam.rb', 'src/mock/exam.ts', 'src/start-mock.ts'],
+    [3, 'src/user.mock.test.ts', 'tests/test_mock.py', 'store/mock_store_test.go', 'src/mocks/handlers.test.ts', 'src/mocks/test_handlers.py'],
+    [4, 'src/views/Quote.stories.tsx', 'src/quote.story.mdx', 'src/__mocks__/fs.ts', 'test/mocks/handlers.ts', 'src/user.mock.ts', 'store/mock_store.go', 'store/store_mock.go']
+  ])
+})
+
+test('the next unseen file is one to read first, else the next one down, then from the top', () => {
+  const next = (unseen: string[], after?: string) => nextUnseen(['first', 'second', 'a', 'b', 'c'], ['first', 'second'], unseen, after)
+  assert.equal(next(['second', 'a', 'c'], 'b'), 'second')
+  assert.equal(next(['second'], 'b'), 'second', 'all others are seen')
+  assert.deepEqual([next(['a', 'c'], 'b'), next(['a'], 'b'), next(['a', 'c'])], ['c', 'a', 'a'], 'those to read first are seen')
+  assert.equal(next([]), undefined)
 })
 
 test('a file with a finding is never for skimming, also when the finding comes later', () => {

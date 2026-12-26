@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildSides, splitAnchor, splitRow, findingLines, hunkChanges, hunkOf, hunkRanges, modelLine, zoneAnchors } from './diff-model'
+import { buildSides, splitAnchor, splitTwins, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, zoneAnchors } from './diff-model'
 import { fileStatus, isOneSided, type ReviewFile } from './format'
 
 const file: ReviewFile = {
@@ -108,11 +108,17 @@ test('split: shared lines pair up; a card inside a change goes to the change end
 
 const hunk = (...lines: string[]) => {
   let oldNo = 0, newNo = 0
-  return buildSides({ path: 'b.ts', hunks: [{ header: '@@ -1 +1 @@', lines: lines.map((l) => l[0] === '-' ? { type: 'del', oldNo: ++oldNo, text: l } : l[0] === '+' ? { type: 'add', newNo: ++newNo, text: l } : { type: 'ctx', oldNo: ++oldNo, newNo: ++newNo, text: l }) }] })
+  return buildSides({ path: 'b.ts', hunks: [{ header: '@@ -1 +1 @@', lines: lines.map((l) => l[0] === '-' ? { type: 'del', oldNo: ++oldNo, text: l.slice(1) } : l[0] === '+' ? { type: 'add', newNo: ++newNo, text: l.slice(1) } : { type: 'ctx', oldNo: ++oldNo, newNo: ++newNo, text: l.slice(1) }) }] })
+}
+
+/** Every line one row of 20 px but those in `tall`, and one card of 100 px under line `line`: [twin line, twin px, room above the card]. */
+const twin = (changes: ReturnType<typeof hunkChanges>, side: 'old' | 'new', line: number, tall: Record<string, number> = {}, width?: (n: number) => number) => {
+  const [t] = splitTwins(changes, [{ side, line, px: 100 }], (side, n) => tall[side + n] ?? 20, width)
+  return [t.line, t.px, t.pad]
 }
 
 test('split: a card gets a twin on its row on the other side, and none where that side has only filler', () => {
-  const rows = (lines: string[], from: 'old' | 'new', count: number) => Array.from({ length: count }, (_, i) => splitRow(hunkChanges(hunk(...lines)), i + 1, from))
+  const rows = (lines: string[], from: 'old' | 'new', count: number) => Array.from({ length: count }, (_, i) => twin(hunkChanges(hunk(...lines)), from, i + 1)[0])
   // Model line 1 is the hunk header. Rows: a|a, b|B, c, d, e|e.
   assert.deepEqual(rows([' a', '-b', '-c', '-d', '+B', ' e'], 'old', 6), [1, 2, 3, undefined, undefined, 4])
   assert.deepEqual(rows([' a', '-b', '-c', '-d', '+B', ' e'], 'new', 4), [1, 2, 3, 6])
@@ -126,6 +132,38 @@ test('split: rows follow the steps Monaco lines a change up in, not only the cha
   const change = { originalStartLineNumber: 2, originalEndLineNumber: 2, modifiedStartLineNumber: 2, modifiedEndLineNumber: 5, charChanges: [
     { originalStartLineNumber: 2, originalStartColumn: 1, originalEndLineNumber: 2, originalEndColumn: 1, modifiedStartLineNumber: 2, modifiedStartColumn: 1, modifiedEndLineNumber: 5, modifiedEndColumn: 1 }
   ] }
-  assert.deepEqual([2, 3, 4, 5, 6].map((n) => splitRow([change], n, 'new', () => 20)), [undefined, undefined, undefined, 2, 3])
-  assert.equal(splitRow([change], 2, 'old', () => 20), 5)
+  assert.deepEqual([2, 3, 4, 5, 6].map((n) => twin([change], 'new', n, {}, () => 20)[0]), [undefined, undefined, undefined, 2, 3])
+  assert.equal(twin([change], 'old', 2, {}, () => 20)[0], 5)
+})
+
+test('split: under lines that wrap on one side only, the card and its twin start level', () => {
+  // Rows: a|a, b|B, c|C, e|e.
+  const change = hunkChanges(hunk(' a', '-b', '-c', '+B', '+C', ' e'))
+  assert.deepEqual(twin(change, 'new', 4, { old3: 60 }), [4, 100, 40])
+  assert.deepEqual(twin(change, 'new', 4, { new3: 60 }), [4, 140, 0])
+  assert.deepEqual(twin(change, 'old', 3, { new3: 60 }), [3, 100, 40])
+  assert.deepEqual(twin(change, 'new', 2, { old2: 40 }), [2, 100, 20])
+  // One old line of three rows beside three new lines: the card under the second one still has old code beside it.
+  const one = hunkChanges(hunk(' a', '-b', '+B', '+C', '+D', ' e'))
+  assert.deepEqual([3, 4, 5].map((n) => twin(one, 'new', n, { old3: 60 })), [[3, 100, 40], [3, 100, 20], [undefined, 0, 0]])
+  // A second card in the change counts from the first one, where the sides are level.
+  assert.deepEqual(splitTwins(change, [{ side: 'new', line: 4, px: 100 }, { side: 'old', line: 3, px: 50 }], (side, n) => side + n === 'old3' ? 60 : 20), [{ line: 4, px: 100, pad: 0 }, { line: 3, px: 90, pad: 0 }])
+})
+
+test('focus view: unfolded lines are found again by their old number after a refresh', () => {
+  // Model lines: 1 the header, 2 to 4 a, b, c.
+  const was = hunk(' a', ' b', ' c', '+x')
+  assert.deepEqual(sameShared(was, hunk('+n', '+m', ' a', ' b', ' c', '+x'), [2, 3]), [1, 4, 5])
+  assert.deepEqual(sameShared(hunk('+n', ' a', ' b', ' c'), was, [4]), [3])
+  // The line is changed now: it shows anyway.
+  assert.deepEqual(sameShared(was, hunk(' a', '-b', '+B', ' c', '+x'), [3, 4]), [4])
+  // Another old side: the same number is another line.
+  assert.deepEqual(sameShared(was, hunk(' z', ' a', ' b', ' c', '+x'), [3]), [])
+})
+
+test('focus view: the longest run stays folded around the lines to show', () => {
+  assert.deepEqual(foldAround([1, 12], []), [1, 12])
+  assert.deepEqual(foldAround([1, 12], [6, 20]), [1, 6])
+  assert.deepEqual(foldAround([1, 12], [1, 2, 3]), [4, 12])
+  assert.deepEqual(foldAround([5, 7], [6, 5]), [5, 5])
 })

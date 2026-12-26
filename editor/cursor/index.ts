@@ -3,7 +3,7 @@
 // `refresh` after it renders; everything else about the cursor lives here.
 import { anchorKey, BASIS_MAX, hasMermaidFence, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
-import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape, guideFrame, isJumpKey, asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
+import { inPopup, edgeOf, followStep, keyLabel, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape, guideFrame, isJumpKey, asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep, asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, startKey, startRows, StartGate, type HunkInView } from '../../src/cursor/pr-signals'
@@ -54,7 +54,9 @@ export type CursorHost = AnchorHost & {
   walk(): { finding: Finding; at: number; total: number; stop: Stop; source?: Review } | undefined
   /** A modal (the finish summary) is open: the cursor steps back. */
   blocked(): boolean
-  /** A key mode (comment, ask, dismiss) or a comment box is open: in PR mode no remark steps in. */
+  /** The person writes now: a key mode (comment, ask, dismiss) or the focus in a text box. */
+  writing(): boolean
+  /** The same, or a comment box is open anywhere: in PR mode no remark steps in. */
   composing(): boolean
   /** PR mode: what GitHub says beyond the diff (description, Viewed boxes, threads), once it answered. */
   pr(github: GithubSource): PrFacts | undefined
@@ -176,8 +178,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** The static scan of these files, made once for them (it reads every changed line). */
   const digestOf = (files: ReviewFile[]) => (digest?.files === files ? digest : (digest = { files, digest: prDigest(files) })).digest
   let fast = false
+  /** What the person asked for by selecting waits only for these: a box left open elsewhere is no reason to ignore it. */
+  const handsFull = () => host.blocked() || host.writing() || engine.typing || fast
   /** Browsing: no remark while the person writes or scrolls fast. */
-  const holdBack = () => host.blocked() || host.composing() || engine.typing || fast
+  const holdBack = () => handsFull() || host.composing()
   let lastStudied: HunkInView | undefined
   const debug = (reason: string) => void tab('cursor.debug', { reason }).catch(() => null)
 
@@ -507,17 +511,28 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (response && response.parentElement !== bubble) bubble.replaceChildren(close, response)
     if (!response && dots.parentElement !== bubble) bubble.replaceChildren(dots)
     bubble.style.maxWidth = `${Math.max(0, view.w - 16)}px`
-    bubble.style.maxHeight = `min(55vh, ${Math.max(0, view.h - 16)}px)`
-    const w = bubble.offsetWidth
-    const h = bubble.offsetHeight
+    let most = Math.max(0, Math.min(innerHeight * 0.55, view.h - 16))
+    const w = Math.min(bubble.offsetWidth, view.w - 16) // offsetWidth rounds up past a fractional pane
+    let h = Math.min(most, bubble.scrollHeight)
     const ref = questionAnchor(q, review)
     const target = anchors.rect(ref) ?? anchors.rect({ kind: 'element', id: `code-file.${q.target.path}` })
     const edge = target ? edgeOf(target, view) : 'top'
-    const beside = !edge && besideFor(ref)
+    // The question's own lines, else the walkthrough step's: whichever are lit on screen.
+    const step = edge ? stepLines() : ref
+    const beside = step && !(edge && anchors.offscreen(step)) ? besideFor(step) : undefined
     const x = Math.max(view.x + 8, view.x + view.w - w - 8)
     const inset = { x: view.x + 8, y: view.y + 8, w: view.w - 16, h: view.h - 16 }
     const y = target && !edge ? Math.max(inset.y, Math.min(target.y, view.y + view.h - h - 8)) : edge === 'bottom' ? view.y + view.h - h - 8 : inset.y
-    const position = beside ? placeBeside(beside, w, h, inset, 8) : { x, y }
+    let position = beside ? placeBeside(beside, w, h, inset, 8) : { x, y }
+    if (beside && overlaps({ ...position, w, h }, beside.text)) {
+      // Too tall for the room above or below the lines: it scrolls in the larger one.
+      const room = Math.floor(Math.max(beside.text.y - inset.y, inset.y + inset.h - beside.text.y - beside.text.h)) - 4
+      if (room >= 96) {
+        h = most = room
+        position = placeBeside(beside, w, h, inset, 8)
+      }
+    }
+    bubble.style.maxHeight = `${most}px`
     const from = renderer.visible ? undefined : { x, y: view.y + view.h - POINTER - 8, w: POINTER, h: POINTER }
     const dot = { ...shapeFor('pointer', target ?? view, view), ...position }
     renderer.selection({ ...dot, w, h, r1: 10, r2: 10, r3: 10, r4: 10 }, dot, target ?? view, from)
@@ -608,7 +623,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     } else meaning.textContent = text
   }
   retry.onclick = () => {
-    if (answer?.phase === 'done' && !holdBack()) {
+    if (answer?.phase === 'done' && !handsFull()) {
       answer.phase = 'queued'
       answer.reopened = !!director && !director.available
       if (answer.reopened) reopenDirector()
@@ -625,7 +640,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     host.ask(q, mark)
   }
   onFrame('cursor.selectionAnswer', ({ id, text }) => {
-    if (answer?.id !== id || card.hidden || holdBack()) return
+    if (answer?.id !== id || card.hidden || handsFull()) return
     answer.streamed = text
     showMeaning(text)
     meaning.setAttribute('aria-busy', 'false')
@@ -652,6 +667,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     e.preventDefault()
     e.stopImmediatePropagation()
   }, true)
+  // The person goes to a text box: the card does not come back when they leave it.
+  addEventListener('focusin', () => { if (answer && host.writing()) closeSelectionAnswer() })
   /** The dot the card was opened on; a redraw may have replaced it. */
   const answerMark = () => {
     const was = answer?.fallback
@@ -690,7 +707,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const fallback = answer.fallback?.getBoundingClientRect()
     const at = selectionText() ?? (fallback?.width ? { text: toRect(fallback), line: fallback.height } : null)
     const view = anchors.view()
-    const visible = at && !holdBack() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
+    const visible = at && !handsFull() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
     if (!answerRenderer) return
     answerRenderer.el.style.visibility = visible ? '' : 'hidden'
     if (!visible || !at) return placeOffer()
@@ -1001,12 +1018,17 @@ export function mountCursor(host: CursorHost): CursorApi {
     return step ? step[1] : undefined
   }
 
+  /** The walkthrough step's lines. */
+  function stepLines(): LineTarget | undefined {
+    const s = host.walk()?.stop
+    return s && { kind: 'lines', path: s.path, side: s.ref === 'base' ? 'old' : 'new', line: s.line, endLine: s.endLine ?? s.line }
+  }
   /** The idle dot's home: the open card's margin or the current walkthrough line. */
   function home(): Rect | null {
     if (host.walking()) {
-      const step = host.walk()?.stop
+      const step = stepLines()
       if (!step) return null
-      const r = anchors.rect({ kind: 'lines', path: step.path, side: step.ref === 'base' ? 'old' : 'new', line: step.line, endLine: step.line })
+      const r = anchors.rect({ ...step, endLine: step.line })
       return r && !edgeOf(r, anchors.view()) ? r : null
     }
     const r = anchors.rect({ kind: 'element', id: 'card' })
@@ -1153,7 +1175,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     // A label that only repeats the card shows as the pointer alone.
     if (form === 'label' && !words) form = 'pointer'
     const busy = cue?.id === THINKING // the waiting dot before the words
-    const label = words ? (form === 'label' ? labelBox(words.text, (x) => textWidth(x, 600), (words.aside ? textWidth(words.aside, 500) + 6 : 0) + (busy ? 13 : 0)) : { w: Math.ceil(textWidth(words.text, 600) + (words.aside ? textWidth(words.aside, 500) + 6 : 0) + 28), h: 0 }) : undefined
+    const label = words ? (form === 'label' ? renderer.labelSize(words.text, words.aside, busy) : { w: Math.ceil(textWidth(words.text, 600) + (words.aside ? textWidth(words.aside, 500) + 6 : 0) + 28), h: 0 }) : undefined
     let shape = place(form, rect, label, edge, cue?.target)
     if (!shape) {
       // No spot clear of the ask box and the offer: the pointer, without words.
@@ -1197,7 +1219,7 @@ export function mountCursor(host: CursorHost): CursorApi {
    *  and the cards), else above, below or beside the box; never over the box, the ask box or a row. */
   function captionFor(text: string | null, box: Rect, ref?: AnchorRef) {
     if (!text) return renderer.caption(null)
-    const size = labelBox(text, (x) => textWidth(x, 600))
+    const size = renderer.labelSize(text)
     const view = anchors.view()
     const beside = ref?.kind === 'lines' ? besideFor(ref) : undefined
     if (beside) {
@@ -1312,7 +1334,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     else if (e.kind === 'scroll-settled') fast = false
     start?.event(e, level)
     if (e.kind === 'select') {
-      if (holdBack() || level === 'off') return
+      if (handsFull() || level === 'off') return
       if (answer && selKey(answer.event.sel) === selKey(e.sel)) {
         return
       }
@@ -2130,7 +2152,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (entry.question) {
         return queueQuestion({ id: entry.id, target: selectionTarget(entry), range: entry }, true)
       }
-      if (holdBack()) return
+      if (handsFull()) return
       signals.dismissSelection()
       clearSelection()
       dropCode()
@@ -2211,7 +2233,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       changedBehavior()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
       const source = answer && selectionReview()
-      if (answer && (answer.head !== (source ? headOf(source) : '') || holdBack())) closeSelectionAnswer()
+      if (answer && (answer.head !== (source ? headOf(source) : '') || handsFull())) closeSelectionAnswer()
       // Another PR: the director was told the description of the one before. None loaded (signed out, a picked one on its way) is no other PR.
       if (opened && (told !== codeNow() || (prUrl && prUrl !== (host.loadedPr()?.url ?? prUrl)))) {
         closeSelectionAnswer()

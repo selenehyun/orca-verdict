@@ -231,8 +231,9 @@ declare module 'orca' {
     'skills.list': { input: { locale: string; cost?: string; force?: true }; output: { list: Skill[]; agent: string } }
     /** Opens the chosen agent on a REVIEW.md draft in a new worktree of the repository, in the background. `workspace`: its name. */
     'skills.draftReviewMd': { input: { github?: Pick<GithubSource, 'owner' | 'repo'> }; output: { workspace: string; /** A draft was there already: nothing was started. */ ready?: true } }
-    /** The REVIEW.md draft of the review's repository, and `notice`: a finished one the person was not told of (`name`: of that other project). */
-    'skills.draft': { input: { github?: Pick<GithubSource, 'owner' | 'repo'> }; output: { draft?: ReviewMdDraft; notice?: { project: string; name?: string } } }
+    /** The REVIEW.md draft of the review's repository, and `notice`: a finished one the person was not told of (`name`: of that other project).
+     *  `away`: the file list no longer suggests one in this repository; as input, puts that away first. */
+    'skills.draft': { input: { github?: Pick<GithubSource, 'owner' | 'repo'>; away?: true }; output: { draft?: ReviewMdDraft; notice?: { project: string; name?: string }; away?: true } }
     /** The person was told of the project's draft; `open` takes them there. */
     'skills.draftSeen': { input: { project: string; open?: true }; output: { ok: true } }
     /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only: its queued skills are

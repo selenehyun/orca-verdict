@@ -10,7 +10,7 @@ import { behaviorAnchor, MARKS, type PrCheck, type CursorApi, mountCursor } from
 import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
-import { mountPanel } from './panel/panel'
+import { inviteRoom, mountPanel } from './panel/panel'
 import { announce, announceDrawn, awayDue, awayRoom, behaviorId, closeCodeQuestion, drawAway, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { dropKeys, keysDialog, keysOpen, openKeys } from './keys'
@@ -23,7 +23,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } fro
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, mountReviewOrder, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, mountReviewOrder, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { addLive, askLive, cachedFileText, checksPill, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
@@ -1080,7 +1080,7 @@ function holdDiff() {
   const { s, line, y } = spot
   const head = () => s.head.getBoundingClientRect().top
   const [was, headWas] = [y(), head()]
-  restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(), anchor: () => {
+  restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), anchor: () => {
     if (!s.section.isConnected || diffEl.hidden) return
     const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
     const top = diffEl.scrollTop + (folded ? head() - headWas : y() - was)
@@ -1323,10 +1323,12 @@ export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
 const plist = () => slots.list.querySelector<HTMLElement>('.plist')
+/** The list's place, from below the REVIEW.md box above the files (less than 0: in it), as the box can come after them or go. 0: the top without one. */
+const listPlace = () => (plist()?.scrollTop ?? 0) - inviteRoom()
 function takePlace(at: number) {
   // Not while an earlier visit's place is put back (those are our own scrolls; a held line's move is the new place), and not while Orca hides the tab (0 wide: all reflowed).
   if ((restore && !restore.anchor) || !prefsKey || !innerWidth) return
-  const list = Math.round(plist()?.scrollTop ?? 0)
+  const list = Math.max(0, Math.round(listPlace()))
   // The diff's place stays as saved while its line is late, and while a walkthrough or a definition covers it (hidden, it reads 0).
   if ((lineLate || diffEl.hidden) && prefs.scroll) {
     prefs.scroll = { ...prefs.scroll, list, at }
@@ -1379,7 +1381,7 @@ export function putBack(at: ScrollRestore | undefined = restore) {
     diffEl.scrollTop = top
   }
   const l = plist()
-  if (l) l.scrollTop = at.list
+  if (l) l.scrollTop = at.list && at.list + inviteRoom()
 }
 export function endRestore() {
   if (restore) {
@@ -1496,7 +1498,7 @@ function scrollMapFile(path: string) {
   const finish = () => {
     if (mapArrival !== finish) return
     mapArrival = undefined
-    if (anchor()) restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(), anchor })
+    if (anchor()) restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), anchor })
   }
   mapArrival = finish
   diffEl.scrollTo({ top: target.top, behavior: scrollBehavior() })
@@ -1580,6 +1582,7 @@ const panel = mountPanel({
   },
   files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
+  invite: () => skills.invite(),
   viewedToggle: (path) => hub.viewedToggle(path),
   needsPr: (el) => hub.needs('pr', el)
 })
@@ -1646,9 +1649,10 @@ export const hub = mountGithub({
   hasSection,
   chooseBox,
   revealZone: revealDiffZone,
+  showInZone,
   zoneIsDrawn,
   keepZonePosition: (target, y) => (cancelAnswerJump(), restoreScroll({
-    diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
+    diff: diffEl.scrollTop, list: listPlace(), at: Date.now(),
     anchor: () => {
       const thread = target()
       const title = thread?.querySelector('.gh-th-head')
@@ -1734,6 +1738,13 @@ const typing = (e: Event) => void (typed = (e.target as Element).matches(BOX) ? 
 addEventListener('focusin', typing)
 addEventListener('input', (e) => (typing(e), delete typed?.dataset.sent)) // written in since: not what went out
 addEventListener('pointerdown', (e) => void (e.target !== typed && (typed = undefined)), true)
+/** The text of a composition that a press ended (endComposing). An input method can still write it after the key (macOS): it is in the box already. */
+let written = ''
+for (const type of ['keydown', 'pointerdown', 'compositionstart']) addEventListener(type, (e) => { if (e.isTrusted) written = '' }, true)
+addEventListener('beforeinput', (e) => {
+  if (written && e.inputType === 'insertText' && e.data === written) e.preventDefault(), e.stopImmediatePropagation()
+  written = ''
+}, true)
 // Before the text (IME, paste and undo too), the caret or the focus (Tab) changes: the browser would scroll to where the hidden box is kept.
 addEventListener('beforeinput', (e) => void ((e.target as Element).matches(BOX) && backToBox(e.target as Element)), true)
 addEventListener('keydown', (e) => {
@@ -1859,6 +1870,7 @@ addEventListener('keyup', (e) => {
 function endComposing() {
   const box = composing
   if (box) {
+    box.addEventListener('compositionend', (e) => void (written = e.data), { once: true })
     box.blur()
     box.focus()
     composing = undefined
@@ -2930,6 +2942,7 @@ function revealTarget(ref: AnchorRef, mark = false) {
     setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
   }))
 }
+const writing = () => (mode.kind !== 'none' && mode.kind !== 'finish') || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]')
 cursor = mountCursor({
   // refreshDiff paints its files before its pending flag clears.
   behaviorDiffReady: () => !!review && !diffLoad.busy('diff') &&
@@ -2970,9 +2983,9 @@ cursor = mountCursor({
     return f && !walk!.answer?.trail && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
   blocked: () => mode.kind === 'finish' || keysOpen() || !hub.wideEl.hidden,
-  // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.
-  // A focused text box counts too: a thread reply or any box the person is writing in.
-  composing: () => (mode.kind !== 'none' && mode.kind !== 'finish') || hub.composing() || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]'),
+  // A key mode (dismiss, comment, ask) or a focused text box (a thread reply, the inline GitHub box): the person is writing, not reading.
+  writing,
+  composing: () => writing() || hub.composing(),
   pr: hub.prFacts,
   loadedPr: hub.loadedPr,
   questionAnswer,

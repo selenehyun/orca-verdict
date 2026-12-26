@@ -14,7 +14,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 | A text box keeps its text, focus and selection. Keys meant for a box that just went away do not become review keys. | `keepTyping`, `typed` | `gh draft-remount`, `gh line-answers` |
 | A box on the diff that left the screen keeps the focus. A letter, the caret keys or `Tab` scroll back to it; a key that sends only shows it, and the next press sends. A press elsewhere leaves it. | `backToBox`, `focusUnseen`, `outOfView` | `hidden-box` |
 | Text selected in a card, a thread or a walkthrough step is selected again after a redraw. | `keepSelection` | `gh redraw-press` |
-| Nothing is redrawn during text composition, during a press, or while Space is down on a button; it follows right after. What the person's own event draws does not wait. A press on **Submit**, **Merge** or **Viewed** drawn for one head is never sent to another. | `waitsForText`, `composed`, `released`, `snapshotHead` | `gh redraw-press`; **no scene** for a redraw during composition |
+| Nothing is redrawn during text composition, during a press, or while Space is down on a button; it follows right after. What the person's own event draws does not wait. A press on **Submit**, **Merge** or **Viewed** drawn for one head is never sent to another. | `waitsForText`, `composed`, `released`, `snapshotHead` | `gh redraw-press`, `sent-composing` |
 | The page stands still when a card or box comes, changes or goes: new cards are measured before they are drawn. | `measureZones`, `holdZone` | `new-card` |
 | For 1.5 s an opening keeps its finding in view while heights settle. Input that scrolls the diff ends that. | `settle`, `scrollsDiff`, `endRestore` | `settling` |
 | A popup keeps its scroll. | `keepPopupScroll` | `popup` |
@@ -23,10 +23,10 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 | New text of a `data-say` element is spoken once, in the `role=status` line, and stays there for up to 10 s. A newer line of the same kind takes its place at once; an answer that arrived never gives way. | `announceDrawn`, `announce` | `disk-recovery`, `welcome` |
 | Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; **no scene** for `N`, `⇧K` |
 | The letters below are defaults: people choose the keys of the actions in Orca's settings. None acts before the settings are read. A changed key works at once, no button, title or message shows the old one, and the scroll and the focus stay. | `actionOf`, `keyOf`, `ariaKey` in `src/i18n.ts`; `readKeys` | `keys`, `keys-window` |
-| A tab return, a reload or a restart brings back layout, folds, current finding and scroll (scroll within an hour). They are saved 300 ms after a change and on page hide, as `view:<review>`. A card is open only if one was open when the tab was left; the one exception is the first return to a fix that waits, which opens its card. | `savePrefs`, `loadPrefs`, `restoreScroll` | `reopened`, `tabswitch-cache`, `focus-view`, `last-decision github` |
+| A tab return, a reload or a restart brings back layout, folds, current finding and scroll (scroll within an hour). They are saved 300 ms after a change and on page hide, as `view:<review>`. A card is open only if one was open when the tab was left, with two exceptions: the first return to a fix that waits, once every finding is decided, opens its card; and a return when the saved scroll is an hour old or more, while a finding is undecided, opens the finding that was current last, or the first one if that is gone. | `savePrefs`, `loadPrefs`, `restoreScroll` | `reopened`, `tabswitch-cache`, `focus-view`, `last-decision github` |
 | A return shows the files on screen first; the others get their editor right after, or at once at a key or a click. | `drawSeen`, `drawRest` | `tabswitch-first` |
 | The file or line that was being read comes back to its place on screen, also when a file above it opened, the file order changed, the tab closed while lines were loading, or the list folded or opened. | `takePlace`, `placeRead`, `lineLate`, `holdDiff` | `order review-md return`, `list-toggle` |
-| Unsent text comes back in its box, or under **Unsent text** when its place is gone. A line above the diff lists the texts whose box is not drawn; when it comes or goes, the code stays in place. A sent or discarded text does not come back. | `keepBox`, `recoverBoxes`, `lostBoxes`, `drawAway` | `gh draft-remount`, `disk-recovery`, `gh unsent-line` |
+| Unsent text comes back in its box, or under **Unsent text** when its place is gone. A line above the diff lists the texts whose box is not drawn; when it comes or goes, the code stays in place. A sent or discarded text does not come back. | `keepBox`, `recoverBoxes`, `lostBoxes`, `drawAway` | `gh draft-remount`, `disk-recovery`, `gh unsent-line`, `sent-composing` |
 | A button that needs what the start still waits for (GitHub or the agent) refuses a press at once, and after 400 ms looks off (`aria-disabled`, so it keeps the focus). | `needs`, `startWaits` in `github.ts` | `starting` |
 | When storage is full, one message says so. | `store` in `pending.ts` | `storage-full` |
 | The status bar item gets the progress 300 ms after a draw, only when it changed, and again every 30 s. | `pushStatus` | **No scene** for the texts |
@@ -58,10 +58,10 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** `editor/panel/panel.ts`, and the review order map (`mountReviewOrder` in `diff.ts`).
 - **Keys:** arrows, `Home` and `End` on the tabs and on the resize handle; `Enter` folds a group, or resets the handle; `Tab` from the page goes to the current card.
 - **Focus:** a tab chosen by key keeps it, as does a clicked checkbox. In the files tab `J` and `K` step through files.
-- **Kept:** the list stays attached, so its scroll stays. The tab the person picked stays (`tabPicked`). Group and folder folds stay while the tab is open; the width is saved.
+- **Kept:** the list stays attached, so its scroll stays, also when the REVIEW.md box above the files (`invite` in `skills.ts`) comes or goes. The tab the person picked stays (`tabPicked`). Group and folder folds stay while the tab is open; the width is saved.
 - **Said:** nothing by itself. Rows and file names carry `aria-current`, folds `aria-expanded`.
-- **State:** only its own, and 24 `PanelHost` callbacks. It imports nothing from `main.ts`.
-- **Scenes:** `order`, `list-toggle`, `gh viewed-fold`, `finding-answers`, `changed-behavior`.
+- **State:** only its own, and 25 `PanelHost` callbacks. It imports nothing from `main.ts`.
+- **Scenes:** `order`, `order review-md invite`, `list-toggle`, `gh viewed-fold`, `finding-answers`, `changed-behavior`.
 - **No scene:** the resize handle by key and by double-click, accept all and dismiss all of a level, folder folds.
 
 ## Conversation
@@ -145,7 +145,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Kept:** step and place over a tab return; a press on **Next** survives a redraw between press and release (`waitsForText`).
 - **Said:** the step through `data-say`, except while the walkthrough is hidden.
 - **State:** `walk`, `walkStop`, `walkEditor`, `live` are read by other files, `walk` all over `main.ts` and `cards.ts`. It reads `review` of `main.ts` throughout.
-- **Scenes:** `walk-question`, `walk-question-local`, `walk-return`, `walk-anchor`, `walk-glide`, `walk-motion`, `walk-first-retry`, `walk-pr-import`, `step-selection`, `gh line-answers` (a shortened path).
+- **Scenes:** `walk-question`, `walk-question-local`, `walk-bubble`, `walk-return`, `walk-anchor`, `walk-glide`, `walk-motion` (passes by itself, but fails while `compare.mjs` records it, on `main` too: after the reload the step's code is not on screen; make it steady before this zone moves), `walk-first-retry`, `walk-pr-import`, `step-selection`, `gh line-answers` (a shortened path).
 - **No scene:** a decision by `A` or `D` from inside the walkthrough.
 
 ## Cursor

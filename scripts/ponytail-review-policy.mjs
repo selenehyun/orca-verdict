@@ -1,26 +1,34 @@
-let fence
-let htmlEnd
+// The box must be the PR template's own line, at column 0. Such a line ends every paragraph and list item before it,
+// so mainly a fence or an HTML block can hide it: inline code and a `<!--` within a paragraph never do.
+// shortcut: a body built for it can still pass, and whoever wants that can tick the box.
+let end // closes the fence, comment or element the lines are in
+let html // an HTML block, up to a blank line: '' at the top level, else its list or quote marks
+let indent = 0 // of the open fence
 let checked = false
-for (const line of (process.env.PR_BODY ?? '').split(/\r?\n/)) {
-  if (htmlEnd) {
-    if (htmlEnd.test(line)) htmlEnd = undefined
+for (const line of (process.env.PR_BODY ?? '').split(/\r\n?|\n/)) {
+  // Its list item ended, and the fence with it: which fences pair after that is not known, so the body is refused.
+  if (end && /^ *(?=\S)/.exec(line)?.[0].length < indent) {
+    checked = false
+    break
+  }
+  if (end) {
+    if (end.test(line)) end = indent = undefined
     continue
   }
-  const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+  if (!line.trim() || (html && /^[^\s>]/.test(line))) html = undefined
+  html ??= /^([\s>*+\-\d.)]*)<[a-z/]/i.exec(line)?.[1].trim()
+  const fence = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1]
   if (fence) {
-    if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined
+    end = new RegExp(`^ {0,3}${fence}${fence[0]}*\\s*$`)
+    indent = line.search(/\S/)
     continue
   }
-  if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
-    fence = marker[1]
+  if (html !== undefined || /^[\s>*+\-\d.)]*<[!?]/.test(line)) {
+    const open = /<(!--)(?!.*-->)|<(pre|script|style|textarea|select)\b(?!.*<\/\2)|<[a-z/!?][^>]*$/i.exec(line)
+    if (open) end = open[1] ? /-->(?!.*<!--)/ : open[2] ? new RegExp(`</${open[2]}`, 'i') : />/
     continue
   }
-  const visible = line.replace(/<!--.*?(-->|$)|<pre\b[^>]*>.*?(<\/pre\s*>|$)/gi, (html, commentEnd, preEnd) => {
-    if (commentEnd === '') htmlEnd = /-->/
-    if (preEnd === '') htmlEnd = /<\/pre\s*>/i
-    return ' '.repeat(html.length)
-  })
-  const box = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\][ \t]+.*(?<![\w-])ponytail-review(?![\w-])/.exec(visible)
+  const box = /^- \[([ xX])\] Passed ponytail-review(?![\w-])/.exec(line)
   if (!box) continue
   checked = box[1] !== ' '
   if (!checked) break

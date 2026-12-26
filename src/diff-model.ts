@@ -84,6 +84,29 @@ export function hunkRanges(s: Sides): { old: [number, number]; new: [number, num
   return n.map((start, k) => ({ old: [o[k], (o[k + 1] ?? s.oldNos.length + 1) - 1], new: [start, (n[k + 1] ?? s.newNos.length + 1) - 1] }))
 }
 
+/** The modified model lines of `now` that are the shared lines `lines` of `was`, the same file before a refresh. Told by their number on the
+ *  old side: lines added or removed above do not change it.
+ *  shortcut: none when the old side's own text changed (another merge base); follow its lines too if people miss what they had unfolded then. */
+export function sameShared(was: Sides, now: Sides, lines: number[]): number[] {
+  const texts = new Map(now.original.split('\n').map((text, i) => [now.oldNos[i], text]))
+  if (was.original.split('\n').some((text, i) => was.oldNos[i] !== undefined && (texts.get(was.oldNos[i]) ?? text) !== text)) return []
+  const wanted = new Set(was.pairs.filter(([, m]) => lines.includes(m)).map(([o]) => was.oldNos[o - 1]))
+  wanted.delete(undefined)
+  // A hunk header goes with its first line.
+  return now.pairs.filter(([o]) => wanted.has(now.oldNos[o - 1] ?? now.oldNos[o])).map(([, m]) => m)
+}
+
+/** What stays folded of the lines `from` up to `to` (not included) with `open` shown. Monaco folds one run in each stretch: the longest one left. */
+export function foldAround([from, to]: [number, number], open: number[]): [number, number] {
+  let kept: [number, number] = [from, from]
+  let start = from
+  for (const line of [...open.filter((n) => n >= from && n < to).sort((a, b) => a - b), to]) {
+    if (line - start > kept[1] - kept[0]) kept = [start, line]
+    start = line + 1
+  }
+  return kept
+}
+
 /** Index of the hunk holding modified model line `at`. */
 export const hunkOf = (s: Sides, at: number): number => s.headers.filter((h) => h <= at).length - 1
 
@@ -108,11 +131,10 @@ export function hunkChanges(s: Sides): LineChange[] {
   })
 }
 
-/** Split: the line on the other side in the same row as line `n` of side `from`, for the twin of a card under it. None where
- *  the other side has only filler: Monaco makes that taller for the card, and would count a twin on another row once more.
- *  It lines the sides up in steps inside a change too (its computeRangeAlignment), so the row is counted within the step.
- *  `width`: an original line's last column. */
-export function splitRow(changes: LineChange[], n: number, from: 'old' | 'new', width: (line: number) => number = () => Infinity): number | undefined {
+type Pair = { old: number; new: number }
+/** Split: the lines Monaco lines up as one step around line `n` of side `from`, `end` not included: a shared line, or a part of a change.
+ *  It lines the sides up in steps inside a change too (its computeRangeAlignment). `width`: an original line's last column. */
+function splitStep(changes: LineChange[], n: number, from: 'old' | 'new', width: (line: number) => number): { at: Pair; end: Pair } {
   const to = from === 'old' ? 'new' : 'old'
   let shift = 0
   for (const c of changes) {
@@ -129,13 +151,50 @@ export function splitRow(changes: LineChange[], n: number, from: 'old' | 'new', 
       if (step.old < at.old || step.new < at.new) continue
       if (!first && step !== end && (step.old === at.old || step.new === at.new)) continue
       first = false
-      const row = at[to] + n - at[from]
-      if (n < step[from]) return row < step[to] ? row : undefined
+      if (n < step[from]) return { at, end: step }
       at = step
     }
     shift = end[to] - end[from]
   }
-  return n + shift
+  const at = { [from]: n, [to]: n + shift } as Pair
+  return { at, end: { old: at.old + 1, new: at.new + 1 } }
+}
+
+/** Split: each card lies over both columns, so its other side keeps room for it too: a twin on the card's row, as tall as the card.
+ *  Where a line of one side wraps to more rows or has a card in its own column, the shorter side gets the difference on top: in the twin, or as `pad` above the card. In the same zone: Monaco pairs the zones under a shared line one by one.
+ *  No twin (0 px) where the other side has only filler: Monaco makes that taller for the card, and would count a twin on another row once more.
+ *  `tall`: how high a line of a side is, with the card in its column. */
+export function splitTwins(
+  changes: LineChange[],
+  cards: { side: 'old' | 'new'; line: number; px: number }[],
+  tall: (side: 'old' | 'new', line: number) => number,
+  width: (line: number) => number = () => Infinity
+): { line?: number; px: number; pad: number }[] {
+  const out: { line?: number; px: number; pad: number }[] = cards.map(() => ({ px: 0, pad: 0 }))
+  const all = cards.map((card, i) => {
+    const step = splitStep(changes, card.line, card.side, width)
+    return { ...card, ...step, i, row: card.line - step.at[card.side] }
+  }).sort((a, b) => a.at.old + a.at.new - b.at.old - b.at.new || a.row - b.row || Number(a.side === 'old') - Number(b.side === 'old'))
+  /** The first line of each side below the last twin of this step: down to there both sides are level. */
+  let below: Pair = { old: 0, new: 0 }
+  const height = (side: 'old' | 'new', to: number) => {
+    let px = 0
+    for (let n = below[side]; n <= to; n++) px += tall(side, n)
+    return px
+  }
+  for (const [k, { side, line, px, at, end, row, i }] of all.entries()) {
+    const other = side === 'old' ? 'new' : 'old'
+    const before = all[k - 1]
+    if (before?.at.old !== at.old || before.at.new !== at.new) below = { ...at }
+    const last = end[other] - 1
+    const twin = Math.min(at[other] + row, last)
+    if (last < at[other]) continue
+    const more = height(side, line) - height(other, twin)
+    if (at[other] + row > last && more >= 0) continue
+    out[i] = { line: twin, px: px + Math.max(0, more), pad: Math.max(0, -more) }
+    below = { [side]: line + 1, [other]: twin + 1 } as Pair
+  }
+  return out
 }
 
 /** Split view: the modified model line a card for line `m` goes under. `m` itself when the next line is shared (context, a

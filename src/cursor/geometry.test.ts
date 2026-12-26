@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { distanceText, labelBox, LABEL_H, LABEL_MAX_W, overlaps, placeBeside, placeClear, distanceTo, edgeOf, followStep, reached, towards, isSettled, linesRect, placeLabel, shapeFor, SPRING, stepSpring, type SpringState } from './geometry'
+import { distanceText, overlaps, placeBeside, placeClear, distanceTo, edgeOf, followStep, reached, towards, isSettled, linesRect, placeLabel, shapeFor, SPRING, stepSpring, type SpringState } from './geometry'
 import { setLocale } from '../i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
@@ -145,6 +145,18 @@ test('beside: a line too long for the view goes above the code at the right edge
   assert.ok(p.y + 22 <= text.y, 'above the selected line')
 })
 
+test('beside: with nothing clear of everything, still off its own lines on the side with room, also in a pane it fills', () => {
+  const view = { x: 248, y: 349, w: 444, h: 195 }
+  const text = { x: 300, y: 353, w: 380, h: 40 } // no room above, 151 px below
+  const code = { x: 300, y: 349, w: 380, h: 195 } // the other lines on screen
+  assert.deepEqual(placeBeside({ text, line: 20, avoid: [code] }, 420, 140, view, 8), { x: 260, y: 397 })
+  assert.deepEqual(placeBeside({ text, line: 20, avoid: [code] }, 444, 140, view, 8), { x: 248, y: 397 })
+  // A 400.59 px pane less its margins, filled to the last fraction in width and in the room below.
+  const narrow = { x: 256.41, y: 357.3, w: 384.59, h: 199.2 }
+  const lines = { x: 300.2, y: 361.1, w: 320.7, h: 80 }
+  assert.equal(Math.round(placeBeside({ text: lines, line: 20, avoid: [narrow] }, 384.59, 111, narrow, 8).y * 10), 4451)
+})
+
 test('placeClear: no clear spot falls back to the first one, pulled into the view', () => {
   assert.deepEqual(placeClear([{ x: 790, y: 10 }], 50, 20, { x: 0, y: 0, w: 800, h: 600 }, [{ x: 0, y: 0, w: 800, h: 600 }]), { x: 750, y: 10 })
 })
@@ -163,18 +175,8 @@ test('beside: a label taller than the line slides past a longer removed line abo
   assert.deepEqual(offer, { x: 584, y: 351 }, 'the shorter offer fits right after the text, top-aligned')
 })
 
-test('a label is one line up to its max width, then wraps by words up to 4 lines', () => {
-  const measure = (s: string) => s.length * 7
-  assert.deepEqual(labelBox('짧은 말', measure), { w: Math.ceil(4 * 7 + 28), h: LABEL_H, lines: 1 })
-  const two = labelBox('word '.repeat(12).trim(), measure)
-  assert.equal(two.w, LABEL_MAX_W)
-  assert.equal(two.lines, 2)
-  assert.equal(two.h, 2 * 17 + 12)
-  assert.equal(labelBox('word '.repeat(200).trim(), measure).lines, 4)
-  // A run without spaces (CJK) still wraps.
-  assert.equal(labelBox('가'.repeat(90), measure).lines, 3)
-  // A taller label is placed by its own height: above the target, clear of it.
-  const s = shapeFor('label', { x: 200, y: 300, w: 300, h: 20 }, view, { labelWidth: LABEL_MAX_W, labelHeight: 80 })
+test('a taller label is placed by its own height: above the target, clear of it', () => {
+  const s = shapeFor('label', { x: 200, y: 300, w: 300, h: 20 }, view, { labelWidth: 320, labelHeight: 80 })
   assert.equal(s.h, 80)
   assert.ok(s.y + s.h <= 300)
 })

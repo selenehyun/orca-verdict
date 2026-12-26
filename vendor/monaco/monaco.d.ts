@@ -3,9 +3,6 @@ export type IDisposable = { dispose(): void }
 export declare class Range {
   constructor(startLineNumber: number, startColumn: number, endLineNumber: number, endColumn: number)
 }
-export declare class Selection {
-  constructor(selectionStartLineNumber: number, selectionStartColumn: number, positionLineNumber: number, positionColumn: number)
-}
 export declare const Uri: { parse(value: string): Uri }
 export type Uri = { toString(): string }
 
@@ -150,7 +147,6 @@ export declare namespace editor {
     changeViewZones(callback: (accessor: IViewZoneChangeAccessor) => void): void
     updateOptions(options: IEditorOptions): void
     setSelection(selection: ISelection): void
-    setSelections(selections: Selection[]): void
     getModel(): ITextModel | null
     setModel(model: ITextModel | null): void
     saveViewState(): unknown
@@ -168,6 +164,9 @@ export declare namespace editor {
     layout(dimension?: { width: number; height: number }): void
     onDidUpdateDiff(listener: () => void): IDisposable
     getLineChanges(): import('../../src/diff-model').LineChange[] | null
+    /** `collapsedRegions`: what hideUnchangedRegions folds, as [first line, the one after the last] of the modified side. */
+    saveViewState(): { modelState?: { collapsedRegions: { range: [number, number] }[] } } | null
+    restoreViewState(state: unknown): void
   }
   function create(domElement: HTMLElement, options?: IEditorOptions & { value?: string; language?: string }): ICodeEditor & IDisposable
   function createDiffEditor(domElement: HTMLElement, options?: IDiffEditorOptions & { theme?: string }): IStandaloneDiffEditor
