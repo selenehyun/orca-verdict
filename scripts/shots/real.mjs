@@ -5587,14 +5587,18 @@ if (process.argv[5] === 'sent-composing') {
       await open()
       await until(`document.activeElement.matches('textarea:not(.inputarea)')`)
       await sleep(150)
-      await ev('window.__box = document.activeElement; window.__box.select()')
+      await ev('document.activeElement.select()')
       await cdp('Input.insertText', { text: 'ok' })
       await compose('ㅎ', '하', '한')
       if (how === 'button') {
+        // Taken only now: a redraw before the composition puts another box in its place, and the button of the old one is at 0,0.
+        await ev('window.__box = document.activeElement')
         const send = `[...window.__box.closest('.gh-compose, .gh-reply, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
         await ev(`${send}.scrollIntoView({ block: 'center' })`)
         await sleep(200)
-        const at = await ev(`(() => { const r = ${send}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+        // Pressed once it stands still and nothing is over it.
+        await until(`(() => { const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; return was === String(window.__at) && b.contains(document.elementFromPoint(...window.__at)) })()`)
+        const at = await ev('window.__at')
         await click(...at)
         // Save of an edit is not pressed again by itself when a redraw waited for the syllable: it asks for that.
         if (op === 'edit' && !await ev('window.__sends.length')) await sleep(200), await click(...at)
