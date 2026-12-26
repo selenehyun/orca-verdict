@@ -7554,6 +7554,64 @@ if (process.argv[5] === 'gh') {
     console.log('PASS box-space')
     process.exit(0)
   }
+  // GH=remote LOCAL=covers WRAP=on ... thread-scroll split gh box-covers: no box lies over code or another box, on either side, and none is further down than it has to be.
+  if (scene === 'box-covers') {
+    const assert = (await import('node:assert/strict')).default
+    const names = await ev("import('./thread-scroll.js').then((m) => m.boxCases.map((c) => c.name))")
+    /** The rows of code and the boxes of a file, from their drawn places. */
+    const read = (name) => ev(`(() => {
+      const file = document.querySelector('.file[aria-label="${name}.yaml"]')
+      const at = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), Math.round(r.left), Math.round(r.right)] }
+      const rows = (side) => [...file.querySelectorAll('.editor.' + side + ' .view-line')].map((e) => [e.textContent.replace(/\\u00a0/g, ' '), ...at(e)])
+      const boxes = [...file.querySelectorAll('.zone-inner')].filter((e) => e.offsetHeight).map((e) => [e.textContent.slice(0, 20), ...at(e.firstElementChild), ...at(e).slice(0, 2)])
+      return { old: rows('original'), new: rows('modified'), boxes, height: file.querySelector('.track').offsetHeight }
+    })()`)
+    const failed = {}
+    const check = async (when) => {
+      for (const name of names) {
+        await ev(`(() => {
+          const file = document.querySelector('.file[aria-label="${name}.yaml"]')
+          if (file.classList.contains('collapsed')) file.querySelector('.file-head .name').click()
+          file.scrollIntoView()
+        })()`)
+        let got, last, same = 0
+        for (let i = 0; i < 100 && same < 5; i++) {
+          await sleep(80)
+          got = await read(name)
+          const now = JSON.stringify(got)
+          same = now === last && got.boxes.length ? same + 1 : 0
+          last = now
+        }
+        await shot(`box-covers-${name}-${when}`)
+        const bad = []
+        const code = [...got.old, ...got.new]
+        const gap = (y) => y - Math.max(...[...code.map((x) => x[2]), ...got.boxes.map((x) => x[6])].filter((bottom) => bottom <= y + 1))
+        for (const [i, [text, top, bottom, left, right, room]] of got.boxes.entries()) {
+          const over = (x) => x[1] < bottom - 1 && x[2] > top + 1 && x[3] < right - 1 && x[4] > left + 1
+          for (const x of code.filter(over)) bad.push(`"${text}" covers "${x[0].slice(0, 30)}"`)
+          for (const x of got.boxes.slice(i + 1).filter(over)) bad.push(`"${text}" and "${x[0]}" cover each other`)
+          if (gap(room) > 1) bad.push(`"${text}" is ${gap(room)}px too low`)
+        }
+        // The last line is on both sides.
+        if (gap(got.new.at(-1)[1]) > 1) bad.push(`${gap(got.new.at(-1)[1])}px of extra space above the last line`)
+        if (got.old.at(-1)[1] !== got.new.at(-1)[1]) bad.push(`the last lines are ${got.old.at(-1)[1] - got.new.at(-1)[1]}px apart`)
+        if (bad.length) failed[`${name}, ${when}`] = bad
+      }
+    }
+    const width = (width) => cdp('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false })
+    await width(1400)
+    await check('opened')
+    // Other lines wrap, or to more rows.
+    await width(1000)
+    await check('narrow')
+    await width(1400)
+    await check('wide-again')
+    console.log(JSON.stringify(failed, null, 1))
+    assert.deepEqual(failed, {})
+    assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [], 'nothing was thrown')
+    console.log('PASS box-covers')
+    process.exit(0)
+  }
   // GH=remote LOCAL=boxes ... thread-scroll split|unified gh focus-marker: Focus view's "N hidden lines" fills its own room and leaves the code lines above and below it whole.
   if (scene === 'focus-marker') {
     const assert = (await import('node:assert/strict')).default

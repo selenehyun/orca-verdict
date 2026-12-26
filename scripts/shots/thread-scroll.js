@@ -237,8 +237,16 @@ if (mode === 'diagrams') {
     .map((body, i) => ({ ...thread.comments[i], body, createdAt: at(17 + i) })) })
 }
 const some = (n, text) => Array.from({ length: n }, (_, i) => text + (i + 1))
+const long = 'a line with so many words that it takes three rows on its own side of the split view, while the line next to it needs just one of them'
 // One file per place a box can have in split view. `rows` is how many rows the two sides need side by side, header included.
-export const boxCases = mode !== 'boxes' ? [] : [
+export const boxCases = mode === 'covers' ? [
+  // The line that wraps is on one side only (WRAP=on).
+  { name: 'old-wraps', lines: [' a', `-${long}`, '-o2', '+n1', '+n2', ' c'], finding: 3 },
+  { name: 'new-wraps', lines: [' a', '-o1', '-o2', `+${long}`, '+n2', ' c'], thread: ['LEFT', 2] },
+  { name: 'one-old-wraps', lines: [' a', `-${long}`, '+n1', '+n2', '+n3', ' c'], comment: ['RIGHT', 3] },
+  { name: 'both-boxes', lines: [' a', '-o1', `-${long}`, '-o3', '+n1', '+n2', '+n3', ' c'], ask: ['RIGHT', 4], thread: ['LEFT', 3] },
+  { name: 'shared-line', lines: [' a', ' b', ' c'], ask: ['RIGHT', 2] }
+] : mode !== 'boxes' ? [] : [
   // First, so that there is page to scroll below it.
   { name: 'below-removed', lines: [' a', ...some(30, '-o'), ' a line that both sides have', '+n1', '+n2', ' c', ' d'], rows: 37, ask: ['RIGHT', 4] },
   { name: 'added', lines: [' a', ' b', '+n1', '+n2', '+n3', '+n4', '+n5', '+n6', ' c'], rows: 10, ask: ['RIGHT', 5] },
@@ -263,7 +271,7 @@ export const boxCases = mode !== 'boxes' ? [] : [
   { name: 'comment', lines: [' a', ' b', '+n1', '+n2', '+n3', ' c'], rows: 7, comment: ['RIGHT', 4] },
   { name: 'folds', lines: [...Array.from({ length: 12 }, (_, i) => ` before ${i}`), '+n1', '+n2', '+n3', ...Array.from({ length: 12 }, (_, i) => ` after ${i}`)], rows: 28, ask: ['RIGHT', 14] }
 ]
-if (mode === 'boxes') {
+if (boxCases.length) {
   const thread = recording.threads[0]
   files.length = findings.length = recording.threads.length = 0
   recording.view = { resolved: [], apart: false, picker: false, drafts: [], questions: [] }
