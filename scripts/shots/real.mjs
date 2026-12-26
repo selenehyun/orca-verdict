@@ -226,7 +226,9 @@ const input = process.argv[3] ?? 'sample'
 const file = extname(input) ? input : input + REVIEW_EXT
 const mode = process.argv[4] ?? 'unified'
 const profile = mkdtempSync(join(tmpdir(), 'rt-'))
-const chrome = spawn('sh', [join(here, 'chrome.sh'), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
+const chrome = spawn('sh', [join(here, 'chrome.sh'), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`,
+  // Chrome draws a round corner by how much of its tile it draws again: for a record, always the whole tile.
+  ...(process.env.TRACE ? ['--disable-partial-raster'] : []), 'about:blank'], { stdio: 'ignore' })
 chrome.on('error', (e) => (console.error(`Chrome did not start (${e.message}); set CHROME to its binary`), process.exit(1)))
 chrome.on('exit', (code) => {
   if (!ws) (console.error(`Chrome did not start (exit ${code}); set CHROME to its binary`), process.exit(1))
@@ -237,7 +239,7 @@ process.on('exit', () => {
   try { rmSync(profile, { recursive: true, force: true }) } catch {}
 })
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130))
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+let sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let ws
 let port
 // The first start on a fresh CI machine can take more than 10 s.
@@ -353,7 +355,8 @@ await cdp('Runtime.enable')
 await cdp('Page.enable')
 // scripts/shots/compare.mjs: a record before and after each step, and at the end.
 if (process.env.TRACE) {
-  const { traced, traceEnd } = await import('./trace.mjs')
+  const { passing, traced, traceEnd } = await import('./trace.mjs')
+  sleep = passing(cdp, sleep)
   cdp = await traced(process.env.TRACE, cdp)
   traceEnd(process.env.TRACE, port, ws, chrome)
 }

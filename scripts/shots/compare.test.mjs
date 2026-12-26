@@ -130,7 +130,7 @@ test('the page notes a deleted draft, a saved setting and an opened page', async
     let source
     await traced(folder, async (_, params) => { source = params.source })
     const kept = {}, page = {
-      location: { protocol: 'http:' }, sessionStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v) } }, performance, setTimeout, clearTimeout,
+      location: { protocol: 'http:' }, sessionStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v) } }, performance: { now: () => 0 }, setTimeout, clearTimeout, MessageChannel,
       MutationObserver: class { observe() {} }, document: {}, addEventListener() {}, requestAnimationFrame() {}
     }
     runInNewContext(source, page)
