@@ -512,7 +512,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!response && dots.parentElement !== bubble) bubble.replaceChildren(dots)
     bubble.style.maxWidth = `${Math.max(0, view.w - 16)}px`
     let most = Math.max(0, Math.min(innerHeight * 0.55, view.h - 16))
-    const w = bubble.offsetWidth
+    const w = Math.min(bubble.offsetWidth, view.w - 16) // offsetWidth rounds up past a fractional pane
     let h = Math.min(most, bubble.scrollHeight)
     const ref = questionAnchor(q, review)
     const target = anchors.rect(ref) ?? anchors.rect({ kind: 'element', id: `code-file.${q.target.path}` })
@@ -526,7 +526,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     let position = beside ? placeBeside(beside, w, h, inset, 8) : { x, y }
     if (beside && overlaps({ ...position, w, h }, beside.text)) {
       // Too tall for the room above or below the lines: it scrolls in the larger one.
-      const room = Math.max(beside.text.y - inset.y, inset.y + inset.h - beside.text.y - beside.text.h) - 4
+      const room = Math.floor(Math.max(beside.text.y - inset.y, inset.y + inset.h - beside.text.y - beside.text.h)) - 4
       if (room >= 96) {
         h = most = room
         position = placeBeside(beside, w, h, inset, 8)

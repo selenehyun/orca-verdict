@@ -311,7 +311,7 @@ export class CursorRenderer {
   private passWheel(e: WheelEvent) {
     if (e.ctrlKey) return // zoom
     if (scroller(e.target as Element, e, this.el) || e.timeStamp - this.wheeled < 150) return void (this.wheeled = e.timeStamp)
-    const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !this.el.contains(x))
+    const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.ac')) // not another box either: it would hand the wheel back
     // Monaco takes the event itself; the page's own scrolling follows only the person's.
     if (under?.dispatchEvent(new WheelEvent('wheel', e))) scroller(under, e)?.scrollBy(e.deltaX, e.deltaY)
   }

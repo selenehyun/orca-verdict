@@ -151,6 +151,10 @@ test('beside: with nothing clear of everything, still off its own lines on the s
   const code = { x: 300, y: 349, w: 380, h: 195 } // the other lines on screen
   assert.deepEqual(placeBeside({ text, line: 20, avoid: [code] }, 420, 140, view, 8), { x: 260, y: 397 })
   assert.deepEqual(placeBeside({ text, line: 20, avoid: [code] }, 444, 140, view, 8), { x: 248, y: 397 })
+  // A 400.59 px pane less its margins, filled to the last fraction in width and in the room below.
+  const narrow = { x: 256.41, y: 357.3, w: 384.59, h: 199.2 }
+  const lines = { x: 300.2, y: 361.1, w: 320.7, h: 80 }
+  assert.equal(Math.round(placeBeside({ text: lines, line: 20, avoid: [narrow] }, 384.59, 111, narrow, 8).y * 10), 4451)
 })
 
 test('placeClear: no clear spot falls back to the first one, pulled into the view', () => {

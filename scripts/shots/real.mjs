@@ -6226,6 +6226,47 @@ if (process.argv[5] === 'walk-bubble') {
   await shot('room')
   assert.ok(now.bubble && now.bubble[0] >= now.lines[1] && now.bubble[1] <= now.pane[1], `with room below the lines the bubble is there: ${JSON.stringify(now)}`)
 
+  // A pane of fractional width: the bubble's rounded-up width does not count as too wide for it.
+  await ev(`(document.querySelector('.walk-host').style.maxWidth = '400.59px', dispatchEvent(new Event('resize')))`)
+  await sleep(900)
+  now = await look()
+  await shot('fraction')
+  assert.ok(now.bubble && now.bubble[0] >= now.lines[1] && now.bubble[1] <= now.pane[1], `in a pane of fractional width too: ${JSON.stringify(now)}`)
+  await ev(`(document.querySelector('.walk-host').style.maxWidth = '', dispatchEvent(new Event('resize')))`)
+  await sleep(900)
+
+  // An explanation of dragged code over the bubble, neither with more to read: the wheel goes through both to the code.
+  await key('l', 'KeyL')
+  const at = await ev(`(() => {
+    for (const row of [...document.querySelectorAll('.walk-host .view-line')].reverse()) {
+      const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+      for (let n; (n = text.nextNode()); ) {
+        if (n.data.trim().length < 5) continue
+        const r = document.createRange(); r.selectNodeContents(n); const b = r.getBoundingClientRect(), y = b.top + b.height / 2
+        if (row.contains(document.elementFromPoint(b.left + 2, y)) && row.contains(document.elementFromPoint(b.left + 40, y))) return [b.left + 2, y, b.left + 40]
+      }
+    }
+  })()`)
+  await mouse('mousePressed', at[0], at[1])
+  await mouse('mouseMoved', at[2], at[1])
+  await mouse('mouseReleased', at[2], at[1], 1, 0)
+  const card = `document.querySelector('.ac-selection:not(.ac-question)')`
+  await until(`${card}?.checkVisibility({ visibilityProperty: true })`, 'the explanation opens over the bubble')
+  await sleep(900)
+  await ev(`(document.querySelectorAll('.ac-selection').forEach((e) => (e.scrollTop = 0)), window.__wheels = 0, addEventListener('wheel', () => window.__wheels++, true))`)
+  await shot('both')
+  const both = await ev(`(() => {
+    const [a, b] = [${card}, document.querySelector('.ac-question')].map((e) => e.getBoundingClientRect())
+    const x = [Math.max(a.left, b.left), Math.min(a.right, b.right)], y = [Math.max(a.top, b.top), Math.min(a.bottom, b.bottom)]
+    return { x: (x[0] + x[1]) / 2, y: (y[0] + y[1]) / 2, w: x[1] - x[0], h: y[1] - y[0] }
+  })()`)
+  assert.ok(both.w > 4 && both.h > 4, `the two overlap: ${JSON.stringify(both)}`)
+  const before = (await look()).lines[1]
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: both.x, y: both.y, deltaX: 0, deltaY: -40 })
+  await sleep(700)
+  const turned = [(await look()).lines[1] - before, await ev('window.__wheels')]
+  assert.ok(turned[0] > 20 && turned[1] === 2, `one turn reaches the code, handed on once: ${JSON.stringify(turned)}`)
+
   // What is in the bubble still works.
   await ev(`document.querySelector('.ac-question').scrollTop = 0`)
   await sleep(300)
@@ -10799,6 +10840,16 @@ if (process.argv[5] === 'gh') {
         await wait(inCode)
         check('the text about the code after that', await boxes(), [['code', '코드에 대한 질문']])
       }
+      // Other code dragged with that box left open is explained once: the card goes as the person goes to the box, and stays away.
+      await ev(`(() => { const plan = window.__handlers['director.plan']; window.__asked = 0; window.__handlers['director.plan'] = (input) => (input.selectionId && window.__asked++, plan(input)) })()`)
+      const cards = "[...document.querySelectorAll('.ac-selection:not(.ac-question)')].filter(e => e.checkVisibility({ visibilityProperty: true })).length"
+      await pick("(code === 'VIP')", 'code')
+      await until(answered)
+      check('explanations and cards with a box left open', [await ev('window.__asked'), await ev(cards)], [1, 1])
+      // In and out at once: a redraw in between would close the card too.
+      await ev("(document.querySelector('.gh-compose textarea').focus(), document.activeElement.blur())")
+      await sleep(900)
+      check('explanations, cards and boxes after leaving the box', [await ev('window.__asked'), await ev(cards), await boxes()], [1, 0, [['code', '코드에 대한 질문']]])
       assert.deepEqual(wrong, [])
       console.log('PASS select-buttons one')
       process.exit(0)
