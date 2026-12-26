@@ -150,10 +150,10 @@ export function busyBtn(label: Child | Child[], attrs: Record<string, string | b
   const parts = Array.isArray(label) ? label : [label]
   return btn(busy ? [h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', ...parts] : parts, { ...attrs, disabled: busy || attrs.disabled, 'aria-busy': busy ? 'true' : undefined }, onClick)
 }
-/** Why the last run under `key` failed, with a retry; nothing while it runs or after it worked. */
-export function failNote(p: Pending, key: string, retry: () => void): HTMLElement | null {
+/** Why the last run under `key` failed, with a retry unless a button beside it is one; nothing while it runs or after it worked. */
+export function failNote(p: Pending, key: string, retry?: () => void): HTMLElement | null {
   const e = p.busy(key) ? undefined : p.error(key)
-  return e ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(e), ' ', btn(t('action.retry'), { class: 'link' }, retry)) : null
+  return e ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(e), ...(retry ? [' ', btn(t('action.retry'), { class: 'link' }, retry)] : [])) : null
 }
 
 /** The frame may not use navigator.clipboard; a copy the person pressed for goes through. */
