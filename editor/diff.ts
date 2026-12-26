@@ -6,7 +6,7 @@ import type { FileRow } from './panel/panel'
 import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, hunkChanges, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
-import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmed, turnOf, waitingForAgent } from '../src/panel-model'
+import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, readFirst, ruleOrder, skimmed, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
@@ -138,6 +138,7 @@ export function filesShown(r: Review): ReviewFile[] {
   if (explanationMarks !== 'off') rest.push(...(r.selectionExplanations ?? []).map((x) => x.path))
   return [...readingOrder.orderedFiles(r), ...[...new Set(rest)].filter((p) => !r.files.some((f) => f.path === p)).map((path): ReviewFile => ({ path }))]
 }
+export const filesToReadFirst = () => readingOrder.first()
 /** Open by itself: every file in the files tab, one outside the diff and one with findings. The others open on a click. */
 const opensItself = (r: Review, path: string) => autoOpen(r) || !r.files.some((f) => f.path === path) || r.findings.some((f) => f.file === path)
 /** Whether a file shows its head only: the person's choice, else its Viewed state, else whether it opens by itself. */
@@ -1294,7 +1295,9 @@ export function addZone(
 export function showInZone(el: Element) {
   const s = el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
   if (!s) return false
-  for (let x: Element | null = el; x; x = x.parentElement) zoneIsDrawn(x)
+  const card = el.closest<HTMLElement>('.zone-inner > *')!
+  // Split, Monaco keeps a card it does not draw a million px up.
+  if (!zoneIsDrawn(card) && scrollToZone(s, card, () => card.offsetHeight) === undefined) return true
   const box = el.getBoundingClientRect()
   const { top, height } = roomIn(s, true)
   const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
@@ -1957,6 +1960,7 @@ export function mountReviewOrder(host: {
       draw()
     },
     point: () => guidePoint,
+    first: () => readFirst(order),
     orderedFiles(r: Review) {
       const ordered = files === r.files ? order : ruleOrder(r.files, locale(), keptUp(r))
       const byPath = new Map(r.files.map((file) => [file.path, file]))

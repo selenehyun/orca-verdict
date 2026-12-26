@@ -64,6 +64,7 @@
 8 node scripts/shots/real.mjs off sample split plus-under-card
 28 node scripts/shots/real.mjs off sample unified answer-place
 28 THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off sample unified answer-place
+7 node scripts/shots/real.mjs off sample split answer-place far
 12 node scripts/shots/real.mjs off sample unified self-review-github
 6 node scripts/shots/real.mjs off sample unified walk-question-local
 8 node scripts/shots/real.mjs off sample unified agent-picker
@@ -165,6 +166,7 @@
 5 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified pr-intent
 6 node scripts/shots/real.mjs off sample unified pr-intent
 9 GH=checkout EXPLAIN_LINE_HEIGHT=18 LOCAL=intent-late node scripts/shots/real.mjs quiet sample unified pr-intent
+15 GH=checkout EXPLAIN_LINE_HEIGHT=18 LOCAL=intent-late node scripts/shots/real.mjs quiet sample unified pr-arrives
 9 GH=remote MOVED=1 LOCAL=intent node scripts/shots/real.mjs quiet sandbox-pr1 unified pr-intent
 29 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
 9 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group
@@ -267,6 +269,8 @@
 5 GH=checkout HOME_WS=1 LOCAL=outdated node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 30 GH=remote LOCAL=boxes THEME=dark LOC=en PREFIX=dark- node scripts/shots/real.mjs off thread-scroll split gh box-space
 30 GH=remote LOCAL=boxes THEME=light LOC=en PREFIX=light- node scripts/shots/real.mjs off thread-scroll split gh box-space
+6 GH=remote LOCAL=boxes LOC=en node scripts/shots/real.mjs off thread-scroll unified gh focus-marker
+6 GH=remote LOCAL=boxes LOC=en THEME=light node scripts/shots/real.mjs off thread-scroll split gh focus-marker
 8 GH=remote SLOW=1 LOCAL=steady node scripts/shots/real.mjs off thread-scroll unified gh thread-steady
 8 GH=remote SLOW=2 LOCAL=steady node scripts/shots/real.mjs off thread-scroll unified gh thread-steady
 8 GH=remote SLOW=1 LOCAL=steady node scripts/shots/real.mjs off thread-scroll split gh thread-steady
