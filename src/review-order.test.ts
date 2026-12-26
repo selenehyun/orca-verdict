@@ -89,6 +89,17 @@ test('images, fonts and other binary files are for skimming, whatever word is in
   ])
 })
 
+test('mocks and stories are for skimming, a product’s own stories are not', () => {
+  const order = ruleOrder([
+    { path: 'src/views/Quote.stories.tsx' }, { path: 'src/quote.story.mdx' }, { path: 'src/__mocks__/fs.ts' }, { path: 'test/mocks/handlers.ts' }, { path: 'src/user.mock.ts' }, { path: 'store/mock_store.go' },
+    { path: 'src/stories/feed.ts' }, { path: 'src/user-story.ts' }, { path: 'src/hammock.ts' }, { path: 'src/user.mock.test.ts' }
+  ], 'en')
+  assert.deepEqual(order.steps.map(({ id, paths }) => [id, ...paths]), [
+    [1, 'src/stories/feed.ts', 'src/user-story.ts', 'src/hammock.ts'], [3, 'src/user.mock.test.ts'],
+    [4, 'src/views/Quote.stories.tsx', 'src/quote.story.mdx', 'src/__mocks__/fs.ts', 'test/mocks/handlers.ts', 'src/user.mock.ts', 'store/mock_store.go']
+  ])
+})
+
 test('a file with a finding is never for skimming, also when the finding comes later', () => {
   const skims = [{ path: 'src/card-type.svg' }, { path: 'yarn.lock' }, { path: 'src/generated/api.ts' }, { path: 'src/logo.png' }]
   const keep = new Set(['src/card-type.svg', 'yarn.lock', 'src/generated/api.ts'])

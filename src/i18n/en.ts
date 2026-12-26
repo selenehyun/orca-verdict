@@ -876,7 +876,7 @@ export const en = {
   'order.tests': "Tests",
   'order.testsReason': "Check which cases the change covers.",
   'order.skim': "Safe to skim",
-  'order.skimReason': "Skim generated files, lockfiles, images, renames and import changes.",
+  'order.skimReason': "Skim generated files, lockfiles, mocks, stories, images, renames and import changes.",
   'files.viewedAria': "Viewed on GitHub: {path} ({key.viewed})",
   'files.threads': "{n, plural, one {# open thread} other {# open threads}}",
   'agent.choose': "Choose an agent and model",

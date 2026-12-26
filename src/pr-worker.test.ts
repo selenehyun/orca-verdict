@@ -191,6 +191,7 @@ test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request wi
     await git('add', '.')
     await git('commit', '-q', '-m', 'docs')
     await git('update-ref', 'refs/remotes/upstream/release', 'main')
+    const baseSha = (await run(root, ['rev-parse', 'main'])).trim()
     await git('checkout', '-q', 'feature')
     const review = JSON.stringify({ version: 4, id: 't', title: 'T', files: [{ path: 'a.ts', hunks: [] }], findings: [] })
     await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
@@ -200,8 +201,10 @@ test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request wi
       const worker = await mountWorker(main, { host })
       try {
         await worker.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: await tagsOf(join(root, '.orca', 'reviews', `t${REVIEW_EXT}`)) })
-        assert.deepEqual(hash(await rules(worker, { ...github, baseRef: 'release' })), ['From the clone.', 64])
-        assert.deepEqual(hash(await rules(worker, { ...github, repo: 'other', baseRef: 'release' })), ['From GitHub.', 64], 'a clone of another repository has nothing to say')
+        assert.deepEqual(hash(await rules(worker, { ...github, baseSha, baseRef: 'release' })), ['From the clone.', 64])
+        assert.deepEqual(hash(await rules(worker, { ...github, repo: 'other', baseSha, baseRef: 'release' })), ['From GitHub.', 64], 'a clone of another repository has nothing to say')
+        assert.deepEqual(hash(await rules(worker, { ...github, baseRef: 'release' })), ['From GitHub.', 64], 'a clone without the PR’s base commit is behind')
+        await withGh("return [1, '', 'offline']", async () => assert.equal(await rules(worker, { ...github, baseRef: 'release' }), null, 'and its old file does not stand in for it'))
       } finally {
         await worker.deactivate()
       }

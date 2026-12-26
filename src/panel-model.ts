@@ -211,6 +211,8 @@ function category(file: ReviewFile, keep: ReadonlySet<string>) {
     file.note === 'renamed' || (file.previousPath && file.hunks && !changes.length) ||
     /(?:^|\/)(?:__generated__|generated|dist|vendor)\//.test(path) ||
     /(?:^|[.-])(?:generated|gen)\.|_pb2\.py$|\.lock(?:\.json)?$|^pnpm-lock\.yaml$|^bun\.lockb$|^package-lock\.json$|^go\.sum$|^npm-shrinkwrap\.json$/.test(name) ||
+    // A bare `story` or `stories/` can be the product's own word, so a story counts only by Storybook's ending.
+    /(?:^|\/)(?:__mocks__|mocks?)\/|(?:^|\/)mock_[^/]+$|(?:^|[/._-])mocks?\.[^./]+$|\.(?:stories|story)\.[^./]+$/.test(path) ||
     (lines.length && lines.every((line) => imports.test(line.text)))
   )) return skim
   if (/(?:^|\/)(?:tests?|__tests__|spec|fixtures)\/|[._-](?:test|spec)\.|(?:^|\/)test_[^/]+|_test\.go$/.test(path)) return 3
@@ -370,6 +372,9 @@ export function guideOrder(order: ReviewOrder, files: ReviewFile[], language: Lo
 }
 
 export const skimmed = (order: ReviewOrder) => order.steps.find(({ id }) => id === skim)?.paths ?? []
+
+/** The files REVIEW.md wants read before all others. */
+export const readFirst = (order: ReviewOrder) => order.steps.find(({ id }) => id === FIRST)?.paths ?? []
 
 /** The files a rule put in skim that the model lists in an earlier step: REVIEW.md's own exception holds for this change. */
 export function raisedBy(order: ReviewOrder, raw: unknown): Set<string> {

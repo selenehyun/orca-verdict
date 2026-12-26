@@ -27,7 +27,7 @@ import { promptReview, sameReview } from './merge'
 import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale, t } from './i18n'
-import { execProgram, gitHead, isSafeRef, onEnd, outside, smallFileAtTip, spawnCli } from './git'
+import { execProgram, gitHead, isSafeRef, onEnd, outside, run as runGit, smallFileAtTip, spawnCli } from './git'
 import { nearbyDecisions } from './ledger-io'
 import { reduce } from './decisions'
 import { type ReviewRule, reviewRules, RULE_TARGETS } from './panel-model'
@@ -857,14 +857,16 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     void begun.then(() => orca.panels.post('review.ordering', { key }, { panel })).catch((e: unknown) => orca.log(`order wait not shown: ${String(e)}`))
   const logRules = (what: string) => orca.log(`REVIEW.md: ${what}`)
   /** REVIEW.md at the tip of the base branch, never at the change's own commits: from the checkout when it has that branch (no
-   *  fetch), else from GitHub. Undefined: no such file. */
+   *  fetch) and, for a PR, its base commit, else from GitHub. Undefined: no such file. */
   const readReviewMd = async (panel: string, github: PluginRequestInput<'review.rules'>['github'], base: string | undefined) => {
     const cwd = (await deps.tabWs(panel).catch(() => undefined))?.path
     const refs: string[] = []
     if (github && cwd) {
       // Only a clone of the PR's own repository: the tab may sit in any other.
       const remotes = (await remotesOf(cwd)).filter(([, url]) => repoOfRemote(url!) === `${github.owner}/${github.repo}`.toLowerCase())
-      if (remotes.length) refs.push(...(github.baseRef ? remotes.map(([name]) => `refs/remotes/${name}/${github.baseRef}`) : []), github.baseSha)
+      // Without the PR's base commit the clone is behind, and its branch may hold an older file.
+      const known = remotes.length && await runGit(cwd, ['cat-file', '-e', `${github.baseSha}^{commit}`]).then(() => true, () => false)
+      if (known) refs.push(github.baseSha, ...(github.baseRef ? remotes.map(([name]) => `refs/remotes/${name}/${github.baseRef}`) : []))
     } else if (!github && base) refs.push(base, `refs/remotes/origin/${base}`)
     const local = cwd && refs.length ? await smallFileAtTip(cwd, refs, 'REVIEW.md', REVIEW_MD_MAX_BYTES) : null
     if (local !== null) return local

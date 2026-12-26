@@ -12,7 +12,7 @@ import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmi
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { announce, answerPlaces, agentWho, askMark, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, backToFinding, boxKey, briefMessage, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, message, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
-import { button, codeSel, fileFolded, filesShown, h, keyTag, lineComment, now, selHere } from './diff'
+import { button, codeSel, fileFolded, filesShown, filesToReadFirst, h, keyTag, lineComment, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, costButton, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
@@ -1037,7 +1037,9 @@ function nextUncheckedFile(r: Review, unchecked: string[], after?: string) {
   const remaining = new Set(unchecked)
   const ordered = filesShown(r)
   const at = ordered.findIndex((f) => f.path === after)
-  return (ordered.slice(at + 1).find((f) => remaining.has(f.path)) ?? ordered.find((f) => remaining.has(f.path)))?.path
+  // Rules that come late put files above the one being read: those are next, not last.
+  const first = filesToReadFirst().find((path) => remaining.has(path))
+  return first ?? (ordered.slice(at + 1).find((f) => remaining.has(f.path)) ?? ordered.find((f) => remaining.has(f.path)))?.path
 }
 
 export function renderBar() {
