@@ -261,7 +261,7 @@ function draft(id: RowId) {
   const key = draftKey()
   if (presses.busy(key)) return
   draftIn.set(key, id)
-  const inList = !!document.activeElement?.closest('.invite')
+  const inList = !!document.querySelector('.invite :focus-visible') // after a click the next key is the review's (backOn)
   void presses.run(key, async () => {
     const { workspace, ready } = await tab('skills.draftReviewMd', draftRepo(), { timeoutMs: 120_000 })
     await lookDraft()
@@ -303,10 +303,10 @@ function invite(): HTMLElement | undefined {
 }
 function putAway() {
   const key = `away ${host.cost()}`
+  const known = draftKnown() // of the review it was pressed in
   let focused = false
   void presses.run(key, async () => {
     await tab('skills.draft', { ...draftRepo(), away: true })
-    const known = draftKnown()
     if (known) known.away = true
     // Out before the redraw: the list holds no room for a box the person sent away.
     const box = document.querySelector('.invite')

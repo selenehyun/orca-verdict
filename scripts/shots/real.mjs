@@ -1900,6 +1900,17 @@ if (process.argv[5] === 'order') {
       await ev("document.querySelectorAll('.plist .review-order-disclosure[aria-expanded=false]').forEach((_, i) => document.querySelectorAll('.plist .review-order-disclosure')[i + 1].click())")
       await sleep(300)
       const last = '.plist .review-order-group:last-child'
+      // Half scrolled away: a smaller box moves no row, and without it the list is at its top, no row above the edge.
+      const scrolled = () => ev("document.querySelector('.plist').scrollTop")
+      const half = async () => { await ev(`document.querySelector('.plist').scrollTop = document.querySelector('${box}').offsetHeight - 20`); await sleep(300) }
+      await half()
+      was = await top()
+      await said({ draft: { ...kept, kind: 'writing' } })
+      assert.deepEqual([await shown(), await top()], [true, was], 'smaller, half scrolled away')
+      await said({}); await half()
+      await said({ away: true })
+      assert.deepEqual([await shown(), await scrolled()], [false, 0], 'gone, half scrolled away')
+      await said({})
       await ev("document.querySelector('.plist').scrollTop = 230"); await sleep(500)
       was = await top(last)
       await said({ away: true })
@@ -1942,7 +1953,9 @@ if (process.argv[5] === 'order') {
       await ev(`window.__drafts[1].no(new Error('\u2063i18n:skills.draftNoProject'))`); await sleep(400)
       assert.equal(await bar(), true)
       await press('[data-anchor="tab.files"]')
-      await press(`${box} .skills-foot button`)
+      // By key: the focus goes on to the box's next button.
+      const enter = async () => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(400) }
+      await ev(`document.querySelector('${box} .icon-btn').focus()`); await key('Tab', 'Tab'); await enter()
       await ev(`(sessionStorage.setItem('draft-answer', '${JSON.stringify({ draft: { ...kept, kind: 'writing' } })}'), window.__drafts[2].ok({ workspace: 'review-md' }))`); await sleep(500)
       assert.deepEqual(await text(), ['에이전트가 초안을 쓰고 있어요', ['터미널 보기']])
       assert.equal(await ev(`document.activeElement.closest('${box}') !== null`), true, 'the focus stays in the box')
@@ -1973,7 +1986,7 @@ if (process.argv[5] === 'order') {
       assert.deepEqual(await text(), none)
       // The same by key.
       await ev(`(window.__handlers['skills.draft'] = async ({ away }) => (away ? { away: true } : {}), document.querySelector('${x}').focus())`)
-      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(400)
+      await enter()
       assert.deepEqual([await shown(), await ev(`document.activeElement === document.querySelector('${row}')`)], [false, true], 'by key')
       await said({})
       assert.deepEqual(await text(), none)

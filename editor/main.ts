@@ -10,7 +10,7 @@ import { behaviorAnchor, MARKS, type PrCheck, type CursorApi, mountCursor } from
 import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
-import { mountPanel } from './panel/panel'
+import { inviteRoom, mountPanel } from './panel/panel'
 import { announce, announceDrawn, awayDue, awayRoom, behaviorId, closeCodeQuestion, drawAway, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { dropKeys, keysDialog, keysOpen, openKeys } from './keys'
@@ -1322,7 +1322,6 @@ export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
 const plist = () => slots.list.querySelector<HTMLElement>('.plist')
-const inviteRoom = () => slots.list.querySelector<HTMLElement>('.invite')?.offsetHeight ?? 0
 /** The list's place, from below the REVIEW.md box above the files (less than 0: in it), as the box can come after them or go. 0: the top without one. */
 const listPlace = () => (plist()?.scrollTop ?? 0) - inviteRoom()
 function takePlace(at: number) {

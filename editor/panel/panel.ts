@@ -199,7 +199,8 @@ const list = h('div', { class: 'plist', id: 'list-panel', role: 'tabpanel' })
 const foot = h('div', { class: 'pfoot' })
 const handle = h('div', { class: 'resize', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Home End Enter', 'data-anchor': 'panel.resize' })
 root.append(head, list, foot, handle)
-const inviteRoom = () => list.querySelector<HTMLElement>('.invite')?.offsetHeight ?? 0
+/** The height of the REVIEW.md box above the files. */
+export const inviteRoom = () => list.querySelector<HTMLElement>('.invite')?.offsetHeight ?? 0
 list.addEventListener('pointerleave', () => inviteWaits && host?.render())
 /** Labels on the panel's fixed elements, set on every paint so a language switch reaches them. */
 function labelFixed() {
@@ -292,7 +293,8 @@ function paint(r: Review): HTMLElement {
       invite.style.minHeight = `${was}px`
       inviteWaits = true
     }
-    if (onRows || scroll > was) scroll += inviteRoom() - was
+    // Also when it got smaller half scrolled away: the browser stops at the top.
+    if (onRows || scroll > was || inviteRoom() < was) scroll += inviteRoom() - was
   }
   else {
     const behavior = places.length && h('div', { class: 'section changed-behavior-list' },
