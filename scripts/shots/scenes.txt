@@ -223,6 +223,7 @@
 45 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-draft
 11 GH=remote LOC=en node scripts/shots/real.mjs quiet sandbox-pr1 unified gh optimistic
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-reopen
+7 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh press-covered
 24 GH=remote LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh unsent-line
 50 GH=remote LOCAL=conversation PERSIST=1 node scripts/shots/real.mjs off thread-scroll unified gh unsent-line return
 30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh saved-at-once
