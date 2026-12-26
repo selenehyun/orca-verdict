@@ -82,8 +82,8 @@
 36 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 53 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified return-read
-60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing question,fileQuestion,threadQuestion,findingQuestion,edit
-60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing comment,fileComment,reply,submit
+60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing question,fileQuestion,threadQuestion,findingQuestion,edit,submit
+60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing comment,fileComment,reply
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large

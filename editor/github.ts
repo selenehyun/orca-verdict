@@ -1669,8 +1669,8 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     const at = draftKey ? from.inflight : undefined
     const now = at ? from.drafts.get(at.key) : undefined
     const keepVerdict = m.op === 'submit' && verdictRevision !== from.submitRevision
-    // The same object: a box typed in since goes on with its marks.
-    if (at && (m.op !== 'edit' || now === typed)) from.landed = Object.assign(at, { text: textareaText(now ?? '') })
+    // The same object: a box typed in since goes on with its marks. Not an edit: what is typed on there is still the whole comment.
+    if (at && m.op !== 'edit') from.landed = Object.assign(at, { text: textareaText(now ?? '') })
     if (!at || (now === typed && !at.sent.includes('0'))) {
       if (at) dropSent(at.key, from)
       if (!keepVerdict) done?.()

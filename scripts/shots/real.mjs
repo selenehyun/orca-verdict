@@ -5349,7 +5349,7 @@ if (process.argv[5] === 'sent-composing') {
       window.__handlers['agent.ask'] = async (x) => { window.__sends.push(['ask', JSON.stringify(x).match(/ok[가-힣]*/)?.[0]]); await held(); return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' } }
       window.__handlers['gh.view'] = async ({ view }) => ((window.__view = view), { ok: true })
       const mutate = window.__handlers['gh.mutate']
-      window.__handlers['gh.mutate'] = async (x) => { window.__sends.push([x.mutation.op, x.mutation.body]); await held(); return mutate(x) }
+      window.__handlers['gh.mutate'] = async (x) => { window.__sends.push([x.mutation.op, x.mutation.body]); await held(); const out = await mutate(x); if (window.__saved === false) delete out.saved; return out }
     })()`)
     await press('[data-anchor="header.agent"]')
     await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`)
@@ -5374,7 +5374,7 @@ if (process.argv[5] === 'sent-composing') {
   const enter = (code) => [['rawKeyDown', code], ['keyUp', 13]].map(([type, windowsVirtualKeyCode]) => () => cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', modifiers: MOD, windowsVirtualKeyCode }))
   const only = process.argv[6]?.split(',')
   const broken = []
-  for (const [name, [op, open]] of Object.entries(boxes)) for (const how of ['key', 'late', 'button', ...(op === 'ask' ? [] : ['typed', 'next'])]) {
+  for (const [name, [op, open]] of Object.entries(boxes)) for (const how of ['key', 'late', 'button', ...(op === 'ask' ? [] : ['typed', 'next', 'answered', 'answeredPlain'])]) {
     if (only && !only.includes(name)) continue
     try {
       await cdp('Page.navigate', { url: 'about:blank' })
@@ -5400,19 +5400,37 @@ if (process.argv[5] === 'sent-composing') {
         await Promise.all([down(), ...(how === 'late' ? [cdp('Input.insertText', { text: '한' })] : []), up()])
       }
       await until('window.__land')
-      const more = how === 'typed' || how === 'next'
+      const more = how === 'typed' || how === 'next', late = how.startsWith('answered')
+      if (late) {
+        // GitHub answers without what it saved, as it does for an edit: the old box stays until the PR is read, and is typed in.
+        await ev(`(() => {
+          const reload = window.__handlers['gh.reload']
+          window.__saved = false
+          window.__handlers['gh.reload'] = async (x) => { window.__reading = true; await new Promise((done) => (window.__read = done)); return reload(x) }
+          window.__land(); window.__land = undefined
+        })()`)
+        await until('window.__reading')
+        if (how === 'answered') await compose('ㄱ', '그', '글')
+        await cdp('Input.insertText', { text: '글' })
+        await sleep(100)
+        await ev('window.__read()')
+      }
       if (more) await compose('ㄱ', '그')
       if (how === 'typed') await cdp('Input.insertText', { text: '글' })
       await sleep(100)
-      await ev('window.__land(); window.__land = undefined')
+      await ev('window.__land?.(); window.__land = undefined')
       await sleep(600)
       if (how === 'next') await compose('글'), await cdp('Input.insertText', { text: '글' })
       await sleep(400)
       // An edit is the whole comment: its box keeps all of it.
-      const rest = !more ? [] : [op === 'edit' ? 'ok한글' : '글']
+      const rest = !more && !late ? [] : [op === 'edit' ? 'ok한글' : '글']
       assert.deepEqual(await ev('window.__sends'), [[op, 'ok한']], 'sent once, whole')
-      assert.deepEqual(await ev(typed), rest, 'only what was not sent is in the box')
-      assert.deepEqual(await ev(`(window.__view?.drafts ?? []).map((x) => x[1]).filter((x) => x.trim())`), rest, 'and is kept')
+      const kept = `(window.__view?.drafts ?? []).map((x) => x[1]).filter((x) => x.trim())`
+      for (let i = 0; i < 50 && JSON.stringify(await ev(kept)) !== JSON.stringify(rest); i++) await sleep(40)
+      assert.deepEqual(await ev(kept), rest, 'only what was not sent is kept')
+      // Its box closed with the answer: open it again. The new comment's card moved the lines: that box is not found by a word.
+      if (late && !await ev(`!!${typed}.length`) && name !== 'comment') await open(), await sleep(400)
+      if (!late || name !== 'comment') assert.deepEqual(await ev(typed), rest, 'and is in the box')
       if (more) {
         await ev(`[...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}').focus()`)
         for (const step of enter(13)) await step()
