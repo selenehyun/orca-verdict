@@ -11,7 +11,7 @@ const SCRIPTED = /\.(?:click|focus|blur|select|requestSubmit|scrollIntoView|scro
 // Runs in the page before its own scripts: `__trace` collects what is said and sent, and knows when the page is at rest.
 function page() {
   if (location.protocol === 'about:') return
-  const said = []
+  let said = []
   // Kept over a reload: the editor saves as its page goes.
   const send = (text) => sessionStorage.setItem('trace.sent', JSON.stringify([...JSON.parse(sessionStorage.getItem('trace.sent') ?? '[]'), text]))
   const taken = () => { const all = JSON.parse(sessionStorage.getItem('trace.sent') ?? '[]'); sessionStorage.removeItem('trace.sent'); return all }
@@ -19,41 +19,144 @@ function page() {
   const RealDate = Date
   let now = RealDate.parse('2026-12-21T09:00:00Z') + Number(sessionStorage.getItem('trace.clock') ?? 0)
   globalThis.Date = class extends RealDate { constructor(...a) { a.length ? super(...a) : super(now) } static now() { return now } }
-  // The time a record takes does not count for a timer of a second or more: a message goes after the same step each time.
-  const { setTimeout: start, clearTimeout: stop } = globalThis, long = new Map()
-  let recording = false
-  const run = (t) => { t.from = performance.now(); t.id = start(() => (long.delete(t.key), t.fn()), t.left) }
-  globalThis.setTimeout = (fn, ms, ...args) => {
-    if (!(ms >= 1000) || typeof fn !== 'function') return start(fn, ms, ...args)
-    const t = { key: start(() => {}, 0), left: ms, fn: () => fn(...args) }
-    long.set(t.key, t)
-    if (!recording) run(t)
-    return t.key
+  // The page's own clock, for its timers, frames and `performance.now`. It stands still and moves only by what the scene waits, or in a
+  // record until the page is at rest: then from one timer or frame to the next, so they come at the same page time on every machine.
+  const { setTimeout: start, clearTimeout: stop, requestAnimationFrame: paint, fetch: load } = globalThis, real = performance.now.bind(performance)
+  const timers = new Map(), frames = new Map()
+  let clock = 0, painted = 0, asked = 0, last = 0, stirred = real(), own = false, loads = 0, keys = 1e9, reads = 0
+  const scrolled = new Set(), ended = new Set(), top = globalThis.parent === globalThis.self
+  // Real frames since the page began a scroll or Chrome told of one: its first word comes some frames after the call.
+  let still = 3
+  const { set, ...rest } = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+  Object.defineProperty(Element.prototype, 'scrollTop', { ...rest, set(v) { still = 0; set.call(this, v) } })
+  for (const [of, name] of [[Element, 'scrollTo'], [Element, 'scrollBy'], [Element, 'scrollIntoView'], [HTMLElement, 'focus']]) {
+    const call = of.prototype[name]
+    of.prototype[name] = function (...a) { still = 0; return call.apply(this, a) }
   }
-  globalThis.clearTimeout = (key) => { stop(long.get(key)?.id); long.delete(key); stop(key) }
-  // The 30 s heartbeat never comes: how many fall in a scene depends on the machine.
-  const every = globalThis.setInterval
-  globalThis.setInterval = (fn, ms, ...args) => every(ms >= 30_000 ? () => {} : fn, ms, ...args)
-  const record = (on) => {
-    if (recording === on) return
-    recording = on
-    for (const t of long.values()) on ? (stop(t.id), t.left -= performance.now() - t.from) : run(t)
+  const hear = () => { for (const [type, of] of [['scroll', scrolled], ['scrollend', ended]]) for (const el of [...of]) of.delete(el), el.dispatchEvent(new Event(type, { bubbles: el === document })) }
+  const add = (fn, ms, every) => {
+    // Of about a second or more: the time a record takes does not count for it, so a message goes after the same step each time.
+    timers.set(++keys, { key: keys, fn, from: clock, at: clock + ms, long: ms >= 990, every })
+    return keys
   }
-  let last = performance.now()
-  const touch = () => { last = performance.now() }
+  const drop = (key) => { timers.delete(key) || stop(key) }
+  // Whole and never 0: one that is set for what is left of a wait, a rounding error, would come again and again while the clock stands.
+  const least = (ms, min) => Math.max(min, Math.ceil(ms) || 0)
+  // A frame inside the page (a scene's own) keeps the real clock and Chrome's own scroll events: nobody moves that one.
+  if (top) {
+    // A scene that keeps the page busy reads the time until enough of it is gone.
+    performance.now = () => (++reads > 10_000 ? ++clock : clock)
+    Object.defineProperty(document.timeline, 'currentTime', { get: () => clock })
+    Object.assign(globalThis, {
+      setTimeout: (fn, ms, ...args) => typeof fn === 'function' ? add(() => fn(...args), least(ms, 1)) : start(fn, ms),
+      // The 30 s heartbeat never comes: how many fall in a scene depends on the machine.
+      setInterval: (fn, ms, ...args) => add(ms >= 30_000 ? () => {} : () => fn(...args), least(ms, 4), least(ms, 4)),
+      requestIdleCallback: (fn) => add(() => fn({ didTimeout: false, timeRemaining: () => 10 }), 1),
+      requestAnimationFrame: (fn) => { frames.size || (asked = clock); frames.set(++keys, fn); return keys },
+      clearTimeout: drop, clearInterval: drop, cancelIdleCallback: drop, cancelAnimationFrame: (key) => void frames.delete(key)
+    })
+  }
+  // An answer takes real time, also its body.
+  globalThis.fetch = async (...args) => {
+    loads++
+    try {
+      const answer = await load(...args)
+      loads++
+      answer.clone().arrayBuffer().catch(() => {}).finally(() => loads--)
+      return answer
+    } finally { loads-- }
+  }
+  const touch = () => { last = clock; if (!own) stirred = real() }
+  const run = (fn) => { try { fn(clock) } catch (e) { reportError(e) } }
+  // Behind another tab Chrome draws nothing.
+  let behind = false
+  const frame = () => new Promise((r) => {
+    const late = start(() => { behind = true; r() }, behind ? 20 : 1000)
+    paint(() => { stop(late); behind = false; r() })
+  })
+  const channel = new MessageChannel(), FRAME = 1000 / 60
+  const task = () => new Promise((r) => { channel.port1.onmessage = r; channel.port2.postMessage(0) })
+  /** Runs what is due until limit(), in order, and lets the page draw once in each frame's time. What the clock does not move is waited
+   *  for: a load, a scroll that glides, Monaco's worker, and with `wait` that many real ms for what comes from outside the page. */
+  async function pump(limit, { all = true, settle, wait = 0 } = {}) {
+    const began = real()
+    for (let drew = false, fresh = false, busy = false, shown = -Infinity, heard = -1; ;) {
+      const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
+      const paints = frames.size ? Math.max(painted + FRAME, asked + 1) : Infinity, draws = paints < (next?.at ?? Infinity)
+      const at = Math.max(clock, draws ? paints : next?.at ?? Infinity)
+      if (busy || !fresh && (at >= shown + FRAME || at > limit())) {
+        await frame()
+        if (!drew) await frame() // a scroll that a timer started shows a frame later
+        own = false
+        still++
+        breathe()
+        settle?.()
+        shown = clock
+        busy = real() - began < 5000 && (loads || document.readyState !== 'complete' || real() - stirred < 60 || still < 3)
+        fresh = !busy
+        // Of a scroll that hearing the last one made, in the next frame, as in Chrome: else two that answer each other would never end.
+        if (fresh && scrolled.size && heard === clock) requestAnimationFrame(() => {})
+        else if (fresh && scrolled.size) {
+          heard = clock
+          fresh = false
+          hear()
+          await task()
+          busy = still < 3
+        }
+        continue
+      }
+      if (at > limit()) {
+        if (real() - began >= wait) return
+        fresh = false
+        continue
+      }
+      clock = at
+      own = true
+      fresh = false
+      drew = draws
+      if (draws) { painted = heard = at; hear(); for (const [key, fn] of [...frames]) if (frames.delete(key)) run(fn) }
+      else { next.every ? next.at = clock + next.every : timers.delete(next.key); run(next.fn) }
+      await task()
+      reads = 0
+      busy = still < 3
+    }
+  }
+  // One moves the clock at a time, and none while a record is taken.
+  let turn = Promise.resolve(), free
+  const mine = async () => { const before = turn; let done; turn = new Promise((r) => (done = r)); await before; reads = 0; return done }
   const LIVE = '[role=status],[role=alert],[role=log],[aria-live]'
   const mute = (el) => !el || el.getAttribute('aria-live') === 'off' || !el.checkVisibility()
-  const say = (text) => { if (text?.trim()) said.push(text.trim().replace(/\s+/g, ' ')) }
+  // A text that another takes the place of within two frames is not heard: whether it comes at all is up to when Chrome finds what is under the pointer.
+  const say = (text, node) => {
+    if (!text?.trim()) return
+    said = said.filter((s) => clock - s.at >= 2 * FRAME || (s.node.isConnected && s.node !== node))
+    said.push({ text: text.trim().replace(/\s+/g, ' '), node, at: clock })
+  }
   new MutationObserver((list) => {
     touch()
     for (const { target, addedNodes, type } of list) {
       if (type === 'attributes') continue
       const region = (target.nodeType === 1 ? target : target.parentElement)?.closest(LIVE)
-      if (region) { if (!mute(region)) type === 'characterData' ? say(target.data) : addedNodes.forEach((node) => say(node.textContent)) }
-      else for (const node of addedNodes) if (node.nodeType === 1) for (const el of [node, ...node.querySelectorAll('[role=alert]')]) if (el.matches('[role=alert]') && !mute(el)) say(el.textContent)
+      if (region) { if (!mute(region)) type === 'characterData' ? say(target.data, target) : addedNodes.forEach((node) => say(node.textContent, node)) }
+      else for (const node of addedNodes) if (node.nodeType === 1) for (const el of [node, ...node.querySelectorAll('[role=alert]')]) if (el.matches('[role=alert]') && !mute(el)) say(el.textContent, el)
     }
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
-  for (const type of ['scroll', 'focusin', 'focusout']) addEventListener(type, touch, true)
+  for (const type of ['focusin', 'focusout']) addEventListener(type, touch, true)
+  // Whether Chrome draws between two scrolls, and so tells of one or of two, depends on the machine: the page hears once in a frame of its clock.
+  if (top) addEventListener('scroll', (e) => {
+    if (!e.isTrusted) return
+    touch()
+    stirred = real()
+    still = 0
+    e.stopImmediatePropagation()
+    scrolled.add(e.target)
+  }, true)
+  // The end of a scroll that the page has not heard of yet comes after it.
+  addEventListener('scrollend', (e) => {
+    if (!e.isTrusted || !scrolled.has(e.target)) return
+    e.stopImmediatePropagation()
+    ended.add(e.target)
+  }, true)
   addEventListener('DOMContentLoaded', () => {
     const style = new CSSStyleSheet()
     style.replaceSync('* { caret-color: transparent !important } /* the ruler shows only where the caret is */ .monaco-editor :is(.cursors-layer, .decorationsOverviewRuler) { visibility: hidden !important }')
@@ -61,7 +164,7 @@ function page() {
   })
   const body = (value) => (JSON.stringify(value) ?? '').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '<id>').replace(/("(?:\w*[mM]s|at)":)[\d.]+/g, '$1<time>').replace(/\b1[78]\d{11}(\.\d+)?\b/g, '<time>')
     // Ids from newSend (the page's clock in base 36 starts with mx), and hashes of texts that hold one (textTag).
-    .replace(/\bmx[0-9a-z]{6}-[0-9a-z]{4,6}\b/g, '<id>').replace(/("tags":)\[[^\]]*\]/g, '$1<tags>')
+    .replace(/\bmx[0-9a-z]{6}-[0-9a-z]{4,6}\b/g, '<id>').replace(/("tags":)\[[^\]]*\]/g, '$1<tags>').replace(/("tag":"[0-9a-z]+\.)[0-9a-z]+"/g, '$1<hash>"')
   let orca
   Object.defineProperty(globalThis, 'orca', { configurable: true, get: () => orca, set(value) {
     const { plugin, storage, settings, document: doc } = value
@@ -85,35 +188,66 @@ function page() {
     orca = value
   } })
   const moving = () => document.getAnimations().filter((a) => a.playState === 'running')
-  // Also the cursor's slow breath, too long to wait for.
   const endless = (a) => a.effect?.getComputedTiming().endTime > 2000
+  // The cursor's slow breath, too long to wait for: it stands on its first frame until it is over by the page's clock.
+  const slow = new Map()
+  const breathe = () => {
+    for (const a of moving()) if (endless(a) && a.effect.getComputedTiming().endTime < Infinity) { a.pause(); a.currentTime = a.effect.getComputedTiming().delay; slow.set(a, clock) }
+    for (const [a, from] of slow) if (a.playState === 'idle' || clock - from >= a.effect.getComputedTiming().endTime) { slow.delete(a); if (a.playState !== 'idle') a.finish() }
+  }
+  // With the page's time too: a timer the first diff waits for takes no real time.
   let drawn
-  const look = () => { document.querySelector('.modified .view-line > span') ? drawn = performance.now() : requestAnimationFrame(look) }
-  requestAnimationFrame(look)
+  const look = () => { document.querySelector('.modified .view-line > span') ? drawn = real() + clock : paint(look) }
+  paint(look)
   let held = []
   globalThis.__trace = {
     // At rest: nothing changed for longer than the short timers: 300 ms until the view state is saved, 400 ms until a slow start is said.
-    // At the end the page's timers go on, and what a scene did not wait for gets the time to come. Below 1 s: a wait counts its seconds.
+    // At the end the long timers go on too, and what a scene did not wait for gets the time to come. Below 1 s: a wait counts its seconds.
     async rest(step, end) {
-      if (!end) record(true)
-      const until = performance.now() + (end ? 4000 : 2500), quiet = end ? 900 : 600
-      while (performance.now() < until && (performance.now() - last < quiet || moving().some((a) => !endless(a)))) await new Promise((r) => setTimeout(r, 25))
-      const restless = performance.now() >= until || undefined
-      record(true)
+      free = await mine()
+      if (step) stirred = real(), last = clock // from the step on, also when nothing changed for long before it
+      const from = clock, most = from + (end ? 4000 : 2500), limit = () => Math.min(most, last + (end ? 900 : 600))
+      await pump(limit, { all: end, settle: () => { for (const a of moving()) if (!endless(a)) a.finish() } })
+      clock = Math.max(clock, limit())
+      // Also when an answer is still out: the pump waits 5 s for it.
+      const restless = clock >= most || loads > 0 || undefined
+      if (!end) for (const t of timers.values()) if (t.long) t.at += clock - Math.max(from, t.from)
       if (step) now += 1000
       sessionStorage.setItem('trace.clock', now - RealDate.parse('2026-12-21T09:00:00Z'))
       // A spinner stands still on its first frame for the picture, also one that started part way (a negative delay).
       held = moving().filter(endless).map((a) => [a, a.currentTime])
       for (const [a] of held) { a.pause(); a.currentTime = a.effect.getComputedTiming().delay }
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      await frame()
+      await frame()
       const at = document.activeElement
       const name = (el) => el.localName + (el.id ? '#' + el.id : '') + (el.dataset.anchor ? `[${el.dataset.anchor}]` : '') + ' ' + (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 60)
       const focus = !at || at === document.body ? 'nothing' : name(at) + (at.closest('.monaco-editor') ? ' in ' + (at.closest('.file')?.getAttribute('aria-label') ?? 'an editor') : '') + ('selectionStart' in at && at.selectionStart !== null ? ` caret ${at.selectionStart}-${at.selectionEnd}` : '')
       // Not in the accessibility tree Chrome gives.
       const current = [...document.querySelectorAll('[aria-current]:not([aria-current=false])')].filter((el) => el.checkVisibility()).map((el) => name(el) + ' = ' + el.getAttribute('aria-current'))
-      return { focus, current, drawn, restless, said: said.splice(0), sent: taken(), scroll: [...document.querySelectorAll('.diff, .plist')].map((el) => Math.round(el.scrollTop)).join(' ') }
+      return { focus, current, drawn, restless, said: said.splice(0).map((s) => s.text), sent: taken(), scroll: [...document.querySelectorAll('.diff, .plist')].map((el) => Math.round(el.scrollTop)).join(' ') }
     },
-    go() { for (const [a, at] of held) { a.currentTime = at; a.play() } held = []; record(false) }
+    go() { for (const [a, at] of held) { a.currentTime = at; a.play() } held = []; free?.() },
+    /** The scene waits. */
+    async pass(ms) {
+      const done = await mine(), until = clock + ms
+      await pump(() => until, { wait: ms })
+      clock = Math.max(clock, until)
+      done()
+    },
+    /** What a scene's own script waits for in the page comes only when its clock moves. */
+    async during(job) {
+      if (typeof job?.then !== 'function') return job
+      let over = false
+      Promise.resolve(job).catch(() => {}).finally(() => (over = true))
+      await new Promise((r) => start(r, 0))
+      while (!over) {
+        const done = await mine(), until = clock + 50
+        await pump(() => (over ? -1 : until))
+        if (!over) clock = Math.max(clock, until)
+        done()
+      }
+      return job
+    }
   }
 }
 
@@ -155,18 +289,23 @@ async function save(folder, steps, send, step, after = true, end = false) {
   writeFileSync(join(folder, 'steps.json'), JSON.stringify(steps))
 }
 
+/** A scene's wait: the page's clock moves by it, and the real one too, for what is outside the page. */
+export const passing = (send, sleep) => (ms) => Promise.all([sleep(ms), send('Runtime.evaluate', { expression: `globalThis.__trace?.pass(${ms})`, awaitPromise: true })])
+
 /** `send` with a record before and after each step, for real.mjs to use as its own. */
 export async function traced(folder, send) {
   mkdirSync(folder, { recursive: true })
   const steps = []
+  let before
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${page})()` })
   return async (method, params = {}) => {
     const scripted = method === 'Runtime.evaluate' && SCRIPTED.test(params.expression)
     const step = scripted ? 'script ' + params.expression.trim().replace(/\s+/g, ' ').slice(0, 80) : params.key ? 'key ' + params.key : params.type ?? 'text ' + params.text
     if (method === 'Page.captureScreenshot') await save(folder, steps, send, 'capture')
     // What the scene waited for since the last step.
-    else if (!params.autoRepeat && (scripted || FIRST[method]?.includes(params.type))) await save(folder, steps, send, 'the wait before ' + step, false)
-    const result = await send(method, params)
+    // Keys that a scene presses at once share it: else the second would come after all that the first one does.
+    else if (!params.autoRepeat && (scripted || FIRST[method]?.includes(params.type))) await (before ??= save(folder, steps, send, 'the wait before ' + step, false).finally(() => (before = undefined)))
+    const result = await send(method, params.awaitPromise ? { ...params, expression: `(globalThis.__trace?.during ?? ((x) => x))((0, eval)(${JSON.stringify(params.expression)}))` } : params)
     if (scripted || INPUT[method]?.includes(params.type)) await save(folder, steps, send, step)
     return result
   }
