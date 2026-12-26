@@ -1079,7 +1079,7 @@ function holdDiff() {
   const { s, line, y } = spot
   const head = () => s.head.getBoundingClientRect().top
   const [was, headWas] = [y(), head()]
-  restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(), anchor: () => {
+  restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), anchor: () => {
     if (!s.section.isConnected || diffEl.hidden) return
     const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
     const top = diffEl.scrollTop + (folded ? head() - headWas : y() - was)
@@ -1322,10 +1322,13 @@ export let restore: ScrollRestore | undefined
 /** The last scroll seen in this frame while it was drawn (not one from an earlier visit). */
 let shownAt: Scroll | undefined
 const plist = () => slots.list.querySelector<HTMLElement>('.plist')
+const inviteRoom = () => slots.list.querySelector<HTMLElement>('.invite')?.offsetHeight ?? 0
+/** The list's place, from below the REVIEW.md box above the files (less than 0: in it), as the box can come after them or go. 0: the top without one. */
+const listPlace = () => (plist()?.scrollTop ?? 0) - inviteRoom()
 function takePlace(at: number) {
   // Not while an earlier visit's place is put back (those are our own scrolls; a held line's move is the new place), and not while Orca hides the tab (0 wide: all reflowed).
   if ((restore && !restore.anchor) || !prefsKey || !innerWidth) return
-  const list = Math.round(plist()?.scrollTop ?? 0)
+  const list = Math.max(0, Math.round(listPlace()))
   // The diff's place stays as saved while its line is late, and while a walkthrough or a definition covers it (hidden, it reads 0).
   if ((lineLate || diffEl.hidden) && prefs.scroll) {
     prefs.scroll = { ...prefs.scroll, list, at }
@@ -1378,7 +1381,7 @@ export function putBack(at: ScrollRestore | undefined = restore) {
     diffEl.scrollTop = top
   }
   const l = plist()
-  if (l) l.scrollTop = at.list
+  if (l) l.scrollTop = at.list && at.list + inviteRoom()
 }
 export function endRestore() {
   if (restore) {
@@ -1495,7 +1498,7 @@ function scrollMapFile(path: string) {
   const finish = () => {
     if (mapArrival !== finish) return
     mapArrival = undefined
-    if (anchor()) restoreScroll({ diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(), anchor })
+    if (anchor()) restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), anchor })
   }
   mapArrival = finish
   diffEl.scrollTo({ top: target.top, behavior: scrollBehavior() })
@@ -1579,6 +1582,7 @@ const panel = mountPanel({
   },
   files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
+  invite: () => skills.invite(),
   viewedToggle: (path) => hub.viewedToggle(path),
   needsPr: (el) => hub.needs('pr', el)
 })
@@ -1647,7 +1651,7 @@ export const hub = mountGithub({
   revealZone: revealDiffZone,
   zoneIsDrawn,
   keepZonePosition: (target, y) => (cancelAnswerJump(), restoreScroll({
-    diff: diffEl.scrollTop, list: plist()?.scrollTop ?? 0, at: Date.now(),
+    diff: diffEl.scrollTop, list: listPlace(), at: Date.now(),
     anchor: () => {
       const thread = target()
       const title = thread?.querySelector('.gh-th-head')

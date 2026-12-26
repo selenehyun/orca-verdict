@@ -110,6 +110,8 @@
 94 GH=remote THEME=dark node scripts/shots/real.mjs off sandbox-pr1 unified order review-md
 48 GH=remote THEME=light node scripts/shots/real.mjs off sandbox-pr1 unified order review-md
 86 node scripts/shots/real.mjs off sample unified order review-md return
+40 THEME=dark node scripts/shots/real.mjs off sample unified order review-md invite
+40 THEME=light W=320 node scripts/shots/real.mjs off sample unified order review-md invite
 5 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified order model-pr
 6 GH=remote node scripts/shots/real.mjs normal sandbox-pr1 unified order model-pr
 5 GH=checkout node scripts/shots/real.mjs off sandbox-pr1 unified order model-pr

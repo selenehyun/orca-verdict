@@ -64,7 +64,7 @@ export function mountSkills(next: SkillsHost) {
   setInterval(() => {
     if (drafts?.draft?.kind === 'writing' && document.visibilityState === 'visible' && innerWidth > 0) void lookDraft()
   }, 15_000)
-  return { button, chips, said, filtered, sessionLooked: (pressed?: boolean) => (void lookDraft(), sessionLooked(pressed)), notice }
+  return { button, chips, said, filtered, sessionLooked: (pressed?: boolean) => (void lookDraft(), sessionLooked(pressed)), notice, invite }
 }
 
 const whereOf = (tags: string[]): SkillsWhere => ({ ...host.where(), review: { tags } })
@@ -237,7 +237,7 @@ const draftRepo = () => {
   return owner && repo ? { github: { owner, repo } } : {}
 }
 /** How the REVIEW.md draft of the review `of` stands. Undefined: not known, so the row says nothing. */
-let drafts: { of: string; draft?: ReviewMdDraft; notice?: { project: string; name?: string } } | undefined
+let drafts: { of: string; draft?: ReviewMdDraft; notice?: { project: string; name?: string }; away?: true } | undefined
 let draftLooks = 0
 async function lookDraft() {
   const of = host.cost()
@@ -256,6 +256,7 @@ function draft() {
   const at = shownNow()
   const key = draftKey()
   if (presses.busy(key)) return
+  const inList = !!document.activeElement?.closest('.invite')
   void presses.run(key, async () => {
     const { workspace, ready } = await tab('skills.draftReviewMd', draftRepo(), { timeoutMs: 120_000 })
     await lookDraft()
@@ -265,9 +266,11 @@ function draft() {
     open = false
     focusSoon(() => document.querySelector<HTMLElement>('.skills-btn')?.focus())
   }).then((ok) => {
+    // The pressed button is gone from the box: its next one has the focus, unless the person went elsewhere.
+    if (ok && inList && (document.activeElement === document.body || document.activeElement?.closest('.plist'))) (document.querySelector<HTMLElement>('.invite .skills-foot button') ?? document.querySelector<HTMLElement>('.plist button:not(.invite *)'))?.focus({ preventScroll: true })
     if (ok) return
     if (!open || !still(at)) return host.flash(textOf(presses.error(key) ?? ''))
-    document.querySelector('.skills-md [role=alert]')?.scrollIntoView({ block: 'nearest' }) // it makes the row taller
+    document.querySelector('.skills-pop .skills-md [role=alert]')?.scrollIntoView({ block: 'nearest' }) // it makes the row taller
   })
 }
 /** Goes to the draft (`go`), or puts its notice away. */
@@ -284,17 +287,42 @@ function notice(): HTMLElement[] {
   const said = `${n?.name ? `${n.name}: ` : ''}${t('skills.draftReady')}`
   return n ? [h('div', { class: 'hintbar draft-ready', 'data-say': said }, said, ' ', viewDraft(n.project), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => seenDraft(n.project)))] : []
 }
-/** The menu's last row, only where the repository has no REVIEW.md and the change under review adds none: the button, or how the draft stands. */
-function draftRow() {
+/** The box above the file list: the menu's last row, until the person puts it away for this repository. The notice says the same, so never both. */
+function invite(): HTMLElement | undefined {
+  const known = draftKnown()
+  const row = known && !known.away && !known.notice && draftRow('invite-md')
+  return row ? h('div', { class: 'invite' }, row) : undefined
+}
+function putAway() {
+  const key = `away ${host.cost()}`
+  let focused = false
+  void presses.run(key, async () => {
+    await tab('skills.draft', { ...draftRepo(), away: true })
+    const known = draftKnown()
+    if (known) known.away = true
+    // Out before the redraw: the list holds no room for a box the person sent away.
+    const box = document.querySelector('.invite')
+    focused = document.activeElement === document.body || !!box?.contains(document.activeElement) // on nothing after a click (backOn)
+    box?.remove()
+  }).then((ok) => {
+    if (!ok) return host.flash(textOf(presses.error(key) ?? ''))
+    if (focused) document.querySelector<HTMLElement>('.plist button')?.focus({ preventScroll: true })
+  })
+}
+/** The menu's last row, only where the repository has no REVIEW.md and the change under review adds none: the button, or how the draft stands.
+ *  The box above the file list is the same row under its own `id`, as both can show at once. */
+function draftRow(id: 'skills-md' | 'invite-md' = 'skills-md') {
   const known = draftKnown()
   if (!known || !host.draftable() || host.review()?.files.some((f) => f.path === 'REVIEW.md')) return ''
   const { kind, project, terminalId, asks, starting } = known.draft ?? {}
   const why = !kind ? t('skills.noReviewMdWhy') : starting ? t('skills.draftStarting') : ''
-  const make = (label: string) => busyBtn(label, { class: 'btn sm', 'aria-describedby': why ? 'skills-md-why' : undefined }, presses.busy(draftKey()), draft)
-  return h('div', { class: 'skills-md', role: 'group', 'aria-labelledby': 'skills-md' },
-    h('b', { id: 'skills-md' }, asks ? t('agent.blocked', { agent: asks }) : t(kind === 'writing' ? 'skills.draftWriting' : kind === 'ready' ? 'skills.draftReady' : kind === 'stopped' ? 'skills.draftStopped' : 'skills.noReviewMd')),
-    why ? h('p', { class: 'hint', id: 'skills-md-why' }, why) : null,
-    h('div', { class: 'skills-foot' }, failNote(presses, draftKey(), draft), h('span', { class: 'spacer' }),
+  const make = (label: string) => busyBtn(label, { class: 'btn sm', 'aria-describedby': why ? `${id}-why` : undefined }, presses.busy(draftKey()), draft)
+  const title = h('b', { id }, asks ? t('agent.blocked', { agent: asks }) : t(kind === 'writing' ? 'skills.draftWriting' : kind === 'ready' ? 'skills.draftReady' : kind === 'stopped' ? 'skills.draftStopped' : 'skills.noReviewMd'))
+  const inList = id === 'invite-md'
+  return h('div', { class: 'skills-md', role: 'group', 'aria-labelledby': id },
+    inList ? h('div', { class: 'skills-head' }, title, btn('×', { class: 'icon-btn', title: t('skills.draftAway'), 'aria-label': t('skills.draftAway') }, putAway)) : title,
+    why ? h('p', { class: 'hint', id: `${id}-why` }, why) : null,
+    h('div', { class: 'skills-foot' }, failNote(presses, draftKey(), draft), inList ? null : h('span', { class: 'spacer' }),
       terminalId && kind !== 'ready' ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(terminalId, host.flash)) : null,
       kind === 'ready' ? viewDraft(project!) : kind === 'stopped' ? make(t('action.retry')) : kind ? null : make(t('skills.draftReviewMd'))))
 }

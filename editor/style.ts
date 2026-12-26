@@ -833,10 +833,13 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 /* The menu opens from the header's right edge, not its button's: it fits wherever the button is. 100% in its height is the header's own, which wraps in a narrow pane. */
 .skills-wrap { display: inline-flex; }
 .skills-pop { position: absolute; top: 100%; right: 12px; z-index: 30; width: max-content; min-width: 280px; max-width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 100% - 8px); overflow: auto; padding: 10px 12px; background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 1.5); box-shadow: 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.2); font-size: 12px; }
-.skills-pop .hint { margin: 4px 0; color: var(--orca-muted-foreground); }
+.skills-pop .hint, .invite .hint { margin: 4px 0; color: var(--orca-muted-foreground); }
 .skills-head, .skills-foot { display: flex; align-items: center; gap: 8px; }
 .skills-head { justify-content: space-between; margin-bottom: 6px; } .skills-foot { margin-top: 8px; } .skills-foot .spacer { flex: 1; }
 .skills-md { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--orca-border); } .skills-md .btn { flex: none; }
+.invite { box-sizing: border-box; padding: 4px 8px 8px; }
+.invite .skills-md { margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: var(--ctl-font); }
+.invite .skills-head { align-items: flex-start; margin: 0; } .invite .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin: -4px -8px 0 0; font-size: 15px; } .invite .skills-foot { flex-wrap: wrap; }
 /* A slow press that failed (editor/pending.ts): why, beside the control, with 다시 시도. */
 .fail-note { color: var(--tone-critical, var(--del)); } .fail-note .link { margin-left: 2px; }
 .skills-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }

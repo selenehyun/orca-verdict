@@ -1845,6 +1845,138 @@ if (process.argv[5] === 'order') {
       if (await ev(`document.querySelector('[data-order-group="step:${id}"] > button').getAttribute('aria-expanded')`) !== 'true') await press(`[data-order-group="step:${id}"] > button`)
     }
     const size = (height, width = Number(process.env.W ?? 1400)) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    // The box above the file list, for a repository without a REVIEW.md (editor/skills.ts invite).
+    if (process.argv[7] === 'invite') {
+      const box = '.plist .invite'
+      const row = '.plist .review-order-disclosure'
+      const top = (sel = row) => ev(`Math.round(document.querySelector('${sel}').getBoundingClientRect().top)`)
+      const shown = () => ev(`!!document.querySelector('${box} b')`)
+      const text = () => ev(`(() => { const b = document.querySelector('${box}'); return b?.querySelector('b') ? [b.querySelector('b').textContent, [...b.querySelectorAll('.skills-foot button')].map((x) => x.textContent)] : null })()`)
+      const over = async (sel) => { await mouse('mouseMoved', ...await ev(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`), 1, 0); await sleep(200) }
+      const away = () => over('.big')
+      const load = async () => {
+        await cdp('Page.reload')
+        await settled("document.querySelectorAll('.diff .file').length === 8 && document.querySelector('.diff').style.opacity !== '0'")
+        await sleep(1500)
+        // At 320 px the list starts folded.
+        if (await ev("document.querySelector('[data-anchor=\"header.list\"]').getAttribute('aria-expanded')") === 'false') await press('[data-anchor="header.list"]')
+      }
+      const said = async (answer) => {
+        await ev(`(sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(answer))}), window.__pon['skills.draftChanged'].forEach((f) => f({})))`)
+        await sleep(300)
+      }
+      const rules = (answer) => ev(`sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify(answer))})`)
+      const none = ['REVIEW.md가 없어요', ['REVIEW.md 초안 만들기']]
+      const kept = { project: 'p', terminalId: 't-draft' }
+      await rules({ hash: 'x', text: 'x', rules: [] })
+      await load()
+      assert.equal(await text(), null, 'a repository with a REVIEW.md')
+      await rules({ hash: '', rules: [], draftable: true })
+      await away(); await load()
+      assert.deepEqual(await text(), none)
+      await shot('invite')
+      const fits = await ev(`(() => { const list = document.querySelector('.plist'), p = list.getBoundingClientRect(); return list.scrollWidth <= list.clientWidth && [...document.querySelectorAll('${box} button')].every((b) => { const r = b.getBoundingClientRect(); return r.left >= p.left && r.right <= p.right && r.height >= 24 && r.width >= 24 }) })()`)
+      assert.equal(fits, true, 'the list holds its buttons')
+      // At the top, it comes and goes only while the pointer is off the list.
+      await said({ away: true })
+      assert.equal(await shown(), false)
+      await over(row)
+      let was = await top()
+      await said({})
+      assert.deepEqual([await shown(), await top()], [false, was], 'waits for the pointer')
+      await away()
+      assert.deepEqual([await text(), await top() > was], [none, true])
+      await over(row)
+      was = await top()
+      await said({ draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } })
+      assert.deepEqual([await shown(), await ev("!!document.querySelector('.draft-ready')")], [false, true], 'the notice says it')
+      const bar = await ev("document.querySelector('.draft-ready').getBoundingClientRect().height")
+      assert.ok(Math.abs(await top() - was - bar) <= 1, 'its room stays under the pointer')
+      await away()
+      assert.ok(await top() < was)
+      await said({})
+      // Further down, the rows stay where they are: as it comes and goes, over a reload and in another tab of the list.
+      await size(420); await sleep(300)
+      await ev("document.querySelectorAll('.plist .review-order-disclosure[aria-expanded=false]').forEach((_, i) => document.querySelectorAll('.plist .review-order-disclosure')[i + 1].click())")
+      await sleep(300)
+      const last = '.plist .review-order-group:last-child'
+      await ev("document.querySelector('.plist').scrollTop = 230"); await sleep(500)
+      was = await top(last)
+      await said({ away: true })
+      assert.deepEqual([await shown(), await top(last)], [false, was], 'gone above the rows')
+      await said({})
+      assert.deepEqual([await shown(), await top(last)], [true, was], 'back above the rows')
+      await sleep(500); await load()
+      assert.deepEqual([await shown(), await top(last)], [true, was], 'over a reload')
+      for (const [i, answer] of [{ away: true }, {}].entries()) {
+        await press('[data-anchor="header.list"]'); await said(answer); await press('[data-anchor="header.list"]')
+        assert.deepEqual([await shown(), await top(last)], [!!i, was], 'changed while the list was folded')
+      }
+      await press('[data-anchor="tab.findings"]'); await said({ away: true }); await press('[data-anchor="tab.files"]')
+      assert.deepEqual([await shown(), await top(last)], [false, was], 'gone while another tab showed')
+      await said({}); await size(900); await ev("document.querySelector('.plist').scrollTop = 0"); await away()
+      // The review's keys work from it.
+      const current = () => ev("document.querySelector('.review-order-step[aria-current=step]').textContent")
+      const before = await current()
+      await ev(`document.querySelector('${box} .skills-foot button').focus()`)
+      await key('J', 'KeyJ', 8); await sleep(500)
+      assert.notEqual(await current(), before, '⇧J goes to the next file')
+      // Its button is the menu's: one request; why it failed, in both places.
+      await ev(`(() => {
+        window.__drafts = []
+        window.__handlers['skills.draftReviewMd'] = (input) => new Promise((ok, no) => window.__drafts.push({ input, ok, no }))
+      })()`)
+      await press(`${box} .skills-foot button`)
+      assert.deepEqual([await ev('window.__drafts.length'), await ev(`document.querySelector('${box} .skills-foot button').getAttribute('aria-busy')`)], [1, 'true'])
+      await ev(`window.__drafts[0].no(new Error('\u2063i18n:skills.draftNoProject'))`); await sleep(400)
+      assert.match(await ev(`document.querySelector('${box} [role=alert]').textContent`), /로컬 Orca 프로젝트가 없어/)
+      await shot('invite-failed')
+      await press('header .skills-btn')
+      assert.deepEqual(await ev("[...document.querySelectorAll('[id]')].map((x) => x.id).filter((id, i, all) => /-md/.test(id) && all.indexOf(id) !== i)"), [], 'no id twice')
+      assert.deepEqual(await ev("[...document.querySelectorAll('.skills-md')].map((x) => [document.getElementById(x.getAttribute('aria-labelledby')).closest('.skills-md') === x, !!x.querySelector('[role=alert]')])"), [[true, true], [true, true]])
+      await press('header .skills-btn')
+      await press(`${box} .fail-note button`)
+      await ev(`(sessionStorage.setItem('draft-answer', '${JSON.stringify({ draft: { ...kept, kind: 'writing' } })}'), window.__drafts[1].ok({ workspace: 'review-md' }))`); await sleep(500)
+      assert.deepEqual(await text(), ['에이전트가 초안을 쓰고 있어요', ['터미널 보기']])
+      assert.equal(await ev(`document.activeElement.closest('${box}') !== null`), true, 'the focus stays in the box')
+      await away(); await shot('invite-writing')
+      await said({ draft: { ...kept, kind: 'ready' } })
+      assert.deepEqual(await text(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
+      await shot('invite-ready')
+      // Put away: gone at once, though the pointer is on it, and the menu's row stays. The worker keeps it, per project (src/review-md.test.ts).
+      await said({})
+      await ev(`window.__handlers['skills.draft'] = async ({ away }) => { if (away) { if (window.__full) throw new Error('storage unavailable'); sessionStorage.setItem('draft-answer', '{"away":true}') } return JSON.parse(sessionStorage.getItem('draft-answer')) }`)
+      const x = `${box} .icon-btn`
+      assert.equal(await ev(`document.querySelector('${x}').getAttribute('aria-label')`), '이 저장소에서는 REVIEW.md 안내를 다시 보지 않기')
+      await ev('window.__full = true'); await press(x)
+      assert.equal(await shown(), true, 'not kept: it stays')
+      await ev('window.__full = false')
+      was = await top()
+      await press(x); await sleep(300)
+      assert.deepEqual([await ev(`document.querySelector('${box}')`), await top() < was], [null, true])
+      assert.equal(await ev(`document.activeElement === document.querySelector('${row}')`), true, 'the focus is on the first row')
+      await shot('invite-away')
+      await load()
+      assert.equal(await shown(), false, 'after a reload')
+      await press('header .skills-btn')
+      assert.equal(await ev("document.querySelector('.skills-pop .skills-md b').textContent"), none[0], 'the menu still has it')
+      await press('header .skills-btn')
+      await said({}) // the worker's answer for another repository
+      await away()
+      assert.deepEqual(await text(), none)
+      // The same by key.
+      await ev(`(window.__handlers['skills.draft'] = async ({ away }) => (away ? { away: true } : {}), document.querySelector('${x}').focus())`)
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(400)
+      assert.deepEqual([await shown(), await ev(`document.activeElement === document.querySelector('${row}')`)], [false, true], 'by key')
+      await said({})
+      assert.deepEqual(await text(), none)
+      // The change under review adds one itself.
+      await ev("(() => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, files: [...r.files, { ...r.files[0], path: 'REVIEW.md' }] })) })()")
+      await sleep(800)
+      assert.equal(await shown(), false)
+      console.log('PASS review-md invite')
+      process.exit(0)
+    }
     // To another tab and back (a fresh load with the saved view): what was being read is where it was on screen, also when a finding moved its file.
     if (process.argv[7] === 'return') {
       const [lock, order] = ['yarn.lock', domain].map((path) => `document.querySelector('.file[aria-label="${path}"]')`)
@@ -13859,7 +13991,7 @@ if (process.argv[5] === 'gh') {
   // The menu's last row, only where the repository is known to have no REVIEW.md (src/pr-local.ts reviewMdDrafts).
   if (scene === 'review-md-draft') {
     const assert = (await import('node:assert/strict')).default
-    const row = '.skills-md button.btn'
+    const row = '.skills-pop .skills-md button.btn'
     const openMenu = async (rules) => {
       await ev(`sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify(rules))})`)
       await cdp('Page.reload')
@@ -13902,12 +14034,12 @@ if (process.argv[5] === 'gh') {
     assert.equal(await inView(row), true, 'still in view while it works')
     await ev(`window.__drafts[0].no(new Error('\u2063i18n:skills.draftLeft{"workspace":"review-md","error":"\u2063i18n:handoff.notTyped"}'))`)
     await sleep(500)
-    assert.match(await ev("document.querySelector('.skills-md [role=alert]').textContent"), /review-md/)
-    assert.equal(await inView('.skills-md [role=alert] button'), true, 'the retry at 400 px')
+    assert.match(await ev("document.querySelector('.skills-pop .skills-md [role=alert]').textContent"), /review-md/)
+    assert.equal(await inView('.skills-pop .skills-md [role=alert] button'), true, 'the retry at 400 px')
     await height(900); await sleep(500)
     await shot('review-md-failed')
     const file = await ev('window.__text')
-    await press('.skills-md .fail-note button'); await sleep(200)
+    await press('.skills-pop .skills-md .fail-note button'); await sleep(200)
     assert.equal(await ev('window.__drafts.length'), 2)
     await ev("window.__drafts[1].ok({ workspace: 'review-md' })"); await sleep(500)
     assert.equal(await ev("!!document.querySelector('.skills-pop')"), false)
@@ -13920,7 +14052,7 @@ if (process.argv[5] === 'gh') {
       await ev(`(sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(answer))}), window.__pon['skills.draftChanged'].forEach((f) => f({})))`)
       await sleep(400)
     }
-    const menu = () => ev("(() => { const m = document.querySelector('.skills-md'); return m && [m.querySelector('b').textContent, [...m.querySelectorAll('.skills-foot button')].map((b) => b.textContent)] })()")
+    const menu = () => ev("(() => { const m = document.querySelector('.skills-pop .skills-md'); return m && [m.querySelector('b').textContent, [...m.querySelectorAll('.skills-foot button')].map((b) => b.textContent)] })()")
     const told = () => ev("[...document.querySelectorAll('.draft-ready')].map((x) => x.textContent)")
     const kept = { project: 'p', terminalId: 't-draft' }
     await ev(`(() => {
@@ -13932,7 +14064,7 @@ if (process.argv[5] === 'gh') {
     await press('header .skills-btn'); await sleep(300)
     assert.deepEqual(await menu(), ['에이전트가 초안을 쓰고 있어요', ['터미널 보기']])
     await shot('review-md-writing')
-    await press('.skills-md .skills-foot button')
+    await press('.skills-pop .skills-md .skills-foot button')
     assert.deepEqual(await ev('window.__focused'), ['t-draft'])
     await said({ draft: { ...kept, kind: 'writing', asks: 'Claude' } })
     assert.deepEqual(await menu(), ['Claude가 입력을 기다려요', ['터미널 보기']])
@@ -13951,7 +14083,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual([await ev('window.__draftSeen'), await told()], [[{ project: 'p', open: true }], []], 'told once')
     // Seen before, the menu is the way there: it closes, and the next press opens it.
     await press('header .skills-btn'); await sleep(300)
-    await press('.skills-md .skills-foot button'); await sleep(400)
+    await press('.skills-pop .skills-md .skills-foot button'); await sleep(400)
     assert.deepEqual([await ev('window.__draftSeen.length'), await ev("!!document.querySelector('.skills-pop')")], [2, false], 'the menu closes')
     await press('header .skills-btn'); await sleep(300)
     assert.deepEqual(await menu(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])

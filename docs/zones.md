@@ -58,10 +58,10 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** `editor/panel/panel.ts`, and the review order map (`mountReviewOrder` in `diff.ts`).
 - **Keys:** arrows, `Home` and `End` on the tabs and on the resize handle; `Enter` folds a group, or resets the handle; `Tab` from the page goes to the current card.
 - **Focus:** a tab chosen by key keeps it, as does a clicked checkbox. In the files tab `J` and `K` step through files.
-- **Kept:** the list stays attached, so its scroll stays. The tab the person picked stays (`tabPicked`). Group and folder folds stay while the tab is open; the width is saved.
+- **Kept:** the list stays attached, so its scroll stays, also when the REVIEW.md box above the files (`invite` in `skills.ts`) comes or goes. The tab the person picked stays (`tabPicked`). Group and folder folds stay while the tab is open; the width is saved.
 - **Said:** nothing by itself. Rows and file names carry `aria-current`, folds `aria-expanded`.
-- **State:** only its own, and 24 `PanelHost` callbacks. It imports nothing from `main.ts`.
-- **Scenes:** `order`, `list-toggle`, `gh viewed-fold`, `finding-answers`, `changed-behavior`.
+- **State:** only its own, and 25 `PanelHost` callbacks. It imports nothing from `main.ts`.
+- **Scenes:** `order`, `order review-md invite`, `list-toggle`, `gh viewed-fold`, `finding-answers`, `changed-behavior`.
 - **No scene:** the resize handle by key and by double-click, accept all and dismiss all of a level, folder folds.
 
 ## Conversation

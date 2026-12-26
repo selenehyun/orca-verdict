@@ -935,6 +935,7 @@ export const fr: Catalog = {
   'skills.noReviewMd': "Pas encore de REVIEW.md",
   'skills.noReviewMdWhy': "Il indique quoi lire d’abord et quoi parcourir. Un agent lit le dépôt et ses anciennes PR dans un nouveau worktree et rédige un brouillon.",
   'skills.draftReviewMd': "Rédiger REVIEW.md",
+  'skills.draftAway': "Ne plus suggérer de REVIEW.md dans ce dépôt",
   'skills.draftStarted': "Un agent rédige REVIEW.md dans le nouveau worktree {workspace}",
   'skills.draftLeft': "{error} Le worktree {workspace} créé pour le brouillon est toujours là.",
   'skills.draftStarting': "L’agent est peut-être encore en train de démarrer. Vérifiez son terminal ou réessayez dans une minute.",

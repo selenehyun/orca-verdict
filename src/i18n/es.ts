@@ -935,6 +935,7 @@ export const es: Catalog = {
   'skills.noReviewMd': "Aún no hay REVIEW.md",
   'skills.noReviewMdWhy': "Indica qué leer primero y qué basta con repasar. Un agente lee el repositorio y sus PR anteriores en un worktree nuevo y escribe un borrador.",
   'skills.draftReviewMd': "Redactar REVIEW.md",
+  'skills.draftAway': "No volver a sugerir un REVIEW.md en este repositorio",
   'skills.draftStarted': "Un agente está redactando REVIEW.md en el worktree nuevo {workspace}",
   'skills.draftLeft': "{error} El worktree {workspace}, creado para el borrador, sigue ahí.",
   'skills.draftStarting': "Puede que el agente aún se esté iniciando. Revisa su terminal o inténtalo de nuevo en un minuto.",

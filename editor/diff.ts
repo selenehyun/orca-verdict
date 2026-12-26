@@ -1589,7 +1589,7 @@ export function mountReviewOrder(host: {
   /** REVIEW.md as last read for this base branch, what its rules were asked for, and when they are in. */
   let guidance: { hash: string; text?: string; rules: ReviewRule[] } | undefined
   let guidanceOf = ''
-  /** The last read found no REVIEW.md, and one can be drafted. False while unknown and after a failed read. */
+  /** The last read of this base branch found no REVIEW.md, and one can be drafted. False while unknown and after a failed read. */
   let draftable = false
   let asked = ''
   let guidanceReady: Promise<void> = Promise.resolve()
@@ -1663,7 +1663,6 @@ export function mountReviewOrder(host: {
   }
   async function readGuidance(r: Review, ask: boolean, cost?: string) {
     const at = key
-    draftable = false
     const author = r.createdBy?.agent
     const { owner, repo, baseSha, baseRef } = r.github ?? {}
     const input: PluginRequestInput<'review.rules'> = {
@@ -1672,8 +1671,9 @@ export function mountReviewOrder(host: {
     }
     const read = await untilUp('review.rules', r.files.length, () => at === key, () => tab('review.rules', input, { timeoutMs: 28_000 }))
     // Unread, or read without an answer from the agent: the order stays, and the next open asks again.
-    if (!read || at !== key || !files) return
-    if (read.draftable) (draftable = true), host.draw()
+    if (at !== key) return
+    if (draftable !== !!read?.draftable) (draftable = !draftable), host.draw()
+    if (!read || !files) return
     const same = () => (order.review ?? '') === read.hash
     const early = fresh && !touched && (drawnAt === undefined || performance.now() - drawnAt < SETTLE_MS)
     // A jump under way, or the old place being put back, would end off its file when others land above it: late rules wait until the diff is at rest.
@@ -2002,9 +2002,8 @@ export function mountReviewOrder(host: {
         key = head
         ordering = ''
         touched = false
-        draftable = false
         const base = JSON.stringify([r.github?.owner, r.github?.repo, r.github?.baseRef, r.repo?.base])
-        if (guidanceOf !== base) guidance = undefined
+        if (guidanceOf !== base) (guidance = undefined), (draftable = false)
         guidanceOf = base
         orderReason = undefined
         orderStarted = performance.now()

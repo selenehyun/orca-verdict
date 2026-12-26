@@ -935,6 +935,7 @@ export const ja: Catalog = {
   'skills.noReviewMd': "REVIEW.md がありません",
   'skills.noReviewMdWhy': "先に読むコードと流し読みでよいコードを決めておけます。エージェントが新しいワークツリーでリポジトリと過去の PR を読み、下書きを作成します。",
   'skills.draftReviewMd': "REVIEW.md の下書きを作成",
+  'skills.draftAway': "このリポジトリでは REVIEW.md の案内を今後表示しない",
   'skills.draftStarted': "新しいワークツリー {workspace} でエージェントが REVIEW.md の下書きを作成しています",
   'skills.draftLeft': "{error} 下書き用に作成したワークツリー {workspace} は残っています。",
   'skills.draftStarting': "エージェントがまだ起動中の可能性があります。ターミナルを確認するか、1 分後にもう一度お試しください。",

@@ -947,6 +947,7 @@ export const en = {
   'skills.noReviewMd': "No REVIEW.md yet",
   'skills.noReviewMdWhy': "It says what to read first and what is safe to skim. An agent reads the repository and its past PRs in a new worktree and writes a draft.",
   'skills.draftReviewMd': "Draft REVIEW.md",
+  'skills.draftAway': "Don’t suggest a REVIEW.md in this repository again",
   'skills.draftStarted': "An agent is drafting REVIEW.md in the new worktree {workspace}",
   'skills.draftLeft': "{error} The worktree {workspace} made for the draft is still there.",
   'skills.draftStarting': "The agent may still be starting. Check its terminal, or try again in a minute.",
