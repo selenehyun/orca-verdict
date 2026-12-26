@@ -37,6 +37,7 @@ function page() {
   if (globalThis.parent === globalThis.self) {
     // A scene that keeps the page busy reads the time until enough of it is gone.
     performance.now = () => (++reads > 10_000 ? ++clock : clock)
+    if (document.timeline) Object.defineProperty(document.timeline, 'currentTime', { get: () => clock })
     Object.assign(globalThis, {
       setTimeout: (fn, ms, ...args) => typeof fn === 'function' ? add(() => fn(...args), least(ms, 1)) : start(fn, ms),
       // The 30 s heartbeat never comes: how many fall in a scene depends on the machine.
