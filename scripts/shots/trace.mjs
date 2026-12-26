@@ -11,7 +11,7 @@ const SCRIPTED = /\.(?:click|focus|blur|select|requestSubmit|scrollIntoView|scro
 // Runs in the page before its own scripts: `__trace` collects what is said and sent, and knows when the page is at rest.
 function page() {
   if (location.protocol === 'about:') return
-  const said = []
+  let said = []
   // Kept over a reload: the editor saves as its page goes.
   const send = (text) => sessionStorage.setItem('trace.sent', JSON.stringify([...JSON.parse(sessionStorage.getItem('trace.sent') ?? '[]'), text]))
   const taken = () => { const all = JSON.parse(sessionStorage.getItem('trace.sent') ?? '[]'); sessionStorage.removeItem('trace.sent'); return all }
@@ -25,6 +25,16 @@ function page() {
   const timers = new Map(), frames = new Map()
   let clock = 0, painted = 0, asked = 0, last = 0, stirred = real(), own = false, loads = 0, keys = 1e9, reads = 0
   const scrolled = new Set()
+  // Real frames since the page began a scroll or Chrome told of one: its first word comes some frames after the call.
+  let still = 3
+  if (globalThis.Element) {
+    const { get, set, ...top } = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+    Object.defineProperty(Element.prototype, 'scrollTop', { ...top, get, set(v) { still = 0; set.call(this, v) } })
+    for (const [of, name] of [[Element, 'scrollTo'], [Element, 'scrollBy'], [Element, 'scrollIntoView'], [HTMLElement, 'focus']]) {
+      const call = of.prototype[name]
+      of.prototype[name] = function (...a) { still = 0; return call.apply(this, a) }
+    }
+  }
   const hear = () => { for (const el of [...scrolled]) scrolled.delete(el), el.dispatchEvent(new Event('scroll', { bubbles: el === document })) }
   const add = (fn, ms, every) => {
     // Of about a second or more: the time a record takes does not count for it, so a message goes after the same step each time.
@@ -72,18 +82,20 @@ function page() {
    *  for: a load, a scroll that glides, Monaco's worker, and with `wait` that many real ms for what comes from outside the page. */
   async function pump(limit, { all = true, settle, wait = 0 } = {}) {
     const began = real()
-    for (let drew = false, fresh = false, shown = -Infinity, heard = -1; ;) {
+    for (let drew = false, fresh = false, busy = false, shown = -Infinity, heard = -1; ;) {
       const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
       const paints = frames.size ? Math.max(painted + FRAME, asked + 1) : Infinity, draws = paints < (next?.at ?? Infinity)
       const at = Math.max(clock, draws ? paints : next?.at ?? Infinity)
-      if (!fresh && (at >= shown + FRAME || at > limit())) {
+      if (busy || !fresh && (at >= shown + FRAME || at > limit())) {
         await frame()
         if (!drew) await frame() // a scroll that a timer started shows a frame later
         own = false
+        still++
         breathe()
         settle?.()
         shown = clock
-        fresh = !(real() - began < 5000 && (loads || document.readyState !== 'complete' || real() - stirred < 60))
+        busy = real() - began < 5000 && (loads || document.readyState !== 'complete' || real() - stirred < 60 || still < 3)
+        fresh = !busy
         // Of a scroll that hearing the last one made, in the next frame, as in Chrome: else two that answer each other would never end.
         if (fresh && scrolled.size && heard === clock) requestAnimationFrame(() => {})
         else if (fresh && scrolled.size) {
@@ -91,6 +103,7 @@ function page() {
           fresh = false
           hear()
           await task()
+          busy = still < 3
         }
         continue
       }
@@ -107,6 +120,7 @@ function page() {
       else { next.every ? next.at = clock + next.every : timers.delete(next.key); run(next.fn) }
       await task()
       reads = 0
+      busy = still < 3
     }
   }
   // One moves the clock at a time, and none while a record is taken.
@@ -114,14 +128,19 @@ function page() {
   const mine = async () => { const before = turn; let done; turn = new Promise((r) => (done = r)); await before; reads = 0; return done }
   const LIVE = '[role=status],[role=alert],[role=log],[aria-live]'
   const mute = (el) => !el || el.getAttribute('aria-live') === 'off' || !el.checkVisibility()
-  const say = (text) => { if (text?.trim()) said.push(text.trim().replace(/\s+/g, ' ')) }
+  // A text that another takes the place of within two frames is not heard: whether it comes at all is up to when Chrome finds what is under the pointer.
+  const say = (text, node) => {
+    if (!text?.trim()) return
+    said = said.filter((s) => clock - s.at >= 2 * FRAME || (s.node.isConnected && s.node !== node))
+    said.push({ text: text.trim().replace(/\s+/g, ' '), node, at: clock })
+  }
   new MutationObserver((list) => {
     touch()
     for (const { target, addedNodes, type } of list) {
       if (type === 'attributes') continue
       const region = (target.nodeType === 1 ? target : target.parentElement)?.closest(LIVE)
-      if (region) { if (!mute(region)) type === 'characterData' ? say(target.data) : addedNodes.forEach((node) => say(node.textContent)) }
-      else for (const node of addedNodes) if (node.nodeType === 1) for (const el of [node, ...node.querySelectorAll('[role=alert]')]) if (el.matches('[role=alert]') && !mute(el)) say(el.textContent)
+      if (region) { if (!mute(region)) type === 'characterData' ? say(target.data, target) : addedNodes.forEach((node) => say(node.textContent, node)) }
+      else for (const node of addedNodes) if (node.nodeType === 1) for (const el of [node, ...node.querySelectorAll('[role=alert]')]) if (el.matches('[role=alert]') && !mute(el)) say(el.textContent, el)
     }
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
   for (const type of ['focusin', 'focusout']) addEventListener(type, touch, true)
@@ -130,6 +149,7 @@ function page() {
     if (!e.isTrusted) return
     touch()
     stirred = real()
+    still = 0
     e.stopImmediatePropagation()
     scrolled.add(e.target)
   }, true)
@@ -199,7 +219,7 @@ function page() {
       const focus = !at || at === document.body ? 'nothing' : name(at) + (at.closest('.monaco-editor') ? ' in ' + (at.closest('.file')?.getAttribute('aria-label') ?? 'an editor') : '') + ('selectionStart' in at && at.selectionStart !== null ? ` caret ${at.selectionStart}-${at.selectionEnd}` : '')
       // Not in the accessibility tree Chrome gives.
       const current = [...document.querySelectorAll('[aria-current]:not([aria-current=false])')].filter((el) => el.checkVisibility()).map((el) => name(el) + ' = ' + el.getAttribute('aria-current'))
-      return { focus, current, drawn, restless, said: said.splice(0), sent: taken(), scroll: [...document.querySelectorAll('.diff, .plist')].map((el) => Math.round(el.scrollTop)).join(' ') }
+      return { focus, current, drawn, restless, said: said.splice(0).map((s) => s.text), sent: taken(), scroll: [...document.querySelectorAll('.diff, .plist')].map((el) => Math.round(el.scrollTop)).join(' ') }
     },
     go() { for (const [a, at] of held) { a.currentTime = at; a.play() } held = []; free?.() },
     /** The scene waits. */
