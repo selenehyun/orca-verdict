@@ -227,8 +227,8 @@ const file = extname(input) ? input : input + REVIEW_EXT
 const mode = process.argv[4] ?? 'unified'
 const profile = mkdtempSync(join(tmpdir(), 'rt-'))
 const chrome = spawn('sh', [join(here, 'chrome.sh'), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`,
-  // Chrome draws a round corner by how much of its tile it draws again: for a record, always the whole tile.
-  ...(process.env.TRACE ? ['--disable-partial-raster'] : []), 'about:blank'], { stdio: 'ignore' })
+  // For a record, a round corner must always look the same: draw the whole tile again, and not on the GPU, which now and then draws one otherwise.
+  ...(process.env.TRACE ? ['--disable-partial-raster', '--disable-gpu-rasterization'] : []), 'about:blank'], { stdio: 'ignore' })
 chrome.on('error', (e) => (console.error(`Chrome did not start (${e.message}); set CHROME to its binary`), process.exit(1)))
 chrome.on('exit', (code) => {
   if (!ws) (console.error(`Chrome did not start (exit ${code}); set CHROME to its binary`), process.exit(1))
