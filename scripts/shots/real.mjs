@@ -6673,7 +6673,7 @@ if (process.argv[5] === 'gh') {
       await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60 || !e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) e.scrollIntoView({ block: 'center' }); return } })()`)
       await sleep(400)
       p = await rectOf(sel, text)
-      if (p && !await ev(`!!document.elementFromPoint(${p})?.closest(${JSON.stringify(sel)})`)) p = undefined
+      if (p && !await ev(`[...document.querySelectorAll(${JSON.stringify(sel)})].some((e) => e.textContent.trim().startsWith(${JSON.stringify(text ?? '')}) && e.contains(document.elementFromPoint(${p})))`)) p = undefined
     }
     if (!p) { await shot('not-found'); throw new Error('not there, or covered: ' + sel + ' ' + (text ?? '')) }
     if (held) {
@@ -6697,13 +6697,14 @@ if (process.argv[5] === 'gh') {
       window.__hits = []
       for (const [id, z] of [['under', 1e6], ['over', 1e6 + 1]]) {
         const b = document.createElement('button')
-        b.id = id
+        b.id = b.textContent = id
         b.style.cssText = 'position:fixed;left:200px;top:200px;width:80px;height:40px;z-index:' + z
         b.onclick = () => window.__hits.push(id)
         document.body.append(b)
       }
     })()`)
     await assert.rejects(press('#under'), /covered/)
+    await assert.rejects(press('button', 'under'), /covered/) // what covers it matches the selector too, not the text
     assert.deepEqual(await ev('window.__hits'), [])
     await ev(`document.querySelector('#over').remove()`)
     await press('#under')
@@ -12989,6 +12990,7 @@ if (process.argv[5] === 'gh') {
     })()`)
     await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
     await press('[data-anchor="row.negative-total"]')
+    await press('.top .icon-btn[aria-expanded="true"]') // and folded again: the widths below are for the diff alone
     const layout = await ev(`({
       width: document.querySelector('.diff').offsetWidth,
       editor: !!document.querySelector('.monaco-diff-editor'),
