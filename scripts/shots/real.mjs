@@ -7592,8 +7592,8 @@ if (process.argv[5] === 'gh') {
           for (const x of got.boxes.slice(i + 1).filter(over)) bad.push(`"${text}" and "${x[0]}" cover each other`)
           if (gap(room) > 1) bad.push(`"${text}" is ${gap(room)}px too low`)
         }
+        for (const [text, top] of got.new.slice(1)) if (gap(top) > 1) bad.push(`${gap(top)}px of extra space above "${text.slice(0, 30)}"`)
         // The last line is on both sides.
-        if (gap(got.new.at(-1)[1]) > 1) bad.push(`${gap(got.new.at(-1)[1])}px of extra space above the last line`)
         if (got.old.at(-1)[1] !== got.new.at(-1)[1]) bad.push(`the last lines are ${got.old.at(-1)[1] - got.new.at(-1)[1]}px apart`)
         if (bad.length) failed[`${name}, ${when}`] = bad
       }

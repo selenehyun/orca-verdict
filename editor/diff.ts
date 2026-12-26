@@ -40,11 +40,11 @@ export const now = () => new Date().toISOString()
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
 // ---- the diff: one Monaco diff editor per file, stacked ----
+/** `pad`: the part of its height that is room above the card (layTwins). */
+type CardZone = monaco.editor.IViewZone & { pad: number; slot?: HTMLElement }
 // Each file's `track` is as tall as its content, so the page scrolls as before; the editor inside is
 // at most one screen tall and sticks to the top while its track passes, scrolled in step with the page
 // (syncScroll). Monaco then draws only the lines on screen instead of every line of every file.
-/** `pad`: the part of its height that is room above the card (layTwins). */
-type CardZone = monaco.editor.IViewZone & { pad: number; slot?: HTMLElement }
 export type Section = {
   section: HTMLElement
   head: HTMLElement
@@ -65,8 +65,10 @@ export type Section = {
    *  lines the two sides up itself, counting these zones and wrapped lines; padding of our own on top made it
    *  pad back, and the space grew with every layout (a file thousands of pixels tall, mostly blank). */
   twins: string[]
-  /** Each card's twin on the other side, with the card's own line and side (layTwins). */
-  mates: { card: CardZone; cardId: string; line: number; side: 'old' | 'new'; zone: monaco.editor.IViewZone; id: string }[]
+  /** Each card's twin on the other side, with the card's own line and side (layTwins). `above`: beside the card in the new side's column under the same line, a zone of its own on the original side. */
+  mates: { card: CardZone; cardId: string; line: number; side: 'old' | 'new'; zone: monaco.editor.IViewZone; id: string; above?: { zone: monaco.editor.IViewZone; id: string } }[]
+  /** The cards in the new side's own column, by the line they are under. */
+  inline: Map<number, CardZone>
   deco?: { original: monaco.editor.IEditorDecorationsCollection; modified: monaco.editor.IEditorDecorationsCollection }
   behaviorWidgets?: { widgets: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IContentWidget }[]; key: string }
   marks?: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IGlyphMarginWidget }[]
@@ -160,7 +162,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   files.forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
-      s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header'), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], twins: [], mates: [], split: false }
+      s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header'), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], twins: [], mates: [], inline: new Map(), split: false }
       s.track.append(s.host)
       s.section.append(s.head, s.top, s.track, s.loose)
       sections.set(file.path, s)
@@ -1138,11 +1140,15 @@ function placeZones(s: Section, path: string, r: Review) {
   const orig = s.editor!.getOriginalEditor()
   // Split: a card has an empty twin on the other side. At one line the right cards come first, on both sides (their ordinals).
   s.mates = []
-  const twin = (acc: monaco.editor.IViewZoneChangeAccessor, ids: string[], side: 'old' | 'new', line: number, card: Added) => {
-    const zone: monaco.editor.IViewZone = { domNode: h('div', { class: 'zone' }), afterLineNumber: 1, heightInPx: 0, ordinal: card.zone.ordinal, showInHiddenAreas: true }
+  const empty = (acc: monaco.editor.IViewZoneChangeAccessor, ids: string[], ordinal: number, afterLineNumber = 1) => {
+    const zone: monaco.editor.IViewZone = { domNode: h('div', { class: 'zone' }), afterLineNumber, heightInPx: 0, ordinal, showInHiddenAreas: true }
     const id = acc.addZone(zone)
     ids.push(id)
-    s.mates.push({ card: card.zone, cardId: card.id, line, side, zone, id })
+    return { zone, id }
+  }
+  const twin = (acc: monaco.editor.IViewZoneChangeAccessor, ids: string[], side: 'old' | 'new', line: number, card: Added) => {
+    const above = side === 'new' && s.inline.has(line) ? empty(acc, ids, 0) : undefined
+    s.mates.push({ card: card.zone, cardId: card.id, line, side, ...empty(acc, ids, card.zone.ordinal!), above })
   }
   const rightCards: [number, Added][] = []
   const leftCards: [number, Added][] = []
@@ -1153,7 +1159,7 @@ function placeZones(s: Section, path: string, r: Review) {
     for (const [oldLine, els] of underOld) {
       const key = `${path}:${s.split}:old${oldLine}:${els.map((e) => e.className).join()}`
       const card = addZone(orig, acc, oldLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => (zoneHeights.set(key, px), layTwins(s)), { layer: s.layer, ordinal: 2,
-        preceding: () => s.mates.reduce((height, m) => height + (m.side === 'new' && m.zone.afterLineNumber === oldLine ? m.zone.heightInPx! : 0), 0) })
+        preceding: () => s.mates.flatMap((m) => [...(m.side === 'new' ? [m.zone] : []), ...(m.above ? [m.above.zone] : [])]).reduce((height, zone) => height + (zone.afterLineNumber === oldLine ? zone.heightInPx! : 0), 0) })
       added.push(card)
       s.twins.push(card.id)
       leftCards.push([oldLine, card])
@@ -1165,14 +1171,14 @@ function placeZones(s: Section, path: string, r: Review) {
     s.zones = []
     const added: Added[] = []
     const bringCardFirst = (els: HTMLElement[]) => els.sort((a, b) => Number(b.id === cardId) - Number(a.id === cardId))
-    const inlineZones = new Map<number, monaco.editor.IViewZone>()
+    s.inline = new Map()
     for (const [afterLine, els] of inline) {
       bringCardFirst(els)
       const key = `${path}:inline:${afterLine}:${els.map((e) => e.className).join()}`
       const margin = ranged && els[0]?.id === cardId ? link(11) : undefined
-      const card = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => zoneHeights.set(key, px), { margin, ordinal: 0 })
+      const card = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => (zoneHeights.set(key, px), layTwins(s)), { margin, ordinal: 0 })
       added.push(card)
-      inlineZones.set(afterLine, card.zone)
+      s.inline.set(afterLine, card.zone)
       s.zones.push(card.id)
     }
     const placed = new Map<number, HTMLElement[]>()
@@ -1188,7 +1194,7 @@ function placeZones(s: Section, path: string, r: Review) {
       // Unified: the evidence lines' left edge runs on down the margin into the open card's rail.
       const margin = !s.split && els[0]?.id === cardId ? link(ranged ? 11 : 30) : undefined
       const card = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => (zoneHeights.set(key, px), layTwins(s)),
-        { layer: s.split ? s.layer : undefined, margin, ordinal: 1, preceding: () => inlineZones.get(afterLine)?.heightInPx ?? 0 })
+        { layer: s.split ? s.layer : undefined, margin, ordinal: 1, preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
       added.push(card)
       s.zones.push(card.id)
       if (s.split) rightCards.push([afterLine, card])
@@ -1196,7 +1202,10 @@ function placeZones(s: Section, path: string, r: Review) {
     measureZones(acc, added)
     for (const [oldLine, card] of leftCards) twin(acc, s.zones, 'old', oldLine, card)
   })
-  if (rightCards.length) orig.changeViewZones((acc) => { for (const [line, card] of rightCards) twin(acc, s.twins, 'new', line, card) })
+  if (rightCards.length || (leftCards.length && s.inline.size)) orig.changeViewZones((acc) => {
+    if (s.inline.size) for (const m of s.mates) m.above = empty(acc, s.twins, 0, 0)
+    for (const [line, card] of rightCards) twin(acc, s.twins, 'new', line, card)
+  })
   layTwins(s)
   if (cardId && (cardScroll || waitingAtEnd)) requestAnimationFrame(() => {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
@@ -1209,23 +1218,32 @@ function placeZones(s: Section, path: string, r: Review) {
   })
 }
 
-/** Lays each card's twin and the room above the card, as the two sides' lines are now (splitTwins). */
+/** Lays each card's twin and the room above the card, as the two sides' lines and the cards in the new side's column are now (splitTwins). */
 function layTwins(s: Section) {
   const editors = { old: s.editor!.getOriginalEditor(), new: s.editor!.getModifiedEditor() }
   const { original } = s.models!
   // After a refresh this is the old text's diff until the new one comes and calls this again: its lines may be past the end.
   const changes = s.editor!.getLineChanges() ?? hunkChanges(s.sides)
   const laid = splitTwins(changes, s.mates.map(({ side, line, card }) => ({ side, line, px: card.heightInPx! - card.pad })),
-    (side, n) => n <= editors[side].getModel()!.getLineCount() ? editors[side].getBottomForLineNumber(n) - editors[side].getTopForLineNumber(n) : 0,
+    (side, n) => n > editors[side].getModel()!.getLineCount() ? 0
+      : editors[side].getBottomForLineNumber(n) - editors[side].getTopForLineNumber(n) + (side === 'new' && s.inline.get(n)?.heightInPx || 0),
     (n) => n <= original.getLineCount() ? original.getLineMaxColumn(n) : Infinity)
   const moved: Record<'old' | 'new', string[]> = { old: [], new: [] }
-  for (const [i, { card, cardId, side, zone, id }] of s.mates.entries()) {
-    const { line = zone.afterLineNumber, px, pad } = laid[i]!
-    if (zone.heightInPx !== px || zone.afterLineNumber !== line) {
+  for (const [i, { card, cardId, line: at, side, zone, id, above }] of s.mates.entries()) {
+    const { line = zone.afterLineNumber, px, pad: room } = laid[i]!
+    const lay = (zone: monaco.editor.IViewZone, id: string, px: number, line: number, on: 'old' | 'new') => {
+      if (zone.heightInPx === px && zone.afterLineNumber === line) return
       zone.heightInPx = px
       zone.afterLineNumber = line
-      moved[side === 'old' ? 'new' : 'old'].push(id)
+      moved[on].push(id)
     }
+    // Two zones beside two: Monaco pairs those under a shared line one by one.
+    // For a card on the old side that is the room above it, not its twin. Unused it stays off the line, or it would be paired too.
+    const own = side === 'old' && s.inline.has(line) ? room : 0
+    const first = side === 'new' && above && px ? px - card.heightInPx! + card.pad : 0
+    if (above) lay(above.zone, above.id, own || first, side === 'new' ? line : own ? at : 0, 'old')
+    lay(zone, id, px - first, line, side === 'old' ? 'new' : 'old')
+    const pad = room - own
     if (card.pad !== pad) {
       card.heightInPx! += pad - card.pad
       card.pad = pad

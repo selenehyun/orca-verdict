@@ -245,7 +245,15 @@ export const boxCases = mode === 'covers' ? [
   { name: 'new-wraps', lines: [' a', '-o1', '-o2', `+${long}`, '+n2', ' c'], thread: ['LEFT', 2] },
   { name: 'one-old-wraps', lines: [' a', `-${long}`, '+n1', '+n2', '+n3', ' c'], comment: ['RIGHT', 3] },
   { name: 'both-boxes', lines: [' a', '-o1', `-${long}`, '-o3', '+n1', '+n2', '+n3', ' c'], ask: ['RIGHT', 4], thread: ['LEFT', 3] },
-  { name: 'shared-line', lines: [' a', ' b', ' c'], ask: ['RIGHT', 2] }
+  { name: 'shared-line', lines: [' a', ' b', ' c'], ask: ['RIGHT', 2] },
+  // The finding is in the new side's own column.
+  { name: 'finding-beside', lines: [' a', '-o1', '-o2', '+n1', '+n2', ' c'], finding: 2, thread: ['LEFT', 2] },
+  { name: 'finding-above', lines: [' a', '-o1', '-o2', '-o3', '+n1', '+n2', '+n3', ' c'], finding: 2, thread: ['LEFT', 3] },
+  { name: 'finding-below', lines: [' a', '-o1', '-o2', '-o3', '+n1', '+n2', '+n3', ' c'], finding: 3, thread: ['LEFT', 2] },
+  { name: 'finding-shared', lines: [' a', ' b', ' c', ' d'], finding: 2, to: 3, ask: ['RIGHT', 3] },
+  // Only indented: Monaco takes these for shared lines, the hunk has them as deleted and added.
+  { name: 'indented-range', lines: [' a', '-x one', '-y two', '+  x one', '+  y two', ' c'], finding: 2, to: 3, thread: ['LEFT', 3] },
+  { name: 'indented-line', lines: [' a', '-x one', '-y two', '+  x one', '+  y two', ' c'], finding: 2, thread: ['LEFT', 2] }
 ] : mode !== 'boxes' ? [] : [
   // First, so that there is page to scroll below it.
   { name: 'below-removed', lines: [' a', ...some(30, '-o'), ' a line that both sides have', '+n1', '+n2', ' c', ' d'], rows: 37, ask: ['RIGHT', 4] },
@@ -276,7 +284,7 @@ if (boxCases.length) {
   files.length = findings.length = recording.threads.length = 0
   recording.view = { resolved: [], apart: false, picker: false, drafts: [], questions: [] }
   recording.plan = { pr: github.url, viewer: 'reviewer', projects: [{ id: 'widgets', name: 'Widgets' }], branch: 'topic/widgets', push: 'fixture/widgets' }
-  for (const { name, lines, ask, thread: at, comment, finding, note } of boxCases) {
+  for (const { name, lines, ask, thread: at, comment, finding, to, note } of boxCases) {
     const file = `${name}.yaml`
     let oldNo = 0, newNo = 0
     files.push({ path: file, hunks: [{
@@ -292,7 +300,7 @@ if (boxCases.length) {
     if (at) recording.threads.push({ ...thread, id: `thread-${name}`, path: file, isResolved: false, diffSide: at[0], startDiffSide: at[0],
       startLine: at[1], line: at[1], originalStartLine: at[1], originalLine: at[1], comments: [{ ...thread.comments[0], id: `comment-${name}` }] })
     if (comment) recording.view.composer = `new:${file}:${comment[0]}-${comment[1]}`
-    if (finding) findings.push({ id: 'box-finding', file, line: finding, severity: 'minor', title: 'Check this line', message: 'Review it.', thread: [] })
+    if (finding) findings.push({ id: `box-finding-${name}`, file, line: finding, ...(to ? { endLine: to } : {}), severity: 'minor', title: 'Check this line', message: 'Review it.', thread: [] })
     if (note) review.notes.push({ id: `box-note-${name}`, file, line: note, text: 'A note on this line.', at: '2026-01-01T00:00:00Z' })
   }
   recording.viewed = Object.fromEntries(files.map((f) => [f.path, 'UNVIEWED']))
