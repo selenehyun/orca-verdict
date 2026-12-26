@@ -4,7 +4,7 @@ import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type H
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, progress, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed, isStructured, looseHunks } from '../src/decisions'
 import { unread } from '../src/gh-model'
-import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
+import { agentQuestionError, listTitle, nextUnseen, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { type Action, actionOf, ariaKey, coded, codeOf, type Key, keyOf, locale, t, text as textOf } from '../src/i18n'
 import { heightScope } from '../src/storage'
@@ -1032,15 +1032,8 @@ function renderDismiss() {
   return h('div', { class: 'compose' }, input)
 }
 
-function nextUncheckedFile(r: Review, unchecked: string[], after?: string) {
-  if (unchecked.length <= 1) return unchecked[0]
-  const remaining = new Set(unchecked)
-  const ordered = filesShown(r)
-  const at = ordered.findIndex((f) => f.path === after)
-  // Rules that come late put files above the one being read: those are next, not last.
-  const first = filesToReadFirst().find((path) => remaining.has(path))
-  return first ?? (ordered.slice(at + 1).find((f) => remaining.has(f.path)) ?? ordered.find((f) => remaining.has(f.path)))?.path
-}
+const nextUncheckedFile = (r: Review, unchecked: string[], after?: string) =>
+  unchecked.length ? nextUnseen(filesShown(r).map((f) => f.path), filesToReadFirst(), unchecked, after) : undefined
 
 export function renderBar() {
   const keys = (...a: Action[]) => a.map(keyOf).filter(Boolean).join('/')

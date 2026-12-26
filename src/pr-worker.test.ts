@@ -156,7 +156,7 @@ test('usages in a PR without a clone say so when its files are more than a searc
   })
 })
 
-test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request without a clone, none with one', async () => {
+test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request, also with a clone', async () => {
   const github = { owner: 'o', repo: 'app', baseSha: 'b'.repeat(40), baseRef: 'release/1#x' }
   const found = (text: string) => `return api({ type: 'file', encoding: 'base64', size: ${text.length}, content: Buffer.from('${text}').toString('base64') })`
   const rules = (worker: Awaited<ReturnType<typeof mountWorker>>, about = github) => worker.request('review.rules', { github: about, ask: false })
@@ -201,10 +201,9 @@ test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request wi
       const worker = await mountWorker(main, { host })
       try {
         await worker.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: await tagsOf(join(root, '.orca', 'reviews', `t${REVIEW_EXT}`)) })
-        assert.deepEqual(hash(await rules(worker, { ...github, baseSha, baseRef: 'release' })), ['From the clone.', 64])
-        assert.deepEqual(hash(await rules(worker, { ...github, repo: 'other', baseSha, baseRef: 'release' })), ['From GitHub.', 64], 'a clone of another repository has nothing to say')
-        assert.deepEqual(hash(await rules(worker, { ...github, baseRef: 'release' })), ['From GitHub.', 64], 'a clone without the PR’s base commit is behind')
-        await withGh("return [1, '', 'offline']", async () => assert.equal(await rules(worker, { ...github, baseRef: 'release' }), null, 'and its old file does not stand in for it'))
+        const about = { ...github, baseSha, baseRef: 'release' }
+        assert.deepEqual(hash(await rules(worker, about)), ['From GitHub.', 64], 'a clone with the PR’s base commit can still be behind')
+        await withGh("return [1, '', 'offline']", async () => assert.equal(await rules(worker, about), null, 'its older file does not stand in for the one not read'))
       } finally {
         await worker.deactivate()
       }
