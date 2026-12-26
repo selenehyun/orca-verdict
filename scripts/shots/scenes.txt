@@ -62,6 +62,7 @@
 16 node scripts/shots/real.mjs off sample unified finding-answers
 28 node scripts/shots/real.mjs off sample unified answer-place
 28 THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off sample unified answer-place
+7 node scripts/shots/real.mjs off sample split answer-place far
 12 node scripts/shots/real.mjs off sample unified self-review-github
 6 node scripts/shots/real.mjs off sample unified walk-question-local
 8 node scripts/shots/real.mjs off sample unified agent-picker

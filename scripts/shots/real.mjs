@@ -6103,6 +6103,8 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
 // The answer to a question on a finding is open in one place on screen: in its card, or in the cursor's bubble while the card is out of sight.
 if (process.argv[5] === 'answer-place') {
   const assert = (await import('node:assert/strict')).default
+  const far = process.argv[6] === 'far'
+  const finding = far ? 'magic-retries' : 'post-not-idempotent'
   const reduced = !!process.env.SELECTION_REDUCED
   const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}answer-place-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const until = async (expr, what) => {
@@ -6114,7 +6116,7 @@ if (process.argv[5] === 'answer-place') {
   }
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   await ev(`(() => {
-    window.__edit = (change) => { const r = JSON.parse(window.__text); change(r.findings.find(f => f.id === 'post-not-idempotent')); window.__replace(JSON.stringify(r)) }
+    window.__edit = (change) => { const r = JSON.parse(window.__text); change(r.findings.find(f => f.id === '${finding}')); window.__replace(JSON.stringify(r)) }
     window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
     window.__handlers['agent.ask'] = async ({ request }) => { window.__edit(f => { f.explain ??= { steps: [], requests: [] }; f.explain.requests.push(request) }); return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' } }
     window.__said = []
@@ -6124,7 +6126,9 @@ if (process.argv[5] === 'answer-place') {
     ;(function frame() { if (window.__bubble() && !document.querySelector('.ac-question').closest('.ac').getAnimations().length) window.__bubbles++; requestAnimationFrame(frame) })()
   })()`.replace('window.__said = []', `window.__said = []
     window.__bubble = () => document.querySelector('.ac-question:not([hidden]):not(.waiting)')?.checkVisibility({ visibilityProperty: true }) ? document.querySelector('.ac-question').dataset.question : ''`))
-  const row = await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').getBoundingClientRect().toJSON()`)
+  // On the file's last line, the same row on both sides: split, its card then rides above both columns.
+  if (far) await ev(`window.__edit(f => { f.line = 28 })`), await sleep(500)
+  const row = await ev(`document.querySelector('[data-anchor="row.${finding}"]').getBoundingClientRect().toJSON()`)
   await click(row.left + 30, row.top + row.height / 2)
   await ev(`document.querySelector('[data-anchor="header.agent"]').click()`)
   await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`, 'the agent is attached')
@@ -6161,6 +6165,28 @@ if (process.argv[5] === 'answer-place') {
     await ev(`document.querySelector('.diff').scrollTop = 0`)
     await sleep(200)
     assert.ok(await ev(`!${line(id)}?.getClientRects().length || ${line(id)}.getBoundingClientRect().top > document.querySelector('.diff').getBoundingClientRect().bottom`), 'the card is out of sight')
+  }
+
+  // Its card is too far down for Monaco to draw it: closing the bubble goes to the answer in the card, not to the top of the diff.
+  if (far) {
+    const asked = await ask('왜 같은 키를 써야 하나요?')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 560, deviceScaleFactor: 1, mobile: false })
+    await sleep(300)
+    await ev(`document.querySelector('.diff').scrollTop = 300`)
+    await sleep(300)
+    assert.ok(await ev(`!${line(asked)}.closest('.view-zones') && ${line(asked)}.getBoundingClientRect().top < -10000`), 'the card is on the layer, and not drawn')
+    await reply(asked)
+    await until(`window.__bubble() === '${asked}'`, 'the bubble opens for an answer out of sight')
+    await sleep(600)
+    await ev(`document.querySelector('.ac-question-close').click()`)
+    await until(`!window.__bubble() && ${landed(asked)}`, 'the bubble closes into the card')
+    await sleep(300)
+    const at = await ev(`(() => { const r = ${line(asked)}.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return { scroll: document.querySelector('.diff').scrollTop, top: r.top - d.top, bottom: d.bottom - r.bottom } })()`)
+    console.log('FAR', JSON.stringify(at))
+    await shot('far')
+    assert.ok(at.scroll > 300 && at.top >= 0 && at.bottom >= 0, 'the answer in the card is on screen')
+    console.log('PASS answer-place far')
+    process.exit(0)
   }
 
   // 1. In sight: the card alone shows it.

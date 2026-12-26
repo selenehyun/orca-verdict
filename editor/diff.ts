@@ -1294,7 +1294,9 @@ export function addZone(
 export function showInZone(el: Element) {
   const s = el.closest('.zone-inner') && [...sections.values()].find((x) => x.host.contains(el))
   if (!s) return false
-  for (let x: Element | null = el; x; x = x.parentElement) zoneIsDrawn(x)
+  const card = el.closest<HTMLElement>('.zone-inner > *')!
+  // Split, Monaco keeps a card it does not draw a million px up.
+  if (!zoneIsDrawn(card) && scrollToZone(s, card, () => card.offsetHeight) === undefined) return true
   const box = el.getBoundingClientRect()
   const { top, height } = roomIn(s, true)
   const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
