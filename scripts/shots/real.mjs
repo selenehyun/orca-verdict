@@ -2061,7 +2061,7 @@ if (process.argv[5] === 'order') {
     await open(4)
     const skim = await reasons(4)
     assert.deepEqual((await reasons(-1)).map(([reason]) => reason), ['REVIEW.md: 업무 규칙이 여기에 있음'])
-    assert.deepEqual(skim.map(([reason]) => reason), ['REVIEW.md: 테스트와 validation이 자동으로 적용됨', '생성 파일, 잠금 파일, 이미지, 이름 변경과 import 변경을 훑어보세요.'])
+    assert.deepEqual(skim.map(([reason]) => reason), ['REVIEW.md: 테스트와 validation이 자동으로 적용됨', '생성 파일, 잠금 파일, mock, 스토리, 이미지, 이름 변경과 import 변경을 훑어보세요.'])
     assert.ok(!skim[0][1].includes('yarn.lock') && skim[1][1].includes('yarn.lock'), 'No reason stands over a file it is not about: ' + JSON.stringify(skim))
     assert.equal(await ev("document.querySelector('.review-order-step:last-child').title"), '훑어봐도 되는 것')
     await shot('steps')
@@ -2149,6 +2149,19 @@ if (process.argv[5] === 'order') {
     }
     const near = (got, want, what) => assert.ok(Math.abs(got - want) <= 2, `${what}: ${got}, not ${want}`)
     const list = 'apps/shop-admin/src/views/OrderDetail.tsx'
+    const readSecond = async () => {
+      await open(1)
+      const row = `.frow[data-anchor="file.${service}"] .fname`
+      await ev(`document.querySelector('${row}').scrollIntoView({ block: 'center' })`)
+      await press(row)
+    }
+    // Next unchecked file goes to a file to read first that came in above the one being read, then on from there.
+    await late(900, domain, readSecond)
+    for (const step of [/먼저 볼 것.*order\.ts/, /사용하는 코드.*OrderList\.tsx/]) {
+      await press('[data-anchor="bar.nextUnchecked"]')
+      await sleep(900)
+      assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), step, 'next unchecked file')
+    }
     for (const height of [900, 360]) {
       // Nothing touched: the first file stays where it is, and the next-file key goes to what came in above it.
       let was = await late(height, service)
@@ -2161,12 +2174,7 @@ if (process.argv[5] === 'order') {
       await sleep(300)
       assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), /핵심 로직.*order\.ts/, `the file after it at ${height}`)
       // The second file clicked, the end of the unseen first one still above it.
-      was = await late(height, domain, async () => {
-        await open(1)
-        const row = `.frow[data-anchor="file.${service}"] .fname`
-        await ev(`document.querySelector('${row}').scrollIntoView({ block: 'center' })`)
-        await press(row)
-      })
+      was = await late(height, domain, readSecond)
       near(was.after[1], was.before[1], `clicked at ${height}`)
       assert.deepEqual([await steps(), (await diffOrder()).slice(0, 2)], [all, [domain, service]], `clicked at ${height}`)
       assert.equal(await ev(`${group}.getAttribute('aria-expanded')`), 'true', 'Look first is open while unseen')
