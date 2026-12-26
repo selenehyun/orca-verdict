@@ -6100,6 +6100,52 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   console.log('ok walkthrough agent question waits and answers in place')
   process.exit(0)
 }
+// The + on a line with a tall finding card under it: its box opens under the card, and the page scrolls just enough to show the whole box.
+if (process.argv[5] === 'plus-under-card') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(expr)
+  }
+  const rect = (sel) => ev(`document.querySelector('${sel}').getBoundingClientRect().toJSON()`)
+  await until(`!!document.querySelector('[data-anchor="row.post-not-idempotent"]') && !!document.querySelector('.card')?.offsetHeight`)
+  await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').click()`)
+  await sleep(1200)
+  const view = await rect('.diff')
+  const end = Math.min(view.bottom, 900)
+  // The card's end at the screen's end, then so high that the box has room: that press scrolls nothing.
+  for (const [room, moves] of [[10, true], [330, false]]) {
+    for (let i = 0; i < 3; i++) {
+      await ev(`document.querySelector('.diff').scrollBy(0, ${(await rect('.card')).bottom - end + room})`)
+      await sleep(300)
+    }
+    const line = await ev(`(() => {
+      const top = document.querySelector('.card').getBoundingClientRect().top
+      return [...document.querySelectorAll('.editor.modified .view-line')].map((e) => e.getBoundingClientRect()).filter((r) => r.height && r.bottom <= top + 2).sort((a, b) => b.bottom - a.bottom)[0].toJSON()
+    })()`)
+    await mouse('mouseMoved', line.x + 40, line.y + line.height / 2, 1, 0)
+    await until(`!!document.querySelector('.editor.modified .gh-plus')`)
+    const plus = await rect('.editor.modified .gh-plus')
+    const before = await ev(`document.querySelector('.diff').scrollTop`)
+    await click(plus.left + plus.width / 2, plus.top + plus.height / 2)
+    await until(`document.activeElement?.matches('.gh-compose textarea')`)
+    await sleep(700)
+    const box = await rect('.gh-compose'), card = await rect('.card')
+    const moved = await ev(`document.querySelector('.diff').scrollTop`) - before
+    console.log(JSON.stringify({ room, moved, box: [box.top, box.bottom], card: [card.top, card.bottom], end }))
+    writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}plus-under-card-${mode}-${room}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    assert.ok(box.top >= card.bottom - 1, 'the box is under the card')
+    if (moves) assert.ok(moved > 0 && Math.abs(box.bottom - end) < 2, 'the whole box is on screen, and no more was scrolled')
+    else assert.equal(moved, 0, 'a box with room moves nothing')
+    await key('Escape', 'Escape')
+    await until(`!document.querySelector('.gh-compose')`)
+  }
+  console.log('PASS plus-under-card')
+  process.exit(0)
+}
 // The answer to a question on a finding is open in one place on screen: in its card, or in the cursor's bubble while the card is out of sight.
 if (process.argv[5] === 'answer-place') {
   const assert = (await import('node:assert/strict')).default

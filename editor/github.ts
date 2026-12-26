@@ -52,6 +52,8 @@ export type HubHost = {
   hasSection(path: string): boolean
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
+  /** Scrolls the diff by the least that shows it all. False: it is not on the diff. */
+  showInZone(el: Element): boolean
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
   showConversation(): void
@@ -2486,7 +2488,10 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   host.openFiles([path], 'inPlace')
   host.render()
   // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
-  setTimeout(() => document.querySelector('.gh-compose')?.scrollIntoView({ block: 'nearest' }), 150)
+  setTimeout(() => {
+    const box = document.querySelector('.gh-compose')
+    if (box && !host.showInZone(box)) box.scrollIntoView({ block: 'nearest' })
+  }, 150)
 }
 
 function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {
