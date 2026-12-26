@@ -272,6 +272,7 @@
 8 GH=remote LOCAL=held node scripts/shots/real.mjs off thread-scroll unified gh held-file
 8 GH=remote LOCAL=held node scripts/shots/real.mjs off thread-scroll split gh held-file
 5 GH=remote LOCAL=stacked node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
+15 GH=remote LOCAL=covers WRAP=on LOC=en node scripts/shots/real.mjs off thread-scroll split gh box-covers
 8 GH=remote LOCAL=left-zone node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 6 GH=remote LOCAL=refresh node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 8 GH=remote LOCAL=focus node scripts/shots/real.mjs off thread-scroll split gh thread-scroll

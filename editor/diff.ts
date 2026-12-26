@@ -5,7 +5,7 @@ import type { FileRow } from './panel/panel'
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
 import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
-import { buildSides, findingLines, hunkChanges, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
+import { buildSides, findingLines, hunkChanges, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmed, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
@@ -43,6 +43,8 @@ export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.no
 // Each file's `track` is as tall as its content, so the page scrolls as before; the editor inside is
 // at most one screen tall and sticks to the top while its track passes, scrolled in step with the page
 // (syncScroll). Monaco then draws only the lines on screen instead of every line of every file.
+/** `pad`: the part of its height that is room above the card (layTwins). */
+type CardZone = monaco.editor.IViewZone & { pad: number; slot?: HTMLElement }
 export type Section = {
   section: HTMLElement
   head: HTMLElement
@@ -64,7 +66,7 @@ export type Section = {
    *  pad back, and the space grew with every layout (a file thousands of pixels tall, mostly blank). */
   twins: string[]
   /** Each card's twin on the other side, with the card's own line and side (layTwins). */
-  mates: { card: monaco.editor.IViewZone; line: number; side: 'old' | 'new'; zone: monaco.editor.IViewZone; id: string }[]
+  mates: { card: CardZone; cardId: string; line: number; side: 'old' | 'new'; zone: monaco.editor.IViewZone; id: string }[]
   deco?: { original: monaco.editor.IEditorDecorationsCollection; modified: monaco.editor.IEditorDecorationsCollection }
   behaviorWidgets?: { widgets: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IContentWidget }[]; key: string }
   marks?: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IGlyphMarginWidget }[]
@@ -430,7 +432,9 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       // Content-size changes can fire inside Monaco's zone and decoration transactions.
       fitFrame ||= requestAnimationFrame(() => {
         fitFrame = 0
-        if (s.editor === ed) fitHeight(s)
+        if (s.editor !== ed) return
+        layTwins(s) // lines can wrap to other rows now
+        fitHeight(s)
       })
     }
     ed.getOriginalEditor().onDidContentSizeChange(fit)
@@ -1133,14 +1137,14 @@ function placeZones(s: Section, path: string, r: Review) {
   const orig = s.editor!.getOriginalEditor()
   // Split: a card has an empty twin on the other side. At one line the right cards come first, on both sides (their ordinals).
   s.mates = []
-  const twin = (acc: monaco.editor.IViewZoneChangeAccessor, ids: string[], side: 'old' | 'new', line: number, card: monaco.editor.IViewZone) => {
-    const zone: monaco.editor.IViewZone = { domNode: h('div', { class: 'zone' }), afterLineNumber: 1, heightInPx: 0, ordinal: card.ordinal, showInHiddenAreas: true }
+  const twin = (acc: monaco.editor.IViewZoneChangeAccessor, ids: string[], side: 'old' | 'new', line: number, card: Added) => {
+    const zone: monaco.editor.IViewZone = { domNode: h('div', { class: 'zone' }), afterLineNumber: 1, heightInPx: 0, ordinal: card.zone.ordinal, showInHiddenAreas: true }
     const id = acc.addZone(zone)
     ids.push(id)
-    s.mates.push({ card, line, side, zone, id })
+    s.mates.push({ card: card.zone, cardId: card.id, line, side, zone, id })
   }
-  const rightCards: [number, monaco.editor.IViewZone][] = []
-  const leftCards: [number, monaco.editor.IViewZone][] = []
+  const rightCards: [number, Added][] = []
+  const leftCards: [number, Added][] = []
   orig.changeViewZones((acc) => {
     for (const id of s.twins) acc.removeZone(id)
     s.twins = []
@@ -1151,7 +1155,7 @@ function placeZones(s: Section, path: string, r: Review) {
         preceding: () => s.mates.reduce((height, m) => height + (m.side === 'new' && m.zone.afterLineNumber === oldLine ? m.zone.heightInPx! : 0), 0) })
       added.push(card)
       s.twins.push(card.id)
-      leftCards.push([oldLine, card.zone])
+      leftCards.push([oldLine, card])
     }
     measureZones(acc, added)
   })
@@ -1186,7 +1190,7 @@ function placeZones(s: Section, path: string, r: Review) {
         { layer: s.split ? s.layer : undefined, margin, ordinal: 1, preceding: () => inlineZones.get(afterLine)?.heightInPx ?? 0 })
       added.push(card)
       s.zones.push(card.id)
-      if (s.split) rightCards.push([afterLine, card.zone])
+      if (s.split) rightCards.push([afterLine, card])
     }
     measureZones(acc, added)
     for (const [oldLine, card] of leftCards) twin(acc, s.zones, 'old', oldLine, card)
@@ -1204,28 +1208,34 @@ function placeZones(s: Section, path: string, r: Review) {
   })
 }
 
-/** Puts each twin on its card's row, as tall as the card. Where the other side has no line on that row its height is 0:
- *  Monaco's own filler there grows by the card's height. */
+/** Lays each card's twin and the room above the card, as the two sides' lines are now (splitTwins). */
 function layTwins(s: Section) {
-  const orig = s.editor!.getOriginalEditor()
+  const editors = { old: s.editor!.getOriginalEditor(), new: s.editor!.getModifiedEditor() }
   const { original } = s.models!
   // After a refresh this is the old text's diff until the new one comes and calls this again: its lines may be past the end.
   const changes = s.editor!.getLineChanges() ?? hunkChanges(s.sides)
-  for (const [side, ed] of [['new', orig], ['old', s.editor!.getModifiedEditor()]] as const) {
-    const moved = s.mates.filter((m) => {
-      if (m.side !== side) return false
-      const line = splitRow(changes, m.line, side, (n) => n <= original.getLineCount() ? original.getLineMaxColumn(n) : Infinity)
-      const px = line ? m.card.heightInPx! : 0
-      if (m.zone.heightInPx === px && (!line || m.zone.afterLineNumber === line)) return false
-      m.zone.heightInPx = px
-      if (line) m.zone.afterLineNumber = line
-      return true
-    })
-    if (moved.length) ed.changeViewZones((acc) => { for (const m of moved) acc.layoutZone(m.id) })
+  const laid = splitTwins(changes, s.mates.map(({ side, line, card }) => ({ side, line, px: card.heightInPx! - card.pad })),
+    (side, n) => n <= editors[side].getModel()!.getLineCount() ? editors[side].getBottomForLineNumber(n) - editors[side].getTopForLineNumber(n) : 0,
+    (n) => n <= original.getLineCount() ? original.getLineMaxColumn(n) : Infinity)
+  const moved: Record<'old' | 'new', string[]> = { old: [], new: [] }
+  for (const [i, { card, cardId, side, zone, id }] of s.mates.entries()) {
+    const { line = zone.afterLineNumber, px, pad } = laid[i]!
+    if (zone.heightInPx !== px || zone.afterLineNumber !== line) {
+      zone.heightInPx = px
+      zone.afterLineNumber = line
+      moved[side === 'old' ? 'new' : 'old'].push(id)
+    }
+    if (card.pad !== pad) {
+      card.heightInPx! += pad - card.pad
+      card.pad = pad
+      card.slot!.style.marginTop = `${pad}px`
+      moved[side].push(cardId)
+    }
   }
+  for (const side of ['old', 'new'] as const) if (moved[side].length) editors[side].changeViewZones((acc) => { for (const id of moved[side]) acc.layoutZone(id) })
 }
 
-type Added = { id: string; zone: monaco.editor.IViewZone; inner: HTMLElement; measured?: (px: number) => void }
+type Added = { id: string; zone: CardZone; inner: HTMLElement; measured?: (px: number) => void }
 /** Gives new zones their real height before the page is drawn: one too short for a frame loses its place. All in one pass, as each
  *  read after a write is a layout of its own. A hidden file's zones keep their guess until the file is shown. */
 export function measureZones(acc: monaco.editor.IViewZoneChangeAccessor, added: Added[]) {
@@ -1234,7 +1244,7 @@ export function measureZones(acc: monaco.editor.IViewZoneChangeAccessor, added: 
   for (const [i, { id, zone, measured }] of added.entries()) {
     zone.domNode.style.display = 'none'
     if (!heights[i]) continue
-    zone.heightInPx = heights[i]
+    zone.heightInPx = heights[i] + zone.pad
     acc.layoutZone(id)
     measured?.(heights[i])
   }
@@ -1251,19 +1261,20 @@ export function addZone(
 ): Added {
   const inner = h('div', { class: 'zone-inner' }, ...els)
   // suppressMouseDown: true makes Monaco take the press (preventDefault + focus): no card click or text selection.
-  const zone: monaco.editor.IViewZone = { afterLineNumber: afterLine, heightInPx: guess, domNode: h('div', { class: 'zone' }, opts.layer ? null : inner), marginDomNode: opts.margin, suppressMouseDown: false, showInHiddenAreas: true, ...(opts.ordinal !== undefined ? { ordinal: opts.ordinal } : {}) }
+  const zone: CardZone = { pad: 0, afterLineNumber: afterLine, heightInPx: guess, domNode: h('div', { class: 'zone' }, opts.layer ? null : inner), marginDomNode: opts.margin, suppressMouseDown: false, showInHiddenAreas: true, ...(opts.ordinal !== undefined ? { ordinal: opts.ordinal } : {}) }
   for (const el of els) zoneOf.set(el, { editor: ed, line: afterLine, node: zone.domNode, preceding: opts.preceding })
   if (opts.layer) {
     // The zone stays empty and only reserves the height; the content rides above both columns at its top.
     const slot = h('div', { class: 'zone layer-zone' }, inner)
     opts.layer.append(slot)
+    zone.slot = slot
     zone.onDomNodeTop = (top) => (slot.style.top = `${top}px`)
   }
   const id = acc.addZone(zone)
   const resize = () => {
     const px = inner.offsetHeight
-    if (!inner.isConnected || !px || px === zone.heightInPx) return
-    zone.heightInPx = px
+    if (!inner.isConnected || !px || px + zone.pad === zone.heightInPx) return
+    zone.heightInPx = px + zone.pad
     ed.changeViewZones((a) => a.layoutZone(id))
     measured?.(px)
   }
