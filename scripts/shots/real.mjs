@@ -6286,6 +6286,136 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   console.log('ok walkthrough agent question waits and answers in place')
   process.exit(0)
 }
+// The cursor's bubble in a narrow walkthrough: off the step's lines where there is room, and the wheel over it scrolls the code.
+if (process.argv[5] === 'walk-bubble') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr, what) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(what)
+  }
+  const shot = async (name) => writeFileSync(join(OUT, `walk-bubble-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const press = async (selector) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await click(x, y)
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 700, height: 600, deviceScaleFactor: 1, mobile: false })
+  await ev(`(() => {
+    const workspace = { id: 'ws1', name: 'sample' }
+    window.__edit = (change) => { const r = JSON.parse(window.__text); change(r.findings.find((f) => f.id === 'post-not-idempotent')); window.__replace(JSON.stringify(r)) }
+    window.__handlers['agent.attach'] = async () => ({ workspace, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
+    window.__handlers['agent.ask'] = async ({ request }) => (window.__edit((f) => { f.explain.requests.push(request) }), { workspace, terminalId: 't1', agent: 'claude' })
+    document.querySelector('[data-anchor="header.agent"]').click()
+  })()`)
+  await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`, 'the agent is attached')
+  await key('e', 'KeyE')
+  await until(`!!document.querySelector('.walk:not([hidden]) .walk-note')`, 'the walkthrough opens')
+  await sleep(600)
+  await key('?', 'Slash', 8)
+  await until(`document.activeElement.matches('.walk .ask-more textarea')`, 'the question box opens')
+  await cdp('Input.insertText', { text: '왜 같은 키를 써야 하나요?' })
+  await key('Enter', 'Enter', MOD)
+  await until(`!!document.querySelector('.ac-question.waiting:not([hidden])')`, 'the question waits at the cursor')
+  await ev(`(document.activeElement.blur(), window.__edit((f) => {
+    const q = f.explain.requests.at(-1)
+    q.answeredAt = new Date().toISOString()
+    f.thread.push({ id: 'bubble-answer', requestId: q.id, from: 'agent', agentId: 'claude', at: q.answeredAt, text: '**재시도할 때도 같은 키를 보냅니다.** \`src/api/client.ts:20\`\\n\\n' + '- 키는 첫 시도 전에 한 번만 만듭니다.\\n'.repeat(14) })
+  }))`)
+  const open = `document.querySelector('.ac-question:not([hidden]):not(.waiting)')?.checkVisibility({ visibilityProperty: true })`
+  // Where the lines are, and what of the pane is free above and below them.
+  const look = () => ev(`(() => {
+    const lines = [...document.querySelectorAll('.walk-host .walk-line')].map((e) => e.getBoundingClientRect()).filter((r) => r.height)
+    const v = document.querySelector('.walk-host').getBoundingClientRect(), b = ${open} && document.querySelector('.ac-answer').getBoundingClientRect()
+    const top = Math.min(...lines.map((r) => r.top)), bottom = Math.max(...lines.map((r) => r.bottom))
+    return { lines: [top, bottom].map(Math.round), pane: [v.top, v.bottom].map(Math.round), bubble: b && [b.top, b.bottom, b.left, b.right].map(Math.round) }
+  })()`)
+  const wheel = async (deltaY) => {
+    const { bubble: [top, bottom, left, right] } = await look()
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: (left + right) / 2, y: (top + bottom) / 2, deltaX: 0, deltaY })
+    await sleep(700) // the code scrolls smoothly, and the bubble moves along
+  }
+  const read = () => ev(`(() => { const b = document.querySelector('.ac-question'); return [b.scrollTop, b.scrollHeight - b.clientHeight].map(Math.round) })()`)
+  await until(open, 'the answer opens at the cursor')
+  await sleep(900)
+
+  // The step fills the pane: the bubble has no room beside it, but the wheel over it gets the code out from under it.
+  const full = await look()
+  assert.ok(full.pane[1] - full.lines[1] < 96, `the step fills the pane: ${JSON.stringify(full)}`)
+  await wheel(100)
+  assert.deepEqual([(await read())[0], (await look()).lines[1]], [100, full.lines[1]], 'a long answer takes the wheel first')
+  await wheel(1000)
+  const [end, most] = await read()
+  assert.ok(end >= most - 1 && (await look()).lines[1] === full.lines[1], 'the turn that reaches its end stops there')
+  let now
+  for (let i = 0; i < 12; i++) {
+    const [at, all] = await read()
+    if (at < all - 1) await wheel(1000) // a lower bubble has more to read
+    await wheel(40)
+    now = await look()
+    if (now.pane[1] - now.lines[1] > 110) break
+  }
+  assert.ok(now.lines[1] < full.lines[1] - 50, `the wheel over the bubble scrolls the code: ${JSON.stringify([full, now])}`)
+  await shot('room')
+  assert.ok(now.bubble && now.bubble[0] >= now.lines[1] && now.bubble[1] <= now.pane[1], `with room below the lines the bubble is there: ${JSON.stringify(now)}`)
+
+  // A pane of fractional width: the bubble's rounded-up width does not count as too wide for it.
+  await ev(`(document.querySelector('.walk-host').style.maxWidth = '400.59px', dispatchEvent(new Event('resize')))`)
+  await sleep(900)
+  now = await look()
+  await shot('fraction')
+  assert.ok(now.bubble && now.bubble[0] >= now.lines[1] && now.bubble[1] <= now.pane[1], `in a pane of fractional width too: ${JSON.stringify(now)}`)
+  await ev(`(document.querySelector('.walk-host').style.maxWidth = '', dispatchEvent(new Event('resize')))`)
+  await sleep(900)
+
+  // An explanation of dragged code over the bubble, neither with more to read: the wheel goes through both to the code.
+  await key('l', 'KeyL')
+  const at = await ev(`(() => {
+    for (const row of [...document.querySelectorAll('.walk-host .view-line')].reverse()) {
+      const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+      for (let n; (n = text.nextNode()); ) {
+        if (n.data.trim().length < 5) continue
+        const r = document.createRange(); r.selectNodeContents(n); const b = r.getBoundingClientRect(), y = b.top + b.height / 2
+        if (row.contains(document.elementFromPoint(b.left + 2, y)) && row.contains(document.elementFromPoint(b.left + 40, y))) return [b.left + 2, y, b.left + 40]
+      }
+    }
+  })()`)
+  await mouse('mousePressed', at[0], at[1])
+  await mouse('mouseMoved', at[2], at[1])
+  await mouse('mouseReleased', at[2], at[1], 1, 0)
+  const card = `document.querySelector('.ac-selection:not(.ac-question)')`
+  await until(`${card}?.checkVisibility({ visibilityProperty: true })`, 'the explanation opens over the bubble')
+  await sleep(900)
+  await ev(`(document.querySelectorAll('.ac-selection').forEach((e) => (e.scrollTop = 0)), window.__wheels = 0, addEventListener('wheel', () => window.__wheels++, true))`)
+  await shot('both')
+  const both = await ev(`(() => {
+    const [a, b] = [${card}, document.querySelector('.ac-question')].map((e) => e.getBoundingClientRect())
+    const x = [Math.max(a.left, b.left), Math.min(a.right, b.right)], y = [Math.max(a.top, b.top), Math.min(a.bottom, b.bottom)]
+    return { x: (x[0] + x[1]) / 2, y: (y[0] + y[1]) / 2, w: x[1] - x[0], h: y[1] - y[0] }
+  })()`)
+  assert.ok(both.w > 4 && both.h > 4, `the two overlap: ${JSON.stringify(both)}`)
+  const before = (await look()).lines[1]
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: both.x, y: both.y, deltaX: 0, deltaY: -40 })
+  await sleep(700)
+  const turned = [(await look()).lines[1] - before, await ev('window.__wheels')]
+  assert.ok(turned[0] > 20 && turned[1] === 2, `one turn reaches the code, handed on once: ${JSON.stringify(turned)}`)
+
+  // What is in the bubble still works.
+  await ev(`document.querySelector('.ac-question').scrollTop = 0`)
+  await sleep(300)
+  const line = await ev(`(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.ac-question strong')); const b = r.getBoundingClientRect(); return [b.left + 1, b.top + b.height / 2, b.left + 80] })()`)
+  await mouse('mousePressed', line[0], line[1])
+  await mouse('mouseMoved', line[2], line[1])
+  await mouse('mouseReleased', line[2], line[1], 1, 0)
+  assert.ok((await ev('getSelection().toString()')).startsWith('재시도'), 'its text can be selected')
+  await ev('getSelection().removeAllRanges()')
+  await press('.ac-question-close')
+  await until(`!(${open})`, 'its close button works')
+  assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+  console.log('PASS walk-bubble')
+  process.exit(0)
+}
 // The answer to a question on a finding is open in one place on screen: in its card, or in the cursor's bubble while the card is out of sight.
 if (process.argv[5] === 'answer-place') {
   const assert = (await import('node:assert/strict')).default
@@ -6400,6 +6530,11 @@ if (process.argv[5] === 'answer-place') {
   await shot('bubble')
   assert.equal((await place())[0], 0, 'the page does not scroll by itself')
   assert.equal(await ev('window.__said.length'), 1, 'the answer is said once')
+  const over = await ev(`(() => { const r = document.querySelector('.ac-question').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', ...over, deltaX: 0, deltaY: 40 })
+  await sleep(300)
+  assert.equal((await place())[0], 40, 'the wheel over the bubble scrolls the code')
+  await away(second)
   // Not while the person is in it.
   await ev(`document.querySelector('.ac-question-close').focus()`)
   await show(second)
@@ -10839,6 +10974,16 @@ if (process.argv[5] === 'gh') {
         await wait(inCode)
         check('the text about the code after that', await boxes(), [['code', '코드에 대한 질문']])
       }
+      // Other code dragged with that box left open is explained once: the card goes as the person goes to the box, and stays away.
+      await ev(`(() => { const plan = window.__handlers['director.plan']; window.__asked = 0; window.__handlers['director.plan'] = (input) => (input.selectionId && window.__asked++, plan(input)) })()`)
+      const cards = "[...document.querySelectorAll('.ac-selection:not(.ac-question)')].filter(e => e.checkVisibility({ visibilityProperty: true })).length"
+      await pick("(code === 'VIP')", 'code')
+      await until(answered)
+      check('explanations and cards with a box left open', [await ev('window.__asked'), await ev(cards)], [1, 1])
+      // In and out at once: a redraw in between would close the card too.
+      await ev("(document.querySelector('.gh-compose textarea').focus(), document.activeElement.blur())")
+      await sleep(900)
+      check('explanations, cards and boxes after leaving the box', [await ev('window.__asked'), await ev(cards), await boxes()], [1, 0, [['code', '코드에 대한 질문']]])
       assert.deepEqual(wrong, [])
       console.log('PASS select-buttons one')
       process.exit(0)

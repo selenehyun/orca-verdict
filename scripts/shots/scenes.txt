@@ -124,6 +124,7 @@
 6 TOKENS=slow LOC=en node scripts/shots/real.mjs off syntax unified syntax deleted
 6 THEME=dark LOC=en W=900 WRAP=on node scripts/shots/real.mjs off answer-agents unified answer-agents
 6 THEME=dark node scripts/shots/real.mjs off sample unified walk-question
+14 node scripts/shots/real.mjs off sample unified walk-bubble
 6 THEME=dark node scripts/shots/real.mjs off sample split monaco-icons
 2 THEME=dark LOC=en node scripts/shots/real.mjs off syntax split syntax
 5 THEME=dark LOC=en node scripts/shots/real.mjs off syntax split syntax deleted

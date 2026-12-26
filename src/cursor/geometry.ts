@@ -72,7 +72,7 @@ export function besideSpots(b: Beside, w: number, h: number, view: Rect, gap = 1
   const x = b.text.x + b.text.w + gap
   const first = b.text.y
   const last = b.text.y + b.text.h - b.line
-  const right = view.x + view.w - w - EDGE
+  const right = Math.max(view.x, view.x + view.w - w - EDGE)
   return {
     row: [
       { x, y: Math.round(first + (b.line - h) / 2) },
@@ -89,7 +89,8 @@ export function besideSpots(b: Beside, w: number, h: number, view: Rect, gap = 1
 
 /** A box of w×h beside code, clear of that code and of everything in `avoid`: each row spot slides
  *  right past what it touches (a longer line just above, the other box), and the one that ends up
- *  closest to the code wins; the edge spots only when no row spot fits in the view. */
+ *  closest to the code wins; the edge spots only when no row spot fits in the view. When nothing is clear of
+ *  everything, it still keeps off its own code if there is room above or below. */
 export function placeBeside(b: Beside, w: number, h: number, view: Rect, gap = 12): { x: number; y: number } {
   const avoid = [b.text, ...b.avoid]
   const spots = besideSpots(b, w, h, view, gap)
@@ -103,7 +104,8 @@ export function placeBeside(b: Beside, w: number, h: number, view: Rect, gap = 1
     return []
   })
   if (slid.length) return slid.reduce((m, s) => (s.x < m.x ? s : m))
-  return placeClear([...spots.edge, spots.row[0]!], w, h, view, avoid)
+  const p = placeClear([...spots.edge, spots.row[0]!], w, h, view, avoid)
+  return overlaps({ ...p, w, h }, b.text) ? placeClear(spots.edge, w, h, view, [b.text]) : p
 }
 
 /** The box values of each form for a target. `text` width only matters for labels. */
