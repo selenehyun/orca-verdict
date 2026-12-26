@@ -455,6 +455,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
         // Monaco takes every line of a new text as unfolded by the person, also for a later Focus view.
         foldAll(ed)
         if (focusMode) unfold(ed, sameShared(sides, s.sides, lines))
+        syncScroll(s) // folded, the code was too short for its place
       }
       layTwins(s)
       positionBehavior()
@@ -511,6 +512,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   decorate(s, file.path, r, news)
   placeZones(s, file.path, r)
   fitHeight(s)
+  syncScroll(s) // fitHeight puts it off while one side is longer
 }
 
 // ---- The code a thread without a line was written on (the conversation tab, at full width): one small read-only diff editor each ----
@@ -1088,10 +1090,12 @@ function foldAll(ed: monaco.editor.IStandaloneDiffEditor) {
 }
 /** The lines Focus view would fold but that were unfolded, with the ones it leaves next to them. Folds them: only for a text that is replaced next. */
 function unfolded(ed: monaco.editor.IStandaloneDiffEditor) {
+  const was = ed.saveViewState()
   const still = foldsOf(ed)
   foldAll(ed)
   const folded = (n: number) => still.some(([from, to]) => n >= from && n < to)
   const open = foldsOf(ed).flatMap(([from, to]) => Array.from({ length: to - from }, (_, i) => from + i)).filter((n) => !folded(n))
+  ed.restoreViewState(was) // the rows "N hidden lines" would move the code until the new diff is in
   return [...new Set(open.flatMap((n) => [n - 2, n - 1, n, n + 1, n + 2]))].filter((n) => !folded(n))
 }
 

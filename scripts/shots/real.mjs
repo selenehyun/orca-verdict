@@ -7547,6 +7547,49 @@ if (process.argv[5] === 'gh') {
     const rest = [['10 hidden lines'], true], around = [['5 hidden lines', '10 hidden lines'], true]
     assert.deepEqual(open, { byHand: rest, refreshed: rest, added: rest, removed: rest, again: [folded, false] })
     assert.deepEqual(finding, { come: around, switchedOn: around, walked: around })
+    // A long stretch opened by hand: the code being read stays put in every painted frame of a refresh, and moves once when lines come above it.
+    const long = (text, top = 0) => ev(`(() => {
+      const doc = JSON.parse(window.__text)
+      doc.findings = doc.findings.filter((f) => f.id !== 'folded')
+      const some = (n, type, text) => Array.from({ length: n }, (_, i) => ({ type, text: text + i }))
+      const lines = [...some(${top}, 'add', 'top '), ...some(300, 'ctx', 'before '), { type: 'add', text: '${text}' }, ...some(300, 'ctx', 'after ')]
+      let oldNo = 0, newNo = 0
+      for (const l of lines) { if (l.type !== 'add') l.oldNo = ++oldNo; l.newNo = ++newNo }
+      doc.files.find((f) => f.path === 'folds.yaml').hunks = [{ header: '@@ -1,' + oldNo + ' +1,' + newNo + ' @@', lines }]
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await long('eighth')
+    await sleep(1000)
+    await key('f', 'KeyF')
+    await key('f', 'KeyF')
+    await sleep(500)
+    await ev(`document.querySelector('${file}').scrollIntoView()`)
+    await sleep(300)
+    await ev(`document.querySelector('${file} .editor.modified .diff-hidden-lines .center a').click()`)
+    await sleep(500)
+    await ev(`document.querySelector('.diff').scrollTop += 2600`)
+    await sleep(500)
+    const codeLines = `[...document.querySelectorAll('${file} .editor.modified .view-line')]`
+    const reading = await ev(`${codeLines}.find((e) => { const { top } = e.getBoundingClientRect(); return top > 300 && top < 600 }).textContent`)
+    /** Where the line is in the frames of a refresh, each place once with its count. A ResizeObserver reports right before the paint. */
+    const frames = async (text, top) => {
+      await ev(`(() => {
+        window.__tops = []
+        const probe = document.body.appendChild(document.createElement('div'))
+        probe.style.cssText = 'position:fixed;width:1px'
+        new ResizeObserver(() => { const line = ${codeLines}.find((e) => e.textContent === ${JSON.stringify(reading)}); __tops.push(line ? Math.round(line.getBoundingClientRect().top) : 'gone') }).observe(probe)
+        let k = 0
+        const next = () => { probe.style.height = 1 + k % 2 + 'px'; k++ < 90 ? requestAnimationFrame(next) : probe.remove() }
+        next()
+      })()`)
+      await long(text, top)
+      await sleep(1900)
+      return ev(`__tops.reduce((all, x) => (all.at(-1)?.[0] === x ? all.at(-1)[1]++ : all.push([x, 1]), all), [])`)
+    }
+    const still = await frames('ninth'), added = await frames('tenth', 3)
+    console.log(JSON.stringify({ reading, still, added }))
+    assert.equal(still.length, 1, 'the line being read stays put')
+    assert.deepEqual(added.map(([at]) => at), [still[0][0], still[0][0] + 60], 'it moves once, by the lines above it')
     assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [], 'nothing was thrown')
     console.log('PASS focus-refresh')
     process.exit(0)
