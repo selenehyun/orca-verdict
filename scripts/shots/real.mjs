@@ -6673,9 +6673,9 @@ if (process.argv[5] === 'gh') {
       await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60 || !e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) e.scrollIntoView({ block: 'center' }); return } })()`)
       await sleep(400)
       p = await rectOf(sel, text)
-      if (p && i < 9 && !await ev(`!!document.elementFromPoint(${p})?.closest(${JSON.stringify(sel)})`)) p = undefined
+      if (p && !await ev(`!!document.elementFromPoint(${p})?.closest(${JSON.stringify(sel)})`)) p = undefined
     }
-    if (!p) { await shot('not-found'); throw new Error('no ' + sel + ' ' + (text ?? '')) }
+    if (!p) { await shot('not-found'); throw new Error('not there, or covered: ' + sel + ' ' + (text ?? '')) }
     if (held) {
       await mouse('mousePressed', ...p)
       await held()
@@ -6690,6 +6690,27 @@ if (process.argv[5] === 'gh') {
     if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
+  // The harness itself: a target that stays covered fails the scene, and what covers it is not pressed.
+  if (scene === 'press-covered') {
+    const assert = (await import('node:assert/strict')).default
+    await ev(`(() => {
+      window.__hits = []
+      for (const [id, z] of [['under', 1e6], ['over', 1e6 + 1]]) {
+        const b = document.createElement('button')
+        b.id = id
+        b.style.cssText = 'position:fixed;left:200px;top:200px;width:80px;height:40px;z-index:' + z
+        b.onclick = () => window.__hits.push(id)
+        document.body.append(b)
+      }
+    })()`)
+    await assert.rejects(press('#under'), /covered/)
+    assert.deepEqual(await ev('window.__hits'), [])
+    await ev(`document.querySelector('#over').remove()`)
+    await press('#under')
+    assert.deepEqual(await ev('window.__hits'), ['under'])
+    console.log('PASS a covered target fails the press')
+    process.exit(0)
+  }
   // The line that counts unsent texts comes only for one whose box is not drawn, so typing moves nothing.
   if (scene === 'unsent-line') {
     const assert = (await import('node:assert/strict')).default
