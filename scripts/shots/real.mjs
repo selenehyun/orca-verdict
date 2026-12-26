@@ -12924,6 +12924,8 @@ if (process.argv[5] === 'gh') {
     await until('window.__asked?.length === 1')
     await ev(`window.__replies = { [/review_reply \\{ id: "([^"]+)"/.exec(window.__asked[0])[1]]: '0 아래로 내려가지 않게 하려고요.' }`)
     await until("!!document.querySelector('.gh-asked .gh-ask textarea')")
+    // The box is there before its line is laid out.
+    for (let i = 0; i < 100 && !(await mark('.gh-asked .gh-ask .gh-row')); i++) await sleep(50)
     // The stub's session that took it.
     await is('.gh-asked .gh-ask .gh-row', { ...agent('claude.svg', 'Claude'), gap: (await mark('.gh-asked .gh-ask .gh-row')).gap }, 'a further question goes to the session that took the last one')
     await scrollTo('.gh-asked .gh-ask .gh-row')
