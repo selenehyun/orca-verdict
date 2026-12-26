@@ -265,6 +265,8 @@
 5 GH=checkout HOME_WS=1 LOCAL=outdated node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 30 GH=remote LOCAL=boxes THEME=dark LOC=en PREFIX=dark- node scripts/shots/real.mjs off thread-scroll split gh box-space
 30 GH=remote LOCAL=boxes THEME=light LOC=en PREFIX=light- node scripts/shots/real.mjs off thread-scroll split gh box-space
+6 GH=remote LOCAL=boxes LOC=en node scripts/shots/real.mjs off thread-scroll unified gh focus-marker
+6 GH=remote LOCAL=boxes LOC=en THEME=light node scripts/shots/real.mjs off thread-scroll split gh focus-marker
 8 GH=remote SLOW=1 LOCAL=steady node scripts/shots/real.mjs off thread-scroll unified gh thread-steady
 8 GH=remote SLOW=2 LOCAL=steady node scripts/shots/real.mjs off thread-scroll unified gh thread-steady
 8 GH=remote SLOW=1 LOCAL=steady node scripts/shots/real.mjs off thread-scroll split gh thread-steady

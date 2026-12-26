@@ -7491,6 +7491,31 @@ if (process.argv[5] === 'gh') {
     console.log('PASS focus-refresh')
     process.exit(0)
   }
+  // GH=remote LOCAL=boxes ... thread-scroll split|unified gh focus-marker: Focus view's "N hidden lines" fills its own room and leaves the code lines above and below it whole.
+  if (scene === 'focus-marker') {
+    const assert = (await import('node:assert/strict')).default
+    await key('f', 'KeyF')
+    await ev(`document.querySelector('.file[aria-label="folds.yaml"] .file-head .name').click()`)
+    const read = () => ev(`(() => {
+      const file = document.querySelector('.file[aria-label="folds.yaml"]')
+      return [...file.querySelectorAll('.editor.modified .diff-hidden-lines .center')].map((e) => {
+        const at = e.getBoundingClientRect()
+        const lines = [...file.querySelectorAll('.editor.modified .view-line')].map((l) => [l.textContent.replace(/\\u00a0/g, ' '), l.getBoundingClientRect()])
+        const above = lines.filter(([, r]) => r.top < at.top).sort((a, b) => b[1].top - a[1].top)[0], below = lines.filter(([, r]) => r.top > at.top).sort((a, b) => a[1].top - b[1].top)[0]
+        return [e.textContent, above && [above[0], at.top - above[1].bottom], below && [below[0], below[1].top - at.bottom]]
+      })
+    })()`)
+    let got
+    for (let i = 0; i < 60 && (got = await read()).length < 2; i++) await sleep(100)
+    await sleep(300)
+    got = await read()
+    await ev(`document.querySelector('.file[aria-label="folds.yaml"]').scrollIntoView()`)
+    await shot(`focus-marker-${process.argv[4]}-${process.env.THEME ?? 'dark'}`)
+    console.log(JSON.stringify(got))
+    assert.deepEqual(got, [['11 hidden lines', null, ['before 10', 0]], ['10 hidden lines', ['after 1', 0], null]])
+    console.log('PASS focus-marker')
+    process.exit(0)
+  }
   // Mermaid in comments: a picture in the list, at full width and in a thread, once near the screen, and the reading place stays.
   if (scene === 'diagrams') {
     const assert = (await import('node:assert/strict')).default
