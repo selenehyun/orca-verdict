@@ -138,9 +138,9 @@ function splitStep(changes: LineChange[], n: number, from: 'old' | 'new', width:
 }
 
 /** Split: each card lies over both columns, so its other side keeps room for it too: a twin on the card's row, as tall as the card.
- *  Where a line of one side wraps to more rows, the shorter side gets the difference on top: in the twin, or as `pad` above the card. In the same zone: Monaco pairs the zones under a shared line one by one.
+ *  Where a line of one side wraps to more rows or has a card in its own column, the shorter side gets the difference on top: in the twin, or as `pad` above the card. In the same zone: Monaco pairs the zones under a shared line one by one.
  *  No twin (0 px) where the other side has only filler: Monaco makes that taller for the card, and would count a twin on another row once more.
- *  `tall`: how high a line of a side is. */
+ *  `tall`: how high a line of a side is, with the card in its column. */
 export function splitTwins(
   changes: LineChange[],
   cards: { side: 'old' | 'new'; line: number; px: number }[],
