@@ -3,7 +3,7 @@
 // stopped as soon as everything is at rest. Never takes pointer events; fades aside when the
 // person's pointer comes near.
 import type { Form } from '../../src/cursor/cue'
-import { distanceTo, isSettled, SHAPE_KEYS, springOf, stepSpring, type Rect, type Shape, type SpringState } from '../../src/cursor/geometry'
+import { distanceTo, EDGE, isSettled, LABEL_H, LABEL_LINE_H, LABEL_MAX_W, SHAPE_KEYS, springOf, stepSpring, type Rect, type Shape, type SpringState } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
 
 export type ShowOptions = {
@@ -39,6 +39,8 @@ export class CursorRenderer {
   readonly el = document.createElement('div')
   private target?: Rect
   private txt = document.createElement('span')
+  /** Never seen: a label's words in the label's own CSS, for their size. */
+  private sizeEl = document.createElement('div')
   private dimEl = document.createElement('div')
   private tagEl = document.createElement('div')
   /** A box's caption: why this area. Its own bubble beside the box (the box keeps its outline). */
@@ -69,13 +71,15 @@ export class CursorRenderer {
     this.el.setAttribute('aria-hidden', 'true')
     this.el.hidden = true
     this.el.append(this.txt)
+    this.sizeEl.className = 'ac-size'
+    this.sizeEl.setAttribute('aria-hidden', 'true')
     this.dimEl.className = 'ac-dim'
     this.tagEl.className = 'ac-tag'
     this.tagEl.textContent = t('cursor.tag')
     this.tagEl.hidden = true
     this.capEl.className = 'ac-cap'
     this.detEl.className = 'ac-det'
-    document.body.append(this.dimEl, this.el, this.tagEl, this.capEl, this.detEl)
+    document.body.append(this.dimEl, this.el, this.tagEl, this.capEl, this.detEl, this.sizeEl)
     this.el.addEventListener('wheel', (e) => this.passWheel(e), { passive: true })
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
@@ -317,18 +321,33 @@ export class CursorRenderer {
     return { x: this.s.x.v, y: this.s.y.v, w: this.s.w.v, h: this.s.h.v }
   }
 
+  /** The box a label (or a caption) needs for its words. The browser breaks the lines: where they may break differs by language. */
+  labelSize(text: string, aside?: string, busy = false): { w: number; h: number } {
+    const txt = document.createElement('span')
+    txt.className = busy ? 'ac-txt busy' : 'ac-txt'
+    this.words(txt, text, aside)
+    this.sizeEl.style.maxWidth = `${Math.min(LABEL_MAX_W, innerWidth - EDGE * 2)}px`
+    this.sizeEl.replaceChildren(txt)
+    const lines = Math.round(txt.offsetHeight / LABEL_LINE_H)
+    const w = Math.ceil(this.sizeEl.getBoundingClientRect().width)
+    this.sizeEl.replaceChildren()
+    return { w, h: lines <= 1 ? LABEL_H : lines * LABEL_LINE_H + 12 }
+  }
+  private words(el: HTMLElement, text: string, aside?: string) {
+    el.textContent = text
+    if (!aside) return
+    const small = document.createElement('small')
+    small.textContent = aside
+    el.append(small)
+  }
+
   private content(form: Form, o: ShowOptions, prev: Form | null) {
     if ((form === 'label' || form === 'scroll-hint') && o.text) {
       // The same words box updating (a guide's distance while scrolling): no fade, or it would blink.
       const keep = prev === form && this.txt.classList.contains('ac-txt') && this.txt.classList.contains('in')
       this.txt.className = keep ? 'ac-txt in' : 'ac-txt'
       this.txt.classList.toggle('busy', !!o.busy)
-      this.txt.textContent = o.text
-      if (o.aside) {
-        const small = document.createElement('small')
-        small.textContent = o.aside
-        this.txt.append(small)
-      }
+      this.words(this.txt, o.text, o.aside)
       if (!keep) this.fadeIn(this.txt)
     } else if (form === 'scroll-hint') {
       this.txt.className = 'ac-arrow'
@@ -471,16 +490,19 @@ html.dark { --agent-line: var(--agent); }
 .ac.hl { border-color: transparent; box-shadow: none; }
 .ac.go { pointer-events: auto; cursor: pointer; }
 html.dark .ac.hl { mix-blend-mode: screen; }
-.ac .ac-txt { padding: 0 12px 0 13px; opacity: 0; transition: opacity 90ms linear; }
+/* .ac-size: a label's box without its place and colours, for the size of its words (labelSize). */
+.ac-size { position: fixed; left: 0; top: 0; visibility: hidden; pointer-events: none; box-sizing: border-box; width: max-content; border: 1.5px solid; font: 600 13px/1 var(--orca-font-sans); }
+:is(.ac, .ac-size) .ac-txt { padding: 0 12px 0 13px; opacity: 0; transition: opacity 90ms linear; }
 .ac .ac-txt.in { opacity: 1; transition-delay: 110ms; }
-/* A label wraps like a short note (geometry.labelBox sizes it): up to 4 lines, then an ellipsis. A guide's pill stays one line. */
+/* A label wraps like a short note (labelSize): up to 4 lines (6 in a narrow pane), then an ellipsis. A guide's pill stays one line. */
 .ac.lbl { white-space: normal; }
-.ac.lbl .ac-txt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; line-height: 17px; word-break: keep-all; overflow-wrap: anywhere; }
+:is(.ac.lbl, .ac-size) .ac-txt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; line-height: 17px; word-break: keep-all; overflow-wrap: anywhere; }
 .ac.go .ac-txt, .ac:not(.lbl) .ac-txt { overflow: hidden; text-overflow: ellipsis; }
-.ac .ac-txt.busy::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; animation: ac-wait 1s ease-in-out infinite; }
-/* A box's caption (geometry.labelBox sizes it, at most 4 lines): the label's look, beside the box. */
+:is(.ac, .ac-size) .ac-txt.busy::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; animation: ac-wait 1s ease-in-out infinite; }
+/* A box's caption (labelSize, as many lines as a label): the label's look, beside the box. */
 .ac-cap { z-index: 30; box-sizing: border-box; max-width: 320px; padding: 5px 12px 5px 13px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.35); background: rgb(var(--agent)); color: rgb(var(--agent-ink)); font: 600 13px/17px var(--orca-font-sans); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; opacity: 0; transition: opacity 120ms linear; }
 .ac-cap.in { opacity: 1; transition-delay: 120ms; }
+@media (max-width: 343px) { :is(.ac.lbl, .ac-size) .ac-txt, .ac-cap { -webkit-line-clamp: 6; } } /* too narrow for a whole label (LABEL_MAX_W): more rows in place of the width */
 /* A PR remark's detail (Tab): the basis quoted from the diff in mono (click = that line), one reason, the keys. Clickable, so it takes pointer events. */
 .ac-det { z-index: 30; box-sizing: border-box; max-width: 440px; padding: 8px 12px; border-radius: 10px; border: 1.5px solid rgb(var(--agent-line)); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 4px 16px rgba(0,0,0,.35); font: 500 12px/1.5 var(--orca-font-sans); display: grid; gap: 4px; opacity: 0; visibility: hidden; transition: opacity 120ms linear, visibility 0s 120ms; }
 .ac-det.in { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 120ms linear; }
@@ -490,7 +512,7 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-det .ac-basis:hover, .ac-det .ac-basis:focus-visible { background: rgba(var(--agent), .14); }
 .ac-det-why { word-break: keep-all; overflow-wrap: anywhere; }
 @keyframes ac-wait { 0%, 100% { opacity: .25; transform: scale(.7); } 50% { opacity: 1; transform: scale(1); } }
-.ac .ac-txt small { font-weight: 500; opacity: .72; margin-left: 6px; }
+:is(.ac, .ac-size) .ac-txt small { font-weight: 500; opacity: .72; margin-left: 6px; }
 .ac .ac-arrow { width: 100%; text-align: center; font-size: 18px; opacity: 0; }
 .ac .ac-arrow.in { opacity: 1; animation: ac-nudge 1.1s cubic-bezier(.4,0,.2,1) 3 forwards; }
 @keyframes ac-nudge { 0%, 100% { transform: translateY(-4px); } 50% { transform: translateY(5px); } }

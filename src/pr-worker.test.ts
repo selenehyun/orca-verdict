@@ -2,6 +2,7 @@
 import { REVIEW_EXT } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, mountWorker, test } from 'orca/testing'
+import { spawn } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +14,7 @@ import { paramsOf, text } from './i18n'
 import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest } from './gh-worker'
 import { run } from './git'
 import { GhError, ghPrChecks, prOfHead } from './github'
-import { usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
+import { cliGone, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
 /** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */
@@ -36,9 +37,15 @@ process.stdout.write(out ?? ''); process.stderr.write(err ?? ''); process.exitCo
     await body()
   } finally {
     process.env.PATH = path
+    await cliGone()
     await rm(bin, { recursive: true, force: true })
   }
 }
+test('the fake gh’s folder goes only after a gh still running has ended', async () => {
+  let ended = false
+  await withGh('return [0]', async () => void spawn('gh', [], {}).on('exit', () => (ended = true)))
+  assert.ok(ended)
+})
 const prApi = (owner: string, head: string, base: string) => `const path = args.at(-1)
 return api(path.includes('/files') ? [{ filename: 'src/a.ts', status: 'modified', additions: 1, deletions: 0, changes: 1, patch: '@@ -1 +1,2 @@\\n one\\n+two' }]
   : path.includes('/compare/') ? { merge_base_commit: { sha: '${base}' } }
@@ -156,7 +163,7 @@ test('usages in a PR without a clone say so when its files are more than a searc
   })
 })
 
-test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request without a clone, none with one', async () => {
+test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request, also with a clone', async () => {
   const github = { owner: 'o', repo: 'app', baseSha: 'b'.repeat(40), baseRef: 'release/1#x' }
   const found = (text: string) => `return api({ type: 'file', encoding: 'base64', size: ${text.length}, content: Buffer.from('${text}').toString('base64') })`
   const rules = (worker: Awaited<ReturnType<typeof mountWorker>>, about = github) => worker.request('review.rules', { github: about, ask: false })
@@ -191,6 +198,7 @@ test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request wi
     await git('add', '.')
     await git('commit', '-q', '-m', 'docs')
     await git('update-ref', 'refs/remotes/upstream/release', 'main')
+    const baseSha = (await run(root, ['rev-parse', 'main'])).trim()
     await git('checkout', '-q', 'feature')
     const review = JSON.stringify({ version: 4, id: 't', title: 'T', files: [{ path: 'a.ts', hunks: [] }], findings: [] })
     await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
@@ -200,8 +208,9 @@ test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request wi
       const worker = await mountWorker(main, { host })
       try {
         await worker.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: await tagsOf(join(root, '.orca', 'reviews', `t${REVIEW_EXT}`)) })
-        assert.deepEqual(hash(await rules(worker, { ...github, baseRef: 'release' })), ['From the clone.', 64])
-        assert.deepEqual(hash(await rules(worker, { ...github, repo: 'other', baseRef: 'release' })), ['From GitHub.', 64], 'a clone of another repository has nothing to say')
+        const about = { ...github, baseSha, baseRef: 'release' }
+        assert.deepEqual(hash(await rules(worker, about)), ['From GitHub.', 64], 'a clone with the PR’s base commit can still be behind')
+        await withGh("return [1, '', 'offline']", async () => assert.equal(await rules(worker, about), null, 'its older file does not stand in for the one not read'))
       } finally {
         await worker.deactivate()
       }

@@ -864,7 +864,7 @@ export const zh: Catalog = {
   'order.tests': "测试",
   'order.testsReason': "检查变更覆盖了哪些情况。",
   'order.skim': "可略读",
-  'order.skimReason': "略读生成文件、锁文件、图片、重命名和导入变更。",
+  'order.skimReason': "略读生成文件、锁文件、mock、story、图片、重命名和导入变更。",
   'files.viewedAria': "在 GitHub 上已查看：{path} ({key.viewed})",
   'files.threads': "{n} 个未解决讨论",
   'agent.choose': "选择智能体和模型",

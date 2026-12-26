@@ -3,7 +3,7 @@
 // `refresh` after it renders; everything else about the cursor lives here.
 import { anchorKey, BASIS_MAX, hasMermaidFence, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
-import { inPopup, edgeOf, followStep, keyLabel, labelBox, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape, guideFrame, isJumpKey, asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
+import { inPopup, edgeOf, followStep, keyLabel, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape, guideFrame, isJumpKey, asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep, asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, startKey, startRows, StartGate, type HunkInView } from '../../src/cursor/pr-signals'
@@ -54,7 +54,9 @@ export type CursorHost = AnchorHost & {
   walk(): { finding: Finding; at: number; total: number; stop: Stop; source?: Review } | undefined
   /** A modal (the finish summary) is open: the cursor steps back. */
   blocked(): boolean
-  /** A key mode (comment, ask, dismiss) or a comment box is open: in PR mode no remark steps in. */
+  /** The person writes now: a key mode (comment, ask, dismiss) or the focus in a text box. */
+  writing(): boolean
+  /** The same, or a comment box is open anywhere: in PR mode no remark steps in. */
   composing(): boolean
   /** PR mode: what GitHub says beyond the diff (description, Viewed boxes, threads), once it answered. */
   pr(github: GithubSource): PrFacts | undefined
@@ -176,8 +178,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** The static scan of these files, made once for them (it reads every changed line). */
   const digestOf = (files: ReviewFile[]) => (digest?.files === files ? digest : (digest = { files, digest: prDigest(files) })).digest
   let fast = false
+  /** What the person asked for by selecting waits only for these: a box left open elsewhere is no reason to ignore it. */
+  const handsFull = () => host.blocked() || host.writing() || engine.typing || fast
   /** Browsing: no remark while the person writes or scrolls fast. */
-  const holdBack = () => host.blocked() || host.composing() || engine.typing || fast
+  const holdBack = () => handsFull() || host.composing()
   let lastStudied: HunkInView | undefined
   const debug = (reason: string) => void tab('cursor.debug', { reason }).catch(() => null)
 
@@ -619,7 +623,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     } else meaning.textContent = text
   }
   retry.onclick = () => {
-    if (answer?.phase === 'done' && !holdBack()) {
+    if (answer?.phase === 'done' && !handsFull()) {
       answer.phase = 'queued'
       answer.reopened = !!director && !director.available
       if (answer.reopened) reopenDirector()
@@ -636,7 +640,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     host.ask(q, mark)
   }
   onFrame('cursor.selectionAnswer', ({ id, text }) => {
-    if (answer?.id !== id || card.hidden || holdBack()) return
+    if (answer?.id !== id || card.hidden || handsFull()) return
     answer.streamed = text
     showMeaning(text)
     meaning.setAttribute('aria-busy', 'false')
@@ -663,6 +667,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     e.preventDefault()
     e.stopImmediatePropagation()
   }, true)
+  // The person goes to a text box: the card does not come back when they leave it.
+  addEventListener('focusin', () => { if (answer && host.writing()) closeSelectionAnswer() })
   /** The dot the card was opened on; a redraw may have replaced it. */
   const answerMark = () => {
     const was = answer?.fallback
@@ -701,7 +707,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const fallback = answer.fallback?.getBoundingClientRect()
     const at = selectionText() ?? (fallback?.width ? { text: toRect(fallback), line: fallback.height } : null)
     const view = anchors.view()
-    const visible = at && !holdBack() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
+    const visible = at && !handsFull() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
     if (!answerRenderer) return
     answerRenderer.el.style.visibility = visible ? '' : 'hidden'
     if (!visible || !at) return placeOffer()
@@ -1169,7 +1175,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     // A label that only repeats the card shows as the pointer alone.
     if (form === 'label' && !words) form = 'pointer'
     const busy = cue?.id === THINKING // the waiting dot before the words
-    const label = words ? (form === 'label' ? labelBox(words.text, (x) => textWidth(x, 600), (words.aside ? textWidth(words.aside, 500) + 6 : 0) + (busy ? 13 : 0)) : { w: Math.ceil(textWidth(words.text, 600) + (words.aside ? textWidth(words.aside, 500) + 6 : 0) + 28), h: 0 }) : undefined
+    const label = words ? (form === 'label' ? renderer.labelSize(words.text, words.aside, busy) : { w: Math.ceil(textWidth(words.text, 600) + (words.aside ? textWidth(words.aside, 500) + 6 : 0) + 28), h: 0 }) : undefined
     let shape = place(form, rect, label, edge, cue?.target)
     if (!shape) {
       // No spot clear of the ask box and the offer: the pointer, without words.
@@ -1213,7 +1219,7 @@ export function mountCursor(host: CursorHost): CursorApi {
    *  and the cards), else above, below or beside the box; never over the box, the ask box or a row. */
   function captionFor(text: string | null, box: Rect, ref?: AnchorRef) {
     if (!text) return renderer.caption(null)
-    const size = labelBox(text, (x) => textWidth(x, 600))
+    const size = renderer.labelSize(text)
     const view = anchors.view()
     const beside = ref?.kind === 'lines' ? besideFor(ref) : undefined
     if (beside) {
@@ -1328,7 +1334,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     else if (e.kind === 'scroll-settled') fast = false
     start?.event(e, level)
     if (e.kind === 'select') {
-      if (holdBack() || level === 'off') return
+      if (handsFull() || level === 'off') return
       if (answer && selKey(answer.event.sel) === selKey(e.sel)) {
         return
       }
@@ -2146,7 +2152,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (entry.question) {
         return queueQuestion({ id: entry.id, target: selectionTarget(entry), range: entry }, true)
       }
-      if (holdBack()) return
+      if (handsFull()) return
       signals.dismissSelection()
       clearSelection()
       dropCode()
@@ -2227,7 +2233,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       changedBehavior()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
       const source = answer && selectionReview()
-      if (answer && (answer.head !== (source ? headOf(source) : '') || holdBack())) closeSelectionAnswer()
+      if (answer && (answer.head !== (source ? headOf(source) : '') || handsFull())) closeSelectionAnswer()
       // Another PR: the director was told the description of the one before. None loaded (signed out, a picked one on its way) is no other PR.
       if (opened && (told !== codeNow() || (prUrl && prUrl !== (host.loadedPr()?.url ?? prUrl)))) {
         closeSelectionAnswer()
