@@ -209,12 +209,15 @@ const REVIEW_MD_PROMPT = [
 
 type ReviewMdDraft = NonNullable<PluginRequestOutput<'skills.draft'>['draft']>
 const DRAFTS_KEY = 'reviewMd.drafts'
+/** The projects whose file list no longer suggests a REVIEW.md. */
+const AWAY_KEY = 'reviewMd.away'
 /** The worktree of a project's draft: when an agent was started there and its terminal, when that is certain; the file opened
  *  for the person (`opened`), and that they went there or put the notice away (`seen`). */
 type Draft = { project: DraftProject; id: string; at?: number; terminalId?: string; opened?: string; seen?: true }
 /** Every project's draft, kept in the plugin's storage. A worktree of a build that stored none is found by its name. */
 export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<string>; quietly: (ws: Ws, rel: string) => Promise<void>; show: (ws: Ws, rel: string) => Promise<void> }, exec: Run = run) {
   const drafts = new Map<string, Draft>()
+  const away = new Set<string>()
   let saves: Promise<unknown> = Promise.resolve()
   const save = () => (saves = saves.then(() => orca.storage.set(DRAFTS_KEY, JSON.parse(JSON.stringify([...drafts.values()])))).catch((e: unknown) => orca.log(`REVIEW.md drafts not saved: ${String(e)}`)))
   const keep = (d: Draft) => (drafts.set(d.project.id, d), save())
@@ -282,7 +285,8 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
   const changed = () => orca.panels.post('skills.draftChanged', {})
   let loading: Promise<void> | undefined
   /** Read once; a failed read is an error and is tried again, since a save over it would lose the drafts. */
-  const load = () => (loading ??= orca.storage.get(DRAFTS_KEY).then((v) => {
+  const load = () => (loading ??= Promise.all([orca.storage.get(DRAFTS_KEY), orca.storage.get(AWAY_KEY)]).then(([v, ids]) => {
+    for (const id of Array.isArray(ids) ? ids : []) if (typeof id === 'string') away.add(id)
     for (const d of Array.isArray(v) ? v as unknown as Draft[] : []) if (typeof d?.id === 'string' && typeof d.project?.id === 'string' && typeof d.project.path === 'string') drafts.set(d.project.id, d)
   }).catch((e: unknown) => ((loading = undefined), Promise.reject(e))))
   const settleAll = (which: (d: Draft) => boolean) => load().then(() => Promise.all([...drafts.values()].filter(which).map((d) => settle(d.project).catch(failed).then(changed)))).catch(failed)
@@ -339,15 +343,23 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
       return job
     },
     /** The draft of the tab's project, and the first finished one of any project the person has not been told of. */
-    async state(p: DraftProject | undefined, here?: string): Promise<{ draft?: ReviewMdDraft; notice?: { project: string; name?: string } }> {
+    async state(p: DraftProject | undefined, here?: string): Promise<PluginRequestOutput<'skills.draft'>> {
       await load()
       const draft = p && (await settle(p))?.state
+      const own = { ...(draft ? { draft } : {}), ...(p && away.has(p.id) ? { away: true as const } : {}) }
       for (const d of [...drafts.values()]) {
         if (d.seen || d.id === here) continue
         const state = d.project.id === p?.id ? draft : (await settle(d.project).catch(failed))?.state
-        if (state?.kind === 'ready') return { ...(draft ? { draft } : {}), notice: { project: d.project.id, ...(d.project.id === p?.id ? {} : { name: d.project.name }) } }
+        if (state?.kind === 'ready') return { ...own, notice: { project: d.project.id, ...(d.project.id === p?.id ? {} : { name: d.project.name }) } }
       }
-      return draft ? { draft } : {}
+      return own
+    },
+    /** The file list stops suggesting a REVIEW.md in the project, in every tab. */
+    async putAway(p: DraftProject) {
+      await load()
+      away.add(p.id)
+      await orca.storage.set(AWAY_KEY, [...away]).catch((e: unknown) => (away.delete(p.id), Promise.reject(e)))
+      changed()
     },
     /** The notice's or the row's button (`open`), or the notice put away. */
     async tell(project: string, open?: true) {

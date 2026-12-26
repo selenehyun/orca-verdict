@@ -18,6 +18,9 @@ body .body { grid-template-columns: var(--panel-w, 340px) minmax(0, 1fr); }
    until the person drags the handle in this tab. */
 @media (max-width: 1100px) { body:not(.list-sized, .list-collapsed) .body { grid-template-columns: min(var(--panel-w, 340px), max(240px, 30vw)) minmax(0, 1fr); } }
 body.list-collapsed .panel { visibility: hidden; }
+/* As wide as in the open list (less its edge): the list's place counts the box's height, also while the list is folded. */
+body.list-collapsed .invite { width: calc(var(--panel-w, 340px) - 1px); }
+@media (max-width: 1100px) { body.list-collapsed:not(.list-sized) .invite { width: calc(min(var(--panel-w, 340px), max(240px, 30vw)) - 1px); } }
 .panel { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--orca-card); color: var(--orca-card-foreground); box-shadow: 1px 0 0 var(--orca-border); }
 .panel kbd { height: 16px; min-width: 16px; font-size: 10px; }
 
@@ -137,6 +140,8 @@ export type PanelHost = {
   conversation?(): { count?: number; el(): HTMLElement } | undefined
   /** GitHub's Viewed files, when linked: then they, not the opened files, count as seen. */
   fileGroups?(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => HTMLElement): HTMLElement
+  /** The box above the files, for a repository without a REVIEW.md. */
+  invite?(): HTMLElement | undefined
   viewed?(): string[] | undefined
   /** 지적 / 파일 / 대화: which list shows. Files is the default while there is nothing to decide. */
   tab(): ListTab
@@ -182,6 +187,9 @@ let host: PanelHost | undefined
 const openGroups = new Set<string>()
 let shownTab: ListTab | undefined
 const scrolls: Partial<Record<ListTab, number>> = {}
+/** The invitation's height when the files tab was left, and whether a change of it waits for the pointer to leave the list. */
+let inviteLeft = 0
+let inviteWaits = false
 /** Folds the person opened (true) or closed (false). */
 const openFolds: Record<string, boolean | undefined> = {}
 
@@ -191,6 +199,9 @@ const list = h('div', { class: 'plist', id: 'list-panel', role: 'tabpanel' })
 const foot = h('div', { class: 'pfoot' })
 const handle = h('div', { class: 'resize', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Home End Enter', 'data-anchor': 'panel.resize' })
 root.append(head, list, foot, handle)
+/** The height of the REVIEW.md box above the files. */
+export const inviteRoom = () => list.querySelector<HTMLElement>('.invite')?.offsetHeight ?? 0
+list.addEventListener('pointerleave', () => inviteWaits && host?.render())
 /** Labels on the panel's fixed elements, set on every paint so a language switch reaches them. */
 function labelFixed() {
   root.setAttribute('aria-label', t('tabs.aria'))
@@ -258,7 +269,8 @@ function paint(r: Review): HTMLElement {
   head.replaceChildren(...header(m), tabs(r, talk))
   // Each list keeps its own place while another one shows.
   if (shownTab && shownTab !== tab) scrolls[shownTab] = list.scrollTop
-  const scroll = shownTab && shownTab !== tab ? scrolls[tab] ?? 0 : list.scrollTop
+  if (shownTab === 'files' && shownTab !== tab) inviteLeft = inviteRoom()
+  let scroll = shownTab && shownTab !== tab ? scrolls[tab] ?? 0 : list.scrollTop
   const places = tab === 'findings' ? host!.behavior?.() ?? [] : []
   list.classList.toggle('with-changed-behavior', !!places.length)
   if (tab === 'conversation' && talk) {
@@ -268,7 +280,21 @@ function paint(r: Review): HTMLElement {
   }
   else if (tab === 'files') {
     const rows = host!.files()
-    list.replaceChildren(host!.fileGroups?.(rows, fileTree) ?? fileTree(rows))
+    const was = shownTab === tab ? inviteRoom() : inviteLeft
+    let invite = host!.invite?.()
+    // No row moves under the pointer. At the top, an invitation that comes waits until the pointer leaves the list, and one that
+    // goes or shrinks leaves its room until then; further down, the scroll makes up for it.
+    const hold = shownTab === tab && scroll <= was && list.matches(':hover')
+    const onRows = hold && !list.querySelector('.invite:hover')
+    inviteWaits = hold && !was && !!invite
+    if (hold) invite = was ? invite ?? h('div', { class: 'invite' }) : undefined
+    list.replaceChildren(...(invite ? [invite] : []), host!.fileGroups?.(rows, fileTree) ?? fileTree(rows))
+    if (hold && invite && inviteRoom() < was) {
+      invite.style.minHeight = `${was}px`
+      inviteWaits = true
+    }
+    // Also when it got smaller half scrolled away: the browser stops at the top.
+    if (onRows || scroll > was || inviteRoom() < was) scroll += inviteRoom() - was
   }
   else {
     const behavior = places.length && h('div', { class: 'section changed-behavior-list' },

@@ -40,11 +40,11 @@ async function rig(project: { kind?: string; hostId?: string } | null = {}) {
   cleanups.push(() => before === undefined ? delete process.env.ORCA_CLI_COMMAND : process.env.ORCA_CLI_COMMAND = before)
 
   const id = `project-${++n}`
-  const at = { launch: () => ({ terminalId: 't-draft' }) as unknown, agents: [] as object[], terminals: [] as object[], made: 0, path: '' }
+  const at = { project: id, launch: () => ({ terminalId: 't-draft' }) as unknown, agents: [] as object[], terminals: [] as object[], made: 0, path: '' }
   const row = (id: string, name: string, path: string, projectId: string | null) => ({ id, kind: 'worktree', name, path, branch: name, hostId: 'local', projectId })
   const host = mockHost({ settings: { fixAgent: 'codex' }, results: {
-    'workspace.list': () => ({ workspaces: [row('reviewed', 'feature', root, project && id), ...Array.from({ length: at.made }, (_, i) => row(`draft-${i + 1}`, `review-md-${i + 1}`, at.path || `/w/${i + 1}`, id))], truncated: false }),
-    'project.list': { projects: project ? [{ id, name: 'app', kind: 'git', hostId: 'local', path: root, hidden: false, ...project }] : [], truncated: false },
+    'workspace.list': () => ({ workspaces: [row('reviewed', 'feature', root, project && at.project), ...Array.from({ length: at.made }, (_, i) => row(`draft-${i + 1}`, `review-md-${i + 1}`, at.path || `/w/${i + 1}`, id))], truncated: false }),
+    'project.list': () => ({ projects: project ? [{ id: at.project, name: 'app', kind: 'git', hostId: 'local', path: root, hidden: false, ...project }] : [], truncated: false }),
     'workspace.create': () => ({ workspaceId: `draft-${++at.made}` }),
     'agents.list': ({ workspaceId }: { workspaceId: string }) => ({ agents: workspaceId.startsWith('draft') ? at.agents : [] }),
     'agent.launch': () => at.launch(),
@@ -74,6 +74,7 @@ async function rig(project: { kind?: string; hostId?: string } | null = {}) {
     ].map((f) => ({ ...f, message: 'It broke twice.', kind: 'improvement' })) }, { cwd: at.path }),
     status: (state: 'working' | 'done') => (agent(state), worker.emit('agent.status.changed', { workspaceId: 'draft-1', workspaceListId: 'draft-1', paneKey: 'p', terminalId: 't-draft', state, receivedAt: 1 })),
     state: () => worker.request('skills.draft', {}),
+    putAway: () => worker.request('skills.draft', { away: true }),
     seen: (open?: true) => worker.request('skills.draftSeen', { project: id, ...(open ? { open } : {}) }),
     opened: () => host.callsOf('editor.open'),
     restart: async () => {
@@ -323,4 +324,28 @@ test('a draft is forgotten once its worktree is gone or the default branch has a
     assert.deepEqual(await state(), {}, end)
     await until(() => JSON.stringify((host.data() as { storage: Record<string, unknown> }).storage['reviewMd.drafts']) === '[]', 'the record goes')
   }
+})
+
+test('a suggestion put away stays away after a restart, in that repository only, and its draft goes on', async () => {
+  const { host, at, id, state, putAway, restart, draft, agent } = await rig()
+  const storage = () => (host.data() as { storage: Record<string, unknown> }).storage['reviewMd.away']
+  assert.deepEqual(await putAway(), { away: true })
+  await restart()
+  assert.deepEqual(await state(), { away: true })
+  await draft()
+  agent('working')
+  assert.deepEqual(await state(), { draft: { kind: 'writing', project: id, terminalId: 't-draft' }, away: true })
+  assert.deepEqual(storage(), [id])
+  // The same tab once its worktree belongs to another project.
+  at.project = 'other'
+  assert.deepEqual(await state(), {})
+  await putAway()
+  assert.deepEqual(storage(), [id, 'other'])
+})
+
+test('a suggestion that could not be put away is still there', async () => {
+  const { host, state, putAway } = await rig()
+  host.respond('storage.set', () => { throw new Error('storage unavailable') })
+  await assert.rejects(putAway(), /storage unavailable/)
+  assert.deepEqual(await state(), {})
 })

@@ -935,6 +935,7 @@ export const ko: Catalog = {
   'skills.noReviewMd': "REVIEW.md가 없어요",
   'skills.noReviewMdWhy': "먼저 볼 코드와 훑어봐도 되는 코드를 정해 둘 수 있어요. 에이전트가 새 워크트리에서 저장소와 지난 PR을 읽고 초안을 써요.",
   'skills.draftReviewMd': "REVIEW.md 초안 만들기",
+  'skills.draftAway': "이 저장소에서는 REVIEW.md 안내를 다시 보지 않기",
   'skills.draftStarted': "새 워크트리 {workspace}에서 에이전트가 REVIEW.md 초안을 쓰고 있어요",
   'skills.draftLeft': "{error} 초안용으로 만든 워크트리 {workspace}는 남아 있어요.",
   'skills.draftStarting': "에이전트가 아직 시작하는 중일 수 있어요. 터미널을 확인하거나 1분 뒤에 다시 시도하세요.",

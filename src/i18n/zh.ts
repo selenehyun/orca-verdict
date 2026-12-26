@@ -935,6 +935,7 @@ export const zh: Catalog = {
   'skills.noReviewMd': "还没有 REVIEW.md",
   'skills.noReviewMdWhy': "它说明先看哪些代码、哪些可以略读。代理会在新的工作树中阅读仓库和以往的 PR，并写出草稿。",
   'skills.draftReviewMd': "起草 REVIEW.md",
+  'skills.draftAway': "不再在此仓库中提示 REVIEW.md",
   'skills.draftStarted': "代理正在新的工作树 {workspace} 中起草 REVIEW.md",
   'skills.draftLeft': "{error} 为草稿创建的工作树 {workspace} 仍然保留。",
   'skills.draftStarting': "代理可能仍在启动。请查看其终端，或一分钟后重试。",
