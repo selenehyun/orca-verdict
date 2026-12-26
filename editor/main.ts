@@ -1734,6 +1734,13 @@ const typing = (e: Event) => void (typed = (e.target as Element).matches(BOX) ? 
 addEventListener('focusin', typing)
 addEventListener('input', (e) => (typing(e), delete typed?.dataset.sent)) // written in since: not what went out
 addEventListener('pointerdown', (e) => void (e.target !== typed && (typed = undefined)), true)
+/** The text of a composition that a press ended (endComposing). An input method can still write it after the key (macOS): it is in the box already. */
+let written = ''
+for (const type of ['keydown', 'pointerdown', 'compositionstart']) addEventListener(type, (e) => { if (e.isTrusted) written = '' }, true)
+addEventListener('beforeinput', (e) => {
+  if (written && e.inputType === 'insertText' && e.data === written) e.preventDefault(), e.stopImmediatePropagation()
+  written = ''
+}, true)
 // Before the text (IME, paste and undo too), the caret or the focus (Tab) changes: the browser would scroll to where the hidden box is kept.
 addEventListener('beforeinput', (e) => void ((e.target as Element).matches(BOX) && backToBox(e.target as Element)), true)
 addEventListener('keydown', (e) => {
@@ -1859,6 +1866,7 @@ addEventListener('keyup', (e) => {
 function endComposing() {
   const box = composing
   if (box) {
+    box.addEventListener('compositionend', (e) => void (written = e.data), { once: true })
     box.blur()
     box.focus()
     composing = undefined
@@ -2930,6 +2938,7 @@ function revealTarget(ref: AnchorRef, mark = false) {
     setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
   }))
 }
+const writing = () => (mode.kind !== 'none' && mode.kind !== 'finish') || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]')
 cursor = mountCursor({
   // refreshDiff paints its files before its pending flag clears.
   behaviorDiffReady: () => !!review && !diffLoad.busy('diff') &&
@@ -2970,9 +2979,9 @@ cursor = mountCursor({
     return f && !walk!.answer?.trail && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
   blocked: () => mode.kind === 'finish' || keysOpen() || !hub.wideEl.hidden,
-  // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.
-  // A focused text box counts too: a thread reply or any box the person is writing in.
-  composing: () => (mode.kind !== 'none' && mode.kind !== 'finish') || hub.composing() || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]'),
+  // A key mode (dismiss, comment, ask) or a focused text box (a thread reply, the inline GitHub box): the person is writing, not reading.
+  writing,
+  composing: () => writing() || hub.composing(),
   pr: hub.prFacts,
   loadedPr: hub.loadedPr,
   questionAnswer,

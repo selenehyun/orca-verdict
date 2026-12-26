@@ -2,6 +2,7 @@
 import { REVIEW_EXT } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, mountWorker, test } from 'orca/testing'
+import { spawn } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +14,7 @@ import { paramsOf, text } from './i18n'
 import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest } from './gh-worker'
 import { run } from './git'
 import { GhError, ghPrChecks, prOfHead } from './github'
-import { usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
+import { cliGone, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
 /** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */
@@ -36,9 +37,15 @@ process.stdout.write(out ?? ''); process.stderr.write(err ?? ''); process.exitCo
     await body()
   } finally {
     process.env.PATH = path
+    await cliGone()
     await rm(bin, { recursive: true, force: true })
   }
 }
+test('the fake gh’s folder goes only after a gh still running has ended', async () => {
+  let ended = false
+  await withGh('return [0]', async () => void spawn('gh', [], {}).on('exit', () => (ended = true)))
+  assert.ok(ended)
+})
 const prApi = (owner: string, head: string, base: string) => `const path = args.at(-1)
 return api(path.includes('/files') ? [{ filename: 'src/a.ts', status: 'modified', additions: 1, deletions: 0, changes: 1, patch: '@@ -1 +1,2 @@\\n one\\n+two' }]
   : path.includes('/compare/') ? { merge_base_commit: { sha: '${base}' } }

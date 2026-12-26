@@ -85,6 +85,8 @@
 36 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 53 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified return-read
+60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing question,fileQuestion,threadQuestion,findingQuestion,edit,submit
+60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing comment,fileComment,reply
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
@@ -124,6 +126,7 @@
 6 TOKENS=slow LOC=en node scripts/shots/real.mjs off syntax unified syntax deleted
 6 THEME=dark LOC=en W=900 WRAP=on node scripts/shots/real.mjs off answer-agents unified answer-agents
 6 THEME=dark node scripts/shots/real.mjs off sample unified walk-question
+14 node scripts/shots/real.mjs off sample unified walk-bubble
 6 THEME=dark node scripts/shots/real.mjs off sample split monaco-icons
 2 THEME=dark LOC=en node scripts/shots/real.mjs off syntax split syntax
 5 THEME=dark LOC=en node scripts/shots/real.mjs off syntax split syntax deleted
@@ -225,6 +228,7 @@
 45 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-draft
 11 GH=remote LOC=en node scripts/shots/real.mjs quiet sandbox-pr1 unified gh optimistic
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-reopen
+7 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh press-covered
 24 GH=remote LOCAL=conversation node scripts/shots/real.mjs off thread-scroll unified gh unsent-line
 50 GH=remote LOCAL=conversation PERSIST=1 node scripts/shots/real.mjs off thread-scroll unified gh unsent-line return
 30 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh saved-at-once
@@ -278,6 +282,7 @@
 8 GH=remote LOCAL=held node scripts/shots/real.mjs off thread-scroll unified gh held-file
 8 GH=remote LOCAL=held node scripts/shots/real.mjs off thread-scroll split gh held-file
 5 GH=remote LOCAL=stacked node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
+15 GH=remote LOCAL=covers WRAP=on LOC=en node scripts/shots/real.mjs off thread-scroll split gh box-covers
 8 GH=remote LOCAL=left-zone node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 6 GH=remote LOCAL=refresh node scripts/shots/real.mjs off thread-scroll split gh thread-scroll
 8 GH=remote LOCAL=focus node scripts/shots/real.mjs off thread-scroll split gh thread-scroll

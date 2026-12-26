@@ -8,7 +8,7 @@ import { REVIEW_EXT } from './build.mjs'
 import { parseReview, serializeReview } from './format'
 import { GhError, GitHub, mutate, readMerge, type Exec, type Seen } from './github'
 import type { GhLoad, MergeInfo, MergeMethod } from './gh-model'
-import { usedVerdictHost as mockHost, makeRepo, tagsOf } from './test-repo'
+import { cliGone, usedVerdictHost as mockHost, makeRepo, tagsOf } from './test-repo'
 import * as main from './worker'
 
 const ref = { owner: 'o', repo: 'r', number: 7 }
@@ -287,6 +287,7 @@ else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullReque
     }
   } finally {
     process.env.PATH = path
+    await cliGone()
     await Promise.all([root, bin].map((x) => rm(x, { recursive: true, force: true })))
   }
 }
