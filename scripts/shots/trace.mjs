@@ -60,7 +60,13 @@ function page() {
   }
   const touch = () => { last = clock; if (!own) stirred = real() }
   const run = (fn) => { try { fn(clock) } catch (e) { reportError(e) } }
-  const frame = () => new Promise((r) => paint(r)), channel = new MessageChannel(), FRAME = 1000 / 60
+  // Behind another tab Chrome draws nothing.
+  let behind = false
+  const frame = () => new Promise((r) => {
+    const late = start(() => { behind = true; r() }, behind ? 20 : 1000)
+    paint(() => { stop(late); behind = false; r() })
+  })
+  const channel = new MessageChannel(), FRAME = 1000 / 60
   const task = () => new Promise((r) => { channel.port1.onmessage = r; channel.port2.postMessage(0) })
   /** Runs what is due until limit(), in order, and lets the page draw once in each frame's time. What the clock does not move is waited
    *  for: a load, a scroll that glides, Monaco's worker, and with `wait` that many real ms for what comes from outside the page. */
