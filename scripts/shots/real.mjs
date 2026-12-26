@@ -4313,6 +4313,50 @@ if (process.argv[5] === 'pr-intent') {
   console.log(`PASS: a question sends ${pr ? (pr.body ? 'the PR title and description' : 'a PR without a description') : 'no PR'}`)
   process.exit(0)
 }
+// The PR arrives late (LOCAL=intent-late) and its button makes the finding's card taller: the code under it goes down with the card, once.
+// No frame shows the card over the code, or the code at a third place. Where the buttons wrap depends on the font, so it looks for that width.
+if (process.argv[5] === 'pr-arrives') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 200; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    assert.fail(expr)
+  }
+  let grew
+  for (let width = 1400; width >= 1240 && !grew; width -= 20) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+    await cdp('Page.reload')
+    await sleep(300)
+    await until(`!!window.__loadPr && !!document.querySelector('.card')?.offsetHeight`)
+    await sleep(1500)
+    await cdp('Emulation.setCPUThrottlingRate', { rate: 4 })
+    // Read after each frame is drawn: how tall the card is, and how far under it the next line of code is.
+    await ev(`(() => {
+      const seen = window.__seen = []
+      const read = () => {
+        const card = document.querySelector('.card'), r = card.getBoundingClientRect()
+        const tops = [...document.querySelectorAll('.editor.modified .view-line')].filter((e) => !e.closest('.view-zones')).map((e) => e.getBoundingClientRect().top)
+        const now = [card.offsetHeight, Math.round(Math.min(...tops.filter((y) => y > r.top)) - r.bottom)]
+        if (seen.at(-1)?.join() !== now.join()) seen.push(now)
+        requestAnimationFrame(() => { const drawn = new MessageChannel(); drawn.port1.onmessage = read; drawn.port2.postMessage(0) })
+      }
+      read()
+    })()`)
+    await ev('window.__loadPr()')
+    await until(`!!document.querySelector('[data-anchor="header.github"]')`)
+    await sleep(700)
+    await cdp('Emulation.setCPUThrottlingRate', { rate: 1 })
+    const seen = await ev('window.__seen')
+    console.log(width, JSON.stringify(seen))
+    assert.equal(new Set(seen.map(([, gap]) => gap)).size, 1, `at ${width} px the code stays right under the card`)
+    if (seen.at(-1)[0] > seen[0][0]) grew = assert.equal(seen.length, 2, `at ${width} px the card grows once`) ?? true
+  }
+  assert.ok(grew, 'the button took a second row at some width')
+  console.log('PASS pr-arrives')
+  process.exit(0)
+}
 // SHOTS_DIR=.shots/walk-first node scripts/shots/real.mjs quiet sample unified walk-first
 if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
   const retry = process.argv[5] === 'walk-first-retry'
@@ -5322,6 +5366,140 @@ if (process.argv[5] === 'new-card') {
   console.log('PASS new-card')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
 }
+// A text sent while its last syllable is composed, or while the next one is (GH=remote HOME_WS=1 node real.mjs off sandbox-pr1-finding unified
+// sent-composing [boxes, by comma]): it goes once and whole, and never comes back into its box.
+// Not a real input method: Chrome's own composition commands. `late` plays an input method that writes its text after the key (229), as Chromium has it on macOS.
+if (process.argv[5] === 'sent-composing') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 150; i++) {
+      if (await ev(expr).catch(() => false)) return
+      await sleep(40)
+    }
+    assert.fail(`Timed out: ${expr}: ${await ev('document.activeElement.outerHTML.slice(0, 200)')} ${logs.join(' ')}`)
+  }
+  const thread = 'PRRT_kwDOWX9GK87F8EU-'
+  const compose = async (...texts) => { for (const text of texts) await cdp('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 }) }
+  const press = (sel) => ev(`(() => { const b = document.querySelector('${sel}'); b.scrollIntoView({ block: 'center' }); b.click() })()`)
+  const select = async (button) => {
+    // Double-click a word of the change: its line gets the buttons.
+    const words = await ev(`[...document.querySelectorAll('.editor.modified .view-line span span')].filter((x) => /[a-z]{4}/.test(x.textContent)).map((x) => [x, x.getBoundingClientRect()]).filter(([x, r]) => r.width > 20 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === x).map(([, r]) => [r.x + r.width / 2, r.y + r.height / 2])`)
+    for (const at of words) {
+      await click(...at, 2)
+      await sleep(100)
+      if (await ev(`!!document.querySelector('.gh-sel button')`)) return press(`.gh-sel button${button}`)
+    }
+    assert.fail(`no line to select in ${words.length} words`)
+  }
+  const ready = async () => {
+    await until(`!!document.getElementById('ght-${thread}')?.querySelector('textarea') && !!document.querySelector('.editor.modified .view-line span span')`)
+    await sleep(300)
+    await ev(`(() => {
+      window.__sends = []
+      const held = () => new Promise((done) => (window.__land = done))
+      window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
+      window.__handlers['agent.ask'] = async (x) => { window.__sends.push(['ask', JSON.stringify(x).match(/ok[가-힣]*/)?.[0]]); await held(); return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' } }
+      window.__handlers['gh.view'] = async ({ view }) => ((window.__view = view), { ok: true })
+      const mutate = window.__handlers['gh.mutate']
+      window.__handlers['gh.mutate'] = async (x) => { window.__sends.push([x.mutation.op, x.mutation.body]); await held(); const out = await mutate(x); if (window.__saved === false) delete out.saved; return out }
+    })()`)
+    await press('[data-anchor="header.agent"]')
+    await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`)
+  }
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await ready()
+  const url = await ev('location.href')
+  const own = await ev(`window.__gh.threads().find((x) => !x.isResolved && x.comments[0].viewerCanUpdate).comments[0].id`)
+  /** What is sent, and how its box opens. A question's box closes as it is sent. */
+  const boxes = {
+    question: ['ask', () => select('[aria-keyshortcuts]')],
+    fileQuestion: ['ask', () => press('[data-anchor^="ask-file:"]')],
+    threadQuestion: ['ask', () => press(`.diff [data-anchor="ask:${thread}"]`)],
+    findingQuestion: ['ask', async () => (await press('.row[data-anchor^="row."]'), await sleep(300), await key('?', 'Slash', 8))],
+    comment: ['thread', () => select(':not([aria-keyshortcuts])')],
+    fileComment: ['thread', () => press('[data-anchor^="comment-file:"]')],
+    reply: ['reply', () => ev(`(() => { const b = document.querySelector('#ght-${thread} .gh-reply textarea'); b.scrollIntoView({ block: 'center' }); b.focus() })()`)],
+    edit: ['edit', () => press(`[data-anchor="edit.${own}"]`)],
+    submit: ['submit', () => press('[data-anchor="btn.ghSubmit"]')]
+  }
+  const typed = `[...document.querySelectorAll('textarea:not(.inputarea)')].map((x) => x.value).filter((x) => /ok|[가-힣ㄱ-ㅎ]/.test(x))`
+  const enter = (code) => [['rawKeyDown', code], ['keyUp', 13]].map(([type, windowsVirtualKeyCode]) => () => cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', modifiers: MOD, windowsVirtualKeyCode }))
+  const only = process.argv[6]?.split(',')
+  const broken = []
+  for (const [name, [op, open]] of Object.entries(boxes)) for (const how of ['key', 'late', 'button', ...(op === 'ask' ? [] : ['typed', 'next', 'answered', 'answeredPlain'])]) {
+    if (only && !only.includes(name)) continue
+    try {
+      await cdp('Page.navigate', { url: 'about:blank' })
+      await cdp('Page.navigate', { url })
+      await ready()
+      await open()
+      await until(`document.activeElement.matches('textarea:not(.inputarea)')`)
+      await sleep(150)
+      await ev('window.__box = document.activeElement; window.__box.select()')
+      await cdp('Input.insertText', { text: 'ok' })
+      await compose('ㅎ', '하', '한')
+      if (how === 'button') {
+        const send = `[...window.__box.closest('.gh-compose, .gh-reply, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
+        await ev(`${send}.scrollIntoView({ block: 'center' })`)
+        await sleep(200)
+        const at = await ev(`(() => { const r = ${send}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+        await click(...at)
+        // Save of an edit is not pressed again by itself when a redraw waited for the syllable: it asks for that.
+        if (op === 'edit' && !await ev('window.__sends.length')) await sleep(200), await click(...at)
+      } else {
+        const [down, up] = enter(how === 'late' ? 229 : 13)
+        // Together: the commit is on its way before the page has handled the key.
+        await Promise.all([down(), ...(how === 'late' ? [cdp('Input.insertText', { text: '한' })] : []), up()])
+      }
+      await until('window.__land')
+      const more = how === 'typed' || how === 'next', late = how.startsWith('answered')
+      if (late) {
+        // GitHub answers without what it saved, as it does for an edit: the old box stays until the PR is read, and is typed in.
+        await ev(`(() => {
+          const reload = window.__handlers['gh.reload']
+          window.__saved = false
+          window.__handlers['gh.reload'] = async (x) => { window.__reading = true; await new Promise((done) => (window.__read = done)); return reload(x) }
+          window.__land(); window.__land = undefined
+        })()`)
+        await until('window.__reading')
+        if (how === 'answered') await compose('ㄱ', '그', '글')
+        await cdp('Input.insertText', { text: '글' })
+        await sleep(100)
+        await ev('window.__read()')
+      }
+      if (more) await compose('ㄱ', '그')
+      if (how === 'typed') await cdp('Input.insertText', { text: '글' })
+      await sleep(100)
+      await ev('window.__land?.(); window.__land = undefined')
+      await sleep(600)
+      if (how === 'next') await compose('글'), await cdp('Input.insertText', { text: '글' })
+      await sleep(400)
+      // An edit is the whole comment: its box keeps all of it.
+      const rest = !more && !late ? [] : [op === 'edit' ? 'ok한글' : '글']
+      assert.deepEqual(await ev('window.__sends'), [[op, 'ok한']], 'sent once, whole')
+      const kept = `(window.__view?.drafts ?? []).map((x) => x[1]).filter((x) => x.trim())`
+      for (let i = 0; i < 50 && JSON.stringify(await ev(kept)) !== JSON.stringify(rest); i++) await sleep(40)
+      assert.deepEqual(await ev(kept), rest, 'only what was not sent is kept')
+      // Its box closed with the answer: open it again. The new comment's card moved the lines: that box is not found by a word.
+      if (late && !await ev(`!!${typed}.length`) && name !== 'comment') await open(), await sleep(400)
+      if (!late || name !== 'comment') assert.deepEqual(await ev(typed), rest, 'and is in the box')
+      if (more) {
+        await ev(`[...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}').focus()`)
+        for (const step of enter(13)) await step()
+        await until('window.__sends.length === 2')
+        assert.deepEqual(await ev('window.__sends[1]'), [op, rest[0]], 'a second press sends only the rest')
+      }
+      console.log('ok', name, how)
+    } catch (e) {
+      console.log('FAIL', name, how, e.message.replace(/\s+/g, ' '))
+      broken.push(`${name} ${how}`)
+    }
+  }
+  assert.deepEqual(broken, [])
+  assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
+  console.log('PASS sent-composing')
+  process.exit(0)
+}
 // The last undecided finding (node real.mjs normal|off sample unified last-decision [after|github], PERSIST=marks): its card closes, the code stays,
 // the finish button has the focus, and the bar says what is next until it is done.
 if (process.argv[5] === 'last-decision') {
@@ -6111,6 +6289,8 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
 // The answer to a question on a finding is open in one place on screen: in its card, or in the cursor's bubble while the card is out of sight.
 if (process.argv[5] === 'answer-place') {
   const assert = (await import('node:assert/strict')).default
+  const far = process.argv[6] === 'far'
+  const finding = far ? 'magic-retries' : 'post-not-idempotent'
   const reduced = !!process.env.SELECTION_REDUCED
   const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}answer-place-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const until = async (expr, what) => {
@@ -6122,7 +6302,7 @@ if (process.argv[5] === 'answer-place') {
   }
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   await ev(`(() => {
-    window.__edit = (change) => { const r = JSON.parse(window.__text); change(r.findings.find(f => f.id === 'post-not-idempotent')); window.__replace(JSON.stringify(r)) }
+    window.__edit = (change) => { const r = JSON.parse(window.__text); change(r.findings.find(f => f.id === '${finding}')); window.__replace(JSON.stringify(r)) }
     window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
     window.__handlers['agent.ask'] = async ({ request }) => { window.__edit(f => { f.explain ??= { steps: [], requests: [] }; f.explain.requests.push(request) }); return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' } }
     window.__said = []
@@ -6132,7 +6312,9 @@ if (process.argv[5] === 'answer-place') {
     ;(function frame() { if (window.__bubble() && !document.querySelector('.ac-question').closest('.ac').getAnimations().length) window.__bubbles++; requestAnimationFrame(frame) })()
   })()`.replace('window.__said = []', `window.__said = []
     window.__bubble = () => document.querySelector('.ac-question:not([hidden]):not(.waiting)')?.checkVisibility({ visibilityProperty: true }) ? document.querySelector('.ac-question').dataset.question : ''`))
-  const row = await ev(`document.querySelector('[data-anchor="row.post-not-idempotent"]').getBoundingClientRect().toJSON()`)
+  // On the file's last line, the same row on both sides: split, its card then rides above both columns.
+  if (far) await ev(`window.__edit(f => { f.line = 28 })`), await sleep(500)
+  const row = await ev(`document.querySelector('[data-anchor="row.${finding}"]').getBoundingClientRect().toJSON()`)
   await click(row.left + 30, row.top + row.height / 2)
   await ev(`document.querySelector('[data-anchor="header.agent"]').click()`)
   await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`, 'the agent is attached')
@@ -6169,6 +6351,28 @@ if (process.argv[5] === 'answer-place') {
     await ev(`document.querySelector('.diff').scrollTop = 0`)
     await sleep(200)
     assert.ok(await ev(`!${line(id)}?.getClientRects().length || ${line(id)}.getBoundingClientRect().top > document.querySelector('.diff').getBoundingClientRect().bottom`), 'the card is out of sight')
+  }
+
+  // Its card is too far down for Monaco to draw it: closing the bubble goes to the answer in the card, not to the top of the diff.
+  if (far) {
+    const asked = await ask('왜 같은 키를 써야 하나요?')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 560, deviceScaleFactor: 1, mobile: false })
+    await sleep(300)
+    await ev(`document.querySelector('.diff').scrollTop = 300`)
+    await sleep(300)
+    assert.ok(await ev(`!${line(asked)}.closest('.view-zones') && ${line(asked)}.getBoundingClientRect().top < -10000`), 'the card is on the layer, and not drawn')
+    await reply(asked)
+    await until(`window.__bubble() === '${asked}'`, 'the bubble opens for an answer out of sight')
+    await sleep(600)
+    await ev(`document.querySelector('.ac-question-close').click()`)
+    await until(`!window.__bubble() && ${landed(asked)}`, 'the bubble closes into the card')
+    await sleep(300)
+    const at = await ev(`(() => { const r = ${line(asked)}.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return { scroll: document.querySelector('.diff').scrollTop, top: r.top - d.top, bottom: d.bottom - r.bottom } })()`)
+    console.log('FAR', JSON.stringify(at))
+    await shot('far')
+    assert.ok(at.scroll > 300 && at.top >= 0 && at.bottom >= 0, 'the answer in the card is on screen')
+    console.log('PASS answer-place far')
+    process.exit(0)
   }
 
   // 1. In sight: the card alone shows it.
@@ -6681,9 +6885,9 @@ if (process.argv[5] === 'gh') {
       await ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; if (!e.getBoundingClientRect().width) continue; const b = e.getBoundingClientRect(); if (b.top < 60 || b.bottom > innerHeight - 60 || !e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) e.scrollIntoView({ block: 'center' }); return } })()`)
       await sleep(400)
       p = await rectOf(sel, text)
-      if (p && i < 9 && !await ev(`!!document.elementFromPoint(${p})?.closest(${JSON.stringify(sel)})`)) p = undefined
+      if (p && !await ev(`[...document.querySelectorAll(${JSON.stringify(sel)})].some((e) => e.textContent.trim().startsWith(${JSON.stringify(text ?? '')}) && e.contains(document.elementFromPoint(${p})))`)) p = undefined
     }
-    if (!p) { await shot('not-found'); throw new Error('no ' + sel + ' ' + (text ?? '')) }
+    if (!p) { await shot('not-found'); throw new Error('not there, or covered: ' + sel + ' ' + (text ?? '')) }
     if (held) {
       await mouse('mousePressed', ...p)
       await held()
@@ -6698,6 +6902,28 @@ if (process.argv[5] === 'gh') {
     if (await ev('window.__missed')) { console.log('moved before the press, again:', sel); await press(sel) }
   }
   const type = async (text) => { await cdp('Input.insertText', { text }); await sleep(300) }
+  // The harness itself: a target that stays covered fails the scene, and what covers it is not pressed.
+  if (scene === 'press-covered') {
+    const assert = (await import('node:assert/strict')).default
+    await ev(`(() => {
+      window.__hits = []
+      for (const [id, z] of [['under', 1e6], ['over', 1e6 + 1]]) {
+        const b = document.createElement('button')
+        b.id = b.textContent = id
+        b.style.cssText = 'position:fixed;left:200px;top:200px;width:80px;height:40px;z-index:' + z
+        b.onclick = () => window.__hits.push(id)
+        document.body.append(b)
+      }
+    })()`)
+    await assert.rejects(press('#under'), /covered/)
+    await assert.rejects(press('button', 'under'), /covered/) // what covers it matches the selector too, not the text
+    assert.deepEqual(await ev('window.__hits'), [])
+    await ev(`document.querySelector('#over').remove()`)
+    await press('#under')
+    assert.deepEqual(await ev('window.__hits'), ['under'])
+    console.log('PASS a covered target fails the press')
+    process.exit(0)
+  }
   // The line that counts unsent texts comes only for one whose box is not drawn, so typing moves nothing.
   if (scene === 'unsent-line') {
     const assert = (await import('node:assert/strict')).default
@@ -7592,6 +7818,64 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(added.map(([at]) => at), [still[0][0], still[0][0] + 60], 'it moves once, by the lines above it')
     assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [], 'nothing was thrown')
     console.log('PASS focus-refresh')
+    process.exit(0)
+  }
+  // GH=remote LOCAL=covers WRAP=on ... thread-scroll split gh box-covers: no box lies over code or another box, on either side, and none is further down than it has to be.
+  if (scene === 'box-covers') {
+    const assert = (await import('node:assert/strict')).default
+    const names = await ev("import('./thread-scroll.js').then((m) => m.boxCases.map((c) => c.name))")
+    /** The rows of code and the boxes of a file, from their drawn places. */
+    const read = (name) => ev(`(() => {
+      const file = document.querySelector('.file[aria-label="${name}.yaml"]')
+      const at = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), Math.round(r.left), Math.round(r.right)] }
+      const rows = (side) => [...file.querySelectorAll('.editor.' + side + ' .view-line')].map((e) => [e.textContent.replace(/\\u00a0/g, ' '), ...at(e)])
+      const boxes = [...file.querySelectorAll('.zone-inner')].filter((e) => e.offsetHeight).map((e) => [e.textContent.slice(0, 20), ...at(e.firstElementChild), ...at(e).slice(0, 2)])
+      return { old: rows('original'), new: rows('modified'), boxes, height: file.querySelector('.track').offsetHeight }
+    })()`)
+    const failed = {}
+    const check = async (when) => {
+      for (const name of names) {
+        await ev(`(() => {
+          const file = document.querySelector('.file[aria-label="${name}.yaml"]')
+          if (file.classList.contains('collapsed')) file.querySelector('.file-head .name').click()
+          file.scrollIntoView()
+        })()`)
+        let got, last, same = 0
+        for (let i = 0; i < 100 && same < 5; i++) {
+          await sleep(80)
+          got = await read(name)
+          const now = JSON.stringify(got)
+          same = now === last && got.boxes.length ? same + 1 : 0
+          last = now
+        }
+        await shot(`box-covers-${name}-${when}`)
+        const bad = []
+        const code = [...got.old, ...got.new]
+        const gap = (y) => y - Math.max(...[...code.map((x) => x[2]), ...got.boxes.map((x) => x[6])].filter((bottom) => bottom <= y + 1))
+        for (const [i, [text, top, bottom, left, right, room]] of got.boxes.entries()) {
+          const over = (x) => x[1] < bottom - 1 && x[2] > top + 1 && x[3] < right - 1 && x[4] > left + 1
+          for (const x of code.filter(over)) bad.push(`"${text}" covers "${x[0].slice(0, 30)}"`)
+          for (const x of got.boxes.slice(i + 1).filter(over)) bad.push(`"${text}" and "${x[0]}" cover each other`)
+          if (gap(room) > 1) bad.push(`"${text}" is ${gap(room)}px too low`)
+        }
+        for (const [text, top] of got.new.slice(1)) if (gap(top) > 1) bad.push(`${gap(top)}px of extra space above "${text.slice(0, 30)}"`)
+        // The last line is on both sides.
+        if (got.old.at(-1)[1] !== got.new.at(-1)[1]) bad.push(`the last lines are ${got.old.at(-1)[1] - got.new.at(-1)[1]}px apart`)
+        if (bad.length) failed[`${name}, ${when}`] = bad
+      }
+    }
+    const width = (width) => cdp('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false })
+    await width(1400)
+    await check('opened')
+    // Other lines wrap, or to more rows.
+    await width(1000)
+    await check('narrow')
+    await width(1400)
+    await check('wide-again')
+    console.log(JSON.stringify(failed, null, 1))
+    assert.deepEqual(failed, {})
+    assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [], 'nothing was thrown')
+    console.log('PASS box-covers')
     process.exit(0)
   }
   // GH=remote LOCAL=boxes ... thread-scroll split|unified gh focus-marker: Focus view's "N hidden lines" fills its own room and leaves the code lines above and below it whole.
@@ -10652,12 +10936,41 @@ if (process.argv[5] === 'gh') {
       await pick("(code === 'VIP')", "'VIP'")
       await scrollTo('article.card .claim')
       await sleep(500)
-      const claim = await ev("(() => { const node = document.createTreeWalker(document.querySelector('article.card .claim'), NodeFilter.SHOW_TEXT).nextNode(), r = document.createRange(); r.setStart(node, 0); r.setEnd(node, 12); const b = r.getBoundingClientRect(); return [[b.left + 1, b.top + b.height / 2], [b.right - 1, b.top + b.height / 2]] })()")
-      await drag(...claim)
+      const claimAt = () => ev("(() => { const node = document.createTreeWalker(document.querySelector('article.card .claim'), NodeFilter.SHOW_TEXT).nextNode(), r = document.createRange(); r.setStart(node, 0); r.setEnd(node, 12); const b = r.getBoundingClientRect(); return [[b.left + 1, b.top + b.height / 2], [b.right - 1, b.top + b.height / 2]] })()")
+      await drag(...await claimAt())
       await wait("!!document.querySelector('.ac-ask:not([hidden])')")
       await sleep(500)
       await shot('select-one-claim')
       check('ask buttons after code, then text of the finding', await ev("document.querySelectorAll('.gh-sel button').length + document.querySelectorAll('.ac-ask:not([hidden])').length * 10"), 10)
+      // The same with a question box about code left open: it steps aside for the question about that text, and keeps its own.
+      await key('Escape', 'Escape')
+      await sleep(400)
+      await pick("(code === 'VIP')", "'VIP'")
+      await press(ask)
+      await wait(inCode)
+      await sleep(400)
+      const offered = "[...document.querySelectorAll('.ac-ask')].some(e => e.checkVisibility({ visibilityProperty: true }))"
+      await ev("getSelection().selectAllChildren(document.querySelector('article.card .claim')); document.querySelector('.gh-compose textarea').focus()")
+      await sleep(900)
+      check('no ask button while the keyboard is in the box', [await ev("document.activeElement.matches('.gh-compose textarea')"), await ev(offered)], [true, false])
+      await scrollTo('article.card .claim')
+      await sleep(500)
+      await drag(...await claimAt())
+      await wait(offered)
+      await shot('select-one-claim-box-open')
+      check('boxes while text of the finding is selected', await boxes(), [['code', '코드에 대한 질문']])
+      check('the ask button for text of the finding with a box open', await ev(offered), true)
+      if (await ev(offered)) {
+        await press('.ac-ask')
+        await wait(inFinding)
+        check('its question box', await boxes(), [['finding', '']])
+        await key('Escape', 'Escape')
+        await sleep(400)
+        await pick("(code === 'VIP')", "'VIP'")
+        await press(ask)
+        await wait(inCode)
+        check('the text about the code after that', await boxes(), [['code', '코드에 대한 질문']])
+      }
       assert.deepEqual(wrong, [])
       console.log('PASS select-buttons one')
       process.exit(0)
@@ -13131,7 +13444,9 @@ if (process.argv[5] === 'gh') {
       }
       window.__replace(JSON.stringify(review))
     })()`)
+    await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
     await press('[data-anchor="row.negative-total"]')
+    await press('.top .icon-btn[aria-expanded="true"]') // and folded again: the widths below are for the diff alone
     const layout = await ev(`({
       width: document.querySelector('.diff').offsetWidth,
       editor: !!document.querySelector('.monaco-diff-editor'),
@@ -15946,12 +16261,22 @@ if (process.argv[5] === 'view-settings') {
       }
       if (out.length) cut.push(`${locale} ${w}: ${out} past the edge`)
     }
-    if (['ja', 'zh'].includes(locale)) continue // shortcut: labelBox counts too few lines without spaces, check them once it does
-    await key('h', 'KeyH')
-    await sleep(1200)
-    const label = await ev(`(() => { const x = [...document.querySelectorAll('.ac.lbl .ac-txt')].find((e) => e.textContent); return x && [x.textContent, x.scrollHeight, x.clientHeight] })()`)
-    if (!label || !/\(M\).*1\/10/.test(label[0]) || label[1] > label[2]) cut.push(`${locale} guide: ${JSON.stringify(label)}`)
-    await key('Escape', 'Escape')
+    for (const w of [1000, 320]) {
+      await width(w)
+      await key('h', 'KeyH')
+      const size = () => ev("(() => { const b = [...document.querySelectorAll('.ac.lbl')].find((e) => e.textContent)?.getBoundingClientRect(); return b && [b.width, b.height].join() })()")
+      for (let i = 0, was; i < 40 && !(was && was === await size()); i++) (was = await size(), await sleep(100)) // it has stopped growing
+      // In its box as well: a box with too few rows cuts the first and the last one.
+      const label = await ev(`(() => {
+        const x = [...document.querySelectorAll('.ac.lbl .ac-txt')].find((e) => e.textContent)
+        if (!x) return
+        const text = x.getBoundingClientRect(), box = x.parentElement.getBoundingClientRect()
+        return { text: x.textContent, whole: x.scrollHeight <= x.clientHeight, inBox: text.top >= box.top && text.bottom <= box.bottom, heights: [text.height, box.height], inPane: box.left >= 0 && box.right <= innerWidth }
+      })()`)
+      if (!label || !/[(（]M[)）].*1\/10/.test(label.text) || !label.whole || !label.inBox || !label.inPane) cut.push(`${locale} ${w} guide: ${JSON.stringify(label)}`)
+      if (['ja', 'zh'].includes(locale) || w === 320) await shot(`guide-${locale}`, w)
+      await key('Escape', 'Escape')
+    }
   }
   assert.deepEqual(cut, [], 'nothing is cut in any language')
 
@@ -17707,6 +18032,21 @@ if (process.argv[5] === 'return-read') {
     await ev(`sessionStorage.ghView = JSON.stringify({ view: { drafts: [['${key}', 'from the visit before']] } }); window.__asks(); true`)
     await sleep(300)
     assert.deepEqual(await ev(typing), [key, 'typed now\n\nfrom the visit before', 5], 'the questions read for one review say nothing of the next')
+  })
+  await check('new commit', async () => {
+    await frame({ drafts: [] })
+    const [key] = await question()
+    await frame({ composer: key, drafts: [[key, 'from the visit before']] }, false, true)
+    await question()
+    // The questions are not read a second time before the PR is.
+    await ev(`window.__handlers['gh.asks'] = () => new Promise(() => {})
+      { const x = JSON.parse(window.__text); x.github.headSha = 'f'.repeat(40); window.__replace(JSON.stringify(x)) }`)
+    await sleep(300)
+    await cdp('Input.insertText', { text: ' more' })
+    const was = await ev(typing)
+    assert.ok(was[1].includes(' more'), was[1])
+    await succeed()
+    assert.deepEqual(await ev(typing), was, 'the older copy is not added')
   })
   await check('edit', async () => {
     await frame({ editing: other, draftFocus: `reply:${reply}`, drafts: [] }, true)

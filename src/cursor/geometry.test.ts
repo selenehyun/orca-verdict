@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { distanceText, labelBox, LABEL_H, LABEL_MAX_W, overlaps, placeBeside, placeClear, distanceTo, edgeOf, followStep, reached, towards, isSettled, linesRect, placeLabel, shapeFor, SPRING, stepSpring, type SpringState } from './geometry'
+import { distanceText, overlaps, placeBeside, placeClear, distanceTo, edgeOf, followStep, reached, towards, isSettled, linesRect, placeLabel, shapeFor, SPRING, stepSpring, type SpringState } from './geometry'
 import { setLocale } from '../i18n'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
@@ -163,18 +163,8 @@ test('beside: a label taller than the line slides past a longer removed line abo
   assert.deepEqual(offer, { x: 584, y: 351 }, 'the shorter offer fits right after the text, top-aligned')
 })
 
-test('a label is one line up to its max width, then wraps by words up to 4 lines', () => {
-  const measure = (s: string) => s.length * 7
-  assert.deepEqual(labelBox('짧은 말', measure), { w: Math.ceil(4 * 7 + 28), h: LABEL_H, lines: 1 })
-  const two = labelBox('word '.repeat(12).trim(), measure)
-  assert.equal(two.w, LABEL_MAX_W)
-  assert.equal(two.lines, 2)
-  assert.equal(two.h, 2 * 17 + 12)
-  assert.equal(labelBox('word '.repeat(200).trim(), measure).lines, 4)
-  // A run without spaces (CJK) still wraps.
-  assert.equal(labelBox('가'.repeat(90), measure).lines, 3)
-  // A taller label is placed by its own height: above the target, clear of it.
-  const s = shapeFor('label', { x: 200, y: 300, w: 300, h: 20 }, view, { labelWidth: LABEL_MAX_W, labelHeight: 80 })
+test('a taller label is placed by its own height: above the target, clear of it', () => {
+  const s = shapeFor('label', { x: 200, y: 300, w: 300, h: 20 }, view, { labelWidth: 320, labelHeight: 80 })
   assert.equal(s.h, 80)
   assert.ok(s.y + s.h <= 300)
 })

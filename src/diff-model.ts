@@ -131,11 +131,10 @@ export function hunkChanges(s: Sides): LineChange[] {
   })
 }
 
-/** Split: the line on the other side in the same row as line `n` of side `from`, for the twin of a card under it. None where
- *  the other side has only filler: Monaco makes that taller for the card, and would count a twin on another row once more.
- *  It lines the sides up in steps inside a change too (its computeRangeAlignment), so the row is counted within the step.
- *  `width`: an original line's last column. */
-export function splitRow(changes: LineChange[], n: number, from: 'old' | 'new', width: (line: number) => number = () => Infinity): number | undefined {
+type Pair = { old: number; new: number }
+/** Split: the lines Monaco lines up as one step around line `n` of side `from`, `end` not included: a shared line, or a part of a change.
+ *  It lines the sides up in steps inside a change too (its computeRangeAlignment). `width`: an original line's last column. */
+function splitStep(changes: LineChange[], n: number, from: 'old' | 'new', width: (line: number) => number): { at: Pair; end: Pair } {
   const to = from === 'old' ? 'new' : 'old'
   let shift = 0
   for (const c of changes) {
@@ -152,13 +151,50 @@ export function splitRow(changes: LineChange[], n: number, from: 'old' | 'new', 
       if (step.old < at.old || step.new < at.new) continue
       if (!first && step !== end && (step.old === at.old || step.new === at.new)) continue
       first = false
-      const row = at[to] + n - at[from]
-      if (n < step[from]) return row < step[to] ? row : undefined
+      if (n < step[from]) return { at, end: step }
       at = step
     }
     shift = end[to] - end[from]
   }
-  return n + shift
+  const at = { [from]: n, [to]: n + shift } as Pair
+  return { at, end: { old: at.old + 1, new: at.new + 1 } }
+}
+
+/** Split: each card lies over both columns, so its other side keeps room for it too: a twin on the card's row, as tall as the card.
+ *  Where a line of one side wraps to more rows or has a card in its own column, the shorter side gets the difference on top: in the twin, or as `pad` above the card. In the same zone: Monaco pairs the zones under a shared line one by one.
+ *  No twin (0 px) where the other side has only filler: Monaco makes that taller for the card, and would count a twin on another row once more.
+ *  `tall`: how high a line of a side is, with the card in its column. */
+export function splitTwins(
+  changes: LineChange[],
+  cards: { side: 'old' | 'new'; line: number; px: number }[],
+  tall: (side: 'old' | 'new', line: number) => number,
+  width: (line: number) => number = () => Infinity
+): { line?: number; px: number; pad: number }[] {
+  const out: { line?: number; px: number; pad: number }[] = cards.map(() => ({ px: 0, pad: 0 }))
+  const all = cards.map((card, i) => {
+    const step = splitStep(changes, card.line, card.side, width)
+    return { ...card, ...step, i, row: card.line - step.at[card.side] }
+  }).sort((a, b) => a.at.old + a.at.new - b.at.old - b.at.new || a.row - b.row || Number(a.side === 'old') - Number(b.side === 'old'))
+  /** The first line of each side below the last twin of this step: down to there both sides are level. */
+  let below: Pair = { old: 0, new: 0 }
+  const height = (side: 'old' | 'new', to: number) => {
+    let px = 0
+    for (let n = below[side]; n <= to; n++) px += tall(side, n)
+    return px
+  }
+  for (const [k, { side, line, px, at, end, row, i }] of all.entries()) {
+    const other = side === 'old' ? 'new' : 'old'
+    const before = all[k - 1]
+    if (before?.at.old !== at.old || before.at.new !== at.new) below = { ...at }
+    const last = end[other] - 1
+    const twin = Math.min(at[other] + row, last)
+    if (last < at[other]) continue
+    const more = height(side, line) - height(other, twin)
+    if (at[other] + row > last && more >= 0) continue
+    out[i] = { line: twin, px: px + Math.max(0, more), pad: Math.max(0, -more) }
+    below = { [side]: line + 1, [other]: twin + 1 } as Pair
+  }
+  return out
 }
 
 /** Split view: the modified model line a card for line `m` goes under. `m` itself when the next line is shared (context, a
