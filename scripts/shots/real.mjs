@@ -7454,6 +7454,43 @@ if (process.argv[5] === 'gh') {
     console.log('PASS box-space')
     process.exit(0)
   }
+  // GH=remote LOCAL=boxes ... thread-scroll split|unified gh focus-refresh: Focus view folds a file that was refreshed, switched on after it or before it.
+  if (scene === 'focus-refresh') {
+    const assert = (await import('node:assert/strict')).default
+    const file = '.file[aria-label="folds.yaml"]'
+    const hidden = () => ev(`[...document.querySelectorAll('${file} .editor.modified .diff-hidden-lines .center')].map((e) => e.textContent)`)
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    /** The added line `n2` gets other words, as when the agent fixes it. */
+    const refresh = async (text) => {
+      await ev(`(() => {
+        const doc = JSON.parse(window.__text)
+        doc.files.find((f) => f.path === 'folds.yaml').hunks[0].lines.find((l) => l.newNo === 14).text = '${text}'
+        window.__replace(JSON.stringify(doc))
+      })()`)
+      await wait(`document.querySelector('${file} .editor.modified').textContent.includes('${text}')`)
+      await sleep(700) // Monaco's new diff
+    }
+    await ev(`document.querySelector('${file} .file-head .name').click()`)
+    await wait(`!!document.querySelector('${file} .editor.modified .line-insert')`)
+    const got = {}
+    await refresh('second')
+    got.off = await hidden()
+    await key('f', 'KeyF')
+    await sleep(500)
+    got.switchedOn = await hidden()
+    await shot(`focus-refresh-${process.argv[4]}`)
+    await refresh('third')
+    got.refreshedOn = await hidden()
+    await key('f', 'KeyF')
+    await sleep(500)
+    got.offAgain = await hidden()
+    console.log(JSON.stringify(got))
+    const folded = ['11 hidden lines', '10 hidden lines']
+    assert.deepEqual(got, { off: [], switchedOn: folded, refreshedOn: folded, offAgain: [] })
+    assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [], 'nothing was thrown')
+    console.log('PASS focus-refresh')
+    process.exit(0)
+  }
   // Mermaid in comments: a picture in the list, at full width and in a thread, once near the screen, and the reading place stays.
   if (scene === 'diagrams') {
     const assert = (await import('node:assert/strict')).default

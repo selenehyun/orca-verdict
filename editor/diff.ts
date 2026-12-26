@@ -71,6 +71,8 @@ export type Section = {
   split: boolean
   /** Monaco has computed this editor's diff once (its height is final until something changes). */
   diffed?: boolean
+  /** The text was replaced: fold its unchanged lines anew once its diff is in. */
+  refold?: boolean
   /** The height it had at the last visit, held until its diff is in. */
   tall?: number
   /** What the editor last drew (sectionSig); render() skips files whose signature is the same. */
@@ -446,6 +448,11 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     ed.getOriginalEditor().onDidScrollChange(positionBehavior)
     ed.onDidUpdateDiff(() => {
       s.diffed = true
+      if (s.refold) {
+        s.refold = false
+        // Monaco takes every line of a new text as unfolded by the person, also for a later Focus view. Folding off after on forgets that.
+        for (const on of focusMode ? [false, true] : [true, false]) ed.updateOptions({ hideUnchangedRegions: { enabled: on } })
+      }
       layTwins(s)
       positionBehavior()
       requestAnimationFrame(() => { if (s.editor === ed) revealAnchors(s, file.path) })
@@ -489,6 +496,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     s.sides = buildSides(file)
     s.models!.original.setValue(s.sides.original)
     s.models!.modified.setValue(s.sides.modified)
+    s.refold = true
   }
   const sides = s.sides
   colorDiff(s, file, r)
