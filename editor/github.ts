@@ -1687,7 +1687,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
     }
     if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
     if (out.reconciled) host.flash(t('gh.reconciled'))
-    if (from === desk) keepBox()
+    if (from === desk) host.afterText(keepBox)
     if (!put(out, saw)) await refresh(false)
   } catch (e) {
     const merged = () => from === desk && loadHere()?.pr.state === 'MERGED'
