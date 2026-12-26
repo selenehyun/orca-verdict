@@ -54,7 +54,9 @@ export type CursorHost = AnchorHost & {
   walk(): { finding: Finding; at: number; total: number; stop: Stop; source?: Review } | undefined
   /** A modal (the finish summary) is open: the cursor steps back. */
   blocked(): boolean
-  /** A key mode (comment, ask, dismiss) or a comment box is open: in PR mode no remark steps in. */
+  /** The person writes now: a key mode (comment, ask, dismiss) or the focus in a text box. */
+  writing(): boolean
+  /** The same, or a comment box is open anywhere: in PR mode no remark steps in. */
   composing(): boolean
   /** PR mode: what GitHub says beyond the diff (description, Viewed boxes, threads), once it answered. */
   pr(github: GithubSource): PrFacts | undefined
@@ -176,8 +178,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** The static scan of these files, made once for them (it reads every changed line). */
   const digestOf = (files: ReviewFile[]) => (digest?.files === files ? digest : (digest = { files, digest: prDigest(files) })).digest
   let fast = false
+  /** What the person asked for by selecting waits only for these: a box left open elsewhere is no reason to ignore it. */
+  const handsFull = () => host.blocked() || host.writing() || engine.typing || fast
   /** Browsing: no remark while the person writes or scrolls fast. */
-  const holdBack = () => host.blocked() || host.composing() || engine.typing || fast
+  const holdBack = () => handsFull() || host.composing()
   let lastStudied: HunkInView | undefined
   const debug = (reason: string) => void tab('cursor.debug', { reason }).catch(() => null)
 
@@ -608,7 +612,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     } else meaning.textContent = text
   }
   retry.onclick = () => {
-    if (answer?.phase === 'done' && !holdBack()) {
+    if (answer?.phase === 'done' && !handsFull()) {
       answer.phase = 'queued'
       answer.reopened = !!director && !director.available
       if (answer.reopened) reopenDirector()
@@ -625,7 +629,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     host.ask(q, mark)
   }
   onFrame('cursor.selectionAnswer', ({ id, text }) => {
-    if (answer?.id !== id || card.hidden || holdBack()) return
+    if (answer?.id !== id || card.hidden || handsFull()) return
     answer.streamed = text
     showMeaning(text)
     meaning.setAttribute('aria-busy', 'false')
@@ -652,6 +656,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     e.preventDefault()
     e.stopImmediatePropagation()
   }, true)
+  // The person goes to a text box: the card does not come back when they leave it.
+  addEventListener('focusin', () => { if (answer && host.writing()) closeSelectionAnswer() })
   /** The dot the card was opened on; a redraw may have replaced it. */
   const answerMark = () => {
     const was = answer?.fallback
@@ -690,7 +696,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const fallback = answer.fallback?.getBoundingClientRect()
     const at = selectionText() ?? (fallback?.width ? { text: toRect(fallback), line: fallback.height } : null)
     const view = anchors.view()
-    const visible = at && !holdBack() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
+    const visible = at && !handsFull() && at.text.y + at.text.h >= view.y && at.text.y <= view.y + view.h
     if (!answerRenderer) return
     answerRenderer.el.style.visibility = visible ? '' : 'hidden'
     if (!visible || !at) return placeOffer()
@@ -1312,7 +1318,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     else if (e.kind === 'scroll-settled') fast = false
     start?.event(e, level)
     if (e.kind === 'select') {
-      if (holdBack() || level === 'off') return
+      if (handsFull() || level === 'off') return
       if (answer && selKey(answer.event.sel) === selKey(e.sel)) {
         return
       }
@@ -2130,7 +2136,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (entry.question) {
         return queueQuestion({ id: entry.id, target: selectionTarget(entry), range: entry }, true)
       }
-      if (holdBack()) return
+      if (handsFull()) return
       signals.dismissSelection()
       clearSelection()
       dropCode()
@@ -2211,7 +2217,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       changedBehavior()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
       const source = answer && selectionReview()
-      if (answer && (answer.head !== (source ? headOf(source) : '') || holdBack())) closeSelectionAnswer()
+      if (answer && (answer.head !== (source ? headOf(source) : '') || handsFull())) closeSelectionAnswer()
       // Another PR: the director was told the description of the one before. None loaded (signed out, a picked one on its way) is no other PR.
       if (opened && (told !== codeNow() || (prUrl && prUrl !== (host.loadedPr()?.url ?? prUrl)))) {
         closeSelectionAnswer()

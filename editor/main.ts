@@ -2929,6 +2929,7 @@ function revealTarget(ref: AnchorRef, mark = false) {
     setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
   }))
 }
+const writing = () => (mode.kind !== 'none' && mode.kind !== 'finish') || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]')
 cursor = mountCursor({
   // refreshDiff paints its files before its pending flag clears.
   behaviorDiffReady: () => !!review && !diffLoad.busy('diff') &&
@@ -2969,9 +2970,9 @@ cursor = mountCursor({
     return f && !walk!.answer?.trail && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
   blocked: () => mode.kind === 'finish' || keysOpen() || !hub.wideEl.hidden,
-  // A key mode (dismiss, comment, ask) or the inline GitHub box: the person is writing, not reading.
-  // A focused text box counts too: a thread reply or any box the person is writing in.
-  composing: () => (mode.kind !== 'none' && mode.kind !== 'finish') || hub.composing() || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]'),
+  // A key mode (dismiss, comment, ask) or a focused text box (a thread reply, the inline GitHub box): the person is writing, not reading.
+  writing,
+  composing: () => writing() || hub.composing(),
   pr: hub.prFacts,
   loadedPr: hub.loadedPr,
   questionAnswer,
