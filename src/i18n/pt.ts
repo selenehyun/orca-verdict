@@ -864,7 +864,7 @@ export const pt: Catalog = {
   'order.tests': "Testes",
   'order.testsReason': "Confira quais casos a mudança cobre.",
   'order.skim': "Revisão rápida",
-  'order.skimReason': "Passe pelos arquivos gerados, arquivos de bloqueio, imagens, renomeações e mudanças de importação.",
+  'order.skimReason': "Passe pelos arquivos gerados, arquivos de bloqueio, mocks, stories, imagens, renomeações e mudanças de importação.",
   'files.viewedAria': "Visto no GitHub: {path} ({key.viewed})",
   'files.threads': "{n, plural, one {# thread aberta} other {# threads abertas}}",
   'agent.choose': "Escolher agente e modelo",

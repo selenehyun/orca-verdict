@@ -856,20 +856,15 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   const tellOrdering = (begun: Promise<void>, panel: string, key: string) =>
     void begun.then(() => orca.panels.post('review.ordering', { key }, { panel })).catch((e: unknown) => orca.log(`order wait not shown: ${String(e)}`))
   const logRules = (what: string) => orca.log(`REVIEW.md: ${what}`)
-  /** REVIEW.md at the tip of the base branch, never at the change's own commits: from the checkout when it has that branch (no
-   *  fetch), else from GitHub. Undefined: no such file. */
+  /** REVIEW.md at the tip of the base branch, never at the change's own commits. For a PR always from GitHub: a clone cannot tell
+   *  that it is behind, as the PR's base commit does not move with the branch. For a local review from the checkout, without a
+   *  fetch. Undefined: no such file. */
   const readReviewMd = async (panel: string, github: PluginRequestInput<'review.rules'>['github'], base: string | undefined) => {
+    if (github) return smallFileAt(githubCom(ghExec(undefined, 6000)), github, 'REVIEW.md', github.baseRef ?? github.baseSha, REVIEW_MD_MAX_BYTES)
     const cwd = (await deps.tabWs(panel).catch(() => undefined))?.path
-    const refs: string[] = []
-    if (github && cwd) {
-      // Only a clone of the PR's own repository: the tab may sit in any other.
-      const remotes = (await remotesOf(cwd)).filter(([, url]) => repoOfRemote(url!) === `${github.owner}/${github.repo}`.toLowerCase())
-      if (remotes.length) refs.push(...(github.baseRef ? remotes.map(([name]) => `refs/remotes/${name}/${github.baseRef}`) : []), github.baseSha)
-    } else if (!github && base) refs.push(base, `refs/remotes/origin/${base}`)
-    const local = cwd && refs.length ? await smallFileAtTip(cwd, refs, 'REVIEW.md', REVIEW_MD_MAX_BYTES) : null
-    if (local !== null) return local
-    if (!github) throw new Error('no base branch here')
-    return smallFileAt(githubCom(ghExec(undefined, 6000)), github, 'REVIEW.md', github.baseRef ?? github.baseSha, REVIEW_MD_MAX_BYTES)
+    const text = cwd && base ? await smallFileAtTip(cwd, [base, `refs/remotes/origin/${base}`], 'REVIEW.md', REVIEW_MD_MAX_BYTES) : null
+    if (text === null) throw new Error('no base branch here')
+    return text
   }
   const storedRules = async (): Promise<Record<string, unknown>> => {
     const v = await orca.storage.get(RULES_KEY).catch(() => null)
