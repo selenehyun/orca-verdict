@@ -1,12 +1,15 @@
 // Harness only: the parts of the review screen in their named states, drawn by the product's own functions with invented data.
 // parts.sh bundles this in place of editor/main.ts; it starts the real editor (on the stub, with thread-scroll.js's PR) and then
 // covers it. `data-part-state` on the page says `ready`, or `error` with the reason in `data-part-error`.
-import { keyBtn, renderBar, renderCard, renderSummary } from '../../editor/cards'
+import { Bar } from '../../editor/bar'
+import { keyBtn, renderCard, renderSummary } from '../../editor/cards'
 import { answerMarkdown, btn, busyBtn, commentEl, failNote, h, markdown, threadEl } from '../../editor/github'
 import { flash, focusFinding, hub, review, setReview } from '../../editor/main'
 import { pendingActions } from '../../editor/pending'
 import type { ExplainRequest, Finding } from '../../src/format'
 import type { GhComment, GhThread } from '../../src/gh-model'
+import { createElement } from '../../vendor/react/react.js'
+import { createRoot, flushSync } from '../../vendor/react/react-dom.js'
 
 const at = '2026-12-21T08:58:00Z' // two minutes before the page's clock (real.mjs)
 const page = document.documentElement
@@ -73,6 +76,11 @@ const opened = async (button: string, close: string) => {
   return dialog
 }
 const failed = pendingActions(nothing)
+const bar = () => {
+  const at = h('div')
+  flushSync(() => createRoot(at).render(createElement(Bar)))
+  return at.firstElementChild!
+}
 
 type Drawn = Element | Element[]
 const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
@@ -122,8 +130,8 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     'Wider than the box': () => markdown(`| ${Array.from({ length: 14 }, (_, i) => `Column ${i + 1}`).join(' | ')} |\n|${' --- |'.repeat(14)}\n|${' 12.4 kB |'.repeat(14)}`)
   },
   'message-line': {
-    'Nothing to say': () => (flash(''), renderBar()),
-    'A result that passes': () => { flash('Copied.', 60_000); const bar = renderBar(); flash(''); return bar }
+    'Nothing to say': () => (flash(''), bar()),
+    'A result that passes': () => { flash('Copied.', 60_000); const drawn = bar(); flash(''); return drawn }
   },
   spinner: { 'In a button': () => ['btn primary', 'btn', 'btn sm'].map((name) => busyBtn('Sending', { class: name }, true, nothing)) }
 }

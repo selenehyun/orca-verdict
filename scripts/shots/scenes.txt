@@ -54,6 +54,7 @@
 35 GH=remote HOME_WS=1 PERSIST=marks SLOW=4 node scripts/shots/real.mjs off sandbox-pr1-finding split new-card others
 147 node scripts/shots/real.mjs off sample unified popup
 7 node scripts/shots/real.mjs off sample unified decision-autosave
+7 node scripts/shots/real.mjs off sample unified bottom-bar
 8 node scripts/shots/real.mjs off sample unified settling
 7 node scripts/shots/real.mjs off sample unified answer-recovery
 5 node scripts/shots/real.mjs off sample unified disk-recovery
