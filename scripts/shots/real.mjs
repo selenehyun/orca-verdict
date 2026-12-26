@@ -5314,6 +5314,122 @@ if (process.argv[5] === 'new-card') {
   console.log('PASS new-card')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
 }
+// A text sent while its last syllable is composed, or while the next one is (GH=remote HOME_WS=1 node real.mjs off sandbox-pr1-finding unified
+// sent-composing [boxes, by comma]): it goes once and whole, and never comes back into its box.
+// Not a real input method: Chrome's own composition commands. `late` plays an input method that writes its text after the key (229), as Chromium has it on macOS.
+if (process.argv[5] === 'sent-composing') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 150; i++) {
+      if (await ev(expr).catch(() => false)) return
+      await sleep(40)
+    }
+    assert.fail(`Timed out: ${expr}: ${await ev('document.activeElement.outerHTML.slice(0, 200)')} ${logs.join(' ')}`)
+  }
+  const thread = 'PRRT_kwDOWX9GK87F8EU-'
+  const compose = async (...texts) => { for (const text of texts) await cdp('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 }) }
+  const press = (sel) => ev(`(() => { const b = document.querySelector('${sel}'); b.scrollIntoView({ block: 'center' }); b.click() })()`)
+  const select = async (button) => {
+    // Double-click a word of the change: its line gets the buttons.
+    const words = await ev(`[...document.querySelectorAll('.editor.modified .view-line span span')].filter((x) => /[a-z]{4}/.test(x.textContent)).map((x) => [x, x.getBoundingClientRect()]).filter(([x, r]) => r.width > 20 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === x).map(([, r]) => [r.x + r.width / 2, r.y + r.height / 2])`)
+    for (const at of words) {
+      await click(...at, 2)
+      await sleep(100)
+      if (await ev(`!!document.querySelector('.gh-sel button')`)) return press(`.gh-sel button${button}`)
+    }
+    assert.fail(`no line to select in ${words.length} words`)
+  }
+  const ready = async () => {
+    await until(`!!document.getElementById('ght-${thread}')?.querySelector('textarea') && !!document.querySelector('.editor.modified .view-line span span')`)
+    await sleep(300)
+    await ev(`(() => {
+      window.__sends = []
+      const held = () => new Promise((done) => (window.__land = done))
+      window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
+      window.__handlers['agent.ask'] = async (x) => { window.__sends.push(['ask', JSON.stringify(x).match(/ok[가-힣]*/)?.[0]]); await held(); return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' } }
+      window.__handlers['gh.view'] = async ({ view }) => ((window.__view = view), { ok: true })
+      const mutate = window.__handlers['gh.mutate']
+      window.__handlers['gh.mutate'] = async (x) => { window.__sends.push([x.mutation.op, x.mutation.body]); await held(); return mutate(x) }
+    })()`)
+    await press('[data-anchor="header.agent"]')
+    await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`)
+  }
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await ready()
+  const url = await ev('location.href')
+  const own = await ev(`window.__gh.threads().find((x) => !x.isResolved && x.comments[0].viewerCanUpdate).comments[0].id`)
+  /** What is sent, and how its box opens. A question's box closes as it is sent. */
+  const boxes = {
+    question: ['ask', () => select('[aria-keyshortcuts]')],
+    fileQuestion: ['ask', () => press('[data-anchor^="ask-file:"]')],
+    threadQuestion: ['ask', () => press(`.diff [data-anchor="ask:${thread}"]`)],
+    findingQuestion: ['ask', async () => (await press('.row[data-anchor^="row."]'), await sleep(300), await key('?', 'Slash', 8))],
+    comment: ['thread', () => select(':not([aria-keyshortcuts])')],
+    fileComment: ['thread', () => press('[data-anchor^="comment-file:"]')],
+    reply: ['reply', () => ev(`(() => { const b = document.querySelector('#ght-${thread} .gh-reply textarea'); b.scrollIntoView({ block: 'center' }); b.focus() })()`)],
+    edit: ['edit', () => press(`[data-anchor="edit.${own}"]`)],
+    submit: ['submit', () => press('[data-anchor="btn.ghSubmit"]')]
+  }
+  const typed = `[...document.querySelectorAll('textarea:not(.inputarea)')].map((x) => x.value).filter((x) => /ok|[가-힣ㄱ-ㅎ]/.test(x))`
+  const enter = (code) => [['rawKeyDown', code], ['keyUp', 13]].map(([type, windowsVirtualKeyCode]) => () => cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', modifiers: MOD, windowsVirtualKeyCode }))
+  const only = process.argv[6]?.split(',')
+  const broken = []
+  for (const [name, [op, open]] of Object.entries(boxes)) for (const how of ['key', 'late', 'button', ...(op === 'ask' ? [] : ['typed', 'next'])]) {
+    if (only && !only.includes(name)) continue
+    try {
+      await cdp('Page.navigate', { url: 'about:blank' })
+      await cdp('Page.navigate', { url })
+      await ready()
+      await open()
+      await until(`document.activeElement.matches('textarea:not(.inputarea)')`)
+      await sleep(150)
+      await ev('window.__box = document.activeElement; window.__box.select()')
+      await cdp('Input.insertText', { text: 'ok' })
+      await compose('ㅎ', '하', '한')
+      if (how === 'button') {
+        const send = `[...window.__box.closest('.gh-compose, .gh-reply, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
+        await ev(`${send}.scrollIntoView({ block: 'center' })`)
+        await sleep(200)
+        const at = await ev(`(() => { const r = ${send}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+        await click(...at)
+        // Save of an edit is not pressed again by itself when a redraw waited for the syllable: it asks for that.
+        if (op === 'edit' && !await ev('window.__sends.length')) await sleep(200), await click(...at)
+      } else {
+        const [down, up] = enter(how === 'late' ? 229 : 13)
+        // Together: the commit is on its way before the page has handled the key.
+        await Promise.all([down(), ...(how === 'late' ? [cdp('Input.insertText', { text: '한' })] : []), up()])
+      }
+      await until('window.__land')
+      const more = how === 'typed' || how === 'next'
+      if (more) await compose('ㄱ', '그')
+      if (how === 'typed') await cdp('Input.insertText', { text: '글' })
+      await sleep(100)
+      await ev('window.__land(); window.__land = undefined')
+      await sleep(600)
+      if (how === 'next') await compose('글'), await cdp('Input.insertText', { text: '글' })
+      await sleep(400)
+      // An edit is the whole comment: its box keeps all of it.
+      const rest = !more ? [] : [op === 'edit' ? 'ok한글' : '글']
+      assert.deepEqual(await ev('window.__sends'), [[op, 'ok한']], 'sent once, whole')
+      assert.deepEqual(await ev(typed), rest, 'only what was not sent is in the box')
+      assert.deepEqual(await ev(`(window.__view?.drafts ?? []).map((x) => x[1]).filter((x) => x.trim())`), rest, 'and is kept')
+      if (more) {
+        await ev(`[...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}').focus()`)
+        for (const step of enter(13)) await step()
+        await until('window.__sends.length === 2')
+        assert.deepEqual(await ev('window.__sends[1]'), [op, rest[0]], 'a second press sends only the rest')
+      }
+      console.log('ok', name, how)
+    } catch (e) {
+      console.log('FAIL', name, how, e.message.replace(/\s+/g, ' '))
+      broken.push(`${name} ${how}`)
+    }
+  }
+  assert.deepEqual(broken, [])
+  assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
+  console.log('PASS sent-composing')
+  process.exit(0)
+}
 // The last undecided finding (node real.mjs normal|off sample unified last-decision [after|github], PERSIST=marks): its card closes, the code stays,
 // the finish button has the focus, and the bar says what is next until it is done.
 if (process.argv[5] === 'last-decision') {
@@ -17542,6 +17658,21 @@ if (process.argv[5] === 'return-read') {
     await ev(`sessionStorage.ghView = JSON.stringify({ view: { drafts: [['${key}', 'from the visit before']] } }); window.__asks(); true`)
     await sleep(300)
     assert.deepEqual(await ev(typing), [key, 'typed now\n\nfrom the visit before', 5], 'the questions read for one review say nothing of the next')
+  })
+  await check('new commit', async () => {
+    await frame({ drafts: [] })
+    const [key] = await question()
+    await frame({ composer: key, drafts: [[key, 'from the visit before']] }, false, true)
+    await question()
+    // The questions are not read a second time before the PR is.
+    await ev(`window.__handlers['gh.asks'] = () => new Promise(() => {})
+      { const x = JSON.parse(window.__text); x.github.headSha = 'f'.repeat(40); window.__replace(JSON.stringify(x)) }`)
+    await sleep(300)
+    await cdp('Input.insertText', { text: ' more' })
+    const was = await ev(typing)
+    assert.ok(was[1].includes(' more'), was[1])
+    await succeed()
+    assert.deepEqual(await ev(typing), was, 'the older copy is not added')
   })
   await check('edit', async () => {
     await frame({ editing: other, draftFocus: `reply:${reply}`, drafts: [] }, true)
