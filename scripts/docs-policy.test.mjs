@@ -56,6 +56,7 @@ test('the ponytail-review check requires a visible tick in the PR body', () => {
     'Text <a title="`"> <!-- `\n2. [x] Passed ponytail-review\n-->',
     'Code `a\n2. [x] Passed ponytail-review`',
     '- ```\n  - [x] Passed ponytail-review\n  ```',
+    '<b>x</b> y\n```\n\n- [x] Passed ponytail-review\n```',
     '<script>\n\n- [x] Passed ponytail-review\n</script>',
     '<![CDATA[\n\n- [x] Passed ponytail-review\n]]>',
     '- [x] Other check <!-- Passed ponytail-review -->',

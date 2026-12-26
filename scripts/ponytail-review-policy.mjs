@@ -10,13 +10,16 @@ for (const line of (process.env.PR_BODY ?? '').split(/\r?\n/)) {
   }
   if (!line.trim() || (html && /^[^\s>]/.test(line))) html = undefined
   html ??= /^([\s>*+\-\d.)]*)<[a-z/]/i.exec(line)?.[1].trim()
+  const fence = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1]
+  if (fence) {
+    end = new RegExp(`^ {0,3}${fence}${fence[0]}*\\s*$`)
+    continue
+  }
   if (html !== undefined || /^[\s>*+\-\d.)]*<[!?]/.test(line)) {
     const open = /<(!--)(?!.*-->)|<(pre|script|style|textarea|select)\b(?!.*<\/\2)|<[a-z/!?][^>]*$/i.exec(line)
     if (open) end = open[1] ? /-->(?!.*<!--)/ : open[2] ? new RegExp(`</${open[2]}`, 'i') : />/
     continue
   }
-  const fence = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1]
-  if (fence) end = new RegExp(`^ {0,3}${fence}${fence[0]}*\\s*$`)
   const box = /^- \[([ xX])\] Passed ponytail-review(?![\w-])/.exec(line)
   if (!box) continue
   checked = box[1] !== ' '
