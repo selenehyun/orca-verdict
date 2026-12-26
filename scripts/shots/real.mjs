@@ -2218,17 +2218,19 @@ if (process.argv[5] === 'order') {
       await settled("document.querySelectorAll('.review-order-step').length === 5")
       await sleep(1500)
       near(await top(service), 20, 'back on the tab with other rules')
-      // The review is written after the rules came, before the scroll they wait for ends on the second file.
-      await late(360, service, async () => ev(`(() => {
+      // The review is written after the rules came, before the scroll they wait for ends on the second file. The rules come from
+      // the scroll itself: a record (TRACE) is taken only when the scroll has ended.
+      await late(360, service, async () => ev(`(async () => {
         const diff = document.querySelector('.diff')
-        let left = ${await top(service)} - 20, steps = 40, since = 0
-        const timer = setInterval(() => {
+        let left = ${await top(service)} - 20
+        for (let steps = 40; steps; steps--) {
+          await new Promise((next) => setTimeout(next, 50))
           const by = Math.round(left / steps)
           diff.scrollTop += by
           left -= by
-          if (!sessionStorage.getItem('hold-rules') && ++since === 5) window.__replace(JSON.stringify({ ...JSON.parse(window.__text), branch: window.__wrote = 'written' }))
-          if (!--steps) clearInterval(timer)
-        }, 50)
+          if (steps === 40) sessionStorage.removeItem('hold-rules'), window.__releaseRules()
+          if (steps === 35) window.__replace(JSON.stringify({ ...JSON.parse(window.__text), branch: window.__wrote = 'written' }))
+        }
       })()`), false)
       assert.equal(await ev('window.__wrote'), 'written', 'The review was written during the scroll')
       near(await top(service), 20, 'a review write during the scroll')
@@ -9948,11 +9950,12 @@ if (process.argv[5] === 'gh') {
         if (!input.selectionId) return original(input)
         return new Promise((resolve) => {
           window.__finishSelectionPlan = () => resolve({ cues: [{ form: 'label', text: ${JSON.stringify(savedDiagram)} }], dropped: [], source: 'director', ms: 30 })
-          setTimeout(() => {
+          // Sent by the scene: on a timer it would come while a record of the wait for it is taken (TRACE).
+          window.__answerSelection = () => {
             for (const handle of window.__pon['cursor.selectionAnswer'] ?? []) {
               handle({ id: input.selectionId, text: ${JSON.stringify(savedDiagram)}, verdictFrame: input.verdictFrame })
             }
-          }, 900)
+          }
         })
       }
     })()`)
@@ -9975,6 +9978,10 @@ if (process.argv[5] === 'gh') {
     await shot('selection-flight')
     await sleep(140)
     await shot('selection-reading')
+    if (scene === 'selection-marks') {
+      await sleep(600)
+      await ev('window.__answerSelection()')
+    }
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
     if (scene === 'selection-marks') {
       const dot = '.selection-mark-gutter .selection-mark-dot[data-line="5"]'
@@ -16312,7 +16319,7 @@ if (process.argv[5] === 'popup') {
   await ev(`document.querySelector('.summary [data-anchor="handoff.check"]').click()`)
   await sleep(800)
   await key('Escape', 'Escape')
-  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...reduce(parseReview(JSON.stringify(mine)).review, { type: 'submit', at: handoff.at }).review, status: 'fixing', handoff: { ...handoff, at: new Date(Date.now() - 600_000).toISOString(), key: delivering.key } }))})`)
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...reduce(parseReview(JSON.stringify(mine)).review, { type: 'submit', at: handoff.at }).review, status: 'fixing', handoff: { ...handoff, at: await ev('new Date(Date.now() - 600_000).toISOString()'), key: delivering.key } }))})`)
   await sleep(500)
   await ev(`window.__sent = []; document.querySelector('[data-anchor="bar.send"]').click()`)
   await sleep(500)
@@ -16336,7 +16343,9 @@ if (process.argv[5] === 'popup') {
     const H = window.__handlers
     const calls = (window.__calls = [])
     const texts = (window.__texts = {})
-    H['upload.part'] = async ({ token, text }) => (await new Promise((ok) => setTimeout(ok, 300)), (token ??= 'u' + Object.keys(texts).length), (texts[token] = (texts[token] ?? '') + text), { token })
+    // Held while the scene acts in the middle of an upload: by time alone it would be over within a record (TRACE).
+    window.__hold = () => (window.__held = new Promise((ok) => (window.__letGo = () => (delete window.__held, ok()))), true)
+    H['upload.part'] = async ({ token, text }) => (await (window.__held ?? new Promise((ok) => setTimeout(ok, 300))), (token ??= 'u' + Object.keys(texts).length), (texts[token] = (texts[token] ?? '') + text), { token })
     H['director.open'] = async (x) => (calls.push('open ' + (x.upload ? JSON.parse(texts[x.upload]) : x).brief.code), { available: true, model: 'stub', effort: 'low' })
     H['director.close'] = async () => (calls.push('close'), { ok: true })
     H['director.plan'] = () => new Promise((ok) => (window.__answer = ok))
@@ -16344,10 +16353,11 @@ if (process.argv[5] === 'popup') {
     window.__head('a'.repeat(40), 'x'.repeat(30_000))
   })()`)
   await sleep(800)
-  await ev('window.__calls.length = 0')
+  await ev('window.__calls.length = 0; window.__hold()')
   await level(3) // normal
   await sleep(500)
   await ev(`window.__head('b'.repeat(40))`)
+  await ev('window.__letGo()')
   await sleep(5000)
   const calls = async () => (await ev('window.__calls')).map((c) => c.replace(/^(open ).*@(\w)\2{39}#.*$/, '$1$2')).join(', ')
   check((await calls()) === 'close, open b', `only the new code's director opens, after the close: ${await calls()}`)
@@ -16361,9 +16371,10 @@ if (process.argv[5] === 'popup') {
   await sleep(3000)
   check((await calls()) === 'close, open b, close, open c', `a late answer of the ended director opens nothing: ${await calls()}`)
   // The cursor turned off while a brief still crosses in pieces ends that opening.
-  await ev(`window.__calls.length = 0; window.__head('d'.repeat(40))`)
+  await ev(`window.__calls.length = 0; window.__hold(); window.__head('d'.repeat(40))`)
   await sleep(300)
   await level(1) // off
+  await ev('window.__letGo()')
   await sleep(4000)
   check((await calls()) === 'close, close', `turned off during the upload, nothing opens: ${await calls()}`)
   // Orca refuses a close, and a plan, for too many messages: the close goes again and is older than the open that overtook it; the
