@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.12.1
+
+- **`REVIEW.md` always from GitHub.** A pull request’s review order now follows the `REVIEW.md` at the newest commit of its base branch on GitHub. Before, a local clone that was behind could order it by an older version. If GitHub can’t be read, Verdict doesn’t use the clone’s copy, and a pull request you haven’t opened before keeps the usual order. A review without a pull request still reads the file from your clone.
+- **Mocks and stories are safe to skim.** Files in a `mocks/` or `__mocks__/` folder, files such as `user.mock.ts`, Go’s `mock_store.go` and `store_mock.go`, and Storybook stories such as `Quote.stories.tsx` now go under **Safe to skim**, unless they have a finding or a **Changed behavior** note. Tests stay under **Tests**. Product code in a folder named `mocks/` goes there too.
+- **Look first comes first.** **Next unchecked file** now goes to the files under **Look first** you haven’t seen before any other. Before, it could reach them last when the order arrived while you were already reading.
+- **Select while a box is open.** With a comment or question box about code left open, text you select in a finding’s card now gets its **Ask** button, and a saved explanation opens from its dot. The box about code keeps its text. Code you drag over is explained then too, unless **Cursor guide** is **Off**, and each new explanation is one more call to your agent’s model. While the keyboard is in a box, selecting still shows nothing. An explanation now closes when you go to a text box.
+- **No new approval from 0.10.0, 0.11.0 or 0.12.0.** This version asks for no new access and adds no settings, so Orca keeps the approval you gave. If you update from an older version, Orca asks you to approve it.
+- Fixed sent text that came back into its box, the case still open in 0.12.0: if you were composing a letter, such as in Korean, Japanese or Chinese, while a comment, reply or review was being sent, the text could show again, and a second press would have posted it twice. Now only what you wrote after sending stays. It could also happen with plain letters typed right after a review was submitted. When you go on typing in an edit, its box still keeps the whole comment, because an edit replaces all of it.
+- Fixed an older copy of a question that could be added below the one you were typing when the pull request got new commits.
+- Fixed Focus view after a refresh: a file whose text had changed showed all its unchanged lines. It now folds them again, lines you opened by hand stay open, and the code you are reading stays in place. If the text of the old side changed too, for example because the base branch was merged in, the lines you opened fold again.
+- Fixed the line of a finding that could stay folded when you turned on Focus view.
+- Fixed the “hidden lines” row in Focus view, which lay over the code next to it.
+- Fixed threads, boxes and finding cards in split view that covered code when a line next to them wrapped on one side only.
+- Fixed a thread on an old line that covered a finding’s card on a new line of the same change in split view. The thread now starts below the card.
+- Fixed the bubble with an agent’s answer that covered the lines it is about in a narrow pane. It now goes above or below them and scrolls inside when it is too tall. In a very small pane, where neither side has room, it still covers them. The mouse wheel over the bubble now scrolls its text and then the code, so you can move the lines out from under it.
+- Fixed the page jumping to the top of the diff in split view when you closed an answer’s bubble and its card was far away. It now goes to the answer in the card.
+- Fixed a comment or question box that opened partly below the screen when you pressed `+` on a line with a tall card under it.
+- Fixed the box you are writing in being pushed down when your last comment appeared above it. It now stays where it is.
+- Fixed the agent cursor’s labels, such as those of the guide: Japanese and Chinese text was cut off at the top, and in a very narrow pane labels ran past the right edge in every language.
+
 ## 0.12.0
 
 - **Diagrams in GitHub comments.** Mermaid flowcharts and sequence diagrams in a comment, reply or review summary now show as pictures, on the diff and in the **Conversation** tab. **Show source** under a picture shows its code; in the tab, press **Open wide** first. Every other kind of diagram stays code as before. So does one with a syntax error, with `@{ … }` in it, with settings between `---` lines at its top, or with more than 4,096 characters, 400 characters in a line or 200 statements and arrows. So do a few correct ones, such as some with `<` in their text, as in `/users/<user_id>`, or with `/` or brackets in a participant’s name. Verdict doesn’t say why it left a diagram as code. A flowchart is drawn without the colors and links its author gave it.
