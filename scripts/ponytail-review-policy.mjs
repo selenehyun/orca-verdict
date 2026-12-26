@@ -1,37 +1,23 @@
-// An escaped backtick, or a backtick run up to the next one as long: no comment starts in either.
-const code = /\\[\\`]|(?<ticks>`+)(?<span>.*?[^`]\k<ticks>(?!`))?/
-const hidden = /<!--.*?(?<commentEnd>-->|$)|<pre\b[^>]*>.*?(?<preEnd><\/pre\s*>|$)/
-let fence
-let htmlEnd
+// The box must be the PR template's own line, at column 0. Such a line ends every paragraph and list item before it,
+// so only a fence or an HTML block can hide it: inline code and a `<!--` within a paragraph never do.
+let end // closes the fence, comment or element the lines are in
+let html // an HTML block, up to a blank line: '' at the top level, else its list or quote marks
 let checked = false
-// Whether the rest of the paragraph may be no inline code: a backtick run is still open, or it is an HTML block.
-let unsure = false
 for (const line of (process.env.PR_BODY ?? '').split(/\r?\n/)) {
-  if (htmlEnd) {
-    if (htmlEnd.test(line)) htmlEnd = undefined
+  if (end) {
+    if (end.test(line)) end = undefined
     continue
   }
-  const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
-  if (fence) {
-    if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined
+  if (!line.trim() || (html && /^[^\s>]/.test(line))) html = undefined
+  html ??= /^([\s>*+\-\d.)]*)<[a-z/]/i.exec(line)?.[1].trim()
+  if (html !== undefined || /^[\s>*+\-\d.)]*<[!?]/.test(line)) {
+    const open = /<(!--)(?!.*-->)|<(pre|script|style|textarea|select)\b(?!.*<\/\2)|<[a-z/!?][^>]*$/i.exec(line)
+    if (open) end = open[1] ? /-->(?!.*<!--)/ : open[2] ? new RegExp(`</${open[2]}`, 'i') : />/
     continue
   }
-  if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
-    fence = marker[1]
-    continue
-  }
-  if (!line.trim()) unsure = false
-  else if (/^[^\w`]*<[/a-z]/i.test(line)) unsure = true
-  const raw = unsure || /^[^\w`]*<!--/.test(line)
-  const visible = line.replace(new RegExp(raw ? hidden.source : `${code.source}|${hidden.source}`, 'gi'), (html, ...rest) => {
-    const { ticks, span, commentEnd, preEnd } = rest.at(-1)
-    if (ticks && !span) unsure = true
-    if (commentEnd === undefined && preEnd === undefined) return html
-    if (commentEnd === '') htmlEnd = /-->/
-    if (preEnd === '') htmlEnd = /<\/pre\s*>/i
-    return ' '.repeat(html.length)
-  })
-  const box = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\][ \t]+.*(?<![\w-])ponytail-review(?![\w-])/.exec(visible)
+  const fence = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1]
+  if (fence) end = new RegExp(`^ {0,3}${fence}${fence[0]}*\\s*$`)
+  const box = /^- \[([ xX])\] Passed ponytail-review(?![\w-])/.exec(line)
   if (!box) continue
   checked = box[1] !== ' '
   if (!checked) break
