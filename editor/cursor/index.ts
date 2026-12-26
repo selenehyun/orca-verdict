@@ -507,17 +507,28 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (response && response.parentElement !== bubble) bubble.replaceChildren(close, response)
     if (!response && dots.parentElement !== bubble) bubble.replaceChildren(dots)
     bubble.style.maxWidth = `${Math.max(0, view.w - 16)}px`
-    bubble.style.maxHeight = `min(55vh, ${Math.max(0, view.h - 16)}px)`
+    let most = Math.max(0, Math.min(innerHeight * 0.55, view.h - 16))
     const w = bubble.offsetWidth
-    const h = bubble.offsetHeight
+    let h = Math.min(most, bubble.scrollHeight)
     const ref = questionAnchor(q, review)
     const target = anchors.rect(ref) ?? anchors.rect({ kind: 'element', id: `code-file.${q.target.path}` })
     const edge = target ? edgeOf(target, view) : 'top'
-    const beside = !edge && besideFor(ref)
+    // The question's own lines, else the walkthrough step's: whichever are lit on screen.
+    const step = edge ? stepLines() : ref
+    const beside = step && !(edge && anchors.offscreen(step)) ? besideFor(step) : undefined
     const x = Math.max(view.x + 8, view.x + view.w - w - 8)
     const inset = { x: view.x + 8, y: view.y + 8, w: view.w - 16, h: view.h - 16 }
     const y = target && !edge ? Math.max(inset.y, Math.min(target.y, view.y + view.h - h - 8)) : edge === 'bottom' ? view.y + view.h - h - 8 : inset.y
-    const position = beside ? placeBeside(beside, w, h, inset, 8) : { x, y }
+    let position = beside ? placeBeside(beside, w, h, inset, 8) : { x, y }
+    if (beside && overlaps({ ...position, w, h }, beside.text)) {
+      // Too tall for the room above or below the lines: it scrolls in the larger one.
+      const room = Math.max(beside.text.y - inset.y, inset.y + inset.h - beside.text.y - beside.text.h) - 4
+      if (room >= 96) {
+        h = most = room
+        position = placeBeside(beside, w, h, inset, 8)
+      }
+    }
+    bubble.style.maxHeight = `${most}px`
     const from = renderer.visible ? undefined : { x, y: view.y + view.h - POINTER - 8, w: POINTER, h: POINTER }
     const dot = { ...shapeFor('pointer', target ?? view, view), ...position }
     renderer.selection({ ...dot, w, h, r1: 10, r2: 10, r3: 10, r4: 10 }, dot, target ?? view, from)
@@ -1001,12 +1012,17 @@ export function mountCursor(host: CursorHost): CursorApi {
     return step ? step[1] : undefined
   }
 
+  /** The walkthrough step's lines. */
+  function stepLines(): LineTarget | undefined {
+    const s = host.walk()?.stop
+    return s && { kind: 'lines', path: s.path, side: s.ref === 'base' ? 'old' : 'new', line: s.line, endLine: s.endLine ?? s.line }
+  }
   /** The idle dot's home: the open card's margin or the current walkthrough line. */
   function home(): Rect | null {
     if (host.walking()) {
-      const step = host.walk()?.stop
+      const step = stepLines()
       if (!step) return null
-      const r = anchors.rect({ kind: 'lines', path: step.path, side: step.ref === 'base' ? 'old' : 'new', line: step.line, endLine: step.line })
+      const r = anchors.rect({ ...step, endLine: step.line })
       return r && !edgeOf(r, anchors.view()) ? r : null
     }
     const r = anchors.rect({ kind: 'element', id: 'card' })

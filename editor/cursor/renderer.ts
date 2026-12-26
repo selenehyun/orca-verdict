@@ -25,6 +25,16 @@ export type ShowOptions = {
 const NEAR_PX = 48
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
+/** The nearest element from `at` up to `end` that can still scroll the way the wheel turns. */
+function scroller(at: Element | null, { deltaX: x, deltaY: y }: WheelEvent, end?: Element) {
+  const more = (by: number, from: number, size: number, all: number) => (by < 0 ? from > 0 : by > 0 && from + size < all - 1)
+  const free = (overflow: string) => overflow === 'auto' || overflow === 'scroll'
+  for (; at && at !== end; at = at.parentElement) {
+    const css = getComputedStyle(at)
+    if (Math.abs(x) > Math.abs(y) ? free(css.overflowX) && more(x, at.scrollLeft, at.clientWidth, at.scrollWidth) : free(css.overflowY) && more(y, at.scrollTop, at.clientHeight, at.scrollHeight)) return at
+  }
+}
+
 export class CursorRenderer {
   readonly el = document.createElement('div')
   private target?: Rect
@@ -66,6 +76,7 @@ export class CursorRenderer {
     this.capEl.className = 'ac-cap'
     this.detEl.className = 'ac-det'
     document.body.append(this.dimEl, this.el, this.tagEl, this.capEl, this.detEl)
+    this.el.addEventListener('wheel', (e) => this.passWheel(e), { passive: true })
     // The only per-move work: one distance check against the spring values (no layout read).
     document.addEventListener('mousemove', (e) => this.pointerAt(e.clientX, e.clientY), { passive: true })
     // Gone from the frame: no pointer to step aside for.
@@ -288,6 +299,17 @@ export class CursorRenderer {
     if (!r) return this.dimEl.classList.remove('in')
     Object.assign(this.dimEl.style, { transform: `translate(${r.x - 6}px, ${r.y - 6}px)`, width: `${r.w + 12}px`, height: `${r.h + 12}px` })
     this.dimEl.classList.add('in')
+  }
+
+  /** When the bubble's own text last took the wheel: a turn that reaches its end stops there, the next one goes to the code. */
+  private wheeled = -Infinity
+  /** The wheel over a bubble: its own text while there is more of it, else what lies under it. */
+  private passWheel(e: WheelEvent) {
+    if (e.ctrlKey) return // zoom
+    if (scroller(e.target as Element, e, this.el) || e.timeStamp - this.wheeled < 150) return void (this.wheeled = e.timeStamp)
+    const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => !this.el.contains(x))
+    // Monaco takes the event itself; the page's own scrolling follows only the person's.
+    if (under?.dispatchEvent(new WheelEvent('wheel', e))) scroller(under, e)?.scrollBy(e.deltaX, e.deltaY)
   }
 
   /** The current box in screen pixels (for hit tests in tests and the near check). */

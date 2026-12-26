@@ -146,7 +146,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Kept:** step and place over a tab return; a press on **Next** survives a redraw between press and release (`waitsForText`).
 - **Said:** the step through `data-say`, except while the walkthrough is hidden.
 - **State:** `walk`, `walkStop`, `walkEditor`, `live` are read by other files, `walk` all over `main.ts` and `cards.ts`. It reads `review` of `main.ts` throughout.
-- **Scenes:** `walk-question`, `walk-question-local`, `walk-return`, `walk-anchor`, `walk-glide`, `walk-motion` (passes by itself, but fails while `compare.mjs` records it, on `main` too: after the reload the step's code is not on screen; make it steady before this zone moves), `walk-first-retry`, `walk-pr-import`, `step-selection`, `gh line-answers` (a shortened path).
+- **Scenes:** `walk-question`, `walk-question-local`, `walk-bubble`, `walk-return`, `walk-anchor`, `walk-glide`, `walk-motion` (passes by itself, but fails while `compare.mjs` records it, on `main` too: after the reload the step's code is not on screen; make it steady before this zone moves), `walk-first-retry`, `walk-pr-import`, `step-selection`, `gh line-answers` (a shortened path).
 - **No scene:** a decision by `A` or `D` from inside the walkthrough.
 
 ## Cursor

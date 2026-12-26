@@ -145,6 +145,14 @@ test('beside: a line too long for the view goes above the code at the right edge
   assert.ok(p.y + 22 <= text.y, 'above the selected line')
 })
 
+test('beside: with nothing clear of everything, still off its own lines on the side with room, also in a pane it fills', () => {
+  const view = { x: 248, y: 349, w: 444, h: 195 }
+  const text = { x: 300, y: 353, w: 380, h: 40 } // no room above, 151 px below
+  const code = { x: 300, y: 349, w: 380, h: 195 } // the other lines on screen
+  assert.deepEqual(placeBeside({ text, line: 20, avoid: [code] }, 420, 140, view, 8), { x: 260, y: 397 })
+  assert.deepEqual(placeBeside({ text, line: 20, avoid: [code] }, 444, 140, view, 8), { x: 248, y: 397 })
+})
+
 test('placeClear: no clear spot falls back to the first one, pulled into the view', () => {
   assert.deepEqual(placeClear([{ x: 790, y: 10 }], 50, 20, { x: 0, y: 0, w: 800, h: 600 }, [{ x: 0, y: 0, w: 800, h: 600 }]), { x: 750, y: 10 })
 })
