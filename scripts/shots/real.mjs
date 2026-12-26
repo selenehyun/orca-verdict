@@ -15781,12 +15781,21 @@ if (process.argv[5] === 'view-settings') {
       }
       if (out.length) cut.push(`${locale} ${w}: ${out} past the edge`)
     }
-    if (['ja', 'zh'].includes(locale)) continue // shortcut: labelBox counts too few lines without spaces, check them once it does
-    await key('h', 'KeyH')
-    await sleep(1200)
-    const label = await ev(`(() => { const x = [...document.querySelectorAll('.ac.lbl .ac-txt')].find((e) => e.textContent); return x && [x.textContent, x.scrollHeight, x.clientHeight] })()`)
-    if (!label || !/\(M\).*1\/10/.test(label[0]) || label[1] > label[2]) cut.push(`${locale} guide: ${JSON.stringify(label)}`)
-    await key('Escape', 'Escape')
+    for (const w of [1000, 320]) {
+      await width(w)
+      await key('h', 'KeyH')
+      await sleep(1200)
+      // In its box as well: a box with too few rows cuts the first and the last one.
+      const label = await ev(`(() => {
+        const x = [...document.querySelectorAll('.ac.lbl .ac-txt')].find((e) => e.textContent)
+        if (!x) return
+        const text = x.getBoundingClientRect(), box = x.parentElement.getBoundingClientRect()
+        return { text: x.textContent, whole: x.scrollHeight <= x.clientHeight, inBox: text.top >= box.top && text.bottom <= box.bottom, inPane: box.left >= 0 && box.right <= innerWidth }
+      })()`)
+      if (!label || !/[(（]M[)）].*1\/10/.test(label.text) || !label.whole || !label.inBox || !label.inPane) cut.push(`${locale} ${w} guide: ${JSON.stringify(label)}`)
+      if (['ja', 'zh'].includes(locale) || w === 320) await shot(`guide-${locale}`, w)
+      await key('Escape', 'Escape')
+    }
   }
   assert.deepEqual(cut, [], 'nothing is cut in any language')
 

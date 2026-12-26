@@ -428,7 +428,7 @@ export const fr: Catalog = {
   'hint.btn.explain': '{key.explain} · Pas à pas',
   'hint.btn.more': '{key.ask} · Demander ou faire vérifier',
   'hint.bar.send': '⌘↵ · Terminer la revue',
-  'cue.levelGuide': "Le curseur guide souvent. Trop présent ? Choisissez Minimal ou Désactivé ici, dans Paramètres d'affichage ({key.guideLevel}).",
+  'cue.levelGuide': "Guide trop présent ? Choisissez Minimal ou Désactivé ici, dans Paramètres d'affichage ({key.guideLevel}).",
   'cue.evidence': 'lignes concernées',
   'cue.unsure': 'Pas sûr ? Appuyez sur {key.comment} pour commenter et demander',
   'cue.lines': 'Les lignes concernées sont ici. {key.accept} si c’est juste, {key.dismiss} sinon',
