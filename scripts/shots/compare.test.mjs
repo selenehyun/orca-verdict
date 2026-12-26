@@ -130,7 +130,7 @@ test('the page notes a deleted draft, a saved setting and an opened page', async
     let source
     await traced(folder, async (_, params) => { source = params.source })
     const kept = {}, page = {
-      location: { protocol: 'http:' }, sessionStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v) } }, performance: { now: () => 0 }, setTimeout, clearTimeout, MessageChannel,
+      location: { protocol: 'http:' }, sessionStorage: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = String(v) } }, performance: { now: () => 0 }, setTimeout, clearTimeout, MessageChannel: class {},
       MutationObserver: class { observe() {} }, document: {}, addEventListener() {}, requestAnimationFrame() {}
     }
     runInNewContext(source, page)
@@ -150,5 +150,32 @@ test('the page notes a deleted draft, a saved setting and an opened page', async
       { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: '"text"' }, { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: 'deleted' }, 'settings "cursorLevel" "calm"',
       'open "https://a.test/1"', 'open "https://a.test/2"', 'open "https://a.test/2"'
     ])
+  } finally { rmSync(folder, { recursive: true }) }
+})
+
+test("the page's timers and frames come in the order of its own clock, which only the scene moves", async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'verdict-trace-'))
+  try {
+    let source
+    await traced(folder, async (_, params) => { source = params.source })
+    const page = {
+      location: { protocol: 'http:' }, sessionStorage: { getItem: () => null, setItem() {} }, performance: { now: () => performance.now() }, setTimeout, clearTimeout,
+      MessageChannel: class { port1 = {}; port2 = { postMessage: () => setImmediate(() => this.port1.onmessage()) } },
+      MutationObserver: class { observe() {} }, document: { readyState: 'complete', querySelector: () => ({}) }, addEventListener() {}, requestAnimationFrame: (fn) => setImmediate(fn)
+    }
+    runInNewContext(source, page)
+    const ran = [], note = (what) => () => ran.push(`${what} ${Math.round(page.performance.now())}`)
+    page.setTimeout(note('late'), 60)
+    page.setTimeout(note('early'), 10.2)
+    page.clearTimeout(page.setTimeout(note('cleared'), 20))
+    page.requestAnimationFrame(note('frame'))
+    await new Promise((r) => setTimeout(r, 80))
+    assert.deepEqual(ran, [])
+    await page.__trace.pass(50)
+    assert.deepEqual(ran, ['early 11', 'frame 17'])
+    await page.__trace.during(new Promise((r) => page.setTimeout(r, 30)))
+    assert.deepEqual(ran, ['early 11', 'frame 17', 'late 60'])
+    // A scene that keeps the page busy.
+    for (const end = page.performance.now() + 1700; page.performance.now() < end;);
   } finally { rmSync(folder, { recursive: true }) }
 })

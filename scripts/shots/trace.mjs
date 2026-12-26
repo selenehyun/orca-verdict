@@ -24,6 +24,7 @@ function page() {
   const { setTimeout: start, clearTimeout: stop, requestAnimationFrame: paint, fetch: load } = globalThis, real = performance.now.bind(performance)
   const timers = new Map(), frames = new Map()
   let clock = 0, painted = 0, last = 0, stirred = real(), own = false, loads = 0, keys = 1e9, reads = 0
+  const scrolled = new Set()
   const add = (fn, ms, every) => {
     // Of about a second or more: the time a record takes does not count for it, so a message goes after the same step each time.
     timers.set(++keys, { key: keys, fn, from: clock, at: clock + ms, long: ms >= 990, every })
@@ -74,6 +75,11 @@ function page() {
         settle?.()
         shown = clock
         fresh = !(real() - began < 5000 && (loads || document.readyState !== 'complete' || real() - stirred < 60))
+        if (fresh && scrolled.size) {
+          fresh = false
+          for (const el of [...scrolled]) scrolled.delete(el), el.dispatchEvent(new Event('scroll', { bubbles: el === document }))
+          await task()
+        }
         continue
       }
       if (at > limit()) {
@@ -107,7 +113,14 @@ function page() {
     }
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
   for (const type of ['focusin', 'focusout']) addEventListener(type, touch, true)
-  addEventListener('scroll', () => { touch(); stirred = real() }, true)
+  // Whether Chrome draws between two scrolls, and so tells of one or of two, depends on the machine: the page hears once in a frame of its clock.
+  addEventListener('scroll', (e) => {
+    if (!e.isTrusted) return
+    touch()
+    stirred = real()
+    e.stopImmediatePropagation()
+    scrolled.add(e.target)
+  }, true)
   addEventListener('DOMContentLoaded', () => {
     const style = new CSSStyleSheet()
     style.replaceSync('* { caret-color: transparent !important } /* the ruler shows only where the caret is */ .monaco-editor :is(.cursors-layer, .decorationsOverviewRuler) { visibility: hidden !important }')
@@ -141,8 +154,9 @@ function page() {
   const moving = () => document.getAnimations().filter((a) => a.playState === 'running')
   // Also the cursor's slow breath, too long to wait for.
   const endless = (a) => a.effect?.getComputedTiming().endTime > 2000
+  // With the page's time too: a timer the first diff waits for takes no real time.
   let drawn
-  const look = () => { document.querySelector('.modified .view-line > span') ? drawn = real() : paint(look) }
+  const look = () => { document.querySelector('.modified .view-line > span') ? drawn = real() + clock : paint(look) }
   paint(look)
   let held = []
   globalThis.__trace = {
@@ -180,6 +194,7 @@ function page() {
     },
     /** What a scene's own script waits for in the page comes only when its clock moves. */
     async during(job) {
+      if (typeof job?.then !== 'function') return job
       let over = false
       Promise.resolve(job).catch(() => {}).finally(() => (over = true))
       await new Promise((r) => start(r, 0))
@@ -239,15 +254,16 @@ export const passing = (send, sleep) => (ms) => Promise.all([sleep(ms), send('Ru
 export async function traced(folder, send) {
   mkdirSync(folder, { recursive: true })
   const steps = []
+  let before
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${page})()` })
   return async (method, params = {}) => {
     const scripted = method === 'Runtime.evaluate' && SCRIPTED.test(params.expression)
     const step = scripted ? 'script ' + params.expression.trim().replace(/\s+/g, ' ').slice(0, 80) : params.key ? 'key ' + params.key : params.type ?? 'text ' + params.text
     if (method === 'Page.captureScreenshot') await save(folder, steps, send, 'capture')
     // What the scene waited for since the last step.
-    else if (!params.autoRepeat && (scripted || FIRST[method]?.includes(params.type))) await save(folder, steps, send, 'the wait before ' + step, false)
-    const waits = params.awaitPromise && /setTimeout|requestAnimationFrame/.test(params.expression)
-    const result = await send(method, waits ? { ...params, expression: `(globalThis.__trace?.during ?? ((x) => x))((0, eval)(${JSON.stringify(params.expression)}))` } : params)
+    // Keys that a scene presses at once share it: else the second would come after all that the first one does.
+    else if (!params.autoRepeat && (scripted || FIRST[method]?.includes(params.type))) await (before ??= save(folder, steps, send, 'the wait before ' + step, false).finally(() => (before = undefined)))
+    const result = await send(method, params.awaitPromise ? { ...params, expression: `(globalThis.__trace?.during ?? ((x) => x))((0, eval)(${JSON.stringify(params.expression)}))` } : params)
     if (scripted || INPUT[method]?.includes(params.type)) await save(folder, steps, send, step)
     return result
   }
