@@ -757,7 +757,14 @@ If it fails, read the failing step and log lines. For a product or tool connecti
 
 The release PR is the exception to merging without a rebase. Before merging it, rebase it on the exact `main` commit to be released and pass the [full check](#develop), with every scene, on that exact head, so it covers that commit plus the release PR's own changes. If `main` moves or the release PR changes before the merge, rebase if needed and run it again. A failure blocks the release until it is fixed. Tag the release PR's merge commit, not a later `main`.
 
-After you tag a new version, run `orca plugin install selenehyun/orca-verdict --json` without `--approve`. Confirm it selects the new version and prints an approval prompt.
+After you tag a new version, confirm that Orca's community plugin catalog names it. This only reads the catalog and prints the listed versions, newest first:
+
+```sh
+gh api repos/stablyai/orca-community-plugins/contents/orca-catalog.json -H 'Accept: application/vnd.github.raw' |
+  jq -r '.. | objects | select(.id? == "selenehyun.verdict") | .releases[].version'
+```
+
+The catalog picks up the tag by itself, usually within two hours but sometimes only after four, so check again until the version is there. Leave the installed Verdict to the owner, who updates it themselves: `orca plugin install` replaces the installed copy at once, without an approval prompt, when the new version asks for no new access.
 
 ## Known limits
 
