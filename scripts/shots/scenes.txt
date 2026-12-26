@@ -279,6 +279,8 @@
 8 GH=remote SLOW=2 LOCAL=steady node scripts/shots/real.mjs off thread-scroll unified gh thread-steady
 8 GH=remote SLOW=1 LOCAL=steady node scripts/shots/real.mjs off thread-scroll split gh thread-steady
 8 GH=remote SLOW=2 LOCAL=steady node scripts/shots/real.mjs off thread-scroll split gh thread-steady
+8 GH=remote LOCAL=boxes LOC=en node scripts/shots/real.mjs off thread-scroll unified gh focus-refresh
+8 GH=remote LOCAL=boxes LOC=en node scripts/shots/real.mjs off thread-scroll split gh focus-refresh
 8 GH=remote LOCAL=held node scripts/shots/real.mjs off thread-scroll unified gh held-file
 8 GH=remote LOCAL=held node scripts/shots/real.mjs off thread-scroll split gh held-file
 5 GH=remote LOCAL=stacked node scripts/shots/real.mjs off thread-scroll split gh thread-scroll

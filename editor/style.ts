@@ -102,7 +102,7 @@ input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accen
 /* The halves meet in the box's own line, not in Monaco's shadows. */
 .host .monaco-diff-editor.side-by-side .editor.original { box-shadow: none; }
 .host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }
-.host .monaco-editor:not([data-caret]) .cursors-layer, .host .cursor-secondary { display: none; } /* secondary: revealAnchors */
+.host .monaco-editor:not([data-caret]) .cursors-layer { display: none; }
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
 /* The handles of Focus view's "N hidden lines": Monaco sizes them without their borders, and places the row by that. */
 .host .diff-hidden-lines :is(.top, .bottom) { box-sizing: content-box; }

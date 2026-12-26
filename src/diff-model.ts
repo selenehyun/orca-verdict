@@ -84,6 +84,29 @@ export function hunkRanges(s: Sides): { old: [number, number]; new: [number, num
   return n.map((start, k) => ({ old: [o[k], (o[k + 1] ?? s.oldNos.length + 1) - 1], new: [start, (n[k + 1] ?? s.newNos.length + 1) - 1] }))
 }
 
+/** The modified model lines of `now` that are the shared lines `lines` of `was`, the same file before a refresh. Told by their number on the
+ *  old side: lines added or removed above do not change it.
+ *  shortcut: none when the old side's own text changed (another merge base); follow its lines too if people miss what they had unfolded then. */
+export function sameShared(was: Sides, now: Sides, lines: number[]): number[] {
+  const texts = new Map(now.original.split('\n').map((text, i) => [now.oldNos[i], text]))
+  if (was.original.split('\n').some((text, i) => was.oldNos[i] !== undefined && (texts.get(was.oldNos[i]) ?? text) !== text)) return []
+  const wanted = new Set(was.pairs.filter(([, m]) => lines.includes(m)).map(([o]) => was.oldNos[o - 1]))
+  wanted.delete(undefined)
+  // A hunk header goes with its first line.
+  return now.pairs.filter(([o]) => wanted.has(now.oldNos[o - 1] ?? now.oldNos[o])).map(([, m]) => m)
+}
+
+/** What stays folded of the lines `from` up to `to` (not included) with `open` shown. Monaco folds one run in each stretch: the longest one left. */
+export function foldAround([from, to]: [number, number], open: number[]): [number, number] {
+  let kept: [number, number] = [from, from]
+  let start = from
+  for (const line of [...open.filter((n) => n >= from && n < to).sort((a, b) => a - b), to]) {
+    if (line - start > kept[1] - kept[0]) kept = [start, line]
+    start = line + 1
+  }
+  return kept
+}
+
 /** Index of the hunk holding modified model line `at`. */
 export const hunkOf = (s: Sides, at: number): number => s.headers.filter((h) => h <= at).length - 1
 

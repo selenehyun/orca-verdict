@@ -7871,6 +7871,138 @@ if (process.argv[5] === 'gh') {
     console.log('PASS box-space')
     process.exit(0)
   }
+  // GH=remote LOCAL=boxes ... thread-scroll split|unified gh focus-refresh: Focus view folds a file that was refreshed, switched on after it or before it.
+  if (scene === 'focus-refresh') {
+    const assert = (await import('node:assert/strict')).default
+    const file = '.file[aria-label="folds.yaml"]'
+    const hidden = () => ev(`[...document.querySelectorAll('${file} .editor.modified .diff-hidden-lines .center')].map((e) => e.textContent)`)
+    const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
+    /** The added line `n2` gets other words, as when the agent fixes it, and the file `top` new lines at its start. */
+    const write = (text, top = 0) => ev(`(() => {
+        const doc = JSON.parse(window.__text)
+        const [hunk] = doc.files.find((f) => f.path === 'folds.yaml').hunks
+        hunk.lines = [...Array.from({ length: ${top} }, (_, i) => ({ type: 'add', text: 'top ' + i })), ...hunk.lines.filter((l) => !l.text.startsWith('top '))]
+        let newNo = 0
+        for (const l of hunk.lines) if (l.type !== 'del') l.newNo = ++newNo
+        hunk.lines.find((l) => l.newNo === ${top} + 14).text = '${text}'
+        window.__replace(JSON.stringify(doc))
+      })()`)
+    const refresh = async (text, top) => {
+      await write(text, top)
+      await wait(`document.querySelector('${file} .editor.modified').textContent.includes('${text}')`)
+      await sleep(700) // Monaco's new diff
+    }
+    await ev(`document.querySelector('${file} .file-head .name').click()`)
+    await wait(`!!document.querySelector('${file} .editor.modified .line-insert')`)
+    const got = {}
+    await refresh('second')
+    got.off = await hidden()
+    await key('f', 'KeyF')
+    await sleep(500)
+    got.switchedOn = await hidden()
+    await shot(`focus-refresh-${process.argv[4]}`)
+    await refresh('third')
+    got.refreshedOn = await hidden()
+    await key('f', 'KeyF')
+    await sleep(500)
+    got.offAgain = await hidden()
+    console.log(JSON.stringify(got))
+    const folded = ['11 hidden lines', '10 hidden lines']
+    assert.deepEqual(got, { off: [], switchedOn: folded, refreshedOn: folded, offAgain: [] })
+    // Lines unfolded by hand stay so, also with other lines above them; the rest stays folded.
+    const seen = async () => [await hidden(), await ev(`[...document.querySelectorAll('${file} .editor.modified .view-line')].some((e) => e.textContent.replace(/\\u00a0/g, ' ') === 'before 4')`)]
+    await key('f', 'KeyF')
+    await sleep(500)
+    await ev(`document.querySelector('${file} .editor.modified .diff-hidden-lines .center a').click()`)
+    await sleep(300)
+    const open = { byHand: await seen() }
+    await refresh('fourth')
+    open.refreshed = await seen()
+    await shot(`focus-refresh-open-${process.argv[4]}`)
+    await refresh('fifth', 2)
+    open.added = await seen()
+    await refresh('sixth')
+    open.removed = await seen()
+    // Focus view off and on folds them again.
+    await key('f', 'KeyF')
+    await key('f', 'KeyF')
+    await sleep(500)
+    open.again = await seen()
+    // An unchanged line with a finding shows: at once, after F, and after a refresh under its walkthrough.
+    await ev(`(() => {
+      const doc = JSON.parse(window.__text)
+      doc.findings.push({ id: 'folded', file: 'folds.yaml', line: 5, severity: 'minor', title: 'Check the fifth line', message: 'Review it.', thread: [],
+        explain: { steps: [{ id: 'fifth', kind: 'code', ref: 'head', path: 'folds.yaml', line: 5, note: 'Read this line.' }] } })
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await wait(`!!document.querySelector('[data-anchor="row.folded"]')`)
+    await ev(`document.querySelector('[data-anchor="row.folded"]').click()`)
+    await sleep(700)
+    const finding = { come: await seen() }
+    await key('f', 'KeyF')
+    await key('f', 'KeyF')
+    await sleep(500)
+    finding.switchedOn = await seen()
+    await key('e', 'KeyE')
+    await wait(`!!document.querySelector('.walk-host .view-line') && !document.querySelector('${file} .host').offsetHeight`)
+    await write('seventh')
+    await sleep(300)
+    await key('Escape', 'Escape')
+    await wait(`!!document.querySelector('${file} .host').offsetHeight`)
+    await sleep(900)
+    finding.walked = await seen()
+    await shot(`focus-refresh-finding-${process.argv[4]}`)
+    console.log(JSON.stringify({ open, finding }))
+    const rest = [['10 hidden lines'], true], around = [['5 hidden lines', '10 hidden lines'], true]
+    assert.deepEqual(open, { byHand: rest, refreshed: rest, added: rest, removed: rest, again: [folded, false] })
+    assert.deepEqual(finding, { come: around, switchedOn: around, walked: around })
+    // A long stretch opened by hand: the code being read stays put in every painted frame of a refresh, and moves once when lines come above it.
+    const long = (text, top = 0) => ev(`(() => {
+      const doc = JSON.parse(window.__text)
+      doc.findings = doc.findings.filter((f) => f.id !== 'folded')
+      const some = (n, type, text) => Array.from({ length: n }, (_, i) => ({ type, text: text + i }))
+      const lines = [...some(${top}, 'add', 'top '), ...some(300, 'ctx', 'before '), { type: 'add', text: '${text}' }, ...some(300, 'ctx', 'after ')]
+      let oldNo = 0, newNo = 0
+      for (const l of lines) { if (l.type !== 'add') l.oldNo = ++oldNo; l.newNo = ++newNo }
+      doc.files.find((f) => f.path === 'folds.yaml').hunks = [{ header: '@@ -1,' + oldNo + ' +1,' + newNo + ' @@', lines }]
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await long('eighth')
+    await sleep(1000)
+    await key('f', 'KeyF')
+    await key('f', 'KeyF')
+    await sleep(500)
+    await ev(`document.querySelector('${file}').scrollIntoView()`)
+    await sleep(300)
+    await ev(`document.querySelector('${file} .editor.modified .diff-hidden-lines .center a').click()`)
+    await sleep(500)
+    await ev(`document.querySelector('.diff').scrollTop += 2600`)
+    await sleep(500)
+    const codeLines = `[...document.querySelectorAll('${file} .editor.modified .view-line')]`
+    const [reading, lineHeight] = await ev(`(() => { const line = ${codeLines}.find((e) => { const { top } = e.getBoundingClientRect(); return top > 300 && top < 600 }); return [line.textContent, line.offsetHeight] })()`)
+    /** Where the line is in the frames of a refresh, each place once with its count. A ResizeObserver reports right before the paint. */
+    const frames = async (text, top) => {
+      await ev(`(() => {
+        window.__tops = []
+        const probe = document.body.appendChild(document.createElement('div'))
+        probe.style.cssText = 'position:fixed;width:1px'
+        new ResizeObserver(() => { const line = ${codeLines}.find((e) => e.textContent === ${JSON.stringify(reading)}); __tops.push(line ? Math.round(line.getBoundingClientRect().top) : 'gone') }).observe(probe)
+        let k = 0
+        const next = () => { probe.style.height = 1 + k % 2 + 'px'; k++ < 90 ? requestAnimationFrame(next) : probe.remove() }
+        next()
+      })()`)
+      await long(text, top)
+      await sleep(1900)
+      return ev(`__tops.reduce((all, x) => (all.at(-1)?.[0] === x ? all.at(-1)[1]++ : all.push([x, 1]), all), [])`)
+    }
+    const still = await frames('ninth'), added = await frames('tenth', 3)
+    console.log(JSON.stringify({ reading, lineHeight, still, added }))
+    assert.equal(still.length, 1, 'the line being read stays put')
+    assert.deepEqual(added.map(([at]) => at), [still[0][0], still[0][0] + 3 * lineHeight], 'it moves once, by the lines above it')
+    assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [], 'nothing was thrown')
+    console.log('PASS focus-refresh')
+    process.exit(0)
+  }
   // GH=remote LOCAL=covers WRAP=on ... thread-scroll split gh box-covers: no box lies over code or another box, on either side, and none is further down than it has to be.
   if (scene === 'box-covers') {
     const assert = (await import('node:assert/strict')).default
