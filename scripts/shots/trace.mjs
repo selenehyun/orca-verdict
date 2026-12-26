@@ -23,9 +23,9 @@ function page() {
   // record until the page is at rest: then from one timer or frame to the next, so they come at the same page time on every machine.
   const { setTimeout: start, clearTimeout: stop, requestAnimationFrame: paint, fetch: load } = globalThis, real = performance.now.bind(performance)
   const timers = new Map(), frames = new Map()
-  let clock = 0, painted = 0, last = 0, stirred = real(), own = false, loads = 0, keys = 1e9, reads = 0
+  let clock = 0, painted = 0, asked = 0, last = 0, stirred = real(), own = false, loads = 0, keys = 1e9, reads = 0
   const scrolled = new Set()
-  let heard = -1
+  const hear = () => { for (const el of [...scrolled]) scrolled.delete(el), el.dispatchEvent(new Event('scroll', { bubbles: el === document })) }
   const add = (fn, ms, every) => {
     // Of about a second or more: the time a record takes does not count for it, so a message goes after the same step each time.
     timers.set(++keys, { key: keys, fn, from: clock, at: clock + ms, long: ms >= 990, every })
@@ -44,7 +44,7 @@ function page() {
       // The 30 s heartbeat never comes: how many fall in a scene depends on the machine.
       setInterval: (fn, ms, ...args) => add(ms >= 30_000 ? () => {} : () => fn(...args), least(ms, 4), least(ms, 4)),
       requestIdleCallback: (fn) => add(() => fn({ didTimeout: false, timeRemaining: () => 10 }), 1),
-      requestAnimationFrame: (fn) => (frames.set(++keys, fn), keys),
+      requestAnimationFrame: (fn) => { frames.size || (asked = clock); frames.set(++keys, fn); return keys },
       clearTimeout: drop, clearInterval: drop, cancelIdleCallback: drop, cancelAnimationFrame: (key) => void frames.delete(key)
     })
   }
@@ -72,9 +72,9 @@ function page() {
    *  for: a load, a scroll that glides, Monaco's worker, and with `wait` that many real ms for what comes from outside the page. */
   async function pump(limit, { all = true, settle, wait = 0 } = {}) {
     const began = real()
-    for (let drew = false, fresh = false, shown = -Infinity; ;) {
+    for (let drew = false, fresh = false, shown = -Infinity, heard = -1; ;) {
       const next = [...timers.values()].reduce((a, b) => ((all || !b.long) && b.at < (a?.at ?? Infinity) ? b : a), undefined)
-      const paints = frames.size ? painted + FRAME : Infinity, draws = paints < (next?.at ?? Infinity)
+      const paints = frames.size ? Math.max(painted + FRAME, asked + 1) : Infinity, draws = paints < (next?.at ?? Infinity)
       const at = Math.max(clock, draws ? paints : next?.at ?? Infinity)
       if (!fresh && (at >= shown + FRAME || at > limit())) {
         await frame()
@@ -84,12 +84,12 @@ function page() {
         settle?.()
         shown = clock
         fresh = !(real() - began < 5000 && (loads || document.readyState !== 'complete' || real() - stirred < 60))
-        // Of a scroll that hearing the last one made, a frame later: else two that answer each other would never end.
-        if (fresh && scrolled.size && heard === clock) frames.size || frames.set(++keys, () => {})
+        // Of a scroll that hearing the last one made, in the next frame, as in Chrome: else two that answer each other would never end.
+        if (fresh && scrolled.size && heard === clock) requestAnimationFrame(() => {})
         else if (fresh && scrolled.size) {
           heard = clock
           fresh = false
-          for (const el of [...scrolled]) scrolled.delete(el), el.dispatchEvent(new Event('scroll', { bubbles: el === document }))
+          hear()
           await task()
         }
         continue
@@ -103,7 +103,7 @@ function page() {
       own = true
       fresh = false
       drew = draws
-      if (draws) { painted = at; for (const [key, fn] of [...frames]) if (frames.delete(key)) run(fn) }
+      if (draws) { painted = heard = at; hear(); for (const [key, fn] of [...frames]) if (frames.delete(key)) run(fn) }
       else { next.every ? next.at = clock + next.every : timers.delete(next.key); run(next.fn) }
       await task()
       reads = 0
