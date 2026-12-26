@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { buildSides, splitAnchor, splitRow, findingLines, hunkChanges, hunkOf, hunkRanges, modelLine, zoneAnchors } from './diff-model'
+import { buildSides, splitAnchor, splitRow, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, zoneAnchors } from './diff-model'
 import { fileStatus, isOneSided, type ReviewFile } from './format'
 
 const file: ReviewFile = {
@@ -108,7 +108,7 @@ test('split: shared lines pair up; a card inside a change goes to the change end
 
 const hunk = (...lines: string[]) => {
   let oldNo = 0, newNo = 0
-  return buildSides({ path: 'b.ts', hunks: [{ header: '@@ -1 +1 @@', lines: lines.map((l) => l[0] === '-' ? { type: 'del', oldNo: ++oldNo, text: l } : l[0] === '+' ? { type: 'add', newNo: ++newNo, text: l } : { type: 'ctx', oldNo: ++oldNo, newNo: ++newNo, text: l }) }] })
+  return buildSides({ path: 'b.ts', hunks: [{ header: '@@ -1 +1 @@', lines: lines.map((l) => l[0] === '-' ? { type: 'del', oldNo: ++oldNo, text: l.slice(1) } : l[0] === '+' ? { type: 'add', newNo: ++newNo, text: l.slice(1) } : { type: 'ctx', oldNo: ++oldNo, newNo: ++newNo, text: l.slice(1) }) }] })
 }
 
 test('split: a card gets a twin on its row on the other side, and none where that side has only filler', () => {
@@ -128,4 +128,22 @@ test('split: rows follow the steps Monaco lines a change up in, not only the cha
   ] }
   assert.deepEqual([2, 3, 4, 5, 6].map((n) => splitRow([change], n, 'new', () => 20)), [undefined, undefined, undefined, 2, 3])
   assert.equal(splitRow([change], 2, 'old', () => 20), 5)
+})
+
+test('focus view: unfolded lines are found again by their old number after a refresh', () => {
+  // Model lines: 1 the header, 2 to 4 a, b, c.
+  const was = hunk(' a', ' b', ' c', '+x')
+  assert.deepEqual(sameShared(was, hunk('+n', '+m', ' a', ' b', ' c', '+x'), [2, 3]), [1, 4, 5])
+  assert.deepEqual(sameShared(hunk('+n', ' a', ' b', ' c'), was, [4]), [3])
+  // The line is changed now: it shows anyway.
+  assert.deepEqual(sameShared(was, hunk(' a', '-b', '+B', ' c', '+x'), [3, 4]), [4])
+  // Another old side: the same number is another line.
+  assert.deepEqual(sameShared(was, hunk(' z', ' a', ' b', ' c', '+x'), [3]), [])
+})
+
+test('focus view: the longest run stays folded around the lines to show', () => {
+  assert.deepEqual(foldAround([1, 12], []), [1, 12])
+  assert.deepEqual(foldAround([1, 12], [6, 20]), [1, 6])
+  assert.deepEqual(foldAround([1, 12], [1, 2, 3]), [4, 12])
+  assert.deepEqual(foldAround([5, 7], [6, 5]), [5, 5])
 })

@@ -7460,13 +7460,18 @@ if (process.argv[5] === 'gh') {
     const file = '.file[aria-label="folds.yaml"]'
     const hidden = () => ev(`[...document.querySelectorAll('${file} .editor.modified .diff-hidden-lines .center')].map((e) => e.textContent)`)
     const wait = async (expr) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + expr) }
-    /** The added line `n2` gets other words, as when the agent fixes it. */
-    const refresh = async (text) => {
-      await ev(`(() => {
+    /** The added line `n2` gets other words, as when the agent fixes it, and the file `top` new lines at its start. */
+    const write = (text, top = 0) => ev(`(() => {
         const doc = JSON.parse(window.__text)
-        doc.files.find((f) => f.path === 'folds.yaml').hunks[0].lines.find((l) => l.newNo === 14).text = '${text}'
+        const [hunk] = doc.files.find((f) => f.path === 'folds.yaml').hunks
+        hunk.lines = [...Array.from({ length: ${top} }, (_, i) => ({ type: 'add', text: 'top ' + i })), ...hunk.lines.filter((l) => !l.text.startsWith('top '))]
+        let newNo = 0
+        for (const l of hunk.lines) if (l.type !== 'del') l.newNo = ++newNo
+        hunk.lines.find((l) => l.newNo === ${top} + 14).text = '${text}'
         window.__replace(JSON.stringify(doc))
       })()`)
+    const refresh = async (text, top) => {
+      await write(text, top)
       await wait(`document.querySelector('${file} .editor.modified').textContent.includes('${text}')`)
       await sleep(700) // Monaco's new diff
     }
@@ -7487,6 +7492,53 @@ if (process.argv[5] === 'gh') {
     console.log(JSON.stringify(got))
     const folded = ['11 hidden lines', '10 hidden lines']
     assert.deepEqual(got, { off: [], switchedOn: folded, refreshedOn: folded, offAgain: [] })
+    // Lines unfolded by hand stay so, also with other lines above them; the rest stays folded.
+    const seen = async () => [await hidden(), await ev(`[...document.querySelectorAll('${file} .editor.modified .view-line')].some((e) => e.textContent.replace(/\\u00a0/g, ' ') === 'before 4')`)]
+    await key('f', 'KeyF')
+    await sleep(500)
+    await ev(`document.querySelector('${file} .editor.modified .diff-hidden-lines .center a').click()`)
+    await sleep(300)
+    const open = { byHand: await seen() }
+    await refresh('fourth')
+    open.refreshed = await seen()
+    await shot(`focus-refresh-open-${process.argv[4]}`)
+    await refresh('fifth', 2)
+    open.added = await seen()
+    await refresh('sixth')
+    open.removed = await seen()
+    // Focus view off and on folds them again.
+    await key('f', 'KeyF')
+    await key('f', 'KeyF')
+    await sleep(500)
+    open.again = await seen()
+    // An unchanged line with a finding shows: at once, after F, and after a refresh under its walkthrough.
+    await ev(`(() => {
+      const doc = JSON.parse(window.__text)
+      doc.findings.push({ id: 'folded', file: 'folds.yaml', line: 5, severity: 'minor', title: 'Check the fifth line', message: 'Review it.', thread: [],
+        explain: { steps: [{ id: 'fifth', kind: 'code', ref: 'head', path: 'folds.yaml', line: 5, note: 'Read this line.' }] } })
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    await wait(`!!document.querySelector('[data-anchor="row.folded"]')`)
+    await ev(`document.querySelector('[data-anchor="row.folded"]').click()`)
+    await sleep(700)
+    const finding = { come: await seen() }
+    await key('f', 'KeyF')
+    await key('f', 'KeyF')
+    await sleep(500)
+    finding.switchedOn = await seen()
+    await key('e', 'KeyE')
+    await wait(`!!document.querySelector('.walk-host .view-line') && !document.querySelector('${file} .host').offsetHeight`)
+    await write('seventh')
+    await sleep(300)
+    await key('Escape', 'Escape')
+    await wait(`!!document.querySelector('${file} .host').offsetHeight`)
+    await sleep(900)
+    finding.walked = await seen()
+    await shot(`focus-refresh-finding-${process.argv[4]}`)
+    console.log(JSON.stringify({ open, finding }))
+    const rest = [['10 hidden lines'], true], around = [['5 hidden lines', '10 hidden lines'], true]
+    assert.deepEqual(open, { byHand: rest, refreshed: rest, added: rest, removed: rest, again: [folded, false] })
+    assert.deepEqual(finding, { come: around, switchedOn: around, walked: around })
     assert.deepEqual(logs.filter((l) => l.startsWith('EXC')), [], 'nothing was thrown')
     console.log('PASS focus-refresh')
     process.exit(0)

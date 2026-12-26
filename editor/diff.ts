@@ -5,7 +5,7 @@ import type { FileRow } from './panel/panel'
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
 import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
-import { buildSides, findingLines, hunkChanges, hunkOf, hunkRanges, isSplit as splitIn, modelLine, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
+import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, isSplit as splitIn, modelLine, sameShared, type Sides, splitAnchor, splitRow, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, ruleOrder, skimmed, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
@@ -71,8 +71,8 @@ export type Section = {
   split: boolean
   /** Monaco has computed this editor's diff once (its height is final until something changes). */
   diffed?: boolean
-  /** The text was replaced: fold its unchanged lines anew once its diff is in. */
-  refold?: boolean
+  /** The text was replaced: fold its unchanged lines anew once its diff is in, but not those that were unfolded, `lines` of `sides`. */
+  refold?: { sides: Sides; lines: number[] }
   /** The height it had at the last visit, held until its diff is in. */
   tall?: number
   /** What the editor last drew (sectionSig); render() skips files whose signature is the same. */
@@ -449,9 +449,11 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     ed.onDidUpdateDiff(() => {
       s.diffed = true
       if (s.refold) {
-        s.refold = false
-        // Monaco takes every line of a new text as unfolded by the person, also for a later Focus view. Folding off after on forgets that.
-        for (const on of focusMode ? [false, true] : [true, false]) ed.updateOptions({ hideUnchangedRegions: { enabled: on } })
+        const { sides, lines } = s.refold
+        s.refold = undefined
+        // Monaco takes every line of a new text as unfolded by the person, also for a later Focus view.
+        foldAll(ed)
+        if (focusMode) unfold(ed, sameShared(sides, s.sides, lines))
       }
       layTwins(s)
       positionBehavior()
@@ -493,14 +495,15 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   const ed = s.editor
   if (s.key !== key) {
     s.key = key
+    s.refold ??= { sides: s.sides, lines: focusMode ? unfolded(ed) : [] }
     s.sides = buildSides(file)
     s.models!.original.setValue(s.sides.original)
     s.models!.modified.setValue(s.sides.modified)
-    s.refold = true
   }
   const sides = s.sides
   colorDiff(s, file, r)
   ed.updateOptions({ ...editorOptions(file), renderSideBySide: split })
+  revealAnchors(s, file.path)
   ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? ''), tabIndex: split ? 0 : -1 }) // unified hides it
   ed.getModifiedEditor().updateOptions({ lineNumbers: (n) => String(sides.newNos[n - 1] ?? '') })
   s.split = split
@@ -765,7 +768,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   ed.onDidBlurEditorText(() => document.hasFocus() && keyed?.ed === ed && setKeyed())
   ed.onDidChangeCursorSelection((e) => {
     if (e.source === 'keyboard') /^(Arrow|Home|End|Page)/.test(pressed) && byKey()
-    else if (keyed?.ed === ed) setKeyed() // moved by code (revealAnchors, new text): not a line the person chose
+    else if (keyed?.ed === ed) setKeyed() // moved by code (new text): not a line the person chose
   })
   const press = (e: PointerEvent | MouseEvent) => {
     if (e.button !== 0 || !(e.target as Element | null)?.closest?.('.gh-plus')) return
@@ -1070,14 +1073,34 @@ function inlineMark(target: Element, path: string) {
   return token ? review?.selectionExplanations?.filter((x) => x.path === path)[Number(token.slice('selection-mark-'.length))] : undefined
 }
 
-/** Focus view hides unchanged stretches; a cursor on a line keeps it shown, so put one on every line
- *  a finding or note points at (cursors are hidden by CSS). */
+/** The stretches Focus view folds: [first line, the one after the last], in the new side. */
+const foldsOf = (ed: monaco.editor.IStandaloneDiffEditor) => ed.saveViewState()?.modelState?.collapsedRegions.map((r) => r.range) ?? []
+/** Shows these lines of the new side. */
+function unfold(ed: monaco.editor.IStandaloneDiffEditor, lines: number[]) {
+  const folds = foldsOf(ed)
+  if (!folds.some(([from, to]) => lines.some((n) => n >= from && n < to))) return
+  ed.restoreViewState({ ...ed.saveViewState(), modelState: { collapsedRegions: folds.map((range) => ({ range: foldAround(range, lines) })) } })
+}
+/** Folding off after on makes Monaco forget which lines were unfolded. */
+function foldAll(ed: monaco.editor.IStandaloneDiffEditor) {
+  for (const on of focusMode ? [false, true] : [true, false]) ed.updateOptions({ hideUnchangedRegions: { enabled: on } })
+}
+/** The lines Focus view would fold but that were unfolded, with the ones it leaves next to them. Folds them: only for a text that is replaced next. */
+function unfolded(ed: monaco.editor.IStandaloneDiffEditor) {
+  const still = foldsOf(ed)
+  foldAll(ed)
+  const folded = (n: number) => still.some(([from, to]) => n >= from && n < to)
+  const open = foldsOf(ed).flatMap(([from, to]) => Array.from({ length: to - from }, (_, i) => from + i)).filter((n) => !folded(n))
+  return [...new Set(open.flatMap((n) => [n - 2, n - 1, n, n + 1, n + 2]))].filter((n) => !folded(n))
+}
+
+/** Focus view hides unchanged stretches, but not a line a finding or note points at. */
 function revealAnchors(s: Section, path: string) {
-  if (!focusMode || !s.editor || !review || !s.host.clientWidth) return
+  if (!focusMode || !s.editor || !review || s.refold || !s.host.clientWidth) return
   const lines = [...review.findings.filter((f) => f.file === path).flatMap((f) => [f.line, f.endLine ?? f.line]), ...review.notes.filter((n) => n.file === path).map((n) => n.line)]
     .map((no) => modelLine(s.sides, no))
     .filter((x): x is number => !!x)
-  if (lines.length) s.editor.getModifiedEditor().setSelections(lines.map((l) => new monaco.Selection(l, 1, l, 1)))
+  unfold(s.editor, lines)
 }
 
 /** Last measured zone heights, for a render while the file is hidden and nothing can be measured. */
