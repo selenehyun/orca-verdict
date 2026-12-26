@@ -1963,6 +1963,18 @@ if (process.argv[5] === 'order') {
       await said({ draft: { ...kept, kind: 'ready' } })
       assert.deepEqual(await text(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
       await shot('invite-ready')
+      // Launched, and nobody knows yet whether the agent works: said once. Once it writes, that is no failure any more.
+      const failure = () => ev(`document.querySelector('${box} [role=alert]')?.textContent ?? null`)
+      const starts = () => ev(`document.querySelector('${box}').textContent.split('아직 시작하는 중일 수 있어요').length - 1`)
+      await said({}); await press(`${box} .skills-foot button`); await away()
+      await said({ draft: { ...kept, kind: 'writing', starting: true } })
+      assert.equal(await starts(), 1, 'as the state')
+      await ev(`window.__drafts[3].no(new Error('\u2063i18n:skills.draftStarting'))`); await sleep(400)
+      assert.match(await failure(), /아직 시작하는 중일 수 있어요/)
+      assert.deepEqual([await starts(), (await text())[1]], [1, ['다시 시도', '터미널 보기']], 'as the failure, not twice')
+      await shot('invite-starting')
+      await said({ draft: { ...kept, kind: 'writing' } })
+      assert.deepEqual([await failure(), await text()], [null, ['에이전트가 초안을 쓰고 있어요', ['터미널 보기']]], 'it works after all')
       // Put away: gone at once, though the pointer is on it, and the menu's row stays. The worker keeps it, per project (src/review-md.test.ts).
       await said({})
       await ev(`window.__handlers['skills.draft'] = async ({ away }) => { if (away) { if (window.__full) throw new Error('storage unavailable'); sessionStorage.setItem('draft-answer', '{"away":true}') } return JSON.parse(sessionStorage.getItem('draft-answer')) }`)
