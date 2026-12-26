@@ -72,6 +72,7 @@ function page() {
         await frame()
         if (!drew) await frame() // a scroll that a timer started shows a frame later
         own = false
+        breathe()
         settle?.()
         shown = clock
         fresh = !(real() - began < 5000 && (loads || document.readyState !== 'complete' || real() - stirred < 60))
@@ -152,8 +153,13 @@ function page() {
     orca = value
   } })
   const moving = () => document.getAnimations().filter((a) => a.playState === 'running')
-  // Also the cursor's slow breath, too long to wait for.
   const endless = (a) => a.effect?.getComputedTiming().endTime > 2000
+  // The cursor's slow breath, too long to wait for: it stands on its first frame until it is over by the page's clock.
+  const slow = new Map()
+  const breathe = () => {
+    for (const a of moving()) if (endless(a) && a.effect.getComputedTiming().endTime < Infinity) { a.pause(); a.currentTime = a.effect.getComputedTiming().delay; slow.set(a, clock) }
+    for (const [a, from] of slow) if (a.playState === 'idle' || clock - from >= a.effect.getComputedTiming().endTime) { slow.delete(a); if (a.playState !== 'idle') a.finish() }
+  }
   // With the page's time too: a timer the first diff waits for takes no real time.
   let drawn
   const look = () => { document.querySelector('.modified .view-line > span') ? drawn = real() + clock : paint(look) }

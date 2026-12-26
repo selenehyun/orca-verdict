@@ -161,7 +161,7 @@ test("the page's timers and frames come in the order of its own clock, which onl
     const page = {
       location: { protocol: 'http:' }, sessionStorage: { getItem: () => null, setItem() {} }, performance: { now: () => performance.now() }, setTimeout, clearTimeout,
       MessageChannel: class { port1 = {}; port2 = { postMessage: () => setImmediate(() => this.port1.onmessage()) } },
-      MutationObserver: class { observe() {} }, document: { readyState: 'complete', querySelector: () => ({}) }, addEventListener() {}, requestAnimationFrame: (fn) => setImmediate(fn)
+      MutationObserver: class { observe() {} }, document: { readyState: 'complete', querySelector: () => ({}), getAnimations: () => [] }, addEventListener() {}, requestAnimationFrame: (fn) => setImmediate(fn)
     }
     runInNewContext(source, page)
     const ran = [], note = (what) => () => ran.push(`${what} ${Math.round(page.performance.now())}`)
