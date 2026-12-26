@@ -226,7 +226,9 @@ const input = process.argv[3] ?? 'sample'
 const file = extname(input) ? input : input + REVIEW_EXT
 const mode = process.argv[4] ?? 'unified'
 const profile = mkdtempSync(join(tmpdir(), 'rt-'))
-const chrome = spawn('sh', [join(here, 'chrome.sh'), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`, 'about:blank'], { stdio: 'ignore' })
+const chrome = spawn('sh', [join(here, 'chrome.sh'), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${process.env.W ?? 1400},900`,
+  // For a record, a round corner must always look the same: draw the whole tile again, and not on the GPU, which now and then draws one otherwise.
+  ...(process.env.TRACE ? ['--disable-partial-raster', '--disable-gpu-rasterization'] : []), 'about:blank'], { stdio: 'ignore' })
 chrome.on('error', (e) => (console.error(`Chrome did not start (${e.message}); set CHROME to its binary`), process.exit(1)))
 chrome.on('exit', (code) => {
   if (!ws) (console.error(`Chrome did not start (exit ${code}); set CHROME to its binary`), process.exit(1))
@@ -237,7 +239,7 @@ process.on('exit', () => {
   try { rmSync(profile, { recursive: true, force: true }) } catch {}
 })
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130))
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+let sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let ws
 let port
 // The first start on a fresh CI machine can take more than 10 s.
@@ -353,7 +355,8 @@ await cdp('Runtime.enable')
 await cdp('Page.enable')
 // scripts/shots/compare.mjs: a record before and after each step, and at the end.
 if (process.env.TRACE) {
-  const { traced, traceEnd } = await import('./trace.mjs')
+  const { passing, traced, traceEnd } = await import('./trace.mjs')
+  sleep = passing(cdp, sleep)
   cdp = await traced(process.env.TRACE, cdp)
   traceEnd(process.env.TRACE, port, ws, chrome)
 }
@@ -10779,7 +10782,7 @@ if (process.argv[5] === 'gh') {
     await sleep(140)
     await shot('selection-reading')
     if (scene === 'selection-marks') {
-      await sleep(600)
+      await until("!!window.__answerSelection", 24_000)
       await ev('window.__answerSelection()')
     }
     await until("!!document.querySelector('.ac-selection:not([hidden]) [aria-busy=false]')", 24_000)
@@ -12921,6 +12924,8 @@ if (process.argv[5] === 'gh') {
     await until('window.__asked?.length === 1')
     await ev(`window.__replies = { [/review_reply \\{ id: "([^"]+)"/.exec(window.__asked[0])[1]]: '0 아래로 내려가지 않게 하려고요.' }`)
     await until("!!document.querySelector('.gh-asked .gh-ask textarea')")
+    // The box is there before its line is laid out.
+    for (let i = 0; i < 100 && !(await mark('.gh-asked .gh-ask .gh-row')); i++) await sleep(50)
     // The stub's session that took it.
     await is('.gh-asked .gh-ask .gh-row', { ...agent('claude.svg', 'Claude'), gap: (await mark('.gh-asked .gh-ask .gh-row')).gap }, 'a further question goes to the session that took the last one')
     await scrollTo('.gh-asked .gh-ask .gh-row')

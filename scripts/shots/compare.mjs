@@ -87,7 +87,7 @@ function facts({ exit, steps }) {
     if (!s.picture || !s.tree?.length) throw new Error(`No picture or tree of step ${i}: ${s.step}`)
     const n = (seen[s.step] = (seen[s.step] ?? 0) + 1)
     const where = `${s.step}${n > 1 ? ' #' + n : ''}`
-    for (const [kind, value] of [['picture', s.picture], ['tree', s.tree], ['focus', s.focus], ['current', s.current], ['scroll', s.scroll]]) all.set(`${kind} after ${where}`, { kind, value, i })
+    for (const [kind, value] of [['picture', s.picture], ['tree', s.tree], ['focus', s.focus], ['current', s.current], ['scroll', s.scroll], ['restless', s.restless]]) all.set(`${kind} after ${where}`, { kind, value, i })
   })
   // Said and sent have no exact step: a timer can carry one over to the next.
   all.set('said', { kind: 'said', value: steps.flatMap((s) => s.said) })
@@ -115,6 +115,8 @@ export function differences(olds, news) {
     }
     let is = judge(x, y, same)
     if (is === 'found' && restless(x) && restless(y)) is = 'unsteady'
+    // Taken while both pages still changed: alike by chance, and what came after was not seen.
+    if (!is && x[0]?.kind === 'restless' && x[0].value) is = 'unsteady'
     if (is) all[is].push({ name, old: x[0], new: y.find((v) => !same(v, x[0])) ?? y[0] })
   }
   return all
