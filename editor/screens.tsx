@@ -9,6 +9,7 @@ import { closeWide, wideScreens } from './conversation'
 import { Radios } from './cursor/settings'
 import { h, sections } from './diff'
 import { announce, decoded, lessMotion, LONG } from './github'
+import { lookForStories, madeKeys, madeOf, MakeScreens, projectOf, unstable } from './make-screens'
 import { diffEl, foldFile, keepScreens, openFileSection, prefs, render, review } from './main'
 import { whole } from './pending'
 import { Btn, drawIn, Own } from './ui'
@@ -20,12 +21,19 @@ type Side = 'base' | 'head'
 type Got = { img?: HTMLImageElement; /** Every colour of it means something; a JPEG or WebP differs a little everywhere once it is saved again. */ exact?: boolean; /** It has more frames than the first. */ moves?: true; /** When its read began. */ since?: number; state: 'reading' | 'shown' | 'failed' | 'never' }
 
 let known: { files: Review['files']; own: Set<string>; of: Map<string, Screen[]> } | undefined
-const knownOf = (r: Review) => (known?.files === r.files ? known : (known = { files: r.files, own: new Set(r.files.filter(isPicture).map((f) => f.path)), of: screensOf(r.files) }))
-/** The snapshot pictures of each UI file in the review. */
-export const screens = (r: Review) => knownOf(r).of
+function knownOf(r: Review) {
+  if (known?.files !== r.files) {
+    const of = screensOf(r.files)
+    known = { files: r.files, own: new Set(r.files.filter(isPicture).map((f) => f.path)), of }
+    lookForStories(r, r.files.filter((f) => !of.has(f.path)))
+  }
+  return known
+}
+/** The snapshot pictures of a UI file in the review, else those made for it. */
+const screensFor = (r: Review, path: string) => knownOf(r).of.get(path) ?? madeOf(path)
 const isOwn = (r: Review, path: string) => !!(r.repo || r.github) && knownOf(r).own.has(path)
 /** Whether the file has its box open: a picture always, a UI file by its button. */
-export const screensShown = (r: Review, path: string) => isOwn(r, path) || (!!prefs.screens?.[path]?.open && screens(r).has(path))
+export const screensShown = (r: Review, path: string) => isOwn(r, path) || (!!prefs.screens?.[path]?.open && !!(screensFor(r, path) ?? projectOf(path)))
 
 /** Both sides by where they are read, the last used 40. */
 const pictures = new Map<string, Got>()
@@ -47,7 +55,7 @@ const place = (r: Review, side: Side, path: string) => {
   if (status === (side === 'head' ? 'deleted' : 'added') || (side === 'base' && status === 'untracked')) return
   return whereOf(side, path, r).where
 }
-const keysOf = (r: Review, path: string) => (['base', 'head'] as const).map((side) => {
+const keysOf = (r: Review, path: string) => madeKeys(path) ?? (['base', 'head'] as const).map((side) => {
   const where = place(r, side, path)
   return where && JSON.stringify(where)
 })
@@ -57,18 +65,20 @@ const drawSoon = () => { due ||= requestAnimationFrame(() => ((due = 0), render(
 function near(path: string) {
   if (!review) return
   const keys = keysOf(review, path)
+  // A story that differs from itself: comparing its pictures says nothing.
+  const both = () => { if (!unstable(path)) void compare(keys) }
   for (const key of keys) {
     const was = key && pictures.get(key)
     if (was) (pictures.delete(key), pictures.set(key, was))
-    else if (key) void read(key).then(() => compare(keys))
+    else if (key) void read(key).then(both)
   }
-  compare(keys)
+  both()
 }
 async function read(key: string) {
-  const { ref, path, github } = JSON.parse(key) as NonNullable<ReturnType<typeof place>>
+  const { ref, path, github, made, name } = JSON.parse(key) as NonNullable<ReturnType<typeof place>> & { made?: string; name: string }
   pictures.set(key, { state: 'reading', since: Date.now() })
   setTimeout(() => { if (pictures.get(key)?.state === 'reading') drawSoon() }, LATE_MS)
-  const { data, moves, never } = await whole('file.picture', { ref, path, ...(github ? { github } : {}) }, LONG).catch(() => ({ data: undefined, moves: undefined, never: undefined }))
+  const { data, moves, never }: { data?: string; moves?: true; never?: true } = await (made ? whole('screens.picture', { key: made, name }, LONG) : whole('file.picture', { ref, path, ...(github ? { github } : {}) }, LONG)).catch(() => ({}))
   let img = data ? await decoded(data) : null
   if (img && moves && lessMotion()) { // its first frame
     const still = h('canvas', { width: String(img.naturalWidth), height: String(img.naturalHeight) })
@@ -126,7 +136,7 @@ const areasText = (got: ReturnType<typeof compared.get>) =>
 
 /** The picture the box of `path` shows now. */
 function now(r: Review, path: string) {
-  const list = isOwn(r, path) ? [{ path, name: '' }] : screens(r).get(path)
+  const list = isOwn(r, path) ? [{ path, name: '' }] : screensFor(r, path)
   if (!list) return
   const at = Math.max(0, list.findIndex((x) => x.path === prefs.screens?.[path]?.shot))
   const file = path.slice(path.lastIndexOf('/') + 1)
@@ -138,17 +148,25 @@ const seen = new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) if (isIntersecting) (seen.unobserve(target), near((target as HTMLElement).dataset.shot!))
 }, { rootMargin: '400px', scrollMargin: '400px' })
 const boxes = new Map<string, { el: HTMLElement; sig: string }>()
+/** The box while there are no pictures yet. */
+function makeEl(path: string) {
+  const el = boxes.get(path)?.el.classList.contains('making') ? boxes.get(path)!.el : h('div', { class: 'screens making', role: 'group', 'aria-label': t('make.title') })
+  boxes.set(path, { el, sig: 'making' })
+  drawIn(el, <MakeScreens path={path} />)
+  return el
+}
 /** The box of a file, one element for as long as it shows the same; `wide`: the one at full width. */
 export function screensEl(path: string, wide = false): HTMLElement | undefined {
   const r = review
   const shown = r && now(r, path)
+  if (!shown && projectOf(path)) return makeEl(path)
   if (!shown) return
   const keys = keysOf(r, shown.shot.path)
   const id = `${wide ? 'wide.' : ''}${path}`
   const sig = JSON.stringify([keys, keys.map((key) => key && [pictures.get(key)?.state, late([pictures.get(key)])]), compared.get(keys.join()), shown.list, shown.at, prefs.screens?.[path]?.view, r.github?.baseRef ?? r.repo?.base, t('screens.next')])
   const old = boxes.get(id)
   if (old?.sig === sig) return old.el
-  const el = h('div', { class: 'screens', role: 'group', 'aria-label': [shown.title, areasText(compared.get(keys.join()))].filter(Boolean).join(', '), 'data-shot': shown.shot.path })
+  const el = h('div', { class: 'screens', role: 'group', 'aria-label': [shown.title, unstable(shown.shot.path) ? t('make.unstable') : areasText(compared.get(keys.join()))].filter(Boolean).join(', '), 'data-shot': shown.shot.path })
   drawIn(el, <Screens r={r} path={path} {...shown} keys={keys} wide={wide} />)
   boxes.set(id, { el, sig })
   if (old) seen.unobserve(old.el)
@@ -159,7 +177,8 @@ export function screensEl(path: string, wide = false): HTMLElement | undefined {
 function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnType<typeof now>> & { r: Review; path: string; keys: (string | undefined)[]; wide: boolean }) {
   const id = (name: string) => `screens.${wide ? 'full.' : ''}${name}:${path}`
   const [before, after] = keys.map((key) => (key ? pictures.get(key) ?? { state: 'reading' as const } : undefined))
-  const both = !!before && !!after
+  const shaky = unstable(list[at]!.path)
+  const both = !!before && !!after && !shaky
   const view = both ? prefs.screens?.[path]?.view ?? 'side' : 'side'
   const areas = compared.get(keys.join())
   const [W, H] = [Math.max(1, before?.img?.naturalWidth ?? 0, after?.img?.naturalWidth ?? 0), Math.max(1, before?.img?.naturalHeight ?? 0, after?.img?.naturalHeight ?? 0)]
@@ -194,7 +213,7 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
   const split = splits.get(path) ?? 50
   return <>
     <div className="screens-head">
-      <span className="screens-name"><b title={title}>{title}</b><span className="gh-hint" title={areasText(areas)}>{[list.length > 1 && `${at + 1} / ${list.length}`, areasText(areas)].filter(Boolean).join(' · ')}</span></span>
+      <span className="screens-name"><b title={title}>{title}</b><span className="gh-hint" title={shaky ? t('make.unstableTitle') : areasText(areas)}>{[list.length > 1 && `${at + 1} / ${list.length}`, shaky ? t('make.unstable') : areasText(areas)].filter(Boolean).join(' · ')}</span></span>
       {both && <Radios className="segmented" label={t('screens.views')} values={VIEWS} chosen={() => view} choose={(v) => put({ view: v })} item={(v) => ({ className: 'seg', children: t(`screens.view.${v}`), ...{ 'data-anchor': id(v) } })} />}
       {list.length > 1 && <span className="screens-step">
         <Btn className="btn" aria-label={t('screens.previous')} title={t('screens.previous')} data-anchor={id('previous')} onClick={() => go((at + list.length - 1) % list.length)}>‹</Btn>
@@ -203,9 +222,9 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
       {wide ? <Btn className="btn" aria-keyshortcuts="Escape" data-anchor="wide.close" onClick={() => (closeWide(true), render())}><kbd>Esc</kbd>{` ${t('gh.backToCode')}`}</Btn>
         : <Btn className="btn" aria-label={`${t('gh.wide')}, ${title}`} data-anchor={`screens.wide:${path}`} onClick={() => (wideScreens(path), render())}>{t('gh.wide')}</Btn>}
     </div>
-    {view === 'side' ? <div className={`screens-pair${both ? '' : ' alone'}`}>
+    {view === 'side' ? <div className={`screens-pair${before && after ? '' : ' alone'}`}>
       {one(before, 'base')}{one(after, 'head')}
-      {!both && <p className="gh-hint">{t(after ? 'screens.added' : 'screens.deleted')}</p>}
+      {!(before && after) && <p className="gh-hint">{t(after ? 'screens.added' : 'screens.deleted')}</p>}
     </div> : <figure>
       <figcaption>{view === 'swipe' && <span>{sideName('base')} {size(before)}</span>}<span>{sideName('head')} {size(after)}</span></figcaption>
       <div className="screens-shot">{without([before, after]) ?? (view === 'swipe'
@@ -225,11 +244,12 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
   </>
 }
 
-/** In the header of a UI file whose snapshots changed. */
+/** In the header of a UI file whose snapshots changed, or that has a story to make them from. */
 export function ScreensButton({ r, path, collapsed }: { r: Review; path: string; collapsed: boolean }) {
-  const n = screens(r).get(path)?.length
+  const n = screensFor(r, path)?.length
+  const making = n ? undefined : projectOf(path)?.making.state
   const open = !collapsed && screensShown(r, path)
-  return !!n && <button type="button" className="btn" aria-expanded={open} title={t('screens.title')} data-anchor={`screens:${path}`} onClick={() => {
+  return (!!n || !!making) && <button type="button" className="btn" aria-expanded={open} title={t(n ? 'screens.title' : 'make.title')} data-anchor={`screens:${path}`} onClick={() => {
     const s = sections.get(path)!
     const edge = () => s.head.getBoundingClientRect().bottom
     const [code, start, stuck] = [s.track.getBoundingClientRect().top, s.section.getBoundingClientRect().top, s.top.getBoundingClientRect().top < edge() - 1]
@@ -244,6 +264,6 @@ export function ScreensButton({ r, path, collapsed }: { r: Review; path: string;
     s.head.querySelector<HTMLElement>('[data-anchor^="screens:"]')?.focus({ preventScroll: true })
   }}>
     <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M16 13.25A1.75 1.75 0 0 1 14.25 15H1.75A1.75 1.75 0 0 1 0 13.25V2.75C0 1.784.784 1 1.75 1h12.5c.966 0 1.75.784 1.75 1.75ZM1.75 2.5a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h.94l.03-.03 6.077-6.078a1.75 1.75 0 0 1 2.412-.06L14.5 10.31V2.75a.25.25 0 0 0-.25-.25Zm12.5 11a.25.25 0 0 0 .25-.25v-.917l-4.298-3.889a.25.25 0 0 0-.344.009L4.81 13.5ZM7 6a2 2 0 1 1-3.999.001A2 2 0 0 1 7 6ZM5.5 6a.5.5 0 1 0-1 0 .5.5 0 0 0 1 0Z" /></svg>
-    {t('screens.button', { n })}
+    {n ? t('screens.button', { n }) : t(making === 'running' ? 'make.making' : 'make.button')}
   </button>
 }

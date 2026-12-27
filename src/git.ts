@@ -141,43 +141,52 @@ export function execProgram(name: string, args: string[], options: Parameters<ty
   return start()
 }
 
+/** Makes the `kill` of a process just spawned `detached` end its whole group. The only place in Verdict that signals a group, and
+ *  the number is always this child's own: never one from a list, a file or a program's output. A number that cannot be such a
+ *  group (none, 0, 1, a fraction, ours) is refused and nothing is signalled, so it can become neither kill(0) nor kill(-1).
+ *  On Windows, which has no such group, only the process itself ends. */
+export function endsGroup(child: Pick<ReturnType<typeof spawn>, 'pid' | 'kill' | 'on'>) {
+  if (WIN) return
+  const group = child.pid
+  if (group === undefined || !Number.isSafeInteger(group) || group <= 1 || group === process.pid) return void (child.kill = () => false)
+  const alone = child.kill.bind(child)
+  // A wrapper may go first, so its exit does not end this: a number stays the group's while a member lives. Once the
+  // group is found empty (looked at on `exit`, and again before each signal after it) or refuses a signal, another program may get the
+  // number: it is never signalled again.
+  // shortcut: a group that empties after `exit`, while a process outside it holds the pipe, can have its number taken
+  // by another group before the next look, for up to EXIT_GRACE_MS; a supervisor process that stays in the group closes it.
+  let free = false
+  let exited = false
+  const look = () => {
+    try {
+      if (!free) process.kill(-group, 0)
+    } catch {
+      free = true // also when it may not be signalled: it may be another user's by now
+    }
+  }
+  child.on('exit', () => ((exited = true), look()))
+  child.on('close', () => (free = true))
+  child.kill = (signal) => {
+    if (exited) look()
+    if (free) return alone(signal)
+    try {
+      return process.kill(-group, signal ?? 'SIGTERM')
+    } catch {
+      free = true // refused: as in look()
+      return alone(signal)
+    }
+  }
+}
 /** spawn for an agent CLI chosen earlier (findCli, runnerFor), checked again as it starts: a link may point into the checkout
- *  by now. Its `kill` ends its whole process group: the CLI may be a wrapper (npm's is) with the real one as its child. On
- *  Windows, which has no such group, only the process started here ends. PATH as programEnv gives it. Refused, nothing starts: a stand-in child fails at once with cli.inCheckout. */
+ *  by now. Its `kill` ends its whole process group: the CLI may be a wrapper (npm's is) with the real one as its child
+ *  (endsGroup). PATH as programEnv gives it. Refused, nothing starts: a stand-in child fails at once with cli.inCheckout. */
 export function spawnCli(command: string[], args: string[], o: { cwd?: string; checkout?: string }): ReturnType<typeof spawn> {
   const tops = checkoutsOf([o.cwd ?? '.', ...(o.checkout ? [o.checkout] : [])])
   let why = new Error(coded('cli.inCheckout', { cli: command[0] }))
   if (!within(command[0], tops))
     try {
       const child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), detached: !WIN, ...(o.cwd ? { cwd: o.cwd } : {}) })
-      const alone = child.kill.bind(child)
-      // A wrapper may go first, so its exit does not end this: a number stays the group's while a member lives. Once the
-      // group is found empty (looked at on `exit`, and again before each signal after it) or refuses a signal, another program may get the
-      // number: it is never signalled again. Never 0, 1 or ours (which, being in use, no new process is given either).
-      // shortcut: a group that empties after `exit`, while a process outside it holds the pipe, can have its number taken
-      // by another group before the next look, for up to EXIT_GRACE_MS; a supervisor process that stays in the group closes it.
-      const group = child.pid ?? 0
-      let free = WIN || group <= 1 || group === process.pid
-      let exited = false
-      const look = () => {
-        try {
-          if (!free) process.kill(-group, 0)
-        } catch {
-          free = true // also when it may not be signalled: it may be another user's by now
-        }
-      }
-      child.on('exit', () => ((exited = true), look()))
-      child.on('close', () => (free = true))
-      child.kill = (signal) => {
-        if (exited) look()
-        if (free) return alone(signal)
-        try {
-          return process.kill(-group, signal ?? 'SIGTERM')
-        } catch {
-          free = true // refused: as in look()
-          return alone(signal)
-        }
-      }
+      endsGroup(child)
       return child
     } catch (e) {
       why = e as Error // some start errors are thrown (a bad executable format): reported like the others

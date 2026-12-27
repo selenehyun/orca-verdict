@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findCli } from './director'
-import { execProgram, findPrograms, outside, spawnCli, starts, gitChangedSince, gitDiff, gitFileAt, gitShow, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run } from './git'
+import { endsGroup, execProgram, findPrograms, outside, spawnCli, starts, gitChangedSince, gitDiff, gitFileAt, gitShow, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run } from './git'
 import { ownFiles, sideText } from './gh-model'
 import { diffTexts, GhError, ghExec } from './github'
+import { hostedTest } from './test-jail'
 import { makeRepo } from './test-repo'
 
 test('parses a unified diff into files, hunks and line numbers', () => {
@@ -133,7 +134,7 @@ test('a shorthand citation resolves a unique path at the reviewed ref, names eve
   }
 })
 
-test('a git, gh or agent CLI that is there but may not run says so, and gives way to the next one', async () => {
+hostedTest('a git, gh or agent CLI that is there but may not run says so, and gives way to the next one', async () => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'denied-')))
   const was = process.env.PATH
   try {
@@ -245,7 +246,28 @@ test('an agent CLI that lies in the checkout by the time it starts (a link moved
   }
 })
 
-test('a process group with no member left is not signalled: another program may have its number by then', async () => {
+test('only the group of the child itself is ever signalled, and never one without a number of its own', () => {
+  if (process.platform === 'win32') return
+  const kill = process.kill
+  const hit: unknown[][] = []
+  // No signal is sent in this test, whatever the code does.
+  process.kill = (...args) => (hit.push(args), true)
+  try {
+    const ended = (pid: unknown) => {
+      const child = { pid: pid as number, kill: () => true, on() {} }
+      endsGroup(child)
+      return child.kill()
+    }
+    for (const pid of [undefined, null, 0, -0, 1, -1, -500, 1.5, NaN, Infinity, '500', process.pid]) assert.equal(ended(pid), false, String(pid))
+    assert.deepEqual(hit, [])
+    assert.equal(ended(499_999_999), true) // above every number a system gives
+    assert.deepEqual(hit, [[-499_999_999, 'SIGTERM']])
+  } finally {
+    process.kill = kill
+  }
+})
+
+hostedTest('a process group with no member left is not signalled: another program may have its number by then', async () => {
   if (process.platform === 'win32') return
   const kill = process.kill
   for (const when of ['empty as the CLI ends', 'empty a little later', 'empty between the look and the signal']) {

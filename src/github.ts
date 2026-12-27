@@ -254,7 +254,7 @@ const comment = (c: RawComment): GhComment => ({ ...said(c), createdAt: c.create
 export type Picture = { data: string; moves?: true }
 /** The picture in an answer: png, jpeg, gif or webp by its first bytes, whatever the server calls it. Reading stops past `max` bytes.
  *  null: it can never show (another kind of file, too large); undefined: it could not be read now. */
-async function pictureIn(r: Response, max: number): Promise<Picture | null | undefined> {
+export async function pictureIn(r: Response, max: number): Promise<Picture | null | undefined> {
   if (!r.ok || !r.body) return void (await r.body?.cancel())
   let bin = ''
   for await (const part of r.body) {
@@ -296,7 +296,7 @@ export async function fetchPicture(gh: GitHub, id: string, asset: string, get: (
   return undefined
 }
 /** What Verdict shows of a picture at most. */
-const PICTURE_BYTES = 5 * 1024 * 1024
+export const PICTURE_BYTES = 5 * 1024 * 1024
 /** A picture file at a commit, or at the merge base for `base...head`: from the checkout `cwd` when it has the commit, else from GitHub.
  *  null: it can never show, as pictureIn says. */
 export async function pictureFile(from: { cwd?: string; gh?: { gh: GitHub; pr: PrRef } }, path: string, ref: string): Promise<Picture | null> {

@@ -384,6 +384,10 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens figcaption { display: flex; justify-content: space-between; gap: 8px; height: 20px; overflow: hidden; white-space: nowrap; margin-bottom: 4px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
 .screens-shot { display: grid; place-items: center; height: var(--screens-h); border-radius: 4px; background: var(--well); overflow: hidden; }
 .screens-shot > p { margin: 0; padding: 12px; text-align: center; }
+.screens-make { box-sizing: border-box; height: calc(var(--screens-h) + 44px); padding: 12px; overflow: auto; }
+.screens-make p { max-width: 72ch; margin: 0 0 8px; }
+/* Reversed, it opens at its end: the error is there. */
+.screens-make > pre { display: flex; flex-direction: column-reverse; max-height: 160px; overflow: auto; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--orca-radius); background: var(--well); font: 11px/1.5 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .screens-frame { background: repeating-conic-gradient(#fff 0 25%, #d0d0d4 0 50%) 0 0 / 16px 16px; /* style-ok: under the clear parts of a picture, the same in both themes, as GitHub has it */ position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
 .screens-frame img { position: absolute; top: 0; left: 0; }
 .screens-area { position: absolute; border-radius: 4px; outline: 2px solid var(--tone-caution); box-shadow: 0 0 0 3px var(--orca-background); }
@@ -397,7 +401,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .wide .screens { margin: 16px 0 0; }
 .wide .screens-shot { height: auto; min-height: 200px; }
 .wide .screens-frame { width: min(100%, var(--w)); }
-@container (max-width: 560px) { .screens-pair { grid-template-columns: minmax(0, 1fr); } .screens-pair .screens-shot { height: 180px; } .screens-pair .screens-frame { width: min(100%, var(--w), calc(180px * var(--ratio))); } .wide .screens-pair .screens-shot { height: auto; } .wide .screens-pair .screens-frame { width: min(100%, var(--w)); } }
+@container (max-width: 560px) { .screens-make { height: 448px; } .screens-pair { grid-template-columns: minmax(0, 1fr); } .screens-pair .screens-shot { height: 180px; } .screens-pair .screens-frame { width: min(100%, var(--w), calc(180px * var(--ratio))); } .wide .screens-pair .screens-shot { height: auto; } .wide .screens-pair .screens-frame { width: min(100%, var(--w)); } }
 /* New and deleted files: one full-width editor and a label; a deleted file's lines are its old lines, so
    they read as removed (Monaco draws them as inserted: the colours swap and the + goes). */
 .file-status { border: 1px solid currentColor; }

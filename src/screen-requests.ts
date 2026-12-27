@@ -1,0 +1,117 @@
+// What the frame asks about pictures made with Storybook (src/screen-maker.ts): which changed files have a story, a run, its end.
+import type { OrcaWorkerApi } from 'orca/worker'
+import { remotesOf } from './agent-session'
+import { isTreePath } from './format'
+import { partsOf, repoOfRemote } from './gh-model'
+import { run } from './git'
+import { ghExec, githubCom, PICTURE_BYTES, pictureIn } from './github'
+import { localWorkspaces } from './handoff'
+import { canJail } from './jail'
+import type { Making, ScreenProject, SymbolWhere } from './protocol'
+import { fromCheckout, fromGithub, keyOf, lacks, made, make, MakeError, pictureBytes, tidy } from './screen-maker'
+import { storiesOf } from './screens'
+import type { Source } from './symbols'
+
+export const SCREENS_SETTING = 'screenPictures'
+
+export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, where: SymbolWhere) => Promise<Source>, life: AbortSignal) {
+  /** The runs of this worker, by key; one goes on at a time. */
+  const runs = new Map<string, { making: Making; stop: AbortController }>()
+  void tidy().catch((e: Error) => orca.log(`pictures not tidied: ${e.message}`))
+
+  async function look(panel: string, base: string, where: SymbolWhere, paths: unknown) {
+    const head = await sourceOf(panel, where)
+    if (!head.sha) return []
+    const tree = await head.tree()
+    const found = await storiesOf(tree, (Array.isArray(paths) ? paths : []).filter(isTreePath).slice(0, 1000), (p) => head.read(p))
+    if (!found.length) return []
+    const old = await sourceOf(panel, { ...where, ref: base })
+    return [...new Set(found.map((f) => f.project))].map((project) => ({
+      key: keyOf(old.sha!, head.sha!, project), project, files: Object.fromEntries(found.filter((f) => f.project === project).map((f) => [f.path, f.stories])), head, old, tree
+    }))
+  }
+  const making = async (key: string): Promise<Making> => {
+    const now = runs.get(key)?.making
+    if (now?.state === 'running') return now
+    // Those of an earlier run are still there when a later one was stopped or failed.
+    const screens = await made(key)
+    return screens ? { state: 'made', screens } : now ?? { state: 'none' }
+  }
+  /** A pull request of the repository's own branch, at the commit under review. Unknown is a fork. */
+  const isOwn = async ({ ref, github }: SymbolWhere) => {
+    if (!github) return false
+    const pr = await githubCom(ghExec()).rest<{ head: { sha: string; repo: { full_name: string } | null }; base: { repo: { full_name: string } } }>(`repos/${github.owner}/${github.repo}/pulls/${github.number}`)
+    return pr.head.sha === ref && !!pr.head.repo && pr.head.repo.full_name === pr.base.repo.full_name
+  }
+  /** Where packages of this repository may be installed: its worktrees, and Orca's other checkouts of it. */
+  async function checkoutsOf(disk: string | undefined, github: SymbolWhere['github']) {
+    const repo = github && `${github.owner}/${github.repo}`.toLowerCase()
+    const all = await localWorkspaces(orca).catch(() => [])
+    const same = repo ? (await Promise.all(all.map(async (w) => ((await remotesOf(w.path)).some(([, url]) => repoOfRemote(url!) === repo) ? [w.path] : [])))).flat() : []
+    const near = [...(disk ? [disk] : []), ...same]
+    const trees = near[0] ? await run(near[0], ['worktree', 'list', '--porcelain']).catch(() => '') : ''
+    return [...new Set([...near, ...trees.split('\n').flatMap((l) => (l.startsWith('worktree ') ? [l.slice(9)] : []))])]
+  }
+
+  orca.panels.handle('screens.find', async ({ base, where, paths }, { panel }) => {
+    if (process.platform === 'win32') return { projects: [] } // no sandbox there
+    const found = await look(panel.id, base, where, paths)
+    const projects: ScreenProject[] = await Promise.all(found.map(async ({ key, project, files }) => ({ key, project, files, making: await making(key) })))
+    const lack = !projects.length ? undefined : (await canJail()) ? await lacks() : 'sandbox' as const
+    return { projects, ...(lack ? { lacks: lack } : {}), ...(process.platform === 'darwin' ? { mac: true as const } : {}) }
+  })
+  orca.panels.handle('screens.make', async ({ base, where, paths, key, auto }, { panel }): Promise<{ making: Making }> => {
+    if (auto && !((await orca.settings.get(SCREENS_SETTING).catch(() => undefined)) === 'automatic' && (await isOwn(where)))) return { making: await making(key) }
+    if (auto && (await making(key)).state !== 'none') return { making: await making(key) }
+    const now = runs.get(key)
+    if (now?.making.state === 'running') return { making: now.making }
+    if ([...runs.values()].some((x) => x.making.state === 'running')) return { making: auto ? { state: 'none' } : { state: 'failed', why: 'busy' } }
+    // Known from the press on: a Stop can come while the files are looked for.
+    const stop = new AbortController()
+    const mine = { making: { state: 'running', step: 'files' } as Making, stop }
+    runs.set(key, mine)
+    const say = (next: Making) => {
+      mine.making = next
+      orca.panels.post('screens.live', { key, making: next })
+    }
+    let p: Awaited<ReturnType<typeof look>>[number] | undefined
+    try {
+      p = (await look(panel.id, base, where, paths)).find((x) => x.key === key)
+      if (!stop.signal.aborted) {
+        if (!p) throw new Error('no such Storybook')
+        if (!(await canJail())) throw new Error('no sandbox')
+      }
+    } catch (e) {
+      runs.delete(key)
+      throw e
+    }
+    if (!p || stop.signal.aborted) {
+      say({ state: 'stopped' })
+      return { making: mine.making }
+    }
+    const github = where.github
+    const from = (s: Source) => (s.disk ? fromCheckout(s.disk, s.sha!) : fromGithub(`${github!.owner}/${github!.repo}`, s.sha!))
+    void (async () => {
+      const order = { key, project: p.project, stories: [...new Set(Object.values(p.files).flat())], scripts: !auto, checkouts: await checkoutsOf(p.head.disk, github), signal: AbortSignal.any([stop.signal, life]), say }
+      return make({ ...order, head: { files: p.tree, write: from(p.head) }, base: { files: await p.old.tree(), write: from(p.old) } })
+    })().then((screens) => {
+      runs.delete(key) // they are on the disk
+      orca.panels.post('screens.live', { key, making: { state: 'made', screens } })
+    }, (e: Error) => {
+      if (stop.signal.aborted || life.aborted) return say({ state: 'stopped' })
+      orca.log(`pictures of ${p.project || '.'}: ${e.message}`)
+      say({ state: 'failed', why: e instanceof MakeError ? e.why : 'other', ...(e instanceof MakeError && e.side ? { side: e.side } : {}), out: (e instanceof MakeError ? e.out : e.message).replace(/\x1b\[[\d;?]*[A-Za-z]/g, '').trim().slice(-4000) })
+    })
+    return { making: mine.making }
+  })
+  orca.panels.handle('screens.stop', ({ key }) => {
+    runs.get(key)?.stop.abort(new Error('stopped'))
+    return { ok: true as const }
+  })
+  orca.panels.handle('screens.picture', async ({ key, name }) => {
+    if (!/^[\da-f]{40}$/.test(key) || !/^\d{1,3}\.(?:base|head)\.png$/.test(name)) throw new Error('expected a picture of a run')
+    const bytes = await pictureBytes(key, name)
+    const got = bytes && (await pictureIn(new Response(bytes as Uint8Array<ArrayBuffer>), PICTURE_BYTES))
+    return got ? partsOf(got) : got === null ? { never: true as const } : {}
+  })
+}

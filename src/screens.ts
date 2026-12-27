@@ -78,6 +78,34 @@ export function screensOf(files: ReviewFile[]): Map<string, Screen[]> {
   return out
 }
 
+/** The changed UI files with a story, by the Storybook that holds it: the nearest folder up with `.storybook`. A story is the file's own
+ *  (`X.stories.tsx` beside `X.tsx`), else one of the same folder that imports it. `read` gives files of the commit. */
+export async function storiesOf(tree: string[], paths: string[], read: (paths: string[]) => Promise<(string | null | undefined)[]>): Promise<{ path: string; project: string; stories: string[] }[]> {
+  const projects = tree.flatMap((f) => /^((?:.*\/)?)\.storybook\/main\.[cm]?[jt]sx?$/.exec(f)?.[1] ?? []).sort((a, b) => b.length - a.length)
+  if (!projects.length) return []
+  const beside = new Map<string, string[]>()
+  for (const f of tree) if (/\.(?:stories|story)\.[cm]?[jt]sx?$/.test(f)) beside.get(folderOf(f))?.push(f) ?? beside.set(folderOf(f), [f])
+  const texts = new Map<string, string | null | undefined>()
+  const out: { path: string; project: string; stories: string[] }[] = []
+  for (const path of paths) {
+    const dir = folderOf(path)
+    const base = /([^/]+)\.(?:tsx|jsx|vue|svelte)$/.exec(path)?.[1]
+    const project = projects.find((p) => dir.startsWith(p))
+    const near = beside.get(dir) ?? []
+    if (!base || project === undefined || TEST.test(path.slice(dir.length)) || !tree.includes(path)) continue
+    let stories = near.filter((f) => TEST.exec(f.slice(dir.length))?.[1] === base)
+    if (!stories.length && near.length <= 12) {
+      const unread = near.filter((f) => !texts.has(f))
+      // shortcut: 60 story files of a review are looked into; raise it when large reviews miss their button.
+      if (texts.size + unread.length > 60) continue
+      if (unread.length) (await read(unread)).forEach((text, i) => texts.set(unread[i]!, text))
+      stories = near.filter((f) => [...(texts.get(f) ?? '').matchAll(/\bfrom\s*['"]\.\/([^'"]+)['"]/g)].some((m) => m[1]!.replace(/\.(?:[jt]sx?|vue|svelte)$/, '') === base))
+    }
+    if (stories.length) out.push({ path, project: project.replace(/\/$/, ''), stories })
+  }
+  return out
+}
+
 /** A box of changed pixels. */
 export type Area = { x: number; y: number; width: number; height: number }
 /** Where two pictures differ, as few boxes. `read` gives both sides' RGBA of the rows from `y`, `width` pixels wide; a channel may differ

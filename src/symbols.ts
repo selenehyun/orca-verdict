@@ -33,8 +33,10 @@ const MAX_FORM_TEXT = 1_500_000
 type Room = { left: number; out?: true }
 
 /** What the thread reads for one side of one review. */
-type Source = {
+export type Source = {
   key: string
+  /** The commit it is, whole: none when the review has lines no commit has. */
+  sha?: string
   disk?: string
   scope?: 'pr'
   tree(signal?: AbortSignal): Promise<string[]>
@@ -75,6 +77,7 @@ async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSi
 function fromGit(top: string, sha: string): Source {
   return {
     key: JSON.stringify([top, sha]),
+    sha,
     disk: top,
     tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', sha], signal)).toString('utf8').split('\0').filter(Boolean),
     read: (paths, signal) => blobs(top, sha, paths, signal),
@@ -116,6 +119,7 @@ function fromGithub(gh: GitHub, ref: PrRef, sha: string, own: string[], same: ()
   }
   return {
     key: JSON.stringify([ref.owner, ref.repo, ref.number, sha, files]),
+    sha,
     scope: 'pr',
     tree: async () => {
       const repo = `repos/${ref.owner}/${ref.repo}/git`
@@ -190,6 +194,7 @@ function over(source: Source, texts: Map<string, string | null>): Source {
   const under = (p: string, within: string | string[] | undefined) => within === undefined || (Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))
   return {
     ...source,
+    sha: undefined,
     key: `${source.key} ${id}`,
     tree: async (signal) => [...new Set([...(await source.tree(signal)), ...texts.keys()])].filter((p) => texts.get(p) !== null),
     read: async (paths, signal) => {
@@ -447,4 +452,5 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (text === undefined || text === null) throw new Error(coded('git.noPath', { path, ref: where.ref }))
     return partsOf({ text })
   })
+  return { sourceOf: kept }
 }
