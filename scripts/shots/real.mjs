@@ -1308,6 +1308,14 @@ if (process.argv[5] === 'changed-behavior') {
     await wait(`!!document.querySelector('${card}') && ${present}`)
     await one('reopened')
     assert.ok((await text(card)).includes('refund()'))
+    // What comes late after a reopening moves the list: a press on the row's old place would miss it.
+    for (let held = 0, was, i = 0; held < 8; i++) {
+      assert.ok(i < 60, 'the list settles')
+      const at = await ev("document.querySelector('.changed-behavior-row').getBoundingClientRect().top")
+      held = at === was ? held + 1 : 0
+      was = at
+      await sleep(100)
+    }
 
     // Closed, the note is back with its button; asked again, the card follows its line onto the next head.
     await press('.changed-behavior-row')
