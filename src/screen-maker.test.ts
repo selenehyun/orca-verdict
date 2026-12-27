@@ -294,7 +294,8 @@ for (const [what, leave] of [
   try {
     const got = await p.make().catch(failure)
     assert.deepEqual(await readdir(place), [], 'made outside')
-    assert.equal((got as { why?: string }).why, 'files', 'the program ran, and the copy was refused')
+    // Refused, or `cp` put the file in the place of the link; either way the program ran: the Storybook is its work.
+    assert.ok(Array.isArray(got) || got.why === 'files', JSON.stringify(got))
   } finally {
     await rm(p.dir, { recursive: true, force: true })
     await rm(place, { recursive: true, force: true })

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04]
+        os: [macos-26, macos-15, ubuntu-24.04] # `cp` and the sandbox differ between the two of macOS
         run:
           - sh scripts/jail-test.sh src/jail.test.ts
           - sh scripts/jail-test.sh src/screen-maker.test.ts
