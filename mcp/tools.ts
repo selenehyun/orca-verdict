@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type AnswerAgentId, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step, checksOf } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { branchOf, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, importReview, ledgerBranch, ledgerPath, onBranch, ownRemarks, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
-import { isOwn, repoOfRemote, sideText } from '../src/gh-model'
+import { fitted, isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { sameReview } from '../src/merge'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
@@ -510,8 +510,13 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const doc = { version: 4, id, ...((previous?.id ?? args.previous) ? { previous: previous?.id ?? args.previous } : {}), ...(branch !== undefined ? { branch } : {}), title, ...(summary ? { summary } : {}), ...head, status: 'open', ...(createdBy ? { createdBy } : {}), ...(usage ? { agentUsage: { review: usage } } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(kept ? { repo: kept } : {}), files, findings, notes: [] }
   const parsed = parseReview(JSON.stringify(doc))
   if (!parsed.ok) return fail(`invalid review:\n${parsed.errors.join('\n')}`)
+  // Files too big for one review stay listed without hunks: the editor reads their lines in while there is room.
+  const room = fromGit && bytes(serializeReview(parsed.review)) > MAX_REVIEW_BYTES ? fitted(parsed.review) : undefined
+  const review = room ? { ...parsed.review, files: parsed.review.files.map(({ hunks, ...f }, i): ReviewFile => (room.files[i] === parsed.review.files[i] ? { ...f, hunks } : f)) } : parsed.review
+  const bare = fromGit ? review.files.filter((f) => !f.hunks || f.note === 'missing').map((f) => f.path) : []
+  if (bare.length) warnings.push(`the diff is too large for one review (8 MiB), so it does not hold the lines of ${bare.length} file(s): ${bare.slice(0, 20).join(', ')}${bare.length > 20 ? ', …' : ''}`)
   const file = join(dir, `${id}${EXT}`)
-  await save(file, parsed.review, true)
+  await save(file, review, true)
   const revisits = parsed.review.findings.filter((f) => f.revisit).map((f) => f.id)
   return { id, path: file, files: parsed.review.files.length, findings: parsed.review.findings.length, ...(warnings.length ? { warnings } : {}), ...(dropped.length ? { dropped } : {}), ...(revisits.length ? { revisits } : {}), ledger: { ...(branch !== undefined ? { branch } : {}), entries: ledger.entries.length } }
 }
@@ -1466,7 +1471,7 @@ export const TOOLS = [
 
 const HANDLERS: Record<string, (args: Obj, ctx: Context) => Promise<unknown>> = {
   review_guide: async ({ topic }) => {
-    if (topic == null) return { guide: GUIDE } // some clients send null for an argument left out
+    if (topic === undefined) return { guide: GUIDE }
     if (topic !== 'init-review-md') throw new ToolError(`topic: expected "init-review-md" or nothing, got ${JSON.stringify(topic)}`)
     // Read from the plugin's own files, so it is the text `npx skills add` installs.
     return { guide: await readFile(fileURLToPath(new URL('../skills/init-review-md/SKILL.md', import.meta.url)), 'utf8') }
@@ -1487,7 +1492,8 @@ const HANDLERS: Record<string, (args: Obj, ctx: Context) => Promise<unknown>> = 
 export async function callTool(name: string, args: unknown, ctx: Context): Promise<unknown> {
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`)
   if (args !== undefined && !isObj(args)) fail('arguments: expected an object')
-  const input = (args ?? {}) as Obj
+  // Some clients send null for an argument left out.
+  const input = Object.fromEntries(Object.entries((args ?? {}) as Obj).filter(([, value]) => value !== null))
   if ((name !== 'review_create' && name !== 'review_import') || typeof input.into !== 'string') return handler(input, ctx)
   const skill = input.skill
   const { review, update } = await locate({ ...pick(input, ['workspace', 'review']), path: input.into }, ctx)

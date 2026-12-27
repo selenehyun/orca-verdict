@@ -10003,7 +10003,21 @@ function changedFiles(before, after) {
     return !a || !b || diffKey([a]) !== diffKey([b]) || !!a.status && !!b.status && a.status !== b.status;
   });
 }
+var codesOf = (f) => [...f?.explain?.steps ?? [], ...(f?.explain?.answers ?? []).flatMap((a) => a.steps)].flatMap((s) => s.kind === "code" ? [s] : s.kind === "trace" ? s.hops : []);
+var usedPaths = (r) => [...r.notes.map((n) => n.file), ...r.findings.flatMap((f) => [f.file, ...(f.edits ?? []).map((e) => e.path), ...codesOf(f).map((p) => p.path)])];
 var FIT_BYTES = MAX_REVIEW_BYTES - 1024 * 1024;
+function fitted(review, boxes = []) {
+  const bytes2 = (r) => new TextEncoder().encode(serializeReview(r)).length;
+  const bare2 = review.files.map((f) => f.hunks?.length ? bothSides({ ...f, hunks: [], note: "missing" }) : f);
+  const lines2 = review.files.map((f, i) => f === bare2[i] ? 0 : bytes2({ files: [f] }) - bytes2({ files: [bare2[i]] }));
+  const least = bytes2({ ...review, files: bare2 });
+  const used = /* @__PURE__ */ new Set([...boxes, ...usedPaths(review)]);
+  const isUsed = (i) => used.has(review.files[i].path) || used.has(review.files[i].previousPath ?? "");
+  let size = least;
+  const kept2 = new Set([...lines2.keys()].sort((a, b) => Number(isUsed(b)) - Number(isUsed(a)) || lines2[a] - lines2[b]).filter((i) => size + lines2[i] <= (isUsed(i) ? MAX_REVIEW_BYTES : FIT_BYTES) && (size += lines2[i], true)));
+  if (least > MAX_REVIEW_BYTES || [...lines2.keys()].some((i) => lines2[i] > 0 && isUsed(i) && !kept2.has(i))) return void 0;
+  return { ...review, files: review.files.map((f, i) => kept2.has(i) ? f : bare2[i]) };
+}
 
 // src/merge.ts
 var spotOf = (f) => Array.isArray(f) ? f : [textTag(JSON.stringify([f.id, f.file, f.title])), textTag(JSON.stringify([f.id, f.file, f.message]))];
@@ -10016,13 +10030,13 @@ var promptReview = ({ id, github }) => id && github ? `${id}@${encodeURIComponen
 
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat as lstat4, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat as lstat4, readdir as readdir3, readFile as readFile4, realpath as realpath2, rm as rm3, stat as stat3, writeFile as writeFile3 } from "node:fs/promises";
 import { basename as basename3, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/ledger-io.ts
 import { REVIEW_EXT as REVIEW_EXT9, LEDGER_PREFIX } from "../src/build.mjs";
 import { createHash } from "node:crypto";
-import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath } from "node:fs/promises";
+import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile3, realpath } from "node:fs/promises";
 import { basename as basename2, dirname as dirname3, join as join3, resolve } from "node:path";
 
 // src/ask-reply.ts
@@ -10062,8 +10076,8 @@ async function writeReply(home, id, reply) {
 // src/git.ts
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { lstat as lstat2 } from "node:fs/promises";
-import { homedir } from "node:os";
+import { lstat as lstat2, mkdtemp, readFile as readFile2, rm as rm2, writeFile as writeFile2 } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { dirname as dirname2, isAbsolute, join as join2, resolve as fullPath, sep } from "node:path";
 var WIN = process.platform === "win32";
 var isFullPath = (dir) => WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith("/");
@@ -10271,11 +10285,14 @@ async function gitFileAt(cwd, ref, path, resolveSuffix = false) {
 }
 function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
-  return run(cwd, [...DIFF, "-U3", `${base}...${head}`, "--"]).then(parseUnifiedDiff);
+  const span = [`${base}...${head}`];
+  return run(cwd, [...DIFF, "-U3", ...span, "--"]).then(parseUnifiedDiff, (e) => tooMuch(e) ? fileByFile(cwd, "-U3", span, ({ path, previousPath, status }) => ({ path, ...previousPath ? { previousPath } : {}, ...status ? { status } : {}, hunks: [], note: "missing" }), MOST) : Promise.reject(e));
 }
 var DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
+var MOST = 16 * 1024 * 1024;
+var tooMuch = (e) => /maxBuffer/.test(e.message);
 var run = (cwd, args, ok = [0]) => new Promise(
-  (resolve3, reject) => execProgram("git", ["-C", cwd, "-c", "diff.relative=false", ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+  (resolve3, reject) => execProgram("git", ["-C", cwd, "-c", "diff.relative=false", ...args], { maxBuffer: MOST }, (error, stdout) => {
     const code = error?.code;
     if (error && (typeof code !== "number" || !ok.includes(code))) reject(new Error(`git ${args[0]} failed: ${error.message}`));
     else resolve3(stdout);
@@ -10304,11 +10321,50 @@ async function gitWorkingDiff(cwd, path) {
   return { base, files: parseUnifiedDiff(out).map((f) => f.path.startsWith("./") ? { ...f, path: f.path.slice(2) } : f) };
 }
 async function gitSnapshot(cwd) {
-  const stash = (await run(cwd, ["stash", "create"])).trim();
-  return stash || (await run(cwd, ["rev-parse", "HEAD"])).trim();
+  const dir = await mkdtemp(join2(tmpdir(), "verdict-index-"));
+  try {
+    const index = join2(dir, "index");
+    const own2 = await run(cwd, ["rev-parse", "--git-path", "index"]).then((x) => readFile2(fullPath(cwd, lineOf(x)))).then((data) => writeFile2(index, data)).then(() => ({ ...process.env, GIT_INDEX_FILE: index }), () => void 0);
+    const stash = await new Promise((ok, no) => execProgram("git", ["-C", cwd, "stash", "create"], { env: own2 }, (e, out) => e ? no(new Error(`git stash failed: ${e.message}`)) : ok(String(out).trim())));
+    return stash || (await run(cwd, ["rev-parse", "HEAD"])).trim();
+  } finally {
+    await rm2(dir, { recursive: true, force: true });
+  }
 }
 var lineOf = (out) => out.replace(/\r?\n$/, "");
 var gitHead = (cwd) => run(cwd, ["rev-parse", "HEAD"]).then((x) => x.trim(), () => "");
+async function fileByFile(cwd, context, span, cut2, most = Infinity) {
+  const out = (await run(cwd, [...DIFF, "--raw", "--no-abbrev", "--numstat", "-z", ...span, "--"])).split("\0");
+  const raw = [];
+  let i = 0;
+  for (let m; m = /^:\d+ \d+ \w+ (\w+) (\w)/.exec(out[i]); i += /[RC]/.test(m[2]) ? 3 : 2) raw.push({ blob: m[1], kind: m[2] });
+  const all = [];
+  for (; i < out.length - 1; i++) {
+    const [adds, dels, ...name] = out[i].split("	");
+    const [path, previousPath] = name.join("	") ? [name.join("	")] : [out[i + 2], out[i + 1]];
+    if (previousPath !== void 0) i += 2;
+    const { blob, kind } = raw[all.length];
+    all.push({ path, ...previousPath !== void 0 ? { previousPath } : {}, ...kind === "A" ? { status: "added" } : kind === "D" ? { status: "deleted" } : {}, adds: Number(adds) || 0, dels: Number(dels) || 0, blob });
+  }
+  const read = ({ path, previousPath }) => {
+    const paths = [...previousPath !== void 0 ? [previousPath] : [], path];
+    return paths.some((p) => p.includes("\uFFFD")) ? void 0 : run(cwd, [...DIFF, context, ...span, "--", ...paths.map(literal2)]).catch((e) => tooMuch(e) ? void 0 : Promise.reject(e));
+  };
+  const files = /* @__PURE__ */ new Map();
+  const order = [...all].sort((a, b) => a.adds + a.dels - b.adds - b.dels);
+  let left = most;
+  for (let n = 0; n < order.length; n += 6) {
+    const some = order.slice(n, n + 6);
+    const texts = await Promise.all(some.map((f) => left < 0 ? void 0 : read(f)));
+    for (const [k, f] of some.entries()) {
+      const text2 = left < 0 ? void 0 : texts[k];
+      if (text2 !== void 0) left -= text2.length;
+      const mine = text2 === void 0 || left < 0 ? [] : parseUnifiedDiff(text2).filter((x) => x.path === f.path && (x.previousPath ?? x.path) === (f.previousPath ?? f.path));
+      files.set(f, mine.length ? mine : [await cut2(f)]);
+    }
+  }
+  return all.flatMap((f) => files.get(f));
+}
 
 // src/cursor/screen.ts
 var P = PRIORITY.tutorial;
@@ -10364,7 +10420,7 @@ async function addExclude(root) {
   if (!out || prefix === void 0) return;
   if (await run(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/"]).then(() => true, () => false)) return;
   const file = resolve(root, out);
-  const text2 = await readFile2(file, "utf8").catch(() => "");
+  const text2 = await readFile3(file, "utf8").catch(() => "");
   await mkdir2(dirname3(file), { recursive: true });
   const own2 = prefix.replace(/[\\*?[\]]/g, "\\$&").replace(/^[#!]/, "\\$&");
   await appendFile(file, `${text2 && !text2.endsWith("\n") ? "\n" : ""}${own2}.orca/reviews/
@@ -10429,7 +10485,7 @@ var unreadable = (file, why) => new Error(`the decision ledger ${file} cannot be
 async function ledgerFile(file, history = false) {
   const raw = await lstat3(file).then((st) => {
     if (!st.isFile()) throw new Error("expected a regular file");
-    return readFile2(file, "utf8");
+    return readFile3(file, "utf8");
   }).catch((e) => {
     if (e.code === "ENOENT" || e.code === "ENAMETOOLONG") return void 0;
     throw unreadable(file, e.message);
@@ -10469,7 +10525,7 @@ function takenBack(copies, e) {
 async function reviewCopies(root, own2) {
   const dir = reviewsDirOf(root);
   const read = (await readdir2(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT9) && (!own2 || own2.has(entry.name))).map(async ({ name }) => {
-    const p = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
+    const p = parseReview(await readFile3(join3(dir, name), "utf8").catch(() => ""));
     return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -REVIEW_EXT9.length) }] : [];
   });
   return (await Promise.all(read)).flat();
@@ -10586,7 +10642,7 @@ async function readReviews(dir, names, branch, warnings) {
     let id;
     try {
       if (!(await lstat3(file)).isFile()) continue;
-      const raw = await readFile2(file, "utf8");
+      const raw = await readFile3(file, "utf8");
       if (isPrForm(raw) || welcomeWorkspace(raw)) continue;
       const parsed2 = parseReview(raw);
       if (!parsed2.ok) {
@@ -10984,7 +11040,7 @@ async function locateFile(args, ctx) {
 }
 var bytes = (text2) => new TextEncoder().encode(text2).length;
 var readRaw = async (file) => {
-  const raw = await readFile3(file, "utf8");
+  const raw = await readFile4(file, "utf8");
   return bytes(raw) > MAX_REVIEW_BYTES ? fail("review file is too large") : raw;
 };
 var parsed = (raw) => {
@@ -11000,9 +11056,9 @@ async function save(file, review, exclusive = false) {
 ${check.errors.join("\n")}`);
   if (bytes(text2) > MAX_REVIEW_BYTES) fail("review is too large to write (8 MiB at most)");
   if (exclusive) {
-    await writeFile2(file, text2, { flag: "wx" }).catch(async (e) => {
+    await writeFile3(file, text2, { flag: "wx" }).catch(async (e) => {
       if (e.code === "EEXIST") return fail(`${basename3(file)} already exists`);
-      if (e.syscall !== "open") await rm2(file, { force: true }).catch(() => void 0);
+      if (e.syscall !== "open") await rm3(file, { force: true }).catch(() => void 0);
       fail(`${basename3(file)} could not be written: ${e.message}`);
     });
     return;
@@ -11033,7 +11089,7 @@ async function linesOf(top, repo, files, path, side) {
     const text2 = await gitShow(top, ref, at2).catch(() => void 0);
     if (text2 !== void 0) return whole(text2, `${at2} at ${side === "head" ? repo.head : `${repo.base}...${repo.head}`}`);
     if (side === "head" && isRepoPath(path)) {
-      const wt = await readFile3(join4(top, path), "utf8").catch(() => void 0);
+      const wt = await readFile4(join4(top, path), "utf8").catch(() => void 0);
       if (wt !== void 0) return whole(wt, `${path} (working tree)`);
     }
   }
@@ -11112,7 +11168,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
   const refs = repo ? [repo.headSha ?? repo.head, repo.mergeBase ?? repo.base] : ["HEAD"];
   const [top, prefix, named2] = await Promise.all([gitTop(root), gitPrefix(root), topPaths(root, refs)]);
   const texts = /* @__PURE__ */ new Map();
-  const textsOf = (path) => texts.get(path) ?? texts.set(path, Promise.all([readFile3(join4(top, path), "utf8"), ...refs.map((ref) => gitShow(top, ref, path))].map((p) => p.catch(() => ""))).then((l) => l.filter(Boolean))).get(path);
+  const textsOf = (path) => texts.get(path) ?? texts.set(path, Promise.all([readFile4(join4(top, path), "utf8"), ...refs.map((ref) => gitShow(top, ref, path))].map((p) => p.catch(() => ""))).then((l) => l.filter(Boolean))).get(path);
   const fromTop = async (path, quotes) => {
     const at3 = await named2(path);
     if (at3 !== path || !prefix || path.startsWith(prefix) || !isRepoPath(path)) return at3;
@@ -11171,7 +11227,7 @@ ${shaped.errors.join("\n")}`);
     return repoOfRemote(fetch.get(baseRemote ?? "") ?? fetch.get("origin") ?? (fetch.size === 1 ? [...fetch.values()][0] : "") ?? "");
   })();
   const guides = /* @__PURE__ */ new Map();
-  const guideText = (path) => guides.get(path) ?? guides.set(path, readFile3(join4(top, path), "utf8").catch(() => void 0)).get(path);
+  const guideText = (path) => guides.get(path) ?? guides.set(path, readFile4(join4(top, path), "utf8").catch(() => void 0)).get(path);
   const items = [];
   for (const [i, raw] of args.findings.entries()) {
     if (!isObj4(raw)) {
@@ -11341,8 +11397,12 @@ ${errors.join("\n")}`);
   const parsed2 = parseReview(JSON.stringify(doc));
   if (!parsed2.ok) return fail(`invalid review:
 ${parsed2.errors.join("\n")}`);
+  const room = fromGit && bytes(serializeReview(parsed2.review)) > MAX_REVIEW_BYTES ? fitted(parsed2.review) : void 0;
+  const review = room ? { ...parsed2.review, files: parsed2.review.files.map(({ hunks, ...f }, i) => room.files[i] === parsed2.review.files[i] ? { ...f, hunks } : f) } : parsed2.review;
+  const bare2 = fromGit ? review.files.filter((f) => !f.hunks || f.note === "missing").map((f) => f.path) : [];
+  if (bare2.length) warnings.push(`the diff is too large for one review (8 MiB), so it does not hold the lines of ${bare2.length} file(s): ${bare2.slice(0, 20).join(", ")}${bare2.length > 20 ? ", \u2026" : ""}`);
   const file = join4(dir, `${id}${EXT}`);
-  await save(file, parsed2.review, true);
+  await save(file, review, true);
   const revisits = parsed2.review.findings.filter((f) => f.revisit).map((f) => f.id);
   return { id, path: file, files: parsed2.review.files.length, findings: parsed2.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { ...branch !== void 0 ? { branch } : {}, entries: ledger.entries.length } };
 }
@@ -11459,7 +11519,7 @@ async function reviewSkillDone(args, ctx) {
 }
 async function previousRound(root, dir, id, { head, branch }, { previous, previousPath, previousWorkspace, workspace }, ctx, warnings) {
   const read = async (file) => {
-    const p = parseReview(await readFile3(file, "utf8").catch(() => ""));
+    const p = parseReview(await readFile4(file, "utf8").catch(() => ""));
     return p.ok ? { ...p.review, id: p.review.id ?? basename3(file).slice(0, -EXT.length) } : void 0;
   };
   const isPrevious = (r) => !!r && (previous === void 0 || r.id === previous);
@@ -11489,7 +11549,7 @@ async function readReport(args, ctx) {
   const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
   if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
   if ((await stat3(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
-  const text2 = await readFile3(real, "utf8");
+  const text2 = await readFile4(real, "utf8");
   try {
     return { text: text2, data: JSON.parse(text2) };
   } catch (e) {
@@ -11538,7 +11598,7 @@ async function reviewGetDecisions(args, ctx) {
   if (changeId !== void 0) {
     const path = changeContextFile(homedir2(), changeId);
     if (!path) return fail("changeId: expected the ID Verdict provided");
-    return { changeRequest: await readFile3(path, "utf8").catch(() => fail("Change request context is unavailable")) };
+    return { changeRequest: await readFile4(path, "utf8").catch(() => fail("Change request context is unavailable")) };
   }
   const { file, id, root, review: r } = await locate(args, ctx);
   const read = newestSent(r) ?? "0";
@@ -12168,9 +12228,9 @@ var TOOLS = [
 ];
 var HANDLERS = {
   review_guide: async ({ topic }) => {
-    if (topic == null) return { guide: GUIDE };
+    if (topic === void 0) return { guide: GUIDE };
     if (topic !== "init-review-md") throw new ToolError(`topic: expected "init-review-md" or nothing, got ${JSON.stringify(topic)}`);
-    return { guide: await readFile3(fileURLToPath(new URL("../skills/init-review-md/SKILL.md", import.meta.url)), "utf8") };
+    return { guide: await readFile4(fileURLToPath(new URL("../skills/init-review-md/SKILL.md", import.meta.url)), "utf8") };
   },
   review_create: reviewCreate,
   review_get_ledger: reviewGetLedger,
@@ -12187,7 +12247,7 @@ var HANDLERS = {
 async function callTool(name, args, ctx) {
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`);
   if (args !== void 0 && !isObj4(args)) fail("arguments: expected an object");
-  const input = args ?? {};
+  const input = Object.fromEntries(Object.entries(args ?? {}).filter(([, value]) => value !== null));
   if (name !== "review_create" && name !== "review_import" || typeof input.into !== "string") return handler(input, ctx);
   const skill = input.skill;
   const { review, update } = await locate({ ...pick(input, ["workspace", "review"]), path: input.into }, ctx);
