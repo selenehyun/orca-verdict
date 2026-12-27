@@ -124,7 +124,7 @@ export function findMoves(files: ReviewFile[]): Move[] {
   }
   /** Whether a block is whole functions or the like, so that its place decides nothing: no line beside them is a step that came along.
    *  `within`: it stays in its file, where a constant that runs something is a step too. */
-  const whole = (block: Run[], within: boolean) => {
+  const whole = (block: Run[]) => {
     const all = block.flatMap(({ old, now, size }) => Array.from({ length: size }, (_, i) => ({ ...del[old + i], top: !del[old + i].indent && !add[now + i].indent })))
     const lines = all.filter(({ text }) => text && !/^@/.test(text) && !COMMENT.test(text))
     // All lines of each constant at the top, its comments too: a line that looks like one may be code (`* rate()`).
@@ -136,7 +136,7 @@ export function findMoves(files: ReviewFile[]): Move[] {
     }
     const declares = (line: (typeof all)[number]) => {
       const { path, text, top } = line
-      return DECLARES.test(text) || (top && TOP.test(text) && (!within || runsNothing(constants.get(line)!.join('\n')))) ||
+      return DECLARES.test(text) || (top && TOP.test(text) && runsNothing(constants.get(line)!.join('\n'))) ||
         (/\.(?:[cm]?[jt]sx?|java|cs)$/i.test(path) || (top && /\.(?:c|cc|cpp|cxx|h|hh|hpp)$/i.test(path))) && text.length < 300 && METHOD.test(text) && text.split('(').length === text.split(')').length
     }
     return lines.length > 0 && declares(lines[0]) && lines.every((line) => line.indent.length > lines[0].indent.length || /^[)\]}{]/.test(line.text) || declares(line))
@@ -146,7 +146,7 @@ export function findMoves(files: ReviewFile[]): Move[] {
   const sure = new Map<string, Run[][]>()
   const cross = (x: Run, y: Run) => x.old < y.old !== x.now < y.now
   const length = (block: Run[]) => block.reduce((sum, run) => sum + run.size, 0)
-  for (const { block, free } of blocks.map((block) => ({ block, free: whole(block, del[block[0].old].path === add[block[0].now].path) })).sort((a, b) => Number(b.free) - Number(a.free) || length(b.block) - length(a.block))) {
+  for (const { block, free } of blocks.map((block) => ({ block, free: whole(block) })).sort((a, b) => Number(b.free) - Number(a.free) || length(b.block) - length(a.block))) {
     const [{ old, now, shift }] = block
     const way = `${del[old].path}\0${add[now].path}`
     const others = sure.get(way) ?? []

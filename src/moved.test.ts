@@ -113,6 +113,9 @@ test('not moved: another order inside a function that went to another file', () 
   const behind = went(pay(reads, rest('old'), checks, steps), all('+', pay(reads, rest('young'), steps, checks)))
   assert.deepEqual(behind, [1, 2, 3, 4, 5, 6, 7, 15, 16, 17, 18])
   assert.deepEqual(went(pay(checks, steps), `${all('+', `function pay(order, user) {\n${steps}`)}\n   log(order)\n${all('+', `${checks}\n}`)}`).filter((n) => n >= 6 && n <= 8), [])
+  // Two constants at the top that run something: only one of them went the same way.
+  const [migrated, sent] = ['migrate', 'send'].map((name) => `const ${name}Done = [\n  await ${name}(customers, target),\n  await ${name}(invoices, target)\n]`)
+  assert.deepEqual(went(`${migrated}\n${sent}`, all('+', `${sent}\n${migrated}`)), [1, 2, 3, 4])
 })
 
 test('moved: whole functions and methods, in any order', () => {
