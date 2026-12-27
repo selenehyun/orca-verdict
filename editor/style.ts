@@ -51,10 +51,12 @@ export const css = String.raw`
   --surface: var(--orca-background); --line: color-mix(in srgb, var(--orca-foreground) 12%, transparent);
   --ctl: color-mix(in srgb, var(--orca-foreground) 3%, var(--orca-background)); --ctl-hover: color-mix(in srgb, var(--orca-foreground) 8%, var(--orca-background));
   --ctl-line: color-mix(in srgb, var(--orca-foreground) 22%, transparent); --ctl-line-hover: color-mix(in srgb, var(--orca-foreground) 38%, transparent);
+  /* Orca's Button and Checkbox. */
+  --btn: var(--orca-background); --btn-hover: var(--orca-accent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 75%, transparent); --btn-shadow: 0 1px 2px rgb(0 0 0 / .05); --ghost-hover: var(--orca-accent);
   /* A list of boxes: what lies between them. */
   --well: color-mix(in srgb, var(--orca-foreground) 6%, var(--orca-background));
   --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.08);
-  --ctl-h: 28px; --ctl-h-sm: 24px; --ctl-px: 10px; --ctl-gap: 6px; --ctl-font: 12px; --ctl-radius: var(--orca-radius);
+  --ctl-h: 28px; --ctl-h-sm: 24px; --ctl-px: 10px; --ctl-gap: 6px; --ctl-font: 12px; --ctl-radius: var(--orca-radius); --btn-radius: calc(var(--orca-radius) * .8);
   --chip-h: 18px; --chip-px: 6px; --chip-font: 11px; --chip-radius: 999px;
   color-scheme: light;
 }
@@ -64,6 +66,7 @@ export const css = String.raw`
 html.dark {
   --focus: #4c8dff; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 14%; --tint-line: 11%;
   --surface: color-mix(in srgb, #fff 5%, var(--orca-background)); --ctl: color-mix(in srgb, #fff 7%, var(--orca-background)); --ctl-hover: color-mix(in srgb, #fff 12%, var(--orca-background));
+  --btn: color-mix(in oklab, var(--orca-input) 30%, transparent); --btn-hover: color-mix(in oklab, var(--orca-input) 50%, transparent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 60%, transparent); --ghost-hover: color-mix(in oklab, var(--orca-accent) 50%, transparent);
   --well: var(--orca-background);
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
   color-scheme: dark;
@@ -74,7 +77,8 @@ body { font: 13px/1.5 var(--orca-font-sans); display: grid; grid-template-column
 .list-slot { display: contents; }
 button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--ctl-line); border-radius: 4px; font: 11px/1 var(--code-font); color: var(--orca-muted-foreground); }
+/* Orca's ShortcutKeyCombo, compact. */
+kbd { display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; border: 1px solid color-mix(in oklab, var(--orca-border) 80%, transparent); border-radius: 4px; background: color-mix(in oklab, var(--orca-secondary) 70%, transparent); font: 500 11px/16px var(--orca-font-sans); color: var(--orca-muted-foreground); }
 /* Text fields, one look everywhere: a border that shows an empty field (3:1; the host's --orca-input is 1.3:1), a sans
    face, one focus ring (no outline beside the border; high contrast shows the transparent one). Listed by class so
    Monaco's own input area is never touched; :where keeps each field's own sizes winning. */
@@ -85,7 +89,12 @@ html.dark :where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose text
 html :is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input):focus-visible { outline: 2px solid transparent; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 30%, transparent); }
 :where(.gh-url, .gh-pick, .compose input) { padding-block: 0; }
 .gh-pick option { background: var(--orca-popover); color: var(--orca-popover-foreground); }
-input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--orca-primary); cursor: pointer; }
+/* Orca's Checkbox on the browser's own box, which keeps its keys, its focus and a click that is refused. */
+input[type="checkbox"] { appearance: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0; flex: none; border: 1px solid var(--btn-line); border-radius: 4px; background: var(--orca-background); box-shadow: var(--btn-shadow); cursor: pointer; }
+input[type="checkbox"]:checked { border-color: var(--orca-primary); background: var(--orca-primary); color: var(--orca-primary-foreground); }
+input[type="checkbox"]:checked::before { content: ''; width: 14px; height: 14px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
+input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
+@media (forced-colors: active) { input[type="checkbox"] { appearance: auto; } }
 /* One chip: a small rounded label (state, author, pending, counts) on the text baseline of its row. */
 .gh-badge, .gh-state, .file-status, .live-tag, span.verdict { display: inline-flex; align-items: center; height: var(--chip-h); padding: 0 var(--chip-px); border-radius: var(--chip-radius); font: 500 var(--chip-font)/1 var(--orca-font-sans); white-space: nowrap; flex: none; }
 .st { display: inline-flex; align-items: center; gap: 6px; color: var(--orca-muted-foreground); white-space: nowrap; }
@@ -264,8 +273,8 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 .top .progress b { color: var(--orca-foreground); }
 .meter { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--orca-border); }
 .meter span { display: block; height: 100%; background: var(--focus); transition: width .3s; }
-.icon-btn { width: var(--ctl-h); height: var(--ctl-h); flex: none; border-radius: var(--ctl-radius); display: inline-grid; place-items: center; color: var(--orca-muted-foreground); }
-.icon-btn:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+.icon-btn { width: var(--ctl-h); height: var(--ctl-h); flex: none; border-radius: var(--btn-radius); display: inline-grid; place-items: center; color: var(--orca-muted-foreground); transition: color .15s, background-color .15s, opacity .15s; }
+.icon-btn:where(:hover:not(:disabled, [aria-disabled="true"])) { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
 .segmented { display: inline-flex; flex: none; height: var(--ctl-h); padding: 2px; border-radius: var(--ctl-radius); background: var(--orca-muted); }
 .seg { display: inline-flex; align-items: center; height: 100%; font-size: var(--ctl-font); padding: 0 var(--ctl-px); border-radius: calc(var(--ctl-radius) - 2px); color: var(--orca-muted-foreground); white-space: nowrap; }
 .seg:hover { color: var(--orca-foreground); }
@@ -431,15 +440,15 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .note { margin: 4px 16px 8px 48px; padding: 4px 8px; border-left: 2px solid var(--orca-border); font: 11px/1.5 var(--orca-font-sans); white-space: normal; color: var(--orca-muted-foreground); }
 .note b { color: var(--orca-foreground); font-weight: 600; margin-right: 8px; }
 
-/* Buttons: a box with a label and its key chip. All the same weight; only the send button fills, and only when nothing is left. */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--ctl-gap); flex: none; height: var(--ctl-h); padding: 0 6px 0 var(--ctl-px); border-radius: var(--ctl-radius); border: 1px solid var(--ctl-line); background: var(--ctl); color: var(--orca-foreground); font-size: var(--ctl-font); line-height: 1; white-space: nowrap; }
-.btn:not(:has(kbd)) { padding: 0 var(--ctl-px); }
-.btn kbd { height: 16px; min-width: 16px; font-size: 10px; }
-.btn:hover { background: var(--ctl-hover); border-color: var(--ctl-line-hover); }
-.btn:disabled { opacity: .45; cursor: default; }
-.btn.primary { background: var(--orca-primary); border-color: var(--orca-primary); color: var(--orca-primary-foreground); font-weight: 600; }
-.btn.primary:hover { filter: brightness(1.08); }
-.btn.primary kbd { border-color: color-mix(in srgb, currentColor 50%, transparent); color: inherit; }
+/* Buttons: a box with a label and its key chip. All the same weight; only the send button fills, and only when nothing is left.
+   The looks are Orca's Button (vendor/orca-ui/src/components/ui/button.tsx): outline-strong, .primary is default; toolbar, .sm is xs. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--ctl-gap); flex: none; height: var(--ctl-h); padding: 0 var(--ctl-px); border-radius: var(--btn-radius); border: 1px solid var(--btn-line); background: var(--btn); box-shadow: var(--btn-shadow); color: var(--orca-foreground); font-size: var(--ctl-font); font-weight: 500; line-height: 16px; white-space: nowrap; transition: color .15s, background-color .15s, opacity .15s; }
+.btn:where(:hover:not(:disabled, [aria-disabled="true"])) { background: var(--btn-hover); border-color: var(--orca-muted-foreground); color: var(--orca-accent-foreground); }
+:is(.btn, .icon-btn):disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--orca-primary); border: 0; box-shadow: none; color: var(--orca-primary-foreground); }
+.btn.primary:where(:hover:not(:disabled, [aria-disabled="true"])) { background: color-mix(in oklab, var(--orca-primary) 90%, transparent); }
+.btn.primary kbd { border: 0; background: color-mix(in oklab, currentColor 15%, transparent); color: inherit; }
+@media (forced-colors: active) { .btn.primary, .btn.primary kbd { border: 1px solid; } }
 .btn[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--focus); }
 .bar-wrap { box-shadow: 0 -1px 0 var(--line); }
 .bar-wrap > .compose { margin: 0; padding: 8px 16px 0; }
@@ -517,8 +526,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
 /* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no
    severity colour, the author first. */
-.btn.sm { height: var(--ctl-h-sm); padding: 0 8px; }
-.btn.sm:has(kbd) { padding: 0 4px 0 8px; }
+.btn.sm { height: var(--ctl-h-sm); gap: 4px; padding: 0 8px; }
 .btn.danger, .link.danger { color: var(--orca-destructive); }
 .gh-pr { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); white-space: nowrap; }
 .gh-pr .ic { display: inline-flex; width: 14px; height: 14px; } .gh-pr .ic svg { width: 100%; height: 100%; fill: currentColor; }
@@ -710,7 +718,6 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 :is(.gh-sel, .gh-pair) .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
 .gh-pair { display: inline-flex; flex: none; margin-left: auto; /* on a second line too: a button's name goes to its left */ }
 .gh-pair .btn { height: var(--ctl-h); }
-.gh-pair .btn:focus-visible::after { content: attr(aria-label); position: absolute; top: calc(100% + 10px /* below the top line of the code box, which is drawn over it */); right: 0; padding: 4px 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 0 0 1px var(--orca-border); white-space: nowrap; pointer-events: none; }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
 .gh-submit { width: min(560px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
 .gh-submit h2 { margin: 0; font-size: 14px; }
@@ -746,10 +753,10 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-merge-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; max-width: 100%; }
 .gh-merge-why { white-space: normal; overflow-wrap: anywhere; }
 .gh-merge-split { display: inline-flex; }
-.gh-merge-split > .btn:first-child { border-radius: var(--ctl-radius) 0 0 var(--ctl-radius); }
-.gh-merge-split > .gh-merge-toggle { display: grid; place-items: center; width: 28px; padding: 0; border-radius: 0 var(--ctl-radius) var(--ctl-radius) 0; border-inline-start-color: color-mix(in srgb, currentColor 40%, transparent); }
+.gh-merge-split > .btn:first-child { border-radius: var(--btn-radius) 0 0 var(--btn-radius); }
+.gh-merge-split > .gh-merge-toggle { display: grid; place-items: center; width: 28px; padding: 0; border-radius: 0 var(--btn-radius) var(--btn-radius) 0; border-inline-start: 1px solid color-mix(in srgb, currentColor 40%, transparent); }
 .gh-merge-toggle svg { display: block; }
-:is(.btn, .link)[aria-disabled="true"], :is(.gh-viewed, .cb):has([aria-disabled="true"]) { opacity: .45; cursor: default; } .btn.primary[aria-disabled="true"]:hover { filter: none; }
+:is(.btn, .icon-btn, .link)[aria-disabled="true"], :is(.gh-viewed, .cb):has([aria-disabled="true"]) { opacity: .5; cursor: default; }
 .gh-merge-menu { position: fixed; inset: auto; margin: 0; min-width: 200px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 12px; }
 .gh-merge-menu .agent-picker-row { min-height: 32px; }
 .gh-merge-menu .agent-picker-row:is(:hover, :focus-visible, [aria-checked="true"]) { background: var(--orca-accent); }

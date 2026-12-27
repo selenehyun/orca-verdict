@@ -23,7 +23,7 @@ Orca gives a frame its theme as `--orca-*` variables. They come in pairs, a **su
 | `--orca-popover` / `--orca-popover-foreground` | Menus, popovers, dialogs | Anything in the page's flow |
 | `--orca-primary` / `--orca-primary-foreground` | The one affirmative action of a flow | Decoration, hover, a second action |
 | `--orca-muted` / `--orca-muted-foreground` | Quiet fills / labels, times, hints, placeholders | Text people came to read |
-| `--orca-accent` / `--orca-accent-foreground` | Hover in menus and on icon buttons | Filled buttons |
+| `--orca-accent` / `--orca-accent-foreground` | Hover in menus | Filled buttons |
 | `--orca-destructive` | Delete and other actions that cannot be undone, errors | Cancel, Close |
 | `--orca-border` | Edges of panels, cards and popovers | Emphasis |
 
@@ -35,6 +35,7 @@ Verdict adds these on top. Cards and controls sit one step off the page, in both
 | `--well` | What lies between the boxes of a list, as in the Conversation tab |
 | `--line` | Hairlines inside a card, edges of a box |
 | `--ctl`, `--ctl-hover`, `--ctl-line`, `--ctl-line-hover` | A control's fill and edge, at rest and hovered; `--ctl-hover` is also a list row's hover |
+| `--btn`, `--btn-hover`, `--btn-line`, `--btn-shadow`, `--ghost-hover` | Orca's `Button` and `Checkbox`: only `.btn`, `.icon-btn` (the last one) and check boxes. `--btn-radius` goes with them |
 | `--focus` | Keyboard focus, links, what is selected or current. Orca's `--orca-ring` is a neutral grey |
 | `--now` | The outline of the box to look at now; only `showNow` in `editor/main.ts` draws it |
 | `rgb(var(--agent))` and its `-ink`, `-line`, `-deep` | The agent's cursor and what it draws, nothing else |
@@ -75,7 +76,8 @@ Use these and nothing between them. A variable, where there is one, comes before
 | Radius | 4px | Small things inside a box: key chips, inline code |
 |  | 6px | Boxes and rows |
 |  | 10px | Menus, popovers, dialogs |
-|  | `--ctl-radius` | Buttons and text fields |
+|  | `--btn-radius` | Buttons |
+|  | `--ctl-radius` | Text fields, tabs and links |
 |  | `--orca-radius` | Code blocks and tables |
 |  | `--chip-radius` | Chips |
 |  | 50% | Dots and avatars |
@@ -114,7 +116,7 @@ Two levels, no third:
 
 ## Parts
 
-`h`, `button` and `btn` build elements: `btn` (in `editor/github.ts`) also stops the click there, for controls inside a pressable card. A zone that uses [Orca's components](reference.md#orcas-components) takes `Button`, `Input`, `Popover`, `Tooltip` and `ShortcutKeyCombo` from there instead: so far the bottom bar.
+`h`, `button` and `btn` build elements: `btn` (in `editor/github.ts`) also stops the click there, for controls inside a pressable card. A zone that uses [Orca's components](reference.md#orcas-components) takes `Button`, `Input`, `Popover` and `ShortcutKeyCombo` from there instead: so far the bottom bar.
 
 | You want | Use | Not |
 | --- | --- | --- |
@@ -139,6 +141,8 @@ Do not style one of these to act like another: focus and `Esc` work differently 
 
 ### Buttons
 
+The looks are those of Orca's `Button`: `outline-strong`, and `default` for `.primary`; its sizes `toolbar`, and `xs` for `.sm`.
+
 - `.btn.primary`: the single affirmative action. A screen or dialog has one.
 - `.btn`: every other action. All have the same weight.
 - `.link`: actions inside text and in the head of a comment (Ask, Edit, Fold).
@@ -148,7 +152,7 @@ Do not style one of these to act like another: focus and `Esc` work differently 
 
 ### Tooltips
 
-A tooltip (`title`, with the same words in `aria-label`) names a control that has no visible words, or gives the full text of a cut one. Put the key after the name: `Files (B)`. What people need while they act is on the screen, not in a tooltip. In the bottom bar it is Orca's (`Tip` in `bar.tsx`), which the keyboard opens too.
+A tooltip (`title`, with the same words in `aria-label`) names a control that has no visible words, or gives the full text of a cut one. Put the key after the name: `Files (B)`. What people need while they act is on the screen, not in a tooltip. It is drawn as Orca's (`editor/tip.tsx`), which the keyboard opens too: writing `title` is all it takes.
 
 ### Icons
 

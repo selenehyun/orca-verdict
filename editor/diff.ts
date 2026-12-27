@@ -438,7 +438,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       requestAnimationFrame(() => { if (s.editor === ed) revealAnchors(s, file.path) })
       fit()
     })
-    s.host.addEventListener('mouseover', (e) => {
+    s.host.addEventListener('pointerover', (e) => { // before the page's tooltip looks for a title (tip.tsx)
       const target = e.target as HTMLElement
       const mark = inlineMark(target, file.path)
       if (review && mark) target.title = markTitle(review, mark)

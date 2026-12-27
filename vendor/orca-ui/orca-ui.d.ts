@@ -26,7 +26,7 @@ export function PopoverContent(props: ComponentProps<'div'> & {
 export function ShortcutKeyCombo(props: { keys: string[]; size?: 'compact'; onFill?: boolean; className?: string }): ReactNode
 /** Around every Tooltip of a root. */
 export function TooltipProvider(props: { children: ReactNode }): ReactNode
-export function Tooltip(props: { children: ReactNode }): ReactNode
+export function Tooltip(props: { open?: boolean; children: ReactNode }): ReactNode
 export function TooltipTrigger(props: { asChild: true; onFocus?(event: FocusEvent): void; children: ReactNode }): ReactNode
-export function TooltipContent(props: { onEscapeKeyDown?(event: KeyboardEvent): void; className?: string; children: ReactNode }): ReactNode
+export function TooltipContent(props: { style?: Record<string, string>; portalContainer?: HTMLElement | null; onEscapeKeyDown?(event: KeyboardEvent): void; className?: string; children: ReactNode }): ReactNode
 export const orcaCss: string

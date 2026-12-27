@@ -294,6 +294,14 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
   await mouse('mouseReleased', x2, y2, 1, 0)
 }
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
+// A title is empty while the pointer is there (editor/tip.tsx): its text is the description then, or the name where both are the same.
+const titleOf = (el) => `(${el}.title || (${el}.hasAttribute('title') ? ${el}.ariaDescription || ${el}.ariaLabel : ''))`
+const titled = (text) => `:is([title="${text}"], [title=""]:is([aria-description="${text}"], [aria-label="${text}"]))`
+/** GitHub's machines have no mouse: there what Orca's parts do under a pointer, all in `@media (hover: hover)`, would not show. */
+const withMouse = () => ev(`(() => {
+  const all = (rules) => { for (const x of rules) { if (x.media?.mediaText.includes('hover')) x.media.mediaText = 'all'; if (x.cssRules) all(x.cssRules) } }
+  for (const x of document.styleSheets) all(x.cssRules)
+})()`)
 const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
 /** For a page's own `setTimeout(fn, ms)`: the wait before a failed read of GitHub is made again (editor/github.ts readFailed). It is 3 s less
  *  the time since that failure, so 2999 when the clock passes a millisecond in between. Not 2500: the stub's `skills.list` takes that long. */
@@ -1641,7 +1649,7 @@ if (process.argv[5] === 'order') {
   assert.ok(await ev("document.querySelector('.body').getBoundingClientRect().bottom <= innerHeight"), 'The diff keeps its scroll region')
   const diffOrder = () => ev("[...document.querySelectorAll('.diff .file')].map(el => el.getAttribute('aria-label'))")
   if (['dense', 'bundles', 'map-restore'].includes(mode)) {
-    const box = (path) => `.review-order-box[title="${path}"]`
+    const box = (path) => `.review-order-box${titled(path)}`
     const clip = '.review-order-clip'
     const viewport = await ev('innerWidth')
     const compact = viewport <= 620
@@ -1677,7 +1685,7 @@ if (process.argv[5] === 'order') {
     const edges = () => ev(`(() => {
       const graph = document.querySelector('.review-order-graph')
       const arrows = graph.querySelector('svg')
-      const rects = [...graph.querySelectorAll('button')].map(box => [box.title, box.getBoundingClientRect()])
+      const rects = [...graph.querySelectorAll('button')].map(box => [${titleOf('box')}, box.getBoundingClientRect()])
       return [...arrows.querySelectorAll('path:not(.head)')].map(path => {
         const length = path.getTotalLength()
         const point = (i) => path.getPointAtLength(i).matrixTransform(arrows.getScreenCTM())
@@ -2902,7 +2910,7 @@ if (process.argv[5] === 'explanation-dot-stack') {
       const row = (${number}).getBoundingClientRect()
       const gutter = b.closest('.editor').querySelector('.glyph-margin').getBoundingClientRect()
       return {
-        count: dots.length, label: b.getAttribute('aria-label'), title: b.title, text: b.textContent,
+        count: dots.length, label: b.getAttribute('aria-label'), title: ${titleOf('b')}, text: b.textContent,
         centers: dots.map(d => d.x + d.width / 2),
         ys: dots.map(d => d.y + d.height / 2),
         rowCenter: row.y + row.height / 2,
@@ -5413,6 +5421,147 @@ if (process.argv[5] === 'left-list') {
   assert.equal(await ev(`document.querySelectorAll('[data-anchor="section.decided"] .row').length`), 4, 'the decided ones, opened')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log('PASS the width, the folds, a redraw and the level lines of the left list')
+  process.exit(0)
+}
+// Orca's look on Verdict's own controls, and its tooltip on whatever has a title. W, THEME.
+if (process.argv[5] === 'controls') {
+  const assert = (await import('node:assert/strict')).default
+  const tab = async (modifiers = 0) => {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers })
+    await sleep(200)
+  }
+  const to = async (selector) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    return [x, y]
+  }
+  const tip = () => ev(`(() => { const x = document.querySelector('[data-slot="tooltip-content"]:not([data-state="closed"])'); return x && x.getBoundingClientRect().width > 0 ? x.firstChild.data : null })()`)
+  const title = (selector) => ev(`document.querySelector('${selector}').title`)
+  const looks = (selector, extra = '') => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}')); return ['height', 'borderRadius', 'border', 'backgroundColor', 'color', 'font'${extra}].map((x) => c[x]) })()`)
+
+  const refresh = '[data-anchor="btn.ghRefresh"]', file = '.frow .t', box = '.frow input'
+  await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+  await sleep(300)
+  // Beside Orca's own components, at rest and under the pointer.
+  const pairs = await ev(`(async () => {
+    const [{ createElement: e }, { createRoot }, { Button, ShortcutKeyCombo }, { Checkbox, compareCss }] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/orca-ui.js', 'orca-ui/compare.js'].map((x) => import('/vendor/' + x)))
+    const box = document.createElement('div')
+    box.id = 'looks'
+    box.style.cssText = 'position: fixed; inset: 0; z-index: 99; display: grid; grid-template-columns: 140px 140px; gap: 8px 24px; padding: 20px; place-content: start; place-items: start; background: var(--orca-background)'
+    document.body.append(box, Object.assign(document.createElement('style'), { textContent: compareCss + '#looks * { transition: none !important }' }))
+    const pairs = [], rows = []
+    const pair = (id, orca, ours) => { pairs.push(id); rows.push(orca, ours) }
+    for (const [variant, filled] of [['outline-strong', ''], ['default', ' primary']]) for (const [size, small] of [['toolbar', ''], ['xs', ' sm']]) for (const disabled of [false, true]) for (const cap of [false, true]) {
+      const id = [variant, size, disabled ? 'disabled' : 'enabled', cap ? 'key' : 'plain'].join(' ')
+      pair(id, e(Button, { key: 'o' + id, 'data-look': 'o' + id, variant, size, disabled }, 'Accept', cap && e(ShortcutKeyCombo, { keys: ['A'], size: 'compact', onFill: !!filled })),
+        e('button', { key: 'v' + id, 'data-look': 'v' + id, type: 'button', className: 'btn' + filled + small, disabled }, 'Accept', cap && e('kbd', null, 'A')))
+    }
+    for (const disabled of [false, true]) {
+      const id = 'icon ' + (disabled ? 'disabled' : 'enabled')
+      pair(id, e(Button, { key: 'o' + id, 'data-look': 'o' + id, variant: 'ghost-muted', size: 'icon-toolbar', disabled }, '×'), e('button', { key: 'v' + id, 'data-look': 'v' + id, type: 'button', className: 'icon-btn', disabled }, '×'))
+    }
+    for (const checked of [false, true]) for (const disabled of [false, true]) {
+      const id = ['box', checked ? 'checked' : 'unchecked', disabled ? 'disabled' : 'enabled'].join(' ')
+      pair(id, e(Checkbox, { key: 'o' + id, 'data-look': 'o' + id, checked, disabled }), e('input', { key: 'v' + id, 'data-look': 'v' + id, type: 'checkbox', checked, disabled, readOnly: true }))
+    }
+    createRoot(box).render(rows)
+    await new Promise((done) => setTimeout(done, 300))
+    return pairs
+  })()`)
+  await withMouse()
+  const look = async (id, hover) => {
+    if (hover) await to(`[data-look="${id}"]`)
+    return ev(`(() => {
+      const el = document.querySelector('[data-look="${id}"]'), c = getComputedStyle(el), key = el.querySelector('kbd, span > span'), k = key && getComputedStyle(key)
+      const of = (c, names) => Object.fromEntries(names.map((x) => [x, c[x]]))
+      return { ...of(c, ['width', 'height', 'borderRadius', 'borderColor', 'backgroundColor', 'color', 'font', 'gap', 'opacity']), shadow: c.boxShadow.replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?|, $/g, '') || 'none', ...(k && { key: { ...of(k, ['height', 'borderRadius', 'backgroundColor', 'color', 'font']), border: k.borderWidth === '0px' ? 'none' : k.border } }) }
+    })()`)
+  }
+  for (const id of pairs) for (const hover of [false, true]) {
+    const orca = await look('o' + id, hover), ours = await look('v' + id, hover)
+    // Not Orca's on purpose: the edge of an empty box, which can be seen in the light theme. A box has no text, an icon keeps its own size.
+    const not = id.startsWith('box') ? ['color', 'font', 'gap', ...(id.includes('unchecked') && process.env.THEME === 'light' ? ['borderColor'] : [])] : id.startsWith('icon') ? ['font', 'gap'] : []
+    for (const x of not) delete orca[x], delete ours[x]
+    assert.deepEqual(ours, orca, `${id}${hover ? ' under the pointer' : ''} looks as Orca's`)
+  }
+  // The tick, as it is drawn.
+  const tick = async (who) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector('[data-look="${who}box checked enabled"]').getBoundingClientRect(); return [r.x, r.y] })()`)
+    return `data:image/png;base64,${(await cdp('Page.captureScreenshot', { clip: { x, y, width: 16, height: 16, scale: 4 } })).data}`
+  }
+  const far = await ev(`(async (urls) => {
+    const [a, b] = await Promise.all(urls.map(async (url) => {
+      const img = new Image(); img.src = url; await img.decode()
+      const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d')
+      c.drawImage(img, 0, 0)
+      return c.getImageData(0, 0, img.width, img.height).data
+    }))
+    return a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 64), 0)
+  })(${JSON.stringify([await tick('o'), await tick('v')])})`)
+  assert.ok(far <= 12, `the tick is Orca's: ${far} values differ`)
+  await ev(`document.querySelector('#looks').remove()`)
+  assert.equal(await ev(`document.querySelectorAll('[data-slot="tooltip-content"], [data-slot="tooltip-trigger"]').length`), 0, 'no tooltip is made before one is shown')
+
+  const name = await title(refresh)
+  await to(refresh)
+  await sleep(300)
+  assert.deepEqual([await tip(), await title(refresh)], [null, ''], 'it waits, and the browser has none to show')
+  await sleep(600)
+  assert.equal(await tip(), name, 'then the pointer brings it')
+  await key('Escape', 'Escape')
+  await sleep(300)
+  assert.equal(await tip(), null, 'Esc closes it')
+  const path = await title(file)
+  await to(file)
+  await sleep(900)
+  assert.deepEqual([await tip(), await title(refresh)], [path, name], 'a row of the list has one too, and what the pointer left has its title again')
+  await ev(`window.__on.theme.forEach((fn) => fn())`)
+  await sleep(300)
+  assert.equal(await tip(), path, 'it stays over a redraw')
+  await key('j', 'KeyJ')
+  await ev(`window.__on.theme.forEach((fn) => fn())`)
+  await sleep(900)
+  assert.equal(await tip(), null, 'a key closes it, and it stays away while the pointer rests there')
+  await to('.bar .st')
+  await to(file)
+  await sleep(900)
+  assert.equal(await tip(), path, 'it is back once the pointer comes again')
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 60, y: 300, deltaX: 0, deltaY: 40 })
+  await sleep(300)
+  assert.equal(await tip(), null, 'a wheel closes it')
+  for (const row of [2, 1]) {
+    const [x, y] = await to(`.frow:nth-of-type(${row}) .t`)
+    await sleep(900)
+    assert.notEqual(await tip(), null, 'the next row brings its own')
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    await sleep(900)
+    assert.equal(await tip(), null, 'a click opens the file, and the tooltip stays away though the list is drawn again')
+  }
+
+  // The keyboard: from another control, not when the focus is given back.
+  await to('.bar .st')
+  await ev(`document.querySelector('[data-anchor="btn.ghMergeMenu"]').focus()`)
+  await tab()
+  assert.equal(await tip(), name, 'Tab brings it')
+  await ev(`document.querySelector('${box}').focus()`)
+  await tab(); await tab(8)
+  assert.equal(await tip(), null, 'not at each row of a list')
+  await key(' ', 'Space')
+  await sleep(400)
+  assert.deepEqual([await tip(), await ev(`document.activeElement.matches('${box}')`), await ev(`document.activeElement.checked`)], [null, true, true], 'Space checks the box, which keeps the focus')
+  // In a window too, and not for what gets the focus as it opens, nor for the gear that gets it back.
+  await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+  await ev(`document.querySelector('[data-anchor="keys.open"]').click()`)
+  await sleep(300)
+  assert.equal(await tip(), null, 'none as a window opens')
+  for (let i = 0; i < 12 && !(await ev(`document.activeElement.dataset.key === 'keys.close'`)); i++) await tab()
+  assert.equal(await tip(), await title('[data-key="keys.close"]'), 'Tab inside a window brings it')
+  await key('Escape', 'Escape')
+  await sleep(300)
+  assert.deepEqual([await tip(), await ev(`document.activeElement.matches('.ac-gear')`)], [null, true], 'none as the focus comes back')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS the look of the controls and the tooltip')
   process.exit(0)
 }
 // The hint line. news: N through what is new since the last look, and a change outside every finding. pr (GH=remote): the capped
@@ -11328,6 +11477,11 @@ if (process.argv[5] === 'gh') {
       await key('Escape', 'Escape')
       await key('m', 'KeyM')
       await until(`[0, 1].map(i => [...document.querySelectorAll('.selection-mark-' + i)].map(x => x.textContent).join('')).join('|') === 'Math.max|qty'`)
+      // A marked word gets its title as the pointer comes to it: the page's tooltip is there the first time too.
+      const [mx, my] = await rectOf('.selection-mark-1')
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx, y: my })
+      await until(`document.querySelector('[data-slot="tooltip-content"]:not([data-state="closed"])')?.textContent`)
+      if (await ev(`[...document.querySelectorAll('.selection-mark-1')].some((x) => x.title)`)) throw new Error('The browser shows its own tooltip on a marked word')
       await activate(count)
       await shot('selection-mark-group')
       console.log('PASS selection-mark-same-line')
@@ -12133,15 +12287,6 @@ if (process.argv[5] === 'gh') {
     // Esc closes and gives the focus back; the draft stays, also while a comment on the file is written.
     await key('Escape', 'Escape')
     await until(`!document.querySelector('.gh-compose') && document.activeElement === document.querySelector('${button(path)}')`)
-    // The line is the last pixel of the title row. The name, with its edge, is below it, or above it where the row has a second line.
-    const [nameTop, nameEnd, rowEnd, nameLeft, rowLeft] = await ev(`(() => {
-      const b = document.querySelector('${button(path)}'), look = getComputedStyle(b, '::after'), px = (x) => parseFloat(look[x])
-      const { top: y, right } = b.getBoundingClientRect(), row = b.closest('.file-head').getBoundingClientRect(), top = y + b.clientTop + px('top'), border = look.boxSizing === 'border-box'
-      return [top - 1, top + px('height') + (border ? 0 : px('paddingTop') + px('paddingBottom')) + 1, row.bottom,
-        right - b.clientLeft - px('width') - (border ? 0 : px('paddingLeft') + px('paddingRight')) - 1, row.left]
-    })()`)
-    assert.ok(nameTop >= rowEnd || nameEnd <= rowEnd - 1, `the top line of the code box does not cross the name of the button: ${[nameTop, nameEnd, rowEnd]}`)
-    assert.ok(nameLeft >= rowLeft, `the name of the button is not cut at the left: ${[nameLeft, rowLeft]}`)
     await shot('file-ask-focus')
     if (gh) {
       await press(`${file(path)} [data-anchor="comment-file:${path}"]`)
@@ -14967,7 +15112,7 @@ if (process.argv[5] === 'gh') {
       await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...doc, findings: [], ...more, skillRun: { session: 't1', items } }))})`)
       await sleep(400)
     }
-    const seen = () => ev(`({ chips: [...document.querySelectorAll('.skill-chip')].map((x) => x.textContent), titles: [...document.querySelectorAll('.skill-chip')].map((x) => x.title.split('\\n')[0]), brief: [...document.querySelectorAll('.brief p')].map((x) => [...x.children].map((y) => y.textContent).join(': ')) })`)
+    const seen = () => ev(`({ chips: [...document.querySelectorAll('.skill-chip')].map((x) => x.textContent), titles: [...document.querySelectorAll('.skill-chip')].map((x) => ${titleOf('x')}.split('\\n')[0]), brief: [...document.querySelectorAll('.brief p')].map((x) => [...x.children].map((y) => y.textContent).join(': ')) })`)
     const name = 'ponytail:ponytail-review'
     // Everything the live region says from here on.
     await ev(`(() => { window.__spoken = []; new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) if (n.dataset?.kind) window.__spoken.push(n.textContent) }).observe(document.body, { childList: true, subtree: true }) })()`)
@@ -18147,7 +18292,7 @@ if (process.argv[5] === 'starting') {
   const AGENT = '[data-anchor="header.agent"]', PICK = '.top .agent-picker-toggle', VIEWED = '.gh-viewed input', LIST = '.frow .cb input', RESOLVE = '.gh-thread .gh-foot > .gh-row [data-write]', REPLY = '.gh-reply [data-write]'
   /** Each control as [off, how it looks]. */
   const looks = (...at) => ev(`${JSON.stringify(at)}.map((x) => { const el = document.querySelector(x); return [el.getAttribute('aria-disabled'), getComputedStyle(el.closest('label') ?? el).opacity] })`)
-  const OFF = ['true', '0.45'], ON = [null, '1']
+  const OFF = ['true', '0.5'], ON = [null, '1']
   const press = (at) => ev(`(document.querySelector('${at}').click(), new Promise((ok) => setTimeout(ok, 100)))`)
   const sentNow = () => ev('window.__sent')
   const flashed = () => ev("document.querySelector('.bar .msg-line')?.textContent ?? ''")

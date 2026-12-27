@@ -31,6 +31,7 @@ import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, ke
 import { drawRest, drawSeen, undrawn } from './diff'
 import { modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
+import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
 import { clearHeader, showHeader } from './header'
@@ -2620,6 +2621,7 @@ function show(result: ParseResult, same = false) {
 }
 
 wireSymbols()
+wireTips()
 bindKeys()
 
 // ---- Orca wiring ----
