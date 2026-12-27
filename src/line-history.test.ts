@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -62,9 +63,9 @@ test('a file renamed since is found by its lines, and named as the commit had it
   assert.deepEqual(hunksWith([...files, { filename: 'copy.ts', patch: '@@ -1 +1,2 @@\n one\n+tax' }], 'new.ts', ['tax']).on, [])
 })
 
-const handlersAt = (path: string, live: HistoryRow[][] = []) => {
+const handlersAt = (path: string, live: (rows: HistoryRow[]) => void = () => {}) => {
   const handlers: Record<string, (input: HistoryAsk, at: object) => Promise<HistoryAnswer>> = {}
-  historyRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f), post: (_: string, { rows }: { rows: HistoryRow[] }) => live.push(rows) } } as unknown as OrcaWorkerApi, async () => ({ path }), new AbortController().signal)
+  historyRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f), post: (_: string, { rows }: { rows: HistoryRow[] }) => live(rows) } } as unknown as OrcaWorkerApi, async () => ({ path }), new AbortController().signal)
   return (ask: Omit<HistoryAsk, 'id'>, signal = new AbortController().signal) => handlers['history.find']!({ id: 'h', ...ask }, { panel: { id: 'tab' }, signal })
 }
 
@@ -132,6 +133,34 @@ test('a merge that brought both sides together is no change of the lines', async
   }
 })
 
+test('a merge resolved by hand is a commit of the lines it wrote', async () => {
+  const { root, git } = await makeRepo()
+  const name = 'src/값.ts' // git quotes such a name
+  const write = async (fifth: string, message: string) => {
+    await writeFile(join(root, name), ['1', '2', '3', '4', fifth, '6', '7', '8', '9', ''].join('\n'))
+    await git('add', '-A')
+    await git('commit', '-q', '-m', message)
+  }
+  try {
+    await write('5', 'nine')
+    await git('checkout', '-q', '-b', 'pr')
+    await write('five of the PR', 'of the PR')
+    await git('checkout', '-q', 'feature')
+    await write('five of main', 'of main')
+    await assert.rejects(git('merge', '-q', 'pr'))
+    await write('resolved by hand', 'Merge pull request #1')
+    const live: HistoryRow[][] = []
+    const find = handlersAt(root, (rows) => live.push(rows))
+    const { rows, next } = await find({ path: name, line: 4, endLine: 6, ref: 'feature' })
+    assert.deepEqual([rows[0]!.subject, rows[0]!.path, rows[0]!.hunks!.map((h) => h.lines)], ['Merge pull request #1', name, [[{ type: 'del', text: 'five of main' }, { type: 'del', text: 'five of the PR' }, { type: 'add', text: 'resolved by hand', newNo: 5 }]]])
+    assert.deepEqual([rows.slice(1).map((r) => r.subject).sort(), next], [['nine', 'of main', 'of the PR'], undefined])
+    // Only on the lines it wrote.
+    assert.ok(!(await find({ path: name, line: 1, endLine: 4, ref: 'feature' })).rows.some((r) => r.subject.startsWith('Merge')))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('a history cut at its limit still has the last commit of each line, told at once', async () => {
   const { root, git } = await makeRepo()
   const bin = await mkdtemp(join(tmpdir(), 'slow-git-'))
@@ -139,18 +168,17 @@ test('a history cut at its limit still has the last commit of each line, told at
   try {
     process.env.GIT_COMMITTER_DATE = '2040-01-01T00:00:00Z' // not in the same second as the first
     await git('commit', '-q', '--amend', '--no-edit').finally(() => delete process.env.GIT_COMMITTER_DATE)
-    // The long search says more than is taken, and no commit; every other call is git's own.
+    // The long search says more than is taken, and no commit. The blame says its first commit, and later too much as well. Every other call is git's own.
     const real = (await promisify(execFile)('sh', ['-c', 'command -v git'])).stdout.trim()
-    await writeFile(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"--skip="*) sleep 1; exec head -c 17000000 /dev/zero;; *) exec '${real}' "$@";; esac\n`, { mode: 0o755 })
+    const much = 'exec head -c 17000000 /dev/zero'
+    await writeFile(join(bin, 'git'), `#!/bin/sh\ncase "$*" in\n*"--skip="*) sleep 1; ${much};;\n*" blame "*) '${real}' "$@" | sed '/^filename /q'; sleep 2; touch '${bin}/late'; ${much};;\n*) exec '${real}' "$@";; esac\n`, { mode: 0o755 })
     process.env.PATH = `${bin}:${path}`
-    const live: HistoryRow[][] = []
-    const find = handlersAt(root, live)
+    const live: [string[], boolean][] = []
+    const find = handlersAt(root, (rows) => live.push([rows.map((r) => r.subject), existsSync(join(bin, 'late'))]))
     const whole = { path: 'src/a.ts', line: 1, endLine: 4, ref: 'feature' }
     const found = await find(whole)
-    assert.deepEqual([found.rows.map((r) => r.subject), found.cut, found.next], [['change', 'base'], true, undefined])
-    assert.deepEqual(live.map((rows) => rows.map((r) => r.subject)), [['change', 'base']])
-    assert.deepEqual(found.rows[0]!.hunks!.flatMap((h) => h.lines.map((l) => `${l.type} ${l.text}`)).filter((l) => !l.startsWith('ctx')), ['del two', 'add TWO', 'add four'])
-    assert.deepEqual((await find({ ...whole, since: 'main' })).rows.map((r) => r.subject), ['change'])
+    assert.deepEqual(live, [[['change'], false]], 'told while the blame still looks for the rest')
+    assert.deepEqual([found.rows, found.last?.map((r) => r.subject), found.cut, found.next], [[], ['change'], true, undefined])
     assert.deepEqual(await find({ ...whole, skip: 10 }), { rows: [], cut: true })
   } finally {
     process.env.PATH = path

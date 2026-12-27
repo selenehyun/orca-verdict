@@ -30,9 +30,10 @@ type Open = {
   of: ReturnType<typeof historyLines>
   source: Review
   head: string
-  rows: HistoryRow[]
-  /** How many of them are from answers that ended, and where the next one goes on: a failed one is asked again. */
-  kept: number
+  /** From answers that ended, in order, and where the next one goes on: a failed one is asked again. */
+  placed: HistoryRow[]
+  /** Known, with others between them and the placed ones that may still come. */
+  loose: HistoryRow[]
   next?: number
   /** The sha of the chosen commit. */
   chosen?: string
@@ -70,7 +71,7 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void) 
     e.stopPropagation()
     if (!e.repeat) closeHistory()
   })
-  const o = open = { id: newId(), path, anchor, of, source, head: selectionHead(source), rows: [], kept: 0, patches: new Map(), threads: new Map(), stop: new AbortController(), el, back }
+  const o = open = { id: newId(), path, anchor, of, source, head: selectionHead(source), placed: [], loose: [], patches: new Map(), threads: new Map(), stop: new AbortController(), el, back }
   waiting = of.ref === 'head'
   const from = document.activeElement
   const slow = waiting && setTimeout(() => {
@@ -115,7 +116,6 @@ const repoOf = ({ github }: Review) => (github ? { github: { owner: github.owner
 /** The first commits, or those after the ones shown. */
 async function read(o: Open) {
   const { next: skip, end: was } = o
-  o.rows = o.rows.slice(0, o.kept)
   o.end = undefined
   if (was) {
     draw()
@@ -132,11 +132,10 @@ async function read(o: Open) {
   if (open !== o) return
   o.end = end
   if ('rows' in end) {
-    const rows = [...o.rows.slice(0, o.kept), ...end.rows]
+    o.placed = [...o.placed, ...end.rows]
     // The chosen one stays, also when it is older than these.
-    const chosen = o.rows.find((r) => r.sha === o.chosen)
-    o.rows = [...new Map([...rows, ...(chosen && !rows.some((r) => r.sha === chosen.sha) ? [chosen] : [])].map((r) => [r.sha, r])).values()]
-    o.kept = o.rows.length
+    const last = end.last ?? []
+    o.loose = [...o.loose.filter((r) => (skip || r.sha === o.chosen) && !last.some((x) => x.sha === r.sha)), ...last]
     o.next = end.next
   }
   draw()
@@ -144,8 +143,7 @@ async function read(o: Open) {
 /** Commits found so far; their PRs come with the answer. */
 function receive({ id, rows }: { id: string; rows: HistoryRow[] }) {
   if (open?.id !== id || open.end) return
-  const had = new Set(open.rows.map((r) => r.sha))
-  open.rows = [...open.rows, ...rows.filter((r) => !had.has(r.sha))]
+  open.loose = rows
   draw()
 }
 
@@ -173,16 +171,20 @@ const patchOf = (o: Open, { sha, hunks, path }: HistoryRow): Read<Patch> | undef
 /** The threads are on the file as the PR named it. */
 const threadsKey = ({ pull }: HistoryRow, path: string) => `${pull?.number} ${path}`
 
+const rowsOf = ({ placed, loose }: Open) => [...placed, ...loose.filter((r) => !placed.some((x) => x.sha === r.sha))]
+
 function draw() {
   const o = open
   if (!o) return
-  const row = o.rows.find((r) => r.sha === o.chosen) ?? o.rows[0]
+  const rows = rowsOf(o)
+  const row = rows.find((r) => r.sha === o.chosen) ?? rows[0]
   o.chosen = row?.sha
   if (row) readChosen(o, row)
   drawOver(o.el, <History o={o} row={row} />)
 }
 function choose(o: Open, at: number) {
-  const row = o.rows[Math.max(0, Math.min(at, o.rows.length - 1))]
+  const rows = rowsOf(o)
+  const row = rows[Math.max(0, Math.min(at, rows.length - 1))]
   if (!row || row.sha === o.chosen) return
   o.chosen = row.sha
   draw()
@@ -190,7 +192,9 @@ function choose(o: Open, at: number) {
   o.el.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
 }
 
-function noteOf({ end, of, rows, source }: Open): string {
+function noteOf(o: Open): string {
+  const { end, of, source } = o
+  const rows = rowsOf(o)
   if (!end) return t('history.reading')
   if ('error' in end) return t('history.failed', { error: end.error })
   const pr = source.github ? 'yes' : 'no'
@@ -199,7 +203,8 @@ function noteOf({ end, of, rows, source }: Open): string {
   return [said, end.cut && t('history.cut'), end.older && of.ref === 'base' && t(`history.${end.older}`)].filter(Boolean).join(' ')
 }
 function History({ o, row }: { o: Open; row?: HistoryRow }) {
-  const { end, of, rows } = o
+  const { end, of } = o
+  const rows = rowsOf(o)
   const listed = of.ref === 'base' || rows.length > 1
   const note = noteOf(o)
   const again = end && ('error' in end ? t('action.retry') : end.next !== undefined && t('history.more'))

@@ -72,6 +72,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     }
     window.__handlers['history.find'] = async (input) => {
       __asked.push(input)
+      if (window.__cut === 'rows') return input.skip ? { rows: [rows[1]] } : { rows: [rows[0]], last: [rows[2]], cut: true, next: 1 }
       if (window.__cut) return { rows: [], cut: true }
       if (input.since) return window.__late ? new Promise((go) => { window.__go = () => go({ rows: rows.slice(0, 1) }) }) : { rows: rows.slice(0, 1) }
       if (input.skip) return { rows: rows.slice(2) }
@@ -191,6 +192,19 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await wait(`document.querySelector('${box} [role=listbox]')?.ariaBusy === 'false'`)
   assert.match(await ev(`document.querySelector('${box} [role=status]').textContent`), /^(Stopped at the limit|한도에 도달해)/)
   assert.equal(await ev(`document.querySelector('${box} .peek-note button')`), null)
+  await real('Escape', 27)
+  await closed()
+
+  // What came before the limit stays, and the next ones go in between, the chosen one as it was.
+  await ev(`window.__cut = 'rows'`)
+  await key('t', 'KeyT')
+  await wait(`document.querySelectorAll('${box} [role=option]').length === 2 && document.activeElement?.getAttribute('role') === 'listbox'`)
+  await real('End', 35)
+  await wait(`${chosen} === ${JSON.stringify(rows[2].subject)}`)
+  await ev(`document.querySelector('${box} .peek-note button').click()`)
+  await wait(`document.querySelectorAll('${box} [role=option]').length === 3`)
+  assert.deepEqual(await ev(`[...document.querySelectorAll('${box} .lh-subject')].map((x) => x.textContent)`), rows.map((r) => r.subject))
+  assert.equal(await ev(chosen), rows[2].subject)
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log(`PASS line-history ${name}`)
 }

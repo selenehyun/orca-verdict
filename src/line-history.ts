@@ -3,8 +3,8 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { type Hunk, isLineNo, isRepoSlug, isTreePath } from './format'
-import { execProgram, gitTop, isSafeRef, parseUnifiedDiff, run } from './git'
+import { type DiffLine, type Hunk, isLineNo, isRepoSlug, isTreePath } from './format'
+import { execProgram, gitPath, gitTop, isSafeRef, literal, parseUnifiedDiff, run } from './git'
 import { ghExec, githubCom, type GitHub, listThreads, mergeBaseOf, patchHunks } from './github'
 import { changeBlocks, partsOf, repoOfRemote } from './gh-model'
 import { coded } from './i18n'
@@ -45,59 +45,121 @@ async function commitOf(top: string, ref: string): Promise<string | undefined> {
 }
 
 const FORMAT = ['--format=%x01%H%x00%an%x00%aI%x00%s', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature', '--src-prefix=a/', '--dst-prefix=b/']
-/** What git said, and whether the time limit or the size limit ended it. */
-const said = (top: string, args: string[], signal: AbortSignal) => new Promise<{ out: string; cut: boolean }>((done, fail) => {
-  execProgram('git', ['-C', top, '-c', 'diff.relative=false', '-c', 'blame.ignoreRevsFile=', ...args], { timeout: GIT_MS, signal, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+/** What git said, and whether the time limit or the size limit ended it. `heard`: each piece as it comes. */
+const said = (top: string, args: string[], signal: AbortSignal, heard?: (piece: string) => void) => new Promise<{ out: string; cut: boolean }>((done, fail) => {
+  const child = execProgram('git', ['-C', top, '-c', 'diff.relative=false', '-c', 'blame.ignoreRevsFile=', ...args], { timeout: GIT_MS, signal, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
     if (signal.aborted) return fail(signal.reason as Error)
     const { killed, code } = (error ?? {}) as { killed?: boolean; code?: unknown }
     const cut = !!killed || code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
     if (error && !cut) return fail(new Error(/^fatal: .*/m.exec(stderr)?.[0] ?? error.message))
     done({ out: stdout, cut })
   })
+  if (heard) child?.stdout?.on('data', heard)
 })
 
-/** The last commit of each line, the newest ten: at once also where the whole history takes long. */
-async function lastOnes(top: string, { path, line, endLine }: HistoryAsk, revs: string[], signal: AbortSignal): Promise<HistoryRow[]> {
-  const { out } = await said(top, ['blame', '--porcelain', '--root', '--no-textconv', `-L${line},${endLine}`, ...revs, '--', path], signal)
-  const found = new Map<string, { at: number; past: boolean; name: string; lines: string[] }>()
-  let of = { at: 0, past: false, name: path, lines: [] as string[] }
-  let from: [number, number] | undefined
-  for (const row of out.split('\n')) {
-    const [, sha, no, n] = /^([0-9a-f]{40}) (\d+) \d+(?: (\d+))?$/.exec(row) ?? []
-    if (sha) {
-      of = found.get(sha) ?? { at: 0, past: false, name: path, lines: [] }
-      found.set(sha, of)
-      if (n) from = [Number(no), Number(no) + Number(n) - 1]
-    } else if (row.startsWith('committer-time ')) of.at = Number(row.slice(15))
-    else if (row === 'boundary') of.past = true // `since` itself: it is before the change
-    else if (row.startsWith('filename ')) of.name = row.slice(9)
-    else if (row.startsWith('\t') && from) of.lines.push(`-L${from[0]},${from[1]}:${of.name}`), from = undefined
+/** `git show --cc` of a merge. Only what no parent has is its own: a line that came from one side is unchanged here. */
+function mergeHunks(text: string): Hunk[] {
+  const hunks: Hunk[] = []
+  let parents = 0
+  let newNo = 0
+  for (const row of text.split('\n')) {
+    const head = /^(@@@+) .*?\+(\d+)(?:,\d+)? @@@+/.exec(row)
+    if (head) {
+      parents = head[1]!.length - 1
+      newNo = Number(head[2])
+      hunks.push({ header: row, lines: [] })
+    } else if (hunks.length && row && row[0] !== '\\') {
+      const [marks, text] = [row.slice(0, parents), row.slice(parents)]
+      hunks.at(-1)!.lines.push(marks.includes('-') ? { type: 'del', text } : { type: /^\++$/.test(marks) ? 'add' : 'ctx', newNo: newNo++, text })
+    }
   }
-  const newest = [...found].filter(([, x]) => !x.past).sort(([, a], [, b]) => b.at - a.at).slice(0, PAGE)
-  // `^!`: without the parents, git reads that one commit only.
-  return (await Promise.all(newest.map(([sha, { lines }]) => said(top, ['log', ...lines, ...FORMAT, `${sha}^!`], signal)))).flatMap(({ out }) => parseLog(out))
+  return hunks
+}
+
+/** The last commit of each line, the newest ten. `git blame` says each as it finds it, a recent one at once, and an old line's may take
+ *  as long as the whole history: `tell` gets all found so far. It names a merge only for lines written in it, as for a conflict. */
+async function lastOnes(top: string, { path, line, endLine }: HistoryAsk, revs: string[], edge: Set<string>, signal: AbortSignal, tell: (rows: HistoryRow[]) => void): Promise<{ rows: HistoryRow[]; cut: boolean }> {
+  type Found = { sha: string; at: number; past: boolean; name: string; ranges: [number, number][]; row?: HistoryRow; stale: boolean }
+  const found = new Map<string, Found>()
+  const newest = () => [...found.values()].filter((x) => !x.past && !edge.has(x.sha)).sort((a, b) => b.at - a.at).slice(0, PAGE)
+  const rows = () => newest().flatMap(({ row }) => (row?.hunks?.length ? [row] : []))
+  const read = async (x: Found) => {
+    x.stale = false
+    const { sha, name, ranges } = x
+    // `^!`: without the parents, git reads that one commit only.
+    const [row] = parseLog((await said(top, ['log', ...ranges.map(([from, to]) => `-L${from},${to}:${name}`), ...FORMAT, `${sha}^!`], signal)).out)
+    if (row?.hunks?.length) return void (x.row = row)
+    const { out } = await said(top, ['show', '--cc', ...FORMAT, sha, '--', literal(name)], signal)
+    const own = mergeHunks(out)
+    const keep = new Set<DiffLine>()
+    for (const { dels, adds } of own.flatMap((h) => changeBlocks(h.lines))) {
+      const these = adds.filter((l) => ranges.some(([from, to]) => l.newNo! >= from && l.newNo! <= to))
+      if (these.length) [...dels, ...these].forEach((l) => keep.add(l))
+    }
+    const [merge] = parseLog(out)
+    if (merge) x.row = { ...merge, path: name, hunks: around(own, keep, 0) }
+  }
+  let reading: Promise<void> | undefined
+  const readNew = async () => {
+    for (let next = newest().filter((x) => x.stale); next.length; next = newest().filter((x) => x.stale)) {
+      await Promise.all(next.map(read))
+      if (rows().length) tell(rows())
+    }
+  }
+  let rest = ''
+  let of: Found | undefined
+  const { cut } = await said(top, ['blame', '--incremental', '--root', '--no-textconv', `-L${line},${endLine}`, ...revs, '--', path], signal, (piece) => {
+    const whole = (rest + piece).split('\n')
+    rest = whole.pop()!
+    for (const row of whole) {
+      const [, sha, from, n] = /^([0-9a-f]{40}) (\d+) \d+ (\d+)$/.exec(row) ?? []
+      if (sha) {
+        of = found.get(sha) ?? { sha, at: 0, past: false, name: path, ranges: [], stale: true }
+        of.ranges.push([Number(from), Number(from) + Number(n) - 1])
+      } else if (!of) continue
+      else if (row.startsWith('committer-time ')) of.at = Number(row.slice(15))
+      else if (row === 'boundary') of.past = true // `since` itself: it is before the change
+      else if (row.startsWith('filename ')) {
+        // The last word on these lines.
+        of.name = gitPath(row.slice(9))
+        of.stale = true
+        found.set(of.sha, of)
+      }
+    }
+    // One that cannot be read is left out; the rest are read at the end.
+    if (!reading) void (reading = readNew().finally(() => (reading = undefined))).catch(() => {})
+  })
+  await reading
+  await readNew()
+  return { rows: rows(), cut }
 }
 
 async function fromClone(top: string, asked: HistoryAsk, revs: string[], signal: AbortSignal, live: (rows: HistoryRow[]) => void): Promise<HistoryAnswer> {
   const { path, line, endLine, skip = 0 } = asked
   // A shallow clone's last commits have no parents in it: git shows every line as theirs.
   const edge = new Set((await run(top, ['rev-parse', '--git-path', 'shallow']).then((at) => readFile(resolve(top, at.trim()), 'utf8')).catch(() => '')).split('\n').filter(Boolean))
-  // A merge of changes on both sides comes without a diff: it changed none of the lines itself.
-  const known = (rows: HistoryRow[]) => rows.filter((r) => r.hunks?.length && !edge.has(r.sha))
   const ended = new AbortController()
+  const lastOf = (tell: (rows: HistoryRow[]) => void) => lastOnes(top, asked, revs, edge, AbortSignal.any([signal, ended.signal]), tell).catch(() => ({ rows: [], cut: false }))
   try {
     // git keeps what `log -L` finds until its end.
-    const last = skip ? [] : lastOnes(top, asked, revs, AbortSignal.any([signal, ended.signal])).then((rows) => (live(known(rows)), known(rows))).catch(() => [])
+    const early = skip ? undefined : lastOf(live)
     const { out, cut } = await said(top, ['log', `-L${line},${endLine}:${path}`, ...FORMAT, `--skip=${skip}`, '-n', String(PAGE + 1), ...revs], signal)
     // Ended early: its last commit may be cut short.
     const found = parseLog(out).slice(0, cut ? -1 : undefined)
     const page = found.slice(0, PAGE)
-    const rows = known(page)
-    const older = found.some((r) => edge.has(r.sha)) ? { older: 'shallow' as const } : {}
-    if (!cut) return { rows, ...(found.length > PAGE ? { next: skip + PAGE } : {}), ...older }
-    const more = (await last).filter((r) => !rows.some((x) => x.sha === r.sha))
-    // Nothing found in that time: asking again would end the same.
-    return { rows: [...rows, ...more], cut, ...(page.length ? { next: skip + page.length } : {}), ...older }
+    // Git gives no diff here for a merge. One that only brought both sides together wrote none of the lines; one that blame names did.
+    const merges = page.some((r) => !r.hunks?.length && !edge.has(r.sha))
+    const last = merges || (cut && early) ? await (early ?? lastOf(() => {})) : undefined
+    const rows = page.flatMap((r) => (edge.has(r.sha) ? [] : r.hunks?.length ? [r] : last?.rows.filter((x) => x.sha === r.sha) ?? []))
+    const more = cut ? last?.rows.filter((r) => !rows.some((x) => x.sha === r.sha)) : []
+    return {
+      rows,
+      ...(more?.length ? { last: more } : {}),
+      ...(cut || (merges && last?.cut) ? { cut: true } : {}),
+      // Nothing found in that time: asking again would end the same.
+      ...(cut ? page.length && { next: skip + page.length } : found.length > PAGE && { next: skip + PAGE }),
+      ...(found.some((r) => edge.has(r.sha)) ? { older: 'shallow' } : {})
+    }
   } finally {
     ended.abort()
   }
@@ -134,6 +196,17 @@ async function fromGitHub(gh: GitHub, at: Repo, { path, line, endLine }: History
 
 /** Rows shown around a line. */
 const AROUND = 3
+/** Those lines of the hunks with `n` more on each side. */
+const around = (hunks: Hunk[], keep: ReadonlySet<DiffLine>, n: number): Hunk[] => hunks.flatMap(({ header, lines }) => {
+  const near = lines.map((_, i) => lines.slice(Math.max(0, i - n), i + n + 1).some((l) => keep.has(l)))
+  const parts: Hunk[] = []
+  lines.forEach((l, i) => {
+    if (!near[i]) return
+    if (!near[i - 1]) parts.push({ header, lines: [] })
+    parts.at(-1)!.lines.push(l)
+  })
+  return parts
+})
 /** What a commit did to those lines, in `path` or, renamed since, in the file that has most of them. `on`: the numbers they have there,
  *  only where it is sure: a text it wrote elsewhere too counts next to a sure one. */
 export function hunksWith(files: { filename: string; patch?: string }[], path: string, lines: string[]): { hunks: Hunk[]; path: string; on: number[] } {
@@ -162,18 +235,9 @@ export function hunksWith(files: { filename: string; patch?: string }[], path: s
     }
     const sure = new Set([...at.values()].map((k) => adds[k]!))
     const shown = sure.size ? sure : new Set(adds.filter((l) => wanted.has(l.text)))
-    const hunks = file.hunks.flatMap((h) => {
-      const keep = new Set(shown)
-      for (const { dels, adds } of changeBlocks(h.lines)) if (dels.length === adds.length) adds.forEach((l, k) => shown.has(l) && keep.add(dels[k]!))
-      const near = h.lines.map((_, i) => h.lines.slice(Math.max(0, i - AROUND), i + AROUND + 1).some((l) => keep.has(l)))
-      const parts: Hunk[] = []
-      h.lines.forEach((l, i) => {
-        if (!near[i]) return
-        if (!near[i - 1]) parts.push({ header: h.header, lines: [] })
-        parts.at(-1)!.lines.push(l)
-      })
-      return parts
-    })
+    const keep = new Set(shown)
+    for (const { dels, adds } of file.hunks.flatMap((h) => changeBlocks(h.lines))) if (dels.length === adds.length) adds.forEach((l, k) => shown.has(l) && keep.add(dels[k]!))
+    const hunks = around(file.hunks, keep, AROUND)
     return { hunks, path: file.filename, on: [...sure].map((l) => l.newNo!).sort((a, b) => a - b) }
   }
   return { hunks: [], path, on: [] }
@@ -220,8 +284,11 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     if (top && sha && (since || ask.since === undefined)) {
       const found = await fromClone(top, ask, [sha, ...(since ? [`^${since}`] : [])], stop, live)
       // Nothing before the clone's edge: GitHub knows at least the last commit of each line.
-      if (found.rows.length || found.older !== 'shallow' || !at) {
-        return partsOf({ ...found, rows: at && ask.since === undefined ? await withPulls(at, found.rows) : found.rows })
+      if (found.rows.length || found.last || found.older !== 'shallow' || !at) {
+        if (!at || ask.since !== undefined) return partsOf(found)
+        const named = await withPulls(at, [...found.rows, ...(found.last ?? [])])
+        const n = found.rows.length
+        return partsOf({ ...found, rows: named.slice(0, n), ...(found.last ? { last: named.slice(n) } : {}) })
       }
       return partsOf<HistoryAnswer>({ rows: await blamed(at, sha), older: 'shallow' })
     }
