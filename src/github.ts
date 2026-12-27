@@ -547,6 +547,7 @@ export async function readMerge(gh: GitHub, ref: PrRef, viewer: string): Promise
   // The status counts classic protection for an administrator too. For whoever may bypass a ruleset GitHub does not say so, and its API merges past the rule without a word: not from here.
   if (!block && !queue) {
     const rulesets = new Set(rules.nodes.filter((x) => !['CREATION', 'DELETION', 'NON_FAST_FORWARD'].includes(x.type)).map((x) => x.repositoryRuleset?.databaseId))
+    if (rulesets.has(undefined)) throw new GhError('mergePolicy', pr.baseRefName)
     for (const id of rulesets) if ((await gh.rest<{ current_user_can_bypass?: string }>(`repos/${ref.owner}/${ref.repo}/rulesets/${id}`)).current_user_can_bypass !== 'never') throw new GhError('mergeBypass', pr.baseRefName)
   }
   const method = methods.find((x) => x === repo.viewerDefaultMergeMethod) ?? methods[0]

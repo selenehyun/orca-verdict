@@ -232,6 +232,7 @@ function changeBox(card: Asked, turn: Turn): ReactElement | null {
     const live = threads.find((x) => x.id === card.thread)
     const suggest = replyAsk(live)
     turn.suggest = !!suggest
+    delete turn.replied
     const context = JSON.stringify({ ...(suggest ? { replyRequest: suggest } : {}), location: card.path, lines: card.anchor, code: card.code, context: turnSources.get(turn)?.context ?? card.context, ...(live ? { comments: saidIn(live) } : {}),
       conversation: card.turns.slice(0, card.turns.indexOf(turn) + 1).map(({ q, answer, workAnswer }) => ({ q, answer, ...(workAnswer ? { result: workAnswer } : {}) })) })
     return sentToWorker('gh.changeApply', { token: target!.token, ...(state.project ? { projectId: state.project } : {}), choice: turn.choice!, context }, LONG)

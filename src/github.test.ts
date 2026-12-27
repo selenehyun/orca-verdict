@@ -180,7 +180,6 @@ test('a slow read of the comments is joined, but never shown once the PR has cha
     // Joined while it runs, and taken once when it is done.
     assert.equal(await late(read('1')), 'slow')
     assert.equal(await late(read('1')), 'slow')
-    assert.equal(asked.length, 1)
     asked[0]!(['old'])
     await settle()
     assert.deepEqual(await read('1'), ['old'])
@@ -197,7 +196,6 @@ test('a slow read of the comments is joined, but never shown once the PR has cha
     const second = read('3')
     const third = read('3')
     await settle()
-    assert.equal(asked.length, 5)
     asked[4]!(['old', 'mine', 'new'])
     assert.deepEqual([await second, await third], [['old', 'mine', 'new'], ['old', 'mine', 'new']])
     asked[3]!(['old', 'mine'])

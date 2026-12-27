@@ -756,7 +756,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken, drawingBoard)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (drawWideScreens()) return; if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingComment, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional) || (status === 'off' && prRead === prOf(r()!)), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (drawWideScreens()) return; if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingComment, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -1659,7 +1659,10 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
   const typed = draftKey && from.drafts.get(draftKey)
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
-  if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) delete turn.githubReply
+  if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) {
+    delete turn.githubReply
+    if (!hasAnswer(turn)) turn.replied = true
+  }
   const verdictRevision = from.submitRevision
   let failed = false
   const pressesThen = presses
@@ -1714,7 +1717,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
         from.merging = from.inflight = undefined
         busy = ''
         host.render()
-        if (from !== desk) return
+        if (from !== desk) return host.flash(`${from.of.split('@')[0]}: ${textOf(why(e))}`)
         focusMerge()
         await readMergeInfo() // tells the sidebar too, once it is merged
       }
@@ -1968,7 +1971,8 @@ export function replyTurn(key: string): Turn | undefined {
 }
 function suggestReply(turn: Turn, text?: string) {
   dismissedSuggestions.delete(turn)
-  turn.githubReply = text
+  turn.githubReply = turn.replied ? undefined : text
+  delete turn.replied
   const asked = [...desks].map((d) => d.asked).find((all) => all.some((a) => a.turns.includes(turn))) ?? []
   const thread = asked.find((a) => a.turns.includes(turn))?.thread
   if (!thread) return
@@ -1976,7 +1980,7 @@ function suggestReply(turn: Turn, text?: string) {
   const turns = threadTurns(thread, asked)
   for (const old of turns.slice(0, Math.max(0, turns.map(hasAnswer).lastIndexOf(true)))) delete old.githubReply
   const key = `reply:${thread}`
-  if (text && replyTurn(key) === turn && !desk.drafts.get(key)) announce(t('gh.replySuggested', { text }))
+  if (turn.githubReply && replyTurn(key) === turn && !desk.drafts.get(key)) announce(t('gh.replySuggested', { text: turn.githubReply }))
 }
 /** The thread a reply, an edit or a thread's question is in. */
 const threadOf = (key: string) => {
@@ -2543,6 +2547,8 @@ let merge: { key: string; info?: MergeInfo; unapproved?: true; error?: string } 
 let mergeReading: Promise<void> | undefined
 let mergeReads = 0
 let mergeTimer = 0
+/** What the last read said is worth waiting for. */
+let mergeWaits: string | undefined
 let mergeMenu: HTMLElement | undefined
 const mergeKey = () => {
   const pr = loadHere()?.pr
@@ -2560,11 +2566,13 @@ async function readMergeInfo(tries = 1): Promise<void> {
   if (no !== mergeReads || key !== mergeKey()) return
   const changed = JSON.stringify(merge) !== JSON.stringify(next)
   const lost = on.mergeLost?.head
+  const before = merge?.key === key ? merge : undefined
   merge = next
   const { head, block, queue } = next.info ?? {}
   // The worker's time, which every tab then has.
   if (block?.why === 'unknown') on.mergeLost = { head: head!, at: block.at! }
-  const waits = block?.why === 'unknown' || (next.error && lost) ? 'unknown' : queue ? undefined : block?.why
+  // One failed read does not end the waiting.
+  const waits = mergeWaits = block?.why === 'unknown' || (next.error && lost) ? 'unknown' : next.error ? before && mergeWaits : queue ? undefined : block?.why
   if (waits === 'running') mergeTimer = window.setTimeout(() => void readMergeInfo(), 30_000)
   else if (waits === 'unknown' || waits === 'checking') mergeTimer = window.setTimeout(() => void readMergeInfo(tries + 1), Math.min(30_000, 1_000 * 2 ** tries))
   const known = lost && waits !== 'unknown'
@@ -2580,7 +2588,8 @@ async function readMergeInfo(tries = 1): Promise<void> {
   if (!changed && !known) return
   mergeMenu?.hidePopover()
   host.render()
-  if (known) void refresh(false) // the PR says how it ended
+  // The PR says how it ended, or why merging is not offered any more.
+  if (known || (before?.info && !next.info && !next.error)) void refresh(false)
 }
 /** The read for the PR on screen; none while merging it is not offered. */
 export const mergeHere = () => (merge && merge.key === mergeKey() && (merge.info || (load!.pr.reviewDecision ?? 'APPROVED') === 'APPROVED') ? merge : undefined)
@@ -2789,11 +2798,12 @@ async function askTurn(card: Asked, q: string, from: { key: string; box?: Compos
   host.render()
   const before = earlier(card.turns.slice(0, -1))
   const revision = pinned.review && citationRevision(pinned.review, pinned.origin?.ref ?? 'head')
-  const comments = live && saidIn(live)
+  // Newest first, as the talk: what does not fit is the oldest.
+  const comments = live && saidIn({ ...live, comments: [...live.comments].reverse() })
   // A context's first line is its place (and a note's sentence), the rest is code. A long prompt loses its end: the code.
   const [place, ...code] = pinned.context.split('\n')
   const talk = before && `\n\nEarlier questions here, newest first:\n${before}`
-  const said = comments ? `\n\nCurrent GitHub comments:\n${comments}` : ''
+  const said = comments ? `\n\nCurrent GitHub comments, newest first:\n${comments}` : ''
   // Too long to go whole, the talk comes last: its oldest answers are cut, not the comments.
   const front = place + (before.length > EARLIER_ROOM && said.length <= COMMENT_ROOM ? said + talk : talk + said)
   const end = code.length ? `${before || comments ? '\n\n' : '\n'}${code.join('\n')}` : ''
@@ -2856,6 +2866,12 @@ async function pickUp(ask: GhSending) {
 /** Every question card, those of a PR not on screen too: their answers come all the same. */
 const allAsked = () => [...desks].flatMap((d) => d.asked)
 const nextOrder = () => 1 + Math.max(0, ...allAsked().flatMap((a) => a.turns).map((x) => x.order ?? 0))
+/** A place after the questions from before `since` and before the next one. */
+function orderAt(turn: Turn, since: number) {
+  const others = allAsked().flatMap((a) => a.turns).filter((x) => x !== turn)
+  const before = Math.max(0, ...others.filter((x) => x.since <= since).map((x) => x.order ?? 0))
+  return (before + Math.min(before + 2, ...others.map((x) => x.order ?? 0).filter((order) => order > before))) / 2
+}
 const drop = (card: Asked) => [...desks].forEach((d) => d.asked.includes(card) && d.asked.splice(d.asked.indexOf(card), 1))
 let polling: ReturnType<typeof setInterval> | undefined
 let ticks = 0
@@ -2978,7 +2994,7 @@ function showDelivery(turn: Turn, delivery: ChangeDelivery) {
   state.delivery = delivery
   state.step = undefined
   if (delivery.state === 'cancelled') return unplace(turn)
-  if (!turn.workId && turn.askedOrder === undefined) turn.order = nextOrder() // approved in another tab
+  if (!turn.workId && turn.askedOrder === undefined) turn.order = orderAt(turn, delivery.since) // approved in another tab
   delete turn.askedOrder
   turn.workId = delivery.workId
   turn.since = delivery.since

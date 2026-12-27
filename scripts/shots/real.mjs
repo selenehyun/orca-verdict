@@ -10201,6 +10201,19 @@ if (process.argv[5] === 'gh') {
     await wait("!!document.querySelector('.frow.cur')")
     await weak("the current file's + count", '.frow.cur .plus')
     await weak("the current file's - count", '.frow.cur .minus')
+
+    // Reopened when the branch has no PR any more: nothing holds the list once that is known.
+    await conversation()
+    await ev("document.querySelector('.plist').scrollTop = 1e6; sessionStorage.setItem('gh-cold', '1')")
+    await sleep(1000)
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `let api; Object.defineProperty(window, '__handlers', { get: () => api, set: (v) => { api = v; Object.defineProperty(v, 'gh.load', { get: () => async () => { throw new Error('\u2063i18n:gh.err.noPr{"detail":"sample"}') }, set() {} }) } })` })
+    await cdp('Page.reload')
+    await wait("!!document.querySelector('.diff .view-line') && document.querySelector('.diff').style.opacity === ''")
+    await sleep(2500)
+    await ev("document.querySelector('.plist > *').style.minHeight = '3000px'") // a short list has nothing to scroll
+    await ev("document.querySelector('.plist').scrollTop = 200")
+    await sleep(300)
+    assert.equal(await list(), 200, 'the list stays where it is scrolled to')
     console.log('PASS conversation')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
@@ -11779,7 +11792,10 @@ if (process.argv[5] === 'gh') {
     await until('window.__mergeReads > 7')
     const waits = await ev(`window.__waits.filter((ms) => [2, 4, 8, 16, 30].includes(ms / 1000)).slice(0, 6)`)
     assert.deepEqual(waits, [2_000, 4_000, 8_000, 16_000, 30_000, 30_000])
-    await ev('delete window.__merge.block')
+    // One read that fails does not end the waiting.
+    await ev(`window.__checking = window.__merge; window.__merge = '\u2063i18n:gh.err.network{"detail":"Seeded failure"}'`)
+    await until(`${line}?.includes('Seeded failure')`)
+    await ev('window.__merge = window.__checking; delete window.__merge.block')
     await until(ready)
 
     // A lost merge that GitHub still shows open: said, and only a new question sends another.
@@ -11793,6 +11809,15 @@ if (process.argv[5] === 'gh') {
     await until(ready)
     assert.deepEqual([await ev(`!!${dialog}`), await merges()], [false, 1])
     await shot(`over-${tag}`)
+    await sleep(800) // the read that came with it is over
+    // GitHub carries it out even later: the next read of it says so, and nothing is left of the question.
+    await ev(`window.__gh.pr.state = 'MERGED'`)
+    await click('btn.ghMerge')
+    await until(`document.querySelector('.gh-pr').textContent.includes('병합됨') && !${dialog} && !${line}`)
+    await shot(`late-${tag}`)
+    await ev(`window.__gh.pr.state = 'OPEN'`)
+    await refresh()
+    await until(ready)
     await ev(`window.__handlers['gh.mutate'] = window.__sendMerge`)
 
     // A saved reply is still being read back: no merge until it is.
@@ -11822,6 +11847,19 @@ if (process.argv[5] === 'gh') {
     assert.equal(await ev(`!!${at('btn.ghMergeMenu')}`), false)
     await shot(`unapproved-${tag}`)
     assert.equal(await merges(), 1)
+
+    // Lost while the tab shows another review by then: told there too.
+    await ev(`window.__merge = window.__checking; window.__gh.pr.reviewDecision = 'APPROVED'; window.__handlers['gh.mutate'] = () => new Promise((_, no) => { window.__lose = () => no(new Error('\\u2063i18n:gh.err.unknownOutcome{"detail":"timeout"}')) })`)
+    await refresh()
+    await until(ready)
+    await click('btn.ghMerge')
+    await until(`!!${dialog}`)
+    await click('merge.go')
+    await until('!!window.__lose')
+    await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__ackBuffer()), id: 'another-review' }))`)
+    await until(`!${dialog}`)
+    await ev('window.__lose()')
+    await until(`document.body.innerText.includes('반영됐는지 확실하지 않아요(timeout)')`)
   }
   // Open-PR button: #N ↗ hands the PR URL to the host's shell.openExternal (stubbed here).
   if (scene === 'openpr') {
@@ -13935,9 +13973,9 @@ if (process.argv[5] === 'gh') {
     assert.ok((await ev(`document.querySelector('${thread} .gh-asked .gh-ask textarea').placeholder`)).includes('대화도 함께'))
     const waiting = await follow('라'.repeat(150))
     const full = await ev('window.__asked.at(-1)')
-    const commentsEnd = full.indexOf('다끝') + 2
+    const commentsEnd = full.lastIndexOf('나나') + 2
     console.log('ROOM', JSON.stringify({ fixed: full.indexOf('라라'), place: full.indexOf('\n\nEarlier') - full.indexOf('\n\nContext:') , commentsEnd, left: 4094 - commentsEnd }))
-    assert.ok(full.includes('네, 요청하는 것이 좋습니다.\n\nCurrent GitHub comments:') && commentsEnd > 602 && commentsEnd <= 4094, `${commentsEnd}`)
+    assert.ok(full.includes('네, 요청하는 것이 좋습니다.\n\nCurrent GitHub comments, newest first:') && commentsEnd > 602 && commentsEnd <= 4094, `${commentsEnd}`)
     // About 3,000 characters of talk do not fit: 1,700 of comments still go whole, with the newest answer's start.
     await answer(waiting, '마'.repeat(1300), '')
     await people('sample-author', [viewer, '바'.repeat(830)], ['sample-author', '사'.repeat(830) + '끝'])
@@ -13948,6 +13986,12 @@ if (process.argv[5] === 'gh') {
     await press(`${thread} .gh-asked button[aria-label="닫기"]`)
     await until(`!document.querySelector('${thread} .gh-asked')`)
     assert.equal(await suggested(), null)
+    // Comments too long to go whole lose the oldest one's end, not the newest.
+    await people('sample-author', [viewer, '바'.repeat(3500)], ['sample-author', '사'.repeat(830) + '끝'])
+    await ask('짧은 질문')
+    assert.ok((await ev('window.__asked.at(-1)')).slice(0, 4094).includes('사끝'), 'the newest comment goes whole')
+    await press(`${thread} .gh-asked button[aria-label="닫기"]`)
+    await until(`!document.querySelector('${thread} .gh-asked')`)
 
     // As the author, on a reviewer's thread.
     await people(viewer, ['sample-reviewer', 'VIP 할인은 소수가 나올 수 있지 않나요?'])
@@ -14130,6 +14174,37 @@ if (process.argv[5] === 'gh') {
     await closeLast()
     await until(`!document.querySelector('${thread}').innerText.includes('아직 답이 없는 질문')`)
     assert.equal(await suggested(), null)
+
+    // Nor does the answer that comes after a reply was posted: it was written without it.
+    const unaware = await follow('게시한 뒤에 답할 질문')
+    await toBox()
+    await focus()
+    await type('먼저 게시한 답글')
+    await press(`${thread} .gh-reply .gh-row button`)
+    await until(`window.__gh.writes.length === 3 && ${box}?.value === ''`)
+    await answer(unaware, '게시한 답글을 모르는 답입니다.', '게시한 답글을 모르는 제안')
+    await sleep(300)
+    assert.equal(await suggested(), null)
+
+    // Approved in another tab before a newer question: heard of only now, it does not hide that one's suggestion.
+    const elsewhere = await follow('다른 탭에서 승인할 질문')
+    await ev(`(() => { const api = window.__handlers; window.__prepare = api['gh.changePrepare']; api['gh.changePrepare'] = () => new Promise((go) => { window.__approved = go }) })()`)
+    await wearOut()
+    const then = await ev('Date.now()')
+    await sleep(50)
+    const newer = await ask('승인보다 새로운 질문')
+    await answer(elsewhere, '다른 탭에서 승인할 답입니다.', '승인할 제안', { proposal: { changes: ['정수 확인'], commit: false, push: false } })
+    await until('!!window.__approved')
+    await answer(newer, '승인보다 새로운 답입니다.', '승인보다 새로운 제안')
+    await shows('승인보다 새로운 제안')
+    await ev(`window.__approved({ delivery: { state: 'sent', workId: 'sample-elsewhere', terminalId: 't-work', workspaceId: 'sample', workspace: 'sample/elsewhere', agent: 'claude', since: ${then}, branch: 'sample/elsewhere' } })`)
+    await until(`document.querySelector('${thread}').innerText.includes('sample/elsewhere')`)
+    await sleep(500)
+    assert.equal(await suggested(), '승인보다 새로운 제안')
+    await ev(`window.__handlers['gh.changePrepare'] = window.__prepare; window.__suggest['sample-elsewhere'] = { text: '다른 탭의 결과입니다.', at: '' }`)
+    await until(`document.querySelector('${thread}').innerText.includes('다른 탭의 결과입니다.')`)
+    await closeLast()
+    await until(`!document.querySelector('${thread}').innerText.includes('승인보다 새로운 답입니다.')`)
 
     // An approval has its place at the press: a failed one takes none, and one that goes out later than a newer answer hides nothing.
     const approve = async () => { await until(`!!document.querySelector('${thread} .gh-change button.primary:not(:disabled)')`); await toBox(); await press(`${thread} .gh-change button.primary`) }
