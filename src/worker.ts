@@ -23,7 +23,7 @@ import { callTool, readReport, updateReview } from '../mcp/tools'
 import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, type PrRef, viewerNow } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput, sweepChanges } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
-import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
+import { closeRequests, directorRequests, keepChosen, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
 import { askRequests } from './pr-ask'
 import { sidebarRequests } from './pr-local'
@@ -247,7 +247,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const { drafts } = githubRequests(orca, ghDeps, noteSidebarReview.reviewed)
   void drafts.resume()
   void sweepChanges(orca).catch((e: unknown) => orca.log(`change records: ${String(e)}`)).then(() => records.free())
-  const { adopt, target } = sessionRequests(orca, sessionDeps, life.signal)
+  const { adopt, target, launching } = sessionRequests(orca, sessionDeps, life.signal)
 
   orca.panels.handle('review.openFile', async ({ path, shown }, { panel }) => {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')
@@ -696,7 +696,7 @@ export default function activate(host: OrcaWorkerApi): void {
           if (entriesOf(r, '').length) unrecorded = { unrecorded: true } // nothing to keep: nothing to tell
         })
       }
-      const job = handOff(orca, ws, file, { focused: inFocus, say, record, target: (r) => target(ws, r, true), ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
+      const job = handOff(orca, ws, file, { focused: inFocus, say, record, target: (r) => target(ws, r, file, true), launching: launching(disk.ok ? disk.review.github : undefined, ws), ...(written ? { of: written } : of ? { of } : {}), ...(again ? { again } : submitted ? {} : { older: true }), ...(send ? { send } : {}), ...(resendUnknown ? { resend: true } : {}) })
       const handed = written || (disk.ok ? disk.review : undefined)
       const which = handed ? { of: nameOf(handed) } : {}
       going = true // from here its end frees the file
@@ -882,7 +882,7 @@ export default function activate(host: OrcaWorkerApi): void {
     if (!prev.id) prev = await updateReview(file, (now) => (sameReview(prev, now) ? now : coded('handoff.otherReview')))
     const previous = prev.id!
     // A PR's review: by the PR's agent, in its checkout.
-    const { ws, ...pr } = (await target(home, prev)) ?? { ws: home }
+    const { ws, ...pr } = (await target(home, prev, file)) ?? { ws: home }
     // Same base name, the new head: self-review-pr-2042-0118077b9695 → self-review-pr-2042-81dbea94f…, -2, -3 on the same head.
     // A file name (or an older id) may hold what review_create refuses in an id (ASK_ID_RE): replaced, and left out as `previous`.
     const stem = name.replace(/-r\d+$/, '').replace(/-[0-9a-f]{12}$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 60) || 'review'
@@ -896,7 +896,8 @@ export default function activate(host: OrcaWorkerApi): void {
     const by = prev.createdBy
     const panels = new Set(panel ? [panel] : [])
     again.set(file, panels) // until its own job ends: the id is free, so no other round writes there
-    await agentJob(ws, id, AGAIN_PROMPT(file, id, REVIEW_ID_RE.test(previous) ? previous : undefined, ws.path !== home.path ? home.path : undefined), { ...(prev.github ? { ...pr, ...('note' in pr ? { note: AGAIN_NOTE(ws.path, `${prev.github.owner}/${prev.github.repo}#${prev.github.number}`) } : {}) } : { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}) }), before: stillHolds(file, prev) }, `re-review ${previous}`, {
+    void keepChosen(orca, file, out())
+    await agentJob(ws, id, AGAIN_PROMPT(file, id, REVIEW_ID_RE.test(previous) ? previous : undefined, ws.path !== home.path ? home.path : undefined), { ...(prev.github ? { ...pr, ...('note' in pr ? { note: AGAIN_NOTE(ws.path, `${prev.github.owner}/${prev.github.repo}#${prev.github.number}`) } : {}) } : 'terminalId' in pr ? pr : { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}) }), before: stillHolds(file, prev) }, `re-review ${previous}`, {
       busy: reviewingNotice,
       opened: { head: t('notify.again'), review: prev.title },
       // The editors that asked show "reviewing again" until told.

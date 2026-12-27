@@ -46,6 +46,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/explain.ts` | Walkthrough stops (claim, code, each trace hop) and the check that a step's file, lines and snippet are real |
 | `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes; the unified/split toggle state (review-wide mode, per-file overrides) |
 | `src/moved.ts` | [Moved code](#moved-code): finds the blocks that were cut in one place and pasted in another, over the hunks of every file |
+| `src/form-spans.ts`, `src/forms.mjs` | [Formatting changes](#formatting-changes): the first tells from the hunks which changed lines may differ only in form and folds them in the text, the second proves it over the two whole files, in the search thread |
 | `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판정 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
 | `src/format.ts` | The header's project checks (validation, gh rows, the one-word summary) |
 | `editor/panel/` | The left panel in React, with its keys (J/K, Enter, Tab), resize handle and CSS |
@@ -79,9 +80,11 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough's state, editor and motion, 묻기), the cost ledger, what changed since the last look, and the 검사 indicator |
 | `editor/window.tsx` | The frame of a window over the review: overlay, title, close button, `Esc`, and the review's keys off while it is open, in React |
 | `editor/keys.tsx` | The window that [changes the keys](#changing-keys), in React |
+| `editor/cursor-settings.tsx` | The window with [a switch for each thing the cursor does](#six-switches), in React; `editor/cursor-preview.tsx` draws its pictures |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
 | `editor/moved.tsx` | [Moved code](#moved-code) on the diff: the grey lines, the dashed margin and the label at each end |
+| `editor/forms.tsx` | [Formatting changes](#formatting-changes) on the diff: which rows are folded, their proof and their opening |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) and the [type on hover](#type-on-hover) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, hover, peek and message |
 | `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. Hovers have a second one. The thread runs the TypeScript service over those texts, held in memory |
 | `editor/line-history.tsx`, `src/line-history.ts` | The [line history](#line-history): the box under the lines, in React, and what the worker reads for it from git or GitHub |
@@ -128,7 +131,7 @@ The UI follows Orca's language (`orca.locale`): English, 한국어, 日本語, �
   - Read failures appear in `warnings` and affected findings stay visible. Verdict migrates old `refs/heads/`-prefixed ledgers once to the current branch when no branch has that exact name.
   - For finding ID continuity after making a branch from detached HEAD, name the earlier round.
   - A renamed branch leaves its ledger under the former name.
-- **`orca.storage`** (`storage:own`) holds per-person view state: the review-wide diff layout (`diffMode`) and focus view (`focusMode`) across reviews, and per review the per-file layout overrides, list collapsed, last focused finding, whether no card was open (`closed`), the waiting fixes already shown (`fixShown`: a return goes to one that was not shown, only when none already shown still waits; its file stays open without changing `folds` until the fix is judged), finding-free files already opened and the folded files (`folds`: for the newest 1,000 files, a short hash of the path with the last Viewed state, the person's own choice and a hash of the diff they were about).
+- **`orca.storage`** (`storage:own`) holds per-person view state: the review-wide diff layout (`diffMode`), focus view (`focusMode`) and the folding of formatting changes (`foldForms`: `off`, `lines` or `code`) across reviews, and per review the per-file layout overrides, list collapsed, last focused finding, whether no card was open (`closed`), the waiting fixes already shown (`fixShown`: a return goes to one that was not shown, only when none already shown still waits; its file stays open without changing `folds` until the fix is judged), finding-free files already opened and the folded files (`folds`: for the newest 1,000 files, a short hash of the path with the last Viewed state, the person's own choice and a hash of the diff they were about).
 - **Drafts** in an agent review include questions (including walkthrough questions), comments, dismiss notes and boxes set aside. They are saved only on this machine, in Verdict's `orca.storage`, within 200 ms while you type and on page hide. Verdict keeps drafts out of the review document and checkout. A draft belongs to its workspace, review file, review and finding or dismiss targets. Reopening a review restores matching boxes without moving focus or sending text. If the original finding no longer matches or the box already holds different text, the saved draft is available to copy or discard. Verdict saves drafts that have text, including any code quoted with it. The usual rules still apply for boxes you set aside. Reopen a dismiss note with **D**, and return to the walkthrough step for a question written there. Verdict starts saving after the review tab is matched to its file. Sending, cancelling or discarding a box clears its draft.
 - Draft records expire 14 days after the last accepted save and are removed when the draft store is next opened. Each record has a 48 KiB limit, including the box's location and quote. When a draft exceeds that limit or Orca refuses a write, the tab reports the failure and retains what you typed while it is open. If there is an earlier saved draft, that copy remains available. Orca caps the entire plugin store at 1,024 keys and 5 MiB.
 - **Old records make room.** Orca refuses every write past those caps. Before that, at three quarters of either one, Verdict removes the records of the reviews not used for longest, down to half (`src/storage.ts`).
@@ -155,6 +158,12 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 | `defaultDiffMode` | `unified` | `unified`, `split` | **Default diff layout.** How files open before you switch one. |
 | `screenPictures` | `press` | `press`, `automatic` | **Before/after pictures.** Verdict can make pictures of a changed screen with the project's Storybook. Automatically runs the pull request's code on this computer without asking, in a sandbox; on macOS, a process that leaves the run on purpose can stay after it, in the sandbox and without a network. Only a pull request opened from GitHub runs automatically; one from a fork, and any other review, always asks first. Pictures already in the pull request show either way. |
 | `cursorLevel` | `active` | `off`, `quiet`, `normal`, `active` | **Agent cursor: how often it steps in.** Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off for Cursor guide in View settings (the gear in the header). |
+| `cursorDrag` | `true` | boolean | **Agent cursor: explain a selection.** Drag over code and an explanation opens beside it. Off: the comment and ask buttons still show. Uses AI. |
+| `cursorNames` | `true` | boolean | **Agent cursor: usages and definition of a name.** Double-click a name to mark where it is used; with 'explain a selection' off, it also points to the definition. Click a changed value to see it before and after. |
+| `cursorAnswers` | `true` | boolean | **Agent cursor: show answers as they come.** Waits at the line you asked about and opens an answer that comes off screen. Off: the answer stays unread in its card. |
+| `cursorEvidence` | `true` | boolean | **Agent cursor: lines a finding is about.** Marks a finding's lines and leads to them when they are off screen. |
+| `cursorSummary` | `true` | boolean | **Agent cursor: one-line summary of a change.** Says in one line what a change does while you look at it. Uses AI. |
+| `cursorNext` | `true` | boolean | **Agent cursor: where to look next.** Suggests where to start and where to go after a decision. Uses AI. |
 | `changedBehavior` | `true` | boolean | **Changed behavior.** AI reads the pull request diff and points out up to three easy-to-miss behavior changes. It can miss important changes and some sentences may not be useful. Each pull request uses your own Claude login and tokens. On by default; turn it off here to stop it. |
 | `cursorColor` | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` | **Agent cursor: colour.** The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in View settings (the gear in the header). |
 | `agentRunner` | `auto` | `auto`, `claude`, `codex` | **Agent for the plugin's own calls.** Which agent CLI runs explain and check on the spot, and changes the sidebar's filters in words. Auto = the agent that wrote the review when it is claude or codex, else claude; for the filters claude, or codex when claude is not found. The cursor's director always runs on claude. |
@@ -214,7 +223,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `S` | Unified / split for the whole review (also in View settings) |
 | `⇧S` | Override just the current file (key only) |
 | `B` | Fold / open the list on the left (also `≡` in the header) |
-| `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note stay shown (off by default; also in View settings) |
+| `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note and rows of [formatting changes](#formatting-changes) stay shown (off by default; also in View settings) |
 | `O` | Open the current file in Orca's editor (also each file's `↗ 파일 열기`, and the one in the window a definition opens) |
 | `E` | Follow the explanation: the diff becomes the whole file of each step, its lines lit and its note under them. `Space` / `→` next, `←` back, `Esc` back to the diff; "이해됐어요" at the last step |
 | `⌘`+click or `F12` on a name (`Ctrl`+click on Windows and Linux) | Go to its [definition](#definitions-and-usages); on the definition itself, peek at its usages |
@@ -251,7 +260,7 @@ Each action also has a `Key: …` setting under Settings → Plugins → Verdict
 - **Not changeable:** `Esc`, `Tab`, `Enter`, `Space`, the arrows, `1`–`9`, `⌘↵`, `⇧⌘↵`, and the keys for [definitions and usages](#definitions-and-usages): `F12`, `⇧F12`, `⌥F12`, `F4`, `⇧F4`, and on macOS `⌃-` and `⌃⇧-`.
 - Keys that Orca uses itself, such as `Cmd+B` and `Cmd+P`, never reach the review.
 
-**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
+**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, [Fold formatting changes](#formatting-changes), Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
 
 **Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**.
 
@@ -277,7 +286,7 @@ The agent uses the decision ledger and writes a review in `.orca/reviews/`. It c
 
 When you are elsewhere in Orca, a desktop notification tells you when the agent answers, attaches a fix or completes a review round.
 
-Use the arrow beside **Open agent** to pick the agent for questions, fixes and review jobs. Choose a model and effort when Orca offers them. A press on an agent or a model opens it at once, and the button says so until Orca has started it; if it could not, the reason stands beside the button and whole in the menu, and a press on the button tries again. Beside an agent that is already attached or on its way, the choice is kept for the next new one. A model opens with the effort last chosen for it, which stands beside its name, else with its default; it is set where the menu opens again. You can browse the list before checking out a PR. The chip focuses an agent already running in the workspace. With no agent chosen, a new session opens Orca’s default: Verdict waits for Orca to name it, and opens nothing if that fails.
+Use the arrow beside **Open agent** to pick the agent for questions, fixes and review jobs. Choose a model and effort when Orca offers them. A press on an agent or a model opens it at once, and the button says so until Orca has started it; if it could not, the reason stands beside the button and whole in the menu, and a press on the button tries again. With another agent attached, the one chosen opens new, and from then on it gets this review’s questions and decisions while its terminal is open; the other stays in its terminal and can still answer. Choose that one again while it is open, by its model or as **Default**, and it is attached again instead of a new one. A choice made while an agent is on its way is kept for the next new one. A model opens with the effort last chosen for it, which stands beside its name, else with its default; it is set where the menu opens again. You can browse the list before checking out a PR. The chip focuses an agent already running in the workspace. With no agent chosen, a new session opens Orca’s default: Verdict waits for Orca to name it, and opens nothing if that fails.
 
 A question box starts with the icon of the agent that gets the question, where a comment box has the GitHub mark: the running session's, else that of the closed session the question reopens, else the chosen agent's. The place stays empty until that is known, and for a question about a finding that a background call answers: one without a session, or one that asks for a check.
 
@@ -355,6 +364,30 @@ A false "moved" would hide a real change, so Verdict leaves out what it isn't su
 - Each line belongs to one move at most. At least two thirds of a block's lines of code must be the same, with no more than 5 changed lines in a row. So a function that only looks like the removed one stays red and green.
 
 Line counts, **Viewed**, comments, findings and line numbers are those of the plain diff. Only the hunks are compared, so code copied from unchanged lines is not a move.
+
+### Formatting changes
+
+Changed lines that differ only in form fold into one row that still looks like a change: the diff's colours, a sign, red and green at the left edge, and the numbers of its lines. It says what changed in them, such as **Only line breaks, commas, semicolons changed**. **Fold formatting changes** in View settings chooses what stands before that:
+
+- **Line counts** (the default): how many lines went and came, `−1 +4`.
+- **First line of code**: the first of the new lines as it is in the file, and in Split the first of the old ones on the old side.
+- **Off**: every line shows.
+
+The row names indentation, spaces, line breaks, commas, semicolons, quotes and parentheses, up to three of them and then **other formatting**. Its tooltip, by hover or `Tab`, names them all and says why the lines are folded. When what changed can't be told for sure, such as another kind of line end, the row says **4 lines with only formatting changes**.
+
+Press the row, or `Tab` to it and press `Enter`, to open it; it stays open until the review is closed or that setting is changed. A selection by drag or key that takes in a row opens it and goes on over its lines, so a comment, a question or an explanation gets the code. Find in the editor doesn't look into closed rows. A file with nothing else stays in the diff, and its header says **Only formatting changes**, with what changed as a tooltip.
+
+A wrong fold would hide a real change, so each one is proven over the two whole files, and whatever is not proven stays open:
+
+- **TypeScript and JavaScript:** both sides must give the same syntax tree, for the lines and for everything they stand in: conditions, every argument of a call, the tag of a JSX element, all cases of a `switch`. Only other statements, class members and JSX children beside them may differ. An earlier statement with a `return`, `throw`, `break` or `continue` in it (not in an inner function) may not: when one changed, came, went or moved, the lines below it stay open, and in a loop those above it too. A call that never returns, such as `process.exit()`, is not known as such an exit. White space, line breaks, trailing commas, semicolons, parentheses that change nothing and the kind of quotes may differ. `return` with its value on the next line is another tree, so it stays visible. So do lines broken or joined with a comment in them or right above, as `@ts-ignore` may be about the first line only.
+- **JSON, CSS, Go, Java, Kotlin, Swift, C, C++, C#, Objective-C and Rust:** they fold only when both files are the same line by line but for spaces and tabs around the lines. One other change keeps the whole file open.
+- **Every other language**, such as Python, YAML, Makefile, Markdown, Vue or HTML, never folds.
+- White space inside a string, a template or a comment over several lines is text, so it stays visible. So does a file that cannot be read for sure, such as one with a syntax error.
+- Lines with a finding, comment, thread, note, explanation or changed behavior never fold.
+
+The hunks tell which lines may fold, so the row is there from the first draw. It says **Checking 12 changed lines for more than formatting…** until the search thread has read both files, which it does once a file is near the screen. What it can't prove opens, and the code you are reading stays where it is. The three lines on each side of a real change stay open, as they explain it, and a part of a larger change folds only from 3 lines up. Added, deleted and renamed files don't fold, nor does a review with neither a repository nor a PR.
+
+Line counts, **Viewed** and line numbers are those of the plain diff.
 
 ### Line history
 
@@ -567,6 +600,21 @@ flowchart LR
 
 Each event gets the rules' cues at once; the director (when the CLI is there and the level's budget allows a cue) answers about a second later with a plan in the same catalog, which can replace them. Without the CLI, or signed out, the header says `커서 기본 안내` and the rules carry on. The director process starts when the review opens (one warm-up turn), restarts after 30 turns, ends when the cursor is turned off, the code changes or another review takes the tab (what was still on its way to it is not sent, or refused), and is asked only when the screen key changes. It can prefetch a hunk plan before the cue is due.
 
+### Six switches
+
+Each feature of the cursor has a setting of its own, on by default (`FEATURES` in `src/cursor/cue.ts`). Off, it shows nothing and asks the model nothing; the change acts at once, also on what is on the screen. **Cursor details…** in View settings opens a window with the six switches and a moving picture of the one the pointer or the keyboard is on (`editor/cursor-settings.tsx`, `editor/cursor-preview.tsx`); with reduced motion the picture stands still. **Cursor guide** says how often what is on may step in. A switch that could not be saved goes back, and the window says so. With the guide off, only `cursorAnswers` still works: the window says so and keeps the switches as they are. The engine drops the cues of a feature that is off whatever their source, `featureOf` in `src/cursor/screen.ts` says which feature an event belongs to, and the warm-up leaves out what is off (`warmParts` in `src/director.ts`). With `cursorDrag`, `cursorSummary` and `cursorNext` all off, no director process starts.
+
+| Setting | What it stops | What stays |
+|---|---|---|
+| `cursorDrag` (AI) | The explanation of a selection and its request, the model's remark on a click or a copy, **Explain again**; the guide skips its drag and ask steps | The comment and ask buttons beside the selection; saved explanations open and can be read |
+| `cursorNames` | Uses and definition of a name, a value before and after, `이 줄을 짚은 지적`, `file:line` references | Go to definition and usages by their own keys |
+| `cursorAnswers` | The dots that wait at the line, the label while steps are written, the bubble that opens by itself | The answer in its card and its unread mark; **New answer** still opens it |
+| `cursorEvidence` | The highlight when a finding opens, the guide to its lines off the screen, the hints after 8 s and 20 s on a card | The card's own link to its line |
+| `cursorSummary` (AI) | The one-line summary of a hunk, the risk marker, the missing-test remark, and the summaries in the warm-up | |
+| `cursorNext` (AI) | The start card, the pointer and count after a decision, all done, the hints of buttons, and the start order in the warm-up | The reading order of REVIEW.md and the order of the files, which do not come from the cursor |
+
+The walkthrough and the guide have no switch, nor do a REVIEW.md area's point and the one hint that says where the guidance is turned down. A warm-up that was sent before its switch went off cannot be recalled.
+
 ### Browsing the diff
 
 The cursor uses the same browsing signals in GitHub, local and self-reviews. A focused finding's evidence and hunks without findings can both get a summary.
@@ -583,9 +631,9 @@ A selection in either diff side, or text selected in a card or walkthrough step,
 
 | What was selected | Instant answer |
 |---|---|
-| an identifier (double-click, or a drag over one word) | its uses in both sides highlighted; a guide to its definition, `사용처 n곳 · 정의로 이동` (on the definition itself: `사용처 n곳`) |
-| a changed value on one line (literal or `key: value`) | `변경 전 3 → 변경 후 5` (the paired line of the change block) |
-| lines a finding points at (a drag, not a single identifier) | the ring on that finding's card, or its chip, with `이 줄을 짚은 지적: …` |
+| an identifier (double-click, or a drag over one word) | its uses in both sides highlighted; with `cursorDrag` off also a guide to its definition, `사용처 n곳 · 정의로 이동` (on the definition itself: `사용처 n곳`). With it on, the explanation card comes instead of the guide |
+| a changed value on one line (literal or `key: value`) | on a click `변경 전 3 → 변경 후 5` (the paired line of the change block); a double-click or a drag says it only with `cursorDrag` off |
+| lines a finding points at (a drag, not a single identifier) | with `cursorDrag` off, the ring on that finding's card, or its chip, with `이 줄을 짚은 지적: …` |
 | `file:line` (or `file:a-b`) in a card or step | a guide to that line, `언급한 곳: …` |
 
 Labels on code lines and the offer sit after the end of the selected line, never on code (removed lines included), a card, a finding row or each other: each slides right past what it touches, and goes above or below the lines at the view's right edge only when the row has no room (`placeBeside` in `src/cursor/geometry.ts`). A single click on an identifier only paints its uses. Next to text selected in a card, a small `선택한 코드로 질문하기` (`?`) opens the ask box with the selection quoted as code above the text box (its lines kept, common indent removed, `file:line` on top, a few lines then scroll, × drops it); the request carries it as a fenced block. A settled code selection turns the agent cursor into an explanation card, including at Minimal. If the cursor is already guiding you, a second cursor brings the answer while the guide continues. With reduced motion, the card opens beside the selection. Selecting walkthrough text also opens the explanation. The cursor shows a reading state while the director gets ready and answers. If the answer times out, Retry sends the selection again. The explanation opens above or below the selection, with its sharp corner pointing at the selected text. There is one place to ask: the buttons at the end of the selected code, or the card's own Ask button when those are not on screen (a saved explanation, a walkthrough, lines outside the diff). Expand **Code history** (**이 코드의 이력**) for available blame commits and merged PRs, nearby Verdict decisions and nearby comments. History starts loading alongside the answer and uses the reviewed commit in this tab's workspace. Esc closes the card. Off disables it.

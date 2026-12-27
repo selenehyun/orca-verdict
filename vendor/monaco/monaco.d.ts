@@ -14,7 +14,9 @@ export declare namespace editor {
     setValue(value: string): void
     getValue(): string
     isDisposed(): boolean
+    applyEdits(edits: { range: Range; text: string }[]): void
     getLineCount(): number
+    getLanguageId(): string
     getLineMaxColumn(line: number): number
     getLineContent(line: number): string
     getLineFirstNonWhitespaceColumn(line: number): number
@@ -24,7 +26,9 @@ export declare namespace editor {
     getWordAtPosition(position: { lineNumber: number; column: number }): { word: string; startColumn: number; endColumn: number } | null
   }
   type IRange = { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }
-  type ISelection = IRange & { isEmpty(): boolean }
+  /** Where a selection starts and where its caret is. */
+  type Directed = { selectionStartLineNumber: number; selectionStartColumn: number; positionLineNumber: number; positionColumn: number }
+  type ISelection = IRange & Directed & { isEmpty(): boolean }
   type IModelDecorationOptions = {
     isWholeLine?: boolean
     className?: string
@@ -34,6 +38,7 @@ export declare namespace editor {
     marginClassName?: string
     glyphMarginHoverMessage?: { value: string }
     linesDecorationsClassName?: string
+    lineNumberClassName?: string
     stickiness?: number
   }
   type IModelDeltaDecoration = { range: Range; options: IModelDecorationOptions }
@@ -120,6 +125,7 @@ export declare namespace editor {
     onDidChangeHiddenAreas(listener: () => void): IDisposable
     setHiddenAreas(ranges: Range[]): void
     getContentHeight(): number
+    getOption(id: typeof EditorOption.fontInfo): { fontWeight: string; fontSize: number; fontFamily: string }
     getLayoutInfo(): { decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number; contentWidth: number; verticalScrollbarWidth: number }
     getContribution<T>(id: string): T
     trigger(source: string, handlerId: string, payload: unknown): void
@@ -149,7 +155,7 @@ export declare namespace editor {
     createDecorationsCollection(decorations?: IModelDeltaDecoration[]): IEditorDecorationsCollection
     changeViewZones(callback: (accessor: IViewZoneChangeAccessor) => void): void
     updateOptions(options: IEditorOptions): void
-    setSelection(selection: ISelection): void
+    setSelection(selection: Directed, source?: string): void
     getModel(): ITextModel | null
     setModel(model: ITextModel | null): void
     saveViewState(): unknown
@@ -179,6 +185,7 @@ export declare namespace editor {
   function defineTheme(name: string, data: IStandaloneThemeData): void
   function setTheme(name: string): void
   function colorize(text: string, languageId: string, options?: { tabSize?: number }): Promise<string>
+  const EditorOption: { readonly fontInfo: unique symbol }
   /** MouseTargetType values used here. */
   const MouseTargetType: { GUTTER_GLYPH_MARGIN: 2; GUTTER_LINE_NUMBERS: 3; CONTENT_TEXT: 6; CONTENT_EMPTY: 7 }
 }

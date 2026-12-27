@@ -292,6 +292,35 @@ test(`a question sent while the agent is on its way goes to that one, though Orc
   assert.deepEqual([host.callsOf('agent.launch').length, host.callsOf('agent.resume').length], [1, 0])
 })
 
+test('a press while a question or a hand-over opens an agent gets that one, not a second one', async () => {
+  for (const by of ['question', 'hand-over']) {
+    const { root, file } = await reviewFile({ submit: false })
+    const agents: object[] = []
+    let opened!: (out: object) => void
+    const host = mockHost({ capabilities: CAPS, settings: { fixAgent: 'codex' }, results: {
+      'workspace.list': workspaces(root), 'agents.list': () => ({ agents }), 'agent.listSessions': { sessions: [], truncated: false }, 'terminal.focus': { focused: true },
+      'agent.launch': () => new Promise((ok) => { opened = ok }), 'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] }
+    } })
+    worker = await mountWorker(main, { host })
+    await bindTab(file)
+    const panel = { panel: 'review-tour' }
+    if (by === 'hand-over') {
+      await submit(file)
+      await bindTab(file)
+    }
+    const first = by === 'question' ? worker.request('agent.ask', { prompt: 'Why caps?' }, panel) : worker.request('review.handoff', { tags: await tagsOf(file) }, panel)
+    await until(() => host.callsOf('agent.launch').length === 1, 'agent.launch')
+    const back = worker.request('agent.attach', { start: false }, panel)
+    const pressed = worker.request('agent.attach', { start: true, agent: 'codex', fresh: { id: 'codex' } }, panel)
+    await new Promise((ok) => setTimeout(ok, 200))
+    agents.push({ terminalId: 't-new', title: null, agent: 'codex', state: 'working', stateStartedAt: 1, sessionId: null })
+    opened({ terminalId: 't-new' })
+    const outs = await Promise.all([back, pressed, first]) as { opening?: string; agent?: { terminalId: string } }[]
+    assert.deepEqual([outs[0].opening, outs[1].agent?.terminalId, host.callsOf('agent.launch').length], ['', 't-new', 1], by)
+    await worker.deactivate()
+  }
+})
+
 test('a question to a terminal that was named does not wait for the agent on its way', async () => {
   const { root, file } = await reviewFile({ submit: false })
   let opened: ((out: object) => void) | undefined
@@ -307,6 +336,89 @@ test('a question to a terminal that was named does not wait for the agent on its
   const asked = worker.request('agent.ask', { prompt: 'Why caps?', terminalId: 't-old' }, { panel: 'review-tour' })
   await until(() => host.callsOf('terminal.sendText').length === 1, 'the question is typed').finally(() => opened!({ terminalId: 't-new' }))
   await Promise.all([first, asked])
+})
+
+test('a review without a PR: the agent chosen beside the one attached gets its questions and its decisions', async () => {
+  const { root, file } = await reviewFile({ submit: false, createdBy: { agent: 'claude', sessionId: 's-old' } })
+  const seat = (terminalId: string, agent: string, state: string, sessionId: string | null) => ({ terminalId, title: null, agent, state, stateStartedAt: 1, sessionId })
+  const agents = [seat('t-old', 'claude', 'done', 's-old')]
+  const host = mockHost({ capabilities: CAPS, settings: { fixAgent: 'claude' }, results: {
+    'workspace.list': workspaces(root), 'agents.list': () => ({ agents }), 'agent.listSessions': { sessions: [], truncated: false }, 'workspace.open': { opened: true },
+    'agent.launch': () => (agents.push(seat('t-new', 'codex', 'working', null)), { terminalId: 't-new' }), 'terminal.sendText': { accepted: true },
+    'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] }
+  } })
+  worker = await mountWorker(main, { host })
+  await bindTab(file)
+  const panel = { panel: 'review-tour' }
+  await worker.request('agent.attach', { start: true, fresh: { id: 'codex' } }, panel)
+  assert.equal((await worker.request('agent.attach', { start: false }, panel) as { agent?: { terminalId: string } }).agent?.terminalId, 't-new')
+  await worker.request('agent.ask', { prompt: 'Why caps?' }, panel)
+  await submit(file)
+  await bindTab(file)
+  await worker.request('review.handoff', { tags: await tagsOf(file) }, panel)
+  await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done')
+  assert.deepEqual(host.callsOf('terminal.sendText').map((p) => (p as { terminalId: string }).terminalId), ['t-new', 't-new'])
+})
+
+/** A review without a PR in a tab, and an Orca whose launches with a model go through its command line (t-model), the others not (t-new). */
+async function modelRig(fixAgent: object, agents: { terminalId: string }[]) {
+  const { root, file } = await reviewFile({ submit: false })
+  const dir = await mkdtemp(join(tmpdir(), 'verdict-agent-model-'))
+  const cli = join(dir, 'orca'), calls = join(dir, 'launches')
+  await writeFile(calls, '')
+  await writeFile(cli, `#!/usr/bin/env node
+require('node:fs').appendFileSync(${JSON.stringify(calls)}, 'x')
+console.log(JSON.stringify({ ok: true, result: { outcome: { kind: 'terminal', handle: 't-model' }, prompt: { outcome: 'handed-to-terminal' } } }))
+`, { mode: 0o700 })
+  const before = process.env.ORCA_CLI_COMMAND
+  process.env.ORCA_CLI_COMMAND = cli
+  cleanupPicker = async () => {
+    if (before === undefined) delete process.env.ORCA_CLI_COMMAND
+    else process.env.ORCA_CLI_COMMAND = before
+    await rm(dir, { recursive: true, force: true })
+  }
+  const listed = workspaces(root)
+  listed.workspaces[0]!.id = 'models' // no list of agents kept from another test
+  const host = mockHost({ capabilities: CAPS, settings: { fixAgent: JSON.stringify(fixAgent) }, results: {
+    'workspace.list': listed, 'agents.list': () => ({ agents }), 'agent.listSessions': { sessions: [], truncated: false }, 'terminal.focus': { focused: true }, 'agent.launch': { terminalId: 't-new' },
+    'workspace.readContext': { workspaceId: 'models', branch: 'feature', displayName: 'feature', terminals: [] }, 'terminal.sendText': { accepted: true }
+  } })
+  worker = await mountWorker(main, { host })
+  await bindTab(file)
+  /** The button, or a row of the menu. The agent it opens is there from then on. */
+  const press = async (fresh?: { id: string; model?: string }) => {
+    const { agent } = await worker!.request('agent.attach', { start: true, ...(fresh ? { fresh } : {}) }, { panel: 'review-tour' }) as { agent?: { terminalId: string; agent: string } }
+    if (!agents.some((a) => a.terminalId === agent!.terminalId)) agents.push(seated(agent!.terminalId, agent!.agent))
+    return agent!.terminalId
+  }
+  return { host, press, launches: async () => [host.callsOf('agent.launch').length, (await readFile(calls, 'utf8')).length] }
+}
+const seated = (terminalId: string, agent: string) => ({ terminalId, title: null, agent, state: 'working', stateStartedAt: 1, sessionId: null })
+
+test('the model the button opened an agent with, chosen again in the menu, goes to that agent and opens no second one', async () => {
+  const { press, launches } = await modelRig({ id: 'codex', model: 'gpt-5' }, [])
+  assert.deepEqual([await press(), await press({ id: 'codex', model: 'gpt-5' }), await launches()], ['t-model', 't-model', [0, 1]])
+})
+
+test('an agent attached before and still open is attached again when it is chosen again, by its model or as the default; one that closed opens new', async () => {
+  const agents = [seated('t-old', 'claude')]
+  const { host, press, launches } = await modelRig({ id: 'claude' }, agents)
+  assert.equal(await press({ id: 'codex' }), 't-new')
+  assert.equal(await press({ id: 'claude' }), 't-old')
+  assert.equal((await worker!.request('agent.ask', { prompt: 'why?' }, { panel: 'review-tour' }) as { terminalId: string }).terminalId, 't-old')
+  assert.equal(await press({ id: 'codex' }), 't-new')
+  // Another model of it is a new one, and the last one attached from then on.
+  assert.equal(await press({ id: 'claude', model: 'opus' }), 't-model')
+  assert.equal(await press({ id: 'codex' }), 't-new')
+  assert.equal(await press({ id: 'claude' }), 't-model')
+  assert.equal(await press({ id: 'claude' }), 't-old', 'beside a chosen model, the default is another agent')
+  assert.equal(await press({ id: 'claude', model: 'opus' }), 't-model')
+  // Only the question was typed: going back sends no first text.
+  assert.deepEqual([await launches(), host.callsOf('terminal.sendText').length], [[1, 1], 1])
+  assert.equal(await press({ id: 'codex' }), 't-new')
+  agents.splice(0, agents.length, seated('t-new', 'codex'))
+  await press({ id: 'claude' })
+  assert.deepEqual(await launches(), [2, 1])
 })
 
 test('a start that never ends holds a question up for 4 minutes, not longer', async () => {

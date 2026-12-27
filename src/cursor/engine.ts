@@ -26,7 +26,7 @@
 // - PR mode: a remark on a hunk (`kind`) is said once per hunk and kind, at most one per PR_GAP_MS
 //   unless the person asked (a selection). Esc on one twice in a row doubles that gap; the third time
 //   the level drops to quiet for this review (dismiss()).
-import { anchorKey, DEFAULT_MS, isBox, isGuide, PRIORITY, type Cue } from './cue'
+import { anchorKey, DEFAULT_MS, isBox, isGuide, PRIORITY, type Cue, type Feature } from './cue'
 import { DEFAULT_LEVEL, type Level } from './screen'
 
 export type Source = 'rule' | 'director' | 'tutorial' | 'walk'
@@ -93,6 +93,7 @@ const exempt = (c: Planned) => manual(c) || c.form === 'idle' || c.form === 'scr
 
 export class CueEngine {
   level: Level
+  private off: ReadonlySet<Feature> = new Set()
   screen = 0
   private typingNow = false
   private queue: Planned[] = []
@@ -151,6 +152,12 @@ export class CueEngine {
     if (level === 'off') this.drop((c) => !manual(c), 'off')
   }
 
+  /** The features the person turned off: their cues go now, and none starts. */
+  setOff(off: ReadonlySet<Feature>) {
+    this.off = off
+    this.drop((c) => !!c.feature && off.has(c.feature), 'off')
+  }
+
   resetReview() {
     this.changeScreen()
     this.cancel('rule')
@@ -187,6 +194,7 @@ export class CueEngine {
     let planned = cues
       .map((c): Planned => ({ ...c, source, screen, batch }))
       .filter((c) => {
+        if (c.feature && this.off.has(c.feature)) return this.onDrop(c, 'off'), false
         // The playing rule remark on this hunk (the warm-up's summary) may still take the director's words for it.
         const a = this.active?.cue
         const takes = source === 'director' && !!c.kind && a?.source === 'rule' && a.screen === screen && a.kind === c.kind && a.hunk === c.hunk

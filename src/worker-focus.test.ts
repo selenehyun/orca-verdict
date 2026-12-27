@@ -788,6 +788,7 @@ async function prReview(o: PrCase) {
       'agent.listSessions': (p: { workspaceId: string }) => ({ sessions: (o.past?.[p.workspaceId] ?? []).map((s) => ({ agent: 'claude', running: false, title: 't', workspaceId: p.workspaceId, hostId: 'local', createdAt: 1, updatedAt: 1, messageCount: 1, totalTokens: 1, ...s })), truncated: false }),
       'agent.resume': (p: { workspaceId: string; sessionId: string }) => ((live[p.workspaceId] ??= []).push({ terminalId: 't-resumed', state: o.slowStart ? 'starting' : 'done', sessionId: p.sessionId }), { terminalId: 't-resumed', started: true }),
       'agent.launch': o.launch ?? { terminalId: 't-new' },
+      'terminal.focus': { focused: true },
       'terminal.sendText': (p: { terminalId: string; text: string }) => {
         if (!seats(focus.on).some((a) => a.terminalId === p.terminalId)) throw new Error('terminal is outside the active worktree')
         sent.push(p)
@@ -997,6 +998,74 @@ test('a hand-off sent while the agent is on its way goes to that one, not to a s
   await first
   assert.equal((await handed).result?.terminalId, 't-new')
   assert.equal(host.callsOf('agent.launch').length, 1)
+})
+
+/** PR 7 with its claude author attached and at work, and Codex just chosen in the menu. */
+async function switched(before?: (rig: Awaited<ReturnType<typeof prReview>>) => Promise<unknown>) {
+  const main: (Seat & { agent?: string })[] = [{ ...live('t-old', 's-author'), state: 'working' }]
+  const rig = await prReview({ noCheckout: true, live: { main }, review: by('s-author'), launch: () => (main.push({ ...live('t-new'), agent: 'codex' }), { terminalId: 't-new' }) })
+  await before?.(rig)
+  const github = { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }
+  const attach = async (fresh?: { id: string; model?: string }) => (await worker!.request('agent.attach', { github, start: !!fresh, ...(fresh ? { fresh } : {}) })).agent?.terminalId
+  await attach({ id: 'codex' })
+  return { ...rig, main, github, attach, ask: async (more = {}) => (await worker!.request('agent.ask', { github, prompt: 'why?', ...more })).terminalId }
+}
+test('with an agent attached, the one chosen opens new and gets the questions about lines; the old one stays', async () => {
+  const { ask, attach, main, host } = await switched()
+  assert.deepEqual([await attach(), await ask(), main.map((a) => a.terminalId), host.callsOf('agent.resume')], ['t-new', 't-new', ['t-old', 't-new'], []])
+})
+test('the agent chosen gets the question about a finding', async () => {
+  const { ask, file, sent } = await switched()
+  assert.equal(await ask({ review: { tags: await tagsOf(file) }, findingId: 'f1', request: why }), 't-new')
+  // It knows nothing of the talk before: the text names the review's file and the finding.
+  assert.ok(sent[0].text.includes(JSON.stringify(file)) && sent[0].text.includes('"findingId":"f1"'))
+})
+test('the agent chosen gets the decisions, not the review’s author', async () => {
+  const { handOver, sent, file } = await switched()
+  assert.equal((await handOver()).result?.terminalId, 't-new')
+  assert.ok(sent[0].text.includes(file))
+})
+test('the agent chosen is still the review’s in a tab opened again and after the worker started again', async () => {
+  const { attach, host, file } = await switched()
+  await worker!.deactivate()
+  worker = await mountWorker(main, { host })
+  await worker.request('review.bind', { title: 'PR 7', findingIds: ['f1'], id: 'rev-7', tags: await tagsOf(file) })
+  assert.equal(await attach(), 't-new')
+})
+test('an answer the old agent still owes comes in after another one was chosen', async () => {
+  const { file, ask } = await switched(async ({ file }) => {
+    await worker!.request('agent.ask', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, prompt: 'why?', review: { tags: await tagsOf(file) }, findingId: 'f1', request: why, terminalId: 't-old' })
+  })
+  assert.equal(await ask(), 't-new')
+  const r = JSON.parse(await readFile(file, 'utf8'))
+  Object.assign(r.findings[0].explain.requests[0], { answeredAt: '2026-01-01T00:01:00Z' })
+  await writeFile(file, JSON.stringify(r))
+  const tag = (await tagsOf(file))[0]
+  worker!.emit('agent.status.changed', { workspaceId: 'main', paneKey: 'p', terminalId: 't-old', state: 'done', receivedAt: Date.now() })
+  await until(() => worker!.posts.some((p) => p.event === 'review.diskChanged' && (p.payload as { tag: string }).tag === tag), 'the page is told of the answer')
+  assert.equal((await savedQuestion(file)).error, undefined)
+})
+test('once the terminal of the agent chosen is closed, the review’s author gets the questions again', async () => {
+  const { ask, main } = await switched()
+  assert.equal(await ask(), 't-new')
+  main.pop()
+  assert.equal(await ask(), 't-old')
+})
+test('the agent chosen again while it is attached is shown, and no second one opens; another model opens anew', async () => {
+  const { attach, host } = await switched()
+  assert.equal(await attach({ id: 'codex' }), 't-new')
+  assert.deepEqual([host.callsOf('agent.launch').length, host.callsOf('terminal.focus')], [1, [{ terminalId: 't-new' }]])
+  const cli = process.env.ORCA_CLI_COMMAND
+  process.env.ORCA_CLI_COMMAND = '/usr/bin/false'
+  await assert.rejects(attach({ id: 'codex', model: 'gpt-5' }), /launchUnconfirmed/)
+  if (cli === undefined) delete process.env.ORCA_CLI_COMMAND
+  else process.env.ORCA_CLI_COMMAND = cli
+})
+
+test('back to the agent attached before, still open in its terminal: it is attached again, and no new one opens', async () => {
+  const { attach, ask, host, sent } = await switched()
+  assert.deepEqual([await attach({ id: 'claude' }), [...sent], await ask(), host.callsOf('agent.launch').length], ['t-old', [], 't-old', 1])
+  assert.deepEqual([await attach({ id: 'codex' }), await ask(), host.callsOf('agent.launch').length], ['t-new', 't-new', 1])
 })
 
 test('a terminal in which no agent reported for a minute is not waited for', async () => {

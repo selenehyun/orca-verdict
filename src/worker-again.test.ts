@@ -429,3 +429,46 @@ test('the next round names an earlier one whose id an older build wrote', async 
   const { text } = host.callsOf('terminal.sendText')[0] as { text: string }
   assert.ok(text.includes(`and previous "_round" (the earlier round), previousPath "${file}"`), text)
 })
+
+test('the agent chosen for a review without a PR is still its agent in the next round, which is a new file', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const first = await call(root, 'review_create', { id: 'r', title: 'C', repo: { base: 'main', head: 'feature' }, findings: [caps()], createdBy: { agent: 'claude', sessionId: 's-review' } })
+  const p = parseReview(await readFile(first.path, 'utf8'))
+  if (!p.ok) throw new Error(p.errors.join('\n'))
+  await writeFile(first.path, serializeReview(finished(p.review, 's-review')))
+  const seat = (terminalId: string, agent: string, sessionId: string | null) => ({ terminalId, title: agent, agent, state: 'done', stateStartedAt: 1, sessionId })
+  const agents = [seat('t-old', 'claude', 's-review')]
+  const sent: { terminalId: string; text: string }[] = []
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [{ id: 'ws-1', kind: 'worktree', name: 'feature', path: root, branch: 'feature', hostId: 'local' }], truncated: false },
+      'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+      'workspace.open': { opened: true },
+      'editor.open': { opened: true },
+      'statusBar.update': { ok: true },
+      'agents.list': () => ({ agents }),
+      'agent.launch': () => (agents.push(seat('t-new', 'codex', null)), { terminalId: 't-new' }),
+      'terminal.sendText': (p: { terminalId: string; text: string }) => (sent.push(p), { accepted: true })
+    }
+  })
+  worker = await mountWorker(main, { host })
+  const panel = { panel: 'review-tour' }
+  const tab = { title: 'C', findingIds: ['caps'], id: 'r', tags: await tagsOf(first.path) }
+  await worker.request('review.bind', tab, panel)
+  await worker.request('agent.attach', { start: true, fresh: { id: 'codex' } }, panel)
+  await worker.request('review.again', tab, panel)
+  await until(() => sent.length > 0, 'the next round is asked for')
+  // The agent writes it. Codex's reviews name no session.
+  const id = /id "([^"]+)" and previous/.exec(sent[0]!.text)![1]!
+  const next = await call(root, 'review_create', { id, previous: 'r', title: 'C2', repo: { base: 'main', head: 'feature' }, findings: [caps({ id: 'more', line: 4, quote: 'four' })] })
+  await worker.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-new', state: 'done', receivedAt: Date.now() })
+  await until(() => host.callsOf('editor.open').length > 0, 'the next round opens', 5_000)
+  // Its tab, in a worker started anew: the kit has one tab for each worker.
+  await worker.deactivate()
+  worker = await mountWorker(main, { host })
+  await worker.request('review.bind', { title: 'C2', findingIds: ['more'], id, tags: await tagsOf(next.path) }, panel)
+  assert.equal(((await worker.request('agent.attach', { start: false }, panel)) as { agent?: { terminalId: string } }).agent?.terminalId, 't-new')
+  await worker.request('agent.ask', { prompt: 'why?' }, panel)
+  assert.deepEqual(sent.map((x) => x.terminalId), ['t-new', 't-new'])
+})

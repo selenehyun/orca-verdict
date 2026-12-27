@@ -412,6 +412,32 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-label span { display: block; padding: 0 4px; font: var(--chip-font)/17px var(--orca-font-sans); overflow: hidden; text-overflow: ellipsis; background: color-mix(in srgb, var(--orca-foreground) 5%, var(--orca-background)); }
 .moved-label:hover { color: var(--orca-foreground); text-decoration: underline; }
 .moved-label:focus-visible { outline-offset: -2px; }
+.host .monaco-editor .form-text { color: transparent !important; }
+/* As a line that is new, or gone, from end to end: the line's colour with the text's over it. */
+.host .monaco-editor .form-line-old { --was: var(--vscode-diffEditor-removedLineBackground); --is: var(--was); --was-text: var(--vscode-diffEditor-removedTextBackground); --is-text: var(--was-text); }
+.host .monaco-editor .form-line-new { --was: var(--is); --is: var(--vscode-diffEditor-insertedLineBackground); --was-text: var(--is-text); --is-text: var(--vscode-diffEditor-insertedTextBackground); }
+.host .monaco-editor .form-line-both { --was: var(--vscode-diffEditor-removedLineBackground); --is: var(--vscode-diffEditor-insertedLineBackground); --was-text: var(--vscode-diffEditor-removedTextBackground); --is-text: var(--vscode-diffEditor-insertedTextBackground); }
+.host .monaco-editor :is(.form-line-old, .form-line-new, .form-line-both) { background: linear-gradient(90deg, var(--was-text), var(--is-text) 45%), linear-gradient(90deg, var(--was), var(--is) 45%); }
+.host .monaco-editor .form-edge-both { background: linear-gradient(var(--del) 50%, var(--add) 50%) left / 2px 100% no-repeat; }
+.host .monaco-editor .form-edge-old { background: linear-gradient(var(--del), var(--del)) left / 2px 100% no-repeat; }
+.host .monaco-editor .form-edge-new { background: linear-gradient(var(--add), var(--add)) left / 2px 100% no-repeat; }
+.host .monaco-editor .form-sign::before { content: '±'; font-size: 10px; opacity: .7; }
+.host .monaco-editor .line-numbers:is(.form-nos, .form-nos-long) { display: flex; justify-content: flex-end; white-space: nowrap; font-size: .85em; } /* style-ok: fits the numbers, whose size is the editor's */
+.host .monaco-editor .line-numbers.form-nos-long { font-size: .77em; letter-spacing: -.05em; } /* style-ok: fits the numbers, whose size is the editor's */
+.form-row { display: flex; align-items: center; gap: 6px; max-width: var(--form-room); height: 24px; margin-top: calc((var(--row) - 24px) / 2); padding: 0 4px 0 0; border: 0; background: none; color: var(--orca-foreground); font: var(--chip-font)/17px var(--orca-font-sans); white-space: nowrap; cursor: pointer; }
+.form-row :is(b, svg) { flex: none; }
+.form-row > :is(b, svg):first-child { margin-left: 3px; }
+.form-row .plus + .form-why { margin-left: 4px; }
+.form-row b { font: 12px var(--code-font); }
+.form-row .minus { color: color-mix(in srgb, var(--del) 72%, var(--orca-foreground)); }
+.form-row .plus { color: color-mix(in srgb, var(--add) 80%, var(--orca-foreground)); }
+/* Too long for the screen, the code gives way first, down to its start; then the reason. */
+.form-code { display: contents; }
+.form-row code { flex: 0 1000 auto; min-width: min(var(--least), var(--form-room) * .45); overflow: hidden; text-overflow: ellipsis; white-space: pre; tab-size: 4; margin-right: 6px; color: inherit; font: var(--form-font); line-height: var(--row); }
+.form-row code.more::after { content: ' …'; }
+.form-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.form-row:hover .form-why { text-decoration: underline; }
+.form-row:focus-visible { outline-offset: -2px; }
 /* A press meets the button: Monaco fails on an icon as its target. */
 .moved-label svg { display: none; pointer-events: none; }
 .moved-tight .moved-label { padding: 0; }
@@ -824,6 +850,31 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .keys-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 24px; border-top: 1px solid var(--line); }
 .keys-foot .gh-hint { flex: 1 1 200px; }
 @media (max-width: 520px) { .keys-head, .keys-list, .keys-foot { padding-inline: 16px; } }
+/* The cursor's settings window (editor/cursor-settings.tsx): the list, and the picture of one of them. */
+.keys-win:has(.cur-set) { width: min(760px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - 32px); }
+.cur-set { flex-shrink: 1; display: grid; grid-template: minmax(0, 1fr) / 318px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
+.cur-list { overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; border-right: 1px solid var(--line); }
+.cur-list h3 { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); }
+.cur-list .gh-hint { margin: 8px 8px 0; }
+.cur-list .bad { color: var(--tone-caution); }
+.cur-list .ac-row { min-height: 38px; }
+.cur-list .ac-row:is(:hover, [data-shown]) { background: var(--ctl-hover); }
+.cur-list .ac-row[data-shown] { box-shadow: inset 2px 0 rgb(var(--agent-line)); }
+.cur-list .gh-badge { margin-left: 0; white-space: nowrap; }
+.cur-show { overflow: auto; padding: 16px; }
+.cur-stage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--orca-background); color: var(--orca-foreground); }
+.cur-about { display: grid; margin-top: 12px; }
+.cur-about > div { grid-area: 1 / 1; }
+.cur-about > [hidden] { display: block; visibility: hidden; }
+.cur-about b { font-size: 13px; }
+.cur-about p { margin: 4px 0 0; color: var(--orca-muted-foreground); }
+.cur-set:lang(ko) { word-break: keep-all; }
+@media (max-width: 680px) {
+  .cur-set { grid-template: auto minmax(120px, 1fr) / minmax(0, 1fr); overflow: auto; }
+  .cur-show { order: -1; padding-bottom: 8px; }
+  .cur-stage { max-height: 34dvh; }
+  .cur-list { border-right: 0; border-top: 1px solid var(--line); }
+}
 .gh-merge p { margin: 0; overflow-wrap: anywhere; } #gh-merge-facts { display: flex; flex-direction: column; gap: 8px; }
 .gh-merge-warn { font-size: 12px; color: var(--orca-foreground); }
 .gh-merge-warn::before { content: '⚠ '; content: '⚠ ' / ''; }
@@ -964,7 +1015,8 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
   .host .monaco-diff-editor.side-by-side .editor.modified { border-left: 1px solid; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
-  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .host [class*='form-edge'], .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+  .host .form-row code span { color: inherit; }
 }
 `
 

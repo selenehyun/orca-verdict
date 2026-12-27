@@ -1,3 +1,4 @@
+import { AI, scene as cursorOff, turnedOff } from './cursor-off-scene.mjs'
 import { answer, hostAnswer, REFUSAL_PREFIX, refusedAnswers, requestBody } from './wire.mjs'
 import { PR_FORM_EXT, REVIEW_EXT } from '../../src/build.mjs'
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
@@ -546,6 +547,10 @@ if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDoc
     { path: 'src/new.ts', hunks: [{ header: '@@ -3,1 +3,2 @@', lines: [{ type: 'del', oldNo: 3, text: 'const old = 1' }, { type: 'add', newNo: 3, text: 'const next = 1' }, { type: 'add', newNo: 4, text: 'const more = 2' }] }] },
     { path: 'src/long.ts', hunks: [{ header: '@@ -1,900 +1,900 @@', lines: [] }] }] }) }) })
 } })` })
+if (process.argv[5] === 'formatting') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []; Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
+  Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
+  handlers['forms.prove'] = (input) => new Promise((done) => __asked.push({ input, done }))
+} })` })
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
 // A review of 300 files, 25 of them open with a finding, the first one far down. The page's clock goes on by its frames and by each time the
 // diff is asked for its width, as each can lay out every file. One read takes longer than an opening settles, as on a slow computer.
@@ -577,6 +582,7 @@ if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnN
     orca = v
   } })
   window.Worker = class extends Worker { constructor(url, o) { super(url, o); window.__asked.push('diff worker') } }` })
+if (process.argv[5] === 'cursor-off' && process.argv[6] === 'drag') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: turnedOff(AI) })
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
 if (process.argv[5] === 'parts') {
   await (await import('./parts-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, theme: process.env.THEME ?? 'dark', only: process.argv[6] })
@@ -599,6 +605,10 @@ if (process.argv[5] === 'start-together') {
   assert.equal(await ev("document.documentElement.style.getPropertyValue('--code-size')"), '16px', 'a zoom during the start is kept')
   console.log('PASS start-together')
   ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'cursor-off') {
+  await cursorOff({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT, only: process.argv[6] })
+  process.exit(0)
 }
 // PERSIST=1 node real.mjs off sample unified|split large-open: a large review opens at its first finding too, and the split view follows the width.
 if (process.argv[5] === 'large-open') {
@@ -644,6 +654,9 @@ if (process.argv[5] === 'large-open') {
 }
 if (process.argv[5] === 'moved') {
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+}
+if (process.argv[5] === 'formatting') {
+  await (await import('./formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
 if (process.argv[6] === 'screens') {
   await (await import('./screens-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
@@ -2794,7 +2807,7 @@ if (process.argv[5] === 'agent-choice') {
       }
       v['agent.models'] = ({ agent }) => hold('models', agent)
       // As the worker: it opens what came with the press, else what is saved by the time it opens.
-      window.__opens = () => { const { input, ok } = window.__held.start.shift(); ok({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: (input ?? chosen()).id, state: 'working' }, launched: true }) }
+      window.__opens = () => { const { input, ok } = window.__held.start.shift(); ok({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: input?.id ?? JSON.parse(sessionStorage.getItem('came') ?? '{}').agent?.agent ?? chosen().id, state: 'working' }, launched: true }) }
       v['agent.attach'] = async ({ start, join, fresh }) => start ? hold(join ? 'join' : 'start', fresh) : window.__slow ? hold('look', {})
         : { workspace: { id: 'ws1', name: 'sample' }, next: null, ...JSON.parse(sessionStorage.getItem('came') ?? '{}') }
     } })
@@ -2888,6 +2901,16 @@ if (process.argv[5] === 'agent-choice') {
   assert.deepEqual([await chip(), await beside()], [['Codex 여는 중…', true], ''])
   await answer('start', REASON, true)
   await failed()
+  // Not chosen here, with a closed session of Claude: a review without a PR resumes none, so the wait names the chosen one as the button does.
+  await ev(`sessionStorage.setItem('came', '{"next":"claude"}')`)
+  await reload()
+  assert.deepEqual([await chip(), await beside()], [['Codex 열기', false], ''])
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual([await chip(), await held('start')], [['Codex 여는 중…', true], [null]])
+  await ev("sessionStorage.removeItem('came')")
+  await answer('start', REASON, true)
+  await failed()
 
   // With the keys: a list that lands while Space is down does not take the press, and Enter opens too.
   for (const [name, text, code] of [['Space', ' ', 32], ['Enter', '\r', 13]]) {
@@ -2934,14 +2957,55 @@ if (process.argv[5] === 'agent-choice') {
   await wait("!document.querySelector('[data-anchor=\"header.agent\"]').disabled")
   assert.deepEqual(await chip(), ['Codex · 작업 중', false])
 
-  // With an agent attached a press only saves, and says so there.
+  // With an agent attached, the one chosen opens new. It fails: the attached one is back at the button, with why, and a press goes to it.
   await ev(`sessionStorage.setItem('came', '{"agent":{"terminalId":"t1","agent":"codex","state":"working"}}')`)
+  await open()
+  await press('[data-pick="agent:grok"]')
+  await press('[data-pick="default:grok"]')
+  await wait('window.__held.save?.length === 1')
+  assert.deepEqual([await chip(), await beside()], [['Grok 여는 중…', true], ''])
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual(await held('start'), [{ id: 'grok' }])
+  await answer('start', REASON, true)
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
+  assert.equal(await beside(), `Grok을(를) 열지 못했어요: ${REASON}`)
+  await sleep(100)
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual(await held('start'), [null])
+  await ev('window.__opens()')
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
+  // Chosen again, it is found by the worker.
   await codexRows()
   await press(ROW)
   await wait('window.__held.save?.length === 1')
-  assert.deepEqual([await chip(), await beside(), await held('start')], [['Codex · 작업 중', false], 'Codex · 다음 새 에이전트에 적용돼요.', []])
   await answer('save', null)
-  await wait("!document.querySelector('.agent-picker-error')")
+  await wait('window.__held.start?.length === 1')
+  await ev('window.__opens()')
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
+  // The page gives up waiting while the worker still opens the chosen one: the attached one stays at the button, with why.
+  await open()
+  await press('[data-pick="agent:grok"]')
+  await press('[data-pick="default:grok"]')
+  await wait('window.__held.save?.length === 1')
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  await ev('window.__slow = true')
+  await answer('start', REASON, true)
+  await wait('window.__held.look?.length === 1')
+  await answer('look', { workspace: { id: 'ws1', name: 'sample' }, opening: 'grok' })
+  await sleep(100)
+  assert.deepEqual([await chip(), await beside()], [['Codex · 작업 중', false], `Grok을(를) 열지 못했어요: ${REASON}`])
+  await ev('window.__slow = false')
+  // Back to Codex for what follows.
+  await codexRows()
+  await press(ROW)
+  await wait('window.__held.save?.length === 1')
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  await ev('window.__opens()')
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
 
   // A question finds nobody in its terminal, and the look for another agent ends after the button failed: the reason stays.
   await ev(`window.__slow = true; window.__handlers['agent.ask'] = async () => { throw new Error('\\u2063i18n:agent.questionNoSession') }; document.activeElement.blur()`)
@@ -2968,7 +3032,7 @@ if (process.argv[5] === 'agent-choice') {
   await ev('window.__opens()')
   await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
 
-  // It was closed meanwhile: the press opens. A model has its level from last time beside its name, and opens with it.
+  // A model has its level from last time beside its name, and opens with it.
   await ev("sessionStorage.removeItem('came')")
   await codexRows()
   for (const agent of await held('models')) await answer('models', models(agent))
@@ -3010,6 +3074,18 @@ if (process.argv[5] === 'agent-choice') {
   await wait('window.__held.save?.length === 1')
   await answer('save', 'The setting could not be written', true)
   await wait("document.querySelector('.agent-picker-error')?.textContent === 'Codex: The setting could not be written'")
+  // With an agent attached the slider changes nothing for it, and says so.
+  const NEXT_ONE = "document.querySelector('.agent-picker:popover-open .agent-picker-content').innerText.includes('다음 새 에이전트에 적용돼요.')"
+  assert.equal(await ev(NEXT_ONE), false, 'no agent is attached')
+  await key('keyDown', 'Escape', undefined, 27)
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  await ev('window.__opens()')
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
+  await press('.agent-picker-toggle')
+  await wait("!!document.querySelector('.agent-picker:popover-open [data-pick=effort]')")
+  assert.equal(await ev(NEXT_ONE), true, 'said at the slider')
+  await key('keyDown', 'Escape', undefined, 27)
   // The chosen model lost its level: it opens as its row says.
   await reload()
   await open()
@@ -14190,12 +14266,19 @@ if (process.argv[5] === 'gh') {
       await until("!!document.querySelector('.gh-thread') && !!document.querySelector('.agent-chip')")
       await agents()
       await choose('claude')
-      await until("document.querySelector('.agent-chip').textContent.includes('Claude')")
+      // The header's button resumes that session too: it names its agent, and so does the wait.
+      await until(`document.querySelector('.agent-chip').innerText.trim() === '${why === 'closed' ? 'Codex' : 'Claude'} 열기'`)
       await select()
       await key('?', 'Slash', 8)
       await until("document.activeElement.matches('.gh-compose textarea')")
       await is('.gh-compose .gh-th-head', want, `${why}: the session a question resumes, not the chosen agent`)
       await shot(`ask-mark-lines-${why}-${state}`)
+      if (why !== 'closed') continue
+      await ev("window.__handlers['agent.attach'] = ({ start }) => start ? new Promise((_, no) => { window.__notResumed = () => no(new Error('no')) }) : new Promise(() => {}); document.querySelector('.agent-chip').click()")
+      await until("document.querySelector('.agent-chip').innerText.trim() === 'Codex 여는 중…'")
+      await ev('window.__notResumed()')
+      await until("document.querySelector('.agent-chip').innerText.trim() !== 'Codex 여는 중…'")
+      assert.equal(await ev("document.querySelector('.agent-chip').innerText.trim()"), 'Codex 열기', 'a press tries the same again')
     }
     // While the lookup on open waits, the header's button is off. A question goes out all the same and names its session:
     // the button is on again, and the lookup's late answer does not take that session's place.
@@ -17872,12 +17955,12 @@ if (process.argv[5] === 'view-settings') {
   await type('ArrowRight', 'ArrowRight', 39)
   assert.equal(await chosen('변경 내용'), '분할', 'an arrow moves the choice')
   const stops = []
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     stops.push(await ev(`(() => { const e = document.activeElement.closest('[role="radiogroup"]') ?? document.activeElement; return e.getAttribute('aria-keyshortcuts') ?? e.className })()`))
     assert.ok(await ev(`document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle === 'solid'`), `the focus shows on stop ${i}`)
     await type('Tab', 'Tab', 9)
   }
-  assert.deepEqual(stops, ['S', 'F', 'M', 'L', 'ac-levels', 'ac-swatches'], 'Tab goes through the menu, one stop for each group')
+  assert.deepEqual(stops, ['S', 'F', 'segmented', 'M', 'L', 'ac-levels', 'ac-row', 'ac-swatches'], 'Tab goes through the menu, one stop for each group')
   assert.equal(await ev(`document.activeElement.getAttribute('aria-keyshortcuts')`), 'H')
   await press('header.top h1')
   assert.ok(!(await isOpen()) && (await onGear()), 'a press outside closes it and the focus goes back to the gear')
@@ -18180,7 +18263,7 @@ if (process.argv[5] === 'popup') {
         const { left, right } = menu.getBoundingClientRect()
         return { labels, edges, swatchRows, inFrame: left >= 0 && right <= innerWidth }
       })()`)
-      check(layout.labels.length === 11 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
+      check(layout.labels.length === 13 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
       check(new Set(layout.edges).size === 1 && layout.inFrame, `cursor descriptions share a left edge inside the frame: ${layout.edges}`)
       check(layout.swatchRows === 1, 'cursor colour swatches stay on one row')
       if (process.argv[6] === 'cursor-menu') {

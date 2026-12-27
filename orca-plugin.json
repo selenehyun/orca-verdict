@@ -107,6 +107,48 @@
         "enumLabels": ["Off", "Minimal", "Normal", "Detailed"]
       },
       {
+        "key": "cursorDrag",
+        "title": "Agent cursor: explain a selection",
+        "description": "Drag over code and an explanation opens beside it. Off: the comment and ask buttons still show. Uses AI.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "cursorNames",
+        "title": "Agent cursor: usages and definition of a name",
+        "description": "Double-click a name to mark where it is used; with 'explain a selection' off, it also points to the definition. Click a changed value to see it before and after.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "cursorAnswers",
+        "title": "Agent cursor: show answers as they come",
+        "description": "Waits at the line you asked about and opens an answer that comes off screen. Off: the answer stays unread in its card.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "cursorEvidence",
+        "title": "Agent cursor: lines a finding is about",
+        "description": "Marks a finding's lines and leads to them when they are off screen.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "cursorSummary",
+        "title": "Agent cursor: one-line summary of a change",
+        "description": "Says in one line what a change does while you look at it. Uses AI.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "cursorNext",
+        "title": "Agent cursor: where to look next",
+        "description": "Suggests where to start and where to go after a decision. Uses AI.",
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "changedBehavior",
         "title": "Changed behavior",
         "description": "AI reads the pull request diff and points out up to three easy-to-miss behavior changes. It can miss important changes and some sentences may not be useful. Each pull request uses your own Claude login and tokens. On by default; turn it off here to stop it.",

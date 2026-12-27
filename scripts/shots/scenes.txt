@@ -80,6 +80,10 @@
 28 node scripts/shots/real.mjs off sample unified answer-place
 28 THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off sample unified answer-place
 7 node scripts/shots/real.mjs off sample split answer-place far
+16 node scripts/shots/real.mjs normal sample unified cursor-off drag
+10 node scripts/shots/real.mjs normal sample unified cursor-off answers
+12 node scripts/shots/real.mjs normal sample unified cursor-off window
+12 THEME=light LOC=en node scripts/shots/real.mjs normal sample unified cursor-off window
 12 node scripts/shots/real.mjs off sample unified self-review-github
 6 node scripts/shots/real.mjs off sample unified walk-question-local
 8 node scripts/shots/real.mjs off sample unified agent-picker
@@ -375,6 +379,13 @@
 5 LOC=en THEME=dark node scripts/shots/real.mjs off moved unified moved
 5 LOC=en THEME=light node scripts/shots/real.mjs off moved split moved
 5 LOC=en THEME=light W=320 node scripts/shots/real.mjs off moved unified moved
+8 LOC=en THEME=dark node scripts/shots/real.mjs off formatting unified formatting
+8 LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting
+8 LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting
+8 LOC=en LOOK=code THEME=light node scripts/shots/real.mjs off formatting unified formatting
+8 LOC=en LOOK=code THEME=dark node scripts/shots/real.mjs off formatting split formatting
+8 LOC=en LOOK=code THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting
+8 LOC=en THEME=dark node scripts/shots/real.mjs active formatting unified formatting
 14 PERSIST=1 GH=remote LOCAL=screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh screens
 14 PERSIST=1 GH=remote LOCAL=screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh screens
 14 PERSIST=1 GH=remote LOCAL=make-screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh make-screens

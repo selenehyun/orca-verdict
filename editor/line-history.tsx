@@ -9,6 +9,7 @@ import { selectionHead } from '../src/cursor/interact'
 import type { HistoryAnswer, HistoryRow } from '../src/protocol'
 import { h, newId, showInZone } from './diff'
 import { HunksDiff } from './finding-card'
+import { shownFile } from './forms'
 import { announce, fullTime } from './github'
 import { render, review, shows } from './main'
 import { onFrame, whole, why } from './pending'
@@ -271,8 +272,8 @@ export function historyZone(file: ReviewFile): { afterLine: number; oldLine?: nu
   const o = placed()
   if (o?.path !== file.path) return []
   const { side, line } = o.anchor
-  const afterLine = anchorLine(file, side, line)
-  const oldLine = oldAnchor(file, side, line)
+  const afterLine = anchorLine(shownFile(file), side, line)
+  const oldLine = oldAnchor(shownFile(file), side, line)
   return afterLine ? [{ afterLine, ...(oldLine ? { oldLine } : {}), own: true, node: <Own key={HISTORY} el={o.el} /> }] : []
 }
 /** An element put in another place loses its scroll: gives it back once it is laid out. */

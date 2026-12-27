@@ -565,6 +565,7 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-menu [hidden], .ac-menu[hidden] { display: none; }
 .ac-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; box-sizing: border-box; width: 100%; min-height: 32px; padding: 4px 8px; border-radius: 6px; text-align: left; }
 .ac-row > span { flex: 1 1 auto; min-width: 0; }
+.ac-row > .segmented { margin-left: auto; }
 .ac-row span kbd { margin-left: 6px; }
 .ac-row small { display: block; }
 button.ac-row { flex-wrap: nowrap; }

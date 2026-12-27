@@ -3,6 +3,7 @@
 // the comment composer, and the Viewed checkbox. State is this editor
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
+import { shownFile } from './forms'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
@@ -1758,7 +1759,27 @@ export function tickCommentTimes() {
     if (el.textContent !== text) el.textContent = text
   }
 }
-export const placementOf = (x: GhThread): Placement => placeThread(r()?.files ?? [], x, headMatches())
+export function placementOf(x: GhThread): Placement {
+  const at = placeThread(r()?.files ?? [], x, headMatches())
+  const file = at.kind === 'line' ? r()!.files.find((f) => f.path === x.path)! : undefined
+  const shown = file && shownFile(file)
+  if (!shown || shown === file) return at
+  // The editor's lines; in a row that opens with this draw it has none yet.
+  const there = placeThread([shown], x, true)
+  return there.kind === 'line' ? there : at
+}
+/** The lines of a file that a thread, a question or the box being written is about: they never fold (forms.tsx). */
+export function pinnedLines(path: string): { side: 'old' | 'new'; from: number; to: number }[] {
+  const of = (side: LineAnchor['side'], line: number, startSide: LineAnchor['side'], start: number) => {
+    const at = (x: LineAnchor['side']) => (x === 'LEFT' ? 'old' as const : 'new' as const)
+    return startSide === side ? [{ side: at(side), from: Math.min(start, line), to: Math.max(start, line) }] : [{ side: at(side), from: line, to: line }, { side: at(startSide), from: start, to: start }]
+  }
+  const anchors = [...cards().filter((x) => x.path === path).map((x) => x.anchor), desk.composer?.path === path ? desk.composer.anchor : undefined]
+  return [
+    ...(active() ? threads : []).filter((x) => x.path === path && x.line !== null && x.diffSide).flatMap((x) => of(x.diffSide!, x.line!, x.startDiffSide ?? x.diffSide!, x.startLine ?? x.line!)),
+    ...anchors.flatMap((a) => (a ? of(a.side, a.line, a.startSide ?? a.side, a.startLine ?? a.line) : []))
+  ]
+}
 const lineLabel = (x: GhThread) => {
   const line = x.line ?? x.originalLine
   const start = x.startLine ?? x.originalStartLine
@@ -2033,10 +2054,10 @@ export function writtenOn(x: GhThread, whole: boolean) {
  *  hovering a card never re-renders. */
 const markClass = (id: string) => `ghr-${id.replace(/[^\w-]/g, '_')}`
 function marks(file: ReviewFile): { cls: string; original: number[]; modified: number[] }[] {
-  const out = active() ? threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(file, x) })) : []
+  const out = active() ? threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(shownFile(file), x) })) : []
   // The box's own lines stay marked (strong) while it is open.
   const a = desk.composer?.path === file.path ? desk.composer.anchor : undefined
-  if (a) out.push({ cls: 'ghr-composer', ...threadLines(file, { line: a.line, diffSide: a.side, startLine: a.startLine ?? null, startDiffSide: a.startSide ?? null } as GhThread) })
+  if (a) out.push({ cls: 'ghr-composer', ...threadLines(shownFile(file), { line: a.line, diffSide: a.side, startLine: a.startLine ?? null, startDiffSide: a.startSide ?? null } as GhThread) })
   return out
 }
 let hovered: string | undefined
@@ -2257,8 +2278,8 @@ function findingComment(f: Finding): (() => void) | undefined {
 function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; node: ReactElement }[] {
   const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; node: ReactElement }[] = []
   const place = (a: LineAnchor, node: ReactElement) => {
-    const at = anchorLine(file, a.side, a.line)
-    const oldLine = oldAnchor(file, a.side, a.line)
+    const at = anchorLine(shownFile(file), a.side, a.line)
+    const oldLine = oldAnchor(shownFile(file), a.side, a.line)
     if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, node })
   }
   // A card without lines sits under the file's header (looseAsks).
@@ -3186,7 +3207,7 @@ function saveChoice(choice: AgentChoice) {
   pickerLoading = false
   picker = { ...picker, choice, ...(choice.model ? { efforts: { ...picker?.efforts, [`${choice.id}/${choice.model}`]: choice.effort ?? '' } } : {}) }
   unsaved = choice
-  choiceFailure = ''
+  choiceFailure = choiceNote = ''
   session = { ...session, error: undefined }
   const saved = (savingChoice ?? Promise.resolve()).catch(() => {}).then(() => tab('agent.picker', { ...where, choice }, LONG))
   savingChoice = saved
@@ -3200,9 +3221,9 @@ function saveChoice(choice: AgentChoice) {
   })
   paintPicker()
 }
-/** A press on an agent or a model in the menu. This alone decides that it opens the agent too: not beside one that is attached or on its way. */
+/** A press on an agent or a model in the menu. This alone decides that it opens the agent too: not while one is on its way. */
 function pressed(choice: AgentChoice) {
-  const next = !!session.agent || pending.busy(openKey())
+  const next = pending.busy(openKey())
   saveChoice(choice)
   if (!r()) return // get started: its own button starts the review
   fresh = !next
@@ -3211,14 +3232,6 @@ function pressed(choice: AgentChoice) {
   clearTimeout(choiceNoteTimer)
   choiceNoteTimer = window.setTimeout(() => { choiceNote = ''; host.render() }, 4000)
   host.render()
-  // The attached one may be closed by now: then this one opens.
-  const of = openKey()
-  if (session.agent) void lookSession(false).then(() => {
-    if (of !== openKey() || session.agent || (session.error && !session.failed) || pending.busy(of)) return
-    choiceNote = ''
-    fresh = true
-    void openSession()
-  })
 }
 
 /** Why no agent was opened or can be: cut beside the button, whole in the menu. */
@@ -3226,6 +3239,7 @@ function agentProblem() {
   const { id } = shownChoice()
   if (choiceFailure) return choiceFailure
   if (session.error && (session.failed || choiceError(session.error))) return textOf(session.error)
+  if (session.agent || resumes()) return '' // the button goes to that one
   return id && picker?.agents && !picker.agents.some((a) => a.id === id) ? t('agent.choiceUnavailable', { agent: displayAgent(id) }) : ''
 }
 
@@ -3363,7 +3377,7 @@ function pickAgent(button: HTMLButtonElement) {
     const problem = agentProblem()
     content.replaceChildren(
       ...(problem ? [h('p', { id: 'agent-problem' }, problem)] : []),
-      ...(session.agent ? [h('p', {}, t('agent.choiceNext'))] : []),
+      ...(pending.busy(openKey()) || (footer && (session.agent || resumes())) ? [h('p', {}, t('agent.choiceNext'))] : []),
       h('div', { class: 'agent-picker-grid' }, rail, menu),
       ...footer ? [footer] : []
     )
@@ -3423,12 +3437,17 @@ onFrame('handoff.done', ({ error, of }) => {
     host.render()
   }
 })
+/** The closed session's agent that a press on the button resumes: only a PR's review has one, and not once another was chosen. */
+const resumes = () => (!fresh && r()?.github && session.next) || ''
 const openKey = () => `agent.open ${r() ? prOf(r()!) : ''}`
 const pending = pendingActions(() => host.render())
 /** 에이전트 열기 (the chip, the skills popover): agent.launch can take seconds, so the chip shows it at once and one press launches one. */
 function openSession(/** One the worker says is on its way: its agent. */ join?: string) {
-  if (!pending.busy(openKey())) openingAgent = join ?? ((!fresh && session.next) || shownChoice().id)
-  return pending.run(openKey(), () => lookSession(true, join !== undefined)).then(() => undefined)
+  if (!pending.busy(openKey())) openingAgent = join ?? ((!fresh && session.agent?.agent) || resumes() || shownChoice().id)
+  // The attached one makes room for the one just chosen, and is back if that does not open.
+  const was = fresh && session.agent && !pending.busy(openKey()) ? session : undefined
+  if (was) session = { workspace: was.workspace }
+  return pending.run(openKey(), () => lookSession(true, join !== undefined, was)).then(() => undefined)
 }
 let openingAgent = ''
 /** Why it did not open, the agent's name first: it stays readable where the rest is cut. */
@@ -3437,7 +3456,7 @@ const notOpened = (agent: string, error: string) => choiceError(error) || !agent
 let fresh = false
 /** Raised by each lookup, and once an agent was opened or got a question: the answer of a lookup from before that is old. */
 let looks = 0
-async function lookSession(start: boolean, join = false) {
+async function lookSession(start: boolean, join = false, was?: typeof session) {
   const look = start ? 0 : ++looks
   const old = () => !start && look !== looks
   const of = r() && prOf(r()!)
@@ -3450,18 +3469,25 @@ async function lookSession(start: boolean, join = false) {
     if (!here()) return
     if (start) looks++, fresh = false
     if (out.opening !== undefined && !old()) void openSession(out.opening)
-    if (out.failed && !old()) fresh = !!out.failed.fresh // the button tries the same again
-    if (!old()) session = { workspace: out.workspace, next: out.next, ...(out.agent ? { agent: out.agent } : out.failed ? { error: notOpened(out.failed.agent, out.failed.error), failed: true } : {}) }
+    if (out.failed && !old()) fresh = !!out.failed.fresh && !out.agent // the button tries the same again
+    if (!old()) session = { workspace: out.workspace, next: out.next, ...(out.agent ? { agent: out.agent } : {}), ...(out.failed ? { error: notOpened(out.failed.agent, out.failed.error), failed: true } : {}) }
   } catch (e) {
     if (!here()) {
       if (start) throw e // kept for when that review is back
       return
     }
-    if (!old()) session = start ? { error: notOpened(openingAgent, why(e)), failed: true } : { error: why(e) }
+    if (!old()) session = start ? { next: session.next, ...was, error: notOpened(openingAgent, why(e)), failed: true } : { error: why(e) }
     if (start) {
       looks++
-      // Shown here: the worker need not tell the next page. It says too whether the start this page waited for was a choice.
-      void tab('agent.attach', { ...sessionWhere(), start: false }).then(({ failed }) => { if (failed && here() && session.failed) fresh = !!failed.fresh }, () => {})
+      if (was) fresh = false // the button is the attached one's again
+      // Shown here: the worker need not tell the next page. It says too who is attached still, and whether the start this page waited for was a choice.
+      void tab('agent.attach', { ...sessionWhere(), start: false }).then(({ failed, agent, workspace, next, opening }) => {
+        // Still on its way there: what this page shows stays, and a press waits for that one.
+        if (!here() || !session.failed || pending.busy(openKey()) || opening !== undefined) return
+        if (failed) fresh = !!failed.fresh && !agent
+        session = { ...session, workspace, next, agent }
+        host.render()
+      }, () => {})
       host.flash(textOf(session.error!))
       host.sessionLooked?.(start)
       host.render()
@@ -3553,7 +3579,7 @@ function sessionChip() {
   }
   showAskers()
   const a = session.agent
-  const choice = shownChoice()
+  const choice: AgentChoice = resumes() ? { id: resumes() } : shownChoice()
   const name = displayAgent(choice.id)
   const model = modelRows.get(modelKey(choice.id))?.find((m) => m.id === choice.model)
   const effort = model?.efforts.find((e) => e.value === choice.effort)?.label ?? choice.effort

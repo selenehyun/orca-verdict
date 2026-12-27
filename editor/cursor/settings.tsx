@@ -8,21 +8,23 @@ import { type Level, levelLabel, LEVELS } from '../../src/cursor/screen'
 import { type Action, ACTIONS, ariaKey, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
 import { appear } from '../appear'
 import { h } from '../diff'
-import { type CursorHost, MARKS } from './index'
+import { type CursorHost, FORMS, MARKS } from './index'
 
 type Settings = {
-  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'toggleFocus' | 'setMarks' | 'openKeys'>
+  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'toggleFocus' | 'setForms' | 'setMarks' | 'openKeys'>
   level(): Level
   setLevel(next: Level): void
   color(): CursorColor
   setColor(next: CursorColor): void
   /** Starts the guide again. */
   guide(): void
+  /** Opens the window with a switch for each thing the cursor does. */
+  details(): void
   /** Why the cursor has only its rules; nothing while its agent runs. */
   off(): string | undefined
 }
 
-export function viewSettings({ host, level, setLevel, color, setColor, guide, off }: Settings) {
+export function viewSettings({ host, level, setLevel, color, setColor, guide, details, off }: Settings) {
   let shown = false
   let levelsShown = false
   const el = h('span', { class: 'ac-ctl' })
@@ -54,7 +56,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, of
   }, true)
 
   const Kbd = ({ a }: { a: Action }) => keyOf(a) && <kbd aria-hidden="true">{keyOf(a)}</kbd>
-  const Row = ({ label, a, children }: { label: string; a?: Action; children: ReactNode }) => <div className="ac-row"><span>{label}{a && <Kbd a={a} />}</span>{children}</div>
+  const Row = ({ label, a, help, children }: { label: string; a?: Action; help?: string; children: ReactNode }) => <div className="ac-row"><span>{label}{a && <Kbd a={a} />}{help && <small>{help}</small>}</span>{children}</div>
   function Controls() {
     const why = off()
     const { focus } = host.view()
@@ -73,6 +75,9 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, of
           <button type="button" className="ac-row" role="switch" aria-label={t('focus.label')} aria-describedby="ac-focus-help" aria-keyshortcuts={ariaKey('focusView')} aria-checked={focus} onClick={() => host.toggleFocus()}>
             <span>{t('focus.label')}<Kbd a="focusView" /><small id="ac-focus-help">{t('focus.title')}</small></span><i />
           </button>
+          <Row label={t('forms.label')} help={t('forms.help')}>
+            <Radios className="segmented" label={t('forms.label')} title={t('forms.help')} values={FORMS} chosen={() => host.view().forms} choose={host.setForms} item={(m) => ({ className: 'seg', 'data-anchor': `settings.forms.${m}`, children: t(`forms.${m}`) })} />
+          </Row>
           <Row label={t('selectionMarks.title')} a="marks">
             <Radios className="segmented" label={t('selectionMarks.title')} title={t('selectionMarks.tooltip')} keys={ariaKey('marks')} values={MARKS} chosen={() => host.view().marks} choose={host.setMarks} item={(m) => ({ className: 'seg', children: t(`selectionMarks.${m}`) })} />
           </Row>
@@ -81,6 +86,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, of
             <button type="button" className="btn" aria-controls="ac-levels" aria-keyshortcuts={ariaKey('guideLevel')} aria-expanded={levelsShown} title={levelTitle} aria-label={levelTitle} onClick={() => { levelsShown = !levelsShown; draw() }}>{levelLabel(level())}</button>
           </Row>
           <Radios className="ac-levels" id="ac-levels" hidden={!levelsShown} label={t('level.label')} values={LEVELS} chosen={level} choose={setLevel} item={(l) => ({ children: <><span>{levelLabel(l)}</span><small>{t(`level.help.${l}`)}</small></> })} />
+          <button type="button" className="ac-row" data-anchor="cursorSet.open" onClick={() => { open(false); details() }}><span>{t('cursorSet.open')}</span></button>
           <Row label={t('color.title')}>
             <Radios className="ac-swatches" label={t('color.title')} values={COLORS} chosen={color} choose={setColor} item={(c) => ({ title: t(`color.${c}`), 'aria-label': t(`color.${c}`), style: { background: c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill } })} />
           </Row>

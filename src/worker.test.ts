@@ -645,6 +645,25 @@ test('director: a PR-mode open answers the start order, stores it by head, and t
   assert.deepEqual(worker.refusals, [])
 })
 
+test('director: a warm-up asked without the summaries is no answer once they are on again', async () => {
+  const bin = await fakeCli('ok')
+  const { host, w } = await withTab({ directorCliPath: bin })
+  worker = w
+  const pr = { files: [{ path: 'src/api/client.ts', status: 'modified', add: 3, del: 1, viewed: false, threads: 0 }], digest: 'src/api/client.ts#0 @@ -1 +1 @@ +3 −1' }
+  const brief = { title: 'Retry', findings: [], pr, code: 'local#1' }
+  const asked = async () => (await readFile(join(cleanup!, 'log.jsonl'), 'utf8')).trim().split('\n').map((l) => /fill (.+) as the prompt/.exec((JSON.parse(l) as { user?: string }).user ?? '')?.[1]).filter(Boolean)
+  const open = async (off?: ('summary' | 'next')[]) => {
+    await worker!.request('director.open', { brief: { ...brief, ...(off ? { off } : {}) } })
+    await worker!.request('director.open', { brief: { ...brief, ...(off ? { off } : {}) } }) // waits for the warm-up
+  }
+  await open(['summary'])
+  await open()
+  assert.deepEqual(await asked(), ['"start"', '"start" and "summaries"'])
+  await until(() => Object.keys(host.data().storage['director.prWarm'] ?? {}).length === 2, 'both stored')
+  await open(['summary'])
+  assert.equal((await asked()).length, 2, 'the whole answer serves a part of it')
+})
+
 test('director: other code is another session, with findings too, and a late answer of the ended one changes nothing', async () => {
   const bin = await fakeCli('slow') // holds each plan until the go file
   const { w } = await withTab({ directorCliPath: bin })

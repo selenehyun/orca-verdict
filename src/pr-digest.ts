@@ -255,11 +255,13 @@ export const PR_SCHEMA = {
   required: ['cues', 'start', 'summaries']
 } as const
 
-/** The warm-up turn's user message. With `known` (stored for this head) it only warms the cache. */
-export const prWarmTurn = (known: boolean) =>
-  known
-    ? 'event: opened the review\nlevel: quiet\n(warm-up turn: answer {"cues": [], "start": [], "summaries": []})'
-    : `event: opened the review\nlevel: quiet\n(warm-up turn: answer "cues": [] and fill "start" and "summaries" as the prompt's "Warm-up" section says)`
+/** The warm-up turn's user message: fills `parts`. With none (stored for this head) it only warms the cache. */
+export const prWarmTurn = (parts: readonly ('start' | 'summaries')[]) => {
+  const rest = ['cues', 'start', 'summaries'].filter((x) => !parts.includes(x as 'start')).map((x) => `"${x}": []`)
+  return parts.length
+    ? `event: opened the review\nlevel: quiet\n(warm-up turn: answer ${rest.join(', ')} and fill ${parts.map((x) => `"${x}"`).join(' and ')} as the prompt's "Warm-up" section says)`
+    : `event: opened the review\nlevel: quiet\n(warm-up turn: answer {${rest.join(', ')}})`
+}
 
 /** Stable for the whole PR session (prompt cache): no timestamps or per-request ids. */
 export function systemPromptPr(brief: ReviewBrief & { pr: PrBrief }): string {

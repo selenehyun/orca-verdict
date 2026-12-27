@@ -394,6 +394,26 @@ test('PR mode: the warm-up turn asks for the start order and summaries and keeps
   assert.equal(out.prWarm, null)
 })
 
+test('what is turned off is not asked for: the warm-up leaves its part out, and without a use for them neither turn runs', async () => {
+  const pr = { url: 'https://github.com/o/r/pull/7', headSha: 'a'.repeat(40), files: [{ path: 'src/api/client.ts', status: 'modified', add: 3, del: 1, viewed: false, threads: 0 }], digest: 'src/api/client.ts#0 @@ -20,6 +20,9 @@ +3 −1' }
+  dir = await mkdtemp(join(tmpdir(), 'director-'))
+  const turns = async (off: ReviewBrief['off']) => {
+    const log = join(dir, `${off}.jsonl`)
+    const d = new Director({ command: [process.execPath, STUB, 'ok', '10', log], model: 'claude-haiku-5-5', effort: 'low', brief: { ...brief, findings: [], pr, off } })
+    directors.push(d)
+    await d.start()
+    await d.prReady
+    return (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => (JSON.parse(l) as { user?: string }).user).filter((u) => u !== undefined)
+      .map((u) => /fill (.+) as the prompt/.exec(u)?.[1] ?? 'plans').sort()
+  }
+  assert.deepEqual(await turns([]), ['"start" and "summaries"', 'plans'])
+  assert.deepEqual(await turns(['drag']), ['"start" and "summaries"', 'plans'])
+  assert.deepEqual(await turns(['summary']), ['"start"', 'plans'])
+  assert.deepEqual(await turns(['next']), ['"summaries"', 'plans'])
+  assert.deepEqual(await turns(['summary', 'next']), ['plans'], 'the explanation of a selection needs no warm-up answer')
+  assert.deepEqual(await turns(['drag', 'summary']), ['"start"'], 'only the start order: no plan will be asked')
+})
+
 test('PR mode: a plan does not queue behind the structured warm-up, and a remark keeps only a basis quoted from the studied hunk', async () => {
   const pr = { url: 'https://github.com/o/r/pull/7', headSha: 'b'.repeat(40), files: [{ path: 'src/api/client.ts', status: 'modified', add: 2, del: 1, viewed: false, threads: 0 }], digest: 'src/api/client.ts#0 @@ -1,3 +1,4 @@ +2 −1 [error]' }
   dir = await mkdtemp(join(tmpdir(), 'director-'))
