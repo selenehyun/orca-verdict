@@ -3976,7 +3976,10 @@ if (process.argv[5] === 'drag-explain') {
     const a = await at(first, first)
     const b = await at(last, last, true)
     assert.ok(a && b, `Missing drag endpoints: ${first}, ${last}`)
-    await drag(a, b)
+    // Not on the word itself: once a click on it has counted, a drag over the same word asks nothing.
+    await click(...await at('includes', 'includes'))
+    await sleep(300)
+    await drag(a, b, false)
   }
   const retry = `${view}?.querySelector('.ac-selection-actions button:last-child')`
   const bubble = `${view}?.querySelector('[role=status]')?.textContent`

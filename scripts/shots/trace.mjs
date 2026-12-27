@@ -198,7 +198,7 @@ function page() {
   addEventListener('wheel', (e) => { if (e.isTrusted) for (const el of boxes(e.target)) gliding.delete(el) }, { capture: true, passive: true })
   addEventListener('DOMContentLoaded', () => {
     const style = new CSSStyleSheet()
-    style.replaceSync('* { caret-color: transparent !important } /* the ruler shows only where the caret is */ .monaco-editor :is(.cursors-layer, .decorationsOverviewRuler) { visibility: hidden !important }')
+    style.replaceSync('* { caret-color: transparent !important } /* the ruler shows only where the caret is */ .monaco-editor :is(.cursors-layer, .decorationsOverviewRuler) { visibility: hidden !important } /* Chrome checks the spelling when it likes */ ::spelling-error { text-decoration: none !important }')
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, style]
   })
   const body = (value) => (JSON.stringify(value) ?? '').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '<id>').replace(/("(?:\w*[mM]s|at)":)[\d.]+/g, '$1<time>').replace(/\b1[78]\d{11}(\.\d+)?\b/g, '<time>')
