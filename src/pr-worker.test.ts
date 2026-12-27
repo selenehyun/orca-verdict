@@ -18,7 +18,7 @@ import { GhError, ghPrChecks, prOfHead } from './github'
 import { cliGone, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
-/** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */
+/** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host and is ended, as at its time limit, for `stuck`, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */
 async function withGh(reply: string, body: () => Promise<void>) {
   const bin = await mkdtemp(join(tmpdir(), 'fake-gh-'))
   await writeFile(join(bin, 'gh'), `#!${process.execPath}
@@ -31,7 +31,7 @@ const [code, out, err] = (() => { ${reply} })()
 process.stdout.write(out ?? ''); process.stderr.write(err ?? ''); process.exitCode = code
 `)
   await chmod(join(bin, 'gh'), 0o755)
-  await writeFile(join(bin, 'ssh'), '#!/bin/sh\ncase "$2" in gh-work|WorkGit) h=github.com;; corp) h=git.corp.example;; *) h="$2";; esac\necho "hostname $h"\n', { mode: 0o755 })
+  await writeFile(join(bin, 'ssh'), '#!/bin/sh\ncase "$2" in gh-work|WorkGit) h=github.com;; corp) h=git.corp.example;; stuck) kill $$;; *) h="$2";; esac\necho "hostname $h"\n', { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${bin}:${path}`
   try {
@@ -693,6 +693,12 @@ test('새로고침 of a checkout review brings the PR head into its clone before
   await writeFile(asked, '')
   await withGh(prApi('o', third, await sha(origin.root, 'main')), async () => void (await handlers['gh.fresh']!({ github, checkout: true }, { panel: { id: 'tab' } })))
   assert.deepEqual((await readFile(asked, 'utf8')).match(/git@\S+/g), ['git@mystery'])
+  // One ssh did not answer for in time is not such an alias, and the refusal names it.
+  await run(clone, ['remote', 'set-url', 'upstream', 'git@stuck:o/app.git'])
+  const late = await push('late')
+  await writeFile(asked, '')
+  await withGh(prApi('o', late, await sha(origin.root, 'main')), async () => void (await assert.rejects(handlers['gh.fresh']!({ github, checkout: true }, { panel: { id: 'tab' } }), /in time.*upstream/)))
+  assert.deepEqual([await readFile(asked, 'utf8'), await has(late)], ['', false])
   await run(clone, ['remote', 'remove', 'upstream'])
   const unseen = await push('unseen')
   await writeFile(asked, '')
