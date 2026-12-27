@@ -1479,7 +1479,7 @@ if (process.argv[5] === 'changed-behavior') {
   if (scenario === 'toggle') {
     await ev(`document.querySelector('.file-head [data-anchor^="comment-file:"]')?.click()`)
     await wait("!!document.querySelector('.gh-compose textarea')")
-    await ev("document.querySelector('.gh-compose textarea').focus()")
+    await wait("(() => { const box = document.querySelector('.gh-compose textarea'); box.focus(); return document.activeElement === box })()") // a new card takes no focus until it is laid out
     await cdp('Input.insertText', { text: 'Unsent text survives switching' })
     await sleep(450)
     const draft = () => ev("document.querySelector('.gh-compose textarea')?.value")
@@ -1606,7 +1606,7 @@ if (process.argv[5] === 'agent-picker-pr') {
       window.__handlers['agent.ask'] = async () => { throw new Error(${JSON.stringify(unknown)}) }
       ;[...document.querySelectorAll('.gh-foot button')].find((b) => b.textContent.trim().startsWith('질문')).click()`)
     await wait(`!!${send}`)
-    await ev("document.querySelector('.gh-ask textarea').focus()")
+    await wait("(() => { const box = document.querySelector('.gh-ask textarea'); box.focus(); return document.activeElement === box })()") // a new card takes no focus until it is laid out
     await cdp('Input.insertText', { text: 'Is it used?' })
     await ev(`${send}.click()`)
     await wait(reason)
@@ -2753,6 +2753,262 @@ if (process.argv[5] === 'welcome') {
   console.log('PASS welcome')
   process.exit(0)
 }
+// A press in the agent menu and on its button, with answers that come late, in the middle of a press, or never.
+if (process.argv[5] === 'agent-choice') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr) => {
+    for (let i = 0; i < 240; i++) {
+      if (await ev(expr)) return
+      await sleep(25)
+    }
+    assert.fail(expr + '\n' + logs.join('\n'))
+  }
+  // Every request waits in window.__held until the scene answers it. A reload keeps this, and `came`: what the worker says of a start.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    let handlers
+    const hold = (name, input) => new Promise((ok, no) => (window.__held[name] ??= []).push({ input, ok, no }))
+    window.__held = {}
+    window.__agents = [['claude', 'Claude'], ['codex', 'Codex'], ['grok', 'Grok']].map(([id, name], i) => ({ id, name, default: !i }))
+    Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
+      handlers = v
+      const chosen = () => JSON.parse(sessionStorage.getItem('choice') ?? '{"id":"claude"}')
+      v['agent.picker'] = async ({ choice }) => {
+        if (choice) await hold('save', choice), sessionStorage.setItem('choice', JSON.stringify(choice))
+        return { choice: chosen(), ...(window.__noList ? { error: 'timeout' } : { agents: structuredClone(window.__agents) }), efforts: { 'codex/codex1': 'high' } }
+      }
+      v['agent.models'] = ({ agent }) => hold('models', agent)
+      // As the worker: it opens what came with the press, else what is saved by the time it opens.
+      window.__opens = () => { const { input, ok } = window.__held.start.shift(); ok({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: (input ?? chosen()).id, state: 'working' }, launched: true }) }
+      v['agent.attach'] = async ({ start, join, fresh }) => start ? hold(join ? 'join' : 'start', fresh) : window.__slow ? hold('look', {})
+        : { workspace: { id: 'ws1', name: 'sample' }, next: null, ...JSON.parse(sessionStorage.getItem('came') ?? '{}') }
+    } })
+  })()` })
+  const reload = async () => {
+    await ev('window.__left = true')
+    await cdp('Page.reload')
+    await wait("!window.__left && !!document.querySelector('.agent-picker-toggle') && (!!document.querySelector('.agent-picker-error') || document.querySelector('[data-anchor=\"header.agent\"]').title.includes('sample'))")
+  }
+  const point = (sel) => ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+  const down = async (sel) => {
+    const at = await point(sel)
+    await mouse('mouseMoved', ...at, 1, 0)
+    await mouse('mousePressed', ...at)
+    await sleep(60)
+    return async () => { await sleep(60); await mouse('mouseReleased', ...at, 1, 0) }
+  }
+  const press = async (sel) => (await down(sel))()
+  const held = (name) => ev(`(window.__held[${JSON.stringify(name)}] ?? []).map((x) => x.input)`)
+  const answer = (name, value, fail) => ev(`window.__held[${JSON.stringify(name)}].splice(0, 1)[0].${fail ? 'no' : 'ok'}(${fail ? `Object.assign(new Error(${JSON.stringify(value)}), { code: 'unavailable' })` : JSON.stringify(value)})`)
+  const CHIP = '[data-anchor="header.agent"]', MENU = '.agent-picker-toggle', CODEX = '[data-pick="agent:codex"]', ROW = '[data-pick="default:codex"]'
+  const chip = () => ev(`(() => { const c = document.querySelector('${CHIP}'); return [c.innerText.trim(), c.disabled] })()`)
+  const beside = () => ev("document.querySelector('.agent-picker-error')?.textContent ?? ''")
+  const open = async () => { await press(MENU); await wait(`!!document.querySelector('.agent-picker:popover-open ${CODEX}')`) }
+  const codexRows = async () => { await open(); await press(CODEX); await wait(`!!document.querySelector('${ROW}')`) }
+  const models = (agent) => ({ models: Array.from({ length: 14 }, (_, i) => ({ id: agent + i, label: `${agent} model ${i}`, efforts: i === 1 ? [{ value: 'high', label: 'High' }] : [] })) })
+  const redraw = () => ev('window.__on.theme.forEach((f) => f())')
+  const key = (type, name, text, code, modifiers = 0) => cdp('Input.dispatchKeyEvent', { type, modifiers, key: text === ' ' ? text : name, code: name, windowsVirtualKeyCode: code, ...(text && type === 'keyDown' ? { text } : {}) })
+  const REASON = 'The terminal could not be started', NOT_OPENED = `Codex을(를) 열지 못했어요: ${REASON}`
+  await reload()
+
+  // The models of the agent on screen land between the press and its release.
+  await open()
+  let up = await down(CODEX)
+  await answer('models', models('claude'))
+  await up()
+  await wait(`document.querySelector('${CODEX}').getAttribute('aria-pressed') === 'true'`)
+  await answer('models', models('codex'))
+  await wait("!!document.querySelector('[data-pick=\"model:codex:codex9\"]')")
+  // A new list of agents: what was scrolled stays where it was.
+  await ev("document.querySelector('.agent-picker-rows').scrollTop = 120")
+  await ev("window.__agents.push({ id: 'pi', name: 'Pi', default: false }); orca.settings.set('fixAgent', 'changed 1')")
+  await wait("!!document.querySelector('[data-pick=\"agent:pi\"]')")
+  assert.equal(await ev("document.querySelector('.agent-picker-rows').scrollTop"), 120)
+
+  // One more list while the entry is held. The first frame after the press tells the wait, and names the agent.
+  await ev("document.querySelector('.agent-picker-rows').scrollTop = 0")
+  await ev(`addEventListener('click', () => requestAnimationFrame(() => { const c = document.querySelector('${CHIP}'); window.__first = [c.innerText.trim(), c.disabled, c.getAttribute('aria-busy'), !!document.querySelector('.agent-picker:popover-open')] }), { capture: true, once: true })`)
+  up = await down(ROW)
+  await ev("window.__agents.pop(); orca.settings.set('fixAgent', 'changed 2')")
+  await sleep(60)
+  await up()
+  await wait('!!window.__first')
+  assert.deepEqual(await ev('window.__first'), ['Codex 여는 중…', true, 'true', false], 'the first frame after the press')
+  // The start waits for the choice, or another agent would open. A redraw and more presses change nothing.
+  assert.deepEqual([await held('save'), await held('start')], [[{ id: 'codex' }], []])
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  await redraw()
+  await press(CHIP)
+  await sleep(100)
+  assert.deepEqual([await chip(), (await held('start')).length], [['Codex 여는 중…', true], 1])
+
+  // The page is lost meanwhile: the new one waits for the same start.
+  await ev(`sessionStorage.setItem('came', '{"opening":"codex"}')`)
+  await reload()
+  await wait('window.__held.join?.length === 1')
+  assert.deepEqual([await chip(), await held('start')], [['Codex 여는 중…', true], []])
+  await ev("sessionStorage.removeItem('came')")
+
+  // It fails, for a reason Verdict has no words of its own for: said beside the button, the agent first, and it stays. The menu has all of it.
+  const failed = () => wait(`document.querySelector('.agent-picker-error')?.textContent === ${JSON.stringify(NOT_OPENED)}`)
+  await answer('join', REASON, true)
+  await failed()
+  await redraw()
+  assert.deepEqual([await chip(), await beside()], [['Codex 열기', false], NOT_OPENED])
+  await ev(`document.querySelector('${MENU}').focus()`)
+  await key('keyDown', 'Enter', '\r', 13)
+  await key('keyUp', 'Enter', '\r', 13)
+  await wait(`document.querySelector('.agent-picker:popover-open .agent-picker-content')?.innerText.includes(${JSON.stringify(NOT_OPENED)})`)
+  assert.equal(await ev("document.getElementById(document.querySelector('.agent-picker').getAttribute('aria-describedby')).textContent"), NOT_OPENED)
+  await key('keyDown', 'Escape', undefined, 27)
+  // The page was away when it failed: the worker tells the next one.
+  await ev(`sessionStorage.setItem('came', '{"next":"claude","failed":{"agent":"codex","error":"${REASON}","fresh":true}}')`)
+  await reload()
+  await failed()
+  // A closed session of Claude is there too: the button still opens the one it names.
+  await ev("sessionStorage.removeItem('came')")
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual([await chip(), await beside()], [['Codex 여는 중…', true], ''])
+  await answer('start', REASON, true)
+  await failed()
+
+  // With the keys: a list that lands while Space is down does not take the press, and Enter opens too.
+  for (const [name, text, code] of [['Space', ' ', 32], ['Enter', '\r', 13]]) {
+    await codexRows()
+    await ev(`document.querySelector('${ROW}').focus()`)
+    await key('keyDown', name, text, code)
+    await ev(`window.__agents.push({ id: 'pi', name: 'Pi', default: false }); orca.settings.set('fixAgent', '${name}')`)
+    await sleep(60)
+    await key('keyUp', name, text, code)
+    await wait('window.__held.save?.length === 1')
+    assert.deepEqual(await chip(), ['Codex 여는 중…', true], name)
+    await answer('save', null)
+    await wait('window.__held.start?.length === 1')
+    assert.deepEqual(await held('start'), [{ id: 'codex' }])
+    await ev('window.__agents.pop()')
+    await answer('start', REASON, true)
+    await failed()
+  }
+
+  // A choice that cannot be saved is said there too, opens nothing, and the button names the agent that is still chosen.
+  await open()
+  await press('[data-pick="agent:grok"]')
+  await press('[data-pick="default:grok"]')
+  await wait('window.__held.save?.length === 1')
+  await answer('save', 'The setting could not be written', true)
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex 열기'`)
+  assert.deepEqual([await beside(), await held('start')], ['Grok을(를) 열지 못했어요: The setting could not be written', []])
+
+  // Two choices, the second while the first is being saved: both are saved in turn, and the one the button names opens.
+  await codexRows()
+  await press(ROW)
+  await wait('window.__held.save?.length === 1')
+  await open()
+  await press('[data-pick="agent:grok"]')
+  await press('[data-pick="default:grok"]')
+  await answer('save', null)
+  await wait('window.__held.save?.length === 1')
+  assert.deepEqual(await held('save'), [{ id: 'grok' }])
+  assert.match(await beside(), /^Grok · /)
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual(await chip(), ['Codex 여는 중…', true])
+  await ev('window.__opens()')
+  await wait("!document.querySelector('[data-anchor=\"header.agent\"]').disabled")
+  assert.deepEqual(await chip(), ['Codex · 작업 중', false])
+
+  // With an agent attached a press only saves, and says so there.
+  await ev(`sessionStorage.setItem('came', '{"agent":{"terminalId":"t1","agent":"codex","state":"working"}}')`)
+  await codexRows()
+  await press(ROW)
+  await wait('window.__held.save?.length === 1')
+  assert.deepEqual([await chip(), await beside(), await held('start')], [['Codex · 작업 중', false], 'Codex · 다음 새 에이전트에 적용돼요.', []])
+  await answer('save', null)
+  await wait("!document.querySelector('.agent-picker-error')")
+
+  // A question finds nobody in its terminal, and the look for another agent ends after the button failed: the reason stays.
+  await ev(`window.__slow = true; window.__handlers['agent.ask'] = async () => { throw new Error('\\u2063i18n:agent.questionNoSession') }; document.activeElement.blur()`)
+  const type = async (...k) => { await key('keyDown', ...k); await key('keyUp', ...k) }
+  await type('e', 'e', 69)
+  await wait("!!document.querySelector('.walk:not([hidden]) .walk-note')")
+  await type('?', '?', 191)
+  await wait("document.activeElement.matches('.walk .ask-more textarea')")
+  await cdp('Input.insertText', { text: 'why?' })
+  await key('keyDown', 'Enter', undefined, 13, MOD)
+  await key('keyUp', 'Enter', undefined, 13, MOD)
+  await wait('window.__held.look?.length === 1')
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  await answer('start', REASON, true)
+  await failed()
+  await wait('window.__held.look.length === 2') // the worker is told that this page has shown it
+  await answer('look', { workspace: { id: 'ws1', name: 'sample' }, next: null })
+  await sleep(100)
+  assert.equal(await beside(), NOT_OPENED)
+  await ev('window.__slow = false; for (const x of window.__held.look.splice(0)) x.ok({ workspace: { id: "ws1", name: "sample" } })')
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  await ev('window.__opens()')
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
+
+  // It was closed meanwhile: the press opens. A model has its level from last time beside its name, and opens with it.
+  await ev("sessionStorage.removeItem('came')")
+  await codexRows()
+  for (const agent of await held('models')) await answer('models', models(agent))
+  await wait(`document.querySelector('[data-pick="model:codex:codex1"]')?.innerText.trim() === 'codex model 1 High'`)
+  await press('[data-pick="model:codex:codex1"]')
+  await wait('window.__held.save?.length === 1')
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual([await chip(), await held('start')], [['Codex 여는 중…', true], [{ id: 'codex', model: 'codex1', effort: 'high' }]])
+  await answer('start', REASON, true)
+  await failed()
+  // The list of agents cannot be read: the last one stays, with the levels.
+  const LEVELS = `[...document.querySelectorAll('.agent-picker .agent-chip-effort')].map((x) => x.textContent.trim()).join()`
+  await ev("window.__noList = true; orca.settings.set('fixAgent', 'no list')")
+  await sleep(100)
+  await press('.agent-picker-toggle')
+  await wait("!!document.querySelector('[data-pick=\"model:codex:codex1\"]')")
+  for (const agent of await held('models')) await answer('models', models(agent))
+  await press('[data-pick="default:codex"]')
+  await wait('window.__held.save?.length === 1')
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  await answer('start', REASON, true)
+  await failed()
+  await ev("orca.settings.set('fixAgent', 'no list 2')")
+  await sleep(100)
+  await press('.agent-picker-toggle')
+  await wait(`${LEVELS} === 'High'`)
+  // Its slider alone does not open: a level that is not saved is said all the same.
+  await press('[data-pick="model:codex:codex1"]')
+  await wait('window.__held.save?.length === 1')
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  await answer('start', REASON, true)
+  await failed()
+  await press('.agent-picker-toggle')
+  await wait("!!document.querySelector('[data-pick=effort]')")
+  await ev("(() => { const s = document.querySelector('[data-pick=effort]'); s.value = '0'; s.dispatchEvent(new Event('change')) })()")
+  await wait('window.__held.save?.length === 1')
+  await answer('save', 'The setting could not be written', true)
+  await wait("document.querySelector('.agent-picker-error')?.textContent === 'Codex: The setting could not be written'")
+  // The chosen model lost its level: it opens as its row says.
+  await reload()
+  await open()
+  await wait('window.__held.models?.length > 0')
+  const { models: rows } = models('codex')
+  rows[1].efforts[0] = { value: 'low', label: 'Low' }
+  for (const _ of await held('models')) await answer('models', { models: rows })
+  await wait(`${LEVELS} === '기본값'`)
+  await press('[data-pick="model:codex:codex1"]')
+  await wait('window.__held.save?.length === 1')
+  assert.deepEqual(await held('save'), [{ id: 'codex', model: 'codex1' }])
+  assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [])
+  console.log('PASS agent-choice')
+  process.exit(0)
+}
 if (process.argv[5] === 'agent-picker') {
   const assert = (await import('node:assert/strict')).default
   const pressKey = async (key, virtual) => {
@@ -2812,6 +3068,9 @@ if (process.argv[5] === 'agent-picker') {
   await pressKey('Enter', 13)
   await sleep(150)
   assert.equal(await ev("window.__choice?.model"), 'opus')
+  // The press closed the menu and opened the agent. The effort is set where the menu opens again.
+  const reopen = async () => { await sleep(150); assert.equal(await ev("!!document.querySelector('.agent-picker')"), false); await pressKey('Enter', 13); await sleep(150) }
+  await reopen()
   await ev("document.querySelector('.agent-picker-effort input[type=range]').focus()")
   const rangeKey = (type, repeat = false) => cdp('Input.dispatchKeyEvent', {
     type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, autoRepeat: repeat
@@ -2842,6 +3101,7 @@ if (process.argv[5] === 'agent-picker') {
   await ev(`document.querySelector('[data-pick="model:claude:opus"]').click()`)
   await sleep(150)
   assert.equal(await ev("window.__choice.effort"), 'high', 'Reselecting a model preserves its effort')
+  await reopen()
 
   await ev("document.querySelector('.agent-picker-rows').scrollTop = 0; document.querySelector('.agent-picker input[type=search]').focus()")
   await capture('open')
@@ -2864,7 +3124,7 @@ if (process.argv[5] === 'agent-picker') {
   assert.deepEqual(await iconFiles(), ['claude.svg', 'codex.svg', 'claude.svg', 'antigravity.png', 'grok.svg', '?'])
   assert.equal(await ev(`document.querySelector('[aria-label="Unknown agent"] .neutral')?.textContent`), '?')
 
-  assert.equal(await ev("window.__launches ?? 0"), 0)
+  assert.equal(await ev("window.__launches ?? 0"), 3, 'one for each press on an entry')
   console.log(`PASS agent-picker (${name})`)
   process.exit(0)
 }
@@ -8348,7 +8608,7 @@ if (process.argv[5] === 'gh') {
     const ask = `document.querySelector('${thread} .gh-foot [data-anchor="ask:seed-thread"]').click()`
     await ev(ask)
     await wait(`!!document.querySelector('${thread} .gh-ask textarea')`)
-    await ev(`document.querySelector('${thread} .gh-ask textarea').focus()`)
+    await wait(`(() => { const box = document.querySelector('${thread} .gh-ask textarea'); box.focus(); return document.activeElement === box })()`) // a new card takes no focus until it is laid out
     await type('Why this name?')
     await redraw()
     await check('the question box is on screen, the reply is one line', '')
