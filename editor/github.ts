@@ -3448,7 +3448,7 @@ export function refused(what: 'pr' | 'agent') {
 /** The same for a control of the header, asked for before it is drawn. */
 const needing = (what: 'pr' | 'agent') => waitsFor(what) ? { look: startReason(what), refuses: () => refused(what) } : undefined
 /** Names it at the bar's right once it took 400 ms. Read out once, and again when the order joins: a name that drops out is no news.
- *  The review order keeps its own 400 ms (editor/diff.ts) and turns nothing off. */
+ *  The review order keeps its own 400 ms (editor/order.tsx) and turns nothing off. */
 function startSign() {
   const { opened, pr, agent } = startWaits()
   const order = host.ordering() ? t('order.title').toLowerCase() : ''

@@ -5124,6 +5124,98 @@ if (process.argv[5] === 'bottom-bar') {
   console.log('PASS the note, the third reason and the focus of the bottom bar')
   process.exit(0)
 }
+// The left list: its width by key, drag and double-click, a group's fold, a redraw under the pointer and during a press, and the lines of a whole level.
+if (process.argv[5] === 'left-list') {
+  const assert = (await import('node:assert/strict')).default
+  const middle = (selector) => ev(`(() => { const x = document.querySelector(${JSON.stringify(selector)}); x.scrollIntoView({ block: 'nearest' }); const r = x.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+  const press = async (selector) => (await click(...await middle(selector)), await sleep(400))
+  const review = () => ev('JSON.parse(window.__ackBuffer())')
+  const redraw = async (summary, change = '') => {
+    await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.summary = '${summary}'; ${change}; window.__replace(JSON.stringify(r)) })()`)
+    await sleep(400)
+  }
+  const drawn = (summary) => ev(`document.querySelector('.top h1').title === '${summary}'`)
+  const states = async (...ids) => { const { findings } = await review(); return ids.map((id) => findings.find((f) => f.id === id).decision?.state ?? null) }
+
+  const width = () => ev(`(() => { const x = document.querySelector('.resize'); return [Math.round(document.querySelector('.panel').getBoundingClientRect().width), x.getAttribute('aria-valuenow'), x === document.activeElement] })()`)
+  await press('.top h1')
+  await key('Shift', 'ShiftLeft') // the last input was a key, not the mouse
+  await ev(`document.querySelector('.resize').focus()`)
+  const [start] = await width()
+  for (const [k, want] of [['ArrowRight', start + 20], ['ArrowLeft', start], ['End', 640], ['Home', 240], ['Enter', 340]]) {
+    await key(k, k)
+    await sleep(300)
+    assert.deepEqual(await width(), [want, String(want), true], `${k} on the handle`)
+  }
+  const [x, y] = await middle('.resize')
+  await drag([x, y], [x + 60, y])
+  await sleep(300)
+  assert.equal((await width())[0], 400, 'a drag')
+  const [x2, y2] = await middle('.resize')
+  await click(x2, y2, 2)
+  await sleep(300)
+  assert.equal((await width())[0], 340, 'a double-click takes the width back')
+
+  await redraw('Grouped', "for (const f of r.findings) if (['abort-listener-leak', 'sleep-already-aborted'].includes(f.id)) f.groupId = 'one'")
+  const group = '.plist .row.dup'
+  const open = () => ev(`[document.querySelector('${group}').getAttribute('aria-expanded'), document.querySelectorAll('.plist .sub .loc').length]`)
+  await press(group)
+  await press('.top h1')
+  assert.deepEqual(await open(), ['false', 0], 'the first press goes to the group')
+  await key('Enter', 'Enter')
+  await sleep(300)
+  assert.deepEqual(await open(), ['true', 2], 'Enter opens it')
+  await press('.plist .sub [data-anchor="row.sleep-already-aborted"]')
+  assert.equal(await ev(`document.querySelector('.plist .sub .loc[aria-current="true"]').dataset.anchor`), 'row.sleep-already-aborted')
+
+  const row = '[data-anchor="row.post-not-idempotent"]'
+  await ev(`document.querySelector('.plist').scrollTop = 24`)
+  await sleep(200)
+  const top = await ev(`document.querySelector('.plist').scrollTop`)
+  const under = '[data-anchor="section.batch"] .row'
+  const [hx, hy] = await middle(under)
+  await mouse('mouseMoved', hx, hy, 0, 0)
+  await sleep(200)
+  const place = await ev(`document.querySelector('.plist').scrollTop`)
+  await redraw('Under the pointer')
+  assert.equal(await drawn('Under the pointer'), true)
+  assert.deepEqual(await ev(`[document.querySelector('.plist').scrollTop, document.querySelector('${under}').matches(':hover')]`), [place, true], 'a redraw keeps the scroll and the hover')
+  assert.ok(top >= 0)
+  const [px, py] = await middle(row)
+  await mouse('mousePressed', px, py)
+  await redraw('During a press')
+  assert.equal(await drawn('During a press'), false, 'nothing is drawn during a press')
+  await mouse('mouseReleased', px, py, 1, 0)
+  await sleep(400)
+  assert.deepEqual([await drawn('During a press'), await ev(`document.querySelector('${row}').getAttribute('aria-current')`)], [true, 'true'], 'and the press goes through')
+  await key('Shift', 'ShiftLeft')
+  await ev(`document.querySelector('.tab[aria-selected="true"]').focus()`)
+  await redraw('With the focus on a tab')
+  assert.equal(await ev('document.activeElement.id'), 'tab-findings', 'a redraw keeps the focus')
+
+  const both = ['lost-attempts', 'magic-retries']
+  await redraw('Two of a level', "r.findings.find((f) => f.id === 'magic-retries').severity = 'info'")
+  await press('[data-anchor="section.batch"] [data-anchor="btn.bulkAccept"]')
+  assert.deepEqual(await states(...both), ['accepted', 'accepted'], 'all of a level accepted')
+  await press('.top h1')
+  // A finding out of sight is shown by one press and undone by the next.
+  for (let i = 0; i < 4 && (await states(...both)).some(Boolean); i++) {
+    await key('u', 'KeyU')
+    await sleep(800)
+  }
+  assert.deepEqual(await states(...both), [null, null], 'and undone')
+  await press('[data-anchor="section.batch"] [data-anchor="btn.bulkDismiss"]')
+  await press('.top h1')
+  await key('1', 'Digit1')
+  await sleep(400)
+  assert.deepEqual(await states(...both), ['dismissed', 'dismissed'], 'all of a level dismissed')
+
+  await press('[data-anchor="fold.decided"] button')
+  assert.equal(await ev(`document.querySelectorAll('[data-anchor="section.decided"] .row').length`), 4, 'the decided ones, opened')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS the width, the folds, a redraw and the level lines of the left list')
+  process.exit(0)
+}
 // The hint line. news: N through what is new since the last look, and a change outside every finding. pr (GH=remote): the capped
 // file list, and choosing one of several PRs.
 if (process.argv[5] === 'hint-line') {

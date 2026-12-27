@@ -35,7 +35,7 @@ const panel = mountPanel({
   mode: () => 'none',
   render: () => renders++,
   filtered: (r: Review) => (filter ? { ...r, findings: r.findings.filter((f) => f.skill === filter) } : r)
-} as unknown as Parameters<typeof mountPanel>[0])
+} as unknown as Parameters<typeof mountPanel>[0], el() as HTMLElement)
 
 test('with a skill chip on, A, J/K and the next focus take only the rows shown', () => {
   assert.deepEqual(panel.targets('a'), ['a', 'b', 'd'])
