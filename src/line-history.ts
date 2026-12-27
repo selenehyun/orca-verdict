@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import { type DiffLine, type Hunk, isLineNo, isRepoSlug, isTreePath } from './format'
 import { execProgram, gitPath, gitTop, isSafeRef, literal, parseUnifiedDiff, run } from './git'
 import { ghExec, githubCom, type GitHub, listThreads, mergeBaseOf, patchHunks } from './github'
-import { changeBlocks, partsOf, repoOfRemote } from './gh-model'
+import { around, changeBlocks, partsOf, repoOfRemote } from './gh-model'
 import { coded } from './i18n'
 import type { HistoryAnswer, HistoryAsk, HistoryPull, HistoryRow } from './protocol'
 
@@ -196,17 +196,6 @@ async function fromGitHub(gh: GitHub, at: Repo, { path, line, endLine }: History
 
 /** Rows shown around a line. */
 const AROUND = 3
-/** Those lines of the hunks with `n` more on each side. */
-const around = (hunks: Hunk[], keep: ReadonlySet<DiffLine>, n: number): Hunk[] => hunks.flatMap(({ header, lines }) => {
-  const near = lines.map((_, i) => lines.slice(Math.max(0, i - n), i + n + 1).some((l) => keep.has(l)))
-  const parts: Hunk[] = []
-  lines.forEach((l, i) => {
-    if (!near[i]) return
-    if (!near[i - 1]) parts.push({ header, lines: [] })
-    parts.at(-1)!.lines.push(l)
-  })
-  return parts
-})
 /** What a commit did to those lines, in `path` or, renamed since, in the file that has most of them. `on`: the numbers they have there,
  *  only where it is sure: a text it wrote elsewhere too counts next to a sure one. */
 export function hunksWith(files: { filename: string; patch?: string }[], path: string, lines: string[]): { hunks: Hunk[]; path: string; on: number[] } {
