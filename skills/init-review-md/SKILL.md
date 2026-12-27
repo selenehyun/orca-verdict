@@ -32,16 +32,18 @@ Read the checkout as it is; do not fetch, switch branches or run the project or 
 - **The person's own remarks**: with GitHub, their review comments on the 30 pull requests they reviewed last, newest first:
 
   ```sh
-  gh api graphql -f me="$(gh api user --jq .login)" -f q="repo:$(gh repo view --json nameWithOwner --jq .nameWithOwner) is:pr reviewed-by:@me sort:updated-desc" -f query='query($q: String!, $me: String!) { search(query: $q, type: ISSUE, first: 30) { nodes { ... on PullRequest { url reviews(last: 10, author: $me) { nodes { body comments(first: 20) { nodes { url path body replyTo { id } } } } } } } } }' --jq '.data.search.nodes[] | .url as $pr | .reviews.nodes[] | (select(.body != "") | "\($pr) \(.body[:500])"), (.comments.nodes[] | select(.replyTo == null) | "\(.url) \(.path): \(.body[:500])")'
+  gh api graphql -f me="$(gh api user --jq .login)" -f q="repo:$(gh repo view --json nameWithOwner --jq .nameWithOwner) is:pr reviewed-by:@me sort:updated-desc" -f query='query($q: String!, $me: String!) { search(query: $q, type: ISSUE, first: 30) { nodes { ... on PullRequest { url headRefName reviews(last: 10, author: $me) { nodes { body comments(first: 20) { nodes { url path body replyTo { id } } } } } } } } }' --jq '.data.search.nodes[] | "\(.url) \(.headRefName)" as $pr | .reviews.nodes[] | (select(.body != "") | "\($pr) \(.body[:500])"), (.comments.nodes[] | select(.replyTo == null) | "\($pr) \(.url) \(.path): \(.body[:500])")'
   ```
 
-  With Verdict's MCP tools also `review_get_ledger` with `{ "remarks": true }`: what they accepted, dismissed and wrote in Verdict on this computer. Leave out what an agent wrote in their name.
+  On another host use its CLI. When a source cannot be read, go on without it and say which one and why: that is not the same as too few remarks.
+
+  With Verdict's MCP tools also `review_get_ledger` with `{ "remarks": true }`: what they accepted, dismissed and wrote in Verdict in this repository's worktrees. Only `said` is in their words; `finding` is the agent's title and `choice` an option it offered. Leave out what an agent wrote in their name.
 
 ## 2. Decide
 
 Sort the parts of the repository by what a missed mistake costs, how often one got through, and how little a machine catches. Every entry rests on a fix, a review or code you read. A mistake that the code or a check now makes impossible is no longer a reason. Thin evidence means fewer entries.
 
-A **habit** is one remark that the person made in at least three separate pull requests or branches. Several in one count once. A finding they accepted counts as a remark; one they dismissed counts against it. Each habit becomes an entry or a question below. Leave out a habit that:
+A **habit** is one remark that the person made in their own words in at least three separate pull requests or branches. Several in one count once, and so do a branch and its pull request (`gh pr view <url> --json headRefName`). An agent's finding that they accepted supports a habit but is not one of the three, and its text is never quoted as theirs. One they dismissed counts against it. Each habit becomes an entry or a question below. Leave out a habit that:
 
 - a linter, a check or the code itself now takes care of;
 - REVIEW.md, AGENTS.md or CLAUDE.md already says, in any words;
@@ -55,7 +57,7 @@ A **habit** is one remark that the person made in at least three separate pull r
 ### Only additions
 
 1. Read REVIEW.md, the rules, the machine checks and the person's own remarks. Leave the rest of step 1.
-2. List the habits, up to five, the most frequent first. **With none, stop here**: leave REVIEW.md as it is, make no review, and say how many remarks in how many pull requests you read and that they are too few to propose anything.
+2. List the habits, up to five, the most frequent first. **With none, stop here**: leave REVIEW.md as it is, make no review, and say how many remarks in how many pull requests you read. Call them too few only when every source could be read; otherwise name the one that could not.
 3. Write each habit as one sentence or entry under the heading of REVIEW.md where it belongs. Every line that is there stays word for word.
 4. Go on with steps 3 to 5 for the added lines only.
 

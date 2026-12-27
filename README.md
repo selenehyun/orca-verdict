@@ -118,7 +118,7 @@ The **agent cursor** can suggest where to start and summarize the diff. Select c
 
 `REVIEW.md` in a repository's root tells reviewers what to read first, what to skim and which questions to keep in mind. The [init-review-md skill](skills/init-review-md/SKILL.md) has your agent draft one from the code, the history, past reviews and what you keep pointing out in your own, and shows you the evidence for each point.
 
-- **From a review:** when the repository has no `REVIEW.md`, the **Files** list starts with a box that offers **Draft REVIEW.md**, and **Review skills** ends with the same button. `×` puts the box away for that repository. The button starts your chosen agent in a new worktree of the repository, and your review stays open. When the draft is done, your review says so and **View draft** takes you to it: a Verdict review with the evidence for each entry, to accept or dismiss. The agent commits or opens a PR only when you ask.
+- **From a review:** when the repository has no `REVIEW.md`, the **Files** list starts with a box that offers **Draft REVIEW.md**, and **Review skills** ends with the same button. `×` puts the box away for that repository. The button starts your chosen agent in a new worktree of the repository, and your review stays open. When the draft is done, your review says so and **View proposal** takes you to it: a Verdict review with the evidence for each entry, to accept or dismiss. The agent commits or opens a PR only when you ask.
 - **With Verdict:** ask an agent in an Orca terminal to “draft a REVIEW.md with Verdict”. There is nothing to install.
 - **Without Verdict:** install the skill for your agent, then ask it to draft a REVIEW.md.
 
@@ -126,7 +126,7 @@ The **agent cursor** can suggest where to start and summarize the diff. Select c
   npx skills add selenehyun/orca-verdict --skill init-review-md
   ```
 
-If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree. **Review skills** then ends with **Suggest additions from my reviews**: your agent looks for remarks you made in at least three separate PRs, on GitHub or in Verdict on this computer, and writes each as a sentence in a new worktree. You accept or dismiss each one beside its evidence, and only what you accept stays in the file. With too little to go on, it suggests nothing. Both buttons use your agent’s tokens, and nothing starts until you press one. [How it works](docs/reference.md#reviewmd).
+If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree. **Review skills** then ends with **Suggest additions from my reviews**: your agent looks for remarks you made in at least three separate PRs, on GitHub or in Verdict in this repository’s worktrees, and writes each as a sentence in a new worktree. You accept or dismiss each one beside its evidence, and only what you accept stays in the file. With too little to go on, it suggests nothing. Both buttons use your agent’s tokens, and nothing starts until you press one. [How it works](docs/reference.md#reviewmd).
 
 ## Commands
 

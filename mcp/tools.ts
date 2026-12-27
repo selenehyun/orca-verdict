@@ -243,7 +243,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   let files = into ? into.files : args.files
   // A new or changed file named without its lines or a repo is read from the working tree, so the agent need not type it out.
   if (!into && !repo && Array.isArray(files))
-    files = await Promise.all(files.map(async (f: unknown) => (isObj(f) && (f.status === 'untracked' || f.status === 'modified') && !f.hunks && !f.content && typeof f.path === 'string' ? { ...f, ...pick((await gitWorkingDiff(root, f.path)).files[0] ?? (f.status === 'untracked' ? fail(`files: ${f.path} is not an untracked file here`) : {}), ['hunks']) } : f)))
+    files = await Promise.all(files.map(async (f: unknown) => (isObj(f) && (f.status === 'untracked' || f.status === 'modified') && !f.hunks && !f.content && typeof f.path === 'string' ? { ...f, ...pick((await gitWorkingDiff(root, f.path).catch((e) => (f.status === 'modified' ? { files: [] } : Promise.reject(e)))).files[0] ?? (f.status === 'untracked' ? fail(`files: ${f.path} is not an untracked file here`) : {}), ['hunks']) } : f)))
   const fromGit = files === undefined
   if (files === undefined) {
     if (!repo) fail('files: give the diff, or repo { base, head } to read it from git')
@@ -728,7 +728,8 @@ async function reviewGetLedger(args: Obj, ctx: Context) {
   if (args.branch !== undefined && !isSafeRef(args.branch)) fail('branch: expected a branch name')
   if (args.remarks === true) {
     const remotes = await gitRun(root, ['remote', '-v']).catch(() => '')
-    const repos = [...remotes.matchAll(/\t(\S+) \(fetch\)/g)].flatMap(([, url]) => repoOfRemote(url!)?.toLowerCase() ?? [])
+    // No other remote: it may be a private repository, and REVIEW.md may be public.
+    const repos = [...remotes.matchAll(/^(?:origin|upstream)\t(\S+) \(fetch\)/gm)].flatMap(([, url]) => repoOfRemote(url!)?.toLowerCase() ?? [])
     return { remarks: await ownRemarks(root, new Set(repos)).catch((e: Error) => fail(e.message)) }
   }
   try {
@@ -1327,7 +1328,7 @@ export const TOOLS = [
     name: 'review_get_ledger',
     description:
       'Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again.',
-    inputSchema: { type: 'object', properties: { workspace: LOCATE.workspace, branch: { type: 'string', description: 'Default: the workspace\'s current branch.' }, previousWorkspace: PREVIOUS_WORKSPACE, remarks: { type: 'boolean', description: 'true, only when the init-review-md guide asks: instead of the ledger, what the person decided and wrote in every review of this repository on this computer, newest first (change = the PR or branch).' } } }
+    inputSchema: { type: 'object', properties: { workspace: LOCATE.workspace, branch: { type: 'string', description: 'Default: the workspace\'s current branch.' }, previousWorkspace: PREVIOUS_WORKSPACE, remarks: { type: 'boolean', description: 'true, only when the init-review-md guide asks: instead of the ledger, what the person decided and wrote in every review of this repository on this computer, newest first (change = the PR or branch; finding = the agent\'s title; said = the person\'s own words, absent when they only decided).' } } }
   },
   {
     name: 'review_import',

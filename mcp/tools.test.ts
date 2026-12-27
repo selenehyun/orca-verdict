@@ -1,8 +1,10 @@
 import { REVIEW_EXT } from '../src/build.mjs'
+import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { afterEach, assert, test } from 'orca/testing'
 import { frontmatter } from '../src/agent-session'
 import { reduce } from '../src/decisions'
@@ -349,6 +351,24 @@ test('review_guide hands out the skill file as `npx skills add` installs it, and
   await assert.rejects(callTool('review_guide', { topic: 'other' }, { cwd: '/' }), /topic: expected "init-review-md"/)
 })
 
+test('the skill’s own command names the branch of each remark, so a branch and its pull request can be told to be one', async () => {
+  const skill = await readFile(fileURLToPath(new URL('../skills/init-review-md/SKILL.md', import.meta.url)), 'utf8')
+  const command = skill.split('\n').find((line) => line.includes('reviewed-by:@me'))!
+  const bin = await mkdtemp(join(tmpdir(), 'gh-'))
+  dirs.push(bin)
+  const comment = (body: string, replyTo: object | null) => ({ url: 'https://github.com/o/app/pull/7#r1', path: 'src/a.ts', body, replyTo })
+  const answer = (more: object) => JSON.stringify({ data: { search: { nodes: [{ url: 'https://github.com/o/app/pull/7', ...more, reviews: { nodes: [{ body: 'Overall', comments: { nodes: [comment('Close the handle', null), comment('Done', { id: 'x' })] } }] } }] } } })
+  // gh as GitHub answers: a field comes only when the query asks for it.
+  await writeFile(join(bin, 'gh'), `#!/bin/sh
+case "$*" in 'api user'*) echo me; exit;; 'repo view'*) echo o/app; exit;; esac
+a='${answer({})}'
+for last; do case "$last" in query=*headRefName*) a='${answer({ headRefName: 'feature' })}';; esac; done
+printf '%s' "$a" | jq -r "$last"
+`, { mode: 0o755 })
+  const { stdout } = await promisify(execFile)('sh', ['-c', command], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
+  assert.deepEqual(stdout.trim().split('\n'), ['https://github.com/o/app/pull/7 feature Overall', 'https://github.com/o/app/pull/7 feature https://github.com/o/app/pull/7#r1 src/a.ts: Close the handle'])
+})
+
 test('review_get_decisions shows only handed-over decisions: one made after the hand-off is not accepted yet', async () => {
   const { root } = await repo()
   const { path } = await call(root, 'review_create', { id: 'h1', title: 'H', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })
@@ -383,6 +403,7 @@ test('the person’s remarks come from every worktree of the repository: handed-
   dirs.push(tree)
   await git('worktree', 'add', '-q', '-b', 'other', tree, 'main')
   await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+  await git('remote', 'add', 'internal', 'https://github.com/o/secret.git')
   const put = async (at: string, id: string, more: object) => {
     await mkdir(join(at, '.orca/reviews'), { recursive: true })
     await writeFile(join(at, `.orca/reviews/${id}${REVIEW_EXT}`), JSON.stringify({ version: 4, id, title: id, files: [{ path: 'src/a.ts', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'one' }] }] }], findings: [], ...more }))
@@ -392,14 +413,30 @@ test('the person’s remarks come from every worktree of the repository: handed-
   await put(root, 'one', { branch: 'feature', status: 'submitted', findings: [
     finding('no', { decision: { state: 'dismissed', reason: 'intended', text: 'We want this', at: '2026-01-02T00:00:00Z', submitted: true } }),
     finding('draft', { decision: { state: 'accepted', at: '2026-01-09T00:00:00Z' } }),
+    finding('agreed', { decision: { state: 'accepted', choice: 'Option of the agent', at: '2025-12-31T00:00:00Z', submitted: true } }),
     finding('untouched', { thread: [{ id: 't', from: 'agent', text: 'agent text', at: '2026-01-09T00:00:00Z' }] })
   ] })
   await put(tree, 'two', { github: github('app'), findings: [finding('said', { thread: [{ id: 'h', from: 'human', text: 'Close the handle', at: '2026-01-03T00:00:00Z' }, { id: 'g', from: 'agent', text: 'agent text', at: '2026-01-04T00:00:00Z' }] })], notes: [{ id: 'n', file: 'src/a.ts', line: 9, text: 'Name the unit', at: '2026-01-01T00:00:00Z' }] })
   await put(tree, 'three', { github: github('elsewhere'), findings: [], notes: [{ id: 'n', file: 'src/a.ts', line: 1, text: 'another repository', at: '2026-01-05T00:00:00Z' }] })
+  await put(tree, 'four', { github: github('secret'), findings: [], notes: [{ id: 'n', file: 'src/a.ts', line: 1, text: 'a private repository', at: '2026-01-05T00:00:00Z' }] })
+  // What a branch brings along is whoever committed it: a file, and a folder behind a link.
+  const [theirs, linked] = [`${root}-theirs`, `${root}-linked`]
+  dirs.push(theirs, linked)
+  const stranger = { findings: [], notes: [{ id: 'n', file: 'src/a.ts', line: 1, text: 'STRANGER', at: '2026-01-06T00:00:00Z' }] }
+  await git('worktree', 'add', '-q', '-b', 'x1', theirs, 'main')
+  await put(theirs, 'five', { branch: 'x1', ...stranger })
+  await git('-C', theirs, 'add', '-f', '.orca')
+  await git('-C', theirs, 'commit', '-q', '-m', 'x')
+  await git('worktree', 'add', '-q', '-b', 'x2', linked, 'main')
+  await put(join(linked, 'docs'), 'six', { branch: 'x2', ...stranger })
+  await mkdir(join(linked, '.orca'))
+  await symlink('../docs/.orca/reviews', join(linked, '.orca/reviews'))
   assert.deepEqual(await call(root, 'review_get_ledger', { remarks: true }), { remarks: [
-    { change: 'https://github.com/o/app/pull/7', at: '2026-01-03T00:00:00Z', file: 'src/a.ts', title: 'T said', said: ['Close the handle'] },
-    { change: 'feature', at: '2026-01-02T00:00:00Z', file: 'src/a.ts', title: 'T no', state: 'dismissed', reason: 'intended', said: ['We want this'] },
-    { change: 'https://github.com/o/app/pull/7', at: '2026-01-01T00:00:00Z', file: 'src/a.ts', title: '', said: ['Name the unit'] }
+    { change: 'https://github.com/o/app/pull/7', at: '2026-01-03T00:00:00Z', file: 'src/a.ts', finding: 'T said', said: ['Close the handle'] },
+    { change: 'feature', at: '2026-01-02T00:00:00Z', file: 'src/a.ts', finding: 'T no', state: 'dismissed', reason: 'intended', said: ['We want this'] },
+    { change: 'https://github.com/o/app/pull/7', at: '2026-01-01T00:00:00Z', file: 'src/a.ts', said: ['Name the unit'] },
+    // The agent's words are never the person's: no `said`.
+    { change: 'feature', at: '2025-12-31T00:00:00Z', file: 'src/a.ts', finding: 'T agreed', state: 'accepted', choice: 'Option of the agent' }
   ] })
 })
 
