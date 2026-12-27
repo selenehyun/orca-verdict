@@ -30,14 +30,15 @@ function page() {
   const { set, ...rest } = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
   Object.defineProperty(Element.prototype, 'scrollTop', { ...rest, set(v) { still = 0; gliding.delete(this); set.call(this, v) } })
   // Chrome glides by the real clock, and a slow machine shows fewer places on the way: a file that only passes was read in some
-  // plays. So a glide moves in the frames of the page's clock, for as long as Chrome's.
+  // plays. So a glide moves in the frames of the page's clock, as long and as fast as Chrome 158's: measured from 4 to 60,000 px,
+  // it takes a sixtieth of a second for each root of a pixel, 1.5 s at most, and goes by cubic-bezier(.4, 0, 0, 1).
   const gliding = new Map()
   const boxes = (el) => { const all = []; for (; el; el = el.parentElement) all.push(el); return all }
   const glide = (of, jump) => {
     const from = of.map((el) => [el, el.scrollLeft, el.scrollTop])
     jump()
     for (const [el, x, y] of from) {
-      const left = el.scrollLeft, end = el.scrollTop, begun = clock, ms = Math.min(Math.sqrt(Math.max(Math.abs(left - x), Math.abs(end - y))), 43.2) / 0.06
+      const left = el.scrollLeft, end = el.scrollTop, begun = clock, ms = Math.min(Math.sqrt(Math.max(Math.abs(left - x), Math.abs(end - y))), 90) / 0.06
       if (!ms) continue
       const to = (part) => { still = 1; el.scrollLeft = x + (left - x) * part; set.call(el, y + (end - y) * part) }
       const step = () => {
@@ -45,7 +46,9 @@ function page() {
         const part = Math.min(1, (clock - begun) / ms)
         // Its end is told a frame later: by then Chrome's own word on the last step, or on none when it moved by nothing, is past.
         requestAnimationFrame(part < 1 ? step : () => { if (gliding.get(el) === step) gliding.delete(el), el.dispatchEvent(new Event('scrollend')) })
-        to(part < 0.5 ? 4 * part ** 3 : 1 - 4 * (1 - part) ** 3)
+        let low = 0, high = 1
+        for (let i = 0; i < 30; i++) { const s = (low + high) / 2; 1.2 * s * (1 - s) ** 2 + s ** 3 < part ? low = s : high = s }
+        to(part < 1 ? 3 * low ** 2 - 2 * low ** 3 : 1)
       }
       gliding.set(el, step)
       to(0)
@@ -248,7 +251,7 @@ function page() {
     async rest(step, end) {
       free = await mine()
       if (step) stirred = real(), last = clock // from the step on, also when nothing changed for long before it
-      const from = clock, most = from + (end ? 4000 : 2500), limit = () => Math.min(most, last + (end ? 900 : 600))
+      const from = clock, most = from + (end ? 4000 : 3300), limit = () => Math.min(most, last + (end ? 900 : 600))
       await pump(limit, { all: end, settle: () => { for (const a of moving()) if (!endless(a)) a.finish() } })
       clock = Math.max(clock, limit())
       // Also when an answer is still out: the pump waits 5 s for it.
