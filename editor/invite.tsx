@@ -1,35 +1,27 @@
 /** @jsxImportSource ../vendor/react */
-// The box above the files of the left list, for a repository without a REVIEW.md. How the draft stands is skills.ts's.
-import type { MouseEvent, ReactNode } from '../vendor/react/react.js'
+// How a REVIEW.md draft stands (skills.ts), for a repository without one: the last row of the Review skills menu, and the box above
+// the files of the left list. Each has its own `id`, as both can show at once.
 import { t } from '../src/i18n'
-import { draft, inviteState, putAway, seenDraft } from './skills'
+import { Btn, BusyBtn, FailNote } from './controls'
+import { draft, draftState, invited, putAway, type RowId, seenDraft } from './skills'
 
-const ID = 'invite-md'
-export function invite(): ReactNode {
-  const s = inviteState()
-  return s && (
-    <div className="skills-md" role="group" aria-labelledby={ID}>
-      <div className="skills-head">
-        <b id={ID}>{s.title}</b>
-        <Press className="icon-btn" title={t('skills.draftAway')} aria-label={t('skills.draftAway')} press={putAway}>×</Press>
-      </div>
-      {s.why && <p className="hint" id={`${ID}-why`}>{s.why}</p>}
+export const invite = () => invited() && <DraftRow id="invite-md" />
+export function DraftRow({ id }: { id: RowId }) {
+  const s = draftState(id)
+  if (!s) return null
+  const inList = id === 'invite-md'
+  const title = <b id={id}>{s.title}</b>
+  return (
+    <div className="skills-md" role="group" aria-labelledby={id}>
+      {inList ? <div className="skills-head">{title}<Btn className="icon-btn" title={t('skills.draftAway')} aria-label={t('skills.draftAway')} onClick={putAway}>×</Btn></div> : title}
+      {s.why && <p className="hint" id={`${id}-why`}>{s.why}</p>}
       <div className="skills-foot">
-        {s.failed && <span className="hint fail-note" role="alert">{s.failed}{s.again && <> <Press className="link" press={() => draft(ID)}>{t('action.retry')}</Press></>}</span>}
-        {s.showTerminal && <Press className="btn sm" press={s.showTerminal}>{t('handoff.showTerminal')}</Press>}
-        {s.ready && <Press className="btn sm" busy={s.ready.busy} press={() => seenDraft(s.ready!.project, true)}>{t('skills.viewDraft')}</Press>}
-        {s.make && <Press className="btn sm" aria-describedby={s.why ? `${ID}-why` : undefined} busy={s.busy} press={() => draft(ID)}>{s.make}</Press>}
+        {s.fails && <FailNote p={s.presses} of={s.key} retry={s.again ? () => draft(id) : undefined} />}
+        {!inList && <span className="spacer" />}
+        {s.showTerminal && <Btn className="btn sm" onClick={s.showTerminal}>{t('handoff.showTerminal')}</Btn>}
+        {s.ready && <BusyBtn className="btn sm" busy={s.ready.busy} onClick={() => seenDraft(s.ready!.project, true)}>{t('skills.viewDraft')}</BusyBtn>}
+        {s.make && <BusyBtn className="btn sm" aria-describedby={s.why ? `${id}-why` : undefined} busy={s.busy} onClick={() => draft(id)}>{s.make}</BusyBtn>}
       </div>
     </div>
-  )
-}
-
-/** As github.ts btn and busyBtn: a spinner before the label, and off, while its press waits on the host. */
-function Press({ busy, press, children, ...attrs }: { className: string; title?: string; 'aria-label'?: string; 'aria-describedby'?: string; busy?: boolean; press(): void; children: ReactNode }) {
-  return (
-    <button type="button" {...attrs} disabled={busy} aria-busy={busy || undefined} onClick={(e: MouseEvent) => {
-      e.stopPropagation()
-      press()
-    }}>{busy && <><span className="spin" aria-hidden="true" />{' '}</>}{children}</button>
   )
 }
