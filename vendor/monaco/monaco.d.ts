@@ -14,6 +14,7 @@ export declare namespace editor {
     setValue(value: string): void
     getValue(): string
     isDisposed(): boolean
+    applyEdits(edits: { range: Range; text: string }[]): void
     getLineCount(): number
     getLineMaxColumn(line: number): number
     getLineContent(line: number): string
@@ -24,7 +25,9 @@ export declare namespace editor {
     getWordAtPosition(position: { lineNumber: number; column: number }): { word: string; startColumn: number; endColumn: number } | null
   }
   type IRange = { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }
-  type ISelection = IRange & { isEmpty(): boolean }
+  /** Where a selection starts and where its caret is. */
+  type Directed = { selectionStartLineNumber: number; selectionStartColumn: number; positionLineNumber: number; positionColumn: number }
+  type ISelection = IRange & Directed & { isEmpty(): boolean }
   type IModelDecorationOptions = {
     isWholeLine?: boolean
     className?: string
@@ -149,7 +152,7 @@ export declare namespace editor {
     createDecorationsCollection(decorations?: IModelDeltaDecoration[]): IEditorDecorationsCollection
     changeViewZones(callback: (accessor: IViewZoneChangeAccessor) => void): void
     updateOptions(options: IEditorOptions): void
-    setSelection(selection: ISelection): void
+    setSelection(selection: Directed, source?: string): void
     getModel(): ITextModel | null
     setModel(model: ITextModel | null): void
     saveViewState(): unknown

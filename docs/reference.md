@@ -46,6 +46,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/explain.ts` | Walkthrough stops (claim, code, each trace hop) and the check that a step's file, lines and snippet are real |
 | `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes; the unified/split toggle state (review-wide mode, per-file overrides) |
 | `src/moved.ts` | [Moved code](#moved-code): finds the blocks that were cut in one place and pasted in another, over the hunks of every file |
+| `src/form-spans.ts`, `src/forms.mjs` | [Formatting changes](#formatting-changes): the first tells from the hunks which changed lines may differ only in form and folds them in the text, the second proves it over the two whole files, in the search thread |
 | `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판정 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
 | `src/format.ts` | The header's project checks (validation, gh rows, the one-word summary) |
 | `editor/panel/` | The left panel in React, with its keys (J/K, Enter, Tab), resize handle and CSS |
@@ -80,6 +81,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
 | `editor/moved.tsx` | [Moved code](#moved-code) on the diff: the grey lines, the dashed margin and the label at each end |
+| `editor/forms.tsx` | [Formatting changes](#formatting-changes) on the diff: which rows are folded, their proof and their opening |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) and the [type on hover](#type-on-hover) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, hover, peek and message |
 | `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. Hovers have a second one. The thread runs the TypeScript service over those texts, held in memory |
 | `editor/line-history.tsx`, `src/line-history.ts` | The [line history](#line-history): the box under the lines, in React, and what the worker reads for it from git or GitHub |
@@ -125,7 +127,7 @@ The UI follows Orca's language (`orca.locale`): English, 한국어, 日本語, �
   - Read failures appear in `warnings` and affected findings stay visible. Verdict migrates old `refs/heads/`-prefixed ledgers once to the current branch when no branch has that exact name.
   - For finding ID continuity after making a branch from detached HEAD, name the earlier round.
   - A renamed branch leaves its ledger under the former name.
-- **`orca.storage`** (`storage:own`) holds per-person view state: the review-wide diff layout (`diffMode`) and focus view (`focusMode`) across reviews, and per review the per-file layout overrides, list collapsed, last focused finding, whether no card was open (`closed`), the waiting fixes already shown (`fixShown`: a return goes to one that was not shown, only when none already shown still waits; its file stays open without changing `folds` until the fix is judged), finding-free files already opened and the folded files (`folds`: for the newest 1,000 files, a short hash of the path with the last Viewed state, the person's own choice and a hash of the diff they were about).
+- **`orca.storage`** (`storage:own`) holds per-person view state: the review-wide diff layout (`diffMode`), focus view (`focusMode`) and the folding of formatting changes (`foldForms`) across reviews, and per review the per-file layout overrides, list collapsed, last focused finding, whether no card was open (`closed`), the waiting fixes already shown (`fixShown`: a return goes to one that was not shown, only when none already shown still waits; its file stays open without changing `folds` until the fix is judged), finding-free files already opened and the folded files (`folds`: for the newest 1,000 files, a short hash of the path with the last Viewed state, the person's own choice and a hash of the diff they were about).
 - **Drafts** in an agent review include questions (including walkthrough questions), comments, dismiss notes and boxes set aside. They are saved only on this machine, in Verdict's `orca.storage`, within 200 ms while you type and on page hide. Verdict keeps drafts out of the review document and checkout. A draft belongs to its workspace, review file, review and finding or dismiss targets. Reopening a review restores matching boxes without moving focus or sending text. If the original finding no longer matches or the box already holds different text, the saved draft is available to copy or discard. Verdict saves drafts that have text, including any code quoted with it. The usual rules still apply for boxes you set aside. Reopen a dismiss note with **D**, and return to the walkthrough step for a question written there. Verdict starts saving after the review tab is matched to its file. Sending, cancelling or discarding a box clears its draft.
 - Draft records expire 14 days after the last accepted save and are removed when the draft store is next opened. Each record has a 48 KiB limit, including the box's location and quote. When a draft exceeds that limit or Orca refuses a write, the tab reports the failure and retains what you typed while it is open. If there is an earlier saved draft, that copy remains available. Orca caps the entire plugin store at 1,024 keys and 5 MiB.
 - **Old records make room.** Orca refuses every write past those caps. Before that, at three quarters of either one, Verdict removes the records of the reviews not used for longest, down to half (`src/storage.ts`).
@@ -246,7 +248,7 @@ Each action also has a `Key: …` setting under Settings → Plugins → Verdict
 - **Not changeable:** `Esc`, `Tab`, `Enter`, `Space`, the arrows, `1`–`9`, `⌘↵`, `⇧⌘↵`, and the keys for [definitions and usages](#definitions-and-usages): `F12`, `⇧F12`, `⌥F12`, `F4`, `⇧F4`, and on macOS `⌃-` and `⌃⇧-`.
 - Keys that Orca uses itself, such as `Cmd+B` and `Cmd+P`, never reach the review.
 
-**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
+**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, [Fold formatting changes](#formatting-changes), Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
 
 **Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**.
 
@@ -338,6 +340,22 @@ A false "moved" would hide a real change, so Verdict leaves out what it isn't su
 - Each line belongs to one move at most. At least two thirds of a block's lines of code must be the same, with no more than 5 changed lines in a row. So a function that only looks like the removed one stays red and green.
 
 Line counts, **Viewed**, comments, findings and line numbers are those of the plain diff. Only the hunks are compared, so code copied from unchanged lines is not a move.
+
+### Formatting changes
+
+Changed lines that differ only in form fold into one row, **12 lines with only formatting changes**, counted on the new side. Press it, or `Tab` to it and press `Enter`, to open it; it stays open until the review is closed or the switch below is turned. A selection by drag or key that takes in a row opens it and goes on over its lines, so a comment, a question or an explanation gets the code. Find in the editor doesn't look into closed rows. A file with nothing else stays in the diff, and its header says **Only formatting changes**. **Fold formatting changes** in View settings (on by default) shows every line again.
+
+A wrong fold would hide a real change, so each one is proven over the two whole files, and whatever is not proven stays open:
+
+- **TypeScript and JavaScript:** both sides must give the same syntax tree, for the lines and for everything they stand in: conditions, every argument of a call, the tag of a JSX element, all cases of a `switch`. Only other statements, class members and JSX children beside them may differ. An earlier statement with a `return`, `throw`, `break` or `continue` in it (not in an inner function) may not: when one changed, came, went or moved, the lines below it stay open, and in a loop those above it too. A call that never returns, such as `process.exit()`, is not known as such an exit. White space, line breaks, trailing commas, semicolons, parentheses that change nothing and the kind of quotes may differ. `return` with its value on the next line is another tree, so it stays visible. So do lines broken or joined with a comment in them or right above, as `@ts-ignore` may be about the first line only.
+- **JSON, CSS, Go, Java, Kotlin, Swift, C, C++, C#, Objective-C and Rust:** they fold only when both files are the same line by line but for spaces and tabs around the lines. One other change keeps the whole file open.
+- **Every other language**, such as Python, YAML, Makefile, Markdown, Vue or HTML, never folds.
+- White space inside a string, a template or a comment over several lines is text, so it stays visible. So does a file that cannot be read for sure, such as one with a syntax error.
+- Lines with a finding, comment, thread, note, explanation or changed behavior never fold.
+
+The hunks tell which lines may fold, so the row is there from the first draw. It says **Checking 12 changed lines for more than formatting…** until the search thread has read both files, which it does once a file is near the screen. What it can't prove opens, and the code you are reading stays where it is. The three lines on each side of a real change stay open, as they explain it, and a part of a larger change folds only from 3 lines up. Added, deleted and renamed files don't fold, nor does a review with neither a repository nor a PR.
+
+Line counts, **Viewed** and line numbers are those of the plain diff.
 
 ### Line history
 

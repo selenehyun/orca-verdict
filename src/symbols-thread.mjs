@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { getHeapStatistics, setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
+import { sameForm } from './forms.mjs'
 
 const VENDOR = fileURLToPath(new URL('../vendor/typescript/', import.meta.url))
 let ts
@@ -1243,6 +1244,11 @@ if (!isMainThread && workerData?.verdictSymbols) {
     if (finders.size > 2) letGo(finders.keys().next().value)
     return f
   }
+  const forms = ({ id, path, was, now, spans }) => {
+    parentPort.postMessage({ type: 'turn', id })
+    if (cancelled.has(id)) throw new Cancelled()
+    return { state: 'forms', same: sameForm(service, path, was, now, spans) }
+  }
   const find = async ({ id, source, disk, remote, want, spot, first, resume, loaded }) => {
     running = id
     parentPort.postMessage({ type: 'turn', id })
@@ -1271,7 +1277,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
       return m.error === undefined ? w?.ok(m.value) : w?.no(new Error(m.error))
     }
     if (m.type === 'cancel') return void cancelled.add(m.id)
-    turn = turn.then(() => find(m)).then(
+    turn = turn.then(() => (m.type === 'forms' ? forms(m) : find(m))).then(
       (answer) => parentPort.postMessage({ type: 'done', id: m.id, answer }),
       (e) => parentPort.postMessage({ type: 'done', id: m.id, ...(e instanceof Unread ? { answer: { state: 'gone' } } : e instanceof Cancelled ? { answer: { state: 'cancelled' } } : { error: e instanceof Error ? e.message : String(e) }) })
     ).finally(() => cancelled.delete(m.id))

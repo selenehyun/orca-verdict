@@ -5,6 +5,7 @@ import { fork, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
+import { showsThese } from './form-spans'
 import { fileStatus, isRepoSlug, isTreePath, parseReview, type Hunk, type Review } from './format'
 import { partsOf } from './gh-model'
 import { execProgram, gitTop, isSafeRef, run } from './git'
@@ -26,6 +27,8 @@ const KEEP_REMOTE_FILES = 20
 /** What a pointer that rests on a name may read there: this much each time, and this much in all for one commit. */
 const HOVER_REMOTE_FILES = 20
 const HOVER_REMOTE_TOTAL = 200
+/** The most text of both sides together that is compared for its form. */
+const MAX_FORM_TEXT = 1_500_000
 /** How many files a search may still ask GitHub for; `out`: it wanted more. */
 type Room = { left: number; out?: true }
 
@@ -201,7 +204,8 @@ function over(source: Source, texts: Map<string, string | null>): Source {
   }
 }
 
-type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: object; send?: (x: SymbolRows) => void; done(a: SymbolAnswer): void; fail(e: Error): void }
+type Answer = SymbolAnswer | { state: 'forms'; same: boolean[] }
+type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: object; send?: (x: SymbolRows) => void; done(a: Answer): void; fail(e: Error): void }
 
 /** One process with TypeScript in it, and the searches it is asked for. `hovers`: they are given up all the time, so one that does
  *  not hear it at once keeps the process and what it has loaded. */
@@ -265,7 +269,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     const w = fork(fileURLToPath(new URL('./symbols-process.mjs', import.meta.url)), [], { execArgv: [], env: { ELECTRON_RUN_AS_NODE: '1' }, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
     w.unref()
     w.channel?.unref()
-    w.on('message', (m: { type: 'turn'; id: number } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: SymbolAnswer; error?: string }) => {
+    w.on('message', (m: { type: 'turn'; id: number } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: Answer; error?: string }) => {
       if (w !== thread) return
       if (m.type === 'turn') return (turn = m.id), heard()
       if (m.type === 'ask') {
@@ -309,6 +313,15 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     return w
   }
 
+  const begin = (message: { type: string; id: number; [more: string]: unknown }, job: Pick<Job, 'source' | 'room' | 'signal' | 'send'>) => new Promise<Answer>((done, fail) => {
+    job.signal.addEventListener('abort', () => {
+      thread?.send?.({ type: 'cancel', id: message.id })
+      if (turn === message.id) heard()
+    }, { once: true })
+    jobs.set(message.id, { ...job, rows: 0, message, done, fail })
+    thread!.send?.(message)
+  })
+
   return {
     /** Whether a search still reads from it. */
     reads: (key: string) => [...jobs.values()].some((j) => j.source.key === key),
@@ -321,14 +334,13 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
       inThread.set(commit, source.key)
       const n = ++count
       const message = { type: 'find', id: n, source: source.key, disk: source.disk, remote: !!source.scope, ...what }
-      return new Promise<SymbolAnswer>((done, fail) => {
-        stop.addEventListener('abort', () => {
-          thread?.send?.({ type: 'cancel', id: n })
-          if (turn === n) heard()
-        }, { once: true })
-        jobs.set(n, { source, room, signal: stop, rows: 0, message, done, fail, send })
-        thread!.send?.(message)
-      }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a))
+      return begin(message, { source, room, signal: stop, send }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a) as SymbolAnswer)
+    },
+    prove(what: object, source: Source, stop: AbortSignal) {
+      stop.throwIfAborted()
+      clearTimeout(idle)
+      thread ??= start()
+      return begin({ type: 'forms', id: ++count, ...what }, { source, signal: stop })
     }
   }
 }
@@ -413,6 +425,20 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const source = loaded ? ready! : await kept(panel.id, where)
     return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,
       source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }))
+  })
+  orca.panels.handle('forms.prove', async ({ was, now, spans, shown }, { panel, signal }) => {
+    if (!isTreePath(was?.path) || !isTreePath(now?.path)) throw new Error('path must be inside the repository')
+    const stop = AbortSignal.any([signal, life])
+    const [before, after] = await Promise.all([was, now].map(async (side) => {
+      const source = await kept(panel.id, side)
+      return { source, text: (await source.read([side.path], stop))[0] }
+    }))
+    const none = { same: spans.map(() => false) }
+    if (typeof before.text !== 'string' || typeof after.text !== 'string' || before.text.length + after.text.length > MAX_FORM_TEXT) return none
+    // The file may have changed since its lines were read.
+    if (!showsThese(shown, before.text.split('\n'), after.text.split('\n'))) return none
+    const answer = await searches.prove({ path: now.path, was: before.text, now: after.text, spans }, after.source, stop)
+    return answer.state === 'forms' ? { same: answer.same } : none
   })
   /** A file as its review shows it, for the reader: with uncommitted lines it is not the commit's. */
   orca.panels.handle('symbols.text', async ({ where, path }, { panel, signal }) => {

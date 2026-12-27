@@ -12,6 +12,7 @@ import { t, text as textOf } from '../src/i18n'
 import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
+import { shownFile } from './forms'
 import { cancelAnswerJump, codeViews, diffEl, flash, hub, mode, review, showInDiff, showLine, shows } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
@@ -495,7 +496,7 @@ function tell(spot: Spot, text: string) {
 }
 const afterRemoved = ({ path, line }: Spot) => {
   const file = review?.files.find((f) => f.path === path)
-  return file && anchorLine(file, 'LEFT', line)
+  return file && anchorLine(shownFile(file), 'LEFT', line)
 }
 
 // ---- the peek under the line ----

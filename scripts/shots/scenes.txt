@@ -375,5 +375,9 @@
 5 LOC=en THEME=dark node scripts/shots/real.mjs off moved unified moved
 5 LOC=en THEME=light node scripts/shots/real.mjs off moved split moved
 5 LOC=en THEME=light W=320 node scripts/shots/real.mjs off moved unified moved
+8 LOC=en THEME=dark node scripts/shots/real.mjs off formatting unified formatting
+8 LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting
+8 LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting
+8 LOC=en THEME=dark node scripts/shots/real.mjs active formatting unified formatting
 14 PERSIST=1 GH=remote LOCAL=screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh screens
 14 PERSIST=1 GH=remote LOCAL=screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh screens
