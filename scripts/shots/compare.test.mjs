@@ -230,7 +230,7 @@ test('a glide passes the same places on a slow machine, and stops where the page
     return first
   }
   const quick = await play((fn) => setImmediate(fn))
-  assert.deepEqual(quick, [0, 1, 5, 18, 31, 35, 36])
+  assert.deepEqual(quick, [0, 4, 23, 31, 34, 36, 36]) // the places Chrome 158 itself shows
   assert.deepEqual(await play((fn) => setTimeout(fn, 20)), quick)
 })
 
