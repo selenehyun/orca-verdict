@@ -137,6 +137,7 @@ declare module 'node:diagnostics_channel' {
   export function unsubscribe(name: 'child_process', fn: (message: { process: import('node:child_process').ChildProcess }) => void): void
 }
 declare module 'node:test' {
+  export function test(name: string, options: { skip?: string | false }, fn: () => unknown): Promise<void>
   export const mock: { timers: { enable(o: { apis: ('setTimeout' | 'Date')[] }): void; tick(ms: number): void; reset(): void } }
 }
 declare function setImmediate(fn: (value?: unknown) => void): unknown
