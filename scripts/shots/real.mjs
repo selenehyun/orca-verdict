@@ -18039,7 +18039,8 @@ if (process.argv[5] === 'refresh-pinned') {
     ${button}.click()
   })()`)
   await wait(`window.__doc?.review?.github?.headSha === ${JSON.stringify(head)}`, 'The review adopted the new head')
-  await wait("Array.from(document.querySelectorAll('.view-line')).some((line) => line.textContent.replace(/\u00a0/g, ' ').includes('refreshed head'))", 'The refreshed line is visible in Monaco')
+  // It is the first line, and the refresh keeps the reply in place, further down.
+  await wait("(document.querySelector('.diff').scrollTop = 0, Array.from(document.querySelectorAll('.view-line')).some((line) => line.textContent.replace(/\u00a0/g, ' ').includes('refreshed head')))", 'The refreshed line is visible in Monaco')
   const draft = "Array.from(document.querySelectorAll('.gh-thread .gh-reply textarea')).some((box) => box.value === 'Unsent reply across the refresh')"
   await wait(draft, 'The draft follows the refreshed diff')
   // A checkout review is its PR's from here on: read and looked for again, by another name.

@@ -1,11 +1,12 @@
 // Are two commits the same to a person and to the worker? Plays the same scenes (this checkout's) on the editors of both and
 // reports what differs after a step: the picture, the accessibility tree, the focus, what is said, what is sent or saved.
 // node scripts/shots/compare.mjs <old> <new> [words of a scenes.txt line, or "all"] [--size=own,light-320]
+// For compare-jobs.mjs: --plan=<file>, a JSON list of what to play instead of words, each a scene at one size; --out=<folder> for the pictures.
 // <old> and <new> are commits, or folders with a checkout (. for this one with its unsaved work).
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { parse } from './scenes.mjs'
 
@@ -137,20 +138,22 @@ function checkout(of, name, temp) {
   return dir
 }
 
-function play(dir, command, to) {
+async function play(dir, command, to) {
   const temp = mkdtempSync(join(tmpdir(), 'verdict-play-'))
   mkdirSync(join(temp, 'home'))
   mkdirSync(to, { recursive: true })
-  const { status, signal, stdout } = spawnSync('sh', ['-c', `exec env ${command} 2>&1`], {
-    cwd: dir, encoding: 'utf8', timeout: 900_000, maxBuffer: Infinity,
-    env: { ...process.env, TRACE: to, SHOTS_DIR: '.shots', TMPDIR: temp, SCENE_HOME: join(temp, 'home') }
+  const { status, signal, stdout } = await new Promise((done) => {
+    const child = execFile('sh', ['-c', `exec env ${command} 2>&1`], {
+      cwd: dir, encoding: 'utf8', timeout: 1_800_000, maxBuffer: Infinity,
+      env: { ...process.env, TRACE: to, SHOTS_DIR: '.shots', TMPDIR: temp, SCENE_HOME: join(temp, 'home') }
+    }, (_, stdout) => done({ status: child.exitCode, signal: child.signalCode, stdout }))
   })
   try { rmSync(temp, { recursive: true, force: true }) } catch {}
   const file = join(to, 'steps.json')
   const steps = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
   steps.forEach((s, i) => { s.picture = existsSync(join(to, i + '.png')) ? readFileSync(join(to, i + '.png')).toString('base64') : undefined })
   const error = /^(?:\w*Error.*|FAIL.*|Timed out.*)$/m.exec(stdout)?.[0].replaceAll(dir, '').replace(/[\d.]+/g, 'N')
-  return { exit: status === 0 ? 'passes' : `fails: ${signal ?? error ?? 'exit ' + status}`, steps, to }
+  return { exit: status === 0 ? 'passes' : `fails: ${signal ?? error ?? 'exit ' + status}`, steps, to, log: stdout }
 }
 
 /** Whether every play of the new side drew its first diff later than every one of the old: one slow play is the machine. */
@@ -163,6 +166,13 @@ export const later = (olds, news) => {
 export const choose = (text, words) => parse(text).map(({ command }) => command)
   .filter((command) => command.includes('real.mjs') && !command.endsWith('refresh-pinned worker') && (words[0] === 'all' || words.every((word) => command.split(/\s+/).includes(word))))
 
+const at = (command, theme, width) => command.replace(/\b(?:THEME|W)=\S+ /g, '').replace(/\bnode /, `THEME=${theme} W=${width} node `)
+/** `own` is the theme and width scenes.txt gives, real.mjs's defaults without. Many scenes hold only at that width. */
+export const atOwn = (command) => at(command, /\bTHEME=(\S+)/.exec(command)?.[1] ?? 'dark', /\bW=(\S+)/.exec(command)?.[1] ?? 1400)
+/** Each scene at each size, once. */
+export const atSizes = (scenes, sizes = ['own', 'dark-1400', 'light-1400', 'dark-320', 'light-320']) =>
+  [...new Set(sizes.flatMap((size) => scenes.map((command) => size === 'own' ? atOwn(command) : at(command, ...size.split('-')))))]
+
 export const summary = ({ bad, short, of, skipped }) => `${bad ? `${bad} differences` : 'No difference in what was compared'}; ${short} of ${of} scenes cut short, ${skipped} facts not compared`
 
 /** 2: nothing differs, but not all was compared. */
@@ -172,58 +182,66 @@ const median = (list) => list.toSorted((a, b) => a - b)[list.length >> 1]
 
 if (import.meta.main) {
   const args = process.argv.slice(2).filter((a) => !a.startsWith('--')), [old, next, ...words] = args
-  if (!next || !words.length) throw new Error('Usage: node scripts/shots/compare.mjs <old> <new> <words of a scene | all> [--size=own,dark-1400,light-1400,dark-320,light-320]')
-  const sizes = (process.argv.find((a) => a.startsWith('--size='))?.slice(7) ?? 'own,dark-1400,light-1400,dark-320,light-320').split(',')
-  const at = (command, theme, width) => command.replace(/\b(?:THEME|W)=\S+ /g, '').replace(/\bnode /, `THEME=${theme} W=${width} node `)
-  const scenes = choose(readFileSync(join(import.meta.dirname, 'scenes.txt'), 'utf8'), words)
-  // `own` is the theme and width scenes.txt gives, real.mjs's defaults without. Many scenes hold only at that width.
-  const own = scenes.map((command) => at(command, /\bTHEME=(\S+)/.exec(command)?.[1] ?? 'dark', /\bW=(\S+)/.exec(command)?.[1] ?? 1400))
-  const plan = [...new Set(sizes.flatMap((size) => size === 'own' ? own : scenes.map((command) => at(command, ...size.split('-')))))]
-  if (!scenes.length) throw new Error('No scene has all of: ' + words.join(' '))
-  const temp = mkdtempSync(join(tmpdir(), 'verdict-compare-')), out = join(root, '.shots/compare')
+  const option = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3), list = option('plan')
+  if (!next || !(words.length || list)) throw new Error('Usage: node scripts/shots/compare.mjs <old> <new> <words of a scene | all> [--size=own,dark-1400,light-1400,dark-320,light-320]')
+  const scenes = choose(readFileSync(join(import.meta.dirname, 'scenes.txt'), 'utf8'), list ? ['all'] : words)
+  const own = scenes.map(atOwn), plan = list ? JSON.parse(readFileSync(list, 'utf8')) : atSizes(scenes, option('size')?.split(','))
+  if (!plan.length) throw new Error('No scene has all of: ' + words.join(' '))
+  const temp = mkdtempSync(join(tmpdir(), 'verdict-compare-')), out = resolve(root, option('out') ?? '.shots/compare')
   process.on('exit', () => rmSync(temp, { recursive: true, force: true }))
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
   const dirs = [old, next].map((of, i) => checkout(existsSync(of) && statSync(of).isDirectory() ? resolve(of) : of, ['old', 'new'][i], temp))
   const drawn = [[], []], ownSteps = new Map(), scene = (command) => command.replace(/\b(?:THEME|W)=\S+ /g, '')
+  const results = []
   let bad = 0, short = 0, skipped = 0
   for (const [i, command] of plan.entries()) {
-    const plays = [[], []]
-    const again = (side) => plays[side].push(play(dirs[side], command, join(temp, `${i}-${side}-${plays[side].length}`)))
+    const plays = [[], []], start = Date.now()
+    const again = async (side) => plays[side].push(await play(dirs[side], command, join(temp, `${i}-${side}-${plays[side].length}`)))
     let result, late
     const compare = () => {
       result = differences(...plays)
       late = later(...plays.map((list) => list.flatMap(({ steps }) => steps.find((s) => s.drawn)?.drawn ?? [])))
       return result.found.length || result.varies.length || late
     }
-    // A difference counts when it comes back every time.
-    for (let n = 0; n < TRIES && (!n || compare()); n++) for (const side of n % 2 ? [1, 0] : [0, 1]) again(side)
+    // A difference counts when it comes back every time. Both sides at once: half the time, and the machine is as busy for each.
+    for (let n = 0; n < TRIES && (!n || compare()); n++) await Promise.all([again(0), again(1)])
     // Does the old side do it too, only more seldom?
-    while (compare() && plays[0].length < TRIES * 2) again(0)
+    while (compare() && plays[0].length < TRIES * 2) await again(0)
     plays.forEach((list, side) => list.forEach(({ steps }) => { const at = steps.find((s) => s.drawn)?.drawn; if (at) drawn[side].push(at) }))
     const first = plays[0].find((p) => p.exit === 'passes') ?? plays[0][0], ends = first.exit === 'passes', { found, varies, unsteady } = result
     if (own.includes(command)) ownSteps.set(scene(command), first.steps.length)
     const restless = Math.max(...plays.flat().map(({ steps }) => steps.filter((s) => s.restless).length))
-    console.log(`${found.length ? 'DIFFERENT ' : varies.length ? 'NOW VARIES' : late ? 'LATER     ' : ends ? 'same      ' : 'CUT SHORT '} ${command} (${[
+    const is = found.length ? 'DIFFERENT' : varies.length ? 'NOW VARIES' : late ? 'LATER' : ends ? 'same' : 'CUT SHORT'
+    console.log(`${is.padEnd(10)} ${command} (${[
       ends ? `${first.steps.length} records` : `${first.steps.length} of ${ownSteps.get(scene(command)) ?? 'an unknown number of'} records`, first.exit,
       ...(restless ? [`${restless} records taken while the page still changed`] : []),
       ...(unsteady.length ? ['not compared, it varies on the old side too: ' + unsteady.map(({ name, where }) => name + (where ? ` (${where})` : '')).join(', ')] : [])
     ].join('; ')})`)
     // On the old side a scene must hold where scenes.txt runs it; at another width it may give up, and is the same only until then.
-    if (!first.steps.length || (!ends && own.includes(command))) { bad++; console.log('  the scene does not hold on the old side') }
+    const broken = !first.steps.length || (!ends && own.includes(command))
+    if (broken) {
+      bad++
+      console.log('  the scene does not hold on the old side; the end of what it printed:\n' + first.log.trim().split('\n').slice(-30).map((l) => '    ' + l.slice(0, 300)).join('\n'))
+      if (first.steps.length) writeFileSync(join(out, `${i}-last-old.png`), first.steps.at(-1).picture, 'base64')
+    }
     else if (!ends) short++
     if (found.length || varies.length || late) bad++
     if (late) console.log('  the first diff is drawn later in every play')
     skipped += unsteady.length
-    for (const [is, list] of [['', found], ['only in some plays, ', varies]]) {
+    const entries = (list) => list.map(({ name, where }) => ({ name, where }))
+    results.push({ command, is: broken ? 'DOES NOT HOLD' : is, bad: Boolean(broken || found.length || varies.length || late), records: first.steps.length, exit: first.exit, seconds: Math.round((Date.now() - start) / 1000), plays: plays.flat().length, different: entries([...found, ...varies]), skipped: entries(unsteady) })
+    writeFileSync(join(out, 'results.json'), JSON.stringify(results))
+    for (const [is, list] of [['', found], ['only in some plays, ', varies], ['not compared, ', unsteady.filter(({ where }) => !where)]]) {
       for (const { name, old: a, new: b, where } of list.slice(0, 12)) {
         let what = `${JSON.stringify(a?.value)?.slice(0, 300) ?? 'absent'} is now ${JSON.stringify(b?.value)?.slice(0, 300) ?? 'absent'}`
         if (where) {
           const file = `${i}-${a.i}`
           writeFileSync(join(out, file + '-old.png'), a.value, 'base64')
           writeFileSync(join(out, file + '-new.png'), b.value, 'base64')
-          what = `${where} (.shots/compare/${file}-old.png, -new.png)`
-        } else if (Array.isArray(a?.value) && Array.isArray(b?.value)) what = '\n      ' + lines(a.value, b.value)
+          what = `${where} (${relative(root, out)}/${file}-old.png, -new.png)`
+        } else if ((a ?? b)?.kind === 'picture') what = 'not in every play'
+        else if (Array.isArray(a?.value) && Array.isArray(b?.value)) what = '\n      ' + lines(a.value, b.value)
         console.log(`  ${is}${name}: ${what}`)
       }
       if (list.length > 12) console.log(`  and ${list.length - 12} more`)
