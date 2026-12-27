@@ -6,12 +6,13 @@ import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import type { Review } from '../src/format'
 import type { PrChoice } from '../src/gh-model'
 import { ariaKey, codeOf, type Key, keyOf, t, text as textOf } from '../src/i18n'
-import { hunksDiff } from './cards'
-import { Btn, BusyBtn, failed, FailNote, StateChip } from './controls'
+import { failed, FailNote, StateChip } from './controls'
 import { h } from './diff'
+import { HunksDiff } from './finding-card'
 import { awayLine } from './github'
 import { bindTo, binding, boundFile, choices, diskChanged, type hub, rebind, refusal, reload, reloadDisk, render, skills, slots } from './main'
 import { discardUnsent, submitting, unsent } from './sync'
+import { Btn, BusyBtn } from './ui'
 import { deltaLine, stepDelta } from './walk'
 
 let root: Root | undefined
@@ -83,8 +84,7 @@ function Banners({ capped, moved, active, fresh, freshen, notice, busy, lost, as
       ) : active && pending.error(fresh) && <div className="gh-banner err"><FailNote p={pending} of={fresh} retry={freshen} /></div>}
       {notice && <div className="gh-banner err" role="alert"><span>{textOf(notice.text)}</span>{notice.stale && <Btn className="btn sm" onClick={freshen}>{t('gh.refresh')}</Btn>}<Close onClick={notice.close} /></div>}
       {busy && <div className="gh-banner" data-say="">{t('gh.sending')}</div>}
-      {/* The question cards are drawn with the threads. */}
-      {lost.length + asks.length > 0 && <div className="gh-apart"><div className="gh-apart-list" ref={(el) => el?.append(...asks)}>{lost.map((x, i) => <Lost key={i} {...x} />)}</div></div>}
+      {lost.length + asks.length > 0 && <div className="gh-apart"><div className="gh-apart-list">{lost.map((x, i) => <Lost key={i} {...x} />)}{asks}</div></div>}
     </>
   )
 }
@@ -185,7 +185,7 @@ function Delta({ fixed, answers, outside, left, open, openAnswer, clear }: NonNu
       </div>
       {open && (open.cut
         ? <div className="delta-hunk"><div className="label">{t('delta.outsideCut', { path: open.path, line: open.line })}</div></div>
-        : <div className="delta-hunk" ref={(el) => el?.append(hunksDiff([{ header: '', lines: open.lines }]))}><div className="label">{t('delta.outsideAt', { path: open.path, line: open.line, adds: open.adds, dels: open.dels })}</div></div>)}
+        : <div className="delta-hunk"><div className="label">{t('delta.outsideAt', { path: open.path, line: open.line, adds: open.adds, dels: open.dels })}</div><HunksDiff hunks={[{ header: '', lines: open.lines }]} /></div>)}
     </div>
   )
 }

@@ -1,20 +1,21 @@
-import type { PluginRequestInput } from 'orca'
-import { frameRequest, onFrame, sent, tab, store } from './pending'
-import type { FileRow } from './panel/panel'
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
-import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
+import { fileStatus, type Hunk, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
-import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, isSplit as splitIn, modelLine, sameShared, type Sides, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
-import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, readFirst, ruleOrder, skimmed, turnOf, waitingForAgent } from '../src/panel-model'
+import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
+import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
-import { type Action, ariaKey, codeOf, keyOf, keyStamp, locale, t, withKey } from '../src/i18n'
+import { type Action, ariaKey, keyOf, keyStamp, locale, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
-import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard, renderNote } from './cards'
+import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
+import { findingCard } from './finding-card'
+import { fileHead, noLines } from './file-head'
+import { noteCard } from './note'
+import { drawIn, type ReactElement } from './ui'
 
 type Child = Node | string | false | undefined | null
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | undefined> = {}, ...children: Child[]) {
@@ -34,7 +35,7 @@ export function button(label: Child | Child[], attrs: Record<string, string | bo
 }
 /** The key an action has now, for a button's end; nothing when it has none. */
 export const keyTag = (a: Action) => (keyOf(a) ? h('kbd', {}, keyOf(a)) : null)
-/** Opens the file in Orca's editor, as the key does. */
+/** Opens the file in Orca's editor, as the key does. For the walkthrough; a file head has its own (file-head.tsx). */
 export const openFileButton = (path: string) => button([t('file.open'), keyTag('openFile')], { class: 'btn', 'aria-label': t('file.openAria', { path }), 'aria-keyshortcuts': ariaKey('openFile') }, () => openInOrca(path))
 export const now = () => new Date().toISOString()
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
@@ -163,7 +164,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   files.forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
-      s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header'), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], twins: [], mates: [], inline: new Map(), split: false }
+      s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header', { class: 'file-head', 'data-anchor': `code-file.${file.path}` }), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], twins: [], mates: [], inline: new Map(), split: false }
       s.track.append(s.host)
       s.section.append(s.head, s.top, s.track, s.loose)
       sections.set(file.path, s)
@@ -175,24 +176,20 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     const collapsed = fileFolded(r, file.path)
     const status = fileStatus(file)
     s.section.className = `file${collapsed ? ' collapsed' : ''}${cur?.file === file.path ? ' current' : ''}${status === 'modified' ? '' : ` one-sided ${status === 'deleted' ? 'deleted' : 'added'}`}`
-    const head = fileHead(file, collapsed, away)
-    if (explanationMarks !== 'off') {
+    let marks = explanationMarks === 'off' ? [] : (r.selectionExplanations ?? []).filter((x) => x.path === file.path)
+    if (marks.length && !collapsed && file.hunks) {
       const sides = s.drawn === file.hunks ? s.sides : buildSides(file)
-      for (const x of r.selectionExplanations ?? []) {
-        if (x.path !== file.path || (!collapsed && file.hunks && markRows(r, sides, file, room && isSplit(file.path), x).some(([no]) => no === x.line))) continue
-        head.append(markButton(r, x, true))
-      }
+      marks = marks.filter((x) => !markRows(r, sides, file, room && isSplit(file.path), x).some(([no]) => no === x.line))
     }
-    s.section.replaceChild(head, s.head)
-    s.head = head
+    drawIn(s.head, fileHead(r, file, collapsed, away, marks))
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
-    const cards = () => [...findings.map(renderCard), ...r.notes.filter((n) => n.file === file.path).map(renderNote)]
+    const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
     s.track.hidden = s.host.hidden = collapsed || !file.hunks || !!note
-    s.top.replaceChildren(...(collapsed ? [] : [hub.fileThreads(file.path)].filter((x): x is HTMLElement => !!x)))
-    s.loose.replaceChildren(
-      ...(collapsed ? [] : note ? [h('div', { class: 'hunk-head file-note' }, note), ...cards()] : !file.hunks ? [h('div', { class: 'hunk-head' }, linesNote() ?? t('diff.loading')), ...cards()] : [])
-    )
+    drawIn(s.top, collapsed ? null : hub.fileThreads(file.path))
+    drawIn(s.loose, collapsed ? null
+      : note ? [noLines(note), ...cards()]
+      : !file.hunks ? [noLines(), ...cards()] : null)
     if (!collapsed && file.hunks && !note) {
       if (first && !s.editor) {
         undrawn.add(file.path)
@@ -283,7 +280,7 @@ export function drawRest(now = false) {
 
 /** A failed read of the files' lines, in each such file head with 다시 시도. Quiet: the bar announces it once
  *  (main.ts loadDiff), not every file head on every redraw. */
-function linesNote() {
+export function linesNote() {
   const note = failNote(diffLoad, 'diff', () => loadDiff(true))
   note?.removeAttribute('role')
   return note
@@ -312,32 +309,6 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     // Live answer state and the "이전 답" fold are not in the document: without them here the card keeps its last frame.
     r.findings.filter((f) => f.file === file.path && (f.id === live?.id || earlierOpen.has(f.id))).map((f) => [f.id, earlierOpen.has(f.id), f.id === live?.id && [live.state, live.got, live.error, live.progress?.at(-1)]])
   ])
-}
-
-const statusLabel = (st: Exclude<FileStatus, 'modified'>) => t(`file.${st}`)
-function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
-  const status = fileStatus(file)
-  const { plus, minus } = lineCounts(file)
-  return h(
-    'header',
-    { class: 'file-head', 'data-anchor': `code-file.${file.path}` },
-    h('span', { role: 'heading', 'aria-level': '2', style: 'display: contents' }, button(file.path, { class: 'name', 'aria-expanded': String(!collapsed) }, () => {
-      foldFile(file.path, !collapsed)
-      if (collapsed) openFileSection(file.path)
-      render()
-      sections.get(file.path)?.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
-    })),
-    file.previousPath ? h('span', { class: 'file-status renamed', title: file.previousPath }, t('file.renamedFrom', { path: file.previousPath })) : null,
-    status === 'modified' || file.note === 'emptied' ? null : h('span', { class: `file-status ${status}` }, statusLabel(status)),
-    file.note === 'rebuilt' ? h('span', { class: 'file-status', title: t('file.note.rebuiltTitle') }, t('file.note.rebuilt')) : null,
-    // Outside the change: no line counts, and nothing on GitHub to mark viewed.
-    ...(away ? [] : [h('span', { class: 'plus' }, `+${plus}`), h('span', { class: 'minus' }, `−${minus}`), ...hub.fileHeadExtras(file.path)]),
-    h('span', { class: 'gh-pair' }, ...(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
-      const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
-      return selButton(x, { 'aria-label': name, title: name, 'data-anchor': `${x}-file:${file.path}` }, () => hub.compose(file.path, undefined, undefined, undefined, x === 'ask' ? x : undefined))
-    })),
-    openFileButton(file.path)
-  )
 }
 
 /** Monaco hides its view zones and margin from screen readers, but our cards, notes and explanation dots are in them.
@@ -627,9 +598,10 @@ const SEL_ICONS = {
   comment: '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>',
   ask: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'
 }
+export const selIcon = (icon: keyof typeof SEL_ICONS) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEL_ICONS[icon]}</svg>`
 function selButton(icon: keyof typeof SEL_ICONS, attrs: Record<string, string | undefined>, onClick: () => void) {
   const b = button([], { class: 'btn sm', ...attrs }, onClick)
-  b.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEL_ICONS[icon]}</svg>`
+  b.innerHTML = selIcon(icon)
   return b
 }
 
@@ -1034,15 +1006,17 @@ function markRows(r: Review, sides: Sides, file: ReviewFile, split: boolean, x: 
     return line === undefined ? [] : [[no, line]]
   })
 }
-function markTitle(r: Review, x: SelectionExplanation) {
+export function markTitle(r: Review, x: SelectionExplanation) {
   return selectionChanged(r, x) ? `${t('selectionMarks.changed')} · ${x.summary}` : x.summary
 }
-function markButton(r: Review, x: SelectionExplanation, fallback = false) {
+/** What a dot of one explanation does; `at`: the dot. */
+export const pressMark = (x: SelectionExplanation, at: HTMLElement) => x.question ? openSelectionAnswer(x) : cursor?.reopenExplanation(x, at)
+function markButton(r: Review, x: SelectionExplanation) {
   const title = markTitle(r, x)
-  const b = button(fallback ? `L${x.line}` : h('span', { class: 'selection-mark-point', 'aria-hidden': 'true' }), {
-    class: `selection-mark-dot${fallback ? ' in-file' : ''}${selectionChanged(r, x) ? ' changed' : ''}`,
+  const b = button(h('span', { class: 'selection-mark-point', 'aria-hidden': 'true' }), {
+    class: `selection-mark-dot${selectionChanged(r, x) ? ' changed' : ''}`,
     title, 'aria-label': `${t('selectionMarks.count', { n: 1 })} · ${title}`, 'data-line': String(x.line)
-  }, () => x.question ? openSelectionAnswer(x) : cursor?.reopenExplanation(x, b))
+  }, () => pressMark(x, b))
   b.addEventListener('mousedown', (e) => e.stopPropagation())
   return b
 }
@@ -1141,27 +1115,35 @@ function placeZones(s: Section, path: string, r: Review) {
   const waitingAtEnd = oldBody && oldBody.scrollHeight - oldBody.clientHeight - cardScroll < 2
     ? oldBody.querySelector<HTMLElement>('.thread .question-response:last-child:has(.question-elapsed)')?.dataset.question
     : undefined
-  const byLine = new Map<number, HTMLElement[]>()
-  const put = (line: number, el: HTMLElement) => byLine.set(line, [...(byLine.get(line) ?? []), el])
-  const inline = new Map<number, HTMLElement[]>()
+  type Cards = Map<number, ReactElement[]>
+  const add = (to: Cards, line: number, ...cards: ReactElement[]) => to.set(line, [...(to.get(line) ?? []), ...cards])
+  const [byLine, inline, underOld, beingWritten, placed]: Cards[] = [new Map(), new Map(), new Map(), new Map(), new Map()]
   for (const { id, afterLine } of zoneAnchors(s.sides, findings)) {
     const f = findings.find((f) => f.id === id)!
-    const card = renderCard(f)
+    const card = findingCard(f)
     // Between shared rows the other pane can still have code here. Keep the card in its own pane.
     if (s.split && ((f.endLine ?? f.line) > f.line || splitAnchor(s.sides, afterLine) !== afterLine)) {
-      inline.set(afterLine, [...(inline.get(afterLine) ?? []), card])
-    } else put(afterLine, card)
+      add(inline, afterLine, card)
+    } else add(byLine, afterLine, card)
   }
-  for (const n of r.notes.filter((x) => x.file === path)) put(modelLine(s.sides, n.line) ?? Math.max(s.sides.newNos.length, 1), renderNote(n))
+  for (const [i, n] of r.notes.filter((x) => x.file === path).entries()) add(byLine, modelLine(s.sides, n.line) ?? Math.max(s.sides.newNos.length, 1), noteCard(n, i))
   const ghFile = r.files.find((f) => f.path === path)
-  const underOld = new Map<number, HTMLElement[]>()
-  const own = new Map<number, HTMLElement[]>()
   requestAnimationFrame(() => fitBehaviorBox(s))
   if (ghFile)
     for (const z of hub.zones(ghFile))
-      if (z.oldLine && s.split) underOld.set(z.oldLine, [...(underOld.get(z.oldLine) ?? []), z.el])
-      else if (z.own && s.split) own.set(z.afterLine, [...(own.get(z.afterLine) ?? []), z.el])
-      else put(z.afterLine, z.el)
+      if (z.oldLine && s.split) add(underOld, z.oldLine, z.node)
+      else if (z.own && s.split) add(beingWritten, z.afterLine, z.node)
+      else add(byLine, z.afterLine, z.node)
+  for (const [line, cards] of byLine) add(placed, s.split ? splitAnchor(s.sides, line) : line, ...cards)
+  // Split, the box being written: under its own last line.
+  for (const [line, cards] of beingWritten) add(placed, line, ...cards)
+  // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
+  const drawn = (at: Cards) => [...at].map(([line, cards]) => {
+    const inner = h('div', { class: 'zone-inner' })
+    drawIn(inner, cards.sort((a, b) => Number(b.key === cardId) - Number(a.key === cardId))) // the open card first
+    return { line, inner, sort: [...inner.children].map((e) => e.className).join(), guess: inner.childElementCount * 40 }
+  })
+  const [onOld, beside, under] = [underOld, inline, placed].map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]
   const cur = current()
   const lay = mod.getLayoutInfo()
   const ranged = cur && (cur.endLine ?? cur.line) > cur.line
@@ -1190,9 +1172,9 @@ function placeZones(s: Section, path: string, r: Review) {
     for (const id of s.twins) acc.removeZone(id)
     s.twins = []
     const added: Added[] = []
-    for (const [oldLine, els] of underOld) {
-      const key = `${path}:${s.split}:old${oldLine}:${els.map((e) => e.className).join()}`
-      const card = addZone(orig, acc, oldLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => (zoneHeights.set(key, px), layTwins(s)), { layer: s.layer, ordinal: 2,
+    for (const { line: oldLine, inner, sort, guess } of onOld) {
+      const key = `${path}:${s.split}:old${oldLine}:${sort}`
+      const card = addZone(orig, acc, oldLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)), { layer: s.layer, ordinal: 2,
         preceding: () => s.mates.flatMap((m) => [...(m.side === 'new' ? [m.zone] : []), ...(m.above ? [m.above.zone] : [])]).reduce((height, zone) => height + (zone.afterLineNumber === oldLine ? zone.heightInPx! : 0), 0) })
       added.push(card)
       s.twins.push(card.id)
@@ -1204,30 +1186,20 @@ function placeZones(s: Section, path: string, r: Review) {
     for (const id of s.zones) acc.removeZone(id)
     s.zones = []
     const added: Added[] = []
-    const bringCardFirst = (els: HTMLElement[]) => els.sort((a, b) => Number(b.id === cardId) - Number(a.id === cardId))
     s.inline = new Map()
-    for (const [afterLine, els] of inline) {
-      bringCardFirst(els)
-      const key = `${path}:inline:${afterLine}:${els.map((e) => e.className).join()}`
-      const margin = ranged && els[0]?.id === cardId ? link(11) : undefined
-      const card = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => (zoneHeights.set(key, px), layTwins(s)), { margin, ordinal: 0 })
+    for (const { line: afterLine, inner, sort, guess } of beside) {
+      const key = `${path}:inline:${afterLine}:${sort}`
+      const margin = ranged && inner.firstElementChild?.id === cardId ? link(11) : undefined
+      const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)), { margin, ordinal: 0 })
       added.push(card)
       s.inline.set(afterLine, card.zone)
       s.zones.push(card.id)
     }
-    const placed = new Map<number, HTMLElement[]>()
-    for (const [afterLine, els] of byLine) {
-      const at = s.split ? splitAnchor(s.sides, afterLine) : afterLine
-      placed.set(at, [...(placed.get(at) ?? []), ...els])
-    }
-    // Split, the box being written: under its own last line.
-    for (const [afterLine, els] of own) placed.set(afterLine, [...(placed.get(afterLine) ?? []), ...els])
-    for (const [afterLine, els] of placed) {
-      bringCardFirst(els)
-      const key = `${path}:${s.split}:${afterLine}:${els.map((e) => e.className).join()}`
+    for (const { line: afterLine, inner, sort, guess } of under) {
+      const key = `${path}:${s.split}:${afterLine}:${sort}`
       // Unified: the evidence lines' left edge runs on down the margin into the open card's rail.
-      const margin = !s.split && els[0]?.id === cardId ? link(ranged ? 11 : 30) : undefined
-      const card = addZone(mod, acc, afterLine, els, zoneHeights.get(key) ?? els.length * 40, (px) => (zoneHeights.set(key, px), layTwins(s)),
+      const margin = !s.split && inner.firstElementChild?.id === cardId ? link(ranged ? 11 : 30) : undefined
+      const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)),
         { layer: s.split ? s.layer : undefined, margin, ordinal: 1, preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
       added.push(card)
       s.zones.push(card.id)
@@ -1302,20 +1274,19 @@ export function measureZones(acc: monaco.editor.IViewZoneChangeAccessor, added: 
     measured?.(heights[i])
   }
 }
-/** A view zone holding DOM: a zone has a fixed height, `guess` until measureZones, and is measured again whenever it resizes. */
+/** A view zone holding `inner` (.zone-inner), which has its cards already: a zone has a fixed height, `guess` until measureZones, and is measured again whenever it resizes. */
 export function addZone(
   ed: monaco.editor.ICodeEditor,
   acc: monaco.editor.IViewZoneChangeAccessor,
   afterLine: number,
-  els: HTMLElement[],
+  inner: HTMLElement,
   guess: number,
   measured?: (px: number) => void,
   opts: { layer?: HTMLElement; margin?: HTMLElement; ordinal?: number; preceding?: () => number } = {}
 ): Added {
-  const inner = h('div', { class: 'zone-inner' }, ...els)
   // suppressMouseDown: true makes Monaco take the press (preventDefault + focus): no card click or text selection.
   const zone: CardZone = { pad: 0, afterLineNumber: afterLine, heightInPx: guess, domNode: h('div', { class: 'zone' }, opts.layer ? null : inner), marginDomNode: opts.margin, suppressMouseDown: false, showInHiddenAreas: true, ...(opts.ordinal !== undefined ? { ordinal: opts.ordinal } : {}) }
-  for (const el of els) zoneOf.set(el, { editor: ed, line: afterLine, node: zone.domNode, preceding: opts.preceding })
+  for (const el of inner.children) zoneOf.set(el, { editor: ed, line: afterLine, node: zone.domNode, preceding: opts.preceding })
   if (opts.layer) {
     // The zone stays empty and only reserves the height; the content rides above both columns at its top.
     const slot = h('div', { class: 'zone layer-zone' }, inner)
@@ -1341,7 +1312,7 @@ export function addZone(
     fitHeight(s, true)
     if (restore || diffEl.scrollTop !== top) return // held in place there
     diffEl.scrollTop = top + zone.heightInPx! - was
-    zoneIsDrawn(els[0]!)
+    zoneIsDrawn(inner.firstElementChild!)
   })
   const observer = new ResizeObserver(([entry]) => requestAnimationFrame(() => {
     // Hidden since that report: observe afresh, or a zone shown again at the same size is never measured. The fresh
@@ -1511,7 +1482,7 @@ export function paint(code: HTMLElement, tag: string): string {
 /** Of Monaco's HTML only each stretch's length and class are read: the text on screen stays the very same, with its links. */
 async function colour(code: HTMLElement) {
   await null
-  if (!code.closest('.md')) return // the list put a row in its place (conversation.ts foldCode)
+  if (!code.closest('.md')) return // the list put a row in its place (conversation.tsx foldCode)
   const text = code.textContent!
   const html = await monaco.editor.colorize(text, code.dataset.lang!, { tabSize: 1 }).catch(() => '')
   const runs = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[class^="mtk"], br')].map((e) => ({ of: e.className, n: e.tagName === 'BR' ? 1 : e.textContent!.length }))
@@ -1535,13 +1506,6 @@ async function colour(code: HTMLElement) {
   }
 }
 
-const GUIDE_KEY = 'verdict.reviewOrder.guide'
-const MAP_BOXES = 3
-/** Rules this soon after the diff is drawn, before any input, order it as if they had been there first. */
-const SETTLE_MS = 1500
-const short = (path: string) => path.split('/').at(-1)!
-const svg = <K extends keyof SVGElementTagNameMap>(tag: K) => document.createElementNS('http://www.w3.org/2000/svg', tag)
-
 /** The file's section while any of it is on screen. */
 export function inView(path: string | undefined) {
   const section = sections.get(path ?? '')?.section
@@ -1549,601 +1513,6 @@ export function inView(path: string | undefined) {
   const view = diffEl.getBoundingClientRect()
   const at = section.getBoundingClientRect()
   return at.bottom > view.top && at.top < view.bottom ? section : undefined
-}
-
-export function mountReviewOrder(host: {
-  show(path: string, header?: boolean): void
-  showFiles(): void
-  draw(): void
-  seen(): readonly string[]
-  historicallySeen(): readonly string[]
-  restored(key: string): unknown
-  store(key: string, order: ReviewOrder): void
-  current(): string | undefined
-  expanded(): Record<string, boolean>
-  expand(key: string, open: boolean): void
-  map(): { open: boolean; scroll: number } | undefined
-  storeMap(open: boolean, scroll: number): void
-}) {
-  const bar = h('section', { class: 'review-order', hidden: true, 'aria-label': t('order.title') })
-  const stepsEl = h('div', { class: 'review-order-grid review-order-steps' })
-  const toggle = button('', { class: 'btn sm', 'data-order-focus': 'toggle', 'aria-controls': 'review-order-map' }, () => changeMap(!open))
-  const graph = h('div', { class: 'review-order-grid review-order-graph' })
-  const arrows = svg('svg')
-  arrows.classList.add('review-order-arrows')
-  arrows.setAttribute('aria-hidden', 'true')
-  const relationText = h('div', { class: 'review-order-relations', role: 'status', hidden: true })
-  const clip = h('div', { class: 'review-order-clip' }, graph, relationText)
-  const map = h('div', { class: 'review-order-map', id: 'review-order-map' }, clip)
-  const bubble = h('div', { class: 'review-order-guide', hidden: true, role: 'group' })
-  bar.append(h('div', { class: 'review-order-header' }, stepsEl, toggle), map, bubble)
-  let open = false
-  let key = ''
-  let basis: ReviewOrder = { steps: [], features: {}, relations: [], guided: {} }
-  let order = basis
-  let files: Review['files'] | undefined
-  let language = locale()
-  let requested = ''
-  let orderReason: PluginRequestInput<'review.orderStatus'>['reason'] | undefined
-  let orderStarted = performance.now()
-  function warnOrderRequest(error: unknown, request: 'review.order' | 'review.orderStatus' | 'review.rules', start: number, files: number) {
-    const { code, message } = (error ?? {}) as { code?: string; message?: string }
-    const codes = ['invalid_request', 'invalid_params', 'unknown_method', 'capability_denied', 'consent_required',
-      'not_permitted', 'rate_limited', 'unavailable', 'action_failed', 'cancelled', 'timeout', 'conflict', 'too_large']
-    const reason = code && codes.includes(code) ? code : 'unknown'
-    // Worker errors can contain paths, upload tokens or diff text. Keep only fixed host diagnostics.
-    const detail = codeOf(message) === 'handoff.olderTab' ? 'handoff.olderTab'
-      : typeof message === 'string' && message === message.trim() && /^(?:host did not answer|too many calls in flight|plugin worker is not running|input(?:\.(?:author|cost|files|relations|key|language))?: Invalid input)$/.test(message)
-        ? message : 'message omitted'
-    console.warn(`review order: ${request} ${reason} ${Math.round(performance.now() - start)} ms ${files} files (${detail})`)
-  }
-  function logOrder(reason: NonNullable<typeof orderReason>, files: number) {
-    if (orderReason === reason) return
-    orderReason = reason
-    const ms = Math.round(performance.now() - orderStarted)
-    const start = performance.now()
-    void frameRequest('review.orderStatus', { reason, files, ms }).catch((error: unknown) =>
-      warnOrderRequest(error, 'review.orderStatus', start, files))
-  }
-  /** Asks again while the plugin worker is still starting. Null when it did not answer. */
-  async function untilUp<T>(request: 'review.order' | 'review.rules', files: number, wanted: () => boolean, ask: () => Promise<T>) {
-    for (const delay of [0, 300, 900]) {
-      if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
-      if (!wanted()) return null
-      const start = performance.now()
-      try {
-        return await ask()
-      } catch (error) {
-        warnOrderRequest(error, request, start, files)
-        if ((error as { code?: string } | undefined)?.code !== 'unavailable') return null
-      }
-    }
-    return null
-  }
-  /** REVIEW.md as last read for this base branch, what its rules were asked for, and when they are in. */
-  let guidance: { hash: string; text?: string; rules: ReviewRule[] } | undefined
-  let guidanceOf = ''
-  /** The last read of this base branch found no REVIEW.md, and one can be drafted. False while unknown and after a failed read. */
-  let draftable = false
-  let asked = ''
-  let guidanceReady: Promise<void> = Promise.resolve()
-  /** The key an agent was said to order by REVIEW.md, and what of ours can still wait for it: the read of the rules, the turn that refines. */
-  let ordering = ''
-  let rulesRead: Promise<void> | undefined
-  let refining = -1
-  const waits = () => !!rulesRead || refining === turn
-  function ended(moved = false) {
-    const shown = !!ordering
-    ;[ordering, refining] = ['', -1]
-    if (moved || shown) host.draw()
-  }
-  onFrame('review.ordering', ({ key: of }) => {
-    // 400 ms, as for the rest of the sign: a faster answer is not worth a name.
-    setTimeout(() => {
-      if (of !== key || ordering || !waits()) return
-      ordering = of
-      host.draw()
-    }, 400)
-  })
-  let touched = false
-  /** When the first frame with this diff was drawn: a slow start is not time to read. */
-  let drawnAt: number | undefined
-  /** The order shown was not kept from an earlier visit. */
-  let fresh = true
-  for (const event of ['pointerdown', 'keydown', 'wheel']) addEventListener(event, () => { touched = true }, { capture: true, passive: true })
-  /** The files under the eye: from the top of the diff to the first one that starts on screen. The 64 px a jump leaves above its file (scroll-padding) do not count. */
-  const readFiles = () => {
-    const view = diffEl.getBoundingClientRect()
-    const shown = Array.from(diffEl.querySelectorAll('.file')).filter((section) => {
-      const at = section.getBoundingClientRect()
-      return at.bottom > view.top + 64 && at.top < view.bottom
-    })
-    return shown.slice(0, shown.findIndex((section) => section.getBoundingClientRect().top >= view.top) + 1 || undefined)
-  }
-  /** What is read: the chosen file while all of it shows, else the file at the top. */
-  const reading = (chosen = host.current()) => {
-    const view = diffEl.getBoundingClientRect()
-    const own = inView(chosen)
-    const box = own?.getBoundingClientRect()
-    return box && box.top >= view.top && box.bottom <= view.bottom ? own : readFiles()[0]
-  }
-  /** The rows that keep their place when a late answer arrives: seen, chosen, or being read. */
-  const pinnedRows = (chosen = currentPath()) =>
-    new Set([...host.historicallySeen(), ...host.seen(), chosen ?? '', ...readFiles().map((section) => section.getAttribute('aria-label') ?? '')])
-  /** The skim files that were pinned when their first such entry came: they keep that step until the review is next opened. */
-  const held = new Set<string>()
-  /** Never in skim: files with a finding or a Changed behavior entry, but for the held ones. */
-  function keptUp(r: Review) {
-    const keep = new Set([...r.findings.map(({ file }) => file), ...changedPlaces().map(({ path }) => path)])
-    const late = skimmed(order).filter((path) => keep.has(path) && !held.has(path))
-    // The file chosen at the last draw: the new finding may have become the current one since. None before the first draw: nobody reads yet.
-    const pinned = late.length && lastCurrent !== undefined ? pinnedRows(lastCurrent) : nobody
-    for (const path of late) if (pinned.has(path)) held.add(path)
-    for (const path of held) keep.delete(path)
-    return keep
-  }
-  const nobody: ReadonlySet<string> = new Set()
-  /** Takes files out of skim that got such an entry since. Whether any moved. */
-  function lift(r: Review) {
-    if (files !== r.files) return false
-    const skims = skimmed(order)
-    if (!skims.length) return false
-    const keep = keptUp(r)
-    const only = new Set(skims.filter((path) => keep.has(path)))
-    if (!only.size) return false
-    order = guideOrder(order, r.files, locale(), { rules: guidance?.rules ?? [], keep, pinned: nobody, only })
-    host.store(key, order)
-    return true
-  }
-  async function readGuidance(r: Review, ask: boolean, cost?: string) {
-    const at = key
-    const author = r.createdBy?.agent
-    const { owner, repo, baseSha, baseRef } = r.github ?? {}
-    const input: PluginRequestInput<'review.rules'> = {
-      key: at, ask, ...(owner && repo && baseSha ? { github: { owner, repo, baseSha, ...(baseRef ? { baseRef } : {}) } } : r.repo ? { base: r.repo.base } : {}),
-      ...(author === undefined ? {} : { author }), ...(cost === undefined ? {} : { cost })
-    }
-    const read = await untilUp('review.rules', r.files.length, () => at === key, () => tab('review.rules', input, { timeoutMs: 28_000 }))
-    // Unread, or read without an answer from the agent: the order stays, and the next open asks again.
-    if (at !== key) return
-    if (draftable !== !!read?.draftable) (draftable = !draftable), host.draw()
-    if (!read || !files) return
-    const same = () => (order.review ?? '') === read.hash
-    const early = fresh && !touched && (drawnAt === undefined || performance.now() - drawnAt < SETTLE_MS)
-    // A jump under way, or the old place being put back, would end off its file when others land above it: late rules wait until the diff is at rest.
-    for (let from; read.rules && !same() && !early && (restore || from !== diffEl.scrollTop);) {
-      from = diffEl.scrollTop
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
-    if (at !== key || !files) return
-    // Not before the wait: a review written meanwhile would be ordered by the rules with nothing held.
-    guidance = { hash: read.rules ? read.hash : '', text: read.text, rules: read.rules ?? [] }
-    if (!read.rules || same()) return
-    // The chosen file and the files under the eye keep their step. What is read stays where it is on screen.
-    const chosen = host.current() ?? ''
-    const pinned = pinnedRows(chosen)
-    order = { ...guideOrder(order, files, locale(), { rules: read.rules, keep: keptUp(r), pinned: early ? nobody : pinned }), review: read.hash, unrefined: true }
-    requested = ''
-    host.store(at, order)
-    // By hand: the browser does not hold the place at the very top.
-    const section = early ? undefined : reading(chosen)
-    const y = section?.getBoundingClientRect().top ?? 0
-    host.draw()
-    const moved = section ? section.getBoundingClientRect().top - y : 0
-    if (Math.abs(moved) > 1) diffEl.scrollTop += moved
-  }
-  /** The per-change refinement, on top of the rules. */
-  function refine(r: Review, head: string, own: number, cost?: string) {
-    if (own !== turn) return
-    const initial = order
-    const { text, rules = [] } = guidance ?? {}
-    // Without rules this refinement is not made from REVIEW.md.
-    if (!text || !rules.length) ended()
-    const byPath = new Map(r.files.map((file) => [file.path, file]))
-    const input = initial.steps.flatMap(({ id, paths }) => paths.map((path) => ({
-      path, step: id, excerpt: (byPath.get(path)?.hunks?.flatMap(({ lines }) => lines.filter(({ type }) => type !== 'ctx').slice(0, 5).map(({ type, text }) => `${type}: ${text.slice(0, 100)}`)).slice(0, 5).join('\n') ?? '')
-    })))
-    void requestOrder(initial, async () => {
-      const author = r.createdBy?.agent
-      const payload = {
-        key: head, ...(text && rules.length ? { guide: text } : {}), language: locale(), files: input, relations: initial.relations.slice(0, 250),
-        ...(author === undefined ? {} : { author }), ...(cost === undefined ? {} : { cost })
-      }
-      const answer = await untilUp('review.order', input.length, () => own === turn && cursor?.orderMode() === 'enabled',
-        () => sent('review.order', payload, { timeoutMs: 28_000, signal: AbortSignal.timeout(30_000) }))
-      return answer?.result
-    }, pinnedRows, (only, pinned) =>
-      guideOrder(initial, r.files, locale(), { rules, keep: new Set([...keptUp(r), ...only]), pinned, only })).then((refined) => {
-      if (own !== turn) return
-      const moved = refined !== initial
-      if (moved) {
-        order = refined
-        host.store(head, order)
-      }
-      ended(moved)
-    })
-  }
-  let turn = 0
-  let done: boolean | undefined
-  let guide: 'offer' | 'start' | undefined
-  let eligible = false
-  let guidePoint: HTMLElement | undefined
-  let mapBoxes = new Map<string, HTMLElement>()
-  let pendingScroll: string | undefined
-  let lastCurrent: string | undefined
-  let visibleFile: string | undefined
-  const storeMap = (next: boolean) => host.storeMap(next, open ? clip.scrollTop : host.map()?.scroll ?? 0)
-  clip.addEventListener('scroll', () => {
-    if (open && clip.scrollTop !== host.map()?.scroll) storeMap(true)
-  }, { passive: true })
-
-  function endGuide() {
-    done = true
-    guide = undefined
-    void store(GUIDE_KEY, true).catch(() => {})
-  }
-
-  function changeMap(next: boolean) {
-    if (guide === 'offer' && next) {
-      endGuide()
-      guide = 'start'
-    } else if (guide === 'start') guide = undefined
-    storeMap(next)
-    open = next
-    map.classList.add('animate')
-    host.draw()
-    toggle.focus({ preventScroll: true })
-  }
-
-  orca.storage.onDidChange(({ key }) => {
-    if (key !== GUIDE_KEY || done) return
-    void orca.storage.get(GUIDE_KEY).then((value) => {
-      if (value !== true) return
-      done = true
-      if (guide === 'offer') guide = undefined
-      host.draw()
-    }).catch(() => {})
-  })
-  void orca.storage.get(GUIDE_KEY).catch(() => null).then((value) => {
-    if (done === undefined) done = value === true
-    host.draw()
-  })
-
-  const currentPath = () => host.current() ?? order.steps[0]?.paths[0]
-  const seen = () => new Set(host.seen())
-  const count = (paths: string[], looked: Set<string>) => paths.filter((path) => looked.has(path)).length
-  const grouped = (step: OrderStep) => bundlesOf(step, order)
-  const first = (paths: string[], looked: Set<string>) => paths.find((path) => !looked.has(path)) ?? paths[0]
-  const stepKey = (step: OrderStep) => `step:${step.id}`
-  /** One line for the whole step: the project's reason only when it is about every file in it. */
-  const stepReason = (step: OrderStep) => guidedReason(order, step.paths) ?? (step.paths.some((path) => order.guided[path] !== undefined) ? step.name : step.reason)
-  const bundleKey = (step: OrderStep, name: string, paths: string[]) => [stepKey(step), name, guidedReason(order, paths)].filter((part) => part !== undefined).join(':')
-
-  let pointerPreview = false
-  function drawArrows() {
-    if (!open || !graph.isConnected) return
-    const hover = graph.querySelector('.review-order-box:hover')
-    const override = pointerPreview ? hover : graph.querySelector('.review-order-box:focus-visible') ?? hover
-    const reading = visibleFile ?? currentPath()
-    const active = override ?? mapBoxes.get(reading ?? '')
-    const connections = new Map<HTMLElement, Set<HTMLElement>>()
-    const related = new Set<HTMLElement>()
-    for (const [source, target] of basis.relations) {
-      const from = mapBoxes.get(source)
-      const to = mapBoxes.get(target)
-      if (!from || !to || from === to || (override ? active !== from && active !== to : reading !== source && reading !== target)) continue
-      const targets = connections.get(from) ?? new Set<HTMLElement>()
-      targets.add(to)
-      connections.set(from, targets)
-      related.add(from === active ? to : from)
-    }
-    for (const box of new Set(mapBoxes.values())) box.classList.toggle('related', related.has(box))
-    const narrow = graph.clientWidth < 140 * order.steps.length + 64
-    graph.classList.toggle('narrow', narrow)
-    arrows.replaceChildren()
-    const edges = [...connections].flatMap(([from, targets]) => [...targets].map((to) => ({ from, to })))
-    const label = (box: HTMLElement) => box.querySelector('span')?.textContent ?? ''
-    const message = narrow ? edges.map(({ from, to }) => `${label(from)} → ${label(to)}`).join(' · ') : ''
-    relationText.hidden = !message
-    if (relationText.textContent !== message) relationText.textContent = message
-    if (narrow) return
-    const bounds = graph.getBoundingClientRect()
-    const heads = new Set<string>()
-    for (const { from, to } of edges) {
-      const a = from.getBoundingClientRect()
-      const b = to.getBoundingClientRect()
-      const sameColumn = Math.abs(a.left - b.left) < 1
-      const right = a.left <= b.left
-      const side = right ? 1 : -1
-      const intoLeft = right && !sameColumn
-      const start = (right ? a.right : a.left) - bounds.left + 4 * side
-      const end = (intoLeft ? b.left - 4 : b.right + 4) - bounds.left
-      const y1 = a.top - bounds.top + a.height / 2
-      const y2 = b.top - bounds.top + b.height / 2
-      const bend = sameColumn ? start + 12 : (start + end) / 2
-      const top = from === active ? 6 : 13
-      const path = svg('path')
-      // Every connector shares the active box. Its outgoing and incoming branches use separate rails.
-      path.setAttribute('d', Math.abs(start - end) > 72
-        ? `M${start} ${y1} H${start + 13 * side} V${top} H${end - 13 * side} V${y2} H${end}`
-        : `M${start} ${y1} H${bend} V${y2} H${end}`)
-      arrows.append(path)
-      const tip = `${end} ${y2}`
-      if (heads.has(tip)) continue
-      heads.add(tip)
-      const tail = end + (intoLeft ? -6 : 6)
-      const head = svg('path')
-      head.classList.add('head')
-      head.setAttribute('d', `M${tail} ${y2 - 4} L${tip} L${tail} ${y2 + 4}`)
-      arrows.append(head)
-    }
-  }
-
-  for (const event of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
-    graph.addEventListener(event, (e) => {
-      if (event === 'pointerover') pointerPreview = true
-      if (event === 'focusin' && (e.target as Element).matches(':focus-visible')) pointerPreview = false
-      requestAnimationFrame(drawArrows)
-    })
-  }
-
-  let graphWidth = 0
-  const size = new ResizeObserver(() => {
-    if (graphWidth === graph.clientWidth) return
-    graphWidth = graph.clientWidth
-    drawArrows()
-  })
-  size.observe(graph)
-  addEventListener('pagehide', () => size.disconnect(), { once: true })
-
-  function draw() {
-    const focused = document.activeElement instanceof HTMLElement && bar.contains(document.activeElement) ? document.activeElement.dataset.orderFocus : undefined
-    const current = currentPath()
-    if (lastCurrent !== current) visibleFile = undefined
-    lastCurrent = current
-    const reading = visibleFile ?? current
-    const looked = seen()
-    bar.hidden = order.steps.length < 2
-    bar.setAttribute('aria-label', t('order.title'))
-    guidePoint = undefined
-    if (bar.hidden) return
-    const active = order.steps.find(({ paths }) => current && paths.includes(current)) ?? order.steps[0]
-    bar.style.setProperty('--review-order-cols', String(order.steps.length))
-    toggle.textContent = open ? t('order.collapse') : t('order.expand')
-    toggle.setAttribute('aria-expanded', String(open))
-    const number = (step: OrderStep) => count(step.paths, looked) === step.paths.length ? '✓' : String(order.steps.indexOf(step) + 1)
-    stepsEl.replaceChildren(...order.steps.map((step) => {
-      const progress = `${count(step.paths, looked)}/${step.paths.length}`
-      const selected = step === active
-      return button([
-        h('span', { class: `review-order-number${number(step) === '✓' ? ' done' : ''}`, 'aria-hidden': 'true' }, number(step)),
-        h('span', { class: 'review-order-name' }, step.name),
-        h('span', { class: 'review-order-count' }, progress),
-        selected && current && step.paths.includes(current) ? h('span', { class: 'review-order-file', title: current }, short(current)) : null
-      ], { class: 'review-order-step', 'aria-current': selected ? 'step' : 'false', 'aria-label': `${step.name} ${progress}${selected && current ? `, ${short(current)}` : ''}`, title: stepReason(step), 'data-order-focus': stepKey(step) }, () => {
-        const path = first(step.paths, looked)
-        if (path) host.show(path)
-      })
-    }))
-    map.classList.toggle('open', open)
-    map.inert = !open
-    if (open) {
-      mapBoxes = new Map()
-      const names = new Map<string, number>()
-      for (const { paths } of order.steps) for (const path of paths) {
-        const name = short(path)
-        names.set(name, (names.get(name) ?? 0) + 1)
-      }
-      const mapScroll = host.map()?.scroll ?? 0
-      graph.replaceChildren(arrows, ...order.steps.map((step) => {
-        const bundles = grouped(step)
-        const hidden = bundles.slice(MAP_BOXES)
-        const entries = bundles.length ? bundles.slice(0, MAP_BOXES) : step.paths.map((path) => ({ name: names.get(short(path)) === 1 ? short(path) : path.split('/').slice(-2).join('/'), paths: [path] }))
-        if (hidden.length) entries.push({ name: t('order.more', { n: hidden.length }), paths: hidden.flatMap(({ paths }) => paths) })
-        return h('div', { class: 'review-order-column' }, ...entries.map(({ name, paths }, index) => {
-          const currentBox = !!reading && paths.includes(reading)
-          const checked = count(paths, looked)
-          const state = currentBox ? t('order.current') : checked === paths.length ? t('order.viewed') : ''
-          const detail = bundles.length ? `${checked}/${paths.length}${state ? ` · ${state}` : ''}` : state
-          const box = button([h('span', {}, name), detail ? h('small', {}, detail) : null], {
-            class: `review-order-box${checked === paths.length ? ' done' : ''}`, 'aria-current': String(currentBox),
-            'aria-label': detail ? `${name}, ${detail}` : name,
-            title: bundles.length ? name : paths[0], 'data-order-focus': bundles.length ? bundleKey(step, index === MAP_BOXES ? '' : name, paths) : `file:${paths[0]}`
-          }, () => {
-            const path = first(paths, looked)
-            if (!path) return
-            const bundle = bundles.find(({ paths }) => paths.includes(path))
-            if (bundle) {
-              host.expand(stepKey(step), true)
-              pendingScroll = bundleKey(step, bundle.name, bundle.paths)
-              host.expand(pendingScroll, true)
-              host.showFiles()
-            }
-            host.show(path, true)
-          })
-          box.addEventListener('keydown', (event) => {
-            if (event.key !== 'Enter' || event.defaultPrevented || event.altKey) return
-            event.preventDefault()
-            if (!event.repeat) box.click()
-          })
-          for (const path of paths) mapBoxes.set(path, box)
-          return box
-        }))
-      }))
-      drawArrows()
-      if (clip.scrollTop !== mapScroll) clip.scrollTop = mapScroll
-    }
-    const leading = order.steps[0]!
-    const path = leading.paths[0]!
-    const offer = guide === 'offer'
-    const target = eligible && (offer ? toggle : guide === 'start' && mapBoxes.get(path))
-    bubble.hidden = !target
-    if (target) {
-      guidePoint = target
-      bubble.replaceChildren(
-        h('strong', {}, offer ? t('order.startTitle') : short(path)),
-        h('p', {}, offer ? t('order.intro') : guidedReason(order, [path]) ?? leading.reason),
-        h('div', { class: 'review-order-guide-actions' },
-          button(offer ? t('order.show') : t('order.start'), { class: 'btn sm review-order-guide-primary', 'data-order-focus': 'guide-action' }, () => {
-            if (offer) {
-              changeMap(true)
-              bubble.querySelector('button')?.focus({ preventScroll: true })
-              return
-            }
-            endGuide()
-            storeMap(false)
-            open = false
-            host.show(path)
-            toggle.focus()
-          }),
-          offer ? button(t('order.later'), { class: 'btn sm', 'data-order-focus': 'guide-later' }, () => {
-            endGuide()
-            host.draw()
-            toggle.focus()
-          }) : null))
-      const rect = target.getBoundingClientRect()
-      bubble.style.top = `${rect.bottom + 12}px`
-      bubble.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - bubble.offsetWidth - 8))}px`
-    }
-    if (focused) bar.querySelector<HTMLElement>(`[data-order-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
-  }
-
-  return {
-    bar,
-    redraw: draw,
-    reading,
-    lift,
-    followScroll() {
-      if (!open || diffEl.hidden) return
-      const top = diffEl.getBoundingClientRect().top + DIFF_PAD + 1
-      const file = Array.from(diffEl.querySelectorAll('.file')).find((section) => section.getBoundingClientRect().bottom >= top)
-      const path = file?.getAttribute('aria-label') ?? undefined
-      if (path === visibleFile || !path) return
-      visibleFile = path
-      draw()
-    },
-    point: () => guidePoint,
-    first: () => readFirst(order),
-    orderedFiles(r: Review) {
-      const ordered = files === r.files ? order : ruleOrder(r.files, locale(), keptUp(r))
-      const byPath = new Map(r.files.map((file) => [file.path, file]))
-      return ordered.steps.flatMap(({ paths }) => paths.flatMap((path) => byPath.get(path) ?? []))
-    },
-    update(r: Review, head: string, cursorMode: 'loading' | 'off' | 'enabled', hasSource: boolean, cursorReady: boolean, cost?: string) {
-      if (key !== head) {
-        // Another review, not a new diff of the one on screen.
-        if (JSON.parse(key || '[]')[0] !== JSON.parse(head)[0]) (held.clear(), (lastCurrent = undefined))
-        key = head
-        ordering = ''
-        touched = false
-        const base = JSON.stringify([r.github?.owner, r.github?.repo, r.github?.baseRef, r.repo?.base])
-        if (guidanceOf !== base) (guidance = undefined), (draftable = false)
-        guidanceOf = base
-        orderReason = undefined
-        orderStarted = performance.now()
-        drawnAt = undefined
-        requestAnimationFrame(() => { if (key === head) drawnAt ??= performance.now() })
-        turn++
-        files = undefined
-        open = host.map()?.open === true
-        map.classList.remove('animate')
-        visibleFile = undefined
-        guide = undefined
-      }
-      if (files !== r.files || language !== locale()) {
-        if (files && (files.length !== r.files.length || files.some((file, i) => file.path !== r.files[i]?.path))) {
-          requested = ''
-          turn++
-        }
-        files = r.files
-        language = locale()
-        basis = ruleOrder(files, locale(), keptUp(r))
-        if (guidance) basis = { ...guideOrder(basis, files, locale(), { rules: guidance.rules, keep: keptUp(r), pinned: nobody }), review: guidance.hash }
-        if (requested !== key) {
-          const saved = restoreReviewOrder(basis, host.restored(key), locale())
-          order = saved ?? basis
-          fresh = !saved
-          if (!saved && guidance?.rules.length) host.store(key, order)
-          if (saved && !saved.unrefined) {
-            requested = key
-            logOrder('restored', r.files.length)
-          }
-        }
-      }
-      lift(r)
-      eligible = cursorReady
-      const asking = `${key}\n${cursorMode}`
-      if (asked !== asking && cursorMode !== 'loading' && hasSource && basis.steps.length) {
-        asked = asking
-        const read = rulesRead = guidanceReady = readGuidance(r, cursorMode === 'enabled', cost)
-        // A refinement that follows ends the wait itself, so the name does not blink between the two.
-        const over = (failed: boolean) => {
-          if (rulesRead !== read) return
-          rulesRead = undefined
-          if (failed || refining !== turn) ended()
-        }
-        void read.then(() => over(false), () => over(true))
-      }
-      if (eligible && done === false && basis.steps.length > 1 && !guide && !host.map()) guide = 'offer'
-      draw()
-      if (requested === key || cursorMode === 'loading') return
-      if (cursorMode === 'off') return logOrder('cursor_off', r.files.length)
-      if (!hasSource) return logOrder('workspace_pending', r.files.length)
-      if (!basis.steps.length) return logOrder('empty_diff', r.files.length)
-      if (r.repo && !r.files.every((file) => file.hunks)) return logOrder('diff_pending', r.files.length)
-      requested = key
-      const own = refining = ++turn
-      void guidanceReady.then(() => refine(r, head, own, cost))
-    },
-    draftable: () => draftable,
-    /** An agent is working on the order made from REVIEW.md. */
-    ordering: () => !!ordering && waits(),
-    groups(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => HTMLElement) {
-      const byPath = new Map(rows.map((row) => [row.path, row]))
-      const current = currentPath()
-      const looked = seen()
-      const expanded = host.expanded()
-      const renderPaths = (paths: string[], directories = true) => tree(paths.flatMap((path) => byPath.get(path) ?? []), directories)
-      const disclosure = (id: string, name: string, paths: string[], children: () => HTMLElement[], reason?: string) => {
-        // What the project wants read first is open until it is seen, also when it came late.
-        const isOpen = expanded[id] ?? ((!!current && paths.includes(current)) || (id === 'step:-1' && paths.some((path) => !looked.has(path))))
-        const node = h('div', { class: 'review-order-group', 'data-order-group': id },
-          button([h('span', { 'aria-hidden': 'true' }, isOpen ? '▾' : '▸'), h('span', {}, name), h('small', {}, `${count(paths, looked)}/${paths.length}`)], {
-            class: 'review-order-disclosure', 'aria-expanded': String(isOpen), title: reason ?? name
-          }, () => {
-            host.expand(id, !isOpen)
-            host.draw()
-            document.querySelector<HTMLElement>(`[data-order-group="${CSS.escape(id)}"] > button`)?.focus({ preventScroll: true })
-          }))
-        if (isOpen) node.append(...children())
-        return node
-      }
-      if (!order.steps.length) return tree(rows)
-      const group = h('div', { class: 'review-order-groups' }, ...order.steps.map((step) => {
-        const bundles = grouped(step)
-        const why = (reason = step.reason) => reason ? [h('p', {}, reason)] : []
-        return disclosure(stepKey(step), step.name, step.paths, () => bundles.length
-          ? byReason(order, bundles, ({ paths }) => paths[0]!).flatMap(({ reason, items }) => [...why(reason),
-            h('div', { class: 'review-order-bundles' }, ...items.map(({ name, paths }) => disclosure(bundleKey(step, name, paths), name, paths, () => [renderPaths(paths, false)])))])
-          : byReason(order, step.paths, (path) => path).flatMap(({ reason, items }) => [...why(reason), renderPaths(items)]), stepReason(step))
-      }))
-      if (pendingScroll) {
-        const target = group.querySelector<HTMLElement>(`[data-order-group="${CSS.escape(pendingScroll)}"]`)
-        if (target) {
-          pendingScroll = undefined
-          requestAnimationFrame(() => {
-            const list = target.closest<HTMLElement>('.plist')
-            const header = target.firstElementChild
-            if (!list || !header) return
-            const rect = header.getBoundingClientRect()
-            const y = rect.top - list.getBoundingClientRect().top
-            list.scrollTop += y < 0 ? y : Math.max(0, y + rect.height - list.clientHeight)
-          })
-        }
-      }
-      return group
-    }
-  }
 }
 
 // ---- syntax colours: each hunk starts in the state the whole file has there ----

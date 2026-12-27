@@ -1,0 +1,66 @@
+/** @jsxImportSource ../vendor/react */
+// The head of each file in the diff, and the line in place of code that is not there. diff.ts draws both (renderDiff), all heads at each draw.
+import { fileStatus, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
+import { ariaKey, keyOf, t } from '../src/i18n'
+import { selectionChanged } from '../src/cursor/interact'
+import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
+import { canComment, headMatches, refused, startReason, viewed, viewedToggle, waitsFor } from './github'
+import { foldFile, hub, lineCounts, openFileSection, openInOrca, render } from './main'
+import { Own } from './ui'
+
+/** `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
+export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[]) {
+  const { path, previousPath, note } = file
+  const status = fileStatus(file)
+  const { plus, minus } = lineCounts(file)
+  return <>
+    <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" aria-expanded={!collapsed} onClick={() => {
+      foldFile(path, !collapsed)
+      if (collapsed) openFileSection(path)
+      render()
+      sections.get(path)?.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
+    }}>{path}</button></span>
+    {previousPath && <span className="file-status renamed" title={previousPath}>{t('file.renamedFrom', { path: previousPath })}</span>}
+    {status !== 'modified' && note !== 'emptied' && <span className={`file-status ${status}`}>{t(`file.${status}`)}</span>}
+    {note === 'rebuilt' && <span className="file-status" title={t('file.note.rebuiltTitle')}>{t('file.note.rebuilt')}</span>}
+    {!away && <><span className="plus">{`+${plus}`}</span><span className="minus">{`−${minus}`}</span>{hub.active() && <Viewed path={path} />}</>}
+    <span className="gh-pair">
+      {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
+        const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
+        return <button key={x} type="button" className="btn sm" aria-label={name} title={name} data-anchor={`${x}-file:${path}`} onClick={() => hub.compose(path, undefined, undefined, undefined, x === 'ask' ? x : undefined)} dangerouslySetInnerHTML={{ __html: selIcon(x) }} />
+      })}
+    </span>
+    <button type="button" className="btn" aria-label={t('file.openAria', { path })} aria-keyshortcuts={ariaKey('openFile')} onClick={() => openInOrca(path)}>{t('file.open')}{keyOf('openFile') && <kbd>{keyOf('openFile')}</kbd>}</button>
+    {marks.map((x) => {
+      const title = markTitle(r, x)
+      return <button key={x.id} type="button" className={`selection-mark-dot in-file${selectionChanged(r, x) ? ' changed' : ''}`} title={title} aria-label={`${t('selectionMarks.count', { n: 1 })} · ${title}`} data-line={x.line}
+        onMouseDown={(e) => e.stopPropagation()} onClick={(e) => pressMark(x, e.currentTarget)}>{`L${x.line}`}</button>
+    })}
+  </>
+}
+
+/** The Viewed checkbox (set only by this explicit check). */
+function Viewed({ path }: { path: string }) {
+  const state = viewed[path]
+  const stuck = state !== 'VIEWED' && !headMatches()
+  const held = waitsFor('pr') ? startReason('pr') : undefined
+  const toggle = viewedToggle(path)
+  return <>
+    {state === 'DISMISSED' && <span className="gh-badge warn" title={t('gh.dismissedTitle')}>{t('gh.dismissed')}</span>}
+    <label className="gh-viewed" title={stuck ? canComment() : t('gh.viewedTitle')}>
+      {/* On the click: React's onChange comes with it too, also when the click is refused, and then misses the next one. */}
+      <input type="checkbox" data-anchor={`header.viewed.${path}`} disabled={!state || stuck} defaultChecked={state === 'VIEWED'} {...held} onClick={(e) => {
+        e.stopPropagation()
+        if (held && refused('pr')) return e.preventDefault()
+        toggle(e.currentTarget.checked)
+      }} />
+      <span>{t('gh.viewed')}</span>
+    </label>
+  </>
+}
+
+/** In place of the code: why a file has none (`why`), or that its lines are still read, or could not be, with Retry. */
+export function noLines(why?: string) {
+  const failed = why ? null : linesNote()
+  return <div key="note" className={`hunk-head${why ? ' file-note' : ''}`}>{why ?? (failed ? <Own el={failed} /> : t('diff.loading'))}</div>
+}

@@ -279,7 +279,7 @@ const ev = async (expr) => {
   const { result, exceptionDetails } = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true })
   if (!result.objectId || exceptionDetails) return result.value
   // An element counts as {}: one React drew holds its whole tree, which Chrome refuses to copy.
-  return (await cdp('Runtime.callFunctionOn', { objectId: result.objectId, functionDeclaration: 'function () { return this instanceof Node ? {} : this }', returnByValue: true }))?.result?.value
+  return (await cdp('Runtime.callFunctionOn', { objectId: result.objectId, functionDeclaration: 'function () { return this instanceof Node ? {} : this }', returnByValue: true })).result.value
 }
 const mouse = (type, x, y, clickCount = 1, buttons = 1) => cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount })
 const click = async (x, y, n = 1) => { for (let c = 1; c <= n; c++) { await mouse('mousePressed', x, y, c); await mouse('mouseReleased', x, y, c, 0) } }
@@ -4780,6 +4780,11 @@ if (process.argv[5] === 'walk-motion') {
     const host = document.querySelector('.walk-host')
     const ed = editor.getEditors().find(e => host.contains(e.getDomNode()))
     if (!ed) throw Error('Build with Monaco external for walk-motion')
+    // Once the scroll is over: new text stops it where it is. The trail and the sweep still run then.
+    window.__walkArrived = (then) => {
+      const top = ed.getScrollTop()
+      requestAnimationFrame(() => ed.getScrollTop() === top && ed.getVisibleRanges().some(r => r.startLineNumber <= 68 && r.endLineNumber >= 68) ? then() : window.__walkArrived(then))
+    }
     const events = window.__walkMotionEvents = []
     const reveal = ed.revealLineInCenterIfOutsideViewport.bind(ed)
     ed.revealLineInCenterIfOutsideViewport = (...args) => { events.push('scroll'); return reveal(...args) }
@@ -4804,14 +4809,16 @@ if (process.argv[5] === 'walk-motion') {
     await ev(`(() => {
       document.querySelector('[data-anchor="walk.next"]').click()
       if (!${reload}) return
-      setTimeout(() => {
+      window.__walkArrived(() => {
+        // A record (TRACE) puts the motion at its end.
+        if (${!process.env.TRACE} && !document.querySelector('.walk-host').getAnimations().some(a => a.id === 'walk-trail' && a.playState === 'running')) throw Error('The motion was over before the reload')
         const r = JSON.parse(window.__text)
         const f = r.findings.find(f => f.id === 'post-not-idempotent')
         r.files.find(x => x.path === f.file).content.head += '// Reloaded during motion\\n'
         f.explain.steps[1].note = 'Reloaded during motion'
         window.__handlers['review.reload'] = async () => ({ text: JSON.stringify(r) })
         window.__pon['review.reloadDisk'].forEach(f => f({}))
-      }, 45)
+      })
     })()`)
     await shot('moving')
     await sleep(180)
@@ -5056,6 +5063,134 @@ if (process.argv[5] === 'decision-autosave') {
 ${logs.join(' ')}`)
   process.exit(0)
 }
+// A and D on several findings picked with X: both act on all of them at once, and Esc leaves them picked and undecided.
+if (process.argv[5] === 'picked-findings') {
+  const assert = (await import('node:assert/strict')).default
+  const press = async (selector) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await click(x, y)
+    await sleep(400)
+  }
+  const push = async (k, code) => { await key(k, code); await sleep(400) }
+  const picks = async (...ids) => {
+    for (const id of ids) {
+      await press(`[data-anchor="row.${id}"]`)
+      await push('x', 'KeyX')
+    }
+  }
+  const decisions = () => ev(`JSON.parse(window.__ackBuffer()).findings.flatMap((f) => ['post-not-idempotent', 'abort-listener-leak', 'sleep-already-aborted', 'lost-attempts'].includes(f.id) ? [[f.id, f.decision?.state ?? null, f.decision?.reason ?? null]] : [])`)
+
+  await picks('post-not-idempotent', 'abort-listener-leak')
+  await push('a', 'KeyA')
+  const accepted = [['post-not-idempotent', 'accepted', null], ['abort-listener-leak', 'accepted', null]]
+  assert.deepEqual(await decisions(), [...accepted, ['sleep-already-aborted', null, null], ['lost-attempts', null, null]], 'A accepts the two picked ones only')
+
+  await picks('sleep-already-aborted', 'lost-attempts')
+  await push('d', 'KeyD')
+  const reasons = '.card .card-foot[role="group"]'
+  assert.match(await ev(`document.querySelector('${reasons} .say').textContent`), /2/, 'the reasons name how many they are for')
+  await push('Escape', 'Escape')
+  assert.equal(await ev(`!!document.querySelector('${reasons}')`), false, 'Esc closes the reasons')
+  assert.deepEqual((await decisions()).slice(2), [['sleep-already-aborted', null, null], ['lost-attempts', null, null]], 'and decides nothing')
+  await push('d', 'KeyD')
+  await press(`${reasons} [aria-keyshortcuts="2"]`)
+  assert.deepEqual(await decisions(), [...accepted, ['sleep-already-aborted', 'dismissed', 'intended'], ['lost-attempts', 'dismissed', 'intended']], 'the second reason dismisses both')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS A and D on picked findings')
+  process.exit(0)
+}
+// NOHUNKS=fail: the first read of the lines fails. Each file says so with Retry; then the keys that act on the file in view, and its head's buttons.
+if (process.argv[5] === 'file-keys') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr, what) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + what) }
+  const notes = `[...document.querySelectorAll('.file:not(.collapsed) .hunk-head')]`
+  await wait(`${notes}.length && ${notes}.every((x) => x.querySelector('button')?.textContent === '다시 시도')`, 'a retry in each file')
+  assert.equal(await ev(`document.querySelectorAll('.hunk-head [role="alert"], .hunk-head[role="alert"]').length`), 0, 'no file head shouts: the bar says it once')
+  await ev(`${notes}[0].querySelector('button').click()`)
+  await wait(`${notes}.length === 0 && !!document.querySelector('.file .editor.modified .view-line')`, 'the lines after Retry')
+
+  await ev(`window.__opened = []; window.__handlers['review.openFile'] = async ({ path }) => (window.__opened.push(path), { opened: true }); true`)
+  const file = (path) => `.file[aria-label="${path}"]`
+  const split = () => ev(`[...document.querySelectorAll('.file:not(.collapsed):not(.one-sided)')].map((x) => [x.ariaLabel, !!x.querySelector('.side-by-side')])`)
+  const before = await split()
+  assert.ok(before.length > 1 && before.every(([, on]) => !on), 'two files or more in one column: ' + JSON.stringify(before))
+  const path = await ev(`document.querySelector('.file.current').ariaLabel`)
+  assert.ok(before.some(([x]) => x === path), 'the current file has two sides')
+  await key('S', 'KeyS', 8)
+  await wait(`!!document.querySelector('${file(path)} .side-by-side')`, 'Shift+S splits the file')
+  assert.deepEqual(await split(), before.map(([x]) => [x, x === path]), 'and no other')
+  await key('S', 'KeyS', 8)
+  await wait(`!document.querySelector('${file(path)} .side-by-side')`, 'and puts it back')
+
+  await key('o', 'KeyO')
+  await wait('window.__opened.length === 1', 'O opens the file')
+  const other = before.find(([x]) => x !== path)[0]
+  await ev(`document.querySelector('${file(other)} .file-head [aria-keyshortcuts="O"]').click()`)
+  await wait('window.__opened.length === 2', 'the button in a head opens its file')
+  assert.deepEqual(await ev('window.__opened'), [path, other])
+
+  // Folded and opened by its name, which keeps the focus.
+  const name = `${file(other)} .file-head .name`
+  for (const open of ['false', 'true']) {
+    await ev(`document.querySelector('${name}').focus()`)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    await wait(`document.querySelector('${name}').ariaExpanded === '${open}'`, 'fold ' + open)
+    assert.ok(await ev(`document.activeElement === document.querySelector('${name}')`), 'the name keeps the focus')
+  }
+  assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
+  console.log('PASS file-keys')
+  ws.close(); chrome.kill(); process.exit(0)
+}
+// A and D inside the walkthrough, at its second step with the keyboard on its button: D asks for the reason while the code stays, Esc takes
+// that back, and a decision leaves the walkthrough for the next finding.
+if (process.argv[5] === 'walk-decide') {
+  const assert = (await import('node:assert/strict')).default
+  const push = async (k, code) => { await key(k, code); await sleep(400) }
+  const state = () => ev(`(() => {
+    const walk = document.querySelector('.walk:not([hidden])')
+    const now = document.activeElement
+    return {
+      step: walk && [...walk.querySelectorAll('.steps button')].findIndex((b) => b.getAttribute('aria-current') === 'true') + 1,
+      note: walk && !!walk.querySelector('.walk-note'),
+      reasons: !!document.querySelector('.bar-wrap .compose input'),
+      focus: now.dataset.anchor ?? now.getAttribute('aria-keyshortcuts') ?? now.tagName,
+      row: document.querySelector('.row[aria-current="true"]')?.dataset.anchor
+    }
+  })()`)
+  const decision = (id) => ev(`(() => { const d = JSON.parse(window.__ackBuffer()).findings.find((f) => f.id === '${id}').decision; return d ? [d.state, d.reason ?? null] : null })()`)
+  const walkTo = async (id) => {
+    await ev(`document.querySelector('[data-anchor="row.${id}"]').click()`)
+    await sleep(400)
+    await push('e', 'KeyE')
+    await push('ArrowRight', 'ArrowRight')
+    await sleep(600)
+    await ev(`document.querySelector('[data-anchor="walk.next"], .narration .btn.primary').focus({ focusVisible: true })`)
+  }
+  const at = (id, focus, reasons = false) => ({ step: 2, note: true, reasons, focus, row: `row.${id}` })
+  const card = (id) => ({ step: null, note: null, reasons: false, focus: 'card', row: `row.${id}` })
+
+  await walkTo('magic-retries') // its second step is its last: the button closes
+  assert.deepEqual(await state(), at('magic-retries', 'Space'), 'the second step, with the keyboard on its button')
+  await push('d', 'KeyD')
+  assert.deepEqual(await state(), at('magic-retries', 'Space', true), 'D asks for the reason and the step stays')
+  await push('Escape', 'Escape')
+  assert.deepEqual(await state(), at('magic-retries', 'Space'), 'Esc takes only that back')
+  assert.equal(await decision('magic-retries'), null, 'and decides nothing')
+  await push('d', 'KeyD')
+  await push('2', 'Digit2')
+  assert.deepEqual(await decision('magic-retries'), ['dismissed', 'intended'], '2 dismisses with the second reason')
+  assert.deepEqual(await state(), card('lost-attempts'), 'and the next finding has its card open')
+
+  await walkTo('post-not-idempotent')
+  assert.deepEqual(await state(), at('post-not-idempotent', 'walk.next'), 'the second step of another finding')
+  await push('a', 'KeyA')
+  assert.deepEqual(await decision('post-not-idempotent'), ['accepted', null], 'A accepts it')
+  assert.deepEqual(await state(), card('abort-listener-leak'), 'and the next finding has its card open')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS A and D in the walkthrough')
+  process.exit(0)
+}
 // The bottom bar: the note box over redraws, 3 as the reason, and where the focus is after its buttons.
 if (process.argv[5] === 'bottom-bar') {
   const assert = (await import('node:assert/strict')).default
@@ -5181,6 +5316,103 @@ if (process.argv[5] === 'bottom-bar') {
   assert.equal(await ev(`getComputedStyle(document.querySelector('.bar .send.primary')).border.slice(0, 9)`), '1px solid', 'so has the filled finish button, once all is decided')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log('PASS the note, the third reason and the focus of the bottom bar')
+  process.exit(0)
+}
+// The left list: its width by key, drag and double-click, a group's fold, a redraw under the pointer and during a press, and the lines of a whole level.
+if (process.argv[5] === 'left-list') {
+  const assert = (await import('node:assert/strict')).default
+  const middle = (selector) => ev(`(() => { const x = document.querySelector(${JSON.stringify(selector)}); x.scrollIntoView({ block: 'nearest' }); const r = x.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+  const press = async (selector) => (await click(...await middle(selector)), await sleep(400))
+  const review = () => ev('JSON.parse(window.__ackBuffer())')
+  const redraw = async (summary, change = '') => {
+    await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.summary = '${summary}'; ${change}; window.__replace(JSON.stringify(r)) })()`)
+    await sleep(400)
+  }
+  const drawn = (summary) => ev(`document.querySelector('.top h1').title === '${summary}'`)
+  const states = async (...ids) => { const { findings } = await review(); return ids.map((id) => findings.find((f) => f.id === id).decision?.state ?? null) }
+
+  const width = () => ev(`(() => { const x = document.querySelector('.resize'); return [Math.round(document.querySelector('.panel').getBoundingClientRect().width), x.getAttribute('aria-valuenow'), x === document.activeElement] })()`)
+  await press('.top h1')
+  await key('Shift', 'ShiftLeft') // the last input was a key, not the mouse
+  await ev(`document.querySelector('.resize').focus()`)
+  const [start] = await width()
+  for (const [k, want] of [['ArrowRight', start + 20], ['ArrowLeft', start], ['End', 640], ['Home', 240], ['Enter', 340]]) {
+    await key(k, k)
+    await sleep(300)
+    assert.deepEqual(await width(), [want, String(want), true], `${k} on the handle`)
+  }
+  const [x, y] = await middle('.resize')
+  await drag([x, y], [x + 60, y])
+  await sleep(300)
+  assert.equal((await width())[0], 400, 'a drag')
+  const [x2, y2] = await middle('.resize')
+  await click(x2, y2, 2)
+  await sleep(300)
+  assert.equal((await width())[0], 340, 'a double-click takes the width back')
+
+  await redraw('Grouped', "for (const f of r.findings) if (['abort-listener-leak', 'sleep-already-aborted'].includes(f.id)) f.groupId = 'one'")
+  const group = '.plist .row.dup'
+  const open = () => ev(`[document.querySelector('${group}').getAttribute('aria-expanded'), document.querySelectorAll('.plist .sub .loc').length]`)
+  await press(group)
+  await press('.top h1')
+  assert.deepEqual(await open(), ['false', 0], 'the first press goes to the group')
+  await key('Enter', 'Enter')
+  await sleep(300)
+  assert.deepEqual(await open(), ['true', 2], 'Enter opens it')
+  await press('.plist .sub [data-anchor="row.sleep-already-aborted"]')
+  assert.equal(await ev(`document.querySelector('.plist .sub .loc[aria-current="true"]').dataset.anchor`), 'row.sleep-already-aborted')
+
+  const row = '[data-anchor="row.post-not-idempotent"]'
+  // Low enough that the list is longer than its box.
+  const page = (height) => cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+  await page(450)
+  await sleep(300)
+  await ev(`document.querySelector('.plist').scrollTop = 24`)
+  await sleep(200)
+  const under = '[data-anchor="section.batch"] .row'
+  const [hx, hy] = await middle(under)
+  await mouse('mouseMoved', hx, hy, 0, 0)
+  await sleep(200)
+  const place = await ev(`document.querySelector('.plist').scrollTop`)
+  await redraw('Under the pointer')
+  assert.equal(await drawn('Under the pointer'), true)
+  assert.deepEqual(await ev(`[document.querySelector('.plist').scrollTop, document.querySelector('${under}').matches(':hover')]`), [place, true], 'a redraw keeps the scroll and the hover')
+  assert.ok(place > 0, 'the list was scrolled')
+  await page(900)
+  await sleep(300)
+  const [px, py] = await middle(row)
+  await mouse('mousePressed', px, py)
+  await redraw('During a press')
+  assert.equal(await drawn('During a press'), false, 'nothing is drawn during a press')
+  await mouse('mouseReleased', px, py, 1, 0)
+  await sleep(400)
+  assert.deepEqual([await drawn('During a press'), await ev(`document.querySelector('${row}').getAttribute('aria-current')`)], [true, 'true'], 'and the press goes through')
+  await key('Shift', 'ShiftLeft')
+  await ev(`document.querySelector('.tab[aria-selected="true"]').focus()`)
+  await redraw('With the focus on a tab')
+  assert.equal(await ev('document.activeElement.id'), 'tab-findings', 'a redraw keeps the focus')
+
+  const both = ['lost-attempts', 'magic-retries']
+  await redraw('Two of a level', "r.findings.find((f) => f.id === 'magic-retries').severity = 'info'")
+  await press('[data-anchor="section.batch"] [data-anchor="btn.bulkAccept"]')
+  assert.deepEqual(await states(...both), ['accepted', 'accepted'], 'all of a level accepted')
+  await press('.top h1')
+  // A finding out of sight is shown by one press and undone by the next.
+  for (let i = 0; i < 4 && (await states(...both)).some(Boolean); i++) {
+    await key('u', 'KeyU')
+    await sleep(800)
+  }
+  assert.deepEqual(await states(...both), [null, null], 'and undone')
+  await press('[data-anchor="section.batch"] [data-anchor="btn.bulkDismiss"]')
+  await press('.top h1')
+  await key('1', 'Digit1')
+  await sleep(400)
+  assert.deepEqual(await states(...both), ['dismissed', 'dismissed'], 'all of a level dismissed')
+
+  await press('[data-anchor="fold.decided"] button')
+  assert.equal(await ev(`document.querySelectorAll('[data-anchor="section.decided"] .row').length`), 4, 'the decided ones, opened')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS the width, the folds, a redraw and the level lines of the left list')
   process.exit(0)
 }
 // The hint line. news: N through what is new since the last look, and a change outside every finding. pr (GH=remote): the capped
@@ -5954,8 +6186,8 @@ if (process.argv[5] === 'sent-composing') {
         const send = `[...window.__box.closest('.gh-compose, .gh-reply, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
         await ev(`${send}.scrollIntoView({ block: 'center' })`)
         await sleep(200)
-        // Pressed once it stands still and nothing is over it.
-        await until(`(() => { const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; return was === String(window.__at) && b.contains(document.elementFromPoint(...window.__at)) })()`)
+        // Pressed once it stands still and nothing is over it. Scrolled to again while it is not: right after an opening the page goes back to its finding (settle).
+        await until(`(() => { const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = b.contains(document.elementFromPoint(...window.__at)); if (!free) b.scrollIntoView({ block: 'center' }); return free && was === String(window.__at) })()`)
         const at = await ev('window.__at')
         await click(...at)
         // Save of an edit is not pressed again by itself when a redraw waited for the syllable: it asks for that.
@@ -5998,6 +6230,7 @@ if (process.argv[5] === 'sent-composing') {
       if (late && !await ev(`!!${typed}.length`) && name !== 'comment') await open(), await sleep(400)
       if (!late || name !== 'comment') assert.deepEqual(await ev(typed), rest, 'and is in the box')
       if (more) {
+        if (how === 'typed') assert.equal(await ev('document.activeElement.value'), rest[0], 'and its box has the focus: the next letters go in')
         await ev(`[...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}').focus()`)
         for (const step of enter(13)) await step()
         await until('window.__sends.length === 2')
@@ -9134,7 +9367,7 @@ if (process.argv[5] === 'gh') {
     await conversation()
     await press(`${item('apart-3')} .gh-reply textarea`)
     await type('Half a thought')
-    await ev(`window.__same = Object.fromEntries([...document.querySelectorAll('.conv-item')].map((e) => [e.dataset.id, e]))`)
+    await ev(`window.__same = Object.fromEntries([...document.querySelectorAll('.conv-item')].map((e) => [e.dataset.id, e])); true`)
     const at = await list()
     await ev(`window.__gh.posts.find((c) => c.id === 'review').body = 'One thing left'; window.__gh.posts.push({ ...window.__gh.posts[0], id: 'new', body: 'One more thing', createdAt: '2026-12-20T09:00:00Z' })`)
     await refresh()
@@ -9850,6 +10083,20 @@ if (process.argv[5] === 'gh') {
     await wait(`document.querySelector('.wide').textContent.includes('Again.')`)
     assert.deepEqual(await mine(), ['삭제', 3], 'the focus stays on its own Delete')
 
+    // A comment hidden on GitHub and unfolded here is still unfolded after another entry was in its place. (A thread is drawn anew there.)
+    await ev(`window.__gh.posts.find((c) => c.id === 'general').hidden = 'OUTDATED'`)
+    await refresh()
+    await pressWide('general')
+    await press('.wide .gh-c > details > summary')
+    const unfolded = () => ev(`document.querySelector('.wide .gh-c > details').open`)
+    assert.equal(await unfolded(), true)
+    await pressWide('apart-3')
+    await pressWide('general')
+    assert.equal(await unfolded(), true, 'the hidden comment stays unfolded')
+    await ev(`delete window.__gh.posts.find((c) => c.id === 'general').hidden`)
+    await refresh()
+    await pressWide('seed-thread')
+
     // Resolved from there, by keyboard: it stays open with the focus in it, and with the PR in a worktree it can be opened again and replied to.
     await ev(`window.__handlers['gh.checkout'] = async () => ({ ok: true })`)
     await pressWide('apart-3')
@@ -10062,6 +10309,18 @@ if (process.argv[5] === 'gh') {
     await sleep(300)
     await shot(`thread-boxes-narrow-${tag}`)
     assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
+    // An entry drawn while something is being sent, and not again after: its buttons work once that is over.
+    await ev(`{ const api = window.__handlers, mutate = api['gh.mutate']; api['gh.mutate'] = async (x) => { await new Promise((ok) => (window.__send = ok)); api['gh.mutate'] = mutate; return mutate(x) } }`)
+    await press(`${item('apart-2')} .gh-foot button`, '해결')
+    await wait('!!window.__send')
+    await press(`${item('apart-1')} .gh-foot button`, '질문')
+    await wait(`!!document.querySelector('${item('apart-1')} .gh-ask textarea') && ${resolve}.disabled`)
+    await ev(`window.__was = ${resolve}; window.__send(); true`)
+    await wait(`!${resolve}.disabled`)
+    await sleep(600)
+    assert.ok(await ev(`window.__was === ${resolve}`), 'the entry is the one drawn meanwhile')
+    await press(`${item('apart-1')} .gh-foot button`, '해결')
+    await wait(`window.__gh.writes.some((m) => m.op === 'resolve' && m.threadId === 'apart-1')`)
     console.log('PASS thread-boxes')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
@@ -12562,7 +12821,7 @@ if (process.argv[5] === 'gh') {
         assert.equal(await ev(`document.activeElement === ${list}`), true, 'The list keeps the focus')
         assert.match(await ev(`document.querySelector('.walk-location').textContent`), /docs\/domain\/model\.md:12/)
         // Its popup is the system's own, so the mouse's choice is made as the popup makes it.
-        await ev(`(() => { const list = ${list}; list.value = 'admin/domain/model.md'; list.dispatchEvent(new Event('change')) })()`)
+        await ev(`(() => { const list = ${list}; list.value = 'admin/domain/model.md'; list.dispatchEvent(new Event('change', { bubbles: true })) })()`)
         await code('admin/domain/model.md')
         await shot('cited-matches-picked')
         await key('Escape', 'Escape')
@@ -13820,7 +14079,11 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await ev('window.__gh.writes.map(write => write.op)'), ['thread'])
     assert.deepEqual(await ev('window.__asked ?? []'), [])
     await press('[data-anchor="btn.ghSubmit"]')
+    await ev(`(() => { const keep = window.__handlers['gh.view']; window.__handlers['gh.view'] = (x) => (window.__view = x.view, keep(x)) })()`)
     await press('.gh-submit label:has(input[value="REQUEST_CHANGES"])')
+    // With nothing done after it: Orca can end without telling the page.
+    await sleep(400)
+    assert.equal(await ev('window.__view?.submit'), 'REQUEST_CHANGES', 'the verdict is saved as it is chosen')
     await press('.gh-submit textarea')
     await type('Verdict for the first review')
     await ev(`window.__loadPr = window.__handlers['gh.load']; window.__handlers['gh.load'] = async () => { throw new Error('Offline') }`)
@@ -18815,6 +19078,14 @@ if (process.argv[5] === 'return-read') {
     const was = await ev(verdict)
     await succeed()
     assert.equal(await ev(verdict), was, 'the verdict picked now stays')
+  })
+  await check('submit is back', async () => {
+    await frame({ submit: 'APPROVE', draftFocus: 'submit', drafts: [['submit', 'from the visit before']] })
+    await succeed()
+    assert.deepEqual(await ev(typing), ['submit', 'from the visit before', 21], 'the dialog is open again, with its text')
+    assert.equal(await ev(`document.querySelector('.gh-submit input:checked').value`), 'APPROVE', 'and its verdict')
+    await ev(`for (const x of ['REQUEST_CHANGES', 'APPROVE']) document.querySelector('[data-anchor="submit.' + x + '"]').click(); document.querySelector('[data-anchor="submit.cancel"]').click(); document.querySelector('[data-anchor="btn.ghSubmit"]').click(); true`)
+    assert.equal(await ev(`document.querySelector('.gh-submit input:checked').value`), 'APPROVE', 'one picked, left and picked again')
   })
   const boxes = `[...document.getElementById('ght-${reply}').querySelectorAll('textarea')].filter((x) => x.checkVisibility()).map((x) => [x.dataset.key, x.value])`
   await check('one question box', async () => {

@@ -1,20 +1,19 @@
-// The finding cards and the comment box; 마치기 and the hand-off to an agent
-// (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
-import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, type ReviewFile, serializeReview } from '../src/format'
-import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
-import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed, isStructured, looseHunks } from '../src/decisions'
-import { unread } from '../src/gh-model'
-import { agentQuestionError, listTitle, nextUnseen, waitingForAgent } from '../src/panel-model'
+// What the finding cards (finding-card.tsx) keep: their height, what is unfolded, the clocks of their questions; the hand-off to an agent
+// (다시 리뷰 요청, the header's status; its dialog is finish.tsx); and the editor's keys.
+import { type Finding, type HandoffResult, parseReview, type Review, serializeReview } from '../src/format'
+import { CHOICES, walkStops } from '../src/explain'
+import { ASK_AGAIN_MS, canAskAgain, needsDecision, newSend, resend, roundDone, sendBlocked, submissionKey, unfixed } from '../src/decisions'
+import { nextUnseen, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
-import { type Action, actionOf, ariaKey, coded, codeOf, type Key, keyOf, locale, t, text as textOf } from '../src/i18n'
+import { type Action, actionOf, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { heightScope } from '../src/storage'
 import { dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto } from './sync'
-import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
-import { announce, answerPlaces, agentWho, askMark, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, backToFinding, boxKey, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
-import { button, codeSel, fileFolded, filesShown, filesToReadFirst, h, keyTag, lineComment, now, selHere } from './diff'
-import { inPopup, keyLabel, modKey } from '../src/cursor/geometry'
-import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
+import { onFrame, ofTab, pendingActions, sent, waits, whole, why, store } from './pending'
+import { announce, answerAgentName, elapsed, LONG } from './github'
+import { accept, act, backToFinding, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusFinding, hub, inBox, keyMode, listTab, mode, openInOrca, openMode, render, review, selected, send, setMode, setReview, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
+import { codeSel, fileFolded, filesShown, filesToReadFirst, lineComment, now, selHere } from './diff'
+import { inPopup, modKey } from '../src/cursor/geometry'
+import { closeWalk, fixPending, fixVerdict, openWalk, pendingAgentRequests, requestMore, sendMore, stepDelta, walk, walkStep } from './walk'
 
 
 // 에이전트에게 고치게 하기: what the worker says while it waits for the save, then who took the fix.
@@ -26,7 +25,7 @@ let sending: Review | undefined
 /** The review the last hand-off here was of: how that ended says nothing of another review that took the tab since, but one still
  *  on its way or unchecked does (Send waits for it), and that it was refused for the other review. */
 let handoffOf: Review | undefined
-const lastHere = () => (handoff && (handoffBusy() || unsure || codeOf(handoff.error) === 'handoff.otherReview' || !handoffOf || !review || sameReview(handoffOf, review)) ? handoff : undefined)
+export const lastHere = () => (handoff && (handoffBusy() || unsure || codeOf(handoff.error) === 'handoff.otherReview' || !handoffOf || !review || sameReview(handoffOf, review)) ? handoff : undefined)
 /** When the hand-off the file already records was made, for decisions asked again: that record is no sign this one landed. */
 let askedAfter: string | undefined
 /** This press of Send (Review.sends): what the file's mark and record of it name. */
@@ -66,7 +65,7 @@ export const blocked = () => (review && !unsure ? sendBlocked(review, lastHandof
 /** The submission a gone worker was delivering (the file says so, for every tab): nobody knows whether the agent got it. */
 const unknownKey = () => (review?.delivering && waits.now() !== undefined && review.delivering.gen !== waits.now() ? review.delivering.key : undefined) // no gen yet: it may be running
 /** The decisions on screen are the ones nobody knows arrived: a send or an ask-again of them is refused until Retry. */
-const unknownNow = () => { const k = unknownKey(); return !!review && k !== undefined && !resend(review, k).changed }
+export const unknownNow = () => { const k = unknownKey(); return !!review && k !== undefined && !resend(review, k).changed }
 /** Nothing new to send, but the agent stopped with answers still owed: it can be asked again (the worker refuses while it works). */
 export const again = () => {
   const last = lastHandoff()
@@ -92,8 +91,10 @@ export function openFinish() {
   if (blocked() === 'same' && !again()) return flash(t('handoff.duplicate'), 2500, false)
   openMode({ kind: 'finish' })
 }
+/** Retry after nobody knew whether the last one arrived. */
+export const sendUnknownAgain = () => ((handoff = undefined), finish(true))
 /** `resendUnknown`: the person sends again a submission whose delivery is unknown (the worker refuses it otherwise). */
-function finish(resendUnknown = false) {
+export function finish(resendUnknown = false) {
   if (!drawn) return // pressed on the review before this one
   if (again()) return askAgain(review!, resendUnknown)
   const refused = blocked()
@@ -167,11 +168,11 @@ function askAgain(r: Review, resendUnknown = false) {
     .catch((e: Error) => (asked && (e as { code?: unknown }).code === 'timeout' ? noAnswer(r) : handoffEnded({ error: why(e) })))
 }
 /** The review sent when Orca gave up waiting on the hand-off: 확인 tells whether it landed. */
-let unsure: Review | undefined
-const presses = pendingActions(() => render())
+export let unsure: Review | undefined
+export const presses = pendingActions(() => render())
 /** 확인: the file on disk says whether the hand-off landed (the agent has it), is on its way (the decisions are
  *  written, the agent not reached yet), or never arrived (send again: the review is still in the tab). */
-const checkHandoff = () =>
+export const checkHandoff = () =>
   presses.run('check', async () => {
     const r = unsure
     if (!r) return
@@ -204,7 +205,7 @@ function handoffEnded(done: { of?: Named; result?: HandoffResult; error?: string
     handoff = undefined
     if (done.error) flash(textOf(done.error), 12_000)
   } else handoff = done
-  // Sent: the dialog closes; the header says who has it. Decisions not kept for the next review: it stays and says so (renderHandoff).
+  // Sent: the dialog closes; the header says who has it. Decisions not kept for the next review: it stays and says so (finish.tsx).
   if (done.unrecorded && handoff && !(handoff.result && mode.kind === 'finish')) flash(t('handoff.unrecorded'), 12_000)
   else if (done.result && !done.unrecorded && mode.kind === 'finish') setMode({ kind: 'none' })
   render()
@@ -255,216 +256,7 @@ export function listenHandoff() {
   onFrame('review.againEnded', ({ error }) => againEnded(error))
   onFrame('handoff.done', handoffEnded)
 }
-function renderHandoff(r: Review) {
-  const last = lastHere()
-  // Nobody knows whether the agent got these decisions: said before any earlier hand-off's record. Send of them stays off
-  // (the worker refuses them for every tab); sending them again is a choice made here.
-  // A Retry that failed says why (the workspace not focused…); the file still says unknown, so Retry stays.
-  const failed = last?.error && codeOf(last.error) !== 'handoff.unknown' ? last.error : undefined
-  if (!unsure && unknownNow())
-    return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(coded('handoff.unknown'))), failed ? h('span', {}, ' ', textOf(failed)) : null, ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
-  const done = last?.result ?? (r.status === 'submitted' && !last ? r.handoff : undefined) // asked again: how that goes
-  if (done)
-    return h(
-      'div',
-      { class: 'handoff' },
-      h('span', { 'data-say': true }, t('handoff.where', { path: t(done.queued ? 'handoff.queued' : `handoff.path.${done.path}`), workspace: done.workspace })),
-      h('span', { class: 'who' }, `${done.agent}${done.sessionId ? ` · ${t('handoff.session', { id: done.sessionId.slice(0, 8) })}` : ''} · ${new Date(done.at).toLocaleTimeString(locale())}`),
-      button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(done.terminalId, flash)),
-      // The worker wrote the file and the tab reloaded it: nothing to save.
-      h('span', { class: 'who' }, t('handoff.noSave')),
-      last?.unrecorded ? h('span', { class: 'warn', 'data-say': true }, t('handoff.unrecorded')) : null
-    )
-  const code = codeOf(last?.error)
-  // Only the focus was wrong, or nobody knows whether the agent got it: said as it is, not as a failed hand-off.
-  // Another review took the file: telling the agent to read this file's decisions would not hand over the ones sent.
-  if (code && (['handoff.otherReview', 'handoff.notSubmitted', 'handoff.nothingLeft', 'handoff.notKept'].includes(code) || RETRY_IN_WORKSPACE.includes(code))) return h('div', { class: 'warn', role: 'alert' }, textOf(last!.error))
-  // Decisions changed since: they can go, but what the agent may already have is still said.
-  // (Or the tab has not merged the file's mark yet: Retry is offered here too, so 확인 never ends without a way on.)
-  if (code === 'handoff.unknown') return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(last!.error)), ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
-  if (code === 'handoff.unsure' || code === 'handoff.restarted')
-    return h(
-      'div',
-      { class: 'warn' },
-      h('span', { 'data-say': true }, textOf(last!.error)),
-      ' ',
-      busyBtn(t('handoff.check'), { class: 'btn sm', 'data-anchor': 'handoff.check' }, presses.busy('check'), () => void checkHandoff()),
-      failNote(presses, 'check', () => void checkHandoff())
-    )
-  if (last?.error) return h('div', { class: 'warn', role: 'alert' }, t('handoff.failed', { error: textOf(last.error).replace(/[.。．]\s*$/, '') || 'none' }))
-  if (last?.text) {
-    const term = last.terminalId
-    // The agent waits for an answer in its terminal: the way there sits next to the wait.
-    const go = term && button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(term, flash))
-    return h('p', { class: 'hint', 'data-say': textOf(last.text) }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(last.text), go || null)
-  }
-  return null
-}
-
-function miniDiff(text: string) {
-  const lines = text.split('\n')
-  const isDiff = lines.some((l) => /^[+-]/.test(l))
-  return h(
-    'div',
-    { class: 'rows' },
-    ...lines.map((l) => {
-      const t = isDiff && l[0] === '+' ? 'add' : isDiff && l[0] === '-' ? 'del' : 'ctx'
-      return h('div', { class: `row ${t}` }, h('span', { class: 'sign' }, t === 'add' ? '+' : t === 'del' ? '−' : ' '), h('span', { class: 'code' }, isDiff ? l.slice(1) : l))
-    })
-  )
-}
-export function hunksDiff(hunks: Hunk[]) {
-  return h(
-    'div',
-    { class: 'rows' },
-    ...hunks.flatMap((hk) => hk.lines.map((l) => h('div', { class: `row ${l.type}` }, h('span', { class: 'sign' }, l.type === 'add' ? '+' : l.type === 'del' ? '−' : ' '), h('span', { class: 'code' }, l.text))))
-  )
-}
-
-/** The fix, hunk by hunk, each under what it serves: another finding, or a reason (marked: it serves none),
- *  or nothing (marked: unexplained). Fixes attached before hunks were explained show plain. */
-function fixHunks(f: Finding) {
-  const fix = f.fix!
-  const loose = looseHunks(fix)
-  return h(
-    'div',
-    { class: 'fix-hunks' },
-    ...fix.hunks.map((hk, i) => {
-      const note = fix.notes?.[i]
-      const other = note?.findingId && note.findingId !== f.id ? review?.findings.find((x) => x.id === note.findingId) : undefined
-      const label = other ? t('fix.serves', { title: listTitle(other) }) : note && !note.findingId && note.reason ? t('fix.reason', { reason: note.reason }) : fix.notes && !note ? t('fix.unexplained') : ''
-      const isLoose = loose.includes(i)
-      return h('div', { class: `fix-hunk${isLoose ? ' loose' : ''}`, 'data-anchor': isLoose && loose[0] === i ? 'card.fix.loose' : undefined }, label ? h('div', { class: 'hunk-note' }, label) : null, hunksDiff([hk]))
-    })
-  )
-}
-/** The agent's answer on the card: its change, or why nothing needs changing; then the person's verdict on it. */
-function fixBlock(f: Finding) {
-  const fix = f.fix
-  if (!fix || (!fix.hunks.length && !fix.noChange)) return null
-  const said = fix.noChange ? t('fix.noChange', { reason: fix.noChange }) : fix.commit ? t('card.fixCommit', { hash: fix.commit.slice(0, 7) }) : t('card.fixUncommitted', { base: fix.base?.slice(0, 7) ?? 'HEAD' })
-  return h(
-    'div',
-    { class: `fix${delta().fixed.includes(f.id) || fixPending(f) ? ' new' : ''}`, 'data-anchor': 'card.fix' },
-    h(
-      'div',
-      { class: 'label' },
-      fixPending(f) && !fix.noChange ? h('b', { class: 'fixed-tag' }, t('fix.fixed')) : null,
-      said,
-      // A fix of a finding dismissed since is marked too, but nothing more is asked for it. Its 확인 holds only while it answers the decision as it is now.
-      fix.verdict === 'reopened' ? (f.decision?.state !== 'dismissed' ? h('span', { class: 'verdict' }, t('fix.reopenedDone')) : null) : fix.verdict === 'ok' && f.decision && fixAnswers(fix, f.decision) ? h('span', { class: 'verdict' }, t('fix.okDone')) : null
-    ),
-    fix.hunks.length ? fixHunks(f) : null
-  )
-}
-/** 배경 / 무슨 일 / 결과 / 고치려면, each only when written; exact edits under 고치려면. */
-function cardParts(f: Finding) {
-  const part = (k: Key, v?: string | HTMLElement | null) => (v ? [h('dt', {}, t(k)), h('dd', {}, v)] : [])
-  const sugg = f.suggestion ? (f.suggestion.split('\n').some((l) => /^[+-]/.test(l)) ? miniDiff(f.suggestion) : f.suggestion) : null
-  const edits = (f.edits ?? []).map((e) =>
-    h('div', { class: 'edit' }, h('div', { class: 'label' }, t('part.edit', { place: `${e.path.split('/').pop()}:${e.line}` }), e.unconfirmed ? h('span', { class: 'unverified-why' }, t('check.unconfirmed')) : null), miniDiff([...e.before.split('\n').map((l) => `-${l}`), ...e.after.split('\n').map((l) => `+${l}`)].join('\n')))
-  )
-  return h(
-    'dl',
-    { class: 'parts', 'data-anchor': 'card.parts' },
-    ...part('part.background', f.background),
-    ...part('part.what', f.message),
-    ...part('part.result', f.consequence),
-    ...part('part.fix', sugg || edits.length ? h('div', {}, sugg, ...edits) : null)
-  )
-}
-/** The one line the finding rests on: the rule (its place opens the guide), the requirement, or the scenario. */
-function basisLine(f: Finding) {
-  const b = f.basis
-  if (!b) return null
-  const path = b.file === false ? undefined : b.file ? b.ref : placeRef(b.ref)?.path
-  const label = b.sha ? `${b.ref} · ${b.sha.slice(0, 7)}` : b.ref
-  const ref = path && !b.sha
-    ? button(label!, { class: 'link ref', title: t('basis.open') }, () => openInOrca(path))
-    : label ? h('span', { class: 'ref', ...(b.sha ? { title: b.sha } : {}) }, label) : null
-  return h('div', { class: 'basis', 'data-anchor': 'card.basis' }, h('span', { class: 'k' }, t(`basis.${b.kind}`)), h('q', {}, b.quote.replace(/\s+/g, ' ').trim()), ref)
-}
-function revisitLine(f: Finding) {
-  const v = f.revisit
-  if (!v) return null
-  const decision = v.state === 'chosen' ? t('revisit.chose', { choice: v.choice ?? '' }) : t('revisit.dismissed', { reason: reasonLabel(v.reason ?? 'false-positive') }) + (v.text ? ` — ${v.text}` : '')
-  return h('div', { class: 'revisit', role: 'note' }, h('b', {}, v.similar ? t('revisit.similarHead') : t('row.revisit')), h('span', {}, v.similar ? t('revisit.similar', { title: v.similar, decision }) : t('revisit.line', { decision, commit: v.commit.slice(0, 7) })))
-}
-
-/** `kbtn` for an action whose key people can change (src/i18n.ts). */
-export const keyBtn = (label: string, a: Action, attrs: Record<string, string | boolean | undefined>, onClick: () => void) =>
-  button([label, keyTag(a)], { class: 'btn', 'aria-keyshortcuts': ariaKey(a), ...attrs }, onClick)
-const kbtn = (label: string, key: string, attrs: Record<string, string | boolean | undefined>, onClick: () => void) =>
-  button([label, h('kbd', {}, key)], { class: 'btn', ...attrs }, onClick)
 export const openSuggestions = new Set<string>() // the person opened the suggestion; kept across re-renders
-
-/** The current finding is the one open card; every other finding is a one-line row. */
-export function renderCard(f: Finding) {
-  const where = `${f.file.split('/').pop()}:${f.line}${f.endLine && f.endLine !== f.line ? `–${f.endLine}` : ''}`
-  const status = statusLine(f)
-  if (f.id !== currentId) {
-    const st = status.join(' · ') || t('status.undecided')
-    return button(
-      [h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 't' }, f.title), h('span', { class: 'st' }, st)],
-      { class: `chip${f.decision ? ' muted' : ''}`, id: `card-${f.id}`, 'data-anchor': `chip.${f.id}`, style: sevVar(f), 'aria-label': t('card.openAria', { level: lvl(f).label, title: f.title, status: st }) },
-      () => focusFinding(f.id, false)
-    )
-  }
-  if (isStructured(f)) return findingCard(f, where, status, [
-    revisitLine(f), basisLine(f), cardParts(f), ...explainParts(f), fixBlock(f), findingThread(f)
-  ], true)
-  const claim = claimOf(f)
-  const lead = claim?.text ?? f.message
-  const more = claim ? [f.message, claim.suggestion].filter((x): x is string => !!x && x !== claim.text) : []
-  const textOpen = openTexts.has(f.id)
-  const long = lead.length > 200 || more.length > 0
-  const suggLines = f.suggestion?.split('\n').length ?? 0
-  const sugg = f.suggestion ? h('details', { class: 'sugg', open: openSuggestions.has(f.id), 'data-anchor': 'card.suggestion' }, h('summary', {}, t('card.suggestion', { n: suggLines })), miniDiff(f.suggestion)) : null
-  sugg?.addEventListener('toggle', () => ((sugg as HTMLDetailsElement).open ? openSuggestions.add(f.id) : openSuggestions.delete(f.id)))
-  return findingCard(f, where, status, [
-    revisitLine(f),
-    h('p', { class: `claim${textOpen ? '' : ' clamp'}`, 'data-anchor': 'card.claim' }, lead),
-    ...(textOpen ? more.map((x) => h('p', { class: 'claim-more' }, x)) : []),
-    long
-      ? button(textOpen ? t('card.less') : t('card.more'), { class: 'more', 'aria-expanded': String(textOpen) }, () => {
-          textOpen ? openTexts.delete(f.id) : openTexts.add(f.id)
-          render()
-        })
-      : null,
-    ...explainParts(f),
-    sugg,
-    fixBlock(f),
-    findingThread(f)
-  ])
-}
-
-function findingCard(f: Finding, where: string, status: string[], contents: (HTMLElement | null)[], structured = false) {
-  const body = h('div', { class: 'card-body', id: `card-body-${f.id}` }, ...contents)
-  const handle = h('div', {
-    class: 'card-resize', tabindex: '0', role: 'separator', 'aria-orientation': 'horizontal',
-    'aria-label': t('card.resize'), 'aria-controls': body.id, 'data-anchor': 'card.resize'
-  })
-  const card = h(
-    'article',
-    { class: `card${structured ? ' parts-card' : ''}${f.decision ? ' decided' : ''}`, id: `card-${f.id}`, 'data-now': `card:${f.id}`, style: sevVar(f), 'aria-label': t('card.aria', { level: lvl(f).label, title: f.title }), tabindex: '-1', 'data-anchor': 'card' },
-    h('header', { class: 'card-head' },
-      h('h3', { 'data-anchor': 'card.title' }, f.title),
-      h('div', { class: 'meta' },
-        h('span', { class: 'st' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), lvl(f).label),
-        h('span', { class: 'st' }, where),
-        structured && f.confidence === 'plausible' ? h('span', { class: 'st unverified', title: t('conf.plausibleTitle') }, t('conf.plausible')) : null,
-        structured && f.agreedBy?.length ? h('span', { class: 'st agreed', title: t('agreed.title', { who: f.agreedBy.join(', ') }) }, t('agreed.badge', { who: f.agreedBy.join('·') })) : null,
-        ...status.map((x, i) => h('span', { class: `st${f.fix && i === status.length - 1 ? ' fixed' : ''}` }, x))
-      )
-    ),
-    body,
-    mode.kind === 'comment' && mode.id === f.id ? renderComment() : null,
-    cardFoot(f),
-    handle
-  )
-  resizeFindingCard(f, card, body, handle)
-  return card
-}
 
 const heightKey = (r: Review, f: Finding, scope = heightScope(r)) => `card-height:${scope}:${JSON.stringify(r.id ? f.id : spotOf(f))}`
 type CardHeight = { value?: number; ready?: Promise<void>; read?: boolean }
@@ -544,7 +336,8 @@ export function deferFindingCardRedraw(section: HTMLElement, next: Review) {
   return active.redraw = true
 }
 
-function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
+/** The card's height by its handle. finding-card.tsx draws the card and hands it over. */
+export function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, handle: HTMLElement) {
   const of = review
   const remembered = of ? readHeight(heightKey(of, f)) : undefined
   let chosen = remembered?.value ?? 0
@@ -632,74 +425,6 @@ function resizeFindingCard(f: Finding, card: HTMLElement, body: HTMLElement, han
   })
 }
 
-function questionReply(f: Finding, q: ExplainRequest, reply?: Finding['thread'][number]) {
-  const answer = reply?.text.trim()
-  const steps = requestSteps(f, q)
-  const source = q.citationsStale || reply?.citationsStale ? null : review
-  const origin = questionOrigin(q, review?.files)
-  const step = q.kind === 'trace' ? steps.find((s) => s.kind === 'trace') ?? steps[0] : steps[0]
-  const summary = step?.kind === 'trace'
-    ? `${t('answer.steps', { n: step.hops.length })} · ${step.hops.slice(0, 3).map((hop) => hop.symbol ?? hop.path.split('/').at(-1)).join(' → ')}${step.hops.length > 3 ? ' → …' : ''}
-${step.hops[0].note}`
-    : step?.kind === 'claim' ? step.text : step?.note
-  const body = answer || summary ? () => h('div', { class: 'answer-text' }, answer ? answerMarkdown(answer, steps, source, origin, `finding-question:${f.id}:${q.id}`) : null, summary && (!answer || step?.kind === 'trace') ? h('div', {}, summary) : null) : undefined
-  return { answer, steps, source, origin, step, body }
-}
-
-export function questionAnswer(f: Finding, q: ExplainRequest) {
-  return questionReply(f, q, f.thread.find((m) => m.from === 'agent' && m.requestId === q.id)).body?.()
-}
-
-function findingThread(f: Finding, at?: string, liveRequest?: ExplainRequest) {
-  const pending = pendingAgentRequests(f)
-  const answers = new Map(f.thread.filter((m) => m.from === 'agent' && m.requestId).map((m) => [m.requestId, m]))
-  const repliedHere = (q: ExplainRequest) => at !== undefined && (answers.has(q.id) || !!q.stepIds?.some((id) => f.explain?.steps.some((s) => s.id === id)))
-  const questions = [
-    ...visibleRequests(f, repliedHere).filter((q) => (repliedHere(q) || !pending.some(({ request }) => request.retryOf === q.id)) &&
-      (q.agent || (!q.answeredLive && (q.answeredAt || agentQuestionError(q))))),
-    ...pending.flatMap(({ request }) => f.explain?.requests.some((q) => q.id === request.id) ? [] : [request])
-  ].filter((q) => q.id !== liveRequest?.id && (repliedHere(q) || q.id !== liveRequest?.retryOf) && (at === undefined || q.walkStop === at || q.walkOrigin === at))
-  if (!questions.length && (at !== undefined || !f.thread.length)) return null
-  const message = (m: Finding['thread'][number]) =>
-    h('div', { class: `msg ${m.from}` }, m.from === 'human' ? h('span', { class: 'who' }, t(m.handoff === false ? 'who.me' : 'who.meHanded')) : agentWho(m.agentId), m.from === 'agent' ? answerMarkdown(m.text, [], m.citationsStale ? null : review, undefined, `finding-message:${f.id}:${m.id}`) : m.text)
-  return h('div', { class: 'thread', ...(questions.length ? {} : { role: 'log', 'aria-live': 'off' }), 'aria-label': t('aria.comments'), 'data-anchor': at === undefined ? 'card.thread' : undefined, 'data-walk-thread': at === undefined ? undefined : '' },
-    ...[
-      ...f.thread.filter((m) => at === undefined && !questions.some((q) => answers.get(q.id) === m)).map((m) => ({ at: m.at, rows: [message(m)] })),
-      ...questions.map((q) => {
-        const reply = answers.get(q.id)
-        const { answer, steps, source, origin, step, body } = questionReply(f, q, reply)
-        const cited = source && answer && !steps.length ? answerPlaces(answer, source.files, [], origin) : []
-        const sending = waitingForAgent(q) && pending.some(({ request, sending }) => sending && request.id === q.id)
-        const waiting = sending || waitingForAgent(q)
-        const error = !q.answeredAt && !q.answeredLive ? agentQuestionError(q) : undefined
-        const since = Date.parse(q.at)
-        const retry = () => {
-          lookAt({ kind: 'finding', id: f.id })
-          void askLive(f, 'more', q.text ?? '', at === undefined ? undefined : stopNow()?.stepId, undefined, undefined, q)
-        }
-        const followAt = step ? walkStops(f).findIndex((s) => s.stepId === step.id) : -1
-        const response = h('div', { class: 'msg agent question-response', 'data-question': q.id, 'data-retry-of': q.retryOf, tabindex: '-1' },
-            agentWho(waiting ? q.recipientId : reply ? reply.agentId : q.agentId),
-            unreadReply(f.id, q) ? h('span', { class: 'badge answered' }, t('row.answered')) : null,
-            body ? body()
-              : waiting ? h('span', { class: 'question-progress' }, t(sending ? 'handoff.sending' : 'ask.waitingReply'), ' · ',
-                  h('span', { class: 'question-elapsed', 'data-since': String(since) }, elapsed(since)), ' · ',
-                  button(t('action.cancel'), { class: 'link' }, () => cancelAgentQuestion(f.id, q.id)))
-              : h('span', { class: 'question-progress' }, error ? textOf(error) : t('answer.missing'), ' · ',
-                  button(t('action.retry'), { class: 'link' }, retry)),
-            followAt >= 0 || cited.length >= 2 ? button(t('answer.follow'), { class: 'btn sm' }, () => {
-              lookAt({ kind: 'finding', id: f.id })
-              if (followAt >= 0) openWalk(f.id, followAt)
-              else openAnswerWalk(q.id, q.text ?? '', cited)
-            }) : null)
-        return { at: q.at, rows: [
-          message({ id: q.id, from: 'human', at: q.at, text: q.text || t('agent.explainFinding'), handoff: false }),
-          response
-        ] }
-      })
-    ].sort((a, b) => at === undefined ? a.at.localeCompare(b.at) : b.at.localeCompare(a.at)).flatMap(({ rows }) => rows))
-}
-
 const announcedQuestions = new Set<string>()
 let questionClock: number | undefined
 /** How many answers each finding had when it was last drawn. */
@@ -735,374 +460,14 @@ export function updateQuestionFeedback() {
   }, 1000)
 }
 
-/** The card's last row: what to do in one sentence, then the buttons, all the same weight. */
-function cardFoot(f: Finding) {
-  if (mode.kind === 'dismiss') {
-    const m = mode
-    return h(
-      'div',
-      { class: 'card-foot', role: 'group', 'aria-label': t('aria.dismissReason'), 'data-anchor': 'card.actions' },
-      h('span', { class: 'say' }, t('card.dismissSay', { n: m.ids.length })),
-      h('span', { class: 'spacer' }),
-      ...DISMISS_REASONS.map((r, i) => kbtn(reasonLabel(r), String(i + 1), { 'aria-keyshortcuts': String(i + 1), 'data-autofocus': i === 0 }, () => dismiss(i, draft))),
-      kbtn(t('action.cancel'), 'Esc', { 'aria-keyshortcuts': 'Escape' }, cancel)
-    )
-  }
-  const stops = walkStops(f)
-  if (fixPending(f))
-    return h(
-      'div',
-      { class: 'card-foot', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
-      h('span', { class: 'say' }, t(f.fix?.noChange ? 'fix.sayNoChange' : 'fix.say')),
-      h('span', { class: 'spacer' }),
-      keyBtn(t('fix.ok'), 'accept', { 'data-anchor': 'btn.fixOk' }, () => fixVerdict(f.id, 'ok')),
-      keyBtn(t('fix.reopen'), 'fixAgain', { 'data-anchor': 'btn.reopen' }, () => fixVerdict(f.id, 'reopened')),
-      ...findingComments(f)
-    )
-  if (f.options?.length && needsDecision(f))
-    return h(
-      'div',
-      { class: 'card-foot options', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
-      h('span', { class: 'say' }, f.decision?.choice ? keyOf('undo') && t('card.sayDecided') : t('decide.say')),
-      h(
-        'div',
-        { class: 'opts', 'data-anchor': 'card.options' },
-        // Every option is a button; only the first nine have a number key.
-        ...f.options.map((o, i) => (i < 9 ? kbtn(o, String(i + 1), { class: 'btn opt', 'aria-keyshortcuts': String(i + 1), 'aria-pressed': String(f.decision?.choice === o) }, () => choose(f.id, o)) : button(o, { class: 'btn opt', 'aria-pressed': String(f.decision?.choice === o) }, () => choose(f.id, o))))
-      ),
-      h('span', { class: 'spacer' }),
-      stops.length ? keyBtn(t('action.explain'), 'explain', { 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
-      ...findingComments(f)
-    )
-  return h(
-    'div',
-    { class: 'card-foot', role: 'toolbar', 'aria-label': t('aria.decision'), 'data-anchor': 'card.actions' },
-    h('span', { class: 'say' }, !needsDecision(f) ? t('outside.desc') : f.decision ? keyOf('undo') && t('card.sayDecided') : t('card.say')),
-    h('span', { class: 'spacer' }),
-    stops.length ? keyBtn(t('action.explain'), 'explain', { 'data-anchor': 'btn.explain' }, () => openWalk(f.id)) : null,
-    // Seen outside the change: listed, not decided (decisions.ts needsDecision).
-    needsDecision(f) ? keyBtn(t('action.accept'), 'accept', { 'data-anchor': 'btn.accept' }, accept) : null,
-    needsDecision(f) ? keyBtn(t('action.dismiss'), 'dismiss', { 'aria-haspopup': 'true', 'data-anchor': 'btn.dismiss' }, () => targets().length && openMode({ kind: 'dismiss', ids: targets(), reason: 0 })) : null,
-    ...findingComments(f)
-  )
-}
-
-function findingComments(f: Finding) {
-  const pr = hub.findingButton(f)
-  return pr
-    ? [button(t('agent.ask'), { class: 'btn', title: t('comment.postTitle'), 'data-anchor': 'btn.ask' }, startComment), pr]
-    : [keyBtn(t('action.comment'), 'comment', { 'data-anchor': 'btn.ask' }, startComment)]
-}
-
-/** The steps as a compact numbered chain, unverified reasons, and the way to ask for more. */
-function explainParts(f: Finding): HTMLElement[] {
-  const stops = walkStops(f)
-  checkStops(f)
-  const bad = stops.map((s) => checkOf(f, s)).filter((c): c is Extract<Check, { ok: false }> => !!c && c !== 'pending' && !c.ok)
-  const asked = openRequests(f).some((q) => !q.agent && waitingForAgent(q))
-  const l = live?.id === f.id ? live : undefined
-  const choosing = mode.kind === 'more' && mode.id === f.id && !mode.stepId
-  const parts: (HTMLElement | null)[] = [
-    h(
-      'div',
-      { class: 'explain-row', 'data-anchor': 'card.steps' },
-      stops.length > 1 ? stopStrip(f, stops) : null,
-      choosing || l?.state === 'thinking'
-        ? null // the live row below shows the progress
-        : l?.state === 'error'
-          ? liveError(f, l)
-          : h(
-              'span',
-              { class: 'more-row' },
-              button([t('ask.button'), keyTag('ask')], { class: 'link', 'aria-keyshortcuts': ariaKey('ask'), 'data-anchor': 'btn.more' }, () => requestMore()),
-              asked ? h('span', { class: 'asked' }, t('ask.alsoAgent')) : null
-            )
-    ),
-    l?.state === 'thinking' && !l.got ? liveRow(l) : null,
-    ...answerRows(f),
-    choosing ? askMoreRow() : null,
-    bad.length ? h('div', { class: 'unverified-why' }, t('check.failed', { reason: bad.map((c) => textOf(c.reason)).join(' · ') })) : null
-  ]
-  return parts.filter((x): x is HTMLElement => !!x)
-}
-
-function liveError(f: Finding, l: Live) {
-  return h(
-    'span',
-    { class: 'live-error', role: 'alert' },
-    t(l.investigate ? 'live.failedCheck' : 'live.failedExplain', { error: textOf(l.error) }),
-    button(t('action.retry'), { class: 'btn' }, () => retryLive(f, l)),
-    button(t('action.close'), { class: 'link' }, () => (setLive(undefined), render()))
-  )
-}
-
-/** A question still being answered, before anything landed: what it is doing now, and 취소. */
-function liveRow(l: Live) {
-  const doing = textOf(l.progress?.at(-1)) || t(l.investigate ? 'live.checkStart' : 'live.explaining')
-  return h(
-    'div',
-    { class: 'answer-row live', 'data-question': l.request.id, 'data-retry-of': l.request.retryOf },
-    h('div', { class: 'answer-head' }, questionOf(l) ? `“${questionOf(l)}”` : l.choice === 'more' ? t('answer.more') : choiceLabel(l.choice)),
-    h('div', { class: 'progress', 'data-say': doing }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' ', doing, button(t('action.cancel'), { class: 'link' }, cancelLive))
-  )
-}
-
-/** The step an answer was asked at, as its number in the finding's chain: "② 단계에서". */
-function stepLabel(f: Finding, stepId?: string) {
-  const at = stepId ? walkStops(f).findIndex((s) => s.stepId === stepId) : -1
-  return at >= 0 ? t('answer.step', { n: CIRCLED[at] ?? at + 1 }) : ''
-}
-
-function answerRow(f: Finding, a: Answer) {
-  const stops = walkStops(f, a.id)
-  const request = a.requestId ? f.explain?.requests.find((q) => q.id === a.requestId) : undefined
-  const source = a.citationsStale || request?.citationsStale ? null : review
-  const origin = questionOrigin(request ?? { text: a.question }, review?.files)
-  const cited = stops.length || !source ? [] : answerPlaces(a.answer ?? '', source.files, [], origin)
-  const l = live?.answerId === a.id ? live : undefined
-  const head = a.mode === 'investigate' ? t('answer.check', { q: a.question ?? '' }) : questionLabel(a)
-  return h(
-    'div',
-    { class: 'answer-row' },
-    h(
-      'div',
-      { class: 'answer-head' },
-      `${stepLabel(f, a.stepId)}${head}${stops.length ? ` · ${t('answer.steps', { n: stops.length })}` : ''}`,
-      l?.state === 'thinking' ? h('span', { class: 'more-coming', 'data-say': t('answer.coming') }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` ${t('answer.coming')}`) : null
-    ),
-    a.answer || a.verdict ? h('div', { class: 'answer-text' }, a.verdict ? h('span', { class: `verdict v-${a.verdict}` }, verdictLabel(a.verdict)) : null, a.verdict ? ' ' : null, a.answer ? answerMarkdown(a.answer, a.steps, source, origin, `finding-answer:${f.id}:${a.id}`) : null) : null,
-    a.evidence?.length
-      ? h(
-          'ul',
-          { class: 'evidence', 'aria-label': t('evidence.aria') },
-          ...a.evidence.map((e) =>
-            h('li', {}, e.url ? button(e.url, { class: 'link', title: t('evidence.open') }, () => void orca.shell?.openExternal(e.url!).catch(() => null)) : null, e.url && e.text !== e.url ? h('span', {}, e.text) : e.url ? null : h('code', {}, e.text))
-          )
-        )
-      : null,
-    l?.state === 'partial'
-      ? h(
-          'div',
-          { class: 'live-error', role: 'alert' },
-          t('answer.partial', { n: stops.length, error: textOf(l.error) }),
-          button(t('action.retry'), { class: 'btn' }, () => retryLive(f, l)),
-          button(t('action.close'), { class: 'link' }, () => (setLive(undefined), render()))
-        )
-      : null,
-    stops.length || cited.length >= 2 ? button(t('answer.follow'), { class: 'btn sm' }, () => {
-      if (stops.length) openWalk(f.id, 0, a.id)
-      else openAnswerWalk(a.id, head, cited)
-    }) : null,
-    stops.length ? stopStrip(f, stops, walk?.id === f.id && walk.track === a.id ? walk.at : undefined, a.id) : null
-  )
-}
-
 /** Findings whose earlier answers are unfolded. */
 export const earlierOpen = new Set<string>()
-/** Below the chain: the latest on-the-spot answer as its own short row (question, answer, its own steps),
- *  and the earlier ones behind a "이전 답 n개" fold. */
-function answerRows(f: Finding): HTMLElement[] {
-  const answers = answersOf(f)
-  if (!answers.length) return []
-  const earlier = answers.slice(0, -1)
-  const open = earlierOpen.has(f.id)
-  const rows: (HTMLElement | null)[] = [
-    answerRow(f, answers[answers.length - 1]),
-    earlier.length
-      ? h(
-          'div',
-          { class: 'answer-earlier' },
-          button(`${open ? '▾' : '▸'} ${t('answer.earlier', { n: earlier.length })}`, { class: 'link', 'aria-expanded': String(open) }, () => (open ? earlierOpen.delete(f.id) : earlierOpen.add(f.id), render())),
-          ...(open ? earlier.reverse().map((a) => answerRow(f, a)) : [])
-        )
-      : null
-  ]
-  return rows.filter((x): x is HTMLElement => !!x)
-}
-
-/** In the walkthrough, under the step on screen: its ask box, the question being answered, its answers. */
-export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
-  const at = questionStop(f, stop, walk?.track)
-  const here = (q?: ExplainRequest) => !!at && (q?.walkStop === at || q?.walkOrigin === at)
-  const saved = f.explain?.requests.find((q) => q.id === live?.requestId)
-  const l = live?.id === f.id && here(saved ?? live.request) && !saved?.answeredAt ? live : undefined
-  const draftStop = stopKey(f, stop, walk?.track)
-  const asking = mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === draftStop
-  const thread = at ? findingThread(f, at, l?.request) : null
-  if (thread) thread.dataset.walkThread = JSON.stringify([f.id, walk?.track, draftStop ?? at])
-  return [
-    asking ? askMoreRow(true) : null,
-    l?.state === 'thinking' && !l.got ? liveRow(l) : l?.state === 'error' ? liveError(f, l) : null,
-    ...answersOf(f).filter((a) => {
-      const q = f.explain?.requests.find((q) => q.id === a.requestId)
-      return q?.walkStop ? here(q) : a.stepId === stop.stepId
-    }).slice(-2).map((a) => answerRow(f, a)),
-    thread
-  ].filter((x): x is HTMLElement => !!x)
-}
-
-/** The one ask box: three quick choices (1/2/3) or the person's own line, which can also ask for a check
- *  ("배포된 번들에 이 값이 있는지 확인해 봐"); empty ↵ = more detail. */
-function askMoreRow(atStep = false) {
-  const say = atStep ? t('ask.sayStep') : t('ask.sayFinding')
-  const input = h('textarea', { rows: '1', 'aria-label': say, placeholder: say, 'aria-describedby': 'ask-keys', 'data-autofocus': true, 'data-box': boxKey() })
-  const example = mode.kind === 'more' ? mode.example : undefined
-  input.value = draft || example || ''
-  if (example) input.addEventListener('focus', () => input.select(), { once: true })
-  // Grows with its lines up to the CSS max-height, then scrolls.
-  const grow = () => ((input.style.height = 'auto'), (input.style.height = `${input.scrollHeight + 2}px`))
-  input.addEventListener('input', () => {
-    const same = !!example && input.value === example // undone back to it
-    if (mode.kind === 'more') mode.example = same ? example : undefined
-    setDraft(same ? '' : input.value)
-    grow()
-  })
-  requestAnimationFrame(grow)
-  const q = mode.kind === 'more' ? mode.quote : undefined
-  const dropQuote = () => {
-    if (mode.kind !== 'more') return
-    const { quote: _q, ...rest } = mode
-    setMode(rest)
-    render()
-    focusBox()
-  }
-  return h(
-    'div',
-    { class: 'ask-more', role: 'group', 'aria-label': say, 'data-anchor': 'ask.box' },
-    q ? h('figure', { class: 'ask-quote' }, h('figcaption', {}, q.where ?? t('ask.quoted'), button('×', { class: 'link', 'aria-label': t('ask.dropQuote'), title: t('ask.dropQuote') }, dropQuote)), h('pre', {}, q.text)) : null,
-    input,
-    h('div', { class: 'hint', id: 'ask-keys' }, askMark(draft), keyLabel(t('ask.keys'))),
-    h('div', { class: 'choices' }, ...CHOICES.map((c, i) => kbtn(choiceLabel(c.choice), String(i + 1), { 'aria-keyshortcuts': String(i + 1), 'data-send': `${boxKey()}:${c.choice}` }, () => sendMore(c.choice))))
-  )
-}
-
-export function renderNote(n: Note) {
-  return h('div', { class: 'note', role: 'note' }, h('b', {}, t('note.label')), n.text, n.exportToPr ? t('note.export') : '', n.unconfirmed ? h('span', { class: 'unverified-why' }, t('check.unconfirmed')) : null)
-}
-
-// Typing (questions, notes, dismiss reasons) happens in the bar, outside Monaco, so the editor's own
-// key handling never sees it.
-/** The card's one comment box: a question or a note, the agent tells which. ⌘↵ leaves it for the agent
- *  (the finding stays the person's); ⇧⌘↵ hands the finding over (it moves to 에이전트 until a reply). */
-function renderComment() {
-  const ta = h('textarea', { rows: '2', 'aria-label': t('aria.comments'), placeholder: t('comment.placeholder'), 'data-autofocus': true, 'data-box': boxKey() })
-  ta.value = draft
-  ta.addEventListener('input', () => setDraft(ta.value))
-  const k = (key: string) => h('kbd', {}, key)
-  return h(
-    'div',
-    { class: 'compose in-card' },
-    ta,
-    h(
-      'div',
-      { class: 'reasons' },
-      h('span', { class: 'spacer' }),
-      button([t('action.cancel'), k('Esc')], { class: 'btn' }, cancel),
-      button([t('comment.handOff'), k(keyLabel('⇧⌘↵'))], { class: 'btn', title: t('comment.handOffTitle'), 'data-send': `${boxKey()}:handoff` }, () => send(true)),
-      button([t('comment.post'), k(keyLabel('⌘↵'))], { class: 'btn primary', title: t('comment.postTitle'), 'data-send': `${boxKey()}:post` }, () => send(false))
-    )
-  )
-}
 export const nextUncheckedFile = (r: Review, unchecked: string[], after?: string) =>
   unchecked.length ? nextUnseen(filesShown(r).map((f) => f.path), filesToReadFirst(), unchecked, after) : undefined
-function startComment() {
+export function startComment() {
   if (!currentId) return
   if (walk) closeWalk() // the box is in the card
   openMode({ kind: 'comment', id: currentId })
-}
-
-function uncheckedFiles(r: Review, paths: string[], jump: (path: string) => void) {
-  const unopened = new Set(paths)
-  const folders = new Map<string, ReviewFile[]>()
-  for (const file of r.files) {
-    if (!unopened.has(file.path)) continue
-    const folder = file.path.slice(0, Math.max(0, file.path.lastIndexOf('/'))) || '.'
-    const group = folders.get(folder)
-    if (group) group.push(file)
-    else folders.set(folder, [file])
-  }
-  const list = h('details', { open: !!document.querySelector('.summary details[open]') },
-    h('summary', { 'data-anchor': 'finish.files' }, t('summary.showFiles', { n: paths.length })),
-    h('div', { class: 'summary-files files' }, ...Array.from(folders, ([folder, group]) =>
-      h('section', {},
-        h('h3', { class: 'dir', title: folder }, folder),
-        ...group.map((file) => {
-          const { path } = file
-          const counts = unread(file) || file.note === 'binary' ? undefined : lineCounts(file)
-          return h('div', { class: 'frow' },
-            button([
-              h('span', { class: 't' }, path.slice(path.lastIndexOf('/') + 1)),
-              h('span', { class: 'sp' }),
-              counts ? h('span', { class: 'plus' }, `+${counts.plus}`) : null,
-              counts ? h('span', { class: 'minus' }, `−${counts.minus}`) : null,
-              h('span', { class: 'file-open', 'aria-hidden': 'true' }, '↗')
-            ], { class: 'fname', title: path, 'data-anchor': `finish.file:${path}` }, () => jump(path))
-          )
-        })
-      )
-    ))
-  )
-  list.addEventListener('keydown', (e) => {
-    if (!list.open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
-    const row = (e.target as HTMLElement).closest<HTMLButtonElement>('.fname')
-    if (e.key === 'Enter' && row) {
-      e.preventDefault()
-      row.click()
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      const rows = [...list.querySelectorAll<HTMLButtonElement>('.fname')]
-      const at = row ? rows.indexOf(row) : -1
-      const next = rows[at + (e.key === 'ArrowDown' ? 1 : -1)]
-      next?.focus({ preventScroll: true })
-      next?.scrollIntoView({ block: 'nearest' })
-    }
-  })
-  return list
-}
-
-export function renderSummary(r: Review) {
-  const s = finishSummary(r, new Set(prefs.opened))
-  const first = s.undecided ? orderFindings(r).find((f) => !f.decision && needsDecision(f)) : undefined
-  const nextFile = nextUncheckedFile(r, s.unopenedFiles, currentLine?.file ?? current()?.file)
-  const jumpFile = (path: string) => { cancel(); showFile(path) }
-  const off = !!blocked() && !again()
-  const handOff = button(sendLabel(t('summary.handOff')), {
-    class: first ? 'btn send-review' : 'btn primary send-review',
-    'data-autofocus': !first,
-    'data-anchor': 'finish.send',
-    disabled: off
-  }, () => finish())
-  const counts = [['accepted', s.accepted], ['dismissed', s.dismissed], ['comments', s.comments]] as const
-  return h(
-    'div',
-    { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sum-title' },
-    h(
-      'div',
-      { class: 'summary', tabindex: '-1' },
-      h('h2', { id: 'sum-title' }, t('finish')),
-      h('div', { class: 'summary-counts' },
-        h('span', { class: 'summary-dot', 'aria-hidden': 'true' }),
-        [...counts.map(([kind, n]) => `${t(`summary.${kind}`)} ${n}`),
-          ...(s.acceptedWithSuggestion ? [t('summary.suggested', { n: s.acceptedWithSuggestion })] : [])].join(' · ')
-      ),
-      first || nextFile ? h('div', { class: 'summary-remaining' },
-        first ? h('div', { class: 'summary-row' },
-          `${t('summary.undecided')} ${s.undecided}`,
-          button(t('summary.undecidedJump'), { class: 'btn primary', 'data-autofocus': true, 'data-anchor': 'finish.finding' }, () => { cancel(); focusFinding(first.id) })
-        ) : null,
-        nextFile ? h('div', { class: 'summary-row' },
-          t('summary.unseen', { n: s.unopenedFiles.length }),
-          button(t('summary.nextUnchecked'), { class: 'btn', 'data-autofocus': !first && off, 'data-anchor': 'finish.nextFile' }, () => jumpFile(nextFile))
-        ) : null,
-        nextFile ? uncheckedFiles(r, s.unopenedFiles, jumpFile) : null
-      ) : null,
-      renderHandoff(r),
-      h('div', { class: 'actions' },
-        button(t('action.cancel'), { class: 'link', 'data-anchor': 'finish.cancel' }, cancel),
-        handOff
-      )
-    )
-  )
 }
 
 // ---- keys ----

@@ -1,10 +1,12 @@
+/** @jsxImportSource ../../vendor/react */
 // The left panel: one list in sections (handed-over findings stay in place with a badge; `batch` levels
 // last, each with an accept-all / dismiss-all line),
 // one folded 판단 완료 line, and the finding-free files at the end. It only draws src/panel-model.ts and
 // asks the editor (PanelHost) to focus, decide and scroll; the document is never touched here. Its width
 // lives in orca.storage; "seen" is the editor's opened files.
-import { DISMISS_REASONS, type Finding, type Review, levelOf, type Level } from '../../src/format'
-import { reasonLabel } from '../../src/decisions'
+import { createRef, type CSSProperties, Fragment, type PointerEvent as Press, type ReactNode, useLayoutEffect } from '../../vendor/react/react.js'
+import { createRoot, flushSync, type Root } from '../../vendor/react/react-dom.js'
+import { type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
 import { store } from '../pending'
@@ -139,9 +141,9 @@ export type PanelHost = {
   /** The PR's comments and threads, when the review is linked to one: how many once it is read, and the list. */
   conversation?(): { count?: number; el(): HTMLElement } | undefined
   /** GitHub's Viewed files, when linked: then they, not the opened files, count as seen. */
-  fileGroups?(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => HTMLElement): HTMLElement
-  /** The box above the files, for a repository without a REVIEW.md. */
-  invite?(): HTMLElement | undefined
+  fileGroups?(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => ReactNode): ReactNode
+  /** What the box above the files says, for a repository without a REVIEW.md. */
+  invite?(): ReactNode
   viewed?(): string[] | undefined
   /** 지적 / 파일 / 대화: which list shows. Files is the default while there is nothing to decide. */
   tab(): ListTab
@@ -156,24 +158,8 @@ export type PanelHost = {
 export type ListTab = 'findings' | 'files' | 'conversation'
 export type FileRow = { path: string; plus: number; minus: number; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
 
-type Child = Node | string | false | undefined | null
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | undefined> = {}, ...children: Child[]) {
-  const el = document.createElement(tag)
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === false) continue
-    if (k === 'class') el.className = String(v)
-    else el.setAttribute(k, v === true ? '' : v)
-  }
-  for (const c of children) if (c !== false && c !== undefined && c !== null) el.append(c)
-  return el
-}
-function btn(children: Child[], attrs: Record<string, string | boolean | undefined>, onClick: (e: MouseEvent) => void) {
-  const b = h('button', { type: 'button', ...attrs }, ...children)
-  b.addEventListener('click', onClick)
-  return b
-}
-const dot = (l: Level) => h('span', { class: 'dot', style: `--sev: var(--tone-${l.tone})`, 'aria-hidden': 'true' })
 const levelFor = (f: Finding) => (host?.review() ? levelOf(host.review()!, f.severity) : { id: f.severity, label: f.severity, rank: 0, tone: 'neutral' as const })
+const sev = (tone: string) => ({ '--sev': `var(--tone-${tone})` }) as CSSProperties
 const short = (p: string) => p.split('/').pop() ?? p
 const WIDTH_KEY = 'panelWidth'
 // min: the narrow-editor cap's floor (css above), so a width set by hand is never wider than the capped one it starts from.
@@ -193,24 +179,15 @@ let inviteWaits = false
 /** Folds the person opened (true) or closed (false). */
 const openFolds: Record<string, boolean | undefined> = {}
 
-const root = h('aside', { class: 'panel', 'data-anchor': 'list' })
-const head = h('div', { class: 'ph' })
-const list = h('div', { class: 'plist', id: 'list-panel', role: 'tabpanel' })
-const foot = h('div', { class: 'pfoot' })
-const handle = h('div', { class: 'resize', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-keyshortcuts': 'ArrowLeft ArrowRight Home End Enter', 'data-anchor': 'panel.resize' })
-root.append(head, list, foot, handle)
+let at: HTMLElement
+let root: Root | undefined
+let made = 0
+const panel = createRef<HTMLElement>()
+const head = createRef<HTMLDivElement>()
+const list = createRef<HTMLDivElement>()
+const handle = createRef<HTMLDivElement>()
 /** The height of the REVIEW.md box above the files. */
-export const inviteRoom = () => list.querySelector<HTMLElement>('.invite')?.offsetHeight ?? 0
-list.addEventListener('pointerleave', () => inviteWaits && host?.render())
-/** Labels on the panel's fixed elements, set on every paint so a language switch reaches them. */
-function labelFixed() {
-  root.setAttribute('aria-label', t('tabs.aria'))
-  handle.setAttribute('aria-label', t('panel.widthAria'))
-  handle.title = t('panel.widthTitle')
-}
-// The width shown (the narrow-editor cap may hold it under the saved one), also after the window alone changed. 0: hidden.
-new ResizeObserver(() => ((w) => w && handle.setAttribute('aria-valuenow', String(w)))(Math.round(root.getBoundingClientRect().width))).observe(root)
-
+export const inviteRoom = () => list.current?.querySelector<HTMLElement>('.invite')?.offsetHeight ?? 0
 void orca.storage.get(WIDTH_KEY).then(
   (w) => setWidth(typeof w === 'number' ? w : WIDTH.initial),
   () => setWidth(WIDTH.initial)
@@ -220,11 +197,10 @@ function setWidth(px: number) {
   document.body.style.setProperty('--panel-w', `${w}px`)
   return w
 }
-handle.setAttribute('aria-valuemin', String(WIDTH.min))
-handle.setAttribute('aria-valuemax', String(WIDTH.max))
-
-export function mountPanel(next: PanelHost) {
+/** `slot`: the element the panel is drawn in. */
+export function mountPanel(next: PanelHost, slot: HTMLElement) {
   host = next
+  at = slot
   return { render: paint, targets, after, step, place }
 }
 
@@ -258,206 +234,220 @@ function after(id: string | undefined): Finding[] {
 // ---- drawing ----
 
 /** Only the rows follow a skill chip's filter; counts and coverage stay the review's. */
-function paint(r: Review): HTMLElement {
+function paint(r: Review) {
   const rows = host!.filtered(r)
   const m = panelModel(r)
-  const cur = host?.currentId()
-  labelFixed()
-  const talk = host?.conversation?.()
+  const talk = host!.conversation?.()
   const tab = host!.tab()
-  list.setAttribute('aria-labelledby', `tab-${tab}`)
-  head.replaceChildren(...header(m), tabs(r, talk))
   // Each list keeps its own place while another one shows.
-  if (shownTab && shownTab !== tab) scrolls[shownTab] = list.scrollTop
+  if (shownTab && shownTab !== tab) scrolls[shownTab] = list.current!.scrollTop
   if (shownTab === 'files' && shownTab !== tab) inviteLeft = inviteRoom()
-  let scroll = shownTab && shownTab !== tab ? scrolls[tab] ?? 0 : list.scrollTop
+  let scroll = shownTab && shownTab !== tab ? scrolls[tab] ?? 0 : list.current?.scrollTop ?? 0
   const places = tab === 'findings' ? host!.behavior?.() ?? [] : []
-  list.classList.toggle('with-changed-behavior', !!places.length)
-  if (tab === 'conversation' && talk) {
-    // The same element each time, its entries too: only what changed is drawn, and the browser keeps the place around it.
-    const el = talk.el()
-    if (list.firstElementChild !== el) list.replaceChildren(el)
-  }
+  const draw = ++made
+  let content: ReactNode
+  let kept: HTMLElement | undefined
+  let settle = () => {}
+  // The same element each time, its entries too: only what changed is drawn, and the browser keeps the place around it.
+  if (tab === 'conversation' && talk) kept = talk.el()
   else if (tab === 'files') {
-    const rows = host!.files()
     const was = shownTab === tab ? inviteRoom() : inviteLeft
-    let invite = host!.invite?.()
+    const wanted = host!.invite?.()
     // No row moves under the pointer. At the top, an invitation that comes waits until the pointer leaves the list, and one that
     // goes or shrinks leaves its room until then; further down, the scroll makes up for it.
-    const hold = shownTab === tab && scroll <= was && list.matches(':hover')
-    const onRows = hold && !list.querySelector('.invite:hover')
-    inviteWaits = hold && !was && !!invite
-    if (hold) invite = was ? invite ?? h('div', { class: 'invite' }) : undefined
-    list.replaceChildren(...(invite ? [invite] : []), host!.fileGroups?.(rows, fileTree) ?? fileTree(rows))
-    if (hold && invite && inviteRoom() < was) {
-      invite.style.minHeight = `${was}px`
-      inviteWaits = true
+    const hold = shownTab === tab && scroll <= was && list.current!.matches(':hover')
+    const onRows = hold && !list.current!.querySelector('.invite:hover')
+    inviteWaits = hold && !was && !!wanted
+    const files = host!.files()
+    content = <Fragment key={draw}>
+      {(hold ? was > 0 : wanted) && <div className="invite">{wanted}</div>}
+      {host!.fileGroups?.(files, fileTree) ?? fileTree(files)}
+    </Fragment>
+    settle = () => {
+      if (hold && was && inviteRoom() < was) {
+        list.current!.querySelector<HTMLElement>('.invite')!.style.minHeight = `${was}px`
+        inviteWaits = true
+      }
+      // Also when it got smaller half scrolled away: the browser stops at the top.
+      if (onRows || scroll > was || inviteRoom() < was) scroll += inviteRoom() - was
     }
-    // Also when it got smaller half scrolled away: the browser stops at the top.
-    if (onRows || scroll > was || inviteRoom() < was) scroll += inviteRoom() - was
-  }
-  else {
-    const behavior = places.length && h('div', { class: 'section changed-behavior-list' },
-      h('div', { class: 'changed-behavior-head', role: 'heading', 'aria-level': '2' }, t('behavior.title')),
-      ...places.map((p) => btn([h('span', { class: 'tx' }, p.text), h('small', {}, `${p.path.split('/').at(-1)}:${p.side === 'old' ? '−' : ''}${p.line}`)], {
-        class: 'row changed-behavior-row', title: p.text, 'aria-expanded': String(p.open), 'data-anchor': `row:${p.id}`, 'data-now-row': p.id
-      }, () => host?.focusBehavior?.(p))))
-    list.replaceChildren(...findingRows(rows === r ? m : panelModel(rows), cur), ...(behavior ? [behavior] : []), ...cleanRows(r))
-  }
-  if (tab !== 'conversation' || shownTab !== tab) list.scrollTop = scroll
+  } else content = <Fragment key={draw}>
+    <Findings m={rows === r ? m : panelModel(rows)} cur={host!.currentId()} />
+    {places.length > 0 && (
+      <div className="section changed-behavior-list">
+        <div className="changed-behavior-head" role="heading" aria-level={2}>{t('behavior.title')}</div>
+        {places.map((p) => (
+          <button key={p.id} type="button" className="row changed-behavior-row" title={p.text} aria-expanded={p.open} data-anchor={`row:${p.id}`} data-now-row={p.id} onClick={() => host!.focusBehavior?.(p)}>
+            <span className="tx">{p.text}</span><small>{`${p.path.split('/').at(-1)}:${p.side === 'old' ? '−' : ''}${p.line}`}</small>
+          </button>
+        ))}
+      </div>
+    )}
+    <CleanFiles r={r} />
+  </Fragment>
+  root ??= createRoot(at)
+  flushSync(() => root!.render(<Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<><Count m={m} /><Tabs r={r} cur={tab} talk={talk} /></>} foot={<Coverage r={r} />}>{content}</Panel>))
+  settle()
+  if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
   shownTab = tab
-  const cov = cleanFiles(r, seenPaths())
-  const covLine = cov.total
-    ? btn(
-        [
-          h('span', { class: cov.seen < cov.total ? 'tx unseen' : 'tx' }, t('panel.seenFiles', { seen: cov.seen, total: cov.total })),
-          h('span', { class: 'covbar', 'aria-hidden': 'true' }, h('i', { style: `width: ${(100 * cov.seen) / cov.total}%` }))
-        ],
-        { class: 'cov', 'data-anchor': 'panel.progress', title: t('panel.cleanOpen') },
-        () => {
-          openFolds.clean = true
-          host?.render()
-          requestAnimationFrame(() => list.querySelector('[data-anchor="fold.clean"]')?.scrollIntoView({ block: 'nearest' }))
-        }
-      )
-    : null
-  foot.replaceChildren(...(covLine ? [covLine] : []))
-  return root
 }
 
-function header(m: PanelModel): HTMLElement[] {
+/** The panel's own elements stay: the list keeps its scroll and the handle its drag. What is in them is new at each draw (the key). */
+function Panel({ draw, tab, changed, kept, top, foot, children }: { draw: number; tab: ListTab; changed: boolean; /** The conversation's element, which conversation.ts keeps: the list's only child then. */ kept?: HTMLElement; top: ReactNode; foot: ReactNode; children: ReactNode }) {
+  useLayoutEffect(() => {
+    // Not React's onPointerLeave: it goes by the element the pointer was on, which a redraw may have taken away.
+    list.current!.addEventListener('pointerleave', () => inviteWaits && host?.render())
+    // The width shown (the narrow-editor cap may hold it under the saved one), also after the window alone changed. 0: hidden.
+    new ResizeObserver(() => ((w) => w && handle.current!.setAttribute('aria-valuenow', String(w)))(Math.round(panel.current!.getBoundingClientRect().width))).observe(panel.current!)
+  }, [])
+  // Here, not in a component inside the list: that one's effect would run before `list` is set at the first draw.
+  useLayoutEffect(() => {
+    if (!kept) return
+    list.current!.append(kept)
+    return () => kept.remove()
+  }, [kept])
+  return (
+    <aside ref={panel} className="panel" data-anchor="list" aria-label={t('tabs.aria')}>
+      <div ref={head} className="ph"><Fragment key={draw}>{top}</Fragment></div>
+      <div ref={list} className={`plist${changed ? ' with-changed-behavior' : ''}`} id="list-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>{children}</div>
+      <div className="pfoot"><Fragment key={draw}>{foot}</Fragment></div>
+      <div ref={handle} className="resize" role="separator" tabIndex={0} aria-orientation="vertical" aria-keyshortcuts="ArrowLeft ArrowRight Home End Enter" data-anchor="panel.resize" aria-valuemin={WIDTH.min} aria-valuemax={WIDTH.max} aria-label={t('panel.widthAria')} title={t('panel.widthTitle')} onPointerDown={drag} onDoubleClick={resetWidth} />
+    </aside>
+  )
+}
+function Coverage({ r }: { r: Review }) {
+  const cov = cleanFiles(r, seenPaths())
+  return cov.total > 0 && (
+    <button type="button" className="cov" data-anchor="panel.progress" title={t('panel.cleanOpen')} onClick={() => {
+      openFolds.clean = true
+      host?.render()
+      requestAnimationFrame(() => list.current!.querySelector('[data-anchor="fold.clean"]')?.scrollIntoView({ block: 'nearest' }))
+    }}>
+      <span className={cov.seen < cov.total ? 'tx unseen' : 'tx'}>{t('panel.seenFiles', { seen: cov.seen, total: cov.total })}</span>
+      <span className="covbar" aria-hidden="true"><i style={{ width: `${(100 * cov.seen) / cov.total}%` }} /></span>
+    </button>
+  )
+}
+
+function Count({ m }: { m: PanelModel }) {
   const { open, agent, done } = m.counts
-  return [h('div', { class: 'big', 'data-anchor': 'panel.count' }, h('b', {}, String(open)), h('span', {}, t('panel.count', { agent, done })))]
+  return <div className="big" data-anchor="panel.count"><b>{open}</b><span>{t('panel.count', { agent, done })}</span></div>
 }
 
 /** 지적 n | 파일 n | 대화 n: the lists. */
-function tabs(r: Review, talk: ReturnType<NonNullable<PanelHost['conversation']>>): HTMLElement {
-  const cur = host!.tab()
-  const tab = (id: ListTab, label: string) =>
-    btn([label], { class: 'tab', role: 'tab', id: `tab-${id}`, 'aria-controls': 'list-panel', tabindex: cur === id ? '0' : '-1', 'aria-selected': String(cur === id), 'data-anchor': `tab.${id}` }, () => host!.setTab(id))
-  return h('div', { class: 'tabs', role: 'tablist', 'aria-label': t('tabs.aria') }, tab('findings', t('tabs.findings', { n: r.findings.length })), tab('files', t('tabs.files', { n: r.files.length })), talk && tab('conversation', talk.count === undefined ? t('gh.conversation') : t('tabs.conversation', { n: talk.count })))
+function Tabs({ r, cur, talk }: { r: Review; cur: ListTab; talk: ReturnType<NonNullable<PanelHost['conversation']>> }) {
+  const tab = (id: ListTab, label: string) => (
+    <button type="button" className="tab" role="tab" id={`tab-${id}`} aria-controls="list-panel" tabIndex={cur === id ? 0 : -1} aria-selected={cur === id} data-anchor={`tab.${id}`} onClick={() => host!.setTab(id)}>{label}</button>
+  )
+  return (
+    <div className="tabs" role="tablist" aria-label={t('tabs.aria')}>
+      {tab('findings', t('tabs.findings', { n: r.findings.length }))}
+      {tab('files', t('tabs.files', { n: r.files.length }))}
+      {talk && tab('conversation', talk.count === undefined ? t('gh.conversation') : t('tabs.conversation', { n: talk.count }))}
+    </div>
+  )
 }
 
+const dirOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
 /** The files tab: like a "Files changed" list, by folder, each with its counts, threads and Viewed box. */
-function fileTree(rows: FileRow[], directories = true): HTMLElement {
-  const box = h('div', { class: 'section files', role: 'list', 'data-anchor': 'section.files' })
-  let dir: string | undefined
-  for (const f of rows) {
-    const at = f.path.lastIndexOf('/')
-    const d = at < 0 ? '' : f.path.slice(0, at + 1)
-    if (d !== dir) {
-      dir = d
-      if (d && directories) box.append(h('div', { class: 'dir' }, d))
-    }
-    const viewedBox = f.viewed && host?.viewedToggle
-      ? (() => {
-          const c = h('input', { type: 'checkbox', 'data-anchor': `file.viewed.${f.path}`, 'aria-label': t('files.viewedAria', { path: f.path }), title: t('files.viewedAria', { path: f.path }) }) as HTMLInputElement
-          c.checked = f.viewed === 'VIEWED'
-          const toggle = host.viewedToggle!(f.path)
-          c.addEventListener('change', () => toggle(c.checked))
-          host.needsPr?.(c)
-          return h('label', { class: 'cb' }, c)
-        })()
-      : h('span', { class: 'g', 'aria-hidden': 'true' }, f.seen ? '✓' : '○')
-    box.append(
-      h(
-        'div',
-        { class: `frow${f.current ? ' cur' : ''}${f.viewed === 'VIEWED' || (!f.viewed && f.seen) ? ' mute' : ''}`, role: 'listitem', 'data-anchor': `file.${f.path}` },
-        viewedBox,
-        btn(
-          [
-            h('span', { class: 't', title: f.path }, short(f.path)),
-            f.viewed === 'DISMISSED' ? h('span', { class: 'badge warn', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
-            f.threads ? h('span', { class: 'badge', title: t('files.threads', { n: f.threads }) }, commentIcon(), String(f.threads)) : null,
-            h('span', { class: 'sp' }),
-            h('span', { class: 'plus' }, `+${f.plus}`),
-            h('span', { class: 'minus' }, `−${f.minus}`)
-          ],
-          { class: 'fname', 'aria-current': String(f.current) },
-          () => host!.showFile(f.path)
-        )
-      )
-    )
-  }
-  return box
+const fileTree = (rows: FileRow[], directories = true) => (
+  <div className="section files" role="list" data-anchor="section.files">
+    {rows.map((f, i) => (
+      <Fragment key={f.path}>
+        {directories && dirOf(f.path) && (!i || dirOf(rows[i - 1]!.path) !== dirOf(f.path)) && <div className="dir">{dirOf(f.path)}</div>}
+        <div className={`frow${f.current ? ' cur' : ''}${f.viewed === 'VIEWED' || (!f.viewed && f.seen) ? ' mute' : ''}`} role="listitem" data-anchor={`file.${f.path}`}>
+          {f.viewed && host?.viewedToggle ? <ViewedBox f={f} toggle={host.viewedToggle(f.path)} /> : <span className="g" aria-hidden="true">{f.seen ? '✓' : '○'}</span>}
+          <button type="button" className="fname" aria-current={f.current} onClick={() => host!.showFile(f.path)}>
+            <span className="t" title={f.path}>{short(f.path)}</span>
+            {f.viewed === 'DISMISSED' && <span className="badge warn" title={t('gh.dismissedTitle')}>{t('gh.dismissed')}</span>}
+            {f.threads > 0 && <span className="badge" title={t('files.threads', { n: f.threads })}><CommentIcon />{f.threads}</span>}
+            <span className="sp" />
+            <span className="plus">{`+${f.plus}`}</span>
+            <span className="minus">{`−${f.minus}`}</span>
+          </button>
+        </div>
+      </Fragment>
+    ))}
+  </div>
+)
+function ViewedBox({ f, toggle }: { f: FileRow; toggle: (checked: boolean) => void }) {
+  return (
+    <label className="cb">
+      <input type="checkbox" data-anchor={`file.viewed.${f.path}`} aria-label={t('files.viewedAria', { path: f.path })} title={t('files.viewedAria', { path: f.path })} defaultChecked={f.viewed === 'VIEWED'} ref={(box) => {
+        if (!box) return
+        // Not React's onChange: it runs in the click, before the browser has taken the check.
+        box.addEventListener('change', () => toggle(box.checked))
+        host!.needsPr?.(box)
+      }} />
+    </label>
+  )
 }
 
 /** Octicons comment-16 (MIT): an SVG sized to the line box, where the 💬 emoji sat on its own baseline. */
-function commentIcon() {
-  const el = h('span', { class: 'ic', 'aria-hidden': 'true' })
-  el.innerHTML = '<svg viewBox="0 0 16 16"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg>'
-  return el
-}
+const CommentIcon = () => <span className="ic" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z" /></svg></span>
 
-function row(f: Finding, cur: string | undefined, opts: { group?: Group } = {}) {
-  const g = opts.group && opts.group.members.length > 1 ? opts.group : undefined
+type Badge = { cls: string; text: string }
+/** Handed over: a badge in place (no section of its own); answered: a badge, and the section puts it first. */
+function badgeOf(x: Finding): Badge | undefined {
+  const turn = turnOf(x)
+  if (turn === 'agent') return { cls: 'badge waiting', text: t('row.waiting') }
+  const answer = latestAgentAnswer(x)
+  if (host?.newAnswer(x.id) || (answer && !answer.requestId && !x.decision)) return { cls: 'badge answered', text: t('row.answered') }
+  return turn === 'verify' ? { cls: 'verify', text: t('row.verify') } : undefined
+}
+function Row({ f, cur, group }: { f: Finding; cur: string | undefined; group?: Group }) {
+  const g = group && group.members.length > 1 ? group : undefined
   const isCur = g ? g.members.some((x) => x.id === cur) : f.id === cur
-  const turn = turnOf(f)
-  const files = g ? [...new Set(g.members.map((x) => short(x.file)))].join(', ') : ''
-  // Handed over: a badge in place (no section of its own); answered: a badge, and the section puts it first.
-  const badge = (x: Finding) => {
-    const tx = turnOf(x)
-    if (tx === 'agent') return h('span', { class: 'badge waiting' }, t('row.waiting'))
-    const answer = latestAgentAnswer(x)
-    if (host?.newAnswer(x.id) || (answer && !answer.requestId && !x.decision)) return h('span', { class: 'badge answered' }, t('row.answered'))
-    return tx === 'verify' ? h('span', { class: 'verify' }, t('row.verify')) : null
-  }
-  // v4 marks: not verified, raised by other reviewers too, decided before and to decide again.
-  const marks = (x: Finding) => [
-    x.revisit ? h('span', { class: 'badge revisit' }, t(x.revisit.similar ? 'revisit.similarHead' : 'row.revisit')) : null,
-    x.confidence === 'plausible' ? h('span', { class: 'badge unverified' }, t('conf.plausible')) : null,
-    x.agreedBy?.length ? h('span', { class: 'badge agreed', title: t('agreed.title', { who: x.agreedBy.join(', ') }) }, `+${x.agreedBy.length}`) : null
-  ]
-  const meta = g
-    ? h('span', { class: 'm' }, t('row.places', { n: g.members.length, files }), ...g.members.map(badge).filter((b, i, a) => b && a.findIndex((x) => x?.textContent === b.textContent) === i), ...marks(f))
-    : h('span', { class: 'm' }, h('span', {}, `${short(f.file)}:${f.line}`), badge(f), ...marks(f))
-  const el = btn(
-    [
-      h('span', { class: 'g', 'aria-hidden': 'true' }, TURN_GLYPH[turn]),
-      h('span', { class: 't', title: f.title, 'data-anchor': isCur ? 'list.current' : undefined }, listTitle(f)),
-      h('span', { class: 'x' }, g ? `×${g.members.length}` : ''),
-      meta
-    ],
-    {
-      class: `row${g ? ' dup' : ''}${f.decision ? ' mute' : ''}`,
-      style: `--sev: var(--tone-${levelFor(f).tone})`,
-      'aria-current': String(isCur),
-      'data-now-row': isCur ? `card:${cur}` : undefined,
-      'aria-expanded': g ? String(openGroups.has(g.key)) : undefined,
-      'aria-description': g ? levelFor(f).label : `${levelFor(f).label}, ${f.file}`,
-      'data-anchor': g ? `group.${g.lead.id}` : `row.${f.id}`
-    },
-    () => {
-      if (g && isCur) toggleGroup(g.key)
-      host!.focus(f.id)
-    }
+  const open = !!g && openGroups.has(g.key)
+  const badges = (g?.members ?? [f]).map(badgeOf).filter((b, i, all): b is Badge => !!b && all.findIndex((x) => x?.text === b.text) === i)
+  return (
+    <>
+      <button type="button" className={`row${g ? ' dup' : ''}${f.decision ? ' mute' : ''}`} style={sev(levelFor(f).tone)} aria-current={isCur} data-now-row={isCur ? `card:${cur}` : undefined} aria-expanded={g ? open : undefined} aria-description={g ? levelFor(f).label : `${levelFor(f).label}, ${f.file}`} data-anchor={g ? `group.${g.lead.id}` : `row.${f.id}`} onClick={() => {
+        if (g && isCur) toggleGroup(g.key)
+        host!.focus(f.id)
+      }}>
+        <span className="g" aria-hidden="true">{TURN_GLYPH[turnOf(f)]}</span>
+        <span className="t" title={f.title} data-anchor={isCur ? 'list.current' : undefined}>{listTitle(f)}</span>
+        <span className="x">{g ? `×${g.members.length}` : ''}</span>
+        <span className="m">
+          {g ? t('row.places', { n: g.members.length, files: [...new Set(g.members.map((x) => short(x.file)))].join(', ') }) : <span>{`${short(f.file)}:${f.line}`}</span>}
+          {badges.map((b) => <span key={b.text} className={b.cls}>{b.text}</span>)}
+          {/* v4 marks: not verified, raised by other reviewers too, decided before and to decide again. */}
+          {f.revisit && <span className="badge revisit">{t(f.revisit.similar ? 'revisit.similarHead' : 'row.revisit')}</span>}
+          {f.confidence === 'plausible' && <span className="badge unverified">{t('conf.plausible')}</span>}
+          {!!f.agreedBy?.length && <span className="badge agreed" title={t('agreed.title', { who: f.agreedBy.join(', ') })}>{`+${f.agreedBy.length}`}</span>}
+        </span>
+      </button>
+      {open && (
+        <div className="sub" data-anchor={`group.${g.lead.id}.places`}>
+          {g.members.map((x) => <button key={x.id} type="button" className="loc" aria-current={x.id === cur} data-now-row={`card:${x.id}`} data-anchor={`row.${x.id}`} onClick={() => host!.focus(x.id)}>{`${short(x.file)}:${x.line}`}</button>)}
+        </div>
+      )}
+    </>
   )
-  if (!g || !openGroups.has(g.key)) return [el]
-  return [
-    el,
-    h(
-      'div',
-      { class: 'sub', 'data-anchor': `group.${g.lead.id}.places` },
-      ...g.members.map((x) => btn([`${short(x.file)}:${x.line}`], { class: 'loc', 'aria-current': String(x.id === cur), 'data-now-row': `card:${x.id}`, 'data-anchor': `row.${x.id}` }, () => host!.focus(x.id)))
-    )
-  ]
 }
 function toggleGroup(key: string) {
   openGroups.has(key) ? openGroups.delete(key) : openGroups.add(key)
 }
 
-function sevHead(s: SevSection) {
-  return h(
-    'div',
-    { class: 'sec', role: 'heading', 'aria-level': '2', 'data-anchor': `section.${s.sev}` },
-    dot(s.level),
-    h('span', { class: 'name', style: `color: var(--tone-${s.level.tone})` }, s.level.label),
-    h('span', { class: 'cnt' }, String(s.open)),
-    h('span', { class: 'sp' }),
-    s.decided ? h('span', {}, t('sec.done', { n: s.decided })) : null
+/** A level's rows under its heading, or one line once all of it is decided. */
+function Level({ s, cur, bulk }: { s: SevSection; cur: string | undefined; bulk?: boolean }) {
+  if (!s.total) return null
+  if (!s.open) return <div className="done-line" data-anchor={`section.${s.sev}`}>{t('sec.allDone', { level: s.level.label, n: s.total })}</div>
+  return (
+    <>
+      <div className="sec" role="heading" aria-level={2} data-anchor={`section.${s.sev}`}>
+        <span className="dot" style={sev(s.level.tone)} aria-hidden="true" />
+        <span className="name" style={{ color: `var(--tone-${s.level.tone})` }}>{s.level.label}</span>
+        <span className="cnt">{s.open}</span>
+        <span className="sp" />
+        {s.decided > 0 && <span>{t('sec.done', { n: s.decided })}</span>}
+      </div>
+      {bulk && <BulkLine s={s} />}
+      {s.groups.map((g) => <Row key={g.lead.id} f={g.lead} cur={cur} group={g} />)}
+    </>
   )
 }
-const doneLine = (s: SevSection) => h('div', { class: 'done-line', 'data-anchor': `section.${s.sev}` }, t('sec.allDone', { level: s.level.label, n: s.total }))
 
 /** A fold is as the person left it; untouched, the decided one is open while it holds the current finding. */
 function isOpen(key: string): boolean {
@@ -465,92 +455,81 @@ function isOpen(key: string): boolean {
 }
 /** A batch level's one line: what accepting or dismissing all of it does, with the count, before any click.
  *  Dismiss opens the card's usual reason choice for all of them; U undoes either at once. */
-function bulkLine(s: SevSection) {
+function BulkLine({ s }: { s: SevSection }) {
   const ids = bulkIds(s)
   if (ids.length < 2) return null
   const pick = () => {
     host!.focus(ids[0])
     host!.setSelected(new Set(ids))
   }
-  return h(
-    'div',
-    { class: 'bulk', 'data-anchor': `bulk.${s.sev}` },
-    h('span', { class: 'd' }, s.level.tone === 'info' ? t('bulk.descInfo') : t('bulk.desc')),
-    btn([t('bulk.accept', { n: ids.length })], { class: 'btn sm', 'data-anchor': 'btn.bulkAccept' }, () => (pick(), host!.accept())),
-    btn([t('bulk.dismiss', { n: ids.length })], { class: 'btn sm', 'data-anchor': 'btn.bulkDismiss' }, () => (pick(), host!.dismiss()))
+  return (
+    <div className="bulk" data-anchor={`bulk.${s.sev}`}>
+      <span className="d">{s.level.tone === 'info' ? t('bulk.descInfo') : t('bulk.desc')}</span>
+      <button type="button" className="btn sm" data-anchor="btn.bulkAccept" onClick={() => (pick(), host!.accept())}>{t('bulk.accept', { n: ids.length })}</button>
+      <button type="button" className="btn sm" data-anchor="btn.bulkDismiss" onClick={() => (pick(), host!.dismiss())}>{t('bulk.dismiss', { n: ids.length })}</button>
+    </div>
   )
 }
-function fold(key: string, label: string, n: number, desc: string) {
-  const open = isOpen(key)
-  const wrap = h('div', { class: `fold${open ? ' open' : ''}`, 'data-anchor': `fold.${key}` })
-  wrap.append(
-    btn([h('span', { class: 'n' }, `${label} ${n}`), h('span', { class: 'd' }, desc)], { class: 'fold-toggle', 'aria-expanded': String(open) }, () => {
-      openFolds[key] = !open
-      host?.render()
-    })
+function Fold({ id, label, n, desc }: { id: string; label: string; n: number; desc: string }) {
+  const open = isOpen(id)
+  return (
+    <div className={`fold${open ? ' open' : ''}`} data-anchor={`fold.${id}`}>
+      <button type="button" className="fold-toggle" aria-expanded={open} onClick={() => {
+        openFolds[id] = !open
+        host?.render()
+      }}><span className="n">{`${label} ${n}`}</span><span className="d">{desc}</span></button>
+    </div>
   )
-  return wrap
 }
 
-function findingRows(m: PanelModel, cur: string | undefined): HTMLElement[] {
-  const out: HTMLElement[] = []
-  const first = h('div', { class: 'section', 'data-anchor': 'section.first' })
-  m.first.forEach((s) => {
-    if (!s.total) return
-    if (!s.open) return first.append(doneLine(s))
-    first.append(sevHead(s))
-    for (const g of s.groups) first.append(...row(g.lead, cur, { group: g }))
-  })
-  out.push(first)
-  // `batch` levels: the same rows, after the others, each headed by its accept-all / dismiss-all line.
-  const later = h('div', { class: 'section', 'data-anchor': 'section.batch' })
-  for (const s of m.batch) {
-    if (!s.total) continue
-    if (!s.open) {
-      later.append(doneLine(s))
-      continue
-    }
-    const bulk = bulkLine(s)
-    later.append(sevHead(s))
-    if (bulk) later.append(bulk)
-    for (const g of s.groups) later.append(...row(g.lead, cur, { group: g }))
-  }
-  if (later.childElementCount) out.push(later)
-  // Seen outside the change: listed for the record, never decided.
-  if (m.outside.length) {
-    const sec = h('div', { class: 'section', 'data-anchor': 'section.outside' }, fold('outside', t('section.outside'), m.outside.length, t('outside.desc')))
-    if (isOpen('outside'))
-      for (const f of m.outside)
-        sec.append(h('div', { class: 'row compact outside', title: f.message, 'data-anchor': `row.${f.id}` }, h('span', { class: 'g', 'aria-hidden': 'true' }, '·'), h('span', { class: 't' }, listTitle(f)), h('span', { class: 'm' }, `${short(f.file)}:${f.line}`)))
-    out.push(sec)
-  }
-  if (!m.decided.length) return out
+function Findings({ m, cur }: { m: PanelModel; cur: string | undefined }) {
   const drafts = m.decided.filter((f) => !f.decision?.submitted).length
-  const decided = h('div', { class: 'section', 'data-anchor': 'section.decided' }, fold('decided', t('fold.decided'), m.decided.length, drafts ? t('fold.drafts', { n: drafts }) : ''))
-  if (isOpen('decided')) for (const f of m.decided) decided.append(...row(f, cur))
-  out.push(decided)
-  return out
+  return (
+    <>
+      <div className="section" data-anchor="section.first">{m.first.map((s) => <Level key={s.sev} s={s} cur={cur} />)}</div>
+      {/* `batch` levels: the same rows, after the others, each headed by its accept-all / dismiss-all line. */}
+      {m.batch.some((s) => s.total) && <div className="section" data-anchor="section.batch">{m.batch.map((s) => <Level key={s.sev} s={s} cur={cur} bulk />)}</div>}
+      {/* Seen outside the change: listed for the record, never decided. */}
+      {m.outside.length > 0 && (
+        <div className="section" data-anchor="section.outside">
+          <Fold id="outside" label={t('section.outside')} n={m.outside.length} desc={t('outside.desc')} />
+          {isOpen('outside') && m.outside.map((f) => (
+            <div key={f.id} className="row compact outside" title={f.message} data-anchor={`row.${f.id}`}><span className="g" aria-hidden="true">·</span><span className="t">{listTitle(f)}</span><span className="m">{`${short(f.file)}:${f.line}`}</span></div>
+          ))}
+        </div>
+      )}
+      {m.decided.length > 0 && (
+        <div className="section" data-anchor="section.decided">
+          <Fold id="decided" label={t('fold.decided')} n={m.decided.length} desc={drafts ? t('fold.drafts', { n: drafts }) : ''} />
+          {isOpen('decided') && m.decided.map((f) => <Row key={f.id} f={f} cur={cur} />)}
+        </div>
+      )}
+    </>
+  )
 }
 
 /** Files without findings, last: one plain row each, folded by default; opening one marks it seen. */
-function cleanRows(r: Review): HTMLElement[] {
+function CleanFiles({ r }: { r: Review }) {
   const cov = cleanFiles(r, seenPaths())
-  if (!cov.total) return []
-  const sec = h('div', { class: 'section', 'data-anchor': 'section.clean' }, fold('clean', t('fold.clean'), cov.total, cov.seen < cov.total ? t('clean.unseen', { n: cov.total - cov.seen }) : t('clean.allSeen')))
-  if (isOpen('clean'))
-    for (const f of cov.files)
-      sec.append(
-        btn([h('span', { class: 'g', 'aria-hidden': 'true' }, f.seen ? '✓' : '○'), h('span', { class: 't', title: f.path }, short(f.path)), h('span', { class: 'x' }, f.seen ? t('clean.seen') : '')], { class: `row compact clean${f.seen ? ' mute' : ''}`, 'aria-description': f.path, 'data-anchor': `file.${f.path}` }, () => host!.showFile(f.path))
-      )
-  return [sec]
+  return cov.total > 0 && (
+    <div className="section" data-anchor="section.clean">
+      <Fold id="clean" label={t('fold.clean')} n={cov.total} desc={cov.seen < cov.total ? t('clean.unseen', { n: cov.total - cov.seen }) : t('clean.allSeen')} />
+      {isOpen('clean') && cov.files.map((f) => (
+        <button key={f.path} type="button" className={`row compact clean${f.seen ? ' mute' : ''}`} aria-description={f.path} data-anchor={`file.${f.path}`} onClick={() => host!.showFile(f.path)}>
+          <span className="g" aria-hidden="true">{f.seen ? '✓' : '○'}</span><span className="t" title={f.path}>{short(f.path)}</span><span className="x">{f.seen ? t('clean.seen') : ''}</span>
+        </button>
+      ))}
+    </div>
+  )
 }
 
 // ---- resize: the handle on the border; width saved per person ----
-handle.addEventListener('pointerdown', (e) => {
+function drag(e: Press<HTMLElement>) {
   e.preventDefault()
+  const handle = e.currentTarget
   handle.setPointerCapture(e.pointerId)
   const startX = e.clientX
-  const startW = root.getBoundingClientRect().width
+  const startW = panel.current!.getBoundingClientRect().width
   document.body.classList.add('list-sized') // a width dragged here wins over the narrow-editor cap
   const move = (ev: PointerEvent) => {
     setWidth(startW + ev.clientX - startX)
@@ -560,24 +539,23 @@ handle.addEventListener('pointerdown', (e) => {
     handle.removeEventListener('pointermove', move)
     handle.removeEventListener('pointerup', up)
     handle.removeEventListener('pointercancel', up)
-    void store(WIDTH_KEY, root.getBoundingClientRect().width).catch((err: unknown) => console.warn('panel width not saved', err))
+    void store(WIDTH_KEY, panel.current!.getBoundingClientRect().width).catch((err: unknown) => console.warn('panel width not saved', err))
     host?.render()
   }
   handle.addEventListener('pointermove', move)
   handle.addEventListener('pointerup', up)
   handle.addEventListener('pointercancel', up) // the drag is over: the width stays as it was last shown
-})
+}
 function resetWidth() {
   document.body.classList.remove('list-sized')
   setWidth(WIDTH.initial)
   void store(WIDTH_KEY, WIDTH.initial).catch(() => {})
   host?.render()
 }
-handle.addEventListener('dblclick', resetWidth)
 /** The focused handle: ←/→ by 20 px, Home/End to the ends, Enter back to the default (as a double-click); saved like a drag. */
 function sizeByKey(key: string) {
   if (key === 'Enter') return resetWidth()
-  const w = root.getBoundingClientRect().width
+  const w = panel.current!.getBoundingClientRect().width
   document.body.classList.add('list-sized')
   const set = setWidth(key === 'Home' ? WIDTH.min : key === 'End' ? WIDTH.max : w + (key === 'ArrowLeft' ? -20 : 20))
   void store(WIDTH_KEY, set).catch((err: unknown) => console.warn('panel width not saved', err))
@@ -586,7 +564,7 @@ function sizeByKey(key: string) {
 
 /** The arrows, Home and End choose a list as a click does; the keyboard stays on its tab, which is drawn again. */
 function tabByKey(from: HTMLElement, key: string) {
-  const all = [...head.querySelectorAll<HTMLElement>('.tab')]
+  const all = [...head.current!.querySelectorAll<HTMLElement>('.tab')]
   const next = all.at(key === 'Home' ? 0 : key === 'End' ? -1 : (all.indexOf(from) + (key === 'ArrowLeft' ? -1 : 1)) % all.length)!
   next.click()
   document.getElementById(next.id)?.focus()
@@ -603,7 +581,7 @@ document.addEventListener(
     const mod = e.metaKey || e.ctrlKey
     const idle = host.mode() === 'none'
     if (mod) return
-    else if (t === handle && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(e.key)) sizeByKey(e.key)
+    else if (t === handle.current && ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter'].includes(e.key)) sizeByKey(e.key)
     else if (t.matches('.tab') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) tabByKey(t, e.key)
     else if (!idle) return
     else if (e.key === 'Enter' && !t.closest('button, a, summary')) {

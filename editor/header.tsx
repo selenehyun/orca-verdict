@@ -9,9 +9,11 @@ import { progress } from '../src/decisions'
 import type { CheckStatus, Review } from '../src/format'
 import { ariaKey, t, text as textOf, withKey } from '../src/i18n'
 import { againBusy, requestAgain, offersAgain, sentChip, statusPill } from './cards'
-import { Btn, BusyBtn, FailNote, StateChip } from './controls'
+import { FailNote, StateChip } from './controls'
 import { agentMark } from './github'
+import { DraftRow } from './invite'
 import { cursor, hub, openMode, skills, slots, toggleList } from './main'
+import { Btn, BusyBtn } from './ui'
 import { checksPill } from './walk'
 
 let root: Root | undefined
@@ -124,10 +126,10 @@ const SkillsMenu = ({ open, press }: Shown<Parts['menu']>) => (
 type Popover = Shown<Shown<Parts['menu']>['open']>
 const Spin = () => <span className="spin" aria-hidden="true" />
 function SkillsPopover(p: Popover) {
-  const { list, refreshing, refresh, pending, failed, session, openFailed, opening, openAgent, needs, draft } = p
+  const { list, refreshing, refresh, pending, failed, session, openFailed, opening, openAgent, needs } = p
   return (
-    // The review's own keys (A, D, J, ...) stay out of it. Its last row is drawn with the box above the file list (skills.ts).
-    <div className="skills-pop" role="dialog" tabIndex={-1} aria-label={t('skills.aria')} onKeyDown={(e) => e.stopPropagation()} ref={(el) => el?.append(draft)}>
+    // The review's own keys (A, D, J, ...) stay out of it.
+    <div className="skills-pop" role="dialog" tabIndex={-1} aria-label={t('skills.aria')} onKeyDown={(e) => e.stopPropagation()}>
       <div className="skills-head"><b>{t('skills.button')}</b>{refreshing ? <span className="hint" data-say={t('skills.refreshing')}><Spin />{' '}{t('skills.refreshing')}</span> : <Btn className="link" onClick={refresh}>{t('skills.refresh')}</Btn>}</div>
       {list ? <>{!list.length && <p className="hint">{t('skills.empty')}</p>}<SkillList {...p} list={list} /></> : (
         <>
@@ -145,6 +147,7 @@ function SkillsPopover(p: Popover) {
           )}
         </>
       )}
+      <DraftRow id="skills-md" />
     </div>
   )
 }

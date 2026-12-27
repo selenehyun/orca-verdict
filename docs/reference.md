@@ -47,27 +47,36 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes; the unified/split toggle state (review-wide mode, per-file overrides) |
 | `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판정 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
 | `src/format.ts` | The header's project checks (validation, gh rows, the one-word summary) |
-| `editor/panel/` | The left panel's DOM, keys (J/K, Enter, Tab), resize handle and its CSS |
+| `editor/panel/` | The left panel in React, with its keys (J/K, Enter, Tab), resize handle and CSS |
 | `src/protocol.ts` | The typed editor ↔ worker contract (`PluginRequests`, `PluginPanelEvents`) |
 | `src/worker.ts` | Worker: `review.bind` (binds a tab to the one local file that holds its review; with several, the person picks; every later request is served from that file, never the focus), `review.openFile`, `review.status`, `review.refreshDiff`, palette commands (open latest: the open review, else the focused workspace's newest review, a self-review `10_report.json` imported, or a Markdown-only self-review handed to an agent to `review_create`; every outcome shows on the status item), the director requests |
 | `src/cursor/cue.ts` | The agent cursor's cue language: forms, anchors (`data-anchor` ids, line ranges, viewport edges), validator, the CLI's JSON schema |
 | `src/cursor/engine.ts` | The cue queue and scheduler: priority, rate limits per quietness level, no repeats, yield to typing, stale cancel, rules first then the director's plan |
 | `src/cursor/screen.ts`, `src/cursor/geometry.ts` | Events and the screen snapshot the director reads; form shapes, springs, line-rect math, guides to off-screen targets and the colour palettes. Also holds the instant fallback rules per event and the tutorial scripts |
 | `src/director.ts` | The director: one `claude -p --input-format stream-json` process per open review, prompt, deadline, cache, prefetch |
-| `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer, and the CSS), `anchors.ts` (targets → screen rects, and the input that becomes discrete events), `index.ts` (wiring, the header's View settings menu) |
+| `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer, and the CSS), `anchors.ts` (targets → screen rects, and the input that becomes discrete events), `index.ts` (wiring), `settings.tsx` (the header's gear and View settings menu, in React) |
 | `editor/sync.ts` | The only code that talks to the document: `session({ decode, encode, merge })`, merge by id |
 | `editor/frame.html` | The editor's page: it loads `main.ts` and maps `orca/jsx-runtime` to React ([React in the review frame](#react-in-the-review-frame)). Orca answers a request for an entry with a page, so no module may import it (`scripts/frame-entries.mjs` checks) |
 | `editor/main.ts` | The editor's core: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
 | `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme and the syntax colors of a diff that skips lines |
+| `editor/order.tsx` | The review order: when it is asked for and kept, and its steps, map and file groups, in React |
+| `editor/invite.tsx` | How a REVIEW.md draft stands, in the Review skills menu and in the box above the files, in React |
 | `editor/bar.tsx` | The bottom bar, with the dismiss note and the 예상 비용 popover, in React |
+| `editor/ui.tsx` | What the parts in React share: `drawIn` (where they are drawn), `Own` (an element made without React), the buttons and `TextBox` ([who owns what](zones.md#who-owns-what-in-a-zone-in-react)) |
+| `editor/thread.tsx`, `editor/note.tsx` | A GitHub thread and comment, wherever they are drawn, and a note of the review, in React |
+| `editor/finding-card.tsx` | The finding cards with their answers, ask box, comment box and buttons, in React; the walkthrough shares its parts, and the cursor gets an answer as an element |
+| `editor/questions.tsx` | Question cards and the edits proposed in them, the boxes of a new comment or question, and the note of a changed behavior, in React |
+| `editor/walkthrough.tsx` | What stands around the walkthrough's code: the steps, buttons, ask box and answers above it, the choice among several files, and the step's note, in React |
 | `editor/header.tsx` | The header: the PR, the agent session, the review skills, the progress and the checks, in React |
 | `editor/hint.tsx` | The hint line between the header and the code, with the lists of unsent texts and 마지막으로 본 이후, in React |
-| `editor/controls.tsx` | The buttons and notes the React zones share |
-| `editor/cards.ts` | The finding cards, the comment box, 마치기 and the hand-off, and the editor's keys |
-| `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기), the cost ledger, what changed since the last look, and the 검사 indicator |
-| `editor/keys.ts` | The window that [changes the keys](#changing-keys) |
+| `editor/controls.tsx` | The error note and the PR's state chip, which the header and the hint line share |
+| `editor/cards.ts` | What the finding cards keep (height, folds, clocks), the hand-off, and the editor's keys |
+| `editor/finish.tsx` | 마치기: the finish dialog with what the hand-off says, in React |
+| `editor/walk.ts` | Explanations (whole files, checks, the walkthrough's state, editor and motion, 묻기), the cost ledger, what changed since the last look, and the 검사 indicator |
+| `editor/window.tsx` | The frame of a window over the review: overlay, title, close button, `Esc`, and the review's keys off while it is open, in React |
+| `editor/keys.tsx` | The window that [changes the keys](#changing-keys), in React |
 | `editor/style.ts` | The editor's CSS |
-| `editor/conversation.ts` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`) |
+| `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
 | `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. The thread runs the TypeScript service over those texts, held in memory |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
@@ -686,7 +695,7 @@ The page asks for the settings, the document, the typography and the diff worker
 
 ### React in the review frame
 
-The review screen moves from `h()` to React [zone by zone](zones.md). The header (`editor/header.tsx`), the hint line (`editor/hint.tsx`) and the bottom bar (`editor/bar.tsx`) have moved: `render()` draws them with the rest, and `drawBar()` the bar alone, at once (`flushSync`), from the state in the other modules. A React file in `editor/` starts like this:
+The review screen moves from `h()` to React [zone by zone](zones.md). The header (`editor/header.tsx`), the hint line (`editor/hint.tsx`), the left list (`editor/panel/panel.tsx`, `editor/order.tsx`) and the bottom bar (`editor/bar.tsx`) have moved: `render()` draws them with the rest, and `drawBar()` the bar alone, at once (`flushSync`), from the state in the other modules. The finding cards (`editor/finding-card.tsx`), the walkthrough (`editor/walkthrough.tsx`), GitHub threads, comments, questions, the boxes on the code and notes have moved too, drawn by `drawIn` (`editor/ui.tsx`) in the boxes that were there. A React file in `editor/` starts like this:
 
 ```tsx
 /** @jsxImportSource ../vendor/react */

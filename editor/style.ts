@@ -651,7 +651,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-take { margin-left: 4px; vertical-align: top; pointer-events: auto; }
 .gh-take kbd { vertical-align: top; }
 .gh-file-threads { padding: 0 0 4px; } .gh-file-threads > .gh { scroll-margin-top: 48px; } /* below the sticky file header */
-/* The conversation tab (conversation.ts): a box per entry, the current one marked as a list row is. */
+/* The conversation tab (conversation.tsx): a box per entry, the current one marked as a list row is. */
 .plist:has(> .conv) { background: var(--well); }
 .conv-item { min-width: 0; margin: 0 8px 12px; padding: 12px; background: var(--surface); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; scroll-margin: 8px; }
 .conv-item:first-child { margin-top: 8px; }
@@ -714,7 +714,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
 .gh-submit { width: min(560px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
 .gh-submit h2 { margin: 0; font-size: 14px; }
-/* The shortcuts window (editor/keys.ts). A row's look follows Orca's ShortcutCommandBlock. */
+/* The shortcuts window (editor/keys.tsx). A row's look follows Orca's ShortcutCommandBlock. */
 .keys-win { width: min(620px, calc(100vw - 32px)); height: min(740px, calc(100dvh - 32px)); padding: 0; gap: 0; }
 .keys-win [hidden] { display: none; }
 .keys-head { position: relative; display: grid; gap: 4px; padding: 16px 24px 12px; }
