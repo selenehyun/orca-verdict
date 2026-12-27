@@ -25,7 +25,7 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
   const plans = (kind) => ev(`window.__log.filter((x) => x.plan === '${kind}').length`)
   const card = "!!document.querySelector('.ac-selection:not(.ac-question):not([hidden])')"
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await wait("document.querySelector('.diff .view-line') && document.querySelector('.ac-gear')", 'the review is drawn')
+  await wait("document.querySelector('.diff .view-line') && document.querySelector('.ac-gear') && true", 'the review is drawn')
 
   if (only === 'window') return settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, set })
   if (only === 'drag') {
@@ -142,7 +142,7 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
     await click(...await middle('.ac-gear'))
     await wait("!document.querySelector('.ac-menu').hidden", 'View settings opens')
     await click(...await middle('[data-anchor="cursorSet.open"]'))
-    await wait("document.querySelector('.cur-set')", 'the window opens')
+    await wait("!!document.querySelector('.cur-set')", 'the window opens')
     await sleep(100)
   }
 
