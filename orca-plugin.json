@@ -107,7 +107,7 @@
       {
         "key": "cursorNames",
         "title": "Agent cursor: usages and definition of a name",
-        "description": "Pick a name to see where it is used and defined, or a changed value to see it before and after.",
+        "description": "Double-click a name to mark where it is used; with 'explain a selection' off, it also points to the definition. Click a changed value to see it before and after.",
         "type": "boolean",
         "default": true
       },
