@@ -364,8 +364,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
 
   // Ten long ones: only what is in view is read, and what is far from it is not drawn yet. The first one's comments fail once.
   const ten = Array.from({ length: 10 }, (_, i) => ({ sha: String(i).repeat(40), author: 'Mina Park', date: '2026-01-01T00:00:00Z', subject: `Commit ${i}`, path, pull: pull(301 + i, `Change ${i}`),
-    hunks: hunk([1, 1], '+/**', "+ * Tax isn't due for new carts", '+ */', ...Array.from({ length: 60 }, (_, k) => `+const v${k} = ${i}`)) }))
+    hunks: hunk([1, 1], '+/**', "+ * Tax isn't due for new carts", '+ */', ...Array.from({ length: 60 }, (_, k) => `+const v${k} = ${i}\r`)) }))
   delete ten[8].hunks
+  delete ten[5].hunks
   await ev(`[window.__ten, window.__fail] = [${JSON.stringify(ten)}, 301]`)
   await key('t', 'KeyT')
   await count(10)
@@ -373,15 +374,19 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await wait(`[...${commit(0)}.querySelectorAll('.link')].some((x) => /Try again|Retry|다시/.test(x.textContent))`)
   assert.deepEqual(await ev(`__asked.filter((x) => x.number > 300).map((x) => x.number)`), [301], 'the others are out of view')
   assert.equal(await ev(`${commit(9)}.querySelectorAll('.row').length`), 0, 'far from view: not drawn yet')
+  const high = `${commit(9)}.getBoundingClientRect().height`
+  const undrawn = await ev(high)
   // A line of a comment is one also where it does not begin.
   await wait(`!!${commit(0)}.querySelector('[class^=mtk]')`)
   assert.deepEqual(await ev(`(() => { const [a, b, c] = [...${commit(0)}.querySelectorAll('.code')].map((x) => [...new Set([...x.querySelectorAll('[class^=mtk]')].map((y) => y.className))].join()); return [b === a, c === a, a.split(',').length] })()`), [true, true, 1])
+  assert.ok(await ev(`[...${commit(0)}.querySelectorAll('.code')].every((x) => x.querySelector('[class^=mtk]'))`), 'lines that end as on Windows have their colours')
   // Trying again takes its button away, not the keyboard.
   await ev(`(() => { const x = [...${commit(0)}.querySelectorAll('.link')].find((x) => /Try again|Retry|다시/.test(x.textContent)); x.focus(); x.click() })()`)
   assert.equal(await ev(chosen), 'Commit 0')
   await wait(`__asked.filter((x) => x.number === 301).length === 2`)
   await real('End', 35)
   await wait(`${commit(9)}.querySelectorAll('.row').length === 63 && __asked.at(-1).number === 310`)
+  if (!narrow) assert.equal(await ev(high), undrawn, 'as high as it was before it was drawn') // a narrow one gets a scrollbar
   assert.equal(await ev(chosen), 'Commit 9')
   assert.ok(await ev(`Math.abs(${commit(9)}.getBoundingClientRect().top - document.querySelector('${box} .lh-body').getBoundingClientRect().top) < 3`), 'the diffs drawn around it leave it in place')
   // What is read for the one above it, once in view, does not push it away.
@@ -389,6 +394,20 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   const lower = await ev(`(document.querySelector('${box} .lh-body').scrollTop -= 60, ${lastTop})`)
   await wait(`!!${commit(8)}.querySelector('.row')`)
   assert.ok(Math.abs(await ev(lastTop) - lower) < 1)
+  // Nor does one with the keyboard hold its place once it is out of view: the first in view does.
+  const firstTop = `${commit(4)}.getBoundingClientRect().top`
+  const read = await ev(`(() => { const body = document.querySelector('${box} .lh-body'); body.scrollTop += ${commit(5)}.getBoundingClientRect().top - body.getBoundingClientRect().top - 60; return ${firstTop} })()`)
+  await wait(`!!${commit(5)}.querySelector('.row')`)
+  assert.equal(await ev(chosen), 'Commit 9')
+  assert.ok(Math.abs(await ev(firstTop) - read) < 1, `what is read stays: ${read}, ${await ev(firstTop)}`)
+  // A box opened right after another one closed reads too. Without that the race is lost about every third time.
+  for (let i = 0; i < 8; i++) {
+    const before = await ev('__asked.filter((x) => x.number === 301).length')
+    await real('Escape', 27)
+    await closed()
+    await key('t', 'KeyT')
+    await wait(`__asked.filter((x) => x.number === 301).length > ${before}`)
+  }
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log(`PASS line-history ${name}`)
 }
