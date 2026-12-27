@@ -1797,8 +1797,8 @@ const markIds = (ranges: MarkRange[]) => ranges.flatMap(({ first, size }) => Arr
 
 /** Where the caret was in a box left: it is there again when the box is drawn in another place. */
 const carets = new Map<string, [number, number]>()
-/** All a new text box does: its text from the desk and back to it, its caret, the suggestion, its keys, and the focus when it is its turn (focusKey). */
-export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: string, { onSubmit, initial, onEscape, composer, leave }: { onSubmit(): void; initial?: string; onEscape?(): void; composer?: Composer; /** Esc in the empty box. */ leave?(): void }) {
+/** All a new text box does: its text from the desk and back to it, its caret, the suggestion, its keys, and the focus when it is its turn (`focused`). */
+export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: string, { onSubmit, initial, onEscape, composer, leave }: { onSubmit(): void; initial?: string; onEscape?(): void; composer?: Composer; /** Esc in the empty box. */ leave?(): void }, focused: boolean) {
   const on = desk
   if (!on.drafts.has(key) && initial) on.drafts.set(key, initial)
   const example = on.drafts.has(key) ? undefined : composer?.example
@@ -1914,7 +1914,7 @@ export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: strin
     if (modKey(e) && e.key === 'Enter' && !e.repeat) onSubmit()
     if (e.key === 'Escape' && !e.repeat) onEscape ? onEscape() : leave && !ta.value.trim() ? leave() : ta.blur()
   })
-  if (focusKey === key) {
+  if (focused) {
     // The focus comes at the end of this draw, after the card is measured (editor/diff.ts measureZones): an empty reply box is open until then too.
     ta.classList.add('gets-focus')
     queueMicrotask(() => ta.classList.remove('gets-focus'))
