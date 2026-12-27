@@ -658,7 +658,7 @@ export default function activate(host: OrcaWorkerApi): void {
     if (draft !== undefined && draft !== text) {
       if (!parseReview(draft).ok) throw new Error(coded('handoff.otherReview'))
       backup = join(await realReviewsDir(ws.path), `review-draft-${randomUUID()}.json`)
-      await writeAtomic(backup, draft, 0o600)
+      await writeAtomic(backup, draft)
       await excludeReviews(ws.path, (m) => orca.log(m))
     }
     return partsOf({ text, ...(backup ? { backup } : {}) })

@@ -21,6 +21,7 @@ export const zh: Catalog = {
   'error.host.timeout': "Verdict 的 worker 没有及时响应。它可能仍会完成；如果没有变化，请重试。",
   'error.host.consent': "Verdict 已关闭，或此版本尚未批准。请在 设置 → 插件 中批准后重试。",
   'error.noSource': '评审中既没有仓库信息，也没有文件内容',
+  'save.busy': "其他程序正在保存同一评审，因此这次更改未保存。请等待几秒后重试。",
   'error.cantShow': '无法显示此评审文件',
   'error.fixInSource': '在源码视图中修正后会立即重新显示。',
 
