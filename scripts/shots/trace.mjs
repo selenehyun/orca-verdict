@@ -120,7 +120,8 @@ function page() {
         breathe()
         settle?.()
         shown = clock
-        busy = real() - began < 5000 && (loads || document.readyState !== 'complete' || real() - stirred < 60 || still < 3)
+        // The frames after a scroll come to an end by themselves: a long record on a slow machine waits for them too.
+        busy = still < 3 || real() - began < 5000 && (loads || document.readyState !== 'complete' || real() - stirred < 60)
         fresh = !busy
         // Of a scroll that hearing the last one made, in the next frame, as in Chrome: else two that answer each other would never end.
         if (fresh && scrolled.size && heard === clock) requestAnimationFrame(() => {})

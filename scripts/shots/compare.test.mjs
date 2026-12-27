@@ -231,6 +231,20 @@ test('a glide passes the same places on a slow machine, and stops where the page
   assert.deepEqual(await play((fn) => setTimeout(fn, 20)), quick)
 })
 
+test('a scroll gets its real frames also when a record takes long', async () => {
+  let real = 0, paints = 0
+  class Element { get scrollTop() { return 0 } set scrollTop(_) {} scrollTo() {} scrollBy() {} scrollIntoView() {} }
+  const { page } = await recorded({ Element, performance: { now: () => real }, requestAnimationFrame: (fn) => setImmediate(() => { real += 200; paints++; fn() }) })
+  const box = new Element(), seen = []
+  page.requestAnimationFrame(function step() {
+    seen.push(paints)
+    box.scrollTop = seen.length
+    if (seen.length < 20) page.requestAnimationFrame(step)
+  })
+  await page.__trace.pass(500)
+  assert.deepEqual(seen.slice(1).map((n, i) => n - seen[i]), Array(19).fill(3))
+})
+
 test("a spinner turns by the page's clock, and stands at its start in a record", async () => {
   const spinner = { playState: 'running', currentTime: 40, effect: { getComputedTiming: () => ({ endTime: Infinity, delay: -300 }) }, pause() { this.playState = 'paused' }, play() { this.playState = 'running' } }
   const { page } = await recorded()
