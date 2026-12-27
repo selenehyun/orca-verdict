@@ -422,7 +422,7 @@ globalThis.orca = {
     // Scene review-md return: a review that is left while it still loads.
     if (k.startsWith('cost:') && sessionStorage.getItem('hold-cost')) await new Promise(() => {})
     return mem[k] ?? null
-  }, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
+  }, set: async (k, v) => void (requestBody({ key: k, value: v }), (mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: {
     get: async (k) => {
       if (k === undefined && window.__refuseSettings) throw Object.assign(new Error('rate limited'), { code: 'rate_limited', retryAfterMs: 200 })

@@ -79,7 +79,7 @@ console.log('HTTP/1.1 200 OK\\nContent-Type: application/json\\n\\n' + (typeof b
       if (name === 'gh.choiceHeld') waiting.get(value.id)?.({ name, value })
     } },
     commands: { register() {} }, hooks: { on() {} }, events: { on() {} }, log() {},
-    storage: { keys: async () => ['welcome.seen'], get: async () => true, set: async (_, value) => requestBody(value) },
+    storage: { keys: async () => ['welcome.seen'], get: async () => true, set: async (_, value) => void answer('storage.set', value) },
     settings: { get: async () => undefined, onDidChange: () => ({ dispose() {} }) },
     host: { async call(name) {
       if (name === 'workspace.list') return { workspaces: [workspace] }

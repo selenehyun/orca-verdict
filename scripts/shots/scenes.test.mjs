@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { choose, jobs, parse, split } from './scenes.mjs'
 
@@ -10,6 +10,14 @@ test('every scene is in exactly one shard, for any number of shards', () => {
   for (const shards of [1, 5, 12, 20]) {
     assert.deepEqual(split(parse(lines.join('\n')), shards).flat().map((scene) => scene.command).sort(), commands)
   }
+})
+
+test('every listed scene is one the harness knows: a wrong name would play nothing and pass', () => {
+  const at = new URL('./', import.meta.url)
+  const code = readdirSync(at).filter((file) => /^real\.mjs$|-scene\.mjs$/.test(file)).map((file) => readFileSync(new URL(file, at), 'utf8')).join('\n')
+  const names = parse(readFileSync(new URL('scenes.txt', at), 'utf8')).flatMap(({ command }) => command.match(/real\.mjs \S+ \S+ \S+ (?:gh )?(\S+)/)?.[1] ?? [])
+  assert.ok(names.length > 100)
+  assert.deepEqual(names.filter((name) => !code.includes(`'${name}'`)), [])
 })
 
 test('shards are balanced by the measured seconds', () => {
