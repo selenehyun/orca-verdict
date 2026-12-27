@@ -12,7 +12,8 @@ import { assert } from 'orca/testing'
 const E = process.env
 export const MAC = process.platform === 'darwin'
 const hosted = E.GITHUB_ACTIONS === 'true' && E.RUNNER_ENVIRONMENT === 'github-hosted'
-if (E.JAIL_JOB && !hosted) throw new Error('A real run is only for a machine GitHub made for it: .github/workflows/jail.yml')
+// On another runner of GitHub Actions too: skipped there, the tests would run nowhere and the check would be green.
+if ((E.JAIL_JOB || E.GITHUB_ACTIONS === 'true') && !hosted) throw new Error('These tests are only for a machine GitHub made for the job: .github/workflows/jail.yml')
 /** A test that ends a process or a group, or where one wrong line of `make` would: elsewhere it is reported as skipped. */
 export const hostedTest = (name: string, body: () => Promise<void>) => test(name, { skip: !hosted && 'only on a GitHub-hosted runner' }, body)
 /** The part broken on purpose in this run (scripts/jail-broken.sh): then our own cleanup may fail, a program that is not ours may not end. */
