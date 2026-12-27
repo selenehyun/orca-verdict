@@ -8,7 +8,7 @@ import { agentQuestionError, listTitle, nextUnseen, waitingForAgent } from '../s
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { type Action, actionOf, ariaKey, coded, codeOf, type Key, keyOf, locale, t, text as textOf } from '../src/i18n'
 import { heightScope } from '../src/storage'
-import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
+import { dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { announce, answerPlaces, agentWho, askMark, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, backToFinding, boxKey, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
@@ -259,23 +259,6 @@ export function listenHandoff() {
   onFrame('review.againEnded', ({ error }) => againEnded(error))
   onFrame('handoff.done', handoffEnded)
 }
-const unsentText = new Map<string, HTMLElement>()
-/** What a hand-off could not put back (editor/sync.ts recallSubmission), above the diff, to copy or discard. */
-export const unsentBoxes = () =>
-  unsent.map(({ key, text }) => {
-    // The same box at each redraw, so what the person selected in it to copy stays.
-    const box = unsentText.get(key) ?? h('textarea', { class: 'gh-input', rows: String(Math.min(8, text.split('\n').length + 1)), readonly: true, 'aria-label': t('gh.lostText') }, text)
-    unsentText.set(key, box)
-    const at = box.scrollTop
-    if (document.activeElement === box) queueMicrotask(() => (box.focus({ preventScroll: true }), (box.scrollTop = at)))
-    return h(
-      'section',
-      { class: 'gh gh-thread gh-lost', 'aria-label': t('gh.lostText') },
-      h('header', { class: 'gh-th-head' }, h('b', {}, t('gh.lostText'))),
-      box,
-      h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, t('handoff.unsentHint')), h('span', { class: 'spacer' }), button(t('gh.lostTextDiscard'), { class: 'btn sm' }, () => (discardUnsent(key), unsentText.delete(key), render())))
-    )
-  })
 function renderHandoff(r: Review) {
   const last = lastHere()
   // Nobody knows whether the agent got these decisions: said before any earlier hand-off's record. Send of them stays off

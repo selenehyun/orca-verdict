@@ -21,7 +21,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 | Behind a modal dialog nothing takes the focus or the pointer. | `coverPage` | `finish-dialog`, `gh merge` |
 | Exactly one box has the current outline (`data-now`); its row has `aria-current`. | `nowBox`, `showNow` | `remark-keys`, `changed-behavior` |
 | New text of a `data-say` element is spoken once, in the `role=status` line, and stays there for up to 10 s. A newer line of the same kind takes its place at once; an answer that arrived never gives way. | `announceDrawn`, `announce` | `disk-recovery`, `welcome` |
-| Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; **no scene** for `N`, `⇧K` |
+| Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; `hint-line` for `N`; **no scene** for `⇧K` |
 | The letters below are defaults: people choose the keys of the actions in Orca's settings. None acts before the settings are read. A changed key works at once, no button, title or message shows the old one, and the scroll and the focus stay. | `actionOf`, `keyOf`, `ariaKey` in `src/i18n.ts`; `readKeys` | `keys`, `keys-window` |
 | A tab return, a reload or a restart brings back layout, folds, current finding and scroll (scroll within an hour). They are saved 300 ms after a change and on page hide, as `view:<review>`. A card is open only if one was open when the tab was left, with two exceptions: the first return to a fix that waits, once every finding is decided, opens its card; and a return when the saved scroll is an hour old or more, while a finding is undecided, opens the finding that was current last, or the first one if that is gone. | `savePrefs`, `loadPrefs`, `restoreScroll` | `reopened`, `tabswitch-cache`, `focus-view`, `last-decision github` |
 | A return shows the files on screen first; the others get their editor right after, or at once at a key or a click. | `drawSeen`, `drawRest` | `tabswitch-first` |
@@ -44,14 +44,14 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Hint line
 
-- **Drawn by:** `renderBrief`, `skills.notice`, `hub.banners` (with the line of unsent texts, filled after the diff by `drawAway`), `lostBoxes`, `unsentBoxes`, `renderDelta`, and the recovery and refusal bars in `render()`.
+- **Drawn by:** React, `showHint` in `hint.tsx`, with new elements each time as in the bottom bar. `drawAway` draws the line of unsent texts again after the diff, whose boxes it asks for; until then the last one holds its room. What it shows comes from `skills.notice`, `hub.banners`, `lostBoxes`, `awayLine` and `deltaLine`. Put in as given: the question cards whose file is gone (`askedEl`), the lines of an outside change (`hunksDiff`), and the box of a text a hand-off could not put back, which is one element over all draws, so what is selected in it stays.
 - **Keys:** `N` goes to the next new thing.
 - **Focus:** by the general rule only.
 - **Kept:** a copied or discarded text does not come back. The set of the last PR texts stays open or folded (`awayOpen`).
 - **Said:** a changed file on disk, a refused bind, a moved head, sending (`data-say`); a refused write, and a failed read (`role=alert`). A failure that may pass is read again quietly up to three times first (`TRIES`).
 - **State:** reads `review`, the pressed skill chip (`skills.said`), `refusal`, `choices`, `diskChanged`, `boundFile`, `asideBoxes`, `unsent` (`sync.ts`), `desk`, `error`, `choosing`, `busy`, `outsideOpen`, `seen`. Writes `chosen`, `outsideOpen`, `desk.notice`.
-- **Scenes:** `disk-recovery`, `gh refresh`, `gh finding-answer-refresh`, `gh selection-question`, `decision-autosave`, `gh skill-none`, `gh unsent-line`, `return-read`.
-- **No scene:** `N` through the new things, a change outside every finding, choosing one of several PRs, the capped file list.
+- **Scenes:** `disk-recovery`, `gh refresh`, `gh finding-answer-refresh`, `gh selection-question`, `decision-autosave`, `gh skill-none`, `gh unsent-line`, `return-read`, `hint-line`.
+- **No scene:** several files for one tab, where the person picks one (only by hand, `HOME_WS=ambiguous`); question cards whose file is gone.
 
 ## Left list
 
@@ -162,7 +162,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Order of the move
 
-1. **In parallel, each in a PR of its own:** bottom bar (moved), hint line, header, left list, finish dialog. Each has one place in the page and is drawn from `render()` by one call, so none waits for another.
+1. **In parallel, each in a PR of its own:** bottom bar (moved), hint line (moved), header, left list, finish dialog. Each has one place in the page and is drawn from `render()` by one call, so none waits for another.
 2. **In parallel too, from one base branch:** cards, GitHub threads, conversation, walkthrough, submit and merge dialogs. The base branch comes first, with what they share: the text boxes (`mode`, `draft`, `desk`), the focus rules and `placeZones`. Each zone is then a PR of its own on it. Mind that `threadEl` is drawn in two of them at once. While some of them draw in React and some do not, each redraw has two owners of the same focus and the same zone height: the base branch settles which one it is.
 3. **The code** stays as it is: Monaco draws it. Only its file heads can move, with the zones of step 2, which place its boxes between the lines.
 4. **Last, or not at all:** the cursor. It draws no controls but View settings, and depends on the others only by anchor names.

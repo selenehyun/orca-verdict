@@ -15,7 +15,7 @@ import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } fro
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, exposeZones, fitHeight, h, keyTag, measureAgain, measureZones, newId, now, openFileButton, overflow, scrollDiffTo, sections, syncScroll } from './diff'
-import { hunksDiff, keyBtn, stepAsk } from './cards'
+import { hunksDiff, stepAsk } from './cards'
 
 import { sameReview } from '../src/merge'
 import { LONG, announce, answerMarkdown } from './github'
@@ -1440,47 +1440,30 @@ export function stepDelta() {
   lookAt(next)
   render()
 }
-export function renderDelta(): HTMLElement[] {
-  if (seenKey && !seenHere()) return void refreshChanges(), []
+export function deltaLine() {
+  if (seenKey && !seenHere()) return void refreshChanges()
   const d = delta()
   const selections = review?.selectionExplanations?.filter((entry) => entry.unread) ?? []
   const answers = selections.length + d.answered.length
-  if (isEmpty(d) && !outsideOpen && !answers) return []
-  const left = review ? deltaItems(d, orderFindings(review).map((f) => f.id)).length : 0
-  return [
-    h(
-      'div',
-      { class: 'delta', role: 'region', 'aria-label': t('delta.since'), 'data-anchor': 'delta' },
-      h(
-        'div',
-        { class: 'delta-row' },
-        h('b', {}, t('delta.since')),
-        d.fixed.length ? h('span', { class: 'chip-n fixed' }, t('delta.fixed', { n: d.fixed.length })) : null,
-        answers ? button(t('delta.answered', { n: answers }), { class: 'btn sm chip-n answered', 'data-anchor': 'btn.newAnswer' }, () => {
-          if (selections[0]) return openSelectionAnswer(selections[0])
-          const f = review?.findings.find((item) => item.id === d.answered[0])
-          if (!f) return
-          const answered = (f.explain?.requests ?? []).filter((q) => q.answeredAt)
-          const request = answered.filter((q) => unreadReply(f.id, q)).at(-1) ?? answered.at(-1)
-          leaveWalk()
-          focusFinding(f.id)
-          if (request) cursor?.question(f.id, request.id, questionTarget(f, request), true)
-        }) : null,
-        d.outside.length ? h('span', { class: 'chip-n outside' }, t('delta.outside', { n: d.lines })) : null,
-        h('span', { class: 'spacer' }),
-        left ? keyBtn(t('delta.next', { n: left }), 'nextNew', { 'data-anchor': 'btn.deltaNext' }, stepDelta) : null,
-        outsideOpen || left ? button(t('delta.clear'), { class: 'link' }, () => {
-          outsideOpen = undefined
-          if (review) void renewSeen(review).then(render)
-        }) : null
-      ),
-      outsideOpen
-        ? outsideOpen.cut
-          ? h('div', { class: 'delta-hunk' }, h('div', { class: 'label' }, t('delta.outsideCut', { path: outsideOpen.path, line: outsideOpen.line })))
-          : h('div', { class: 'delta-hunk' }, h('div', { class: 'label' }, t('delta.outsideAt', { path: outsideOpen.path, line: outsideOpen.line, adds: outsideOpen.adds, dels: outsideOpen.dels })), hunksDiff([{ header: '', lines: outsideOpen.lines }]))
-        : null
-    )
-  ]
+  if (isEmpty(d) && !outsideOpen && !answers) return
+  return {
+    fixed: d.fixed.length, answers, outside: d.outside.length ? d.lines : undefined, open: outsideOpen,
+    left: review ? deltaItems(d, orderFindings(review).map((f) => f.id)).length : 0,
+    openAnswer() {
+      if (selections[0]) return openSelectionAnswer(selections[0])
+      const f = review?.findings.find((item) => item.id === d.answered[0])
+      if (!f) return
+      const answered = (f.explain?.requests ?? []).filter((q) => q.answeredAt)
+      const request = answered.filter((q) => unreadReply(f.id, q)).at(-1) ?? answered.at(-1)
+      leaveWalk()
+      focusFinding(f.id)
+      if (request) cursor?.question(f.id, request.id, questionTarget(f, request), true)
+    },
+    clear() {
+      outsideOpen = undefined
+      if (review) void renewSeen(review).then(render)
+    }
+  }
 }
 /** An accepted finding whose fix, made for the decision as it is now, the person has not judged yet. */
 export const fixPending = (f: Finding) => !!f.fix && f.decision?.state === 'accepted' && !!f.decision.submitted && fixAnswers(f.fix, f.decision) && !f.fix.verdict

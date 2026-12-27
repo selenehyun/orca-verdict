@@ -15,6 +15,7 @@ import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } fr
 import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
 import { diskTags, held } from './sync'
+import type { LostText } from './hint'
 import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why, store } from './pending'
 import { promptPath } from '../src/pr-digest'
@@ -2600,7 +2601,7 @@ function fileThreads(path: string): HTMLElement | null {
   return h('div', { class: 'gh-file-threads' }, ...list.map((x) => threadEl(x)), ...loose.map(askedEl), writing ? composerEl(desk.composer!) : null)
 }
 /** Unsent texts whose place is gone (a file the PR dropped, a thread or comment deleted on GitHub), to copy or discard. */
-function lostTexts(): HTMLElement[] {
+function lostTexts(): LostText[] {
   const owner = desk
   return [...owner.drafts].flatMap(([key, text]) => {
     const box = boxOf(key)
@@ -2608,13 +2609,7 @@ function lostTexts(): HTMLElement[] {
     const note = behaviorOf(key)
     const lost = box ? gone(box.path, box.gh) || findingGone : note ? !host.behaviors().some((p) => `ask:${behaviorId(p)}` === key) : /^(?:reply|ask|edit):/.test(key) && active() && !threadOf(key)
     if (!lost || !text.trim()) return []
-    return h(
-      'section',
-      { class: 'gh gh-thread gh-lost', 'aria-label': t('gh.lostText') },
-      h('header', { class: 'gh-th-head' }, h('b', {}, t('gh.lostText')), h('span', { class: 'gh-where' }, box?.path ?? (note ? `${note.path} · ${note.text}` : t('gh.lostThread')))),
-      Object.assign(h('textarea', { class: 'gh-input', rows: '2', readonly: true, 'aria-label': t('gh.lostText') }), { value: text }),
-      h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, t('gh.lostTextHint')), h('span', { class: 'spacer' }), btn(t('gh.lostTextDiscard'), { class: 'btn sm' }, () => (dropSent(key, owner), host.render())))
-    )
+    return { text, where: box?.path ?? (note ? `${note.path} · ${note.text}` : t('gh.lostThread')), why: 'gh.lostTextHint', stop: true, discard: () => (dropSent(key, owner), host.render()) }
   })
 }
 
@@ -2686,54 +2681,34 @@ function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
     (card, top) => (input() ?? card).getBoundingClientRect().bottom - top, arrive)
 }
 let awayOpen: boolean | undefined
-/** Its place above the diff. It keeps the last draw's line until this draw's boxes are there to ask (drawAway), so the diff keeps its height. */
-const awayHost = h('div', { class: 'gh-away-room' })
-/** How far it moves the diff down, in the whole pixels the scroll makes up for. */
-export const awayRoom = (top: number) => Math.round(top) - Math.round(top - awayHost.getBoundingClientRect().height)
 let listed = 0
-export function drawAway(later?: Set<string>) {
+/** Those texts for the line above the diff (hint.tsx), as they are now. */
+export function awayLine(later?: Set<string>) {
   const list = awayTexts(later)
   listed = list.length
-  awayHost.replaceChildren(...(list.length ? [awayEl(list)] : []))
-}
-/** The files drawn later are in, and one of their texts has no box after all. */
-export const awayDue = () => awayTexts().length !== listed
-/** Those texts, by PR and account, to read and copy whatever is on screen. Folded until asked for, open when the PR failed to load. */
-function awayEl(list: Away[]): HTMLElement {
+  if (!list.length) return
   const open = awayOpen ?? status === 'error'
   const whose = (d: Desk) => {
     const [pr, viewer] = d.of.replace(/^ws:/, '').split('@') as [string, string?]
     return d.named && viewer ? `${pr} · ${t('gh.awayAccount', { account: viewer })}` : d.of.replace(/^ws:/, '')
   }
-  const item = ({ on, key, text, what }: Away) => {
-    const ta = h('textarea', { class: 'gh-input', rows: '3', readonly: true, 'aria-label': `${whose(on)} · ${what}` }) as HTMLTextAreaElement
-    ta.value = text
-    ta.addEventListener('keydown', (e) => e.stopPropagation())
-    const copy = () => (ta.select(), document.execCommand('copy') && host.flash(t('gh.copied')))
-    const discard = () => {
-      on.drafts.delete(key)
-      if (key === 'submit') Object.assign(on, { submitEvent: 'COMMENT', submitOpen: false })
-      if (key === `edit:${on.editing}`) on.editing = undefined
-      redrawDraft(on, key)
-      host.render()
-    }
-    return h(
-      'section',
-      { class: 'gh gh-thread gh-lost', 'aria-label': what },
-      h('header', { class: 'gh-th-head' }, h('b', {}, whose(on)), h('span', { class: 'gh-where' }, what)),
-      text.trim() ? ta : null,
-      h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), text.trim() ? btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': `copy.away:${on.scope}:${key}` }, copy) : null, btn(t('gh.lostTextDiscard'), { class: 'btn sm', 'data-anchor': `discard.away:${on.scope}:${key}`, disabled: !!busy && on.inflight?.key === key }, discard))
-    )
+  return {
+    title: t('gh.away', { n: list.length }), open, toggle: () => ((awayOpen = !open), host.render()),
+    texts: list.map(({ on, key, text, what }) => ({
+      id: `${on.scope}:${key}`, whose: whose(on), what, text, off: !!busy && on.inflight?.key === key,
+      copy: (box: HTMLTextAreaElement) => (box.select(), document.execCommand('copy') && host.flash(t('gh.copied'))),
+      discard() {
+        on.drafts.delete(key)
+        if (key === 'submit') Object.assign(on, { submitEvent: 'COMMENT', submitOpen: false })
+        if (key === `edit:${on.editing}`) on.editing = undefined
+        redrawDraft(on, key)
+        host.render()
+      }
+    }))
   }
-  const title = t('gh.away', { n: list.length })
-  return h(
-    'section',
-    { class: 'gh-apart', id: 'gh-away' },
-    btn(h('b', {}, title), { class: 'fold-toggle', 'aria-expanded': String(open) }, () => ((awayOpen = !open), host.render())),
-    open ? h('div', { class: 'gh-apart-list', role: 'region', tabindex: '0', 'aria-label': title }, ...list.map(item)) : null
-  )
 }
-
+/** The files drawn later are in, and one of their texts has no box after all. */
+export const awayDue = () => awayTexts().length !== listed
 /** Open threads on a file (the files tab's count). */
 const threadCount = (path: string) => (active() ? threads.filter((x) => x.path === path && !x.isResolved).length : 0)
 const viewedOf = (path: string): ViewedState | undefined => (active() ? viewed[path] : undefined)
@@ -3078,37 +3053,22 @@ function header(): HTMLElement | null {
   )
 }
 
-/** Above the diff: why GitHub is not reachable (with the fix), a moved head, the 3,000-file cap, the last
- *  refused write, and texts whose place is gone. */
-function banners(): HTMLElement[] {
-  const out: HTMLElement[] = []
+/** What the hint line (hint.tsx) says of GitHub, as it is now. */
+function banners() {
   const review = r()
-  if (warned() && (status === 'error' || active())) out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('b', {}, 'GitHub'), h('span', {}, active() ? `${t('gh.cachedReadFailed')}${codeOf(error) === 'gh.readFailed' ? '' : ` ${textOf(error).split('\n')[0]}`}` : textOf(error)), ...choiceBtns(error, (pr) => void takePr(pr)), btn(t('gh.retry'), { class: 'btn sm' }, () => void readNow())))
-  if (review && choosing?.of === prOf(review))
-    out.push(h('div', { class: 'gh-banner', role: 'region', 'aria-label': t('gh.changePr') }, h('span', {}, allRead(choosing.which) ? t('gh.pickPr') : textOf(choosing.which)), ...choiceBtns(choosing.which, (pr) => void takePr(pr)), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((choosing = undefined), host.render()))))
-  const unasked = failNote(pending, chooseKey(), () => void changePr())
-  if (unasked) out.push(h('div', { class: 'gh-banner err' }, unasked))
-  out.push(awayHost)
-  if (review?.github?.filesCapped) out.push(h('div', { class: 'gh-banner warn' }, t('gh.capped', { shown: review.files.length, total: review.github.filesCapped })))
-  if (active() && !headMatches())
-    out.push(
-      h(
-        'div',
-        { class: 'gh-banner warn' },
-        h('span', { 'data-say': true }, headMoved() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')),
-        busyBtn(t('gh.rebuild'), { class: 'btn sm', disabled: !!busy, 'data-anchor': 'btn.ghFresh' }, pending.busy(freshKey()), () => void freshen()),
-        failNote(pending, freshKey(), () => void freshen())
-      )
-    )
-  else if (active() && pending.error(freshKey())) out.push(h('div', { class: 'gh-banner err' }, failNote(pending, freshKey(), () => void freshen())))
-  if (desk.notice && !desk.merging) { // the open question says it itself
-    const stale = ['gh.err.stale', 'gh.err.mergeChanged'].includes(codeOf(desk.notice) ?? '')
-    out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('span', {}, textOf(desk.notice)), stale ? btn(t('gh.refresh'), { class: 'btn sm' }, () => void freshen()) : null, btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((desk.notice = ''), host.render()))))
+  return {
+    unread: warned() && (status === 'error' || active()) ? { text: active() ? `${t('gh.cachedReadFailed')}${codeOf(error) === 'gh.readFailed' ? '' : ` ${textOf(error).split('\n')[0]}`}` : textOf(error), prs: whichPrs(error), retry: () => void readNow() } : undefined,
+    choosing: review && choosing?.of === prOf(review) ? { text: allRead(choosing.which) ? t('gh.pickPr') : textOf(choosing.which), prs: whichPrs(choosing.which), close: () => ((choosing = undefined), host.render()) } : undefined,
+    take: (pr: PrChoice) => void takePr(pr),
+    pending, unasked: chooseKey(), choose: () => void changePr(), fresh: freshKey(), freshen: () => void freshen(),
+    capped: review?.github?.filesCapped ? { shown: review.files.length, total: review.github.filesCapped } : undefined,
+    active: active(),
+    moved: active() && !headMatches() ? (headMoved() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')) : undefined,
+    // The open question says it itself.
+    notice: desk.notice && !desk.merging ? { text: desk.notice, stale: ['gh.err.stale', 'gh.err.mergeChanged'].includes(codeOf(desk.notice) ?? ''), close: () => ((desk.notice = ''), host.render()) } : undefined,
+    busy: !!busy,
+    lost: lostTexts(), asks: [...new Set(cards().map((a) => a.path))].filter((path) => gone(path)).flatMap(looseAsks).map(askedEl)
   }
-  if (busy) out.push(h('div', { class: 'gh-banner', 'data-say': true }, t('gh.sending')))
-  const homeless = [...lostTexts(), ...[...new Set(cards().map((a) => a.path))].filter((path) => gone(path)).flatMap(looseAsks).map(askedEl)]
-  if (homeless.length) out.push(h('div', { class: 'gh-apart' }, h('div', { class: 'gh-apart-list' }, ...homeless)))
-  return out
 }
 
 /** The conversation tab: its count once the PR is read, and its list. None for a review without a PR. */
