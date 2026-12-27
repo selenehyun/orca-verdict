@@ -20,6 +20,8 @@ let asked = ''
 let pressed = ''
 export const projectOf = (path: string) => found?.projects.find((p) => path in p.files)
 
+/** The pictures of a Storybook, by key: they stay while another run goes on, and when it ends without any. */
+const last = new Map<string, MadeScreen[]>()
 const shots = new Map<string, { key: string; shot: MadeScreen }>()
 /** How many runs ended with pictures, by key: the next one can write others under the same names. */
 const times = new Map<string, number>()
@@ -31,14 +33,13 @@ export const madeKeys = (path: string) => {
 export const unstable = (path: string) => !!shots.get(path)?.shot.unstable
 export function madeOf(path: string): Screen[] | undefined {
   const p = projectOf(path)
-  if (p?.making.state !== 'made') return
-  const list = p.making.screens.flatMap((shot, i) => {
+  const list = p && last.get(p.key)?.flatMap((shot, i) => {
     if (!p.files[path]!.includes(shot.path)) return []
     const id = `made:${p.key}/${i}`
     shots.set(id, { key: p.key, shot })
     return [{ path: id, name: shot.name }]
   })
-  return list.length ? list : undefined
+  return list?.length ? list : undefined
 }
 
 /** Draws what came by itself, and leaves the code being read where it is. */
@@ -71,6 +72,8 @@ export function lookForStories(r: Review, files: ReviewFile[]) {
       // None to make, or a worker that does not know the question.
       if (asked !== id || !got?.projects.length) return
       found = { r, ask, ...got }
+      for (const { key, making } of got.projects) if (making.state === 'made') last.set(key, making.screens)
+      else if (making.state === 'none') last.delete(key)
       still()
       void automatic()
     } catch (e) {
@@ -101,13 +104,14 @@ function live({ key, making }: { key: string; making: Making }) {
   const said = () => stateText({ ...p.making, of: undefined } as Making, pressed) || (p.making.state === 'made' ? t('make.made') : '')
   const was = said()
   p.making = making
-  if (making.state === 'made') times.set(key, (times.get(key) ?? 0) + 1)
+  if (making.state === 'made') (last.set(key, making.screens), times.set(key, (times.get(key) ?? 0) + 1))
   if (pressed && pressed in p.files && said() !== was) announce(said())
   const at = document.activeElement?.getAttribute('data-anchor')?.split('screens.make:')[1]
   still()
   // The pictures have no such button.
   if (at && !document.querySelector(`[data-anchor="${CSS.escape(`screens.make:${at}`)}"]`)) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`screens:${at}`)}"]`)?.focus({ preventScroll: true })
-  if (ended) void automatic()
+  // Stop is for all of it, not for the first of two Storybooks.
+  if (ended && making.state !== 'stopped') void automatic()
 }
 onFrame('screens.live', live)
 // A new worker knows no run of the old one.

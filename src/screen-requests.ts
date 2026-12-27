@@ -32,9 +32,10 @@ export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, wh
   }
   const making = async (key: string): Promise<Making> => {
     const now = runs.get(key)?.making
-    if (now) return now
+    if (now?.state === 'running') return now
+    // Those of an earlier run are still there when a later one was stopped or failed.
     const screens = await made(key)
-    return screens ? { state: 'made', screens } : { state: 'none' }
+    return screens ? { state: 'made', screens } : now ?? { state: 'none' }
   }
   /** A pull request of the repository's own branch, at the commit under review. Unknown is a fork. */
   const isOwn = async ({ ref, github }: SymbolWhere) => {

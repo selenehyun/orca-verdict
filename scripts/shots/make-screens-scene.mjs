@@ -38,7 +38,7 @@ function worker() {
         await window.__held
         if (sessionStorage.getItem('automatic')) await window.orca.settings.set('screenPictures', 'automatic')
         const story = (name) => [`src/ui/${name}.stories.tsx`]
-        return { projects: [{ key: 'k'.repeat(40), project: '', files: { 'src/ui/OrderSummary.tsx': story('OrderSummary'), 'src/ui/Receipt.tsx': story('Receipt') }, making: { state: 'none' } }], mac: true, ...(sessionStorage.getItem('lacks') ? { lacks: sessionStorage.getItem('lacks') } : {}) }
+        return { projects: [{ key: 'k'.repeat(40), project: '', files: { 'src/ui/OrderSummary.tsx': story('OrderSummary'), 'src/ui/Receipt.tsx': story('Receipt') }, making: { state: 'none' } }, ...(sessionStorage.getItem('two') ? [{ key: 'm'.repeat(40), project: 'web', files: { 'src/cart.ts': story('cart') }, making: { state: 'none' } }] : [])], mac: true, ...(sessionStorage.getItem('lacks') ? { lacks: sessionStorage.getItem('lacks') } : {}) }
       },
       'screens.make': async (input) => { window.__first = input.paths[0]; window.__runs.push(['make', input.key.length, !!input.auto].join(' ')); return { making: { state: 'running', step: 'files' } } },
       'screens.stop': async () => { window.__runs.push('stop'); window.__say({ state: 'stopped' }); return { ok: true } },
@@ -158,6 +158,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev(`document.querySelector('${other} [data-anchor^="screens.make"]').focus(); true`)
   await enter()
   assert.equal(await ev('window.__first'), 'src/ui/Receipt.tsx')
+  // Those that are there stay while it runs, and when it is stopped.
+  await has(`${other} .screens`, '작업 폴더에 쓰는 중')
+  assert.deepEqual([await ev(`document.querySelectorAll('${box} img').length`), await text(button)], [2, '화면 3'], 'a run for another file')
+  await enter()
+  await has(`${other} .screens`, '중지했어요')
+  assert.deepEqual([await ev(`document.querySelectorAll('${box} img').length`), await text(button)], [2, '화면 3'], 'that run was stopped')
+  await enter()
   await ev(`window.__read = 0; { const get = window.__handlers['screens.picture']; window.__handlers['screens.picture'] = (x) => (window.__read++, get(x)) }; true`)
   await say({ state: 'made', screens: [story(1, 'Vip'), story(2, 'With clock', { unstable: true }), story(0, 'Default', { same: true })] })
   await has(`${other} .screens`, '이번 실행에서는 이 파일의 그림을 만들지 못했어요')
@@ -196,7 +203,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.github.headSha = 'f'.repeat(40); window.__replace(JSON.stringify(r), true) })(); true`)
   await wait(`window.__runs.length > ${asked.length}`)
   assert.deepEqual((await runs()).slice(asked.length), ['stop'])
-  await ev(`sessionStorage.setItem('automatic', '1'); true`)
+  // Stopped, the run of a second Storybook does not begin by itself.
+  await ev(`sessionStorage.setItem('automatic', '1'); sessionStorage.setItem('two', '1'); true`)
+  await open()
+  await wait('window.__runs.length > 0')
+  await say({ state: 'stopped' })
+  await sleep(500)
+  assert.deepEqual(await runs(), ['make 40 true'])
   // What the computer lacks is said, and nothing can be pressed or runs.
   await ev(`sessionStorage.setItem('lacks', 'browser'); true`)
   await open()

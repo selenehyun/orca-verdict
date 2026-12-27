@@ -127,7 +127,7 @@ async function copyPackages(from: string, checkouts: string[], to: string, paths
 const COPY_INSIDE = `from=$1 to=$2; shift 2
 for p; do if [ -e "$from/$p" ] && [ ! -e "$to/$p" ]; then mkdir -p "$(dirname "$to/$p")" && /bin/cp ${COPY.join(' ')} "$from/$p" "$to/$p" || exit 1; fi; done`
 /** What each package manager writes when it has installed. */
-const MARKS = ['node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.yarn-state.yml', 'node_modules/.yarn-integrity', '.yarn/install-state.gz']
+const MARKS = ['node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.pnpm-workspace-state-v1.json', 'node_modules/.yarn-state.yml', 'node_modules/.yarn-integrity', '.yarn/install-state.gz']
 /** A checkout with this lockfile whose packages were installed after it was last written: older ones may be of another. */
 async function checkoutWith(checkouts: string[], root: string, lock: string, text: string) {
   // Some write their mark a moment before the lockfile of the same install.
