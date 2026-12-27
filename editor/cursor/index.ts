@@ -7,6 +7,7 @@ import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } 
 import { inPopup, edgeOf, followStep, keyLabel, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape, guideFrame, isJumpKey, asColor, paletteOf, paletteVars, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
 import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep, asLevel, DEFAULT_LEVEL, describeEvent, featureOf, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
+import { kindOf, passedBy, tells, type Kind, type Outcome, type Used } from '../../src/cursor/use'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, startKey, startRows, StartGate, type HunkInView } from '../../src/cursor/pr-signals'
 import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts, type PrIntent, behaviorAnchor, behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, prChecksOf, validateChecks, type PrCheck, type StartRow } from '../../src/pr-digest'
 import { ledgerKey } from '../../src/cost'
@@ -212,6 +213,52 @@ export function mountCursor(host: CursorHost): CursorApi {
       flushTimer = 0
       void sent('cursor.trace', { entries: trace.splice(0) }).catch(() => null)
     }, 5000)
+  }
+
+  // ---- the usage record (src/cursor/use.ts): counts for the worker to add. It drops them while the record is off ----
+  let used: Used[] = []
+  let useTimer = 0
+  function count(e: Used) {
+    used.push(e)
+    useTimer ||= window.setTimeout(sendUse, 30_000)
+  }
+  function sendUse() {
+    clearTimeout(useTimer)
+    useTimer = 0
+    const events = used
+    used = []
+    return paced(() => tab('cursor.use', { events })).catch(() => null)
+  }
+  /** What came up and was counted: a cue, the explanation of a selection, a question's answer, the start card. */
+  const cameUp = new WeakMap<object, { kind: Kind; at: number; told?: true }>()
+  /** With the window in the background nobody sees it: not counted, nor what becomes of it. `known`: counted already. */
+  function saw(it: object, kind: Kind | undefined, known = false) {
+    if (!kind || cameUp.has(it) || !document.hasFocus()) return
+    cameUp.set(it, { kind, at: performance.now() })
+    if (!known) count({ kind, outcome: 'shown' })
+  }
+  /** The first outcome counts, of those that can be told of its kind. */
+  function did(it: object, outcome: Outcome) {
+    const c = cameUp.get(it)
+    if (!c || c.told || !tells(c.kind, outcome)) return
+    c.told = true
+    count({ kind: c.kind, outcome, ...(outcome === 'followed' ? { ms: performance.now() - c.at } : {}) })
+  }
+  /** The plan and kind counted last: a pointer and the label after it are one. */
+  let lastPlan = ''
+  /** The screen whose selection had its uses painted: they are counted, and so not the cue beside them. */
+  let painted = -1
+  function sawCue(c: Planned) {
+    const kind = kindOf(c)
+    const plan = `${c.batch} ${kind}`
+    if (cameUp.has(c) || plan === lastPlan) return
+    saw(c, kind, kind === 'names' && c.screen === painted)
+    if (cameUp.has(c)) lastPlan = plan
+  }
+  /** The person moved on while a guide still led. */
+  function leftGuide() {
+    const c = engine.current()
+    if (c?.phase === 'hint' && kindOf(c) === 'evidence.away') did(c, 'passed')
   }
 
   const evidence = (): AnchorRef | undefined => {
@@ -488,6 +535,7 @@ export function mountCursor(host: CursorHost): CursorApi {
             follow.className = 'btn sm'
             follow.textContent = t('answer.follow')
             follow.onclick = () => {
+              did(q, 'followed')
               closeQuestion()
               host.followSelectionAnswer(saved.id, text, places, source)
             }
@@ -535,6 +583,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     close.setAttribute('aria-label', t('action.close'))
     close.title = t('action.close')
     if (response && response.parentElement !== bubble) bubble.replaceChildren(close, response)
+    if (response && !q.opened) saw(q, 'answers')
     if (!response && dots.parentElement !== bubble) bubble.replaceChildren(dots)
     bubble.style.maxWidth = `${Math.max(0, view.w - 16)}px`
     let most = Math.max(0, Math.min(innerHeight * 0.55, view.h - 16))
@@ -650,6 +699,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   retry.onclick = () => {
     if (answer?.phase === 'done' && !handsFull()) {
+      if (answer.saved) did(answer, 'followed') // not one that failed
       answer.phase = 'queued'
       answer.reopened = !!director && !director.available
       if (answer.reopened) reopenDirector()
@@ -662,6 +712,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const q = quoteOf(sel)
     const r = selectionReview()
     const mark = r && selectionMark(sel, r)
+    did(answer, 'followed')
     closeSelectionAnswer()
     host.ask(q, mark)
   }
@@ -714,7 +765,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     e.preventDefault()
     e.stopImmediatePropagation()
   }, true)
-  function closeSelectionAnswer() {
+  /** `byPerson`: not for new code, a switch or the end of the review. */
+  function closeSelectionAnswer(byPerson = true) {
+    if (byPerson && answer && answer.phase !== 'done' && !answer.streamed) did(answer, 'passed')
     answer = undefined
     cardBox = undefined
     card.hidden = true
@@ -790,6 +843,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   function showSelection(e: Extract<CursorEvent, { kind: 'select' }>, saved?: SelectionExplanation, fallback?: HTMLElement) {
     const { sel } = e
+    const asked = !saved
     const stop = host.walk()?.stop
     const r = selectionReview()
     const f = r?.files.find((f) => f.path === sel.path)
@@ -803,6 +857,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
     const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin }
+    if (asked) saw(a, 'drag')
     stale.hidden = !saved || !r || !selectionChanged(r, saved)
     stale.textContent = t('selectionMarks.changed')
     partial.textContent = t('select.partial')
@@ -957,8 +1012,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     const summary = short.length > 140 ? short.slice(0, 139) + '…' : short
     host.saveExplanation({ ...mark, id: a.saved?.id ?? a.id, summary, text: explained }, source)
   }
-  function clearSelection() {
-    closeSelectionAnswer()
+  function clearSelection(byPerson = true) {
+    closeSelectionAnswer(byPerson)
     selected = null
     paintUses([])
     hideOffer()
@@ -986,6 +1041,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     const f = sel.findingId ? r?.findings.find((x) => x.id === sel.findingId) : undefined
     const near = f ? { finding: f, overlaps: true } : nearestFinding(ctx.findings, sel)
     if (!explain && !again) engine.changeScreen(true)
+    if (!again && inst.occurrences.length > 1 && document.hasFocus()) {
+      painted = engine.screen
+      count({ kind: 'names', outcome: 'shown' })
+    }
     if (!explain && inst.cues.length) engine.offer(inst.cues, 'rule')
     // Code in the diff has the inline box (its selection button and gutter "+"); the offer is for the rest.
     if (level !== 'off' && (host.current() || w) && !w?.source && sel.where !== 'code') showOffer()
@@ -1066,6 +1125,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     for (const e of ended) {
       onEnded(e.cue, e.reason)
       const t = startedAt.get(e.cue)
+      if (t !== undefined && passedBy(e.cue, e.reason, performance.now() - t)) did(e.cue, 'passed')
       log({ ev: 'end', id: e.cue.id, source: e.cue.source, form: e.cue.form, reason: e.reason, heldMs: t === undefined ? null : Math.round(performance.now() - t), by: cue?.id ?? null })
     }
     if (followTalk(cue)) return draw()
@@ -1189,6 +1249,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   function jump(): boolean {
     const c = engine.current()
     if (c?.phase !== 'hint') return false
+    did(c, 'followed')
     host.reveal(c.target)
     return true
   }
@@ -1223,6 +1284,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       startedAt.set(cue, performance.now())
       log({ ev: 'start', id: cue.id, source: cue.source, form, target: anchorKey(cue.target), text: cue.text })
     }
+    if (cue && !held) sawCue(cue)
     renderer.show(form, held ? { ...shape, op: 0 } : shape, {
       text: words?.text,
       target: rect,
@@ -1391,11 +1453,13 @@ export function mountCursor(host: CursorHost): CursorApi {
         break
       case 'review-opened':
       case 'finding-focused':
+        leftGuide()
         hideOffer()
         engine.changeScreen()
         signals.resetDwell()
         break
       case 'decision':
+        leftGuide()
         engine.user('decision')
         engine.changeScreen()
         signals.resetDwell()
@@ -1889,7 +1953,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     level = next
     if (next === 'off') {
       if (!tut.manual) engine.cancel('tutorial')
-      clearSelection()
+      clearSelection(false)
       start?.suppress()
     }
     engine.setLevel(next)
@@ -1916,7 +1980,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     off = next
     engine.setOff(off)
     lastKey = '' // what is on again may be asked about the screen as it is
-    if (gone('drag')) closeSelectionAnswer()
+    if (gone('drag')) closeSelectionAnswer(false)
     if (gone('names')) paintUses([])
     if (gone('next')) start?.suppress()
     if (gone('answers') && questions[0] && !showsQuestion() && !questionFlight) resetQuestion()
@@ -1983,9 +2047,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (e.key === 'Tab') {
         // Again: on to its quote, then on from where the keyboard was.
         if (c === expanded ? !renderer.focusBasis() : !engine.expand()) return
+        did(c, 'followed')
         expanded = c
         if (shown?.cue === c && shown.rect) present(c, shown.form, shown.rect)
       } else if (!e.repeat) {
+        did(c, 'closed')
         // Once a press: each dismissal counts toward going quiet.
         if (engine.dismiss() === 'quiet') {
           setLevel('quiet', false)
@@ -2029,6 +2095,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         engine.cancel('tutorial')
         draw()
       } else if (engine.current()?.phase && !e.defaultPrevented) {
+        if (engine.current()!.phase === 'hint') did(engine.current()!, 'closed')
         engine.cancelActive()
         draw()
       }
@@ -2091,7 +2158,9 @@ export function mountCursor(host: CursorHost): CursorApi {
       blocked: () => host.blocked() || host.composing() || engine.typing || !!host.walk(),
       fast: () => fast,
       debug,
-      view: () => anchors.view()
+      view: () => anchors.view(),
+      saw: (card) => saw(card, 'next.start'),
+      did
     })
   }
   addEventListener('pagehide', () => {
@@ -2193,7 +2262,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       highlighted.clear()
       start?.dispose()
       start = null
-      clearSelection()
+      clearSelection(false)
       signals.close()
       lastStudied = undefined
       fast = false
@@ -2208,10 +2277,11 @@ export function mountCursor(host: CursorHost): CursorApi {
       changedBehavior()
       // Another head (or another diff of it): what was said and asked about the one before is not about this code.
       const source = answer && selectionReview()
-      if (answer && (answer.head !== (source ? headOf(source) : '') || handsFull())) closeSelectionAnswer()
+      if (answer && answer.head !== (source ? headOf(source) : '')) closeSelectionAnswer(false)
+      if (answer && handsFull()) closeSelectionAnswer()
       // Another PR: the director was told the description of the one before. None loaded (signed out, a picked one on its way) is no other PR.
       if (opened && (told !== codeNow() || (prUrl && prUrl !== (host.loadedPr()?.url ?? prUrl)))) {
-        closeSelectionAnswer()
+        closeSelectionAnswer(false)
         lastStudied = undefined
         engine.changeScreen()
         start?.renew()
@@ -2240,6 +2310,9 @@ type StartCardHost = {
   debug(reason: string): void
   /** The code view's box: the card sits at its top-right. */
   view(): Rect
+  /** For the usage record. */
+  saw(card: object): void
+  did(card: object, outcome: Outcome): void
 }
 type StartCardApi = {
   /** Every cursor event, with the current level. */
@@ -2367,6 +2440,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
     // Shown (still transparent) first: place() measures it.
     el.hidden = false
     place()
+    host.saw(el)
     if (finding) host.point(targets[0])
     // Next frame: the entrance transition starts from the hidden state.
     requestAnimationFrame(() => el.classList.add('in'))
@@ -2390,6 +2464,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
 
   function pick(i: number) {
     const ref = targets[i]
+    host.did(el, 'followed')
     hide()
     if (ref) host.reveal(ref)
   }
@@ -2401,7 +2476,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
     const tg = e.target as HTMLElement
     if ((tg.matches?.('textarea, input') && !tg.classList.contains('inputarea')) || tg.isContentEditable) return
     const n = Number(e.key)
-    if (e.key === 'Escape') hide()
+    if (e.key === 'Escape') host.did(el, 'closed'), hide()
     else if (n >= 1 && n <= targets.length) pick(n - 1)
     else return
     e.preventDefault()
@@ -2425,7 +2500,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
       }
       const d = gate.event(e, level, !!host.review()?.findings.length)
       if (d === 'show') void show()
-      else if (d === 'hide') hide()
+      else if (d === 'hide') host.did(el, 'passed'), hide()
       else if (e.kind === 'scroll-settled' && gate.ready(level)) void show()
       else if (e.kind === 'idle' && !gate.shown) {
         const reason = level === 'off' ? 'off' : e.since === 'activity' ? 'already-reading' : level === 'quiet' && e.seconds < 90 ? 'minimal-waits-90s' : 'done-for-this-open'
@@ -2433,7 +2508,7 @@ function mountStartCard(host: StartCardHost): StartCardApi {
       }
     },
     viewed() {
-      if (gate.viewed()) hide()
+      if (gate.viewed()) host.did(el, 'passed'), hide()
     },
     ready: (level) => void (gate.ready(level) && show()),
     suppress: () => {

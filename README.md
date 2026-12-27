@@ -187,6 +187,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Agent cursor: one-line summary of a change | on | on, off |
 | Agent cursor: where to look next | on | on, off |
 | Changed behavior | on | on, off |
+| Agent cursor: keep a usage record | on | on, off |
 | Agent cursor: colour | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` |
 | Agent for the plugin's own calls | `auto` | `auto`, `claude`, `codex` |
 | Agent cursor: director model | `recommended` | text |
