@@ -681,6 +681,7 @@ export const fr: Catalog = {
   'gh.err.notFound': "Introuvable sur GitHub, ou invisible pour le compte gh : {detail}",
   'gh.err.rateLimited': "La limite de requêtes GitHub est atteinte. Réessayez après {at}.",
   'gh.err.network': "Impossible de joindre GitHub : {detail}",
+  'gh.late': "{command} n'a pas abouti à temps et a été arrêté. Vérifiez votre connexion, puis réessayez.",
   'gh.err.invalid': "GitHub a refusé la requête : {detail}",
   'gh.err.graphql': "Erreur GitHub : {detail}",
   'gh.err.stale': "La PR a de nouveaux commits (head {detail}). Actualisez avant d'écrire ; votre texte est conservé.",

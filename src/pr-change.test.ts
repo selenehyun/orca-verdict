@@ -10,7 +10,7 @@ import { recordSession, repliesDir, sessionsDir, writeReply } from './ask-reply'
 import { callTool } from '../mcp/tools'
 import { parseReview, serializeReview } from './format'
 import { forgetSnapshots } from './handoff'
-import { usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
+import { ends, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
 type Any = Record<string, any>
@@ -46,7 +46,7 @@ else if (path) st.permFail ? api({ message: 'x' }, 500) : api({ permissions: { p
 else api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: { id: 'PR', number: 3, title: 'T', url: '${url}', state: 'OPEN', headRefName: 'feature', baseRefOid: '${baseSha}', headRefOid: st.pr, reviews: none, reviewThreads: none, files: none } } } })
 `)
   await chmod(join(bin, 'gh'), 0o755)
-  await writeFile(join(bin, 'git'), '#!/bin/sh\nif [ "$1" = fetch ]; then exit 0; fi\nexec /usr/bin/git "$@"\n', { mode: 0o755 })
+  await writeFile(join(bin, 'git'), '#!/bin/sh\nif [ "$1" = fetch ]; then [ -e "$0.stuck" ] && exec sleep 40; exit 0; fi\nexec /usr/bin/git "$@"\n', { mode: 0o755 })
   await writeFile(join(bin, 'ssh'), '#!/bin/sh\necho "hostname $2"\n', { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${bin}:${path}`
@@ -69,12 +69,12 @@ else api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: { i
   const home = { ...checkout, id: 'home', name: 'Home', path: source, branch: 'main', projectId: 'other' }
   const terminals = (opt.agents ?? []).map((a) => a.terminalId)
   const x: Any = {
-    root, git, sha, headSha, gh, review, file, created: !!opt.existing, focus: 'home', typed: [], launches: [],
+    root, git, bin, sha, headSha, gh, review, file, created: !!opt.existing, focus: 'home', typed: [], launches: [],
     agents: { checkout: opt.agents ?? [], base: [agent('t-base')], home: [] }, open: { checkout: terminals, base: ['t-base'], home: [] }
   }
   const host = x.host = mockHost({ storage: opt.storage, results: {
     'project.list': { projects: [{ id: 'project', kind: 'git', name: 'App', path: root, hostId: 'local' }], truncated: false },
-    'workspace.list': () => ({ workspaces: x.created ? [home, project, checkout] : [home, project], truncated: false }),
+    'workspace.list': () => (x.onList?.(), { workspaces: x.created ? [home, project, checkout] : [home, project], truncated: false }),
     'workspace.readContext': () => ({ workspaceId: x.focus, branch: 'main', displayName: 'Home', terminals: [] }),
     'workspace.create': async (input: Any) => {
       assert.equal(input.open, false)
@@ -156,6 +156,21 @@ test('approval without a worktree makes one in the background and leaves the rev
   assert.deepEqual([sent.state, sent.created, x.launches[0].workspaceId, x.focus], ['sent', true, 'checkout', 'home'])
   assert.equal(await readFile(x.file, 'utf8'), serializeReview(x.review))
   assert.deepEqual(await readdir(join(x.root, '.orca', 'reviews')).catch(() => []), [])
+}))
+test('a fetch that never ends gives up in the time of the press: no worktree, and the next press goes through', () => rig({}, async (x) => {
+  const { token } = await x.prepare(await x.answer())
+  const now = Date.now
+  await writeFile(join(x.bin, 'git.stuck'), '')
+  x.onList = () => { Date.now = () => now() + 99_500 }
+  try {
+    await refused(ends(x.apply(token)), 'gh.late')
+  } finally {
+    Date.now = now
+    x.onList = undefined
+  }
+  assert.equal(x.created, false)
+  await rm(join(x.bin, 'git.stuck'))
+  assert.equal((await x.apply(token)).state, 'sent')
 }))
 for (const state of ['working', 'blocked'])
   test(`an agent that is ${state} in the PR workspace holds approval until it is done`, () => rig({ existing: true, agents: [agent('t-idle'), agent('t-busy', state)] }, async (x) => {

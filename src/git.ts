@@ -375,10 +375,19 @@ export function gitDiff(cwd: string, base: string, head: string): Promise<Review
  *  A converter (textconv) may decrypt, and the review file and the agents would hold that text; diff.submodule=diff runs
  *  a nested diff that does not pass --no-textconv on. */
 export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/', '-M']
-/** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`. */
-export const run = (cwd: string, args: string[], ok = [0]) =>
+/** When a fetch is ended, counted from the press or read it is for: under the editor's own 120 s, so the person reads why, and
+ *  nothing is made from a fetch that ends after they were told it failed. */
+export const FETCH_MS = 100_000
+/** What is left of the time until `until`, as execFile takes it (0 is no limit). */
+export const timeLeft = (until: number) => Math.max(1, until - Date.now())
+/** execFile ended the program at its `timeout` (too much output ends it too, with a code in words). */
+export const timedOut = (e: Error | null) => !!(e as { killed?: boolean } | null)?.killed && typeof (e as { code?: unknown }).code !== 'string'
+export const tooLate = (command: string) => new Error(coded('gh.late', { command }))
+/** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`, and when it was still running after `timeout` ms. */
+export const run = (cwd: string, args: string[], ok = [0], timeout?: number) =>
   new Promise<string>((resolve, reject) =>
-    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024, timeout }, (error, stdout) => {
+      if (timedOut(error)) return reject(tooLate(`git ${args[0]}`))
       const code = (error as { code?: unknown } | null)?.code
       if (error && (typeof code !== 'number' || !ok.includes(code))) reject(new Error(`git ${args[0]} failed: ${error.message}`))
       else resolve(stdout)

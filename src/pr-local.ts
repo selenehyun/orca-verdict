@@ -8,7 +8,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { fetchRemotes } from './agent-session'
 import { MCP_NAME } from './build.mjs'
 import { inWorkspace, launch, reviewMdDraft, sessionIn, STARTING_MS } from './handoff'
-import { execProgram, lineOf } from './git'
+import { execProgram, FETCH_MS, lineOf, timedOut, timeLeft, tooLate } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
 import { searchOf, validSet } from './pr-filters'
 import { byName, rehide, withoutMerged } from './pr-labels'
@@ -20,10 +20,11 @@ export const run: Run = async (bin, args, cwd, timeout) => {
   if (bin === 'gh') {
     const r = await ghExec(cwd)(args)
     if (r.missing) throw new GhError('noGh', 'gh')
+    if (r.code === -1) throw tooLate(`gh ${args.slice(0, 2).join(' ')}`) // ended by ghExec's own limit
     if (r.code !== 0) throw new Error(r.stderr.trim() || `gh ${args.slice(0, 2).join(' ')} failed`)
     return r.stdout
   }
-  return new Promise((ok, no) => execProgram('git', args, { cwd, timeout }, (e, out, err) => (e ? no(new Error((e as { killed?: boolean }).killed && timeout ? `git ${args[0]} did not finish in ${timeout / 1000} s` : String(err).trim() || e.message)) : ok(String(out)))))
+  return new Promise((ok, no) => execProgram('git', args, { cwd, timeout }, (e, out, err) => (e ? no(timedOut(e) ? tooLate(`git ${args[0]}`) : new Error(String(err).trim() || e.message)) : ok(String(out)))))
 }
 
 type WorktreeProject = { id: string; name: string; path: string; remote: string }
@@ -101,7 +102,9 @@ export async function openPrLocally(
   open: (path: string) => Promise<string>,
   seen: Set<string>,
   exec: Run = run,
-  retry?: LocalCheckout
+  retry?: LocalCheckout,
+  /** When the fetch has to be done. */
+  until = Date.now() + FETCH_MS
 ): Promise<{ file: string; workspaceId: string; created: boolean }> {
   const info = await prInfo(orca, ref, exec)
   if (info.existing) {
@@ -112,7 +115,7 @@ export async function openPrLocally(
   if (!p) throw new Error(coded(info.projects.length ? 'gh.local.pick' : 'gh.local.noProject', { repo: `${ref.owner}/${ref.repo}` }))
   step('fetch')
   const tracking = `refs/remotes/${p.remote}/${info.headRef}`
-  const fetch = (spec: string) => exec('git', ['fetch', '--no-tags', p.remote, spec], p.path).then(() => spec.slice(spec.indexOf(':') + 1))
+  const fetch = (spec: string) => exec('git', ['fetch', '--no-tags', p.remote, spec], p.path, timeLeft(until)).then(() => spec.slice(spec.indexOf(':') + 1))
   // A merged or closed PR's branch may be deleted, or another one made under its name: its head is refs/pull/<n>/head,
   // and its worktree is a branch of ours that tracks that ref (prOfHead finds the PR by it, so it is reused next time).
   const pulled = info.cross || info.closed
@@ -134,13 +137,17 @@ export async function openPrLocally(
   const nested = (branch: string) => heads.some((r) => r && (r.startsWith(`refs/heads/${branch}/`) || `refs/heads/${branch}`.startsWith(`${r}/`)))
   const cfg = (branch: string, k: string) => exec('git', ['config', `branch.${branch}.${k}`], p.path).then(lineOf, () => '')
   const tracks = async (branch: string, merge: string) => (await cfg(branch, 'remote')) === p.remote && (await cfg(branch, 'merge')) === merge
+  // gh pr checkout only moves a branch forward, so one left behind by a force-push would fail there, with the worktree made. The
+  // PR's own branch may hold commits of the person's on top; a fork's is fetched into, which refuses that too.
+  const holds = (a: string, b: string) => exec('git', ['merge-base', '--is-ancestor', a, b], p.path).then(() => true, () => false)
+  const follows = async (branch: string) => (await holds(`refs/heads/${branch}`, head)) || (!info.cross && (await holds(head, `refs/heads/${branch}`)))
   // A closed PR's branch of ours (opened before, its worktree since removed) is taken again while it is at the PR's head.
   let kept = false
   const free = async (branch: string) =>
     !inUse.includes(`branch refs/heads/${branch}`) &&
     !nested(branch) &&
     (await exec('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], p.path).then(
-      async (at) => (info.closed ? (kept = at.trim() === head && (await tracks(branch, `refs/pull/${ref.number}/head`))) : info.cross ? (await cfg(branch, 'merge')) === `refs/pull/${ref.number}/head` : tracks(branch, `refs/heads/${info.headRef}`)),
+      async (at) => (info.closed ? (kept = at.trim() === head && (await tracks(branch, `refs/pull/${ref.number}/head`))) : (info.cross ? (await cfg(branch, 'merge')) === `refs/pull/${ref.number}/head` : await tracks(branch, `refs/heads/${info.headRef}`)) && (await follows(branch))),
       () => true
     ))
   let local = info.headRef
@@ -315,7 +322,7 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     if (p.remote) {
       const into = `refs/verdict/default/${p.remote}`
       // Under the press's own 120 s, so it says why, and a stuck fetch does not hold up the next press.
-      await exec('git', ['fetch', '--no-tags', p.remote, `+HEAD:${into}`], p.path, 100_000)
+      await exec('git', ['fetch', '--no-tags', p.remote, `+HEAD:${into}`], p.path, FETCH_MS)
       base = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
     } else if (adds) base = (await exec('git', ['rev-parse', 'HEAD'], p.path)).trim()
     // The row went by the review's base branch as this clone last saw it.

@@ -2,11 +2,12 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, test } from 'orca/testing'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { codeOf } from './i18n'
+import { codeOf, paramsOf } from './i18n'
 import { holdAutoOpen, openPrLocally, prInfo, run, type Run } from './pr-local'
-import { makeRepo } from './test-repo'
+import { ends, makeRepo } from './test-repo'
 
 const ref = { owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }
 const meta = (cross = false, canModify = false, state = 'OPEN') => JSON.stringify({ title: 'Verdict sync test', headRefName: 'fix/x', isCrossRepository: cross, maintainerCanModify: canModify, state })
@@ -192,6 +193,44 @@ test('retry worktree preparation from fetch, creation, checkout or open failures
     await assert.rejects(open(), new RegExp(`${failure} interrupted`))
     assert.deepEqual(await open(), { file: '/w/new', workspaceId: 'ws-new', created: true })
     assert.equal(f.calls.filter(({ method }) => method === 'workspace.create').length, failure === 'create' ? 2 : 1)
+  }
+})
+
+test('a server that never answers: the fetch ends within the time of the press, says so, and no worktree is made', async () => {
+  const server = createServer(() => {})
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready))
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/o/r.git`
+  const repo = await makeRepo()
+  const f = fake()
+  const now = Date.now
+  const exec: Run = (bin, args, cwd, timeout) => {
+    if (args[1] === 'view') Date.now = () => now() + 99_700 // GitHub took most of the time
+    return args[0] === 'fetch' ? run('git', ['fetch', '--no-tags', url, 'main'], repo.root, timeout) : f.exec(bin, args, cwd)
+  }
+  try {
+    const e = await ends(openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), exec)).catch((x: Error) => x) as Error
+    assert.deepEqual([codeOf(e.message), paramsOf(e.message)], ['gh.late', { command: 'git fetch' }])
+    assert.ok(!f.calls.some((c) => c.method === 'workspace.create'))
+  } finally {
+    Date.now = now
+    server.closeAllConnections()
+    server.close()
+    await rm(repo.root, { recursive: true, force: true })
+  }
+})
+
+test('after a force-push the old local branch is left alone; one behind the PR, or with commits of the person on top, is used', async () => {
+  for (const [local, cross, branch] of [['main', false, ''], ['feature', false, ''], ['mine', false, ''], ['old', false, ' --branch pr-1'], ['main', true, ''], ['mine', true, ' --branch pr-1'], ['old', true, ' --branch pr-1']] as const) {
+    const { root, git } = await makeRepo()
+    await git('branch', 'old')
+    await git('commit', '-q', '--amend', '-m', 'rebased')
+    await git('switch', '-q', '-c', 'mine')
+    await git('commit', '-q', '--allow-empty', '-m', 'mine')
+    const f = fake({ cross, branches: { 'fix/x': cross ? 'refs/pull/1/head' : 'refs/heads/fix/x' } })
+    const exec: Run = (bin, args, cwd) => (args[0] === 'merge-base' ? git(...args.map((a) => (a === 'refs/heads/fix/x' ? local : a === 'a'.repeat(40) ? 'feature' : a))) : f.exec(bin, args, cwd))
+    await openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), exec)
+    assert.ok(f.cmds.includes(`/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox${branch}`), `${local} ${cross}`)
+    await rm(root, { recursive: true, force: true })
   }
 })
 

@@ -4,6 +4,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, mountWorker, test } from 'orca/testing'
 import { spawn } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,7 +16,7 @@ import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest 
 import { run } from './git'
 import { historyRequests } from './line-history'
 import { GhError, ghPrChecks, prOfHead } from './github'
-import { cliGone, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
+import { cliGone, ends, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
 /** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host and is ended, as at its time limit, for `stuck`, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */
@@ -387,6 +388,18 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
         assert.equal(director.available, true, director.reason)
         const trace = await worker.request('cursor.selectionTrace', { ...prFrame, path: 'src/a.ts', side: 'new', line: 2, endLine: 2, ref: 'HEAD' }, editor)
         assert.equal(trace.commits[0]?.sha, (await git('rev-parse', 'HEAD')).trim())
+        // A git that fails once (ended at its time limit) is asked again on the next look at the same lines.
+        const slow = await mkdtemp(join(tmpdir(), 'slow-git-'))
+        const path = process.env.PATH
+        await writeFile(join(slow, 'git'), `#!/bin/sh\ncase "$*" in *blame*) [ -e "$0.ran" ] || { : > "$0.ran"; exit 1; };; esac\nPATH='${path}' exec git "$@"\n`, { mode: 0o755 })
+        process.env.PATH = `${slow}:${path}`
+        try {
+          const look = () => worker.request('cursor.selectionTrace', { ...prFrame, path: 'src/a.ts', side: 'new', line: 1, endLine: 1, ref: 'HEAD' }, editor).then((x) => x.commits.length)
+          assert.deepEqual([await look(), await look()], [0, 1])
+        } finally {
+          process.env.PATH = path
+          await rm(slow, { recursive: true, force: true })
+        }
         await worker.request('director.close', { ...prFrame } as never, editor)
         await assert.rejects(worker.request('review.diskText', { ...prFrame, tags: selfTags }, editor), (error: unknown) => error instanceof Error && error.message.includes(prFile) && !error.message.includes(selfFile))
         assert.ok(worker.posts.some((event) => event.event === 'review.diskChanged' && event.panel === 'test-panel' && (event.payload as { verdictFrame: string }).verdictFrame === prFrame.verdictFrame), JSON.stringify(worker.posts))
@@ -1001,6 +1014,44 @@ return [0, JSON.stringify(repo === 'o/app' ? [{ url: 'https://github.com/o/app/p
     assert.equal((await handlers['gh.load']!({ github, repo: { head: 'fix', base: 'main' } }, tab)).unpushed, undefined)
   })
   await rm(root, { recursive: true, force: true })
+})
+
+test('a server that never answers git: a refresh says why within its time, and the PR loads without the count of local commits', async () => {
+  const { root, git } = await makeRepo()
+  const server = createServer(() => {})
+  const held: { destroy(): void }[] = []
+  server.on('connect', (_, socket) => void held.push(socket))
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready))
+  const now = Date.now
+  await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+  await git('config', 'http.proxy', `http://127.0.0.1:${(server.address() as { port: number }).port}`)
+  const handlers: Record<string, (i: object, c: { panel: { id: string } }) => Promise<any>> = {}
+  githubRequests({ log: () => {}, storage: { get: async () => null }, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => ({ id: 'w', path: root }) } as never)
+  const tab = { panel: { id: 'tab' } }
+  /** The request, with most of its time gone right after it started. */
+  const late = (name: string, input: object) => {
+    const answer = ends(handlers[name]!(input, tab))
+    Date.now = () => now() + 99_000
+    return answer.finally(() => (Date.now = now))
+  }
+  const head = 'a'.repeat(40)
+  try {
+    await withGh(prApi('o', head, 'b'.repeat(40)), async () => {
+      const e = await late('gh.fresh', { github: { owner: 'o', repo: 'app', number: 3 }, checkout: true }).catch((x: Error) => x) as Error
+      assert.equal(text(e.message), "Couldn't reach GitHub: git fetch did not finish in time, so it was stopped. Check your connection and try again.")
+    })
+    await withGh(`if (args[0] === 'pr') return [0, JSON.stringify([{ url: 'https://github.com/o/app/pull/3', state: 'OPEN', isCrossRepository: false }])]
+if (args.at(-1) !== 'graphql') return api({ merge_base_commit: { sha: 'c' } })
+const none = { nodes: [], pageInfo: {} }
+return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'P', number: 3, state: 'OPEN', headRefOid: '${head}', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none } } } })`, async () => {
+      const got = await late('gh.load', { repo: { head: 'feature', base: 'main' } })
+      assert.deepEqual([got.pr.headSha, got.unpushed], [head, undefined])
+    })
+  } finally {
+    for (const socket of held) socket.destroy()
+    server.close()
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('one picked of those a branch only may belong to is found again, though its own name has an old PR', async () => {
