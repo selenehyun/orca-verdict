@@ -311,7 +311,7 @@ export const fr: Catalog = {
   'cursorSet.first': "De lui-même pendant la revue",
   'cursorSet.ai': "Utilise l’IA",
   'cursorSet.often': "Le Guide du curseur, dans les paramètres d’affichage, décide de leur fréquence.",
-  'cursorSet.guideOff': "Le Guide du curseur est désactivé dans les paramètres d’affichage. Seul « Afficher les réponses à leur arrivée » fonctionne ; le reste revient quand vous l’activez.",
+  'cursorSet.guideOff': "Le Guide du curseur est désactivé dans les paramètres d’affichage : à part les réponses, rien d’ici n’apparaît. Activez-le pour retrouver vos choix.",
   'cursorSet.sample': "Passe les tentatives de 3 à 5",
   'cursorSet.drag': "Expliquer la sélection",
   'cursorSet.drag.about': "Faites glisser sur du code pour ouvrir une explication à côté. Les boutons de commentaire et de question restent, même désactivé.",

@@ -187,8 +187,12 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   await sleep(200)
   assert.equal(await note(), often)
 
+  await ev("window.__stage = document.querySelector('.cur-stage')")
   await key('Escape', 'Escape')
   await sleep(200)
+  const left = await ev('__stage.innerHTML')
+  await sleep(300)
+  assert.equal(await ev('__stage.innerHTML'), left, 'a closed window draws no more')
   assert.deepEqual(await ev("[!!document.querySelector('.cur-set'), document.activeElement.className]"), [false, await ev("document.querySelector('.ac-gear').className")], 'Esc closes it, and the focus is on the gear')
 
   // Narrow, with less motion.

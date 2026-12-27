@@ -318,7 +318,7 @@ export const en = {
   'cursorSet.first': "On its own while you review",
   'cursorSet.ai': "Uses AI",
   'cursorSet.often': "Cursor guide in View settings decides how often these appear.",
-  'cursorSet.guideOff': "Cursor guide is off in View settings. Only “Show answers as they come” works now; the rest comes back when you turn the guide on.",
+  'cursorSet.guideOff': "Cursor guide is off in View settings: apart from answers, nothing here appears. Turn the guide on to get what you chose.",
   'cursorSet.sample': "Raises retries from 3 to 5",
   'cursorSet.drag': "Explain what you select",
   'cursorSet.drag.about': "Drag over code to open an explanation beside it. The comment and ask buttons stay when this is off.",

@@ -311,7 +311,7 @@ export const ko: Catalog = {
   'cursorSet.first': "리뷰하는 동안 먼저",
   'cursorSet.ai': "AI 사용",
   'cursorSet.often': "얼마나 자주 나올지는 보기 설정의 커서 안내에서 정해요.",
-  'cursorSet.guideOff': "보기 설정에서 커서 안내가 꺼져 있어요. 지금은 ‘답변이 오면 보여 주기’만 나오고, 나머지는 커서 안내를 켜면 나와요.",
+  'cursorSet.guideOff': "보기 설정에서 커서 안내가 꺼져 있어, 답변을 보여 주는 것 말고는 나오지 않아요. 커서 안내를 켜면 여기서 고른 대로 나와요.",
   'cursorSet.sample': "재시도를 3번에서 5번으로 늘려요",
   'cursorSet.drag': "드래그하면 설명",
   'cursorSet.drag.about': "코드를 드래그하면 그 옆에 설명을 띄워요. 꺼도 댓글·질문 버튼은 그대로 나와요.",

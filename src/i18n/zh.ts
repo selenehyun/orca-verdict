@@ -311,7 +311,7 @@ export const zh: Catalog = {
   'cursorSet.first': "评审过程中主动提示",
   'cursorSet.ai': "使用 AI",
   'cursorSet.often': "出现的频率由视图设置中的光标引导决定。",
-  'cursorSet.guideOff': "视图设置中的光标引导已关闭。现在只有“收到回答时显示”有效，其余功能在开启光标引导后出现。",
+  'cursorSet.guideOff': "视图设置中的光标引导已关闭，除了显示回答，其他都不会出现。开启后会按这里的选择显示。",
   'cursorSet.sample': "重试次数从 3 次增加到 5 次",
   'cursorSet.drag': "拖选后解释",
   'cursorSet.drag.about': "拖选代码后，在旁边显示解释。关闭后，评论和提问按钮仍会显示。",

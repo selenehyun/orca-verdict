@@ -311,7 +311,7 @@ export const es: Catalog = {
   'cursorSet.first': "Por su cuenta durante la revisión",
   'cursorSet.ai': "Usa IA",
   'cursorSet.often': "La Guía del cursor, en los ajustes de vista, decide con qué frecuencia aparecen.",
-  'cursorSet.guideOff': "La Guía del cursor está apagada en los ajustes de vista. Ahora solo funciona «Mostrar las respuestas al llegar»; lo demás vuelve al encenderla.",
+  'cursorSet.guideOff': "La Guía del cursor está apagada en los ajustes de vista: salvo las respuestas, nada de esto aparece. Enciéndela para ver lo que elegiste.",
   'cursorSet.sample': "Sube los reintentos de 3 a 5",
   'cursorSet.drag': "Explicar lo que seleccionas",
   'cursorSet.drag.about': "Arrastra sobre el código para abrir una explicación al lado. Los botones de comentar y preguntar siguen ahí aunque lo apagues.",

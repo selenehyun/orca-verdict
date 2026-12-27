@@ -311,7 +311,7 @@ export const ja: Catalog = {
   'cursorSet.first': "レビュー中に自動で",
   'cursorSet.ai': "AIを使用",
   'cursorSet.often': "表示する頻度は、表示設定のカーソル案内で決めます。",
-  'cursorSet.guideOff': "表示設定でカーソル案内がオフになっています。今は「回答が届いたら表示」だけが動作し、ほかはカーソル案内をオンにすると表示されます。",
+  'cursorSet.guideOff': "表示設定でカーソル案内がオフのため、回答の表示以外は出ません。オンにすると、ここで選んだとおりに表示されます。",
   'cursorSet.sample': "再試行を3回から5回に増やします",
   'cursorSet.drag': "ドラッグで説明",
   'cursorSet.drag.about': "コードをドラッグすると、横に説明を表示します。オフでもコメントと質問のボタンは表示されます。",

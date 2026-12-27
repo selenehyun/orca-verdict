@@ -311,7 +311,7 @@ export const pt: Catalog = {
   'cursorSet.first': "Por conta própria durante a revisão",
   'cursorSet.ai': "Usa IA",
   'cursorSet.often': "O Guia do cursor, nas configurações de visualização, decide com que frequência aparecem.",
-  'cursorSet.guideOff': "O Guia do cursor está desligado nas configurações de visualização. Agora só “Mostrar respostas ao chegar” funciona; o resto volta quando você o ligar.",
+  'cursorSet.guideOff': "O Guia do cursor está desligado nas configurações de visualização: fora as respostas, nada daqui aparece. Ligue-o para ver o que você escolheu.",
   'cursorSet.sample': "Aumenta as tentativas de 3 para 5",
   'cursorSet.drag': "Explicar o que você seleciona",
   'cursorSet.drag.about': "Arraste sobre o código para abrir uma explicação ao lado. Os botões de comentar e perguntar continuam mesmo com isto desligado.",
