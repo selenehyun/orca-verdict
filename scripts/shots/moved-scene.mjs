@@ -95,8 +95,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   for (let i = 0; i < 4; i++) for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 8 })
   await wait(`document.querySelector('.gh-sel')?.checkVisibility() && !document.querySelector('.gh-sel-why')`)
   await capture('selected')
-  await ev(`addEventListener('copy', (e) => { window.__copied = e.clipboardData.getData('text/plain') }, { once: true }); document.execCommand('copy')`)
-  assert.equal(await ev('__copied'), '\n\n/** What a parcel costs, by its weight and where it goes. */\ne', 'the title is no code')
+  await ev(`addEventListener('copy', (e) => { window.__copied = [e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html')] }, { once: true }); document.execCommand('copy')`)
+  assert.deepEqual(await ev('__copied'), ['\n\n/** What a parcel costs, by its weight and where it goes. */\ne', ''], 'the title is no code, in the copy with colours either')
   const back = () => (process.platform === 'darwin' ? key('-', 'Minus', 2) : key('ArrowLeft', 'ArrowLeft', 1))
   await back()
   await focused('old', total)
@@ -161,6 +161,72 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   if (wide) assert.deepEqual(await line('src/format/money.ts', 'class Money', 'new'), other('green'))
   assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => x.querySelector('.plus').textContent + x.querySelector('.minus').textContent)`),
     ['+3−12', '+13−0', '+9−9', '+0−8', '+12−0'], 'the counts stay')
+
+  // Two blocks between the same two files, one with a long name, at lines of four digits.
+  const blocks = [['formatShippingAddressForLabel', ['const country = parts.country.toUpperCase()', "const street = [parts.street, parts.number].join(' ')", 'return [parts.name, street, country]']],
+    ['splitLabelIntoLines', ['const words = label.trim().split(/ +/)', 'const middle = Math.ceil(words.length / 2)', "return [words.slice(0, middle), words.slice(middle)]"]]]
+  const labels = (path, moved) => {
+    let [oldNo, newNo] = [1008, 1008]
+    const ctx = (text) => ({ type: 'ctx', oldNo: oldNo++, newNo: newNo++, text })
+    const lines = blocks.flatMap(([name, body], i) => [ctx(`export const ${path.includes('old') ? 'WAS' : 'NOW'}_${i} = ${i + 40}`), ctx(''),
+      ...[`export function ${name}(parts, label) {`, ...body.map((x) => `  ${x}`), '}'].map((text) => (moved === 'del' ? { type: 'del', oldNo: oldNo++, text } : { type: 'add', newNo: newNo++, text })), ctx('')])
+    return { path, hunks: [{ header: `@@ -1008,${oldNo - 1008} +1008,${newNo - 1008} @@`, lines }] }
+  }
+  const [was, now] = ['src/old/labels.ts', 'src/new/shippingLabels.ts']
+  await ev(`window.__handlers['history.find'] = async () => ({ rows: [{ sha: 'abcdef1234567890', subject: 'Split long labels', author: 'Ann', at: '2026-12-01T09:00:00Z', path: ${JSON.stringify(now)}, lines: [[1010, 1012]], hunks: [] }] })`)
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...JSON.parse(text), findings: [], files: [labels(was, 'del'), labels(now, 'add')] }))})`)
+  const place = (side, path, line) => `document.querySelector('[data-anchor="moved.${side}.${path}:${line}"]')`
+  await wait(`${place('old', was, 1010)} && ${place('new', now, 1018)}`)
+  await sleep(700)
+  /** The place says its file and its line, and lies under nothing. */
+  const told = (side, path, line) => ev(`(() => {
+    const b = ${place(side, path, line)}, [dir, file, no] = [...b.children].map((x) => x.getBoundingClientRect()), row = b.closest('.moved-title')
+    const next = [...row.querySelectorAll('.moved-count > span')].find((x) => x.checkVisibility()).getBoundingClientRect()
+    return { file: file.width >= 28, no: no.right <= b.getBoundingClientRect().right && b.getBoundingClientRect().right <= next.left, count: next.right <= row.getBoundingClientRect().right }
+  })()`)
+  for (const locale of ['en', 'fr']) {
+    await ev(`orca.locale = '${locale}'; dispatchEvent(new Event('focus'))`)
+    await wait(`${place('new', now, 1010)}?.ariaLabel.startsWith('${locale === 'en' ? 'Moved from' : 'Déplacé'}')`)
+    await sleep(300)
+    await capture(`labels-${locale}`)
+    for (const at of [['old', was, 1010], ['old', was, 1018], ['new', now, 1010], ['new', now, 1018]]) if (await ev(`!!${place(...at)}`)) assert.deepEqual(await told(...at), { file: true, no: true, count: true }, `${locale}: ${at}`)
+  }
+  await ev(`orca.locale = 'en'; dispatchEvent(new Event('focus'))`)
+  await wait(`${place('new', now, 1018)}?.ariaLabel.startsWith('Moved from')`)
+  // A selection that ends on the title of the second block has its buttons on the line before, and the lines' history goes back there.
+  await ev(`document.querySelector('.file[aria-label="${now}"]').scrollIntoView()`)
+  await sleep(500)
+  const from1 = await ev(`(() => { const x = [...document.querySelectorAll('.file[aria-label="${now}"] .editor.modified .view-line')].find((x) => x.checkVisibility() && x.textContent.includes('NOW_1')).getBoundingClientRect(); return { x: x.left + 2, y: x.top + x.height / 2 } })()`)
+  await click(from1.x, from1.y)
+  await key('Home', 'Home')
+  for (let i = 0; i < 3; i++) for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 8 })
+  // Monaco puts them in their place a frame later.
+  await wait(`(() => { const all = [...document.querySelectorAll('.gh-sel button')].filter((x) => x.checkVisibility()); return all.length && all.every((x) => { const b = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)) && ![...document.querySelectorAll('.moved-title')].some((t) => { const r = t.getBoundingClientRect(); return t.checkVisibility({ visibilityProperty: true }) && r.top < b.top + b.height / 2 && r.bottom > b.top + b.height / 2 }) }) })()`)
+  await capture('ends-on-title')
+  const selected = () => ev(`[...document.querySelectorAll('.file[aria-label="${now}"] .editor.modified .selected-text')].map((x) => Math.round(x.getBoundingClientRect().top)).sort((a, b) => a - b)`)
+  const before = await selected()
+  await key('t', 'KeyT')
+  await wait(`document.querySelector('.line-history')`)
+  await sleep(700)
+  await capture('history')
+  await key('Escape', 'Escape')
+  await wait(`!document.querySelector('.line-history')`)
+  await sleep(700)
+  assert.deepEqual(await selected(), before, 'the same lines are selected again')
+  // The menu beside the removed lines of Unified writes to the clipboard by itself.
+  if (!split) {
+    await ev(`document.querySelector('.file[aria-label="${was}"]').scrollIntoView(); window.__wrote = []; navigator.clipboard.writeText = async (text) => void __wrote.push(text)`)
+    await sleep(500)
+    const zone = await ev(`(() => { const x = [...document.querySelectorAll('.file[aria-label="${was}"] .line-delete .view-line')].find((x) => x.textContent.includes('formatShipping')).getBoundingClientRect(); return { x: x.left, y: x.top + x.height / 2 } })()`)
+    for (const x of [zone.x + 40, zone.x - 30]) await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: zone.y })
+    const bulb = await wait(`(() => { const x = [...document.querySelectorAll('.lightbulb-glyph')].find((x) => x.checkVisibility({ visibilityProperty: true })); const b = x?.getBoundingClientRect(); return b && { x: b.left + b.width / 2, y: b.top + b.height / 2 } })()`)
+    await click(bulb.x, bulb.y)
+    const item = await wait(`(() => { const all = (root) => [...root.querySelectorAll('*')].flatMap((x) => [x, ...(x.shadowRoot ? all(x.shadowRoot) : [])]); const x = all(document).find((x) => x.matches('.action-label') && x.textContent === 'Copy deleted lines'); const b = x?.getBoundingClientRect(); return b?.width && { x: b.left + 20, y: b.top + b.height / 2 } })()`)
+    await sleep(300)
+    await click(item.x, item.y)
+    await wait('__wrote.length')
+    assert.deepEqual(await ev('__wrote'), [labels(was, 'del').hunks[0].lines.filter((l) => l.type === 'del').slice(0, 5).map((l) => l.text).join('\n') + '\n'], 'nor in what the menu copies')
+  }
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC')), [])
   console.log(`PASS moved ${name}`)
   process.exit(0)

@@ -15,7 +15,7 @@ import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { fileHead, noLines, underHead } from './file-head'
 import { foldedSpans, openRows, rowsIn, shownFile, showForms } from './forms'
-import { endsIn, findMoved, keepMoves, showMoves } from './moved'
+import { copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan } from '../src/form-spans'
 import { type End, withoutTitles } from '../src/moved'
 import { screensShown } from './screens'
@@ -438,6 +438,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     exposeZones(s.editor.getOriginalEditor())
     exposeZones(s.editor.getModifiedEditor())
     keepMoves(s, file.path)
+    copyCodeOnly(s.editor.getModifiedEditor())
     s.editor.setModel(s.models)
     repaintDeleted(s.editor, s.models.original, () => !!s.split)
     s.host.append(s.layer)
@@ -660,6 +661,13 @@ export const lineHistory = () => {
 export const lineComment = () => (keyed && !walk && keyed.at === currentId && keyed.ed.hasTextFocus() ? keyed.comment : undefined)
 const lastLine = (sel: monaco.editor.ISelection) => (sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber)
 
+/** The last line of a selection that is one of the file: the title of moved code has no number (0). */
+const lastCode = (sel: monaco.editor.ISelection, nos: Nos) => {
+  let end = lastLine(sel)
+  while (end > sel.startLineNumber && nos[end - 1] === 0) end--
+  return end
+}
+
 /** Lucide message-square, circle-question-mark and history (ISC). */
 const SEL_ICONS = {
   comment: '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>',
@@ -687,7 +695,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     tookEd = ed
     if (!sel) return
     const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
-    const end = lastLine(sel)
+    const end = lastCode(sel, nos)
     setCurrentLine({ file: path, line: nos[end - 1] || currentLine?.line || 1 })
     if (!review || walk || sel.isEmpty()) return
     const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
@@ -845,12 +853,13 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
    *  `line`: where the last of them is by then, for a box that moves with its code; nothing once a commit took it away. */
   const wayBack = (line?: () => number | undefined) => {
     const sel = ed.getSelection()!
-    const no = nos()[lastLine(sel) - 1]
+    const end = lastCode(sel, nos())
+    const no = nos()[end - 1]
     return () => {
       if (!ed.getModel()) return
       const last = (line?.() ?? no)!
       const at = nos().indexOf(last) + 1
-      const by = at - lastLine(sel)
+      const by = at - end
       if (at) ed.setSelection({ ...sel, selectionStartLineNumber: sel.selectionStartLineNumber + by, positionLineNumber: sel.positionLineNumber + by })
       else ed.setPosition({ lineNumber: nos().findIndex((n) => n! > last) + 1 || nos().length, column: 1 })
       ed.focus()
@@ -860,7 +869,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   const comment = () => {
     const sel = ed.getSelection()
     if (!sel || !usable()) return
-    const [from, to] = [sel.startLineNumber, lastLine(sel)]
+    const [from, to] = [sel.startLineNumber, lastCode(sel, nos())]
     if (from === to && !nos()[from - 1]) return // a hunk header has no "+" either
     const before = hub.box()
     finish(from, to, from, false)
@@ -870,7 +879,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   historyFrom.set(ed, () => {
     const sel = ed.getSelection()
     if (!sel) return
-    const anchor = rangeAnchor(nos().slice(sel.startLineNumber - 1, lastLine(sel)), side())
+    const anchor = rangeAnchor(nos().slice(sel.startLineNumber - 1, lastCode(sel, nos())), side())
     if (typeof anchor === 'string') return flash(t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'), 3000)
     openHistory(path, anchor, wayBack())
   })

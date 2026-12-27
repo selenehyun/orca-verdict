@@ -9,7 +9,7 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import { h, lineHeight, type Section, sections } from './diff'
 import { diffEl, holdDiff, typography } from './main'
 import { jumpToMoved } from './symbols'
-import { Fragment } from '../vendor/react/react.js'
+import { type CSSProperties, Fragment } from '../vendor/react/react.js'
 import { drawIn } from './ui'
 
 let found: { hunks: (Hunk[] | undefined)[]; ends: Map<string, End[]> } | undefined
@@ -83,8 +83,19 @@ export function keepMoves(s: Section, path: string) {
 // A title in what the person copies is no code.
 addEventListener('copy', (e) => {
   const text = (e.target as Element | null)?.closest?.('.host') && e.clipboardData?.getData('text/plain')
-  if (text && withoutTitles(text) !== text) e.clipboardData!.setData('text/plain', withoutTitles(text))
+  if (!text || withoutTitles(text) === text) return
+  e.clipboardData!.clearData() // Monaco's copy with colours has it too
+  e.clipboardData!.setData('text/plain', withoutTitles(text))
 })
+let codeOnly = false
+/** The menu beside removed lines writes to the clipboard itself. One service for every editor. */
+export function copyCodeOnly(ed: monaco.editor.ICodeEditor) {
+  if (codeOnly) return
+  codeOnly = true
+  const { _clipboardService: service } = ed.getContribution('editor.contrib.copyPasteActionController') as unknown as { _clipboardService: { writeText(text: string, type?: string): Promise<void> } }
+  const write = service.writeText.bind(service)
+  Object.defineProperty(service, 'writeText', { value: async (text: string, type?: string) => { if (!text || withoutTitles(text)) await write(withoutTitles(text), type) } })
+}
 
 const labelId = (side: End['side'], at: MoveEnd) => `moved.${side}.${at.path}:${at.start}`
 /** Lucide's icons (ISC). */
@@ -94,6 +105,7 @@ function Title({ side, at, other, count: [changed, all] }: End) {
   const [old, here] = [side === 'old', other.path === at.path]
   const back = old ? 'new' : 'old'
   const [dir, name] = here ? ['', 'L'] : [other.path.slice(0, other.path.lastIndexOf('/') + 1), other.path.slice(other.path.lastIndexOf('/') + 1)]
+  const line = here ? String(other.start) : `:${other.start}`
   const full = t(old ? 'moved.to' : 'moved.from', { place: `${other.path}:${other.start}` })
   const go = () => jumpToMoved(other.path, back, other.start, labelId(back, other))
   return <>
@@ -103,7 +115,7 @@ function Title({ side, at, other, count: [changed, all] }: End) {
     {/* Where there is no room for the words, it says the way. */}
     <span className="moved-way" aria-hidden="true">{icon(old ? 'M5 12h14M12 5l7 7-7 7' : 'M19 12H5M12 19l-7-7 7-7')}</span>
     {/* Too long, it is cut in its middle: the folder first, then the name, never the line. */}
-    <button type="button" className="moved-place" title={full} aria-label={full} data-anchor={labelId(side, at)} onClick={go}><span>{dir}</span><span>{name}</span><span>{here ? other.start : `:${other.start}`}</span></button>
+    <button type="button" className="moved-place" title={full} aria-label={full} data-anchor={labelId(side, at)} style={{ '--place': (name + line).length } as CSSProperties} onClick={go}><span>{dir}</span><span>{name}</span><span>{line}</span></button>
     <span className="moved-count" aria-hidden="true"><span>{changed ? t('moved.changed', { changed, n: all }) : t('moved.same')}</span><span>{t('moved.short', { changed, n: all })}</span></span>
     <button type="button" className="moved-go" tabIndex={-1} aria-hidden="true" onClick={go}><span>{t(old ? 'moved.seeNew' : 'moved.seeOld')}</span>{icon('M7 7h10v10M7 17 17 7')}</button>
   </>
@@ -171,7 +183,9 @@ function draw(s: Section, ends: End[]) {
       x.title.style.top = x.bar.style.top = x.beside.style.top = `${top}px`
       x.bar.style.height = x.beside.style.height = `${bottom - top}px`
       // One element for a block: its lines changed on the way and the cards in it are the gaps.
-      if (!s.split) x.beside.style.setProperty('--kept', `${x.kept.map(at).map(([a, b]) => `transparent ${a - top}px, var(--moved-tint) ${a - top}px ${b - top}px, transparent ${b - top}px`).join()}`)
+      const spans: number[][] = []
+      if (!s.split) for (const [from, to] of x.kept.map(at)) if (spans.at(-1)?.[1] === from) spans.at(-1)![1] = to; else spans.push([from, to])
+      if (!s.split) x.beside.style.setProperty('--kept', `${spans.map(([a, b]) => `transparent ${a - top}px, var(--moved-tint) ${a - top}px ${b - top}px, transparent ${b - top}px`).join()}`)
     }
     scroll()
   }

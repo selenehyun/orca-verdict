@@ -416,11 +416,13 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-title { container-type: inline-size; display: flex; align-items: center; gap: 8px; right: 0; box-sizing: border-box; height: var(--row); padding: 0 4px 0 12px; color: var(--orca-foreground); background: color-mix(in srgb, var(--moved) var(--moved-title), var(--orca-background)); font: 12px/var(--row) var(--orca-font-sans); white-space: nowrap; outline: 1px solid transparent; outline-offset: -1px; /* shows in high contrast */ }
 .moved-title > * { flex: none; }
 .moved-title svg { display: block; pointer-events: none; }
+/* What gives way, in turn: the folder of the place, the words, the name. The place keeps its line and its file, or the end of the row says nothing. */
 .moved-title > :is(b, .moved-what) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.moved-title > .moved-what { flex-shrink: 1000; }
 .moved-title > b { font-weight: 600; }
 /* 24px to press, over the edges of a lower line. */
 .moved-title > button { position: relative; height: 24px; margin-block: calc((var(--row) - 24px) / 2); color: inherit; pointer-events: auto; }
-.moved-place { display: flex; flex: 0 99999 auto !important; min-width: 24px; padding: 0 2px; font: 12px/24px var(--code-font); color: color-mix(in srgb, var(--moved) 60%, var(--orca-foreground)) !important; }
+.moved-place { display: flex; flex: 0 999999 auto !important; min-width: max(24px, min(var(--place), 20) * 1ch + 8px); padding: 0 2px; overflow: hidden; font: 12px/24px var(--code-font); color: color-mix(in srgb, var(--moved) 60%, var(--orca-foreground)) !important; }
 .moved-place > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .moved-place > span:first-child { flex-shrink: 1000; } .moved-place > span:last-child { flex: none; }
 .moved-place:hover { text-decoration: underline; }
@@ -433,7 +435,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-way, .moved-count > span + span { display: none; }
 .moved-way { margin-right: -6px; }
 @container (max-width: 620px) { .moved-go > span { display: none; } }
-@container (max-width: 440px) { .moved-what { display: none; } .moved-way { display: block; } }
+@container (max-width: 440px) { .moved-what { display: none; } .moved-way { display: block; } .moved-place { min-width: max(24px, min(var(--place), 10) * 1ch + 8px); } }
 /* The place, itself a button, needs the room of the one at the end. */
 @container (max-width: 360px) { .moved-icon, .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
 .moved-layer.split > .moved-title.old { right: auto; width: var(--old-w); }
