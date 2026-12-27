@@ -10,9 +10,10 @@ import { heightScope } from '../src/storage'
 import { dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto } from './sync'
 import { onFrame, ofTab, pendingActions, sent, waits, whole, why, store } from './pending'
 import { announce, answerAgentName, elapsed, LONG } from './github'
-import { accept, act, backToFinding, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusFinding, hub, inBox, keyMode, listTab, mode, openInOrca, openMode, render, review, selected, send, setMode, setReview, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
+import { accept, act, backToFinding, showUnseen, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusFinding, hub, inBox, keyMode, listTab, mode, openInOrca, openMode, render, review, selected, send, setMode, setReview, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
 import { codeSel, fileFolded, filesShown, filesToReadFirst, lineComment, lineHistory, now, selHere } from './diff'
 import { closeHistory } from './line-history'
+import { leaveCard } from './line-note'
 import { inPopup, modKey } from '../src/cursor/geometry'
 import { closeWalk, fixPending, fixVerdict, openWalk, pendingAgentRequests, requestMore, sendMore, stepDelta, walk, walkStep } from './walk'
 
@@ -540,7 +541,7 @@ export function bindKeys() {
     if (walk && kind === 'none' && !typing && !mod && !e.altKey && (walk.answer?.trail ? ['Escape'] : [' ', 'ArrowRight', 'ArrowLeft', 'Escape']).includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
-    } else if (e.key === 'Escape' && kind === 'none' && !typing && closeHistory()) { /* as Esc in it does */
+    } else if (e.key === 'Escape' && kind === 'none' && !typing && (leaveCard() || closeHistory())) { /* as Esc in it does */
     } else if (e.key === 'Escape') {
       if (kind === 'none' && !selected.size) {
         const asking = document.querySelector<HTMLButtonElement>('.changed-behavior-box.asking [aria-expanded]')
@@ -548,7 +549,7 @@ export function bindKeys() {
       } else once(kind === 'none' ? clearSelected : cancel)
     } else if (modKey(e) && e.key === 'Enter') {
       if (kind === 'finish' && !t.closest('.summary')) return
-      once(() => (kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : document.querySelector<HTMLButtonElement>('.summary .primary')?.click()))
+      once(() => ((kind === 'comment' || kind === 'more') && showUnseen() ? undefined : kind === 'comment' ? send(e.shiftKey) : kind === 'more' ? sendMore() : kind !== 'finish' ? openFinish() : document.querySelector<HTMLButtonElement>('.summary .primary')?.click()))
     } else if (typing) {
       if (mode.kind === 'dismiss' && t.closest('.compose') && e.key === 'Enter' && !e.isComposing) once(() => backToFinding(reasonsOpen) ? document.querySelector<HTMLElement>('.bar-wrap .compose input')?.focus({ preventScroll: true }) : mode.kind === 'dismiss' && dismiss(mode.reason, draft))
       else if (mode.kind === 'more' && inBox(t) && e.key === 'Enter' && !e.isComposing && !e.shiftKey && !draft.trim() && !mode.example) once(sendMore)
@@ -556,7 +557,7 @@ export function bindKeys() {
       else return
     } else if (!plain && !action) return
     else if (plain && mode.kind === 'dismiss' && /^[123]$/.test(e.key)) once(() => backToFinding(reasonsOpen) || dismiss(Number(e.key) - 1, draft))
-    else if (plain && kind === 'more' && /^[123]$/.test(e.key)) once(() => sendMore(CHOICES[Number(e.key) - 1].choice))
+    else if (plain && kind === 'more' && /^[123]$/.test(e.key)) once(() => showUnseen() || sendMore(CHOICES[Number(e.key) - 1].choice))
     else if (mode.kind === 'finish') {
       if (e.key !== 'Enter' || !t.matches('.summary .primary')) return
       once(() => t.click())

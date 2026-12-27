@@ -6128,6 +6128,10 @@ if (process.argv[5] === 'menus') {
   assert.equal(await ev(`document.querySelector('.overlay')`), null, 'it closes at once')
   for (const [open, box] of [['btn.ghSubmit', '.gh-submit'], ['btn.ghMerge', '.gh-merge']]) {
     await press(`[data-anchor="${open}"]`)
+    await sleep(200)
+    await ev(`window.__pon['review.finish'].forEach((f) => f({}))`)
+    await sleep(200)
+    assert.deepEqual(await ev(`[document.querySelectorAll('.overlay').length, !!document.activeElement.closest('${box}')]`), [1, true], `Orca's finish command opens nothing behind ${box}, which keeps the focus`)
     assert.deepEqual(await lowWindow(box, redraw), [true, true], `${box} and its last button in a low window, drawn anew too`)
     if (box === '.gh-submit') {
       await ev(`(window.__mutate = window.__handlers['gh.mutate'], window.__handlers['gh.mutate'] = async () => { throw new Error('Not taken. '.repeat(40)) }, document.querySelector('.gh-submit .btn.primary').click())`)
@@ -6576,7 +6580,7 @@ if (process.argv[5] === 'hidden-box') {
   await back(reply, 'helaxc한lohebl', 12, 'redraw')
 
   // 5. A much lower window.
-  const size = (height) => cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height, deviceScaleFactor: 1, mobile: false })
+  const size = (height, width = 1400) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
   await ev(`(() => { const d = document.querySelector('.diff'); d.scrollTop += document.querySelector('${reply}').getBoundingClientRect().bottom - d.getBoundingClientRect().bottom + 20 })()`)
   await sleep(300)
   await size(420)
@@ -6630,7 +6634,7 @@ if (process.argv[5] === 'hidden-box') {
     await until(`document.activeElement.matches('${question}')`)
     await sleep(300)
   }
-  const seen = (sel) => ev(`(() => { const t = document.querySelector('${sel}').getBoundingClientRect(), b = document.querySelector('${sel}').closest('.card-body')?.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return t.height > 0 && t.bottom - 16 > Math.max(d.top, b?.top ?? 0) && t.top + 16 < Math.min(d.bottom, b?.bottom ?? 1e6) })()`)
+  const seen = (sel) => ev(`(() => { const t = document.querySelector('${sel}').getBoundingClientRect(), b = document.querySelector('${sel}').closest('.card-body')?.getBoundingClientRect(), d = document.querySelector('${sel}').closest('.diff, .wide, .list').getBoundingClientRect(); return t.height > 0 && t.bottom - 16 > Math.max(d.top, b?.top ?? 0) && t.top + 16 < Math.min(d.bottom, b?.bottom ?? 1e6) })()`)
   const cover = async () => {
     await ev(`(() => { const b = document.querySelector('.card .card-body'), t = document.querySelector('${question}').getBoundingClientRect(), v = b.getBoundingClientRect(); b.scrollTop = b.scrollTop + t.top - v.top > (b.scrollHeight - v.height) / 2 ? 0 : 1e6 })()`)
     await sleep(300)
@@ -6666,19 +6670,33 @@ if (process.argv[5] === 'hidden-box') {
   })()`)
   await ev(`document.querySelector('[data-anchor="header.agent"]').click()`)
   await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`)
-  const sends = async (sel, press, op, why, hide) => {
+  const sends = async (sel, press, op, why, hide, again = press) => {
     await ev('window.__sends.length = 0')
     await (hide ?? (() => away(sel, why)))()
     const value = await ev(`document.querySelector('${sel}').value`)
     await press()
     await sleep(500)
-    assert.deepEqual([await ev('window.__sends'), await ev(`document.querySelector('${sel}').value`), await seen(sel)], [[], value, true], why + ': the first press shows it')
-    await press()
+    // Its first line too, with nothing over it, and the next letter goes in.
+    const first = await ev(`(() => { const t = document.querySelector('${sel}'), r = t.getBoundingClientRect(); return document.elementFromPoint(r.x + 14, r.y + 14) === t && document.activeElement === t })()`)
+    assert.deepEqual([await ev('window.__sends'), await ev(`document.querySelector('${sel}').value`), await seen(sel), first], [[], value, true, true], why + ': the first press shows it')
+    await again()
     await until('window.__sends.length')
     await sleep(500)
     assert.deepEqual(await ev('window.__sends'), [op], why + ': the second sends it once')
   }
   const modEnter = () => key('Enter', 'Enter', MOD)
+  /** One press in a syllable, as Chromium gives it on macOS: for the input method (229), and once more as the key it is. */
+  const modEnterTwice = async () => {
+    const at = { key: 'Enter', code: 'Enter', modifiers: MOD, timestamp: Date.now() / 1000 }
+    // Together, so that a slow machine does not take them for two presses.
+    await Promise.all([
+      cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...at, windowsVirtualKeyCode: 229 }),
+      cdp('Input.insertText', { text: '한' }),
+      cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...at, windowsVirtualKeyCode: 229 }),
+      cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...at, windowsVirtualKeyCode: 13 }),
+      cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...at, windowsVirtualKeyCode: 13 })
+    ])
+  }
   // Only its border shows at the lower edge: nothing of the text can be read.
   for (let i = 0; i < 20 && !await inView(reply); i++) { await wheel(300); await sleep(150) }
   await press(reply)
@@ -6697,7 +6715,7 @@ if (process.argv[5] === 'hidden-box') {
     for (let i = 0; i < 20 && !await inView(reply); i++) { await wheel(300); await sleep(150) }
     await press(reply)
     await to()
-    await sends(reply, modEnter, 'reply', `reply, syllable ${syllable}`)
+    await sends(reply, syllable ? modEnterTwice : modEnter, 'reply', `reply, syllable ${syllable}`, undefined, modEnter)
     await pressRow()
     await key('c', 'KeyC')
     await until(`document.activeElement.matches('.gh-compose textarea')`)
@@ -6711,6 +6729,24 @@ if (process.argv[5] === 'hidden-box') {
     await type(text)
     await sends(question, () => key(k, code, mods), 'agent.ask', `question, ${mods ? 'Mod+' : ''}${k}`, cover)
   }
+  // Left half written: the focus is in the code.
+  for (const [k, code, mods] of [['Enter', 'Enter', MOD], ['1', 'Digit1', 0]]) {
+    await openQuestion()
+    await ev(`document.querySelector('${question}').select(); document.execCommand('delete')`)
+    await type('why')
+    await sends(question, () => key(k, code, mods), 'agent.ask', `question left, ${mods ? 'Mod+' : ''}${k}`, async () => {
+      for (let i = 0; i < 12 && await inView(question); i++) { await wheel(400); await sleep(120) }
+      await gone(question, 'question left')
+      let at
+      for (let i = 0; i < 12 && !at; i++) {
+        at = await ev(`(() => { for (const x of document.querySelectorAll('.editor.modified .view-line span span')) { const r = x.getBoundingClientRect(), at = [r.x + r.width / 2, r.y + r.height / 2]; if (r.width && document.elementFromPoint(...at) === x) return at } })()`)
+        if (!at) await wheel(200), await sleep(300)
+      }
+      await click(...at)
+      await sleep(300)
+      assert.deepEqual([await ev(`document.activeElement.matches('.inputarea, .native-edit-context')`), await inView(question)], [true, false], 'the focus is in the code, the question out of view')
+    }, modEnter)
+  }
 
   // 11. A thread on the whole file is in no editor, as those in the Conversation tab: the browser does it alone.
   const plain = '#ght-PRRT_kwDOWX9GK87F8EWF .gh-reply textarea'
@@ -6720,6 +6756,35 @@ if (process.argv[5] === 'hidden-box') {
   await away(plain, 'file thread')
   await type('e')
   await back(plain, 'e', 1, 'file thread')
+  // But a key that sends only shows it there too.
+  await sends(plain, modEnter, 'reply', 'file thread')
+  // In a narrow, low window the file's head is 112 px high and sticks over the box.
+  await size(480, 320)
+  await sleep(500)
+  await ev(`(() => { const t = document.querySelector('${plain}'); t.scrollIntoView({ block: 'center' }); t.focus({ preventScroll: true }) })()`)
+  await type('e')
+  await sends(plain, modEnter, 'reply', 'file thread, 320x480', async () => {
+    await ev(`document.querySelector('.diff').scrollTop = 1e6`)
+    await sleep(400)
+    assert.equal(await inView(plain), false, 'scrolled away')
+  })
+  await size(900)
+  await sleep(500)
+  // The full-width view of a thread scrolls by itself, under a head that stays.
+  await conversation()
+  await ev(`document.querySelector('[data-anchor="convwide.${thread.slice(5)}"]').click()`)
+  const wide = '.wide .gh-reply textarea'
+  await until(`!!document.querySelector('${wide}')`)
+  await size(260)
+  await ev(`document.querySelector('${wide}').scrollIntoView({ block: 'center' })`)
+  await sleep(300)
+  await press(wide)
+  await type('e')
+  await sends(wide, modEnter, 'reply', 'full-width view', async () => {
+    await ev(`document.querySelector('.wide').scrollTop = 0`)
+    await sleep(300)
+    assert.equal(await seen(wide), false, 'the view is scrolled away from its box')
+  })
   console.log('PASS hidden-box')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
 }
@@ -6905,7 +6970,7 @@ if (process.argv[5] === 'sent-composing') {
     submit: ['submit', () => press('[data-anchor="btn.ghSubmit"]')]
   }
   const typed = `[...document.querySelectorAll('textarea:not(.inputarea)')].map((x) => x.value).filter((x) => /ok|[가-힣ㄱ-ㅎ]/.test(x))`
-  const enter = (code) => [['rawKeyDown', code], ['keyUp', 13]].map(([type, windowsVirtualKeyCode]) => () => cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', modifiers: MOD, windowsVirtualKeyCode }))
+  const enter = (code, timestamp) => [['rawKeyDown', code], ['keyUp', code]].map(([type, windowsVirtualKeyCode]) => () => cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', modifiers: MOD, windowsVirtualKeyCode, timestamp }))
   const only = process.argv[6]?.split(',')
   const broken = []
   for (const [name, [op, open]] of Object.entries(boxes)) for (const how of ['key', 'late', 'button', ...(op === 'ask' ? [] : ['typed', 'next', 'answered', 'answeredPlain']), ...(['comment', 'reply', 'findingQuestion', 'edit'].includes(name) ? ['waited'] : []), ...(op === 'edit' ? ['waitedKey', 'changed', 'changedKey'] : [])]) {
@@ -6952,9 +7017,10 @@ if (process.argv[5] === 'sent-composing') {
         }
         await pressSend()
       } else {
-        const [down, up] = enter(how === 'late' ? 229 : 13)
-        // Together: the commit is on its way before the page has handled the key.
-        await Promise.all([down(), ...(how === 'late' ? [cdp('Input.insertText', { text: '한' })] : []), up()])
+        const at = Date.now() / 1000
+        const [down, up] = enter(how === 'late' ? 229 : 13, at)
+        // Together: the commit is on its way before the page has handled the key. Then the same press once more, as the key it is.
+        await Promise.all([down(), ...(how === 'late' ? [cdp('Input.insertText', { text: '한' })] : []), up(), ...(how === 'late' ? enter(13, at).map((step) => step()) : [])])
       }
       if (changed) {
         await until(`document.querySelector('[data-anchor="bar.message"]').textContent.includes('다시 눌러')`)
@@ -6988,6 +7054,7 @@ if (process.argv[5] === 'sent-composing') {
       // An edit is the whole comment: its box keeps all of it.
       const rest = !more && !late ? [] : [op === 'edit' ? 'ok한글' : '글']
       assert.deepEqual(await ev('window.__sends'), [[op, 'ok한']], 'sent once, whole')
+      assert.equal(await ev(`!!document.querySelector('.summary')`), false, 'and the finish dialog stays closed')
       const kept = `(window.__view?.drafts ?? []).map((x) => x[1]).filter((x) => x.trim())`
       for (let i = 0; i < 50 && JSON.stringify(await ev(kept)) !== JSON.stringify(rest); i++) await sleep(40)
       assert.deepEqual(await ev(kept), rest, 'only what was not sent is kept')
@@ -6996,7 +7063,8 @@ if (process.argv[5] === 'sent-composing') {
       if (!late || name !== 'comment') assert.deepEqual(await ev(typed), rest, 'and is in the box')
       if (more) {
         assert.equal(await ev('document.activeElement.value'), rest[0], 'and its box has the focus: the next letters go in')
-        await ev(`[...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}').focus()`)
+        // In view: right after an opening the page can go back to its finding, and a box out of view would only be shown.
+        await ev(`(() => { const b = [...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}'); b.scrollIntoView({ block: 'center' }); b.focus() })()`)
         for (const step of enter(13)) await step()
         await until('window.__sends.length === 2')
         assert.deepEqual(await ev('window.__sends[1]'), [op, rest[0]], 'a second press sends only the rest')
@@ -18152,12 +18220,12 @@ if (process.argv[5] === 'view-settings') {
   await type('ArrowRight', 'ArrowRight', 39)
   assert.equal(await chosen('변경 내용'), '분할', 'an arrow moves the choice')
   const stops = []
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 9; i++) {
     stops.push(await ev(`(() => { const e = document.activeElement.closest('[role="radiogroup"]') ?? document.activeElement; return e.getAttribute('aria-keyshortcuts') ?? e.className })()`))
     assert.ok(await ev(`document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle === 'solid'`), `the focus shows on stop ${i}`)
     await type('Tab', 'Tab', 9)
   }
-  assert.deepEqual(stops, ['S', 'F', 'segmented', 'M', 'L', 'ac-levels', 'ac-row', 'ac-swatches'], 'Tab goes through the menu, one stop for each group')
+  assert.deepEqual(stops, ['S', 'F', 'segmented', 'ac-row', 'M', 'L', 'ac-levels', 'ac-row', 'ac-swatches'], 'Tab goes through the menu, one stop for each group')
   assert.equal(await ev(`document.activeElement.getAttribute('aria-keyshortcuts')`), 'H')
   await press('header.top h1')
   assert.ok(!(await isOpen()) && (await onGear()), 'a press outside closes it and the focus goes back to the gear')
@@ -18460,7 +18528,7 @@ if (process.argv[5] === 'popup') {
         const { left, right } = menu.getBoundingClientRect()
         return { labels, edges, swatchRows, inFrame: left >= 0 && right <= innerWidth }
       })()`)
-      check(layout.labels.length === 13 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
+      check(layout.labels.length === 14 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
       check(new Set(layout.edges).size === 1 && layout.inFrame, `cursor descriptions share a left edge inside the frame: ${layout.edges}`)
       check(layout.swatchRows === 1, 'cursor colour swatches stay on one row')
       if (process.argv[6] === 'cursor-menu') {

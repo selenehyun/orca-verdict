@@ -107,7 +107,7 @@ const nameAt = (text: string, offset: number) => [...text.matchAll(WORD)].find((
 
 // ---- the name under the pointer or the keyboard ----
 /** Unified view draws removed lines itself, outside its editor's lines. Their numbers are in the old side's margin, on the same row. */
-function removedLine(row: Element, y: number): { path: string; line: number; text: string } | undefined {
+export function removedLine(row: Element, y: number): { path: string; line: number; text: string } | undefined {
   for (const [path, s] of sections) {
     if (!s.editor || !s.host.contains(row)) continue
     const old = s.editor.getOriginalEditor()

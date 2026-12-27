@@ -11,7 +11,7 @@ import { h } from '../diff'
 import { type CursorHost, FORMS, MARKS } from './index'
 
 type Settings = {
-  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'toggleFocus' | 'setForms' | 'setMarks' | 'openKeys'>
+  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'toggleFocus' | 'setForms' | 'toggleNotes' | 'setMarks' | 'openKeys'>
   level(): Level
   setLevel(next: Level): void
   color(): CursorColor
@@ -59,7 +59,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
   const Row = ({ label, a, help, children }: { label: string; a?: Action; help?: string; children: ReactNode }) => <div className="ac-row"><span>{label}{a && <Kbd a={a} />}{help && <small>{help}</small>}</span>{children}</div>
   function Controls() {
     const why = off()
-    const { focus } = host.view()
+    const { focus, notes } = host.view()
     const levelTitle = t('level.title', { level: levelLabel(level()) })
     return (
       <>
@@ -78,6 +78,9 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
           <Row label={t('forms.label')} help={t('forms.help')}>
             <Radios className="segmented" label={t('forms.label')} title={t('forms.help')} values={FORMS} chosen={() => host.view().forms} choose={host.setForms} item={(m) => ({ className: 'seg', 'data-anchor': `settings.forms.${m}`, children: t(`forms.${m}`) })} />
           </Row>
+          <button type="button" className="ac-row" role="switch" data-anchor="settings.notes" aria-label={t('history.note')} aria-describedby="ac-note-help" aria-checked={notes} onClick={() => host.toggleNotes()}>
+            <span>{t('history.note')}<small id="ac-note-help">{t('history.noteHelp')}</small></span><i />
+          </button>
           <Row label={t('selectionMarks.title')} a="marks">
             <Radios className="segmented" label={t('selectionMarks.title')} title={t('selectionMarks.tooltip')} keys={ariaKey('marks')} values={MARKS} chosen={() => host.view().marks} choose={host.setMarks} item={(m) => ({ className: 'seg', children: t(`selectionMarks.${m}`) })} />
           </Row>
