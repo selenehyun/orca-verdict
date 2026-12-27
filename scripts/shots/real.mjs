@@ -295,7 +295,7 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
 }
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
 // A title is empty while the pointer is there (editor/tip.tsx): its text is the description then, or the name where both are the same.
-const titleOf = (el) => `(${el}.title || ${el}.ariaDescription || ${el}.ariaLabel)`
+const titleOf = (el) => `(${el}.title || (${el}.hasAttribute('title') ? ${el}.ariaDescription || ${el}.ariaLabel : ''))`
 const titled = (text) => `:is([title="${text}"], [title=""]:is([aria-description="${text}"], [aria-label="${text}"]))`
 /** GitHub's machines have no mouse: there what Orca's parts do under a pointer, all in `@media (hover: hover)`, would not show. */
 const withMouse = () => ev(`(() => {
@@ -1517,7 +1517,7 @@ if (process.argv[5] === 'agent-picker-pr') {
     await ev(`window.__attachWas = window.__handlers['agent.attach']
       window.__handlers['agent.attach'] = () => new Promise((_, no) => { window.__unread = () => no(new Error('\u2063i18n:agent.defaultUnknown{"reason":"timeout"}')) })
       document.querySelector('.agent-chip').click()`)
-    await wait("document.querySelector('.agent-chip').getAttribute('aria-busy') === 'true'")
+    await wait("document.querySelector('.agent-chip').getAttribute('aria-busy') === 'true' && !!window.__unread")
     await ev('window.__unread()')
     await wait("document.querySelector('.agent-picker-error')?.innerText.includes('기본 에이전트를 확인하지 못해(timeout)')")
     assert.deepEqual(await ev("[document.querySelector('.agent-chip').innerText.trim(), document.querySelector('.agent-chip').disabled, !!document.querySelector('.agent-picker-toggle')]"), ['에이전트 열기', false, true])
@@ -1538,8 +1538,8 @@ if (process.argv[5] === 'agent-picker-pr') {
     await sleep(300)
     assert.deepEqual(await header(), ['에이전트 열기', ''])
     // A press that failed, then a list that can be read: the reason goes with it.
-    await ev("document.querySelector('.agent-chip').click()")
-    await sleep(100)
+    await ev("window.__unread = null; document.querySelector('.agent-chip').click()")
+    await wait('!!window.__unread') // the press has asked: only then can its answer fail
     await ev('window.__unread()')
     await wait("!!document.querySelector('.agent-picker-error')")
     await ev("window.__handlers['agent.picker'] = window.__pickerWas")
@@ -5674,7 +5674,7 @@ if (process.argv[5] === 'menus') {
   assert.notEqual((await looks(mark, ['backgroundColor'], '::before'))[0], (await looks('.gh-merge-menu', ['backgroundColor']))[0], 'the mark shows in high contrast')
   await cdp('Emulation.setEmulatedMedia', { features: [] })
   await key('Escape', 'Escape')
-  // Many checks: the popover stays in the window, under its button wherever the header wraps, and scrolls.
+  // Many checks: the popover stays in the window, under its button and in line with it wherever the header wraps, and scrolls.
   await checks(45)
   for (const [width, chips] of [[320, 0], [900, 0], [1400, 0], [1201, 3], [1400, 5], [1600, 7]]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false })
@@ -5682,8 +5682,8 @@ if (process.argv[5] === 'menus') {
     await sleep(500)
     await press('.checks')
     await sleep(300)
-    const fit = await ev(`(() => { const p = document.querySelector('.checks-pop'), r = p.getBoundingClientRect(); p.scrollTop = 1e6; const last = [...p.querySelectorAll('.ck')].at(-1).getBoundingClientRect(); return { left: r.left >= 0, right: r.right <= innerWidth, bottom: r.bottom <= innerHeight, wide: p.scrollWidth <= p.clientWidth, last: last.bottom <= innerHeight, gap: Math.round(r.top - document.querySelector('.checks').getBoundingClientRect().bottom) } })()`)
-    assert.deepEqual(fit, { left: true, right: true, bottom: true, wide: true, last: true, gap: 2 }, `45 checks at ${width} px with ${chips} chips`)
+    const fit = await ev(`(() => { const p = document.querySelector('.checks-pop'), r = p.getBoundingClientRect(), b = document.querySelector('.checks').getBoundingClientRect(); p.scrollTop = 1e6; const last = [...p.querySelectorAll('.ck')].at(-1).getBoundingClientRect(); return { left: r.left >= 0, right: r.right <= innerWidth, bottom: r.bottom <= innerHeight, wide: p.scrollWidth <= p.clientWidth, last: last.bottom <= innerHeight, gap: Math.round(r.top - b.bottom), line: Math.abs(r.right - Math.min(b.right, innerWidth - 12)) < 1 || r.left === 12 } })()`)
+    assert.deepEqual(fit, { left: true, right: true, bottom: true, wide: true, last: true, gap: 2, line: true }, `45 checks at ${width} px with ${chips} chips`)
     const place = () => ev(`document.querySelector('.checks-pop').scrollTop`), was = await place()
     await ev(redraw)
     assert.equal(await place(), was, 'a redraw keeps the place in the list')
@@ -6544,6 +6544,7 @@ if (process.argv[5] === 'sent-composing') {
       if (late && !await ev(`!!${typed}.length`) && name !== 'comment') await open(), await sleep(400)
       if (!late || name !== 'comment') assert.deepEqual(await ev(typed), rest, 'and is in the box')
       if (more) {
+        if (how === 'typed') assert.equal(await ev('document.activeElement.value'), rest[0], 'and its box has the focus: the next letters go in')
         await ev(`[...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}').focus()`)
         for (const step of enter(13)) await step()
         await until('window.__sends.length === 2')
@@ -14388,7 +14389,11 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await ev('window.__gh.writes.map(write => write.op)'), ['thread'])
     assert.deepEqual(await ev('window.__asked ?? []'), [])
     await press('[data-anchor="btn.ghSubmit"]')
+    await ev(`(() => { const keep = window.__handlers['gh.view']; window.__handlers['gh.view'] = (x) => (window.__view = x.view, keep(x)) })()`)
     await press('.gh-submit label:has(input[value="REQUEST_CHANGES"])')
+    // With nothing done after it: Orca can end without telling the page.
+    await sleep(400)
+    assert.equal(await ev('window.__view?.submit'), 'REQUEST_CHANGES', 'the verdict is saved as it is chosen')
     await press('.gh-submit textarea')
     await type('Verdict for the first review')
     await ev(`window.__loadPr = window.__handlers['gh.load']; window.__handlers['gh.load'] = async () => { throw new Error('Offline') }`)
