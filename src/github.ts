@@ -7,7 +7,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { coded } from './i18n'
-import { DIFF, execProgram, isSafeRef, lineOf as printed, parseUnifiedDiff, run } from './git'
+import { DIFF, execProgram, gitBytesAt, isSafeRef, lineOf as printed, parseUnifiedDiff, run } from './git'
 import { bothSides, type CitedFile, type Review, type ReviewFile } from './format'
 import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, MERGE_METHODS, type MergeInfo, type MergeMethod, type PostsFailed, type PrChoice, type PrMeta, type Saved, type ViewedState } from './gh-model'
 
@@ -290,10 +290,28 @@ export async function fetchPicture(gh: GitHub, id: string, asset: string, get: (
       if (!src!.includes(asset) || !URL.canParse(src!)) continue
       const u = new URL(src!.replaceAll('&amp;', '&'))
       if (u.origin !== 'https://private-user-images.githubusercontent.com' || u.username || u.password || !u.pathname.includes(asset)) continue
-      return await pictureIn(await get(u.href, { redirect: 'error', signal: AbortSignal.timeout(30_000) }), 5 * 1024 * 1024)
+      return await pictureIn(await get(u.href, { redirect: 'error', signal: AbortSignal.timeout(30_000) }), PICTURE_BYTES)
     }
   } catch {} // the editor keeps the link
   return undefined
+}
+/** What Verdict shows of a picture at most. */
+const PICTURE_BYTES = 5 * 1024 * 1024
+/** A picture file at a commit, or at the merge base for `base...head`: from the checkout `cwd` when it has the commit, else from GitHub.
+ *  null: it can never show, as pictureIn says. */
+export async function pictureFile(from: { cwd?: string; gh?: { gh: GitHub; pr: PrRef } }, path: string, ref: string): Promise<Picture | null> {
+  const { cwd, gh } = from
+  let bytes = cwd ? await gitBytesAt(cwd, ref, path, PICTURE_BYTES).catch((e) => { if (!gh) throw e }) : undefined
+  if (bytes === undefined && gh) {
+    const [base, head] = ref.split('...')
+    const entry = await gh.gh.rest<{ type?: string; encoding?: string; content?: string; size?: number; sha: string }>(contentsAt(gh.pr, path, head ? await mergeBaseOf(gh.gh, gh.pr, base!, head) : ref), { accept: 'application/vnd.github.object+json' })
+    if (entry.type !== 'file' || (entry.size ?? 0) > PICTURE_BYTES) return null
+    // GitHub leaves the content of a file over 1 MiB to its blob.
+    const { content } = entry.encoding === 'base64' && entry.content ? entry : await gh.gh.rest<{ content: string }>(`repos/${gh.pr.owner}/${gh.pr.repo}/git/blobs/${entry.sha}`)
+    bytes = Uint8Array.from(atob(content!), (c) => c.charCodeAt(0))
+  }
+  if (!bytes) return null
+  return await pictureIn(new Response(bytes as Uint8Array<ArrayBuffer>), PICTURE_BYTES) ?? null
 }
 
 export type PrRef = { owner: string; repo: string; number: number }

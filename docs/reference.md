@@ -48,6 +48,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판정 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
 | `src/format.ts` | The header's project checks (validation, gh rows, the one-word summary) |
 | `editor/panel/` | The left panel in React, with its keys (J/K, Enter, Tab), resize handle and CSS |
+| `src/screens.ts`, `editor/screens.tsx` | [Before and after pictures](#before-and-after-pictures): which snapshot belongs to which UI file and where two pictures differ; the box under a file's header, in React |
 | `src/protocol.ts` | The typed editor ↔ worker contract (`PluginRequests`, `PluginPanelEvents`) |
 | `src/worker.ts` | Worker: `review.bind` (binds a tab to the one local file that holds its review; with several, the person picks; every later request is served from that file, never the focus), `review.openFile`, `review.status`, `review.refreshDiff`, palette commands (open latest: the open review, else the focused workspace's newest review, a self-review `10_report.json` imported, or a Markdown-only self-review handed to an agent to `review_create`; every outcome shows on the status item), the director requests |
 | `src/cursor/cue.ts` | The agent cursor's cue language: forms, anchors (`data-anchor` ids, line ranges, viewport edges), validator, the CLI's JSON schema |
@@ -274,6 +275,25 @@ A question box starts with the icon of the agent that gets the question, where a
 
 If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
 Unsent questions, comments and dismiss notes stay on this computer. When you reopen the same agent review file, matching boxes return and other drafts are available to copy or discard. If you leave a tab before a submission finishes saving, Verdict can restore its edits when you reopen the same review file and offers anything it cannot safely restore as text to copy or discard.
+
+### Before and after pictures
+
+A changed PNG, JPEG, GIF or WebP file shows both sides under its header. A new or deleted one has one side and says so. A UI file (`.tsx`, `.jsx`, `.vue`, `.svelte`) whose snapshot pictures changed in the same review has the button **화면 n** (Screens) in its header. It opens the same box above the code, with **‹** and **›** for the next picture. The box stays open, on the same picture and view, when you come back.
+
+- **나란히** (Side by side) shows both at one scale, also when their sizes differ. **밀어 보기** (Swipe) puts one over the other; drag the line, or move it with `←` and `→`. **바뀐 곳** (Changes) outlines the changed areas on the picture after the change. For PNG and GIF every changed pixel counts; for JPEG and WebP small differences are left out, as saving one again changes it everywhere.
+- **넓게 보기** (Open wide) shows the box over the code, up to each picture's own size; `Esc` goes back.
+- A picture is read from the checkout, or through `gh` from GitHub, when its box comes near the screen, and never while the review opens. Files over 5 MiB, SVG files and Git LFS pointers are not shown as pictures. With reduced motion on, an animated picture stands on its first frame.
+
+A picture goes with a UI file only when the folder and the name say so. In every case below, the test is `Button.test`, `.spec`, `.stories` or `.story` for `Button.tsx`, in the same folder or in its `__tests__`:
+
+| Tool | Picture |
+| --- | --- |
+| Playwright | `Button.spec.tsx-snapshots/primary-chromium-linux.png` |
+| Vitest | `__screenshots__/Button.test.tsx/primary-chromium-linux.png` |
+| Jest (`jest-image-snapshot`) | `__image_snapshots__/button-test-tsx-primary-1-snap.png` |
+| Storybook test runner | `__snapshots__/ui-button--primary.png`, where the story's title is the file's path below the folder that holds `__snapshots__` (without `src`, `app` or `lib`) |
+
+A name that fits two UI files, or a snapshot elsewhere (an `e2e` folder), goes with none: that picture shows only under its own header.
 
 ### Definitions and usages
 

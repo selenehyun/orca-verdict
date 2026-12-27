@@ -1,0 +1,126 @@
+// The pictures of screens in a change: which changed files are pictures, which UI file each belongs to, and where two pictures differ.
+import type { ReviewFile } from './format'
+
+/** A picture the frame can show that git or GitHub gave no lines for. (A Git LFS pointer has lines: those are shown.) */
+export const isPicture = (f: ReviewFile) => /\.(?:png|jpe?g|gif|webp)$/i.test(f.path) && !f.hunks?.length && (f.note === 'binary' || f.note === 'missing')
+
+/** One snapshot picture of a UI file: its path in the review, and the name of its test or story. */
+export type Screen = { path: string; name: string }
+
+const TEST = /^(.+)\.(?:test|spec|stories|story)\.(?:[cm]?[jt]sx?|vue|svelte)$/
+const TEST_KINDS = ['test', 'spec', 'stories', 'story'].flatMap((kind) => ['tsx', 'ts', 'jsx', 'js'].map((ext) => `.${kind}.${ext}`))
+/** As lodash's kebabCase, which names the pictures of jest-image-snapshot. */
+const kebab = (s: string) => (s.match(/[A-Z]{2,}(?=[A-Z][a-z]|[^A-Za-z]|$)|[A-Z]?[a-z]+|[A-Z]+|\d+/g) ?? []).join('-').toLowerCase()
+/** As Storybook writes a title in a story's id. */
+const slug = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')
+const folderOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
+/** A test in `__tests__` is about the files of the folder around it. */
+const testedIn = (dir: string) => dir.replace(/(^|\/)__tests__\/$/, '$1')
+
+/** `ends`: a title made of the file's place ends with one of these. */
+type Ui = { path: string; dir: string; base: string; ends: string[] }
+/** Whether a story's title is the file's own place, as Storybook makes it: every folder below `root` (the snapshots' folder is there), with or without a leading `src`. */
+function titled(title: string, { dir, base }: Ui, root: string) {
+  if (!dir.startsWith(root)) return false
+  const parts = [...dir.split('/').filter(Boolean), base]
+  const below = root.split('/').filter(Boolean).length
+  const last = /^(?:src|app|lib)$/.test(parts[below] ?? '') ? below + 1 : below
+  for (let from = 0; from <= last && from < parts.length; from++) {
+    const place = parts.slice(from)
+    if (slug(place.join('/')) === title) return true
+    // Button/Button and Button/index are the title Button.
+    if (place.length > 1 && (base === 'index' || base === place.at(-2)) && slug(place.slice(0, -1).join('/')) === title) return true
+  }
+  return false
+}
+/** The UI files a snapshot can be of, with its name there, by the folder conventions of Playwright, Vitest, jest-image-snapshot and Storybook. */
+function ownersOf(path: string, uis: Ui[], inDir: Map<string, Ui[]>): Screen[][] {
+  const stem = path.slice(path.lastIndexOf('/') + 1).replace(/\.\w+$/, '').replace(/-snap$/, '')
+  const named = (dir: string, base: string, name: string) => (inDir.get(testedIn(dir)) ?? []).filter((u) => u.base === base).map((u) => [{ path: u.path, name }])
+  // Button.spec.tsx-snapshots/primary-chromium-linux.png, __screenshots__/Button.test.tsx/primary-chromium-linux.png
+  const folder = /^((?:.*\/)?)([^/]+)-snapshots\/(?:.*\/)?[^/]+$/.exec(path) ?? /^((?:.*\/)?)__screenshots__\/([^/]+)\/[^/]+$/.exec(path)
+  if (folder) {
+    const test = TEST.exec(folder[2]!)
+    return test ? named(folder[1]!, test[1]!, stem) : []
+  }
+  const kept = /^((?:.*\/)?)__(?:image_)?snapshots__\/[^/]+$/.exec(path)
+  if (!kept) return []
+  const root = kept[1]!
+  // __snapshots__/ui-button--primary.png: a story's id
+  const story = /^(.+?)--(.+)$/.exec(stem)
+  if (story) return uis.filter((u) => u.ends.some((end) => story[1]!.endsWith(end)) && titled(story[1]!, u, root)).map((u) => [{ path: u.path, name: story[2]! }])
+  // __image_snapshots__/button-test-tsx-primary-1-snap.png; the number counts the pictures of one test
+  return (inDir.get(testedIn(root)) ?? []).flatMap((u) => TEST_KINDS.flatMap((kind) => {
+    const start = `${kebab(u.base + kind)}-`
+    return stem.startsWith(start) ? [[{ path: u.path, name: stem.slice(start.length).replace(/-1$/, '') }]] : []
+  }))
+}
+/** The changed snapshot pictures of each UI file of the change. One that could be of two files is of none. */
+export function screensOf(files: ReviewFile[]): Map<string, Screen[]> {
+  const uis = files.flatMap(({ path }): Ui[] => {
+    const base = /([^/]+)\.(?:tsx|jsx|vue|svelte)$/.exec(path)?.[1]
+    const dir = folderOf(path)
+    return base && !TEST.test(path.slice(dir.length)) ? [{ path, dir, base, ends: [slug(base), ...(base === 'index' ? [slug(dir.split('/').at(-2) ?? '')] : [])] }] : []
+  })
+  const inDir = new Map<string, Ui[]>()
+  for (const u of uis) inDir.get(u.dir)?.push(u) ?? inDir.set(u.dir, [u])
+  const out = new Map<string, Screen[]>()
+  if (uis.length) for (const file of files) if (isPicture(file)) {
+    const owners = ownersOf(file.path, uis, inDir)
+    if (owners.length !== 1) continue
+    const [{ path, name }] = owners[0]!
+    out.set(path, [...(out.get(path) ?? []), { path: file.path, name }])
+  }
+  return out
+}
+
+/** A box of changed pixels. */
+export type Area = { x: number; y: number; width: number; height: number }
+/** Where two pictures differ, as few boxes. `read` gives both sides' RGBA of the rows from `y`, `width` pixels wide; a channel may differ
+ *  by `most`. It runs in a worker by its own text (editor/screens.tsx), so it uses nothing from outside itself. */
+export function changedAreas(width: number, height: number, read: (y: number, rows: number) => [Uint8ClampedArray, Uint8ClampedArray], most: number): Area[] {
+  let cell = 8
+  let [cols, rows] = [Math.ceil(width / cell), Math.ceil(height / cell)]
+  let marked = new Uint8Array(cols * rows)
+  for (let top = 0; top < height; top += 256) {
+    const n = Math.min(256, height - top)
+    const [a, b] = read(top, n)
+    for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < width; x++, i += 4) {
+      if (Math.abs(a[i]! - b[i]!) > most || Math.abs(a[i + 1]! - b[i + 1]!) > most || Math.abs(a[i + 2]! - b[i + 2]!) > most || Math.abs(a[i + 3]! - b[i + 3]!) > most) marked[Math.floor((top + y) / cell) * cols + Math.floor(x / cell)] = 1
+    }
+  }
+  for (;;) {
+    // Marked cells with at most one cell between them are one area.
+    const boxes: [number, number, number, number][] = []
+    const left = marked.slice()
+    for (let start = 0; start < left.length && boxes.length <= 50; start++) {
+      if (!left[start]) continue
+      const box: [number, number, number, number] = [cols, rows, 0, 0]
+      const todo = [start]
+      left[start] = 0
+      while (todo.length) {
+        const at = todo.pop()!
+        const [x, y] = [at % cols, Math.floor(at / cols)]
+        box[0] = Math.min(box[0], x), box[1] = Math.min(box[1], y), box[2] = Math.max(box[2], x), box[3] = Math.max(box[3], y)
+        for (let ny = Math.max(0, y - 2); ny <= Math.min(rows - 1, y + 2); ny++) for (let nx = Math.max(0, x - 2); nx <= Math.min(cols - 1, x + 2); nx++) {
+          if (left[ny * cols + nx]) (left[ny * cols + nx] = 0, todo.push(ny * cols + nx))
+        }
+      }
+      // A box inside or over another one says nothing more.
+      for (let i = 0; i < boxes.length; i++) {
+        const other = boxes[i]!
+        if (box[0] > other[2] || other[0] > box[2] || box[1] > other[3] || other[1] > box[3]) continue
+        box[0] = Math.min(box[0], other[0]), box[1] = Math.min(box[1], other[1]), box[2] = Math.max(box[2], other[2]), box[3] = Math.max(box[3], other[3])
+        boxes.splice(i, 1)
+        i = -1
+      }
+      boxes.push(box)
+    }
+    if (boxes.length <= 50) return boxes.map(([x1, y1, x2, y2]) => ({ x: x1 * cell, y: y1 * cell, width: Math.min(width, (x2 + 1) * cell) - x1 * cell, height: Math.min(height, (y2 + 1) * cell) - y1 * cell }))
+    // Too many to read: the same on a grid twice as coarse.
+    const [wide, high] = [Math.ceil(cols / 2), Math.ceil(rows / 2)]
+    const coarse = new Uint8Array(wide * high)
+    marked.forEach((on, i) => { if (on) coarse[Math.floor(i / cols / 2) * wide + Math.floor((i % cols) / 2)] = 1 })
+    ;[marked, cols, rows, cell] = [coarse, wide, high, cell * 2]
+  }
+}

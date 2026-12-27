@@ -305,12 +305,22 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
 export const gitShow = (cwd: string, ref: string, path: string) =>
   gitFileAt(cwd, ref, path).then((file) => file.text)
 
-/** `resolveSuffix`: where nothing has that exact path, the one file whose path ends with it, or all of them as `matches`. */
-export async function gitFileAt(cwd: string, ref: string, path: string, resolveSuffix = false): Promise<CitedFile> {
+/** A file's bytes at a ref, as gitFileAt names it: null when it is larger than `max`. */
+export async function gitBytesAt(cwd: string, ref: string, path: string, max: number): Promise<Uint8Array | null> {
+  const name = `${await commitAt(cwd, ref, path)}:${path}`
+  if (Number(await run(cwd, ['cat-file', '-s', name])) > max) return null
+  return new Promise((resolve, reject) => execProgram('git', ['-C', cwd, 'cat-file', 'blob', name], { maxBuffer: max, encoding: 'buffer' }, (error, out) => error ? reject(error) : resolve(out as unknown as Uint8Array)))
+}
+async function commitAt(cwd: string, ref: string, path: string) {
   const refs = ref.split('...')
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
   if (!isTreePath(path)) throw new Error('path must be inside the repository')
-  const at = refs.length === 2 ? (await run(cwd, ['merge-base', ...refs])).trim() : ref
+  return refs.length === 2 ? (await run(cwd, ['merge-base', ...refs])).trim() : ref
+}
+
+/** `resolveSuffix`: where nothing has that exact path, the one file whose path ends with it, or all of them as `matches`. */
+export async function gitFileAt(cwd: string, ref: string, path: string, resolveSuffix = false): Promise<CitedFile> {
+  const at = await commitAt(cwd, ref, path)
   const { error, text } = await new Promise<{ error: Error | null; text: string }>((resolve) => execProgram('git', ['-C', cwd, 'cat-file', 'blob', `${at}:${path}`], { maxBuffer: 8 * 1024 * 1024 }, (error, text) => resolve({ error, text })))
   if (!error) return { path, text }
   // Not at that commit (an added file's base, a deleted file's head) has its own code; anything else is git failing.

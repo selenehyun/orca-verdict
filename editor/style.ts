@@ -320,6 +320,37 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .file-head .btn, .file-head .gh-viewed, .file-head .gh-badge { font-family: var(--orca-font-sans); }
+/* Before and after pictures. Each picture has a room of one height, whatever its size and before it is there. */
+.screens { --screens-h: 300px; container-type: inline-size; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); }
+.screens-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+/* One line each: what arrives late makes nothing taller. */
+.screens-name { flex: 1 1 200px; min-width: 0; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
+.screens-name > b { overflow: hidden; text-overflow: ellipsis; }
+.screens-name > .gh-hint { flex: none; }
+.screens-step { display: inline-flex; gap: 4px; }
+.screens-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.screens-pair.alone { grid-template-columns: minmax(0, 1fr); }
+.screens-pair.alone > p { margin: 0; padding: 0 12px 12px; }
+.screens figure { min-width: 0; margin: 0; padding: 8px 12px 12px; }
+.screens figcaption { display: flex; justify-content: space-between; gap: 8px; height: 20px; overflow: hidden; white-space: nowrap; margin-bottom: 4px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
+.screens-shot { display: grid; place-items: center; height: var(--screens-h); border-radius: 4px; background: var(--well); overflow: hidden; }
+.screens-shot > p { margin: 0; padding: 12px; text-align: center; }
+.screens-shot .late { animation: screens-late .2s step-end; }
+@keyframes screens-late { from { visibility: hidden; } }
+.screens-frame { position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
+.screens-frame img { position: absolute; top: 0; left: 0; }
+.screens-area { position: absolute; border-radius: 4px; outline: 2px solid var(--tone-caution); box-shadow: 0 0 0 3px var(--orca-background); }
+/* Each side is cut at the line, so that nothing of the other shows through a clear picture. */
+.swipe > div { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+.swipe > div + div { clip-path: inset(0 0 0 var(--split)); }
+.swipe::after { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--split) - 1px); width: 2px; background: var(--focus); box-shadow: 0 0 0 1px var(--orca-background); pointer-events: none; }
+.swipe input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: none; cursor: ew-resize; }
+.swipe input:focus-visible { outline-offset: -2px; }
+.swipe input::-webkit-slider-thumb { appearance: none; width: 1px; height: 100%; }
+.wide .screens { margin: 16px 0 0; }
+.wide .screens-shot { height: auto; min-height: 200px; }
+.wide .screens-frame { width: min(100%, var(--w)); }
+@container (max-width: 560px) { .screens-pair { grid-template-columns: minmax(0, 1fr); } .screens-pair .screens-shot { height: 180px; } .screens-pair .screens-frame { width: min(100%, var(--w), calc(180px * var(--ratio))); } .wide .screens-pair .screens-shot { height: auto; } .wide .screens-pair .screens-frame { width: min(100%, var(--w)); } }
 /* New and deleted files: one full-width editor and a label; a deleted file's lines are its old lines, so
    they read as removed (Monaco draws them as inserted: the colours swap and the + goes). */
 .file-status { border: 1px solid currentColor; }

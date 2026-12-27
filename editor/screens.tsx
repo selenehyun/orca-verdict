@@ -1,0 +1,242 @@
+/** @jsxImportSource ../vendor/react */
+// Before and after pictures: of a changed picture file under its own header, and of a UI file's changed snapshots behind the button in
+// its header (src/screens.ts). Both sides are read when the box comes near the screen; its height is fixed, so what arrives moves nothing.
+import { fileStatus, type Review } from '../src/format'
+import { t } from '../src/i18n'
+import { type Area, changedAreas, isPicture, type Screen, screensOf } from '../src/screens'
+import type { CSSProperties } from '../vendor/react/react.js'
+import { closeWide, wideScreens } from './conversation'
+import { Radios } from './cursor/settings'
+import { h, sections } from './diff'
+import { announce, decoded, lessMotion, LONG } from './github'
+import { diffEl, foldFile, keepScreens, openFileSection, prefs, render, review } from './main'
+import { whole } from './pending'
+import { Btn, drawIn, Own } from './ui'
+import { whereOf } from './walk'
+
+const VIEWS = ['side', 'swipe', 'changes'] as const
+export type ScreensState = { open?: boolean; at?: number; view?: (typeof VIEWS)[number] }
+type Side = 'base' | 'head'
+type Got = { img?: HTMLImageElement; exact?: boolean; state: 'reading' | 'shown' | 'failed' | 'never' }
+
+let known: { files: Review['files']; own: Set<string>; of: Map<string, Screen[]> } | undefined
+const knownOf = (r: Review) => (known?.files === r.files ? known : (known = { files: r.files, own: new Set(r.files.filter(isPicture).map((f) => f.path)), of: screensOf(r.files) }))
+/** The snapshot pictures of each UI file in the review. */
+export const screens = (r: Review) => knownOf(r).of
+const isOwn = (r: Review, path: string) => !!(r.repo || r.github) && knownOf(r).own.has(path)
+/** Whether the file has its box open: a picture always, a UI file by its button. */
+export const screensShown = (r: Review, path: string) => isOwn(r, path) || (!!prefs.screens?.[path]?.open && screens(r).has(path))
+
+/** Both sides by where they are read, the last used 40. */
+const pictures = new Map<string, Got>()
+/** What changed between two of them. */
+const compared = new Map<string, Area[] | 'comparing' | 'failed'>()
+/** Where the line of Swipe is, in per cent, by file. */
+const splits = new Map<string, number>()
+/** The file whose button was pressed last: what arrives for it is said. */
+let pressed = ''
+
+const place = (r: Review, side: Side, path: string) => {
+  const file = r.files.find((f) => f.path === path)
+  const status = file && fileStatus(file)
+  if (status === (side === 'head' ? 'deleted' : 'added') || (side === 'base' && status === 'untracked')) return
+  return whereOf(side, path, r).where
+}
+const keysOf = (r: Review, path: string) => (['base', 'head'] as const).map((side) => {
+  const where = place(r, side, path)
+  return where && JSON.stringify(where)
+})
+let due = 0
+const drawSoon = () => { due ||= requestAnimationFrame(() => ((due = 0), render())) }
+
+function near(path: string) {
+  if (!review) return
+  const keys = keysOf(review, path)
+  for (const key of keys) {
+    const was = key && pictures.get(key)
+    if (was) (pictures.delete(key), pictures.set(key, was))
+    else if (key) void read(key).then(() => compare(keys))
+  }
+  compare(keys)
+}
+async function read(key: string) {
+  const { ref, path, github } = JSON.parse(key) as NonNullable<ReturnType<typeof place>>
+  pictures.set(key, { state: 'reading' })
+  const { data, moves, never } = await whole('file.picture', { ref, path, ...(github ? { github } : {}) }, LONG).catch(() => ({ data: undefined, moves: undefined, never: undefined }))
+  let img = data ? await decoded(data) : null
+  if (img && moves && lessMotion()) { // its first frame
+    const still = h('canvas', { width: String(img.naturalWidth), height: String(img.naturalHeight) })
+    still.getContext('2d')!.drawImage(img, 0, 0)
+    img = await decoded(still.toDataURL())
+  }
+  pictures.set(key, img ? { state: 'shown', img, exact: /^data:image\/(?:png|gif)/.test(data!) } : { state: data || never ? 'never' : 'failed' })
+  for (const [old, { state }] of pictures) {
+    if (pictures.size <= 40) break
+    if (state !== 'reading') pictures.delete(old)
+  }
+  drawSoon()
+}
+
+/** The worker's whole text, with changedAreas put in: it can import nothing. */
+function serve(find: typeof changedAreas) {
+  self.onmessage = ({ data: [a, b, most] }: MessageEvent<[ImageBitmap, ImageBitmap, number]>) => {
+    const width = Math.max(a.width, b.width)
+    const rows = (image: ImageBitmap) => {
+      const pen = new OffscreenCanvas(width, 256).getContext('2d', { willReadFrequently: true })!
+      return (y: number, n: number) => (pen.clearRect(0, 0, width, 256), pen.drawImage(image, 0, -y), pen.getImageData(0, 0, width, n).data)
+    }
+    const [before, after] = [rows(a), rows(b)]
+    ;(self as unknown as Worker).postMessage(find(width, Math.max(a.height, b.height), (y, n) => [before(y, n), after(y, n)], most))
+  }
+}
+async function compare(keys: (string | undefined)[]) {
+  const [a, b] = keys.map((key) => (key ? pictures.get(key) : undefined))
+  const pair = keys.join()
+  if (!a?.img || !b?.img || compared.has(pair)) return
+  compared.set(pair, 'comparing')
+  // `__name`: what a compiler may put around a function in it.
+  const url = URL.createObjectURL(new Blob([`const __name = (f) => f; (${serve})(${changedAreas})`], { type: 'text/javascript' }))
+  let worker: Worker | undefined
+  try {
+    const both = await Promise.all([createImageBitmap(a.img), createImageBitmap(b.img)])
+    compared.set(pair, await new Promise<Area[]>((ok, no) => {
+      worker = new Worker(url)
+      worker.onmessage = (e) => ok(e.data as Area[])
+      worker.onerror = no
+      // A JPEG or WebP differs a little everywhere once it is saved again.
+      worker.postMessage([...both, a.exact && b.exact ? 0 : 24], both)
+    }))
+  } catch (e) {
+    console.warn('pictures not compared', e)
+    compared.set(pair, 'failed')
+  }
+  worker?.terminate()
+  URL.revokeObjectURL(url)
+  if (pressed && review && keysOf(review, now(review, pressed)?.shot.path ?? '').join() === pair) announce(areasText(compared.get(pair))!)
+  drawSoon()
+}
+const areasText = (areas: ReturnType<typeof compared.get>) =>
+  Array.isArray(areas) ? (areas.length ? t('screens.areas', { n: areas.length }) : t('screens.same')) : areas === 'failed' ? t('screens.uncompared') : undefined
+
+/** The picture the box of `path` shows now. */
+function now(r: Review, path: string) {
+  const list = isOwn(r, path) ? [{ path, name: '' }] : screens(r).get(path)
+  if (!list) return
+  const at = Math.min(prefs.screens?.[path]?.at ?? 0, list.length - 1)
+  const file = path.slice(path.lastIndexOf('/') + 1)
+  const { name } = list[at]!
+  return { list, at, shot: list[at]!, title: name ? `${file.replace(/\.\w+$/, '')} / ${name}` : file }
+}
+
+const seen = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) if (isIntersecting) (seen.unobserve(target), near((target as HTMLElement).dataset.shot!))
+}, { rootMargin: '400px', scrollMargin: '400px' })
+const boxes = new Map<string, { el: HTMLElement; sig: string }>()
+/** The box of a file, one element for as long as it shows the same; `wide`: the one at full width. */
+export function screensEl(path: string, wide = false): HTMLElement | undefined {
+  const r = review
+  const shown = r && now(r, path)
+  if (!shown) return
+  const keys = keysOf(r, shown.shot.path)
+  const id = `${wide ? 'wide.' : ''}${path}`
+  const sig = JSON.stringify([keys, keys.map((key) => key && pictures.get(key)?.state), compared.get(keys.join()), shown.list, shown.at, prefs.screens?.[path]?.view, r.github?.baseRef ?? r.repo?.base, t('screens.next')])
+  const old = boxes.get(id)
+  if (old?.sig === sig) return old.el
+  const el = h('div', { class: 'screens', role: 'group', 'aria-label': [shown.title, areasText(compared.get(keys.join()))].filter(Boolean).join(', '), 'data-shot': shown.shot.path })
+  drawIn(el, <Screens r={r} path={path} {...shown} keys={keys} wide={wide} />)
+  boxes.set(id, { el, sig })
+  if (old) seen.unobserve(old.el)
+  seen.observe(el)
+  return el
+}
+
+function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnType<typeof now>> & { r: Review; path: string; keys: (string | undefined)[]; wide: boolean }) {
+  const id = (name: string) => `screens.${wide ? 'full.' : ''}${name}:${path}`
+  const [before, after] = keys.map((key) => (key ? pictures.get(key) ?? { state: 'reading' as const } : undefined))
+  const both = !!before && !!after
+  const view = both ? prefs.screens?.[path]?.view ?? 'side' : 'side'
+  const areas = compared.get(keys.join())
+  const [W, H] = [Math.max(1, before?.img?.naturalWidth ?? 0, after?.img?.naturalWidth ?? 0), Math.max(1, before?.img?.naturalHeight ?? 0, after?.img?.naturalHeight ?? 0)]
+  const put = (next: ScreensState) => {
+    pressed = path
+    keepScreens(path, next)
+    render()
+  }
+  const go = (to: number) => {
+    put({ at: to })
+    announce(`${now(r, path)!.title}, ${to + 1} / ${list.length}`)
+  }
+  const base = r.github?.baseRef ?? r.repo?.base
+  const sideName = (side: Side) => side === 'base' ? t('screens.before') : t('screens.after')
+  const size = (x?: Got) => x?.img && <span className="gh-hint">{`${x.img.naturalWidth} × ${x.img.naturalHeight}`}</span>
+  const image = (x: Got, side: Side) => <Own el={Object.assign(x.img!.cloneNode() as HTMLImageElement, { alt: `${title}, ${sideName(side)}`, style: `width: ${(x.img!.naturalWidth / W) * 100}%; height: ${(x.img!.naturalHeight / H) * 100}%` })} />
+  /** What stands where a picture is not there yet, or never will be. */
+  const without = (all: (Got | undefined)[]) => {
+    const bad = all.find((x) => x && x.state !== 'shown' && x.state !== 'reading')
+    if (bad?.state === 'never') return <p className="gh-hint">{t('screens.never')}</p>
+    if (bad) return <p role="alert">{t('screens.failed')}{' '}<Btn className="btn sm" data-anchor={id('retry')} onClick={() => {
+      for (const key of keys) if (key && pictures.get(key)?.state === 'failed') pictures.delete(key)
+      put({})
+    }}>{t('gh.retry')}</Btn></p>
+    if (all.some((x) => x?.state === 'reading')) return <p className="gh-hint late"><span className="spin" aria-hidden="true" />{' '}{t('screens.reading')}</p>
+  }
+  const frame = { '--w': `${W}px`, '--ratio': W / H } as CSSProperties
+  const one = (x: Got | undefined, side: Side) => x && <figure>
+    <figcaption>{sideName(side)}{side === 'base' && base ? ` · ${base}` : ''}{' '}{size(x)}</figcaption>
+    <div className="screens-shot">{without([x]) ?? <div className="screens-frame" style={frame}>{image(x, side)}</div>}</div>
+  </figure>
+  const split = splits.get(path) ?? 50
+  return <>
+    <div className="screens-head">
+      <span className="screens-name"><b title={title}>{title}</b><span className="gh-hint">{[list.length > 1 && `${at + 1} / ${list.length}`, areasText(areas)].filter(Boolean).join(' · ')}</span></span>
+      {both && <Radios className="segmented" label={t('screens.views')} values={VIEWS} chosen={() => view} choose={(v) => put({ view: v })} item={(v) => ({ className: 'seg', children: t(`screens.view.${v}`), ...{ 'data-anchor': id(v) } })} />}
+      {list.length > 1 && <span className="screens-step">
+        <Btn className="btn" aria-label={t('screens.previous')} title={t('screens.previous')} data-anchor={id('previous')} onClick={() => go((at + list.length - 1) % list.length)}>‹</Btn>
+        <Btn className="btn" aria-label={t('screens.next')} title={t('screens.next')} data-anchor={id('next')} onClick={() => go((at + 1) % list.length)}>›</Btn>
+      </span>}
+      {wide ? <Btn className="btn" aria-keyshortcuts="Escape" data-anchor="wide.close" onClick={() => (closeWide(true), render())}><kbd>Esc</kbd>{` ${t('gh.backToCode')}`}</Btn>
+        : <Btn className="btn" aria-label={`${t('gh.wide')}, ${title}`} data-anchor={`screens.wide:${path}`} onClick={() => (wideScreens(path), render())}>{t('gh.wide')}</Btn>}
+    </div>
+    {view === 'side' ? <div className={`screens-pair${both ? '' : ' alone'}`}>
+      {one(before, 'base')}{one(after, 'head')}
+      {!both && <p className="gh-hint">{t(after ? 'screens.added' : 'screens.deleted')}</p>}
+    </div> : <figure>
+      <figcaption>{view === 'swipe' && <span>{sideName('base')} {size(before)}</span>}<span>{sideName('head')} {size(after)}</span></figcaption>
+      <div className="screens-shot">{without([before, after]) ?? (view === 'swipe'
+        ? <div className="screens-frame swipe" style={{ ...frame, '--split': `${split}%` } as CSSProperties}>
+          <div>{image(before!, 'base')}</div><div>{image(after!, 'head')}</div>
+          <input type="range" aria-label={t('screens.split')} data-anchor={id('split')} defaultValue={split} onInput={(e) => {
+            const to = e.currentTarget.valueAsNumber
+            splits.set(path, to)
+            e.currentTarget.parentElement!.style.setProperty('--split', `${to}%`)
+          }} />
+        </div>
+        : <div className="screens-frame" style={frame}>
+          {image(after!, 'head')}
+          {Array.isArray(areas) && areas.map((a, i) => <i key={i} className="screens-area" style={{ left: `${(a.x / W) * 100}%`, top: `${(a.y / H) * 100}%`, width: `${(a.width / W) * 100}%`, height: `${(a.height / H) * 100}%` }} />)}
+        </div>)}</div>
+    </figure>}
+  </>
+}
+
+/** In the header of a UI file whose snapshots changed. */
+export function ScreensButton({ r, path, collapsed }: { r: Review; path: string; collapsed: boolean }) {
+  const n = screens(r).get(path)?.length
+  const open = !collapsed && screensShown(r, path)
+  return !!n && <button type="button" className="btn" aria-expanded={open} title={t('screens.title')} data-anchor={`screens:${path}`} onClick={() => {
+    const s = sections.get(path)!
+    const edge = () => s.head.getBoundingClientRect().bottom
+    const [code, stuck] = [s.track.getBoundingClientRect().top, s.top.getBoundingClientRect().top < edge() - 1]
+    pressed = open ? '' : path
+    keepScreens(path, { open: !open })
+    if (collapsed) (foldFile(path, false), openFileSection(path))
+    render()
+    // The header sticks while the code under it is read. The box opens above that code: go there. Closed, the code stays.
+    if (open && code < edge()) diffEl.scrollTop += s.track.getBoundingClientRect().top - code
+    else if (!open && stuck) diffEl.scrollTop += s.section.getBoundingClientRect().top - diffEl.getBoundingClientRect().top
+    s.head.querySelector<HTMLElement>('[data-anchor^="screens:"]')?.focus({ preventScroll: true })
+  }}>
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M16 13.25A1.75 1.75 0 0 1 14.25 15H1.75A1.75 1.75 0 0 1 0 13.25V2.75C0 1.784.784 1 1.75 1h12.5c.966 0 1.75.784 1.75 1.75ZM1.75 2.5a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h.94l.03-.03 6.077-6.078a1.75 1.75 0 0 1 2.412-.06L14.5 10.31V2.75a.25.25 0 0 0-.25-.25Zm12.5 11a.25.25 0 0 0 .25-.25v-.917l-4.298-3.889a.25.25 0 0 0-.344.009L4.81 13.5ZM7 6a2 2 0 1 1-3.999.001A2 2 0 0 1 7 6ZM5.5 6a.5.5 0 1 0-1 0 .5.5 0 0 0 1 0Z" /></svg>
+    {t('screens.button', { n })}
+  </button>
+}

@@ -1,0 +1,183 @@
+// Before and after pictures under a file's header, on the real screen: invented pictures, drawn here, answered in place of the worker.
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const BASE = 'b'.repeat(40)
+/** Runs in the page before anything else: answers file.picture. `__asked`: what was read; `__held`: a promise the answers wait for; `__broken`: the paths that fail. */
+function pictures(BASE) {
+  const draw = (w, h, paint) => {
+    const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d')
+    g.fillStyle = '#f6f6f7'
+    g.fillRect(0, 0, w, h)
+    paint(g)
+    return { data: c.toDataURL('image/png') }
+  }
+  const order = (rows, h) => draw(640, h, (g) => {
+    g.fillStyle = '#fff'
+    g.fillRect(120, 30, 400, h - 60)
+    g.font = '600 20px sans-serif'
+    g.fillStyle = '#1c1c1f'
+    g.fillText('Order summary', 144, 70)
+    rows.forEach(([label, value, color], i) => {
+      g.font = `${label === 'Total' ? 600 : 400} 18px sans-serif`
+      g.fillStyle = color ?? '#1c1c1f'
+      g.fillText(label, 144, 110 + i * 34)
+      g.fillText(value, 420, 110 + i * 34)
+    })
+    g.fillStyle = '#1f6feb'
+    g.fillRect(144, h - 84, 352, 36)
+    g.fillStyle = '#fff'
+    g.fillText('Pay now', 286, h - 60)
+  })
+  const icon = (color) => draw(96, 96, (g) => { g.fillStyle = color; g.fillRect(24, 24, 48, 48) })
+  const rows = (vip) => [['2 items', '$48.00'], ...(vip ? [['VIP discount', '-$4.80', '#1a7f37']] : []), ['Shipping', '$4.00'], ['Total', vip ? '$47.20' : '$52.00']]
+  const of = {
+    'vip-1-snap.png': (old) => order(rows(!old), 320), 'default-1-snap.png': (old) => order(rows(false), old ? 320 : 352), 'default-chromium-linux.png': () => order(rows(false), 320),
+    'empty-cart.png': () => icon('#8250df'), 'old-logo.png': () => icon('#bf3989'), 'poster.png': () => ({ never: true })
+  }
+  window.__asked = []
+  window.__broken = JSON.parse(sessionStorage.getItem('broken') ?? '[]')
+  let handlers
+  Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
+    handlers = Object.assign(v, { 'file.picture': async ({ path, ref }) => {
+      window.__asked.push([path.split('/').at(-1), ref.startsWith(BASE) ? 'base' : 'head'].join(' '))
+      await window.__held
+      if (window.__broken.some((end) => path.endsWith(end))) return {}
+      return Object.entries(of).find(([end]) => path.endsWith(end))[1](ref.startsWith(BASE))
+    } })
+  } })
+}
+
+export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
+  const wait = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      if (await ev(expr)) return
+      await sleep(50)
+    }
+    await shot('timeout')
+    throw new Error(`Timed out: ${expr}\n${logs.slice(-5).join('\n')}`)
+  }
+  const shot = async (stage) => writeFileSync(join(OUT, `screens-${name}-${stage}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const file = (path) => `.file[aria-label="${path}"]`
+  const ui = file('src/ui/OrderSummary.tsx')
+  const button = `${ui} [data-anchor^="screens:"]`
+  const box = `${ui} .screens`
+  const press = async (selector) => {
+    const at = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await click(...at)
+    await sleep(200)
+  }
+  const text = (selector) => ev(`document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g, ' ').trim()`)
+  const top = (selector) => ev(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().top`)
+  const focused = () => ev('document.activeElement.dataset.anchor')
+  const asked = () => ev('window.__asked')
+  const tab = async (name) => {
+    for (let i = 0; i < 20; i++) {
+      await key('Tab', 'Tab')
+      if ((await focused())?.startsWith(name)) return
+    }
+    throw new Error(`Tab does not reach ${name}: ${await focused()}`)
+  }
+
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${pictures})(${JSON.stringify(BASE)})` })
+  await cdp('Page.reload')
+  await wait(`!!document.querySelector('${button}') && !!document.querySelector('${ui} .view-line')`)
+  await sleep(500)
+  await shot('closed')
+  assert.equal(await text(button), '화면 2')
+  assert.deepEqual([await ev(`document.querySelectorAll('.screens').length > 0 && !document.querySelector('${box}')`), (await asked()).filter((x) => /snap|chromium/.test(x))], [true, []], 'the pictures of a UI file wait for its button')
+
+  // Its box opens above the code at once, in the room its pictures will take.
+  await ev('window.__held = new Promise((go) => { window.__letGo = go }); true')
+  await press(button)
+  await wait(`!!document.querySelector('${box} .spin')`)
+  const code = await top(`${ui} .track`)
+  assert.deepEqual((await asked()).filter((x) => x.includes('snap')).sort(), ['order-summary-test-tsx-default-1-snap.png base', 'order-summary-test-tsx-default-1-snap.png head'], 'only the picture shown is read')
+  await ev('window.__letGo(); true')
+  await wait(`document.querySelectorAll('${box} img').length === 2 && document.querySelector('${box}').ariaLabel.includes('바뀐 곳')`)
+  assert.equal(await top(`${ui} .track`), code, 'what arrives moves no code')
+  assert.equal(await ev(`document.querySelector('${button}').ariaExpanded`), 'true')
+  // Another size: both at one scale.
+  const widths = await ev(`[...document.querySelectorAll('${box} img')].map((x) => Math.round(x.getBoundingClientRect().width))`)
+  assert.equal(widths[0], widths[1])
+
+  // By keyboard: the next picture, then the views.
+  await tab('screens.next')
+  await key('Enter', 'Enter')
+  await cdp('Input.dispatchKeyEvent', { type: 'char', text: '\r' })
+  await wait(`document.querySelector('${box}').ariaLabel === 'OrderSummary / vip, 바뀐 곳 2'`)
+  assert.equal(await focused(), 'screens.next:src/ui/OrderSummary.tsx', 'the focus stays')
+  assert.equal(await text(`${box} .screens-name`), 'OrderSummary / vip 2 / 2 · 바뀐 곳 2')
+  await shot('side')
+  await ev(`document.querySelector('${button}').focus()`)
+  await tab('screens.side')
+  await key('ArrowRight', 'ArrowRight')
+  await wait(`!!document.querySelector('${box} .swipe')`)
+  assert.equal(await focused(), 'screens.swipe:src/ui/OrderSummary.tsx')
+  if (!process.env.W) assert.equal(await top(`${ui} .track`), code, 'another view moves no code') // narrow, both sides stand one over the other
+  await tab('screens.split')
+  for (let i = 0; i < 10; i++) await key('ArrowLeft', 'ArrowLeft')
+  assert.deepEqual(await ev(`[document.querySelector('${box} input').value, document.querySelector('${box} .swipe').style.getPropertyValue('--split')]`), ['40', '40%'])
+  await shot('swipe')
+  await press(`${box} [data-anchor^="screens.changes"]`)
+  await wait(`document.querySelectorAll('${box} .screens-area').length === 2`)
+  // The discount row and what moved below it, then the total: inside the card, not all of it.
+  assert.ok(await ev(`(() => { const card = document.querySelector('${box} .screens-frame').getBoundingClientRect(); return [...document.querySelectorAll('${box} .screens-area')].every((a) => { const r = a.getBoundingClientRect(); return r.height < card.height * .6 && r.left > card.left && r.right < card.right }) })()`))
+  await shot('changes')
+
+  // At full width, and back to the button that opened it.
+  await press(`${box} [data-anchor^="screens.wide"]`)
+  await wait(`!document.querySelector('.wide').hidden && document.querySelectorAll('.wide .screens-area').length === 2`)
+  await shot('wide')
+  await key('Escape', 'Escape')
+  await wait(`document.querySelector('.wide').hidden && document.activeElement.dataset.anchor === 'screens.wide:src/ui/OrderSummary.tsx'`)
+
+  // Read on, then close it from the header that sticks: the code stays. Opened from there, the box is what shows.
+  await ev(`document.querySelector('.diff').scrollTop += document.querySelector('${ui} .track').getBoundingClientRect().top + 200`)
+  await sleep(300)
+  const line = `[...document.querySelectorAll('${ui} .view-line')].map((x) => [x.textContent, Math.round(x.getBoundingClientRect().top)]).find(([, y]) => y > 200)`
+  const [words] = await ev(line)
+  const at = (words) => ev(`Math.round([...document.querySelectorAll('${ui} .view-line')].find((x) => x.textContent === ${JSON.stringify(words)})?.getBoundingClientRect().top)`)
+  const was = await at(words)
+  await press(button)
+  await sleep(300)
+  assert.equal(await ev(`!!document.querySelector('${box}')`), false)
+  assert.ok(Math.abs(await at(words) - was) <= 1, `closed, the code stays: ${was} ${await at(words)}`)
+  await press(button)
+  await sleep(300)
+  assert.ok(await ev(`(() => { const r = document.querySelector('${box}').getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return r.top >= d.top && r.bottom <= d.bottom })()`), 'opened, the box shows')
+
+  // Pictures under their own headers: a pair, a new one, a deleted one, one that cannot show, one that could not be read.
+  const go = async (path) => { await ev(`document.querySelector('${file(path)}').scrollIntoView({ block: 'center' })`); await sleep(400) }
+  const added = 'src/ui/Receipt.spec.tsx-snapshots/default-chromium-linux.png'
+  await go(added)
+  await wait(`document.querySelectorAll('${file(added)} img').length === 1`)
+  assert.match(await text(`${file(added)} .screens`), /새 그림이라 이전 그림이 없어요/)
+  assert.equal(await ev(`document.querySelector('${file(added)} [role="radio"]')`), null)
+  await go('assets/old-logo.png')
+  assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 그림이라 이후 그림이 없어요/)
+  await go('assets/poster.png')
+  await wait(`document.querySelector('${file('assets/poster.png')} .screens').innerText.includes('여기에 표시할 수 없는 그림')`)
+  assert.equal(await ev(`[...document.querySelectorAll('.file .loose')].some((x) => x.innerText.includes('바이너리'))`), false, 'a picture is not only a binary file')
+  await shot('own')
+
+  // Back after a reload: the same place, and the box is open as it was left.
+  const poster = await top(file('assets/poster.png'))
+  await sleep(500) // the place is saved 300 ms after a change
+  await ev(`sessionStorage.setItem('broken', '["empty-cart.png"]')`)
+  await cdp('Page.reload')
+  await wait(`Math.abs((document.querySelector('${file('assets/poster.png')}')?.getBoundingClientRect().top ?? 9999) - ${poster}) <= 1`)
+  await sleep(1600) // an opening holds its place for 1.5 s
+  await ev(`document.querySelector('.diff').scrollTop = 0; true`)
+  await wait(`document.querySelectorAll('${box} img').length === 1`)
+  assert.equal(await ev(`document.querySelector('${box} [aria-checked="true"]').innerText`), '바뀐 곳', 'as it was left')
+  await go('assets/empty-cart.png')
+  const own = `${file('assets/empty-cart.png')} .screens`
+  await wait(`!!document.querySelector('${own} [role="alert"] button')`)
+  await ev('window.__broken = []; true')
+  await press(`${own} [role="alert"] button`)
+  await wait(`document.querySelectorAll('${own} img').length === 2 && document.querySelector('${own}').ariaLabel.includes('눈에 보이는 차이가 없어요')`)
+  assert.deepEqual(await ev(`[...document.querySelectorAll('.screens')].filter((x) => x.scrollWidth > x.clientWidth).length`), 0, 'nothing runs out sideways')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC') || l.includes('not compared')), [])
+}

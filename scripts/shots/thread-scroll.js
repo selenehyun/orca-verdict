@@ -27,6 +27,18 @@ if (mode === 'title-line') files[25].hunks[0] = { header: '@@ -1,1 +1,8 @@', lin
 const seed = JSON.parse(sessionStorage.getItem('seed') ?? '{}')
 if (seed.short) files.splice(3)
 for (const file of files) if (seed.pushed?.includes(file.path)) file.hunks[0].lines[0].text = '// Pushed since'
+// LOCAL=screens (screens-scene.mjs): UI files with changed snapshots, and pictures of their own.
+if (mode === 'screens') {
+  const code = (n) => [...Array.from({ length: n }, (_, i) => added(i + 1)), { type: 'add', newNo: n + 1, text: '<Row label="VIP discount" value={-discount} />' }]
+  const picture = (path, status) => ({ path, hunks: [], note: 'binary', ...(status ? { status } : {}) })
+  files.splice(0, 28,
+    { path: 'src/ui/OrderSummary.tsx', hunks: [{ header: '@@ -1,0 +1,61 @@', lines: code(60) }] },
+    { path: 'src/ui/Receipt.tsx', hunks: [{ header: '@@ -1,0 +1,41 @@', lines: code(40) }] },
+    picture('assets/empty-cart.png'), picture('assets/old-logo.png', 'deleted'), picture('assets/poster.png'),
+    picture('src/ui/Receipt.spec.tsx-snapshots/default-chromium-linux.png', 'added'),
+    picture('src/ui/__image_snapshots__/order-summary-test-tsx-default-1-snap.png'),
+    picture('src/ui/__image_snapshots__/order-summary-test-tsx-vip-1-snap.png'))
+}
 const github = { owner: 'fixture', repo: 'widgets', number: 42, url: 'https://github.com/fixture/widgets/pull/42', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
 const findings = seed.finding || ['undrawn', 'slow-diff', 'walk'].includes(mode) ? [{
   id: 'seed', file: path(0), line: 2, severity: 'blocking', title: 'Check the seeded widget', message: 'Review the first file.', thread: [],
@@ -46,7 +58,7 @@ export const review = { version: 4, title: 'Widget cleanup', status: 'open', ...
 export const recording = {
   pr: { ...github, mergeBase: github.baseSha, id: 'seed-pr', title: review.title, state: 'OPEN', isDraft: false, viewer: 'reviewer', author: 'contributor' },
   viewed: { ...Object.fromEntries(files.map(f => [f.path, 'UNVIEWED'])), ...seed.viewed },
-  threads: [{
+  threads: mode === 'screens' ? [] : [{
     id: 'seed-thread', path: path(24), subjectType: 'LINE', diffSide: 'RIGHT', startDiffSide: 'RIGHT',
     startLine: 169, line: 175, originalStartLine: 169, originalLine: 175, isResolved: !['unresolved', 'outdated', 'markdown', 'viewed'].includes(mode), isOutdated: mode === 'outdated',
     viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true,
