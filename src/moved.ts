@@ -28,8 +28,8 @@ const COMMENT = /^(?:\/\/|\/\*|\*(?:\s|\/|$)|#\s|<!--|--\s|"""|''')/
 const DECLARES = /^(?:(?:export|default|declare|async|public|private|protected|internal|static|abstract|final|override|pub)\s+)*(?:function|class|interface|type|enum|struct|trait|impl|def|fn|func|fun|protocol)\*?\s+[\w$(]/
 /** A constant that runs nothing: a function, a table or a plain value. */
 const TOP = /^(?:export\s+)?(?:const|let|var)\s[^=]*=\s*(?:async\b\s*)?(?:[({['"`\d]|function\b|[\w$]+\s*=>)/
-/** `name(…) {`: a method, where a statement cannot look like that. */
-const METHOD = /^(?!(?:if|else|for|foreach|while|switch|catch|try|with|using|lock|fixed|synchronized|return|throw|await|yield|new|case|do)\b)[\w$#<[][^=;]*\([^=;]*\)[^=;()]*\{$/
+/** `name(…) {`: a method, when all its brackets are closed. A call with a callback leaves one open, unless a text in it has another. */
+const METHOD = /^(?!(?:if|else|for|foreach|while|switch|catch|try|with|using|lock|fixed|synchronized|return|throw|await|yield|new|case|do)\b)(?!.*(?:->|\b(?:function|new|delegate)\b))[\w$#<[][^=;:.(]*\([^=;]*\)[^=;()]*\{$/
 const words = (text: string) => text.match(/[\p{L}\p{N}_$]+/gu) ?? []
 /** Enough of a statement to tell a place by. */
 const isCode = (text: string) => !IMPORT.test(text) && !COMMENT.test(text) && words(text).length > 1
@@ -118,7 +118,7 @@ export function findMoves(files: ReviewFile[]): Move[] {
     const lines = block.flatMap(({ old, now, size }) => Array.from({ length: size }, (_, i) => ({ ...del[old + i], top: !del[old + i].indent && !add[now + i].indent })))
       .filter(({ text }) => text && !/^@/.test(text) && !COMMENT.test(text))
     const declares = ({ path, text, top }: (typeof lines)[number]) => DECLARES.test(text) || (top && TOP.test(text)) ||
-      (/\.(?:[cm]?[jt]sx?|java|cs)$/i.test(path) || (top && /\.(?:c|cc|cpp|cxx|h|hh|hpp)$/i.test(path))) && text.length < 300 && METHOD.test(text)
+      (/\.(?:[cm]?[jt]sx?|java|cs)$/i.test(path) || (top && /\.(?:c|cc|cpp|cxx|h|hh|hpp)$/i.test(path))) && text.length < 300 && METHOD.test(text) && text.split('(').length === text.split(')').length
     return lines.length > 0 && declares(lines[0]) && lines.every((line) => line.indent.length > lines[0].indent.length || /^[)\]}{]/.test(line.text) || declares(line))
   }
   // Other lines are steps of something: out of a condition, into a loop or before a check they do something else. So they are no move within

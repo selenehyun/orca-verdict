@@ -59,6 +59,17 @@ test('not moved: lines that leave a guard or change their turn inside their file
     assert.deepEqual(moved([file(path, hunk(40, 40, all('-', steps)), hunk(90, 87, all('+', steps)))]), [], path)
     assert.deepEqual(moved([file(path, hunk(40, 40, all('-', `  if (user.isNew) {\n${steps}\n  }`)), hunk(90, 85, all('+', `  if (user.isNew) {\n${steps}\n  }`)))]), [], path)
   }
+  // A callback or a loop with a label is a step too, though its first line looks like a method's.
+  const starts = [
+    ['a.java', 'executor.submit(() -> {', '});'], ['a.java', 'transaction.execute((status) -> {', '});'], ['a.java', 'executor.submit(new Runnable() {', '});'],
+    ['a.ts', "button.on('click', function () {", '})'], ['a.ts', 'setTimeout(function () {', '}, 10)'], ['a.js', 'app.use(function requireLogin(req, res, next) {', '})'],
+    ['a.ts', 'install(app, { setup(user) {', '} })'], ['a.ts', 'register(class extends mixin(Base) {', '})'], ['a.ts', "test('1) refunds', function () {", '})'],
+    ['a.cs', 'Task.Run(delegate () {', '});'], ['a.cs', 'Run(delegate () {', '});'], ['a.ts', 'outer: for (const order of orders) {', '}']
+  ]
+  for (const [path, open, close] of starts) {
+    const call = `  ${open}\n${steps.replace(/^/gm, '  ')}\n  ${close}`
+    assert.deepEqual(moved([file(path, hunk(40, 40, ` if (user.isAdmin) {\n   log(user)\n${all('-', call)}\n }\n${all('+', call.replace(/^ {2}/gm, ''))}\n done()`))]), [], open)
+  }
   // Behind a function that moved, and at the top of a script.
   const helper = '  function rate(order) {\n    return order.total * RATE\n  }'
   assert.deepEqual(moved([file('a.ts', hunk(40, 40, `${all('-', `${helper}\n${steps}`)}\n   }\n${all('+', `${helper}\n${steps}`)}`))]), [])
