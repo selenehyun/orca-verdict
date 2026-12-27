@@ -682,7 +682,7 @@ The page asks for the settings, the document, the typography and the diff worker
 
 ### React in the review frame
 
-The review screen moves from `h()` to React one [zone](zones.md) at a time. The bottom bar (`editor/bar.tsx`) has moved: `render()` and `drawBar()` draw it with the rest, at once (`flushSync`), from the state in `main.ts`, `cards.ts` and `walk.ts`. A React file in `editor/` starts like this:
+The review screen moves from `h()` to React [zone by zone](zones.md). The bottom bar (`editor/bar.tsx`) has moved: `render()` and `drawBar()` draw it with the rest, at once (`flushSync`), from the state in `main.ts`, `cards.ts` and `walk.ts`. A React file in `editor/` starts like this:
 
 ```tsx
 /** @jsxImportSource ../vendor/react */
