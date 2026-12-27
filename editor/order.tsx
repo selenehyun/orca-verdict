@@ -362,7 +362,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   let steps: ReactNode
   let columns: ReactNode
   let tip: ReactNode
-  /** The bar, the toggle and the map with its scroll stay; the steps, the boxes and the guide's text are new at each draw (the key), as in bar.tsx. */
+  /** The bar, the toggle and the map with its scroll stay; the steps, the boxes and the guide's text are new at each draw (the key). */
   function show(hidden: boolean) {
     const first = !root
     root ??= createRoot(slot)
