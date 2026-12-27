@@ -55,7 +55,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   }
   const box = '.line-history'
   const closed = () => wait(`!document.querySelector('${box}')`)
-  const chosen = `document.querySelector('${box} [aria-selected="true"] .lh-subject')?.textContent`
+  /** The commit the keyboard is on. Its PR's number is on the chip, not in the subject. */
+  const chosen = `document.activeElement?.closest('${box} .lh-commit')?.querySelector('b').textContent`
+  const subjects = rows.map((r) => r.subject.replace(' (#214)', ''))
+  /** Scrolls the timeline alone: scrollIntoView moves the editor around it too. */
+  const into = (el) => ev(`(() => { const b = document.querySelector('${box} .lh-body'); b.scrollTop += ${el}.getBoundingClientRect().top - b.getBoundingClientRect().top - 40 })()`)
+  const count = (n) => wait(`document.querySelectorAll('${box} .lh-commit').length === ${n}`)
   const height = () => ev(`document.querySelector('${box}').offsetHeight`)
   const button = `document.querySelector('.gh-sel button:last-child')`
 
@@ -98,11 +103,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   // The end of a long line, and its buttons, can be past the edge of a narrow window.
   if (narrow) await key('t', 'KeyT')
   else await click(x, y)
-  await wait(`${chosen} === ${JSON.stringify(rows[0].subject)}`)
+  await wait(`${chosen} === ${JSON.stringify(rows[0].subject)}`) // its PR is not known yet
   const asked = await ev('__asked[0]')
   // The three lines the new ones took the place of, on the old side.
   assert.deepEqual([asked.path, asked.line, asked.endLine, asked.ref.slice(0, 40), asked.since], [path, 4, 6, 'b'.repeat(40), undefined])
-  await wait(`document.activeElement?.getAttribute('role') === 'listbox'`)
   // Opening scrolls it into view; from then on the code stands still.
   const tall = await height()
   let top
@@ -112,33 +116,52 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     top = now
   }
   await ev('__go()')
-  await wait(`document.querySelectorAll('${box} [role=option]').length === 2`)
+  await count(2)
   assert.deepEqual([await height(), (await line('taxFor(cart.region)'))[1]], [tall, top], 'the code stays where it is')
-  assert.match(await ev(`document.querySelector('${box} [role=option] .lh-meta').textContent`), /Mina Park · .+ · #214/)
+  assert.match(await ev(`document.querySelector('${box} .lh-commit .lh-what').textContent`), /Mina Park · .+(ago|전) · 1f1f1f1#214/)
+  // Each has its diff open: numbers, colours, and only the changed words marked.
+  await wait(`document.querySelectorAll('${box} .lh-diff').length === 2 && !!document.querySelector('${box} .lh-diff [class^=mtk]')`)
+  assert.deepEqual(await ev(`[...document.querySelectorAll('${box} .lh-commit:first-of-type .row')].map((x) => [x.querySelector('.no').textContent, x.querySelector('.code').textContent.trim(), [...x.querySelectorAll('mark')].map((m) => m.textContent)])`), [
+    ['4', 'export function checkout(cart: Cart) {', []],
+    ['5', 'const tax = cart.total * 0.1', ['  ', ' * 0.1']],
+    ['5', 'const tax = flatTax(cart.total)', ['\t', 'flatTax(', ')']],
+    ['6', 'return cart.total + tax', []]
+  ])
 
-  // ↓ shows the next one's diff and what was said of these lines, not the PR's other threads.
+  // ↓ goes to the next one. What was said of these lines waits behind its number, without the PR's other threads.
   await real('ArrowDown', 40)
-  await wait(`${chosen} === ${JSON.stringify(rows[1].subject)}`)
-  await wait(`document.querySelectorAll('${box} .gh-c').length === 2`)
-  assert.deepEqual(await ev(`[...document.querySelectorAll('${box} .row:is(.add, .del) .code')].map((x) => x.textContent.trim())`), ['const tax = Math.round(cart.total * 0.1)', 'const tax = cart.total * 0.1'])
-  assert.match(await ev(`document.querySelector('${box} .lh-said').innerText`), /1 review comment|댓글 1개/, 'one that may be about other lines is told, not shown')
+  await wait(`${chosen} === ${JSON.stringify(subjects[1])}`)
+  const said = `document.querySelector('${box} .lh-of [aria-expanded]')`
+  await wait(`!!${said}`)
+  assert.match(await ev(`${said}.textContent`), /2/)
+  assert.equal(await ev(`document.querySelectorAll('${box} .gh-c').length`), 0)
+  assert.match(await ev(`${said}.parentElement.innerText`), /1 review comment|댓글 1개/, 'one that may be about other lines is told, not shown')
   await capture('open')
+  await ev(`${said}.click()`)
+  await wait(`document.querySelectorAll('${box} .gh-c').length === 2 && ${said}.ariaExpanded === 'true'`)
+  await into(said)
+  await capture('comments')
   assert.deepEqual(await ev(`(() => { const b = document.querySelector('${box}'), { right } = b.getBoundingClientRect(); return [...b.querySelectorAll('button')].filter((x) => x.getBoundingClientRect().right > Math.min(right, innerWidth)).map((x) => x.ariaLabel ?? x.textContent) })()`), [], 'no button is cut at the side')
 
-  await ev(`document.querySelector('${box} .lh-what .link').click()`)
+  await ev(`document.querySelectorAll('${box} .lh-what .gh-badge')[1].click()`)
   assert.deepEqual(await ev('__opened'), [rows[1].pull.url])
 
-  // The next ones on demand. Enter goes to the diff, Esc back to the code.
-  await ev(`document.querySelector('${box} .peek-note button').click()`)
-  await wait(`document.querySelectorAll('${box} [role=option]').length === 3`)
-  assert.equal(await ev(chosen), rows[1].subject)
-  await ev(`document.querySelector('${box} [role=listbox]').focus()`)
+  // A press on the hash copies all of it.
+  await into(`document.querySelectorAll('${box} .lh-hash')[1]`)
+  await click(...await ev(`(() => { const b = document.querySelectorAll('${box} .lh-hash')[1].getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`))
+  await wait(`/Copied|복사했어요/.test(document.body.innerText)`)
+
+  // The next ones on demand, at the end of the timeline. Esc goes back to the code.
+  await ev(`document.querySelector('${box} .lh-more').click()`)
+  await count(3)
+  assert.equal(await ev(chosen), subjects[1])
   // Its PR's comments are on the name the file had then.
   await real('End', 35)
   await wait(`__asked.at(-1).number === 12`)
   assert.equal(await ev('__asked.at(-1).path'), patch.path)
-  await real('Enter', 13, '\r')
-  await wait(`document.activeElement?.matches('.lh-code')`)
+  assert.equal(await ev(chosen), subjects[2])
+  await wait(`(() => { const a = document.activeElement.getBoundingClientRect(), b = document.querySelector('${box} .lh-body').getBoundingClientRect(); return a.top >= b.top - 1 && a.top < b.bottom - 40 })()`)
+  await capture('oldest')
   await real('Escape', 27)
   await closed()
   assert.equal(await ev('window.__closed'), true, 'closing ends the search')
@@ -158,7 +181,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await wait(`!!${button}`)
   await key('t', 'KeyT')
   await wait(`document.querySelector('${box}.lh-only-note [role=status]')?.textContent.length > 20`)
-  assert.equal(await ev(`document.querySelectorAll('${box} [role=listbox]').length`), 0)
+  assert.equal(await ev(`document.querySelectorAll('${box} [role=feed]').length`), 0)
   assert.equal(await ev('__asked.at(-1).since.slice(0, 40)'), 'b'.repeat(40))
   await capture('new')
   await real('Escape', 27)
@@ -189,22 +212,23 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await select('taxFor(cart.region)')
   await wait(`!!${button}`)
   await key('t', 'KeyT')
-  await wait(`document.querySelector('${box} [role=listbox]')?.ariaBusy === 'false'`)
+  await wait(`document.querySelector('${box} [role=feed]')?.ariaBusy === 'false'`)
   assert.match(await ev(`document.querySelector('${box} [role=status]').textContent`), /^(Stopped at the limit|한도에 도달해)/)
-  assert.equal(await ev(`document.querySelector('${box} .peek-note button')`), null)
+  assert.equal(await ev(`document.querySelector('${box} .peek-note button, ${box} .lh-more')`), null)
   await real('Escape', 27)
   await closed()
 
-  // What came before the limit stays, and the next ones go in between, the chosen one as it was.
+  // What came before the limit stays, and the next ones go in between, the keyboard where it was.
   await ev(`window.__cut = 'rows'`)
   await key('t', 'KeyT')
-  await wait(`document.querySelectorAll('${box} [role=option]').length === 2 && document.activeElement?.getAttribute('role') === 'listbox'`)
+  await count(2)
+  await wait(`${chosen} === ${JSON.stringify(subjects[0])}`)
   await real('End', 35)
-  await wait(`${chosen} === ${JSON.stringify(rows[2].subject)}`)
-  await ev(`document.querySelector('${box} .peek-note button').click()`)
-  await wait(`document.querySelectorAll('${box} [role=option]').length === 3`)
-  assert.deepEqual(await ev(`[...document.querySelectorAll('${box} .lh-subject')].map((x) => x.textContent)`), rows.map((r) => r.subject))
-  assert.equal(await ev(chosen), rows[2].subject)
+  await wait(`${chosen} === ${JSON.stringify(subjects[2])}`)
+  await ev(`document.querySelector('${box} .lh-more').click()`)
+  await count(3)
+  assert.deepEqual(await ev(`[...document.querySelectorAll('${box} .lh-commit b')].map((x) => x.textContent)`), subjects)
+  assert.equal(await ev(chosen), subjects[2])
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log(`PASS line-history ${name}`)
 }

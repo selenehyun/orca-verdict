@@ -1618,7 +1618,7 @@ export function paint(code: HTMLElement, tag: string): string {
 /** Of Monaco's HTML only each stretch's length and class are read: the text on screen stays the very same, with its links. */
 export async function colour(code: HTMLElement) {
   await null
-  if (!code.closest('.md, .form-row')) return // the list put a row in its place (conversation.tsx foldCode)
+  if (!code.closest('.md, .form-row, .lh-diff')) return // the list put a row in its place (conversation.tsx foldCode)
   const text = code.textContent!
   const html = await monaco.editor.colorize(text, code.dataset.lang!, { tabSize: 1 }).catch(() => '')
   const runs = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[class^="mtk"], br')].map((e) => ({ of: e.className, n: e.tagName === 'BR' ? 1 : e.textContent!.length }))

@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ReviewFile } from './format'
-import { type GhThread, historyLines, threadOn } from './gh-model'
+import { agoTime, changedWords, type GhThread, historyLines, threadOn } from './gh-model'
 import { historyRequests, hunksWith } from './line-history'
 import type { HistoryAnswer, HistoryAsk, HistoryRow } from './protocol'
 import { makeRepo } from './test-repo'
@@ -24,6 +24,22 @@ test('changed lines have the history of the lines they took the place of, new on
   assert.deepEqual(historyLines(file, 'RIGHT', 5, 7), { ref: 'base', line: 4, endLine: 5 })
   assert.deepEqual(historyLines(file, 'LEFT', 4, 4), { ref: 'base', line: 4, endLine: 4 })
   assert.deepEqual(historyLines(file, 'RIGHT', 7, 7), { ref: 'head', line: 7, endLine: 7 })
+})
+
+test('of two versions of a line, only the words that differ are marked', () => {
+  const marked = (was: string, is: string) => changedWords(was, is).map((side, i) => side.map(([from, to]) => (i ? is : was).slice(from, to)))
+  assert.deepEqual(marked('const tax = Math.round(cart.total * 0.1)', 'const tax = cart.total * 0.1'), [['Math.round(', ')'], []])
+  assert.deepEqual(marked('세율 = 옛날값', '세율 = 새값'), [['옛날값'], ['새값']])
+  // Not letter by letter, nor with the unchanged sign between them left out.
+  assert.deepEqual(marked('a.old.one', 'a.new.two'), [['old.one'], ['new.two']])
+  // Over lines, a break is never part of a mark; only added lines have none.
+  assert.deepEqual(marked('one\ntwo', 'ONE\nTWO'), [['one', 'two'], ['ONE', 'TWO']])
+  assert.deepEqual(marked('', 'new'), [[], []])
+})
+
+test('the age of a commit stays an age after a month and after a year', () => {
+  const now = Date.parse('2026-12-21T12:00:00Z')
+  assert.deepEqual(['2026-12-20T12:00:00Z', '2026-11-20T12:00:00Z', '2026-08-02T12:00:00Z', '2025-12-22T12:00:00Z', '2025-12-11T12:00:00Z', '2023-01-01T00:00:00Z'].map((x) => agoTime(x, now)), ['yesterday', '1 month ago', '4 months ago', '11 months ago', '1 year ago', '3 years ago'])
 })
 
 test('of a PR, only the threads that are surely on the lines a commit wrote', () => {

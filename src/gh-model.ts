@@ -41,9 +41,16 @@ export function commentTime(iso: string, now = Date.now()): string {
   const minutes = Math.max(0, now - at.getTime()) / 60_000 // a clock ahead of this one reads as now
   if (Number.isNaN(minutes)) return ''
   if (minutes > 30 * 1440) return at.toLocaleDateString(locale(), { month: 'short', day: 'numeric', ...(at.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) })
-  const [n, unit] = minutes < 1 ? [0, 'second'] as const : minutes < 60 ? [minutes, 'minute'] as const : minutes < 1440 ? [minutes / 60, 'hour'] as const : [minutes / 1440, 'day'] as const
-  // `auto` says now and yesterday; from two on, plain numbers ("2일 전", not "그저께").
-  return new Intl.RelativeTimeFormat(locale(), { numeric: n < 2 ? 'auto' : 'always' }).format(-Math.floor(n), unit)
+  return agoTime(iso, now)
+}
+/** How long ago, however long: a commit's age. */
+export function agoTime(iso: string, now = Date.now()): string {
+  const minutes = Math.max(0, now - Date.parse(iso)) / 60_000
+  if (Number.isNaN(minutes)) return ''
+  const days = minutes / 1440
+  const [n, unit] = minutes < 1 ? [0, 'second'] as const : minutes < 60 ? [minutes, 'minute'] as const : days < 1 ? [minutes / 60, 'hour'] as const : days <= 30 ? [days, 'day'] as const : days < 365 ? [Math.max(1, days / 30.44), 'month'] as const : [days / 365, 'year'] as const
+  // `auto` says now and yesterday; from two on, and for months and years, plain numbers ("2일 전", not "그저께").
+  return new Intl.RelativeTimeFormat(locale(), { numeric: n < 2 && days <= 30 ? 'auto' : 'always' }).format(-Math.floor(n), unit)
 }
 export type GhThread = {
   id: string
@@ -339,6 +346,49 @@ export function changeBlocks(lines: readonly DiffLine[]): { dels: DiffLine[]; ad
     blocks.at(-1)![l.type === 'del' ? 'dels' : 'adds'].push(l)
   })
   return blocks
+}
+
+/** Those lines of the hunks with `n` more on each side. */
+export const around = (hunks: readonly Hunk[], keep: ReadonlySet<DiffLine>, n: number): Hunk[] => hunks.flatMap(({ header, lines }) => {
+  const near = lines.map((_, i) => lines.slice(Math.max(0, i - n), i + n + 1).some((l) => keep.has(l)))
+  const parts: Hunk[] = []
+  lines.forEach((l, i) => {
+    if (!near[i]) return
+    if (!near[i - 1]) parts.push({ header, lines: [] })
+    parts.at(-1)!.lines.push(l)
+  })
+  return parts
+})
+
+/** The words that differ between two texts, as [from, to) in each. Too long a pair has none marked. */
+export function changedWords(was: string, is: string): [[number, number][], [number, number][]] {
+  const wordsOf = (text: string): string[] => text.match(/[\p{L}\p{N}_$]+|[^\S\n]+|[^]/gu) ?? []
+  const [a, b] = [wordsOf(was), wordsOf(is)]
+  if (!a.length || !b.length || a.length * b.length > 1e6) return [[], []]
+  const w = b.length + 1
+  const same = new Uint16Array((a.length + 1) * w) // the longest run in common from here on
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) same[i * w + j] = a[i] === b[j] ? same[(i + 1) * w + j + 1]! + 1 : Math.max(same[(i + 1) * w + j]!, same[i * w + j + 1]!)
+  const kept = [new Set<number>(), new Set<number>()] as const
+  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+    if (a[i] === b[j]) kept[0].add(i++), kept[1].add(j++)
+    else if (same[(i + 1) * w + j]! >= same[i * w + j + 1]!) i++
+    else j++
+  }
+  return [a, b].map((words, side) => {
+    const text = side ? is : was
+    const marks: [number, number][] = []
+    let at = 0
+    words.forEach((word, i) => {
+      const last = marks.at(-1)
+      if (!kept[side]!.has(i) && word !== '\n') {
+        // A sign or a space alone between two changed words is part of the change.
+        if (last && !/[\p{L}\p{N}\n]/u.test(text.slice(last[1], at))) last[1] = at + word.length
+        else marks.push([at, at + word.length])
+      }
+      at += word.length
+    })
+    return marks
+  }) as [[number, number][], [number, number][]]
 }
 
 /** Whose history tells how lines of a diff came to be: on the old side their own, on the new side that of the lines they took the

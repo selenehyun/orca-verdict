@@ -163,7 +163,7 @@ export function failNote(p: Pending, key: string, retry?: () => void): HTMLEleme
 }
 
 /** The frame may not use navigator.clipboard; a copy the person pressed for goes through. */
-function copyText(text: string) {
+export function copyText(text: string) {
   // On the window first: the cursor's listener takes a copy for reading the selected words.
   const put = (e: ClipboardEvent) => (e.clipboardData!.setData('text/plain', text), e.preventDefault(), e.stopPropagation())
   addEventListener('copy', put, true)

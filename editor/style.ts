@@ -256,18 +256,22 @@ body:has(${SPEAKS}) .monaco-resizable-hover { display: none !important; } /* Mon
 .line-history { container-type: inline-size; box-sizing: border-box; display: flex; flex-direction: column; height: min(400px, 60vh); min-height: 160px; overflow: hidden; resize: vertical; border-block: 1px solid var(--focus); border-bottom-color: var(--orca-border); background: var(--surface); color: var(--orca-foreground); font: 12px/1.5 var(--orca-font-sans, sans-serif); }
 .line-history.lh-only-note { height: auto; min-height: 0; resize: none; }
 .lh-head { display: flex; align-items: center; gap: 8px; min-height: var(--ctl-h); padding-left: 20px; border-bottom: 1px solid var(--line); }
-.lh-head > :is(b, .lh-count) { flex: none; } .lh-head .where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lh-head .where, .lh-meta, .lh-count { color: var(--orca-muted-foreground); } .lh-head .icon-btn { font-size: 15px; }
-.lh-body { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(200px, 34%); }
-.lh-code, .lh-list { overflow: auto; overscroll-behavior: contain; }
-.lh-code { background: var(--orca-background); } .lh-list { border-left: 1px solid var(--line); }
-.lh-code:focus-visible, .lh-list:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.lh-what { display: grid; justify-items: start; gap: 2px; padding: 8px 20px; overflow-wrap: anywhere; } .lh-what .link { color: var(--focus); text-align: left; min-height: var(--ctl-h-sm); }
-.lh-code .rows { font: var(--code-size)/1.6 var(--code-font); } .lh-code .rows + .rows { border-top: 1px solid var(--line); } .lh-code .row { display: flex; padding-left: 8px; } .lh-code .sign { flex: none; width: 12px; } .lh-code .gh-hint { margin: 0; padding: 8px 20px; }
-.lh-said h3 { margin: 8px 20px 4px; font-size: 12px; } .lh-thread { padding: 0 20px; } .lh-thread + .lh-thread { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
-:is(.line-history .peek-note > *, .lh-said > p):empty { display: none; }
-.lh-row { display: grid; padding: 6px 12px; cursor: pointer; } .lh-row > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lh-row:hover, .lh-row[aria-selected="true"] { background: var(--ctl-hover); } .lh-row[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--focus); }
-@container (max-width: 480px) { .lh-count { display: none; } .lh-head { padding-left: 8px; } .lh-row, .lh-what, .lh-code .gh-hint, .line-history .peek-note { padding-inline: 8px; } .lh-thread { padding: 0 8px; } .lh-said h3 { margin-inline: 8px; } .line-history .peek-note .btn { height: auto; white-space: normal; text-align: left; } .lh-body { grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr); } .lh-list { grid-row: 1; border-left: 0; border-bottom: 1px solid var(--line); } }
+.lh-head > b { flex: none; } .lh-head > :is(.where, .lh-count) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lh-head .where, .lh-meta, .lh-count { color: var(--orca-muted-foreground); } .lh-head .icon-btn { font-size: 15px; }
+.lh-body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 20px 12px; background: var(--orca-background); }
+.lh-commit { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 12px; margin-inline: -8px; padding: 6px 8px 8px; }
+.lh-commit:focus-visible, .lh-body:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 6px; }
+.lh-commit::before { content: ''; position: absolute; left: 18px; top: 32px; bottom: -6px; border-left: 1px solid var(--orca-border); }
+.lh-commit > .gh-avatar { margin: 2px 0 0; }
+.lh-what { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: var(--ctl-h-sm); overflow-wrap: anywhere; } .lh-what .gh-badge { gap: 4px; height: var(--ctl-h-sm); margin-left: auto; background: none; color: var(--focus); cursor: pointer; } .lh-what .gh-badge svg { width: 10px; height: 10px; fill: currentColor; }
+.lh-hash { min-height: var(--ctl-h-sm); padding: 0 2px; border: 0; border-radius: 4px; background: none; color: inherit; font: 11px var(--code-font); cursor: pointer; } :is(.lh-hash, .lh-what .gh-badge):hover { background: var(--ctl-hover); }
+.lh-of { grid-column: 2; display: grid; justify-items: start; gap: 6px; min-width: 0; margin-top: 4px; } .lh-of > .gh-hint { margin: 0; } .lh-diff, .lh-thread { justify-self: stretch; min-width: 0; }
+.lh-diff { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; } .lh-diff .rows { font: var(--code-size)/1.6 var(--code-font); } .lh-diff .rows + .rows { border-top: 1px solid var(--line); } .lh-diff .row { display: flex; }
+.lh-diff .no { flex: none; min-width: 4ch; padding: 0 8px 0 4px; text-align: right; color: var(--orca-muted-foreground); user-select: none; } .lh-diff .sign { flex: none; width: 2ch; } .lh-diff .code { min-width: 0; font: inherit; tab-size: 4; }
+.lh-diff mark { border-radius: 4px; background: color-mix(in srgb, var(--add) var(--tint-line), transparent); color: inherit; } .lh-diff .del mark { background: color-mix(in srgb, var(--del) var(--tint-line), transparent); }
+.lh-thread + .lh-thread { border-top: 1px solid var(--line); padding-top: 4px; } .lh-more { margin: 4px 0 0 32px; }
+.line-history .peek-note > *:empty { display: none; }
+@container (max-width: 480px) { .lh-head .where { display: none; } .lh-head { padding-left: 8px; } .lh-body, .line-history .peek-note { padding-inline: 8px; } .lh-commit { margin-inline: -4px; padding-inline: 4px; } .lh-commit::before { display: none; } .lh-what b { flex: 1 0 100%; } .lh-of { grid-column: 1 / -1; } .lh-diff { overflow-x: auto; } .lh-diff .rows { width: max-content; min-width: 100%; font-size: 11px; } .lh-diff .code { white-space: pre; } .lh-more { margin-left: 0; } .line-history .btn.sm { height: auto; min-height: var(--ctl-h-sm); white-space: normal; text-align: left; } }
+@container (max-width: 240px) { .lh-count { display: none; } }
 .walk-host { flex: 1; min-height: 0; }
 .walk-patch { overflow: auto; padding-left: 24px; font: var(--code-size)/1.6 var(--code-font); }
 .walk { overflow: hidden; }
