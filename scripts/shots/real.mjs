@@ -6890,7 +6890,7 @@ if (process.argv[5] === 'sent-composing') {
   const enter = (code) => [['rawKeyDown', code], ['keyUp', 13]].map(([type, windowsVirtualKeyCode]) => () => cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', modifiers: MOD, windowsVirtualKeyCode }))
   const only = process.argv[6]?.split(',')
   const broken = []
-  for (const [name, [op, open]] of Object.entries(boxes)) for (const how of ['key', 'late', 'button', ...(op === 'ask' ? [] : ['typed', 'next', 'answered', 'answeredPlain'])]) {
+  for (const [name, [op, open]] of Object.entries(boxes)) for (const how of ['key', 'late', 'button', ...(op === 'ask' ? [] : ['typed', 'next', 'answered', 'answeredPlain']), ...(['comment', 'reply', 'findingQuestion', 'edit'].includes(name) ? ['waited'] : []), ...(op === 'edit' ? ['waitedKey', 'changed', 'changedKey'] : [])]) {
     if (only && !only.includes(name)) continue
     try {
       await cdp('Page.navigate', { url: 'about:blank' })
@@ -6901,10 +6901,28 @@ if (process.argv[5] === 'sent-composing') {
       await sleep(150)
       await ev('document.activeElement.select()')
       await cdp('Input.insertText', { text: 'ok' })
+      // GitHub answers a Refresh during the syllable, and the redraw waits: the press is made again by itself, but not on a comment that
+      // changed on GitHub meanwhile. Saving replaces it.
+      const changed = how.startsWith('changed'), waits = changed || how.startsWith('waited')
+      if (waits) {
+        await ev(`(() => {
+          const read = window.__handlers['gh.load']
+          window.__handlers['gh.load'] = async (x) => {
+            window.__handlers['gh.load'] = read
+            await new Promise((done) => setTimeout(done, 300))
+            for (const t of window.__gh.threads()) for (const c of t.comments) if (${changed} ? c.id === '${own}' : c.id !== '${own}') c.body += ' Changed on GitHub.'
+            setTimeout(() => (window.__answered = true), 300)
+            return read(x)
+          }
+          document.querySelector('[data-anchor="btn.ghRefresh"]').click()
+        })()`)
+        await sleep(100)
+      }
       await compose('ㅎ', '하', '한')
-      if (how === 'button') {
-        // Taken only now: a redraw before the composition puts another box in its place, and the button of the old one is at 0,0.
-        await ev('window.__box = document.activeElement')
+      // Taken only now: a redraw before the composition puts another box in its place, and the button of the old one is at 0,0.
+      await ev('window.__box = document.activeElement')
+      if (waits) await until('window.__answered'), await sleep(200), assert.equal(await ev('window.__box === document.activeElement'), true, 'the redraw waits')
+      if (['button', 'waited', 'changed'].includes(how)) {
         const send = `[...window.__box.closest('.gh-compose, .gh-reply, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
         await ev(`${send}.scrollIntoView({ block: 'center' })`)
         await sleep(200)
@@ -6915,15 +6933,16 @@ if (process.argv[5] === 'sent-composing') {
           await click(...await ev('window.__at'))
         }
         await pressSend()
-        // Save of an edit is not pressed again by itself when a redraw waited for the syllable: it asks for that. The redraw made another box, and may have moved it.
-        if (op === 'edit') {
-          await until(`window.__sends.length || document.querySelector('[data-anchor="bar.message"]').textContent.includes('다시 눌러')`)
-          if (!await ev('window.__sends.length')) await ev(`window.__box = document.querySelector('.gh-edit textarea')`), await pressSend()
-        }
       } else {
         const [down, up] = enter(how === 'late' ? 229 : 13)
         // Together: the commit is on its way before the page has handled the key.
         await Promise.all([down(), ...(how === 'late' ? [cdp('Input.insertText', { text: '한' })] : []), up()])
+      }
+      if (changed) {
+        await until(`document.querySelector('[data-anchor="bar.message"]').textContent.includes('다시 눌러')`)
+        await sleep(300)
+        assert.deepEqual(await ev('[window.__sends, document.querySelector(".gh-edit").parentElement.textContent.includes("Changed on GitHub.")]'), [[], true], 'the new text is shown, and nothing is sent')
+        await press('.gh-edit [data-write]')
       }
       await until('window.__land')
       const more = how === 'typed' || how === 'next', late = how.startsWith('answered')
@@ -6976,7 +6995,7 @@ if (process.argv[5] === 'sent-composing') {
   process.exit(0)
 }
 // A long text scrolled inside its box stays there when a redraw puts another box in its place, with the caret in it or not
-// (GH=remote HOME_WS=1 node real.mjs off sandbox-pr1-finding unified box-scroll [boxes, by comma]).
+// (GH=remote HOME_WS=1 node real.mjs off sandbox-pr1-finding unified box-scroll [boxes, by comma]; the note box of a finding: node real.mjs off sample unified box-scroll).
 if (process.argv[5] === 'box-scroll') {
   const assert = (await import('node:assert/strict')).default
   const until = async (expr) => {
@@ -6987,16 +7006,17 @@ if (process.argv[5] === 'box-scroll') {
     assert.fail(`Timed out: ${expr}`)
   }
   const thread = 'PRRT_kwDOWX9GK87F8EU-'
+  const note = process.argv[3] === 'sample' // without GitHub, C opens the note box of a finding
   const ready = async () => {
-    await until(`!!document.getElementById('ght-${thread}')?.querySelector('textarea') && !!document.querySelector('.editor.modified .view-line span span')`)
+    await until(`(${note} || !!document.getElementById('ght-${thread}')?.querySelector('textarea')) && !!document.querySelector('.editor.modified .view-line span span')`)
     await sleep(500)
   }
   const press = (sel) => ev(`(() => { const b = document.querySelector('${sel}'); b.scrollIntoView({ block: 'center' }); b.click() })()`)
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   await ready()
   const url = await ev('location.href')
-  const own = await ev(`window.__gh.threads().find((x) => !x.isResolved && x.comments[0].viewerCanUpdate).comments[0].id`)
-  const boxes = {
+  const own = note || await ev(`window.__gh.threads().find((x) => !x.isResolved && x.comments[0].viewerCanUpdate).comments[0].id`)
+  const boxes = note ? { note: async () => (await press('.row[data-anchor^="row."]'), await sleep(300), await key('c', 'KeyC')) } : {
     comment: () => press('[data-anchor^="comment-file:"]'),
     reply: () => ev(`(() => { const b = document.querySelector('#ght-${thread} .gh-reply textarea'); b.scrollIntoView({ block: 'center' }); b.focus() })()`),
     edit: () => press(`[data-anchor="edit.${own}"]`),
@@ -7017,7 +7037,8 @@ if (process.argv[5] === 'box-scroll') {
     await cdp('Input.insertText', { text: Array.from({ length: 30 }, (_, i) => `Line ${i + 1}`).join('\n') })
     const box = `[...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value.includes('Line 30'))`
     for (const typing of [true, false]) {
-      if (!typing) await ev('document.activeElement.blur()')
+      // Left as a person does: by a press on the title, of the dialog when one is open.
+      if (!typing) await click(...await ev(`(() => { const r = (document.querySelector('.gh-submit h2') ?? document.querySelector('h1')).getBoundingClientRect(); return [r.x + 10, r.y + r.height / 2] })()`))
       await ev(`${box}.scrollIntoView({ block: 'center' })`)
       await sleep(300)
       const at = await ev(`(() => { const r = ${box}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
@@ -7025,15 +7046,25 @@ if (process.argv[5] === 'box-scroll') {
       await sleep(300)
       const was = await ev(`(window.__box = ${box}).scrollTop`)
       // Everything is drawn again: another comment on GitHub, and other words in the finding.
-      await ev(`(() => { const r = JSON.parse(window.__text); for (const f of r.findings) f.title += '.'; for (const x of window.__gh.threads()) x.comments[0].body += '.'; window.__replace(JSON.stringify(r)) })()`)
+      await ev(`(() => { const r = JSON.parse(window.__text); for (const f of r.findings) f.title += '.'; for (const x of window.__gh?.threads() ?? []) x.comments[0].body += '.'; window.__replace(JSON.stringify(r)) })()`)
       await sleep(200)
-      await ev(`document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+      await ev(`document.querySelector('[data-anchor="btn.ghRefresh"]')?.click()`)
       await sleep(700)
       const now = await ev(`(() => { const b = ${box}; return { top: b.scrollTop, another: b !== window.__box, focus: document.activeElement === b } })()`)
-      const ok = was > 0 && now.top === was && now.another && (now.focus || !typing)
+      const ok = was > 0 && now.top === was && now.another && now.focus === typing
       console.log(ok ? 'ok' : 'FAIL', name, typing ? 'typing' : 'left', was, JSON.stringify(now))
       if (!ok) broken.push(`${name} ${typing ? 'typing' : 'left'}`)
     }
+    if (name !== 'edit') continue
+    // Another text under the same name opens at its start.
+    await ev(`[...document.querySelectorAll('.gh-edit button')].find((b) => b.textContent === '취소').click()`)
+    await ev(`(() => { for (const x of window.__gh.threads()) for (const c of x.comments) if (c.id === '${own}') c.body = Array.from({ length: 30 }, (_, i) => 'Changed ' + i).join('\\n'); document.querySelector('[data-anchor="btn.ghRefresh"]').click() })()`)
+    await sleep(700)
+    await open()
+    await sleep(500)
+    const top = await ev(`(() => { const b = document.querySelector('.gh-edit textarea'); return b.value.includes('Changed 29') && b.scrollHeight > 400 ? b.scrollTop : 'not that text' })()`)
+    console.log(top === 0 ? 'ok' : 'FAIL', 'edit, changed on GitHub', top)
+    if (top !== 0) broken.push('edit, changed on GitHub')
   }
   assert.deepEqual(broken, [], 'the text stays where it was scrolled to')
   assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))

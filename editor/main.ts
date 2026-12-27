@@ -1806,9 +1806,9 @@ addEventListener('keydown', (e) => {
     return e.stopImmediatePropagation()
   }
   if (!alone && (send || !box || /^(Enter|Escape|Tab|[123])$/.test(e.key))) {
-    if (beforePress(e, send && !box.closest('.gh-submit, .gh-edit') ? (same, text) => {
+    if (beforePress(e, send && !box.closest('.gh-submit') ? (same, text) => {
       const next = same && onScreen(box)
-      if (!next || next.value !== text) return false
+      if (!next || next.value !== text || editOf(next) !== editOf(box)) return false
       next.focus()
       next.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, bubbles: true, cancelable: true }))
       return true
@@ -1928,7 +1928,9 @@ export function beforePress(event?: Event, replay?: (same: boolean, text?: strin
   flash(t('toast.pressAgain'), 4000)
   return true
 }
-const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose')?.querySelector('textarea')
+const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
+/** The comment an edit box replaces, as its Save names it. */
+const editOf = (box: Element) => box.closest('.gh-edit')?.querySelector<HTMLElement>('[data-send]')?.dataset.send
 addEventListener('click', (e) => {
   const button = (e.target as Element).closest<HTMLElement>('[data-send]')
   const key = button?.dataset.send
