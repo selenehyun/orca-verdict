@@ -217,6 +217,10 @@ var en = {
   "history.noteHelp": "At the end of the line you click: author, age and commit.",
   "history.pickLine": "Click a line in the code first, then press {key.lineHistory}",
   "history.file": "Open the whole file's diff",
+  "history.fileTab": "Opens in a tab of its own",
+  "history.openFailed": "Couldn't open the tab. Press \u201C{button}\u201D to try again. ({error})",
+  "history.tabName": "{name} (line {line}, commits)",
+  "history.tabGone": "Verdict can't find this tab's file, or it was changed. Close the tab and open the commit again from the line history in the review.",
   "history.older": "Older commit",
   "history.newer": "Newer commit",
   "history.place": "{at} of {of}",
@@ -1471,6 +1475,10 @@ var es = {
   "history.noteHelp": "Al final de la l\xEDnea en la que haces clic: autor, antig\xFCedad y commit.",
   "history.pickLine": "Haz clic primero en una l\xEDnea del c\xF3digo y luego pulsa {key.lineHistory}",
   "history.file": "Abrir el diff de todo el archivo",
+  "history.fileTab": "Se abre en su propia pesta\xF1a",
+  "history.openFailed": "No se pudo abrir la pesta\xF1a. Pulsa \xAB{button}\xBB para volver a intentarlo. ({error})",
+  "history.tabName": "{name} (l\xEDnea {line}, commits)",
+  "history.tabGone": "No se encuentra el archivo de esta pesta\xF1a o se modific\xF3. Cierra la pesta\xF1a y vuelve a abrir el commit desde el historial de l\xEDneas de la revisi\xF3n.",
   "history.older": "Commit anterior",
   "history.newer": "Commit siguiente",
   "history.place": "{at} de {of}",
@@ -2718,6 +2726,10 @@ var fr = {
   "history.noteHelp": "\xC0 la fin de la ligne cliqu\xE9e : auteur, anciennet\xE9 et commit.",
   "history.pickLine": "Cliquez d'abord sur une ligne du code, puis appuyez sur {key.lineHistory}",
   "history.file": "Ouvrir le diff du fichier entier",
+  "history.fileTab": "S'ouvre dans son propre onglet",
+  "history.openFailed": "Impossible d'ouvrir l'onglet. Appuyez sur \xAB {button} \xBB pour r\xE9essayer. ({error})",
+  "history.tabName": "{name} (ligne {line}, commits)",
+  "history.tabGone": "Le fichier de cet onglet est introuvable ou a \xE9t\xE9 modifi\xE9. Fermez l'onglet et rouvrez le commit depuis l'historique des lignes de la revue.",
   "history.older": "Commit pr\xE9c\xE9dent",
   "history.newer": "Commit suivant",
   "history.place": "{at} sur {of}",
@@ -3965,6 +3977,10 @@ var ja = {
   "history.noteHelp": "\u30AF\u30EA\u30C3\u30AF\u3057\u305F\u884C\u306E\u672B\u5C3E\u306B\u3001\u4F5C\u6210\u8005\u3001\u6642\u671F\u3001\u30B3\u30DF\u30C3\u30C8\u3092\u8868\u793A\u3057\u307E\u3059\u3002",
   "history.pickLine": "\u5148\u306B\u30B3\u30FC\u30C9\u306E\u884C\u3092\u30AF\u30EA\u30C3\u30AF\u3057\u3066\u304B\u3089 {key.lineHistory} \u3092\u62BC\u3057\u3066\u304F\u3060\u3055\u3044",
   "history.file": "\u30D5\u30A1\u30A4\u30EB\u5168\u4F53\u306E diff \u3092\u958B\u304F",
+  "history.fileTab": "\u65B0\u3057\u3044\u30BF\u30D6\u3067\u958B\u304D\u307E\u3059",
+  "history.openFailed": "\u30BF\u30D6\u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u300C{button}\u300D\u3092\u62BC\u3059\u3068\u518D\u8A66\u884C\u3057\u307E\u3059\u3002({error})",
+  "history.tabName": "{name} (\u30B3\u30DF\u30C3\u30C8\u6BD4\u8F03\u3001{line}\u884C\u76EE)",
+  "history.tabGone": "\u3053\u306E\u30BF\u30D6\u306E\u30D5\u30A1\u30A4\u30EB\u304C\u898B\u3064\u304B\u3089\u306A\u3044\u304B\u3001\u5185\u5BB9\u304C\u5909\u66F4\u3055\u308C\u3066\u3044\u307E\u3059\u3002\u30BF\u30D6\u3092\u9589\u3058\u3066\u3001\u30EC\u30D3\u30E5\u30FC\u306E\u884C\u306E\u5C65\u6B74\u304B\u3089\u30B3\u30DF\u30C3\u30C8\u3092\u958B\u304D\u76F4\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "history.older": "\u524D\u306E\u30B3\u30DF\u30C3\u30C8",
   "history.newer": "\u6B21\u306E\u30B3\u30DF\u30C3\u30C8",
   "history.place": "{of} \u4EF6\u4E2D {at} \u4EF6\u76EE",
@@ -5212,6 +5228,10 @@ var ko = {
   "history.noteHelp": "\uD074\uB9AD\uD55C \uC904 \uB05D\uC5D0 \uC791\uC131\uC790, \uC2DC\uAC04, \uCEE4\uBC0B\uC744 \uBCF4\uC5EC\uC918\uC694.",
   "history.pickLine": "\uCF54\uB4DC\uC5D0\uC11C \uC904\uC744 \uBA3C\uC800 \uD074\uB9AD\uD55C \uB4A4 {key.lineHistory} \uD0A4\uB97C \uB204\uB974\uC138\uC694",
   "history.file": "\uC804\uCCB4 \uD30C\uC77C diff \uC5F4\uAE30",
+  "history.fileTab": "\uC0C8 \uD0ED\uC5D0\uC11C \uC5F4\uB824\uC694",
+  "history.openFailed": "\uD0ED\uC744 \uC5F4\uC9C0 \uBABB\uD588\uC5B4\uC694. \u201C{button}\u201D\uB97C \uB204\uB974\uBA74 \uB2E4\uC2DC \uC2DC\uB3C4\uD574\uC694. ({error})",
+  "history.tabName": "{name} (\uCEE4\uBC0B \uBE44\uAD50, {line}\uC904)",
+  "history.tabGone": "\uC774 \uD0ED\uC758 \uD30C\uC77C\uC744 \uCC3E\uC744 \uC218 \uC5C6\uAC70\uB098 \uB0B4\uC6A9\uC774 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uD0ED\uC744 \uB2EB\uACE0 \uB9AC\uBDF0\uC758 \uC904 \uD788\uC2A4\uD1A0\uB9AC\uC5D0\uC11C \uCEE4\uBC0B\uC744 \uB2E4\uC2DC \uC5EC\uC138\uC694.",
   "history.older": "\uC774\uC804 \uCEE4\uBC0B",
   "history.newer": "\uB2E4\uC74C \uCEE4\uBC0B",
   "history.place": "{of}\uAC1C \uC911 {at}\uBC88\uC9F8",
@@ -6459,6 +6479,10 @@ var pt = {
   "history.noteHelp": "No fim da linha em que voc\xEA clica: autor, idade e commit.",
   "history.pickLine": "Clique primeiro em uma linha do c\xF3digo e depois pressione {key.lineHistory}",
   "history.file": "Abrir o diff do arquivo inteiro",
+  "history.fileTab": "Abre em uma aba pr\xF3pria",
+  "history.openFailed": "N\xE3o foi poss\xEDvel abrir a aba. Pressione \u201C{button}\u201D para tentar de novo. ({error})",
+  "history.tabName": "{name} (linha {line}, commits)",
+  "history.tabGone": "O arquivo desta aba n\xE3o foi encontrado ou foi alterado. Feche a aba e abra o commit novamente pelo hist\xF3rico de linhas da revis\xE3o.",
   "history.older": "Commit anterior",
   "history.newer": "Pr\xF3ximo commit",
   "history.place": "{at} de {of}",
@@ -7706,6 +7730,10 @@ var zh = {
   "history.noteHelp": "\u5728\u6240\u70B9\u51FB\u884C\u7684\u672B\u5C3E\u663E\u793A\u4F5C\u8005\u3001\u65F6\u95F4\u548C\u63D0\u4EA4\u3002",
   "history.pickLine": "\u8BF7\u5148\u70B9\u51FB\u4EE3\u7801\u4E2D\u7684\u4E00\u884C\uFF0C\u518D\u6309 {key.lineHistory}",
   "history.file": "\u6253\u5F00\u6574\u4E2A\u6587\u4EF6\u7684 diff",
+  "history.fileTab": "\u5728\u65B0\u6807\u7B7E\u9875\u4E2D\u6253\u5F00",
+  "history.openFailed": "\u65E0\u6CD5\u6253\u5F00\u6807\u7B7E\u9875\u3002\u6309\u201C{button}\u201D\u53EF\u91CD\u8BD5\u3002\uFF08{error}\uFF09",
+  "history.tabName": "{name}\uFF08\u63D0\u4EA4\u5BF9\u6BD4\uFF0C\u7B2C {line} \u884C\uFF09",
+  "history.tabGone": "\u627E\u4E0D\u5230\u6B64\u6807\u7B7E\u9875\u7684\u6587\u4EF6\uFF0C\u6216\u5176\u5185\u5BB9\u5DF2\u66F4\u6539\u3002\u8BF7\u5173\u95ED\u6807\u7B7E\u9875\uFF0C\u7136\u540E\u4ECE\u8BC4\u5BA1\u7684\u884C\u5386\u53F2\u4E2D\u91CD\u65B0\u6253\u5F00\u8BE5\u63D0\u4EA4\u3002",
   "history.older": "\u4E0A\u4E00\u4E2A\u63D0\u4EA4",
   "history.newer": "\u4E0B\u4E00\u4E2A\u63D0\u4EA4",
   "history.place": "\u7B2C {at} \u4E2A\uFF0C\u5171 {of} \u4E2A",
@@ -9235,6 +9263,16 @@ function isPrForm(text2) {
     return false;
   }
 }
+var COMMIT_TAB = "line-history";
+function isCommitTab(text2) {
+  try {
+    const o = JSON.parse(text2);
+    return isObj2(o) && o.verdict === COMMIT_TAB;
+  } catch {
+    return false;
+  }
+}
+var notReview = (text2) => isPrForm(text2) || !!welcomeWorkspace(text2) || isCommitTab(text2);
 function parseReview(text2) {
   let data;
   try {
@@ -10587,7 +10625,7 @@ async function readReviews(dir, names, branch, warnings) {
     try {
       if (!(await lstat3(file)).isFile()) continue;
       const raw = await readFile2(file, "utf8");
-      if (isPrForm(raw) || welcomeWorkspace(raw)) continue;
+      if (notReview(raw)) continue;
       const parsed2 = parseReview(raw);
       if (!parsed2.ok) {
         try {

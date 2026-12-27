@@ -1,4 +1,5 @@
-// A commit of the line history as a diff of the whole file, on the real screen. The page asks; what a clone would say is here.
+// A commit of the line history as a diff of the whole file in a tab of its own, on the real screen: from the box to the tab, and back. Orca drops
+// a review's frame while another tab shows, so each is a page load here. What a clone would say, and the file of the tab, are in this one.
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -63,7 +64,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   const middle = (el) => ev(`(() => { const b = ${el}.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`)
   const twice = async (x, y) => { for (const clickCount of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount }) }
   const box = '.line-history'
-  const win = `document.querySelector('.commit-win')`
+  const win = `document.querySelector('.commit-tab')`
   const chosen = `document.activeElement?.closest('${box} .lh-commit')?.dataset.sha`
   const commit = (n) => `document.querySelectorAll('${box} .lh-commit')[${n}]`
   const subject = `${win}?.querySelector('.lh-what b').textContent`
@@ -75,42 +76,72 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
     await wait(`[...${win}.querySelectorAll('.modified .view-line')].some((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(${code}))`)
   }
   const place = `${win}.querySelector('.hw-at').textContent`
-  const closed = () => wait(`!${win}`)
   const split = mode === 'split' && !narrow
 
-  await wait('!!window.__handlers')
-  await ev(`(() => {
+  // For each page from here on. `setup`: what the next one finds from its start.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     const rows = ${JSON.stringify(rows)}, files = ${JSON.stringify(files)}
-    window.__list = async () => ({ rows: ${JSON.stringify(listed)} })
-    window.__handlers['history.commits'] = (input) => (window.__asked = input, __list(input))
-    window.__from = {}
-    window.__files = []
-    window.__stopped = []
-    window.__held = undefined
-    window.__answer = {}
-    const { request } = orca.plugin
-    orca.plugin.request = (name, input, options) => {
-      if (name === 'history.file') options.signal.addEventListener('abort', () => __stopped.push(input.sha))
-      return request(name, input, options)
+    Object.assign(window, { __from: {}, __files: [], __answer: {}, __list: async () => ({ rows: ${JSON.stringify(listed)} }), __openTab: async () => {} })
+    const mine = {
+      'history.open': async (input) => {
+        sessionStorage.opened = JSON.stringify([...JSON.parse(sessionStorage.opened ?? '[]'), input])
+        await __openTab(input)
+        return { ok: true }
+      },
+      'history.tab': async ({ text }) => {
+        if (sessionStorage.gone) throw new Error('\u2063i18n:history.tabGone{}')
+        if (JSON.parse(text).verdict !== 'line-history') throw new Error('not its text')
+        return JSON.parse(sessionStorage.tab)
+      },
+      'history.commits': (input) => (window.__asked = input, __list(input)),
+      'history.find': async (input) => {
+        if (!input.skip) return { rows: rows.slice(0, 2), next: 2 }
+        if (window.__older) await new Promise((go) => { window.__goOlder = go })
+        return { rows: rows.slice(2) }
+      },
+      'history.threads': async () => ({ threads: [] }),
+      'history.line': async () => ({}),
+      'history.file': async ({ sha, path, from }) => {
+        __from[sha] = from
+        __files.push([sha, path])
+        if (window.__held) await new Promise((go) => { __held[sha] = go })
+        const other = __answer[sha]
+        if (other === 'fails') throw new Error('offline')
+        return other ?? files[sha]
+      }
     }
-    window.__handlers['history.find'] = async (input) => {
-      if (!input.skip) return { rows: rows.slice(0, 2), next: 2 }
-      if (window.__older) await new Promise((go) => { window.__goOlder = go })
-      return { rows: rows.slice(2) }
-    }
-    window.__handlers['history.threads'] = async () => ({ threads: [] })
-    window.__handlers['history.line'] = async () => ({})
-    window.__handlers['history.file'] = async ({ sha, path, from }) => {
-      __from[sha] = from
-      __files.push([sha, path])
-      if (window.__held) await new Promise((go) => { __held[sha] = go })
-      const other = __answer[sha]
-      if (other === 'fails') throw new Error('offline')
-      return other ?? files[sha]
-    }
+    let handlers, orca
+    Object.defineProperty(window, '__handlers', { configurable: true, get: () => handlers, set: (v) => { handlers = Object.assign(v, mine) } })
+    Object.defineProperty(window, 'orca', { configurable: true, get: () => orca, set: (v) => {
+      v.document.getViewState = () => JSON.parse(sessionStorage.view ?? 'null')
+      v.document.setViewState = (x) => { sessionStorage.view = JSON.stringify(x) }
+      orca = v
+    } })
+    new Function(sessionStorage.setup ?? '')()
+  })()` })
+  const here = await ev('location.href')
+  const [reviewUrl, tabUrl] = [undefined, 'tab'].map((file) => {
+    const url = new URL(here)
+    url.searchParams.set('persist', '1')
+    if (file) url.searchParams.set('file', file)
+    return url.href
+  })
+  /** As Orca drops one frame and makes another. */
+  const load = async (url, setup = '') => {
+    await ev(`(sessionStorage.setup = ${JSON.stringify(setup)}, window.__left = true)`)
+    await cdp('Page.navigate', { url })
+    await wait('!window.__left && !!window.__handlers')
+  }
+  let asked = 0
+  /** Asks for that commit's tab, as the worker writes it down. */
+  const ask = (n) => ev(`(() => {
+    const [{ lines, split }] = JSON.parse(sessionStorage.opened)
+    const { sha, path, author, date, subject } = ${JSON.stringify(rows)}[${n}]
+    sessionStorage.tab = JSON.stringify({ id: 'tab', at: ${++asked}, lines, split, row: { sha, path, author, date, subject } })
+    sessionStorage['review-document'] = JSON.stringify({ verdict: 'line-history', ...JSON.parse(sessionStorage.tab) })
   })()`)
+  const openTab = async (n, setup) => { await ask(n); await load(tabUrl, setup) }
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
-  if (narrow) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
   const code = () => wait(`(() => {
     for (const row of document.querySelectorAll('.view-line')) {
       if (!row.checkVisibility() || !row.textContent.replaceAll('\\u00a0', ' ').includes('taxFor(cart.region)')) continue
@@ -118,6 +149,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
       if (b.width && row.contains(document.elementFromPoint(b.x + 30, y))) return [b.x + 30, y]
     }
   })()`)
+  await load(reviewUrl)
+  if (narrow) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
   // The page may still be taking its places: a press that lands before that puts the caret nowhere.
   for (let i = 0; i < 20 && !(await ev(`!!document.activeElement?.closest('.monaco-editor')`)); i++) {
     const [was, now] = [await code(), (await sleep(150), await code())]
@@ -134,10 +167,73 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   assert.ok(await ev('getSelection().toString().trim()'), 'a word is selected')
   await twice(...await middle(`${commit(0)}.querySelector('.lh-hash')`))
   await sleep(100)
-  assert.equal(await ev(`!!${win}`), false)
+  const opened = async () => (await ev(`JSON.parse(sessionStorage.opened ?? '[]')`)).map((x) => x.row.sha)
+  assert.deepEqual(await opened(), [])
 
-  // Two presses on the commit. Its line is marked at its own number on each side, in view, and the words that changed are.
-  await twice(...await middle(`${commit(0)}.querySelector('b')`))
+  // It cannot be opened: the box says why and how to go on.
+  const button = `${commit(0)}.querySelector('.lh-file')`
+  assert.match(await ev(`${button}.title`), /tab|탭/)
+  await ev(`(window.__openTab = async () => { throw new Error('disk full') })`)
+  await ev(`${button}.click()`)
+  await wait(`${commit(0)}.querySelector('[role=alert]')?.textContent.includes('disk full')`)
+  assert.ok(await ev(`${commit(0)}.querySelector('[role=alert]').textContent.includes(${button}.textContent)`), 'names what to press')
+  await capture('open-failed')
+  // The button and Enter, one time each; while it is on its way another press opens no second one.
+  await ev(`(window.__openTab = () => new Promise((go) => { window.__goTab = go }))`)
+  await ev(`(${button}.click(), ${button}.click())`)
+  await wait(`${button}.ariaBusy === 'true' && ${commit(0)}.querySelector('[role=alert]').hidden`)
+  await ev('__goTab()')
+  await wait(`${button}.ariaBusy !== 'true'`)
+  await ev(`(window.__openTab = async () => {}, ${commit(1)}.focus())`)
+  await enter()
+  await wait(`JSON.parse(sessionStorage.opened).length === 3`)
+  assert.deepEqual(await opened(), [sha(1), sha(1), sha(2)])
+
+  // Two presses on the commit further down: its tab takes the place of the review.
+  await ev(`(() => { const body = ${commit(1)}.parentElement; body.scrollTop += ${commit(1)}.getBoundingClientRect().top - body.getBoundingClientRect().top - 20 })()`)
+  await sleep(700)
+  const where = `(() => { const c = document.querySelector('${box} [data-sha="${sha(2)}"]').getBoundingClientRect(), b = document.querySelector('${box}').getBoundingClientRect(); return [c.top, b.top].map(Math.round) })()`
+  const left = await ev(where)
+  await capture('box-before')
+  await ask(1)
+  await ev(`(window.__openTab = async () => { setTimeout(() => { sessionStorage.setup = ''; location.href = ${JSON.stringify(tabUrl)} }) }, addEventListener('dblclick', () => { sessionStorage.pressed = Date.now() }, true))`)
+  await twice(...await middle(`${commit(1)}.querySelector('b')`))
+  const drawn = `(() => {
+    if (!${win} || !window.__handlers) return
+    const x = [...${win}.querySelectorAll('.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes('const tax ='))
+    return x?.querySelector('[class*=mtk]:not(.mtk1)') && { all: Date.now() - sessionStorage.pressed, page: Math.round(performance.now()) }
+  })()`
+  let took
+  for (let i = 0; i < 1000 && !took; i++) took = await ev(drawn).catch(() => {}) || void await sleep(10)
+  if (!took) await wait(`!!${win} && !!${drawn}`) // says what is there
+  console.log(`MEASURED from the press to the coloured diff: ${took.all} ms, ${took.page} ms of it in the tab`)
+  await shows(1)
+  const input = await ev(`JSON.parse(sessionStorage.opened).at(-1)`)
+  assert.deepEqual([input.lines.path, input.lines.endLine - input.lines.line, input.row.subject, input.read, input.split], [path, 2, rows[1].subject, path, mode === 'split'])
+  await older()
+  await shows(2)
+
+  // Back on the review: it stands where it was, the box is open on the commit it was left at, and Esc goes on to the lines.
+  const back = async () => {
+    await load(reviewUrl)
+    await wait(`${chosen} === '${sha(2)}'`)
+    await sleep(600)
+  }
+  await back()
+  const now = await ev(where)
+  assert.ok(left.every((x, i) => Math.abs(x - now[i]) <= 2), `at the same place: ${left} is ${now}`)
+  assert.equal(await ev(chosen), sha(2))
+  await capture('box-back')
+  await esc()
+  await wait(`!document.querySelector('${box}') && document.activeElement?.closest('.monaco-editor')`)
+  await sleep(500)
+  await load(reviewUrl)
+  await wait(`!!document.querySelector('.monaco-editor .view-line')`)
+  await sleep(1500)
+  assert.equal(await ev(`!!document.querySelector('${box}')`), false, 'closed is closed')
+
+  // The tab of the first one. Its line is marked at its own number on each side, in view, and the words that changed are.
+  await openTab(0)
   await shows(0)
   assert.equal(await ev(`!!${win}.querySelector('.monaco-diff-editor.side-by-side')`), split)
   assert.equal(await ev(place), '1 / 2+')
@@ -151,21 +247,18 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   if (split) assert.deepEqual(await marked('original'), three(at[1]).map(String))
   await wait(`!!${win}.querySelector('.modified .char-insert')`)
   await wait(`document.activeElement.closest('.hw-code .modified')`)
-  const still = () => wait('!document.getAnimations().some((x) => x.effect.target?.matches(".overlay, .commit-win"))') // it comes in smaller
-  await still()
   assert.ok(await ev(`(() => { const b = ${win}.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight && ${win}.scrollWidth <= ${win}.clientWidth })()`), 'inside the screen')
   assert.deepEqual(await ev(`[...${win}.querySelectorAll('button')].filter((x) => { const b = x.getBoundingClientRect(), w = ${win}.getBoundingClientRect(); return b.right > w.right || b.left < w.left || b.height < 24 }).map((x) => x.ariaLabel)`), [])
-  await capture('window')
+  assert.equal(await ev(`${win}.querySelector('.hw-at .spin').checkVisibility()`), false, 'nothing is on its way')
+  await capture('tab')
 
-  // Unchanged code is there from the first line to the last, and the keyboard reads it. No key is the review's.
+  // Unchanged code is there from the first line to the last, and the keyboard reads it. 
   const top = `[...${win}.querySelectorAll('.modified .line-numbers')].map((x) => Number(x.textContent)).filter(Boolean)`
   await real('PageDown', 'PageDown', 34)
   for (let i = 0; i < 10; i++) await real('PageDown', 'PageDown', 34)
   await wait(`${top}.includes(${texts[0].split('\n').length})`)
   for (let i = 0; i < 14; i++) await real('PageUp', 'PageUp', 33)
   await wait(`${top}.includes(1)`)
-  await key('b', 'KeyB')
-  assert.equal(await ev(`document.body.classList.contains('list-collapsed')`), narrow)
 
   // On to the older one, which was read ahead. The code on screen is never away, and the first picture of the next one is at its place.
   await wait(`__files.some(([x]) => x === '${sha(2)}')`)
@@ -199,21 +292,28 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   // The commit that made the file has nothing before it.
   await ev(`${win}.querySelector('[data-key="commit.older"]').click()`)
   await shows(2)
-  assert.deepEqual([await ev(place), await ev(`${win}.querySelector('h2').textContent`), await ev(`${win}.querySelector('[data-key="commit.older"]').ariaDisabled`)], ['3 / 3', was, 'true'])
+  assert.deepEqual([await ev(place), await ev(`${win}.querySelector('h1').textContent`), await ev(`${win}.querySelector('[data-key="commit.older"]').ariaDisabled`)], ['3 / 3', was, 'true'])
   assert.match(await ev(`${win}.querySelector('.hw-sides').textContent`), /No file|파일 없음/)
   assert.equal(await ev(`${win}.querySelectorAll('.modified .line-insert').length > 3`), true)
   await capture('first')
   assert.deepEqual(await ev(`(() => { const all = __files.map(([x]) => x); return all.length - new Set(all).size })()`), 0, 'each is read once')
-  // Esc: the keyboard is on the commit shown last.
+  // Esc does nothing, and a return to the tab finds that commit and how far down it was.
   await esc()
-  await closed()
-  assert.equal(await ev(chosen), sha(3))
+  await older()
+  await wait(`document.activeElement.closest('.commit-tab')`)
+  for (let i = 0; i < 3; i++) await real('PageDown', 'PageDown', 34)
+  await sleep(300)
+  const seenTop = `Math.min(...${top})`
+  const down = await ev(seenTop)
+  await load(tabUrl)
+  await wait(`${subject} === ${JSON.stringify(subjects[2])} && ${place} === '3 / 3' && ${seenTop} === ${down}`)
+  // Asked for again from the box: the commit asked for, at its line.
+  await openTab(1)
+  await shows(1)
 
-  // Enter on a commit, its answers held: the next ones asked for come in the wrong order.
-  await ev('(window.__held = {}, __files.length = 0, __stopped.length = 0)')
-  await real('Home', 'Home', 36)
-  await enter()
-  await wait(`!!__held['${sha(1)}']`)
+  // Its answers held: the next ones asked for come in the wrong order.
+  await openTab(0, 'window.__held = {}')
+  await wait(`!!window.__held?.['${sha(1)}']`)
   assert.ok(await ev(`!!${win}.querySelector('.hw-none [role=status]').textContent`), 'says that it reads')
   await ev(`__held['${sha(1)}']()`)
   await shows(0)
@@ -229,25 +329,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   assert.equal(await ev(subject), subjects[2], 'a late answer replaces nothing')
   await newer()
   await shows(1)
-  // A press beside it closes it, one inside does not.
-  await click(...await middle(`${win}.querySelector('.hw-commit')`))
-  assert.equal(await ev(`!!${win}`), true)
-  await click(3, 3)
-  await closed()
-  assert.equal(await ev(chosen), sha(2))
-
-  // The button. Closed while it reads: that ends, and the keyboard is where it was.
-  await ev('(window.__held = {}, __stopped.length = 0)')
-  await ev(`${commit(1)}.querySelector('.lh-file').click()`)
-  await wait(`!!__held['${sha(2)}']`)
-  await ev(`${win}.querySelector('[data-key="commit.close"]').click()`)
-  await closed()
-  assert.deepEqual([await ev(chosen), await ev('__stopped')], [sha(2), [sha(2)]])
-  await ev('window.__held = undefined')
 
   // What cannot be shown says why, and a failure is asked again.
-  await ev(`(__answer['${sha(1)}'] = { before: { shas: ['${sha(2)}'], path: '${was}', why: 'binary' }, after: { shas: ['${sha(1)}'], path: '${path}', why: 'binary' } }, __answer['${sha(2)}'] = 'fails')`)
-  await enter()
+  await openTab(1, `__answer['${sha(1)}'] = { before: { shas: ['${sha(2)}'], path: '${was}', why: 'binary' }, after: { shas: ['${sha(1)}'], path: '${path}', why: 'binary' } }; __answer['${sha(2)}'] = 'fails'`)
   await wait(`/offline/.test(${win}?.querySelector('.hw-none')?.textContent)`)
   await capture('failed')
   await ev(`delete __answer['${sha(2)}']`)
@@ -267,15 +351,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await wait(inCode)
   // The platform's key with an arrow: a word, on a Mac the whole line.
   const caret = `${win}.querySelector('.modified .cursor').getBoundingClientRect().left`
-  await wait('!document.getAnimations().some((x) => x.effect.target?.matches(".overlay, .commit-win"))') // it comes in smaller
   const from = await ev(caret)
   const mac = await ev(`/Mac/.test(navigator.platform)`)
   for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, modifiers: mac ? 4 : 2 })
   await wait(`${caret} > ${from}`)
   const moved = (await ev(caret) - from) / await ev(`(() => { const x = [...${win}.querySelectorAll('.modified .view-line span span')].find((x) => x.textContent.length > 3), b = x.getBoundingClientRect(); return b.width / x.textContent.length })()`)
   if (!narrow) assert.equal(Math.round(moved), mac ? 'export function checkout(cart: Cart) {'.length : 'export'.length)
-  await esc()
-  await closed()
 
   // All commits of the file. The one on screen stays when the order changes, and is not read again.
   const part = (n) => `${win}.querySelectorAll('.hw-order [role=radio]')[${n}]`
@@ -284,11 +365,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
     await wait(`${subject} === ${JSON.stringify(other.subject)}`)
     await wait(`[...${win}.querySelectorAll('.modified .view-line')].some((x) => x.textContent.replaceAll('\\u00a0', ' ').includes('// Totals are in cents.'))`)
   }
-  await ev(`(delete __answer['${sha(1)}'])`)
-  await real('Home', 'Home', 36)
-  await enter()
+  await openTab(0)
   await shows(0)
-  await wait(`${place} === '1 / 3'`)
+  await wait(`${place} === '1 / 2+' && __files.length === 2 && !!window.__asked`)
   await ev('__files.length = 0')
   await ev(`${part(1)}.click()`)
   await wait(`${place} === '1 / 4' && ${part(1)}.ariaChecked === 'true'`)
@@ -326,29 +405,24 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await wait(`${place} === '3 / 4'`)
   await newer()
   await at5()
-  // It is not in the box: the keyboard is on the commit it was opened from.
-  await esc()
-  await closed()
-  assert.equal(await ev(chosen), sha(1))
-  // Remembered, and still being read: older goes on once it is there.
-  await ev('(window.__good = __list, __list = async (x) => { await new Promise((go) => { window.__goList = go }); return __good(x) })')
-  await enter()
+  // A return finds that order. Asked for again while the commits are still being read: older goes on once they are there.
+  await load(tabUrl)
+  await at5()
+  assert.equal(await ev(`${part(1)}.ariaChecked`), 'true')
+  await openTab(0, 'const list = __list; __list = async (x) => { await new Promise((go) => { window.__goList = go }); return list(x) }')
   await shows(0)
-  await wait(`!!window.__goList && ${part(1)}.ariaChecked === 'true'`)
+  await wait(`!!window.__goList`)
+  await ev(`${part(1)}.click()`)
   await older()
   assert.equal(await ev(subject), subjects[0])
   await ev('__goList()')
   await at5()
-  await esc()
-  await closed()
   // It cannot be had: that half is off and says why.
-  await ev(`(__list = async () => { throw new Error('rate limit') })`)
-  await enter()
+  await openTab(0, `window.__good = __list; __list = async () => { throw new Error('rate limit') }`)
   await wait(`${win} && ${part(0)}.ariaChecked === 'true' && ${said}.includes('rate limit')`)
   await shows(0)
-  assert.equal(await ev(place), '1 / 3')
+  assert.equal(await ev(place), '1 / 2+')
   assert.ok(await ev(`${win}.querySelector('.hw-order [role=status]').textContent.includes(${part(1)}.textContent)`), 'names what to press')
-  await still()
   await capture('no-file-order')
   // A press tries again: it fails once more, then it is there.
   await ev(`(__list = async () => { throw new Error('still offline') })`)
@@ -359,32 +433,28 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await wait(`${place} === '1 / 4' && ${part(1)}.ariaChecked === 'true' && ${said} === ''`)
   await ev(`${part(1)}.focus()`)
   await real('Home', 'Home', 36)
-  await wait(`${place} === '1 / 3' && document.activeElement === ${part(0)}`)
+  await wait(`${place} === '1 / 2+' && document.activeElement === ${part(0)}`)
   await real('End', 'End', 35)
   await wait(`${place} === '1 / 4' && document.activeElement === ${part(1)}`)
   await ev(`${part(0)}.click()`)
-  await wait(`${place} === '1 / 3'`)
-  await esc()
-  await closed()
+  await wait(`${place} === '1 / 2+'`)
 
   // Older ones that are not read yet: it goes on to them once they are.
-  await esc()
-  await wait(`!document.querySelector('${box}')`)
-  await ev('window.__older = true')
-  await key('t', 'KeyT')
-  await wait(`${chosen} === '${sha(1)}'`)
-  await real('End', 'End', 35)
-  await enter()
+  await openTab(1, 'window.__older = true')
   await shows(1)
   await older()
   await wait(`!!window.__goOlder && ${place} === '2 / 2+'`)
   await ev('__goOlder()')
   await shows(2)
-  await esc()
-  await closed()
-  assert.equal(await ev(chosen), sha(3))
-  await esc()
-  await wait(`!document.querySelector('${box}') && document.activeElement?.closest('.monaco-editor')`)
+
+  // Its file or its review is gone: it says so, and does not wait for ever.
+  await ev(`sessionStorage.gone = 1`)
+  await load(tabUrl)
+  await wait(`!!${win}?.querySelector('.hw-none [role=alert]')?.textContent.trim()`)
+  await capture('gone')
+  await ev(`delete sessionStorage.gone`)
+  await ev(`${win}.querySelector('.hw-none button').click()`)
+  await shows(2)
 
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log(`PASS history-window ${name}`)

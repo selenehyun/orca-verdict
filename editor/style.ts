@@ -888,11 +888,11 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .keys-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 24px; border-top: 1px solid var(--line); }
 .keys-foot .gh-hint { flex: 1 1 200px; }
 @media (max-width: 520px) { .keys-head, .keys-list, .keys-foot { padding-inline: 16px; } }
-/* A commit of the line history as a diff of the whole file (editor/history-window.tsx). */
-.commit-win { width: calc(100vw - 2 * clamp(8px, 4vw, 60px)); height: calc(100dvh - 2 * clamp(8px, 4vw, 48px)); outline: none; }
-.commit-win .keys-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
-.commit-win h2 { flex: 1; min-width: 0; font: 600 13px/18px var(--code-font); overflow-wrap: anywhere; }
-.commit-win .keys-head .icon-btn { position: static; }
+/* A commit of the line history as a diff of the whole file in a tab of its own (editor/commit-tab.tsx). */
+.commit-tab { position: fixed; inset: 0; display: flex; flex-direction: column; outline: none; background: var(--orca-background); color: var(--orca-foreground); }
+.hw-head { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.hw-head h1 { flex: 1; min-width: 0; margin: 0; font: 600 13px/18px var(--code-font); overflow-wrap: anywhere; }
+.commit-tab [hidden] { display: none; }
 .hw-moves { display: flex; align-items: center; gap: 8px; }
 .hw-at { position: relative; min-width: 9ch; text-align: center; font-size: var(--ctl-font); font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); }
 .hw-at .spin { position: absolute; left: -2px; top: calc(50% - 4px); animation: spin 1s linear infinite, hw-late 0s .2s both; } /* a fast answer shows none */
@@ -900,19 +900,19 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .hw-commit { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 8px; padding: 8px 16px; } .hw-commit .gh-avatar { margin: 2px 0 0; }
 .hw-order { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 16px 8px; } .hw-order .seg { padding-block: 4px; } .hw-order .gh-hint { min-height: 18px; }
 .hw-failed { margin: 0; padding: 0 16px 8px; }
-.commit-win > .hw-box { container-type: inline-size; position: relative; flex: 1 1 0; display: flex; flex-direction: column; min-height: 160px; margin: 0 16px 16px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--orca-background); }
+.commit-tab > .hw-box { container-type: inline-size; position: relative; flex: 1 1 0; display: flex; flex-direction: column; min-height: 160px; margin: 0 16px 16px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--orca-background); }
 .hw-sides { display: flex; flex-wrap: wrap; gap: 2px 16px; min-height: 28px; box-sizing: border-box; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: var(--ctl-font); line-height: 20px; }
 .hw-sides > div { min-width: 0; overflow-wrap: anywhere; } .hw-sides b { font-weight: 500; } .hw-sides code { font: 11px var(--code-font); } .hw-sides span { margin-left: 8px; color: var(--orca-muted-foreground); }
 /* Monaco's sides: the marks of all changes at the right are 30px. */
 @container (width > 720px) { .hw-sides.split { display: grid; grid-template-columns: calc((100% - 30px) / 2) minmax(0, 1fr); gap: 0; padding: 0; } .hw-sides.split > div { padding: 4px 12px; } .hw-sides.split > div + div { border-left: 1px solid var(--line); } }
 .hw-area { position: relative; flex: 1; min-height: 0; } .hw-code { height: 100%; }
-.commit-win .hw-code .monaco-editor .cursors-layer { display: block; }
+.commit-tab .hw-code .monaco-editor .cursors-layer { display: block; }
 /* Monaco marks the first word of a new text, though that is off. */
-.commit-win .monaco-editor .wordHighlightText { background: none; border: 0; }
+.commit-tab .monaco-editor .wordHighlightText { background: none; border: 0; }
 .hw-code .hw-line { box-sizing: border-box; border-left: 3px solid var(--focus); }
 :is(.hw-code.born .original, .hw-code.gone .modified) :is(.line-delete, .line-insert, .line-numbers) { background: none; color: transparent; }
 .hw-none { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 16px; background: var(--orca-background); }
-@media (max-width: 520px) { .hw-name { display: none; } .hw-at { min-width: 7ch; } .commit-win > .hw-box { margin: 0 8px 8px; } .hw-commit, .hw-order { padding-inline: 8px; } .hw-order .gh-hint { flex-basis: 100%; } }
+@media (max-width: 520px) { .hw-name { display: none; } .hw-at { min-width: 7ch; } .commit-tab > .hw-box { margin: 0 8px 8px; } .hw-head, .hw-commit, .hw-order { padding-inline: 8px; } .hw-order .gh-hint { flex-basis: 100%; } }
 /* The cursor's settings window (editor/cursor-settings.tsx): the list, and the picture of one of them. */
 .keys-win:has(.cur-set) { width: min(760px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - 32px); }
 .cur-set { flex-shrink: 1; display: grid; grid-template: minmax(0, 1fr) auto / 318px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }

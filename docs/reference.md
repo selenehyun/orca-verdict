@@ -88,7 +88,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/forms.tsx` | [Formatting changes](#formatting-changes) on the diff: which rows are folded, their proof and their opening |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) and the [type on hover](#type-on-hover) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, hover, peek and message |
 | `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. Hovers have a second one. The thread runs the TypeScript service over those texts, held in memory |
-| `editor/line-history.tsx`, `editor/history-window.tsx`, `editor/line-note.tsx`, `src/line-history.ts` | The [line history](#line-history): the box under the lines, the window with a commit's whole file, the text at the end of the clicked line with its card, in React, and what the worker reads for it from git or GitHub |
+| `editor/line-history.tsx`, `editor/commit-tab.tsx`, `editor/line-note.tsx`, `src/line-history.ts`, `src/history-tab.ts` | The [line history](#line-history): the box under the lines, the tab with a commit's whole file, the text at the end of the clicked line with its card, in React, and what the worker reads for it from git or GitHub |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
 | `vendor/mermaid/`, `scripts/vendor-mermaid.sh` | The local Mermaid module loads on the first Mermaid block. It renders flowcharts with Dagre and sequence diagrams. The source stays available when a diagram cannot render. |
 | `vendor/typescript/`, `scripts/vendor-typescript.sh` | TypeScript 5.9.3 as one minified file (3.5 MB) and the declarations of the language and the DOM. Loaded only by the search thread. Do not edit the generated files |
@@ -147,6 +147,7 @@ The UI follows Orca's language (`orca.locale`): English, 한국어, 日本語, �
 - **Settings** (`settings:own`): the [settings table](#settings) below.
 - The cursor also keeps in `orca.storage`: `cursor.tutorial` (`done`; `skipped`, saved when the guide first starts and kept if it is left before its last step; `told`, after the one later pointer to View settings), `cursor.tagSeen` and `director.prWarm` (the start order and hunk summaries of the newest 30 review diffs). The reviews folder is fixed at `<workspace>/.orca/reviews/` because the MCP server cannot read plugin settings and its path checks depend on it.
 - `cursor.use` is the [cursor's usage record](#usage-record), one key for the whole computer.
+- `commit-tabs` lists the files of [commit tabs](#the-whole-file-of-a-commit) that Verdict wrote: where each is, its review and lines, and when it was last shown.
 - When Verdict writes a review or the ledger, or opens a review under `.orca/reviews/`, in a git workspace where that folder is not ignored yet, it appends `.orca/reviews/` (prefixed with the workspace's path below the repo's top) to the repo's local exclude (`git rev-parse --git-path info/exclude`, shared by its worktrees; never `.gitignore`). It does this once per workspace per run. Review files then do not count as uncommitted; Orca's delete-workspace dialog lists them as local-only instead. A failure is logged and retried on the next write or open.
 
 ### Settings
@@ -422,22 +423,24 @@ Click a line, or move the caret to one, and faint text at its end says who last 
 
 #### The whole file of a commit
 
-Double-click a commit in the box, press **Open the whole file's diff** (`전체 파일 diff 열기`) or press `Enter` on it: a window over the review shows the whole file before and after that commit, at your lines, which have a blue bar. A double-click on code still selects a word. The review's Unified / Split choice counts; in a window with less than 720 px for the code it is unified.
+Double-click a commit in the box, press **Open the whole file's diff** (`전체 파일 diff 열기`) or press `Enter` on it: a tab of its own shows the whole file before and after that commit, at your lines, which have a blue bar. A double-click on code still selects a word. The Unified / Split choice of the review counts as it was at that press; with less than 720 px for the code it is unified.
 
 | Key | Action |
 | --- | --- |
 | `,` / `.` | The older / newer commit, as **Older commit** and **Newer commit** (`이전 커밋`, `다음 커밋`) do |
 | Arrows, `Page Up` / `Page Down`, `Home` / `End` | Move through the code |
-| `Esc`, `×` or a press beside the window | Close it. The keyboard is back in the box, on the commit shown last |
 
-- **Which commits:** a switch in the window says which ones older and newer go through: **Changed this line** (`이 줄을 바꾼 커밋`, the default) or **Changed this file** (`이 파일을 바꾼 커밋`), also under the names the file had before. The commit on screen stays when you switch. Your choice counts for as long as the review is open. A commit that did not touch the line opens at its first change, and the window says **The line did not change here.** where the text on both sides shows that.
-- **The commits of the file** start at the version the lines are of, and come from the clone, or from GitHub without one or with a shallow one. Of the merges, only those someone wrote in are among them. Git follows one name of the file at a time: where one branch renamed the file while another still changed it under the old name, that change can be missing here. If the commits cannot be read, the window stays with those of the line and says why; press **Changed this file** to try again.
-- **Going on:** the commits on both sides are read ahead, and what was read is kept while the window is open. The code on screen stays until the next commit is ready. `2 / 7` is the place among these commits; `2 / 10+` means there may be more. At the last one that is known, the next ones are read: ten of the line, fifty of the file.
+- **Back on the review:** it stands where you left it, the box is open again and the keyboard is on the commit you opened. The box stays closed when the review has newer commits since, or after more than an hour. `Esc` does nothing in the tab: close it as any other.
+- **One tab for the same lines:** another commit of the same lines of the same review opens in the tab they have already. Come back to a tab and it is at the commit, the switch and the scroll you left it at, for as long as Orca runs; after a restart it starts at the commit you opened.
+- **Its file:** Orca opens only files in tabs, so Verdict writes a small one into `.orca/reviews/`, named as the tab: the lines and the commit, no code. It is no review: open latest, the agents' tools and the decision ledger pass it over. Orca doesn't tell when a tab closes. So Verdict deletes such a file when you open a commit and its tab has not been shown for 30 days, and only one it wrote itself. A tab still open after that long without a look says that it is gone; open the commit from the review again. A file like it that came with a branch opens nothing.
+- **Which commits:** a switch in the tab says which ones older and newer go through: **Changed this line** (`이 줄을 바꾼 커밋`, the default) or **Changed this file** (`이 파일을 바꾼 커밋`), also under the names the file had before. The commit on screen stays when you switch. Your choice counts for that tab. A commit that did not touch the line opens at its first change, and the tab says **The line did not change here.** where the text on both sides shows that.
+- **The commits of the file** start at the version the lines are of, and come from the clone, or from GitHub without one or with a shallow one. Of the merges, only those someone wrote in are among them. Git follows one name of the file at a time: where one branch renamed the file while another still changed it under the old name, that change can be missing here. If the commits cannot be read, the tab stays with those of the line and says why; press **Changed this file** to try again.
+- **Going on:** the commits on both sides are read ahead, and what was read is kept for the review and all its tabs, up to 20 million characters, until Verdict's worker ends; a search that was cut short, for five minutes. The code on screen stays until the next commit is ready. `2 / 7` is the place among these commits; `2 / 10+` means there may be more. At the last one that is known, the next ones are read: ten of the line, fifty of the file.
 - **Which lines:** their numbers differ in each version and come from git's own diffs. Where they are not known for sure, as for some commits from GitHub, the file opens at its first change without a bar.
 - **Names:** each side says its commit, and also its name where the commit renamed the file. **No file** stands on the side where the commit made or deleted it.
 - **A merge** shows as its change only what someone wrote in it, against the lines of both sides, as the box does.
 - **Without the commit in a clone,** both versions come from GitHub, for the first 300 files of a commit.
-- **Not shown:** binary files, and files over 1 MB. The window says so.
+- **Not shown:** binary files, and files over 1 MB. The tab says so.
 
 ### Type on hover
 
