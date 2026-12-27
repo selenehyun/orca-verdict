@@ -49,3 +49,5 @@ echo '== README, style, screenshot policy and scene shard regression =='
 node --test scripts/docs-policy.test.mjs scripts/style-policy.test.mjs scripts/dev.test.mjs scripts/shots/scenes.test.mjs scripts/shots/compare.test.mjs scripts/shots/compare-jobs.test.mjs scripts/shots/chrome.test.mjs
 echo '== The bundled MCP server works =='
 node scripts/smoke.mjs
+echo "== The search runs in Orca's Bun =="
+node scripts/bun-worker.mjs

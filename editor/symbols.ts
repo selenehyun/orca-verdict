@@ -13,7 +13,7 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
-import { cancelAnswerJump, codeViews, diffEl, flash, hub, mode, review, showInDiff, showLine, shows } from './main'
+import { cancelAnswerJump, codeViews, diffEl, flash, hub, mode, refusal, review, showInDiff, showLine, shows } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
@@ -277,6 +277,8 @@ const KEYBOARD = 2
 const HOVER_MS = 300
 /** What was said of each name of a diff: resting on one again asks nothing. */
 const types = new WeakMap<Review['files'], Map<string, SymbolAnswer>>()
+/** Whether it was said that types cannot be looked up here: once, as every name would say it again. */
+let saidWhy = false
 /** The one whose hover may be on screen. */
 let hovered: HoverController | undefined
 function hoverOf(editor: monaco.editor.ICodeEditor) {
@@ -295,7 +297,11 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
   types.set(source.files, known)
   const key = JSON.stringify([where.ref, spot.path, spot.line, spot.col])
   // Without a clone the files are part of what the worker keeps its reads under.
-  const answer = known.get(key) ?? await tab('symbols.find', { id: newId(), want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 60_000 }).catch(() => undefined)
+  const answer = known.get(key) ?? await tab('symbols.find', { id: newId(), want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 60_000 }).catch((e: unknown) => {
+    // A refused tab says why itself.
+    if (!signal.aborted && !refusal && !saidWhy) (saidWhy = true), flash(t('symbols.failed', { error: textOf(why(e)) }), 8000)
+    return undefined
+  })
   // A limit may leave more room the next time.
   if (answer && (answer.state === 'type' || answer.state === 'none' || (answer.state === 'unknown' && !answer.limit))) known.set(key, answer)
   return answer?.state === 'type' && !signal.aborted && !quiet() ? answer : undefined
