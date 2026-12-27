@@ -241,9 +241,9 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 .lh-code { background: var(--orca-background); } .lh-list { border-left: 1px solid var(--line); }
 .lh-code:focus-visible, .lh-list:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .lh-what { display: grid; justify-items: start; gap: 2px; padding: 8px 20px; overflow-wrap: anywhere; } .lh-what .link { color: var(--focus); text-align: left; min-height: var(--ctl-h-sm); }
-.lh-code .rows { font: var(--code-size)/1.6 var(--code-font); } .lh-code .row { display: flex; padding-left: 8px; } .lh-code .sign { flex: none; width: 12px; } .lh-code .gh-hint { margin: 0; padding: 8px 20px; }
+.lh-code .rows { font: var(--code-size)/1.6 var(--code-font); } .lh-code .rows + .rows { border-top: 1px solid var(--line); } .lh-code .row { display: flex; padding-left: 8px; } .lh-code .sign { flex: none; width: 12px; } .lh-code .gh-hint { margin: 0; padding: 8px 20px; }
 .lh-said h3 { margin: 8px 20px 4px; font-size: 12px; } .lh-thread { padding: 0 20px; } .lh-thread + .lh-thread { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
-.line-history .peek-note > :empty { display: none; }
+:is(.line-history .peek-note > *, .lh-said > p):empty { display: none; }
 .lh-row { display: grid; padding: 6px 12px; cursor: pointer; } .lh-row > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lh-row:hover, .lh-row[aria-selected="true"] { background: var(--ctl-hover); } .lh-row[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--focus); }
 @container (max-width: 480px) { .lh-count { display: none; } .lh-head { padding-left: 8px; } .lh-row, .lh-what, .lh-code .gh-hint, .line-history .peek-note { padding-inline: 8px; } .lh-thread { padding: 0 8px; } .lh-said h3 { margin-inline: 8px; } .line-history .peek-note .btn { height: auto; white-space: normal; text-align: left; } .lh-body { grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr); } .lh-list { grid-row: 1; border-left: 0; border-bottom: 1px solid var(--line); } }

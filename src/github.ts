@@ -344,18 +344,18 @@ async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown
   return d
 }
 
-const commentsOf = (gh: GitHub, thread: string, fields: string, viewer?: string) => async (after: string | null) =>
-  (await pageAs<{ node: { comments: Page<never> } }>(gh, `query($id: ID!, $after: String) { ${viewer ? 'viewer { login }' : ''} node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { id: thread, after }, viewer)).node.comments
+const commentsOf = (gh: GitHub, thread: string, fields: string, viewer?: string, o?: { noWait: true }) => async (after: string | null) =>
+  (await pageAs<{ node: { comments: Page<never> } }>(gh, `query($id: ID!, $after: String) { ${viewer ? 'viewer { login }' : ''} node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { id: thread, after }, viewer, o)).node.comments
 /** One of the PR's lists, page by page. */
 const prList = <T>(gh: GitHub, ref: PrRef, list: string, args: string, fields: string, viewer?: string, o?: { noWait: true }) =>
   nodesOf<T>(async (after) => (await pageAs<{ repository: { pullRequest: Record<string, Page<T>> } }>(gh, `query(${PR_ARGS}, $after: String) { ${viewer ? 'viewer { login }' : ''} ${PR_AT} ${list}(${args}, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { ...ref, after }, viewer, o)).repository.pullRequest[list]!)
 
 /** Every review thread, with every comment (a thread's own comment pages fetched by its node id). */
-export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string): Promise<GhThread[]> {
+export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string, o?: { noWait: true }): Promise<GhThread[]> {
   const out: GhThread[] = []
-  for await (const { comments: first, ...t } of prList<RawThread>(gh, ref, 'reviewThreads', 'first: 50', THREAD, viewer)) {
+  for await (const { comments: first, ...t } of prList<RawThread>(gh, ref, 'reviewThreads', 'first: 50', THREAD, viewer, o)) {
     const comments: GhComment[] = []
-    for await (const c of nodesOf<RawComment>(commentsOf(gh, t.id, COMMENT, viewer), first)) comments.push(comment(c))
+    for await (const c of nodesOf<RawComment>(commentsOf(gh, t.id, COMMENT, viewer, o), first)) comments.push(comment(c))
     out.push({ ...t, comments })
   }
   return out

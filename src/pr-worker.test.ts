@@ -394,7 +394,7 @@ return [1, '', 'unexpected ' + args]`, async () => {
       { sha: first, author: 'Ada', date: '2026-01-01T00:00:00Z', subject: 'commit 4', path: 'src/a.ts', lines: ['two'], pull: { number: 7, title: 'PR 7', url: 'https://github.com/o/app/pull/7' } }
     ] })
     assert.deepEqual(live.map((x) => x.rows.map((r) => [r.sha, r.pull])), [[[second, undefined], [first, undefined]]], 'the commits show before their PRs are known')
-    assert.deepEqual(await ask('history.patch', { sha: first, lines: ['two'] }), { hunks: [{ header: '@@ -1 +1,2 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'one' }, { type: 'add', newNo: 2, text: 'two' }] }] })
+    assert.deepEqual(await ask('history.patch', { sha: first, lines: ['two'] }), { path: 'src/was.ts', on: [2], hunks: [{ header: '@@ -1 +1,2 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'one' }, { type: 'add', newNo: 2, text: 'two' }] }] })
   })
 })
 

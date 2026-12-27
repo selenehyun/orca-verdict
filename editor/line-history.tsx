@@ -2,14 +2,14 @@
 // The history of the selected lines, under them as the usages are (symbols.ts): the commits on the right, the chosen one's diff of
 // these lines and its PR's review comments on them on the left. src/line-history.ts reads them. One is open at a time, in an element
 // that stays over redraws, as high from the start as it will be: what arrives moves no code.
-import type { Review, ReviewFile } from '../src/format'
+import type { Hunk, Review, ReviewFile } from '../src/format'
 import { anchorLine, commentTime, type GhThread, historyLines, type LineAnchor, oldAnchor, threadOn } from '../src/gh-model'
 import { t, text as textOf } from '../src/i18n'
 import { selectionHead } from '../src/cursor/interact'
 import type { HistoryAnswer, HistoryRow } from '../src/protocol'
 import { h, newId, showInZone } from './diff'
 import { HunksDiff } from './finding-card'
-import { fullTime } from './github'
+import { announce, fullTime } from './github'
 import { render, review, shows } from './main'
 import { onFrame, whole, why } from './pending'
 import { commentCard } from './thread'
@@ -20,6 +20,8 @@ import { whereOf } from './walk'
 export const HISTORY = 'line-history'
 /** Read once for as long as the history is open; a failure stays until it is asked again. */
 type Read<T> = { value?: T; error?: string }
+/** A commit's diff of the lines, the name its file had, and, where the diff has other lines too, which of its new ones they are. */
+type Patch = { hunks: Hunk[]; path: string; on?: number[] }
 type Open = {
   id: string
   path: string
@@ -35,7 +37,7 @@ type Open = {
   /** The sha of the chosen commit. */
   chosen?: string
   end?: HistoryAnswer | { error: string }
-  patches: Map<string, Read<NonNullable<HistoryRow['hunks']>>>
+  patches: Map<string, Read<Patch>>
   threads: Map<string, Read<GhThread[]>>
   stop: AbortController
   el: HTMLElement
@@ -70,13 +72,22 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void) 
   })
   const o = open = { id: newId(), path, anchor, of, source, head: selectionHead(source), rows: [], kept: 0, patches: new Map(), threads: new Map(), stop: new AbortController(), el, back }
   waiting = of.ref === 'head'
-  const slow = waiting && setTimeout(() => open === o && document.documentElement.classList.add('symbols-busy'), 150)
+  const from = document.activeElement
+  const slow = waiting && setTimeout(() => {
+    if (open !== o) return
+    document.documentElement.classList.add('symbols-busy')
+    announce(t('history.reading'))
+  }, 150)
   if (!waiting) show(o)
   void read(o).then(() => {
     if (slow) clearTimeout(slow), document.documentElement.classList.remove('symbols-busy')
     if (open !== o || !waiting) return
     waiting = false
-    show(o)
+    // They went on to something else, such as a comment: it keeps the keyboard and its place.
+    if (document.activeElement === from) return show(o)
+    draw()
+    render()
+    announce(noteOf(o))
   })
 }
 function show(o: Open) {
@@ -121,7 +132,10 @@ async function read(o: Open) {
   if (open !== o) return
   o.end = end
   if ('rows' in end) {
-    o.rows = [...o.rows.slice(0, o.kept), ...end.rows]
+    const rows = [...o.rows.slice(0, o.kept), ...end.rows]
+    // The chosen one stays, also when it is older than these.
+    const chosen = o.rows.find((r) => r.sha === o.chosen)
+    o.rows = [...new Map([...rows, ...(chosen && !rows.some((r) => r.sha === chosen.sha) ? [chosen] : [])].map((r) => [r.sha, r])).values()]
     o.kept = o.rows.length
     o.next = end.next
   }
@@ -146,15 +160,18 @@ let resting: ReturnType<typeof setTimeout> | undefined
 /** What the chosen commit's side still needs. Not while the arrows run through the list. */
 function readChosen(o: Open, row: HistoryRow) {
   clearTimeout(resting)
-  const at = { ...repoOf(o.source), path: row.path }
+  const at = repoOf(o.source)
   const options = { signal: o.stop.signal, timeoutMs: 60_000 }
   resting = setTimeout(() => {
     if (open !== o || o.chosen !== row.sha) return
-    if (!row.hunks) ask(o, o.patches, row.sha, () => whole('history.patch', { ...at, sha: row.sha, lines: row.lines ?? [] }, options).then((x) => x.hunks))
-    if (row.pull) ask(o, o.threads, threadsKey(row), () => whole('history.threads', { ...at, number: row.pull!.number }, options).then((x) => x.threads))
+    if (!row.hunks) ask(o, o.patches, row.sha, () => whole('history.patch', { ...at, path: row.path, sha: row.sha, lines: row.lines ?? [] }, options))
+    const path = patchOf(o, row)?.value?.path
+    if (row.pull && path) ask(o, o.threads, threadsKey(row, path), () => whole('history.threads', { ...at, path, number: row.pull!.number }, options).then((x) => x.threads))
   }, 200)
 }
-const threadsKey = ({ pull, path }: HistoryRow) => `${pull?.number} ${path}`
+const patchOf = (o: Open, { sha, hunks, path }: HistoryRow): Read<Patch> | undefined => (hunks ? { value: { hunks, path } } : o.patches.get(sha))
+/** The threads are on the file as the PR named it. */
+const threadsKey = ({ pull }: HistoryRow, path: string) => `${pull?.number} ${path}`
 
 function draw() {
   const o = open
@@ -178,7 +195,7 @@ function noteOf({ end, of, rows, source }: Open): string {
   if ('error' in end) return t('history.failed', { error: end.error })
   const pr = source.github ? 'yes' : 'no'
   // One commit of its own is the diff they are looking at.
-  const said = of.ref === 'head' ? t(rows.length > 1 ? 'history.own' : 'history.new', { pr }) : rows.length || end.older ? '' : t('history.none')
+  const said = of.ref === 'head' ? t(rows.length > 1 ? 'history.own' : 'history.new', { pr }) : rows.length || end.older || end.cut || end.next !== undefined ? '' : t('history.none')
   return [said, end.cut && t('history.cut'), end.older && of.ref === 'base' && t(`history.${end.older}`)].filter(Boolean).join(' ')
 }
 function History({ o, row }: { o: Open; row?: HistoryRow }) {
@@ -223,10 +240,11 @@ function History({ o, row }: { o: Open; row?: HistoryRow }) {
 /** The chosen commit: what it was, its diff of these lines, and what was said of them. */
 function Commit({ o, row }: { o: Open; row: HistoryRow }) {
   const { pull } = row
-  const patch: Read<NonNullable<HistoryRow['hunks']>> | undefined = row.hunks ? { value: row.hunks } : o.patches.get(row.sha)
-  const hunks = patch?.value
-  const read = o.threads.get(threadsKey(row))
-  const threads = hunks && read?.value?.filter((x) => threadOn(x, hunks))
+  const patch = patchOf(o, row)
+  const { hunks, path = row.path, on } = patch?.value ?? {}
+  const read = o.threads.get(threadsKey(row, path))
+  const threads = hunks && read?.value?.filter((x) => threadOn(x, hunks, on))
+  const others = read?.value?.filter((x) => !threads?.includes(x)).reduce((n, x) => n + x.comments.length, 0)
   const retry = (from: Map<string, unknown>, key: string) => <Btn className="link" onClick={() => { from.delete(key); draw() }}>{t('action.retry')}</Btn>
   return <>
     <div className="lh-what">
@@ -234,10 +252,11 @@ function Commit({ o, row }: { o: Open; row: HistoryRow }) {
       <span className="lh-meta">{row.author} · <time dateTime={row.date} title={fullTime(row.date)}>{commentTime(row.date)}</time> · <code>{row.sha.slice(0, 7)}</code></span>
       {pull && <Btn className="link" title={t('history.openPr', { n: pull.number })} aria-label={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} onClick={() => void orca.shell?.openExternal(pull.url).catch(() => null)}>{`#${pull.number} ${pull.title}`}</Btn>}
     </div>
-    {hunks?.length ? <HunksDiff hunks={hunks} /> : <p className="gh-hint">{patch?.error ? <>{t('history.diffFailed', { error: patch.error })} {retry(o.patches, row.sha)}</> : t(hunks ? 'history.noDiff' : 'history.diffReading')}</p>}
-    {pull && <section className="gh lh-said" aria-label={t('history.comments')}>
+    {hunks?.length ? hunks.map((hk, i) => <HunksDiff key={i} hunks={[hk]} />) : <p className="gh-hint">{patch?.error ? <>{t('history.diffFailed', { error: patch.error })} {retry(o.patches, row.sha)}</> : t(hunks ? 'history.noDiff' : 'history.diffReading')}</p>}
+    {pull && !patch?.error && <section className="gh lh-said" aria-label={t('history.comments')}>
       {threads?.length ? <><h3>{t('history.comments')}</h3>{threads.map((x) => <div key={x.id} className="lh-thread">{x.comments.map((c) => commentCard(c, true, { twice: true }))}</div>)}</>
-        : <p className="gh-hint">{read?.error ? <>{t('history.commentsFailed', { error: read.error })} {retry(o.threads, threadsKey(row))}</> : t(threads ? 'history.noComments' : 'history.commentsReading')}</p>}
+        : <p className="gh-hint">{read?.error ? <>{t('history.commentsFailed', { error: read.error })} {retry(o.threads, threadsKey(row, path))}</> : threads ? !others && t('history.noComments') : t('history.commentsReading')}</p>}
+      {!!others && <p className="gh-hint">{t('history.otherComments', { n: others })}</p>}
     </section>}
   </>
 }

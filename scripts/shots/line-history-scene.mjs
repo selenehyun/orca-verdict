@@ -13,8 +13,10 @@ const path = 'src/checkout.ts'
 const rows = [
   { sha: '1f'.repeat(20), author: 'Mina Park', date: '2026-11-18T09:12:00Z', subject: 'Move the flat rate into billing (#214)', path, hunks: hunk([4, 4], ' export function checkout(cart: Cart) {', '-  const tax = cart.total * 0.1', '+\tconst tax = flatTax(cart.total)', '   return cart.total + tax'), pull: pull(214, 'Move the flat rate into billing') },
   { sha: '2e'.repeat(20), author: 'Jonas Weber', date: '2026-08-02T15:40:00Z', subject: 'Round tax down for small carts', path, hunks: hunk([4, 4], ' export function checkout(cart: Cart) {', '-  const tax = Math.round(cart.total * 0.1)', '+  const tax = cart.total * 0.1', '   return cart.total + tax'), pull: pull(187, 'Fix totals that are off by one cent') },
-  { sha: '3d'.repeat(20), author: 'Mina Park', date: '2025-12-11T11:05:00Z', subject: 'Add checkout', path: 'src/cart/checkout.ts', hunks: hunk([0, 3], '+export function checkout(cart: Cart) {', '+  const tax = Math.round(cart.total * 0.1)', '+  return cart.total + tax') }
+  { sha: '3d'.repeat(20), author: 'Mina Park', date: '2025-12-11T11:05:00Z', subject: 'Add checkout', path, lines: ['  return cart.total + tax'], pull: pull(12, 'Add checkout') }
 ]
+/** From GitHub, where the file had another name. */
+const patch = { path: 'src/cart/checkout.ts', on: [3], hunks: hunk([0, 2], '+  const tax = Math.round(cart.total * 0.1)', '+  return cart.total + tax') }
 const comment = (id, author, body, createdAt, diffHunk) => ({ id, author, body, createdAt, url: '', state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false, ...(diffHunk ? { diffHunk } : {}) })
 const thread = (id, diffHunk, comments) => ({ id, path, subjectType: 'LINE', line: 5, startLine: null, diffSide: 'RIGHT', startDiffSide: null, originalLine: 5, originalStartLine: null, isResolved: true, isOutdated: false, viewerCanReply: false, viewerCanResolve: false, viewerCanUnresolve: false, comments: comments(diffHunk) })
 const threads = [
@@ -55,7 +57,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   const closed = () => wait(`!document.querySelector('${box}')`)
   const chosen = `document.querySelector('${box} [aria-selected="true"] .lh-subject')?.textContent`
   const height = () => ev(`document.querySelector('${box}').offsetHeight`)
-  const button = `document.querySelector('.gh-sel button:has(+ button)')`
+  const button = `document.querySelector('.gh-sel button:last-child')`
 
   await wait('!!window.__handlers')
   await ev(`(() => {
@@ -70,13 +72,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     }
     window.__handlers['history.find'] = async (input) => {
       __asked.push(input)
-      if (input.since) return { rows: rows.slice(0, 1) }
+      if (window.__cut) return { rows: [], cut: true }
+      if (input.since) return window.__late ? new Promise((go) => { window.__go = () => go({ rows: rows.slice(0, 1) }) }) : { rows: rows.slice(0, 1) }
       if (input.skip) return { rows: rows.slice(2) }
       const { pull, ...first } = rows[0]
       for (const tell of __pon['history.live']) tell({ id: input.id, rows: [first] })
       await new Promise((go) => { window.__go = go })
       return { rows: rows.slice(0, 2), next: 2 }
     }
+    window.__handlers['history.patch'] = async () => (${JSON.stringify(patch)})
     window.__handlers['history.threads'] = async (input) => (__asked.push(input), { threads: input.number === 187 ? ${JSON.stringify(threads)} : [] })
   })()`)
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -116,6 +120,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await wait(`${chosen} === ${JSON.stringify(rows[1].subject)}`)
   await wait(`document.querySelectorAll('${box} .gh-c').length === 2`)
   assert.deepEqual(await ev(`[...document.querySelectorAll('${box} .row:is(.add, .del) .code')].map((x) => x.textContent.trim())`), ['const tax = Math.round(cart.total * 0.1)', 'const tax = cart.total * 0.1'])
+  assert.match(await ev(`document.querySelector('${box} .lh-said').innerText`), /1 review comment|댓글 1개/, 'one that may be about other lines is told, not shown')
   await capture('open')
   assert.deepEqual(await ev(`(() => { const b = document.querySelector('${box}'), { right } = b.getBoundingClientRect(); return [...b.querySelectorAll('button')].filter((x) => x.getBoundingClientRect().right > Math.min(right, innerWidth)).map((x) => x.ariaLabel ?? x.textContent) })()`), [], 'no button is cut at the side')
 
@@ -127,6 +132,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await wait(`document.querySelectorAll('${box} [role=option]').length === 3`)
   assert.equal(await ev(chosen), rows[1].subject)
   await ev(`document.querySelector('${box} [role=listbox]').focus()`)
+  // Its PR's comments are on the name the file had then.
+  await real('End', 35)
+  await wait(`__asked.at(-1).number === 12`)
+  assert.equal(await ev('__asked.at(-1).path'), patch.path)
   await real('Enter', 13, '\r')
   await wait(`document.activeElement?.matches('.lh-code')`)
   await real('Escape', 27)
@@ -151,6 +160,37 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   assert.equal(await ev(`document.querySelectorAll('${box} [role=listbox]').length`), 0)
   assert.equal(await ev('__asked.at(-1).since.slice(0, 40)'), 'b'.repeat(40))
   await capture('new')
+  await real('Escape', 27)
+  await closed()
+
+  // An answer that comes late leaves the keyboard where they write by then.
+  await ev('window.__late = true')
+  await key('t', 'KeyT')
+  await sleep(300)
+  assert.match(await ev(`document.querySelector('.question-status').textContent`), /Reading the history|히스토리를 읽는 중/)
+  await key('?', 'Slash', 8)
+  await wait(`document.activeElement?.matches('.gh-compose textarea')`)
+  await cdp('Input.insertText', { text: 'Why' })
+  await ev(`document.addEventListener('focusin', (e) => { if (e.target.closest('${box}')) window.__took = true })`)
+  await ev('__go()')
+  await wait(`!!document.querySelector('${box}')`)
+  await sleep(200)
+  assert.equal(await ev('window.__took'), undefined, 'the box did not take the keyboard')
+  await cdp('Input.insertText', { text: ' this?' })
+  assert.deepEqual(await ev(`[document.activeElement.matches('.gh-compose textarea'), document.querySelector('.gh-compose textarea').value]`), [true, 'Why this?'])
+  await ev(`document.querySelector('${box} .icon-btn').click()`)
+  await closed()
+
+  // The limit is said as that, not as no history.
+  await ev('window.__cut = true')
+  await ev(`document.querySelector('.diff').scrollTop = 0`)
+  await sleep(300)
+  await select('taxFor(cart.region)')
+  await wait(`!!${button}`)
+  await key('t', 'KeyT')
+  await wait(`document.querySelector('${box} [role=listbox]')?.ariaBusy === 'false'`)
+  assert.match(await ev(`document.querySelector('${box} [role=status]').textContent`), /^(Stopped at the limit|한도에 도달해)/)
+  assert.equal(await ev(`document.querySelector('${box} .peek-note button')`), null)
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log(`PASS line-history ${name}`)
 }

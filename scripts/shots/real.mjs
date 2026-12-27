@@ -6159,7 +6159,7 @@ if (process.argv[5] === 'sent-composing') {
   const own = await ev(`window.__gh.threads().find((x) => !x.isResolved && x.comments[0].viewerCanUpdate).comments[0].id`)
   /** What is sent, and how its box opens. A question's box closes as it is sent. */
   const boxes = {
-    question: ['ask', () => select('[aria-keyshortcuts="?"]')],
+    question: ['ask', () => select('[aria-keyshortcuts]')],
     fileQuestion: ['ask', () => press('[data-anchor^="ask-file:"]')],
     threadQuestion: ['ask', () => press(`.diff [data-anchor="ask:${thread}"]`)],
     findingQuestion: ['ask', async () => (await press('.row[data-anchor^="row."]'), await sleep(300), await key('?', 'Slash', 8))],
@@ -11808,7 +11808,7 @@ if (process.argv[5] === 'gh') {
       const named = async (keyAsk) => {
         await ev(`orca.settings.set('keyAsk', ${JSON.stringify(keyAsk)})`)
         await sleep(600)
-        return ev("(() => { const b = document.querySelector('.gh-sel button:last-child'); return [b.getAttribute('aria-keyshortcuts'), /\\(.*\\)/.exec(b.title)?.[0] ?? null] })()")
+        return ev("(() => { const b = document.querySelector('.gh-sel button:nth-last-child(2)'); return [b.getAttribute('aria-keyshortcuts'), /\\(.*\\)/.exec(b.title)?.[0] ?? null] })()")
       }
       check('the key of the ask button', [await named('Q'), await named('none'), await named('')], [['Q', '(Q)'], [null, null], ['?', '(?)']])
       await key('Escape', 'Escape')
@@ -11952,9 +11952,9 @@ if (process.argv[5] === 'gh') {
     }
     const box = () => ev("document.querySelector('.gh-compose')?.innerText ?? ''")
     const comment = { named: true, titled: true, key: null, text: '', height: 24 }
-    const [history, ask] = [{ ...comment, key: 'T' }, { ...comment, key: '?' }]
+    const [ask, history] = [{ ...comment, key: '?' }, { ...comment, key: 'T' }]
     await select()
-    assert.deepEqual(await buttons(), gh ? [history, comment, ask] : [history, ask])
+    assert.deepEqual(await buttons(), gh ? [comment, ask, history] : [ask, history])
     await until(answered)
     await sleep(700)
     await shot('select-buttons')
@@ -13513,7 +13513,7 @@ if (process.argv[5] === 'gh') {
       await sleep(400)
     }
     await select()
-    await press('.gh-sel button:not([aria-keyshortcuts])')
+    await press('.gh-sel button')
     await until("document.activeElement.matches('.gh-compose textarea')")
     const github = await mark('.gh-compose .gh-th-head')
     assert.deepEqual([github.name, github.size, github.gap], ['GitHub', nobody.size, nobody.gap], 'a comment keeps the GitHub mark, in the same place')
@@ -16921,11 +16921,11 @@ if (process.argv[5] === 'keys-window') {
   assert.equal(await ev(`document.querySelectorAll('.ac-menu .ac-keys').length`), 0, 'no note while there is nothing to say')
   await shot('menu')
   await tap('[data-anchor="keys.open"]')
-  assert.deepEqual([await open(), await focused(), await ev(`document.querySelectorAll('.keys-rec').length`), await ev(`document.querySelector('main.diff').closest('[inert]') !== null`)], [true, 'gh-url', 22, true])
+  assert.deepEqual([await open(), await focused(), await ev(`document.querySelectorAll('.keys-rec').length`), await ev(`document.querySelector('main.diff').closest('[inert]') !== null`)], [true, 'gh-url', 23, true])
   await shot('open')
 
   // Every key of the review, with the window open and nothing recorded: none acts.
-  const all = [...'jkadcunrxsbfoemhlv'].map((c) => [c, `Key${c.toUpperCase()}`]).concat([['J', 'KeyJ', 8], ['K', 'KeyK', 8], ['S', 'KeyS', 8], ['?', 'Slash', 8], ['1', 'Digit1'], ['F12', 'F12'], ['Enter', 'Enter', MOD]])
+  const all = [...'jkadcunrxsbfoemhlvt'].map((c) => [c, `Key${c.toUpperCase()}`]).concat([['J', 'KeyJ', 8], ['K', 'KeyK', 8], ['S', 'KeyS', 8], ['?', 'Slash', 8], ['1', 'Digit1'], ['F12', 'F12'], ['Enter', 'Enter', MOD]])
   await ev(`document.querySelector('[data-key="keys.close"]').focus()`)
   for (const k of all) await key(...k)
   await sleep(500)

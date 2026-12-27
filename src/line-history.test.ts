@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process'
 import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ReviewFile } from './format'
@@ -23,19 +25,41 @@ test('changed lines have the history of the lines they took the place of, new on
   assert.deepEqual(historyLines(file, 'RIGHT', 7, 7), { ref: 'head', line: 7, endLine: 7 })
 })
 
-test('of a PR, the threads on the lines a commit wrote', () => {
+test('of a PR, only the threads that are surely on the lines a commit wrote', () => {
   const thread = (diffHunk: string, originalLine: number, isOutdated = false) => ({ originalLine, originalStartLine: null, diffSide: 'RIGHT', startDiffSide: null, isOutdated, comments: [{ diffHunk }] }) as unknown as GhThread
-  const hunks = [{ header: '', lines: [line('add', '  const tax = 1', undefined, 40), line('add', '}', undefined, 41)] }]
-  assert.equal(threadOn(thread('@@ -7,0 +8,2 @@\n+const rate = 2\n+const tax = 1', 9), hunks), true)
-  assert.equal(threadOn(thread('@@ -7,0 +8,2 @@\n+const tax = 1\n+const rate = 2', 9), hunks), false)
-  assert.equal(threadOn(thread('@@ -7,0 +8,1 @@\n+}', 8), hunks), false, 'a brace is on every line')
-  assert.equal(threadOn(thread('@@ -39,0 +40,1 @@\n+const tax = 0', 40, true), hunks), true, 'the line as it was before the PR changed it')
-  assert.equal(threadOn(thread('@@ -49,0 +50,1 @@\n+const tax = 0', 50, true), hunks), false)
+  const hunks = [{ header: '', lines: [line('add', '  const rate = 2', undefined, 38), line('add', '  const base = 3', undefined, 39), line('add', '  return null', undefined, 40), line('add', '}', undefined, 41)] }]
+  assert.equal(threadOn(thread('@@ -39,0 +40,1 @@\n+  return null', 40), hunks), true)
+  assert.equal(threadOn(thread('@@ -299,0 +300,1 @@\n+  return null', 300), hunks), false, 'the same text far away')
+  assert.equal(threadOn(thread('@@ -39,0 +40,1 @@\n+import x', 40, true), hunks), false, 'the number alone, of other code')
+  assert.equal(threadOn(thread('@@ -40,0 +41,1 @@\n+}', 41), hunks), false, 'a brace is on every line')
+  // Moved down by what others added above it.
+  assert.equal(threadOn(thread('@@ -49,0 +50,3 @@\n+  const rate = 2\n+  const base = 3\n+  return null', 52), hunks), true)
+  assert.equal(threadOn(thread('@@ -49,0 +50,3 @@\n+  const rate = 2\n+  const other = 3\n+  return null', 52), hunks), false)
+  assert.equal(threadOn(thread('@@ -37,0 +38,3 @@\n+  const rate = 2\n+  const base = 3\n+  return null', 38), hunks, [40]), false, 'shown around the lines, not one of them')
 })
 
-test('without the file of that name, the hunks come from the one the lines were written in', () => {
+test('without a clone, a commit shows its diff of these lines, not of the rest it wrote', () => {
+  const long = Array.from({ length: 500 }, (_, i) => i % 10 === 9 ? '}' : `line ${i + 1}`)
+  const born = [{ filename: 'new.ts', patch: `@@ -0,0 +1,500 @@\n${long.map((x) => `+${x}`).join('\n')}` }]
+  const texts = (x: ReturnType<typeof hunksWith>) => x.hunks.map((h) => h.lines.map((l) => l.text))
+  const one = hunksWith(born, 'new.ts', ['line 403'])
+  assert.deepEqual([texts(one), one.on], [[['}', 'line 401', 'line 402', 'line 403', 'line 404', 'line 405', 'line 406']], [403]])
+  // The brace next to a line it surely is, and no other.
+  assert.deepEqual(hunksWith(born, 'new.ts', ['line 409', '}']).on, [409, 410])
+  // Twice in the commit: both show, and neither is surely the one.
+  const twice = [{ filename: 'a.ts', patch: '@@ -1 +1,2 @@\n x\n+return null\n@@ -50 +51,2 @@\n y\n+return null' }]
+  assert.deepEqual([texts(hunksWith(twice, 'a.ts', ['return null'])), hunksWith(twice, 'a.ts', ['return null']).on], [[['x', 'return null'], ['y', 'return null']], []])
+  // As many out as in: with the line it took the place of.
+  const swapped = [{ filename: 'a.ts', patch: `@@ -1,9 +1,9 @@\n${[...'abcdefghi'].map((x) => `-${x}`).join('\n')}\n${[...'ABCDEFGHI'].map((x) => `+${x}`).join('\n')}` }]
+  assert.deepEqual(texts(hunksWith(swapped, 'a.ts', ['I'])), [['f', 'g', 'h', 'i', 'A', 'B', 'C'], ['F', 'G', 'H', 'I']])
+})
+
+test('a file renamed since is found by its lines, and named as the commit had it', () => {
   const files = [{ filename: 'other.ts', patch: '@@ -1 +1 @@\n-x\n+y' }, { filename: 'old.ts', patch: '@@ -1 +1,2 @@\n one\n+tax\n@@ -9 +10 @@\n-p\n+q' }]
-  assert.deepEqual(hunksWith(files, 'new.ts', ['tax', '']).map((h) => h.lines.map((l) => l.text)), [['one', 'tax']])
+  const found = hunksWith(files, 'new.ts', ['tax', ''])
+  assert.deepEqual([found.path, found.on, found.hunks.map((h) => h.lines.map((l) => l.text))], ['old.ts', [2], [['one', 'tax']]])
+  // In two files alike, either may be the one.
+  assert.deepEqual(hunksWith([...files, { filename: 'copy.ts', patch: '@@ -1 +1,2 @@\n one\n+tax' }], 'new.ts', ['tax']).on, [])
 })
 
 const handlersAt = (path: string, live: HistoryRow[][] = []) => {
@@ -53,14 +77,12 @@ test('a clone tells every commit of the lines, through a rename, ten at a time; 
     await git('commit', '-q', '-m', 'rename')
     await writeFile(join(root, 'src/b.ts'), 'zero\none\n2\nthree\nfour\n')
     await git('commit', '-q', '-am', 'number')
-    const live: HistoryRow[][] = []
-    const find = handlersAt(root, live)
+    const find = handlersAt(root)
     const found = await find({ path: 'src/b.ts', line: 3, endLine: 3, ref: 'feature' })
     assert.deepEqual(found.rows.map((r) => [r.subject, r.path, r.hunks!.flatMap((h) => h.lines.map((l) => `${l.type} ${l.text}`))]), [
       ['number', 'src/b.ts', ['del TWO', 'add 2']], ['change', 'src/a.ts', ['del two', 'add TWO']], ['base', 'src/a.ts', ['add two']]
     ])
     assert.equal(found.next, undefined)
-    assert.equal(live.flat()[0]?.subject, 'number')
     // New lines: this change's own commits only.
     assert.deepEqual((await find({ path: 'src/b.ts', line: 3, endLine: 3, ref: 'feature', since: 'main' })).rows.map((r) => r.subject), ['number', 'change'])
 
@@ -85,5 +107,62 @@ test('a clone tells every commit of the lines, through a rename, ten at a time; 
     await assert.rejects(find({ path: 'src/b.ts', line: 1, endLine: 1, ref: '--output=x' }), /expected lines/)
   } finally {
     await Promise.all([root, shallow].map((path) => rm(path, { recursive: true, force: true })))
+  }
+})
+
+test('a merge that brought both sides together is no change of the lines', async () => {
+  const { root, git } = await makeRepo()
+  const at = join(root, 'src/a.ts')
+  const text = (second: string, ninth: string) => ['1', second, '3', '4', '5', '6', '7', '8', ninth, '10', ''].join('\n')
+  try {
+    await writeFile(at, text('2', '9'))
+    await git('commit', '-q', '-am', 'ten')
+    await git('checkout', '-q', '-b', 'pr')
+    await writeFile(at, text('two', '9'))
+    await git('commit', '-q', '-am', 'of the PR')
+    await git('checkout', '-q', 'feature')
+    await writeFile(at, text('2', 'nine'))
+    await git('commit', '-q', '-am', 'of main')
+    await git('merge', '-q', '--no-ff', '-m', 'Merge pull request #1', 'pr')
+    const { rows } = await handlersAt(root)({ path: 'src/a.ts', line: 1, endLine: 10, ref: 'feature' })
+    assert.deepEqual(rows.slice(0, 2).map((r) => r.subject).sort(), ['of main', 'of the PR'])
+    assert.ok(rows.every((r) => r.hunks!.length))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a history cut at its limit still has the last commit of each line, told at once', async () => {
+  const { root, git } = await makeRepo()
+  const bin = await mkdtemp(join(tmpdir(), 'slow-git-'))
+  const path = process.env.PATH
+  try {
+    process.env.GIT_COMMITTER_DATE = '2040-01-01T00:00:00Z' // not in the same second as the first
+    await git('commit', '-q', '--amend', '--no-edit').finally(() => delete process.env.GIT_COMMITTER_DATE)
+    // The long search says more than is taken, and no commit; every other call is git's own.
+    const real = (await promisify(execFile)('sh', ['-c', 'command -v git'])).stdout.trim()
+    await writeFile(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"--skip="*) sleep 1; exec head -c 17000000 /dev/zero;; *) exec '${real}' "$@";; esac\n`, { mode: 0o755 })
+    process.env.PATH = `${bin}:${path}`
+    const live: HistoryRow[][] = []
+    const find = handlersAt(root, live)
+    const whole = { path: 'src/a.ts', line: 1, endLine: 4, ref: 'feature' }
+    const found = await find(whole)
+    assert.deepEqual([found.rows.map((r) => r.subject), found.cut, found.next], [['change', 'base'], true, undefined])
+    assert.deepEqual(live.map((rows) => rows.map((r) => r.subject)), [['change', 'base']])
+    assert.deepEqual(found.rows[0]!.hunks!.flatMap((h) => h.lines.map((l) => `${l.type} ${l.text}`)).filter((l) => !l.startsWith('ctx')), ['del two', 'add TWO', 'add four'])
+    assert.deepEqual((await find({ ...whole, since: 'main' })).rows.map((r) => r.subject), ['change'])
+    assert.deepEqual(await find({ ...whole, skip: 10 }), { rows: [], cut: true })
+  } finally {
+    process.env.PATH = path
+    await Promise.all([root, bin].map((x) => rm(x, { recursive: true, force: true })))
+  }
+})
+
+test('a failure of git says why, without its command line', async () => {
+  const { root } = await makeRepo()
+  try {
+    await assert.rejects(handlersAt(root)({ path: 'src/none.ts', line: 1, endLine: 1, ref: 'feature' }), (e) => /^fatal: /.test((e as Error).message) && !(e as Error).message.includes(root))
+  } finally {
+    await rm(root, { recursive: true, force: true })
   }
 })

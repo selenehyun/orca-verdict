@@ -6,13 +6,13 @@ import { resolve } from 'node:path'
 import { type Hunk, isLineNo, isRepoSlug, isTreePath } from './format'
 import { execProgram, gitTop, isSafeRef, parseUnifiedDiff, run } from './git'
 import { ghExec, githubCom, type GitHub, listThreads, mergeBaseOf, patchHunks } from './github'
-import { partsOf, repoOfRemote } from './gh-model'
+import { changeBlocks, partsOf, repoOfRemote } from './gh-model'
 import { coded } from './i18n'
 import type { HistoryAnswer, HistoryAsk, HistoryPull, HistoryRow } from './protocol'
 
 /** Commits in one answer; the person asks for the next ones. */
 const PAGE = 10
-/** One search in the clone: a long history of a big file can take this long. */
+/** One search in the clone: a history of a very large repository can take longer, and is then cut. */
 const GIT_MS = 20_000
 const GH_MS = 20_000
 /** A live row past this waits for the answer, which crosses in parts. */
@@ -44,28 +44,63 @@ async function commitOf(top: string, ref: string): Promise<string | undefined> {
   return sha.trim() || undefined
 }
 
-async function fromClone(top: string, { path, line, endLine, skip = 0 }: HistoryAsk, revs: string[], signal: AbortSignal, live: (rows: HistoryRow[]) => void): Promise<HistoryAnswer> {
+const FORMAT = ['--format=%x01%H%x00%an%x00%aI%x00%s', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature', '--src-prefix=a/', '--dst-prefix=b/']
+/** What git said, and whether the time limit or the size limit ended it. */
+const said = (top: string, args: string[], signal: AbortSignal) => new Promise<{ out: string; cut: boolean }>((done, fail) => {
+  execProgram('git', ['-C', top, '-c', 'diff.relative=false', '-c', 'blame.ignoreRevsFile=', ...args], { timeout: GIT_MS, signal, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+    if (signal.aborted) return fail(signal.reason as Error)
+    const { killed, code } = (error ?? {}) as { killed?: boolean; code?: unknown }
+    const cut = !!killed || code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+    if (error && !cut) return fail(new Error(/^fatal: .*/m.exec(stderr)?.[0] ?? error.message))
+    done({ out: stdout, cut })
+  })
+})
+
+/** The last commit of each line, the newest ten: at once also where the whole history takes long. */
+async function lastOnes(top: string, { path, line, endLine }: HistoryAsk, revs: string[], signal: AbortSignal): Promise<HistoryRow[]> {
+  const { out } = await said(top, ['blame', '--porcelain', '--root', '--no-textconv', `-L${line},${endLine}`, ...revs, '--', path], signal)
+  const found = new Map<string, { at: number; past: boolean; name: string; lines: string[] }>()
+  let of = { at: 0, past: false, name: path, lines: [] as string[] }
+  let from: [number, number] | undefined
+  for (const row of out.split('\n')) {
+    const [, sha, no, n] = /^([0-9a-f]{40}) (\d+) \d+(?: (\d+))?$/.exec(row) ?? []
+    if (sha) {
+      of = found.get(sha) ?? { at: 0, past: false, name: path, lines: [] }
+      found.set(sha, of)
+      if (n) from = [Number(no), Number(no) + Number(n) - 1]
+    } else if (row.startsWith('committer-time ')) of.at = Number(row.slice(15))
+    else if (row === 'boundary') of.past = true // `since` itself: it is before the change
+    else if (row.startsWith('filename ')) of.name = row.slice(9)
+    else if (row.startsWith('\t') && from) of.lines.push(`-L${from[0]},${from[1]}:${of.name}`), from = undefined
+  }
+  const newest = [...found].filter(([, x]) => !x.past).sort(([, a], [, b]) => b.at - a.at).slice(0, PAGE)
+  // `^!`: without the parents, git reads that one commit only.
+  return (await Promise.all(newest.map(([sha, { lines }]) => said(top, ['log', ...lines, ...FORMAT, `${sha}^!`], signal)))).flatMap(({ out }) => parseLog(out))
+}
+
+async function fromClone(top: string, asked: HistoryAsk, revs: string[], signal: AbortSignal, live: (rows: HistoryRow[]) => void): Promise<HistoryAnswer> {
+  const { path, line, endLine, skip = 0 } = asked
   // A shallow clone's last commits have no parents in it: git shows every line as theirs.
   const edge = new Set((await run(top, ['rev-parse', '--git-path', 'shallow']).then((at) => readFile(resolve(top, at.trim()), 'utf8')).catch(() => '')).split('\n').filter(Boolean))
-  const known = (rows: HistoryRow[]) => rows.filter((r) => !edge.has(r.sha))
-  let out = ''
-  let told = 0
-  const { rows, cut } = await new Promise<{ rows: HistoryRow[]; cut: boolean }>((done, fail) => {
-    const child = execProgram('git', ['-C', top, '-c', 'diff.relative=false', 'log', `-L${line},${endLine}:${path}`, '--format=%x01%H%x00%an%x00%aI%x00%s', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature', '--src-prefix=a/', '--dst-prefix=b/', `--skip=${skip}`, '-n', String(PAGE + 1), ...revs], { timeout: GIT_MS, signal, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
-      if (signal.aborted) return fail(signal.reason as Error)
-      const rows = parseLog(String(stdout))
-      // Ended early: its last commit may be cut short.
-      if (error && !(error as { killed?: boolean }).killed) return fail(new Error(error.message))
-      done(error ? { rows: rows.slice(0, -1).slice(0, PAGE), cut: true } : { rows, cut: false })
-    })
-    child?.stdout?.on('data', (chunk: string) => {
-      out += chunk
-      // The last one may not be whole yet.
-      const rows = known(parseLog(out).slice(0, -1)).slice(0, PAGE)
-      if (rows.length > told) live(rows.slice(told)), told = rows.length
-    })
-  })
-  return { rows: known(rows.slice(0, PAGE)), ...(cut ? { cut: true, next: skip + rows.length } : rows.length > PAGE ? { next: skip + PAGE } : {}), ...(rows.some((r) => edge.has(r.sha)) ? { older: 'shallow' } : {}) }
+  // A merge of changes on both sides comes without a diff: it changed none of the lines itself.
+  const known = (rows: HistoryRow[]) => rows.filter((r) => r.hunks?.length && !edge.has(r.sha))
+  const ended = new AbortController()
+  try {
+    // git keeps what `log -L` finds until its end.
+    const last = skip ? [] : lastOnes(top, asked, revs, AbortSignal.any([signal, ended.signal])).then((rows) => (live(known(rows)), known(rows))).catch(() => [])
+    const { out, cut } = await said(top, ['log', `-L${line},${endLine}:${path}`, ...FORMAT, `--skip=${skip}`, '-n', String(PAGE + 1), ...revs], signal)
+    // Ended early: its last commit may be cut short.
+    const found = parseLog(out).slice(0, cut ? -1 : undefined)
+    const page = found.slice(0, PAGE)
+    const rows = known(page)
+    const older = found.some((r) => edge.has(r.sha)) ? { older: 'shallow' as const } : {}
+    if (!cut) return { rows, ...(found.length > PAGE ? { next: skip + PAGE } : {}), ...older }
+    const more = (await last).filter((r) => !rows.some((x) => x.sha === r.sha))
+    // Nothing found in that time: asking again would end the same.
+    return { rows: [...rows, ...more], cut, ...(page.length ? { next: skip + page.length } : {}), ...older }
+  } finally {
+    ended.abort()
+  }
 }
 
 /** The PRs of those commits, in one request. A commit GitHub does not have is no failure. */
@@ -97,16 +132,51 @@ async function fromGitHub(gh: GitHub, at: Repo, { path, line, endLine }: History
   return [...rows.values()].sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
 }
 
-/** The hunks of a commit that wrote those lines, in `path` or, renamed since, in the file that has most of them. */
-export function hunksWith(files: { filename: string; patch?: string }[], path: string, lines: string[]): Hunk[] {
-  const wanted = new Set(lines.filter((l) => l.trim()))
-  const read = files.flatMap((f) => {
-    const hunks = patchHunks(f.patch ?? '')
-    const has = (h: Hunk) => h.lines.filter((l) => l.type === 'add' && wanted.has(l.text)).length
-    const own = hunks.filter(has)
-    return own.length ? [{ hunks: own, same: f.filename === path, n: own.reduce((n, h) => n + has(h), 0) }] : []
-  })
-  return read.sort((a, b) => Number(b.same) - Number(a.same) || b.n - a.n)[0]?.hunks ?? []
+/** Rows shown around a line. */
+const AROUND = 3
+/** What a commit did to those lines, in `path` or, renamed since, in the file that has most of them. `on`: the numbers they have there,
+ *  only where it is sure: a text it wrote elsewhere too counts next to a sure one. */
+export function hunksWith(files: { filename: string; patch?: string }[], path: string, lines: string[]): { hunks: Hunk[]; path: string; on: number[] } {
+  // A brace is on every line: it counts when there is nothing else.
+  for (const telling of [/[\p{L}\p{N}]/u, /\S/]) {
+    const wanted = new Set(lines.filter((l) => telling.test(l)))
+    const [file, rival] = files.map(({ filename, patch }) => {
+      const hunks = patchHunks(patch ?? '')
+      const adds = hunks.flatMap((h) => h.lines).filter((l) => l.type === 'add')
+      return { filename, hunks, adds, n: new Set(adds.map((l) => l.text).filter((x) => wanted.has(x))).size }
+    }).filter((f) => f.n).sort((a, b) => b.n - a.n || Number(b.filename === path) - Number(a.filename === path))
+    if (!file) continue
+    // It wrote all of them in one file: one that lacks some, or two alike, may be another one.
+    const isIt = file.n === wanted.size && (file.filename === path || rival?.n !== file.n)
+    const { adds } = file
+    const at = new Map<number, number>()
+    for (const text of isIt && !telling.test('}') ? wanted : []) {
+      const places = (all: string[]) => all.flatMap((x, i) => (x === text ? [i] : []))
+      const [here, there] = [places(lines), places(adds.map((l) => l.text))]
+      if (here.length === there.length) here.forEach((i, k) => at.set(i, there[k]!))
+    }
+    for (const step of [1, -1]) for (let i = step > 0 ? 1 : lines.length - 2; lines[i] !== undefined; i += step) {
+      const beside = at.get(i - step)
+      const next = beside === undefined ? undefined : adds[beside + step]
+      if (!at.has(i) && next?.text === lines[i] && next!.newNo === adds[beside!]!.newNo! + step) at.set(i, beside! + step)
+    }
+    const sure = new Set([...at.values()].map((k) => adds[k]!))
+    const shown = sure.size ? sure : new Set(adds.filter((l) => wanted.has(l.text)))
+    const hunks = file.hunks.flatMap((h) => {
+      const keep = new Set(shown)
+      for (const { dels, adds } of changeBlocks(h.lines)) if (dels.length === adds.length) adds.forEach((l, k) => shown.has(l) && keep.add(dels[k]!))
+      const near = h.lines.map((_, i) => h.lines.slice(Math.max(0, i - AROUND), i + AROUND + 1).some((l) => keep.has(l)))
+      const parts: Hunk[] = []
+      h.lines.forEach((l, i) => {
+        if (!near[i]) return
+        if (!near[i - 1]) parts.push({ header: h.header, lines: [] })
+        parts.at(-1)!.lines.push(l)
+      })
+      return parts
+    })
+    return { hunks, path: file.filename, on: [...sure].map((l) => l.newNo!).sort((a, b) => a - b) }
+  }
+  return { hunks: [], path, on: [] }
 }
 
 export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file?: boolean) => Promise<{ path: string }>, life: AbortSignal) {
@@ -168,7 +238,7 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const at = await repoAt(pr, await topOf(panel.id, !pr))
     if (!at) throw new Error(coded('error.noSource'))
     const { files = [] } = await hub(signal).rest<{ files?: { filename: string; patch?: string }[] }>(`repos/${at.owner}/${at.repo}/commits/${sha}`, { noWait: true })
-    return partsOf({ hunks: hunksWith(files, path, lines) })
+    return partsOf(hunksWith(files, path, lines))
   })
 
   /** The review threads a PR has on that file. */
@@ -177,6 +247,6 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const pr = github(g)
     const at = await repoAt(pr, await topOf(panel.id, !pr))
     if (!at) throw new Error(coded('error.noSource'))
-    return partsOf({ threads: (await listThreads(hub(signal), { ...at, number })).filter((x) => x.path === path) })
+    return partsOf({ threads: (await listThreads(hub(signal), { ...at, number }, undefined, { noWait: true })).filter((x) => x.path === path) })
   })
 }

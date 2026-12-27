@@ -86,7 +86,7 @@ export type HistoryAsk = { id: string; path: string; line: number; endLine: numb
 export type HistoryPull = { number: number; title: string; url: string }
 /** A commit that changed the lines. `hunks`: its diff of them; from GitHub `lines` instead, the ones it wrote last (`history.patch` has its diff). */
 export type HistoryRow = { sha: string; author: string; date: string; subject: string; path: string; hunks?: Hunk[]; lines?: string[]; pull?: HistoryPull }
-/** `next`: the `skip` that goes on. `cut`: the time limit ended it. `older`: why commits before these are not known here. */
+/** `next`: the `skip` that goes on. `cut`: a limit ended it. `older`: why commits before these are not known here. */
 export type HistoryAnswer = { rows: HistoryRow[]; next?: number; cut?: true; older?: 'noClone' | 'shallow' }
 
 declare module 'orca' {
@@ -120,9 +120,9 @@ declare module 'orca' {
     'symbols.find': { input: { id: string; want: 'definition' | 'usages'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true }; output: SymbolAnswer }
     /** A file as the review shows it, uncommitted lines included. */
     'symbols.text': { input: { where: SymbolWhere; path: string }; output: { text: string } | Parts }
-    /** The commits that changed some lines, newest first (src/line-history.ts). From a clone they also arrive as `history.live`, before their PRs are known. */
+    /** The commits that changed some lines, newest first (src/line-history.ts). The first ones also arrive as `history.live`, before their PRs are known. */
     'history.find': { input: HistoryAsk; output: HistoryAnswer | Parts }
-    'history.patch': { input: { github?: HistoryAsk['github']; sha: string; path: string; lines: string[] }; output: { hunks: Hunk[] } | Parts }
+    'history.patch': { input: { github?: HistoryAsk['github']; sha: string; path: string; lines: string[] }; output: /** `path`: the file's name in that commit. `on`: which of its new lines they surely are. */ { hunks: Hunk[]; path: string; on: number[] } | Parts }
     'history.threads': { input: { github?: HistoryAsk['github']; number: number; path: string }; output: { threads: GhThread[] } | Parts }
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }
     /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an
