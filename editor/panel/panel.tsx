@@ -246,9 +246,10 @@ function paint(r: Review) {
   const places = tab === 'findings' ? host!.behavior?.() ?? [] : []
   const draw = ++made
   let content: ReactNode
+  let kept: HTMLElement | undefined
   let settle = () => {}
   // The same element each time, its entries too: only what changed is drawn, and the browser keeps the place around it.
-  if (tab === 'conversation' && talk) content = <Kept el={talk.el()} />
+  if (tab === 'conversation' && talk) kept = talk.el()
   else if (tab === 'files') {
     const was = shownTab === tab ? inviteRoom() : inviteLeft
     const wanted = host!.invite?.()
@@ -285,20 +286,26 @@ function paint(r: Review) {
     <CleanFiles r={r} />
   </Fragment>
   root ??= createRoot(at)
-  flushSync(() => root!.render(<Panel draw={draw} tab={tab} changed={places.length > 0} top={<><Count m={m} /><Tabs r={r} cur={tab} talk={talk} /></>} foot={<Coverage r={r} />}>{content}</Panel>))
+  flushSync(() => root!.render(<Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<><Count m={m} /><Tabs r={r} cur={tab} talk={talk} /></>} foot={<Coverage r={r} />}>{content}</Panel>))
   settle()
   if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
   shownTab = tab
 }
 
 /** The panel's own elements stay: the list keeps its scroll and the handle its drag. What is in them is new at each draw (the key), as in bar.tsx. */
-function Panel({ draw, tab, changed, top, foot, children }: { draw: number; tab: ListTab; changed: boolean; top: ReactNode; foot: ReactNode; children: ReactNode }) {
+function Panel({ draw, tab, changed, kept, top, foot, children }: { draw: number; tab: ListTab; changed: boolean; /** The conversation's element, which conversation.ts keeps: the list's only child then. */ kept?: HTMLElement; top: ReactNode; foot: ReactNode; children: ReactNode }) {
   useLayoutEffect(() => {
     // Not React's onPointerLeave: it goes by the element the pointer was on, which a redraw may have taken away.
     list.current!.addEventListener('pointerleave', () => inviteWaits && host?.render())
     // The width shown (the narrow-editor cap may hold it under the saved one), also after the window alone changed. 0: hidden.
     new ResizeObserver(() => ((w) => w && handle.current!.setAttribute('aria-valuenow', String(w)))(Math.round(panel.current!.getBoundingClientRect().width))).observe(panel.current!)
   }, [])
+  // Here, not in a component inside the list: that one's effect would run before `list` is set at the first draw.
+  useLayoutEffect(() => {
+    if (!kept) return
+    list.current!.append(kept)
+    return () => kept.remove()
+  }, [kept])
   return (
     <aside ref={panel} className="panel" data-anchor="list" aria-label={t('tabs.aria')}>
       <div ref={head} className="ph"><Fragment key={draw}>{top}</Fragment></div>
@@ -308,15 +315,6 @@ function Panel({ draw, tab, changed, top, foot, children }: { draw: number; tab:
     </aside>
   )
 }
-/** The conversation's element, which conversation.ts keeps, as the only child of the list. */
-function Kept({ el }: { el: HTMLElement }) {
-  useLayoutEffect(() => {
-    list.current!.append(el)
-    return () => el.remove()
-  }, [el])
-  return null
-}
-
 function Coverage({ r }: { r: Review }) {
   const cov = cleanFiles(r, seenPaths())
   return cov.total > 0 && (

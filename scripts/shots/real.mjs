@@ -5103,13 +5103,17 @@ if (process.argv[5] === 'left-list') {
   await redraw('With the focus on a tab')
   assert.equal(await ev('document.activeElement.id'), 'tab-findings', 'a redraw keeps the focus')
 
-  const both = ['lost-attempts', 'config-default']
+  const both = ['lost-attempts', 'magic-retries']
+  await redraw('Two of a level', "r.findings.find((f) => f.id === 'magic-retries').severity = 'info'")
   await press('[data-anchor="section.batch"] [data-anchor="btn.bulkAccept"]')
   assert.deepEqual(await states(...both), ['accepted', 'accepted'], 'all of a level accepted')
   await press('.top h1')
-  await key('u', 'KeyU')
-  await sleep(400)
-  assert.deepEqual(await states(...both), [null, null], 'and undone at once')
+  // A finding out of sight is shown by one press and undone by the next.
+  for (let i = 0; i < 4 && (await states(...both)).some(Boolean); i++) {
+    await key('u', 'KeyU')
+    await sleep(800)
+  }
+  assert.deepEqual(await states(...both), [null, null], 'and undone')
   await press('[data-anchor="section.batch"] [data-anchor="btn.bulkDismiss"]')
   await press('.top h1')
   await key('1', 'Digit1')
