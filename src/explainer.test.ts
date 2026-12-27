@@ -61,6 +61,9 @@ test('a question about generated files keeps the finding\'s code and stays withi
   const p = explainPrompt({ ...ask, files: [file('src/api/client.ts', 'y'.repeat(900)), file('gen/a.js', 'z'.repeat(5000)), file('gen/b.js', 'z'.repeat(5000))] })
   assert.ok(p.length < 125_000, `${p.length}`)
   assert.ok(p.includes('400| yyy') && /\n\[cut: \d+ more lines\]\n/.test(p))
+  const deep = 'gen/' + 'deep/'.repeat(40) + 'a.js'
+  const headed = explainPrompt({ ...ask, files: [file(deep, 'z'.repeat(5000)), file('gen/b.js', 'z'.repeat(5000))] })
+  assert.ok(headed.includes(`=== head:${deep} (lines 1-400) ===\n`), 'a long path stays whole')
 })
 
 test('a question on a finding brings the PR description as fenced data; without one the prompt is as before', () => {

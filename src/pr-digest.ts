@@ -47,10 +47,10 @@ export function realPath(said: string): string {
 export const PATH_NOTE = 'A path in double quotes is a JSON string, as its name has unusual characters; where you answer with a path, copy it as shown.'
 /** One line of a PR's code in a prompt: what would break the line is escaped (a tab stays, a CRLF file's \r goes). */
 export const codeLine = (text: string) => text.replace(/\r$/, '').replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (c) => (c === '\t' ? c : escaped(c)))
-/** Lines of code for a prompt within `max` characters: each cut at the first of `widths` at which all of them fit, else at the last,
+/** Lines of code for a prompt within `max` characters: each (but a file's `=== ` header) cut at the first of `widths` at which all of them fit, else at the last,
  *  without the lines at the end that still do not fit. What is cut is said in square brackets. */
 export function fitCode(lines: string[], max: number, ...widths: number[]): string {
-  const cut = (width: number) => lines.map((l) => l.length > width ? `${l.slice(0, width).replace(/[\uD800-\uDBFF]$/, '')} [cut: ${l.length - width} more characters in this line]` : l)
+  const cut = (width: number) => lines.map((l) => l.length > width && !l.startsWith('=== ') ? `${l.slice(0, width).replace(/[\uD800-\uDBFF]$/, '')} [cut: ${l.length - width} more characters in this line]` : l)
   let shown: string[] = []
   for (const width of widths) if ((shown = cut(width)).join('\n').length <= max) return shown.join('\n')
   let size = 40 // the last mark
