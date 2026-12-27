@@ -682,7 +682,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (!review || walk || sel.isEmpty()) return
     const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
     const anchor = rangeAnchor(nos.slice(sel.startLineNumber - 1, end), side)
-    if (typeof anchor !== 'string') codeSel = { ed, at: currentId, path, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor, 'ask') }
+    if (typeof anchor !== 'string') codeSel = { ed, at: currentId, path, open: () => (cursor?.askedSelection(), openBox(s, path, view, sel.startLineNumber, end, anchor, 'ask')) }
     return { anchor, end }
   }
   /** The end of the selection that the person moves stays where it is on screen while lines open above it (`no`: its number then). */
@@ -741,6 +741,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (typeof anchor === 'string') drawButtons = undefined, node.replaceChildren(h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
     else {
       const open = (action?: 'ask') => () => {
+        if (action) cursor?.askedSelection()
         ed.removeContentWidget(widget)
         shown = false
         openBox(s, path, view, sel.startLineNumber, end, anchor, action)

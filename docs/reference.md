@@ -609,15 +609,15 @@ How often each kind of cue came up and what the person did with it, so that the 
 
 | Kind | Followed | Closed | Passed by |
 |---|---|---|---|
-| `drag` | The explanation was there to read, or a question was asked from it | | Closed before a word of it came |
-| `names` | `Tab` went to where the cue pointed | | |
-| `answers` | The bubble's link to the card, or a further question | | |
+| `drag` | A question about the selection was begun after its words came (the card's or the selection's button, or `?`), or **Explain again** was pressed | | Closed before a word of it came |
+| `names` | `Enter` or a press on the guide to the definition | | |
+| `answers` | **Follow walkthrough** was pressed | | |
 | `evidence.away` (the guide to lines off the screen) | `Enter` or a press on it | `Esc` | Scrolled away, another finding, or a decision |
 | `summary.summary`, `summary.risk`, `summary.test-gap` | `Tab` opened it | `Esc` | A key or click ended it before it could be read |
 | `next.start` | A place on the card was picked | `Esc` | Went on without it |
 | `evidence.mark`, `evidence.stuck`, `next.rest`, `next.after` | | | |
 
-An empty cell cannot be told, and neither can what is in no cell: a person who scrolls to the lines by hand may or may not have followed the guide. Only the first outcome of a cue counts. Nothing counts while the window has no focus. The guide, the walkthrough and the pointer beside the start card are not counted. The frame sends its counts every 30 seconds (`cursor.use`), so a tab that closes loses the last ones; one queue in the worker adds those of every tab, and reads the switch before each write.
+An empty cell cannot be told, and neither can what is in no cell: a person who scrolls to the lines by hand may or may not have followed the guide. Only the first outcome of a cue counts. Nothing counts while the window has no focus. The guide and what comes up while it runs, the walkthrough and the pointer beside the start card are not counted. The same finding opened again does not pass its guide by. The frame sends its counts every 30 seconds (`cursor.use`), and when the page is hidden or closes, as far as Orca lets it; one queue in the worker adds those of every tab, and reads the switch before each write.
 
 ### Browsing the diff
 

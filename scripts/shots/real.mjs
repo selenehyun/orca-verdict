@@ -1,4 +1,4 @@
-import { AI, scene as cursorOff, turnedOff } from './cursor-off-scene.mjs'
+import { AI, keepUsed, scene as cursorOff, turnedOff } from './cursor-off-scene.mjs'
 import { answer, hostAnswer, REFUSAL_PREFIX, refusedAnswers, requestBody } from './wire.mjs'
 import { PR_FORM_EXT, REVIEW_EXT } from '../../src/build.mjs'
 // Harness only: drives the real editor bundle (real Monaco) in headless Chrome with trusted input
@@ -4582,6 +4582,7 @@ if (process.argv[5] === 'tutorial') {
     await until(`!${box}`, 'own box closed')
     await ev('document.activeElement.blur()')
   }
+  await ev(keepUsed)
   if (what !== 'full') await key('h', 'KeyH')
   for (const step of ['1/10', '2/10']) { await until(label(step), step); await key('z', 'KeyZ') }
   await until(label('3/10'), 'the drag step')
@@ -4641,6 +4642,10 @@ if (process.argv[5] === 'tutorial') {
   assert.equal(await sent(), 0)
   const said = await ev('window.__said.join()')
   for (const words of ['드래그해 보세요', '?를 눌러', '예시 질문을']) assert.ok(said.includes(words), `spoken: ${words}`)
+  // The guide asked for those drags: the usage record has none of them.
+  await ev("dispatchEvent(new Event('pagehide')); true")
+  await sleep(300)
+  assert.deepEqual(await ev("(window.__used ?? []).filter((e) => ['drag', 'names'].includes(e.kind))"), [])
   console.log('PASS tutorial', what)
   process.exit(0)
 }
@@ -5004,6 +5009,7 @@ if (process.argv[5] === 'remark-keys') {
     assert.fail(`${what}: ${await ev(`document.querySelector('.ac')?.textContent + JSON.stringify(window.__log.slice(-12))`)}\n${logs.slice(-8).join('\n')}`)
   }
   const mode = process.argv[6]
+  await ev(keepUsed)
   const onCard = () => ev("!!document.activeElement.closest('#card-post-not-idempotent')")
   const target = await ev(`(() => {
     const f = JSON.parse(window.__text).findings.find((f) => f.id === 'post-not-idempotent')
@@ -5060,6 +5066,10 @@ if (process.argv[5] === 'remark-keys') {
     assert.ok(await ev("document.activeElement.matches('.ac-basis')"), 'Tab goes to the second quote')
     await key('Escape', 'Escape'); await sleep(200)
     assert.deepEqual(await ev("[document.activeElement === window.__code, !!document.querySelector('.ac-det.in')]"), [true, false], 'Esc on the quote gives the focus back to the code')
+    // The usage record: the remark that Tab opened was followed; the first one's kind is none of its own.
+    await ev("dispatchEvent(new Event('pagehide')); true")
+    await until("window.__used?.length", 'nothing counted is sent')
+    assert.deepEqual(await ev("window.__used.filter((e) => e.kind.startsWith('summary.')).map((e) => `${e.kind} ${e.outcome}`)"), ['summary.risk shown', 'summary.risk followed'])
     console.log('PASS remark-keys code', at[0])
     process.exit(0)
   }
