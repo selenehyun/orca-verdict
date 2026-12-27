@@ -84,8 +84,7 @@ function Banners({ capped, moved, active, fresh, freshen, notice, busy, lost, as
       ) : active && pending.error(fresh) && <div className="gh-banner err"><FailNote p={pending} of={fresh} retry={freshen} /></div>}
       {notice && <div className="gh-banner err" role="alert"><span>{textOf(notice.text)}</span>{notice.stale && <Btn className="btn sm" onClick={freshen}>{t('gh.refresh')}</Btn>}<Close onClick={notice.close} /></div>}
       {busy && <div className="gh-banner" data-say="">{t('gh.sending')}</div>}
-      {/* The question cards are drawn with the threads. */}
-      {lost.length + asks.length > 0 && <div className="gh-apart"><div className="gh-apart-list" ref={(el) => el?.append(...asks)}>{lost.map((x, i) => <Lost key={i} {...x} />)}</div></div>}
+      {lost.length + asks.length > 0 && <div className="gh-apart"><div className="gh-apart-list">{lost.map((x, i) => <Lost key={i} {...x} />)}{asks}</div></div>}
     </>
   )
 }

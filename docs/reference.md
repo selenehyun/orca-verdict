@@ -63,6 +63,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/ui.tsx` | What the parts in React share: `drawIn` (where they are drawn), `Own` (an element made without React), the buttons and `TextBox` ([who owns what](zones.md#who-owns-what-in-a-zone-in-react)) |
 | `editor/thread.tsx`, `editor/note.tsx` | A GitHub thread and comment, wherever they are drawn, and a note of the review, in React |
 | `editor/finding-card.tsx` | The finding cards with their answers, ask box, comment box and buttons, in React; the walkthrough and the cursor get parts of them as elements |
+| `editor/questions.tsx` | Question cards and the edits proposed in them, the boxes of a new comment or question, and the note of a changed behavior, in React |
 | `editor/header.tsx` | The header: the PR, the agent session, the review skills, the progress and the checks, in React |
 | `editor/hint.tsx` | The hint line between the header and the code, with the lists of unsent texts and 마지막으로 본 이후, in React |
 | `editor/controls.tsx` | The error note and the PR's state chip, which the header and the hint line share |
@@ -688,7 +689,7 @@ The page asks for the settings, the document, the typography and the diff worker
 
 ### React in the review frame
 
-The review screen moves from `h()` to React one [zone](zones.md) at a time. The header (`editor/header.tsx`), the hint line (`editor/hint.tsx`) and the bottom bar (`editor/bar.tsx`) have moved: `render()` draws them with the rest, at once (`flushSync`), from the state in the other modules. The finding cards (`editor/finding-card.tsx`), GitHub threads, comments and notes have moved too, drawn by `drawIn` (`editor/ui.tsx`) in the boxes that were there. A React file in `editor/` starts like this:
+The review screen moves from `h()` to React one [zone](zones.md) at a time. The header (`editor/header.tsx`), the hint line (`editor/hint.tsx`) and the bottom bar (`editor/bar.tsx`) have moved: `render()` draws them with the rest, at once (`flushSync`), from the state in the other modules. The finding cards (`editor/finding-card.tsx`), GitHub threads, comments, questions, the boxes on the code and notes have moved too, drawn by `drawIn` (`editor/ui.tsx`) in the boxes that were there. A React file in `editor/` starts like this:
 
 ```tsx
 /** @jsxImportSource ../vendor/react */

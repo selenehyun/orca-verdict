@@ -132,7 +132,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## GitHub threads
 
-- **Drawn by:** React for a thread and its comments (`thread.tsx`); `composerEl`, `behaviorNote`, `askedEl` and `changeBox` in `github.ts`. They are zones from `hub.zones`.
+- **Drawn by:** React: a thread and its comments (`thread.tsx`); a question card with the edits proposed in it, the box of a new comment or question, and the note of a changed behavior (`questions.tsx`). They are zones from `hub.zones`.
 - **Keys:** `C` on a line writes a comment; in a box `⌘↵`, `Esc` and `Tab` (suggestion). `Esc` in an empty question box gives the reply box back. Text boxes stop every other key.
 - **Focus:** `focusKey` names the box that takes it when drawn; `focusSoon` gives up when the person has gone on (`focusEpoch`).
 - **Selection:** the newest one has two icon buttons at its end, comment and question (`?`), each with its own draft. A question box starts with the icon of the agent that gets it, empty until that is known (`askMark`).
