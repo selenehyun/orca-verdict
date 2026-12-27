@@ -50,7 +50,7 @@ type GhLoaded = GhLoad & { view?: GhView }
 
 export type AgentChoice = { id: string; model?: string; effort?: string }
 export type InstalledAgent = { id: string; name: string; default: boolean; tools?: 'settings' | 'terminal' }
-export type AgentPicker = { /** None: the person chose none, and Orca's default is not known. */ choice?: AgentChoice; agents?: InstalledAgent[]; error?: string; stale?: true }
+export type AgentPicker = { /** None: the person chose none, and Orca's default is not known. */ choice?: AgentChoice; agents?: InstalledAgent[]; /** The level last chosen for each model, by `agent/model`; empty: its default. */ efforts?: Record<string, string>; error?: string; stale?: true }
 export type AgentModel = { id: string; label: string; efforts: { value: string; label: string }[] }
 
 export type SelectionTrace = {
@@ -80,6 +80,8 @@ export type SymbolAnswer =
   | { state: 'library'; name: string }
   | { state: 'unknown'; limit?: true; scope?: 'pr' }
   | { state: 'none' | 'gone' | 'cancelled' }
+  /** What a hover shows: the signature as TypeScript writes it, and its JSDoc as Markdown. It is text of the reviewed code. */
+  | { state: 'type'; signature: string; docs: string }
 
 /** Lines whose history is asked for, as `path` has them at `ref`. `since`: only the commits after that one. `skip`: those shown already. */
 export type HistoryAsk = { id: string; path: string; line: number; endLine: number; ref: string; since?: string; github?: Pick<GithubSource, 'owner' | 'repo'>; skip?: number }
@@ -116,8 +118,9 @@ declare module 'orca' {
       output: Omit<CitedFile, 'path'> & { /** With `resolveSuffix`. */ path?: string } | Parts
     }
     /** Go to definition, or usages, of a name: by meaning, in the reviewed commit (src/symbols.ts). Usages arrive as
-     *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. */
-    'symbols.find': { input: { id: string; want: 'definition' | 'usages'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true }; output: SymbolAnswer }
+     *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. `type`: what a hover
+     *  shows of it, from a process of its own. */
+    'symbols.find': { input: { id: string; want: 'definition' | 'usages' | 'type'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true }; output: SymbolAnswer }
     /** A file as the review shows it, uncommitted lines included. */
     'symbols.text': { input: { where: SymbolWhere; path: string }; output: { text: string } | Parts }
     /** The commits that changed some lines, newest first (src/line-history.ts). The last commit of each line also arrives as `history.live`, all known so far each time, before their PRs are. */
@@ -214,8 +217,8 @@ declare module 'orca' {
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
     'agent.attach': {
-      input: { github?: PrWhere; start: boolean; pr?: string }
-      output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean
+      input: { github?: PrWhere; start: boolean; pr?: string; /** With `start`: the agent the button names, told to a page that comes meanwhile. */ agent?: string; /** With `start`: only waits for one on its way, and opens none. */ join?: true; /** With `start`: what the person just chose. It opens as chosen, and no closed session of another agent or model is resumed in its place. */ fresh?: AgentChoice }
+      output: { workspace: { id: string; name: string }; /** An agent is on its way: its `agent`, empty when none was named. */ opening?: string; /** The last start here failed; told once. */ failed?: { agent: string; error: string; /** It was chosen in the menu. */ fresh?: true }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean
         /** No live agent: whose closed session a question resumes, null when it starts a new agent. Missing: could not be read. */ next?: string | null }
     }
     'welcome.github': { input: { workspacePath: string }; output: { error?: string } }
@@ -242,10 +245,10 @@ declare module 'orca' {
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
     'skills.list': { input: { locale: string; cost?: string; force?: true }; output: { list: Skill[]; agent: string } }
     /** Opens the chosen agent on a REVIEW.md draft in a new worktree of the repository, in the background. `workspace`: its name. */
-    'skills.draftReviewMd': { input: { github?: Pick<GithubSource, 'owner' | 'repo'> }; output: { workspace: string; /** A draft was there already: nothing was started. */ ready?: true } }
+    'skills.draftReviewMd': { input: { github?: Pick<GithubSource, 'owner' | 'repo'>; /** Only additions to the REVIEW.md that is there, from the person's own reviews. */ adds?: true }; output: { workspace: string; /** A draft was there already: nothing was started. */ ready?: true } }
     /** The REVIEW.md draft of the review's repository, and `notice`: a finished one the person was not told of (`name`: of that other project).
-     *  `away`: the file list no longer suggests one in this repository; as input, puts that away first. */
-    'skills.draft': { input: { github?: Pick<GithubSource, 'owner' | 'repo'>; away?: true }; output: { draft?: ReviewMdDraft; notice?: { project: string; name?: string }; away?: true } }
+     *  `away`: the file list no longer suggests one in this repository; as input, puts that away first. `local`: Orca has a project of it here. */
+    'skills.draft': { input: { github?: Pick<GithubSource, 'owner' | 'repo'>; away?: true }; output: { draft?: ReviewMdDraft; notice?: { project: string; name?: string }; away?: true; local?: true } }
     /** The person was told of the project's draft; `open` takes them there. */
     'skills.draftSeen': { input: { project: string; open?: true }; output: { ok: true } }
     /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only: its queued skills are

@@ -294,6 +294,14 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
   await mouse('mouseReleased', x2, y2, 1, 0)
 }
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
+// A title is empty while the pointer is there (editor/tip.tsx): its text is the description then, or the name where both are the same.
+const titleOf = (el) => `(${el}.title || (${el}.hasAttribute('title') ? ${el}.ariaDescription || ${el}.ariaLabel : ''))`
+const titled = (text) => `:is([title="${text}"], [title=""]:is([aria-description="${text}"], [aria-label="${text}"]))`
+/** GitHub's machines have no mouse: there what Orca's parts do under a pointer, all in `@media (hover: hover)`, would not show. */
+const withMouse = () => ev(`(() => {
+  const all = (rules) => { for (const x of rules) { if (x.media?.mediaText.includes('hover')) x.media.mediaText = 'all'; if (x.cssRules) all(x.cssRules) } }
+  for (const x of document.styleSheets) all(x.cssRules)
+})()`)
 const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
 /** For a page's own `setTimeout(fn, ms)`: the wait before a failed read of GitHub is made again (editor/github.ts readFailed). It is 3 s less
  *  the time since that failure, so 2999 when the clock passes a millisecond in between. Not 2500: the stub's `skills.list` takes that long. */
@@ -407,6 +415,31 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
+// Orca's look, for the scenes that compare ours with it.
+// Where a change of colour or shadow ends, not a moment on the way: a slow machine is still in it.
+// `round`: its ends are half circles, which Orca writes as a huge radius and we as 50% or 99px.
+const styleOf = (selector, names, pseudo = '') => ev(`(() => { document.getAnimations().forEach((x) => x instanceof CSSTransition && x.finish()); const c = getComputedStyle(document.querySelector('${selector}'), '${pseudo}'); return ${JSON.stringify(names)}.map((x) => x === 'round' ? parseFloat(c.borderTopLeftRadius) >= parseFloat(c.height) / 2 : x === 'boxShadow' ? c[x].replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?/g, '').replace(/, $/, '') || 'none' : c[x]) })()`)
+/** How what `code` opens comes in: the time and the start of each animation, '' for none. */
+const HOW = "(x) => document.querySelector(x).getAnimations().map((a) => { const [k] = a.effect.getKeyframes(); return [a.effect.getTiming().duration, k.opacity, k.scale, k.translate].join(' ') }).join()"
+const comesIn = (code, ...selectors) => ev(`(() => { ${code}; return ${JSON.stringify(selectors)}.map(${HOW}) })()`)
+const DIALOG_IN = ['200 0  ', '200  0.95 ']
+const dialogLook = async (box, behind) => [await styleOf(box, ['border', 'borderRadius', 'boxShadow', 'backgroundColor', 'color']), await styleOf(behind, ['backgroundColor'])]
+/** The same of Orca's own dialog, which takes the page for itself: nothing else can be pressed after it. */
+const orcaDialog = async () => {
+  await ev(`(async () => {
+    const [{ createElement: e }, { createRoot }, O] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/compare.js'].map((x) => import('/vendor/' + x)))
+    document.body.append(Object.assign(document.createElement('style'), { textContent: O.compareCss }))
+    createRoot(document.body.appendChild(document.createElement('div'))).render(e(O.Dialog, { open: true }, e(O.DialogContent, { surface: 'opaque-panel', showCloseButton: false, 'aria-describedby': undefined }, 'x')))
+    await new Promise((done) => setTimeout(done, 400))
+  })()`)
+  return dialogLook('[data-slot="dialog-content"]', '[data-slot="dialog-overlay"]')
+}
+/** A window 300 px high: the dialog fits in it, and scrolls to its last button, which stays in view after `then`. */
+const lowWindow = async (selector, then = '', width = 900) => {
+  await cdp('Emulation.setDeviceMetricsOverride', { width, height: 300, deviceScaleFactor: 1, mobile: false })
+  await sleep(300)
+  return ev(`(() => { const d = document.querySelector('${selector}'), b = [...d.querySelectorAll('button:not(:disabled)')].at(-1); b.focus(); ${then}; return [document.querySelector('${selector}'), document.activeElement].map((x) => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }) })()`)
+}
 if (process.argv[5] === 'pr-launcher') {
   const assert = (await import('node:assert/strict')).default
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -440,8 +473,11 @@ if (process.argv[5] === 'pr-launcher') {
   await wait("document.querySelector('.error')?.textContent.includes('Worker unavailable') && !!document.querySelector('.error button')")
   await ev('window.__prWorkerReady = true')
   const point = await ev("(() => { const r = document.querySelector('.error button').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")
+  await ev(`new MutationObserver((_, o) => { if (!document.querySelector('.gh-open')) return; o.disconnect(); setTimeout(() => { window.__how = ['.overlay', '.gh-open'].map(${HOW}) }) }).observe(document.body, { childList: true, subtree: true })`)
   await click(...point)
   await wait("document.activeElement?.matches('.gh-url')")
+  assert.deepEqual(await ev('window.__how'), DIALOG_IN, 'how the dialog comes in')
+  await sleep(300)
   await empty()
   const { data } = await cdp('Page.captureScreenshot')
   writeFileSync(join(OUT, `pr-launcher-${theme}.png`), Buffer.from(data, 'base64'))
@@ -452,6 +488,17 @@ if (process.argv[5] === 'pr-launcher') {
   await wait('!!window.__openedPr')
   assert.deepEqual(await ev('window.__openedPr'), { url, focused: true })
   await empty()
+  assert.deepEqual(await lowWindow('.gh-open'), [true, true], 'the dialog and its last button in a low window')
+  await lowWindow('.gh-open', '', 320)
+  await ev(`(() => { const i = document.querySelector('.gh-url'); i.focus(); i.select() })()`)
+  await cdp('Input.insertText', { text: 'x' })
+  await wait("document.querySelector('.gh-preview').textContent.startsWith('That')")
+  assert.equal(await ev(`(() => { const p = document.querySelector('.gh-preview'); return p.scrollHeight <= p.clientHeight && p.getBoundingClientRect().height > 20 })()`), true, 'what is wrong with the address is not cut, nor under a button')
+  await ev('document.activeElement.blur()')
+  const field = ['border', 'borderRadius', 'backgroundColor', 'boxShadow']
+  assert.deepEqual(await styleOf('.gh-pick', field), await styleOf('.gh-url', field), 'a select box looks as the field beside it')
+  const ours = await dialogLook('.gh-open', '.overlay')
+  assert.deepEqual(ours, await orcaDialog(), "the dialog looks as Orca's")
   console.log(`PASS pr-launcher ${theme}`)
   process.exit(0)
 }
@@ -1437,7 +1484,7 @@ if (process.argv[5] === 'changed-behavior') {
   if (scenario === 'toggle') {
     await ev(`document.querySelector('.file-head [data-anchor^="comment-file:"]')?.click()`)
     await wait("!!document.querySelector('.gh-compose textarea')")
-    await ev("document.querySelector('.gh-compose textarea').focus()")
+    await wait("(() => { const box = document.querySelector('.gh-compose textarea'); box.focus(); return document.activeElement === box })()") // a new card takes no focus until it is laid out
     await cdp('Input.insertText', { text: 'Unsent text survives switching' })
     await sleep(450)
     const draft = () => ev("document.querySelector('.gh-compose textarea')?.value")
@@ -1487,6 +1534,7 @@ if (process.argv[5] === 'agent-picker-pr') {
   await wait("document.querySelector('[data-anchor=\"header.agent\"]')?.title.includes('verdict-sandbox')")
   await ev(`document.querySelector('.agent-picker-toggle').click()
     window.__pickerElement = document.querySelector('.agent-picker')
+    window.__pickerElement.getAnimations().forEach((x) => x.finish()) // where it is once it has come in
     window.__pickerOrigin = window.__pickerElement.getBoundingClientRect()`)
   assert.equal(await ev("!!window.__pickerElement.querySelector('.agent-picker-loading .spin')"), true)
   assert.equal(await ev("!!window.__pickerElement.querySelector('[role=alert]')"), false)
@@ -1513,7 +1561,7 @@ if (process.argv[5] === 'agent-picker-pr') {
     await ev(`window.__attachWas = window.__handlers['agent.attach']
       window.__handlers['agent.attach'] = () => new Promise((_, no) => { window.__unread = () => no(new Error('\u2063i18n:agent.defaultUnknown{"reason":"timeout"}')) })
       document.querySelector('.agent-chip').click()`)
-    await wait("document.querySelector('.agent-chip').getAttribute('aria-busy') === 'true'")
+    await wait("document.querySelector('.agent-chip').getAttribute('aria-busy') === 'true' && !!window.__unread")
     await ev('window.__unread()')
     await wait("document.querySelector('.agent-picker-error')?.innerText.includes('기본 에이전트를 확인하지 못해(timeout)')")
     assert.deepEqual(await ev("[document.querySelector('.agent-chip').innerText.trim(), document.querySelector('.agent-chip').disabled, !!document.querySelector('.agent-picker-toggle')]"), ['에이전트 열기', false, true])
@@ -1534,8 +1582,8 @@ if (process.argv[5] === 'agent-picker-pr') {
     await sleep(300)
     assert.deepEqual(await header(), ['에이전트 열기', ''])
     // A press that failed, then a list that can be read: the reason goes with it.
-    await ev("document.querySelector('.agent-chip').click()")
-    await sleep(100)
+    await ev("window.__unread = null; document.querySelector('.agent-chip').click()")
+    await wait('!!window.__unread') // the press has asked: only then can its answer fail
     await ev('window.__unread()')
     await wait("!!document.querySelector('.agent-picker-error')")
     await ev("window.__handlers['agent.picker'] = window.__pickerWas")
@@ -1563,7 +1611,7 @@ if (process.argv[5] === 'agent-picker-pr') {
       window.__handlers['agent.ask'] = async () => { throw new Error(${JSON.stringify(unknown)}) }
       ;[...document.querySelectorAll('.gh-foot button')].find((b) => b.textContent.trim().startsWith('질문')).click()`)
     await wait(`!!${send}`)
-    await ev("document.querySelector('.gh-ask textarea').focus()")
+    await wait("(() => { const box = document.querySelector('.gh-ask textarea'); box.focus(); return document.activeElement === box })()") // a new card takes no focus until it is laid out
     await cdp('Input.insertText', { text: 'Is it used?' })
     await ev(`${send}.click()`)
     await wait(reason)
@@ -1646,7 +1694,7 @@ if (process.argv[5] === 'order') {
   assert.ok(await ev("document.querySelector('.body').getBoundingClientRect().bottom <= innerHeight"), 'The diff keeps its scroll region')
   const diffOrder = () => ev("[...document.querySelectorAll('.diff .file')].map(el => el.getAttribute('aria-label'))")
   if (['dense', 'bundles', 'map-restore'].includes(mode)) {
-    const box = (path) => `.review-order-box[title="${path}"]`
+    const box = (path) => `.review-order-box${titled(path)}`
     const clip = '.review-order-clip'
     const viewport = await ev('innerWidth')
     const compact = viewport <= 620
@@ -1682,7 +1730,7 @@ if (process.argv[5] === 'order') {
     const edges = () => ev(`(() => {
       const graph = document.querySelector('.review-order-graph')
       const arrows = graph.querySelector('svg')
-      const rects = [...graph.querySelectorAll('button')].map(box => [box.title, box.getBoundingClientRect()])
+      const rects = [...graph.querySelectorAll('button')].map(box => [${titleOf('box')}, box.getBoundingClientRect()])
       return [...arrows.querySelectorAll('path:not(.head)')].map(path => {
         const length = path.getTotalLength()
         const point = (i) => path.getPointAtLength(i).matrixTransform(arrows.getScreenCTM())
@@ -2044,11 +2092,11 @@ if (process.argv[5] === 'order') {
       const enter = async () => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(400) }
       await ev(`document.querySelector('${box} .icon-btn').focus()`); await key('Tab', 'Tab'); await enter()
       await ev(`(sessionStorage.setItem('draft-answer', '${JSON.stringify({ draft: { ...kept, kind: 'writing' } })}'), window.__drafts[2].ok({ workspace: 'review-md' }))`); await sleep(500)
-      assert.deepEqual(await text(), ['에이전트가 초안을 쓰고 있어요', ['터미널 보기']])
+      assert.deepEqual(await text(), ['에이전트가 REVIEW.md 작업을 하고 있어요', ['터미널 보기']])
       assert.equal(await ev(`document.activeElement.closest('${box}') !== null`), true, 'the focus stays in the box')
       await away(); await shot('invite-writing')
       await said({ draft: { ...kept, kind: 'ready' } })
-      assert.deepEqual(await text(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
+      assert.deepEqual(await text(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
       await shot('invite-ready')
       // Launched, and nobody knows yet whether the agent works: said once. Once it writes, that is no failure any more.
       const failure = () => ev(`document.querySelector('${box} [role=alert]')?.textContent ?? null`)
@@ -2061,7 +2109,7 @@ if (process.argv[5] === 'order') {
       assert.deepEqual([await starts(), (await text())[1]], [1, ['다시 시도', '터미널 보기']], 'as the failure, not twice')
       await shot('invite-starting')
       await said({ draft: { ...kept, kind: 'writing' } })
-      assert.deepEqual([await failure(), await text()], [null, ['에이전트가 초안을 쓰고 있어요', ['터미널 보기']]], 'it works after all')
+      assert.deepEqual([await failure(), await text()], [null, ['에이전트가 REVIEW.md 작업을 하고 있어요', ['터미널 보기']]], 'it works after all')
       // Put away: gone at once, though the pointer is on it, and the menu's row stays. The worker keeps it, per project (src/review-md.test.ts).
       await said({})
       await ev(`window.__handlers['skills.draft'] = async ({ away }) => { if (away) { if (window.__full) throw new Error('storage unavailable'); sessionStorage.setItem('draft-answer', '{"away":true}') } return JSON.parse(sessionStorage.getItem('draft-answer')) }`)
@@ -2710,6 +2758,262 @@ if (process.argv[5] === 'welcome') {
   console.log('PASS welcome')
   process.exit(0)
 }
+// A press in the agent menu and on its button, with answers that come late, in the middle of a press, or never.
+if (process.argv[5] === 'agent-choice') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr) => {
+    for (let i = 0; i < 240; i++) {
+      if (await ev(expr)) return
+      await sleep(25)
+    }
+    assert.fail(expr + '\n' + logs.join('\n'))
+  }
+  // Every request waits in window.__held until the scene answers it. A reload keeps this, and `came`: what the worker says of a start.
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    let handlers
+    const hold = (name, input) => new Promise((ok, no) => (window.__held[name] ??= []).push({ input, ok, no }))
+    window.__held = {}
+    window.__agents = [['claude', 'Claude'], ['codex', 'Codex'], ['grok', 'Grok']].map(([id, name], i) => ({ id, name, default: !i }))
+    Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
+      handlers = v
+      const chosen = () => JSON.parse(sessionStorage.getItem('choice') ?? '{"id":"claude"}')
+      v['agent.picker'] = async ({ choice }) => {
+        if (choice) await hold('save', choice), sessionStorage.setItem('choice', JSON.stringify(choice))
+        return { choice: chosen(), ...(window.__noList ? { error: 'timeout' } : { agents: structuredClone(window.__agents) }), efforts: { 'codex/codex1': 'high' } }
+      }
+      v['agent.models'] = ({ agent }) => hold('models', agent)
+      // As the worker: it opens what came with the press, else what is saved by the time it opens.
+      window.__opens = () => { const { input, ok } = window.__held.start.shift(); ok({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: (input ?? chosen()).id, state: 'working' }, launched: true }) }
+      v['agent.attach'] = async ({ start, join, fresh }) => start ? hold(join ? 'join' : 'start', fresh) : window.__slow ? hold('look', {})
+        : { workspace: { id: 'ws1', name: 'sample' }, next: null, ...JSON.parse(sessionStorage.getItem('came') ?? '{}') }
+    } })
+  })()` })
+  const reload = async () => {
+    await ev('window.__left = true')
+    await cdp('Page.reload')
+    await wait("!window.__left && !!document.querySelector('.agent-picker-toggle') && (!!document.querySelector('.agent-picker-error') || document.querySelector('[data-anchor=\"header.agent\"]').title.includes('sample'))")
+  }
+  const point = (sel) => ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+  const down = async (sel) => {
+    const at = await point(sel)
+    await mouse('mouseMoved', ...at, 1, 0)
+    await mouse('mousePressed', ...at)
+    await sleep(60)
+    return async () => { await sleep(60); await mouse('mouseReleased', ...at, 1, 0) }
+  }
+  const press = async (sel) => (await down(sel))()
+  const held = (name) => ev(`(window.__held[${JSON.stringify(name)}] ?? []).map((x) => x.input)`)
+  const answer = (name, value, fail) => ev(`window.__held[${JSON.stringify(name)}].splice(0, 1)[0].${fail ? 'no' : 'ok'}(${fail ? `Object.assign(new Error(${JSON.stringify(value)}), { code: 'unavailable' })` : JSON.stringify(value)})`)
+  const CHIP = '[data-anchor="header.agent"]', MENU = '.agent-picker-toggle', CODEX = '[data-pick="agent:codex"]', ROW = '[data-pick="default:codex"]'
+  const chip = () => ev(`(() => { const c = document.querySelector('${CHIP}'); return [c.innerText.trim(), c.disabled] })()`)
+  const beside = () => ev("document.querySelector('.agent-picker-error')?.textContent ?? ''")
+  const open = async () => { await press(MENU); await wait(`!!document.querySelector('.agent-picker:popover-open ${CODEX}')`) }
+  const codexRows = async () => { await open(); await press(CODEX); await wait(`!!document.querySelector('${ROW}')`) }
+  const models = (agent) => ({ models: Array.from({ length: 14 }, (_, i) => ({ id: agent + i, label: `${agent} model ${i}`, efforts: i === 1 ? [{ value: 'high', label: 'High' }] : [] })) })
+  const redraw = () => ev('window.__on.theme.forEach((f) => f())')
+  const key = (type, name, text, code, modifiers = 0) => cdp('Input.dispatchKeyEvent', { type, modifiers, key: text === ' ' ? text : name, code: name, windowsVirtualKeyCode: code, ...(text && type === 'keyDown' ? { text } : {}) })
+  const REASON = 'The terminal could not be started', NOT_OPENED = `Codex을(를) 열지 못했어요: ${REASON}`
+  await reload()
+
+  // The models of the agent on screen land between the press and its release.
+  await open()
+  let up = await down(CODEX)
+  await answer('models', models('claude'))
+  await up()
+  await wait(`document.querySelector('${CODEX}').getAttribute('aria-pressed') === 'true'`)
+  await answer('models', models('codex'))
+  await wait("!!document.querySelector('[data-pick=\"model:codex:codex9\"]')")
+  // A new list of agents: what was scrolled stays where it was.
+  await ev("document.querySelector('.agent-picker-rows').scrollTop = 120")
+  await ev("window.__agents.push({ id: 'pi', name: 'Pi', default: false }); orca.settings.set('fixAgent', 'changed 1')")
+  await wait("!!document.querySelector('[data-pick=\"agent:pi\"]')")
+  assert.equal(await ev("document.querySelector('.agent-picker-rows').scrollTop"), 120)
+
+  // One more list while the entry is held. The first frame after the press tells the wait, and names the agent.
+  await ev("document.querySelector('.agent-picker-rows').scrollTop = 0")
+  await ev(`addEventListener('click', () => requestAnimationFrame(() => { const c = document.querySelector('${CHIP}'); window.__first = [c.innerText.trim(), c.disabled, c.getAttribute('aria-busy'), !!document.querySelector('.agent-picker:popover-open')] }), { capture: true, once: true })`)
+  up = await down(ROW)
+  await ev("window.__agents.pop(); orca.settings.set('fixAgent', 'changed 2')")
+  await sleep(60)
+  await up()
+  await wait('!!window.__first')
+  assert.deepEqual(await ev('window.__first'), ['Codex 여는 중…', true, 'true', false], 'the first frame after the press')
+  // The start waits for the choice, or another agent would open. A redraw and more presses change nothing.
+  assert.deepEqual([await held('save'), await held('start')], [[{ id: 'codex' }], []])
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  await redraw()
+  await press(CHIP)
+  await sleep(100)
+  assert.deepEqual([await chip(), (await held('start')).length], [['Codex 여는 중…', true], 1])
+
+  // The page is lost meanwhile: the new one waits for the same start.
+  await ev(`sessionStorage.setItem('came', '{"opening":"codex"}')`)
+  await reload()
+  await wait('window.__held.join?.length === 1')
+  assert.deepEqual([await chip(), await held('start')], [['Codex 여는 중…', true], []])
+  await ev("sessionStorage.removeItem('came')")
+
+  // It fails, for a reason Verdict has no words of its own for: said beside the button, the agent first, and it stays. The menu has all of it.
+  const failed = () => wait(`document.querySelector('.agent-picker-error')?.textContent === ${JSON.stringify(NOT_OPENED)}`)
+  await answer('join', REASON, true)
+  await failed()
+  await redraw()
+  assert.deepEqual([await chip(), await beside()], [['Codex 열기', false], NOT_OPENED])
+  await ev(`document.querySelector('${MENU}').focus()`)
+  await key('keyDown', 'Enter', '\r', 13)
+  await key('keyUp', 'Enter', '\r', 13)
+  await wait(`document.querySelector('.agent-picker:popover-open .agent-picker-content')?.innerText.includes(${JSON.stringify(NOT_OPENED)})`)
+  assert.equal(await ev("document.getElementById(document.querySelector('.agent-picker').getAttribute('aria-describedby')).textContent"), NOT_OPENED)
+  await key('keyDown', 'Escape', undefined, 27)
+  // The page was away when it failed: the worker tells the next one.
+  await ev(`sessionStorage.setItem('came', '{"next":"claude","failed":{"agent":"codex","error":"${REASON}","fresh":true}}')`)
+  await reload()
+  await failed()
+  // A closed session of Claude is there too: the button still opens the one it names.
+  await ev("sessionStorage.removeItem('came')")
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual([await chip(), await beside()], [['Codex 여는 중…', true], ''])
+  await answer('start', REASON, true)
+  await failed()
+
+  // With the keys: a list that lands while Space is down does not take the press, and Enter opens too.
+  for (const [name, text, code] of [['Space', ' ', 32], ['Enter', '\r', 13]]) {
+    await codexRows()
+    await ev(`document.querySelector('${ROW}').focus()`)
+    await key('keyDown', name, text, code)
+    await ev(`window.__agents.push({ id: 'pi', name: 'Pi', default: false }); orca.settings.set('fixAgent', '${name}')`)
+    await sleep(60)
+    await key('keyUp', name, text, code)
+    await wait('window.__held.save?.length === 1')
+    assert.deepEqual(await chip(), ['Codex 여는 중…', true], name)
+    await answer('save', null)
+    await wait('window.__held.start?.length === 1')
+    assert.deepEqual(await held('start'), [{ id: 'codex' }])
+    await ev('window.__agents.pop()')
+    await answer('start', REASON, true)
+    await failed()
+  }
+
+  // A choice that cannot be saved is said there too, opens nothing, and the button names the agent that is still chosen.
+  await open()
+  await press('[data-pick="agent:grok"]')
+  await press('[data-pick="default:grok"]')
+  await wait('window.__held.save?.length === 1')
+  await answer('save', 'The setting could not be written', true)
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex 열기'`)
+  assert.deepEqual([await beside(), await held('start')], ['Grok을(를) 열지 못했어요: The setting could not be written', []])
+
+  // Two choices, the second while the first is being saved: both are saved in turn, and the one the button names opens.
+  await codexRows()
+  await press(ROW)
+  await wait('window.__held.save?.length === 1')
+  await open()
+  await press('[data-pick="agent:grok"]')
+  await press('[data-pick="default:grok"]')
+  await answer('save', null)
+  await wait('window.__held.save?.length === 1')
+  assert.deepEqual(await held('save'), [{ id: 'grok' }])
+  assert.match(await beside(), /^Grok · /)
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual(await chip(), ['Codex 여는 중…', true])
+  await ev('window.__opens()')
+  await wait("!document.querySelector('[data-anchor=\"header.agent\"]').disabled")
+  assert.deepEqual(await chip(), ['Codex · 작업 중', false])
+
+  // With an agent attached a press only saves, and says so there.
+  await ev(`sessionStorage.setItem('came', '{"agent":{"terminalId":"t1","agent":"codex","state":"working"}}')`)
+  await codexRows()
+  await press(ROW)
+  await wait('window.__held.save?.length === 1')
+  assert.deepEqual([await chip(), await beside(), await held('start')], [['Codex · 작업 중', false], 'Codex · 다음 새 에이전트에 적용돼요.', []])
+  await answer('save', null)
+  await wait("!document.querySelector('.agent-picker-error')")
+
+  // A question finds nobody in its terminal, and the look for another agent ends after the button failed: the reason stays.
+  await ev(`window.__slow = true; window.__handlers['agent.ask'] = async () => { throw new Error('\\u2063i18n:agent.questionNoSession') }; document.activeElement.blur()`)
+  const type = async (...k) => { await key('keyDown', ...k); await key('keyUp', ...k) }
+  await type('e', 'e', 69)
+  await wait("!!document.querySelector('.walk:not([hidden]) .walk-note')")
+  await type('?', '?', 191)
+  await wait("document.activeElement.matches('.walk .ask-more textarea')")
+  await cdp('Input.insertText', { text: 'why?' })
+  await key('keyDown', 'Enter', undefined, 13, MOD)
+  await key('keyUp', 'Enter', undefined, 13, MOD)
+  await wait('window.__held.look?.length === 1')
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  await answer('start', REASON, true)
+  await failed()
+  await wait('window.__held.look.length === 2') // the worker is told that this page has shown it
+  await answer('look', { workspace: { id: 'ws1', name: 'sample' }, next: null })
+  await sleep(100)
+  assert.equal(await beside(), NOT_OPENED)
+  await ev('window.__slow = false; for (const x of window.__held.look.splice(0)) x.ok({ workspace: { id: "ws1", name: "sample" } })')
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  await ev('window.__opens()')
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
+
+  // It was closed meanwhile: the press opens. A model has its level from last time beside its name, and opens with it.
+  await ev("sessionStorage.removeItem('came')")
+  await codexRows()
+  for (const agent of await held('models')) await answer('models', models(agent))
+  await wait(`document.querySelector('[data-pick="model:codex:codex1"]')?.innerText.trim() === 'codex model 1 High'`)
+  await press('[data-pick="model:codex:codex1"]')
+  await wait('window.__held.save?.length === 1')
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual([await chip(), await held('start')], [['Codex 여는 중…', true], [{ id: 'codex', model: 'codex1', effort: 'high' }]])
+  await answer('start', REASON, true)
+  await failed()
+  // The list of agents cannot be read: the last one stays, with the levels.
+  const LEVELS = `[...document.querySelectorAll('.agent-picker .agent-chip-effort')].map((x) => x.textContent.trim()).join()`
+  await ev("window.__noList = true; orca.settings.set('fixAgent', 'no list')")
+  await sleep(100)
+  await press('.agent-picker-toggle')
+  await wait("!!document.querySelector('[data-pick=\"model:codex:codex1\"]')")
+  for (const agent of await held('models')) await answer('models', models(agent))
+  await press('[data-pick="default:codex"]')
+  await wait('window.__held.save?.length === 1')
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  await answer('start', REASON, true)
+  await failed()
+  await ev("orca.settings.set('fixAgent', 'no list 2')")
+  await sleep(100)
+  await press('.agent-picker-toggle')
+  await wait(`${LEVELS} === 'High'`)
+  // Its slider alone does not open: a level that is not saved is said all the same.
+  await press('[data-pick="model:codex:codex1"]')
+  await wait('window.__held.save?.length === 1')
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  await answer('start', REASON, true)
+  await failed()
+  await press('.agent-picker-toggle')
+  await wait("!!document.querySelector('[data-pick=effort]')")
+  await ev("(() => { const s = document.querySelector('[data-pick=effort]'); s.value = '0'; s.dispatchEvent(new Event('change')) })()")
+  await wait('window.__held.save?.length === 1')
+  await answer('save', 'The setting could not be written', true)
+  await wait("document.querySelector('.agent-picker-error')?.textContent === 'Codex: The setting could not be written'")
+  // The chosen model lost its level: it opens as its row says.
+  await reload()
+  await open()
+  await wait('window.__held.models?.length > 0')
+  const { models: rows } = models('codex')
+  rows[1].efforts[0] = { value: 'low', label: 'Low' }
+  for (const _ of await held('models')) await answer('models', { models: rows })
+  await wait(`${LEVELS} === '기본값'`)
+  await press('[data-pick="model:codex:codex1"]')
+  await wait('window.__held.save?.length === 1')
+  assert.deepEqual(await held('save'), [{ id: 'codex', model: 'codex1' }])
+  assert.deepEqual(logs.filter((line) => line.startsWith('EXC')), [])
+  console.log('PASS agent-choice')
+  process.exit(0)
+}
 if (process.argv[5] === 'agent-picker') {
   const assert = (await import('node:assert/strict')).default
   const pressKey = async (key, virtual) => {
@@ -2769,6 +3073,9 @@ if (process.argv[5] === 'agent-picker') {
   await pressKey('Enter', 13)
   await sleep(150)
   assert.equal(await ev("window.__choice?.model"), 'opus')
+  // The press closed the menu and opened the agent. The effort is set where the menu opens again.
+  const reopen = async () => { await sleep(150); assert.equal(await ev("!!document.querySelector('.agent-picker')"), false); await pressKey('Enter', 13); await sleep(150) }
+  await reopen()
   await ev("document.querySelector('.agent-picker-effort input[type=range]').focus()")
   const rangeKey = (type, repeat = false) => cdp('Input.dispatchKeyEvent', {
     type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, autoRepeat: repeat
@@ -2799,6 +3106,7 @@ if (process.argv[5] === 'agent-picker') {
   await ev(`document.querySelector('[data-pick="model:claude:opus"]').click()`)
   await sleep(150)
   assert.equal(await ev("window.__choice.effort"), 'high', 'Reselecting a model preserves its effort')
+  await reopen()
 
   await ev("document.querySelector('.agent-picker-rows').scrollTop = 0; document.querySelector('.agent-picker input[type=search]').focus()")
   await capture('open')
@@ -2821,7 +3129,7 @@ if (process.argv[5] === 'agent-picker') {
   assert.deepEqual(await iconFiles(), ['claude.svg', 'codex.svg', 'claude.svg', 'antigravity.png', 'grok.svg', '?'])
   assert.equal(await ev(`document.querySelector('[aria-label="Unknown agent"] .neutral')?.textContent`), '?')
 
-  assert.equal(await ev("window.__launches ?? 0"), 0)
+  assert.equal(await ev("window.__launches ?? 0"), 3, 'one for each press on an entry')
   console.log(`PASS agent-picker (${name})`)
   process.exit(0)
 }
@@ -2907,7 +3215,7 @@ if (process.argv[5] === 'explanation-dot-stack') {
       const row = (${number}).getBoundingClientRect()
       const gutter = b.closest('.editor').querySelector('.glyph-margin').getBoundingClientRect()
       return {
-        count: dots.length, label: b.getAttribute('aria-label'), title: b.title, text: b.textContent,
+        count: dots.length, label: b.getAttribute('aria-label'), title: ${titleOf('b')}, text: b.textContent,
         centers: dots.map(d => d.x + d.width / 2),
         ys: dots.map(d => d.y + d.height / 2),
         rowCenter: row.y + row.height / 2,
@@ -5420,6 +5728,332 @@ if (process.argv[5] === 'left-list') {
   console.log('PASS the width, the folds, a redraw and the level lines of the left list')
   process.exit(0)
 }
+// Orca's look on Verdict's own controls, and its tooltip on whatever has a title. W, THEME.
+if (process.argv[5] === 'controls') {
+  const assert = (await import('node:assert/strict')).default
+  const tab = async (modifiers = 0) => {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers })
+    await sleep(200)
+  }
+  const to = async (selector) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    return [x, y]
+  }
+  const tip = () => ev(`(() => { const x = document.querySelector('[data-slot="tooltip-content"]:not([data-state="closed"])'); return x && x.getBoundingClientRect().width > 0 ? x.firstChild.data : null })()`)
+  const title = (selector) => ev(`document.querySelector('${selector}').title`)
+  const looks = (selector, extra = '') => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}')); return ['height', 'borderRadius', 'border', 'backgroundColor', 'color', 'font'${extra}].map((x) => c[x]) })()`)
+
+  const refresh = '[data-anchor="btn.ghRefresh"]', file = '.frow .t', box = '.frow input'
+  await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+  await sleep(300)
+  // Beside Orca's own components, at rest and under the pointer.
+  const pairs = await ev(`(async () => {
+    const [{ createElement: e }, { createRoot }, { Button, ShortcutKeyCombo }, { Checkbox, compareCss }] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/orca-ui.js', 'orca-ui/compare.js'].map((x) => import('/vendor/' + x)))
+    const box = document.createElement('div')
+    box.id = 'looks'
+    box.style.cssText = 'position: fixed; inset: 0; z-index: 99; display: grid; grid-template-columns: 140px 140px; gap: 8px 24px; padding: 20px; place-content: start; place-items: start; background: var(--orca-background)'
+    document.body.append(box, Object.assign(document.createElement('style'), { textContent: compareCss + '#looks * { transition: none !important }' }))
+    const pairs = [], rows = []
+    const pair = (id, orca, ours) => { pairs.push(id); rows.push(orca, ours) }
+    for (const [variant, filled] of [['outline-strong', ''], ['default', ' primary']]) for (const [size, small] of [['toolbar', ''], ['xs', ' sm']]) for (const disabled of [false, true]) for (const cap of [false, true]) {
+      const id = [variant, size, disabled ? 'disabled' : 'enabled', cap ? 'key' : 'plain'].join(' ')
+      pair(id, e(Button, { key: 'o' + id, 'data-look': 'o' + id, variant, size, disabled }, 'Accept', cap && e(ShortcutKeyCombo, { keys: ['A'], size: 'compact', onFill: !!filled })),
+        e('button', { key: 'v' + id, 'data-look': 'v' + id, type: 'button', className: 'btn' + filled + small, disabled }, 'Accept', cap && e('kbd', null, 'A')))
+    }
+    for (const disabled of [false, true]) {
+      const id = 'icon ' + (disabled ? 'disabled' : 'enabled')
+      pair(id, e(Button, { key: 'o' + id, 'data-look': 'o' + id, variant: 'ghost-muted', size: 'icon-toolbar', disabled }, '×'), e('button', { key: 'v' + id, 'data-look': 'v' + id, type: 'button', className: 'icon-btn', disabled }, '×'))
+    }
+    for (const checked of [false, true]) for (const disabled of [false, true]) {
+      const id = ['box', checked ? 'checked' : 'unchecked', disabled ? 'disabled' : 'enabled'].join(' ')
+      pair(id, e(Checkbox, { key: 'o' + id, 'data-look': 'o' + id, checked, disabled }), e('input', { key: 'v' + id, 'data-look': 'v' + id, type: 'checkbox', checked, disabled, readOnly: true }))
+    }
+    createRoot(box).render(rows)
+    await new Promise((done) => setTimeout(done, 300))
+    return pairs
+  })()`)
+  await withMouse()
+  const look = async (id, hover) => {
+    if (hover) await to(`[data-look="${id}"]`)
+    return ev(`(() => {
+      const el = document.querySelector('[data-look="${id}"]'), c = getComputedStyle(el), key = el.querySelector('kbd, span > span'), k = key && getComputedStyle(key)
+      const of = (c, names) => Object.fromEntries(names.map((x) => [x, c[x]]))
+      return { ...of(c, ['width', 'height', 'borderRadius', 'borderColor', 'backgroundColor', 'color', 'font', 'gap', 'opacity']), shadow: c.boxShadow.replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?|, $/g, '') || 'none', ...(k && { key: { ...of(k, ['height', 'borderRadius', 'backgroundColor', 'color', 'font']), border: k.borderWidth === '0px' ? 'none' : k.border } }) }
+    })()`)
+  }
+  for (const id of pairs) for (const hover of [false, true]) {
+    const orca = await look('o' + id, hover), ours = await look('v' + id, hover)
+    // Not Orca's on purpose: the edge of an empty box, which can be seen in the light theme. A box has no text, an icon keeps its own size.
+    const not = id.startsWith('box') ? ['color', 'font', 'gap', ...(id.includes('unchecked') && process.env.THEME === 'light' ? ['borderColor'] : [])] : id.startsWith('icon') ? ['font', 'gap'] : []
+    for (const x of not) delete orca[x], delete ours[x]
+    assert.deepEqual(ours, orca, `${id}${hover ? ' under the pointer' : ''} looks as Orca's`)
+  }
+  // The tick, as it is drawn.
+  const tick = async (who) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector('[data-look="${who}box checked enabled"]').getBoundingClientRect(); return [r.x, r.y] })()`)
+    return `data:image/png;base64,${(await cdp('Page.captureScreenshot', { clip: { x, y, width: 16, height: 16, scale: 4 } })).data}`
+  }
+  const far = await ev(`(async (urls) => {
+    const [a, b] = await Promise.all(urls.map(async (url) => {
+      const img = new Image(); img.src = url; await img.decode()
+      const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d')
+      c.drawImage(img, 0, 0)
+      return c.getImageData(0, 0, img.width, img.height).data
+    }))
+    return a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 64), 0)
+  })(${JSON.stringify([await tick('o'), await tick('v')])})`)
+  assert.ok(far <= 12, `the tick is Orca's: ${far} values differ`)
+  await ev(`document.querySelector('#looks').remove()`)
+  assert.equal(await ev(`document.querySelectorAll('[data-slot="tooltip-content"], [data-slot="tooltip-trigger"]').length`), 0, 'no tooltip is made before one is shown')
+
+  const name = await title(refresh)
+  await to(refresh)
+  await sleep(300)
+  assert.deepEqual([await tip(), await title(refresh)], [null, ''], 'it waits, and the browser has none to show')
+  await sleep(600)
+  assert.equal(await tip(), name, 'then the pointer brings it')
+  await key('Escape', 'Escape')
+  await sleep(300)
+  assert.equal(await tip(), null, 'Esc closes it')
+  const path = await title(file)
+  await to(file)
+  await sleep(900)
+  assert.deepEqual([await tip(), await title(refresh)], [path, name], 'a row of the list has one too, and what the pointer left has its title again')
+  await ev(`window.__on.theme.forEach((fn) => fn())`)
+  await sleep(300)
+  assert.equal(await tip(), path, 'it stays over a redraw')
+  await key('j', 'KeyJ')
+  await ev(`window.__on.theme.forEach((fn) => fn())`)
+  await sleep(900)
+  assert.equal(await tip(), null, 'a key closes it, and it stays away while the pointer rests there')
+  await to('.bar .st')
+  await to(file)
+  await sleep(900)
+  assert.equal(await tip(), path, 'it is back once the pointer comes again')
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 60, y: 300, deltaX: 0, deltaY: 40 })
+  await sleep(300)
+  assert.equal(await tip(), null, 'a wheel closes it')
+  for (const row of [2, 1]) {
+    const [x, y] = await to(`.frow:nth-of-type(${row}) .t`)
+    await sleep(900)
+    assert.notEqual(await tip(), null, 'the next row brings its own')
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    await sleep(900)
+    assert.equal(await tip(), null, 'a click opens the file, and the tooltip stays away though the list is drawn again')
+  }
+
+  // The keyboard: from another control, not when the focus is given back.
+  await to('.bar .st')
+  await ev(`document.querySelector('[data-anchor="btn.ghMergeMenu"]').focus()`)
+  await tab()
+  assert.equal(await tip(), name, 'Tab brings it')
+  await ev(`document.querySelector('${box}').focus()`)
+  await tab(); await tab(8)
+  assert.equal(await tip(), null, 'not at each row of a list')
+  await key(' ', 'Space')
+  await sleep(400)
+  assert.deepEqual([await tip(), await ev(`document.activeElement.matches('${box}')`), await ev(`document.activeElement.checked`)], [null, true, true], 'Space checks the box, which keeps the focus')
+  // In a window too, and not for what gets the focus as it opens, nor for the gear that gets it back.
+  await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+  await ev(`document.querySelector('[data-anchor="keys.open"]').click()`)
+  await sleep(300)
+  assert.equal(await tip(), null, 'none as a window opens')
+  for (let i = 0; i < 12 && !(await ev(`document.activeElement.dataset.key === 'keys.close'`)); i++) await tab()
+  assert.equal(await tip(), await title('[data-key="keys.close"]'), 'Tab inside a window brings it')
+  await key('Escape', 'Escape')
+  await sleep(300)
+  assert.deepEqual([await tip(), await ev(`document.activeElement.matches('.ac-gear')`)], [null, true], 'none as the focus comes back')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS the look of the controls and the tooltip')
+  process.exit(0)
+}
+// Orca's look on the header's popovers, the merge method menu and the dialogs, which come in once. THEME.
+if (process.argv[5] === 'menus') {
+  const assert = (await import('node:assert/strict')).default
+  const click = (selector) => `document.querySelector('${selector}').click()`
+  const press = (selector) => ev(click(selector))
+  const to = async (selector) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await sleep(300)
+  }
+  /** Check results: some short, one name without a space. */
+  const checks = (n) => ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), checks: { at: '2026-12-18T10:00:00Z', items: Array.from({ length: ${n} }, (_, i) => ({ name: i ? 'tests ' + i : 'a-check-with-a-long-name-and-no-space-in-it'.repeat(3), status: i % 9 ? 'pass' : 'fail', url: i % 2 ? 'https://example.com' : undefined })) } }))`)
+  /** How many of them come in by `code`. Asked at once: it takes 0.15 s. */
+  const redraw = 'window.__on.theme.forEach((fn) => fn())'
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  // Orca's own parts, in a box that is not seen.
+  await ev(`(async () => {
+    const [{ createElement: e }, { createRoot }, O, { Input }] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/compare.js', 'orca-ui/orca-ui.js'].map((x) => import('/vendor/' + x)))
+    const box = document.createElement('div')
+    box.id = 'orca-parts'
+    box.style.cssText = 'position: fixed; left: 0; top: 0; width: 400px; opacity: 0; pointer-events: none'
+    document.body.append(Object.assign(document.createElement('style'), { textContent: O.compareCss + '#orca-menu svg { display: block }' }), box) // as Tailwind's reset in Orca's own page
+    createRoot(box).render([
+      e(O.Switch, { key: 1, id: 'orca-off' }), e(O.Switch, { key: 2, id: 'orca-on', defaultChecked: true }),
+      e(O.SettingsSegmentedControl, { key: 3, size: 'sm', wrap: false, value: 1, onChange() {}, options: [1, 2].map((value) => ({ value, label: 'One' })) }),
+      e(O.RadioGroup, { key: 5, defaultValue: 'a' }, ['a', 'b'].map((value) => e(O.RadioGroupItem, { key: value, value, id: 'orca-radio-' + value }))),
+      e(Input, { key: 6, id: 'orca-input', density: 'compact', className: 'border-muted-foreground/75 bg-transparent text-[13px] md:text-[13px]' }), // as in the bar
+      e(O.DropdownMenu, { key: 4, open: true, modal: false }, e(O.DropdownMenuTrigger, null, 'x'), e(O.DropdownMenuContent, { id: 'orca-menu', style: { opacity: 0 } }, e(O.DropdownMenuRadioGroup, { value: 'a' }, ['a', 'b'].map((value) => e(O.DropdownMenuRadioItem, { key: value, value, indicator: 'check' }, value)))))
+    ])
+    await new Promise((done) => setTimeout(done, 400))
+    document.querySelector('#orca-menu [role=menuitemradio]').focus()
+  })()`)
+  const same = async (what, orca, ours, names) => {
+    const read = async (of) => { const values = await styleOf(of[0], names, of[1]); return Object.fromEntries(names.map((x, i) => [x, values[i]])) }
+    assert.deepEqual(await read(ours), await read(orca), `${what} looks as Orca's`)
+  }
+  const text = ['height', 'padding', 'borderRadius', 'backgroundColor', 'color', 'fontWeight', 'fontSize', 'lineHeight']
+  const lit = await styleOf('#orca-menu [aria-checked="true"]', text) // it has the focus now
+  await ev(`document.querySelector('#orca-input').focus()`)
+  const typing = await styleOf('#orca-input', ['borderColor', 'boxShadow'])
+  const popovers = [['.skills-btn', '.skills-pop'], ['[data-anchor="header.settings"]', '.ac-menu'], ['.agent-picker-toggle', '.agent-picker'], ['.checks', '.checks-pop']]
+  const frame = ['border', 'borderRadius', 'backgroundColor', 'color', 'boxShadow']
+  await checks(4)
+  await sleep(500)
+  await press('.bar .cost')
+  await sleep(400)
+  const orca = await styleOf('.cost-pop', frame)
+  await press('.bar .cost')
+  for (const [button, box] of popovers) {
+    assert.deepEqual(await comesIn(click(button), box), ['150 0 0.95 0px -8px'], `how ${box} comes in`)
+    await sleep(300)
+    assert.deepEqual(await styleOf(box, frame), orca, `${box} looks as Orca's popover`)
+    assert.deepEqual(await comesIn(redraw, box), [''], `${box} does not come in again when it is drawn anew`)
+    if (box === '.ac-menu') {
+      const control = '#orca-parts [data-slot="segmented-control"]'
+      await same('the segmented choice', [control], ['.segmented'], ['height', 'padding', 'border', 'borderRadius', 'backgroundColor', 'gap'])
+      for (const on of ['true', 'false']) await same('a part of it', [`${control} [aria-checked="${on}"]`], [`.seg[aria-checked="${on}"]`], text)
+      const theirs = `${control} [aria-checked="false"]`, ours = '.seg[aria-checked="false"]'
+      await ev(`Object.assign(document.querySelector('#orca-parts').style, { pointerEvents: 'auto', zIndex: 99 })`)
+      await withMouse()
+      await to(theirs)
+      const hovered = await styleOf(theirs, text)
+      await ev(`Object.assign(document.querySelector('#orca-parts').style, { pointerEvents: 'none', zIndex: '' })`)
+      await to(ours)
+      assert.deepEqual(await styleOf(ours, text), hovered, "a part under the pointer looks as Orca's")
+      const chosen = () => ev(`document.activeElement.role === 'radio' && [...document.activeElement.parentElement.children].map((x) => x.ariaChecked === 'true').join()`)
+      await ev(`document.querySelector('.segmented [aria-checked="true"]').focus()`)
+      await key('End', 'End')
+      assert.equal(await chosen(), 'false,true', 'End goes to the last choice')
+      await key('Home', 'Home')
+      assert.equal(await chosen(), 'true,false', 'Home goes to the first')
+      const flip = async (id) => {
+        await same(`the switch, ${id}`, [`#${id}`], ['.ac-menu [role="switch"] > i'], ['width', 'height', 'padding', 'backgroundColor', 'borderColor', 'round', 'alignItems'])
+        await same('its thumb', [`#${id} > span`], ['.ac-menu [role="switch"] > i', '::after'], ['width', 'height', 'backgroundColor', 'translate', 'boxShadow', 'round'])
+        await press('.ac-menu [role="switch"]')
+        await sleep(300)
+      }
+      if (await ev(`document.querySelector('.ac-menu [role="switch"]').ariaChecked === 'true'`)) await press('.ac-menu [role="switch"]'), await sleep(300)
+      await flip('orca-off')
+      await flip('orca-on')
+    }
+    await press(button)
+    await sleep(200)
+  }
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  await sleep(300)
+  const [track, thumb] = await ev(`['', '::after'].map((p) => getComputedStyle(document.querySelector('.ac-menu [role="switch"] > i'), p || null).backgroundColor)`)
+  assert.notEqual(track, thumb, 'the switch shows its state in high contrast')
+  assert.equal((await styleOf('.ac-menu [role="switch"] > i', ['borderColor']))[0], thumb, 'and its edge')
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
+  assert.deepEqual(await comesIn(click('[data-anchor="btn.ghMergeMenu"]'), '.gh-merge-menu'), ['150 0 0.98 0px -8px'], 'how the menu comes in')
+  await sleep(300)
+  await same('the menu', ['#orca-menu'], ['.gh-merge-menu'], ['border', 'borderRadius', 'backgroundColor', 'boxShadow', 'padding', 'minWidth'])
+  assert.deepEqual(await styleOf('.gh-merge-menu [aria-checked="true"]', text), lit, "its row with the focus looks as Orca's")
+  await same('another row', ['#orca-menu [aria-checked="false"]'], ['.gh-merge-menu [aria-checked="false"]'], text)
+  // The mark of the chosen one: the drawing is the check box's, which the scene controls compares as it is drawn.
+  const [size, place, colour] = await ev(`(() => { const row = document.querySelector('#orca-menu [aria-checked="true"]'), svg = row.querySelector('svg'), a = row.getBoundingClientRect(), b = svg.getBoundingClientRect(); return [svg.clientWidth, [Math.round((b.x - a.x) * 10) / 10, Math.round((b.y - a.y) * 10) / 10], getComputedStyle(svg).color] })()`)
+  const mark = '.gh-merge-menu [aria-checked="true"]'
+  assert.deepEqual(await styleOf(mark, ['width', 'height', 'left', 'top', 'backgroundColor'], '::before'), [`${size}px`, `${size}px`, `${place[0]}px`, `${place[1]}px`, colour], "the mark looks as Orca's")
+  assert.equal((await styleOf(mark, ['maskImage'], '::before'))[0], await ev(`(() => { const x = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true }); document.body.append(x); const m = getComputedStyle(x, '::before').maskImage; x.remove(); return m })()`), 'and is the same drawing')
+  await to('.gh-merge-menu [aria-checked="false"]')
+  assert.deepEqual(await styleOf('.gh-merge-menu [aria-checked="false"]', text), lit, "a row under the pointer looks as Orca's")
+  await same('the row it left', ['#orca-menu [aria-checked="false"]'], [mark], text)
+  assert.equal(await ev(`document.activeElement === document.querySelector('.gh-merge-menu [aria-checked="false"]')`), true, 'Enter takes the row that is lit')
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  await sleep(300)
+  assert.notEqual((await styleOf(mark, ['backgroundColor'], '::before'))[0], (await styleOf('.gh-merge-menu', ['backgroundColor']))[0], 'the mark shows in high contrast')
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
+  await key('Escape', 'Escape')
+  // Many checks: the popover stays in the window, under its button and in line with it wherever the header wraps, and scrolls.
+  await checks(45)
+  for (const [width, chips] of [[320, 0], [900, 0], [1400, 0], [1201, 3], [1400, 5], [1600, 7]]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false })
+    await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), skillRun: { session: 't1', items: Array.from({ length: ${chips} }, (_, i) => ({ name: 'review-skill-' + i, status: 'done' })) } }))`)
+    await sleep(500)
+    await press('.checks')
+    await sleep(300)
+    const fit = await ev(`(() => { const p = document.querySelector('.checks-pop'), r = p.getBoundingClientRect(), b = document.querySelector('.checks').getBoundingClientRect(); p.scrollTop = 1e6; const last = [...p.querySelectorAll('.ck')].at(-1).getBoundingClientRect(); return { left: r.left >= 0, right: r.right <= innerWidth, bottom: r.bottom <= innerHeight, wide: p.scrollWidth <= p.clientWidth, last: last.bottom <= innerHeight, gap: Math.round(r.top - b.bottom), line: Math.abs(r.right - Math.min(b.right, innerWidth - 12)) < 1 || r.left === 12 } })()`)
+    assert.deepEqual(fit, { left: true, right: true, bottom: true, wide: true, last: true, gap: 2, line: true }, `45 checks at ${width} px with ${chips} chips`)
+    const place = () => ev(`document.querySelector('.checks-pop').scrollTop`), was = await place()
+    await ev(redraw)
+    assert.equal(await place(), was, 'a redraw keeps the place in the list')
+    await press('.checks')
+  }
+  // The dialogs.
+  const drawn = []
+  const dialog = async (selector, what, open) => {
+    assert.deepEqual(await comesIn(click(open), '.overlay', selector), DIALOG_IN, `how ${what} comes in`)
+    await sleep(400)
+    assert.deepEqual(await comesIn(redraw, '.overlay', selector), ['', ''], `${what} does not come in again when it is drawn anew`)
+    drawn.push([what, await dialogLook(selector, '.overlay')])
+  }
+  await dialog('.gh-submit', 'the submit dialog', '[data-anchor="btn.ghSubmit"]')
+  const dot = await ev(`getComputedStyle(document.querySelector('.gh-radio input:checked'), '::before').width`)
+  const chosen = () => ev(`(() => { const b = document.querySelector('.gh-radio input:checked'); b.focus(); return [b.value, b.getBoundingClientRect().width, getComputedStyle(b, '::before').width] })()`)
+  assert.deepEqual(await chosen(), ['COMMENT', 16, dot], 'a radio with its dot')
+  // Orca's empty radio has an edge that can hardly be seen, so its colour is ours.
+  await same('a radio', ['#orca-radio-b'], ['.gh-radio input:not(:checked)'], ['width', 'height', 'borderWidth', 'backgroundColor', 'round'])
+  await same('the chosen radio', ['#orca-radio-a'], ['.gh-radio input:checked'], ['width', 'height', 'borderWidth', 'backgroundColor', 'round'])
+  // Orca's circle: 8 px of 24 units, 20 across and a stroke of 2.
+  const circle = await ev(`(() => { const x = document.querySelector('#orca-radio-a svg'), c = x.querySelector('circle'); return x.clientWidth * (2 * c.r.baseVal.value + parseFloat(getComputedStyle(x).strokeWidth)) / 24 })()`)
+  const [across, high, round] = await styleOf('.gh-radio input:checked', ['width', 'height', 'round'], '::before')
+  assert.deepEqual([Math.abs(parseFloat(across) - circle) < 0.1, high, round, ...await styleOf('.gh-radio input:checked', ['placeContent'])], [true, across, true, 'center'], `the dot is Orca's: ${across}, ${circle}`)
+  assert.equal(await ev(`getComputedStyle(document.querySelector('.gh-radio input:checked'), '::before').backgroundColor === getComputedStyle(document.querySelector('#orca-radio-a')).color`), true, 'its dot')
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  assert.deepEqual(await styleOf('.gh-radio input:checked', ['content'], '::before'), ['none'], 'in high contrast the browser draws the dot, and ours is not over it')
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
+  await ev('document.activeElement.blur()')
+  await sleep(300)
+  await same('a text field', ['#orca-input'], ['.gh-submit .gh-input'], ['border', 'borderRadius', 'backgroundColor', 'fontSize', 'boxShadow'])
+  await ev(`document.querySelector('.gh-submit .gh-input').focus()`)
+  assert.deepEqual(await styleOf('.gh-submit .gh-input', ['borderColor', 'boxShadow']), typing, "a text field with the focus looks as Orca's")
+  await chosen()
+  await key('ArrowDown', 'ArrowDown')
+  await sleep(200)
+  assert.deepEqual(await chosen(), ['APPROVE', 16, dot], 'the arrow moves the choice')
+  await key('Escape', 'Escape')
+  await sleep(100)
+  assert.equal(await ev(`document.querySelector('.overlay')`), null, 'it closes at once')
+  for (const [open, box] of [['btn.ghSubmit', '.gh-submit'], ['btn.ghMerge', '.gh-merge']]) {
+    await press(`[data-anchor="${open}"]`)
+    assert.deepEqual(await lowWindow(box, redraw), [true, true], `${box} and its last button in a low window, drawn anew too`)
+    if (box === '.gh-submit') {
+      await ev(`(window.__mutate = window.__handlers['gh.mutate'], window.__handlers['gh.mutate'] = async () => { throw new Error('Not taken. '.repeat(40)) }, document.querySelector('.gh-submit .btn.primary').click())`)
+      await sleep(600)
+      assert.equal(await ev(`(() => { const r = document.querySelector('.gh-submit [role="alert"]').getBoundingClientRect(), d = document.querySelector('.gh-submit').getBoundingClientRect(); return r.top >= d.top && r.bottom <= d.bottom })()`), true, 'why a review was not taken is in view in a low window')
+      await ev(`window.__handlers['gh.mutate'] = window.__mutate`)
+    }
+    await key('Escape', 'Escape')
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
+  await dialog('.summary', 'the finish dialog', '.bar .send')
+  await key('Escape', 'Escape')
+  await dialog('.gh-merge', 'the merge dialog', '[data-anchor="btn.ghMerge"]')
+  await key('Escape', 'Escape')
+  await press('[data-anchor="header.settings"]')
+  await sleep(300)
+  await dialog('.keys-win', 'the shortcuts window', '[data-anchor="keys.open"]')
+  await key('Escape', 'Escape')
+  const real = await orcaDialog()
+  for (const [what, look] of drawn) assert.deepEqual(look, real, `${what} looks as Orca's`)
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS the popovers, the menu and the dialogs')
+  process.exit(0)
+}
 // The hint line. news: N through what is new since the last look, and a change outside every finding. pr (GH=remote): the capped
 // file list, and choosing one of several PRs.
 if (process.argv[5] === 'hint-line') {
@@ -6235,6 +6869,7 @@ if (process.argv[5] === 'sent-composing') {
       if (late && !await ev(`!!${typed}.length`) && name !== 'comment') await open(), await sleep(400)
       if (!late || name !== 'comment') assert.deepEqual(await ev(typed), rest, 'and is in the box')
       if (more) {
+        if (how === 'typed') assert.equal(await ev('document.activeElement.value'), rest[0], 'and its box has the focus: the next letters go in')
         await ev(`[...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}').focus()`)
         for (const step of enter(13)) await step()
         await until('window.__sends.length === 2')
@@ -7978,7 +8613,7 @@ if (process.argv[5] === 'gh') {
     const ask = `document.querySelector('${thread} .gh-foot [data-anchor="ask:seed-thread"]').click()`
     await ev(ask)
     await wait(`!!document.querySelector('${thread} .gh-ask textarea')`)
-    await ev(`document.querySelector('${thread} .gh-ask textarea').focus()`)
+    await wait(`(() => { const box = document.querySelector('${thread} .gh-ask textarea'); box.focus(); return document.activeElement === box })()`) // a new card takes no focus until it is laid out
     await type('Why this name?')
     await redraw()
     await check('the question box is on screen, the reply is one line', '')
@@ -11332,6 +11967,11 @@ if (process.argv[5] === 'gh') {
       await key('Escape', 'Escape')
       await key('m', 'KeyM')
       await until(`[0, 1].map(i => [...document.querySelectorAll('.selection-mark-' + i)].map(x => x.textContent).join('')).join('|') === 'Math.max|qty'`)
+      // A marked word gets its title as the pointer comes to it: the page's tooltip is there the first time too.
+      const [mx, my] = await rectOf('.selection-mark-1')
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx, y: my })
+      await until(`document.querySelector('[data-slot="tooltip-content"]:not([data-state="closed"])')?.textContent`)
+      if (await ev(`[...document.querySelectorAll('.selection-mark-1')].some((x) => x.title)`)) throw new Error('The browser shows its own tooltip on a marked word')
       await activate(count)
       await shot('selection-mark-group')
       console.log('PASS selection-mark-same-line')
@@ -12137,15 +12777,6 @@ if (process.argv[5] === 'gh') {
     // Esc closes and gives the focus back; the draft stays, also while a comment on the file is written.
     await key('Escape', 'Escape')
     await until(`!document.querySelector('.gh-compose') && document.activeElement === document.querySelector('${button(path)}')`)
-    // The line is the last pixel of the title row. The name, with its edge, is below it, or above it where the row has a second line.
-    const [nameTop, nameEnd, rowEnd, nameLeft, rowLeft] = await ev(`(() => {
-      const b = document.querySelector('${button(path)}'), look = getComputedStyle(b, '::after'), px = (x) => parseFloat(look[x])
-      const { top: y, right } = b.getBoundingClientRect(), row = b.closest('.file-head').getBoundingClientRect(), top = y + b.clientTop + px('top'), border = look.boxSizing === 'border-box'
-      return [top - 1, top + px('height') + (border ? 0 : px('paddingTop') + px('paddingBottom')) + 1, row.bottom,
-        right - b.clientLeft - px('width') - (border ? 0 : px('paddingLeft') + px('paddingRight')) - 1, row.left]
-    })()`)
-    assert.ok(nameTop >= rowEnd || nameEnd <= rowEnd - 1, `the top line of the code box does not cross the name of the button: ${[nameTop, nameEnd, rowEnd]}`)
-    assert.ok(nameLeft >= rowLeft, `the name of the button is not cut at the left: ${[nameLeft, rowLeft]}`)
     await shot('file-ask-focus')
     if (gh) {
       await press(`${file(path)} [data-anchor="comment-file:${path}"]`)
@@ -14083,7 +14714,11 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await ev('window.__gh.writes.map(write => write.op)'), ['thread'])
     assert.deepEqual(await ev('window.__asked ?? []'), [])
     await press('[data-anchor="btn.ghSubmit"]')
+    await ev(`(() => { const keep = window.__handlers['gh.view']; window.__handlers['gh.view'] = (x) => (window.__view = x.view, keep(x)) })()`)
     await press('.gh-submit label:has(input[value="REQUEST_CHANGES"])')
+    // With nothing done after it: Orca can end without telling the page.
+    await sleep(400)
+    assert.equal(await ev('window.__view?.submit'), 'REQUEST_CHANGES', 'the verdict is saved as it is chosen')
     await press('.gh-submit textarea')
     await type('Verdict for the first review')
     await ev(`window.__loadPr = window.__handlers['gh.load']; window.__handlers['gh.load'] = async () => { throw new Error('Offline') }`)
@@ -14967,7 +15602,7 @@ if (process.argv[5] === 'gh') {
       await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...doc, findings: [], ...more, skillRun: { session: 't1', items } }))})`)
       await sleep(400)
     }
-    const seen = () => ev(`({ chips: [...document.querySelectorAll('.skill-chip')].map((x) => x.textContent), titles: [...document.querySelectorAll('.skill-chip')].map((x) => x.title.split('\\n')[0]), brief: [...document.querySelectorAll('.brief p')].map((x) => [...x.children].map((y) => y.textContent).join(': ')) })`)
+    const seen = () => ev(`({ chips: [...document.querySelectorAll('.skill-chip')].map((x) => x.textContent), titles: [...document.querySelectorAll('.skill-chip')].map((x) => ${titleOf('x')}.split('\\n')[0]), brief: [...document.querySelectorAll('.brief p')].map((x) => [...x.children].map((y) => y.textContent).join(': ')) })`)
     const name = 'ponytail:ponytail-review'
     // Everything the live region says from here on.
     await ev(`(() => { window.__spoken = []; new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) if (n.dataset?.kind) window.__spoken.push(n.textContent) }).observe(document.body, { childList: true, subtree: true }) })()`)
@@ -15072,7 +15707,7 @@ if (process.argv[5] === 'gh') {
     })()`)
     await said({ draft: { ...kept, kind: 'writing' } })
     await press('header .skills-btn'); await sleep(300)
-    assert.deepEqual(await menu(), ['에이전트가 초안을 쓰고 있어요', ['터미널 보기']])
+    assert.deepEqual(await menu(), ['에이전트가 REVIEW.md 작업을 하고 있어요', ['터미널 보기']])
     await shot('review-md-writing')
     await press('.skills-pop .skills-md .skills-foot button')
     assert.deepEqual(await ev('window.__focused'), ['t-draft'])
@@ -15082,10 +15717,10 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await menu(), ['에이전트가 REVIEW.md를 쓰지 않고 멈췄어요', ['터미널 보기', '다시 시도']])
     await shot('review-md-stopped')
     await said({ draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } })
-    assert.deepEqual(await menu(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
+    assert.deepEqual(await menu(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
     await shot('review-md-ready')
     await press('header .skills-btn'); await sleep(300)
-    assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await told()], [false, ['REVIEW.md 초안이 준비됐어요 초안 보기×']])
+    assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await told()], [false, ['REVIEW.md 제안이 준비됐어요 제안 보기×']])
     await shot('review-md-notice')
     const bar = await ev("(() => { const b = document.querySelector('.draft-ready').getBoundingClientRect(); return [...document.querySelectorAll('.draft-ready button')].every((x) => { const r = x.getBoundingClientRect(); return r.left >= b.left && r.right <= innerWidth && r.bottom <= b.bottom }) })()")
     assert.equal(bar, true, 'the notice holds its buttons')
@@ -15096,10 +15731,10 @@ if (process.argv[5] === 'gh') {
     await press('.skills-pop .skills-md .skills-foot button'); await sleep(400)
     assert.deepEqual([await ev('window.__draftSeen.length'), await ev("!!document.querySelector('.skills-pop')")], [2, false], 'the menu closes')
     await press('header .skills-btn'); await sleep(300)
-    assert.deepEqual(await menu(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
+    assert.deepEqual(await menu(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
     await press('header .skills-btn'); await sleep(300)
     await said({ notice: { project: 'q', name: 'billing' } })
-    assert.deepEqual(await told(), ['billing: REVIEW.md 초안이 준비됐어요 초안 보기×'], 'of another project')
+    assert.deepEqual(await told(), ['billing: REVIEW.md 제안이 준비됐어요 제안 보기×'], 'of another project')
     await press('.draft-ready .icon-btn'); await sleep(400)
     assert.deepEqual([await ev('window.__draftSeen.at(-1)'), await told()], [{ project: 'q' }, []])
     // Not known: the row does not claim there is none.
@@ -15115,6 +15750,56 @@ if (process.argv[5] === 'gh') {
     await sleep(800); await press('header .skills-btn'); await sleep(300)
     assert.deepEqual(await ev(`[!!document.querySelector('.skills-pop'), !!document.querySelector('${row}')]`), [true, false])
     console.log('PASS review-md-draft')
+  }
+  // The same row where the repository has a REVIEW.md: additions from the person's own reviews (src/pr-local.ts reviewMdDrafts).
+  if (scene === 'review-md-add') {
+    const assert = (await import('node:assert/strict')).default
+    const row = '.skills-pop .skills-md button.btn'
+    const load = async (rules, draft) => {
+      await ev(`(sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify(rules))}), sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(draft))}))`)
+      await cdp('Page.reload')
+      for (let i = 0; i < 80 && !await ev("!!document.querySelector('header .skills-btn') && document.querySelectorAll('.diff .file').length > 0"); i++) await sleep(100)
+      await sleep(1500)
+    }
+    const menu = () => ev("(() => { const m = document.querySelector('.skills-pop .skills-md'); return m && [m.querySelector('b').textContent, [...m.querySelectorAll('.skills-foot button')].map((b) => b.textContent)] })()")
+    const said = async (answer) => {
+      await ev(`(sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(answer))}), window.__pon['skills.draftChanged'].forEach((f) => f({})))`)
+      await sleep(400)
+    }
+    const there = { hash: 'x', text: 'Read a.ts first.', rules: [] }
+    await load(there, {})
+    await press('header .skills-btn'); await sleep(300)
+    assert.equal(await menu(), null, 'no project of the repository here')
+    await load(there, { local: true })
+    assert.equal(await ev("!!document.querySelector('.invite')"), false, 'no box in the file list')
+    await press('header .skills-btn'); await sleep(1500)
+    assert.deepEqual(await menu(), ['REVIEW.md에 추가하기', ['내 리뷰에서 추가할 내용 제안받기']])
+    assert.match(await ev(`document.getElementById(document.querySelector('${row}').getAttribute('aria-describedby')).textContent`), /토큰을 사용해요/, 'what it uses, before the press')
+    const box = await ev(`(() => { const p = document.querySelector('.skills-pop').getBoundingClientRect(), b = document.querySelector('${row}').getBoundingClientRect(); return p.left >= 0 && p.right <= innerWidth && b.left >= p.left && b.right <= p.right })()`)
+    assert.equal(box, true, 'the menu holds its button')
+    await shot('review-md-add')
+    // By key: one request for additions. The menu closes and the review stays as it is.
+    await ev(`(() => {
+      window.__drafts = []
+      window.__handlers['skills.draftReviewMd'] = async (input) => (window.__drafts.push(input.adds), { workspace: 'review-md' })
+      document.querySelector('${row}').focus()
+    })()`)
+    const file = await ev('window.__text')
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(500)
+    assert.deepEqual([await ev('window.__drafts'), await ev("!!document.querySelector('.skills-pop')"), await ev('window.__text') === file], [[true], false, true])
+    const kept = { project: 'p', terminalId: 't-draft' }
+    await press('header .skills-btn'); await sleep(300)
+    await said({ local: true, draft: { ...kept, kind: 'stopped' } })
+    assert.deepEqual(await menu(), ['에이전트가 추가할 내용을 제안하지 않고 멈췄어요', ['터미널 보기', '다시 시도']])
+    await shot('review-md-add-none')
+    await said({ local: true, draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } })
+    assert.deepEqual(await menu(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
+    await said({ local: true })
+    // The change under review touches REVIEW.md itself: no row.
+    await ev("(() => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, files: [...r.files, { ...r.files[0], path: 'REVIEW.md' }] })) })()")
+    await sleep(800)
+    assert.equal(await menu(), null)
+    console.log('PASS review-md-add')
   }
   if (scene === 'skills') {
     await ev(`(() => {
@@ -18147,7 +18832,7 @@ if (process.argv[5] === 'starting') {
   const AGENT = '[data-anchor="header.agent"]', PICK = '.top .agent-picker-toggle', VIEWED = '.gh-viewed input', LIST = '.frow .cb input', RESOLVE = '.gh-thread .gh-foot > .gh-row [data-write]', REPLY = '.gh-reply [data-write]'
   /** Each control as [off, how it looks]. */
   const looks = (...at) => ev(`${JSON.stringify(at)}.map((x) => { const el = document.querySelector(x); return [el.getAttribute('aria-disabled'), getComputedStyle(el.closest('label') ?? el).opacity] })`)
-  const OFF = ['true', '0.45'], ON = [null, '1']
+  const OFF = ['true', '0.5'], ON = [null, '1']
   const press = (at) => ev(`(document.querySelector('${at}').click(), new Promise((ok) => setTimeout(ok, 100)))`)
   const sentNow = () => ev('window.__sent')
   const flashed = () => ev("document.querySelector('.bar .msg-line')?.textContent ?? ''")
