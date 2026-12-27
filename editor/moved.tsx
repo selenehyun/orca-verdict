@@ -115,7 +115,7 @@ function Title({ side, at, other, count: [changed, all] }: End) {
     {/* Where there is no room for the words, it says the way. */}
     <span className="moved-way" aria-hidden="true">{icon(old ? 'M5 12h14M12 5l7 7-7 7' : 'M19 12H5M12 19l-7-7 7-7')}</span>
     {/* Too long, it is cut in its middle: the folder first, then the name, never the line. */}
-    <button type="button" className="moved-place" title={full} aria-label={full} data-anchor={labelId(side, at)} style={{ '--place': (name + line).length } as CSSProperties} onClick={go}><span>{dir}</span><span>{name}</span><span>{line}</span></button>
+    <button type="button" className="moved-place" title={full} aria-label={full} data-anchor={labelId(side, at)} style={{ '--place': (name + line).length, '--digits': line.length } as CSSProperties} onClick={go}><span>{dir}</span><span>{name}</span><span>{line}</span></button>
     <span className="moved-count" aria-hidden="true"><span>{changed ? t('moved.changed', { changed, n: all }) : t('moved.same')}</span><span>{t('moved.short', { changed, n: all })}</span></span>
     <button type="button" className="moved-go" tabIndex={-1} aria-hidden="true" onClick={go}><span>{t(old ? 'moved.seeNew' : 'moved.seeOld')}</span>{icon('M7 7h10v10M7 17 17 7')}</button>
   </>

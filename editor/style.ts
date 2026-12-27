@@ -435,7 +435,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-way, .moved-count > span + span { display: none; }
 .moved-way { margin-right: -6px; }
 @container (max-width: 620px) { .moved-go > span { display: none; } }
-@container (max-width: 440px) { .moved-what { display: none; } .moved-way { display: block; } .moved-place { min-width: max(24px, min(var(--place), 10) * 1ch + 8px); } }
+@container (max-width: 440px) { .moved-what { display: none; } .moved-way { display: block; } .moved-place { min-width: max(24px, min(var(--place), var(--digits) + 4) * 1ch + 8px); } }
 /* The place, itself a button, needs the room of the one at the end. */
 @container (max-width: 360px) { .moved-icon, .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
 .moved-layer.split > .moved-title.old { right: auto; width: var(--old-w); }

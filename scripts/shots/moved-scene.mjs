@@ -67,6 +67,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   const words = (what, name, place, count, go, short = '0/8 changed', half = split) => [name, wide ? what : null, place, wide ? count : short, wide && !half ? go : null]
   const out = await ev(title('old', total))
   assert.deepEqual([out.text, out.name, out.inside, out.read], [words('Moved to another file', 'shippingCost', 'src/shipping/rates.ts:12', '1 of 9 lines changed', 'View new place', '1/9 changed'), 'Moved to src/shipping/rates.ts:12', true, true])
+  assert.ok(await ev(`(() => { const at = document.querySelector('[data-anchor="moved.old.${total}"]'), b = at.closest('.moved-title').querySelector('b'); return b.scrollWidth <= b.clientWidth || at.offsetWidth < 66 })()`), 'the place gives way before the name')
   await capture('from')
   const lines = (kept, side, path, changedLine, color) => async () => {
     for (const text of kept) assert.deepEqual(await line(path, text, side), blue, `a moved line is blue from end to end: ${text}`)
