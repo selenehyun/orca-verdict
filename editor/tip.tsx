@@ -10,8 +10,10 @@ let shown: { el: HTMLElement; text: string } | undefined
 let under: { el: HTMLElement; text: string } | undefined
 let timer = 0
 let nth = 0
-/** A key or a press closed it: it stays away while the pointer rests on the same control, also when that is drawn again. */
+/** A key or a press closed it: it stays away until the pointer moves to another control, whatever is drawn again under it. */
 let quiet = false
+let at = ''
+const place = (e: PointerEvent) => `${e.clientX},${e.clientY}`
 /** Something drew the control again while the pointer is on it, with another title or none. */
 const redrawn = new MutationObserver(() => {
   const title = under?.el.getAttribute('title')
@@ -66,6 +68,8 @@ function leave() {
 export function wireTips() {
   addEventListener('pointerover', (e) => {
     const target = e.target as Element
+    if (place(e) !== at) quiet = false
+    at = place(e)
     if (e.pointerType === 'touch' || under?.el.isConnected && under.el.contains(target) && !target.closest('[title]:not([title=""])')) return
     const was = under
     leave()
@@ -74,11 +78,12 @@ export function wireTips() {
     under = { el, text: el.title }
     take(under)
     redrawn.observe(el, { attributeFilter: ['title'] })
-    if (was?.text === under.text && !was.el.isConnected && (shown || quiet)) return shown && show(under) // the same control, drawn again
-    quiet = false
+    if (quiet) return
+    if (shown && was?.text === under.text && !was.el.isConnected) return show(under) // the same control, drawn again
     show(undefined)
     timer = setTimeout(show, 600, under)
   })
+  addEventListener('pointermove', (e) => { at = place(e) }, { capture: true, passive: true })
   document.documentElement.addEventListener('pointerleave', () => (leave(), show(undefined)))
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { quiet = true }, true)
   for (const type of ['pointerdown', 'keydown', 'focusout', 'wheel', 'blur']) addEventListener(type, () => show(undefined), { capture: true, passive: true })
