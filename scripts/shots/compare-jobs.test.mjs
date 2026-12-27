@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { report, units } from './compare-jobs.mjs'
+import { jobs, report, units } from './compare-jobs.mjs'
 
 const text = '9 W=900 node scripts/shots/real.mjs off sample unified a\n5 node scripts/shots/real.mjs off sample unified b\n4 node scripts/other.mjs b'
 
@@ -33,4 +33,9 @@ test('the report names what differs beside the base itself, and fails for a diff
   const lost = report(all, [result('head')])
   assert.equal(lost.ok, false)
   assert.match(lost.text, /NOT PLAYED/)
+})
+
+test('two plays share a job, and GitHub gets no more jobs than it takes', () => {
+  assert.equal(jobs(Array(5).fill({})), 3)
+  assert.equal(jobs(Array(700).fill({})), 60)
 })

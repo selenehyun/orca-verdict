@@ -1,12 +1,12 @@
 // Are two commits the same to a person and to the worker? Plays the same scenes (this checkout's) on the editors of both and
 // reports what differs after a step: the picture, the accessibility tree, the focus, what is said, what is sent or saved.
 // node scripts/shots/compare.mjs <old> <new> [words of a scenes.txt line, or "all"] [--size=own,light-320]
-// --plan=<file>, for compare-jobs.mjs: a JSON list of what to play instead of words, each a scene at one size.
+// For compare-jobs.mjs: --plan=<file>, a JSON list of what to play instead of words, each a scene at one size; --out=<folder> for the pictures.
 // <old> and <new> are commits, or folders with a checkout (. for this one with its unsaved work).
 import { execFile, execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { parse } from './scenes.mjs'
 
@@ -187,7 +187,7 @@ if (import.meta.main) {
   const scenes = choose(readFileSync(join(import.meta.dirname, 'scenes.txt'), 'utf8'), list ? ['all'] : words)
   const own = scenes.map(atOwn), plan = list ? JSON.parse(readFileSync(list, 'utf8')) : atSizes(scenes, option('size')?.split(','))
   if (!plan.length) throw new Error('No scene has all of: ' + words.join(' '))
-  const temp = mkdtempSync(join(tmpdir(), 'verdict-compare-')), out = join(root, '.shots/compare')
+  const temp = mkdtempSync(join(tmpdir(), 'verdict-compare-')), out = resolve(root, option('out') ?? '.shots/compare')
   process.on('exit', () => rmSync(temp, { recursive: true, force: true }))
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
@@ -235,7 +235,7 @@ if (import.meta.main) {
           const file = `${i}-${a.i}`
           writeFileSync(join(out, file + '-old.png'), a.value, 'base64')
           writeFileSync(join(out, file + '-new.png'), b.value, 'base64')
-          what = `${where} (.shots/compare/${file}-old.png, -new.png)`
+          what = `${where} (${relative(root, out)}/${file}-old.png, -new.png)`
         } else if (Array.isArray(a?.value) && Array.isArray(b?.value)) what = '\n      ' + lines(a.value, b.value)
         console.log(`  ${is}${name}: ${what}`)
       }
