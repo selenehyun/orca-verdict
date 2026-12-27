@@ -332,6 +332,16 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file.deleted .insert-sign { visibility: hidden; }
 .one-add { background: color-mix(in srgb, var(--add) var(--tint), transparent); }
 .one-del { background: color-mix(in srgb, var(--del) var(--tint), transparent); }
+/* Moved code: grey in place of green and red, with a dashed line in the margin along the block. Lines changed on the way keep the colours. */
+.host .monaco-editor .moved-line { background: color-mix(in srgb, var(--orca-foreground) 5%, var(--orca-background)); }
+.host .monaco-editor :is(:has(> .moved-line) > :not(.moved-line):is(.line-insert, .line-delete, .char-insert, .char-delete, .one-add, .one-del), .moved-line .char-delete, .has-moved) { background: none; }
+.host .monaco-editor .has-moved > .view-line:not(.moved-line) { background: var(--vscode-diffEditor-removedLineBackground); }
+.host .monaco-editor .moved-edge { border-left: 2px dashed color-mix(in srgb, var(--orca-foreground) 45%, transparent); }
+.line-delete > .moved-at { position: absolute; }
+.moved-label { display: block; box-sizing: border-box; min-width: 24px; max-width: 100%; height: 24px; margin-top: var(--lift); padding: 0 0 0 8px; white-space: nowrap; overflow: hidden; user-select: none; color: var(--orca-muted-foreground); }
+.moved-label span { display: block; padding: 0 4px; font: var(--chip-font)/17px var(--orca-font-sans); overflow: hidden; text-overflow: ellipsis; background: color-mix(in srgb, var(--orca-foreground) 5%, var(--orca-background)); }
+.moved-label:hover { color: var(--orca-foreground); text-decoration: underline; }
+.moved-label:focus-visible { outline-offset: -2px; }
 
 .hunk-head { padding: 0 8px; color: var(--orca-muted-foreground); font: 11px var(--code-font); }
 

@@ -608,6 +608,8 @@ export const ja: Catalog = {
   'gh.badUrl': "プルリクエストではありません。PR の URL、owner/repo#123、owner/repo 123、または 123 を入力してください。",
   'gh.noRepo': "このワークスペースで gh が GitHub リポジトリを見つけられません。owner/repo#123 と入力してください。",
   'file.renamedFrom': "{path} から移動",
+  'moved.to': "移動先: {place}",
+  'moved.from': "移動元: {place}",
   'file.note.binary': "バイナリファイル: 表示やコメントできる行はありません。",
   'file.note.missing': "このファイルの diff はここにありません。GitHub がパッチを返さなかったか、PR が 1 つのレビューファイルに収まらない大きさです。GitHub で開いてください。",
   'file.note.renamed': "変更なしの名前変更です。",

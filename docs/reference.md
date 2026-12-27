@@ -45,6 +45,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/diagram-source.ts` | What Mermaid may see of a diagram: anything that loads nothing from an answer, plain statements only from a GitHub comment |
 | `src/explain.ts` | Walkthrough stops (claim, code, each trace hop) and the check that a step's file, lines and snippet are real |
 | `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes; the unified/split toggle state (review-wide mode, per-file overrides) |
+| `src/moved.ts` | [Moved code](#moved-code): finds the blocks that were cut in one place and pasted in another, over the hunks of every file |
 | `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판정 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
 | `src/format.ts` | The header's project checks (validation, gh rows, the one-word summary) |
 | `editor/panel/` | The left panel in React, with its keys (J/K, Enter, Tab), resize handle and CSS |
@@ -77,6 +78,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/keys.tsx` | The window that [changes the keys](#changing-keys), in React |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
+| `editor/moved.tsx` | [Moved code](#moved-code) on the diff: the grey lines, the dashed margin and the label at each end |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
 | `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. The thread runs the TypeScript service over those texts, held in memory |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
@@ -297,6 +299,19 @@ The peek says **confirmed usages** and never claims to be complete:
 - An import of a package from the same repository leads to its source when the root's `workspaces` or `pnpm-workspace.yaml` lists it.
 - A library's declarations are read from the workspace's `node_modules` when they are there. Verdict names the package and does not open it.
 - Only TypeScript and JavaScript are supported. SSH workspaces are not.
+
+### Moved code
+
+A block that was cut in one place and pasted in another, in the same file or another file of the review, shows as moved: its lines are grey instead of red and green, with a dashed line in the margin. Lines changed on the way keep their full colours. The first line with room for it carries a label, **Moved to src/b.ts:40** at the old place and **Moved from src/a.ts:12** at the new one (only the line number when both are in one file). Press it, or `Tab` to it and press `Enter`, to go to the other end; `⌃-` (`Alt+←` on Windows and Linux) comes back.
+
+A false "moved" would hide a real change, so Verdict leaves out what it isn't sure of:
+
+- A block needs at least 3 lines and 40 characters of its own. Imports, comments, and lines of only brackets don't count towards that.
+- A block is found by lines that occur once among the removed lines and once among the added ones. Code copied to two places stays red and green.
+- Lines must be the same, apart from one shift of the indentation for the whole block. A block with text over several lines (a template, a docstring) must keep its indentation.
+- Each line belongs to one move at most. At least half of a block must be unchanged, with no more than 5 changed lines in a row.
+
+Line counts, **Viewed**, comments, findings and line numbers are those of the plain diff. Only the hunks are compared, so code copied from unchanged lines is not a move.
 
 ### 마지막으로 본 이후
 
@@ -695,7 +710,7 @@ The page asks for the settings, the document, the typography and the diff worker
 
 ### React in the review frame
 
-The review screen moves from `h()` to React [zone by zone](zones.md). The header (`editor/header.tsx`), the hint line (`editor/hint.tsx`), the left list (`editor/panel/panel.tsx`, `editor/order.tsx`) and the bottom bar (`editor/bar.tsx`) have moved: `render()` draws them with the rest, and `drawBar()` the bar alone, at once (`flushSync`), from the state in the other modules. The finding cards (`editor/finding-card.tsx`), the walkthrough (`editor/walkthrough.tsx`), GitHub threads, comments, questions, the boxes on the code and notes have moved too, drawn by `drawIn` (`editor/ui.tsx`) in the boxes that were there. A React file in `editor/` starts like this:
+The review screen moves from `h()` to React [zone by zone](zones.md). The header (`editor/header.tsx`), the hint line (`editor/hint.tsx`), the left list (`editor/panel/panel.tsx`, `editor/order.tsx`) and the bottom bar (`editor/bar.tsx`) have moved: `render()` draws them with the rest, and `drawBar()` the bar alone, at once (`flushSync`), from the state in the other modules. The finding cards (`editor/finding-card.tsx`), the walkthrough (`editor/walkthrough.tsx`), GitHub threads, comments, questions, the labels of moved code, the boxes on the code and notes have moved too, drawn by `drawIn` (`editor/ui.tsx`) in the boxes that were there. A React file in `editor/` starts like this:
 
 ```tsx
 /** @jsxImportSource ../vendor/react */

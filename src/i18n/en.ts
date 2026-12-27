@@ -620,6 +620,8 @@ export const en = {
   'gh.badUrl': "That isn't a pull request: use a PR URL, owner/repo#123, owner/repo 123 or 123.",
   'gh.noRepo': "This workspace has no GitHub repo gh can find: type owner/repo#123.",
   'file.renamedFrom': "from {path}",
+  'moved.to': "Moved to {place}",
+  'moved.from': "Moved from {place}",
   'file.note.binary': "Binary file: no lines to show or comment on.",
   'file.note.missing': "This file's diff isn't here: GitHub sent no patch for it, or the PR is too big for one review file. Open it on GitHub.",
   'file.note.renamed': "Renamed without changes.",

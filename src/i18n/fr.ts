@@ -608,6 +608,8 @@ export const fr: Catalog = {
   'gh.badUrl': "Ce n'est pas une pull request : utilisez une URL de PR, owner/repo#123, owner/repo 123 ou 123.",
   'gh.noRepo': "gh ne trouve aucun dépôt GitHub dans cet espace de travail : tapez owner/repo#123.",
   'file.renamedFrom': "depuis {path}",
+  'moved.to': "Déplacé vers {place}",
+  'moved.from': "Déplacé depuis {place}",
   'file.note.binary': "Fichier binaire : aucune ligne à afficher ni à commenter.",
   'file.note.missing': "Le diff de ce fichier n'est pas ici : GitHub n'a pas envoyé de patch, ou la PR est trop grosse pour un seul fichier de revue. Ouvrez-le sur GitHub.",
   'file.note.renamed': "Renommé sans modification.",

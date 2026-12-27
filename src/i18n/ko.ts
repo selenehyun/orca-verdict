@@ -608,6 +608,8 @@ export const ko: Catalog = {
   'gh.badUrl': "올바른 PR 주소나 번호를 입력하세요. PR URL, owner/repo#123, owner/repo 123 또는 123을 사용할 수 있어요.",
   'gh.noRepo': "이 워크스페이스에서 gh가 GitHub 저장소를 찾지 못했어요. owner/repo#123으로 입력하세요.",
   'file.renamedFrom': "{path}에서 이동",
+  'moved.to': "이동한 위치: {place}",
+  'moved.from': "원래 위치: {place}",
   'file.note.binary': "바이너리 파일이라 표시하거나 댓글을 달 수 있는 줄이 없어요.",
   'file.note.missing': "이 파일의 변경 내용이 없어요. GitHub가 패치를 보내지 않았거나 PR이 너무 커서 리뷰에 모두 담지 못했어요. GitHub에서 확인하세요.",
   'file.note.renamed': "내용 변경 없이 이름만 바뀌었어요.",

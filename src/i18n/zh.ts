@@ -608,6 +608,8 @@ export const zh: Catalog = {
   'gh.badUrl': "这不是拉取请求：请输入 PR URL、owner/repo#123、owner/repo 123 或 123。",
   'gh.noRepo': "gh 在此工作区找不到 GitHub 仓库：请输入 owner/repo#123。",
   'file.renamedFrom': "由 {path} 重命名",
+  'moved.to': "移至 {place}",
+  'moved.from': "移自 {place}",
   'file.note.binary': "二进制文件：没有可显示或评论的行。",
   'file.note.missing': "这里没有此文件的 diff：GitHub 没有返回补丁，或 PR 太大，一个评审文件放不下。请在 GitHub 上打开。",
   'file.note.renamed': "仅重命名，无改动。",

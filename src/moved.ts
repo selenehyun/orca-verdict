@@ -1,0 +1,125 @@
+/** Moved code: blocks of changed lines that were cut in one place of the change and pasted in another. Pure.
+ *  Git's `--color-moved` rules, stricter, as a false "moved" hides a real change: what is not sure stays removed and added. */
+import type { ReviewFile } from './format'
+
+/** `start` to `end` are the file's own line numbers: of the old side where the block left, of the new side where it is now. */
+export type MoveEnd = { path: string; start: number; end: number }
+/** `same`: [old, new] line numbers of the lines that are the same but for one indentation of the whole block. The others in it changed on the way. */
+export type Move = { from: MoveEnd; to: MoveEnd; same: [number, number][] }
+
+/** `change`: the run of changed lines it is in. `quoted`: in or at a text of several lines, whose indentation means something. */
+type Line = { path: string; no: number; change: number; text: string; indent: string; quoted: boolean }
+/** Lines `old` to `old + size` are the lines `now` to `now + size`. */
+type Run = { old: number; now: number; size: number; shift: string }
+
+/** A block has at least so many lines of code, with so many letters and digits in them. */
+const MIN_LINES = 3
+const MIN_CHARS = 40
+/** Lines changed on the way between two parts of one block, at most. */
+const GAP = 5
+
+const IMPORT = /^(?:import|from|using|use|require|package|include|@import|@use)\b|^#\s*include|^export\b.*\bfrom\b|=\s*require\(|^(?:type\s+)?[\w$]+(?:\s+as\s+[\w$]+)?,?$/
+const QUOTE = /`|"""|'''/
+const COMMENT = /^(?:\/\/|\/\*|\*(?:\s|\/|$)|#\s|<!--|--\s|"""|''')/
+const words = (text: string) => text.match(/[\p{L}\p{N}_$]+/gu) ?? []
+/** Enough of a statement to tell a place by. */
+const isCode = (text: string) => !IMPORT.test(text) && !COMMENT.test(text) && words(text).length > 1
+
+/** What was put before the old indentation, or taken from it; undefined when the one does not come from the other. */
+const shiftOf = (old: Line, now: Line) =>
+  now.indent.endsWith(old.indent) ? `+${now.indent.slice(0, now.indent.length - old.indent.length)}`
+    : old.indent.endsWith(now.indent) ? `-${old.indent.slice(0, old.indent.length - now.indent.length)}` : undefined
+
+function changedLines(files: ReviewFile[]) {
+  const sides: { del: Line[]; add: Line[] } = { del: [], add: [] }
+  let change = 0
+  for (const { path, hunks } of files) for (const hunk of hunks ?? []) {
+    change++
+    const quotes = { del: false, add: false }
+    for (const { type, text, oldNo, newNo } of hunk.lines) {
+      if (type === 'ctx') change++
+      const turns = QUOTE.test(text) && text.split(QUOTE).length % 2 === 0
+      for (const side of ['del', 'add'] as const) {
+        if (type !== 'ctx' && type !== side) continue
+        const quoted = quotes[side] || turns
+        if (turns) quotes[side] = !quotes[side]
+        const no = side === 'del' ? oldNo : newNo
+        if (type === 'ctx' || no === undefined) continue
+        const bare = text.trimStart()
+        sides[side].push({ path, no, change, text: bare, indent: text.slice(0, text.length - bare.length), quoted })
+      }
+    }
+  }
+  return sides
+}
+
+/** Where each text is, by its index; -1: in several places. */
+function places(lines: Line[]) {
+  const at = new Map<string, number>()
+  for (const [i, { text }] of lines.entries()) at.set(text, at.has(text) ? -1 : i)
+  return at
+}
+
+export function findMoves(files: ReviewFile[]): Move[] {
+  const { del, add } = changedLines(files)
+  const added = places(add)
+  const [goneUsed, newUsed] = [new Set<number>(), new Set<number>()]
+  /** The longest run around one pair of lines, of those that are in no block yet. */
+  const grow = (old: number, now: number): Run | undefined => {
+    const [gone, here] = [del[old], add[now]]
+    const shift = shiftOf(gone, here)
+    // One change replaced by the same lines in another indentation or order moved nowhere.
+    if (shift === undefined || gone.change === here.change) return
+    const same = (o: number, n: number) => {
+      const [a, b] = [del[o], add[n]]
+      return !!a && !!b && a.change === gone.change && b.change === here.change && a.text === b.text &&
+        !goneUsed.has(o) && !newUsed.has(n) && (!a.text || shiftOf(a, b) === shift)
+    }
+    if (!same(old, now)) return
+    let [up, down] = [0, 1]
+    while (same(old - up - 1, now - up - 1)) up++
+    while (same(old + down, now + down)) down++
+    return { old: old - up, now: now - up, size: up + down, shift }
+  }
+  // A block needs a line that is in one place only on each side: a copy among several is left as it is.
+  const anchors = [...places(del)].flatMap(([text, old]) => {
+    const now = added.get(text) ?? -1
+    return old < 0 || now < 0 || !isCode(text) ? [] : [[old, now] as const]
+  })
+  const runs: Run[] = []
+  // The longest first: it takes the lines that also fit another block, such as a closing brace.
+  let seen: Run | undefined
+  const first = anchors.flatMap(([old, now]) => {
+    if (seen && old >= seen.old && old < seen.old + seen.size && now - old === seen.now - seen.old) return [] // found from the line before
+    seen = grow(old, now)
+    return seen ? [{ old, now, size: seen.size }] : []
+  })
+  for (const { old, now } of first.sort((a, b) => b.size - a.size)) {
+    const run = grow(old, now)
+    if (!run) continue
+    runs.push(run)
+    for (let i = 0; i < run.size; i++) (goneUsed.add(run.old + i), newUsed.add(run.now + i))
+  }
+  const blocks: Run[][] = []
+  for (const run of runs.sort((a, b) => a.old - b.old)) {
+    const last = blocks.at(-1)?.at(-1)
+    const [gone, here] = last ? [run.old - last.old - last.size, run.now - last.now - last.size] : [-1, -1]
+    if (last && last.shift === run.shift && gone >= 0 && gone <= GAP && here >= 0 && here <= GAP &&
+      del[last.old].change === del[run.old].change && add[last.now].change === add[run.now].change) blocks.at(-1)!.push(run)
+    else blocks.push([run])
+  }
+  return blocks.flatMap((block) => {
+    const same = block.flatMap(({ old, now, size }) => Array.from({ length: size }, (_, i) => [old + i, now + i] as const))
+    const code = same.map(([old]) => del[old]).filter((line) => isCode(line.text))
+    // An empty line can come along, but it is no place to name.
+    const [[old, now], [oldEnd, nowEnd]] = [same.find(([o]) => del[o].text) ?? same[0], same.at(-1)!]
+    if (code.length < MIN_LINES || code.reduce((sum, { text }) => sum + words(text).join('').length, 0) < MIN_CHARS) return []
+    if (same.length * 2 < Math.max(oldEnd - old, nowEnd - now) + 1) return []
+    if (block[0].shift.length > 1 && same.some(([o, n]) => del[o].quoted || add[n].quoted)) return []
+    return [{
+      from: { path: del[old].path, start: del[old].no, end: del[oldEnd].no },
+      to: { path: add[now].path, start: add[now].no, end: add[nowEnd].no },
+      same: same.map(([o, n]): [number, number] => [del[o].no, add[n].no])
+    }]
+  })
+}
