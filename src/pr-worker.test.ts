@@ -13,6 +13,7 @@ import { type GhLoad, partOf, whichPrs } from './gh-model'
 import { paramsOf, text } from './i18n'
 import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest } from './gh-worker'
 import { run } from './git'
+import { historyRequests } from './line-history'
 import { GhError, ghPrChecks, prOfHead } from './github'
 import { cliGone, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
@@ -410,6 +411,38 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
     assert.equal(read.ok && read.review.github?.owner, 'jdoe_acme')
   })
   await rm(root, { recursive: true, force: true })
+})
+
+test('without a clone, line history is the last commit of each line, its PR and its diff, all from GitHub', async () => {
+  const at = '3'.repeat(40)
+  const [first, second] = ['4'.repeat(40), '5'.repeat(40)]
+  const pulls = (n: number, mergedAt: string | null) => ({ nodes: [{ number: n, title: `PR ${n}`, url: `https://github.com/o/app/pull/${n}`, mergedAt }] })
+  const commit = (oid: string, day: string) => ({ oid, messageHeadline: `commit ${oid[0]}`, authoredDate: `2026-01-${day}T00:00:00Z`, author: { name: 'Ada' } })
+  const blame = { data: { repository: { object: { file: { object: { text: 'one\ntwo\nthree\nfour' } }, blame: { ranges: [
+    { startingLine: 1, endingLine: 2, commit: commit(first, '01') },
+    { startingLine: 3, endingLine: 3, commit: commit(second, '05') },
+    { startingLine: 4, endingLine: 4, commit: commit('6'.repeat(40), '09') }
+  ] } } } } }
+  const named = { data: { repository: { c0: { associatedPullRequests: pulls(8, null) }, c1: { associatedPullRequests: pulls(7, '2026-01-02T00:00:00Z') } } } }
+  await withGh(`if (args.at(-1) === 'graphql') {
+  const { query } = JSON.parse(fs.readFileSync(0, 'utf8'))
+  if (!query.includes('blame')) return api(${JSON.stringify(named)})
+  // What GitHub does with both in one request, for a long file.
+  return query.includes('associatedPullRequests') ? [1, 'HTTP/2.0 502 Bad Gateway\\n\\n', 'gh: HTTP 502'] : api(${JSON.stringify(blame)})
+}
+if (args.at(-1) === 'repos/o/app/commits/${first}') return api({ files: [{ filename: 'src/was.ts', patch: '@@ -1 +1,2 @@\\n one\\n+two' }] })
+return [1, '', 'unexpected ' + args]`, async () => {
+    const handlers: Record<string, (i: object, at: object) => Promise<object>> = {}
+    const live: { rows: { sha: string; pull?: object }[] }[] = []
+    historyRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f), post: (_: string, x: never) => void live.push(x) } } as unknown as OrcaWorkerApi, () => Promise.reject(new Error('no workspace')), new AbortController().signal)
+    const ask = (name: string, input: object) => handlers[name]!({ github: { owner: 'o', repo: 'app' }, path: 'src/a.ts', ...input }, { panel: { id: 'tab' }, signal: new AbortController().signal })
+    assert.deepEqual(await ask('history.find', { id: 'h', line: 2, endLine: 3, ref: at }), { older: 'noClone', rows: [
+      { sha: second, author: 'Ada', date: '2026-01-05T00:00:00Z', subject: 'commit 5', path: 'src/a.ts', lines: ['three'] },
+      { sha: first, author: 'Ada', date: '2026-01-01T00:00:00Z', subject: 'commit 4', path: 'src/a.ts', lines: ['two'], pull: { number: 7, title: 'PR 7', url: 'https://github.com/o/app/pull/7' } }
+    ] })
+    assert.deepEqual(live.map((x) => x.rows.map((r) => [r.sha, r.pull])), [[[second, undefined], [first, undefined]]], 'the commits show before their PRs are known')
+    assert.deepEqual(await ask('history.patch', { sha: first, lines: ['two'] }), { path: 'src/was.ts', on: [2], hunks: [{ header: '@@ -1 +1,2 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'one' }, { type: 'add', newNo: 2, text: 'two' }] }] })
+  })
 })
 
 test('a gh that does not say its account after a read is a failed read, not another account', async () => {

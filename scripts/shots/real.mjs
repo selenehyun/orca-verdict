@@ -646,6 +646,11 @@ if (process.argv[5] === 'symbols') {
   await (await import('./symbols-scene.mjs')).scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   process.exit(0)
 }
+if (process.argv[5] === 'line-history') {
+  const W = Number(process.env.W ?? 1400)
+  await (await import('./line-history-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, narrow: W < 600, name: [process.env.THEME ?? 'dark', mode, W].join('-') })
+  process.exit(0)
+}
 // Build with Monaco external. The stub releases both pinned file reads after the initial paint.
 if (process.argv[5] === 'syntax') {
   const assert = (await import('node:assert/strict')).default
@@ -12443,7 +12448,7 @@ if (process.argv[5] === 'gh') {
       const named = async (keyAsk) => {
         await ev(`orca.settings.set('keyAsk', ${JSON.stringify(keyAsk)})`)
         await sleep(600)
-        return ev("(() => { const b = document.querySelector('.gh-sel button:last-child'); return [b.getAttribute('aria-keyshortcuts'), /\\(.*\\)/.exec(b.title)?.[0] ?? null] })()")
+        return ev("(() => { const b = document.querySelector('.gh-sel button:nth-last-child(2)'); return [b.getAttribute('aria-keyshortcuts'), /\\(.*\\)/.exec(b.title)?.[0] ?? null] })()")
       }
       check('the key of the ask button', [await named('Q'), await named('none'), await named('')], [['Q', '(Q)'], [null, null], ['?', '(?)']])
       await key('Escape', 'Escape')
@@ -12587,9 +12592,9 @@ if (process.argv[5] === 'gh') {
     }
     const box = () => ev("document.querySelector('.gh-compose')?.innerText ?? ''")
     const comment = { named: true, titled: true, key: null, text: '', height: 24 }
-    const ask = { ...comment, key: '?' }
+    const [ask, history] = [{ ...comment, key: '?' }, { ...comment, key: 'T' }]
     await select()
-    assert.deepEqual(await buttons(), gh ? [comment, ask] : [ask])
+    assert.deepEqual(await buttons(), gh ? [comment, ask, history] : [ask, history])
     await until(answered)
     await sleep(700)
     await shot('select-buttons')
@@ -17601,11 +17606,11 @@ if (process.argv[5] === 'keys-window') {
   assert.equal(await ev(`document.querySelectorAll('.ac-menu .ac-keys').length`), 0, 'no note while there is nothing to say')
   await shot('menu')
   await tap('[data-anchor="keys.open"]')
-  assert.deepEqual([await open(), await focused(), await ev(`document.querySelectorAll('.keys-rec').length`), await ev(`document.querySelector('main.diff').closest('[inert]') !== null`)], [true, 'gh-url', 22, true])
+  assert.deepEqual([await open(), await focused(), await ev(`document.querySelectorAll('.keys-rec').length`), await ev(`document.querySelector('main.diff').closest('[inert]') !== null`)], [true, 'gh-url', 23, true])
   await shot('open')
 
   // Every key of the review, with the window open and nothing recorded: none acts.
-  const all = [...'jkadcunrxsbfoemhlv'].map((c) => [c, `Key${c.toUpperCase()}`]).concat([['J', 'KeyJ', 8], ['K', 'KeyK', 8], ['S', 'KeyS', 8], ['?', 'Slash', 8], ['1', 'Digit1'], ['F12', 'F12'], ['Enter', 'Enter', MOD]])
+  const all = [...'jkadcunrxsbfoemhlvt'].map((c) => [c, `Key${c.toUpperCase()}`]).concat([['J', 'KeyJ', 8], ['K', 'KeyK', 8], ['S', 'KeyS', 8], ['?', 'Slash', 8], ['1', 'Digit1'], ['F12', 'F12'], ['Enter', 'Enter', MOD]])
   await ev(`document.querySelector('[data-key="keys.close"]').focus()`)
   for (const k of all) await key(...k)
   await sleep(500)

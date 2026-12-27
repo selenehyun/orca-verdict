@@ -341,6 +341,14 @@
         "maxLength": 40
       },
       {
+        "key": "keyLineHistory",
+        "title": "Key: Line history",
+        "description": "The commits that changed the selected lines.",
+        "type": "string",
+        "default": "T",
+        "maxLength": 40
+      },
+      {
         "key": "keyMarks",
         "title": "Key: Explains",
         "description": "Dots, highlight or off.",

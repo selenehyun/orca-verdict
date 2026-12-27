@@ -193,6 +193,7 @@ export const ACTIONS = {
   openFile: ['O', 'key.openFile'],
   explain: ['E', 'action.explain'],
   ask: ['?', 'ask.button'],
+  lineHistory: ['T', 'history.title'],
   marks: ['M', 'selectionMarks.title'],
   guide: ['H', 'help.again'],
   guideLevel: ['L', 'level.label'],

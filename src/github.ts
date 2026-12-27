@@ -24,10 +24,10 @@ export class GhError extends Error {
 
 const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
 /** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
-export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void): Exec {
+export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void, signal?: AbortSignal): Exec {
   const once = (bin: string, args: string[], stdin: string | undefined, write: boolean | undefined) =>
     new Promise<ExecResult & { failed?: string }>((resolve, reject) => {
-      execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
+      execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, signal, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
         if (error instanceof GhError) return reject(error)
         const code = (error as { code?: unknown } | null)?.code
         const failed = (error as { syscall?: string } | null)?.syscall?.startsWith('spawn') ? error!.message : undefined // gh is there and did not start
@@ -344,18 +344,18 @@ async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown
   return d
 }
 
-const commentsOf = (gh: GitHub, thread: string, fields: string, viewer?: string) => async (after: string | null) =>
-  (await pageAs<{ node: { comments: Page<never> } }>(gh, `query($id: ID!, $after: String) { ${viewer ? 'viewer { login }' : ''} node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { id: thread, after }, viewer)).node.comments
+const commentsOf = (gh: GitHub, thread: string, fields: string, viewer?: string, o?: { noWait: true }) => async (after: string | null) =>
+  (await pageAs<{ node: { comments: Page<never> } }>(gh, `query($id: ID!, $after: String) { ${viewer ? 'viewer { login }' : ''} node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { id: thread, after }, viewer, o)).node.comments
 /** One of the PR's lists, page by page. */
 const prList = <T>(gh: GitHub, ref: PrRef, list: string, args: string, fields: string, viewer?: string, o?: { noWait: true }) =>
   nodesOf<T>(async (after) => (await pageAs<{ repository: { pullRequest: Record<string, Page<T>> } }>(gh, `query(${PR_ARGS}, $after: String) { ${viewer ? 'viewer { login }' : ''} ${PR_AT} ${list}(${args}, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { ...ref, after }, viewer, o)).repository.pullRequest[list]!)
 
 /** Every review thread, with every comment (a thread's own comment pages fetched by its node id). */
-export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string): Promise<GhThread[]> {
+export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string, o?: { noWait: true }): Promise<GhThread[]> {
   const out: GhThread[] = []
-  for await (const { comments: first, ...t } of prList<RawThread>(gh, ref, 'reviewThreads', 'first: 50', THREAD, viewer)) {
+  for await (const { comments: first, ...t } of prList<RawThread>(gh, ref, 'reviewThreads', 'first: 50', THREAD, viewer, o)) {
     const comments: GhComment[] = []
-    for await (const c of nodesOf<RawComment>(commentsOf(gh, t.id, COMMENT, viewer), first)) comments.push(comment(c))
+    for await (const c of nodesOf<RawComment>(commentsOf(gh, t.id, COMMENT, viewer, o), first)) comments.push(comment(c))
     out.push({ ...t, comments })
   }
   return out
@@ -866,7 +866,7 @@ const REBUILD_MAX = 60
 const REBUILD_BYTES = 1024 * 1024
 
 /** A REST `patch` (hunks only, no file headers) → hunks with real line numbers. */
-function patchHunks(patch: string) {
+export function patchHunks(patch: string) {
   return parseUnifiedDiff(`--- a/x\n+++ b/x\n${patch}`)[0]?.hunks ?? []
 }
 

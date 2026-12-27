@@ -364,6 +364,9 @@
 9 THEME=dark node scripts/shots/real.mjs off symbols unified symbols types
 9 THEME=light node scripts/shots/real.mjs off symbols split symbols types
 7 THEME=dark W=320 node scripts/shots/real.mjs off symbols unified symbols types
+7 THEME=dark node scripts/shots/real.mjs off symbols unified line-history
+7 THEME=light node scripts/shots/real.mjs off symbols split line-history
+7 THEME=light W=320 node scripts/shots/real.mjs off symbols unified line-history
 25 GH=remote LOCAL=title-line THEME=dark WRAP=off node scripts/shots/real.mjs off thread-scroll split gh title-line
 25 GH=remote LOCAL=title-line THEME=light WRAP=on node scripts/shots/real.mjs off thread-scroll split gh title-line
 25 GH=remote LOCAL=title-line THEME=dark WRAP=on node scripts/shots/real.mjs off thread-scroll unified gh title-line

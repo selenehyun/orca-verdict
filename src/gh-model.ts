@@ -1,7 +1,7 @@
 /** GitHub PR sync as the editor sees it: the shapes the worker sends, where a thread sits on the diff,
  *  and what a selection anchors to. Pure (no Node): the editor, the worker and the tests share it.
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
-import { type AgentChecks, bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
+import { type AgentChecks, bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, type Hunk, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
 import { REVIEW_EXT } from './build.mjs'
 import { needsDecision } from './decisions'
 import { coded, codeOf, locale, paramsOf } from './i18n'
@@ -288,21 +288,70 @@ export function threadLines(file: ReviewFile, t: GhThread): { original: number[]
   return out
 }
 
-/** Lines of a comment's own diff hunk (index into its text, header = 0) that the comment covers, by its
- *  original lines: the snippet an outdated thread shows apart. */
-export function hunkLines(diffHunk: string, t: GhThread): number[] {
+/** The lines of a comment's own diff hunk, numbered. */
+function hunkRows(diffHunk: string): (Row & { text: string })[] {
   const text = diffHunk.split('\n')
   const head = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text[0] ?? '')
-  if (!head || t.originalLine === null || !t.diffSide) return []
+  if (!head) return []
   let oldNo = Number(head[1])
   let newNo = Number(head[2])
-  const rows: Row[] = text.slice(1).map((l) => {
-    if (l.startsWith('+')) return { type: 'add', newNo: newNo++ }
-    if (l.startsWith('-')) return { type: 'del', oldNo: oldNo++ }
-    if (l.startsWith('\\')) return { type: 'note' }
-    return { type: 'ctx', oldNo: oldNo++, newNo: newNo++ }
+  return text.slice(1).map((l) => {
+    const text = l.slice(1)
+    if (l.startsWith('+')) return { type: 'add', newNo: newNo++, text }
+    if (l.startsWith('-')) return { type: 'del', oldNo: oldNo++, text }
+    if (l.startsWith('\\')) return { type: 'note', text }
+    return { type: 'ctx', oldNo: oldNo++, newNo: newNo++, text }
   })
-  return rowsBetween(rows, t.diffSide, t.originalLine, t.startDiffSide, t.originalStartLine).map((i) => i + 1)
+}
+const coveredRows = (rows: readonly Row[], t: GhThread) => t.originalLine === null || !t.diffSide ? [] : rowsBetween(rows, t.diffSide, t.originalLine, t.startDiffSide, t.originalStartLine)
+/** Lines of a comment's own diff hunk (index into its text, header = 0) that the comment covers, by its
+ *  original lines: the snippet an outdated thread shows apart. */
+export const hunkLines = (diffHunk: string, t: GhThread): number[] => coveredRows(hunkRows(diffHunk), t).map((i) => i + 1)
+
+/** Whether a PR's thread is surely about lines of a commit that came with it: a line it was written on is there with the same number, or,
+ *  moved by other changes, with two more of the lines above it and none that differs. `on`: only these of the commit's new lines. */
+export function threadOn(t: GhThread, hunks: readonly Hunk[], on?: readonly number[]): boolean {
+  const rows = hunkRows(t.comments[0]?.diffHunk ?? '')
+  const lines = hunks.flatMap((h) => h.lines)
+  const telling = (text: string) => /[\p{L}\p{N}]/u.test(text)
+  return coveredRows(rows, t).some((i) => {
+    const no = rows[i]!.type === 'del' ? 'oldNo' : 'newNo'
+    const text = rows[i]!.text.trim()
+    const at = rows[i]![no]!
+    return telling(text) && lines.some((l) => {
+      if (l[no] === undefined || l.text.trim() !== text || (on && (no === 'oldNo' || !on.includes(l.newNo!)))) return false
+      if (l[no] === at) return true
+      const beside = rows.flatMap((r, k) => {
+        const there = k === i || r[no] === undefined ? undefined : lines.find((x) => x[no] === r[no]! + l[no]! - at)
+        return there ? [[r.text.trim(), there.text.trim()] as const] : []
+      })
+      return beside.every(([a, b]) => a === b) && beside.filter(([a]) => telling(a)).length > 1
+    })
+  })
+}
+
+/** Each run of changed lines between unchanged ones. */
+export function changeBlocks(lines: readonly DiffLine[]): { dels: DiffLine[]; adds: DiffLine[] }[] {
+  const blocks: { dels: DiffLine[]; adds: DiffLine[] }[] = []
+  lines.forEach((l, i) => {
+    if (l.type === 'ctx') return
+    if (!i || lines[i - 1]!.type === 'ctx') blocks.push({ dels: [], adds: [] })
+    blocks.at(-1)![l.type === 'del' ? 'dels' : 'adds'].push(l)
+  })
+  return blocks
+}
+
+/** Whose history tells how lines of a diff came to be: on the old side their own, on the new side that of the lines they took the
+ *  place of or are still. New lines have none before the change: `head`, by their own numbers. */
+export function historyLines(file: ReviewFile, side: DiffSide, line: number, endLine: number): { ref: 'base' | 'head'; line: number; endLine: number } {
+  if (side === 'LEFT') return { ref: 'base', line, endLine }
+  const within = (l: DiffLine) => l.newNo !== undefined && l.newNo >= line && l.newNo <= endLine
+  const old = (file.hunks ?? []).flatMap(({ lines }) => [
+    ...lines.filter((l) => l.type === 'ctx' && within(l)),
+    // As many out as in: line for line. Else any of them may be what a line was.
+    ...changeBlocks(lines).flatMap(({ dels, adds }) => dels.length === adds.length ? dels.filter((_, k) => within(adds[k]!)) : adds.some(within) ? dels : [])
+  ]).map((l) => l.oldNo!)
+  return old.length ? { ref: 'base', line: Math.min(...old), endLine: Math.max(...old) } : { ref: 'head', line, endLine }
 }
 
 /** An outdated thread's own hunk as a one-hunk file (the snippet editor's input, through buildSides) and the

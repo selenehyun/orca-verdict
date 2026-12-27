@@ -30,6 +30,7 @@ import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFo
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { modKey } from '../src/cursor/geometry'
+import { wireHistory } from './line-history'
 import { wireSymbols } from './symbols'
 import { appearDialog } from './appear'
 import { wireTips } from './tip'
@@ -2631,6 +2632,7 @@ function show(result: ParseResult, same = false) {
 }
 
 wireSymbols()
+wireHistory()
 wireTips()
 bindKeys()
 
