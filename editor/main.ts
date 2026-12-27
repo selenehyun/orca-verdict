@@ -31,6 +31,7 @@ import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, ke
 import { drawRest, drawSeen, undrawn } from './diff'
 import { modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
+import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
 import { clearHeader, showHeader } from './header'
 import { awayRoom, drawAway, type LostText, showHint } from './hint'
@@ -40,7 +41,7 @@ import { finishDialog } from './finish'
 
 
 const style = document.createElement('style')
-style.textContent = css + reviewOrderCss
+style.textContent = css + reviewOrderCss + orcaCss
 document.head.append(style)
 // Monaco's stylesheet and Verdict's icon overrides, from the plugin folder (no network).
 const monacoCss = document.createElement('link')
@@ -1968,7 +1969,7 @@ function keepPopupScroll() {
   const pop = document.activeElement?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
   const top = pop?.scrollTop
   return () => {
-    const now = pop && (pop.isConnected ? pop : document.querySelector(`.${pop.classList[0]}`))
+    const now = pop && (pop.isConnected ? pop : document.querySelector(`.${CSS.escape(pop.classList[0])}`))
     if (now) now.scrollTop = top!
   }
 }
@@ -1997,10 +1998,15 @@ addEventListener('focusin', (e) => {
   const layer = LAYERS.find((x) => el.closest(x))
   let from = layer ? lastOn : undefined
   for (let x = lastOn; x && layer; x = x.from) if (x.layer === layer) from = x.from
+  // Opened with the mouse and reached with Tab: the keyboard goes back to the button that opened it.
+  const opener = !byPointer && (!from || from.pointer) && firstSeen(`[aria-controls="${el.closest('[role="dialog"]')?.id}"]`)
+  if (opener) from = { el: opener, boxes: [], pointer: false }
   lastOn = { el, own: keptName(el), boxes, layer, from, pointer: byPointer }
 }, true)
 /** Before a redraw. Nothing has the focus though its control is there: the person left it. */
 function leftFocus() {
+  // The bar's elements stay: a button pressed there with the mouse gives the focus up here, as one that is drawn away does.
+  if (lastOn?.pointer && lastOn.el === document.activeElement && lastOn.el.matches('.bar button')) return lastOn.el.blur()
   if (lastOn && document.activeElement === document.body && (lastOn.at ?? lastOn.el).checkVisibility() && usable(lastOn.at ?? lastOn.el)) lastOn = undefined
 }
 function sameControl({ el, own, boxes }: Held) {

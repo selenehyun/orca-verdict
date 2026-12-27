@@ -5200,9 +5200,9 @@ if (process.argv[5] === 'bottom-bar') {
     await sleep(300)
   }
   // With its text and key code, so that a focused button is pressed too.
-  const push = async (k, code, text, windowsVirtualKeyCode) => {
-    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, text, windowsVirtualKeyCode })
-    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode })
+  const push = async (k, code, text, windowsVirtualKeyCode, modifiers) => {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, text, windowsVirtualKeyCode, modifiers })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode, modifiers })
     await sleep(300)
   }
   const id = 'post-not-idempotent'
@@ -5214,13 +5214,24 @@ if (process.argv[5] === 'bottom-bar') {
   }
 
   // First, as a message may lie over the button on a narrow screen.
-  const cost = () => ev(`[!!document.querySelector('.cost-pop'), document.activeElement.closest('[data-anchor="bar.cost"]') ? document.activeElement.className : document.activeElement.localName]`)
+  const cost = () => ev(`[!!document.querySelector('.cost-pop'), document.activeElement.matches('.cost') ? 'cost' : document.activeElement.localName]`)
   await press('[data-anchor="bar.cost"] button')
   assert.deepEqual(await cost(), [true, 'body'], 'a click opens the cost and leaves no focus there')
   await push(' ', 'Space', ' ', 32)
   assert.equal((await cost())[0], true, 'so Space does not press it again')
   await press('.top h1')
   assert.equal((await cost())[0], false, 'a click elsewhere closes it')
+  for (const [k, code, text, n] of [['Enter', 'Enter', '\r', 13], ['Escape', 'Escape', undefined, 27]]) {
+    await press('[data-anchor="bar.cost"] button')
+    await push('Tab', 'Tab', undefined, 9)
+    await push(k, code, text, n)
+    assert.deepEqual(await cost(), [false, 'cost'], `opened with the mouse, ${k} on Close goes to the cost button`)
+    await press('.top h1')
+  }
+  await press('[data-anchor="bar.send"]')
+  await push('Tab', 'Tab', undefined, 9)
+  await push('Escape', 'Escape', undefined, 27)
+  assert.deepEqual(await cost(), [false, 'body'], 'after the finish dialog that a click opened the next key is the review\'s')
   await ev(`document.querySelector('[data-anchor="bar.send"]').focus()`)
   await key('Shift', 'ShiftLeft') // the last input was a key, not the mouse
   await ev(`document.querySelector('[data-anchor="bar.cost"] button').focus()`)
@@ -5231,9 +5242,61 @@ if (process.argv[5] === 'bottom-bar') {
   await push('Enter', 'Enter', '\r', 13)
   assert.deepEqual(await cost(), [false, 'cost'], 'Enter closes it')
 
+  // Tab goes through the open cost, over the end of the page to its first control, and back.
+  await push('Enter', 'Enter', '\r', 13)
+  const stops = []
+  for (const [shift, end] of [[0, 'header.list'], [8, 'bar.cost']]) {
+    for (let n = 0; n < 6 && stops.at(-1) !== end; n++) {
+      await push('Tab', 'Tab', undefined, 9, shift)
+      stops.push(await ev(`document.activeElement.closest('.cost-pop') ? 'close' : document.activeElement.closest('[data-anchor]')?.dataset.anchor ?? document.activeElement.localName`))
+    }
+  }
+  // body: Chrome's own stop at the end of a page, on macOS on the way back and on Linux on the way there.
+  assert.deepEqual(stops.filter((x) => x !== 'body'), ['close', 'bar.send', 'header.list', 'bar.send', 'close', 'bar.cost'], 'Tab leaves the open cost at both ends, with no stop of its own at the ends of the page')
+
+  // What each model cost can be brought into view, also where the table is wider than the page.
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__ackBuffer()), agentUsage: { review: { model: 'claude-opus-5-6', costUsd: 1.25, inputTokens: 120000, outputTokens: 9000, cacheReadTokens: 80000, durationMs: 91500 } } }))`)
+  await sleep(400)
+  await push('Tab', 'Tab', undefined, 9)
+  for (let i = 0; i < 4; i++) await push('ArrowRight', 'ArrowRight', undefined, 39)
+  assert.deepEqual(await ev(`(() => {
+    const cell = document.querySelector('.cost-pop td.usd'), box = document.querySelector('.cost-pop').getBoundingClientRect(), r = cell.getBoundingClientRect()
+    return [cell.textContent, r.left >= box.left && r.right <= box.right]
+  })()`), ['$1.250', true], 'the cost of a row is in the popover')
+  await push('Enter', 'Enter', '\r', 13)
+  assert.deepEqual(await cost(), [false, 'cost'], 'Enter on Close gives the focus back to the cost button')
+
+  // The tooltip waits 600 ms, comes with no focus that is given back, and does not use up Esc.
+  const tip = () => ev(`document.querySelector('[data-slot="tooltip-content"]')?.getBoundingClientRect().width > 0`)
+  const over = () => ev(`(() => { const r = document.querySelector('.cost').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+  await push('Enter', 'Enter', '\r', 13)
+  await push('Escape', 'Escape', undefined, 27)
+  assert.deepEqual([await cost(), await tip()], [[false, 'cost'], false], 'Esc closes the cost, and no tooltip comes with the focus')
+  const [x, y] = await over()
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+  await sleep(1000)
+  assert.equal(await tip(), true, 'the pointer brings the tooltip')
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  assert.deepEqual(await ev(`['.cost', '[data-slot="tooltip-content"]'].map((x) => getComputedStyle(document.querySelector(x)).border.slice(0, 9))`), ['1px solid', '1px solid'], 'they have an outline in high contrast, where no fill is drawn')
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
+  assert.deepEqual(await ev(`(() => {
+    const r = document.querySelector('[data-slot="tooltip-content"]').getBoundingClientRect()
+    return [r.left >= 0 && r.right <= innerWidth, !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('[data-radix-popper-content-wrapper]')]
+  })()`), [true, false], 'it is on the screen whole, and what is under it can be pressed')
+  await ev(`addEventListener('keydown', (e) => { window.__escUsed = e.defaultPrevented }, { once: true })`)
+  await push('Escape', 'Escape', undefined, 27)
+  assert.deepEqual([await tip(), await ev('window.__escUsed')], [false, false], 'Esc closes the tooltip and stays free for the cursor')
+
   await press(`[data-anchor="row.${id}"]`)
   await key('d', 'KeyD')
   await sleep(300)
+  assert.equal(await ev(`(() => {
+    const dark = document.documentElement.classList.contains('dark')
+    document.documentElement.classList.remove('dark')
+    const fill = getComputedStyle(document.querySelector('.bar-wrap .compose input')).backgroundColor
+    document.documentElement.classList.toggle('dark', dark)
+    return fill
+  })()`), 'rgba(0, 0, 0, 0)', 'the note is not grey in the light theme')
   await press('.bar-wrap .compose input')
   await cdp('Input.insertText', { text: 'made once' })
   await ev(`document.querySelector('.bar-wrap .compose input').setSelectionRange(5, 5)`)
@@ -5247,6 +5310,10 @@ if (process.argv[5] === 'bottom-bar') {
   const third = await decision()
   assert.deepEqual([third?.[0], third?.[2], await box()], ['dismissed', 'made only once', null], '3 dismisses with the note')
   assert.equal(third[1], 'out-of-scope', 'for the third reason')
+  await ev(`{ const doc = JSON.parse(window.__ackBuffer()); const { decision } = doc.findings.find((f) => f.id === '${id}'); for (const f of doc.findings) f.decision ??= decision; window.__replace(JSON.stringify(doc)) }`)
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  await sleep(400)
+  assert.equal(await ev(`getComputedStyle(document.querySelector('.bar .send.primary')).border.slice(0, 9)`), '1px solid', 'so has the filled finish button, once all is decided')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log('PASS the note, the third reason and the focus of the bottom bar')
   process.exit(0)
@@ -18111,18 +18178,14 @@ if (process.argv[5] === 'starting') {
   const speak = (locale) => ev(`(orca.locale = '${locale}', window.__on.theme.forEach((fn) => fn()), document.documentElement.scrollWidth - innerWidth)`)
   assert.equal(await speak('es'), 0, 'its longest words do not widen the page')
   await speak('ko')
-  // Redrawn, the spinner is as far round as if it had never been replaced.
-  for (let i = 0; i < 2; i++) {
-    await sleep(230)
-    assert.ok(await ev(`(async () => {
-      const old = document.querySelector('.starting .spin')
-      window.__on.theme.forEach((fn) => fn())
-      const spin = document.querySelector('.starting .spin')
-      await new Promise(requestAnimationFrame)
-      const off = Math.abs(spin.getAnimations()[0].effect.getComputedTiming().progress - document.timeline.currentTime % 1000 / 1000)
-      return spin !== old && Math.min(off, 1 - off) < 0.1
-    })()`), 'a redraw does not restart the spinner')
-  }
+  // Redrawn, the spinner turns on: it is the same animation, begun at the same time.
+  assert.ok(await ev(`(async () => {
+    const turn = () => document.querySelector('.starting .spin').getAnimations()[0]
+    const old = turn(), began = old.startTime
+    window.__on.theme.forEach((fn) => fn())
+    await new Promise(requestAnimationFrame)
+    return turn() === old && old.startTime === began
+  })()`), 'a redraw does not restart the spinner')
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   assert.deepEqual(await ev("[document.querySelector('.starting .spin').getAnimations().length, document.querySelector('.starting').textContent]"), [0, '준비 중: 리뷰 파일, GitHub, 에이전트'])
   await cdp('Emulation.setEmulatedMedia', { features: [] })

@@ -43,7 +43,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Header
 
-- **Drawn by:** React, `showHeader` in `header.tsx`, with new elements each time as in the bottom bar. What it shows comes from `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `sentChip` and `statusPill` (`cards.ts`) and `checksPill` (`walk.ts`). Put in as given: the gear with its menu (`cursor.controls`). The REVIEW.md row of the skills popover is `DraftRow` of `invite.tsx`, shared with the box above the file list. The agent picker (shared with the Open PR form) and the merge menu are popovers of their own on the page, drawn by `github.ts` when they open.
+- **Drawn by:** React, `showHeader` in `header.tsx`, with new elements each time. What it shows comes from `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `sentChip` and `statusPill` (`cards.ts`) and `checksPill` (`walk.ts`). Put in as given: the gear with its menu (`cursor.controls`). The REVIEW.md row of the skills popover is `DraftRow` of `invite.tsx`, shared with the box above the file list. The agent picker (shared with the Open PR form) and the merge menu are popovers of their own on the page, drawn by `github.ts` when they open.
 - **Keys:** `B` (list), `⌘↵` (finish). In the merge menu and the agent picker the arrows, `Enter` and `Esc`; in View settings `S`, `F`, `M`, `L`, `H`. `Esc` closes any open popover and the focus returns to its button.
 - **Focus:** while GitHub is read again, the focused PR button keeps it, else the PR number gets it.
 - **Kept:** the gear and the View settings menu (React, `cursor/settings.tsx`) are one element, which each draw of the header puts back in its place. Picker, skills and checks popovers stay open over a redraw.
@@ -54,7 +54,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Hint line
 
-- **Drawn by:** React, `showHint` in `hint.tsx`, with new elements each time as in the bottom bar. `drawAway` draws the line of unsent texts again after the diff, whose boxes it asks for; until then the last one holds its room. What it shows comes from `skills.notice`, `hub.banners`, `lostBoxes`, `awayLine` and `deltaLine`. The question cards whose file is gone are `askedCard` of `questions.tsx`, the lines of an outside change `HunksDiff` of `finding-card.tsx`. Put in as given: the box of a text a hand-off could not put back, which is one element over all draws, so what is selected in it stays.
+- **Drawn by:** React, `showHint` in `hint.tsx`, with new elements each time. `drawAway` draws the line of unsent texts again after the diff, whose boxes it asks for; until then the last one holds its room. What it shows comes from `skills.notice`, `hub.banners`, `lostBoxes`, `awayLine` and `deltaLine`. The question cards whose file is gone are `askedCard` of `questions.tsx`, the lines of an outside change `HunksDiff` of `finding-card.tsx`. Put in as given: the box of a text a hand-off could not put back, which is one element over all draws, so what is selected in it stays.
 - **Keys:** `N` goes to the next new thing.
 - **Focus:** by the general rule only.
 - **Kept:** a copied or discarded text does not come back. The set of the last PR texts stays open or folded (`awayOpen`).
@@ -87,7 +87,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Bottom bar
 
-- **Drawn by:** React, `Bar` in `bar.tsx`; `drawBar` draws it alone. It holds the dismiss note and the cost popover (`Cost`). Each draw makes its elements anew, as before the move: kept ones change which focus is saved (`gh.view`) and how Chrome paints round corners near them.
+- **Drawn by:** React, `Bar` in `bar.tsx`; `drawBar` draws it alone. Its controls are [Orca's components](reference.md#orcas-components). It holds the dismiss note and the cost popover (`Cost`). Its elements stay from draw to draw, but for the note's field: new ones would open the popover and the tooltip again. A button pressed there with the mouse gives the focus up at the next draw (`leftFocus`), as in the zones that are drawn anew.
 - **Keys:** `Enter` in the note dismisses; `1`, `2`, `3` choose the reason; `Esc` closes.
 - **Focus:** **Next unchecked file** keeps the focus over its own press; when it is gone, the finish button gets it.
 - **Kept:** the note's text, caret and draft record.
