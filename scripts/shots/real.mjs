@@ -295,7 +295,7 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
 }
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
 // A title is empty while the pointer is there (editor/tip.tsx): its text is the description then, or the name where both are the same.
-const titleOf = (el) => `(${el}.title || ${el}.ariaDescription || ${el}.ariaLabel)`
+const titleOf = (el) => `(${el}.title || (${el}.hasAttribute('title') ? ${el}.ariaDescription || ${el}.ariaLabel : ''))`
 const titled = (text) => `:is([title="${text}"], [title=""]:is([aria-description="${text}"], [aria-label="${text}"]))`
 /** GitHub's machines have no mouse: there what Orca's parts do under a pointer, all in `@media (hover: hover)`, would not show. */
 const withMouse = () => ev(`(() => {
