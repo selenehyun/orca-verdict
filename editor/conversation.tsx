@@ -70,7 +70,7 @@ export function foldCode(said: HTMLElement) {
 const nameOf = (x: GhThread | GhComment) => 'comments' in x
   ? t('gh.threadAria', { where: lineLabel(x), state: t(`gh.state.${stateOf(x)}`) })
   : `${x.author ?? t('gh.ghost')}, ${kindOf(x)}`
-/** At the right of an entry's first line: the button that opens it at full width. While it is open there, a line at the end says so (`Entry`). */
+/** At the right of an entry's first line: the button that opens it at full width. While it is open there, a line at the end says so (`Item`). */
 const WideButton = ({ x }: { x: GhThread | GhComment }) => (
   <Btn className="link conv-wide" aria-label={`${t('gh.wide')}, ${nameOf(x)}`} aria-expanded={wideAt?.id === x.id} data-anchor={`convwide.${x.id}`} onClick={() => {
     wideAt = { id: x.id, go: true }
@@ -136,13 +136,13 @@ function sameIn(box: Element | null, was: HTMLElement) {
   const named = all.filter((el) => el.textContent === was.textContent)
   return named.length === 1 ? named[0] : undefined
 }
-/** A proposal's focus goes back to that proposal: github.ts changeGroup and main.ts backOn see to it. */
+/** A proposal's focus goes back to that proposal: `ChangeGroup` in questions.tsx and main.ts backOn see to it. */
 const inProposal = (was: HTMLElement) => !!was.closest('[data-change]')
 /** Where the focus goes when its entry was drawn again: the same control, else a post's or row's first one. Text boxes are main.ts keepTyping's. */
 function refocus(was: HTMLElement, id: string | undefined) {
   if (was.isConnected || was.matches('textarea') || inProposal(was) || !root?.isConnected) return
   const box = root.querySelector(`[data-id="${CSS.escape(id ?? '')}"]`)
-  if (box?.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) return // a box just opened: it takes the focus itself (textBox)
+  if (box?.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) return // a box just opened: it takes the focus itself (`TextBox`)
   // In a thread, main.ts backOn knows better: what opened the box that closed, or the thread.
   const next = sameIn(box, was) ?? (box?.querySelector('.gh-thread') ? undefined : box?.querySelector<HTMLElement>('button:not(:disabled), a, summary') ?? root.querySelector<HTMLElement>('button'))
   next?.focus({ preventScroll: true })

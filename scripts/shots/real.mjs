@@ -5021,7 +5021,6 @@ if (process.argv[5] === 'picked-findings') {
   console.log('PASS A and D on picked findings')
   process.exit(0)
 }
-// The bottom bar: the note box over redraws, 3 as the reason, and where the focus is after its buttons.
 // NOHUNKS=fail: the first read of the lines fails. Each file says so with Retry; then the keys that act on the file in view, and its head's buttons.
 if (process.argv[5] === 'file-keys') {
   const assert = (await import('node:assert/strict')).default
@@ -5065,6 +5064,7 @@ if (process.argv[5] === 'file-keys') {
   console.log('PASS file-keys')
   ws.close(); chrome.kill(); process.exit(0)
 }
+// The bottom bar: the note box over redraws, 3 as the reason, and where the focus is after its buttons.
 if (process.argv[5] === 'bottom-bar') {
   const assert = (await import('node:assert/strict')).default
   const press = async (selector) => {

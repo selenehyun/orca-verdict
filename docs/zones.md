@@ -54,7 +54,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Hint line
 
-- **Drawn by:** React, `showHint` in `hint.tsx`, with new elements each time as in the bottom bar. `drawAway` draws the line of unsent texts again after the diff, whose boxes it asks for; until then the last one holds its room. What it shows comes from `skills.notice`, `hub.banners`, `lostBoxes`, `awayLine` and `deltaLine`. Put in as given: the question cards whose file is gone (`askedEl`), the lines of an outside change (`hunksDiff`), and the box of a text a hand-off could not put back, which is one element over all draws, so what is selected in it stays.
+- **Drawn by:** React, `showHint` in `hint.tsx`, with new elements each time as in the bottom bar. `drawAway` draws the line of unsent texts again after the diff, whose boxes it asks for; until then the last one holds its room. What it shows comes from `skills.notice`, `hub.banners`, `lostBoxes`, `awayLine` and `deltaLine`. The question cards whose file is gone are `askedCard` of `questions.tsx`, the lines of an outside change `HunksDiff` of `finding-card.tsx`. Put in as given: the box of a text a hand-off could not put back, which is one element over all draws, so what is selected in it stays.
 - **Keys:** `N` goes to the next new thing.
 - **Focus:** by the general rule only.
 - **Kept:** a copied or discarded text does not come back. The set of the last PR texts stays open or folded (`awayOpen`).
