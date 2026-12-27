@@ -69,6 +69,7 @@ export declare namespace editor {
     overviewRulerLanes?: number
     renderLineHighlight?: 'none' | 'line' | 'gutter' | 'all'
     contextmenu?: boolean
+    hover?: { above?: boolean }
     stickyScroll?: { enabled: boolean }
     occurrencesHighlight?: 'off' | 'singleFile'
     selectionHighlight?: boolean
@@ -184,6 +185,7 @@ export declare namespace languages {
   type CancellationToken = { onCancellationRequested(listener: () => void): unknown }
   type Provided<T> = T | undefined | Promise<T | undefined>
   function registerDefinitionProvider(languages: string, provider: { provideDefinition(model: editor.ITextModel, position: { lineNumber: number; column: number }, token: CancellationToken): Provided<Location | Location[]> }): IDisposable
+  function registerHoverProvider(languages: string, provider: { provideHover(model: editor.ITextModel, position: { lineNumber: number; column: number }, token: CancellationToken): Provided<{ range: editor.IRange; contents: { value: string }[] }> }): IDisposable
   function registerReferenceProvider(languages: string, provider: { provideReferences(model: editor.ITextModel): Provided<Location[]> }): IDisposable
   function getLanguages(): { id: string; aliases?: string[]; extensions?: string[] }[]
 }

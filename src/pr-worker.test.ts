@@ -163,6 +163,25 @@ test('usages in a PR without a clone say so when its files are more than a searc
   })
 })
 
+test('a hover in a PR without a clone reads 20 files at most, says nothing until they are enough, and goes on from there', async () => {
+  const head = 'a'.repeat(40)
+  const uses = Array.from({ length: 30 }, (_, i) => `src/use${i}.ts`)
+  await withGh(`const uses = ${JSON.stringify(uses)}, path = args.at(-1)
+    if (path === 'repos/o/app/git/commits/${head}') return api({ tree: { sha: 'e1' } })
+    if (path === 'repos/o/app/git/trees/e1?recursive=1') return api({ tree: [...uses, 'src/all.ts'].map((path) => ({ path, type: 'blob' })) })
+    return [0, 'HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + (path.includes('/src/all.ts?') ? uses.map((_, i) => "import { u" + i + " } from './use" + i + "'\\n").join('') + 'export const all = [' + uses.map((_, i) => 'u' + i) + ']\\n' : 'export const u' + /use(\\d+)/.exec(path)[1] + ': number = 1\\n')]`, async () => {
+    const worker = await mountWorker(main)
+    try {
+      const where = { ref: head, github: { owner: 'o', repo: 'app', number: 3 }, files: ['src/all.ts'] }
+      const rest = () => worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/all.ts', line: 31, col: 14, word: 'all' } })
+      assert.deepEqual(await rest(), { state: 'unknown', limit: true, scope: 'pr' })
+      assert.deepEqual(await rest(), { state: 'type', signature: 'const all: number[]', docs: '' })
+    } finally {
+      await worker.deactivate()
+    }
+  })
+})
+
 test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request, also with a clone', async () => {
   const github = { owner: 'o', repo: 'app', baseSha: 'b'.repeat(40), baseRef: 'release/1#x' }
   const found = (text: string) => `return api({ type: 'file', encoding: 'base64', size: ${text.length}, content: Buffer.from('${text}').toString('base64') })`

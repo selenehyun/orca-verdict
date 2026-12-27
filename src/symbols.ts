@@ -1,4 +1,4 @@
-// Go to definition and usages: starts the TypeScript service (src/symbols-thread.mjs, in a process of its own) on the first search,
+// Go to definition, usages and the type in a hover: starts the TypeScript service (src/symbols-thread.mjs, in a process of its own) on the first search,
 // answers its reads from the reviewed commit through git or GitHub, and lets it go when nobody searches. Results come from what the code
 // means; `git grep` only says which files to look at.
 import { fork, type ChildProcess } from 'node:child_process'
@@ -23,12 +23,17 @@ const STOP_MS = 3000
  *  for the types they use. */
 const MAX_REMOTE_FILES = 80
 const KEEP_REMOTE_FILES = 20
+/** What a pointer that rests on a name may read there: this much each time, and this much in all for one commit. */
+const HOVER_REMOTE_FILES = 20
+const HOVER_REMOTE_TOTAL = 200
 /** How many files a search may still ask GitHub for; `out`: it wanted more. */
 type Room = { left: number; out?: true }
 
 /** What the thread reads for one side of one review. */
 type Source = {
   key: string
+  /** How many files hovers asked GitHub for. */
+  hovered?: number
   disk?: string
   scope?: 'pr'
   tree(signal?: AbortSignal): Promise<string[]>
@@ -198,11 +203,12 @@ function over(source: Source, texts: Map<string, string | null>): Source {
   }
 }
 
-/** Orca's worker context (an aborted request ends its search there). */
-export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal) {
-  type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: object; send?: (x: SymbolRows) => void; done(a: SymbolAnswer): void; fail(e: Error): void }
+type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: object; send?: (x: SymbolRows) => void; done(a: SymbolAnswer): void; fail(e: Error): void }
+
+/** One process with TypeScript in it, and the searches it is asked for. `hovers`: they are given up all the time, so one that does
+ *  not hear it at once keeps the process and what it has loaded. */
+function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSignal, hovers = false) {
   const jobs = new Map<number, Job>()
-  const sources = new Map<string, Source>()
   /** What each tab's searches loaded into the thread that runs now. */
   const inThread = new Map<string, string>()
   let thread: ChildProcess | undefined
@@ -215,7 +221,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   const heard = () => {
     clearTimeout(watch)
     const job = turn === undefined || owed ? undefined : jobs.get(turn)
-    if (job) watch = setTimeout(stuck, job.signal.aborted ? STOP_MS : SILENT_MS)
+    if (job) watch = setTimeout(stuck, job.signal.aborted && !hovers ? STOP_MS : SILENT_MS)
   }
   const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true })
   const end = () => {
@@ -305,6 +311,37 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     return w
   }
 
+  return {
+    /** Whether a search still reads from it. */
+    reads: (key: string) => [...jobs.values()].some((j) => j.source.key === key),
+    /** What the thread has loaded for a tab's side. */
+    ready: (commit: string) => (thread ? sources.get(inThread.get(commit) ?? '') : undefined),
+    find(commit: string, source: Source, what: object, stop: AbortSignal, room?: Room, send?: Job['send']): Promise<SymbolAnswer> {
+      stop.throwIfAborted()
+      clearTimeout(idle)
+      thread ??= start()
+      inThread.set(commit, source.key)
+      const n = ++count
+      const message = { type: 'find', id: n, source: source.key, disk: source.disk, remote: !!source.scope, ...what }
+      return new Promise<SymbolAnswer>((done, fail) => {
+        stop.addEventListener('abort', () => {
+          thread?.send?.({ type: 'cancel', id: n })
+          if (turn === n) heard()
+        }, { once: true })
+        jobs.set(n, { source, room, signal: stop, rows: 0, message, done, fail, send })
+        thread!.send?.(message)
+      }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a))
+    }
+  }
+}
+
+/** Orca's worker context (an aborted request ends its search there). */
+export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal) {
+  const sources = new Map<string, Source>()
+  const searches = engine(orca, sources, life)
+  // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
+  const hovers = engine(orca, sources, life, true)
+
   /** The commit a side is read at, from where this machine or GitHub has it. */
   async function sourceOf(panel: string, { ref, github, files }: SymbolWhere): Promise<Source> {
     const refs = typeof ref === 'string' ? ref.split('...') : []
@@ -351,7 +388,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     sources.delete(source.key)
     sources.set(source.key, had ?? source)
     // The thread keeps two sides loaded; a search still running holds its own.
-    for (const key of [...sources.keys()].slice(0, -4)) if (![...jobs.values()].some((j) => j.source.key === key)) sources.delete(key)
+    for (const key of [...sources.keys()].slice(0, -4)) if (!searches.reads(key) && !hovers.reads(key)) sources.delete(key)
     return had ?? source
   }
   const validSpot = (s: SymbolSpot) => isTreePath(s?.path) && [s.line, s.col].every((n) => Number.isSafeInteger(n) && n > 0) && typeof s.word === 'string' && /^#?[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]{0,199}$/u.test(s.word)
@@ -359,25 +396,19 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   orca.panels.handle('symbols.find', async ({ id, want, where, spot, resume, loaded }, { panel, signal }) => {
     if (!validSpot(spot)) throw new Error('expected a name at a line and column of a file')
     const commit = JSON.stringify([panel.id, where?.ref, where?.github])
-    const ready = thread && sources.get(inThread.get(commit) ?? '')
-    // Pointing at a name starts nothing and asks GitHub nothing.
+    const stop = AbortSignal.any([signal, life])
+    if (want === 'type') {
+      const source = await kept(panel.id, where)
+      const room = source.scope ? { left: Math.min(HOVER_REMOTE_FILES, HOVER_REMOTE_TOTAL - (source.hovered ?? 0)) } : undefined
+      const most = room?.left ?? 0
+      return hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) source.hovered = (source.hovered ?? 0) + most - room.left })
+    }
+    const ready = searches.ready(commit)
+    // The link under the pointer starts nothing and asks GitHub nothing.
     if (loaded && (!ready || ready.scope)) return { state: 'gone' as const }
     const source = loaded ? ready! : await kept(panel.id, where)
-    const stop = AbortSignal.any([signal, life])
-    stop.throwIfAborted()
-    clearTimeout(idle)
-    thread ??= start()
-    inThread.set(commit, source.key)
-    const n = ++count
-    const message = { type: 'find', id: n, source: source.key, disk: source.disk, remote: !!source.scope, want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }
-    return new Promise<SymbolAnswer>((done, fail) => {
-      stop.addEventListener('abort', () => {
-        thread?.send?.({ type: 'cancel', id: n })
-        if (turn === n) heard()
-      }, { once: true })
-      jobs.set(n, { source, ...(source.scope ? { room: { left: MAX_REMOTE_FILES } } : {}), signal: stop, rows: 0, message, done, fail, send: (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }) })
-      thread!.send?.(message)
-    }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a))
+    return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,
+      source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }))
   })
   /** A file as its review shows it, for the reader: with uncommitted lines it is not the commit's. */
   orca.panels.handle('symbols.text', async ({ where, path }, { panel, signal }) => {

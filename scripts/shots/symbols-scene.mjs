@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { Finder, take } from '../../src/symbols-thread.mjs'
 import { base, head, review } from './symbols.js'
 
-const finder = (files) => new Finder({
+const finder = (files, types) => new Finder({
   tree: async () => Object.keys(files), read: async (paths) => paths.map((p) => files[p]),
   grep: async (names, within) => Object.keys(files).filter((p) => names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(within + '/'))))
-})
+}, { types })
 export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode, name, logs }) {
   const wait = async (expr) => {
     for (let i = 0; i < 60; i++) {
@@ -44,6 +44,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   let answered = 0
   let started = false
   const engine = { a: finder(head), b: finder(base) }
+  const hovers = { a: finder(head, true), b: finder(base, true) } // a process of its own in the worker
   const serve = (async () => {
     for (;;) {
       const input = await ev(`__asked[${answered}]`)
@@ -51,8 +52,9 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       const n = answered++
       const f = engine[input.where.ref[0]]
       const rows = []
-      started ||= !input.loaded
-      const answer = !started ? { state: 'gone' } : input.want === 'definition' ? await f.definition(input.spot) : await take(f.usages(input.spot, input.where.files), (x) => rows.push(x))
+      const typed = input.want === 'type'
+      started ||= !input.loaded && !typed
+      const answer = typed ? await hovers[input.where.ref[0]].type(input.spot) : !started ? { state: 'gone' } : input.want === 'definition' ? await f.definition(input.spot) : await take(f.usages(input.spot, input.where.files), (x) => rows.push(x))
       if (rows.length) answer.sent = rows.flatMap((x) => x.rows).length
       await ev(`__answers[${n}](${JSON.stringify({ answer, rows })}), true`)
     }
@@ -88,7 +90,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const press = (type, [x, y], modifiers = 0, buttons = type === 'mousePressed' ? 1 : 0) => cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, modifiers })
   const follow = async (point) => { await press('mouseMoved', point, MOD); await press('mousePressed', point, MOD); await press('mouseReleased', point, MOD) }
   /** What the page asked for by itself; a pointer resting on a name asks only what is loaded. */
-  const searches = () => ev('__asked.filter((x) => !x.loaded).length')
+  const searches = () => ev(`__asked.filter((x) => !x.loaded && x.want !== 'type').length`)
   const reader = (path) => wait(`document.querySelector('.walk:not([hidden]) .trail .where')?.textContent.startsWith(${JSON.stringify(path)}) && !!document.querySelector('.walk-host .walk-line')`)
   const inDiff = () => wait(`document.querySelector('.walk')?.hidden && !document.querySelector('.diff').hidden`)
   /** The name the keyboard is on. */
@@ -117,6 +119,128 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const down = () => real('ArrowDown', 40)
   const linked = `document.querySelector('.goto-definition-link')?.textContent`
   const lit = `!!document.querySelector('.symbolHighlight')`
+
+  if (process.argv[6] === 'types') {
+    // Each editor has a box of its own.
+    const open = `[...document.querySelectorAll('.monaco-resizable-hover')].find((x) => x.checkVisibility({ visibilityProperty: true }) && !x.querySelector('.monaco-hover.hidden'))`
+    const shown = `(${open}?.innerText.replaceAll('\\u00a0', ' ') ?? '')`
+    const asked = () => ev(`__asked.filter((x) => x.want === 'type').map((x) => x.where.ref[0] + ':' + x.spot.word)`)
+    const rest = async (text, word) => { const point = await at(text, word); await press('mouseMoved', [point[0], point[1] + 1]); await press('mouseMoved', point); return point }
+    const box = () => ev(`(({ x, y, width, height }) => ({ x, y, width, height }))(${open}.getBoundingClientRect())`)
+    const beside = async ([x, y], what) => {
+      const b = await box()
+      assert.ok(b.x >= 0 && b.x + b.width <= await ev('innerWidth') && x >= b.x - 40 && x <= b.x + b.width + 40 && (Math.abs(b.y + b.height - y) < 20 || Math.abs(b.y - y) < 20), `${what}: the box ${JSON.stringify(b)} is at the name ${x},${y}`)
+    }
+    const away = async () => { await press('mouseMoved', [5, 5]); await wait(`!${shown}`) }
+    // A pointer that only passes asks nothing.
+    await press('mouseMoved', await at('taxFor(cart.region)', 'taxFor'))
+    await press('mouseMoved', [5, 5])
+    await sleep(400)
+    assert.deepEqual(await asked(), [])
+
+    // Resting: the signature and the comment, kept while the pointer goes into the box.
+    const tax = await rest('taxFor(cart.region)', 'taxFor')
+    await wait(`${shown}.includes('taxFor(region: string): number')`)
+    assert.match(await ev(shown), /Tax share of a region; unknown regions pay none\./)
+    await beside(tax, 'a new line')
+    await sleep(300)
+    await capture('types')
+    const b = await box()
+    for (let i = 1; i <= 4; i++) { await press('mouseMoved', [tax[0] + 2, tax[1] + (b.y + b.height / 2 - tax[1]) * i / 4]); await sleep(20) }
+    await sleep(700)
+    assert.ok(await ev(shown), 'it stays under the pointer')
+    await away()
+    // Once more: nothing is asked again.
+    await rest('taxFor(cart.region)', 'taxFor')
+    await wait(shown)
+    assert.deepEqual(await asked(), ['a:taxFor'])
+    // The page scrolls away under it.
+    await ev(`document.querySelector('.diff').scrollTop = 30, true`)
+    await wait(`!${shown}`)
+    await ev(`document.querySelector('.diff').scrollTop = 0, true`)
+    await press('mouseMoved', [5, 5])
+
+    // A removed line is the base commit's.
+    const old = await rest('flatTax(cart.total)', 'flatTax')
+    await wait(`${shown}.includes('flatTax(total: number): number')`)
+    assert.match(await ev(shown), /One rate for everybody\./)
+    assert.equal((await asked()).at(-1), 'b:flatTax')
+    await beside(old, 'a removed line')
+    await sleep(300)
+    await capture('types-removed')
+    const up = await box()
+    for (let i = 1; i <= 4; i++) { await press('mouseMoved', [old[0] + 2, old[1] + (up.y + up.height / 2 - old[1]) * i / 4]); await sleep(20) }
+    await sleep(700)
+    assert.ok(await ev(shown), 'it stays under the pointer there too')
+    await away()
+
+    // While the agent cursor speaks there is no second box; nor during a drag.
+    await ev(`document.body.append(Object.assign(document.createElement('div'), { className: 'ac-cap in', id: 'speaks' })), true`)
+    await rest('coupon.apply(cart.total)', 'coupon')
+    await sleep(700)
+    assert.equal(await ev(shown), '')
+    await ev(`document.querySelector('#speaks').remove(), true`)
+    await press('mouseMoved', [5, 5])
+    const from = await at('coupon.apply(cart.total)', 'coupon')
+    await press('mousePressed', from)
+    await press('mouseMoved', [from[0] + 60, from[1]], 0, 1)
+    await sleep(700)
+    assert.equal(await ev(shown), '')
+    await press('mouseReleased', [from[0] + 60, from[1]])
+    // The selection's buttons on the line above stay in sight.
+    if (await ev('innerWidth >= 600')) {
+      await wait(`document.querySelector('.gh-sel')?.getBoundingClientRect().height`)
+      const under = await rest('const mode = Mode.live', 'mode')
+      await wait(shown)
+      assert.ok((await box()).y > under[1], 'below the name')
+    }
+
+    // The caret and VSCode's keys; Esc closes the box alone.
+    if (await ev('innerWidth >= 600')) {
+      await click(...await at('const mode = Mode.live', 'mode'))
+      await press('mouseMoved', [5, 5])
+      await onName('mode')
+      const chord = async (k, code) => { for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: k, code: `Key${k.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers: MOD }) }
+      await chord('k', 75)
+      await chord('i', 73)
+      await wait(`${shown}.includes('const mode: "live"')`)
+      assert.match(await ev(`document.querySelector('.symbols-said').textContent`), /const mode: "live"/)
+      // Once more moves into it, and Esc back to the code.
+      await chord('k', 75)
+      await chord('i', 73)
+      await wait(`!!document.activeElement.closest('.monaco-hover')`)
+      await key('Escape', 'Escape')
+      await wait(`!${shown}`)
+      await onName('mode')
+
+      // In the peek's code and in the whole file; Esc there leaves both open.
+      const peek = '.peekview-widget'
+      await click(...await at('taxFor(cart.region)', 'taxFor'))
+      await onName('taxFor')
+      await key('F12', 'F12', 1)
+      await wait(`document.querySelector('${peek} .preview .view-lines')?.innerText.replaceAll('\\u00a0', ' ').includes('return rateOf(region)')`)
+      await rest('return rateOf(region)', 'rateOf')
+      await wait(`${shown}.includes('rateOf(region: string): number')`)
+      await sleep(300)
+      await capture('types-peek')
+      await key('Escape', 'Escape')
+      await wait(`!${shown}`)
+      assert.ok(await ev(`!!document.querySelector('${peek}')`))
+      await key('Escape', 'Escape')
+      await wait(`!document.querySelector('${peek}')`)
+      await follow(await at('taxFor(cart.region)', 'taxFor'))
+      await reader('src/billing/tax.ts:65')
+      await onName('taxFor')
+      await rest('return rateOf(region)', 'rateOf')
+      await wait(`${shown}.includes('rateOf(region: string): number')`)
+      await key('Escape', 'Escape')
+      await wait(`!${shown}`)
+      assert.ok(await ev(`!document.querySelector('.walk').hidden`))
+      await key('Escape', 'Escape')
+      await inDiff()
+    }
+    return console.log(`PASS types ${name}`)
+  }
 
   // Before the service has loaded, the modifier links the name by its look alone and starts nothing; a plain click neither.
   const tax = await at('taxFor(cart.region)', 'taxFor')
@@ -293,7 +417,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   assert.deepEqual(await ev('__opened.map((x) => [x.path, x.shown])'), [['src/billing/flat.ts', null]])
   await ev(`window.__handlers['file.read'] = window.__read, document.querySelector('.walk > .hintbar button').click(), true`)
   await reader('src/billing/flat.ts:2')
-  assert.ok((await ev('__asked.findLast((x) => !x.loaded).where.files')).includes('todo.py'), 'a renamed file is searched under the name it has on that side')
+  assert.ok((await ev(`__asked.findLast((x) => !x.loaded && x.want !== 'type').where.files`)).includes('todo.py'), 'a renamed file is searched under the name it has on that side')
   await key('Escape', 'Escape')
   await inDiff()
 
@@ -317,7 +441,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await sleep(600)
   await capture('searching')
   // Rows that arrive while F4 takes the peek along do not bring it back.
-  const search = await ev('__asked.findLast((x) => !x.loaded).id')
+  const search = await ev(`__asked.findLast((x) => !x.loaded && x.want !== 'type').id`)
   await key('F4', 'F4')
   await wait(`${chosen}?.includes('taxFor(cart.region)')`)
   await sleep(300)

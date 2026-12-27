@@ -69,7 +69,7 @@ async function open(review: object = {}, files: Record<string, string> = FILES) 
   return repo
 }
 /** Asks about the `nth` place `word` is written on a line of the text the person sees. */
-async function find(want: 'definition' | 'usages', path: string, line: number, word: string, o: { nth?: number; where?: Partial<SymbolWhere>; text?: string; loaded?: true } = {}) {
+async function find(want: 'definition' | 'usages' | 'type', path: string, line: number, word: string, o: { nth?: number; where?: Partial<SymbolWhere>; text?: string; loaded?: true } = {}) {
   let at = -1
   const row = (o.text ?? (await readFile(join(root, path), 'utf8'))).split('\n')[line - 1]
   for (let i = o.nth ?? 1; i > 0; i--) at = row.indexOf(word, at + 1)
@@ -106,6 +106,24 @@ test('pointing at a name gets an answer only from code a search has loaded', asy
   assert.deepEqual((await find('definition', 'src/deep/far.ts', 2, 'levy', { loaded: true })).answer, { state: 'gone' })
   assert.deepEqual((await find('definition', 'src/deep/far.ts', 2, 'levy')).places, ['src/tax.ts:2:17'])
   assert.deepEqual((await find('definition', 'src/cart.ts', 5, 'apply', { loaded: true, where: { ref: 'main' } })).answer, { state: 'gone' })
+})
+
+test('a hover gets a type and its comment, from a process of its own that a search never meets', async () => {
+  const pids: number[] = []
+  const started = (m: unknown) => pids.push((m as { process: ChildProcess }).process.pid!)
+  await open({}, { ...FILES, 'src/tax.ts': '/**\n * Tax of a {@link Region}.\n * @param region where it is sold\n */\nexport function taxFor(region: string) {\n  return region.length\n}\n' })
+  subscribe('child_process', started)
+  try {
+    assert.deepEqual((await find('type', 'src/cart.ts', 5, 'taxFor')).answer, { state: 'type', signature: '(alias) taxFor(region: string): number\nimport taxFor', docs: 'Tax of a `Region`.\n\n*@param* `region` — where it is sold' })
+    const hovers = pids.length
+    // The hover loaded nothing for the link, and the search starts its own.
+    assert.deepEqual((await find('definition', 'src/cart.ts', 5, 'taxFor', { loaded: true })).answer, { state: 'gone' })
+    await find('definition', 'src/cart.ts', 5, 'taxFor')
+    assert.ok(pids.length > hovers)
+    assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'unknown' })
+  } finally {
+    unsubscribe('child_process', started)
+  }
 })
 
 test('usages leave out other symbols of that name, follow another export name, and start with the files under review', async () => {
@@ -192,7 +210,7 @@ test('a name is only ever text: no flag, pattern or path reaches git', async () 
 })
 
 /** The engine alone, over files in memory. `places` and `rows` as path:line. */
-function engine(files: Record<string, string>, options: { disk?: string; remote?: boolean } = {}) {
+function engine(files: Record<string, string>, options: { disk?: string; remote?: boolean; types?: boolean } = {}) {
   const paths = () => Object.keys(files)
   const finder = new Finder({
     tree: async () => paths(), read: async (list: string[]) => list.map((p) => files[p]),
@@ -633,4 +651,27 @@ test('a search that takes all the memory ends alone', async () => {
   } finally {
     life.abort()
   }
+})
+
+test('a type something missing decides is not told, and one the code states is', async () => {
+  const files = { 'package.json': '{ "dependencies": { "k": "1" } }', 't.ts': 'export interface Foo { id: number }\n' }
+  const type = async (code: string, at: string, word: string) => {
+    const { finder, spot } = engine({ ...files, 'm.ts': `${code}\nexport {}\n` }, { types: true })
+    const a = (await finder.type(spot('m.ts', at, word))) as SymbolAnswer
+    return a.state === 'type' ? a.signature : a.state
+  }
+  for (const [code, at, word, want] of [
+    // A package that is not installed: named by an import, or only by the globals it would declare.
+    ["import { k } from 'k'\nconst v = k(1)", 'v =', 'v', 'unknown'],
+    ['const v = process.cwd()', 'v =', 'v', 'unknown'],
+    ['const v = { a: process, b: 1 }', 'v =', 'v', 'unknown'],
+    ["$('a').each((i, el) => el.id)", 'el)', 'el', 'unknown'],
+    ['let t: NodeJS.Timeout\nconst v = t.ref', 'v =', 'v', 'unknown'],
+    ['declare function g(a: string): 1\ndeclare function g(a: number): 2\nconst v = g(gone)', 'v =', 'v', 'unknown'],
+    // What is written is its type, `any` too.
+    ["import type { K } from 'k'\nconst v = (x: K) => 1", 'v =', 'v', 'const v: (x: K) => number'],
+    ["const v = JSON.parse('1')", 'v =', 'v', 'const v: any'],
+    ['function f(x: any) { return x }', 'x:', 'x', '(parameter) x: any'],
+    ["import type { Foo } from './t'\nconst v = (x: Foo) => x.id", 'x.id', 'id', '(property) Foo.id: number']
+  ]) assert.equal(await type(code, at, word), want, code)
 })
