@@ -54,7 +54,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/cursor/engine.ts` | The cue queue and scheduler: priority, rate limits per quietness level, no repeats, yield to typing, stale cancel, rules first then the director's plan |
 | `src/cursor/screen.ts`, `src/cursor/geometry.ts` | Events and the screen snapshot the director reads; form shapes, springs, line-rect math, guides to off-screen targets and the colour palettes. Also holds the instant fallback rules per event and the tutorial scripts |
 | `src/director.ts` | The director: one `claude -p --input-format stream-json` process per open review, prompt, deadline, cache, prefetch |
-| `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer, and the CSS), `anchors.ts` (targets → screen rects, and the input that becomes discrete events), `index.ts` (wiring, the header's View settings menu) |
+| `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer, and the CSS), `anchors.ts` (targets → screen rects, and the input that becomes discrete events), `index.ts` (wiring), `settings.tsx` (the header's gear and View settings menu, in React) |
 | `editor/sync.ts` | The only code that talks to the document: `session({ decode, encode, merge })`, merge by id |
 | `editor/frame.html` | The editor's page: it loads `main.ts` and maps `orca/jsx-runtime` to React ([React in the review frame](#react-in-the-review-frame)). Orca answers a request for an entry with a page, so no module may import it (`scripts/frame-entries.mjs` checks) |
 | `editor/main.ts` | The editor's core: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
@@ -67,9 +67,11 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/header.tsx` | The header: the PR, the agent session, the review skills, the progress and the checks, in React |
 | `editor/hint.tsx` | The hint line between the header and the code, with the lists of unsent texts and 마지막으로 본 이후, in React |
 | `editor/controls.tsx` | The error note and the PR's state chip, which the header and the hint line share |
-| `editor/cards.ts` | What the finding cards keep (height, folds, clocks), 마치기 and the hand-off, and the editor's keys |
+| `editor/cards.ts` | What the finding cards keep (height, folds, clocks), the hand-off, and the editor's keys |
+| `editor/finish.tsx` | 마치기: the finish dialog with what the hand-off says, in React |
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기), the cost ledger, what changed since the last look, and the 검사 indicator |
-| `editor/keys.ts` | The window that [changes the keys](#changing-keys) |
+| `editor/window.tsx` | The frame of a window over the review: overlay, title, close button, `Esc`, and the review's keys off while it is open, in React |
+| `editor/keys.tsx` | The window that [changes the keys](#changing-keys), in React |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |

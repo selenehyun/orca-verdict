@@ -46,7 +46,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** React, `showHeader` in `header.tsx`, with new elements each time as in the bottom bar. What it shows comes from `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `sentChip` and `statusPill` (`cards.ts`) and `checksPill` (`walk.ts`). Put in as given: the gear with its menu (`cursor.controls`), and the REVIEW.md row of the skills popover, which the box above the file list shares (`draftRow`). The agent picker (shared with the Open PR form) and the merge menu are popovers of their own on the page, drawn by `github.ts` when they open.
 - **Keys:** `B` (list), `⌘↵` (finish). In the merge menu and the agent picker the arrows, `Enter` and `Esc`; in View settings `S`, `F`, `M`, `L`, `H`. `Esc` closes any open popover and the focus returns to its button.
 - **Focus:** while GitHub is read again, the focused PR button keeps it, else the PR number gets it.
-- **Kept:** the View settings menu is one element and is never drawn again. Picker, skills and checks popovers stay open over a redraw.
+- **Kept:** the gear and the View settings menu (React, `cursor/settings.tsx`) are one element, which each draw of the header puts back in its place. Picker, skills and checks popovers stay open over a redraw.
 - **Said:** progress, loading and failure of the PR read, the merge state, how each review skill ended (`data-say`, `role=alert`). The meter is a `progressbar`.
 - **State:** reads `review`, `prefs`, `cursor`, GitHub's `load`, `status`, `desk`, `session`, `merge`, and `gh` and `checksOpen` in `walk.ts`. Writes `mode`, `desk.submitOpen` and its own open popover.
 - **Scenes:** `agent-picker`, `agent-picker-pr`, `view-settings`, `gh merge`, `gh merge-ends`, `popup`, `self-review-github`, `gh refresh`, `refresh-pinned`, `gh skill-none`, `gh review-md-draft`, `header`.
@@ -61,7 +61,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Said:** a changed file on disk, a refused bind, a moved head, sending (`data-say`); a refused write, and a failed read (`role=alert`). A failure that may pass is read again quietly up to three times first (`TRIES`).
 - **State:** reads `review`, the pressed skill chip (`skills.said`), `refusal`, `choices`, `diskChanged`, `boundFile`, `asideBoxes`, `unsent` (`sync.ts`), `desk`, `error`, `choosing`, `busy`, `outsideOpen`, `seen`. Writes `chosen`, `outsideOpen`, `desk.notice`.
 - **Scenes:** `disk-recovery`, `gh refresh`, `gh finding-answer-refresh`, `gh selection-question`, `decision-autosave`, `gh skill-none`, `gh unsent-line`, `return-read`, `hint-line`.
-- **No scene:** none found.
+- **No scene:** several files for one tab, where the person picks one (only by hand, `HOME_WS=ambiguous`); question cards whose file is gone.
 
 ## Left list
 
@@ -97,11 +97,11 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Dialogs
 
-- **Drawn by:** `renderSummary` in `cards.ts` (finish), React for submit and merge (`overlay` in `pr-dialogs.tsx`, a new dialog in a new overlay each draw), and the Open PR form (`openForm`), which runs without a review.
+- **Drawn by:** React, `finishDialog` in `finish.tsx` (finish; each draw makes its elements anew, as before the move), `overlay` in `pr-dialogs.tsx` (submit and merge, a new dialog in a new overlay each draw), and the Open PR form (`openForm`), which runs without a review.
 - **Keys:** finish: `Enter` only on the main button (hand over, also with files unchecked; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `⌘↵`, `Esc`.
 - **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
 - **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.
-- **Shortcuts window** (`keys.ts`): no review key acts while it is open. `Esc` or a click elsewhere ends the wait for a key, a key in use is refused with the reason, and the focus stays in the row.
+- **Shortcuts window** (React, `keys.tsx` in the frame of `window.tsx`): one element over redraws, so its focus, scroll and search stay. No review key acts while it is open. `Esc` or a click elsewhere ends the wait for a key, a key in use is refused with the reason, and the focus stays in the row.
 - **Kept:** the submit text, the chosen verdict and the armed **Discard**; the dialog is open again after a tab return.
 - **Said:** hand-off result and refused write (`role=alert`, `data-say`).
 - **State:** finish reads `review`, `prefs`, `currentLine`, `handoff`, `sending`. Submit and merge read and write `desk`, `merge`, `busy`.

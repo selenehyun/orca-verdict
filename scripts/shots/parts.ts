@@ -3,9 +3,9 @@
 // covers it. `data-part-state` on the page says `ready`, or `error` with the reason in `data-part-error`.
 import { Bar } from '../../editor/bar'
 import { Merge } from '../../editor/header'
-import { renderSummary } from '../../editor/cards'
 import { findingCard } from '../../editor/finding-card'
 import { answerMarkdown, btn, busyBtn, failNote, h, markdown } from '../../editor/github'
+import { finishDialog } from '../../editor/finish'
 import { flash, focusFinding, hub, review, setReview } from '../../editor/main'
 import { pendingActions } from '../../editor/pending'
 import { commentCard, threadCard } from '../../editor/thread'
@@ -117,8 +117,8 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     'Finding, folded to a row': () => [findings.Current, findings.Accepted, findings.Dismissed].map(row)
   },
   dialog: {
-    'Finish, with findings left': () => renderSummary(review!),
-    'Finish, all decided': () => renderSummary({ ...review!, files: [], findings: [findings.Accepted, findings.Dismissed] }),
+    'Finish, with findings left': () => finishDialog(review!),
+    'Finish, all decided': () => finishDialog({ ...review!, files: [], findings: [findings.Accepted, findings.Dismissed] }),
     'Merge, asks once': () => opened('[data-anchor="btn.ghMerge"]', '[data-anchor="merge.cancel"]')
   },
   // Above the text field, which grows with the focus the scene gives it: the open menu would stay where its button was.
