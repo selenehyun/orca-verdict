@@ -75,7 +75,7 @@ function Keys() {
 }
 
 /** Orca's tooltip, in place of `title`. */
-function Tip({ text, children }: { text: string | false; children: ReactNode }) {
+export function Tip({ text, children }: { text: string | false; children: ReactNode }) {
   return (
     <Tooltip>
       {/* Not when the focus comes back from what the control opened: only Tab comes from another control. */}

@@ -3,7 +3,7 @@
 import { fileStatus, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { ariaKey, keyOf, t } from '../src/i18n'
 import { selectionChanged } from '../src/cursor/interact'
-import { onlyForm } from './forms'
+import { onlyForm, whyOnly } from './forms'
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
 import { canComment, headMatches, refused, startReason, viewed, viewedToggle, waitsFor } from './github'
 import { foldFile, hub, lineCounts, openFileSection, openInOrca, render } from './main'
@@ -24,7 +24,7 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
     {previousPath && <span className="file-status renamed" title={previousPath}>{t('file.renamedFrom', { path: previousPath })}</span>}
     {status !== 'modified' && note !== 'emptied' && <span className={`file-status ${status}`}>{t(`file.${status}`)}</span>}
     {note === 'rebuilt' && <span className="file-status" title={t('file.note.rebuiltTitle')}>{t('file.note.rebuilt')}</span>}
-    {!away && onlyForm(r, file) && <span className="file-status">{t('forms.file')}</span>}
+    {!away && onlyForm(r, file) && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
     {!away && <><span className="plus">{`+${plus}`}</span><span className="minus">{`−${minus}`}</span>{hub.active() && <Viewed path={path} />}</>}
     <span className="gh-pair">
       {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {

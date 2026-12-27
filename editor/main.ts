@@ -6,7 +6,7 @@ import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduc
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorAnchor, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
+import { behaviorAnchor, FORMS, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
 import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
@@ -86,7 +86,7 @@ const FOCUS_KEY = 'focusMode'
 export let focusMode = false // F: dim what is not under review and fold quiet context
 const FORMS_KEY = 'foldForms'
 /** Changed lines that differ only in form show as one row (forms.tsx). */
-export let foldForms = true
+export let foldForms: (typeof FORMS)[number] = 'lines'
 let prefsKey = ''
 export let prefs: Prefs = { overrides: {}, listCollapsed: false, opened: [] }
 let diffMode: DiffMode = 'unified'
@@ -129,7 +129,7 @@ async function loadPrefs(r: Review, still: () => boolean) {
   }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = focus === true
-  foldForms = forms !== false
+  foldForms = FORMS.find((x) => x === forms) ?? 'lines'
   diffMode = split
   explanationMarks = MARKS.find((m) => m === marks) ?? 'dot'
 }
@@ -269,8 +269,8 @@ export function toggleFocus(say = false) {
   scrollToCurrent()
 }
 
-function toggleForms() {
-  foldForms = !foldForms
+function setForms(next: typeof foldForms) {
+  foldForms = next
   foldAgain()
   void store(FORMS_KEY, foldForms).catch((e: unknown) => console.warn('folding of formatting changes not saved', e))
   holdDiff()
@@ -2967,7 +2967,7 @@ cursor = mountCursor({
   view: () => ({ layout: diffMode, focus: focusMode, forms: foldForms, marks: explanationMarks }),
   toggleLayout: () => toggleLayout(),
   toggleFocus: () => toggleFocus(),
-  toggleForms,
+  setForms,
   setMarks,
   openKeys,
   cost: () => costKey,

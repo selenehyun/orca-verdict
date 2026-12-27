@@ -107,7 +107,7 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
 
 **See what only moved.** Code cut in one place and pasted in another is grey instead of red and green, and only the lines changed on the way keep their colours. The label at each end (**Moved to**, **Moved from**) takes you to the other end. Verdict marks only [moves it is sure of](docs/reference.md#moved-code).
 
-**Skip what a formatter did.** Changed lines that differ only in white space, line breaks, quotes and the like fold into one row, such as **12 lines with only formatting changes**. Press it to see them. Verdict folds only [what it can prove](docs/reference.md#formatting-changes), and never a line with a finding, comment, note, explanation or changed behavior. **Fold formatting changes** in View settings turns it off.
+**Skip what a formatter did.** Changed lines that differ only in white space, line breaks, quotes and the like fold into one row in the diff's colours that says what changed, such as **−1 +4 Only line breaks, commas, semicolons changed**. Press it to see them. Verdict folds only [what it can prove](docs/reference.md#formatting-changes), and never a line with a finding, comment, note, explanation or changed behavior. **Fold formatting changes** in View settings shows the first line of the code in place of the line counts, or turns it off.
 
 **Ask about a whole file.** Press the question icon in a file's header. The agent reads the file, and its answer opens right under the header. In a GitHub PR, the icon beside it comments on the whole file.
 

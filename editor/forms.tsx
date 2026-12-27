@@ -2,13 +2,16 @@
 // Changed lines that differ only in form, as one row of the diff. The hunks tell which lines may (src/form-spans.ts), so the row is there from the
 // first draw and no code moves later; once the file is near the screen the worker proves it over the whole files (src/forms.mjs). What is not
 // proven opens again. The row is a line of the text itself: everything that counts lines works on the file as folded here (shownFile).
-import { allForm, foldSpans, type FormSpan, formSpans, shownOf } from '../src/form-spans'
+import { allForm, foldSpans, type FormKind, formKinds, type FormSpan, formSpans, SCRIPT, shownOf } from '../src/form-spans'
 import type { Review, ReviewFile } from '../src/format'
 import { locale, t } from '../src/i18n'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { h, lineHeight, type Section, sections } from './diff'
+import type { ReactElement } from '../vendor/react/react.js'
+import { TooltipProvider } from '../vendor/orca-ui/orca-ui.js'
+import { Tip } from './bar'
+import { colour, h, lineHeight, type Section, sections } from './diff'
 import { pinnedLines } from './github'
-import { changedPlaces, diffEl, explanationMarks, foldForms, holdDiff, render, review } from './main'
+import { changedPlaces, diffEl, explanationMarks, foldForms, holdDiff, render, review, typography } from './main'
 import { tab } from './pending'
 import { drawIn } from './ui'
 import { whereOf } from './walk'
@@ -33,7 +36,7 @@ const touches = (x: FormSpan, side: 'old' | 'new', from: number, to = from) => f
 /** The spans of a file that show as a row now. */
 export function foldedSpans(file: ReviewFile): FormSpan[] {
   const r = review
-  if (!foldForms || !r || !file.hunks) return []
+  if (foldForms === 'off' || !r || !file.hunks) return []
   const all = formSpans(file)
   const at = all.length ? sidesOf(r, file) : undefined
   if (!at) return []
@@ -88,7 +91,7 @@ export function openRows(s: Section, path: string, view: 'old' | 'new', from: nu
 
 /** Every changed line of the file is one of form only, as far as it is proven: said in its head. */
 export function onlyForm(r: Review, file: ReviewFile): boolean {
-  if (!foldForms || !file.hunks || !askedOf.has(file.path)) return false
+  if (foldForms === 'off' || !file.hunks || !askedOf.has(file.path)) return false
   const spans = formSpans(file)
   const at = spans.length ? sidesOf(r, file) : undefined
   return !!at && spans.every((x) => proofs.get(at.key + x.id) === true) && allForm(file, spans)
@@ -100,7 +103,7 @@ async function prove(path: string) {
   const file = review?.files.find((f) => f.path === path)
   const at = file?.hunks && sidesOf(review!, file)
   const spans = at ? formSpans(file).filter((x) => !proofs.has(at.key + x.id)) : []
-  if (!at || !spans.length || !foldForms) return
+  if (!at || !spans.length || foldForms === 'off') return
   askedOf.add(path)
   for (const x of spans) proofs.set(at.key + x.id, 'asked')
   const asked = spans.slice(0, MOST)
@@ -137,28 +140,104 @@ export function showForms() {
     const sure = spans.map((x) => !!at && proofs.get(at.key + x.id) === true)
     if (sure.includes(false)) near.observe(s.section)
     else near.unobserve(s.section)
-    const key = [s.sides, locale(), lineHeight(), sure.join()]
+    const key = [s.sides, s.split, foldForms, locale(), typography, sure.join()]
     if (s.formRows?.key.every((x, i) => x === key[i])) continue
     s.formRows?.clear()
     s.formRows = spans.length ? { key, clear: draw(s, path, spans, sure) } : undefined
   }
 }
 
+/** What of the form changed in these lines, once they are proven. Nothing: it cannot be told for sure. */
+const kinds = new WeakMap<FormSpan, { kinds: FormKind[] | undefined }>()
+function kindsOf(span: FormSpan) {
+  const had = kinds.get(span) ?? { kinds: formKinds(...span.text) }
+  kinds.set(span, had)
+  return had.kinds
+}
+const list = (names: string[]) => names.reduce((all, next) => t('forms.list', { list: all, next }))
+/** Up to three kinds are named in a row, the rest is `more`; a tooltip names `all`. */
+function why(of: FormKind[], all = false) {
+  const names = of.map((x) => t(`forms.kind.${x}`))
+  return t('forms.only', { what: list(all || names.length < 4 ? names : [...names.slice(0, 3), t('forms.kind.more')]) })
+}
+/** The same for a whole file, for its head. */
+export function whyOnly(file: ReviewFile) {
+  const of = formSpans(file).map(kindsOf)
+  return of.includes(undefined) ? undefined : why([...new Set(of.flatMap((x) => x!))], true)
+}
+
+/** The first line of a row's code, coloured. One element each, so that a row drawn again does not go through its plain text. */
+const firsts = new WeakMap<FormSpan, { old?: HTMLElement; new?: HTMLElement }>()
+/** Longer than any screen is wide. */
+const LONG = 400
+function first(s: Section, span: FormSpan, side: 'old' | 'new', line: number) {
+  const had = firsts.get(span) ?? {}
+  firsts.set(span, had)
+  const model = s.models![side === 'old' ? 'original' : 'modified']
+  if (!had[side]) {
+    const lines = span.text[side === 'old' ? 0 : 1].split('\n')
+    const text = lines.find((x) => /\S/.test(x))!.trimEnd()
+    // shortcut: coloured as if nothing were open above it, so wrong inside a long comment or text. Take the hunk's lines before it when that shows.
+    had[side] = h('code', { 'data-lang': model.getLanguageId(), style: `--least: ${text.length + 2}ch` },
+      ...text.slice(0, LONG).split(/((["'`])(?:\\[^]|(?!\2)[^\\])*\2|\/\/.*|[()[\]{}])/).flatMap((x, i): (Node | string)[] => (i % 3 === 2 || !x ? [] : /^[()[\]{}]$/.test(x) ? [h('span', { class: 'bracket' }, x)] : [x])))
+    had[side].classList.toggle('more', lines.length > 1)
+    void colour(had[side])
+  }
+  // Brackets have the colour of their depth, as in the lines around.
+  let depth = model.bracketPairs?.getBracketPairsInRange(new monaco.Range(line, 1, line, 1)).toArray().filter((x) => x.openingBracketRange.startLineNumber < line).length ?? 0
+  for (const bracket of had[side].querySelectorAll('.bracket')) {
+    const opens = '([{'.includes(bracket.textContent!)
+    bracket.className = `bracket bracket-highlighting-${Math.max(0, opens ? depth : depth - 1) % 30}`
+    depth = Math.max(0, depth + (opens ? 1 : -1))
+  }
+  return had[side]
+}
+
 function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[]) {
-  const editor = s.editor!.getModifiedEditor()
+  const [was, editor] = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()]
   const focused = document.activeElement?.closest<HTMLElement>('.form-row')?.dataset.anchor
-  const widgets = s.sides.folds.map((line, i): monaco.editor.IContentWidget => {
+  const widgets: { on: monaco.editor.ICodeEditor; widget: monaco.editor.IContentWidget }[] = []
+  const add = (on: monaco.editor.ICodeEditor, id: string, line: number, row: ReactElement, tip?: string) => {
     const box = h('div', { class: 'form-at', style: `--row: ${lineHeight()}px` })
+    drawIn(box, tip ? <TooltipProvider><Tip text={tip}>{row}</Tip></TooltipProvider> : row)
+    widgets.push({ on, widget: { getId: () => id, getDomNode: () => box, getPosition: () => ({ position: { lineNumber: line, column: 1 }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }) } })
+  }
+  s.sides.folds.forEach((line, i) => {
     const [span, id] = [spans[i], `form.${path}:${spans[i].new[0]}`]
-    const text = t(sure[i] ? 'forms.row' : 'forms.checking', { n: span.new[1] - span.new[0] + 1 })
-    drawIn(box, <button type="button" className="form-row" data-anchor={id} aria-expanded={false} title={`${text}. ${t('forms.open')}`} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => open(path, span, e.detail === 0)}>
+    const [del, plus] = [span.old, span.new].map(([from, to]) => to - from + 1)
+    const of = sure[i] ? kindsOf(span) : undefined
+    const plain = t(sure[i] ? 'forms.row' : 'forms.checking', { n: plus })
+    const code = foldForms === 'code'
+    const text = of ? why(of) : plain
+    const tip = sure[i] ? `${of ? why(of, true) : plain}. ${t(SCRIPT.test(path) ? 'forms.tip' : 'forms.tipSpaces')}` : `${plain} ${t('forms.open')}`
+    const minus = <b className="minus">{`−${del}`}</b>
+    const start = (side: 'old' | 'new', at: number) => <span className="form-code" ref={(el) => { el?.append(first(s, span, side, at)) }} />
+    // Orca's tooltip takes 20 ms of an opening with 300 files, so a row has it once it is proven.
+    add(editor, id, line, <button type="button" className="form-row" data-anchor={id} aria-expanded={false} aria-label={code ? undefined : `${t('forms.counts', { del, add: plus })}. ${text}`} aria-description={tip} title={sure[i] ? undefined : tip} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => open(path, span, e.detail === 0)}>
+      {code && start('new', line)}
       {/* Lucide's unfold-vertical icon (ISC). */}
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3 3-3-3M15 5l-3-3-3 3" /></svg>
-      <span>{text}</span>
-    </button>)
-    return { getId: () => id, getDomNode: () => box, getPosition: () => ({ position: { lineNumber: line, column: 1 }, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }) }
+      {!code && !s.split && minus}
+      {!code && <b className="plus">{`+${plus}`}</b>}
+      <span className="form-why">{code && of ? t('forms.many', { n: plus, why: text }) : text}</span>
+    </button>, sure[i] ? tip : undefined)
+    if (!s.split) return
+    // The old side's half of the row, for the pointer: the button beside it has the name and the keyboard.
+    const old = s.sides.pairs.find(([, now]) => now === line)![0]
+    add(was, `old ${id}`, old, <div className="form-row" aria-hidden="true" onMouseDown={(e) => { e.stopPropagation(); e.preventDefault() }} onClick={() => open(path, span, false)}>{code ? start('old', old) : minus}</div>, sure[i] ? tip : undefined)
   })
-  for (const widget of widgets) editor.addContentWidget(widget)
+  for (const { on, widget } of widgets) on.addContentWidget(widget)
+  // The room beside the numbers and the font of the code, both as Monaco has them.
+  const rooms = [was, editor].map((on) => {
+    const { fontWeight, fontSize, fontFamily } = on.getOption(monaco.editor.EditorOption.fontInfo)
+    on.getDomNode()!.style.setProperty('--form-font', `${fontWeight} ${fontSize}px ${fontFamily}`)
+    const room = () => on.getDomNode()!.style.setProperty('--form-room', `${on.getLayoutInfo().contentWidth}px`)
+    room()
+    return on.onDidLayoutChange(room)
+  })
   if (focused && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
-  return () => { for (const widget of widgets) editor.removeContentWidget(widget) }
+  return () => {
+    for (const { on, widget } of widgets) on.removeContentWidget(widget)
+    for (const room of rooms) room.dispose()
+  }
 }
