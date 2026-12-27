@@ -124,7 +124,8 @@ export type FormKind = (typeof KINDS)[number]
 const MARKS: Record<string, FormKind> = { ',': 'commas', ';': 'semicolons', '(': 'parens', ')': 'parens' }
 /** What changed between two texts that are the same but for their form; nothing when that is not sure. */
 export function formKinds(was: string, now: string): FormKind[] | undefined {
-  if (was.includes('\r') !== now.includes('\r')) return // another end of each line has no name here
+  // Another end of a line has no name here.
+  if (was.includes('\r') !== now.includes('\r') || was.endsWith('\r') !== now.endsWith('\r') || [was, now].some((x) => x.includes('\r\n') && /(^|[^\r])\n/.test(x))) return
   const kinds = new Set<FormKind>()
   // Each side is read from one letter to the next, with the white space since the last letter both have.
   const sides = [was, now].map((text) => ({ text: `\n${text}`, at: 0, gap: '', left: new Set<FormKind>() }))
@@ -132,12 +133,23 @@ export function formKinds(was: string, now: string): FormKind[] | undefined {
   const read = (s: typeof a) => { const from = s.at; while (/\s/.test(s.text[s.at] ?? '')) s.at++; s.gap += s.text.slice(from, s.at) }
   const after = (s: typeof a) => /\S/.exec(s.text.slice(s.at + 1, s.at + 200))?.[0]
   const leave = (s: typeof a, kind: FormKind) => { kinds.add(kind); s.left.add(kind); s.at++; read(s) }
+  const more = was.split(')').length - now.split(')').length
+  const shape = (gap?: string) => (gap?.includes('\n') ? '\n' : gap)
+  /** Both sides have a `)` here, but this side's is one it has more, and the next one is the other side's. */
+  const extra = (s: typeof a, o: typeof a) => shape(s.gap) !== shape(o.gap) && shape(/^\)(\s*)\)/.exec(s.text.slice(s.at, s.at + 200))?.[1]) === shape(o.gap)
+  let swapped = false
   const quote = (c: string | undefined) => c === '"' || c === "'"
   const compare = () => {
     const [m, n] = [a.gap.split('\n'), b.gap.split('\n')]
     if (m.length !== n.length) kinds.add('breaks')
     if (m.length === 1 ? n.length === 1 && a.gap !== b.gap : n.length > 1 && m[0] !== n[0]) kinds.add('spaces')
-    if (m.length > 1 && n.length > 1 && m.at(-1) !== n.at(-1)) kinds.add('indent')
+    if (m.length === 1 || n.length === 1) return
+    if (m.at(-1) !== n.at(-1)) kinds.add(a.at < a.text.length ? 'indent' : 'spaces')
+    // The empty lines between: those of the side with fewer are all on the other one, or their white space changed too.
+    const [few, many] = [m.slice(1, -1), n.slice(1, -1)].sort((p, q) => p.length - q.length)
+    let same = 0
+    for (const line of many) if (line === few[same]) same++
+    if (same < few.length) kinds.add('spaces')
   }
   for (const s of sides) read(s)
   while (a.at < a.text.length || b.at < b.text.length) {
@@ -152,11 +164,17 @@ export function formKinds(was: string, now: string): FormKind[] | undefined {
       else return
       continue
     }
-    if (x !== y) kinds.add('quotes')
+    if (x === ')' && more > 0 && extra(a, b)) { leave(a, 'parens'); continue }
+    if (x === ')' && more < 0 && extra(b, a)) { leave(b, 'parens'); continue }
+    // It went to the end of the line above, or is another one.
+    if (x === ';' && a.gap.includes('\n') !== b.gap.includes('\n')) return
+    if (x !== y) swapped = true
     compare()
     for (const s of sides) (s.at++, (s.gap = ''), read(s))
   }
   compare() // what stands after the last letter
+  if (kinds.has('quotes') && !swapped) return // only their escapes
+  if (swapped) kinds.add('quotes')
   // The same mark gone at one place and new at another: read out of step.
   if (!kinds.size || (['commas', 'semicolons', 'parens'] as const).some((kind) => a.left.has(kind) && b.left.has(kind))) return
   return KINDS.filter((kind) => kinds.has(kind))

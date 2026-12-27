@@ -208,7 +208,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `S` | Unified / split for the whole review (also in View settings) |
 | `⇧S` | Override just the current file (key only) |
 | `B` | Fold / open the list on the left (also `≡` in the header) |
-| `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note stay shown (off by default; also in View settings) |
+| `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note and rows of [formatting changes](#formatting-changes) stay shown (off by default; also in View settings) |
 | `O` | Open the current file in Orca's editor (also each file's `↗ 파일 열기`, and the one in the window a definition opens) |
 | `E` | Follow the explanation: the diff becomes the whole file of each step, its lines lit and its note under them. `Space` / `→` next, `←` back, `Esc` back to the diff; "이해됐어요" at the last step |
 | `⌘`+click or `F12` on a name (`Ctrl`+click on Windows and Linux) | Go to its [definition](#definitions-and-usages); on the definition itself, peek at its usages |

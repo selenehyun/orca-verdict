@@ -85,12 +85,32 @@ test('the kinds of form that changed, each by itself', () => {
     [`const b = r(i, { c: i.c, l: i.l })`, `const b = r(i, {\n  c: i.c,\n  l: i.l,\n});`, ['breaks', 'commas', 'semicolons']],
     [`  return (a)`, `return a;`, ['indent', 'semicolons', 'parens']],
     [`f("a",(b))\n  g()`, `f(\n  'a',\n  b,\n);\ng();`, ['indent', 'breaks', 'commas', 'semicolons', 'quotes', 'parens']],
-    // Not for sure: another end of the line, nothing that shows, another word.
+    // White space on an empty line, also on the last one and beside an empty line that went.
+    [`f("a")\n\t\t\ng("b")`, `f('a')\n\ng('b')`, ['spaces', 'quotes']],
+    ['a();\n\t', 'a()\n', ['spaces', 'semicolons']],
+    ['a()\n\t\n\t\nb()', 'a()\n\nb()', ['spaces', 'breaks']],
+    ['a()\n\t\n\nb()', 'a()\n\nb()', ['breaks']],
+    // A bracket that came at the end of a line leaves the next line's where it was.
+    ['f(\n  a ||\n  b && c\n)', 'f(\n  a ||\n  (b && c)\n)', ['parens']],
+    // Not for sure: another end of the line, a mark that went over it, an escape alone, nothing that shows, another word.
     ['a()\r', '  a()', none],
+    ['a()\r\nb()\nc()\r', 'a();\r\nb();\r\nc();\r', none],
+    ['const a = b()\n;[1].map(f)\nc()', 'const a = b();\n[1].map(f);\nc();', none],
+    [`a('\\"')`, `a('"')`, none],
     ['a()', 'a()', none],
     ['a(b)', 'a(c)', none],
     ['a(b', 'a)b', none]
   ]
   for (const [was, now, kinds] of cases) assert.deepEqual(formKinds(was, now), kinds, `${was} → ${now}`)
   for (const [was, now, kinds] of cases) assert.deepEqual(formKinds(now, was), kinds, `${now} → ${was}`)
+})
+
+test('one kind of form changed, and each two together', () => {
+  const kinds = ['indent', 'spaces', 'breaks', 'commas', 'semicolons', 'quotes', 'parens']
+  const text = (...on: string[]) => {
+    const to = (kind: string, now: string, was: string) => (on.includes(kind) ? now : was)
+    const [tab, space, line, comma, semi, quote] = [to('indent', '    ', '  '), to('spaces', '  ', ' '), to('breaks', '\n\n', '\n'), to('commas', ',', ''), to('semicolons', ';', ''), to('quotes', "'", '"')]
+    return `${tab}const a =${space}[${quote}x${quote}, y${comma}]${semi}\n${on.includes('spaces') ? '\t' : ''}${line}${tab}f(\n${tab}  ${to('parens', '(b)', 'b')}\n${tab})${semi}`
+  }
+  for (const [i, x] of kinds.entries()) for (const y of kinds.slice(i)) assert.deepEqual(formKinds(text(), text(x, y)), [...new Set([x, y])])
 })

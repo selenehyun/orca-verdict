@@ -66,8 +66,20 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await ev(`document.querySelector('.file-head .btn:last-of-type').focus()`)
   for (let i = 0; i < 12 && !(await ev(`document.activeElement.matches('${call}')`)); i++) { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }); await sleep(60) }
   await wait(`document.querySelector('[role="tooltip"]')?.textContent === 'Only line breaks, commas, semicolons changed. Folded because the code does the same. Press to open.'`)
+  // The name has the reason, so the description doesn't repeat it, also while the tooltip is open.
+  assert.deepEqual(await ev(`['aria-description', 'aria-describedby'].map((x) => document.querySelector('${call}').getAttribute(x))`), ['Folded because the code does the same. Press to open.', null])
   await capture('tooltip')
   await ev(`document.activeElement.blur()`)
+  // Focus view folds the unchanged lines around the rows and never a row.
+  const focusView = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, ...(type === 'keyDown' ? { text: 'f' } : {}) }); await sleep(900) }
+  const height = async (px) => { await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: px, deviceScaleFactor: 1, mobile: false }); await sleep(300) }
+  await height(1600) // room for all three rows, also at 320 px
+  await focusView()
+  assert.ok(await ev(`document.querySelectorAll('section.file .editor.modified .diff-hidden-lines').length > 0`), 'unchanged lines are folded')
+  assert.deepEqual((await rows('src/send.ts')).map(([, whole]) => whole), [true, true, true])
+  await capture('focus')
+  await focusView()
+  await height(900)
   await ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').scrollIntoView({ block: 'end', behavior: 'instant' })`)
   await wait(`document.querySelector('${twin}')?.textContent.endsWith('Only indentation changed')`)
   assert.equal(await ev(`!!document.querySelector('[data-anchor="form.src/send.ts:42"]')`), false, 'the same line under a changed condition shows')
@@ -133,6 +145,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
     await sleep(700)
     assert.deepEqual((await rows('src/send.ts')).slice(0, 2), [['  const body = render(invoice, {4 lines · Only line breaks, commas, semicolons changed', true], ['  const due = dueDate(invoice)3 lines · Only indentation changed', true]])
+    assert.equal(await ev(`document.querySelector('${body}').getAttribute('aria-description')`), 'Removed lines: 3, added lines: 3. Folded because the code does the same. Press to open.')
     if (split) assert.deepEqual(await ev(`[...document.querySelectorAll('.editor.original .form-row')].slice(0, 2).map((x) => x.textContent)`), ['  const body = render(invoice, { currency: invoice.currency, locale: invoice.locale })', '    const due = dueDate(invoice)'])
     const [indent, ...same] = await ev(`(() => {
       const row = document.querySelector('${body}'), word = [...row.querySelectorAll('code [class^="mtk"]')].find((x) => x.textContent.includes('const'))

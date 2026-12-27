@@ -17,8 +17,6 @@ export declare namespace editor {
     applyEdits(edits: { range: Range; text: string }[]): void
     getLineCount(): number
     getLanguageId(): string
-    /** Not in Monaco's own API. */
-    bracketPairs?: { getBracketPairsInRange(range: Range): { toArray(): { openingBracketRange: IRange }[] } }
     getLineMaxColumn(line: number): number
     getLineContent(line: number): string
     getLineFirstNonWhitespaceColumn(line: number): number

@@ -170,27 +170,16 @@ export function whyOnly(file: ReviewFile) {
 const firsts = new WeakMap<FormSpan, { old?: HTMLElement; new?: HTMLElement }>()
 /** Longer than any screen is wide. */
 const LONG = 400
-function first(s: Section, span: FormSpan, side: 'old' | 'new', line: number) {
+function first(s: Section, span: FormSpan, side: 'old' | 'new') {
   const had = firsts.get(span) ?? {}
   firsts.set(span, had)
-  const model = s.models![side === 'old' ? 'original' : 'modified']
-  if (!had[side]) {
-    const lines = span.text[side === 'old' ? 0 : 1].split('\n')
-    const text = lines.find((x) => /\S/.test(x))!.trimEnd()
-    // shortcut: coloured as if nothing were open above it, so wrong inside a long comment or text. Take the hunk's lines before it when that shows.
-    had[side] = h('code', { 'data-lang': model.getLanguageId(), style: `--least: ${text.length + 2}ch` },
-      ...text.slice(0, LONG).split(/((["'`])(?:\\[^]|(?!\2)[^\\])*\2|\/\/.*|[()[\]{}])/).flatMap((x, i): (Node | string)[] => (i % 3 === 2 || !x ? [] : /^[()[\]{}]$/.test(x) ? [h('span', { class: 'bracket' }, x)] : [x])))
-    had[side].classList.toggle('more', lines.length > 1)
-    void colour(had[side])
-  }
-  // Brackets have the colour of their depth, as in the lines around.
-  let depth = model.bracketPairs?.getBracketPairsInRange(new monaco.Range(line, 1, line, 1)).toArray().filter((x) => x.openingBracketRange.startLineNumber < line).length ?? 0
-  for (const bracket of had[side].querySelectorAll('.bracket')) {
-    const opens = '([{'.includes(bracket.textContent!)
-    bracket.className = `bracket bracket-highlighting-${Math.max(0, opens ? depth : depth - 1) % 30}`
-    depth = Math.max(0, depth + (opens ? 1 : -1))
-  }
-  return had[side]
+  if (had[side]) return had[side]
+  const lines = span.text[side === 'old' ? 0 : 1].split('\n')
+  const text = lines.find((x) => /\S/.test(x))!.trimEnd()
+  // shortcut: coloured by itself, so text inside JSX can look like code. Take the hunk's lines before it when that shows.
+  const code = had[side] = h('code', { 'data-lang': s.models!.modified.getLanguageId(), class: lines.length > 1 ? 'more' : '', style: `--least: ${text.length + 2}ch` }, text.slice(0, LONG))
+  void colour(code)
+  return code
 }
 
 function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[]) {
@@ -209,12 +198,16 @@ function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[]) {
     const plain = t(sure[i] ? 'forms.row' : 'forms.checking', { n: plus })
     const code = foldForms === 'code'
     const text = of ? why(of) : plain
-    const tip = sure[i] ? `${of ? why(of, true) : plain}. ${t(SCRIPT.test(path) ? 'forms.tip' : 'forms.tipSpaces')}` : `${plain} ${t('forms.open')}`
+    const does = t(!sure[i] ? 'forms.open' : SCRIPT.test(path) ? 'forms.tip' : 'forms.tipSpaces')
+    const tip = `${of ? why(of, true) : plain}${sure[i] ? '.' : ''} ${does}`
+    const counts = t('forms.counts', { del, add: plus })
+    // The name says the reason already, unless it is cut to three kinds.
+    const about = of && of.length > 3 ? tip : does
     const minus = <b className="minus">{`−${del}`}</b>
-    const start = (side: 'old' | 'new', at: number) => <span className="form-code" ref={(el) => { el?.append(first(s, span, side, at)) }} />
-    // Orca's tooltip takes 20 ms of an opening with 300 files, so a row has it once it is proven.
-    add(editor, id, line, <button type="button" className="form-row" data-anchor={id} aria-expanded={false} aria-label={code ? undefined : `${t('forms.counts', { del, add: plus })}. ${text}`} aria-description={tip} title={sure[i] ? undefined : tip} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => open(path, span, e.detail === 0)}>
-      {code && start('new', line)}
+    const start = (side: 'old' | 'new') => <span className="form-code" ref={(el) => { el?.append(first(s, span, side)) }} />
+    // `aria-describedby`: the open tooltip would take the place of the description. Orca's tooltip takes 20 ms of an opening with 300 files, so a row has it once it is proven.
+    add(editor, id, line, <button type="button" className="form-row" data-anchor={id} aria-expanded={false} aria-label={code ? undefined : `${counts}. ${text}`} aria-description={code ? `${counts}. ${about}` : about} aria-describedby={undefined} title={sure[i] ? undefined : tip} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => open(path, span, e.detail === 0)}>
+      {code && start('new')}
       {/* Lucide's unfold-vertical icon (ISC). */}
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3 3-3-3M15 5l-3-3-3 3" /></svg>
       {!code && !s.split && minus}
@@ -224,7 +217,7 @@ function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[]) {
     if (!s.split) return
     // The old side's half of the row, for the pointer: the button beside it has the name and the keyboard.
     const old = s.sides.pairs.find(([, now]) => now === line)![0]
-    add(was, `old ${id}`, old, <div className="form-row" aria-hidden="true" onMouseDown={(e) => { e.stopPropagation(); e.preventDefault() }} onClick={() => open(path, span, false)}>{code ? start('old', old) : minus}</div>, sure[i] ? tip : undefined)
+    add(was, `old ${id}`, old, <div className="form-row" aria-hidden="true" onMouseDown={(e) => { e.stopPropagation(); e.preventDefault() }} onClick={() => open(path, span, false)}>{code ? start('old') : minus}</div>, sure[i] ? tip : undefined)
   })
   for (const { on, widget } of widgets) on.addContentWidget(widget)
   // The room beside the numbers and the font of the code, both as Monaco has them.

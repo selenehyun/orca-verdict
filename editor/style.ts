@@ -365,7 +365,6 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .form-code { display: contents; }
 .form-row code { flex: 0 1000 auto; min-width: min(var(--least), var(--form-room) * .45); overflow: hidden; text-overflow: ellipsis; white-space: pre; tab-size: 4; margin-right: 6px; color: inherit; font: var(--form-font); line-height: var(--row); }
 .form-row code.more::after { content: ' …'; }
-.form-row code .bracket > span { color: inherit; }
 .form-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .form-row:hover .form-why { text-decoration: underline; }
 .form-row:focus-visible { outline-offset: -2px; }
