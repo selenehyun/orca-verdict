@@ -77,6 +77,32 @@ test('not moved: lines that leave a guard or change their turn inside their file
   assert.deepEqual(moved([file('a.ts', hunk(40, 40, `${all('-', script)}\n stop()\n${all('+', script)}`))]), [])
 })
 
+test('moved within a file: a top-level constant only when it runs nothing where it stands', () => {
+  const past = (text: string) => moved([file('a.ts', hunk(1, 1, `${all('-', text)}\n stop()\n${all('+', text)}`))]).length
+  const plain = [
+    "const states = [\n  'waiting for payment',\n  'paid and packed', // by hand\n  \"on its way\",\n  'delivered'\n]",
+    "export const limits: Limits = {\n  refundDays: 30,\n  /* in milliseconds */\n  'retry-delays': [250, 500, -1],\n  nested: { cancel: true, note: null },\n  remindBefore: 7\n} as const",
+    'const total = async (order: Order, rates: Rate[]): Promise<number> => {\n  const base = await sumOf(order.lines)\n  report(base, rates)\n  return base * rates.length\n}',
+    'const total = function (order, rates) {\n  const base = sumOf(order.lines)\n  report(base, rates)\n  return base * rates.length\n};',
+    'const isLate = (order) =>\n  order.paid === false &&\n  daysSince(order.sentAt) >= LATE_DAYS &&\n  !order.reminders.length'
+  ]
+  for (const text of plain) assert.equal(past(text), 1, text)
+  const row = (value: string) => `const copies = [\n  'the first of the copies',\n  'the second of the copies',\n  ${value},\n  'the last of the copies'\n]`
+  const runs = [
+    'const copies = [\n  await backUp(tables, target),\n  await migrate(tables, target),\n  await announce(tables, target)\n]',
+    'const found = { ok: await migrate(tables, target),\n  next: await announce(tables, target),\n  last: await clean(tables, target) }',
+    ...['load(tables)', 'new Copy', 'await copy', 'sql`select`', '...copies', '(count = 1)', 'count++', "import('./a')", 'config.limit', 'count', '`${count}`', '[load]', 'ready ? 1 : 2'].map(row),
+    'const total = 2500\n  * readRate(orders, region)\n  * readShare(orders, region)\n  * readTax(orders, region)',
+    'const total = function (order, rates) {\n  const base = sumOf(order.lines)\n  report(base, rates)\n  return base * rates.length\n}(order, rates)',
+    'const total = (order) => {\n  const base = sumOf(order.lines)\n  report(base, order)\n  return base\n}, share = readShare(orders)',
+    'const total = ((order) => {\n  const base = sumOf(order.lines)\n  report(base, order)\n  return base\n})(order)',
+    'const total = (\n  readRate(orders, region) +\n  readShare(orders, region) +\n  readTax(orders, region)\n)'
+  ]
+  for (const text of runs) assert.equal(past(text), 0, text)
+  // To another file, only the text is said to have moved.
+  assert.equal(moved([file('a.ts', hunk(1, 1, all('-', runs[0]))), file('b.ts', hunk(1, 1, all('+', runs[0])))]).length, 1)
+})
+
 test('not moved: another order inside a function that went to another file', () => {
   const went = (was: string, now: string) => findMoves([file('a.ts', hunk(1, 1, all('-', was))), file('b.ts', hunk(1, 1, now))]).flatMap((m) => m.same.map(([old]) => old))
   const early = went(pay(checks, steps), all('+', pay(steps, checks)))

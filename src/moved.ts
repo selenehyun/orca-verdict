@@ -26,8 +26,17 @@ const turnsText = (text: string) => ['`', '"'].some((quote) => text.includes(quo
 const COMMENT = /^(?:\/\/|\/\*|\*(?:\s|\/|$)|#\s|<!--|--\s|"""|''')/
 /** The first line of a whole function, class or type: it does the same wherever it stands. */
 const DECLARES = /^(?:(?:export|default|declare|async|public|private|protected|internal|static|abstract|final|override|pub)\s+)*(?:function|class|interface|type|enum|struct|trait|impl|def|fn|func|fun|protocol)\*?\s+[\w$(]/
-/** A constant that runs nothing: a function, a table or a plain value. */
+/** A constant that may run nothing: a function, a table or a plain value. */
 const TOP = /^(?:export\s+)?(?:const|let|var)\s[^=]*=\s*(?:async\b\s*)?(?:[({['"`\d]|function\b|[\w$]+\s*=>)/
+const [ROUND, BODY] = [String.raw`\((?:[^()]|\([^()]*\))*\)`, String.raw`\{(?:\n(?:[ \t].*)?)*\n\};?\s*$`]
+/** All of a constant is one function, which nothing calls there. After an arrow without a body in lines of its own, no other constant follows. */
+const FUNCTION = new RegExp(String.raw`^[^=]*=\s*(?:async\b\s*)?(?:function\b[\s\w$*]*${ROUND}(?::[^={]*)?\s*${BODY}|(?:[\w$]+|${ROUND}(?::[^=]*)?)\s*=>(?:\s*${BODY}|(?:[^=]|=>|===?|(?<=[!<>])=)*$))`)
+/** What plain values are written with. A name is none: what it stands for may be another value at another place. */
+const PLAIN = /(?:'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`[^`\\$]*`)(?:\s*:)?|-?\b\d[\w.]*(?:\s*:)?|[\w$]+\s*:|\b(?:true|false|null|undefined|as const)\b|[\s[\]{},;]/g
+const runsNothing = (constant: string) => {
+  const code = constant.replace(/('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\[^]|[^`\\])*`)|\/\*[^]*?\*\/|\/\/.*/g, '$1')
+  return FUNCTION.test(code) || !code.replace(/^[^=]*=/, '').replace(PLAIN, '')
+}
 /** `name(…) {`: a method, when all its brackets are closed. A call with a callback leaves one open, unless a text in it has another. */
 const METHOD = /^(?!(?:if|else|for|foreach|while|switch|catch|try|with|using|lock|fixed|synchronized|return|throw|await|yield|new|case|do)\b)(?!.*(?:->|\b(?:function|new|delegate)\b))[\w$#<[][^=;:.(]*\([^=;]*\)[^=;()]*\{$/
 const words = (text: string) => text.match(/[\p{L}\p{N}_$]+/gu) ?? []
@@ -113,12 +122,23 @@ export function findMoves(files: ReviewFile[]): Move[] {
       del[last.old].change === del[run.old].change && add[last.now].change === add[run.now].change) blocks.at(-1)!.push(run)
     else blocks.push([run])
   }
-  /** Whether a block is whole functions or the like, so that its place decides nothing: no line beside them is a step that came along. */
-  const whole = (block: Run[]) => {
-    const lines = block.flatMap(({ old, now, size }) => Array.from({ length: size }, (_, i) => ({ ...del[old + i], top: !del[old + i].indent && !add[now + i].indent })))
-      .filter(({ text }) => text && !/^@/.test(text) && !COMMENT.test(text))
-    const declares = ({ path, text, top }: (typeof lines)[number]) => DECLARES.test(text) || (top && TOP.test(text)) ||
-      (/\.(?:[cm]?[jt]sx?|java|cs)$/i.test(path) || (top && /\.(?:c|cc|cpp|cxx|h|hh|hpp)$/i.test(path))) && text.length < 300 && METHOD.test(text) && text.split('(').length === text.split(')').length
+  /** Whether a block is whole functions or the like, so that its place decides nothing: no line beside them is a step that came along.
+   *  `within`: it stays in its file, where a constant that runs something is a step too. */
+  const whole = (block: Run[], within: boolean) => {
+    const all = block.flatMap(({ old, now, size }) => Array.from({ length: size }, (_, i) => ({ ...del[old + i], top: !del[old + i].indent && !add[now + i].indent })))
+    const lines = all.filter(({ text }) => text && !/^@/.test(text) && !COMMENT.test(text))
+    // All lines of each constant at the top, its comments too: a line that looks like one may be code (`* rate()`).
+    const constants = new Map<(typeof all)[number], string[]>()
+    let constant: string[] = []
+    for (const line of all) {
+      if (line.top && (DECLARES.test(line.text) || TOP.test(line.text))) constants.set(line, (constant = []))
+      constant.push(line.indent + line.text)
+    }
+    const declares = (line: (typeof all)[number]) => {
+      const { path, text, top } = line
+      return DECLARES.test(text) || (top && TOP.test(text) && (!within || runsNothing(constants.get(line)!.join('\n')))) ||
+        (/\.(?:[cm]?[jt]sx?|java|cs)$/i.test(path) || (top && /\.(?:c|cc|cpp|cxx|h|hh|hpp)$/i.test(path))) && text.length < 300 && METHOD.test(text) && text.split('(').length === text.split(')').length
+    }
     return lines.length > 0 && declares(lines[0]) && lines.every((line) => line.indent.length > lines[0].indent.length || /^[)\]}{]/.test(line.text) || declares(line))
   }
   // Other lines are steps of something: out of a condition, into a loop or before a check they do something else. So they are no move within
@@ -126,7 +146,7 @@ export function findMoves(files: ReviewFile[]): Move[] {
   const sure = new Map<string, Run[][]>()
   const cross = (x: Run, y: Run) => x.old < y.old !== x.now < y.now
   const length = (block: Run[]) => block.reduce((sum, run) => sum + run.size, 0)
-  for (const { block, free } of blocks.map((block) => ({ block, free: whole(block) })).sort((a, b) => Number(b.free) - Number(a.free) || length(b.block) - length(a.block))) {
+  for (const { block, free } of blocks.map((block) => ({ block, free: whole(block, del[block[0].old].path === add[block[0].now].path) })).sort((a, b) => Number(b.free) - Number(a.free) || length(b.block) - length(a.block))) {
     const [{ old, now, shift }] = block
     const way = `${del[old].path}\0${add[now].path}`
     const others = sure.get(way) ?? []
