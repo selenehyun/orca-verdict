@@ -1,6 +1,6 @@
 /** @jsxImportSource ../vendor/react */
-// How a REVIEW.md draft stands (skills.ts), for a repository without one: the last row of the Review skills menu, and the box above
-// the files of the left list. Each has its own `id`, as both can show at once.
+// How a REVIEW.md draft stands (skills.ts): the last row of the Review skills menu, and for a repository without one also the box
+// above the files of the left list. Each has its own `id`, as both can show at once.
 import { t } from '../src/i18n'
 import { FailNote } from './controls'
 import { draft, draftState, invited, putAway, type RowId, seenDraft } from './skills'

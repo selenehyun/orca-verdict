@@ -15033,6 +15033,56 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await ev(`[!!document.querySelector('.skills-pop'), !!document.querySelector('${row}')]`), [true, false])
     console.log('PASS review-md-draft')
   }
+  // The same row where the repository has a REVIEW.md: additions from the person's own reviews (src/pr-local.ts reviewMdDrafts).
+  if (scene === 'review-md-add') {
+    const assert = (await import('node:assert/strict')).default
+    const row = '.skills-pop .skills-md button.btn'
+    const load = async (rules, draft) => {
+      await ev(`(sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify(rules))}), sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(draft))}))`)
+      await cdp('Page.reload')
+      for (let i = 0; i < 80 && !await ev("!!document.querySelector('header .skills-btn') && document.querySelectorAll('.diff .file').length > 0"); i++) await sleep(100)
+      await sleep(1500)
+    }
+    const menu = () => ev("(() => { const m = document.querySelector('.skills-pop .skills-md'); return m && [m.querySelector('b').textContent, [...m.querySelectorAll('.skills-foot button')].map((b) => b.textContent)] })()")
+    const said = async (answer) => {
+      await ev(`(sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(answer))}), window.__pon['skills.draftChanged'].forEach((f) => f({})))`)
+      await sleep(400)
+    }
+    const there = { hash: 'x', text: 'Read a.ts first.', rules: [] }
+    await load(there, {})
+    await press('header .skills-btn'); await sleep(300)
+    assert.equal(await menu(), null, 'no project of the repository here')
+    await load(there, { local: true })
+    assert.equal(await ev("!!document.querySelector('.invite')"), false, 'no box in the file list')
+    await press('header .skills-btn'); await sleep(1500)
+    assert.deepEqual(await menu(), ['REVIEW.md에 추가하기', ['내 리뷰에서 추가할 내용 제안받기']])
+    assert.match(await ev(`document.getElementById(document.querySelector('${row}').getAttribute('aria-describedby')).textContent`), /토큰을 사용해요/, 'what it uses, before the press')
+    const box = await ev(`(() => { const p = document.querySelector('.skills-pop').getBoundingClientRect(), b = document.querySelector('${row}').getBoundingClientRect(); return p.left >= 0 && p.right <= innerWidth && b.left >= p.left && b.right <= p.right })()`)
+    assert.equal(box, true, 'the menu holds its button')
+    await shot('review-md-add')
+    // By key: one request for additions. The menu closes and the review stays as it is.
+    await ev(`(() => {
+      window.__drafts = []
+      window.__handlers['skills.draftReviewMd'] = async (input) => (window.__drafts.push(input.adds), { workspace: 'review-md' })
+      document.querySelector('${row}').focus()
+    })()`)
+    const file = await ev('window.__text')
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(500)
+    assert.deepEqual([await ev('window.__drafts'), await ev("!!document.querySelector('.skills-pop')"), await ev('window.__text') === file], [[true], false, true])
+    const kept = { project: 'p', terminalId: 't-draft' }
+    await press('header .skills-btn'); await sleep(300)
+    await said({ local: true, draft: { ...kept, kind: 'stopped' } })
+    assert.deepEqual(await menu(), ['에이전트가 추가할 내용을 제안하지 않고 멈췄어요', ['터미널 보기', '다시 시도']])
+    await shot('review-md-add-none')
+    await said({ local: true, draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } })
+    assert.deepEqual(await menu(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
+    await said({ local: true })
+    // The change under review touches REVIEW.md itself: no row.
+    await ev("(() => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, files: [...r.files, { ...r.files[0], path: 'REVIEW.md' }] })) })()")
+    await sleep(800)
+    assert.equal(await menu(), null)
+    console.log('PASS review-md-add')
+  }
   if (scene === 'skills') {
     await ev(`(() => {
       const write = (patch) => window.__replace(JSON.stringify(Object.assign(JSON.parse(window.__text), patch)))

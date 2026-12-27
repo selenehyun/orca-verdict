@@ -369,6 +369,40 @@ test('an untracked file is reviewed from the working tree, its lines not typed o
   await assert.rejects(create('src/a.ts'), /src\/a\.ts is not an untracked file/)
 })
 
+test('a changed file is reviewed from the working tree too', async () => {
+  const { root } = await repo()
+  await writeFile(join(root, 'src/a.ts'), 'one\nTWO\nthree\nfour\nfive\n')
+  const { path } = await call(root, 'review_create', { title: 'A', files: [{ path: 'src/a.ts', status: 'modified' }], findings: [strict({ id: 'a', file: 'src/a.ts', line: 5, severity: 'note', title: 'Added', message: 'm' }, 'five')] })
+  const r = parseReview(await readFile(path as string, 'utf8'))
+  assert.deepEqual(r.ok && r.review.files[0].hunks?.[0].lines.filter((l) => l.type === 'add').map((l) => l.text), ['five'])
+})
+
+test('the person’s remarks come from every worktree of the repository: handed-over decisions and their own words only', async () => {
+  const { root, git } = await repo()
+  const tree = `${root}-tree`
+  dirs.push(tree)
+  await git('worktree', 'add', '-q', '-b', 'other', tree, 'main')
+  await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+  const put = async (at: string, id: string, more: object) => {
+    await mkdir(join(at, '.orca/reviews'), { recursive: true })
+    await writeFile(join(at, `.orca/reviews/${id}${REVIEW_EXT}`), JSON.stringify({ version: 4, id, title: id, files: [{ path: 'src/a.ts', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'one' }] }] }], findings: [], ...more }))
+  }
+  const finding = (id: string, more: object) => ({ id, file: 'src/a.ts', line: 1, severity: 'note', title: `T ${id}`, message: 'm', thread: [], ...more })
+  const github = (repo: string) => ({ url: `https://github.com/o/${repo}/pull/7`, owner: 'o', repo, number: 7, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) })
+  await put(root, 'one', { branch: 'feature', status: 'submitted', findings: [
+    finding('no', { decision: { state: 'dismissed', reason: 'intended', text: 'We want this', at: '2026-01-02T00:00:00Z', submitted: true } }),
+    finding('draft', { decision: { state: 'accepted', at: '2026-01-09T00:00:00Z' } }),
+    finding('untouched', { thread: [{ id: 't', from: 'agent', text: 'agent text', at: '2026-01-09T00:00:00Z' }] })
+  ] })
+  await put(tree, 'two', { github: github('app'), findings: [finding('said', { thread: [{ id: 'h', from: 'human', text: 'Close the handle', at: '2026-01-03T00:00:00Z' }, { id: 'g', from: 'agent', text: 'agent text', at: '2026-01-04T00:00:00Z' }] })], notes: [{ id: 'n', file: 'src/a.ts', line: 9, text: 'Name the unit', at: '2026-01-01T00:00:00Z' }] })
+  await put(tree, 'three', { github: github('elsewhere'), findings: [], notes: [{ id: 'n', file: 'src/a.ts', line: 1, text: 'another repository', at: '2026-01-05T00:00:00Z' }] })
+  assert.deepEqual(await call(root, 'review_get_ledger', { remarks: true }), { remarks: [
+    { change: 'https://github.com/o/app/pull/7', at: '2026-01-03T00:00:00Z', file: 'src/a.ts', title: 'T said', said: ['Close the handle'] },
+    { change: 'feature', at: '2026-01-02T00:00:00Z', file: 'src/a.ts', title: 'T no', state: 'dismissed', reason: 'intended', said: ['We want this'] },
+    { change: 'https://github.com/o/app/pull/7', at: '2026-01-01T00:00:00Z', file: 'src/a.ts', title: '', said: ['Name the unit'] }
+  ] })
+})
+
 test('a new round in another folder leaves out what the person dismissed in the earlier one, and so does the round after it', async () => {
   const { root, git } = await repo()
   const [other, tree] = [(await repo()).root, `${root}-tree`]

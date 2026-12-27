@@ -7,7 +7,7 @@ import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type AnswerAgentId, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step, checksOf } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
-import { branchOf, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, importReview, ledgerBranch, ledgerPath, onBranch, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
+import { branchOf, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, importReview, ledgerBranch, ledgerPath, onBranch, ownRemarks, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { sameReview } from '../src/merge'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
@@ -241,9 +241,9 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   if (at && repo) repo = await pinnedAt(root, repo, at.commit, warnGit)
   const branch = await (into ? (onBranch(into) ? branchOf(root, into) : undefined) : at && branchOf(root, { repo }, at))?.catch(warnGit)
   let files = into ? into.files : args.files
-  // A new file named without its lines or a repo is read from the working tree, so the agent need not type it out.
+  // A new or changed file named without its lines or a repo is read from the working tree, so the agent need not type it out.
   if (!into && !repo && Array.isArray(files))
-    files = await Promise.all(files.map(async (f: unknown) => (isObj(f) && f.status === 'untracked' && !f.hunks && !f.content && typeof f.path === 'string' ? { ...f, ...pick((await gitWorkingDiff(root, f.path)).files[0] ?? fail(`files: ${f.path} is not an untracked file here`), ['hunks']) } : f)))
+    files = await Promise.all(files.map(async (f: unknown) => (isObj(f) && (f.status === 'untracked' || f.status === 'modified') && !f.hunks && !f.content && typeof f.path === 'string' ? { ...f, ...pick((await gitWorkingDiff(root, f.path)).files[0] ?? (f.status === 'untracked' ? fail(`files: ${f.path} is not an untracked file here`) : {}), ['hunks']) } : f)))
   const fromGit = files === undefined
   if (files === undefined) {
     if (!repo) fail('files: give the diff, or repo { base, head } to read it from git')
@@ -726,6 +726,11 @@ async function ledgerOf(root: string, branch: string, previousWorkspace: unknown
 async function reviewGetLedger(args: Obj, ctx: Context) {
   const root = await workspaceRoot(args, ctx)
   if (args.branch !== undefined && !isSafeRef(args.branch)) fail('branch: expected a branch name')
+  if (args.remarks === true) {
+    const remotes = await gitRun(root, ['remote', '-v']).catch(() => '')
+    const repos = [...remotes.matchAll(/\t(\S+) \(fetch\)/g)].flatMap(([, url]) => repoOfRemote(url!)?.toLowerCase() ?? [])
+    return { remarks: await ownRemarks(root, new Set(repos)).catch((e: Error) => fail(e.message)) }
+  }
   try {
     const at = args.branch === undefined ? await checkout(root) : undefined
     const branch = at ? at.branch ?? 'HEAD' : await ledgerBranch(root, args.branch as string)
@@ -1253,7 +1258,7 @@ export const TOOLS = [
               status: {
                 enum: FILE_STATUSES,
                 description:
-                  'Optional. Without repo, an untracked file needs no hunks: they are read from the working tree. added/untracked/deleted files show as one full-width editor with a new file / deleted file label. Without it, an all-added hunk from -0,0 reads as added and an all-removed hunk to +0,0 as deleted. Findings on a deleted file use old (base) line numbers.'
+                  'Optional. Without repo, an untracked file or one with uncommitted changes needs no hunks: they are read from the working tree. added/untracked/deleted files show as one full-width editor with a new file / deleted file label. Without it, an all-added hunk from -0,0 reads as added and an all-removed hunk to +0,0 as deleted. Findings on a deleted file use old (base) line numbers.'
               },
               hunks: HUNKS,
               content: {
@@ -1322,7 +1327,7 @@ export const TOOLS = [
     name: 'review_get_ledger',
     description:
       'Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again.',
-    inputSchema: { type: 'object', properties: { workspace: LOCATE.workspace, branch: { type: 'string', description: 'Default: the workspace\'s current branch.' }, previousWorkspace: PREVIOUS_WORKSPACE } }
+    inputSchema: { type: 'object', properties: { workspace: LOCATE.workspace, branch: { type: 'string', description: 'Default: the workspace\'s current branch.' }, previousWorkspace: PREVIOUS_WORKSPACE, remarks: { type: 'boolean', description: 'true, only when the init-review-md guide asks: instead of the ledger, what the person decided and wrote in every review of this repository on this computer, newest first (change = the PR or branch).' } } }
   },
   {
     name: 'review_import',

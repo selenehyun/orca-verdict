@@ -233,6 +233,31 @@ export async function nearbyDecisions(root: string, path: string, line: number, 
     .map(({ id: _id, when: _when, title, text, ...rest }) => ({ ...rest, title: title.slice(0, 300), ...(text ? { text: text.slice(0, 500) } : {}) }))
 }
 
+/** What the person decided and wrote in the reviews of this repository, over all its worktrees, newest first: the last word of 100
+ *  findings, as handed over. `repos`: the GitHub repositories of its remotes. `change`: the PR or branch, to tell one change's remarks from a habit. Read only. */
+export async function ownRemarks(root: string, repos: Set<string>) {
+  const trees = (await git(root, ['worktree', 'list', '--porcelain', '-z'])).split('\0').flatMap((l) => (l.startsWith('worktree ') ? [l.slice(9)] : []))
+  const found = new Map<string, { change: string; at: string; file: string; title: string; state?: 'accepted' | 'dismissed'; reason?: DismissReason; said: string[] }>()
+  for (const dir of new Set([root, ...trees])) for (const r of await reviewCopies(dir)) {
+    // A PR of another repository may be reviewed from this folder.
+    if (r.github && !repos.has(`${r.github.owner}/${r.github.repo}`.toLowerCase())) continue
+    const change = r.github ? `https://github.com/${r.github.owner}/${r.github.repo}/pull/${r.github.number}` : (r.branch ?? r.repo?.head ?? 'HEAD')
+    const add = (id: string, x: { file: string; title: string }, texts: (string | undefined)[], at: string, d?: Finding['decision']) => {
+      const said = [...new Set(texts.flatMap((s) => (s?.trim() ? [s.trim().slice(0, 500)] : [])))].slice(-5)
+      const key = `${r.id}/${id}`
+      if ((!d && !said.length) || time(at) <= time(found.get(key)?.at ?? '')) return
+      found.set(key, { change, at, file: x.file, title: x.title.slice(0, 300), ...(d ? { state: d.state } : {}), ...(d?.reason ? { reason: d.reason } : {}), said })
+    }
+    for (const f of r.findings) {
+      const d = f.decision && handedOver(r, f) ? f.decision : undefined
+      const own = f.thread.filter((e) => e.from === 'human')
+      add(f.id, f, [...own.map((e) => e.text), d?.text, d?.choice], [d?.at, ...own.map((e) => e.at)].reduce<string>((a, b) => (b && !(time(a) >= time(b)) ? b : a), ''), d)
+    }
+    for (const n of r.notes) add(n.id, { file: n.file, title: '' }, [n.text], n.at)
+  }
+  return [...found.values()].sort((a, b) => time(b.at) - time(a.at)).slice(0, 100)
+}
+
 type LedgerAlias = { id?: string; ledgerFrom?: Review['ledgerFrom'] }
 /** Only marks present when the legacy file got its ID belong to that review. */
 async function rekey(root: string, ledger: Ledger, aliases: LedgerAlias[]): Promise<Ledger> {
