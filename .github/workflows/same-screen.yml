@@ -64,8 +64,7 @@ jobs:
     needs: plan
     strategy:
       fail-fast: false
-      # The account has 20 jobs at once, and a full check takes 14.
-      max-parallel: 6
+      max-parallel: 6 # room for a full check: see jobs in compare-jobs.mjs
       matrix:
         job: ${{ fromJSON(needs.plan.outputs.jobs) }}
     runs-on: ubuntu-24.04

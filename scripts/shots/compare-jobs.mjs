@@ -8,8 +8,8 @@ import { atOwn, atSizes, choose as recorded } from './compare.mjs'
 import { choose, parse, split } from './scenes.mjs'
 
 const root = join(import.meta.dirname, '..', '..')
-// Comparisons at once in a job, each of two plays: GitHub's machines have four processors.
-const LANES = 2
+// Comparisons at once in a job, each of two plays: a play mostly waits, so four take no longer than one on GitHub's four processors.
+const LANES = 4
 
 /** Everything to play: `of` is the head or the base, each against the base. */
 export function units(text, { scenes, runs, baseToo }) {
@@ -19,8 +19,8 @@ export function units(text, { scenes, runs, baseToo }) {
   return (baseToo ? ['head', 'base'] : ['head']).flatMap((of) => Array.from({ length: runs }, (_, i) => i + 1).flatMap((run) => [...seconds].map(([command, s]) => ({ of, run, command, seconds: s }))))
 }
 
-/** Few enough for GitHub's limit of 256, and enough that a long one does not hold up the others: the free machine takes the next. */
-export const jobs = (all) => Math.min(60, Math.ceil(all.length / LANES))
+/** Few and long: the account has 20 jobs at once, a full check takes 14 of them, and a job that has begun need not queue again. */
+export const jobs = (all) => Math.min(6, Math.ceil(all.length / LANES))
 
 const nameOf = (command) => command.replace(/\b(?:THEME|W)=\S+ /g, '').replace('node scripts/shots/real.mjs ', '')
 const sizeOf = (command) => `${/\bTHEME=(\S+)/.exec(command)[1]} ${/\bW=(\S+)/.exec(command)[1]}`
@@ -62,20 +62,16 @@ if (import.meta.main) {
     console.log(`${all.length} plays in ${count} jobs:\n${[...new Set(all.map((u) => u.command))].join('\n')}`)
     if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, `jobs=${JSON.stringify(Array.from({ length: count }, (_, i) => i + 1))}\n`)
   } else if (what === 'run') {
-    const [job, count] = arg.split('/').map(Number), lanes = split(all, count * LANES), out = join(root, '.shots/jobs')
+    const [job, count] = arg.split('/').map(Number), mine = [...split(all, count)[job - 1].entries()], out = join(root, '.shots/jobs')
     rmSync(out, { recursive: true, force: true })
     mkdirSync(join(out, 'results'), { recursive: true })
-    await Promise.all(Array.from({ length: LANES }, async (_, i) => {
-      const lane = job + i * count
-      for (const of of ['head', 'base']) {
-        const list = lanes[lane - 1].filter((u) => u.of === of), plan = join(out, `plan-${lane}.json`), pictures = join(out, 'pictures', `${lane}-${of}`), made = join(pictures, 'results.json')
-        if (!list.length) continue
-        writeFileSync(plan, JSON.stringify(list.map((u) => u.command)))
+    await Promise.all(Array.from({ length: LANES }, async () => {
+      for (let next; (next = mine.shift());) {
+        const [i, { of, run, command }] = next, name = `${job}-${i + 1}`, plan = join(out, `${name}.json`), pictures = join(out, 'pictures', name), made = join(pictures, 'results.json')
+        writeFileSync(plan, JSON.stringify([command]))
         const status = await new Promise((done, fail) => spawn(process.execPath, [join(import.meta.dirname, 'compare.mjs'), BASE, of === 'head' ? HEAD : BASE, `--plan=${plan}`, `--out=${pictures}`], { cwd: root, stdio: 'inherit' }).on('error', fail).on('exit', done))
         if (status !== 0 && status !== 2) process.exitCode = 1
-        // In the order of the plan, and fewer when it broke off.
-        const results = existsSync(made) ? JSON.parse(readFileSync(made, 'utf8')).map((r, n) => ({ ...r, of, run: list[n].run })) : []
-        writeFileSync(join(out, 'results', `${lane}-${of}.json`), JSON.stringify(results))
+        if (existsSync(made)) writeFileSync(join(out, 'results', `${name}.json`), JSON.stringify(JSON.parse(readFileSync(made, 'utf8')).map((r) => ({ ...r, of, run }))))
       }
     }))
   } else if (what === 'summary') {

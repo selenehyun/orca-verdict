@@ -35,7 +35,7 @@ test('the report names what differs beside the base itself, and fails for a diff
   assert.match(lost.text, /NOT PLAYED/)
 })
 
-test('two plays share a job, and GitHub gets no more jobs than it takes', () => {
-  assert.equal(jobs(Array(5).fill({})), 3)
-  assert.equal(jobs(Array(700).fill({})), 60)
+test('a few comparisons share one job, and many leave room for a full check', () => {
+  assert.equal(jobs(Array(5).fill({})), 2)
+  assert.equal(jobs(Array(700).fill({})), 6)
 })
