@@ -360,7 +360,8 @@ export const around = (hunks: readonly Hunk[], keep: ReadonlySet<DiffLine>, n: n
   return parts
 })
 
-/** The words that differ between two texts, as [from, to) in each. Too long a pair has none marked. */
+/** The words that differ between two texts, as [from, to) in each. None where less than half of either is in the other, which would
+ *  be marks all over, and none in too long a pair. */
 export function changedWords(was: string, is: string): [[number, number][], [number, number][]] {
   const wordsOf = (text: string): string[] => text.match(/[\p{L}\p{N}_$]+|[^\S\n]+|[^]/gu) ?? []
   const [a, b] = [wordsOf(was), wordsOf(is)]
@@ -374,6 +375,8 @@ export function changedWords(was: string, is: string): [[number, number][], [num
     else if (same[(i + 1) * w + j]! >= same[i * w + j + 1]!) i++
     else j++
   }
+  const letters = (words: string[], on?: Set<number>) => words.reduce((n, x, i) => n + (/[\p{L}\p{N}]/u.test(x) && (!on || on.has(i)) ? x.length : 0), 0)
+  if (Math.max(letters(a, kept[0]) / letters(a), letters(b, kept[1]) / letters(b)) < .5) return [[], []]
   return [a, b].map((words, side) => {
     const text = side ? is : was
     const marks: [number, number][] = []

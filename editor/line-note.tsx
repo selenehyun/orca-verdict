@@ -206,7 +206,7 @@ function LineCard({ row, diff }: { row: HistoryRow; diff?: { hunks: Hunk[]; path
       <PullChip pull={row.pull} />
     </div>
     <b>{subjectOf(row)}</b>
-    {diff?.hunks.length ? <LinesDiff hunks={diff.hunks} path={diff.path} /> : <p className="gh-hint">{t(diff === undefined ? 'history.diffReading' : 'history.noDiff')}</p>}
+    {diff?.hunks.length ? <LinesDiff hunks={diff.hunks} path={diff.path} drawn /> : <p className="gh-hint">{t(diff === undefined ? 'history.diffReading' : 'history.noDiff')}</p>}
     <Btn className="btn sm" aria-keyshortcuts={ariaKey('lineHistory')} onClick={openNoted}>{t('history.open')} {keyOf('lineHistory') && <kbd>{keyOf('lineHistory')}</kbd>}</Btn>
   </>
 }
