@@ -28,8 +28,8 @@ const MAX_ROUNDS = 24
 const MAX_TEXT = 1_500_000
 /** Past this the loaded files are dropped and reading starts over; the thread's hard limit is higher (src/symbols-process.mjs). */
 const SOFT_HEAP = 480 * 1024 * 1024
-const MAX_LIB_FILES = 500
-const MAX_LIB_BYTES = 8_000_000
+const MAX_LIB_FILES = 1500
+const MAX_LIB_BYTES = 24_000_000
 export const MAX_ROWS = 200
 const MAX_MS = 20_000
 const BATCH = 8
@@ -653,7 +653,7 @@ export class Finder {
     const type = (n) => `export interface ${n}${some} extends $Any {}\n`
     const has = (list) => [...list].filter(word).map((n) => `${n}: $Any; `).join('')
     return [`${some}(...all: $Any[]): $Any`, '(v: boolean, ...all: string[]): asserts v; (v: any, ...all: any[]): v is $Any'].map((call, i) => {
-      const any = `interface $Any { ${has(names)}[key: string]: $Any; ${call}; new ${some}(...all: $Any[]): $Any }\n`
+      const any = `interface $Any { ${has(names)}[key: string]: $Any; [Symbol.iterator](): Iterator<$Any, $Any, $Any>; ${call}; new ${some}(...all: $Any[]): $Any }\n`
         + `interface $Default${some} extends $Any {}\ninterface $AnyDefault extends $Any { ${has(inside)} }\ndeclare const $Default: $AnyDefault\ndeclare namespace $Default {\n${[...inside].filter(word).map(type).join('')}}\n`
       const [module, assigned] = [`${[...(passed ? all : lost)].filter(word).map((n) => `${type(n)}export declare const ${n}: $Any\n`).join('')}export default $Default\n`, 'export = $Default\n']
         .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, any + rest, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
@@ -875,15 +875,13 @@ export class Finder {
       }
       if (this.types) {
         // Nothing asks for a file imported only for what it does, or for the globals it declares.
-        const bare = this.svc.getProgram().getSourceFiles().filter((f) => f.fileName.startsWith(ROOT)).flatMap((f) => f.imports.filter((x) => ts.isImportDeclaration(x.parent) && !x.parent.importClause).map((x) => ({ by: f.fileName.slice(ROOT.length), at: this.resolve(x.text, f.fileName)?.resolvedFileName })))
-        const next = this.remote ? [...new Set(bare.map((x) => x.at?.slice(ROOT.length)))].filter((p) => p && this.tree.has(p) && !this.texts.has(p)) : []
+        const bare = this.svc.getProgram().getSourceFiles().filter((f) => f.fileName.startsWith(ROOT)).flatMap((f) => f.imports.filter((x) => ts.isImportDeclaration(x.parent) && !x.parent.importClause).map((x) => this.resolve(x.text, f.fileName)?.resolvedFileName))
+        const next = this.remote ? [...new Set(bare.map((x) => x?.slice(ROOT.length)))].filter((p) => p && this.tree.has(p) && !this.texts.has(p)) : []
         if (next.length) {
           if (this.spent || round >= MAX_ROUNDS) return { state: 'unknown', limit: true }
           await this.join(next)
           continue
         }
-        // In a declaration file such an import is there for its types alone.
-        if (bare.some((x) => AMBIENT.test(x.by) && this.ambient.includes(x.by) && !(x.at && this.svc.getProgram().getSourceFile(x.at)))) return { state: 'unknown' }
       }
       const open = met.m.open
       met.apart ||= this.tagless(file)
@@ -901,7 +899,9 @@ export class Finder {
         const moves = () => this.otherwise([node.text], () => ({ ...look(), forked: this.forked(node) }), this.types ? path : undefined).some((x) => x.forked || places(x) !== places(met))
         // A type also comes out as `any` for a global nothing declares, and nothing is `apart` then. In place of a file there was no
         // room for (`lost`) nothing stands.
-        return open || (this.types ? met.lost || moves() : met.apart && moves()) ? { state: 'unknown' } : { state: 'found', defs: met.defs, info: met.info }
+        // Some code is `any` for a missing type and for what stands in for it alike (`a + 1`, `for (const v of a)`).
+        const vague = () => (met.apart || this.absent.length > 0) && /\bany\b/.test(ts.displayPartsToString(met.info?.displayParts))
+        return open || (this.types ? met.lost || vague() || moves() : met.apart && moves()) ? { state: 'unknown' } : { state: 'found', defs: met.defs, info: met.info }
       }
     }
   }

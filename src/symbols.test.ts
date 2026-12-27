@@ -657,8 +657,9 @@ test('a search that takes all the memory ends alone', async () => {
 test('a type something missing decides is not told, and one the code states is', async () => {
   const files = { 'package.json': '{ "dependencies": { "k": "1" } }', 't.ts': 'export interface Foo { id: number }\n' }
   const type = async (code: string, at: string, word: string) => {
-    const { finder, spot } = engine({ ...files, 'm.ts': `${code}\nexport {}\n` }, { types: true })
-    const a = (await finder.type(spot('m.ts', at, word))) as SymbolAnswer
+    const path = code.includes('</') ? 'm.tsx' : 'm.ts'
+    const { finder, spot } = engine({ ...files, [path]: `${code}\nexport {}\n` }, { types: true })
+    const a = (await finder.type(spot(path, at, word))) as SymbolAnswer
     return a.state === 'type' ? a.signature : a.state
   }
   for (const [code, at, word, want] of [
@@ -669,10 +670,20 @@ test('a type something missing decides is not told, and one the code states is',
     ["$('a').each((i, el) => el.id)", 'el)', 'el', 'unknown'],
     ['let t: NodeJS.Timeout\nconst v = t.ref', 'v =', 'v', 'unknown'],
     ['declare function g(a: string): 1\ndeclare function g(a: number): 2\nconst v = g(gone)', 'v =', 'v', 'unknown'],
-    // What is written is its type, `any` too.
+    // TypeScript says `any` here for the missing type and for whatever stands in for it.
+    ["import type { K } from 'k'\ndeclare const t: K\nfor (const v of t.items) v", 'v of', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\nconst [v] = t.items", '[v]', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\nconst v = [...t.items]", 'v =', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\nconst v = new Set(t.items)", 'v =', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\nconst v = t.a + t.b", 'v =', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\nconst v = t.a + 1", 'v =', 'v', 'unknown'],
+    ['const v = process.pid + 1', 'v =', 'v', 'unknown'],
+    ['for (const v of process.argv) v', 'v of', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare namespace JSX { interface Element {} interface ElementChildrenAttribute { children: {} } }\ndeclare function Form(p: { children: (m: K) => any }): JSX.Element\nconst x = <Form>{({ v }) => v}</Form>", '{ v }', 'v', 'unknown'],
+    // So a written `any` is not told either while Node's types may be missing.
+    ["const v = JSON.parse('1')", 'v =', 'v', 'unknown'],
+    // What is written is its type.
     ["import type { K } from 'k'\nconst v = (x: K) => 1", 'v =', 'v', 'const v: (x: K) => number'],
-    ["const v = JSON.parse('1')", 'v =', 'v', 'const v: any'],
-    ['function f(x: any) { return x }', 'x:', 'x', '(parameter) x: any'],
     ["import type { Foo } from './t'\nconst v = (x: Foo) => x.id", 'x.id', 'id', '(property) Foo.id: number'],
     // Names TypeScript itself has another meaning for, or none it says: what Node's types, a bundler's or an unread package would add.
     ['const v = setTimeout(() => {}, 1)', 'v =', 'v', 'unknown'],
@@ -719,10 +730,17 @@ test('a type is not told where the project may have another one', async () => {
   // A package that changes the language's own types.
   const reset = { 'package.json': manifest({ '@total-typescript/ts-reset': '1' }) }
   const kit = { 'node_modules/@total-typescript/ts-reset/package.json': '{ "version": "1.0.0", "types": "i.d.ts" }', 'node_modules/@total-typescript/ts-reset/i.d.ts': 'export {}\ndeclare global { interface JSON { parse(text: string): "reset" } }\n' }
-  assert.equal(await type(json, { 'globals.d.ts': "import 'some-globals'\n" }), 'unknown')
-  assert.equal(await type(json, { 'main.ts': "import 'dotenv/config'\n" }), 'any')
+  const whole = { 'tsconfig.json': config({ types: [] }) } // no package of global types is missing: a written `any` is told
+  assert.equal(await type(json, { ...whole, 'main.ts': "import 'dotenv/config'\n" }), 'any')
+  assert.equal(await type('function f(v: any) { const w = (v) }', whole), 'any')
   assert.equal(await type(json, { ...reset, 'src/reset.ts': "import '@total-typescript/ts-reset'\n" }, { remote: true }), 'unknown')
   assert.equal(await type(json, { ...reset, 'src/reset.ts': "import '@total-typescript/ts-reset'\n" }, { installed: kit }), '"reset"')
+
+  // A file that adds to a package which isn't there takes nothing from the rest.
+  assert.equal(await type('const v = [1].length', { 'theme.d.ts': "import 'csstype'\ndeclare module 'csstype' { interface Properties { '--gap'?: string } }\n" }, { remote: true }), 'number')
+  // As many declarations as a Node service with its packages takes.
+  const many = Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`node_modules/k/f${i}.d.ts`, `export interface F${i} { id: ${i} }\n`]))
+  assert.equal(await type(clone, { 'package.json': manifest({ k: '1' }) }, { installed: { ...many, 'node_modules/k/package.json': '{ "version": "1.0.0", "types": "i.d.ts" }', 'node_modules/k/i.d.ts': `${Object.keys(many).map((_, i) => `import type { F${i} } from './f${i}'\n`).join('')}export declare const k: F899['id']\n` } }), '899')
 
   // Node's types where pnpm puts them: in the app alone. And a repository with more manifests than are read.
   const app = { 'package.json': '{}', 'apps/a/package.json': manifest({ '@types/node': '20' }), 'apps/a/tsconfig.json': config() }
