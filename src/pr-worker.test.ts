@@ -1289,18 +1289,18 @@ test('comments that are slow to come do not hold the threads back, and the next 
   const dir = await mkdtemp(join(tmpdir(), 'slow-posts-'))
   const go = (k: number) => writeFile(join(dir, `go${k}`), '')
   try {
-    // The first two requests for the comments answer once `go1` and `go2` are there; the third has one comment more.
+    // The first three requests for the comments answer once `go1` to `go3` are there; the fourth has one comment more.
     await withGh(`const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8')), page = (nodes) => ({ nodes, pageInfo: { hasNextPage: false } })
 let k = 0
 if (query.includes('isMinimized') && query.includes('comments(first: 100')) {
   fs.appendFileSync('${dir}/asked', '.')
   k = fs.readFileSync('${dir}/asked', 'utf8').length
-  for (const end = Date.now() + 30_000; k < 3 && !fs.existsSync('${dir}/go' + k) && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  for (const end = Date.now() + 30_000; k < 4 && !fs.existsSync('${dir}/go' + k) && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
 }
 const thread = { id: 'T', path: 'a.ts', comments: page([]) }
 const pr = { id: 'PR', number: variables.number, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: page([]), reviewThreads: page([thread]), files: page([]),
-  comments: page(['late', 'mine'].slice(0, k > 2 ? 2 : 1).map((id) => ({ id, body: id, url: '', createdAt: '2026-12-18T00:00:00Z', author: null }))) }
-return api({ data: { markFileAsViewed: { pullRequest: { id: 'PR' } }, viewer: { login: 'me' }, repository: { pullRequest: pr } } })`, async () => {
+  comments: page(['late', 'mine'].slice(0, k > 3 ? 2 : 1).map((id) => ({ id, body: id, url: '', createdAt: '2026-12-18T00:00:00Z', author: null }))) }
+return api({ data: { markFileAsViewed: { pullRequest: { id: 'PR' } }, resolveReviewThread: { thread: { id: 'T', isResolved: true } }, viewer: { login: 'me' }, repository: { pullRequest: pr } } })`, async () => {
       const load = () => handlers['gh.load']!({ github: { owner: 'o', repo: 'app', number: 9 } }, { panel: { id: 'tab' } })
       const first = await load()
       assert.equal(first.first.threads.items.length, 1)
@@ -1309,12 +1309,19 @@ return api({ data: { markFileAsViewed: { pullRequest: { id: 'PR' } }, viewer: { 
       const second = await load()
       assert.deepEqual([second.first.posts.items.map((c) => c.id), second.postsFailed], [['late'], undefined])
       assert.deepEqual(Object.keys((await load()).postsFailed ?? {}), ['comments'])
-      await handlers['gh.mutate']!({ key: first.key, id: 'w', mutation: { op: 'viewed', path: 'a.ts', viewed: true }, expectedHead: 'a', diff: { head: 'a', baseSha: 'b' }, pending: null, viewer: 'me' }, { panel: { id: 'tab' } })
+      const write = (id: string, mutation: object) => handlers['gh.mutate']!({ key: first.key, id, mutation, expectedHead: 'a', diff: { head: 'a', baseSha: 'b' }, pending: null, viewer: 'me' }, { panel: { id: 'tab' } })
+      // Viewed changes no comment: what is being read stays good.
+      await write('v', { op: 'viewed', path: 'a.ts', viewed: true })
       await go(2)
+      const viewed = await load()
+      assert.deepEqual([viewed.first.posts.items.map((c) => c.id), viewed.postsFailed], [['late'], undefined])
+      assert.deepEqual(Object.keys((await load()).postsFailed ?? {}), ['comments'])
+      await write('w', { op: 'resolve', threadId: 'T' })
+      await go(3)
       assert.deepEqual((await load()).first.posts.items.map((c) => c.id), ['late', 'mine'])
     })
   } finally {
-    await Promise.all([go(1), go(2)])
+    await Promise.all([go(1), go(2), go(3)])
     await rm(dir, { recursive: true, force: true })
   }
 })
