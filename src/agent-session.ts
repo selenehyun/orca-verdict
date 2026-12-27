@@ -302,8 +302,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     if (choice.model) {
       const model = (await agentModels(orca, ws.id, choice.id, true))?.find((m) => m.id === choice.model)
       if (!model || (choice.effort && !model.efforts.some((e) => e.value === choice.effort))) throw new Error(coded('agent.modelUnavailable', { agent: current.agents.find((a) => a.id === choice.id)!.name, model: choice.model }))
+      current.efforts = await keepEffort(orca, choice)
     }
-    if (choice.model) current.efforts = await keepEffort(orca, choice)
     await orca.settings.set('fixAgent', choice.model ? JSON.stringify({ id: choice.id, model: choice.model, effort: choice.effort }) : choice.id)
     return { ...current, choice }
   }))
@@ -318,7 +318,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
 
   /** The starts, by PR or workspace: a second press, or the page after a switch of tabs, gets the one on its way. One that failed
    *  stays with its `error` until a page asked, as the page that pressed may be gone. */
-  const starts = new Map<string, { agent: string; at: number; run: Promise<PluginRequestOutput<'agent.attach'>>; error?: string }>()
+  const starts = new Map<string, { agent: string; fresh?: true; at: number; run: Promise<PluginRequestOutput<'agent.attach'>>; error?: string }>()
   const startKey = (github: PrWhere | undefined, home: Ws) => github?.number ? `${github.owner}/${github.repo}#${github.number}`.toLowerCase() : home.id
   // shortcut: one that never ends is given up after 4 minutes (a page waits 2, a launch 110 s); drop this once every host call has a limit.
   const START_MS = 240_000
@@ -343,9 +343,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       const out = await attach({ ...ask, start: false }, home, panel.id)
       if (was?.error === undefined || starts.get(key) !== was) return out
       starts.delete(key)
-      return { ...out, failed: { agent: was.agent, error: was.error } }
+      return { ...out, failed: { agent: was.agent, error: was.error, ...(was.fresh ? { fresh: true as const } : {}) } }
     }
-    const mine: NonNullable<ReturnType<typeof onItsWay>> = { agent: ask.agent ?? '', at: Date.now(), run: attach(ask, home, panel.id) }
+    const mine: NonNullable<ReturnType<typeof onItsWay>> = { agent: ask.agent ?? '', ...(ask.fresh ? { fresh: true as const } : {}), at: Date.now(), run: attach(ask, home, panel.id) }
     starts.set(key, mine)
     return mine.run.then((out) => {
       if (starts.get(key) === mine) starts.delete(key)

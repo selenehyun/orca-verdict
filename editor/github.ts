@@ -3126,7 +3126,7 @@ async function readPicker(key: string, restore?: true) {
     // Only the list failed: the last one stays, and the choice is still the setting's, else that list's default.
     const kept = out.error ? picker?.agents : undefined
     const preferred = kept?.find((a) => a.default)
-    picker = kept ? { agents: kept, choice: out.choice ?? (preferred && { id: preferred.id }) } : out
+    picker = kept ? { agents: kept, efforts: out.efforts, choice: out.choice ?? (preferred && { id: preferred.id }) } : out
     // The next press has an agent to open: "none is known" is over.
     if (out.choice && codeOf(session.error) === 'agent.defaultUnknown') session = { ...session, error: undefined }
     if (picker?.choice?.model && !modelRows.has(modelKey(picker.choice.id))) {
@@ -3186,7 +3186,7 @@ function saveChoice(choice: AgentChoice) {
     if (savingChoice !== saved) return // a newer one tells how it ended
     savingChoice = unsaved = undefined
     if (!failure || context !== pickerKey) return
-    if (!fresh) choiceFailure = choiceError(failure) ? textOf(failure) : `${displayAgent(choice.id)}: ${textOf(failure)}` // else the start that waited for it says so
+    if (!fresh || !pending.busy(openKey())) choiceFailure = choiceError(failure) ? textOf(failure) : `${displayAgent(choice.id)}: ${textOf(failure)}` // else the start that waited for it says so
     paintPicker()
     void readPicker(context) // what is chosen still
   })
@@ -3229,7 +3229,7 @@ function pickAgent(button: HTMLButtonElement) {
   const search = h('input', { type: 'search', placeholder: t('agent.searchChoice'), 'aria-label': t('agent.searchChoice') }) as HTMLInputElement
   const content = h('div', { class: 'agent-picker-content' })
   const announcement = h('span', { class: 'agent-picker-announcement', role: 'status' })
-  const panel = h('div', { class: 'agent-picker', role: 'dialog', 'aria-label': t('agent.choose'), popover: 'auto' }, search, announcement, content)
+  const panel = h('div', { class: 'agent-picker', role: 'dialog', 'aria-label': t('agent.choose'), 'aria-describedby': 'agent-problem', popover: 'auto' }, search, announcement, content)
   // PR metadata can move the header controls. Keep the open menu where the person started using it.
   const bounds = button.getBoundingClientRect()
   const position = () => {
@@ -3307,7 +3307,7 @@ function pickAgent(button: HTMLButtonElement) {
         const active = current.id === a.id && current.model === model.id
         const last = active ? current.effort : picker?.efforts?.[`${a.id}/${model.id}`]
         const level = model.efforts.find((e) => e.value === last)
-        group.append(row(model.label, `model:${a.id}:${model.id}`, active, () => press(active ? current : { id: a.id, model: model.id, effort: level?.value }), model.efforts.length ? level?.label ?? t('agent.modelDefault') : ''))
+        group.append(row(model.label, `model:${a.id}:${model.id}`, active, () => press({ id: a.id, model: model.id, effort: level?.value }), model.efforts.length ? level?.label ?? t('agent.modelDefault') : ''))
       }
       if (!query && agents && !models && waiting.has(a.id)) group.append(loading(t('agent.loadingModels')))
       if (!query && agents && modelRows.has(cacheKey) && !models && !waiting.has(a.id)) group.append(h('p', {}, t('agent.modelsMissing')))
@@ -3354,7 +3354,7 @@ function pickAgent(button: HTMLButtonElement) {
     }
     const problem = agentProblem()
     content.replaceChildren(
-      ...(problem ? [h('p', {}, problem)] : []),
+      ...(problem ? [h('p', { id: 'agent-problem' }, problem)] : []),
       ...(session.agent ? [h('p', {}, t('agent.choiceNext'))] : []),
       h('div', { class: 'agent-picker-grid' }, rail, menu),
       ...footer ? [footer] : []
@@ -3441,6 +3441,7 @@ async function lookSession(start: boolean, join = false) {
     if (!here()) return
     if (start) looks++, fresh = false
     if (out.opening !== undefined && !old()) void openSession(out.opening)
+    if (out.failed && !old()) fresh = !!out.failed.fresh // the button tries the same again
     if (!old()) session = { workspace: out.workspace, next: out.next, ...(out.agent ? { agent: out.agent } : out.failed ? { error: notOpened(out.failed.agent, out.failed.error), failed: true } : {}) }
   } catch (e) {
     if (!here()) {
@@ -3450,6 +3451,8 @@ async function lookSession(start: boolean, join = false) {
     if (!old()) session = start ? { error: notOpened(openingAgent, why(e)), failed: true } : { error: why(e) }
     if (start) {
       looks++
+      // Shown here: the worker need not tell the next page. It says too whether the start this page waited for was a choice.
+      void tab('agent.attach', { ...sessionWhere(), start: false }).then(({ failed }) => { if (failed && here() && session.failed) fresh = !!failed.fresh }, () => {})
       host.flash(textOf(session.error!))
       host.sessionLooked?.(start)
       host.render()

@@ -292,6 +292,23 @@ test(`a question sent while the agent is on its way goes to that one, though Orc
   assert.deepEqual([host.callsOf('agent.launch').length, host.callsOf('agent.resume').length], [1, 0])
 })
 
+test('a question to a terminal that was named does not wait for the agent on its way', async () => {
+  const { root, file } = await reviewFile({ submit: false })
+  let opened: ((out: object) => void) | undefined
+  const host = mockHost({ capabilities: CAPS, settings: { fixAgent: 'codex' }, results: {
+    'workspace.list': workspaces(root), 'agent.listSessions': { sessions: [], truncated: false }, 'workspace.open': { opened: true }, 'terminal.sendText': { accepted: true },
+    'agents.list': () => ({ agents: opened ? [{ terminalId: 't-old', title: null, agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: null }] : [] }),
+    'agent.launch': () => new Promise((ok) => { opened = ok }), 'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] }
+  } })
+  worker = await mountWorker(main, { host })
+  await bindTab(file)
+  const first = worker.request('agent.attach', { start: true, agent: 'codex' }, { panel: 'review-tour' })
+  await until(() => host.callsOf('agent.launch').length === 1, 'agent.launch')
+  const asked = worker.request('agent.ask', { prompt: 'Why caps?', terminalId: 't-old' }, { panel: 'review-tour' })
+  await until(() => host.callsOf('terminal.sendText').length === 1, 'the question is typed').finally(() => opened!({ terminalId: 't-new' }))
+  await Promise.all([first, asked])
+})
+
 test('a start that never ends holds a question up for 4 minutes, not longer', async () => {
   const { root, file } = await reviewFile({ submit: false })
   const held: ((out: object) => void)[] = []

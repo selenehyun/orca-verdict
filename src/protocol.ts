@@ -203,7 +203,7 @@ declare module 'orca' {
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
     'agent.attach': {
       input: { github?: PrWhere; start: boolean; pr?: string; /** With `start`: the agent the button names, told to a page that comes meanwhile. */ agent?: string; /** With `start`: only waits for one on its way, and opens none. */ join?: true; /** With `start`: what the person just chose. It opens as chosen, and no closed session of another agent or model is resumed in its place. */ fresh?: AgentChoice }
-      output: { workspace: { id: string; name: string }; /** An agent is on its way: its `agent`, empty when none was named. */ opening?: string; /** The last start here failed; told once. */ failed?: { agent: string; error: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean
+      output: { workspace: { id: string; name: string }; /** An agent is on its way: its `agent`, empty when none was named. */ opening?: string; /** The last start here failed; told once. */ failed?: { agent: string; error: string; /** It was chosen in the menu. */ fresh?: true }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean
         /** No live agent: whose closed session a question resumes, null when it starts a new agent. Missing: could not be read. */ next?: string | null }
     }
     'welcome.github': { input: { workspacePath: string }; output: { error?: string } }
