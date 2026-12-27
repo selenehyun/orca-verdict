@@ -869,6 +869,7 @@ export const zh: Catalog = {
   'files.threads': "{n} 个未解决讨论",
   'agent.choose': "选择智能体和模型",
   'agent.openChoice': "打开 {agent}",
+  'agent.opening': "正在打开 {agent}…",
   'agent.searchChoice': "搜索智能体和模型",
   'agent.modelDefault': "默认",
   'agent.effort': "推理强度",

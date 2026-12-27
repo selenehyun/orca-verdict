@@ -220,6 +220,69 @@ test('with no agent chosen, a slow list is waited for and opens the default of O
   await assert.rejects(readFile(asked, 'utf8'), /ENOENT/)
 })
 
+test('an agent on its way is opened once: a second press waits for the same one, and a page that comes back is told of it', async () => {
+  const { root, file } = await reviewFile({ submit: false })
+  const held: { ok(out: object): void; no(e: Error): void }[] = []
+  let terminals = [{ id: 't-new', title: 'codex' }]
+  const host = mockHost({ capabilities: CAPS, settings: { fixAgent: 'codex' }, results: {
+    'terminal.list': () => ({ terminals, truncated: false }), 'terminal.focus': { focused: true },
+    'workspace.list': workspaces(root), 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false },
+    'agent.launch': () => new Promise((ok, no) => void held.push({ ok, no }))
+  } })
+  worker = await mountWorker(main, { host })
+  await bindTab(file)
+  type Out = { agent?: { terminalId: string }; opening?: string }
+  const attach = (start: boolean, join?: true) => worker!.request('agent.attach', { start, ...(start ? { agent: 'codex' } : {}), ...(join ? { join } : {}) }, { panel: 'review-tour' }) as Promise<Out>
+  const launches = () => host.callsOf('agent.launch').length
+  const first = attach(true)
+  await until(() => launches() === 1, 'agent.launch')
+  // The test host answers no request while one of its calls is open: these two are read after the launch.
+  const back = attach(false)
+  const second = attach(true)
+  await new Promise((ok) => setTimeout(ok, 100))
+  for (const { ok } of held.splice(0)) ok({ terminalId: 't-new' })
+  const outs = await Promise.all([first, second, back])
+  assert.deepEqual([launches(), outs[0].agent?.terminalId, outs[1].agent?.terminalId, outs[2].opening], [1, 't-new', 't-new', 'codex'])
+  // Orca lists its terminal before its agent: it is still the one, for a press too.
+  const { opening, agent } = await attach(false)
+  assert.deepEqual([opening, agent?.terminalId], [undefined, 't-new'])
+  assert.deepEqual([(await attach(true)).agent?.terminalId, launches()], ['t-new', 1])
+
+  // Closed, or failed, it is over. A page that only waits opens none; the next press does.
+  terminals = []
+  const failing = attach(true)
+  await until(() => launches() === 2, 'the second launch')
+  held.pop()!.no(hostError('unavailable', 'gone'))
+  await assert.rejects(failing)
+  assert.deepEqual([(await attach(true, true)).agent, launches()], [undefined, 2])
+  const again = attach(true)
+  await until(() => launches() === 3, 'the third launch')
+  held.pop()!.ok({ terminalId: 't-again' })
+  assert.equal((await again).agent?.terminalId, 't-again')
+})
+
+test('a question sent while the agent is on its way goes to that one', async () => {
+  const { root, file } = await reviewFile({ submit: false })
+  const agents: object[] = []
+  let opened!: (out: object) => void
+  const host = mockHost({ capabilities: CAPS, settings: { fixAgent: 'codex' }, results: {
+    'workspace.list': workspaces(root), 'agents.list': () => ({ agents }), 'agent.listSessions': { sessions: [], truncated: false }, 'workspace.open': { opened: true },
+    'agent.launch': () => new Promise((ok) => { opened = ok }), 'terminal.sendText': { accepted: true },
+    'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] }
+  } })
+  worker = await mountWorker(main, { host })
+  await bindTab(file)
+  const first = worker.request('agent.attach', { start: true, agent: 'codex' }, { panel: 'review-tour' })
+  await until(() => host.callsOf('agent.launch').length === 1, 'agent.launch')
+  const asked = worker.request('agent.ask', { prompt: 'Why caps?' }, { panel: 'review-tour' })
+  await new Promise((ok) => setTimeout(ok, 100))
+  agents.push({ terminalId: 't-new', title: null, agent: 'codex', state: 'done', stateStartedAt: 1, sessionId: null })
+  opened({ terminalId: 't-new' })
+  await first
+  assert.equal((await asked as { terminalId: string }).terminalId, 't-new')
+  assert.equal(host.callsOf('agent.launch').length, 1)
+})
+
 test('(1) the live session that wrote the review: a working agent gets the prompt at once (queued), a blocked one only once answered', async () => {
   for (const [states, queued, polls, says] of [
     [['working'], true, 2, 0],

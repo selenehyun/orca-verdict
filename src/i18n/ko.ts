@@ -869,6 +869,7 @@ export const ko: Catalog = {
   'files.threads': "열린 스레드 {n}개",
   'agent.choose': "에이전트 및 모델 선택",
   'agent.openChoice': "{agent} 열기",
+  'agent.opening': "{agent} 여는 중…",
   'agent.searchChoice': "에이전트 및 모델 검색",
   'agent.modelDefault': "기본값",
   'agent.effort': "추론 강도",

@@ -140,10 +140,15 @@ function fitQuestion(text: string, limit: number): string {
 export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSignal) {
   /** The agents Verdict just opened, by terminal, until they report: Orca lists a terminal before its agent, and one whose agent
    *  ended looks the same. `sessionId`: the closed session resumed there. */
-  const opening = new Map<string, { agent: string; sessionId?: string; at: number }>()
+  const opening = new Map<string, { agent: string; ws: string; sessionId?: string; at: number }>()
   const justOpened = (terminalId?: string) => {
     const o = opening.get(terminalId ?? '')
     return o && Date.now() - o.at < STARTING_MS ? o : undefined
+  }
+  /** The agent just opened in `ws`, while its terminal is there. */
+  const openedIn = async (ws: Ws): Promise<SessionAgent | undefined> => {
+    const [terminalId, o] = [...opening].filter(([id, x]) => x.ws === ws.id && justOpened(id)).at(-1) ?? []
+    return terminalId && (await sessionIn(orca, ws.id, terminalId)) !== 'gone' ? { terminalId, agent: o!.agent, state: 'working' } : undefined
   }
   const reported = orca.events.on('agent.status.changed', (e) => void opening.delete(e.terminalId ?? ''))
   signal.addEventListener('abort', () => reported.dispose(), { once: true })
@@ -290,11 +295,12 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
 
   orca.panels.handle('agent.picker', async ({ choice, restore, workspacePath }, { panel }) => catalogRequest('picker', async () => {
     const ws = workspacePath ? await deps.resolveWorkspace(workspacePath) : await deps.tabWs(panel.id)
-    const current = await agentPicker(orca, ws.id, choice ? undefined : restore)
-    if (!choice) return current
+    // The person chose from the lists on screen: they are not read again first, which takes seconds. The launch checks the choice too.
+    const { stale, ...current } = await agentPicker(orca, ws.id, choice ? true : restore)
+    if (!choice) return { ...current, ...(stale ? { stale } : {}) }
     if (!current.agents?.some((a) => a.id === choice.id)) throw new Error(coded('agent.choiceUnavailable', { agent: choice.id }))
     if (choice.model) {
-      const model = (await agentModels(orca, ws.id, choice.id))?.find((m) => m.id === choice.model)
+      const model = (await agentModels(orca, ws.id, choice.id, true))?.find((m) => m.id === choice.model)
       if (!model || (choice.effort && !model.efforts.some((e) => e.value === choice.effort))) throw new Error(coded('agent.modelUnavailable', { agent: choice.id, model: choice.model }))
     }
     await orca.settings.set('fixAgent', choice.model ? JSON.stringify({ id: choice.id, model: choice.model, effort: choice.effort }) : choice.id)
@@ -309,28 +315,41 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     return { models, ...(stale ? { stale } : {}) }
   }))
 
-  orca.panels.handle('agent.attach', async ({ github, start, pr }, { panel }) => {
+  /** The starts on their way, by PR or workspace: a second press, or the page after a switch of tabs, gets the same one. */
+  const starts = new Map<string, { agent: string; at: number; run: Promise<PluginRequestOutput<'agent.attach'>> }>()
+  const startKey = (github: PrWhere | undefined, home: Ws) => github?.number ? `${github.owner}/${github.repo}#${github.number}`.toLowerCase() : home.id
+  orca.panels.handle('agent.attach', async (ask, { panel }) => {
     const home = await deps.tabWs(panel.id)
-    const to = github && (await agentFor(github, home, await tabReview(panel.id)))
+    const key = startKey(ask.github, home)
+    const now = starts.get(key)
+    // shortcut: one that never ends is given up after 4 minutes (a page waits 2, a launch 110 s); drop this once every host call has a limit.
+    if (now && Date.now() - now.at < 240_000) return ask.start ? now.run : { workspace: { id: home.id, name: home.name }, opening: now.agent }
+    if (!ask.start || ask.join) return attach({ ...ask, start: false }, home, panel.id)
+    const mine = { agent: ask.agent ?? '', at: Date.now(), run: attach(ask, home, panel.id) }
+    starts.set(key, mine)
+    return mine.run.finally(() => { if (starts.get(key) === mine) starts.delete(key) })
+  })
+  async function attach({ github, start, pr, agent: named, fresh }: PluginRequestInput<'agent.attach'>, home: Ws, panel: string): Promise<PluginRequestOutput<'agent.attach'>> {
+    const to = github && (await agentFor(github, home, await tabReview(panel)))
     const ws = to?.ws ?? home
-    const live = to ? to.terminalId && { terminalId: to.terminalId, agent: to.agent!, state: to.state! } : await liveAgent(orca, ws)
+    const live = to ? to.terminalId && { terminalId: to.terminalId, agent: to.agent!, state: to.state! } : (await liveAgent(orca, ws)) ?? (await openedIn(ws))
     if (live || !start) {
       if (live && start) await orca.host.call('terminal.focus', { terminalId: live.terminalId })
       if (live) return { workspace: { id: ws.id, name: ws.name }, agent: live }
       const next = to ? { next: to.sessionId ? to.agent : null } : await closedSession(orca, ws.id).then((s) => ({ next: s?.agent ?? null }), (e: unknown) => (orca.log(`agent.attach: no closed sessions read: ${String(e)}`), {}))
       return { workspace: { id: ws.id, name: ws.name }, ...next }
     }
-    if (to?.sessionId) {
+    if (to?.sessionId && !(fresh && to.agent !== named)) {
       const { terminalId } = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: to.agent as never, sessionId: to.sessionId })
-      opening.set(terminalId, { agent: to.agent!, sessionId: to.sessionId, at: Date.now() })
+      opening.set(terminalId, { agent: to.agent!, ws: ws.id, sessionId: to.sessionId, at: Date.now() })
       if (github) await prAgent(orca, github, { terminalId })
       return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent: to.agent!, state: 'working' }, launched: true }
     }
     const { terminalId, agent } = await launch(orca, ws.id, [SESSION_PROMPT(pr ?? ws.name), to?.note].filter(Boolean).join('\n\n'))
-    opening.set(terminalId, { agent, at: Date.now() })
+    opening.set(terminalId, { agent, ws: ws.id, at: Date.now() })
     if (github) await prAgent(orca, github, { terminalId })
     return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent, state: 'working' }, launched: true }
-  })
+  }
 
   async function watchQuestion({ ws, file, read }: Awaited<ReturnType<typeof locate>>, terminalId: string, findingId: string, requestId: string, panel: string) {
     const tag = `agent.ask ${requestId}`
@@ -401,6 +420,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     let typing = false
     const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request?.id))
     try {
+      if (starts.size) await starts.get(startKey(github, await deps.tabWs(panel.id)))?.run.catch(() => undefined) // the agent on its way gets it, not a second one
       const at = review && findingId ? await locate(panel.id, review, github, terminalId) : undefined
       const home = at?.ws ?? (await deps.tabWs(panel.id))
       const to = at ? at.to : github && (await agentFor(github, home, await tabReview(panel.id), terminalId))
@@ -458,7 +478,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       typing = true
       const sent = await deliver(orca, ws, text, { ...(to ?? { anyLive: true, skip }), ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), focused: async () => true, show, idleWaitMs: 0 })
       orca.log(`${tag}: accepted by ${sent.agent} ${sent.terminalId} (${sent.path}${sent.queued ? ', queued' : ''})`)
-      if (sent.path === 'launch') opening.set(sent.terminalId, { agent: sent.agent, at: Date.now() })
+      if (sent.path === 'launch') opening.set(sent.terminalId, { agent: sent.agent, ws: ws.id, at: Date.now() })
       if (github && sent.path === 'launch') await prAgent(orca, github, { terminalId: sent.terminalId })
       if (at && findingId && request)
         void watchQuestion(at, sent.terminalId, findingId, request.id, panel.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))

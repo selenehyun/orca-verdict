@@ -869,6 +869,7 @@ export const pt: Catalog = {
   'files.threads': "{n, plural, one {# thread aberta} other {# threads abertas}}",
   'agent.choose': "Escolher agente e modelo",
   'agent.openChoice': "Abrir {agent}",
+  'agent.opening': "Abrindo {agent}…",
   'agent.searchChoice': "Buscar agentes e modelos",
   'agent.modelDefault': "Padrão",
   'agent.effort': "Esforço",

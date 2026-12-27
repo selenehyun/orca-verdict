@@ -202,8 +202,8 @@ declare module 'orca' {
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
     'agent.attach': {
-      input: { github?: PrWhere; start: boolean; pr?: string }
-      output: { workspace: { id: string; name: string }; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean
+      input: { github?: PrWhere; start: boolean; pr?: string; /** With `start`: the agent the button names, told to a page that comes meanwhile. */ agent?: string; /** With `start`: only waits for one on its way, and opens none. */ join?: true; /** With `start`: the person just chose it, so no closed session of another agent is resumed in its place. */ fresh?: true }
+      output: { workspace: { id: string; name: string }; /** An agent is on its way: its `agent`, empty when none was named. */ opening?: string; agent?: { terminalId: string; agent: string; state: string }; launched?: boolean
         /** No live agent: whose closed session a question resumes, null when it starts a new agent. Missing: could not be read. */ next?: string | null }
     }
     'welcome.github': { input: { workspacePath: string }; output: { error?: string } }

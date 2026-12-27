@@ -869,6 +869,7 @@ export const ja: Catalog = {
   'files.threads': "未解決スレッド {n} 件",
   'agent.choose': "エージェントとモデルを選択",
   'agent.openChoice': "{agent} を開く",
+  'agent.opening': "{agent} を開いています…",
   'agent.searchChoice': "エージェントとモデルを検索",
   'agent.modelDefault': "既定",
   'agent.effort': "推論の強度",

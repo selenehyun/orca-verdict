@@ -809,6 +809,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .agent-picker-mark.monochrome { background: currentColor; mask-position: center; mask-size: contain; mask-repeat: no-repeat; }
 .agent-picker-mark.neutral { display: grid; place-items: center; background: var(--orca-accent); color: var(--orca-muted-foreground); font-size: 10px; font-weight: 700; }
 .agent-picker-error { margin-inline-start: 6px; max-width: 180px; color: var(--orca-destructive); font-size: 11px; }
+.agent-picker-error.note { color: var(--orca-muted-foreground); }
 .agent-picker { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 112px); overflow: auto; padding: 0; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 8px 24px rgba(0,0,0,.24); font-size: 12px; }
 .agent-picker > input { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--orca-border); background: transparent; color: inherit; font: inherit; }
 .agent-picker-grid { display: grid; grid-template-columns: 52px minmax(0, 1fr); min-height: min(220px, 40vh); }

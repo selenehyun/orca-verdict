@@ -919,6 +919,16 @@ for (const noCheckout of [undefined, true] as const)
     assert.deepEqual([agent, terminalId, sent.map((x) => x.terminalId), host.callsOf('agent.launch')], ['codex', 't-resumed', ['t-resumed'], []])
   })
 
+test('the agent just chosen opens anew, and not the closed session of another one; the same agent is resumed', async () => {
+  for (const [agent, launches, resumes] of [['claude', 1, 0], ['codex', 0, 1]] as const) {
+    const mine: Past = { sessionId: 's-mine', branch: 'feature', agent: 'codex' }
+    const { host } = await prReview({ slowStart: true, live: { main: [] }, past: { main: [mine] }, review: by('s-mine') })
+    await worker!.request('agent.attach', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, start: true, agent, fresh: true })
+    assert.deepEqual([host.callsOf('agent.launch').length, host.callsOf('agent.resume').length], [launches, resumes], agent)
+    await worker!.deactivate()
+  }
+})
+
 const why = { id: 'q1', kind: 'question' as const, text: 'why?', at: '2026-01-01T00:00:00Z' }
 const savedQuestion = async (file: string) => JSON.parse(await readFile(file, 'utf8')).findings[0].explain?.requests[0]
 test('a finding’s question right after “Open agent” is in the file while it waits for the agent, and goes once', async () => {

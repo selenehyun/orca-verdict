@@ -869,6 +869,7 @@ export const es: Catalog = {
   'files.threads': "{n, plural, one {# hilo abierto} other {# hilos abiertos}}",
   'agent.choose': "Elegir agente y modelo",
   'agent.openChoice': "Abrir {agent}",
+  'agent.opening': "Abriendo {agent}…",
   'agent.searchChoice': "Buscar agentes y modelos",
   'agent.modelDefault': "Predeterminado",
   'agent.effort': "Esfuerzo",

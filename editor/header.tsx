@@ -99,20 +99,21 @@ function AgentIcon({ agent }: { agent: string }) {
   if (!mark) return <span className="agent-picker-mark neutral" aria-hidden="true">?</span>
   return mark.theme ? <span className="agent-picker-mark monochrome" aria-hidden="true" style={{ maskImage: `url("${mark.url}")` }} /> : <img className="agent-picker-mark" aria-hidden="true" src={mark.url} alt="" width={16} height={16} />
 }
-function Session({ icon, dot, label, chosen, effort, title, opening, open, needs, problem, picking, pick, drawn }: Shown<Parts['session']>) {
+function Session({ icon, dot, label, chosen, effort, title, opening, open, needs, problem, note, picking, pick, drawn }: Shown<Parts['session']>) {
   const go = (press: () => void) => () => { if (!needs?.refuses()) press() }
   return (
     <div className="agent-picker-control">
       <BusyBtn className="btn agent-chip" title={title} data-anchor="header.agent" busy={opening} {...needs?.look} onClick={go(open)}>
         {icon !== undefined && <AgentIcon agent={icon} />}
         {dot !== undefined && <span className={`agent-dot ${dot}`} aria-hidden="true" />}
-        <span className="agent-chip-label">{label}{chosen}</span>
+        <span className="agent-chip-label" data-say={opening && dot === undefined ? label : undefined}>{label}{chosen}</span>
         {effort && <span className="agent-chip-effort">{effort}</span>}
       </BusyBtn>
       <Btn ref={drawn} className="btn agent-picker-toggle" aria-label={t('agent.choose')} title={t('agent.choose')} aria-haspopup="dialog" aria-expanded={picking} {...needs?.look}
         onClick={(e) => { const at = e.currentTarget; go(() => pick(at))() }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) (e.preventDefault(), e.currentTarget.click()) }}><Chevron /></Btn>
       {problem && <span className="agent-picker-error" data-say="" title={problem}>{problem}</span>}
+      {note && <span className="agent-picker-error note" data-say="" title={note}>{note}</span>}
     </div>
   )
 }

@@ -500,8 +500,8 @@ export function cachedModels(id: string, agent: string) {
   return cachedSnapshot<AgentModel[]>(modelsKey(id, agent), true)?.value
 }
 
-export async function agentModels(orca: OrcaWorkerApi, id: string, agent: string) {
-  return (await modelCatalog(orca, id, agent).catch(() => undefined))?.value
+export async function agentModels(orca: OrcaWorkerApi, id: string, agent: string, restore?: true) {
+  return (await modelCatalog(orca, id, agent, restore).catch(() => undefined))?.value
 }
 
 export function modelCatalog(orca: OrcaWorkerApi, id: string, agent: string, restore?: true) {

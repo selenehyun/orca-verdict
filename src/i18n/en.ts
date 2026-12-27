@@ -881,6 +881,7 @@ export const en = {
   'files.threads': "{n, plural, one {# open thread} other {# open threads}}",
   'agent.choose': "Choose an agent and model",
   'agent.openChoice': "Open {agent}",
+  'agent.opening': "Opening {agent}…",
   'agent.searchChoice': "Search agents and models",
   'agent.modelDefault': "Default",
   'agent.effort': "Effort",
