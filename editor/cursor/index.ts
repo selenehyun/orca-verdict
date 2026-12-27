@@ -2,6 +2,7 @@
 // editor/main.ts only reports what happened (`signal`), places the header controls and calls
 // `refresh` after it renders; everything else about the cursor lives here.
 import { AI_FEATURES, anchorKey, BASIS_MAX, type Feature, FEATURES, featureSetting, hasMermaidFence, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
+import type { CursorSettings } from '../cursor-settings'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
 import { inPopup, edgeOf, followStep, keyLabel, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape, guideFrame, isJumpKey, asColor, COLORS, paletteOf, paletteVars, PALETTES, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
@@ -47,6 +48,10 @@ export type CursorHost = AnchorHost & {
   setMarks(next: (typeof MARKS)[number]): void
   /** The window that changes the review's keys (editor/keys.tsx). */
   openKeys(): void
+  /** The window with a switch for each thing the cursor does (editor/cursor-settings.tsx). */
+  openSettings(settings: CursorSettings): void
+  /** What it shows changed. */
+  settingsChanged(): void
   /** Its ledger key: what the director costs is booked there. */
   cost(): string
   current(): Finding | undefined
@@ -1893,6 +1898,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     renderControls()
     host.orderModeChanged?.()
+    host.settingsChanged()
     draw()
   }
 
@@ -1913,12 +1919,20 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (director && !usesDirector()) endDirector()
     else if (director && toldOff.some((f) => f !== 'drag' && !off.has(f))) reopenDirector() // its warm-up left that out
     else void openDirector()
+    host.settingsChanged()
     draw()
+  }
+  let saving = 0
+  function setFeature(f: Feature, on: boolean) {
+    setOff(new Set(FEATURES.filter((x) => (x === f ? !on : off.has(x)))))
+    saving++
+    // Read again after the last: one that was not saved goes back to what it is.
+    void orca.settings.set(featureSetting(f), on).catch((e: unknown) => console.warn('cursor switch not saved', e)).finally(() => --saving || void readOff())
   }
   /** Orca can refuse the read (its message limit): asked again until it answers. Off is only what says so. */
   async function readOff() {
     const settings = await orca.settings.get().catch((e: { retryAfterMs?: number }) => void window.setTimeout(readOff, e.retryAfterMs ?? 1000))
-    if (settings) setOff(new Set(FEATURES.filter((f) => (settings as Record<string, unknown>)[featureSetting(f)] === false)))
+    if (settings && !saving) setOff(new Set(FEATURES.filter((f) => (settings as Record<string, unknown>)[featureSetting(f)] === false)))
   }
 
   // Its elements stay across renders (renderControls only updates them), so an open menu keeps its focus and scroll.
@@ -2004,6 +2018,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       h('hr'),
       row(t('level.label'), 'guideLevel', levelBtn),
       levels,
+      button(h('span', {}, t('cursorSet.open')), { class: 'ac-row', 'data-anchor': 'cursorSet.open' }, () => (openMenu(false), host.openSettings({ level: () => level, off: () => off, set: setFeature }))),
       row(t('color.title'), undefined, radios({ class: 'ac-swatches', 'aria-label': t('color.title') }, COLORS, (c) => {
         const b = h('button', { type: 'button', title: t(`color.${c}`), 'aria-label': t(`color.${c}`) })
         b.style.background = c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill
@@ -2138,7 +2153,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   })()
   orca.settings.onDidChange(({ key }) => {
     if (key === BEHAVIOR_SETTING) void updateBehaviorSetting()
-    if (FEATURES.some((f) => featureSetting(f) === key)) void readOff()
+    if (!saving && FEATURES.some((f) => featureSetting(f) === key)) void readOff()
     if (key === COLOR_KEY) void orca.settings.get(COLOR_KEY).then((v) => asColor(v) !== color && setColor(asColor(v), false))
     if (key !== LEVEL_KEY) return
     void orca.settings.get(LEVEL_KEY).then((v) => {

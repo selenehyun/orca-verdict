@@ -92,6 +92,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
 - **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.
 - **Shortcuts window** (React, `keys.tsx` in the frame of `window.tsx`): one element over redraws, so its focus, scroll and search stay. No review key acts while it is open. `Esc` or a click elsewhere ends the wait for a key, a key in use is refused with the reason, and the focus stays in the row.
+- **Cursor details window** (React, `cursor-settings.tsx` in the same frame): the picture follows the row under the pointer or the keyboard, one at a time, and is hidden from screen readers; the text beside it describes the row. A switch acts and saves at once, and goes back if it was not saved.
 - **Kept:** the submit text, the chosen verdict and the armed **Discard**; the dialog is open again after a tab return.
 - **Said:** hand-off result and refused write (`role=alert`, `data-say`).
 - **State:** finish reads `review`, `prefs`, `currentLine`, `handoff`, `sending`. Submit and merge read and write `desk`, `merge`, `busy`.

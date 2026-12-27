@@ -11,7 +11,7 @@ export const turnedOff = (keys) => `Object.defineProperty(window, 'orca', { conf
 /** Nothing on that asks the model. */
 export const AI = ['cursorDrag', 'cursorSummary', 'cursorNext']
 
-export async function scene({ ev, cdp, click, drag, key, sleep, MOD, OUT, only }) {
+export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT, only }) {
   const wait = async (expr, what) => {
     for (let i = 0; i < 100; i++) {
       const result = await ev(expr)
@@ -27,6 +27,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, MOD, OUT, only }
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   await wait("document.querySelector('.diff .view-line') && document.querySelector('.ac-gear')", 'the review is drawn')
 
+  if (only === 'window') return settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, set })
   if (only === 'drag') {
     /** The two ends of `token` on the new side's line that has `line`. */
     const ends = (line, token) => wait(`(() => {
@@ -126,4 +127,88 @@ export async function scene({ ev, cdp, click, drag, key, sleep, MOD, OUT, only }
   await sleep(800)
   assert.equal(await ev(bubble), false, 'one that came while it was off does not open later')
   console.log('PASS cursor-off answers')
+}
+
+/** The window that turns them on and off. */
+async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, set }) {
+  const middle = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+  const row = (f) => `[data-key="cursor.${f}"]`
+  const showing = () => ev("[...document.querySelectorAll('.cur-stage')].map((e) => e.dataset.of).join()")
+  const at = () => ev('document.activeElement.dataset.key')
+  const checked = () => ev("[...document.querySelectorAll('.cur-set [role=switch]')].map((e) => e.ariaChecked).join()")
+  const picture = () => ev("document.querySelector('.cur-stage').innerHTML")
+  const place = () => ev(`JSON.stringify([document.querySelector('.keys-win').offsetHeight, document.querySelector('${row('next')}').getBoundingClientRect().top])`)
+  const open = async () => {
+    await click(...await middle('.ac-gear'))
+    await wait("!document.querySelector('.ac-menu').hidden", 'View settings opens')
+    await click(...await middle('[data-anchor="cursorSet.open"]'))
+    await wait("document.querySelector('.cur-set')", 'the window opens')
+    await sleep(100)
+  }
+
+  await open()
+  assert.equal(await ev("document.querySelector('.ac-menu').hidden"), true, 'the menu closes')
+  assert.equal(await at(), 'cursor.drag', 'the keyboard is on the first switch')
+  assert.equal(await showing(), 'drag', 'and one picture shows it')
+  assert.equal(await checked(), 'true,true,true,true,true,true', 'all are on at first')
+  const first = await picture()
+  await sleep(500)
+  assert.notEqual(await picture(), first, 'the picture moves')
+
+  // Keyboard.
+  const before = await place()
+  await key('Tab', 'Tab')
+  assert.deepEqual([await at(), await showing()], ['cursor.names', 'names'], 'Tab goes to the next and shows it')
+  assert.equal(await place(), before, 'nothing moves for a longer text')
+  await key(' ', 'Space')
+  await wait("orca.settings.get('cursorNames').then((v) => v === false)", 'Space turns it off, and that is saved')
+  assert.equal(await checked(), 'true,false,true,true,true,true')
+
+  // Pointer.
+  await mouse('mouseMoved', ...await middle(row('next')), 0, 0)
+  await sleep(100)
+  assert.equal(await showing(), 'next', 'the pointer shows the row it is on')
+  await sleep(2000)
+  await shot('window')
+  await click(...await middle(row('next')))
+  await click(...await middle(row('drag')))
+  await sleep(300)
+  assert.equal(await checked(), 'false,false,true,true,true,false', 'two in a row are both kept')
+
+  // With the guide off the window says so, and the switches keep their state.
+  const note = () => ev("document.querySelector('.cur-list [role=status]').textContent")
+  const often = await note()
+  await set('cursorLevel', 'off')
+  await sleep(200)
+  assert.notEqual(await note(), often, 'the window says that the guide is off')
+  assert.equal(await checked(), 'false,false,true,true,true,false')
+  await shot('window-guide-off')
+  await set('cursorLevel', 'normal')
+  await sleep(200)
+  assert.equal(await note(), often)
+
+  await key('Escape', 'Escape')
+  await sleep(200)
+  assert.deepEqual(await ev("[!!document.querySelector('.cur-set'), document.activeElement.className]"), [false, await ev("document.querySelector('.ac-gear').className")], 'Esc closes it, and the focus is on the gear')
+
+  // Narrow, with less motion.
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  for (const [width, height] of [[500, 800], [360, 560]]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    await sleep(500)
+    await open()
+    assert.equal(await checked(), 'false,false,true,true,true,false', 'opened again, it shows what was chosen')
+    const still = await picture()
+    await sleep(500)
+    assert.equal(await picture(), still, 'the picture is still')
+    const box = await ev(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), w = r('.keys-win'); return { above: r('.cur-stage').bottom <= r('.cur-list').top, inside: w.left >= 0 && w.right <= innerWidth && w.top >= 0 && w.bottom <= innerHeight, wide: document.querySelector('.cur-list').scrollWidth > document.querySelector('.cur-list').clientWidth, rows: r('.cur-list').height } })()`)
+    await shot(`window-${width}`)
+    assert.deepEqual([box.above, box.inside, box.wide], [true, true, false], JSON.stringify(box))
+    assert.ok(box.rows >= 115, `room for the list: ${box.rows}`)
+    await ev(`document.querySelector('${row('next')}').focus()`)
+    assert.ok(await ev(`(() => { const r = document.querySelector('${row('next')}').getBoundingClientRect(), hit = document.elementFromPoint(r.left + 20, r.top + r.height / 2); return !!hit?.closest('${row('next')}') })()`), 'the last switch can be reached')
+    await key('Escape', 'Escape')
+    await sleep(200)
+  }
+  console.log('PASS cursor-off window')
 }

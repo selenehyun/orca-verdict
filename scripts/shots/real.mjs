@@ -527,7 +527,7 @@ if (process.argv[5] === 'start-together') {
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'cursor-off') {
-  await cursorOff({ ev, cdp, click, drag, key, sleep, MOD, OUT, only: process.argv[6] })
+  await cursorOff({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT, only: process.argv[6] })
   process.exit(0)
 }
 if (process.argv[5] === 'symbols') {

@@ -64,6 +64,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기), the cost ledger, and the indicators: 검사, 마지막으로 본 이후 |
 | `editor/window.tsx` | The frame of a window over the review: overlay, title, close button, `Esc`, and the review's keys off while it is open, in React |
 | `editor/keys.tsx` | The window that [changes the keys](#changing-keys), in React |
+| `editor/cursor-settings.tsx` | The window with [a switch for each thing the cursor does](#six-switches), in React; `editor/cursor-preview.tsx` draws its pictures |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.ts` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`) |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
@@ -464,7 +465,7 @@ Each event gets the rules' cues at once; the director (when the CLI is there and
 
 ### Six switches
 
-Each feature of the cursor has a setting of its own, on by default (`FEATURES` in `src/cursor/cue.ts`). Off, it shows nothing and asks the model nothing; the change acts at once, also on what is on the screen. **Cursor guide** says how often what is on may step in. The engine drops the cues of a feature that is off whatever their source, `featureOf` in `src/cursor/screen.ts` says which feature an event belongs to, and the warm-up leaves out what is off (`warmParts` in `src/director.ts`). With `cursorDrag`, `cursorSummary` and `cursorNext` all off, no director process starts.
+Each feature of the cursor has a setting of its own, on by default (`FEATURES` in `src/cursor/cue.ts`). Off, it shows nothing and asks the model nothing; the change acts at once, also on what is on the screen. **Cursor details…** in View settings opens a window with the six switches and a moving picture of the one the pointer or the keyboard is on (`editor/cursor-settings.tsx`, `editor/cursor-preview.tsx`); with reduced motion the picture stands still. **Cursor guide** says how often what is on may step in. With it off, only `cursorAnswers` still works: the window says so and keeps the switches as they are. The engine drops the cues of a feature that is off whatever their source, `featureOf` in `src/cursor/screen.ts` says which feature an event belongs to, and the warm-up leaves out what is off (`warmParts` in `src/director.ts`). With `cursorDrag`, `cursorSummary` and `cursorNext` all off, no director process starts.
 
 | Setting | What it stops | What stays |
 |---|---|---|
