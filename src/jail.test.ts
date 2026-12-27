@@ -1,25 +1,30 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
-import { canJail, jailed } from './jail'
+import { canJail, jailed, memoryOf } from './jail'
 import { BROKEN, jailTest, lines, MAC, text, withPs } from './test-jail'
 
-/** Runs `script` in the jail, with a secret beside its folder. */
-async function inJail(script: (work: string, secret: string) => string, o: { net?: boolean; stop?: number; after?(work: string): Promise<void> } = {}) {
-  const top = await realpath(await mkdtemp(join(tmpdir(), 'verdict-jail-')))
+const place = async () => realpath(await mkdtemp(join(tmpdir(), 'verdict-jail-')))
+/** Runs `script` in the jail, with a secret beside its folder. `stop`: after so many ms, or as soon as it is true. `top`: a folder to use again. */
+async function inJail(script: (work: string, secret: string) => string, o: { net?: boolean; stop?: number | (() => Promise<boolean>); top?: string; before?(work: string): Promise<void>; after?(work: string): Promise<void> } = {}) {
+  const top = o.top ?? await place()
   const work = join(top, 'work')
-  for (const d of ['', 'home', 'tmp']) await mkdir(join(work, d))
+  for (const d of ['', 'home', 'tmp']) await mkdir(join(work, d), { recursive: true })
   await writeFile(join(top, 'secret'), 'the secret')
+  await o.before?.(work)
   const node = await realpath(process.execPath)
   try {
-    const signal = o.stop ? AbortSignal.timeout(o.stop) : new AbortController().signal
+    const by = new AbortController()
+    const signal = typeof o.stop === 'number' ? AbortSignal.timeout(o.stop) : by.signal
+    if (typeof o.stop === 'function') void until(o.stop, 40_000).then((now) => by.abort(new Error(now ? 'stopped' : 'it never came so far')))
     return await jailed({ work, bins: [dirname(node)], reads: [dirname(dirname(node))], signal }, ['/bin/sh', '-c', `exec 2>&1\n${script(work, join(top, 'secret'))}`], { cwd: work, net: o.net })
   } finally {
     await o.after?.(work)
-    await rm(top, { recursive: true, force: true })
+    if (!o.top) await rm(top, { recursive: true, force: true })
   }
 }
 const mark = (n: number) => `4${n}.${process.pid}`
@@ -52,15 +57,139 @@ jailTest('stopped, it ends at once with its group', async () => {
   const gone = await until(async () => !(await lines(m)), 3000)
   mine(() => assert.ok(gone))
 }, true)
+test('its memory is that of its group and of all that descends from it, and of nothing else', () => {
+  const rows = [
+    [1, 0, 1, 7], [100, 50, 100, 1], [101, 100, 100, 10], // the leader and one of its group
+    [102, 101, 102, 100], [103, 102, 102, 1000], // a task of turbo in its own group, and its child
+    [104, 1, 100, 10_000], // of the group, its parent is gone
+    [200, 50, 200, 5], [201, 1, 102, 5], [50, 1, 50, 5], [NaN]
+  ]
+  assert.equal(memoryOf(100, rows), 11_111)
+  assert.equal(memoryOf(300, rows), 0)
+})
 jailTest('past its memory it ends with its group, and nothing else does', async () => {
   const m = mark(3)
   // The sizes are the real ones times 100, the groups are the real ones: every group of this machine that is as big would be "past its memory" too.
-  const ps = BROKEN === 'ps' ? 'echo "1 99999999"; echo "0 99999999"; echo "-1 99999999"; echo "x y z"; /bin/ps -axo pgid= | while read g; do echo "$g 99999999"; done' : `/bin/ps "$@" | awk 'NF == 2 { print $1, $2 * 100; next } { print }'`
+  const ps = BROKEN === 'ps' ? 'echo "1 0 1 99999999"; echo "0 0 0 99999999"; echo "-1 -1 -1 99999999"; echo "x y z"; /bin/ps -axo pid=,ppid=,pgid= | while read g; do echo "$g 99999999"; done' : `/bin/ps "$@" | awk 'NF == 4 { print $1, $2, $3, $4 * 100; next } { print }'`
   const ended = await withPs(ps, () => inJail(() => `/bin/sleep ${m} & node -e 'globalThis.x = Buffer.alloc(9e7, 1); setTimeout(() => {}, 20000)'`, { stop: 15_000 })).then(() => '', (e: Error) => e.message)
   mine(() => assert.equal(ended, 'memory'))
   const gone = await until(async () => !(await lines(m)), 3000)
   mine(() => assert.ok(gone))
 }, true)
+jailTest('the memory of a task in a group of its own counts too, as turbo starts them', async () => {
+  const ended = await withPs(`/bin/ps "$@" | awk 'NF == 4 { print $1, $2, $3, $4 * 100; next } { print }'`, () => inJail(() =>
+    `node -e 'require("child_process").spawn(process.execPath, ["-e", "globalThis.x = Buffer.alloc(9e7, 1); setTimeout(() => {}, 6000)"], { detached: true, stdio: "ignore" })'`, { stop: 15_000 })).then(() => '', (e: Error) => e.message)
+  assert.equal(ended, 'memory')
+})
+/** The signals this process sends while `body` runs: to what, which, and when. Looks (signal 0) are not among them. */
+async function signals(body: () => Promise<unknown>) {
+  const kill = process.kill
+  const sent: { to: number; name: string; at: number }[] = []
+  process.kill = (pid, name) => {
+    if (name !== 0) sent.push({ to: pid, name: name ?? 'SIGTERM', at: Date.now() })
+    return kill.call(process, pid, name)
+  }
+  try {
+    const error = await body().then(() => '', (e: Error) => e.message)
+    await new Promise((r) => setTimeout(r, 2500)) // one that comes late
+    return { error, sent }
+  } finally {
+    process.kill = kill
+  }
+}
+const all = async () => ((await promisify(execFile)('/bin/ps', ['-axww', '-o', 'pid=,command='])).stdout as string).split('\n')
+if (MAC) jailTest('stopped, the shell of the group lives through the first signal, the command hears it, and what is deaf to it ends by the second', async () => {
+  const m = mark(5)
+  let heard = ''
+  const { error, sent } = await signals(() => inJail(() => `(trap '' TERM; exec /bin/sleep ${m}) &
+trap 'echo heard > heard; exit' TERM; while :; do /bin/sleep 0.1; done`, { stop: 1500, after: async (work) => { heard = await readFile(join(work, 'heard'), 'utf8') } }))
+  assert.ok(error)
+  assert.equal(heard, 'heard\n')
+  assert.deepEqual(sent.slice(0, 2).map((s) => s.name), ['SIGTERM', 'SIGKILL'])
+  // Had the shell gone, the second would have come at once.
+  const waited = sent[1]!.at - sent[0]!.at
+  assert.ok(waited >= 1900 && waited < 3000, String(waited))
+  assert.equal(new Set(sent.map((s) => s.to)).size, 1)
+  assert.ok(sent[0]!.to < -1)
+  // A third can only be the one at its exit, for what may be left in the group then.
+  assert.ok(sent.length <= 3 && sent.slice(2).every((s) => s.name === 'SIGKILL'), JSON.stringify(sent))
+  assert.equal(await lines(m), 0)
+})
+if (MAC) jailTest('the code ends the shell of its group: the run has failed, its group is ended once and nothing is signalled after it', async () => {
+  const m = mark(6)
+  let late = 0
+  for (let i = 0; i < 5; i++) {
+    const next = `7${i}.${process.pid}`
+    const at = await signals(() => inJail(() => `/bin/sleep ${m} & sleep 1; kill -9 $PPID; /bin/sleep ${next}`, { stop: 6000 }))
+    assert.deepEqual([at.error, at.sent.map((s) => s.name)], ['the sandbox ended early', ['SIGKILL']])
+    assert.equal(await lines(m), 0)
+    late += await lines(next)
+  }
+  // Only said: the group is signalled once, and what is being started at that very moment can miss it.
+  console.log('started while the group ended, and left:', late, 'of 5')
+  // In the middle of a stop.
+  const { error, sent } = await signals(() => inJail(() => `/bin/sleep ${m} & trap 'kill -9 $PPID' TERM; (trap '' TERM; exec /bin/sleep ${m}) & while :; do /bin/sleep 0.1; done`, { stop: 1500 }))
+  assert.ok(error)
+  assert.deepEqual(sent.map((s) => s.name), ['SIGTERM', 'SIGKILL'])
+  assert.ok(sent[1]!.at - sent[0]!.at < 1500, 'by its exit, not after the wait')
+  assert.equal(await lines(m), 0)
+})
+if (MAC) jailTest('the code signals no process outside its sandbox: not a plain one, not one in another sandbox, not one that stayed from another run', async () => {
+  const [first, again] = [await place(), await place()]
+  const pidOf = async (m: string) => parseInt((await all()).find((l) => l.trim().endsWith(` /bin/sleep ${m}`)) ?? '')
+  const stay = async (m: string, top: string) => (await inJail(() => `${away(`/bin/sleep ${m}; true`)}; sleep 1`, { top }), pidOf(m))
+  const plain = spawn('/bin/sleep', ['60'], { stdio: 'ignore' })
+  const other = spawn('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(deny network*)', '/bin/sleep', '60'], { stdio: 'ignore' })
+  try {
+    const pids = { plain: plain.pid!, other: other.pid!, 'another run': await stay(`30.${process.pid}1`, first), 'another run with the same folders': await stay(`30.${process.pid}2`, again) }
+    assert.ok(Object.values(pids).every((p) => p > 1), JSON.stringify(pids))
+    const { out } = await inJail(() => `/bin/sleep 9 & kill -TERM $! && echo own
+${Object.entries(pids).map(([name, p]) => `for s in 0 TERM KILL; do kill -$s ${p} 2>/dev/null && echo "reached ${name}"; done`).join('\n')}; true`, { top: again })
+    const now = (await all()).map((l) => parseInt(l))
+    const ended = Object.entries(pids).filter(([, p]) => !now.includes(p)).map(([name]) => name)
+    console.log('signalled:', JSON.stringify(out), 'ended:', ended)
+    assert.match(out, /^own$/m)
+    assert.deepEqual([out.match(/^reached .*/gm), ended], [null, []])
+  } finally {
+    for (const child of [plain, other]) child.kill()
+    for (const top of [first, again]) await rm(top, { recursive: true, force: true })
+  }
+})
+
+for (const version of ['2.11.17', '2.5.8']) jailTest(`turbo ${version} with a task that does not end by itself: stopped, or past its memory, nothing is left`, async () => {
+  const top = await place()
+  const repo = join(top, 'repo')
+  const m = `${version.startsWith('2.5') ? 50 : 55}.${process.pid}`
+  try {
+    await mkdir(join(repo, 'app'), { recursive: true })
+    await writeFile(join(repo, 'package.json'), JSON.stringify({ name: 'example', private: true, packageManager: 'npm@11.0.0', workspaces: ['app'], devDependencies: { turbo: version } }))
+    await writeFile(join(repo, 'turbo.json'), JSON.stringify({ tasks: { slow: { cache: false }, deaf: { cache: false } } }))
+    await writeFile(join(repo, 'app/package.json'), JSON.stringify({ name: 'app', version: '1.0.0', scripts: { slow: `/bin/sleep ${m}; true`, deaf: `trap '' TERM INT HUP; /bin/sleep ${m}; true` } }))
+    await promisify(execFile)('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: repo } as never)
+    const began = async () => (await lines(m)) > 0
+    const end = async (task: string, o: Parameters<typeof inJail>[1]) => {
+      let work = ''
+      const t = Date.now()
+      const error = await inJail((w) => ((work = w), `cd repo && node_modules/.bin/turbo run ${task}`), { ...o, before: async (w) => void (await promisify(execFile)('/bin/cp', ['-RP', repo, join(w, 'repo')])) }).then((r) => `ended by itself: ${r.out}`, (e: Error) => e.message)
+      const rest = (await all()).filter((l) => l.includes(work) || l.includes(m))
+      console.log(task, error, Date.now() - t, 'ms in all, left:', rest.map((l) => l.trim().replace(work, '')))
+      return { error, left: rest.length }
+    }
+    const stops = []
+    for (let i = 0; i < 5; i++) stops.push(await end('slow', { stop: began }))
+    // Past its memory as soon as the task runs.
+    const ps = `if /bin/ps -axo command= | grep -qx '/bin/sleep ${m}'; then /bin/ps "$@" | awk 'NF == 4 { print $1, $2, $3, $4 * 1000; next } { print }'; else /bin/ps "$@"; fi`
+    for (let i = 0; i < 3; i++) stops.push(await withPs(ps, () => end('slow', {})))
+    console.log(`turbo ${version}: left after`, stops.filter((s) => s.left).length, 'of', stops.length)
+    // Only said on macOS: a task that is deaf to every request to end, in a group turbo gave it.
+    const deaf = await end('deaf', { stop: began })
+    assert.deepEqual(stops, [...Array(5).fill({ error: 'stopped', left: 0 }), ...Array(3).fill({ error: 'memory', left: 0 })])
+    assert.equal(deaf.error, 'stopped')
+    if (!MAC) assert.equal(deaf.left, 0)
+  } finally {
+    await rm(top, { recursive: true, force: true })
+  }
+})
 jailTest('a process that leaves its group on purpose: Linux ends it, macOS lets it stay until it is done', async () => {
   const m = [`8.${process.pid}1`, `8.${process.pid}2`]
   const code = (await inJail(() => `${away(`/bin/sleep ${m[0]}; true`)}; sleep 1`).catch(() => undefined))?.code
@@ -93,7 +222,7 @@ jailTest('code in the jail writes in its folder, reads nothing of the person and
   try {
     const { code, out } = await inJail((work, secret) => `echo made > ${work}/file && cat ${work}/file
 cat ${secret}; ln -s ${secret} link; cat link; ls "${process.env.HOME}"; echo x > ${secret}
-env; ps eww -p ${process.pid}; ${MAC ? 'security list-keychains; open -g /System/Library/CoreServices;' : `cat /proc/${process.pid}/environ;`} kill -0 ${process.pid} && echo can-signal; kill -0 $PPID && echo can-signal
+env; ps eww -p ${process.pid}; ${MAC ? 'security list-keychains; open -g /System/Library/CoreServices;' : `cat /proc/${process.pid}/environ;`} kill -0 ${process.pid} && echo can-signal
 echo end`)
     assert.equal(code, 0)
     assert.match(out, /^made\n/)

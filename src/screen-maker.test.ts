@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
 import { hostedTest, jailTest, MAC } from './test-jail'
-import { fromCheckout, lacks, make, MakeError, tidy } from './screen-maker'
+import { fromCheckout, lacks, make, MakeError, managerOf, tidy } from './screen-maker'
 
 const folder = async () => realpath(await mkdtemp(join(tmpdir(), 'verdict-screens-')))
 const run = async (file: string, ...args: string[]) => (await promisify(execFile)(file, args)).stdout as string
@@ -64,7 +64,7 @@ hostedTest('a commit is taken from a checkout without touching it, and a link in
     const before = await git('status', '--porcelain', '--branch')
     const side = { files: ['.storybook/main.ts', 'A.stories.tsx', 'yarn.lock'], write: fromCheckout(top, sha) }
     const steps: string[] = []
-    await assert.rejects(make({ key: 'k', base: side, head: side, project: '', stories: ['A.stories.tsx'], scripts: true, checkouts: [], signal: new AbortController().signal, say: (s) => steps.push(s.step) }, join(dir, 'screens')), (e) => e instanceof MakeError && e.why === 'lock' && e.side === 'after')
+    await assert.rejects(make({ key: 'k', base: side, head: side, project: '', stories: ['A.stories.tsx'], build: { command: 'false', output: 'out' }, scripts: true, checkouts: [], signal: new AbortController().signal, say: (s) => steps.push(s.step) }, join(dir, 'screens')), (e) => e instanceof MakeError && e.why === 'lock' && e.side === 'after')
     assert.deepEqual(steps, ['files'])
     assert.equal(await git('status', '--porcelain', '--branch'), before)
     assert.deepEqual(await readdir(join(dir, 'screens')), ['made'], 'the work folders are gone')
@@ -98,7 +98,7 @@ hostedTest('a folder that cannot be written to is not called another run', async
   try {
     await mkdir(join(dir, 'made'))
     await chmod(dir, 0o555)
-    await assert.rejects(make({ key: 'k', base: none, head: none, project: '', stories: [], scripts: true, checkouts: [], signal: new AbortController().signal, say() {} }, dir), (e) => (e as { code?: string }).code === 'EACCES')
+    await assert.rejects(make({ key: 'k', base: none, head: none, project: '', stories: [], build: { command: 'false', output: 'out' }, scripts: true, checkouts: [], signal: new AbortController().signal, say() {} }, dir), (e) => (e as { code?: string }).code === 'EACCES')
   } finally {
     await chmod(dir, 0o755)
     await rm(dir, { recursive: true, force: true })
@@ -111,7 +111,7 @@ export const Changed = () => '<b>${text}</b>'
 export const Same = () => '<b>same</b>'
 export const Restless = () => '<b>' + Math.random() + '</b>'`
 /** A project with a Storybook, its lockfile made by its own package manager, and two commits. */
-async function project(manager: string, lock: string[]) {
+async function project(manager: string, lock: string[], command: string) {
   const dir = await folder()
   const top = join(dir, 'repo')
   await mkdir(join(top, '.storybook'), { recursive: true })
@@ -133,15 +133,15 @@ async function project(manager: string, lock: string[]) {
   await writeFile(join(top, 'Card.stories.js'), card('after'))
   const head = await commit()
   const at = join(dir, 'screens')
-  return { dir, at, make: (signal: AbortSignal, say: (step: string) => void) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], scripts: true, checkouts: [], signal, say: (s) => say(s.step) }, at) }
+  return { dir, at, make: (signal: AbortSignal, say: (step: string) => void) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], build: { command, output: 'storybook-static' }, scripts: true, checkouts: [], signal, say: (s) => say(s.step) }, at) }
 }
-for (const [manager, ...lock] of [
-  ['npm', 'npm', 'install', '--package-lock-only', '--ignore-scripts'],
-  ['pnpm@10.26.0', 'corepack', 'pnpm', 'install', '--lockfile-only', '--ignore-scripts'],
-  ['yarn@4.12.0', 'corepack', 'yarn', 'install', '--mode=update-lockfile'],
-  ['yarn@1.22.22', 'corepack', 'yarn', 'install', '--ignore-scripts']
-] as [string, ...string[]][]) jailTest(`pictures of both commits, with ${manager}`, async () => {
-  const p = await project(manager, lock)
+for (const [manager, command, ...lock] of [
+  ['npm', 'npx storybook build', 'npm', 'install', '--package-lock-only', '--ignore-scripts'],
+  ['pnpm@10.26.0', 'pnpm storybook build', 'corepack', 'pnpm', 'install', '--lockfile-only', '--ignore-scripts'],
+  ['yarn@4.12.0', 'yarn storybook build', 'corepack', 'yarn', 'install', '--mode=update-lockfile'],
+  ['yarn@1.22.22', 'yarn storybook build', 'corepack', 'yarn', 'install', '--ignore-scripts']
+] as [string, string, ...string[]][]) jailTest(`pictures of both commits, with ${manager}`, async () => {
+  const p = await project(manager, lock, command)
   const t = Date.now()
   try {
     const steps: string[] = []
@@ -154,7 +154,7 @@ for (const [manager, ...lock] of [
   }
 })
 jailTest('stopped in any step, it ends soon and leaves neither a process nor a folder', async () => {
-  const p = await project('npm', ['npm', 'install', '--package-lock-only', '--ignore-scripts'])
+  const p = await project('npm', ['npm', 'install', '--package-lock-only', '--ignore-scripts'], 'npx storybook build')
   try {
     for (const at of ['install', 'build', 'pictures']) {
       const stop = new AbortController()
@@ -175,7 +175,7 @@ jailTest('stopped in any step, it ends soon and leaves neither a process nor a f
 
 /** A project whose `storybook` is a program of its own (.storybook/main.mjs), so it needs no network and does what a hostile one could.
  *  `story`: what each story's page does. `also`: what the build does first, with `out`, its folder. */
-async function madeUp(o: { story: (side: 'before' | 'after') => Record<string, string>; also?: string; files?: Record<string, string>; lock?: string[] }) {
+async function madeUp(o: { output?: string; story: (side: 'before' | 'after') => Record<string, string>; also?: string; files?: Record<string, string>; lock?: string[] }) {
   const dir = await folder()
   const top = join(dir, 'repo')
   await mkdir(top)
@@ -198,10 +198,10 @@ export default async (out) => {
   await put({
     'package.json': JSON.stringify({ name: 'made-up', private: true, dependencies: { storybook: 'file:./sb' } }),
     'sb/package.json': JSON.stringify({ name: 'storybook', version: '10.0.0', bin: './bin.mjs' }),
-    'sb/bin.mjs': `import { pathToFileURL } from 'node:url'\nawait (await import(pathToFileURL(process.cwd() + '/.storybook/main.mjs'))).default(process.env.VERDICT_OUT)`,
+    'sb/bin.mjs': `import { pathToFileURL } from 'node:url'\nawait (await import(pathToFileURL(process.cwd() + '/.storybook/main.mjs'))).default(process.cwd() + '/out')`,
     'Card.stories.js': '', '.gitignore': 'node_modules\n', ...o.files
   })
-  if (!o.files) await promisify(execFile)('npm', ['install', '--package-lock-only', '--ignore-scripts'], { cwd: top } as never)
+  if (!Object.keys(o.files ?? {}).some((f) => f.includes('lock'))) await promisify(execFile)('npm', ['install', '--package-lock-only', '--ignore-scripts'], { cwd: top } as never)
   const commit = async (side: 'before' | 'after') => {
     await put({ '.storybook/main.mjs': main(side) })
     await git('add', '-A')
@@ -211,10 +211,91 @@ export default async (out) => {
   }
   const [base, head] = [await commit('before'), await commit('after')]
   const at = join(dir, 'screens')
-  return { dir, top, at, make: (checkouts: string[] = []) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], scripts: false, checkouts, signal: AbortSignal.timeout(150_000), say: (s) => console.log(s.step, s.side ?? '') }, at) }
+  return { dir, top, at, make: (checkouts: string[] = []) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], build: { command: 'node node_modules/storybook/bin.mjs', output: o.output ?? 'out' }, scripts: false, checkouts, signal: AbortSignal.timeout(150_000), say: (s) => console.log(s.step, s.side ?? '') }, at) }
 }
 const plain = () => ({ plain: `document.body.textContent = 'card'` })
 const failure = (e: unknown) => (e instanceof MakeError ? { why: e.why, side: e.side, out: e.out } : Promise.reject(e))
+
+/** A monorepo as many are: Yarn by `yarnPath`, turbo, and a package whose built files are in no commit. */
+async function monorepo(turbo: string) {
+  const dir = await folder()
+  const top = join(dir, 'repo')
+  const put = async (files: Record<string, string>) => { for (const [path, text] of Object.entries(files)) (await mkdir(dirname(join(top, path)), { recursive: true }), await writeFile(join(top, path), text)) }
+  const card = (text: string) => `import { label } from '@example/ui'\nexport default { title: 'Card' }\nexport const One = () => '<b>' + label + ' ${text}</b>'`
+  await put({
+    'package.json': JSON.stringify({ name: 'example', private: true, packageManager: 'yarn@4.12.0', workspaces: ['apps/*', 'packages/*'], devDependencies: { turbo } }),
+    '.yarnrc.yml': 'nodeLinker: node-modules\n', '.gitignore': 'node_modules\ndist\nstorybook-static\n.turbo\n',
+    'turbo.json': JSON.stringify({ tasks: { build: { dependsOn: ['^build'], outputs: ['dist/**'] }, 'build-storybook': { dependsOn: ['^build'], outputs: ['storybook-static/**'] } } }),
+    'packages/ui/package.json': JSON.stringify({ name: '@example/ui', version: '1.0.0', type: 'module', main: 'dist/index.js', scripts: { build: 'node build.mjs' } }),
+    'packages/ui/build.mjs': `import fs from 'node:fs'\nfs.mkdirSync('dist', { recursive: true })\nfs.writeFileSync('dist/index.js', 'export const label = "from the package"')`,
+    'apps/web/package.json': JSON.stringify({ name: 'web', private: true, type: 'module', scripts: { 'build-storybook': 'storybook build' }, dependencies: { '@example/ui': 'workspace:*' }, devDependencies: { storybook: '^10.1.11', '@storybook/html-vite': '^10.1.11', vite: '^7.0.0' } }),
+    'apps/web/.storybook/main.js': main, 'apps/web/Card.stories.js': card('before')
+  })
+  const env = { ...process.env, COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', CI: '', YARN_ENABLE_IMMUTABLE_INSTALLS: 'false' }
+  const yarn = (...args: string[]) => promisify(execFile)('corepack', ['yarn', ...args], { cwd: top, env, maxBuffer: 64 * 1024 * 1024 } as never)
+  await yarn('set', 'version', '4.12.0', '--yarn-path')
+  await yarn('install', '--mode=update-lockfile')
+  const git = (...args: string[]) => run('git', '-C', top, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args)
+  const commit = async () => {
+    await git('add', '-A')
+    await git('commit', '-qm', 'one')
+    const sha = (await git('rev-parse', 'HEAD')).trim()
+    return { files: (await git('ls-tree', '-r', '--name-only', sha)).trim().split('\n'), write: fromCheckout(top, sha) }
+  }
+  await git('init', '-q')
+  const base = await commit()
+  await put({ 'apps/web/Card.stories.js': card('after') })
+  const head = await commit()
+  const steps: string[] = []
+  return {
+    dir, top, yarn, steps,
+    make: (checkouts: string[], output = 'apps/web/storybook-static') => make({
+      key: 'k', base, head, project: 'apps/web', stories: ['apps/web/Card.stories.js'], build: { command: 'yarn turbo run build-storybook --filter=web', output }, scripts: false, checkouts, signal: AbortSignal.timeout(200_000), say: (s) => steps.push(`${s.step} ${s.side ?? ''}`)
+    }, join(dir, 'screens'))
+  }
+}
+for (const turbo of ['2.11.17', '2.5.8']) jailTest(`a Storybook that needs a package of its monorepo built first, with turbo ${turbo}: installed here, and copied from a checkout`, async () => {
+  const p = await monorepo(turbo)
+  const said = (e: MakeError) => { throw new Error(`${e.why ?? e.message}: ${e.out}`) }
+  try {
+    const seen = (shots: Awaited<ReturnType<typeof p.make>>) => shots.map((s) => [s.path, s.name, !!s.base && !!s.head, !!s.same])
+    const one = [['apps/web/Card.stories.js', 'One', true, false]]
+    assert.deepEqual(seen(await p.make([]).catch(said)), one)
+    // Nothing is installed then, so nothing brings Yarn but the step for it alone.
+    await p.yarn('install')
+    assert.deepEqual(seen(await p.make([p.top]).catch(said)), one)
+    // The command goes well, and writes to another folder than the one that was given.
+    const { why, side, out } = await p.make([p.top], 'apps/web/dist').catch(failure) as { why: string; side: string; out: string }
+    assert.deepEqual([why, side], ['output', 'after'])
+    assert.match(out, /1 successful|2 successful|cached/)
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+jailTest('the folder of the build is not a link to another one, and an index.json of an earlier build does not count', async () => {
+  const place = await folder()
+  await writeFile(join(place, 'index.json'), '{"entries":{}}')
+  for (const o of [
+    { output: 'linked', also: `fs.symlinkSync(${JSON.stringify(place)}, 'linked')` },
+    { output: 'old', files: { 'old/index.json': '{"entries":{}}' } }
+  ]) {
+    const p = await madeUp({ story: plain, ...o })
+    try {
+      const { why, side } = await p.make().catch(failure) as { why: string; side: string }
+      assert.deepEqual([why, side], ['output', 'after'], o.output)
+    } finally {
+      await rm(p.dir, { recursive: true, force: true })
+    }
+  }
+  await rm(place, { recursive: true, force: true })
+})
+test('of the package manager a commit names only a name and a version are taken, never an address', () => {
+  const of = (packageManager: unknown) => managerOf(JSON.stringify({ packageManager }))
+  assert.equal(of('yarn@4.12.0'), 'yarn@4.12.0')
+  assert.equal(of('pnpm@10.26.0+sha512.aB3_-9'), 'pnpm@10.26.0+sha512.aB3_-9')
+  for (const bad of ['yarn@https://example.com/yarn.js', 'yarn@file:./own.cjs', 'npm@11.0.0', 'yarn@4', 'yarn@4.12.0 https://example.com', 'yarn@4.12.0\nx', 7, undefined]) assert.equal(of(bad), undefined, String(bad))
+  assert.equal(managerOf('{'), undefined)
+})
 
 jailTest('a long story is photographed whole', async () => {
   const p = await madeUp({ story: (side) => ({ long: `document.body.innerHTML = '<div style="height: 2500px">long</div>${side}'` }) })

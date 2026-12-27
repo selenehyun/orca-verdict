@@ -1,20 +1,20 @@
 // Runs code of a pull request with nothing of the person's in reach: its own folder, the system's programs, and a network only
 // when it is asked for. macOS: sandbox-exec; Linux: bubblewrap. Without one of them nothing runs.
 // Its end is the end of the one process group started here (endsGroup): no other process is ever looked for or signalled. On
-// Linux the kernel ends all it started with it. On macOS a process that left the group on purpose stays, still in the sandbox.
+// Linux the kernel ends all it started with it. On macOS the group is asked to end first (SIGTERM), so that turbo ends its tasks; a process that left the group and does not end by that stays, still in the sandbox.
 import { spawn } from 'node:child_process'
 import { lookup } from 'node:dns/promises'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readlinkSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { BlockList, connect, type Socket } from 'node:net'
-import { networkInterfaces } from 'node:os'
+import { networkInterfaces, totalmem } from 'node:os'
 import { dirname } from 'node:path'
 import { endsGroup, execProgram, findPrograms, pathOr } from './git'
 
 const MAC = process.platform === 'darwin'
-/** All its processes together. */
-const MOST_KB = 4 * 1024 * 1024
+/** All its processes together, in GB. */
+export const MOST_GB = Math.max(4, Math.floor(totalmem() / 1024 ** 3 / 4))
 /** Processor time of one process, for one on macOS that outlives its run: no build comes near it. A program that catches the signal for it goes on. */
 const MOST_CPU_S = 3600
 export type Ended = { code: number | null; out: string }
@@ -35,7 +35,7 @@ const q = (path: string) => {
 const above = (path: string): string[] => (dirname(path) === path ? [path] : [path, ...above(dirname(path))])
 /** Everything is refused but what is listed: so no keychain, no `open`, no Apple events, no socket of Docker or an SSH agent. `process-info*` is
  *  not in `default`: without its line the environment of every other process, tokens in it too, can be read. The network is `door`, a port of this computer, and nothing else. `/System` holds a second name of the whole disk, `/System/Volumes/Data`. A program signals only
- *  its own children, so none can end the shell that keeps their group (KEEP). */
+ *  what runs in this sandbox: turbo must reach its tasks, which it gives groups of their own. The code can so end the shell that keeps its group (KEEP): then the run has failed, its group is signalled once, and what it was starting at that moment can stay. Another run is another sandbox, also with the same folders. */
 export function macProfile({ work, reads }: Pick<Jail, 'work' | 'reads'>, door?: number) {
   const system = ['/usr', '/bin', '/System', '/Library/Apple', '/Library/Developer', '/private/var/db/timezone', '/private/var/db/dyld', '/private/var/select', '/private/etc/ssl']
   const files = ['/', '/private/etc/hosts', '/private/etc/resolv.conf', '/private/etc/passwd', '/private/etc/protocols', '/private/etc/services', '/private/etc/localtime', '/dev/urandom', '/dev/random', '/dev/zero', '/dev/null', '/dev/dtracehelper']
@@ -45,7 +45,7 @@ export function macProfile({ work, reads }: Pick<Jail, 'work' | 'reads'>, door?:
 (deny default)
 (allow process-fork)
 (allow process-exec ${under})
-(allow signal (target children))
+(allow signal (target same-sandbox))
 (deny process-info*)
 (allow process-info* (target same-sandbox))
 (allow sysctl-read ${['hw.', 'machdep.cpu.', 'kern.os', 'vm.loadavg', 'sysctl.name2oid'].map((n) => `(sysctl-name-prefix "${n}")`).join(' ')} ${['kern.argmax', 'kern.boottime', 'kern.hostname', 'kern.maxfilesperproc', 'kern.ngroups', 'kern.secure_kernel', 'kern.usrstack64', 'kern.version', 'kern.willshutdown'].map((n) => `(sysctl-name "${n}")`).join(' ')})
@@ -82,10 +82,13 @@ const wrap = (jail: Pick<Jail, 'work' | 'reads'>, net: boolean, cwd: string, doo
   const bwrap = process.platform === 'linux' ? findPrograms('bwrap', pathOr(process.env.PATH), ['/usr/bin'], [jail.work])[0] : undefined
   return bwrap ? [bwrap, ...linuxArgs(jail, net, cwd)] : undefined
 }
-/** The first program in the jail on macOS: it says how the command ended and stays, so the number of the group is ours until we end it. */
-const KEEP = `ulimit -t ${MOST_CPU_S}; exec 4<&0 </dev/null
+/** How long a stopped run on macOS has to end what it started outside its group, before the group is ended. */
+const TERM_MS = 2000
+/** The first program in the jail on macOS: it says how the command ended and stays, so the number of the group is ours until we end it.
+ *  It lives through our SIGTERM by a handler, which the command does not inherit as it would an ignored signal; the signal may cut its first `read` short. */
+const KEEP = `trap : TERM; ulimit -t ${MOST_CPU_S}; exec 4<&0 </dev/null
 "$@" 3>&- 4<&-; echo $? >&3
-read x <&4`
+read x <&4 || read x <&4`
 const run = (file: string, args: string[]) => new Promise<string | undefined>((done) => execProgram(file, args, { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? undefined : String(out))))
 let works: Promise<boolean> | undefined
 /** Whether this computer can hold such code in: the sandbox is there and starts. */
@@ -134,12 +137,18 @@ async function openDoor() {
 
 /** When a process began, beside its number: a number alone can be another's by now. Undefined when it is gone. */
 export const began = async (pid: number) => (await run('ps', ['-o', 'lstart=', '-p', String(pid)]))?.trim() || undefined
-/** The memory of the group `pid` leads. Only read: the one thing it can lead to is the end of our own group.
- *  shortcut: a process that left the group is not counted; a control group on Linux would. */
-const memory = async (pid?: number) => ((await run('ps', ['-axo', 'pgid=,rss='])) ?? '').split('\n').reduce((kb, l) => {
-  const [group, size] = l.trim().split(/\s+/).map(Number)
-  return group === pid ? kb + size! : kb
-}, 0)
+/** Every process: its number, its parent's, its group's, its memory in kB. Only read: the one thing this can lead to is the end of our own group. */
+const processes = async () => ((await run('ps', ['-axo', 'pid=,ppid=,pgid=,rss='])) ?? '').split('\n').map((l) => l.trim().split(/\s+/).map(Number))
+/** The memory of the group `leader` leads and of all that descends from it.
+ *  shortcut: a process that left the group and whose parent has ended is not counted; a control group on Linux would. */
+export function memoryOf(leader: number, rows: number[][]) {
+  const ours = new Set([leader, ...rows.flatMap(([pid, , group]) => (group === leader ? [pid!] : []))])
+  for (let n = 0; n !== ours.size;) {
+    n = ours.size
+    for (const [pid, parent] of rows) if (ours.has(parent!)) ours.add(pid!)
+  }
+  return rows.reduce((kb, [pid, , , size]) => (ours.has(pid!) ? kb + size! : kb), 0)
+}
 
 /** Runs one program in the jail. Rejects when `signal` ends it, or with `memory`. Its group is ended by then. */
 export async function jailed(jail: Jail, command: string[], o: { cwd: string; net?: boolean; env?: Record<string, string> }): Promise<Ended> {
@@ -158,6 +167,7 @@ async function inside(jail: Jail, command: string[], o: Parameters<typeof jailed
   const env = {
     PATH: [...jail.bins, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'), HOME: `${work}/home`, TMPDIR: `${work}/tmp`, LANG: 'en_US.UTF-8', CI: '1', NO_COLOR: '1',
     STORYBOOK_DISABLE_TELEMETRY: '1', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', YARN_ENABLE_TELEMETRY: '0', NX_DAEMON: 'false',
+    TURBO_ENV_MODE: 'loose', // or its tasks lose TMPDIR, the one temporary folder they may write to
     ...(door ? { HTTPS_PROXY: door.proxy, https_proxy: door.proxy, YARN_HTTPS_PROXY: door.proxy, NODE_USE_ENV_PROXY: '1' } : {}), ...o.env
   }
   const child = spawn(file, [...args, ...(MAC ? ['/bin/sh', '-c', KEEP, 'sh'] : []), ...command], { cwd: o.cwd, env, detached: true, stdio: [MAC ? 'pipe' : 'ignore', 'pipe', 'pipe', ...(MAC ? ['pipe'] : [])] })
@@ -175,21 +185,34 @@ async function inside(jail: Jail, command: string[], o: Parameters<typeof jailed
     said.setEncoding('utf8')
     said.on('data', (x) => done(parseInt(x.toString())))
   })
+  // The number is surely our group's while Node has not seen its first process end; after that only the line above acts.
+  const signalled = (name: 'SIGTERM' | 'SIGKILL') => child.exitCode === null && child.signalCode === null && Number.isSafeInteger(child.pid) && child.pid! > 1 && child.kill(name)
   let stop: (e: Error) => void = () => {}
   const stopped = new Promise<never>((_, fail) => (stop = fail))
   const abort = () => stop(signal.reason as Error)
   signal.addEventListener('abort', abort, { once: true })
   let over = false
   void (async () => {
-    for (; !over; await new Promise((r) => setTimeout(r, 1000))) if ((await memory(child.pid)) > MOST_KB) stop(new Error('memory'))
+    for (; !over; await new Promise((r) => setTimeout(r, 1000))) if (memoryOf(child.pid!, await processes()) > MOST_GB * 1024 ** 2) stop(new Error('memory'))
   })()
   let code: number | null
   try {
     code = await Promise.race([ended, stopped])
+  } catch (e) {
+    // turbo ends its tasks when it is asked to; ended itself, it leaves them. The list says only when to wait no longer: our shell is alone in the group.
+    if (MAC && signalled('SIGTERM')) {
+      let late = false
+      const emptied = async () => {
+        while (!late && (await processes()).filter(([, , group]) => group === child.pid).length > 1) await new Promise((r) => setTimeout(r, 100))
+      }
+      await Promise.race([emptied(), new Promise((r) => setTimeout(r, TERM_MS))])
+      late = true
+    }
+    throw e
   } finally {
     over = true
     signal.removeEventListener('abort', abort)
-    child.kill('SIGKILL')
+    signalled('SIGKILL')
     await gone.catch(() => null)
     // The rest of what it said; a process that left the group can hold the pipes open.
     await Promise.race([closed, new Promise((r) => setTimeout(r, 500))])
