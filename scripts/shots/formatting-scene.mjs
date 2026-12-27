@@ -171,6 +171,27 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.ok(Math.abs((await point('const sent'))[1] - stood) <= 1, 'the line stood still under quick keys')
   await press('?', 'Slash', 191, 8)
   await asked(7, 12)
+  // At an edge of the screen the page follows the caret instead, on each side.
+  for (const [side, key, code] of (name.includes('split') ? ['modified', 'original'] : ['modified']).flatMap((side) => [[side, 'ArrowDown', 40], [side, 'ArrowUp', 38]])) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
+    await refold()
+    await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 420, deviceScaleFactor: 1, mobile: false })
+    await sleep(300)
+    await ev(`(() => {
+      const d = document.querySelector('main.diff'), box = d.getBoundingClientRect(), row = document.querySelector('${body}').getBoundingClientRect()
+      d.scrollTop += ${key === 'ArrowDown'} ? row.top - box.bottom + 50 : row.bottom - box.top - document.querySelector('.file-head').offsetHeight - 50
+    })()`)
+    await sleep(300)
+    await click(...await point(key === 'ArrowDown' ? 'export function schedule' : 'queue(invoice.email, text, early)', false, side))
+    for (let i = 0; i < 4; i++) { await press(key, key, code, 8); await sleep(35) }
+    await wait(`!document.querySelector('${body}')`)
+    await sleep(900)
+    assert.ok(await ev(`(() => {
+      const d = document.querySelector('main.diff').getBoundingClientRect(), caret = document.querySelector('.editor.${side} .cursors-layer .cursor').getBoundingClientRect()
+      return caret.height > 0 && caret.top >= d.top && caret.bottom <= d.bottom
+    })()`), `the caret is in view after ${key} past the edge, ${side} side`)
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
   // A row for one line, which leaves the selection as it was, and in Split a row that is one line on the old side.
   await refold()
   await ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').scrollIntoView({ block: 'end', behavior: 'instant' })`)

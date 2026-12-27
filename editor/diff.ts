@@ -666,10 +666,12 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     return { anchor, end }
   }
   /** The end of the selection that the person moves stays where it is on screen while lines open above it (`no`: its number then). */
-  const hold = (line: number, no?: number) => {
+  const hold = (line: number, source: string, no?: number) => {
     const y = s.track.getBoundingClientRect().top + ed.getTopForLineNumber(line)
-    const { top, bottom } = diffEl.getBoundingClientRect()
-    holdDiff(y >= top && y < bottom ? { s, view, line, no } : undefined)
+    const { top, height } = roomIn(s, true)
+    // By key the page follows the caret past an edge (byKey), and any hold would take that back.
+    if (source === 'keyboard' && (y < top || y + lineHeight() > top + height)) return
+    holdDiff(y >= top && y < top + height ? { s, view, line, no } : undefined)
   }
   /** The rows of formatting changes in the selection open, and it goes on over their lines. */
   const openSelected = (source: string) => {
@@ -679,7 +681,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     const down = sel.positionLineNumber === sel.endLineNumber && sel.positionColumn === sel.endColumn
     const rows = rowsIn(s, view, sel.startLineNumber, end)
     if (!rows.length) return
-    hold(sel.positionLineNumber, rows.find((x) => x.at === sel.positionLineNumber)?.span[view][down ? 1 : 0])
+    hold(sel.positionLineNumber, source, rows.find((x) => x.at === sel.positionLineNumber)?.span[view][down ? 1 : 0])
     const at = openRows(s, path, view, sel.startLineNumber, end)!
     const [from, to] = [at({ lineNumber: sel.startLineNumber, column: sel.startColumn }), at({ lineNumber: sel.endLineNumber, column: sel.endColumn }, end === sel.endLineNumber)]
     const [start, here] = down ? [from, to] : [to, from]
@@ -704,7 +706,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
       else for (const type of ['pointerup', 'pointercancel']) addEventListener(type, go, true)
     }
     // The next key comes before Monaco has laid out the removed lines of a row that just opened.
-    if (!over && !opening && e.source === 'keyboard' && endedHold) hold(sel.positionLineNumber)
+    if (!over && !opening && e.source === 'keyboard' && endedHold) hold(sel.positionLineNumber, e.source)
     const at = over || e.source === 'api' ? undefined : take(sel)
     if (!at) {
       if (shown) (ed.removeContentWidget(widget), (shown = false))
