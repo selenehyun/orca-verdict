@@ -28,6 +28,7 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
   await wait("document.querySelector('.diff .view-line') && document.querySelector('.ac-gear') && true", 'the review is drawn')
 
   if (only === 'window') return settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, set })
+  if (only === 'use') return usageRecord({ ev, click, key, sleep, wait, shot })
   if (only === 'drag') {
     /** The two ends of `token` on the new side's line that has `line`. */
     const ends = (line, token) => wait(`(() => {
@@ -249,4 +250,94 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
     await sleep(200)
   }
   console.log('PASS cursor-off window')
+}
+
+/** The usage record: what is done with a guide is counted by the page, sent, and shown in the window; off deletes it. */
+async function usageRecord({ ev, click, key, sleep, wait, shot }) {
+  // The worker's side (its own rules: src/worker.test.ts): adds what the page sends to one day, and deletes it when the switch goes off.
+  await ev(`(() => {
+    const told = []
+    const on = orca.storage.onDidChange
+    orca.storage.onDidChange = (fn) => (told.push(fn), on(fn))
+    const changed = () => told.forEach((fn) => fn({ key: 'cursor.use' }))
+    const now = new Date(), day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+    window.__handlers['cursor.use'] = async ({ events }) => {
+      const kept = await orca.storage.get('cursor.use') ?? { v: 1, days: { [day]: {} } }
+      for (const { kind, outcome, ms = 0 } of events) {
+        const n = kept.days[day][kind] ??= [0, 0, 0, 0, 0]
+        n[['shown', 'followed', 'closed', 'passed'].indexOf(outcome)]++
+        n[4] += Math.round(ms)
+      }
+      if (await orca.settings.get('cursorUse') !== false) await orca.storage.set('cursor.use', kept)
+      changed()
+      return { ok: true }
+    }
+    orca.settings.onDidChange(async ({ key }) => {
+      if (key !== 'cursorUse' || await orca.settings.get(key) !== false) return
+      await orca.storage.delete('cursor.use')
+      changed()
+    })
+  })()`)
+  const middle = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+  /** What the window shows of the guide to a finding's lines: its numbers by outcome. */
+  const numbers = () => ev("JSON.stringify(Object.fromEntries([...document.querySelectorAll('.cur-use .cur-about > :not([hidden]) [data-of]')].map((e) => [e.dataset.of, Number(e.querySelector('dd').textContent)])))").then(JSON.parse)
+  const open = async () => {
+    await click(...await middle('.ac-gear'))
+    await wait("!document.querySelector('.ac-menu').hidden", 'View settings opens')
+    await click(...await middle('[data-anchor="cursorSet.open"]'))
+    await wait("!!document.querySelector('.cur-set')", 'the window opens')
+    await ev(`document.querySelector('[data-key="cursor.evidence"]').focus()`)
+    await sleep(300)
+  }
+  const close = async () => (await key('Escape', 'Escape'), await wait("!document.querySelector('.cur-set')", 'the window closes'))
+  const guide = "document.querySelector('.ac.go')?.checkVisibility({ visibilityProperty: true, opacityProperty: true })"
+  /** Opens a finding and leaves its lines behind, until the guide says which way they are. */
+  const guided = async (id) => {
+    await click(...await middle(`[data-anchor="row.${id}"]`))
+    await sleep(1500)
+    await ev('document.activeElement.blur()')
+    await ev("(() => { const d = document.querySelector('.diff'); d.scrollTop = d.scrollTop > d.scrollHeight / 2 ? 0 : d.scrollHeight })()")
+    await wait(guide, `the guide to the lines of ${id}`)
+  }
+
+  await guided('post-not-idempotent')
+  await key('Enter', 'Enter')
+  await sleep(800)
+  await open()
+  const first = await numbers()
+  assert.equal(first.followed, 1, `Enter followed the guide: ${JSON.stringify(first)}`)
+  assert.ok(first.shown >= 1)
+  assert.match(await ev("document.querySelector('.cur-use .cur-about > :not([hidden]) p').textContent"), /\d/, 'with the time it took')
+  await sleep(1500)
+  await shot('use')
+  await close()
+
+  await guided('post-not-idempotent')
+  await key('Escape', 'Escape')
+  await sleep(300)
+  await open()
+  const second = await numbers()
+  assert.deepEqual([second.followed, second.closed, second.shown > first.shown], [1, 1, true], `Esc closed the next: ${JSON.stringify(second)}`)
+
+  // Off: nothing is left, and nothing comes back.
+  const record = '[data-key="cursor.use"]'
+  await click(...await middle(record))
+  await wait(`document.querySelector('${record}').ariaChecked === 'false'`, 'the switch is off')
+  await wait("orca.storage.get('cursor.use').then((v) => v === null)", 'what was kept is deleted')
+  await sleep(200)
+  assert.deepEqual(await numbers(), { shown: 0, followed: 0, closed: 0, passed: 0 })
+  await shot('use-off')
+  await close()
+  await guided('post-not-idempotent')
+  await key('Enter', 'Enter')
+  await sleep(800)
+  await open()
+  assert.deepEqual(await numbers(), { shown: 0, followed: 0, closed: 0, passed: 0 }, 'off, a followed guide leaves no number')
+
+  // Orca refuses to save: the switch stays off, and the window says so.
+  await ev("orca.settings.set = async () => { throw new Error('refused') }; true")
+  await click(...await middle(record))
+  await wait("!!document.querySelector('.cur-list [role=status].bad')", 'the window says that it was not saved')
+  assert.equal(await ev(`document.querySelector('${record}').ariaChecked`), 'false')
+  console.log('PASS cursor-off use')
 }

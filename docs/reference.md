@@ -619,6 +619,8 @@ How often each kind of cue came up and what the person did with it, so that the 
 
 An empty cell cannot be told, and neither can what is in no cell: a person who scrolls to the lines by hand may or may not have followed the guide. Only the first outcome of a cue counts. Nothing counts while the window has no focus. The guide, the walkthrough and the pointer beside the start card are not counted. The frame sends its counts every 30 seconds (`cursor.use`), so a tab that closes loses the last ones; one queue in the worker adds those of every tab, and reads the switch before each write.
 
+**Cursor details…** shows the numbers of the switch it is on, all its kinds and the 30 days together, and says of the rest that it is not known. Only the outcomes that can be told of a switch have a number. The record is read when the window opens, never when a review does; this tab sends its counts then too. The switch **Keep a usage record** is at the bottom of the window.
+
 ### Browsing the diff
 
 The cursor uses the same browsing signals in GitHub, local and self-reviews. A focused finding's evidence and hunks without findings can both get a summary.

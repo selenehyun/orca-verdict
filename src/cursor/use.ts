@@ -1,7 +1,7 @@
 // The cursor's usage record: per day and kind of cue, how often it came up and what the person did with it, and the summed time
 // until they followed it. Only what the screen can tell for certain is an outcome; the rest is not known. No text ever gets in:
 // a kind or outcome that is not named here is dropped. Pure: shared by the editor, the worker and the tests.
-import { isGuide } from './cue'
+import { isGuide, type Feature } from './cue'
 import { type EndReason, type Planned, readMs } from './engine'
 
 export const USE_KEY = 'cursor.use'
@@ -10,7 +10,7 @@ const DAYS = 30
 /** Longer than this the person was away. */
 const MOST_MS = 60_000
 
-const OUTCOMES = ['shown', 'followed', 'closed', 'passed'] as const
+export const OUTCOMES = ['shown', 'followed', 'closed', 'passed'] as const
 export type Outcome = (typeof OUTCOMES)[number]
 /** The kinds, each with what can be told of it besides that it came up. */
 export const TOLD = {
@@ -50,6 +50,14 @@ export function addUse(use: Use, events: readonly Used[], now: Date): Use {
     if (outcome === 'followed' && Number.isFinite(ms)) n[4] += Math.round(Math.max(0, Math.min(MOST_MS, ms!)))
   }
   return { v: 1, days: { ...days, [dayOf(now)]: today } }
+}
+
+/** A feature's counts over all its kinds and the last 30 days, with the outcomes that can be told of it. */
+export function useOf(use: Use, f: Feature, now: Date) {
+  const kinds = (Object.keys(TOLD) as Kind[]).filter((k) => k.split('.')[0] === f)
+  const counts: Counts = [0, 0, 0, 0, 0]
+  for (const day of Object.values(addUse(use, [], now).days)) for (const k of kinds) day[k]?.forEach((n, i) => (counts[i]! += n))
+  return { counts, told: OUTCOMES.filter((o) => kinds.some((k) => tells(k, o))) }
 }
 
 /** What a cue counts as. None: what the person started (the guide, the walkthrough), and the pointer that goes with the start card. */

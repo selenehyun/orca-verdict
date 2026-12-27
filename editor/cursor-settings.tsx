@@ -2,12 +2,13 @@
 // The window with a switch for each thing the agent cursor does, and a moving picture of the one the pointer or the keyboard is on.
 import { AI_FEATURES, type Feature } from '../src/cursor/cue'
 import type { Level } from '../src/cursor/screen'
+import { asUse, OUTCOMES, USE_KEY, USE_SETTING, useOf, type Use } from '../src/cursor/use'
 import { locale, t } from '../src/i18n'
-import { useState } from '../vendor/react/react.js'
+import { useEffect, useState } from '../vendor/react/react.js'
 import { Preview } from './cursor-preview'
 import { openWindow, Window } from './window'
 
-export type CursorSettings = { level(): Level; off(): ReadonlySet<Feature>; set(f: Feature, on: boolean): void; /** The last change was not saved, and is undone. */ unsaved(): boolean }
+export type CursorSettings = { level(): Level; off(): ReadonlySet<Feature>; set(f: Feature, on: boolean): void; /** The last change was not saved, and is undone. */ unsaved(): boolean; /** What this tab counted and has not sent yet. */ sendUse(): Promise<unknown> }
 
 const GROUPS: ['asked' | 'first', Feature[]][] = [['asked', ['drag', 'names', 'answers']], ['first', ['evidence', 'summary', 'next']]]
 const all = GROUPS.flatMap(([, features]) => features)
@@ -17,9 +18,63 @@ export function openCursorSettings(settings: CursorSettings) {
   document.querySelector<HTMLElement>('.cur-set [role=switch]')?.focus()
 }
 
+/** The usage record: read when the window opens, and again when it or its switch changes. None until it is read. */
+function useRecord(sendUse: CursorSettings['sendUse']) {
+  const [record, setRecord] = useState<{ on: boolean; use: Use }>()
+  const [unsaved, setUnsaved] = useState(false)
+  useEffect(() => {
+    let closed = false
+    let again = 0
+    const read = async () => {
+      clearTimeout(again)
+      try {
+        const [on, use] = await Promise.all([orca.settings.get(USE_SETTING), orca.storage.get(USE_KEY)])
+        if (!closed) setRecord({ on: on !== false, use: asUse(use) })
+      } catch (e) {
+        // Orca can refuse a read (its message limit).
+        if (!closed) again = window.setTimeout(read, (e as { retryAfterMs?: number }).retryAfterMs ?? 1000)
+      }
+    }
+    const changes = [
+      orca.storage.onDidChange(({ key }) => void (key === USE_KEY && read())),
+      orca.settings.onDidChange(({ key }) => void (key === USE_SETTING && read()))
+    ]
+    void read()
+    void sendUse()
+    return () => {
+      closed = true
+      clearTimeout(again)
+      for (const c of changes) c.dispose()
+    }
+  }, [])
+  const keep = (on: boolean) => {
+    setUnsaved(false)
+    void orca.settings.set(USE_SETTING, on).catch((e: unknown) => {
+      console.warn('usage record switch not saved', e)
+      setUnsaved(true)
+    })
+  }
+  return { record, keep, unsaved, settle: () => setUnsaved(false) }
+}
+
+function Numbers({ use, of }: { use: Use; of: Feature }) {
+  const { counts, told } = useOf(use, of, new Date())
+  const [shown, followed, closed, passed, ms] = counts
+  const rest = shown - followed - closed - passed
+  const seconds = (ms / followed / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })
+  return (
+    <>
+      <dl>{told.map((o) => <div key={o} data-of={o}><dt>{t(`cursorSet.use.${o}`)}</dt><dd>{counts[OUTCOMES.indexOf(o)]}</dd></div>)}</dl>
+      <p className="gh-hint">{followed > 0 && t('cursorSet.use.took', { seconds })} {rest > 0 && t('cursorSet.use.rest', { n: rest })}</p>
+    </>
+  )
+}
+
 function Features({ settings }: { settings: CursorSettings }) {
   const [at, setAt] = useState<Feature>('drag')
   const off = settings.off()
+  const { record, keep, unsaved, settle } = useRecord(settings.sendUse)
+  const notSaved = unsaved || settings.unsaved()
   return (
     <Window id="cursor-set" title={t('cursorSet.title')} help={t('cursorSet.help')}>
       <div className="cur-set">
@@ -30,14 +85,14 @@ function Features({ settings }: { settings: CursorSettings }) {
               {/* At the key's release: its press ends at the frame (window.tsx). */}
               {features.map((f) => (
                 <button key={f} type="button" role="switch" className="ac-row" data-key={`cursor.${f}`} data-shown={f === at || undefined} aria-checked={!off.has(f)} aria-describedby={`cur-about-${f}`}
-                  onFocus={() => setAt(f)} onKeyUp={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => settings.set(f, off.has(f))}>
+                  onFocus={() => setAt(f)} onKeyUp={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => (settle(), settings.set(f, off.has(f)))}>
                   <span>{t(`cursorSet.${f}`)}{AI_FEATURES.includes(f) && <> <span className="gh-badge">{t('cursorSet.ai')}</span></>}</span>
                   <i />
                 </button>
               ))}
             </section>
           ))}
-          <p className={settings.unsaved() ? 'gh-hint bad' : 'gh-hint'} role="status">{t(settings.unsaved() ? 'cursorSet.notSaved' : settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
+          <p className={notSaved ? 'gh-hint bad' : 'gh-hint'} role="status">{t(notSaved ? 'cursorSet.notSaved' : settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
         </div>
         <div className="cur-show">
           <Preview key={at} of={at} />
@@ -46,6 +101,16 @@ function Features({ settings }: { settings: CursorSettings }) {
             {all.map((f) => <div key={f} hidden={f !== at}><b>{t(`cursorSet.${f}`)}</b><p id={`cur-about-${f}`}>{t(`cursorSet.${f}.about`)}</p></div>)}
           </div>
         </div>
+        <section className="cur-use" aria-labelledby="cur-use">
+          <h3 id="cur-use">{t('cursorSet.use')}</h3>
+          <div className="cur-about">{all.map((f) => <div key={f} hidden={f !== at}><Numbers use={record?.use ?? asUse(null)} of={f} /></div>)}</div>
+        </section>
+      </div>
+      <div className="cur-keep">
+        <button type="button" role="switch" className="ac-row" data-key="cursor.use" disabled={!record} aria-checked={record?.on ?? true} aria-labelledby="cur-keep" aria-describedby="cur-keep-about" onClick={() => keep(!record?.on)}>
+          <span><span id="cur-keep">{t('cursorSet.use.keep')}</span><small id="cur-keep-about">{t('cursorSet.use.keep.about')}</small></span>
+          <i />
+        </button>
       </div>
     </Window>
   )
