@@ -221,7 +221,7 @@ export function rulesFor(e: CursorEvent, ctx: RuleContext): Cue[] {
       // The mark and its words together: the caption sits beside the painted lines.
       return [cue({ form: 'highlight', target: linesOf(finding), text: t('cue.lines'), durationMs: 4000, priority: PRIORITY.hint })]
     case 'decision':
-      // The bar says it in words (renderBar).
+      // The bar says it in words (editor/bar.tsx).
       if (e.remaining === 0)
         return [cue({ form: 'pointer', target: el('bar.send'), durationMs: 800, priority: PRIORITY.done })]
       if (atLeast(level, 'active') && e.decided % 3 === 0) return [cue({ form: 'label', target: el('header.status'), text: t('cue.left', { n: e.remaining }), durationMs: 3000, priority: PRIORITY.recap })]

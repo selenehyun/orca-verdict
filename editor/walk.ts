@@ -12,10 +12,10 @@ import { promptPath } from '../src/pr-digest'
 import { ariaKey, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { backKey } from '../src/cursor/geometry'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
-import { asLedger, breakdown, emptyLedger, type Ledger, ledgerKey, usd } from '../src/cost'
+import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, exposeZones, fitHeight, h, keyTag, measureAgain, measureZones, newId, now, openFileButton, overflow, scrollDiffTo, sections, syncScroll } from './diff'
-import { hunksDiff, keyBtn, renderBar, stepAsk } from './cards'
+import { hunksDiff, keyBtn, stepAsk } from './cards'
 
 import { sameReview } from '../src/merge'
 import { LONG, announce, answerMarkdown } from './github'
@@ -1203,9 +1203,10 @@ export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), car
 // ---- 예상 비용: what this review's model calls cost, per person, kept in orca.storage by review ----
 /** The ledger of the review on screen: each model call is asked with it. */
 export let costKey = ''
-let ledger: Ledger = emptyLedger()
-let costOpen = false
-let costTick = 0
+export let ledger: Ledger = emptyLedger()
+export let costOpen = false
+export let costTick = 0
+export const toggleCost = () => ((costOpen = !costOpen), drawBar())
 /** The worker adds each call to the ledger in storage; this editor shows what is there. */
 export async function loadCost(r: Review) {
   costKey = ledgerKey(r)
@@ -1228,49 +1229,6 @@ export function wireIndicators() {
     costOpen = checksOpen = false
     render()
   })
-}
-
-const kTokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n))
-export function costButton() {
-  const b = breakdown(ledger, review?.agentUsage)
-  const toggle = () => ((costOpen = !costOpen), drawBar())
-  return h(
-    'span',
-    { class: 'cost-wrap', 'data-anchor': 'bar.cost' },
-    button([h('span', { class: 'cost-label' }, t('cost.label')), ' ', usd(b.total)], { class: `cost${Date.now() - costTick < 1500 ? ' tick' : ''}`, title: t('cost.estimate'), 'aria-expanded': String(costOpen), 'aria-haspopup': 'dialog' }, toggle),
-    costOpen
-      ? h(
-          'div',
-          { class: 'cost-pop', role: 'dialog', tabindex: '-1', 'aria-label': t('cost.aria') },
-          h('div', { class: 'cost-head' }, h('b', {}, t('cost.head', { usd: usd(b.total) })), button(t('action.close'), { class: 'link' }, toggle)),
-          b.rows.length
-            ? h(
-                'table',
-                {},
-                h('thead', {}, h('tr', {}, h('th', {}), ...(['model', 'calls', 'tokens', 'cache', 'time', 'cost'] as const).map((c) => h('th', {}, t(`cost.col.${c}`))))),
-                h(
-                  'tbody',
-                  {},
-                  ...b.rows.map((r) =>
-                    h(
-                      'tr',
-                      {},
-                      h('td', {}, r.label, r.warm ? h('div', { class: 'warm' }, t('cost.warm', { n: r.warm, usd: usd(r.warmUsd) })) : null),
-                      h('td', { class: 'model' }, r.model ?? '—'),
-                      h('td', {}, r.calls ? String(r.calls) : '—'),
-                      h('td', {}, r.tokens ? kTokens(r.tokens) : '—'),
-                      h('td', {}, r.tokens ? `${Math.round(r.cacheShare * 100)}%` : '—'),
-                      h('td', {}, r.ms ? t('cost.seconds', { s: (r.ms / 1000).toFixed(1) }) : '—'),
-                      h('td', { class: 'usd' }, usd(r.costUsd))
-                    )
-                  )
-                )
-              )
-            : h('p', { class: 'hint' }, t('cost.none')),
-          h('p', { class: 'hint' }, t('cost.where', { estimate: t('cost.estimate') }))
-        )
-      : null
-  )
 }
 
 // ---- 검사: the project's checks in the header ----
