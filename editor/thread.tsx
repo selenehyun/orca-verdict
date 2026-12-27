@@ -2,6 +2,7 @@
 // A GitHub thread and a GitHub comment: on the diff, in the conversation tab and at full width. What they show and do is github.ts's
 // (desk, threads, write); they keep nothing of their own.
 import { commentTime, type GhComment, type GhThread, threadState } from '../src/gh-model'
+import { textTag } from '../src/format'
 import { nameOf } from '../src/merge'
 import { t, text as textOf } from '../src/i18n'
 import { Cut, foldCode, markEntry, wideId } from './conversation'
@@ -60,7 +61,8 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
         <div className="gh-edit">
           <TextBox box={key} placeholder={t('gh.editPlaceholder')} onSubmit={save} initial={c.body} />
           <div className="gh-row">
-            <Btn needs="pr" className="btn primary sm" disabled={!!busy} data-write="" onClick={save}>{t('gh.save')}</Btn>
+            {/* By the comment too: saving replaces it, so a press is not made again (beforePress) on a text the person has not seen. */}
+            <Btn needs="pr" className="btn primary sm" disabled={!!busy} data-write="" data-send={`${key}:${textTag(JSON.stringify(was))}`} onClick={save}>{t('gh.save')}</Btn>
             <Btn className="btn sm" onClick={() => { desk.editing = undefined; desk.drafts.delete(key); host.render() }}>{t('action.cancel')}</Btn>
           </div>
         </div>

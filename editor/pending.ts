@@ -34,7 +34,7 @@ export const bindSettles = (bind: Promise<string | undefined>) => void (bindGate
  *  what names its PR itself (a read; or how a write already sent ended). */
 function needsFile(name: string, input: unknown): boolean {
   const x = input as { github?: unknown; checkout?: unknown; again?: unknown; where?: { github?: unknown }; was?: { github?: unknown } }
-  if (['review.bind', 'review.reload', 'review.status', 'review.order', 'review.rules', 'director.plan', 'director.close', 'cursor.trace', 'gh.picture', 'storage.free'].includes(name)) return false
+  if (['review.bind', 'review.reload', 'review.status', 'review.order', 'review.rules', 'director.plan', 'director.close', 'cursor.trace', 'cursor.use', 'gh.picture', 'storage.free'].includes(name)) return false
   if (name === 'symbols.find' || name === 'symbols.text') return !x.where?.github
   if (name === 'forms.prove') return !x.was?.github
   return name === 'gh.load' || name === 'file.read' || name === 'file.picture' || name.startsWith('history.') ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true

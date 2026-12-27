@@ -162,8 +162,9 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   // A selection over a row, by drag or by key, opens it and goes on over the code in it. The end that was moved stays where it is.
   await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
-  const point = (text, end = false, side = 'modified') => ev(`(() => {
+  const point = (text, end = false, side = 'modified') => wait(`(() => {
     const l = [...document.querySelectorAll('.editor.${side} .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)}) && x.checkVisibility())
+    if (!l) return
     const spans = [...l.querySelectorAll('span span')].map((x) => x.getBoundingClientRect())
     return [${end} ? Math.min(spans.at(-1).right, innerWidth - 24) : Math.max(spans[0].left + 1, l.closest('.editor-scrollable').getBoundingClientRect().left + 1), spans[0].top + spans[0].height / 2]
   })()`)
@@ -290,7 +291,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await sleep(700)
   }
   const close = async (sel, inside) => {
-    await ev(`document.querySelector('${sel} ${inside}').focus()`)
+    await ev(`document.querySelector('${sel} ${inside}').focus({ preventScroll: true })`)
     await press('Escape', 'Escape', 27)
     await wait(`!document.querySelector('${sel}')`)
     await sleep(400)
@@ -348,32 +349,62 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.deepEqual(were, { history: [9, 9], box: [12], again: [12], shift: [12, 13] })
   // A new commit moves the box with its code: closing it goes to where that is now, here from line 31, which is in a row then, to 32.
   await refold()
-  await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 520, deviceScaleFactor: 1, mobile: false })
-  // The editor follows the window a little later. From then on the row is outside of it, where scrollIntoView does not reach: scroll the page.
-  await wait(`document.querySelector('${body}').closest('.monaco-editor').offsetHeight < 520`)
-  await ev(`(() => { const d = document.querySelector('main.diff'), at = d.getBoundingClientRect(); d.scrollTop += document.querySelector('${body}').getBoundingClientRect().top - at.top - at.height / 2 })()`)
-  await sleep(400)
-  await click(...await point('export function schedule'))
+  await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 640, deviceScaleFactor: 1, mobile: false })
+  /** Down to a line, which is drawn only near the screen, and a press on it. */
+  const goTo = async (text) => {
+    await wait(`(() => {
+      const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes('${text}') && x.checkVisibility())
+      document.querySelector('main.diff').scrollTop += l ? l.getBoundingClientRect().top - 300 : 100
+      return !!l
+    })()`)
+    await sleep(400)
+    await click(...await point(text))
+  }
+  await goTo('export function schedule')
   for (let i = 0; i < 2; i++) await press('ArrowDown', 'ArrowDown', 40)
   await press('c', 'KeyC', 67)
   assert.deepEqual(await about(), [31])
-  await ev(`(() => {
+  /** A new commit with these lines more, from line `no` on, and without the line `gone`. */
+  const commit = (sha, no, texts, gone = 1e6) => ev(`(() => {
     const r = JSON.parse(window.__text), file = r.files.find((f) => f.path === 'src/send.ts'), { lines } = file.hunks[0]
-    for (const l of lines) if (l.newNo > 5) l.newNo++
-    lines.splice(lines.findIndex((l) => l.newNo === 5) + 1, 0, { type: 'add', newNo: 6, text: 'const LIMIT = 9' })
-    file.hunks[0].header = '@@ -1,43 +1,49 @@'
-    r.repo.headSha = 'c'.repeat(40)
-    file.content.head = file.content.head.replace('const PAUSE = 200\\n', '$&const LIMIT = 9\\n')
+    for (const l of lines) if (l.newNo >= ${no}) l.newNo += ${texts.length}
+    lines.splice(lines.findIndex((l) => l.newNo === ${no - 1}) + 1, 0, ...${JSON.stringify(texts.map((text, i) => ({ type: 'add', newNo: no + i, text })))})
+    const at = lines.findIndex((l) => l.newNo === ${gone})
+    if (at >= 0) lines.splice(at, 1)
+    for (const l of lines) if (l.newNo > ${gone}) l.newNo--
+    const now = lines.filter((l) => l.newNo)
+    file.hunks[0].header = '@@ -1,43 +1,' + now.length + ' @@'
+    r.repo.headSha = '${sha}'.repeat(40)
+    file.content.head = now.map((l) => l.text + '\\n').join('')
     window.__replace(JSON.stringify(r))
   })()`)
+  /** Closes the box: the code stands still, as this line above it tells, and the keyboard is on line `no`. */
+  const backOn = async (no, above) => {
+    await sleep(700)
+    const [, y] = await point(above)
+    await close('.gh-compose', 'textarea')
+    assert.ok(Math.abs((await point(above))[1] - y) <= 1, `the code stood still, back on ${no}`)
+    await press('c', 'KeyC', 67)
+    assert.deepEqual(await about(), [no])
+  }
+  await commit('c', 6, ['const LIMIT = 9'])
   await wait("/\\b32\\b/.test(document.querySelector('.gh-compose .gh-where')?.textContent)")
-  await sleep(700)
-  const page = await ev("document.querySelector('main.diff').scrollTop")
-  assert.ok(page > 150, `the page is far from the top: ${page}`)
+  await backOn(32, 'export function schedule')
   await close('.gh-compose', 'textarea')
-  assert.ok(Math.abs(await ev("document.querySelector('main.diff').scrollTop") - page) <= 1, 'the page stood still')
+  // One that takes line 39 away leaves the box on the file: closing it goes to the line that has the number now.
+  await goTo('if (invoice.late)')
+  for (const [key, code] of [['ArrowDown', 40], ['ArrowUp', 38]]) await press(key, key, code)
   await press('c', 'KeyC', 67)
-  assert.deepEqual(await about(), [32])
+  assert.deepEqual(await about(), [39])
+  const onFile = () => wait("document.querySelector('.gh-compose .gh-where')?.textContent.includes('send.ts')")
+  await commit('d', 7, [], 39)
+  await onFile()
+  await backOn(39, 'export function close')
+  // With nine more above, 39 is in a row: to the next line that shows.
+  await commit('e', 7, Array.from({ length: 9 }, (_, i) => `const MOST${i} = ${i}`), 48)
+  await onFile()
+  assert.ok(await ev(`!!document.querySelector('[data-anchor="form.src/send.ts:38"]')`), 'line 39 is in a row')
+  await backOn(41, 'export function close')
   await close('.gh-compose', 'textarea')
   // Monaco's own note, when a part it shows whole gets shorter than it was: it goes on with the right number.
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])

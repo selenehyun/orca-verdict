@@ -8,6 +8,7 @@ import type { Named } from './merge'
 import type { ReviewRule } from './panel-model'
 import type { Cue } from './cursor/cue'
 import type { ScreenState } from './cursor/screen'
+import type { Used } from './cursor/use'
 import type { PlanSource, ReviewBrief } from './director'
 import type { CheckHunk, PrCheck, PrIntent, PrWarm } from './pr-digest'
 import type { GhLoad, GhThread, LineAnchor, LostMerge, Maps, MergeInfo, Parts, Versions } from './gh-model'
@@ -173,6 +174,8 @@ declare module 'orca' {
     'review.focusTerminal': { input: { terminalId: string }; output: { focused: boolean } }
     /** With directorTrace on: appends what the cursor did (shown, ended and why, dropped) to this editor's trace file. */
     'cursor.trace': { input: { entries: Record<string, unknown>[] }; output: { ok: boolean } }
+    /** Adds to the cursor's usage record (src/cursor/use.ts), or deletes it when that is off. */
+    'cursor.use': { input: { events: Used[] }; output: { ok: boolean } }
     'cursor.debug': { input: { reason: string }; output: { ok: boolean } }
     /** "마지막으로 본 이후": the working tree now, as a commit sha to diff against later. */
     'delta.snap': { input: Record<string, never>; output: { snap: string } }

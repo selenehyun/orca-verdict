@@ -1,16 +1,17 @@
 /** @jsxImportSource ../vendor/react */
-// The history of the selected lines, under them as the usages are (symbols.ts): the commits on the right, the chosen one's diff of
-// these lines and its PR's review comments on them on the left. src/line-history.ts reads them. One is open at a time, in an element
-// that stays over redraws, as high from the start as it will be: what arrives moves no code.
+// The history of the selected lines, under them as the usages are (symbols.ts): one timeline, each commit with its diff of these lines
+// and its PR's review comments on them. src/line-history.ts reads them. One is open at a time, in an element that stays over redraws,
+// as high from the start as it will be: what arrives moves no code.
 import type { Hunk, Review, ReviewFile } from '../src/format'
-import { anchorLine, commentTime, type GhThread, historyLines, type LineAnchor, oldAnchor, threadOn } from '../src/gh-model'
+import { agoTime, anchorLine, around, changeBlocks, changedWords, type GhThread, historyLines, type LineAnchor, oldAnchor, threadOn } from '../src/gh-model'
 import { t, text as textOf } from '../src/i18n'
 import { selectionHead } from '../src/cursor/interact'
 import type { HistoryAnswer, HistoryRow } from '../src/protocol'
-import { h, newId, showInZone } from './diff'
-import { HunksDiff } from './finding-card'
+import { memo } from '../vendor/react/react.js'
+import { h, newId, paintRows, showInZone } from './diff'
 import { shownFile } from './forms'
-import { announce, fullTime } from './github'
+import { announce, avatarEl, copyText, fullTime } from './github'
+import { ExtIcon } from './header'
 import { render, review, shows } from './main'
 import { onFrame, whole, why } from './pending'
 import { commentCard } from './thread'
@@ -36,8 +37,14 @@ type Open = {
   /** Known, with others between them and the placed ones that may still come. */
   loose: HistoryRow[]
   next?: number
-  /** The sha of the chosen commit. */
-  chosen?: string
+  /** The shas of the commits in view: only what they need is read. */
+  seen: Set<string>
+  view: IntersectionObserver
+  /** The commits whose diff is drawn: those near what is in view. A long history of long hunks is a second of work. */
+  drawn: Set<string>
+  near: IntersectionObserver
+  /** And of those whose comments are open. */
+  said: Set<string>
   end?: HistoryAnswer | { error: string }
   patches: Map<string, Read<Patch>>
   threads: Map<string, Read<GhThread[]>>
@@ -47,7 +54,7 @@ type Open = {
   back(): void
 }
 let open: Open | undefined
-/** Not on the page yet: new lines, whose box is one sentence or a list, wait for the answer. */
+/** Not on the page yet: new lines, whose box is one sentence or a timeline, wait for the answer. */
 let waiting = false
 
 /** The review names a place its history can be read from. */
@@ -72,7 +79,18 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void) 
     e.stopPropagation()
     if (!e.repeat) closeHistory()
   })
-  const o = open = { id: newId(), path, anchor, of, source, head: selectionHead(source), placed: [], loose: [], patches: new Map(), threads: new Map(), stop: new AbortController(), el, back }
+  const view = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) o.seen[isIntersecting ? 'add' : 'delete']((target as HTMLElement).dataset.sha!)
+    readSeen(o)
+  })
+  const near = new IntersectionObserver((entries) => {
+    const from = o.drawn.size
+    for (const { target, isIntersecting } of entries) if (isIntersecting) o.drawn.add((target as HTMLElement).dataset.sha!)
+    if (o.drawn.size > from && open === o) draw()
+  }, { scrollMargin: '600px' } as IntersectionObserverInit)
+  const o: Open = open = { id: newId(), path, anchor, of, source, head: selectionHead(source), placed: [], loose: [], seen: new Set(), view, drawn: new Set(), near, said: new Set(), patches: new Map(), threads: new Map(), stop: new AbortController(), el, back }
+  // What they still had to say would keep the next box from reading.
+  o.stop.signal.onabort = () => (view.disconnect(), near.disconnect())
   waiting = of.ref === 'head'
   const from = document.activeElement
   const slow = waiting && setTimeout(() => {
@@ -97,7 +115,7 @@ function show(o: Open) {
   render()
   requestAnimationFrame(() => {
     if (open !== o) return
-    ;(o.el.querySelector<HTMLElement>('[role="listbox"]') ?? o.el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
+    ;(commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
     showInZone(o.el)
   })
 }
@@ -121,7 +139,7 @@ async function read(o: Open) {
   if (was) {
     draw()
     // The button that asked is gone while it reads.
-    o.el.querySelector<HTMLElement>('[role="listbox"]')?.focus({ preventScroll: true })
+    ;(commitsOf(o).at(-1) ?? o.el.querySelector<HTMLElement>('[role="feed"]'))?.focus({ preventScroll: true })
   }
   const { repo } = o.source
   // Lines no commit has yet are new, and that is all there is to say.
@@ -134,9 +152,8 @@ async function read(o: Open) {
   o.end = end
   if ('rows' in end) {
     o.placed = [...o.placed, ...end.rows]
-    // The chosen one stays, also when it is older than these.
     const last = end.last ?? []
-    o.loose = [...o.loose.filter((r) => (skip || r.sha === o.chosen) && !last.some((x) => x.sha === r.sha)), ...last]
+    o.loose = [...o.loose.filter((r) => skip && !last.some((x) => x.sha === r.sha)), ...last]
     o.next = end.next
   }
   draw()
@@ -156,16 +173,17 @@ function ask<T>(o: Open, into: Map<string, Read<T>>, key: string, get: () => Pro
   void get().then((value) => { read.value = value }, (e: unknown) => { read.error = textOf(why(e)) }).then(() => open === o && draw())
 }
 let resting: ReturnType<typeof setTimeout> | undefined
-/** What the chosen commit's side still needs. Not while the arrows run through the list. */
-function readChosen(o: Open, row: HistoryRow) {
+/** What the commits in view still need. Not while they pass by. */
+function readSeen(o: Open) {
   clearTimeout(resting)
   const at = repoOf(o.source)
   const options = { signal: o.stop.signal, timeoutMs: 60_000 }
   resting = setTimeout(() => {
-    if (open !== o || o.chosen !== row.sha) return
-    if (!row.hunks) ask(o, o.patches, row.sha, () => whole('history.patch', { ...at, path: row.path, sha: row.sha, lines: row.lines ?? [] }, options))
-    const path = patchOf(o, row)?.value?.path
-    if (row.pull && path) ask(o, o.threads, threadsKey(row, path), () => whole('history.threads', { ...at, path, number: row.pull!.number }, options).then((x) => x.threads))
+    if (open === o) for (const row of rowsOf(o).filter((r) => o.seen.has(r.sha))) {
+      if (!row.hunks) ask(o, o.patches, row.sha, () => whole('history.patch', { ...at, path: row.path, sha: row.sha, lines: row.lines ?? [] }, options))
+      const path = patchOf(o, row)?.value?.path
+      if (row.pull && path) ask(o, o.threads, threadsKey(row, path), () => whole('history.threads', { ...at, path, number: row.pull!.number }, options).then((x) => x.threads))
+    }
   }, 200)
 }
 const patchOf = (o: Open, { sha, hunks, path }: HistoryRow): Read<Patch> | undefined => (hunks ? { value: { hunks, path } } : o.patches.get(sha))
@@ -174,23 +192,30 @@ const threadsKey = ({ pull }: HistoryRow, path: string) => `${pull?.number} ${pa
 
 const rowsOf = ({ placed, loose }: Open) => [...placed, ...loose.filter((r) => !placed.some((x) => x.sha === r.sha))]
 
+const commitsOf = (o: Open) => [...o.el.querySelectorAll<HTMLElement>('.lh-commit')]
 function draw() {
   const o = open
   if (!o) return
-  const rows = rowsOf(o)
-  const row = rows.find((r) => r.sha === o.chosen) ?? rows[0]
-  o.chosen = row?.sha
-  if (row) readChosen(o, row)
-  drawOver(o.el, <History o={o} row={row} />)
-}
-function choose(o: Open, at: number) {
-  const rows = rowsOf(o)
-  const row = rows[Math.max(0, Math.min(at, rows.length - 1))]
-  if (!row || row.sha === o.chosen) return
-  o.chosen = row.sha
-  draw()
-  o.el.querySelector('.lh-code')!.scrollTop = 0
-  o.el.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  // Those that are surely in view, now; the rest as they come near.
+  let room = 60
+  for (const { sha, hunks = [] } of rowsOf(o)) {
+    if (room <= 0) break
+    o.drawn.add(sha)
+    room -= hunks.reduce((n, x) => n + x.lines.length, 4)
+  }
+  // What arrives for one commit moves none that the person looks at: the one the keys are on while it is in view, or the pointer, else the first in view.
+  const body = o.el.querySelector('.lh-body')
+  const { top: from = 0, bottom: to = 0 } = body?.getBoundingClientRect() ?? {}
+  const inView = commitsOf(o).filter((el) => el.getBoundingClientRect().bottom > from && el.getBoundingClientRect().top < to)
+  const looked = inView.find((el) => el.matches(':focus-visible, :has(:focus-visible)')) ?? inView.find((el) => el.matches(':hover')) ?? inView[0]
+  const top = looked?.getBoundingClientRect().top
+  drawOver(o.el, <History o={o} />)
+  if (looked?.isConnected) body!.scrollTop += looked.getBoundingClientRect().top - top!
+  const commits = commitsOf(o)
+  for (const el of commits) o.view.observe(el), o.near.observe(el)
+  // Waited on before there were any.
+  if (document.activeElement?.matches('.lh-body')) commits[0]?.focus({ preventScroll: true })
+  readSeen(o)
 }
 
 function noteOf(o: Open): string {
@@ -203,69 +228,104 @@ function noteOf(o: Open): string {
   const said = of.ref === 'head' ? t(rows.length > 1 ? 'history.own' : 'history.new', { pr }) : rows.length || end.older || end.cut || end.next !== undefined ? '' : t('history.none')
   return [said, end.cut && t('history.cut'), end.older && of.ref === 'base' && t(`history.${end.older}`)].filter(Boolean).join(' ')
 }
-function History({ o, row }: { o: Open; row?: HistoryRow }) {
+function History({ o }: { o: Open }) {
   const { end, of } = o
   const rows = rowsOf(o)
   const listed = of.ref === 'base' || rows.length > 1
   const note = noteOf(o)
-  const again = end && ('error' in end ? t('action.retry') : end.next !== undefined && t('history.more'))
+  const failed = end && 'error' in end
   const lines = `${of.line}${of.endLine > of.line ? `–${of.endLine}` : ''}`
   o.el.classList.toggle('lh-only-note', !listed)
   return <>
     <div className="lh-head">
       <b>{t('history.title')}</b>
       <span className="where">{`${o.path.slice(o.path.lastIndexOf('/') + 1)}:${lines} · ${t(of.ref === 'base' ? 'side.base' : 'side.head')}`}</span>
-      {listed && !!rows.length && <span className="lh-count">{t('history.count', { n: rows.length })}</span>}
+      {listed && end && !!rows.length && <span className="lh-count">{t('history.count', { n: rows.length })}</span>}
       <span className="spacer" />
       <Btn className="icon-btn" title={t('action.close')} aria-label={t('action.close')} onClick={() => closeHistory()}>×</Btn>
     </div>
-    {listed && <div className="lh-body">
-      <div className="lh-code" role="region" aria-label={row?.subject ?? t('history.title')} tabIndex={0}>{row && <Commit o={o} row={row} />}</div>
-      <div className="lh-list" role="listbox" tabIndex={0} data-key="history.list" aria-label={t('history.title')} aria-busy={!end} aria-activedescendant={row && `lh-${row.sha}`} onKeyDown={(e) => {
-        const at = rows.findIndex((r) => r.sha === o.chosen)
-        const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key]
-        if (e.metaKey || e.ctrlKey || e.altKey || (to === undefined && e.key !== 'Enter')) return
-        e.preventDefault()
-        if (to !== undefined) choose(o, to)
-        else if (!e.repeat) o.el.querySelector<HTMLElement>('.lh-code')!.focus()
-      }}>
-        {rows.map((r, i) => (
-          <div key={r.sha} id={`lh-${r.sha}`} className="lh-row" role="option" aria-selected={r === row} onClick={() => choose(o, i)}>
-            <span className="lh-subject">{r.subject}</span>
-            <span className="lh-meta">{r.author} · <time dateTime={r.date} title={fullTime(r.date)}>{commentTime(r.date)}</time>{r.pull && ` · #${r.pull.number}${r.subject.startsWith(r.pull.title) ? '' : ` ${r.pull.title}`}`}</span>
-          </div>
-        ))}
-      </div>
+    {listed && <div className="lh-body" role="feed" tabIndex={rows.length ? -1 : 0} aria-label={t('history.title')} aria-busy={!end} onKeyDown={(e) => {
+      const commits = commitsOf(o)
+      const at = commits.findIndex((el) => el.contains(document.activeElement))
+      const to = { ArrowDown: at < 0 ? commits.length - 1 : at + 1, ArrowUp: at < 0 ? commits.length - 1 : at - 1, Home: 0, End: commits.length - 1 }[e.key]
+      if (to === undefined || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+      e.preventDefault()
+      const next = commits[Math.max(0, Math.min(to, commits.length - 1))]
+      if (!next) return
+      next.focus({ preventScroll: true })
+      e.currentTarget.scrollTop = next.offsetTop
+    }}>
+      {rows.map((r, i) => <Commit key={r.sha} o={o} row={r} at={i + 1} of={end && !failed && end.next === undefined ? rows.length : -1} />)}
+      {end && !failed && end.next !== undefined && <Btn className="btn sm lh-more" onClick={() => void read(o)}>{t('history.more')}</Btn>}
     </div>}
-    <div className="peek-note" hidden={!note && !again}>
+    <div className="peek-note" hidden={!note}>
       <span role="status">{note}</span>
-      {again && <Btn className="btn sm" onClick={() => void read(o)}>{again}</Btn>}
+      {failed && <Btn className="btn sm" onClick={() => void read(o)}>{t('action.retry')}</Btn>}
     </div>
   </>
 }
-/** The chosen commit: what it was, its diff of these lines, and what was said of them. */
-function Commit({ o, row }: { o: Open; row: HistoryRow }) {
-  const { pull } = row
+/** One commit: what it was, its diff of these lines, and what was said of them. */
+function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, of how many: -1 while there may be more. */ at: number; of: number }) {
+  const { pull, sha } = row
   const patch = patchOf(o, row)
   const { hunks, path = row.path, on } = patch?.value ?? {}
   const read = o.threads.get(threadsKey(row, path))
-  const threads = hunks && read?.value?.filter((x) => threadOn(x, hunks, on))
-  const others = read?.value?.filter((x) => !threads?.includes(x)).reduce((n, x) => n + x.comments.length, 0)
-  const retry = (from: Map<string, unknown>, key: string) => <Btn className="link" onClick={() => { from.delete(key); draw() }}>{t('action.retry')}</Btn>
-  return <>
+  const threads = (hunks && read?.value?.filter((x) => threadOn(x, hunks, on))) ?? []
+  const count = (of: GhThread[] = []) => of.reduce((n, x) => n + x.comments.length, 0)
+  const others = count(read?.value) - count(threads)
+  const retry = (from: Map<string, unknown>, key: string) => <Btn className="link" onClick={(e) => { e.currentTarget.closest('article')!.focus({ preventScroll: true }); from.delete(key); draw() }}>{t('action.retry')}</Btn>
+  const isOpen = o.said.has(sha)
+  return <article className="lh-commit" data-sha={sha} tabIndex={0} aria-labelledby={`lh-${sha}`} aria-describedby={`lh-by-${sha} lh-pr-${sha}`} aria-posinset={at} aria-setsize={of}>
+    <Own el={avatarEl(row.author, undefined)} />
     <div className="lh-what">
-      <b>{row.subject}</b>
-      <span className="lh-meta">{row.author} · <time dateTime={row.date} title={fullTime(row.date)}>{commentTime(row.date)}</time> · <code>{row.sha.slice(0, 7)}</code></span>
-      {pull && <Btn className="link" title={t('history.openPr', { n: pull.number })} aria-label={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} onClick={() => void orca.shell?.openExternal(pull.url).catch(() => null)}>{`#${pull.number} ${pull.title}`}</Btn>}
+      <b id={`lh-${sha}`}>{subjectOf(row)}</b>
+      <span className="lh-meta"><span id={`lh-by-${sha}`}>{row.author} · <time dateTime={row.date} title={fullTime(row.date)}>{agoTime(row.date)}</time></span> · <Btn className="lh-hash" title={t('history.copyHash')} aria-label={`${t('history.copyHash')}: ${sha.slice(0, 7)}`} onClick={() => copyText(sha)}>{sha.slice(0, 7)}</Btn></span>
+      {pull && <Btn id={`lh-pr-${sha}`} className="gh-badge" title={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} aria-label={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} onClick={() => void orca.shell?.openExternal(pull.url).catch(() => null)}>#{pull.number} <ExtIcon /></Btn>}
     </div>
-    {hunks?.length ? hunks.map((hk, i) => <HunksDiff key={i} hunks={[hk]} />) : <p className="gh-hint">{patch?.error ? <>{t('history.diffFailed', { error: patch.error })} {retry(o.patches, row.sha)}</> : t(hunks ? 'history.noDiff' : 'history.diffReading')}</p>}
-    {pull && !patch?.error && <section className="gh lh-said" aria-label={t('history.comments')}>
-      {threads?.length ? <><h3>{t('history.comments')}</h3>{threads.map((x) => <div key={x.id} className="lh-thread">{x.comments.map((c) => commentCard(c, true, { twice: true }))}</div>)}</>
-        : <p className="gh-hint">{read?.error ? <>{t('history.commentsFailed', { error: read.error })} {retry(o.threads, threadsKey(row, path))}</> : threads ? !others && t('history.noComments') : t('history.commentsReading')}</p>}
-      {!!others && <p className="gh-hint">{t('history.otherComments', { n: others })}</p>}
-    </section>}
-  </>
+    <div className="gh lh-of">
+      {hunks?.length ? <LinesDiff hunks={hunks} path={path} drawn={o.drawn.has(sha)} /> : <p className="gh-hint">{patch?.error ? <>{t('history.diffFailed', { error: patch.error })} {retry(o.patches, sha)}</> : t(hunks ? 'history.noDiff' : 'history.diffReading')}</p>}
+      {/* As high while they are read, and with none. */}
+      <div className="lh-comments">
+        {!!threads.length && <Btn className="btn sm" aria-expanded={isOpen} onClick={() => { o.said[isOpen ? 'delete' : 'add'](sha); draw() }}><span aria-hidden="true">{isOpen ? '▾' : '▸'}</span> {t('history.said', { n: count(threads) })}</Btn>}
+        {read?.error && <span className="gh-hint">{t('history.commentsFailed', { error: read.error })} {retry(o.threads, threadsKey(row, path))}</span>}
+        {!!others && <span className="gh-hint">{t('history.otherComments', { n: others })}</span>}
+      </div>
+      {isOpen && threads.map((x) => <div key={x.id} className="lh-thread">{x.comments.map((c) => commentCard(c, true, { twice: true }))}</div>)}
+    </div>
+  </article>
 }
+/** Without the PR's number GitHub puts at its end: the chip says it. */
+const subjectOf = ({ subject, pull }: HistoryRow) => (pull ? subject.replace(` (#${pull.number})`, '') : subject)
+
+/** What a commit changed, with three lines around: numbers, colours and the changed words, as the diff around the box has them.
+ *  Drawn once: `colour` puts its own elements into the code. */
+const LinesDiff = memo(({ hunks, path, drawn }: { hunks: Hunk[]; path: string; drawn: boolean }) => {
+  const changed = new Set(hunks.flatMap((x) => x.lines).filter((l) => l.type !== 'ctx'))
+  const shown = around(hunks, changed, 3)
+  // As high as it will be: the browser cuts each row's height to 1/64 px.
+  if (!drawn) return <div className="lh-diff">{shown.map((x, i) => <div key={i} className="rows" style={{ height: `calc(${x.lines.length} * round(down, 1lh, .015625px))` }} />)}</div>
+  return <Own key="drawn" el={h('div', { class: 'lh-diff' }, ...shown.map(({ lines }) => {
+    // As many out as in: line for line.
+    const marks = new Map(changeBlocks(lines).flatMap(({ dels, adds }) => dels.length === adds.length ? dels.map((l, i) => ({ dels: [l], adds: [adds[i]!] })) : [{ dels, adds }]).flatMap(({ dels, adds }) => {
+      const words = changedWords(dels.map((l) => l.text).join('\n'), adds.map((l) => l.text).join('\n'))
+      return [dels, adds].flatMap((of, side) => {
+        let at = 0
+        return of.map((l) => {
+          const [from, to] = [at, at += l.text.length + 1]
+          return [l, words[side]!.filter(([a, b]) => a < to && b > from).map(([a, b]) => [Math.max(0, a - from), Math.min(l.text.length, b - from)] as const)] as const
+        })
+      })
+    }))
+    const rows = h('div', { class: 'rows' }, ...lines.map((l) => {
+      let at = 0
+      const words = (marks.get(l) ?? []).flatMap(([from, to]) => [l.text.slice(at, from), h('mark', {}, l.text.slice(from, at = to))])
+      const code = h('code', { class: 'code' }, ...words, l.text.slice(at))
+      return h('div', { class: `row ${l.type}` }, h('span', { class: 'no' }, String(l.newNo ?? l.oldNo ?? '')), h('span', { class: 'sign' }, l.type === 'add' ? '+' : l.type === 'del' ? '−' : ' '), code)
+    }))
+    paintRows(rows, path)
+    return rows
+  }))} />
+})
 
 /** Under its last line, as a comment being written there. */
 export function historyZone(file: ReviewFile): { afterLine: number; oldLine?: number; own: true; node: ReactElement }[] {
@@ -278,7 +338,7 @@ export function historyZone(file: ReviewFile): { afterLine: number; oldLine?: nu
 }
 /** An element put in another place loses its scroll: gives it back once it is laid out. */
 export function keepHistoryScroll() {
-  const at = [...(open?.el.querySelectorAll('.lh-code, .lh-list') ?? [])].map((el) => [el, el.scrollTop] as const)
-  return () => { for (const [el, top] of at) el.scrollTop = top }
+  const at = [...(open?.el.querySelectorAll('.lh-body, .lh-diff') ?? [])].map((el) => [el, el.scrollTop, el.scrollLeft] as const)
+  return () => { for (const [el, top, left] of at) el.scrollTo(left, top) }
 }
 export const wireHistory = () => void onFrame('history.live', receive)
