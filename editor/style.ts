@@ -280,7 +280,7 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 .icon-btn:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
 /* Orca's segmented control, small. */
 .segmented { display: inline-flex; flex: none; padding: 2px; border: 1px solid var(--orca-border); border-radius: var(--ctl-radius); background: color-mix(in oklab, var(--orca-background) 50%, transparent); }
-.seg { padding: 2px var(--ctl-px); border-radius: calc(var(--orca-radius) * .6); font-size: var(--ctl-font); line-height: 16px; color: var(--orca-muted-foreground); white-space: nowrap; transition: color .15s, background-color .15s; }
+.seg { padding: 2px var(--ctl-px); border-radius: calc(var(--orca-radius) * .6); /* style-ok: Orca's rounded-sm */ font-size: var(--ctl-font); line-height: 16px; color: var(--orca-muted-foreground); white-space: nowrap; transition: color .15s, background-color .15s; }
 .seg:hover { color: var(--orca-foreground); }
 .seg[aria-checked="true"] { background: var(--orca-accent); color: var(--orca-accent-foreground); font-weight: 500; }
 .hintbar { padding: 4px 16px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
