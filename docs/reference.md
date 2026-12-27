@@ -77,8 +77,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/keys.tsx` | The window that [changes the keys](#changing-keys), in React |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
-| `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
-| `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. The thread runs the TypeScript service over those texts, held in memory |
+| `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) and the [type on hover](#type-on-hover) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, hover, peek and message |
+| `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. Hovers have a second one. The thread runs the TypeScript service over those texts, held in memory |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
 | `vendor/mermaid/`, `scripts/vendor-mermaid.sh` | The local Mermaid module loads on the first Mermaid block. It renders flowcharts with Dagre and sequence diagrams. The source stays available when a diagram cannot render. |
 | `vendor/typescript/`, `scripts/vendor-typescript.sh` | TypeScript 5.9.3 as one minified file (3.5 MB) and the declarations of the language and the DOM. Loaded only by the search thread. Do not edit the generated files |
@@ -277,7 +277,7 @@ Unsent questions, comments and dismiss notes stay on this computer. When you reo
 
 ### Definitions and usages
 
-This works as in VSCode, with the parts of Monaco that VSCode uses. Hold `⌘` (`Ctrl` on Windows and Linux) and the name under the pointer becomes a link. The link also shows the definition when an earlier search has already loaded the code for it. Pointing at a name starts no search and reads no files. `F12`, `⇧F12` and `⌥F12` act on the name you last clicked. On macOS, `Ctrl`+click stays the context menu.
+This works as in VSCode, with the parts of Monaco that VSCode uses. Hold `⌘` (`Ctrl` on Windows and Linux) and the name under the pointer becomes a link. The link also shows the definition when an earlier search has already loaded the code for it, and never starts a search for that. Resting on a name does start one, [for its type](#type-on-hover). `F12`, `⇧F12` and `⌥F12` act on the name you last clicked. On macOS, `Ctrl`+click stays the context menu.
 
 - One definition: Verdict goes to it, in the diff when its line is shown there, else in the whole file at the reviewed commit. Several (overloads, merged declarations) open in the peek. None: a message at the name says why, until the next key.
 - `↗ 파일 열기` or `O` in that window opens the file in Orca's editor, at its top. The window shows the reviewed commit and the editor the file on disk, so Verdict compares the two first. When they differ it says so and opens the file only when you press again. When the file isn't on disk it says that. When the window could not read the file there is nothing to compare: it says so, and opens the file when you press again.
@@ -297,6 +297,30 @@ The peek says **confirmed usages** and never claims to be complete:
 - An import of a package from the same repository leads to its source when the root's `workspaces` or `pnpm-workspace.yaml` lists it.
 - A library's declarations are read from the workspace's `node_modules` when they are there. Verdict names the package and does not open it.
 - Only TypeScript and JavaScript are supported. SSH workspaces are not.
+
+### Type on hover
+
+Rest the pointer on a name in TypeScript or JavaScript code and Monaco's hover, the one VSCode uses, shows its signature and its JSDoc after VSCode's 300 ms. It works in the diff, in the whole-file window and in the peek's code. The box stays while the pointer goes into it. `⌘K ⌘I` (`Ctrl+K Ctrl+I`) shows it for the name at the caret and reads it to a screen reader; press it again to move into the box, where the arrow keys scroll. `Esc` closes the box and nothing else.
+
+The answer is a certain one or none, as for a definition. Verdict works the type out again with something else in place of every import, type and global that is missing. When the text changes, or a file could not be read, nothing shows: so `const cwd = process.cwd()` without Node's types has no hover, and is not called `any`. An `any` the code itself states is shown, one that only means TypeScript could not work something out is not. Where an import or a package of global types is missing, the two can't always be told apart, so no type with `any` in it shows. A name on a deleted line is looked up in the base commit.
+
+A type is told under the project's own compiler options and global types:
+
+- The options come from the `tsconfig.json` (or `jsconfig.json`) that includes the file. A config it extends is read from the commit, or from the workspace when git doesn't have it (an installed package's, or one a tool writes), and so are the declarations in its `typeRoots`. If one can't be read, nothing shows in that project.
+- An option that isn't written means what the project's TypeScript takes for it: 5 or 6, by the installed version or `package.json`. When the version isn't known, or no config includes the file, only a type that is the same with the strict options on and off shows.
+- The DOM is there only when the project's `lib` has it. Without Node's types, `setTimeout` and the other timers have no hover, as those types change them; without another package of global types the config names, nothing of the DOM has. A custom element's tag or an event the DOM doesn't know has a hover only when the code that declares it was read.
+- A package counts as missing when the installed version isn't one `package.json` asks for (`catalog:`, a tag or a link says none, so the installed one is taken). The lockfile isn't read. When a package isn't installed, its version is the range in `package.json`: a project that asks for `^5.4.5` and locks 5.4.5 is read as TypeScript 5.5 or later, so the result of a callback such as `filter((x) => x !== undefined)` can be told wrong there. Nothing shows in a project on a TypeScript older than 5.5, which tells other types for the same code, nor in one whose settings the bundled TypeScript 5.9.3 doesn't know, such as `target` or `lib` `es2025`.
+- Code that declares globals or adds to a package (`declare global`, `declare module`) is read for the whole project. Without a local clone only declaration files are, 10 at most (with more, nothing shows), and the code the file imports. So a type can be told wrong there when a `.ts` file that nothing read imports changes a member the language already has, or adds to an interface whose keys a type lists (`keyof`). With a clone the same goes for files git ignores, such as types a framework generates.
+
+What it costs:
+
+- Nothing is asked when a review opens or while the pointer passes over code. The search starts once the pointer has rested for 150 ms, as VSCode's does, and moving to another name cancels it. An answer is kept as long as the diff is the same.
+- Hovers have a TypeScript process of their own, with the same limits as the one for searches. `F12` and usages never wait for a hover, and what they loaded stays loaded. While both are in use, that is up to twice the memory; each ends after 5 minutes without use.
+- With a local clone it reads what it needs from git. On a large repository the first hover takes a second or two.
+- When the PR's commit isn't in a local clone, a hover asks GitHub for at most 20 files, and all hovers on one commit for at most 200. Finding the commit and checking the account take a few requests more each time. When 20 files aren't enough nothing shows, and the next rest on the name goes on from what was read. After the 200, hovers on that commit ask GitHub nothing at all and stay silent until Verdict restarts.
+- It makes no model call.
+
+It keeps out of the way: there is no hover while the agent cursor speaks or marks code, or while a mouse button is held, and it opens on the side of the name where a selection's buttons are not. Nothing in the box is loaded from the network: a picture in a doc comment shows as text, and a link opens in the browser only when pressed. Only one box is open at a time. When `⌘K ⌘I` finds nothing certain, a screen reader hears so.
 
 ### 마지막으로 본 이후
 
@@ -442,13 +466,18 @@ Claude Code's own code review also reads `REVIEW.md`, so one file can guide both
 
 **Draft REVIEW.md** is the last row of the **Review skills** menu while the base branch is known to have no `REVIEW.md`. It fetches the default branch of the repository's remote, makes a new worktree from it in the background and starts the agent chosen beside **Open agent** there, with the [init-review-md skill](../skills/init-review-md/SKILL.md). The review stays in view and its own worktree is not touched.
 
-- The row needs an Orca project of the repository on this computer. A PR opened without a checkout has the row when such a project exists. An SSH project, a plain folder, a repository Orca does not know, a `REVIEW.md` that could not be read, or a change that itself adds `REVIEW.md` has none.
-- **The box at the top of the Files list** is the same row in a second place, with the same states and buttons. It is not there while the line over the review tells of a finished draft. `×` puts it away for the repository's Orca project, in every review and after a restart; the menu keeps its row. The choice is in the plugin's storage (`reviewMd.away`).
+- The row needs an Orca project of the repository on this computer. A PR opened without a checkout has the row when such a project exists. An SSH project, a plain folder, a repository Orca does not know, a `REVIEW.md` that could not be read, or a change that itself touches `REVIEW.md` has none.
+- **Suggest additions from my reviews** takes the row's place once the base branch has a `REVIEW.md` with text of at most 32 KB. The same worktree, agent and states follow, with these differences:
+  - The agent reads your review comments on the 100 pull requests of other people that you reviewed last on GitHub, through your `gh`, and your decisions, dismissal reasons and comments in the reviews of this repository's worktrees here (`review_get_ledger` with `remarks`). Review files that git tracks are left out, as someone else may have committed them, and so are reviews of pull requests outside the `origin` and `upstream` repositories. A deleted worktree's reviews are gone, and a pull request opened without a checkout is found only when it was opened from this repository's worktrees. Verdict itself reads and stores nothing for it.
+  - It suggests a sentence only for a remark you wrote yourself in at least three separate pull requests or branches (an accepted finding only supports it, and on GitHub your own pull requests do not count) and that no check, `REVIEW.md`, `AGENTS.md` or `CLAUDE.md` covers. Otherwise it suggests nothing and says so in its terminal; the row then says that it stopped, and offers to try again.
+  - The suggestions are lines in the worktree's `REVIEW.md`, each a finding in a review. The evidence stays in that review. Once you finish it, the agent keeps only the accepted lines.
+  - The row starts anew once you dismissed all of them, or once your clone has seen the worktree's `REVIEW.md` on the default branch.
+- **The box at the top of the Files list** is the draft row in a second place, with the same states and buttons, only while there is no `REVIEW.md`. It is not there while the line over the review tells of a finished draft. `×` puts it away for the repository's Orca project, in every review and after a restart; the menu keeps its row. The choice is in the plugin's storage (`reviewMd.away`).
 - **The box moves no file name under the pointer.** At the top of the list, it comes or goes once the pointer is off the list. Further down, the files stay where they are and the box is above them.
 - The row goes by the review's base branch, on GitHub for a pull request, else as your clone last saw it, and is missing while Verdict does not know how a draft stands. If the default branch it fetches has a `REVIEW.md`, nothing is started and the row says so.
 - If the agent does not start, the row says why and names the worktree that was made. Trying again uses that worktree. Trying again starts no second agent while the first one works or its terminal is still starting.
 - **While it is written**, the row says so and shows the agent's terminal, or says that the agent waits for your input. If the agent stops without a `REVIEW.md`, the row says that and offers to try again in the same worktree.
-- **When the draft is done**, Verdict opens it in the background, in the draft's worktree: the review the agent handed over, even while the agent goes on, or `REVIEW.md` itself once the agent's turn ends without one. The review you are in shows one line with **View draft**, in any project, until you go there or close it. A review opened later or after a restart shows it too. The row offers **View draft** as well.
+- **When the draft is done**, Verdict opens it in the background, in the draft's worktree: the review the agent handed over, even while the agent goes on, or `REVIEW.md` itself once the agent's turn ends without one. The review you are in shows one line with **View proposal**, in any project, until you go there or close it. A review opened later or after a restart shows it too. The row offers **View proposal** as well.
 - **In the draft's review** each entry is a finding with its evidence. Accept keeps the entry, dismiss has the agent take it out once you finish the review.
 - The draft is kept in the plugin's storage, so a restart does not lose it. A draft from a version that did not store it is found by the worktree's name, `review-md`. It is forgotten once its worktree is gone or your clone has seen a `REVIEW.md` on the default branch. Until then, no second worktree is made.
 - Verdict hears of the end from the agent status Orca reports. For an agent that reports none, the row says it may still be starting until the file is there.
@@ -632,7 +661,7 @@ The plugin's MCP server is `verdict`. Its `instructions`, which every agent sess
 | --- | --- | --- |
 | `review_guide` | `topic?` | The full guide to working with Verdict: how to write findings, read the person's decisions, answer, and attach fixes. |
 | `review_create` | `workspace?` `id?` `into?` `review?` `skill?` `previous?` `previousPath?` `previousWorkspace?` `title?` `summary?` `whatItDoes?` `verdict?` `notChecked?` `repo?` `usage?` `scale?` `createdBy?` `files?` `findings` | Write a code review for a human to judge in Orca: findings on a diff, saved as &lt;workspace>/.orca/reviews/&lt;id>.orcareview. |
-| `review_get_ledger` | `workspace?` `branch?` `previousWorkspace?` | Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). |
+| `review_get_ledger` | `workspace?` `branch?` `previousWorkspace?` `remarks?` | Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). |
 | `review_import` | `workspace?` `path?` `previous?` `previousPath?` `previousWorkspace?` `into?` `review?` `skill?` `data?` `id?` `title?` `whatItDoes?` `verdict?` `notChecked?` `repo?` | Open a review another tool already wrote, without retyping it: a self-review 10_report.json (schema self-review-report/1: sections, background/what/consequence, fix text and edits, options, agreement) or Claude Code code-review findings ({ file, line, summary, failure_scenario, severity important\|pre_existing\|nit, verdict CONFIRMED\|PLAUSIBLE, category }). |
 | `review_get_decisions` | `workspace?` `id?` `path?` `review?` `changeId?` | Read what the human decided: status (open = still reviewing, submitted = finished, act on it), each finding’s state and decision, and the human’s comments. |
 | `review_answer` | `workspace?` `id?` `path?` `review?` `findingId` `text` `requestId?` | Reply on a finding, in the user's language: answer a comment you classified as a question, or acknowledge a handed-over instruction. |
@@ -712,6 +741,10 @@ Zones in React take their controls from `vendor/orca-ui/orca-ui.js`. The names `
 
 Tailwind's reset is left out, and its classes work only inside an element with `data-slot`, which Orca puts on its components. So nothing reaches the other zones, Monaco or the cursor, and a component without `data-slot` needs a parent that has it (`Keys` in `bar.tsx`). Keep `:has()` out of that scope: with it the first diff came about 150 ms later.
 
+A control whose part of Orca is only a look takes that look in `editor/style.ts`, on the element it already is: buttons (`.btn`, `.icon-btn`), check boxes, key chips, the frames of menus, popovers and dialogs, switches, segmented choices, radios and text fields. So a list of hundreds of rows costs nothing, and a check box stays the browser's own, with its keys and its refused press. The scene `controls` draws Orca's `Button`, `ShortcutKeyCombo` and `Checkbox` beside them and compares every variant, at rest and under the pointer, in both themes. Two things differ on purpose: a check box or radio has an edge that can be seen, and the focus ring is Verdict's, but for that of a text field. The scene `menus` does the same for the rest, and `pr-launcher` for the dialog that opens a PR. The parts that only these scenes draw are in `vendor/orca-ui/compare.js`, which the review never loads. How a menu, popover or dialog comes in is in `editor/appear.ts`, called where it opens: the header and the overlay draw what is open anew each time.
+
+The tooltip is Orca's own, one for the page (`editor/tip.tsx`): it opens for whatever has a `title`, and empties that `title` while the pointer is there, so that the browser shows none.
+
 Where Orca's part would be worse than what was there, the zone keeps the old behavior:
 
 - In high contrast every button and the tooltip have a border (`scripts/orca-ui.css`), and the note's field has no fill in the light theme (`bg-transparent`).
@@ -720,7 +753,7 @@ Where Orca's part would be worse than what was there, the zone keeps the old beh
 - `Tab` leaves a popover at both ends: its last control, and its first, keep the key from Radix, which would go round inside. Radix's own invisible stops at both ends of the page are not drawn (`scripts/orca-ui.css`).
 - A popover that can be wider than the page scrolls sideways (`.cost-wrap .cost-pop`): Orca's hides what does not fit.
 - A tooltip is never wider than the page, and what is under it can be pressed and scrolled (Orca's own rule for the box around it, in `scripts/orca-ui.css`).
-- A tooltip (`Tip`) does not open when the focus comes back from a popover, and the `Esc` that closes it still reaches the review.
+- A tooltip does not open when the focus comes back from a popover, and the `Esc` that closes it still reaches the review.
 
 ### Screenshots without Orca
 

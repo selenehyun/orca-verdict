@@ -157,6 +157,7 @@ var en = {
   "symbols.unsure": "{n, plural, one {# more place with this name couldn't be checked.} other {# more places with this name couldn't be checked.}}",
   "symbols.library": "{name} is defined in {library}, outside this repository.",
   "symbols.unknown": "Couldn't determine where {name} is defined. Its type is missing or not known here.",
+  "symbols.noType": "Couldn't determine the type of {name}.",
   "symbols.unknownLimit": "Couldn't determine where {name} is defined within the limit on files and memory.",
   "symbols.unknownPr": "Couldn't determine where {name} is defined: without a local clone of this PR's commit, a search reads at most 80 files from GitHub.",
   "symbols.none": "No definition found for '{name}'",
@@ -943,17 +944,22 @@ var en = {
   "skills.noSession": "No agent session is open. Open the agent first and it sends its skill list.",
   "skills.sent": "Sent {name} to {agent}",
   "skills.noReviewMd": "No REVIEW.md yet",
-  "skills.noReviewMdWhy": "It says what to read first and what is safe to skim. An agent reads the repository and its past PRs in a new worktree and writes a draft.",
+  "skills.noReviewMdWhy": "It says what to read first and what is safe to skim. An agent reads the repository, its past PRs and your own reviews in a new worktree and writes a draft. This uses your agent\u2019s tokens.",
   "skills.draftReviewMd": "Draft REVIEW.md",
+  "skills.addTitle": "Add to REVIEW.md",
+  "skills.addWhy": "In a new worktree, an agent reads your reviews on GitHub and in Verdict and suggests a sentence for each remark you made in at least three PRs, if it finds any. This uses your agent\u2019s tokens.",
+  "skills.addReviewMd": "Suggest additions from my reviews",
+  "skills.addNone": "The agent stopped without suggesting additions",
+  "skills.addNoFile": "The repository\u2019s default branch has no REVIEW.md, so no agent was started.",
   "skills.draftAway": "Don\u2019t suggest a REVIEW.md in this repository again",
-  "skills.draftStarted": "An agent is drafting REVIEW.md in the new worktree {workspace}",
+  "skills.draftStarted": "An agent is working on REVIEW.md in the new worktree {workspace}",
   "skills.draftLeft": "{error} The worktree {workspace} made for the draft is still there.",
   "skills.draftStarting": "The agent may still be starting. Check its terminal, or try again in a minute.",
   "skills.draftExists": "The repository\u2019s default branch already has a REVIEW.md, so no agent was started.",
   "skills.draftNoProject": "Orca has no local project of this repository, so there is nowhere to draft it.",
-  "skills.draftWriting": "An agent is writing the draft",
-  "skills.draftReady": "The REVIEW.md draft is ready",
-  "skills.viewDraft": "View draft",
+  "skills.draftWriting": "An agent is working on REVIEW.md",
+  "skills.draftReady": "The proposal for REVIEW.md is ready",
+  "skills.viewDraft": "View proposal",
   "skills.draftStopped": "The agent stopped without writing REVIEW.md",
   "skills.draftGone": "The draft is no longer there.",
   "skills.cancel": "Cancel the rest",
@@ -1242,6 +1248,7 @@ var es = {
   "symbols.unsure": "{n, plural, one {No se pudo comprobar # lugar m\xE1s con este nombre.} other {No se pudieron comprobar # lugares m\xE1s con este nombre.}}",
   "symbols.library": "{name} est\xE1 definido en {library}, fuera de este repositorio.",
   "symbols.unknown": "No se pudo determinar d\xF3nde se define {name}. Falta su tipo o no se conoce aqu\xED.",
+  "symbols.noType": "No se pudo determinar el tipo de {name}.",
   "symbols.unknownLimit": "No se pudo determinar d\xF3nde se define {name} dentro del l\xEDmite de archivos y memoria.",
   "symbols.unknownPr": "No se pudo determinar d\xF3nde se define {name}: sin el commit de este PR en un clon local, una b\xFAsqueda lee como m\xE1ximo 80 archivos de GitHub.",
   "symbols.none": "No se encontr\xF3 ninguna definici\xF3n de \xAB{name}\xBB",
@@ -2021,17 +2028,22 @@ var es = {
   "skills.noSession": "No hay ninguna sesi\xF3n de agente abierta. Abre el agente primero y enviar\xE1 su lista de habilidades.",
   "skills.sent": "{name} enviado a {agent}",
   "skills.noReviewMd": "A\xFAn no hay REVIEW.md",
-  "skills.noReviewMdWhy": "Indica qu\xE9 leer primero y qu\xE9 basta con repasar. Un agente lee el repositorio y sus PR anteriores en un worktree nuevo y escribe un borrador.",
+  "skills.noReviewMdWhy": "Indica qu\xE9 leer primero y qu\xE9 basta con repasar. Un agente lee el repositorio, sus PR anteriores y tus propias revisiones en un worktree nuevo y escribe un borrador. Usa los tokens de tu agente.",
   "skills.draftReviewMd": "Redactar REVIEW.md",
+  "skills.addTitle": "A\xF1adir a REVIEW.md",
+  "skills.addWhy": "En un worktree nuevo, un agente lee tus revisiones en GitHub y en Verdict y propone una frase por cada observaci\xF3n que hayas hecho en al menos tres PR, si encuentra alguna. Usa los tokens de tu agente.",
+  "skills.addReviewMd": "Sugerir adiciones a partir de mis revisiones",
+  "skills.addNone": "El agente se detuvo sin sugerir adiciones",
+  "skills.addNoFile": "La rama predeterminada del repositorio no tiene REVIEW.md, as\xED que no se inici\xF3 ning\xFAn agente.",
   "skills.draftAway": "No volver a sugerir un REVIEW.md en este repositorio",
-  "skills.draftStarted": "Un agente est\xE1 redactando REVIEW.md en el worktree nuevo {workspace}",
+  "skills.draftStarted": "Un agente est\xE1 trabajando en REVIEW.md en el worktree nuevo {workspace}",
   "skills.draftLeft": "{error} El worktree {workspace}, creado para el borrador, sigue ah\xED.",
   "skills.draftStarting": "Puede que el agente a\xFAn se est\xE9 iniciando. Revisa su terminal o int\xE9ntalo de nuevo en un minuto.",
   "skills.draftExists": "La rama predeterminada del repositorio ya tiene un REVIEW.md, as\xED que no se inici\xF3 ning\xFAn agente.",
   "skills.draftNoProject": "Orca no tiene ning\xFAn proyecto local de este repositorio, as\xED que no hay d\xF3nde redactarlo.",
-  "skills.draftWriting": "Un agente est\xE1 escribiendo el borrador",
-  "skills.draftReady": "El borrador de REVIEW.md est\xE1 listo",
-  "skills.viewDraft": "Ver borrador",
+  "skills.draftWriting": "Un agente est\xE1 trabajando en REVIEW.md",
+  "skills.draftReady": "La propuesta para REVIEW.md est\xE1 lista",
+  "skills.viewDraft": "Ver propuesta",
   "skills.draftStopped": "El agente se detuvo sin escribir REVIEW.md",
   "skills.draftGone": "El borrador ya no est\xE1.",
   "skills.cancel": "Cancelar el resto",
@@ -2320,6 +2332,7 @@ var fr = {
   "symbols.unsure": "{n, plural, one {# autre endroit portant ce nom n\u2019a pas pu \xEAtre v\xE9rifi\xE9.} other {# autres endroits portant ce nom n\u2019ont pas pu \xEAtre v\xE9rifi\xE9s.}}",
   "symbols.library": "{name} est d\xE9fini dans {library}, hors de ce d\xE9p\xF4t.",
   "symbols.unknown": "Impossible de d\xE9terminer o\xF9 {name} est d\xE9fini. Son type manque ou n\u2019est pas connu ici.",
+  "symbols.noType": "Impossible de d\xE9terminer le type de {name}.",
   "symbols.unknownLimit": "Impossible de d\xE9terminer o\xF9 {name} est d\xE9fini dans la limite de fichiers et de m\xE9moire.",
   "symbols.unknownPr": "Impossible de d\xE9terminer o\xF9 {name} est d\xE9fini : sans le commit de cette PR dans un clone local, une recherche lit au plus 80 fichiers sur GitHub.",
   "symbols.none": "Aucune d\xE9finition trouv\xE9e pour \xAB {name} \xBB",
@@ -3099,17 +3112,22 @@ var fr = {
   "skills.noSession": "Aucune session d'agent ouverte. Ouvrez d'abord l'agent : il enverra sa liste de comp\xE9tences.",
   "skills.sent": "{name} envoy\xE9 \xE0 {agent}",
   "skills.noReviewMd": "Pas encore de REVIEW.md",
-  "skills.noReviewMdWhy": "Il indique quoi lire d\u2019abord et quoi parcourir. Un agent lit le d\xE9p\xF4t et ses anciennes PR dans un nouveau worktree et r\xE9dige un brouillon.",
+  "skills.noReviewMdWhy": "Il indique quoi lire d\u2019abord et quoi parcourir. Un agent lit le d\xE9p\xF4t, ses anciennes PR et vos propres revues dans un nouveau worktree et r\xE9dige un brouillon. Cela utilise les tokens de votre agent.",
   "skills.draftReviewMd": "R\xE9diger REVIEW.md",
+  "skills.addTitle": "Compl\xE9ter REVIEW.md",
+  "skills.addWhy": "Dans un nouveau worktree, un agent lit vos revues sur GitHub et dans Verdict et propose une phrase pour chaque remarque faite dans au moins trois PR, s\u2019il en trouve. Cela utilise les tokens de votre agent.",
+  "skills.addReviewMd": "Sugg\xE9rer des ajouts \xE0 partir de mes revues",
+  "skills.addNone": "L\u2019agent s\u2019est arr\xEAt\xE9 sans sugg\xE9rer d\u2019ajouts",
+  "skills.addNoFile": "La branche par d\xE9faut du d\xE9p\xF4t n\u2019a pas de REVIEW.md, donc aucun agent n\u2019a \xE9t\xE9 d\xE9marr\xE9.",
   "skills.draftAway": "Ne plus sugg\xE9rer de REVIEW.md dans ce d\xE9p\xF4t",
-  "skills.draftStarted": "Un agent r\xE9dige REVIEW.md dans le nouveau worktree {workspace}",
+  "skills.draftStarted": "Un agent travaille sur REVIEW.md dans le nouveau worktree {workspace}",
   "skills.draftLeft": "{error} Le worktree {workspace} cr\xE9\xE9 pour le brouillon est toujours l\xE0.",
   "skills.draftStarting": "L\u2019agent est peut-\xEAtre encore en train de d\xE9marrer. V\xE9rifiez son terminal ou r\xE9essayez dans une minute.",
   "skills.draftExists": "La branche par d\xE9faut du d\xE9p\xF4t contient d\xE9j\xE0 un REVIEW.md : aucun agent n\u2019a \xE9t\xE9 lanc\xE9.",
   "skills.draftNoProject": "Orca n\u2019a aucun projet local de ce d\xE9p\xF4t : impossible d\u2019y r\xE9diger un brouillon.",
-  "skills.draftWriting": "Un agent r\xE9dige le brouillon",
-  "skills.draftReady": "Le brouillon de REVIEW.md est pr\xEAt",
-  "skills.viewDraft": "Voir le brouillon",
+  "skills.draftWriting": "Un agent travaille sur REVIEW.md",
+  "skills.draftReady": "La proposition pour REVIEW.md est pr\xEAte",
+  "skills.viewDraft": "Voir la proposition",
   "skills.draftStopped": "L\u2019agent s\u2019est arr\xEAt\xE9 sans \xE9crire REVIEW.md",
   "skills.draftGone": "Le brouillon n\u2019est plus l\xE0.",
   "skills.cancel": "Annuler le reste",
@@ -3398,6 +3416,7 @@ var ja = {
   "symbols.unsure": "\u540C\u3058\u540D\u524D\u306E {n}\u4EF6\u306F\u78BA\u8A8D\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
   "symbols.library": "{name} \u306F\u3053\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u5916\u306E {library} \u3067\u5B9A\u7FA9\u3055\u308C\u3066\u3044\u307E\u3059\u3002",
   "symbols.unknown": "{name} \u306E\u5B9A\u7FA9\u3092\u7279\u5B9A\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u578B\u304C\u306A\u3044\u304B\u3001\u3053\u3053\u3067\u306F\u5206\u304B\u308A\u307E\u305B\u3093\u3002",
+  "symbols.noType": "{name} \u306E\u578B\u3092\u7279\u5B9A\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
   "symbols.unknownLimit": "\u30D5\u30A1\u30A4\u30EB\u6570\u3068\u30E1\u30E2\u30EA\u306E\u4E0A\u9650\u5185\u3067 {name} \u306E\u5B9A\u7FA9\u3092\u7279\u5B9A\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
   "symbols.unknownPr": "{name}\u306E\u5B9A\u7FA9\u3092\u78BA\u8A8D\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u3053\u306E PR \u306E\u30B3\u30DF\u30C3\u30C8\u304C\u30ED\u30FC\u30AB\u30EB\u306E\u30AF\u30ED\u30FC\u30F3\u306B\u306A\u3044\u5834\u5408\u30011 \u56DE\u306E\u691C\u7D22\u3067 GitHub \u304B\u3089\u8AAD\u3080\u306E\u306F 80 \u30D5\u30A1\u30A4\u30EB\u307E\u3067\u3067\u3059\u3002",
   "symbols.none": "\u300C{name}\u300D\u306E\u5B9A\u7FA9\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093",
@@ -4177,17 +4196,22 @@ var ja = {
   "skills.noSession": "\u958B\u3044\u3066\u3044\u308B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30BB\u30C3\u30B7\u30E7\u30F3\u304C\u3042\u308A\u307E\u305B\u3093\u3002\u5148\u306B\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3092\u958B\u304F\u3068\u30B9\u30AD\u30EB\u4E00\u89A7\u304C\u5C4A\u304D\u307E\u3059\u3002",
   "skills.sent": "{agent} \u306B {name} \u3092\u9001\u308A\u307E\u3057\u305F",
   "skills.noReviewMd": "REVIEW.md \u304C\u3042\u308A\u307E\u305B\u3093",
-  "skills.noReviewMdWhy": "\u5148\u306B\u8AAD\u3080\u30B3\u30FC\u30C9\u3068\u6D41\u3057\u8AAD\u307F\u3067\u3088\u3044\u30B3\u30FC\u30C9\u3092\u6C7A\u3081\u3066\u304A\u3051\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u65B0\u3057\u3044\u30EF\u30FC\u30AF\u30C4\u30EA\u30FC\u3067\u30EA\u30DD\u30B8\u30C8\u30EA\u3068\u904E\u53BB\u306E PR \u3092\u8AAD\u307F\u3001\u4E0B\u66F8\u304D\u3092\u4F5C\u6210\u3057\u307E\u3059\u3002",
+  "skills.noReviewMdWhy": "\u5148\u306B\u8AAD\u3080\u30B3\u30FC\u30C9\u3068\u6D41\u3057\u8AAD\u307F\u3067\u3088\u3044\u30B3\u30FC\u30C9\u3092\u6C7A\u3081\u3066\u304A\u3051\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u65B0\u3057\u3044\u30EF\u30FC\u30AF\u30C4\u30EA\u30FC\u3067\u30EA\u30DD\u30B8\u30C8\u30EA\u3001\u904E\u53BB\u306E PR\u3001\u81EA\u5206\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u8AAD\u307F\u3001\u4E0B\u66F8\u304D\u3092\u4F5C\u6210\u3057\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u30C8\u30FC\u30AF\u30F3\u3092\u4F7F\u3044\u307E\u3059\u3002",
   "skills.draftReviewMd": "REVIEW.md \u306E\u4E0B\u66F8\u304D\u3092\u4F5C\u6210",
+  "skills.addTitle": "REVIEW.md \u306B\u8FFD\u52A0",
+  "skills.addWhy": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u65B0\u3057\u3044\u30EF\u30FC\u30AF\u30C4\u30EA\u30FC\u3067 GitHub \u3068 Verdict \u306E\u81EA\u5206\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u8AAD\u307F\u30013 \u4EF6\u4EE5\u4E0A\u306E PR \u3067\u7E70\u308A\u8FD4\u3057\u305F\u6307\u6458\u304C\u3042\u308C\u3070\u6587\u3068\u3057\u3066\u63D0\u6848\u3057\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u30C8\u30FC\u30AF\u30F3\u3092\u4F7F\u3044\u307E\u3059\u3002",
+  "skills.addReviewMd": "\u81EA\u5206\u306E\u30EC\u30D3\u30E5\u30FC\u304B\u3089\u8FFD\u52A0\u5185\u5BB9\u3092\u63D0\u6848",
+  "skills.addNone": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u8FFD\u52A0\u5185\u5BB9\u3092\u63D0\u6848\u305B\u305A\u306B\u505C\u6B62\u3057\u307E\u3057\u305F",
+  "skills.addNoFile": "\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u65E2\u5B9A\u30D6\u30E9\u30F3\u30C1\u306B REVIEW.md \u304C\u306A\u3044\u305F\u3081\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u3092\u958B\u59CB\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
   "skills.draftAway": "\u3053\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u3067\u306F REVIEW.md \u306E\u6848\u5185\u3092\u4ECA\u5F8C\u8868\u793A\u3057\u306A\u3044",
-  "skills.draftStarted": "\u65B0\u3057\u3044\u30EF\u30FC\u30AF\u30C4\u30EA\u30FC {workspace} \u3067\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C REVIEW.md \u306E\u4E0B\u66F8\u304D\u3092\u4F5C\u6210\u3057\u3066\u3044\u307E\u3059",
+  "skills.draftStarted": "\u65B0\u3057\u3044\u30EF\u30FC\u30AF\u30C4\u30EA\u30FC {workspace} \u3067\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C REVIEW.md \u306E\u4F5C\u696D\u3092\u3057\u3066\u3044\u307E\u3059",
   "skills.draftLeft": "{error} \u4E0B\u66F8\u304D\u7528\u306B\u4F5C\u6210\u3057\u305F\u30EF\u30FC\u30AF\u30C4\u30EA\u30FC {workspace} \u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
   "skills.draftStarting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u307E\u3060\u8D77\u52D5\u4E2D\u306E\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\u3002\u30BF\u30FC\u30DF\u30CA\u30EB\u3092\u78BA\u8A8D\u3059\u308B\u304B\u30011 \u5206\u5F8C\u306B\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002",
   "skills.draftExists": "\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u30C7\u30D5\u30A9\u30EB\u30C8\u30D6\u30E9\u30F3\u30C1\u306B\u306F\u3059\u3067\u306B REVIEW.md \u304C\u3042\u308B\u305F\u3081\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u8D77\u52D5\u3057\u3066\u3044\u307E\u305B\u3093\u3002",
   "skills.draftNoProject": "\u3053\u306E\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u30ED\u30FC\u30AB\u30EB Orca \u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u304C\u306A\u3044\u305F\u3081\u3001\u4E0B\u66F8\u304D\u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3002",
-  "skills.draftWriting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u4E0B\u66F8\u304D\u3092\u66F8\u3044\u3066\u3044\u307E\u3059",
-  "skills.draftReady": "REVIEW.md \u306E\u4E0B\u66F8\u304D\u304C\u3067\u304D\u307E\u3057\u305F",
-  "skills.viewDraft": "\u4E0B\u66F8\u304D\u3092\u898B\u308B",
+  "skills.draftWriting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C REVIEW.md \u306E\u4F5C\u696D\u3092\u3057\u3066\u3044\u307E\u3059",
+  "skills.draftReady": "REVIEW.md \u306E\u63D0\u6848\u304C\u3067\u304D\u307E\u3057\u305F",
+  "skills.viewDraft": "\u63D0\u6848\u3092\u898B\u308B",
   "skills.draftStopped": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F REVIEW.md \u3092\u66F8\u304B\u305A\u306B\u6B62\u307E\u308A\u307E\u3057\u305F",
   "skills.draftGone": "\u4E0B\u66F8\u304D\u306F\u3082\u3046\u3042\u308A\u307E\u305B\u3093\u3002",
   "skills.cancel": "\u6B8B\u308A\u3092\u53D6\u308A\u6D88\u3059",
@@ -4476,6 +4500,7 @@ var ko = {
   "symbols.unsure": "\uC774\uB984\uC774 \uAC19\uC740 {n}\uACF3\uC740 \uAC19\uC740 \uB300\uC0C1\uC778\uC9C0 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694.",
   "symbols.library": "{name}\uC740(\uB294) \uC774 \uC800\uC7A5\uC18C \uBC16\uC758 {library}\uC5D0 \uC815\uC758\uB418\uC5B4 \uC788\uC5B4\uC694.",
   "symbols.unknown": "{name}\uC758 \uC815\uC758\uB97C \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4\uC694. \uD0C0\uC785\uC774 \uC5C6\uAC70\uB098 \uC5EC\uAE30\uC11C \uC54C \uC218 \uC5C6\uC5B4\uC694.",
+  "symbols.noType": "{name}\uC758 \uD0C0\uC785\uC744 \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4\uC694.",
   "symbols.unknownLimit": "\uD30C\uC77C\uACFC \uBA54\uBAA8\uB9AC \uD55C\uB3C4 \uC548\uC5D0\uC11C {name}\uC758 \uC815\uC758\uB97C \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694.",
   "symbols.unknownPr": "{name}\uC758 \uC815\uC758\uB97C \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694. \uC774 PR\uC758 \uCEE4\uBC0B\uC774 \uB85C\uCEEC \uD074\uB860\uC5D0 \uC5C6\uC73C\uBA74 \uAC80\uC0C9 \uD55C \uBC88\uC5D0 GitHub\uC5D0\uC11C \uD30C\uC77C\uC744 80\uAC1C\uAE4C\uC9C0\uB9CC \uC77D\uC5B4\uC694.",
   "symbols.none": "'{name}'\uC758 \uC815\uC758\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694",
@@ -5255,17 +5280,22 @@ var ko = {
   "skills.noSession": "\uC5F4\uB9B0 \uC5D0\uC774\uC804\uD2B8 \uC138\uC158\uC774 \uC5C6\uC5B4\uC694. \uC138\uC158\uC744 \uC5F4\uBA74 \uC2A4\uD0AC \uBAA9\uB85D\uC744 \uC694\uCCAD\uD574\uC694.",
   "skills.sent": "{agent}\uC5D0\uAC8C {name}\uC744(\uB97C) \uBCF4\uB0C8\uC5B4\uC694",
   "skills.noReviewMd": "REVIEW.md\uAC00 \uC5C6\uC5B4\uC694",
-  "skills.noReviewMdWhy": "\uBA3C\uC800 \uBCFC \uCF54\uB4DC\uC640 \uD6D1\uC5B4\uBD10\uB3C4 \uB418\uB294 \uCF54\uB4DC\uB97C \uC815\uD574 \uB458 \uC218 \uC788\uC5B4\uC694. \uC5D0\uC774\uC804\uD2B8\uAC00 \uC0C8 \uC6CC\uD06C\uD2B8\uB9AC\uC5D0\uC11C \uC800\uC7A5\uC18C\uC640 \uC9C0\uB09C PR\uC744 \uC77D\uACE0 \uCD08\uC548\uC744 \uC368\uC694.",
+  "skills.noReviewMdWhy": "\uBA3C\uC800 \uBCFC \uCF54\uB4DC\uC640 \uD6D1\uC5B4\uBD10\uB3C4 \uB418\uB294 \uCF54\uB4DC\uB97C \uC815\uD574 \uB458 \uC218 \uC788\uC5B4\uC694. \uC5D0\uC774\uC804\uD2B8\uAC00 \uC0C8 \uC6CC\uD06C\uD2B8\uB9AC\uC5D0\uC11C \uC800\uC7A5\uC18C\uC640 \uC9C0\uB09C PR, \uB0B4\uAC00 \uB0A8\uAE34 \uB9AC\uBDF0\uB97C \uC77D\uACE0 \uCD08\uC548\uC744 \uC368\uC694. \uC5D0\uC774\uC804\uD2B8\uC758 \uD1A0\uD070\uC744 \uC0AC\uC6A9\uD574\uC694.",
   "skills.draftReviewMd": "REVIEW.md \uCD08\uC548 \uB9CC\uB4E4\uAE30",
+  "skills.addTitle": "REVIEW.md\uC5D0 \uCD94\uAC00\uD558\uAE30",
+  "skills.addWhy": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uC0C8 \uC6CC\uD06C\uD2B8\uB9AC\uC5D0\uC11C GitHub\uC640 Verdict\uC758 \uB0B4 \uB9AC\uBDF0\uB97C \uC77D\uACE0, PR 3\uAC1C \uC774\uC0C1\uC5D0\uC11C \uB418\uD480\uC774\uD55C \uC9C0\uC801\uC774 \uC788\uC73C\uBA74 \uBB38\uC7A5\uC73C\uB85C \uC81C\uC548\uD574\uC694. \uC5D0\uC774\uC804\uD2B8\uC758 \uD1A0\uD070\uC744 \uC0AC\uC6A9\uD574\uC694.",
+  "skills.addReviewMd": "\uB0B4 \uB9AC\uBDF0\uC5D0\uC11C \uCD94\uAC00\uD560 \uB0B4\uC6A9 \uC81C\uC548\uBC1B\uAE30",
+  "skills.addNone": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uCD94\uAC00\uD560 \uB0B4\uC6A9\uC744 \uC81C\uC548\uD558\uC9C0 \uC54A\uACE0 \uBA48\uCDC4\uC5B4\uC694",
+  "skills.addNoFile": "\uC800\uC7A5\uC18C\uC758 \uAE30\uBCF8 \uBE0C\uB79C\uCE58\uC5D0 REVIEW.md\uAC00 \uC5C6\uC5B4\uC11C \uC5D0\uC774\uC804\uD2B8\uB97C \uC2DC\uC791\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694.",
   "skills.draftAway": "\uC774 \uC800\uC7A5\uC18C\uC5D0\uC11C\uB294 REVIEW.md \uC548\uB0B4\uB97C \uB2E4\uC2DC \uBCF4\uC9C0 \uC54A\uAE30",
-  "skills.draftStarted": "\uC0C8 \uC6CC\uD06C\uD2B8\uB9AC {workspace}\uC5D0\uC11C \uC5D0\uC774\uC804\uD2B8\uAC00 REVIEW.md \uCD08\uC548\uC744 \uC4F0\uACE0 \uC788\uC5B4\uC694",
+  "skills.draftStarted": "\uC0C8 \uC6CC\uD06C\uD2B8\uB9AC {workspace}\uC5D0\uC11C \uC5D0\uC774\uC804\uD2B8\uAC00 REVIEW.md \uC791\uC5C5\uC744 \uD558\uACE0 \uC788\uC5B4\uC694",
   "skills.draftLeft": "{error} \uCD08\uC548\uC6A9\uC73C\uB85C \uB9CC\uB4E0 \uC6CC\uD06C\uD2B8\uB9AC {workspace}\uB294 \uB0A8\uC544 \uC788\uC5B4\uC694.",
   "skills.draftStarting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uC544\uC9C1 \uC2DC\uC791\uD558\uB294 \uC911\uC77C \uC218 \uC788\uC5B4\uC694. \uD130\uBBF8\uB110\uC744 \uD655\uC778\uD558\uAC70\uB098 1\uBD84 \uB4A4\uC5D0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "skills.draftExists": "\uC800\uC7A5\uC18C\uC758 \uAE30\uBCF8 \uBE0C\uB79C\uCE58\uC5D0 \uC774\uBBF8 REVIEW.md\uAC00 \uC788\uC5B4\uC11C \uC5D0\uC774\uC804\uD2B8\uB97C \uC2DC\uC791\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694.",
   "skills.draftNoProject": "\uC774 \uC800\uC7A5\uC18C\uC758 \uB85C\uCEEC Orca \uD504\uB85C\uC81D\uD2B8\uAC00 \uC5C6\uC5B4 \uCD08\uC548\uC744 \uB9CC\uB4E4 \uC218 \uC5C6\uC5B4\uC694.",
-  "skills.draftWriting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uCD08\uC548\uC744 \uC4F0\uACE0 \uC788\uC5B4\uC694",
-  "skills.draftReady": "REVIEW.md \uCD08\uC548\uC774 \uC900\uBE44\uB410\uC5B4\uC694",
-  "skills.viewDraft": "\uCD08\uC548 \uBCF4\uAE30",
+  "skills.draftWriting": "\uC5D0\uC774\uC804\uD2B8\uAC00 REVIEW.md \uC791\uC5C5\uC744 \uD558\uACE0 \uC788\uC5B4\uC694",
+  "skills.draftReady": "REVIEW.md \uC81C\uC548\uC774 \uC900\uBE44\uB410\uC5B4\uC694",
+  "skills.viewDraft": "\uC81C\uC548 \uBCF4\uAE30",
   "skills.draftStopped": "\uC5D0\uC774\uC804\uD2B8\uAC00 REVIEW.md\uB97C \uC4F0\uC9C0 \uC54A\uACE0 \uBA48\uCDC4\uC5B4\uC694",
   "skills.draftGone": "\uCD08\uC548\uC774 \uB354 \uC774\uC0C1 \uC5C6\uC5B4\uC694.",
   "skills.cancel": "\uB0A8\uC740 \uC2A4\uD0AC \uCDE8\uC18C",
@@ -5554,6 +5584,7 @@ var pt = {
   "symbols.unsure": "{n, plural, one {N\xE3o foi poss\xEDvel verificar mais # lugar com este nome.} other {N\xE3o foi poss\xEDvel verificar mais # lugares com este nome.}}",
   "symbols.library": "{name} \xE9 definido em {library}, fora deste reposit\xF3rio.",
   "symbols.unknown": "N\xE3o foi poss\xEDvel determinar onde {name} \xE9 definido. O tipo est\xE1 ausente ou n\xE3o \xE9 conhecido aqui.",
+  "symbols.noType": "N\xE3o foi poss\xEDvel determinar o tipo de {name}.",
   "symbols.unknownLimit": "N\xE3o foi poss\xEDvel determinar onde {name} \xE9 definido dentro do limite de arquivos e mem\xF3ria.",
   "symbols.unknownPr": "N\xE3o foi poss\xEDvel determinar onde {name} \xE9 definido: sem o commit deste PR em um clone local, uma busca l\xEA no m\xE1ximo 80 arquivos do GitHub.",
   "symbols.none": "Nenhuma defini\xE7\xE3o encontrada para \u201C{name}\u201D",
@@ -6333,17 +6364,22 @@ var pt = {
   "skills.noSession": "Nenhuma sess\xE3o de agente aberta. Abra o agente primeiro e ele enviar\xE1 a lista de habilidades.",
   "skills.sent": "{name} enviado para {agent}",
   "skills.noReviewMd": "Ainda n\xE3o h\xE1 REVIEW.md",
-  "skills.noReviewMdWhy": "Ele diz o que ler primeiro e o que basta passar os olhos. Um agente l\xEA o reposit\xF3rio e os PRs anteriores em um novo worktree e escreve um rascunho.",
+  "skills.noReviewMdWhy": "Ele diz o que ler primeiro e o que basta passar os olhos. Um agente l\xEA o reposit\xF3rio, os PRs anteriores e as suas pr\xF3prias revis\xF5es em um novo worktree e escreve um rascunho. Isso usa os tokens do seu agente.",
   "skills.draftReviewMd": "Rascunhar REVIEW.md",
+  "skills.addTitle": "Adicionar ao REVIEW.md",
+  "skills.addWhy": "Em um novo worktree, um agente l\xEA as suas revis\xF5es no GitHub e no Verdict e sugere uma frase para cada apontamento que voc\xEA fez em pelo menos tr\xEAs PRs, se encontrar algum. Isso usa os tokens do seu agente.",
+  "skills.addReviewMd": "Sugerir adi\xE7\xF5es a partir das minhas revis\xF5es",
+  "skills.addNone": "O agente parou sem sugerir adi\xE7\xF5es",
+  "skills.addNoFile": "O branch padr\xE3o do reposit\xF3rio n\xE3o tem REVIEW.md, ent\xE3o nenhum agente foi iniciado.",
   "skills.draftAway": "N\xE3o sugerir mais um REVIEW.md neste reposit\xF3rio",
-  "skills.draftStarted": "Um agente est\xE1 rascunhando o REVIEW.md no novo worktree {workspace}",
+  "skills.draftStarted": "Um agente est\xE1 trabalhando no REVIEW.md no novo worktree {workspace}",
   "skills.draftLeft": "{error} O worktree {workspace} criado para o rascunho continua l\xE1.",
   "skills.draftStarting": "O agente ainda pode estar iniciando. Verifique o terminal dele ou tente de novo em um minuto.",
   "skills.draftExists": "O branch padr\xE3o do reposit\xF3rio j\xE1 tem um REVIEW.md, ent\xE3o nenhum agente foi iniciado.",
   "skills.draftNoProject": "O Orca n\xE3o tem um projeto local deste reposit\xF3rio, ent\xE3o n\xE3o h\xE1 onde rascunhar.",
-  "skills.draftWriting": "Um agente est\xE1 escrevendo o rascunho",
-  "skills.draftReady": "O rascunho de REVIEW.md est\xE1 pronto",
-  "skills.viewDraft": "Ver rascunho",
+  "skills.draftWriting": "Um agente est\xE1 trabalhando no REVIEW.md",
+  "skills.draftReady": "A proposta para o REVIEW.md est\xE1 pronta",
+  "skills.viewDraft": "Ver proposta",
   "skills.draftStopped": "O agente parou sem escrever o REVIEW.md",
   "skills.draftGone": "O rascunho n\xE3o est\xE1 mais l\xE1.",
   "skills.cancel": "Cancelar o restante",
@@ -6632,6 +6668,7 @@ var zh = {
   "symbols.unsure": "\u53E6\u6709 {n} \u5904\u540C\u540D\u4F4D\u7F6E\u65E0\u6CD5\u786E\u8BA4\u3002",
   "symbols.library": "{name} \u5B9A\u4E49\u5728\u6B64\u4ED3\u5E93\u4E4B\u5916\u7684 {library} \u4E2D\u3002",
   "symbols.unknown": "\u65E0\u6CD5\u786E\u5B9A {name} \u7684\u5B9A\u4E49\u4F4D\u7F6E\u3002\u7F3A\u5C11\u7C7B\u578B\uFF0C\u6216\u5728\u6B64\u5904\u65E0\u6CD5\u5F97\u77E5\u3002",
+  "symbols.noType": "\u65E0\u6CD5\u786E\u5B9A {name} \u7684\u7C7B\u578B\u3002",
   "symbols.unknownLimit": "\u5728\u6587\u4EF6\u548C\u5185\u5B58\u4E0A\u9650\u5185\u65E0\u6CD5\u786E\u5B9A {name} \u7684\u5B9A\u4E49\u4F4D\u7F6E\u3002",
   "symbols.unknownPr": "\u65E0\u6CD5\u786E\u5B9A {name} \u7684\u5B9A\u4E49\u4F4D\u7F6E\uFF1A\u672C\u5730\u514B\u9686\u4E2D\u6CA1\u6709\u6B64 PR \u7684\u63D0\u4EA4\u65F6\uFF0C\u4E00\u6B21\u641C\u7D22\u6700\u591A\u4ECE GitHub \u8BFB\u53D6 80 \u4E2A\u6587\u4EF6\u3002",
   "symbols.none": "\u672A\u627E\u5230\u201C{name}\u201D\u7684\u5B9A\u4E49",
@@ -7411,17 +7448,22 @@ var zh = {
   "skills.noSession": "\u6CA1\u6709\u6253\u5F00\u7684\u667A\u80FD\u4F53\u4F1A\u8BDD\u3002\u5148\u6253\u5F00\u667A\u80FD\u4F53\uFF0C\u5B83\u4F1A\u53D1\u9001\u6280\u80FD\u5217\u8868\u3002",
   "skills.sent": "\u5DF2\u5C06 {name} \u53D1\u9001\u7ED9 {agent}",
   "skills.noReviewMd": "\u8FD8\u6CA1\u6709 REVIEW.md",
-  "skills.noReviewMdWhy": "\u5B83\u8BF4\u660E\u5148\u770B\u54EA\u4E9B\u4EE3\u7801\u3001\u54EA\u4E9B\u53EF\u4EE5\u7565\u8BFB\u3002\u4EE3\u7406\u4F1A\u5728\u65B0\u7684\u5DE5\u4F5C\u6811\u4E2D\u9605\u8BFB\u4ED3\u5E93\u548C\u4EE5\u5F80\u7684 PR\uFF0C\u5E76\u5199\u51FA\u8349\u7A3F\u3002",
+  "skills.noReviewMdWhy": "\u5B83\u8BF4\u660E\u5148\u770B\u54EA\u4E9B\u4EE3\u7801\u3001\u54EA\u4E9B\u53EF\u4EE5\u7565\u8BFB\u3002\u667A\u80FD\u4F53\u4F1A\u5728\u65B0\u7684\u5DE5\u4F5C\u6811\u4E2D\u9605\u8BFB\u4ED3\u5E93\u3001\u4EE5\u5F80\u7684 PR \u548C\u4F60\u81EA\u5DF1\u7684\u8BC4\u5BA1\uFF0C\u5E76\u5199\u51FA\u8349\u7A3F\u3002\u8FD9\u4F1A\u4F7F\u7528\u667A\u80FD\u4F53\u7684\u4EE4\u724C\u3002",
   "skills.draftReviewMd": "\u8D77\u8349 REVIEW.md",
+  "skills.addTitle": "\u8865\u5145 REVIEW.md",
+  "skills.addWhy": "\u667A\u80FD\u4F53\u4F1A\u5728\u65B0\u7684\u5DE5\u4F5C\u6811\u4E2D\u9605\u8BFB\u4F60\u5728 GitHub \u548C Verdict \u4E2D\u7684\u8BC4\u5BA1\uFF0C\u5982\u679C\u6709\u81F3\u5C11\u5728\u4E09\u4E2A PR \u4E2D\u63D0\u51FA\u8FC7\u7684\u610F\u89C1\uFF0C\u5C31\u5199\u6210\u53E5\u5B50\u4F9B\u4F60\u9009\u62E9\u3002\u8FD9\u4F1A\u4F7F\u7528\u667A\u80FD\u4F53\u7684\u4EE4\u724C\u3002",
+  "skills.addReviewMd": "\u6839\u636E\u6211\u7684\u8BC4\u5BA1\u5EFA\u8BAE\u8865\u5145\u5185\u5BB9",
+  "skills.addNone": "\u667A\u80FD\u4F53\u5DF2\u505C\u6B62\uFF0C\u6CA1\u6709\u5EFA\u8BAE\u8865\u5145\u5185\u5BB9",
+  "skills.addNoFile": "\u4ED3\u5E93\u7684\u9ED8\u8BA4\u5206\u652F\u6CA1\u6709 REVIEW.md\uFF0C\u56E0\u6B64\u6CA1\u6709\u542F\u52A8\u667A\u80FD\u4F53\u3002",
   "skills.draftAway": "\u4E0D\u518D\u5728\u6B64\u4ED3\u5E93\u4E2D\u63D0\u793A REVIEW.md",
-  "skills.draftStarted": "\u4EE3\u7406\u6B63\u5728\u65B0\u7684\u5DE5\u4F5C\u6811 {workspace} \u4E2D\u8D77\u8349 REVIEW.md",
+  "skills.draftStarted": "\u667A\u80FD\u4F53\u6B63\u5728\u65B0\u7684\u5DE5\u4F5C\u6811 {workspace} \u4E2D\u5904\u7406 REVIEW.md",
   "skills.draftLeft": "{error} \u4E3A\u8349\u7A3F\u521B\u5EFA\u7684\u5DE5\u4F5C\u6811 {workspace} \u4ECD\u7136\u4FDD\u7559\u3002",
   "skills.draftStarting": "\u4EE3\u7406\u53EF\u80FD\u4ECD\u5728\u542F\u52A8\u3002\u8BF7\u67E5\u770B\u5176\u7EC8\u7AEF\uFF0C\u6216\u4E00\u5206\u949F\u540E\u91CD\u8BD5\u3002",
   "skills.draftExists": "\u4ED3\u5E93\u7684\u9ED8\u8BA4\u5206\u652F\u5DF2\u6709 REVIEW.md\uFF0C\u56E0\u6B64\u6CA1\u6709\u542F\u52A8\u4EE3\u7406\u3002",
   "skills.draftNoProject": "Orca \u4E2D\u6CA1\u6709\u6B64\u4ED3\u5E93\u7684\u672C\u5730\u9879\u76EE\uFF0C\u65E0\u6CD5\u8D77\u8349\u3002",
-  "skills.draftWriting": "\u4EE3\u7406\u6B63\u5728\u64B0\u5199\u8349\u7A3F",
-  "skills.draftReady": "REVIEW.md \u8349\u7A3F\u5DF2\u51C6\u5907\u597D",
-  "skills.viewDraft": "\u67E5\u770B\u8349\u7A3F",
+  "skills.draftWriting": "\u667A\u80FD\u4F53\u6B63\u5728\u5904\u7406 REVIEW.md",
+  "skills.draftReady": "REVIEW.md \u7684\u5EFA\u8BAE\u5DF2\u51C6\u5907\u597D",
+  "skills.viewDraft": "\u67E5\u770B\u5EFA\u8BAE",
   "skills.draftStopped": "\u4EE3\u7406\u5DF2\u505C\u6B62\uFF0C\u4F46\u6CA1\u6709\u5199\u51FA REVIEW.md",
   "skills.draftGone": "\u8349\u7A3F\u5DF2\u4E0D\u5B58\u5728\u3002",
   "skills.cancel": "\u53D6\u6D88\u5176\u4F59",
@@ -8833,13 +8875,13 @@ var promptReview = ({ id, github }) => id && github ? `${id}@${encodeURIComponen
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { lstat as lstat4, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
+import { basename as basename3, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/ledger-io.ts
 import { REVIEW_EXT as REVIEW_EXT9, LEDGER_PREFIX } from "../src/build.mjs";
 import { createHash } from "node:crypto";
 import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath } from "node:fs/promises";
-import { dirname as dirname3, join as join3, resolve } from "node:path";
+import { basename as basename2, dirname as dirname3, join as join3, resolve } from "node:path";
 
 // src/ask-reply.ts
 import { DATA_DIR } from "../src/build.mjs";
@@ -9279,13 +9321,39 @@ function takenBack(copies, e) {
   const gone = same2.flatMap(settledOf).filter((x) => x.id === e.id);
   return gone.some((x) => dated(x.at) && compareSaid(x, said(e)) > 0) || gone.some((x) => !dated(x.at)) && !same2.some((r) => entriesOf(r, "").some((x) => x.id === e.id));
 }
-async function reviewCopies(root) {
+async function reviewCopies(root, own2) {
   const dir = reviewsDirOf(root);
-  const read = (await readdir2(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT9)).map(async ({ name }) => {
+  const read = (await readdir2(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT9) && (!own2 || own2.has(entry.name))).map(async ({ name }) => {
     const p = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
     return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -REVIEW_EXT9.length) }] : [];
   });
   return (await Promise.all(read)).flat();
+}
+async function ownRemarks(root, repos) {
+  const trees = (await run(root, ["worktree", "list", "--porcelain", "-z"])).split("\0").flatMap((l) => l.startsWith("worktree ") ? [l.slice(9)] : []);
+  const found = /* @__PURE__ */ new Map();
+  for (const dir of /* @__PURE__ */ new Set([root, ...trees])) {
+    const [others, tracked] = await Promise.all([["--others", "-z", "--", ".orca/reviews"], ["-z", "--", `:(top,icase)*${REVIEW_EXT9}`]].map(async (args) => (await run(dir, ["ls-files", ...args])).split("\0").map((path) => basename2(path)))).catch(() => [[], []]);
+    const plain = (name) => name.normalize("NFKC").toLowerCase();
+    const theirs = new Set(tracked.map(plain));
+    for (const r of await reviewCopies(dir, new Set(others.filter((name) => !theirs.has(plain(name)))))) {
+      if (r.github && !repos.has(`${r.github.owner}/${r.github.repo}`.toLowerCase())) continue;
+      const change = r.github ? `https://github.com/${r.github.owner}/${r.github.repo}/pull/${r.github.number}` : r.branch ?? r.repo?.head ?? "HEAD";
+      const add = (id, x, texts, at2, d) => {
+        const said2 = [...new Set(texts.flatMap((s) => s?.trim() ? [s.trim().slice(0, 500)] : []))].slice(-5);
+        const key = `${r.id}/${id}`;
+        if (!d && !said2.length || time(at2) <= time(found.get(key)?.at ?? "")) return;
+        found.set(key, { change, at: at2, file: x.file, ...x.title ? { finding: x.title.slice(0, 300) } : {}, ...d ? { state: d.state } : {}, ...d?.reason ? { reason: d.reason } : {}, ...d?.choice ? { choice: d.choice } : {}, ...said2.length ? { said: said2 } : {} });
+      };
+      for (const f of r.findings) {
+        const d = f.decision && handedOver(r, f) ? f.decision : void 0;
+        const own2 = f.thread.filter((e) => e.from === "human");
+        add(f.id, f, [...own2.map((e) => e.text), d?.text], [d?.at, ...own2.map((e) => e.at)].reduce((a, b) => b && !(time(a) >= time(b)) ? b : a, ""), d);
+      }
+      for (const n of r.notes) add(n.id, { file: n.file }, [n.text], n.at);
+    }
+  }
+  return [...found.values()].sort((a, b) => time(b.at) - time(a.at)).slice(0, 100);
 }
 async function rekey(root, ledger, aliases) {
   let next = ledger;
@@ -9756,7 +9824,7 @@ async function locateFile(args, ctx) {
   if (args.path !== void 0) {
     if (typeof args.path !== "string" || !isAbsolute2(args.path) || !args.path.endsWith(EXT)) fail(`path: expected an absolute ${EXT} path`);
     const p = args.path;
-    const fromPath = basename2(p).slice(0, -EXT.length);
+    const fromPath = basename3(p).slice(0, -EXT.length);
     if (id !== void 0 && id !== fromPath) fail("id and path name different reviews");
     const root2 = await workspaceRoot(args, ctx);
     if (![root2, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
@@ -9788,9 +9856,9 @@ ${check.errors.join("\n")}`);
   if (bytes(text2) > MAX_REVIEW_BYTES) fail("review is too large to write (8 MiB at most)");
   if (exclusive) {
     await writeFile2(file, text2, { flag: "wx" }).catch(async (e) => {
-      if (e.code === "EEXIST") return fail(`${basename2(file)} already exists`);
+      if (e.code === "EEXIST") return fail(`${basename3(file)} already exists`);
       if (e.syscall !== "open") await rm2(file, { force: true }).catch(() => void 0);
-      fail(`${basename2(file)} could not be written: ${e.message}`);
+      fail(`${basename3(file)} could not be written: ${e.message}`);
     });
     return;
   }
@@ -9889,7 +9957,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
   const branch = await (into ? onBranch(into) ? branchOf(root, into) : void 0 : at2 && branchOf(root, { repo }, at2))?.catch(warnGit);
   let files = into ? into.files : args.files;
   if (!into && !repo && Array.isArray(files))
-    files = await Promise.all(files.map(async (f) => isObj4(f) && f.status === "untracked" && !f.hunks && !f.content && typeof f.path === "string" ? { ...f, ...pick((await gitWorkingDiff(root, f.path)).files[0] ?? fail(`files: ${f.path} is not an untracked file here`), ["hunks"]) } : f));
+    files = await Promise.all(files.map(async (f) => isObj4(f) && (f.status === "untracked" || f.status === "modified") && !f.hunks && !f.content && typeof f.path === "string" ? { ...f, ...pick((await gitWorkingDiff(root, f.path).catch((e) => f.status === "modified" ? { files: [] } : Promise.reject(e))).files[0] ?? (f.status === "untracked" ? fail(`files: ${f.path} is not an untracked file here`) : {}), ["hunks"]) } : f));
   const fromGit = files === void 0;
   if (files === void 0) {
     if (!repo) fail("files: give the diff, or repo { base, head } to read it from git");
@@ -10167,7 +10235,7 @@ async function appendFindings({ file, update }, batch, extra, checked) {
 ${parsed2.errors.join("\n")}`;
   }, { review: checked });
   const warnings = [...extra.warnings, ...renamed];
-  return { id: basename2(file).slice(0, -EXT.length), path: file, added: findings.map((f) => f.id), ...skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}, findings: next.findings.length, ...warnings.length ? { warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
+  return { id: basename3(file).slice(0, -EXT.length), path: file, added: findings.map((f) => f.id), ...skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}, findings: next.findings.length, ...warnings.length ? { warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
 }
 function movedOn({ review: was, findings = [], refuse }, now) {
   const name = (r) => JSON.stringify(r.id ?? r.title);
@@ -10191,7 +10259,7 @@ function updateReview(file, change, read, written) {
       const changed = (read && movedOn(read, was)) ?? await change(was);
       if (changed === void 0) return was;
       if (typeof changed === "string") return fail(changed);
-      const name = basename2(file).slice(0, -EXT.length);
+      const name = basename3(file).slice(0, -EXT.length);
       const recorded = !changed.id && (was.status !== "open" || !!was.handoff);
       const id = changed.id ?? fresh;
       let ledgerFrom = changed.ledgerFrom;
@@ -10247,7 +10315,7 @@ async function reviewSkillDone(args, ctx) {
 async function previousRound(root, dir, id, { head, branch }, { previous, previousPath, previousWorkspace, workspace }, ctx, warnings) {
   const read = async (file) => {
     const p = parseReview(await readFile3(file, "utf8").catch(() => ""));
-    return p.ok ? { ...p.review, id: p.review.id ?? basename2(file).slice(0, -EXT.length) } : void 0;
+    return p.ok ? { ...p.review, id: p.review.id ?? basename3(file).slice(0, -EXT.length) } : void 0;
   };
   const isPrevious = (r) => !!r && (previous === void 0 || r.id === previous);
   if (previousPath !== void 0) {
@@ -10306,6 +10374,11 @@ async function ledgerOf(root, branch, previousWorkspace, ctx) {
 async function reviewGetLedger(args, ctx) {
   const root = await workspaceRoot(args, ctx);
   if (args.branch !== void 0 && !isSafeRef(args.branch)) fail("branch: expected a branch name");
+  if (args.remarks === true) {
+    const remotes = await run(root, ["remote", "-v"]).catch(() => "");
+    const repos = [...remotes.matchAll(/^(?:origin|upstream)\t(\S+) \(fetch\)/gm)].flatMap(([, url]) => repoOfRemote(url)?.toLowerCase() ?? []);
+    return { remarks: await ownRemarks(root, new Set(repos)).catch((e) => fail(e.message)) };
+  }
   try {
     const at2 = args.branch === void 0 ? await checkout(root) : void 0;
     const branch = at2 ? at2.branch ?? "HEAD" : await ledgerBranch(root, args.branch);
@@ -10754,7 +10827,7 @@ var TOOLS = [
               path: { type: "string" },
               status: {
                 enum: FILE_STATUSES,
-                description: "Optional. Without repo, an untracked file needs no hunks: they are read from the working tree. added/untracked/deleted files show as one full-width editor with a new file / deleted file label. Without it, an all-added hunk from -0,0 reads as added and an all-removed hunk to +0,0 as deleted. Findings on a deleted file use old (base) line numbers."
+                description: "Optional. Without repo, an untracked file or one with uncommitted changes needs no hunks: they are read from the working tree. added/untracked/deleted files show as one full-width editor with a new file / deleted file label. Without it, an all-added hunk from -0,0 reads as added and an all-removed hunk to +0,0 as deleted. Findings on a deleted file use old (base) line numbers."
               },
               hunks: HUNKS,
               content: {
@@ -10820,7 +10893,7 @@ var TOOLS = [
   {
     name: "review_get_ledger",
     description: "Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again.",
-    inputSchema: { type: "object", properties: { workspace: LOCATE.workspace, branch: { type: "string", description: "Default: the workspace's current branch." }, previousWorkspace: PREVIOUS_WORKSPACE } }
+    inputSchema: { type: "object", properties: { workspace: LOCATE.workspace, branch: { type: "string", description: "Default: the workspace's current branch." }, previousWorkspace: PREVIOUS_WORKSPACE, remarks: { type: "boolean", description: "true, only when the init-review-md guide asks: instead of the ledger, what the person decided and wrote in every review of this repository on this computer, newest first (change = the PR or branch; finding = the agent's title; said = the person's own words, absent when they only decided)." } } }
   },
   {
     name: "review_import",
