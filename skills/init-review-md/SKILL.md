@@ -29,10 +29,10 @@ Read the checkout as it is; do not fetch, switch branches or run the project or 
   ```
 
   A bot's comment counts only when someone acted on it. With no reviews, read what 10 descriptions say about cause and risk. On another host use its CLI; with none, or signed out, go on without and say so.
-- **The person's own remarks**: with GitHub, their review comments on the 30 pull requests they reviewed last, newest first:
+- **The person's own remarks**: with GitHub, their review comments on the 100 pull requests of other people that they reviewed last, newest first:
 
   ```sh
-  gh api graphql -f me="$(gh api user --jq .login)" -f q="repo:$(gh repo view --json nameWithOwner --jq .nameWithOwner) is:pr reviewed-by:@me sort:updated-desc" -f query='query($q: String!, $me: String!) { search(query: $q, type: ISSUE, first: 30) { nodes { ... on PullRequest { url headRefName reviews(last: 10, author: $me) { nodes { body comments(first: 20) { nodes { url path body replyTo { id } } } } } } } } }' --jq '.data.search.nodes[] | "\(.url) \(.headRefName)" as $pr | .reviews.nodes[] | (select(.body != "") | "\($pr) \(.body[:500])"), (.comments.nodes[] | select(.replyTo == null) | "\($pr) \(.url) \(.path): \(.body[:500])")'
+  gh api graphql -f me="$(gh api user --jq .login)" -f q="repo:$(gh repo view --json nameWithOwner --jq .nameWithOwner) is:pr reviewed-by:@me -author:@me sort:updated-desc" -f query='query($q: String!, $me: String!) { search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest { url headRefName reviews(last: 10, author: $me) { nodes { body comments(first: 20) { nodes { url path body replyTo { id } } } } } } } } }' --jq '.data.search.nodes[] | "\(.url) \(.headRefName)" as $pr | .reviews.nodes[] | (select(.body != "") | "\($pr) \(.body[:500])"), (.comments.nodes[] | select(.replyTo == null) | "\($pr) \(.url) \(.path): \(.body[:500])")'
   ```
 
   On another host use its CLI. When a source cannot be read, go on without it and say which one and why: that is not the same as too few remarks.
@@ -43,7 +43,7 @@ Read the checkout as it is; do not fetch, switch branches or run the project or 
 
 Sort the parts of the repository by what a missed mistake costs, how often one got through, and how little a machine catches. Every entry rests on a fix, a review or code you read. A mistake that the code or a check now makes impossible is no longer a reason. Thin evidence means fewer entries.
 
-A **habit** is one remark that the person made in their own words in at least three separate pull requests or branches. Several in one count once, and so do a branch and its pull request (`gh pr view <url> --json headRefName`). An agent's finding that they accepted supports a habit but is not one of the three, and its text is never quoted as theirs. One they dismissed counts against it. Each habit becomes an entry or a question below. Leave out a habit that:
+A **habit** is one remark that the person made in their own words in at least three separate pull requests or branches. Several in one count once, and so do a branch and its pull request (`gh pr view <url> --json headRefName`). On GitHub a remark counts only on someone else's pull request: on their own, a person explains the change. The remark itself has to say what to look for; a link to another remark does not. An agent's finding that they accepted supports a habit but is not one of the three, and its text is never quoted as theirs. One they dismissed counts against it. Each habit becomes an entry or a question below. Leave out a habit that:
 
 - a linter, a check or the code itself now takes care of;
 - REVIEW.md, AGENTS.md or CLAUDE.md already says, in any words;

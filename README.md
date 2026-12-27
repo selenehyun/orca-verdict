@@ -126,7 +126,7 @@ The **agent cursor** can suggest where to start and summarize the diff. Select c
   npx skills add selenehyun/orca-verdict --skill init-review-md
   ```
 
-If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree. **Review skills** then ends with **Suggest additions from my reviews**: your agent looks for remarks you made in at least three separate PRs, on GitHub or in Verdict in this repository’s worktrees, and writes each as a sentence in a new worktree. You accept or dismiss each one beside its evidence, and only what you accept stays in the file. With too little to go on, it suggests nothing. Both buttons use your agent’s tokens, and nothing starts until you press one. [How it works](docs/reference.md#reviewmd).
+If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree. **Review skills** then ends with **Suggest additions from my reviews**: your agent looks for remarks you made in at least three separate PRs, in your reviews of other people’s PRs on GitHub or in Verdict in this repository’s worktrees, and writes each as a sentence in a new worktree. You accept or dismiss each one beside its evidence, and only what you accept stays in the file. With too little to go on, it suggests nothing. Both buttons use your agent’s tokens, and nothing starts until you press one. [How it works](docs/reference.md#reviewmd).
 
 ## Commands
 

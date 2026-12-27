@@ -9312,7 +9312,7 @@ async function ownRemarks(root, repos) {
   const trees = (await run(root, ["worktree", "list", "--porcelain", "-z"])).split("\0").flatMap((l) => l.startsWith("worktree ") ? [l.slice(9)] : []);
   const found = /* @__PURE__ */ new Map();
   for (const dir of /* @__PURE__ */ new Set([root, ...trees])) {
-    const [others, tracked] = await Promise.all([["--others", "-z", "--", ".orca/reviews"], ["-z", "--", `:(icase)*${REVIEW_EXT9}`]].map(async (args) => (await run(dir, ["ls-files", ...args])).split("\0").map((path) => basename2(path)))).catch(() => [[], []]);
+    const [others, tracked] = await Promise.all([["--others", "-z", "--", ".orca/reviews"], ["-z", "--", `:(top,icase)*${REVIEW_EXT9}`]].map(async (args) => (await run(dir, ["ls-files", ...args])).split("\0").map((path) => basename2(path)))).catch(() => [[], []]);
     const plain = (name) => name.normalize("NFKC").toLowerCase();
     const theirs = new Set(tracked.map(plain));
     for (const r of await reviewCopies(dir, new Set(others.filter((name) => !theirs.has(plain(name)))))) {

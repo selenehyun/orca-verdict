@@ -242,7 +242,7 @@ export async function ownRemarks(root: string, repos: Set<string>) {
   for (const dir of new Set([root, ...trees])) {
     // A file that git has comes from whoever committed it, so only untracked ones are the person's. git never looks behind a link
     // or into a submodule. A disk may take `.Orca`, or an accent written another way, for the same path while git does not: so no name counts that git has anywhere.
-    const [others, tracked] = await Promise.all([['--others', '-z', '--', '.orca/reviews'], ['-z', '--', `:(icase)*${REVIEW_EXT}`]].map(async (args) => (await git(dir, ['ls-files', ...args])).split('\0').map((path) => basename(path)))).catch(() => [[], []])
+    const [others, tracked] = await Promise.all([['--others', '-z', '--', '.orca/reviews'], ['-z', '--', `:(top,icase)*${REVIEW_EXT}`]].map(async (args) => (await git(dir, ['ls-files', ...args])).split('\0').map((path) => basename(path)))).catch(() => [[], []])
     const plain = (name: string) => name.normalize('NFKC').toLowerCase()
     const theirs = new Set(tracked!.map(plain))
     for (const r of await reviewCopies(dir, new Set(others!.filter((name) => !theirs.has(plain(name)))))) {

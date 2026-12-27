@@ -351,19 +351,20 @@ test('review_guide hands out the skill file as `npx skills add` installs it, and
   await assert.rejects(callTool('review_guide', { topic: 'other' }, { cwd: '/' }), /topic: expected "init-review-md"/)
 })
 
-test('the skill’s own command names the branch of each remark, so a branch and its pull request can be told to be one', async () => {
+test('the skill’s own command reads the last 100 pull requests of others, and names the branch of each remark, so a branch and its pull request can be told to be one', async () => {
   const skill = await readFile(fileURLToPath(new URL('../skills/init-review-md/SKILL.md', import.meta.url)), 'utf8')
   const command = skill.split('\n').find((line) => line.includes('reviewed-by:@me'))!
   const bin = await mkdtemp(join(tmpdir(), 'gh-'))
   dirs.push(bin)
   const comment = (body: string, replyTo: object | null) => ({ url: 'https://github.com/o/app/pull/7#r1', path: 'src/a.ts', body, replyTo })
-  const answer = (more: object) => JSON.stringify({ data: { search: { nodes: [{ url: 'https://github.com/o/app/pull/7', ...more, reviews: { nodes: [{ body: 'Overall', comments: { nodes: [comment('Close the handle', null), comment('Done', { id: 'x' })] } }] } }] } } })
-  // gh as GitHub answers: a field comes only when the query asks for it.
+  const pr = (n: number, body: string, comments: object[] = []) => ({ url: `https://github.com/o/app/pull/${n}`, headRefName: 'feature', reviews: { nodes: [{ body, comments: { nodes: comments } }] } })
+  await writeFile(join(bin, 'prs'), JSON.stringify([pr(8, 'My own change, explained'), ...Array.from({ length: 99 }, () => pr(9, '')), pr(7, 'Overall', [comment('Close the handle', null), comment('Done', { id: 'x' })])]))
+  // gh as GitHub answers: the person's own pull request too unless left out, no more than asked for, and a field only when the query asks for it.
   await writeFile(join(bin, 'gh'), `#!/bin/sh
 case "$*" in 'api user'*) echo me; exit;; 'repo view'*) echo o/app; exit;; esac
-a='${answer({})}'
-for last; do case "$last" in query=*headRefName*) a='${answer({ headRefName: 'feature' })}';; esac; done
-printf '%s' "$a" | jq -r "$last"
+own=0; branch='del(.headRefName)'
+for last; do case "$last" in q=*-author:@me*) own=1;; query=*) first=$(echo "$last" | sed 's/.*ISSUE, first: \\([0-9]*\\).*/\\1/'); case "$last" in *headRefName*) branch=.;; esac;; esac; done
+jq "{data: {search: {nodes: (.[$own:][:$first] | map($branch))}}}" '${join(bin, 'prs')}' | jq -r "$last"
 `, { mode: 0o755 })
   const { stdout } = await promisify(execFile)('sh', ['-c', command], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
   assert.deepEqual(stdout.trim().split('\n'), ['https://github.com/o/app/pull/7 feature Overall', 'https://github.com/o/app/pull/7 feature https://github.com/o/app/pull/7#r1 src/a.ts: Close the handle'])
@@ -437,6 +438,10 @@ test('the person’s remarks come from every worktree of the repository: handed-
     await rename(join(theirs, from + REVIEW_EXT), join(theirs, 'moved'))
     await rename(join(theirs, 'moved'), join(theirs, to + REVIEW_EXT))
   }
+  // A name git has beside the folder an agent works in counts there too.
+  await put(join(theirs, 'lib'), 'eight', { branch: 'x1', ...stranger })
+  await git('-C', theirs, 'add', '-f', 'lib')
+  await put(join(theirs, 'app'), 'eight', { branch: 'x1', ...stranger })
   await git('worktree', 'add', '-q', '-b', 'x2', linked, 'main')
   await put(join(linked, 'docs'), 'six', { branch: 'x2', ...stranger })
   await mkdir(join(linked, '.orca'))
@@ -448,6 +453,7 @@ test('the person’s remarks come from every worktree of the repository: handed-
     // The agent's words are never the person's: no `said`.
     { change: 'feature', at: '2025-12-31T00:00:00Z', file: 'src/a.ts', finding: 'T agreed', state: 'accepted', choice: 'Option of the agent' }
   ] })
+  assert.ok(!JSON.stringify(await call(join(theirs, 'app'), 'review_get_ledger', { remarks: true })).includes('STRANGER'))
 })
 
 test('a new round in another folder leaves out what the person dismissed in the earlier one, and so does the round after it', async () => {
