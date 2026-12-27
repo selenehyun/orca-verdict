@@ -9,7 +9,7 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -665,23 +665,26 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (typeof anchor !== 'string') codeSel = { ed, at: currentId, path, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor, 'ask') }
     return { anchor, end }
   }
+  /** The end of the selection that the person moves stays where it is on screen while lines open above it (`no`: its number then). */
+  const hold = (line: number, no?: number) => {
+    const y = s.track.getBoundingClientRect().top + ed.getTopForLineNumber(line)
+    const { top, bottom } = diffEl.getBoundingClientRect()
+    holdDiff(y >= top && y < bottom ? { s, view, line, no } : undefined)
+  }
   /** The rows of formatting changes in the selection open, and it goes on over their lines. */
   const openSelected = (source: string) => {
     const sel = ed.getSelection()
     if (!sel || !ed.getModel()) return
     const end = lastLine(sel)
-    // The end the person moved stays where it is on screen.
-    const line = sel.positionLineNumber
-    const down = line === sel.endLineNumber && sel.positionColumn === sel.endColumn
-    const y = s.track.getBoundingClientRect().top + ed.getTopForLineNumber(line)
-    const { top, bottom } = diffEl.getBoundingClientRect()
+    const down = sel.positionLineNumber === sel.endLineNumber && sel.positionColumn === sel.endColumn
     const rows = rowsIn(s, view, sel.startLineNumber, end)
     if (!rows.length) return
-    const row = rows.find((x) => x.at === line)?.span.new
-    holdDiff(view === 'new' && y >= top && y < bottom ? { s, line, no: row?.[down ? 1 : 0] } : undefined)
+    hold(sel.positionLineNumber, rows.find((x) => x.at === sel.positionLineNumber)?.span[view][down ? 1 : 0])
     const at = openRows(s, path, view, sel.startLineNumber, end)!
     const [from, to] = [at({ lineNumber: sel.startLineNumber, column: sel.startColumn }), at({ lineNumber: sel.endLineNumber, column: sel.endColumn }, end === sel.endLineNumber)]
     const [start, here] = down ? [from, to] : [to, from]
+    // Over a row of one line it is the selection that was there, and Monaco would tell nobody.
+    ed.setPosition(here)
     ed.setSelection({ selectionStartLineNumber: start.lineNumber, selectionStartColumn: start.column, positionLineNumber: here.lineNumber, positionColumn: here.column }, source)
   }
   // Not when the window comes back to the editor it left: the person may have moved on with J since.
@@ -695,11 +698,13 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
       opening = true
       const go = () => {
         for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, go, true)
-        setTimeout(() => ((opening = false), openSelected(e.source)))
+        setTimeout(() => (openSelected(e.source), (opening = false)))
       }
       if (e.source !== 'mouse') go()
       else for (const type of ['pointerup', 'pointercancel']) addEventListener(type, go, true)
     }
+    // The next key comes before Monaco has laid out the removed lines of a row that just opened.
+    if (!over && !opening && e.source === 'keyboard' && endedHold) hold(sel.positionLineNumber)
     const at = over || e.source === 'api' ? undefined : take(sel)
     if (!at) {
       if (shown) (ed.removeContentWidget(widget), (shown = false))

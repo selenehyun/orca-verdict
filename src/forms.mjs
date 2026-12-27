@@ -59,9 +59,11 @@ const jsxText = (text) => {
 const unquoted = (text, jsx) => (jsx ? text.slice(1, -1) : text.slice(1, -1).replace(/\\([^])/g, (all, c) => (c === '"' || c === "'" ? c : all)))
 
 /** The syntax tree in reading order: where each node starts and ends, and its words, each as a number of `ids`. What only gives form is left
- *  out. `tree`: the same as nodes, each with its part of that list. `loose`: a list whose members don't decide about each other. */
+ *  out. `tree`: the same as nodes, each with its part of that list. `loose`: a list whose members don't decide about each other, but for those
+ *  that can leave it (`exits`). */
 function outline(ts, path, text, ids) {
   const { SyntaxKind: K } = ts
+  const EXITS = new Set([K.ReturnStatement, K.ThrowStatement, K.BreakStatement, K.ContinueStatement])
   const jsx = /x$/i.test(path) || /\.[cm]?js$/i.test(path)
   const file = ts.createSourceFile(path, text, { languageVersion: ts.ScriptTarget.Latest, jsDocParsingMode: ts.JSDocParsingMode.ParseNone }, true,
     jsx ? (/\.[cm]?js/i.test(path) ? ts.ScriptKind.JSX : ts.ScriptKind.TSX) : ts.ScriptKind.TS)
@@ -96,7 +98,7 @@ function outline(ts, path, text, ids) {
   const visit = (node, at, siblings) => {
     const { kind, parent } = node
     const children = node.getChildren(file)
-    const own = { i: out.length, j: 0, loose: false, kids: [] }
+    const own = { i: out.length, j: 0, loose: false, kids: [], inner: ts.isFunctionLike(node), loop: ts.isIterationStatement(node, false), exits: false }
     if (!children.length && kind !== K.SyntaxList) leaf(node, at, siblings)
     else {
       // Statements, the members of a class and the children of an element: what surrounds them all decides, one another they don't.
@@ -116,6 +118,7 @@ function outline(ts, path, text, ids) {
       if (marked) put(node.end, node.end, '>')
     }
     own.j = out.length
+    own.exits = !own.inner && (EXITS.has(kind) || own.kids.some((x) => x.exits))
     return own
   }
   const tree = visit(file, 0, [])
@@ -139,21 +142,22 @@ function touching({ starts, file }, all, [from, to]) {
 }
 
 /** Everything the part `from` to `to` stands in: all of each node around it, itself left out. Of a loose list only what the part reaches
- *  into counts. */
+ *  into counts, and what can leave the list before it (in a loop, after it too: it decides about the next turn). */
 function around({ tree }, from, to) {
   const parts = []
-  const visit = (node) => {
+  const visit = (node, turns) => {
     if (node.i >= to || node.j <= from) return void (node.loose || parts.push([node.i, node.j]))
     if (node.i >= from && node.j <= to) return
+    const again = node.loop || (turns && !node.inner)
     let read = node.i
-    for (const kid of node.loose ? node.kids.filter((x) => x.i < to && x.j > from) : node.kids) {
+    for (const kid of node.loose ? node.kids.filter((x) => (x.i < to && x.j > from) || (x.exits && (again || x.j <= from))) : node.kids) {
       if (!node.loose) parts.push([read, kid.i])
-      visit(kid)
+      visit(kid, again)
       read = kid.j
     }
     if (!node.loose) parts.push([read, node.j])
   }
-  visit(tree)
+  visit(tree, false)
   return parts
 }
 

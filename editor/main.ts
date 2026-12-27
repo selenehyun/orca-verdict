@@ -1085,16 +1085,19 @@ function topSpot() {
   return spot
 }
 /** Keeps the top of the diff (or `place`, a line of a file) where it is on screen while a new width wraps the lines and cards again. */
-export function holdDiff(place?: { s: Section; line: number; no?: number }) {
+export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number; no?: number }) {
+  const old = place?.view === 'old'
+  const topOf = (s: Section, line: number) => s.track.getBoundingClientRect().top + s.editor![old ? 'getOriginalEditor' : 'getModifiedEditor']().getTopForLineNumber(line)
   // A jump goes on to its place (a far one takes 1.5 s), an opening to its finding, and a saved line stays until its file's lines are in.
-  const spot = diffEl.hidden || lineLate || performance.now() - jumpedAt < 1600 || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => place.s.track.getBoundingClientRect().top + place.s.editor!.getModifiedEditor().getTopForLineNumber(place.line) } : topSpot()
+  const spot = diffEl.hidden || lineLate || performance.now() - jumpedAt < 1600 || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => topOf(place.s, place.line) } : topSpot()
   if (!spot) return
   const { s, line, y } = spot
   const head = () => s.head.getBoundingClientRect().top
   const [was, headWas] = [y(), head()]
   // Rows of formatting changes can open or close above it meanwhile: the line is told by its own number.
-  const no = place?.no ?? (line ? s.sides.newNos[line - 1] : undefined)
-  const at = () => (no === undefined || !s.editor ? y() : s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(modelLine(s.sides, no) ?? line))
+  const nos = () => (old ? s.sides.oldNos : s.sides.newNos)
+  const no = place?.no ?? (line ? nos()[line - 1] : undefined)
+  const at = () => (no === undefined || !s.editor ? y() : topOf(s, nos().indexOf(no) + 1 || line))
   restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), anchor: () => {
     if (!s.section.isConnected || diffEl.hidden) return
     const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
@@ -1438,7 +1441,11 @@ function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
   if (e instanceof KeyboardEvent) return SCROLL_KEYS.includes(e.key) && (at === document.body || diffEl.contains(at))
   return diffEl.contains(at) && (e.type === 'wheel' || at === diffEl || e.button === 1 || (e as PointerEvent).pointerType === 'touch')
 }
+/** The newest key or press ended a hold: lines may still be on their way in. */
+export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
+  endedHold = !!restore?.anchor
+  if (endedHold && e.type === 'keydown') putBack() // lines may have come in since the last frame
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
   // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
@@ -1551,6 +1558,7 @@ function restoreScroll(from: ScrollRestore) {
     putBack()
     const now = performance.now()
     // Lines still loading: shown after the cap anyway (with their placeholders), and put back again once in.
+    if (saved.anchor && !codeIn(all)) ready = false // a row opened since: its removed lines and its height come later
     if (!ready && codeIn(all)) ((ready = true), (still = stillness(150, 1500)))
     if (!listed && listIn()) ((listed = true), (still = stillness(150, 1500)))
     const scroller = saved.anchor?.()?.scroller ?? diffEl

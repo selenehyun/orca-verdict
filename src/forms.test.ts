@@ -156,6 +156,36 @@ test('children of an element are not folded where it changed', () => {
   assert.equal(under('admin', 'admin', 'Show'), false)
 })
 
+test('lines below an early exit are not folded where that exit changed', () => {
+  /** Whether `  wipe()` folds after these lines, inside a function or a loop. */
+  const below = (was: string[], now: string[], open = 'function f(a, b) {', then: string[] = []) => {
+    const file = (lines: string[], wipe: string) => [open, ...lines, wipe, ...then, '}'].join('\n')
+    const [o, n] = [was.length + 2, now.length + 2]
+    return sameForm(ts, 'a.ts', file(was, '    wipe()'), file(now, '  wipe()'), [{ old: [o, o], new: [n, n] }])[0]
+  }
+  const guard = 'if (!a.isAdmin) return'
+  assert.equal(below([guard, 'p1()'], [guard, 'p2()']), true)
+  assert.equal(below([guard], ['if (!a.isAdmin)', '  return;']), true, 'in another form')
+  const no: [string[], string[], string?][] = [
+    [[guard], ['if (!a.isGuest) return']], [[guard], []], [[], [guard]], [['a()'], ['return a()']], [['return a()'], ['a()']],
+    [['if (a) throw b'], ['if (b) throw b']], [['if (a) { p(); return }'], ['if (a) { q(); return }']],
+    [['try { p() } catch { return }'], ['try { q() } catch { return }']], [[guard, 'if (b) return'], ['if (b) return', guard]],
+    [['if (!a) continue'], ['if (a) continue'], 'for (const a of b) {'], [['if (!a) break'], ['if (a) break'], 'while (b) {'],
+    [[guard, 'if (b) {'], ['if (b) {']]
+  ]
+  for (const [was, now, open] of no.slice(0, -1)) assert.equal(below(was, now, open), false, `${was} → ${now}`)
+  // Above the block that the lines are in.
+  assert.equal(below(no.at(-1)![0], no.at(-1)![1], undefined, ['}']), false)
+  // Moved from above the lines to below them.
+  assert.equal(sameForm(ts, 'a.ts', `function f(a) {\n${guard}\n    wipe()\n}`, `function f(a) {\n  wipe()\n${guard}\n}`, [{ old: [3, 3], new: [2, 2] }])[0], false)
+  // In a loop, one below the lines decides about the next turn.
+  assert.equal(below([], [], 'for (const a of b) {', ['if (a) break']), true)
+  assert.equal(sameForm(ts, 'a.ts', 'while (a) {\n    wipe()\nif (b) break\n}', 'while (a) {\n  wipe()\nif (c) break\n}', [{ old: [2, 2], new: [2, 2] }])[0], false)
+  // An exit of an inner function is none of this one, and one below comes later.
+  assert.equal(below(['b.map((x) => { return x.old })'], ['b.map((x) => { return x.young })']), true)
+  assert.equal(sameForm(ts, 'a.ts', 'function f(a) {\n    wipe()\nreturn 1\n}', 'function f(a) {\n  wipe()\nreturn 2\n}', [{ old: [2, 2], new: [2, 2] }])[0], true)
+})
+
 test('what stands beside the lines but does not decide about them may change', () => {
   /** Lines `n` of both texts. */
   const line = (path: string, n: number, was: string, now: string) => sameForm(ts, path, was, now, [{ old: [n, n], new: [n, n] }])[0]

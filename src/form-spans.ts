@@ -44,7 +44,7 @@ function pairs(was: string[], now: string[]): [number, number][] {
 
 /** Lines `old` (first and last) that may be the lines `now` in another form. They fold together or not at all. */
 type Unit = { run: number; old: [number, number]; now: [number, number] }
-const depth = (lines: string[]) => [...lines.join('\n').replace(/(["'`])(?:\\[^]|(?!\1)[^\\\n])*\1/g, '')].reduce((sum, c) => sum + ('{(['.includes(c) ? 1 : '})]'.includes(c) ? -1 : 0), 0)
+const depth = (line: string) => [...line.replace(/(["'`])(?:\\[^]|(?!\1)[^\\\n])*\1/g, '')].reduce((sum, c) => sum + ('{(['.includes(c) ? 1 : '})]'.includes(c) ? -1 : 0), 0)
 
 const found = new WeakMap<Hunk[], FormSpan[]>()
 export function formSpans(file: ReviewFile): FormSpan[] {
@@ -73,8 +73,9 @@ export function formSpans(file: ReviewFile): FormSpan[] {
       const [was, now] = [del, add].map((side) => side.map((l) => (inComment(l.text) ? `\0${l.text}` : bare(l.text))))
       /** Lines `a` to `b` of the old ones and `c` to `d` of the new ones, the ends not included. Not where a bracket opened or closed before
        *  them in the run: they stand under another condition then. */
+      const [deep, deepNow] = [was, now].map((lines) => { let sum = 0; return lines.map((line) => { const before = sum; sum += depth(line); return before }) })
       const put = (a: number, b: number, c: number, d: number) => {
-        if (depth(was.slice(0, a)) === depth(now.slice(0, c))) units.push({ run: runs.length - 1, old: [del[a].oldNo!, del[b - 1].oldNo!], now: [add[c].newNo!, add[d - 1].newNo!] })
+        if (deep[a] === deepNow[c]) units.push({ run: runs.length - 1, old: [del[a].oldNo!, del[b - 1].oldNo!], now: [add[c].newNo!, add[d - 1].newNo!] })
       }
       const alike = (a: number, b: number, c: number, d: number) => a < b && c < d && script && ![...was.slice(a, b), ...now.slice(c, d)].some((x) => x[0] === '\0') && words(was.slice(a, b)) === words(now.slice(c, d))
       const same = pairs(was, now)
