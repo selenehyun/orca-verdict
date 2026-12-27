@@ -6756,15 +6756,18 @@ if (process.argv[5] === 'new-card') {
     await ev(`(() => {
       const d = document.querySelector('.diff'), seen = window.__seen = []
       window.__watch = true
-      const frame = () => { const now = [Math.round(d.scrollTop), d.scrollHeight, d.querySelector('.track').offsetHeight]; if (seen.at(-1)?.join() !== now.join()) seen.push(now); if (window.__watch) requestAnimationFrame(frame) }
+      // Where the page is on screen: a line that comes above the diff scrolls it along.
+      const edge = () => d.getBoundingClientRect().top
+      window.__end = () => d.scrollHeight - d.clientHeight - edge()
+      const frame = () => { const now = [Math.round(d.scrollTop - edge()), d.scrollHeight, d.querySelector('.track').offsetHeight]; if (seen.at(-1)?.join() !== now.join()) seen.push(now); if (window.__watch) requestAnimationFrame(frame) }
       frame()
     })()`)
     await act()
     await until(done)
     await settled()
-    const { seen, room } = await ev(`(window.__watch = false, { seen: window.__seen, room: document.querySelector('.diff').clientHeight })`)
-    const [[top, , before], [, page, after]] = [seen[0], seen.at(-1)]
-    const ends = Math.min(top, page - room) // a page that really ends earlier takes the place along
+    const { seen, end } = await ev(`(window.__watch = false, { seen: window.__seen, end: window.__end() })`)
+    const [[top, , before], [, , after]] = [seen[0], seen.at(-1)]
+    const ends = Math.min(top, end) // a page that really ends earlier takes the place along
     // Split, Monaco's sideways scroll bar (12 px) comes and goes with any redraw.
     const bar = mode === 'split' ? 12 : 0
     const ok = seen.every(([y, , h]) => h >= Math.min(before, after) - bar - 1 && y >= ends - 1 && y <= top + 1)
