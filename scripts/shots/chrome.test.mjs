@@ -15,6 +15,8 @@ test('a stopped Chrome leaves no process behind on macOS', { skip: process.platf
   const chrome = spawn('sh', ['scripts/shots/chrome.sh', '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'],
     { stdio: 'ignore', detached: true, env: { ...process.env, BREAKPAD_DUMP_LOCATION: join(profile, 'crash') } })
   const exited = once(chrome, 'exit')
+  process.on('exit', () => chrome.kill())
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130))
   const own = () => execFileSync('ps', ['-axww', '-o', 'pid=,pgid=,stat=,command='], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')
     .map((line) => /^ *(\d+) +(\d+) +(\S+) +(.*)$/.exec(line))
     .filter((p) => p && !p[3].startsWith('Z') && (Number(p[2]) === chrome.pid || p[4].includes(profile)))
