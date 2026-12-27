@@ -488,6 +488,12 @@ new MutationObserver((all) => all.forEach((m) => m.target.nodeType === 1 && m.ta
   requestAnimationFrame(look)
 })()` })
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
+// Changes outside every finding, from the first look on; the worker lists one too long to show without its lines.
+if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
+  Object.defineProperty(window, '__handlers', { value: Object.assign(handlers, { 'delta.snap': async () => ({ snap: 'f'.repeat(40) }), 'delta.changes': async () => ({ files: [
+    { path: 'src/new.ts', hunks: [{ header: '@@ -3,1 +3,2 @@', lines: [{ type: 'del', oldNo: 3, text: 'const old = 1' }, { type: 'add', newNo: 3, text: 'const next = 1' }, { type: 'add', newNo: 4, text: 'const more = 2' }] }] },
+    { path: 'src/long.ts', hunks: [{ header: '@@ -1,900 +1,900 @@', lines: [] }] }] }) }) })
+} })` })
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
@@ -5052,15 +5058,8 @@ if (process.argv[5] === 'hint-line') {
     await sleep(400)
   }
   if (process.argv[6] === 'news') {
-    // `cut`: the worker lists a change too long to show without its lines.
-    await ev(`window.__handlers['delta.snap'] = async () => ({ snap: 'f'.repeat(40) }); window.__handlers['delta.changes'] = async () => ({ files: [
-      { path: 'src/new.ts', hunks: [{ header: '@@ -3,1 +3,2 @@', lines: [{ type: 'del', oldNo: 3, text: 'const old = 1' }, { type: 'add', newNo: 3, text: 'const next = 1' }, { type: 'add', newNo: 4, text: 'const more = 2' }] }] },
-      { path: 'src/long.ts', hunks: [{ header: '@@ -1,900 +1,900 @@', lines: [] }] }] })`)
-    const focus = async () => { await sleep(1700); await ev(`dispatchEvent(new Event('focus'))`); await sleep(300) }
     const line = () => ev(`document.querySelector('.delta-row')?.innerText.replace(/\\s+/g, ' ') ?? ''`)
     const hunk = () => ev(`document.querySelector('.delta-hunk')?.innerText.replace(/\\s+/g, ' ') ?? ''`)
-    await focus() // takes the snapshot the first look missed
-    await focus()
     await until(`!!document.querySelector('.delta .outside')`, 'the change outside every finding is not told')
     await replace(`(doc) => { const f = doc.findings.find((x) => x.id === 'magic-retries'); f.thread = [...(f.thread ?? []), { from: 'agent', text: 'Named it.', at: '2026-12-21T08:58:00Z' }] }`)
     assert.match(await line(), /답변.* 1.*N/, 'the answer is told too, with the key')
