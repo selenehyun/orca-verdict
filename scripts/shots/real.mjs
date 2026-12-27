@@ -5449,6 +5449,10 @@ if (process.argv[5] === 'controls') {
       pair(id, e(Button, { key: 'o' + id, 'data-look': 'o' + id, variant, size, disabled }, 'Accept', cap && e(ShortcutKeyCombo, { keys: ['A'], size: 'compact', onFill: !!filled })),
         e('button', { key: 'v' + id, 'data-look': 'v' + id, type: 'button', className: 'btn' + filled + small, disabled }, 'Accept', cap && e('kbd', null, 'A')))
     }
+    for (const disabled of [false, true]) {
+      const id = 'icon ' + (disabled ? 'disabled' : 'enabled')
+      pair(id, e(Button, { key: 'o' + id, 'data-look': 'o' + id, variant: 'ghost-muted', size: 'icon-toolbar', disabled }, '×'), e('button', { key: 'v' + id, 'data-look': 'v' + id, type: 'button', className: 'icon-btn', disabled }, '×'))
+    }
     for (const checked of [false, true]) for (const disabled of [false, true]) {
       const id = ['box', checked ? 'checked' : 'unchecked', disabled ? 'disabled' : 'enabled'].join(' ')
       pair(id, e(Checkbox, { key: 'o' + id, 'data-look': 'o' + id, checked, disabled }), e('input', { key: 'v' + id, 'data-look': 'v' + id, type: 'checkbox', checked, disabled, readOnly: true }))
@@ -5467,8 +5471,8 @@ if (process.argv[5] === 'controls') {
   }
   for (const id of pairs) for (const hover of [false, true]) {
     const orca = await look('o' + id, hover), ours = await look('v' + id, hover)
-    // What is not Orca's on purpose: a key chip is narrower, a filled button has a clear border for high contrast, an empty box an edge that can be seen.
-    const not = id.startsWith('box') ? ['color', 'font', 'gap', ...(id.includes('unchecked') && process.env.THEME === 'light' ? ['borderColor'] : [])] : [...(id.endsWith('key') ? ['width'] : []), ...(id.startsWith('default') ? ['width', 'borderColor'] : [])]
+    // Not Orca's on purpose: the edge of an empty box, which can be seen in the light theme. A box has no text, an icon keeps its own size.
+    const not = id.startsWith('box') ? ['color', 'font', 'gap', ...(id.includes('unchecked') && process.env.THEME === 'light' ? ['borderColor'] : [])] : id.startsWith('icon') ? ['font', 'gap'] : []
     for (const x of not) delete orca[x], delete ours[x]
     assert.deepEqual(ours, orca, `${id}${hover ? ' under the pointer' : ''} looks as Orca's`)
   }
@@ -5517,6 +5521,14 @@ if (process.argv[5] === 'controls') {
   await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 60, y: 300, deltaX: 0, deltaY: 40 })
   await sleep(300)
   assert.equal(await tip(), null, 'a wheel closes it')
+  for (const row of [2, 1]) {
+    const [x, y] = await to(`.frow:nth-of-type(${row}) .t`)
+    await sleep(900)
+    assert.notEqual(await tip(), null, 'the next row brings its own')
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    await sleep(900)
+    assert.equal(await tip(), null, 'a click opens the file, and the tooltip stays away though the list is drawn again')
+  }
 
   // The keyboard: from another control, not when the focus is given back.
   await to('.bar .st')
