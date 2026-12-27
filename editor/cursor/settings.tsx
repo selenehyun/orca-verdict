@@ -18,11 +18,13 @@ type Settings = {
   setColor(next: CursorColor): void
   /** Starts the guide again. */
   guide(): void
+  /** Opens the window with a switch for each thing the cursor does. */
+  details(): void
   /** Why the cursor has only its rules; nothing while its agent runs. */
   off(): string | undefined
 }
 
-export function viewSettings({ host, level, setLevel, color, setColor, guide, off }: Settings) {
+export function viewSettings({ host, level, setLevel, color, setColor, guide, details, off }: Settings) {
   let shown = false
   let levelsShown = false
   const el = h('span', { class: 'ac-ctl' })
@@ -84,6 +86,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, of
             <button type="button" className="btn" aria-controls="ac-levels" aria-keyshortcuts={ariaKey('guideLevel')} aria-expanded={levelsShown} title={levelTitle} aria-label={levelTitle} onClick={() => { levelsShown = !levelsShown; draw() }}>{levelLabel(level())}</button>
           </Row>
           <Radios className="ac-levels" id="ac-levels" hidden={!levelsShown} label={t('level.label')} values={LEVELS} chosen={level} choose={setLevel} item={(l) => ({ children: <><span>{levelLabel(l)}</span><small>{t(`level.help.${l}`)}</small></> })} />
+          <button type="button" className="ac-row" data-anchor="cursorSet.open" onClick={() => { open(false); details() }}><span>{t('cursorSet.open')}</span></button>
           <Row label={t('color.title')}>
             <Radios className="ac-swatches" label={t('color.title')} values={COLORS} chosen={color} choose={setColor} item={(c) => ({ title: t(`color.${c}`), 'aria-label': t(`color.${c}`), style: { background: c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill } })} />
           </Row>

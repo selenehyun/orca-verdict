@@ -846,6 +846,31 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .keys-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 24px; border-top: 1px solid var(--line); }
 .keys-foot .gh-hint { flex: 1 1 200px; }
 @media (max-width: 520px) { .keys-head, .keys-list, .keys-foot { padding-inline: 16px; } }
+/* The cursor's settings window (editor/cursor-settings.tsx): the list, and the picture of one of them. */
+.keys-win:has(.cur-set) { width: min(760px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - 32px); }
+.cur-set { flex-shrink: 1; display: grid; grid-template: minmax(0, 1fr) / 318px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
+.cur-list { overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; border-right: 1px solid var(--line); }
+.cur-list h3 { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); }
+.cur-list .gh-hint { margin: 8px 8px 0; }
+.cur-list .bad { color: var(--tone-caution); }
+.cur-list .ac-row { min-height: 38px; }
+.cur-list .ac-row:is(:hover, [data-shown]) { background: var(--ctl-hover); }
+.cur-list .ac-row[data-shown] { box-shadow: inset 2px 0 rgb(var(--agent-line)); }
+.cur-list .gh-badge { margin-left: 0; white-space: nowrap; }
+.cur-show { overflow: auto; padding: 16px; }
+.cur-stage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--orca-background); color: var(--orca-foreground); }
+.cur-about { display: grid; margin-top: 12px; }
+.cur-about > div { grid-area: 1 / 1; }
+.cur-about > [hidden] { display: block; visibility: hidden; }
+.cur-about b { font-size: 13px; }
+.cur-about p { margin: 4px 0 0; color: var(--orca-muted-foreground); }
+.cur-set:lang(ko) { word-break: keep-all; }
+@media (max-width: 680px) {
+  .cur-set { grid-template: auto minmax(120px, 1fr) / minmax(0, 1fr); overflow: auto; }
+  .cur-show { order: -1; padding-bottom: 8px; }
+  .cur-stage { max-height: 34dvh; }
+  .cur-list { border-right: 0; border-top: 1px solid var(--line); }
+}
 .gh-merge p { margin: 0; overflow-wrap: anywhere; } #gh-merge-facts { display: flex; flex-direction: column; gap: 8px; }
 .gh-merge-warn { font-size: 12px; color: var(--orca-foreground); }
 .gh-merge-warn::before { content: '⚠ '; content: '⚠ ' / ''; }

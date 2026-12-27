@@ -17,7 +17,8 @@ import { inviteRoom, mountPanel } from './panel/panel'
 import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
-import { dropWindow, windowDialog, windowOpen } from './window'
+import { openCursorSettings } from './cursor-settings'
+import { drawWindow, dropWindow, windowDialog, windowOpen } from './window'
 import { onFrame, onFull, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { css, reviewOrderCss } from './style'
 import { actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
@@ -2990,6 +2991,8 @@ cursor = mountCursor({
   setForms,
   setMarks,
   openKeys,
+  openSettings: openCursorSettings,
+  settingsChanged: drawWindow,
   cost: () => costKey,
   current,
   walking: () => !!walk,
