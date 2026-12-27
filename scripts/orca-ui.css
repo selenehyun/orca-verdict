@@ -47,8 +47,11 @@
 [data-radix-focus-guard] { display: none; }
 /* Verdict's own ring on a button: Orca's is half see-through, too faint where the button has no border. */
 button[data-slot]:focus-visible:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; box-shadow: none; }
-/* Shadows, and so Orca's rings, are not drawn in high contrast. */
-@media (forced-colors: active) { [data-slot]:focus-visible { outline: 2px solid !important; } }
+/* Shadows, and so Orca's rings, are not drawn in high contrast, nor are fills: what has no border of its own gets one. */
+@media (forced-colors: active) {
+  [data-slot]:focus-visible { outline: 2px solid !important; }
+  button[data-slot], [data-slot='tooltip-content'] { border: 1px solid; }
+}
 @media (prefers-reduced-motion: reduce) { [data-slot] { animation: none !important; } }
 
 /* Only in Orca's components: `fixed` and `grid` are also names in Verdict. After its rules, and in no layer, as those would win.

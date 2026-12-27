@@ -699,19 +699,19 @@ Orca refuses a bare import such as `react`, so import the files of `vendor/react
 
 ### Orca's components
 
-Zones in React take their controls from `vendor/orca-ui/orca-ui.js`. The names `orca/*` are no way to them here: only the page of a components panel has them, and Orca draws those outside the frame. To add a component, add its files and its export to `scripts/vendor-orca-ui.sh`, run it, and add what you use to `orca-ui.d.ts`.
+Zones in React take their controls from `vendor/orca-ui/orca-ui.js`. The names `orca/*` are no way to them here: only the page of a components panel has them, and Orca draws those outside the frame. To add a component, add its files and its export to `scripts/vendor-orca-ui.sh`, run it, and add what you use to `orca-ui.d.ts`. Use only Tailwind classes that are in `orca-ui.js`, and look for them again after an update: only those in Orca's own files are compiled, and another one does nothing, without an error.
 
 Tailwind's reset is left out, and its classes work only inside an element with `data-slot`, which Orca puts on its components. So nothing reaches the other zones, Monaco or the cursor, and a component without `data-slot` needs a parent that has it (`Keys` in `bar.tsx`). Keep `:has()` out of that scope: with it the first diff came about 150 ms later.
 
 Where Orca's part would be worse than what was there, the zone keeps the old behavior:
 
+- In high contrast every button and the tooltip have a border (`scripts/orca-ui.css`), and the note's field has no fill in the light theme (`bg-transparent`).
 - The focus ring is Verdict's solid blue one (`scripts/orca-ui.css`), and borders of controls are the ones with 3:1 (`outline-strong`, `border-muted-foreground/75`).
 - A popover takes neither the focus nor `Esc` nor the click elsewhere: Verdict's own rules do.
 - `Tab` leaves a popover at both ends: its last control, and its first, keep the key from Radix, which would go round inside. Radix's own invisible stops at both ends of the page are not drawn (`scripts/orca-ui.css`).
 - A popover that can be wider than the page scrolls sideways (`.cost-wrap .cost-pop`): Orca's hides what does not fit.
 - A tooltip is never wider than the page, and what is under it can be pressed and scrolled (Orca's own rule for the box around it, in `scripts/orca-ui.css`).
 - A tooltip (`Tip`) does not open when the focus comes back from a popover, and the `Esc` that closes it still reaches the review.
-- A popover that closes stays in the page for a moment with `data-state="closed"`: code that looks for an open one leaves it out (`inPopup`, `seen`).
 
 ### Screenshots without Orca
 

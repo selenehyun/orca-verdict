@@ -255,7 +255,7 @@ export const inPopup = (e: KeyboardEvent) => {
   if (at?.closest?.('[role="dialog"], [role="menu"], .peekview-widget')) return true
   // A text field outside it (reached with Tab) keeps its own keys: typing, Enter, ⌘↵ (Esc still closes the popover).
   if (e.key !== 'Escape' && at?.matches?.('textarea, input') && !at.classList.contains('inputarea')) return false
-  return !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], [data-state="closed"], .monaco-editor *)') // closed: on its way out
+  return !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *)')
 }
 
 /** The key that jumps to a guide's target: a bare Enter (not composing text). */

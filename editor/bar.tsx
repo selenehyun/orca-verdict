@@ -38,7 +38,7 @@ export function Bar() {
     <TooltipProvider><footer className="bar-wrap" data-anchor="bar">
       {mode.kind === 'dismiss' && (
         // A new one each time (the key), so that it shows `draft`: keepTyping gives it the caret.
-        <div className="compose"><Input key={made} type="text" density="compact" className="border-muted-foreground/75 text-[13px] md:text-[13px]" aria-label={t('dismiss.noteAria')} placeholder={t('dismiss.notePlaceholder')} data-box={boxKey()} defaultValue={draft} onInput={(e) => setDraft(e.currentTarget.value)} /></div>
+        <div className="compose"><Input key={made} type="text" density="compact" className="border-muted-foreground/75 bg-transparent text-[13px] md:text-[13px]" aria-label={t('dismiss.noteAria')} placeholder={t('dismiss.notePlaceholder')} data-box={boxKey()} defaultValue={draft} onInput={(e) => setDraft(e.currentTarget.value)} /></div>
       )}
       <div className="bar">
         <Keys />

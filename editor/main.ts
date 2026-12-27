@@ -1903,7 +1903,7 @@ addEventListener('click', (e) => {
   } : undefined, box ?? undefined)
 }, true)
 // Not by its size: Monaco lays out a card one frame after a redraw. Its find box is never where it went.
-const seen = (x: Element) => x.isConnected && !x.closest('[hidden], [inert], .find-widget, [role="dialog"][data-state="closed"]')
+const seen = (x: Element) => x.isConnected && !x.closest('[hidden], [inert], .find-widget')
 /** A text box as it is on the page now: itself, or the one a redraw made for the same text (emptied once it was sent: `data-sent`). */
 const onScreen = (was: HTMLTextAreaElement | HTMLInputElement) =>
   seen(was) ? was : [...document.querySelectorAll<HTMLTextAreaElement>(BOX)].find((x) => seen(x) && x.readOnly === was.readOnly && (x.value === was.value || (was.dataset.sent === '' && !x.value)) && x.dataset.key === was.dataset.key && x.dataset.box === was.dataset.box && x.dataset.boxScope === was.dataset.boxScope)

@@ -5008,7 +5008,7 @@ if (process.argv[5] === 'bottom-bar') {
   }
 
   // First, as a message may lie over the button on a narrow screen.
-  const cost = () => ev(`[!!document.querySelector('.cost-pop:not([data-state="closed"])'), document.activeElement.matches('.cost') ? 'cost' : document.activeElement.localName]`)
+  const cost = () => ev(`[!!document.querySelector('.cost-pop'), document.activeElement.matches('.cost') ? 'cost' : document.activeElement.localName]`)
   await press('[data-anchor="bar.cost"] button')
   assert.deepEqual(await cost(), [true, 'body'], 'a click opens the cost and leaves no focus there')
   await push(' ', 'Space', ' ', 32)
@@ -5070,6 +5070,9 @@ if (process.argv[5] === 'bottom-bar') {
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
   await sleep(1000)
   assert.equal(await tip(), true, 'the pointer brings the tooltip')
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  assert.deepEqual(await ev(`['.cost', '[data-slot="tooltip-content"]'].map((x) => getComputedStyle(document.querySelector(x)).border.slice(0, 9))`), ['1px solid', '1px solid'], 'they have an outline in high contrast, where no fill is drawn')
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
   assert.deepEqual(await ev(`(() => {
     const r = document.querySelector('[data-slot="tooltip-content"]').getBoundingClientRect()
     return [r.left >= 0 && r.right <= innerWidth, !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('[data-radix-popper-content-wrapper]')]
@@ -5081,6 +5084,13 @@ if (process.argv[5] === 'bottom-bar') {
   await press(`[data-anchor="row.${id}"]`)
   await key('d', 'KeyD')
   await sleep(300)
+  assert.equal(await ev(`(() => {
+    const dark = document.documentElement.classList.contains('dark')
+    document.documentElement.classList.remove('dark')
+    const fill = getComputedStyle(document.querySelector('.bar-wrap .compose input')).backgroundColor
+    document.documentElement.classList.toggle('dark', dark)
+    return fill
+  })()`), 'rgba(0, 0, 0, 0)', 'the note is not grey in the light theme')
   await press('.bar-wrap .compose input')
   await cdp('Input.insertText', { text: 'made once' })
   await ev(`document.querySelector('.bar-wrap .compose input').setSelectionRange(5, 5)`)
@@ -5094,6 +5104,10 @@ if (process.argv[5] === 'bottom-bar') {
   const third = await decision()
   assert.deepEqual([third?.[0], third?.[2], await box()], ['dismissed', 'made only once', null], '3 dismisses with the note')
   assert.equal(third[1], 'out-of-scope', 'for the third reason')
+  await ev(`{ const doc = JSON.parse(window.__ackBuffer()); const { decision } = doc.findings.find((f) => f.id === '${id}'); for (const f of doc.findings) f.decision ??= decision; window.__replace(JSON.stringify(doc)) }`)
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  await sleep(400)
+  assert.equal(await ev(`getComputedStyle(document.querySelector('.bar .send.primary')).border.slice(0, 9)`), '1px solid', 'so has the filled finish button, once all is decided')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log('PASS the note, the third reason and the focus of the bottom bar')
   process.exit(0)
