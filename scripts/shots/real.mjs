@@ -5485,10 +5485,13 @@ if (process.argv[5] === 'controls') {
 // Orca's look on the header's popovers and the merge method menu, which come in once. THEME.
 if (process.argv[5] === 'menus') {
   const assert = (await import('node:assert/strict')).default
-  const press = (selector) => ev(`document.querySelector('${selector}').click()`)
+  const click = (selector) => `document.querySelector('${selector}').click()`
+  const press = (selector) => ev(click(selector))
   const looks = (selector, names) => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}')); return ${JSON.stringify(names)}.map((x) => c[x]) })()`)
   const size = (selector, pseudo) => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}')${pseudo ? `, '${pseudo}'` : ''}); return [parseFloat(c.width), parseFloat(c.height)] })()`)
-  const comesIn = (selector) => ev(`document.querySelector('${selector}').getAnimations().length`)
+  /** How many of them come in by `code`. Asked at once: it takes 0.15 s. */
+  const comesIn = (code, ...selectors) => ev(`(() => { ${code}; return ${JSON.stringify(selectors)}.map((x) => document.querySelector(x).getAnimations().length).join() })()`)
+  const redraw = 'window.__on.theme.forEach((fn) => fn())'
   const popovers = [['.skills-btn', '.skills-pop'], ['[data-anchor="header.settings"]', '.ac-menu'], ['.agent-picker-toggle', '.agent-picker']]
   const frame = ['border', 'borderRadius', 'backgroundColor', 'color']
   await press('.bar .cost')
@@ -5496,12 +5499,10 @@ if (process.argv[5] === 'menus') {
   const orca = await looks('.cost-pop', frame)
   await press('.bar .cost')
   for (const [button, box] of popovers) {
-    await press(button)
-    assert.equal(await comesIn(box), 1, `${box} comes in`)
+    assert.equal(await comesIn(click(button), box), '1', `${box} comes in`)
     await sleep(300)
     assert.deepEqual(await looks(box, frame), orca, `${box} looks as Orca's popover`)
-    await ev(`window.__on.theme.forEach((fn) => fn())`)
-    assert.equal(await comesIn(box), 0, `${box} does not come in again when it is drawn anew`)
+    assert.equal(await comesIn(redraw, box), '0', `${box} does not come in again when it is drawn anew`)
     if (box === '.ac-menu') {
       assert.deepEqual([await size('[role="switch"] > i'), await size('[role="switch"] > i', '::after')], [[36, 20], [14, 14]], 'the switch')
       assert.deepEqual([(await size('.segmented'))[1], await looks('.seg[aria-checked="true"]', ['fontWeight', 'fontSize', 'padding'])], [26, ['500', '12px', '2px 10px']], 'the segmented choice')
@@ -5525,8 +5526,7 @@ if (process.argv[5] === 'menus') {
   assert.notEqual(track, thumb, 'the switch shows its state in high contrast')
   assert.equal((await looks('[role="switch"] > i', ['borderColor']))[0], thumb, 'and its edge')
   await cdp('Emulation.setEmulatedMedia', { features: [] })
-  await press('[data-anchor="btn.ghMergeMenu"]')
-  assert.equal(await comesIn('.gh-merge-menu'), 1, 'the menu comes in')
+  assert.equal(await comesIn(click('[data-anchor="btn.ghMergeMenu"]'), '.gh-merge-menu'), '1', 'the menu comes in')
   await sleep(300)
   const [row, mark, name] = await ev(`(() => { const b = document.querySelector('.gh-merge-menu [aria-checked="true"]'), r = document.createRange(); r.selectNodeContents(b.firstChild); return [b, b.lastChild, r].map((x) => x.getBoundingClientRect()).map((x) => [x.left, x.right, x.height]) })()`)
   assert.equal(row[2], 26, 'a row of the menu')
