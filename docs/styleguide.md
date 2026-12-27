@@ -114,7 +114,7 @@ Two levels, no third:
 
 ## Parts
 
-`h`, `button` and `btn` build elements: `btn` (in `editor/github.ts`) also stops the click there, for controls inside a pressable card.
+`h`, `button` and `btn` build elements: `btn` (in `editor/github.ts`) also stops the click there, for controls inside a pressable card. A zone that uses [Orca's components](reference.md#orcas-components) takes `Button`, `Input`, `Popover`, `Tooltip` and `ShortcutKeyCombo` from there instead: so far the bottom bar.
 
 | You want | Use | Not |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ Do not style one of these to act like another: focus and `Esc` work differently 
 
 ### Tooltips
 
-A tooltip (`title`, with the same words in `aria-label`) names a control that has no visible words, or gives the full text of a cut one. Put the key after the name: `Files (B)`. What people need while they act is on the screen, not in a tooltip.
+A tooltip (`title`, with the same words in `aria-label`) names a control that has no visible words, or gives the full text of a cut one. Put the key after the name: `Files (B)`. What people need while they act is on the screen, not in a tooltip. In the bottom bar it is Orca's (`Tip` in `bar.tsx`), which the keyboard opens too.
 
 ### Icons
 

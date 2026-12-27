@@ -55,6 +55,7 @@
 147 node scripts/shots/real.mjs off sample unified popup
 7 node scripts/shots/real.mjs off sample unified decision-autosave
 7 node scripts/shots/real.mjs off sample unified bottom-bar
+7 W=320 node scripts/shots/real.mjs off sample unified bottom-bar
 14 HOME_WS=1 node scripts/shots/real.mjs off sample unified header
 13 node scripts/shots/real.mjs off sample unified hint-line news
 8 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified hint-line pr

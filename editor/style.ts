@@ -447,8 +447,6 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .compose .label { font-size: 11px; color: var(--orca-muted-foreground); }
 .bar { position: relative; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px 0 20px; min-width: 0; }
 .bar .keys { color: var(--orca-muted-foreground); font-size: var(--ctl-font); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-/* Inline kbds sit on the 18px line box (the kbd's height), not on the text baseline. */
-.bar .keys kbd { margin-right: 2px; vertical-align: top; }
 .bar .msg-line { font-size: 12px; color: var(--focus); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* The keys give way to a message. One that goes by itself lies over the bar, so it is readable at any width and moves nothing. */
 .bar .keys:has(+ .msg-line:not(:empty)) { visibility: hidden; }
@@ -501,13 +499,12 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .summary .handoff { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; margin: 0 0 16px; }
 .summary .handoff .who { grid-row: 2; font-size: 11px; color: var(--orca-muted-foreground); } .summary .handoff .btn { grid-row: 1 / 3; grid-column: 2; }
 .cost-wrap { position: relative; }
-.cost { display: inline-flex; align-items: center; height: var(--ctl-h-sm); font: inherit; font-size: var(--ctl-font); font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); background: none; border: 1px solid transparent; border-radius: var(--ctl-radius); padding: 0 6px; gap: 4px; cursor: pointer; white-space: nowrap; }
-.cost:hover, .cost[aria-expanded="true"] { border-color: var(--line); color: var(--orca-foreground); }
-.cost .cost-label { font-size: inherit; }
-.cost.tick { animation: cost-tick 1.2s ease-out; }
+.cost { font-variant-numeric: tabular-nums; }
+.cost .tick { border-radius: 4px; animation: cost-tick 1.2s ease-out; }
 @keyframes cost-tick { from { color: var(--add); background: color-mix(in srgb, var(--add) 14%, transparent); } to { background: none; } }
-@media (prefers-reduced-motion: reduce) { .cost.tick { animation: none; } }
-.cost-pop { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; width: max-content; max-width: min(560px, calc(100vw - 24px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 1.5); padding: 12px; box-shadow: 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.2); font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .cost .tick { animation: none; } }
+.cost-pop { width: max-content; max-width: min(560px, calc(100vw - 24px)); padding: 12px; font-size: 12px; }
+.cost-wrap .cost-pop { overflow-x: auto; } /* two classes, to win over Orca's overflow-hidden: the table is wider than a narrow page */
 .checks-pop .cost-head, .cost-pop .cost-head { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
 .cost-pop table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .cost-pop th { font-weight: 500; color: var(--orca-muted-foreground); text-align: right; padding: 2px 8px; } .cost-pop th:first-child, .cost-pop th:nth-child(2) { text-align: left; }

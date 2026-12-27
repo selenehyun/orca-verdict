@@ -74,6 +74,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `vendor/mermaid/`, `scripts/vendor-mermaid.sh` | The local Mermaid module loads on the first Mermaid block. It renders flowcharts with Dagre and sequence diagrams. The source stays available when a diagram cannot render. |
 | `vendor/typescript/`, `scripts/vendor-typescript.sh` | TypeScript 5.9.3 as one minified file (3.5 MB) and the declarations of the language and the DOM. Loaded only by the search thread. Do not edit the generated files |
 | `vendor/react/`, `scripts/vendor-react.sh` | React and react-dom 19.3.1 (Orca's version) as one production ES module, `react.js` (218 KB), and its types. `jsx-runtime.js` and `react-dom.js` only name parts of it. `react-dom.d.ts` and `csstype.d.ts` are hand-written; do not edit the other files |
+| `vendor/orca-ui/`, `scripts/vendor-orca-ui.sh`, `scripts/orca-ui.css` | Orca's own components at one commit, bundled with Radix and their styles as `orca-ui.js` (181 KB). `src/` has Orca's files as they are, but for two small stand-ins that the script writes. `orca-ui.d.ts` is hand-written; do not edit the other files ([Orca's components](#orcas-components)) |
 | `scripts/vendor-monaco.sh`, `scripts/monaco-entry.js` | Rebuild `vendor/monaco/` in a scratch npm folder: editor core, diff editor, and Monarch grammars for TS/JS/CSS/HTML/Markdown/shell/YAML/Python/Go/Rust plus a JSON tokenizer |
 | `mcp/tools.ts`, `mcp/server.ts` | MCP tool handlers and a dependency-free stdio server |
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
@@ -695,6 +696,22 @@ import { useState } from '../vendor/react/react.js'
 Two things give JSX its meaning, and both are needed. Orca ignores that comment: it compiles the JSX of every `.tsx` file to `orca/jsx-runtime`, and the import map in `editor/frame.html` points that name to React. In the sidebar (`editor/sidebar-prs.tsx`) Orca's own page points it to Orca's elements. `tsc` and the esbuild of `scripts/shots/build.sh` have no import map and read the comment: without it `tsc` takes the file for a sidebar file. A `.tsx` file therefore belongs to one of the two pages, never to both. Its path in the comment is relative to the file.
 
 Orca refuses a bare import such as `react`, so import the files of `vendor/react/` by path.
+
+### Orca's components
+
+Zones in React take their controls from `vendor/orca-ui/orca-ui.js`. The names `orca/*` are no way to them here: only the page of a components panel has them, and Orca draws those outside the frame. To add a component, add its files and its export to `scripts/vendor-orca-ui.sh`, run it, and add what you use to `orca-ui.d.ts`. Use only Tailwind classes that are in `orca-ui.js`, and look for them again after an update: only those in Orca's own files are compiled, and another one does nothing, without an error.
+
+Tailwind's reset is left out, and its classes work only inside an element with `data-slot`, which Orca puts on its components. So nothing reaches the other zones, Monaco or the cursor, and a component without `data-slot` needs a parent that has it (`Keys` in `bar.tsx`). Keep `:has()` out of that scope: with it the first diff came about 150 ms later.
+
+Where Orca's part would be worse than what was there, the zone keeps the old behavior:
+
+- In high contrast every button and the tooltip have a border (`scripts/orca-ui.css`), and the note's field has no fill in the light theme (`bg-transparent`).
+- The focus ring is Verdict's solid blue one (`scripts/orca-ui.css`), and borders of controls are the ones with 3:1 (`outline-strong`, `border-muted-foreground/75`).
+- A popover takes neither the focus nor `Esc` nor the click elsewhere: Verdict's own rules do.
+- `Tab` leaves a popover at both ends: its last control, and its first, keep the key from Radix, which would go round inside. Radix's own invisible stops at both ends of the page are not drawn (`scripts/orca-ui.css`).
+- A popover that can be wider than the page scrolls sideways (`.cost-wrap .cost-pop`): Orca's hides what does not fit.
+- A tooltip is never wider than the page, and what is under it can be pressed and scrolled (Orca's own rule for the box around it, in `scripts/orca-ui.css`).
+- A tooltip (`Tip`) does not open when the focus comes back from a popover, and the `Esc` that closes it still reaches the review.
 
 ### Screenshots without Orca
 
