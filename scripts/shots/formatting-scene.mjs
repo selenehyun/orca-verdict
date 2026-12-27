@@ -163,9 +163,12 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await refold()
   await click(...await point('export async function send'))
   await press('Home', 'Home', 36)
-  for (let i = 0; i < 3; i++) { await press('ArrowDown', 'ArrowDown', 40, 8); await sleep(150) }
+  const stood = (await point('const sent'))[1]
+  for (let i = 0; i < 3; i++) { await press('ArrowDown', 'ArrowDown', 40, 8); await sleep(30) }
   await wait(`!document.querySelector('${call}')`)
   await wait(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)
+  await sleep(700)
+  assert.ok(Math.abs((await point('const sent'))[1] - stood) <= 1, 'the line stood still under quick keys')
   await press('?', 'Slash', 191, 8)
   await asked(7, 12)
   // A row for one line, which leaves the selection as it was, and in Split a row that is one line on the old side.
