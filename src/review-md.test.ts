@@ -2,9 +2,10 @@
 import { MCP_NAME, REVIEW_EXT } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { afterEach, assert, hostError, mountWorker, test } from 'orca/testing'
-import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { run } from './git'
 import { paramsOf, text } from './i18n'
 import { callTool } from '../mcp/tools'
 import { reviewMdProject } from './pr-local'
@@ -20,6 +21,7 @@ const cleanups: (() => unknown)[] = []
 afterEach(async () => {
   for (const undo of cleanups.splice(0).reverse()) await undo()
 })
+const rest = ({ local: _, ...more }: { local?: true } & Record<string, unknown>) => more as { draft?: { kind: string; starting?: true }; notice?: object; away?: true }
 let n = 0
 /** A tab on a local review of `feature`; its project's remote has one commit more on `main` than the clone knows. */
 async function rig(project: { kind?: string; hostId?: string } | null = {}) {
@@ -73,8 +75,11 @@ async function rig(project: { kind?: string; hostId?: string } | null = {}) {
       strict({ id: 'a', file: 'REVIEW.md', line: 3, severity: 'note', title: 'A reviewer skips a.ts' }, '- `src/a.ts`: read it first.')
     ].map((f) => ({ ...f, message: 'It broke twice.', kind: 'improvement' })) }, { cwd: at.path }),
     status: (state: 'working' | 'done') => (agent(state), worker.emit('agent.status.changed', { workspaceId: 'draft-1', workspaceListId: 'draft-1', paneKey: 'p', terminalId: 't-draft', state, receivedAt: 1 })),
-    state: () => worker.request('skills.draft', {}),
-    putAway: () => worker.request('skills.draft', { away: true }),
+    state: async () => rest(await worker.request('skills.draft', {})),
+    putAway: async () => rest(await worker.request('skills.draft', { away: true })),
+    /** Orca has a project of the repository here. */
+    local: async () => (await worker.request('skills.draft', {})).local,
+    add: () => worker.request('skills.draftReviewMd', { adds: true }),
     seen: (open?: true) => worker.request('skills.draftSeen', { project: id, ...(open ? { open } : {}) }),
     opened: () => host.callsOf('editor.open'),
     restart: async () => {
@@ -119,6 +124,90 @@ test('a PR’s draft goes to a local project of its repository, the tab’s own 
   const exec = async (_bin: string, _args: string[], cwd: string) => `upstream\thttps://github.com/${cwd === '/p/other' ? 'o/other' : 'o/app'}.git (fetch)\n`
   const of = async (tab: string, repo = 'app') => (await reviewMdProject(orca, { id: tab }, { owner: 'o', repo }, exec))?.id
   assert.deepEqual([await of('in-second'), await of('in-other'), await of('in-other', 'unknown')], ['second', 'first', undefined])
+})
+
+/** `rig` whose default branch has a REVIEW.md. */
+async function withReviewMd() {
+  const r = await rig()
+  const push = async (text: string, on: string) => {
+    await r.git('checkout', '-q', '--detach', on)
+    await writeFile(join(r.root, 'REVIEW.md'), text)
+    await r.git('add', 'REVIEW.md')
+    await r.git('commit', '-q', '-m', 'docs')
+    await r.git('push', '-q', 'origin', 'HEAD:refs/heads/main')
+    const made = (await r.git('rev-parse', 'HEAD')).trim()
+    await r.git('checkout', '-q', 'feature')
+    return made
+  }
+  const base = await push('# Reviewing\n', r.newest)
+  await r.git('update-ref', '-d', 'refs/remotes/origin/main')
+  const draftFile = () => join(r.at.path, 'REVIEW.md')
+  return {
+    ...r, base, push, draftFile,
+    /** The agent's additions, handed over. */
+    added: async () => {
+      await writeFile(draftFile(), '# Reviewing\n\n- `src/a.ts`: read it first.\n')
+      await callTool('review_create', { id: 'draft', title: 'REVIEW.md', files: [{ path: 'REVIEW.md', status: 'modified' }], findings: [
+        { ...strict({ id: 'a', file: 'REVIEW.md', line: 3, severity: 'note', title: 'A reviewer skips a.ts' }, '- `src/a.ts`: read it first.'), message: 'Said in three PRs.', kind: 'improvement' }
+      ] }, { cwd: r.at.path })
+    },
+    start: async () => {
+      assert.deepEqual(await r.add(), { workspace: 'review-md-1' })
+      r.at.path = join(r.far, 'draft')
+      await r.git('clone', '-q', '-b', 'main', join(r.far, 'origin.git'), r.at.path)
+    }
+  }
+}
+
+test('additions start at the REVIEW.md of the default branch, ready only once they are handed over as a review', async () => {
+  const { base, start, added, status, state, opened, launches, creates, local, id } = await withReviewMd()
+  assert.equal(await local(), true)
+  await start()
+  assert.deepEqual(creates().map((x) => (x as { baseBranch: string }).baseBranch), [base])
+  assert.match((launches()[0] as { prompt: string }).prompt, /^Suggest additions to the REVIEW\.md in this worktree from the person’s own past reviews, and nothing else\. .*init-review-md/)
+  await status('working')
+  assert.deepEqual([(await state()).draft?.kind, opened()], ['writing', []], 'the file that was there is no draft')
+  await added()
+  assert.deepEqual(await state(), { draft: { kind: 'ready', project: id, terminalId: 't-draft' }, notice: { project: id } })
+  assert.deepEqual(opened(), [{ workspaceId: 'draft-1', path: join('.orca', 'reviews', `draft${REVIEW_EXT}`) }])
+})
+
+test('an agent that found too little is told as stopped, and trying again starts from the REVIEW.md of now', async () => {
+  const { start, push, base, add, status, state, opened, draftFile, creates, launches } = await withReviewMd()
+  await start()
+  await status('done')
+  const now = Date.now
+  cleanups.push(() => { Date.now = now })
+  Date.now = () => now() + 61_000
+  assert.deepEqual([(await state()).draft?.kind, opened()], ['stopped', []])
+  await push('# Reviewing\n\nNewer.\n', base)
+  await run(join(draftFile(), '..'), ['fetch', '-q'])
+  assert.deepEqual(await add(), { workspace: 'review-md-1' })
+  assert.equal(await readFile(draftFile(), 'utf8'), '# Reviewing\n\nNewer.\n')
+  assert.deepEqual([creates().length, launches().length], [1, 2])
+})
+
+test('additions are over once all are dismissed, or once the default branch has had them', async () => {
+  for (const end of ['dismissed', 'merged']) {
+    const { start, added, state, push, base, git, draftFile } = await withReviewMd()
+    await start()
+    await added()
+    assert.equal((await state()).draft?.kind, 'ready')
+    if (end === 'dismissed') await writeFile(draftFile(), '# Reviewing\n')
+    else {
+      const merged = await push(await readFile(draftFile(), 'utf8'), base)
+      await push('# Reviewing\n\nSomeone went on.\n', merged)
+      await git('fetch', '-q', 'origin')
+      await git('remote', 'set-head', 'origin', 'main')
+    }
+    assert.deepEqual(await state(), {}, end)
+  }
+})
+
+test('without a REVIEW.md on the default branch there is nothing to add to: no worktree, no agent', async () => {
+  const { add, creates, launches } = await rig()
+  await assert.rejects(add(), /skills\.addNoFile/)
+  assert.deepEqual([creates(), launches()], [[], []])
 })
 
 test('two presses at once make one worktree at the remote’s default branch and start the chosen agent there, in the background', async () => {

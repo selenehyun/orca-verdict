@@ -7,7 +7,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { coded } from './i18n'
-import { DIFF, execProgram, isSafeRef, lineOf as printed, parseUnifiedDiff, run } from './git'
+import { DIFF, execProgram, gitBytesAt, isSafeRef, lineOf as printed, parseUnifiedDiff, run } from './git'
 import { bothSides, type CitedFile, type Review, type ReviewFile } from './format'
 import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, MERGE_METHODS, type MergeInfo, type MergeMethod, type PostsFailed, type PrChoice, type PrMeta, type Saved, type ViewedState } from './gh-model'
 
@@ -24,10 +24,10 @@ export class GhError extends Error {
 
 const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
 /** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
-export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void): Exec {
+export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void, signal?: AbortSignal): Exec {
   const once = (bin: string, args: string[], stdin: string | undefined, write: boolean | undefined) =>
     new Promise<ExecResult & { failed?: string }>((resolve, reject) => {
-      execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
+      execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, signal, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
         if (error instanceof GhError) return reject(error)
         const code = (error as { code?: unknown } | null)?.code
         const failed = (error as { syscall?: string } | null)?.syscall?.startsWith('spawn') ? error!.message : undefined // gh is there and did not start
@@ -290,10 +290,28 @@ export async function fetchPicture(gh: GitHub, id: string, asset: string, get: (
       if (!src!.includes(asset) || !URL.canParse(src!)) continue
       const u = new URL(src!.replaceAll('&amp;', '&'))
       if (u.origin !== 'https://private-user-images.githubusercontent.com' || u.username || u.password || !u.pathname.includes(asset)) continue
-      return await pictureIn(await get(u.href, { redirect: 'error', signal: AbortSignal.timeout(30_000) }), 5 * 1024 * 1024)
+      return await pictureIn(await get(u.href, { redirect: 'error', signal: AbortSignal.timeout(30_000) }), PICTURE_BYTES)
     }
   } catch {} // the editor keeps the link
   return undefined
+}
+/** What Verdict shows of a picture at most. */
+const PICTURE_BYTES = 5 * 1024 * 1024
+/** A picture file at a commit, or at the merge base for `base...head`: from the checkout `cwd` when it has the commit, else from GitHub.
+ *  null: it can never show, as pictureIn says. */
+export async function pictureFile(from: { cwd?: string; gh?: { gh: GitHub; pr: PrRef } }, path: string, ref: string): Promise<Picture | null> {
+  const { cwd, gh } = from
+  let bytes = cwd ? await gitBytesAt(cwd, ref, path, PICTURE_BYTES).catch((e) => { if (!gh) throw e }) : undefined
+  if (bytes === undefined && gh) {
+    const [base, head] = ref.split('...')
+    const entry = await gh.gh.rest<{ type?: string; encoding?: string; content?: string; size?: number; sha: string }>(contentsAt(gh.pr, path, head ? await mergeBaseOf(gh.gh, gh.pr, base!, head) : ref), { accept: 'application/vnd.github.object+json' })
+    if (entry.type !== 'file' || (entry.size ?? 0) > PICTURE_BYTES) return null
+    // GitHub leaves the content of a file over 1 MiB to its blob.
+    const { content } = entry.encoding === 'base64' && entry.content ? entry : await gh.gh.rest<{ content: string }>(`repos/${gh.pr.owner}/${gh.pr.repo}/git/blobs/${entry.sha}`)
+    bytes = Uint8Array.from(atob(content!), (c) => c.charCodeAt(0))
+  }
+  if (!bytes) return null
+  return await pictureIn(new Response(bytes as Uint8Array<ArrayBuffer>), PICTURE_BYTES) ?? null
 }
 
 export type PrRef = { owner: string; repo: string; number: number }
@@ -344,18 +362,18 @@ async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown
   return d
 }
 
-const commentsOf = (gh: GitHub, thread: string, fields: string, viewer?: string) => async (after: string | null) =>
-  (await pageAs<{ node: { comments: Page<never> } }>(gh, `query($id: ID!, $after: String) { ${viewer ? 'viewer { login }' : ''} node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { id: thread, after }, viewer)).node.comments
+const commentsOf = (gh: GitHub, thread: string, fields: string, viewer?: string, o?: { noWait: true }) => async (after: string | null) =>
+  (await pageAs<{ node: { comments: Page<never> } }>(gh, `query($id: ID!, $after: String) { ${viewer ? 'viewer { login }' : ''} node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { id: thread, after }, viewer, o)).node.comments
 /** One of the PR's lists, page by page. */
 const prList = <T>(gh: GitHub, ref: PrRef, list: string, args: string, fields: string, viewer?: string, o?: { noWait: true }) =>
   nodesOf<T>(async (after) => (await pageAs<{ repository: { pullRequest: Record<string, Page<T>> } }>(gh, `query(${PR_ARGS}, $after: String) { ${viewer ? 'viewer { login }' : ''} ${PR_AT} ${list}(${args}, after: $after) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`, { ...ref, after }, viewer, o)).repository.pullRequest[list]!)
 
 /** Every review thread, with every comment (a thread's own comment pages fetched by its node id). */
-export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string): Promise<GhThread[]> {
+export async function listThreads(gh: GitHub, ref: PrRef, viewer?: string, o?: { noWait: true }): Promise<GhThread[]> {
   const out: GhThread[] = []
-  for await (const { comments: first, ...t } of prList<RawThread>(gh, ref, 'reviewThreads', 'first: 50', THREAD, viewer)) {
+  for await (const { comments: first, ...t } of prList<RawThread>(gh, ref, 'reviewThreads', 'first: 50', THREAD, viewer, o)) {
     const comments: GhComment[] = []
-    for await (const c of nodesOf<RawComment>(commentsOf(gh, t.id, COMMENT, viewer), first)) comments.push(comment(c))
+    for await (const c of nodesOf<RawComment>(commentsOf(gh, t.id, COMMENT, viewer, o), first)) comments.push(comment(c))
     out.push({ ...t, comments })
   }
   return out
@@ -866,7 +884,7 @@ const REBUILD_MAX = 60
 const REBUILD_BYTES = 1024 * 1024
 
 /** A REST `patch` (hunks only, no file headers) → hunks with real line numbers. */
-function patchHunks(patch: string) {
+export function patchHunks(patch: string) {
   return parseUnifiedDiff(`--- a/x\n+++ b/x\n${patch}`)[0]?.hunks ?? []
 }
 

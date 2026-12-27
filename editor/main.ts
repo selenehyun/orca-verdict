@@ -1,5 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
+import type { ScreensState } from './screens'
 import { type CodeRef, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
@@ -31,7 +32,10 @@ import { foldAgain, openForm, rowsIn, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { modKey } from '../src/cursor/geometry'
+import { wireHistory } from './line-history'
 import { wireSymbols } from './symbols'
+import { appearDialog } from './appear'
+import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
 import { clearHeader, showHeader } from './header'
@@ -73,7 +77,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; /** No card was open when the tab was left: none opens by itself. */ closed?: boolean; /** The waiting fixes that were shown (fixKey): a return goes to each once. With the file open for it, whatever `folds` says, until it is judged; '' once the person folds that. */ fixShown?: Record<string, string>; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; /** No card was open when the tab was left: none opens by itself. */ closed?: boolean; /** The waiting fixes that were shown (fixKey): a return goes to each once. With the file open for it, whatever `folds` says, until it is judged; '' once the person folds that. */ fixShown?: Record<string, string>; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; /** The boxes of before and after pictures, by file (screens.tsx). */ screens?: Record<string, ScreensState>; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const MARKS_KEY = 'selectionExplanationMarks'
 export let explanationMarks: typeof MARKS[number] = 'dot'
@@ -1131,6 +1135,11 @@ export function openFileSection(path: string) {
     savePrefs()
   }
 }
+export function keepScreens(path: string, next: ScreensState) {
+  settleUntil = 0
+  prefs.screens = { ...prefs.screens, [path]: { ...prefs.screens?.[path], ...next } }
+  savePrefs()
+}
 // ---- folded files ----
 // prefs.folds, by the path's textTag (a frame message holds 64 KiB, and prefs is one): whether the file was Viewed (v/u), what the
 // person chose over that (o open, f folded), and the diff both were about. Known at the first draw, before GitHub answers.
@@ -1991,10 +2000,13 @@ function keepSelection() {
 /** A popup drawn again, or taken off the page and put back, is scrolled to where it was. */
 function keepPopupScroll() {
   const pop = document.activeElement?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
-  const top = pop?.scrollTop
+    ?? slots.overlay.querySelector<HTMLElement>('.summary, .gh-submit') // also with the focus on none of it, after a press on its text
+  const top = pop?.scrollTop, said = pop?.querySelector('[role="alert"]')?.textContent
   return () => {
-    const now = pop && (pop.isConnected ? pop : document.querySelector(`.${CSS.escape(pop.classList[0])}`))
+    const now = pop && (pop.isConnected ? pop : document.querySelector(pop.matches('.gh-submit') ? '.gh-submit' : `.${CSS.escape(pop.classList[0])}`))
     if (now) now.scrollTop = top!
+    const says = now?.closest('.overlay') && now.querySelector('[role="alert"]')
+    if (says && says.textContent !== said) says.scrollIntoView({ block: 'nearest' }) // why it was not sent, in a low window too
   }
 }
 /** The control the person is on, by names a redraw keeps; `at` is the box that has the focus while the control is gone.
@@ -2160,7 +2172,10 @@ export function render() {
   if (mode.kind === 'finish') dropWindow() // Orca's command opens it over the window, which must not come back still recording
   const over = [mode.kind === 'finish' ? finishDialog(r) : windowDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
   // A window (window.tsx) is one element, kept attached: its focus and scroll stay.
+  const dialogs = (of: Iterable<Element>) => Array.from(of, (x) => x.firstElementChild?.className)
+  const shown = dialogs(slots.overlay.children)
   if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)
+  dialogs(over).forEach((x, i) => shown.includes(x) || appearDialog(over[i]!))
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) {
     const settle = keepTopFile(r)
@@ -2563,7 +2578,10 @@ function show(result: ParseResult, same = false) {
       clearBar()
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)
-      return slots.overlay.replaceChildren(hub.openForm(emptyLauncher ? '{}' : text))
+      const form = hub.openForm(emptyLauncher ? '{}' : text), was = slots.overlay.firstElementChild?.className
+      slots.overlay.replaceChildren(form)
+      if (form.matches('.overlay') && form.className !== was) appearDialog(form)
+      return
     }
     return void (waitsForText(error) || error())
   }
@@ -2644,6 +2662,8 @@ function show(result: ParseResult, same = false) {
 }
 
 wireSymbols()
+wireHistory()
+wireTips()
 bindKeys()
 
 // ---- Orca wiring ----

@@ -6,9 +6,8 @@ import { allForm, foldSpans, type FormKind, formKinds, type FormSpan, formSpans,
 import type { Review, ReviewFile } from '../src/format'
 import { locale, t } from '../src/i18n'
 import * as monaco from '../vendor/monaco/monaco.js'
-import type { ReactElement } from '../vendor/react/react.js'
-import { TooltipProvider } from '../vendor/orca-ui/orca-ui.js'
-import { Tip } from './bar'
+import type { ReactElement, ReactNode } from '../vendor/react/react.js'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../vendor/orca-ui/orca-ui.js'
 import { colour, h, lineHeight, type Section, sections } from './diff'
 import { pinnedLines } from './github'
 import { changedPlaces, diffEl, explanationMarks, foldForms, holdDiff, render, review, typography } from './main'
@@ -180,6 +179,18 @@ function first(s: Section, span: FormSpan, side: 'old' | 'new') {
   const code = had[side] = h('code', { 'data-lang': s.models!.modified.getLanguageId(), class: lines.length > 1 ? 'more' : '', style: `--least: ${text.length + 2}ch` }, text.slice(0, LONG))
   void colour(code)
   return code
+}
+
+/** Orca's tooltip, in place of `title`. */
+function Tip({ text, children }: { text: string | false; children: ReactNode }) {
+  return (
+    <Tooltip>
+      {/* Not when the focus comes back from what the control opened: only Tab comes from another control. */}
+      <TooltipTrigger asChild onFocus={(e) => { if (!e.relatedTarget || (e.relatedTarget as Element).closest('[role="dialog"]')) e.preventDefault() }}>{children}</TooltipTrigger>
+      {/* Esc closes it and still reaches the review: Radix would mark the key as used, and a second Esc would be needed. */}
+      {text && <TooltipContent className="max-w-[calc(100vw-1rem)]" onEscapeKeyDown={(e) => { e.preventDefault = () => Reflect.deleteProperty(e, 'preventDefault') }}>{text}</TooltipContent>}
+    </Tooltip>
+  )
 }
 
 function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[]) {
