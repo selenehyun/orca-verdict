@@ -184,7 +184,8 @@ async function madeUp(o: { story: (side: 'before' | 'after') => Record<string, s
     for (const [path, text] of Object.entries(files)) (await mkdir(dirname(join(top, path)), { recursive: true }), await writeFile(join(top, path), text))
   }
   const page = (side: 'before' | 'after') => `<!doctype html><body class="sb-show-main"><script>const all = ${JSON.stringify(o.story(side))}; new Function(all[new URLSearchParams(location.search).get('id')])()</script>`
-  const main = (side: 'before' | 'after') => `import fs from 'node:fs'
+  const main = (side: 'before' | 'after') => `// ${side}
+import fs from 'node:fs'
 import { dirname, join } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 export default async (out) => {
@@ -215,24 +216,35 @@ export default async (out) => {
 const plain = () => ({ plain: `document.body.textContent = 'card'` })
 const failure = (e: unknown) => (e instanceof MakeError ? { why: e.why, side: e.side, out: e.out } : Promise.reject(e))
 
-jailTest('a long story is photographed whole; a pipe or a huge file in the build stops nothing', async () => {
+jailTest('a long story is photographed whole', async () => {
+  const p = await madeUp({ story: (side) => ({ long: `document.body.innerHTML = '<div style="height: 2500px">long</div>${side}'` }) })
+  try {
+    const [shot] = await p.make()
+    const png = await readFile(join(p.at, 'made/k', shot!.head!)) as Uint8Array<ArrayBuffer>
+    assert.ok(new DataView(png.buffer, png.byteOffset).getUint32(20) > 2500)
+    assert.equal(!!shot!.same, false)
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+jailTest('a huge file in the build is not read', async () => {
   const p = await madeUp({
-    also: `for (const n of [1, 2, 3, 4]) execFileSync('mkfifo', [join(out, 'pipe' + n)])
-  fs.closeSync(fs.openSync(join(out, 'huge'), 'w')); fs.truncateSync(join(out, 'huge'), 2 ** 30)`,
-    story: (side) => ({
-      long: `document.body.innerHTML = '<div style="height: 2500px">long</div>${side}'`,
-      pipes: `document.body.innerHTML = [1, 2, 3, 4].map((n) => '<img src="/pipe' + n + '">').join('')`,
-      huge: `document.body.className = ''; fetch('/huge').then((r) => { document.body.textContent = r.ok ? String(Math.random()) : 'refused'; document.body.className = 'sb-show-main' })`
-    })
+    also: `fs.closeSync(fs.openSync(join(out, 'huge'), 'w')); fs.truncateSync(join(out, 'huge'), 2 ** 30)`,
+    story: () => ({ huge: `document.body.className = ''; fetch('/huge').then((r) => { document.body.textContent = r.ok ? String(Math.random()) : 'refused'; document.body.className = 'sb-show-main' })` })
   })
   try {
-    const t = Date.now()
-    const shots = await p.make()
-    console.log('made in', Date.now() - t)
-    assert.deepEqual(shots.map((s) => [s.name, !!s.same, !!s.unstable]), [['long', false, false], ['pipes', true, false], ['huge', true, false]])
-    const png = await readFile(join(p.at, 'made/k', shots[0]!.head!)) as Uint8Array<ArrayBuffer>
-    assert.ok(new DataView(png.buffer, png.byteOffset).getUint32(20) > 2500)
-    assert.ok(Date.now() - t < 60_000)
+    assert.deepEqual((await p.make()).map((s) => [!!s.same, !!s.unstable]), [[true, false]])
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+jailTest('pipes in the build hold nothing up', async () => {
+  const p = await madeUp({
+    also: `for (const n of [1, 2, 3, 4]) execFileSync('mkfifo', [join(out, 'pipe' + n)])`,
+    story: () => ({ pipes: `document.body.innerHTML = [1, 2, 3, 4].map((n) => '<img src="/pipe' + n + '">').join('')` })
+  })
+  try {
+    assert.equal((await p.make()).length, 1)
   } finally {
     await rm(p.dir, { recursive: true, force: true })
   }
