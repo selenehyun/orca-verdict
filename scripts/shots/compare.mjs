@@ -228,7 +228,7 @@ if (import.meta.main) {
     const entries = (list) => list.map(({ name, where }) => ({ name, where }))
     results.push({ command, is: broken ? 'DOES NOT HOLD' : is, bad: Boolean(broken || found.length || varies.length || late), records: first.steps.length, exit: first.exit, seconds: Math.round((Date.now() - start) / 1000), plays: plays.flat().length, different: entries([...found, ...varies]), skipped: entries(unsteady) })
     writeFileSync(join(out, 'results.json'), JSON.stringify(results))
-    for (const [is, list] of [['', found], ['only in some plays, ', varies]]) {
+    for (const [is, list] of [['', found], ['only in some plays, ', varies], ['not compared, ', unsteady.filter(({ where }) => !where)]]) {
       for (const { name, old: a, new: b, where } of list.slice(0, 12)) {
         let what = `${JSON.stringify(a?.value)?.slice(0, 300) ?? 'absent'} is now ${JSON.stringify(b?.value)?.slice(0, 300) ?? 'absent'}`
         if (where) {
