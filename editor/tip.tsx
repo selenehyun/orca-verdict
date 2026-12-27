@@ -78,9 +78,10 @@ export function wireTips() {
   }, true)
   document.documentElement.addEventListener('pointerleave', () => (leave(), show(undefined)))
   for (const type of ['pointerdown', 'keydown', 'focusout', 'wheel', 'blur']) addEventListener(type, () => show(undefined), { capture: true, passive: true })
-  // Only where Tab came from another control: not when the focus comes back from what the control opened, nor row by row in a list.
+  // Only where Tab came from another control beside it: not when the focus goes into what a control opened or comes back, nor row by row in a list.
+  const inside = (el: Element) => el.closest('[role="dialog"], [role="menu"]')
   addEventListener('focusin', (e) => {
     const el = e.target as HTMLElement
-    if (e.relatedTarget && !(e.relatedTarget as Element).closest('[role="dialog"], [role="menu"]') && el.matches('[title]:focus-visible:not(.row)')) show({ el, text: el.title || under?.text || '' })
+    if (e.relatedTarget && inside(e.relatedTarget as Element) === inside(el) && el.matches('[title]:focus-visible:not(.row)')) show({ el, text: el.title || under?.text || '' })
   }, true)
 }
