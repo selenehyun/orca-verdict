@@ -14,6 +14,7 @@ export declare namespace editor {
     setValue(value: string): void
     getValue(): string
     isDisposed(): boolean
+    applyEdits(edits: { range: Range; text: string }[]): void
     getLineCount(): number
     getLineMaxColumn(line: number): number
     getLineContent(line: number): string

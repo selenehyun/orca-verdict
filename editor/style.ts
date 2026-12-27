@@ -342,6 +342,11 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-label span { display: block; padding: 0 4px; font: var(--chip-font)/17px var(--orca-font-sans); overflow: hidden; text-overflow: ellipsis; background: color-mix(in srgb, var(--orca-foreground) 5%, var(--orca-background)); }
 .moved-label:hover { color: var(--orca-foreground); text-decoration: underline; }
 .moved-label:focus-visible { outline-offset: -2px; }
+.host .monaco-editor .form-text { color: transparent !important; }
+.form-row { display: flex; align-items: center; gap: 6px; height: 24px; margin-top: calc((var(--row) - 24px) / 2); padding: 0 4px 0 0; border: 0; background: none; color: var(--orca-muted-foreground); font: var(--chip-font)/17px var(--orca-font-sans); white-space: nowrap; cursor: pointer; }
+.form-row:hover { color: var(--orca-foreground); }
+.form-row:hover span { text-decoration: underline; }
+.form-row:focus-visible { outline-offset: -2px; }
 /* A press meets the button: Monaco fails on an icon as its target. */
 .moved-label svg { display: none; pointer-events: none; }
 .moved-tight .moved-label { padding: 0; }

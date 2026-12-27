@@ -107,6 +107,8 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
 
 **See what only moved.** Code cut in one place and pasted in another is grey instead of red and green, and only the lines changed on the way keep their colours. The label at each end (**Moved to**, **Moved from**) takes you to the other end. Verdict marks only [moves it is sure of](docs/reference.md#moved-code).
 
+**Skip what a formatter did.** Changed lines that differ only in white space, line breaks, quotes and the like fold into one row, such as **12 lines with only formatting changes**. Press it to see them. Verdict folds only [what it can prove](docs/reference.md#formatting-changes), and never a line with a finding, comment, note, explanation or changed behavior. **Fold formatting changes** in View settings turns it off.
+
 **Ask about a whole file.** Press the question icon in a file's header. The agent reads the file, and its answer opens right under the header. In a GitHub PR, the icon beside it comments on the whole file.
 
 <picture>
@@ -114,7 +116,7 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
   <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
 </picture>
 
-The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). The gear at the right end of the review header opens **View settings**: Unified or Split, Focus view, Explains, how often the cursor guides, its colour, and the guide. **Change shortcuts…** there lets you [change the review's keys](docs/reference.md#changing-keys): press an action's key, then the new one. **Changed behavior** is on by default: after a GitHub PR’s review opens, its Findings tab lists up to three AI-suggested changes in behavior. Open one to read it beside the code, or move through the entries with J/K. Press **Ask** on an open one to ask the agent about that change; the answer appears under the same line, across both columns in split view. It uses your own Claude login and tokens for each PR and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict.
+The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). The gear at the right end of the review header opens **View settings**: Unified or Split, Focus view, Fold formatting changes, Explains, how often the cursor guides, its colour, and the guide. **Change shortcuts…** there lets you [change the review's keys](docs/reference.md#changing-keys): press an action's key, then the new one. **Changed behavior** is on by default: after a GitHub PR’s review opens, its Findings tab lists up to three AI-suggested changes in behavior. Open one to read it beside the code, or move through the entries with J/K. Press **Ask** on an open one to ask the agent about that change; the answer appears under the same line, across both columns in split view. It uses your own Claude login and tokens for each PR and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict.
 
 ## Draft a REVIEW.md
 

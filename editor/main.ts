@@ -27,6 +27,7 @@ import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { openForm, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { modKey } from '../src/cursor/geometry'
@@ -83,6 +84,9 @@ function setMarks(next: typeof MARKS[number]) {
 }
 const FOCUS_KEY = 'focusMode'
 export let focusMode = false // F: dim what is not under review and fold quiet context
+const FORMS_KEY = 'foldForms'
+/** Changed lines that differ only in form show as one row (forms.tsx). */
+export let foldForms = true
 let prefsKey = ''
 export let prefs: Prefs = { overrides: {}, listCollapsed: false, opened: [] }
 let diffMode: DiffMode = 'unified'
@@ -112,7 +116,7 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
-  const [saved, focus, layout, marks] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY)])) as [Partial<Prefs> | null, unknown, unknown, unknown]
+  const [saved, focus, layout, marks, forms] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY)])) as [Partial<Prefs> | null, unknown, unknown, unknown, unknown]
   const split = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = key
@@ -125,6 +129,7 @@ async function loadPrefs(r: Review, still: () => boolean) {
   }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = focus === true
+  foldForms = forms !== false
   diffMode = split
   explanationMarks = MARKS.find((m) => m === marks) ?? 'dot'
 }
@@ -262,6 +267,13 @@ export function toggleFocus(say = false) {
   void store(FOCUS_KEY, focusMode).catch((e: unknown) => console.warn('focus mode not saved', e))
   render()
   scrollToCurrent()
+}
+
+function toggleForms() {
+  foldForms = !foldForms
+  void store(FORMS_KEY, foldForms).catch((e: unknown) => console.warn('folding of formatting changes not saved', e))
+  holdDiff()
+  render()
 }
 
 // Orca's UI language: set before the first render; Orca updates orca.locale on its hello, so it is
@@ -1072,17 +1084,20 @@ function topSpot() {
   return spot
 }
 /** Keeps the top of the diff where it is on screen while a new width wraps the lines and cards again. */
-function holdDiff() {
+export function holdDiff() {
   // A jump goes on to its place (a far one takes 1.5 s), an opening to its finding, and a saved line stays until its file's lines are in.
   const spot = diffEl.hidden || lineLate || performance.now() - jumpedAt < 1600 || (performance.now() < settleUntil && current()) ? undefined : topSpot()
   if (!spot) return
   const { s, line, y } = spot
   const head = () => s.head.getBoundingClientRect().top
   const [was, headWas] = [y(), head()]
+  // Rows of formatting changes can open or close above it meanwhile: the line is told by its own number.
+  const no = line ? s.sides.newNos[line - 1] : undefined
+  const at = () => (no === undefined || !s.editor ? y() : s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(modelLine(s.sides, no) ?? line))
   restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), anchor: () => {
     if (!s.section.isConnected || diffEl.hidden) return
     const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
-    const top = diffEl.scrollTop + (folded ? head() - headWas : y() - was)
+    const top = diffEl.scrollTop + (folded ? head() - headWas : at() - was)
     if (folded) roomBelow(top)
     return { scroller: diffEl, top }
   } })
@@ -2758,7 +2773,7 @@ function diffModelLine(section: Section, ref: Extract<AnchorRef, { kind: 'lines'
   if (ref.side === 'new') return modelLine(section.sides, ref.line)
   if (section.split && !section.section.classList.contains('deleted')) return section.sides.oldNos.indexOf(ref.line) + 1 || undefined
   const file = review?.files.find((f) => f.path === ref.path)
-  return file && anchorLine(file, 'LEFT', ref.line)
+  return file && anchorLine(shownFile(file), 'LEFT', ref.line)
 }
 
 /** The cursor's lazy targets: a file with no findings starts collapsed (no editor) and focus mode
@@ -2773,6 +2788,8 @@ function ensureTarget(ref: AnchorRef): HTMLElement | null {
       openFileSection(ref.path)
       requestAnimationFrame(() => render())
     }
+  } else if (openForm(ref.path, ref.side, ref.line, ref.endLine)) {
+    requestAnimationFrame(() => render())
   } else if (focusMode) {
     // Moving Monaco's caret onto a folded line makes the diff editor unfold it.
     const old = ref.side === 'old' && s.split && !s.section.classList.contains('deleted')
@@ -2829,6 +2846,7 @@ export function showLine(path: string, side: 'old' | 'new', line: number, mark =
   leaveWalk()
   endRestore() // nor may an opening's settling scroll back from there
   unfold(path)
+  openForm(path, side, line)
   openFileSection(path)
   currentLine = { file: path, line }
   render()
@@ -2892,7 +2910,8 @@ function revealTarget(ref: AnchorRef, mark = false, row = false) {
   if (ref.kind === 'element') return void document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)?.scrollIntoView({ block: 'center', behavior })
   if (ref.kind !== 'lines') return
   if (walk && walkEditor) return walkEditor.revealLinesInCenter(ref.line, ref.endLine, behavior === 'smooth' ? 0 : 1)
-  if (unfold(ref.path)) render() // the person asked to go there
+  const hidden = openForm(ref.path, ref.side, ref.line, ref.endLine)
+  if (unfold(ref.path) || hidden) render() // the person asked to go there
   ensureTarget(ref)
   // A frame later: a file just opened has its editor, unfolded lines have their height.
   requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -2936,9 +2955,10 @@ cursor = mountCursor({
   saveExplanation,
   followSelectionAnswer: openAnswerWalk,
   selectionRange: hub.selectionRange,
-  view: () => ({ layout: diffMode, focus: focusMode, marks: explanationMarks }),
+  view: () => ({ layout: diffMode, focus: focusMode, forms: foldForms, marks: explanationMarks }),
   toggleLayout: () => toggleLayout(),
   toggleFocus: () => toggleFocus(),
+  toggleForms,
   setMarks,
   openKeys,
   cost: () => costKey,

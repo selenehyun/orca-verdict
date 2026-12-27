@@ -96,6 +96,20 @@ test('a definition is the one the code means, not one with the same name', async
   assert.equal(own.answer.state === 'found' && own.answer.self, true)
 })
 
+test('lines of a commit are told apart by what they mean: formatting, a change, and lines that are not there', async () => {
+  const { git } = await open()
+  await git('checkout', '-q', '-b', 'format')
+  await writeFile(join(root, 'src/theme.ts'), 'export class Theme {\n  apply(\n    name: string,\n  ) {\n    return name + 1;\n  }\n}\n')
+  await git('commit', '-qam', 'format')
+  const span = (old: [number, number], now: [number, number], ...lines: string[]) => ({ old, new: now, tag: textTag(lines.join('\n')) })
+  const { same } = await worker!.request('forms.prove', { was: { ref: 'feature', path: 'src/theme.ts' }, now: { ref: 'format', path: 'src/theme.ts' }, spans: [
+    span([2, 2], [2, 4], '  apply(name: string) {', '', '  apply(', '    name: string,', '  ) {'),
+    span([3, 3], [5, 5], '    return name', '', '    return name + 1;'),
+    span([2, 2], [2, 4], '  apply(name: string) {', '', '  apply(', '    other: string,', '  ) {')
+  ] })
+  assert.deepEqual(same, [true, false, false])
+})
+
 test('pointing at a name gets an answer only from code a search has loaded', async () => {
   await open()
   const point = () => find('definition', 'src/cart.ts', 5, 'apply', { loaded: true })

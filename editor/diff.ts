@@ -14,7 +14,9 @@ import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent,
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { fileHead, noLines } from './file-head'
+import { foldedSpans, shownFile, showForms } from './forms'
 import { keepMoves, showMoves } from './moved'
+import { foldSpans, type FormSpan } from '../src/form-spans'
 import { noteCard } from './note'
 import { drawIn, type ReactElement } from './ui'
 
@@ -76,6 +78,9 @@ export type Section = {
   marks?: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IGlyphMarginWidget }[]
   /** The moved code it shows (moved.tsx), and what that was drawn for. `repaint`: Monaco has made the removed lines anew. */
   moves?: { key: unknown[]; clear(): void; repaint(): void }
+  /** Its lines that show as one row each (forms.tsx), and what those rows were drawn for. */
+  forms?: FormSpan[]
+  formRows?: { key: unknown[]; clear(): void }
   split: boolean
   /** Monaco has computed this editor's diff once (its height is final until something changes). */
   diffed?: boolean
@@ -97,6 +102,7 @@ export const lineHeight = () => (typography.lineHeight ?? 0) >= 8 ? typography.l
 export function refreshBehaviorWidgets() {
   const focused = document.activeElement?.closest<HTMLElement>('.changed-behavior-inline')?.dataset.anchor
   const places = changedPlaces()
+  showForms()
   showMoves()
   for (const [path, s] of sections) {
     const selected = pickedBehavior?.path === path ? pickedBehavior : undefined
@@ -107,8 +113,9 @@ export function refreshBehaviorWidgets() {
     for (const { editor, widget } of s.behaviorWidgets?.widgets ?? []) editor.removeContentWidget(widget)
     const widgets: NonNullable<Section['behaviorWidgets']>['widgets'] = []
     s.behaviorWidgets = { widgets, key }
-    const file = review?.files.find((f) => f.path === path)
-    if (!s.editor || !s.models || !file) continue
+    const raw = review?.files.find((f) => f.path === path)
+    if (!s.editor || !s.models || !raw) continue
+    const file = shownFile(raw)
     for (const place of entries) {
       const side = place.side === 'old' ? 'LEFT' : 'RIGHT'
       const original = s.split ? oldAnchor(file, side, place.line) : undefined
@@ -182,7 +189,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     s.section.className = `file${collapsed ? ' collapsed' : ''}${cur?.file === file.path ? ' current' : ''}${status === 'modified' ? '' : ` one-sided ${status === 'deleted' ? 'deleted' : 'added'}`}`
     let marks = explanationMarks === 'off' ? [] : (r.selectionExplanations ?? []).filter((x) => x.path === file.path)
     if (marks.length && !collapsed && file.hunks) {
-      const sides = s.drawn === file.hunks ? s.sides : buildSides(file)
+      const sides = s.drawn === file.hunks ? s.sides : buildSides(foldSpans(file, foldedSpans(file)))
       marks = marks.filter((x) => !markRows(r, sides, file, room && isSplit(file.path), x).some(([no]) => no === x.line))
     }
     drawIn(s.head, fileHead(r, file, collapsed, away, marks))
@@ -306,6 +313,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     pickedBehavior?.path === file.path ? pickedBehavior : null,
     split,
     focusMode,
+    foldedSpans(file).map((x) => x.tag),
     typography,
     locale(),
     keyStamp,
@@ -380,13 +388,26 @@ function colorDiff(s: Section, file: ReviewFile, r: Review) {
   diffSyntax(s.models!.modified, s.sides.newNos, right)
 }
 
+/** Gives a model another text by an edit of the lines that differ. */
+function replaceLines(model: monaco.editor.ITextModel, text: string) {
+  const [was, now] = [model.getValue().split('\n'), text.split('\n')]
+  let start = 0
+  while (start < was.length - 1 && start < now.length - 1 && was[start] === now[start]) start++
+  let end = 0
+  while (end < Math.min(was.length, now.length) - start - 1 && was[was.length - 1 - end] === now[now.length - 1 - end]) end++
+  const last = was.length - end
+  model.applyEdits([{ range: new monaco.Range(start + 1, 1, last, model.getLineMaxColumn(last)), text: now.slice(start, now.length - end).join('\n') }])
+}
+
 function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>, split: boolean) {
   if (s.behaviorWidgets) s.behaviorWidgets.key = ''
-  const key = JSON.stringify(file.hunks)
+  const forms = foldedSpans(file)
+  const key = JSON.stringify([file.hunks, forms.map((x) => x.tag)])
+  if (s.key !== key) s.forms = forms
   if (!s.editor) {
     const uri = (side: string, path = file.path) => monaco.Uri.parse(`review-${side}:/${path.split('/').map(encodeURIComponent).join('/')}${path === file.path ? '' : '?' + encodeURIComponent(file.path)}`)
     s.key = key
-    s.sides = buildSides(file)
+    s.sides = buildSides(shownFile(file))
     // Models start with their text, so the first diff Monaco computes is the real one.
     s.models = { original: monaco.editor.createModel(s.sides.original, undefined, uri('original', file.previousPath)), modified: monaco.editor.createModel(s.sides.modified, undefined, uri('modified')) }
     colorDiff(s, file, r)
@@ -479,10 +500,17 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   const ed = s.editor
   if (s.key !== key) {
     s.key = key
-    s.refold ??= { sides: s.sides, lines: focusMode ? unfolded(ed) : [] }
-    s.sides = buildSides(file)
-    s.models!.original.setValue(s.sides.original)
-    s.models!.modified.setValue(s.sides.modified)
+    if (s.drawn === file.hunks) {
+      // Only rows opened or closed: the code around them keeps its colours meanwhile.
+      s.sides = buildSides(shownFile(file))
+      replaceLines(s.models!.original, s.sides.original)
+      replaceLines(s.models!.modified, s.sides.modified)
+    } else {
+      s.refold ??= { sides: s.sides, lines: focusMode ? unfolded(ed) : [] }
+      s.sides = buildSides(shownFile(file))
+      s.models!.original.setValue(s.sides.original)
+      s.models!.modified.setValue(s.sides.modified)
+    }
   }
   const sides = s.sides
   colorDiff(s, file, r)
@@ -916,13 +944,14 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
   const cur = current()
   const mod: monaco.editor.IModelDeltaDecoration[] = []
   const orig: monaco.editor.IModelDeltaDecoration[] = []
+  for (const line of sides.folds) mod.push({ range: wholeLines(models.modified, line, line), options: { isWholeLine: true, className: 'hunk-line', inlineClassName: 'form-text' } })
   for (const line of sides.headers) {
     mod.push({ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'hunk-line', inlineClassName: 'hunk-text' } })
   }
   // A new or deleted file is all one colour, drawn here: Monaco's diff of a whole file comes late (or not at all in a shot).
   const one = s.section.classList.contains('deleted') ? 'one-del' : s.section.classList.contains('one-sided') ? 'one-add' : ''
   if (one) sides.newNos.forEach((n, i) => n !== undefined && mod.push({ range: new monaco.Range(i + 1, 1, i + 1, 1), options: { isWholeLine: true, className: one } }))
-  sides.oldNos.forEach((n, i) => n === undefined && orig.push({ range: new monaco.Range(i + 1, 1, i + 1, 1), options: { isWholeLine: true, className: 'hunk-line', inlineClassName: 'hunk-text' } }))
+  sides.oldNos.forEach((n, i) => n === undefined && orig.push({ range: new monaco.Range(i + 1, 1, i + 1, 1), options: { isWholeLine: true, className: 'hunk-line', inlineClassName: sides.headers.includes(sides.pairs.find(([o]) => o === i + 1)![1]) ? 'hunk-text' : 'form-text' } }))
   // Gutter marker where each finding starts.
   for (const f of r.findings.filter((x) => x.file === path)) {
     const at = modelLine(sides, f.line)

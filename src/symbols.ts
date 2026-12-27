@@ -5,7 +5,7 @@ import { fork, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { fileStatus, isRepoSlug, isTreePath, parseReview, type Hunk, type Review } from './format'
+import { fileStatus, isRepoSlug, isTreePath, parseReview, textTag, type Hunk, type Review } from './format'
 import { partsOf } from './gh-model'
 import { execProgram, gitTop, isSafeRef, run } from './git'
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
@@ -23,6 +23,8 @@ const STOP_MS = 3000
  *  for the types they use. */
 const MAX_REMOTE_FILES = 80
 const KEEP_REMOTE_FILES = 20
+/** The most text of both sides together that is compared for its form. */
+const MAX_FORM_TEXT = 1_500_000
 /** How many files a search may still ask GitHub for; `out`: it wanted more. */
 type Room = { left: number; out?: true }
 
@@ -200,7 +202,8 @@ function over(source: Source, texts: Map<string, string | null>): Source {
 
 /** Orca's worker context (an aborted request ends its search there). */
 export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal) {
-  type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: object; send?: (x: SymbolRows) => void; done(a: SymbolAnswer): void; fail(e: Error): void }
+  type Answer = SymbolAnswer | { state: 'forms'; same: boolean[] }
+  type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: object; send?: (x: SymbolRows) => void; done(a: Answer): void; fail(e: Error): void }
   const jobs = new Map<number, Job>()
   const sources = new Map<string, Source>()
   /** What each tab's searches loaded into the thread that runs now. */
@@ -261,7 +264,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const w = fork(fileURLToPath(new URL('./symbols-process.mjs', import.meta.url)), [], { execArgv: [], env: { ELECTRON_RUN_AS_NODE: '1' }, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
     w.unref()
     w.channel?.unref()
-    w.on('message', (m: { type: 'turn'; id: number } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: SymbolAnswer; error?: string }) => {
+    w.on('message', (m: { type: 'turn'; id: number } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: Answer; error?: string }) => {
       if (w !== thread) return
       if (m.type === 'turn') return (turn = m.id), heard()
       if (m.type === 'ask') {
@@ -356,6 +359,15 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   }
   const validSpot = (s: SymbolSpot) => isTreePath(s?.path) && [s.line, s.col].every((n) => Number.isSafeInteger(n) && n > 0) && typeof s.word === 'string' && /^#?[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]{0,199}$/u.test(s.word)
 
+  const begin = (message: { type: string; id: number; [more: string]: unknown }, job: Pick<Job, 'source' | 'room' | 'signal' | 'send'>) => new Promise<Answer>((done, fail) => {
+    job.signal.addEventListener('abort', () => {
+      thread?.send?.({ type: 'cancel', id: message.id })
+      if (turn === message.id) heard()
+    }, { once: true })
+    jobs.set(message.id, { ...job, rows: 0, message, done, fail })
+    thread!.send?.(message)
+  })
+
   orca.panels.handle('symbols.find', async ({ id, want, where, spot, resume, loaded }, { panel, signal }) => {
     if (!validSpot(spot)) throw new Error('expected a name at a line and column of a file')
     const commit = JSON.stringify([panel.id, where?.ref, where?.github])
@@ -370,14 +382,28 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     inThread.set(commit, source.key)
     const n = ++count
     const message = { type: 'find', id: n, source: source.key, disk: source.disk, remote: !!source.scope, want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }
-    return new Promise<SymbolAnswer>((done, fail) => {
-      stop.addEventListener('abort', () => {
-        thread?.send?.({ type: 'cancel', id: n })
-        if (turn === n) heard()
-      }, { once: true })
-      jobs.set(n, { source, ...(source.scope ? { room: { left: MAX_REMOTE_FILES } } : {}), signal: stop, rows: 0, message, done, fail, send: (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }) })
-      thread!.send?.(message)
-    }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a))
+    return begin(message, { source, ...(source.scope ? { room: { left: MAX_REMOTE_FILES } } : {}), signal: stop, send: (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }) })
+      .then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a) as SymbolAnswer)
+  })
+  orca.panels.handle('forms.prove', async ({ was, now, spans }, { panel, signal }) => {
+    if (!isTreePath(was?.path) || !isTreePath(now?.path)) throw new Error('path must be inside the repository')
+    const stop = AbortSignal.any([signal, life])
+    const [before, after] = await Promise.all([was, now].map(async (side) => {
+      const source = await kept(panel.id, side)
+      return { source, text: (await source.read([side.path], stop))[0] }
+    }))
+    const none = { same: spans.map(() => false) }
+    if (typeof before.text !== 'string' || typeof after.text !== 'string' || before.text.length + after.text.length > MAX_FORM_TEXT) return none
+    // The file may have changed since its lines were read.
+    const [a, b] = [before.text, after.text].map((text) => text.split('\n'))
+    const cut = (lines: string[], [from, to]: [number, number]) => lines.slice(from - 1, to).map((line) => line.replace(/\r$/, ''))
+    const shown = spans.map((x) => textTag([...cut(a, x.old), '', ...cut(b, x.new)].join('\n')) === x.tag)
+    if (!shown.includes(true)) return none
+    stop.throwIfAborted()
+    clearTimeout(idle)
+    thread ??= start()
+    const answer = await begin({ type: 'forms', id: ++count, path: now.path, was: before.text, now: after.text, spans }, { source: after.source, signal: stop })
+    return answer.state === 'forms' ? { same: answer.same.map((same, i) => same && shown[i]) } : none
   })
   /** A file as its review shows it, for the reader: with uncommitted lines it is not the commit's. */
   orca.panels.handle('symbols.text', async ({ where, path }, { panel, signal }) => {
