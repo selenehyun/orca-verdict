@@ -351,23 +351,36 @@ test('review_guide hands out the skill file as `npx skills add` installs it, and
   await assert.rejects(callTool('review_guide', { topic: 'other' }, { cwd: '/' }), /topic: expected "init-review-md"/)
 })
 
-test('the skill’s own command reads the last 100 pull requests of others, and names the branch of each remark, so a branch and its pull request can be told to be one', async () => {
+test('the skill’s own command writes every remark on the last 100 pull requests of others to a temporary file, under the address and branch of its pull request', async () => {
   const skill = await readFile(fileURLToPath(new URL('../skills/init-review-md/SKILL.md', import.meta.url)), 'utf8')
   const command = skill.split('\n').find((line) => line.includes('reviewed-by:@me'))!
   const bin = await mkdtemp(join(tmpdir(), 'gh-'))
   dirs.push(bin)
-  const comment = (body: string, replyTo: object | null) => ({ url: 'https://github.com/o/app/pull/7#r1', path: 'src/a.ts', body, replyTo })
-  const pr = (n: number, body: string, comments: object[] = []) => ({ url: `https://github.com/o/app/pull/${n}`, headRefName: 'feature', reviews: { nodes: [{ body, comments: { nodes: comments } }] } })
-  await writeFile(join(bin, 'prs'), JSON.stringify([pr(8, 'My own change, explained'), ...Array.from({ length: 99 }, () => pr(9, '')), pr(7, 'Overall', [comment('Close the handle', null), comment('Done', { id: 'x' })])]))
+  const comment = (id: string, body: string, replyTo: object | null = null) => ({ url: `https://github.com/o/app/pull/7#${id}`, path: 'src/a.ts', body, replyTo })
+  const review = (body: string, ...comments: object[]) => ({ body, comments: { nodes: comments } })
+  const pr = (n: number, ...reviews: object[]) => ({ url: `https://github.com/o/app/pull/${n}`, headRefName: 'feature', reviews: { nodes: reviews } })
+  await writeFile(join(bin, 'prs.json'), JSON.stringify([
+    pr(8, review('My own change, explained')), ...Array.from({ length: 99 }, () => pr(9, review(''))),
+    // GitHub keeps each reply as a review of its own, after the one with the remarks.
+    pr(7, review('Overall', comment('r1', 'Close the handle'), comment('r2', 'Name the unit')), ...Array.from({ length: 12 }, () => review('', comment('r3', 'Done', { id: 'x' }))))
+  ]))
   // gh as GitHub answers: the person's own pull request too unless left out, no more than asked for, and a field only when the query asks for it.
-  await writeFile(join(bin, 'gh'), `#!/bin/sh
-case "$*" in 'api user'*) echo me; exit;; 'repo view'*) echo o/app; exit;; esac
-own=0; branch='del(.headRefName)'
-for last; do case "$last" in q=*-author:@me*) own=1;; query=*) first=$(echo "$last" | sed 's/.*ISSUE, first: \\([0-9]*\\).*/\\1/'); case "$last" in *headRefName*) branch=.;; esac;; esac; done
-jq "{data: {search: {nodes: (.[$own:][:$first] | map($branch))}}}" '${join(bin, 'prs')}' | jq -r "$last"
+  await writeFile(join(bin, 'gh'), `#!/usr/bin/env node
+const args = process.argv.slice(2), given = (name) => args.find((a) => a.startsWith(name + '=')) ?? ''
+if (args[1] === 'user') console.log('me')
+else if (args[0] === 'repo') console.log('o/app')
+else {
+  const query = given('query')
+  const page = (list, [, end, n]) => end === 'first' ? list.slice(0, +n) : list.slice(-n)
+  const nodes = page(require('./prs.json').slice(given('q').includes('-author:@me') ? 1 : 0), query.match(/ISSUE, (first): (\\d+)/))
+    .map((pr) => ({ ...pr, headRefName: query.includes('headRefName') ? pr.headRefName : undefined, reviews: { nodes: page(pr.reviews.nodes, query.match(/reviews\\((first|last): (\\d+)/)) } }))
+  process.stdout.write(require('node:child_process').execFileSync('jq', ['-r', args.at(-1)], { input: JSON.stringify({ data: { search: { nodes } } }) }))
+}
 `, { mode: 0o755 })
-  const { stdout } = await promisify(execFile)('sh', ['-c', command], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
-  assert.deepEqual(stdout.trim().split('\n'), ['https://github.com/o/app/pull/7 feature Overall', 'https://github.com/o/app/pull/7 feature https://github.com/o/app/pull/7#r1 src/a.ts: Close the handle'])
+  const { stdout } = await promisify(execFile)('sh', ['-c', command], { env: { ...process.env, TMPDIR: bin, PATH: `${bin}:${process.env.PATH}` } })
+  const file = stdout.trim().replace(/^\d+ /, '')
+  assert.equal(await readFile(file, 'utf8'), 'https://github.com/o/app/pull/7 feature\nOverall\n#r1 src/a.ts: Close the handle\n#r2 src/a.ts: Name the unit\n')
+  await rm(file)
 })
 
 test('review_get_decisions shows only handed-over decisions: one made after the hand-off is not accepted yet', async () => {
