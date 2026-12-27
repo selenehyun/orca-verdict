@@ -7,7 +7,7 @@ import { commentTime, type conversationOf, type GhComment, type GhThread, type P
 import { locale, t, text as textOf } from '../src/i18n'
 import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResolved, picked, placementOf, threadSig, writtenOn } from './github'
 import { commentCard, threadCard, threadStart } from './thread'
-import { Btn, drawIn, Own, owned } from './ui'
+import { Btn, drawIn, elementOf, Own, owned } from './ui'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -207,9 +207,9 @@ export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
 /** The entry shown there; `go`: pressed just now, so the next draw goes there. */
 let wideAt: { id: string; go?: boolean } | undefined
 export const wideId = () => wideAt?.id
-/** What is drawn there, and the button under a thread's old code: each again only when it changed, so the places in long lines stay. */
-let shown = ''
-let more: Entry | undefined
+/** The entries shown there since it opened, by id, and what the button under a thread's old code (`more`) goes by. Each is drawn again only when
+ *  it changed: the places in long lines and what is unfolded stay, also when another entry was shown meanwhile. */
+const wides = new Map<string, Entry & { more?: string }>()
 
 /** The code is in front again. The focus goes back to its entry's button (gone: the tab; list folded: ≡) if it was in here, or with `back`: the person closed it. */
 export function closeWide(back = false) {
@@ -219,8 +219,8 @@ export function closeWide(back = false) {
   wideAt = undefined
   wideEl.hidden = true
   delete wideEl.dataset.now
-  drawIn(wideEl, null)
-  shown = ''
+  wideEl.replaceChildren()
+  wides.clear()
   markEntry(picked)
   if (!inside) return
   if (document.body.classList.contains('list-collapsed')) focusAnchor('header.list') // the button is hidden
@@ -242,23 +242,25 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
   const close = <Btn className="btn" aria-keyshortcuts="Escape" data-anchor="wide.close" onClick={() => (closeWide(true), draw())}><kbd>Esc</kbd>{` ${t('gh.backToCode')}`}</Btn>
   const was = document.activeElement as HTMLElement | null
   const within = !!was && wideEl.contains(was)
-  const sig = JSON.stringify([id, isThread ? threadSig(x) : x, by, locale()])
-  if (shown !== sig) {
+  const sig = JSON.stringify([isThread ? threadSig(x) : x, by, locale()])
+  let kept = wides.get(id)
+  if (kept?.sig !== sig) {
     if (isThread && x.isResolved) void checkCheckout() // as when it is unfolded: whether it can be written in
     // A thread as on the diff or in the list, with all its boxes and buttons. A comment has its id in the list.
-    drawIn(wideEl, isThread
+    const el = elementOf(isThread
       ? threadCard(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: <div className="wide-old" />, close })
       : commentCard(x, true, { twice: true, wide: true, end: close }))
-    shown = sig
+    wides.set(id, kept = { el, sig })
   }
-  for (const b of wideEl.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = busy
+  fill(wideEl, [kept.el])
+  for (const b of kept.el.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = busy
   // Its code is kept beside it: a new comment does not draw that again.
-  const old = wideEl.querySelector<HTMLElement>('.wide-old')
+  const old = kept.el.querySelector<HTMLElement>('.wide-old')
   if (old) {
     const sig = JSON.stringify([whole, code?.more, locale()])
-    if (more?.el !== old || more.sig !== sig) {
+    if (kept.more !== sig) {
       drawIn(old, code?.more && <Btn className="link" aria-expanded={whole} data-anchor="wide.more" onClick={() => (whole ? shownWhole.delete(key) : shownWhole.add(key), draw())}>{t(whole ? 'gh.lessCode' : 'gh.moreCode')}</Btn>)
-      more = { el: old, sig }
+      kept.more = sig
     }
     // Before the button, and moved only when it is another.
     const [first, now] = [old.firstElementChild, code?.el()]

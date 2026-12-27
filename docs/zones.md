@@ -33,7 +33,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Who owns what in a zone in React
 
-- **Where it is drawn:** `drawIn` in `editor/ui.tsx` keeps one React root per box that is on the page anyway: `.zone-inner` for the cards of one line, `.gh-top` and `.loose` of a file, `.conv-item`, `.wide`. No box is added for React, and Monaco moves the box with its root. A part that still makes its own elements goes in with `Own`, which adds nothing around it. Markdown, pictures and a snippet's Monaco stay that way.
+- **Where it is drawn:** `drawIn` in `editor/ui.tsx` keeps one React root per box that is on the page anyway: `.zone-inner` for the cards of one line, `.gh-top` and `.loose` of a file, `.conv-item`. At full width each entry is its own box (`elementOf`), as an entry shown again is the same one. No box is added for React, and Monaco moves the box with its root. A part that still makes its own elements goes in with `Own`, which adds nothing around it. Markdown, pictures and a snippet's Monaco stay that way.
 - **Elements:** each draw makes them anew, so the rules above hold unchanged. Nothing is kept with `useState`, as the next draw would lose it.
 - **Text:** the desk's (`desk.drafts`) or the open card's (`draft`). The box is uncontrolled: `TextBox` makes it, and `wireBox` in `github.ts` fills it, listens to it and keeps its caret.
 - **Text composition:** no draw comes while one is open (`waitsForText`), so no box sees one end.
@@ -81,7 +81,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Focus:** any entry opens wide, and its boxes and buttons are then only there: the list keeps its first comment and says it is open on the right. An entry drawn again gives the focus back to the same control; closing the wide view gives it to the row that opened it, else to the tab, else to `≡`.
 - **Kept:** an entry is drawn again only when its content or the theme changed, so unsent text, open details and scroll stay.
 - **Said:** a failed read of comments or summaries (`role=alert`).
-- **State:** its own `root`, `draw`, `wideAt`, `entries`, `shown`, `more`, `shownWhole`; reads `focusKey`, `picked` of `github.ts`.
+- **State:** its own `root`, `draw`, `wideAt`, `entries`, `wides`, `shownWhole`; reads `focusKey`, `picked` of `github.ts`.
 - **Scenes:** `gh conversation`, `gh wide-code`, `gh resolved-thread`, `gh thread-reopen`, `gh comment-times`, `gh markdown`, `gh answer-look`, `gh wide-entry`, `gh thread-boxes`, `gh thread-foot`.
 - **No scene:** none found.
 
