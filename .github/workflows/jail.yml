@@ -3,8 +3,6 @@
 name: jail
 on:
   workflow_dispatch:
-  push: # until this file is on main, where a run can be started by hand
-    branches: [feature/screen-make]
 permissions:
   contents: read
 concurrency:
