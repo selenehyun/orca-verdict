@@ -300,6 +300,33 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   were.shift = await plus("log('sent'", 8)
   await close('.gh-compose', 'textarea')
   assert.deepEqual(were, { history: [9, 9], box: [12], again: [12], shift: [12, 13] })
+  // A new commit moves the box with its code: closing it goes to where that is now, here from line 31, which is in a row then, to 32.
+  await refold()
+  await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 520, deviceScaleFactor: 1, mobile: false })
+  await ev(`document.querySelector('${body}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
+  await sleep(400)
+  await click(...await point('export function schedule'))
+  for (let i = 0; i < 2; i++) await press('ArrowDown', 'ArrowDown', 40)
+  await press('c', 'KeyC', 67)
+  assert.deepEqual(await about(), [31])
+  await ev(`(() => {
+    const r = JSON.parse(window.__text), file = r.files.find((f) => f.path === 'src/send.ts'), { lines } = file.hunks[0]
+    for (const l of lines) if (l.newNo > 5) l.newNo++
+    lines.splice(lines.findIndex((l) => l.newNo === 5) + 1, 0, { type: 'add', newNo: 6, text: 'const LIMIT = 9' })
+    file.hunks[0].header = '@@ -1,43 +1,49 @@'
+    r.repo.headSha = 'c'.repeat(40)
+    file.content.head = file.content.head.replace('const PAUSE = 200\\n', '$&const LIMIT = 9\\n')
+    window.__replace(JSON.stringify(r))
+  })()`)
+  await wait("/\\b32\\b/.test(document.querySelector('.gh-compose .gh-where')?.textContent)")
+  await sleep(700)
+  const page = await ev("document.querySelector('main.diff').scrollTop")
+  assert.ok(page > 150, `the page is far from the top: ${page}`)
+  await close('.gh-compose', 'textarea')
+  assert.ok(Math.abs(await ev("document.querySelector('main.diff').scrollTop") - page) <= 1, 'the page stood still')
+  await press('c', 'KeyC', 67)
+  assert.deepEqual(await about(), [32])
+  await close('.gh-compose', 'textarea')
   // Monaco's own note, when a part it shows whole gets shorter than it was: it goes on with the right number.
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])
   console.log(`PASS formatting ${name}`)
