@@ -1,7 +1,7 @@
 /** @jsxImportSource ../vendor/react */
 // The bottom bar, with the dismiss note and the cost popover. main.ts draws it (drawBar, render) from the state as it is then.
-import { Button, Input, Popover, PopoverContent, PopoverTrigger, ShortcutKeyCombo, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../vendor/orca-ui/orca-ui.js'
-import { type ReactNode, useState } from '../vendor/react/react.js'
+import { Button, Input, Popover, PopoverContent, PopoverTrigger, ShortcutKeyCombo } from '../vendor/orca-ui/orca-ui.js'
+import { useState } from '../vendor/react/react.js'
 import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { breakdown, usd } from '../src/cost'
 import { modEnter, keyLabel } from '../src/cursor/geometry'
@@ -13,7 +13,7 @@ import { costOpen, costTick, ledger, toggleCost } from './walk'
 
 let root: Root | undefined
 let made = 0
-/** On the page when it returns. Its elements stay from draw to draw, or an open popover and a tooltip would open anew. */
+/** On the page when it returns. Its elements stay from draw to draw, or an open popover would open anew. */
 export function showBar() {
   root ??= createRoot(slots.bar)
   made++
@@ -35,7 +35,7 @@ export function Bar() {
   const same = blocked() === 'same' && !again()
   const ready = done && !same && !again()
   return (
-    <TooltipProvider><footer className="bar-wrap" data-anchor="bar">
+    <footer className="bar-wrap" data-anchor="bar">
       {mode.kind === 'dismiss' && (
         // A new one each time (the key), so that it shows `draft`: keepTyping gives it the caret.
         <div className="compose"><Input key={made} type="text" density="compact" className="border-muted-foreground/75 bg-transparent text-[13px] md:text-[13px]" aria-label={t('dismiss.noteAria')} placeholder={t('dismiss.notePlaceholder')} data-box={boxKey()} defaultValue={draft} onInput={(e) => setDraft(e.currentTarget.value)} /></div>
@@ -47,7 +47,7 @@ export function Bar() {
         </span>
         <span className="spacer" />
         {sign && (
-          <Tip text={sign.text}><span className="starting" data-say={sign.say}><span className="spin" aria-hidden="true" /><span>{sign.text}</span></span></Tip>
+          <span className="starting" title={sign.text} data-say={sign.say}><span className="spin" aria-hidden="true" /><span>{sign.text}</span></span>
         )}
         <Cost />
         {nextUnchecked && (
@@ -61,7 +61,7 @@ export function Bar() {
           {sendLabel(t('finish'))}<ShortcutKeyCombo keys={[keyLabel('⌘↵')]} size="compact" onFill={ready} />
         </Button>
       </div>
-    </footer></TooltipProvider>
+    </footer>
   )
 }
 
@@ -74,18 +74,6 @@ function Keys() {
   return <span className="keys" data-slot="keys" data-anchor="bar.keys">{shown.flatMap(([key, label], i) => [i ? ' · ' : '', <ShortcutKeyCombo key={label} keys={[key]} size="compact" />, ` ${t(label)}`])}</span>
 }
 
-/** Orca's tooltip, in place of `title`. */
-function Tip({ text, children }: { text: string | false; children: ReactNode }) {
-  return (
-    <Tooltip>
-      {/* Not when the focus comes back from what the control opened: only Tab comes from another control. */}
-      <TooltipTrigger asChild onFocus={(e) => { if (!e.relatedTarget || (e.relatedTarget as Element).closest('[role="dialog"]')) e.preventDefault() }}>{children}</TooltipTrigger>
-      {/* Esc closes it and still reaches the review: Radix would mark the key as used, and a second Esc would be needed. */}
-      {text && <TooltipContent className="max-w-[calc(100vw-1rem)]" onEscapeKeyDown={(e) => { e.preventDefault = () => Reflect.deleteProperty(e, 'preventDefault') }}>{text}</TooltipContent>}
-    </Tooltip>
-  )
-}
-
 const kTokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n))
 function Cost() {
   const b = breakdown(ledger, review?.agentUsage)
@@ -94,13 +82,11 @@ function Cost() {
   return (
     <span className="cost-wrap" data-anchor="bar.cost" ref={setWrap}>
       <Popover open={costOpen} onOpenChange={toggleCost}>
-        <Tip text={!costOpen && t('cost.estimate')}>
-          <PopoverTrigger asChild>
-            <Button type="button" variant="ghost-muted-disclosure" size="xs" className="cost" aria-description={t('cost.estimate')}>
-              <span key={costTick} className={Date.now() - costTick < 1500 ? 'tick' : undefined}><span className="cost-label">{t('cost.label')}</span> {usd(b.total)}</span>
-            </Button>
-          </PopoverTrigger>
-        </Tip>
+        <PopoverTrigger asChild>
+          <Button type="button" variant="ghost-muted-disclosure" size="xs" className="cost" title={t('cost.estimate')}>
+            <span key={costTick} className={Date.now() - costTick < 1500 ? 'tick' : undefined}><span className="cost-label">{t('cost.label')}</span> {usd(b.total)}</span>
+          </Button>
+        </PopoverTrigger>
         {/* Beside its button, so that Tab goes from one to the other. The focus stays, and Esc and a click elsewhere are ours, as with every popover
             here: after a click the next key is the review's. */}
         <PopoverContent className="cost-pop" aria-label={t('cost.aria')} portalContainer={wrap} side="top" align="end" sideOffset={6} collisionPadding={12} onOpenAutoFocus={stay} onCloseAutoFocus={stay} onEscapeKeyDown={stay} onInteractOutside={stay}>

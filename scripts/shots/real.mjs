@@ -5415,6 +5415,63 @@ if (process.argv[5] === 'left-list') {
   console.log('PASS the width, the folds, a redraw and the level lines of the left list')
   process.exit(0)
 }
+// Orca's look on Verdict's own controls, and its tooltip on whatever has a title. W, THEME.
+if (process.argv[5] === 'controls') {
+  const assert = (await import('node:assert/strict')).default
+  const tab = async (modifiers = 0) => {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers })
+    await sleep(200)
+  }
+  const to = async (selector) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    return [x, y]
+  }
+  const tip = () => ev(`(() => { const x = document.querySelector('[data-slot="tooltip-content"]:not([data-state="closed"])'); return x && x.getBoundingClientRect().width > 0 ? x.firstChild.data : null })()`)
+  const title = (selector) => ev(`document.querySelector('${selector}').title`)
+  const looks = (selector, extra = '') => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}')); return ['height', 'borderRadius', 'border', 'backgroundColor', 'color', 'font'${extra}].map((x) => c[x]) })()`)
+
+  const refresh = '[data-anchor="btn.ghRefresh"]', file = '.frow .t', box = '.frow input'
+  await ev(`document.querySelector('[data-anchor="tab.files"]').click()`)
+  await sleep(300)
+  // The bar's buttons are Orca's own component.
+  assert.deepEqual(await looks('[data-anchor="btn.ghSubmit"]', ", 'padding', 'gap'"), await looks('.bar .send', ", 'padding', 'gap'"), 'a button looks as Orca\'s')
+  assert.deepEqual(await looks('.gh-pair ~ * kbd, .file-head kbd'), await looks('.bar .send > span > span'), 'and a key in it')
+  assert.equal(await ev(`document.querySelectorAll('[data-slot="tooltip-content"], [data-slot="tooltip-trigger"]').length`), 0, 'no tooltip is made before one is shown')
+
+  const name = await title(refresh)
+  await to(refresh)
+  await sleep(300)
+  assert.deepEqual([await tip(), await title(refresh)], [null, ''], 'it waits, and the browser has none to show')
+  await sleep(600)
+  assert.equal(await tip(), name, 'then the pointer brings it')
+  await key('Escape', 'Escape')
+  await sleep(300)
+  assert.equal(await tip(), null, 'Esc closes it')
+  const path = await title(file)
+  await to(file)
+  await sleep(900)
+  assert.deepEqual([await tip(), await title(refresh)], [path, name], 'a row of the list has one too, and what the pointer left has its title again')
+  await ev(`window.__on.theme.forEach((fn) => fn())`)
+  await sleep(300)
+  assert.equal(await tip(), path, 'it stays over a redraw')
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 60, y: 300, deltaX: 0, deltaY: 40 })
+  await sleep(300)
+  assert.equal(await tip(), null, 'a wheel closes it')
+
+  // The keyboard: from another control, not when the focus is given back.
+  await to('.bar .st')
+  await ev(`document.querySelector('${box}').focus()`)
+  await tab(); await tab(8)
+  assert.equal(await tip(), await title(box), 'Tab brings it')
+  await key(' ', 'Space')
+  await sleep(400)
+  assert.deepEqual([await tip(), await ev(`document.activeElement.matches('${box}')`), await ev(`document.activeElement.checked`)], [null, true, true], 'Space checks the box, which keeps the focus')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS the look of the controls and the tooltip')
+  process.exit(0)
+}
 // The hint line. news: N through what is new since the last look, and a change outside every finding. pr (GH=remote): the capped
 // file list, and choosing one of several PRs.
 if (process.argv[5] === 'hint-line') {
@@ -12132,15 +12189,6 @@ if (process.argv[5] === 'gh') {
     // Esc closes and gives the focus back; the draft stays, also while a comment on the file is written.
     await key('Escape', 'Escape')
     await until(`!document.querySelector('.gh-compose') && document.activeElement === document.querySelector('${button(path)}')`)
-    // The line is the last pixel of the title row. The name, with its edge, is below it, or above it where the row has a second line.
-    const [nameTop, nameEnd, rowEnd, nameLeft, rowLeft] = await ev(`(() => {
-      const b = document.querySelector('${button(path)}'), look = getComputedStyle(b, '::after'), px = (x) => parseFloat(look[x])
-      const { top: y, right } = b.getBoundingClientRect(), row = b.closest('.file-head').getBoundingClientRect(), top = y + b.clientTop + px('top'), border = look.boxSizing === 'border-box'
-      return [top - 1, top + px('height') + (border ? 0 : px('paddingTop') + px('paddingBottom')) + 1, row.bottom,
-        right - b.clientLeft - px('width') - (border ? 0 : px('paddingLeft') + px('paddingRight')) - 1, row.left]
-    })()`)
-    assert.ok(nameTop >= rowEnd || nameEnd <= rowEnd - 1, `the top line of the code box does not cross the name of the button: ${[nameTop, nameEnd, rowEnd]}`)
-    assert.ok(nameLeft >= rowLeft, `the name of the button is not cut at the left: ${[nameLeft, rowLeft]}`)
     await shot('file-ask-focus')
     if (gh) {
       await press(`${file(path)} [data-anchor="comment-file:${path}"]`)

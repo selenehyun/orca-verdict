@@ -87,7 +87,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Bottom bar
 
-- **Drawn by:** React, `Bar` in `bar.tsx`; `drawBar` draws it alone. Its controls are [Orca's components](reference.md#orcas-components). It holds the dismiss note and the cost popover (`Cost`). Its elements stay from draw to draw, but for the note's field: new ones would open the popover and the tooltip again. A button pressed there with the mouse gives the focus up at the next draw (`leftFocus`), as in the zones that are drawn anew.
+- **Drawn by:** React, `Bar` in `bar.tsx`; `drawBar` draws it alone. Its controls are [Orca's components](reference.md#orcas-components). It holds the dismiss note and the cost popover (`Cost`). Its elements stay from draw to draw, but for the note's field: new ones would open the popover again. A button pressed there with the mouse gives the focus up at the next draw (`leftFocus`), as in the zones that are drawn anew.
 - **Keys:** `Enter` in the note dismisses; `1`, `2`, `3` choose the reason; `Esc` closes.
 - **Focus:** **Next unchecked file** keeps the focus over its own press; when it is gone, the finish button gets it.
 - **Kept:** the note's text, caret and draft record.
