@@ -294,6 +294,9 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
   await mouse('mouseReleased', x2, y2, 1, 0)
 }
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
+// A title is empty while the pointer is there (editor/tip.tsx): its text is the description then, or the name where both are the same.
+const titleOf = (el) => `(${el}.title || ${el}.ariaDescription || ${el}.ariaLabel)`
+const titled = (text) => `:is([title="${text}"], [title=""]:is([aria-description="${text}"], [aria-label="${text}"]))`
 const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
 /** For a page's own `setTimeout(fn, ms)`: the wait before a failed read of GitHub is made again (editor/github.ts readFailed). It is 3 s less
  *  the time since that failure, so 2999 when the clock passes a millisecond in between. Not 2500: the stub's `skills.list` takes that long. */
@@ -1641,7 +1644,7 @@ if (process.argv[5] === 'order') {
   assert.ok(await ev("document.querySelector('.body').getBoundingClientRect().bottom <= innerHeight"), 'The diff keeps its scroll region')
   const diffOrder = () => ev("[...document.querySelectorAll('.diff .file')].map(el => el.getAttribute('aria-label'))")
   if (['dense', 'bundles', 'map-restore'].includes(mode)) {
-    const box = (path) => `.review-order-box[title="${path}"]`
+    const box = (path) => `.review-order-box${titled(path)}`
     const clip = '.review-order-clip'
     const viewport = await ev('innerWidth')
     const compact = viewport <= 620
@@ -1677,7 +1680,7 @@ if (process.argv[5] === 'order') {
     const edges = () => ev(`(() => {
       const graph = document.querySelector('.review-order-graph')
       const arrows = graph.querySelector('svg')
-      const rects = [...graph.querySelectorAll('button')].map(box => [box.title, box.getBoundingClientRect()])
+      const rects = [...graph.querySelectorAll('button')].map(box => [${titleOf('box')}, box.getBoundingClientRect()])
       return [...arrows.querySelectorAll('path:not(.head)')].map(path => {
         const length = path.getTotalLength()
         const point = (i) => path.getPointAtLength(i).matrixTransform(arrows.getScreenCTM())
@@ -2902,7 +2905,7 @@ if (process.argv[5] === 'explanation-dot-stack') {
       const row = (${number}).getBoundingClientRect()
       const gutter = b.closest('.editor').querySelector('.glyph-margin').getBoundingClientRect()
       return {
-        count: dots.length, label: b.getAttribute('aria-label'), title: b.title, text: b.textContent,
+        count: dots.length, label: b.getAttribute('aria-label'), title: ${titleOf('b')}, text: b.textContent,
         centers: dots.map(d => d.x + d.width / 2),
         ys: dots.map(d => d.y + d.height / 2),
         rowCenter: row.y + row.height / 2,
@@ -15219,7 +15222,7 @@ if (process.argv[5] === 'gh') {
       await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...doc, findings: [], ...more, skillRun: { session: 't1', items } }))})`)
       await sleep(400)
     }
-    const seen = () => ev(`({ chips: [...document.querySelectorAll('.skill-chip')].map((x) => x.textContent), titles: [...document.querySelectorAll('.skill-chip')].map((x) => x.title.split('\\n')[0]), brief: [...document.querySelectorAll('.brief p')].map((x) => [...x.children].map((y) => y.textContent).join(': ')) })`)
+    const seen = () => ev(`({ chips: [...document.querySelectorAll('.skill-chip')].map((x) => x.textContent), titles: [...document.querySelectorAll('.skill-chip')].map((x) => ${titleOf('x')}.split('\\n')[0]), brief: [...document.querySelectorAll('.brief p')].map((x) => [...x.children].map((y) => y.textContent).join(': ')) })`)
     const name = 'ponytail:ponytail-review'
     // Everything the live region says from here on.
     await ev(`(() => { window.__spoken = []; new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) if (n.dataset?.kind) window.__spoken.push(n.textContent) }).observe(document.body, { childList: true, subtree: true }) })()`)
@@ -18399,7 +18402,7 @@ if (process.argv[5] === 'starting') {
   const AGENT = '[data-anchor="header.agent"]', PICK = '.top .agent-picker-toggle', VIEWED = '.gh-viewed input', LIST = '.frow .cb input', RESOLVE = '.gh-thread .gh-foot > .gh-row [data-write]', REPLY = '.gh-reply [data-write]'
   /** Each control as [off, how it looks]. */
   const looks = (...at) => ev(`${JSON.stringify(at)}.map((x) => { const el = document.querySelector(x); return [el.getAttribute('aria-disabled'), getComputedStyle(el.closest('label') ?? el).opacity] })`)
-  const OFF = ['true', '0.45'], ON = [null, '1']
+  const OFF = ['true', '0.5'], ON = [null, '1']
   const press = (at) => ev(`(document.querySelector('${at}').click(), new Promise((ok) => setTimeout(ok, 100)))`)
   const sentNow = () => ev('window.__sent')
   const flashed = () => ev("document.querySelector('.bar .msg-line')?.textContent ?? ''")
