@@ -1,4 +1,4 @@
-import { answer, hostAnswer, requestBody } from './wire.mjs'
+import { answer, hostAnswer, jsonBody, requestBody } from './wire.mjs'
 // The flow's Orca boundary. Browser GitHub requests stay in gh-stub.js.
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
@@ -147,7 +147,7 @@ export async function flowHost(root, temp, out) {
   const log = (line) => logs.push(String(line))
   activate({
     log, settings: { get: async (key) => key === 'agentRunner' ? 'codex' : undefined, onDidChange: () => ({ dispose() {} }) },
-    storage: { keys: async () => [...storage.keys()], get: async (key) => storage.get(key), set: async (key, value) => { answer('storage.set', value); storage.set(key, value) }, delete: async (key) => void storage.delete(key) },
+    storage: { keys: async () => [...storage.keys()], get: async (key) => storage.get(key), set: async (key, value) => { jsonBody(value); storage.set(key, value) }, delete: async (key) => void storage.delete(key) },
     events: { on: (name, fn) => (name === 'agent.status.changed' && listeners.add(fn), { dispose: () => listeners.delete(fn) }) },
     hooks: { on: () => ({ dispose() {} }) },
     panels: { handle: (name, fn) => requests.set(name, fn), post: (name, input, to) => {

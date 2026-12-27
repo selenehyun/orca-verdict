@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { REVIEW_EXT } from '../../src/build.mjs'
-import { answer, hostAnswer, requestBody } from './wire.mjs'
+import { answer, hostAnswer, jsonBody, requestBody } from './wire.mjs'
 
 // The commits are named the same in every play, as compare.mjs compares what is sent.
 const DAY = '2026-12-19T09:00:00Z'
@@ -79,7 +79,7 @@ console.log('HTTP/1.1 200 OK\\nContent-Type: application/json\\n\\n' + (typeof b
       if (name === 'gh.choiceHeld') waiting.get(value.id)?.({ name, value })
     } },
     commands: { register() {} }, hooks: { on() {} }, events: { on() {} }, log() {},
-    storage: { keys: async () => ['welcome.seen'], get: async () => true, set: async (_, value) => void answer('storage.set', value) },
+    storage: { keys: async () => ['welcome.seen'], get: async () => true, set: async (_, value) => jsonBody(value) },
     settings: { get: async () => undefined, onDidChange: () => ({ dispose() {} }) },
     host: { async call(name) {
       if (name === 'workspace.list') return { workspaces: [workspace] }

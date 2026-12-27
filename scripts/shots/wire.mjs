@@ -20,9 +20,15 @@ function json(value, seen = new Set()) {
 
 const utf8 = new TextEncoder()
 
+/** What the worker stores. */
+export function jsonBody(input) {
+  if (!json(input)) throw Object.assign(new Error('input: Invalid input'), { code: 'invalid_params' })
+  return JSON.stringify(input)
+}
+
 /** What a frame sends (a request's input, a stored value): Orca's frame transport refuses over 64 KiB or 10,000 values. */
 export function requestBody(input) {
-  if (!json(input)) throw Object.assign(new Error('input: Invalid input'), { code: 'invalid_params' })
+  const body = jsonBody(input)
   let bytes = 0
   let values = 0
   const measure = (item) => {
@@ -39,7 +45,7 @@ export function requestBody(input) {
   }
   measure(input)
   if (bytes > 64 * 1024 || values > 10_000) throw Object.assign(new Error('message too large'), { code: 'too_large' })
-  return JSON.stringify(input)
+  return body
 }
 
 // Orca's installed app.asar, PluginPanelBridge.request and measureStructuredCloneMessage.
