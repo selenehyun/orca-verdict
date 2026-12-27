@@ -89,8 +89,8 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   /** REVIEW.md as last read for this base branch, what its rules were asked for, and when they are in. */
   let guidance: { hash: string; text?: string; rules: ReviewRule[] } | undefined
   let guidanceOf = ''
-  /** The last read of this base branch found no REVIEW.md, and one can be drafted. False while unknown and after a failed read. */
-  let draftable = false
+  /** The last read of this base branch found no REVIEW.md and one can be drafted (`new`), or found one (`add`). Undefined while unknown and after a failed read. */
+  let draftable: 'new' | 'add' | undefined
   let asked = ''
   let guidanceReady: Promise<void> = Promise.resolve()
   /** The key an agent was said to order by REVIEW.md, and what of ours can still wait for it: the read of the rules, the turn that refines. */
@@ -172,7 +172,10 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     const read = await untilUp('review.rules', r.files.length, () => at === key, () => tab('review.rules', input, { timeoutMs: 28_000 }))
     // Unread, or read without an answer from the agent: the order stays, and the next open asks again.
     if (at !== key) return
-    if (draftable !== !!read?.draftable) (draftable = !draftable), host.draw()
+    const can = read?.draftable ? 'new' : read?.text ? 'add' : undefined
+    // Only the box in the list and an open menu show it.
+    const shows = [draftable, can].includes('new') || !!document.querySelector('.skills-pop')
+    if (draftable !== can) (draftable = can), shows && host.draw()
     if (!read || !files) return
     const same = () => (order.review ?? '') === read.hash
     const early = fresh && !touched && (drawnAt === undefined || performance.now() - drawnAt < SETTLE_MS)
@@ -531,7 +534,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         ordering = ''
         touched = false
         const base = JSON.stringify([r.github?.owner, r.github?.repo, r.github?.baseRef, r.repo?.base])
-        if (guidanceOf !== base) (guidance = undefined), (draftable = false)
+        if (guidanceOf !== base) (guidance = undefined), (draftable = undefined)
         guidanceOf = base
         orderReason = undefined
         orderStarted = performance.now()

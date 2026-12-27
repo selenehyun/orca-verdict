@@ -109,6 +109,12 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
 
 **Skip what a formatter did.** Changed lines that differ only in white space, line breaks, quotes and the like fold into one row, such as **12 lines with only formatting changes**. Press it to see them. Verdict folds only [what it can prove](docs/reference.md#formatting-changes), and never a line with a finding, comment, note, explanation or changed behavior. **Fold formatting changes** in View settings turns it off.
 
+**Compare pictures before and after.** A picture the change adds, replaces or deletes (PNG, JPEG, GIF, WebP) shows under its file header. When the change also updates snapshot pictures of a component (Playwright, Vitest, Jest or Storybook), the component’s file header has a **Screens** button that opens them above the code. Look at both side by side, swipe between them, or outline what changed; **Open wide** gives them the full width. [How a picture is matched to a file](docs/reference.md#before-and-after-pictures).
+
+**See how a line came to be.** Select code in the diff, or click a line, and press the clock icon or `T`. The commits that changed those lines open under them, newest first, each with its pull request. Choose one to see what it did to these lines and what reviewers said about them there. For changed lines, this is the history of the code they replace. See [where the history ends](docs/reference.md#line-history).
+
+**See what a name is.** Rest the pointer on a name in TypeScript or JavaScript code, and a box shows its type, signature and doc comment, as in VSCode. For the name at the caret press `⌘K ⌘I` (`Ctrl+K Ctrl+I`); `Esc` closes the box. A name on a deleted line is read in the code before the change. When a missing file, package or compiler setting could change the answer, [nothing shows](docs/reference.md#type-on-hover).
+
 **Ask about a whole file.** Press the question icon in a file's header. The agent reads the file, and its answer opens right under the header. In a GitHub PR, the icon beside it comments on the whole file.
 
 <picture>
@@ -120,9 +126,9 @@ The **agent cursor** can suggest where to start and summarize the diff. Select c
 
 ## Draft a REVIEW.md
 
-`REVIEW.md` in a repository's root tells reviewers what to read first, what to skim and which questions to keep in mind. The [init-review-md skill](skills/init-review-md/SKILL.md) has your agent draft one from the code, the history and past reviews, and shows you the evidence for each point.
+`REVIEW.md` in a repository's root tells reviewers what to read first, what to skim and which questions to keep in mind. The [init-review-md skill](skills/init-review-md/SKILL.md) has your agent draft one from the code, the history, past reviews and what you keep pointing out in your own, and shows you the evidence for each point.
 
-- **From a review:** when the repository has no `REVIEW.md`, the **Files** list starts with a box that offers **Draft REVIEW.md**, and **Review skills** ends with the same button. `×` puts the box away for that repository. The button starts your chosen agent in a new worktree of the repository, and your review stays open. When the draft is done, your review says so and **View draft** takes you to it: a Verdict review with the evidence for each entry, to accept or dismiss. The agent commits or opens a PR only when you ask.
+- **From a review:** when the repository has no `REVIEW.md`, the **Files** list starts with a box that offers **Draft REVIEW.md**, and **Review skills** ends with the same button. `×` puts the box away for that repository. The button starts your chosen agent in a new worktree of the repository, and your review stays open. When the draft is done, your review says so and **View proposal** takes you to it: a Verdict review with the evidence for each entry, to accept or dismiss. The agent commits or opens a PR only when you ask.
 - **With Verdict:** ask an agent in an Orca terminal to “draft a REVIEW.md with Verdict”. There is nothing to install.
 - **Without Verdict:** install the skill for your agent, then ask it to draft a REVIEW.md.
 
@@ -130,7 +136,7 @@ The **agent cursor** can suggest where to start and summarize the diff. Select c
   npx skills add selenehyun/orca-verdict --skill init-review-md
   ```
 
-If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree.
+If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree. **Review skills** then ends with **Suggest additions from my reviews**: your agent looks for remarks you made in at least three separate PRs, in your reviews of other people’s PRs on GitHub or in Verdict in this repository’s worktrees, and writes each as a sentence in a new worktree. You accept or dismiss each one beside its evidence, and only what you accept stays in the file. With too little to go on, it suggests nothing. Both buttons use your agent’s tokens, and nothing starts until you press one. [How it works](docs/reference.md#reviewmd).
 
 ## Commands
 
@@ -206,6 +212,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Key: Open file | `O` | text |
 | Key: Step-by-step | `E` | text |
 | Key: Ask | `?` | text |
+| Key: Line history | `T` | text |
 | Key: Explains | `M` | text |
 | Key: Show the guide again | `H` | text |
 | Key: Cursor guide | `L` | text |

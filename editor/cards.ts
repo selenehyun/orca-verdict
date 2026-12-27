@@ -11,7 +11,8 @@ import { dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissi
 import { onFrame, ofTab, pendingActions, sent, waits, whole, why, store } from './pending'
 import { announce, answerAgentName, elapsed, LONG } from './github'
 import { accept, act, backToFinding, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusFinding, hub, inBox, keyMode, listTab, mode, openInOrca, openMode, render, review, selected, send, setMode, setReview, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
-import { codeSel, fileFolded, filesShown, filesToReadFirst, lineComment, now, selHere } from './diff'
+import { codeSel, fileFolded, filesShown, filesToReadFirst, lineComment, lineHistory, now, selHere } from './diff'
+import { closeHistory } from './line-history'
 import { inPopup, modKey } from '../src/cursor/geometry'
 import { closeWalk, fixPending, fixVerdict, openWalk, pendingAgentRequests, requestMore, sendMore, stepDelta, walk, walkStep } from './walk'
 
@@ -491,7 +492,7 @@ export function bindKeys() {
     if (!review || e.defaultPrevented) return
     /** What a held key does once: decisions, sends and toggles. Moves (J/K, N, the walkthrough's steps) and text repeat. */
     const once = (act: () => unknown) => void (e.repeat || act())
-    const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
+    const typing = t.matches('textarea, input:not([type="range"])') && !t.classList.contains('inputarea')
     const mod = e.metaKey || e.ctrlKey // any modifier: 1-9 stay off
     const plain = !mod && !e.altKey
     const digit = plain && /^[1-9]$/.test(e.key) ? e.key : undefined
@@ -539,6 +540,7 @@ export function bindKeys() {
     if (walk && kind === 'none' && !typing && !mod && !e.altKey && (walk.answer?.trail ? ['Escape'] : [' ', 'ArrowRight', 'ArrowLeft', 'Escape']).includes(e.key)) {
       if (e.key === 'Escape') once(closeWalk)
       else walkStep(e.key === 'ArrowLeft' ? -1 : 1)
+    } else if (e.key === 'Escape' && kind === 'none' && !typing && closeHistory()) { /* as Esc in it does */
     } else if (e.key === 'Escape') {
       if (kind === 'none' && !selected.size) {
         const asking = document.querySelector<HTMLButtonElement>('.changed-behavior-box.asking [aria-expanded]')
@@ -599,6 +601,7 @@ export function bindKeys() {
       else if (action === 'list') once(toggleList)
       else if (action === 'explain') once(() => (walk ? closeWalk() : currentId && openWalk(currentId)))
       else if (action === 'ask') once(() => (codeSel && selHere() ? codeSel.open() : requestMore()))
+      else if (action === 'lineHistory') once(lineHistory)
       // Here, before Monaco, which has keys of its own.
       else if (action === 'marks' || action === 'guide' || action === 'guideLevel') { if (!cursor?.key(action, e.repeat)) return }
       else return

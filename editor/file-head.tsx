@@ -7,7 +7,8 @@ import { onlyForm } from './forms'
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
 import { canComment, headMatches, refused, startReason, viewed, viewedToggle, waitsFor } from './github'
 import { foldFile, hub, lineCounts, openFileSection, openInOrca, render } from './main'
-import { Own } from './ui'
+import { screensEl, ScreensButton } from './screens'
+import { Own, type ReactElement } from './ui'
 
 /** `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
 export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[]) {
@@ -25,7 +26,7 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
     {status !== 'modified' && note !== 'emptied' && <span className={`file-status ${status}`}>{t(`file.${status}`)}</span>}
     {note === 'rebuilt' && <span className="file-status" title={t('file.note.rebuiltTitle')}>{t('file.note.rebuilt')}</span>}
     {!away && onlyForm(r, file) && <span className="file-status">{t('forms.file')}</span>}
-    {!away && <><span className="plus">{`+${plus}`}</span><span className="minus">{`−${minus}`}</span>{hub.active() && <Viewed path={path} />}</>}
+    {!away && <><span className="plus">{`+${plus}`}</span><span className="minus">{`−${minus}`}</span><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
     <span className="gh-pair">
       {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
         const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
@@ -59,6 +60,12 @@ function Viewed({ path }: { path: string }) {
       <span>{t('gh.viewed')}</span>
     </label>
   </>
+}
+
+/** Right under the head: the before and after pictures of `path`, then the threads and questions on the whole file. */
+export function underHead(path: string | undefined, threads: ReactElement | null) {
+  const pictures = path && screensEl(path)
+  return pictures ? <><Own el={pictures} />{threads}</> : threads
 }
 
 /** In place of the code: why a file has none (`why`), or that its lines are still read, or could not be, with Retry. */

@@ -6,6 +6,7 @@ import { createRoot, flushSync } from '../../vendor/react/react-dom.js'
 import { COLORS, type CursorColor, PALETTES } from '../../src/cursor/geometry'
 import { type Level, levelLabel, LEVELS } from '../../src/cursor/screen'
 import { type Action, ACTIONS, ariaKey, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
+import { appear } from '../appear'
 import { h } from '../diff'
 import { type CursorHost, MARKS } from './index'
 
@@ -41,6 +42,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, of
   const open = (on: boolean) => {
     shown = on
     draw()
+    if (on) appear(el.querySelector('.ac-menu')!)
     ;(on ? el.querySelector<HTMLElement>('.ac-menu [aria-checked="true"]') : gear())?.focus()
   }
   addEventListener('resize', place)
@@ -98,18 +100,18 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, of
   return { el, draw, place, open, isOpen: () => shown }
 }
 
-/** One choice of several: Tab reaches the chosen one, the arrows move the choice. */
-function Radios<T extends string>({ className, id, hidden, label, title, keys, values, chosen, choose, item }: {
+/** One choice of several: Tab reaches the chosen one, the arrows, Home and End move the choice. */
+export function Radios<T extends string>({ className, id, hidden, label, title, keys, values, chosen, choose, item }: {
   className: string; id?: string; hidden?: boolean; label: string; title?: string; keys?: string
   values: readonly T[]; chosen(): T; choose(v: T): void; item(v: T): ComponentProps<'button'>
 }) {
   return (
     <div role="radiogroup" className={className} id={id} hidden={hidden} title={title} aria-label={label} aria-keyshortcuts={keys} onKeyDown={(e) => {
       const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0
-      if (!step) return
+      if (!step && e.key !== 'Home' && e.key !== 'End') return
       e.preventDefault()
       const items = [...e.currentTarget.children] as HTMLElement[]
-      const next = items.at((items.indexOf(e.target as HTMLElement) + step) % items.length)!
+      const next = step ? items.at((items.indexOf(e.target as HTMLElement) + step) % items.length)! : items.at(e.key === 'Home' ? 0 : -1)!
       next.focus()
       next.click()
     }}>

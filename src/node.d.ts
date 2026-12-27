@@ -7,7 +7,7 @@ declare module 'node:child_process' {
     args: string[],
     options: { maxBuffer?: number; cwd?: string; timeout?: number; env?: Record<string, string | undefined>; signal?: AbortSignal; encoding?: 'buffer' },
     callback: (error: Error | null, stdout: string, stderr: string) => void
-  ): { stdin: { end(chunk?: string): void; on(event: 'error', fn: (error: Error) => void): void } | null }
+  ): { stdin: { end(chunk?: string): void; on(event: 'error', fn: (error: Error) => void): void } | null; stdout: { on(event: 'data', fn: (chunk: string) => void): void } | null }
   export function spawn(
     command: string,
     args: string[],
