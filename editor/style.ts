@@ -754,11 +754,11 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-list .ac-row[data-shown] { box-shadow: inset 2px 0 rgb(var(--agent-line)); }
 .cur-list .gh-badge { margin-left: 4px; white-space: nowrap; }
 .cur-show { overflow: auto; padding: 16px; }
-.cur-stage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--orca-background); color: var(--orca-foreground); }
+.cur-stage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--orca-background); color: var(--orca-foreground); }
 .cur-about { display: grid; margin-top: 12px; }
 .cur-about > div { grid-area: 1 / 1; }
 .cur-about > [hidden] { display: block; visibility: hidden; }
-.cur-about b { font-size: 14px; }
+.cur-about b { font-size: 13px; }
 .cur-about p { margin: 4px 0 0; color: var(--orca-muted-foreground); }
 .cur-set:lang(ko) { word-break: keep-all; }
 @media (max-width: 680px) {
