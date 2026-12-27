@@ -10,6 +10,7 @@ import { behaviorAnchor, MARKS, type PrCheck, type CursorApi, mountCursor } from
 import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
+import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import { inviteRoom, mountPanel } from './panel/panel'
 import { announce, announceDrawn, awayDue, awayRoom, behaviorId, closeCodeQuestion, drawAway, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
@@ -1282,7 +1283,8 @@ export const diffEl = h('main', { class: 'diff' })
 // The walkthrough takes the diff's place while it is open (E).
 export const walkEl = h('main', { class: 'walk', hidden: true })
 let orderDiff: { files: ReviewFile[]; fingerprint: string } | undefined
-export const readingOrder = mountReviewOrder({
+const orderSlot = h('div', { class: 'slot' })
+export const readingOrder = mountReviewOrder(orderSlot, {
   show: showFile,
   showFiles: () => {
     tabPicked = prefs.tab = 'files'
@@ -1311,7 +1313,7 @@ export const readingOrder = mountReviewOrder({
     savePrefs()
   }
 })
-document.body.replaceChildren(slots.top, h('div', { class: 'slot' }, readingOrder.bar), slots.hint, h('div', { class: 'body' }, slots.list, diffEl, walkEl), slots.bar, slots.overlay)
+document.body.replaceChildren(slots.top, orderSlot, slots.hint, h('div', { class: 'body' }, slots.list, diffEl, walkEl), slots.bar, slots.overlay)
 
 // ---- coming back to the tab ----
 // Orca mounts only the shown file tab's editor, so switching tabs drops this frame and coming back is a fresh
@@ -1583,10 +1585,10 @@ const panel = mountPanel({
   },
   files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
-  invite: () => skills.invite(),
+  invite,
   viewedToggle: (path) => hub.viewedToggle(path),
   needsPr: (el) => hub.needs('pr', el)
-})
+}, slots.list)
 /** 지적 / 파일. Files (like GitHub's "Files changed") while there is nothing to decide, until the person picks. */
 let tabPicked: 'findings' | 'files' | undefined
 export function listTab(): 'findings' | 'files' {
@@ -2148,12 +2150,11 @@ export function render() {
   if (orderDiff?.files !== r.files) orderDiff = { files: r.files, fingerprint: textTag(JSON.stringify(r.files)) }
   const orderMode = cursor?.orderMode() ?? 'loading'
   readingOrder.update(r, JSON.stringify([viewKey(r), head, base, orderDiff.fingerprint, locale()]), orderMode, bound || !!r.github, orderMode === 'enabled' && keyMode() === 'none', costKey)
-  const side = panel.render(r)
+  panel.render(r)
   hub.drawWide()
   sweepSnips()
   // Covered, not hidden: its place, folds and texts stay, and nothing in it takes the keyboard.
   diffEl.inert = walkEl.inert = !hub.wideEl.hidden
-  if (slots.list.firstElementChild !== side) slots.list.replaceChildren(side) // kept attached: its scroll stays
   const returningFromWalk = !!diffEl.hidden
   renderWalk()
   // Before the diff: its text box is one of those drawAway asks for.

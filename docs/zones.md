@@ -55,10 +55,10 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Left list
 
-- **Drawn by:** `editor/panel/panel.ts`, and the review order map (`mountReviewOrder` in `diff.ts`).
+- **Drawn by:** React: `editor/panel/panel.tsx`, with the REVIEW.md box (`editor/invite.tsx`), and the review order's steps, map and file groups (`mountReviewOrder` in `editor/order.tsx`). The panel, the list with its scroll, the handle, the map and its toggle stay; the rows, tabs and boxes in them are made anew at each draw, as in the bottom bar. The lines of the map go by where its boxes are on the page (`drawArrows`).
 - **Keys:** arrows, `Home` and `End` on the tabs and on the resize handle; `Enter` folds a group, or resets the handle; `Tab` from the page goes to the current card.
 - **Focus:** a tab chosen by key keeps it, as does a clicked checkbox. In the files tab `J` and `K` step through files.
-- **Kept:** the list stays attached, so its scroll stays, also when the REVIEW.md box above the files (`invite` in `skills.ts`) comes or goes. The tab the person picked stays (`tabPicked`). Group and folder folds stay while the tab is open; the width is saved.
+- **Kept:** the list stays attached, so its scroll stays, also when the REVIEW.md box above the files (`inviteState` in `skills.ts`) comes or goes. The tab the person picked stays (`tabPicked`). Group and folder folds stay while the tab is open; the width is saved.
 - **Said:** nothing by itself. Rows and file names carry `aria-current`, folds `aria-expanded`.
 - **State:** only its own, and 25 `PanelHost` callbacks. It imports nothing from `main.ts`.
 - **Scenes:** `order`, `order review-md invite`, `list-toggle`, `gh viewed-fold`, `finding-answers`, `changed-behavior`.

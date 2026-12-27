@@ -47,7 +47,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes; the unified/split toggle state (review-wide mode, per-file overrides) |
 | `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판정 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
 | `src/format.ts` | The header's project checks (validation, gh rows, the one-word summary) |
-| `editor/panel/` | The left panel's DOM, keys (J/K, Enter, Tab), resize handle and its CSS |
+| `editor/panel/` | The left panel in React, with its keys (J/K, Enter, Tab), resize handle and CSS |
 | `src/protocol.ts` | The typed editor ↔ worker contract (`PluginRequests`, `PluginPanelEvents`) |
 | `src/worker.ts` | Worker: `review.bind` (binds a tab to the one local file that holds its review; with several, the person picks; every later request is served from that file, never the focus), `review.openFile`, `review.status`, `review.refreshDiff`, palette commands (open latest: the open review, else the focused workspace's newest review, a self-review `10_report.json` imported, or a Markdown-only self-review handed to an agent to `review_create`; every outcome shows on the status item), the director requests |
 | `src/cursor/cue.ts` | The agent cursor's cue language: forms, anchors (`data-anchor` ids, line ranges, viewport edges), validator, the CLI's JSON schema |
@@ -59,6 +59,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/frame.html` | The editor's page: it loads `main.ts` and maps `orca/jsx-runtime` to React ([React in the review frame](#react-in-the-review-frame)). Orca answers a request for an entry with a page, so no module may import it (`scripts/frame-entries.mjs` checks) |
 | `editor/main.ts` | The editor's core: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
 | `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme and the syntax colors of a diff that skips lines |
+| `editor/order.tsx` | The review order: when it is asked for and kept, and its steps, map and file groups, in React |
+| `editor/invite.tsx` | The REVIEW.md box above the files, in React |
 | `editor/bar.tsx` | The bottom bar, with the dismiss note and the 예상 비용 popover, in React |
 | `editor/cards.ts` | The finding cards, the comment box, 마치기 and the hand-off, and the editor's keys |
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기), the cost ledger, and the indicators: 검사, 마지막으로 본 이후 |
@@ -682,7 +684,7 @@ The page asks for the settings, the document, the typography and the diff worker
 
 ### React in the review frame
 
-The review screen moves from `h()` to React one [zone](zones.md) at a time. The bottom bar (`editor/bar.tsx`) has moved: `render()` and `drawBar()` draw it with the rest, at once (`flushSync`), from the state in `main.ts`, `cards.ts` and `walk.ts`. A React file in `editor/` starts like this:
+The review screen moves from `h()` to React one [zone](zones.md) at a time. The bottom bar (`editor/bar.tsx`) and the left list (`editor/panel/panel.tsx`, `editor/order.tsx`) have moved: `render()` and `drawBar()` draw them with the rest, at once (`flushSync`), from the state in `main.ts`, `cards.ts` and `walk.ts`. A React file in `editor/` starts like this:
 
 ```tsx
 /** @jsxImportSource ../vendor/react */

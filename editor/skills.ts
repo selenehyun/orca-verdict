@@ -64,7 +64,7 @@ export function mountSkills(next: SkillsHost) {
   setInterval(() => {
     if (drafts?.draft?.kind === 'writing' && document.visibilityState === 'visible' && innerWidth > 0) void lookDraft()
   }, 15_000)
-  return { button, chips, said, filtered, sessionLooked: (pressed?: boolean) => (void lookDraft(), sessionLooked(pressed)), notice, invite }
+  return { button, chips, said, filtered, sessionLooked: (pressed?: boolean) => (void lookDraft(), sessionLooked(pressed)), notice }
 }
 
 const whereOf = (tags: string[]): SkillsWhere => ({ ...host.where(), review: { tags } })
@@ -256,7 +256,7 @@ type RowId = 'skills-md' | 'invite-md'
 /** Where the draft of a review (draftKey) was last asked for: only that row says why it failed. */
 const draftIn = new Map<string, RowId>()
 /** REVIEW.md 초안 만들기: an agent in a new worktree. The review stays as it is. */
-function draft(id: RowId) {
+export function draft(id: RowId) {
   const at = shownNow()
   const key = draftKey()
   if (presses.busy(key)) return
@@ -282,7 +282,7 @@ function draft(id: RowId) {
   })
 }
 /** Goes to the draft (`go`), or puts its notice away. */
-const seenDraft = (project: string, go?: true) =>
+export const seenDraft = (project: string, go?: true) =>
   void presses.run(`draft ${project}`, () => tab('skills.draftSeen', { project, ...(go ? { open: go } : {}) })).then((ok) => {
     if (!ok) return host.flash(textOf(presses.error(`draft ${project}`) ?? ''))
     if (go) (open = false), host.render() // seen before: the look below changes nothing
@@ -295,46 +295,60 @@ function notice(): HTMLElement[] {
   const said = `${n?.name ? `${n.name}: ` : ''}${t('skills.draftReady')}`
   return n ? [h('div', { class: 'hintbar draft-ready', 'data-say': said }, said, ' ', viewDraft(n.project), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => seenDraft(n.project)))] : []
 }
-/** The box above the file list: the menu's last row, until the person puts it away for this repository. The notice says the same, so never both. */
-function invite(): HTMLElement | undefined {
+/** The box above the file list (invite.tsx): the menu's last row, until the person puts it away for this repository. The notice says the same, so never both. */
+export const inviteState = () => {
   const known = draftKnown()
-  const row = known && !known.away && !known.notice && draftRow('invite-md')
-  return row ? h('div', { class: 'invite' }, row) : undefined
+  return known && !known.away && !known.notice ? draftState('invite-md') : undefined
 }
-function putAway() {
+export function putAway() {
   const key = `away ${host.cost()}`
   const known = draftKnown() // of the review it was pressed in
   let focused = false
   void presses.run(key, async () => {
     await tab('skills.draft', { ...draftRepo(), away: true })
     if (known) known.away = true
-    // Out before the redraw: the list holds no room for a box the person sent away.
-    const box = document.querySelector('.invite')
+    // Out before the redraw: the list holds no room for a box the person sent away. Hidden, as React takes it off the page.
+    const box = document.querySelector<HTMLElement>('.invite')
     focused = document.activeElement === document.body || !!box?.contains(document.activeElement) // on nothing after a click (backOn)
-    box?.remove()
+    if (box) box.hidden = true
   }).then((ok) => {
     if (!ok) return host.flash(textOf(presses.error(key) ?? ''))
-    if (focused) document.querySelector<HTMLElement>('.plist button')?.focus({ preventScroll: true })
+    if (focused) document.querySelector<HTMLElement>('.plist button:not(.invite *)')?.focus({ preventScroll: true })
   })
 }
-/** The menu's last row, only where the repository has no REVIEW.md and the change under review adds none: the button, or how the draft stands.
- *  The box above the file list is the same row under its own `id`, as both can show at once. */
-function draftRow(id: RowId = 'skills-md') {
+/** How the draft row stands: only where the repository has no REVIEW.md and the change under review adds none. */
+function draftState(id: RowId) {
   const known = draftKnown()
-  if (!known || !host.draftable() || host.review()?.files.some((f) => f.path === 'REVIEW.md')) return ''
+  if (!known || !host.draftable() || host.review()?.files.some((f) => f.path === 'REVIEW.md')) return
   const { kind, project, terminalId, asks, starting } = known.draft ?? {}
   // Only while it can be true: an agent that works after all is no failure.
-  const failed = (!kind || kind === 'stopped' || starting) && draftIn.get(draftKey()) === id ? failNote(presses, draftKey(), starting ? () => draft(id) : undefined) : null
-  const why = !kind ? t('skills.noReviewMdWhy') : starting && !failed?.textContent.includes(t('skills.draftStarting')) ? t('skills.draftStarting') : ''
-  const make = (label: string) => busyBtn(label, { class: 'btn sm', 'aria-describedby': why ? `${id}-why` : undefined }, presses.busy(draftKey()), () => draft(id))
-  const title = h('b', { id }, asks ? t('agent.blocked', { agent: asks }) : t(kind === 'writing' ? 'skills.draftWriting' : kind === 'ready' ? 'skills.draftReady' : kind === 'stopped' ? 'skills.draftStopped' : 'skills.noReviewMd'))
-  const inList = id === 'invite-md'
+  const error = (!kind || kind === 'stopped' || starting) && draftIn.get(draftKey()) === id && !presses.busy(draftKey()) ? presses.error(draftKey()) : undefined
+  const failed = error && textOf(error)
+  return {
+    title: asks ? t('agent.blocked', { agent: asks }) : t(kind === 'writing' ? 'skills.draftWriting' : kind === 'ready' ? 'skills.draftReady' : kind === 'stopped' ? 'skills.draftStopped' : 'skills.noReviewMd'),
+    why: !kind ? t('skills.noReviewMdWhy') : starting && !failed?.includes(t('skills.draftStarting')) ? t('skills.draftStarting') : '',
+    failed,
+    /** The failure has a Retry of its own. */
+    again: !!starting,
+    showTerminal: terminalId && kind !== 'ready' ? () => focusTerminal(terminalId, host.flash) : undefined,
+    /** The finished draft, to go to. */
+    ready: kind === 'ready' ? { project: project!, busy: presses.busy(`draft ${project}`) } : undefined,
+    /** The button that asks for a draft. */
+    make: kind === 'stopped' ? t('action.retry') : kind ? undefined : t('skills.draftReviewMd'),
+    busy: presses.busy(draftKey())
+  }
+}
+/** The menu's last row: the button, or how the draft stands. The box above the file list is the same row under its own `id`, as both can show at once. */
+function draftRow() {
+  const id = 'skills-md'
+  const s = draftState(id)
+  if (!s) return ''
   return h('div', { class: 'skills-md', role: 'group', 'aria-labelledby': id },
-    inList ? h('div', { class: 'skills-head' }, title, btn('×', { class: 'icon-btn', title: t('skills.draftAway'), 'aria-label': t('skills.draftAway') }, putAway)) : title,
-    why ? h('p', { class: 'hint', id: `${id}-why` }, why) : null,
-    h('div', { class: 'skills-foot' }, failed, inList ? null : h('span', { class: 'spacer' }),
-      terminalId && kind !== 'ready' ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, () => focusTerminal(terminalId, host.flash)) : null,
-      kind === 'ready' ? viewDraft(project!) : kind === 'stopped' ? make(t('action.retry')) : kind ? null : make(t('skills.draftReviewMd'))))
+    h('b', { id }, s.title),
+    s.why ? h('p', { class: 'hint', id: `${id}-why` }, s.why) : null,
+    h('div', { class: 'skills-foot' }, s.failed ? failNote(presses, draftKey(), s.again ? () => draft(id) : undefined) : null, h('span', { class: 'spacer' }),
+      s.showTerminal ? btn(t('handoff.showTerminal'), { class: 'btn sm' }, s.showTerminal) : null,
+      s.ready ? viewDraft(s.ready.project) : s.make ? busyBtn(s.make, { class: 'btn sm', 'aria-describedby': s.why ? `${id}-why` : undefined }, s.busy, () => draft(id)) : null))
 }
 
 function popover(r: Review): HTMLElement {

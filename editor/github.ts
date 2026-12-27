@@ -4129,7 +4129,7 @@ function needs<T extends HTMLElement>(what: 'pr' | 'agent', el: T): T {
   return el
 }
 /** Names it at the bar's right once it took 400 ms. Read out once, and again when the order joins: a name that drops out is no news.
- *  The review order keeps its own 400 ms (editor/diff.ts) and turns nothing off. */
+ *  The review order keeps its own 400 ms (editor/order.tsx) and turns nothing off. */
 function startSign() {
   const { opened, pr, agent } = startWaits()
   const order = host.ordering() ? t('order.title').toLowerCase() : ''
