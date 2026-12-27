@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Planned } from './engine'
-import { addUse, asUse, kindOf, passedBy, tells, type Use, type Used } from './use'
+import { addUse, asUse, kindOf, passedBy, tells, useOf, type Use, type Used } from './use'
 
 const cue = (c: Partial<Planned>) => ({ id: 'x', form: 'label', target: { kind: 'element', id: 'card' }, priority: 1, source: 'rule', feature: 'summary', batch: 1, screen: 1, ...c }) as Planned
 const NOON = new Date(2026, 11, 27, 12)
@@ -44,4 +44,14 @@ test('usage record: scrolling away from a guide passes it by, Esc does not; a su
   assert.equal(passedBy(summary, 'input', 100), true)
   assert.equal(passedBy(summary, 'input', 60_000), false)
   assert.equal(passedBy(summary, 'done', 100), false)
+})
+
+test('usage record: a feature adds up its kinds and days, without the days that are over', () => {
+  const use: Use = { v: 1, days: {
+    '2026-11-27': { 'evidence.away': [100, 100, 0, 0, 100] },
+    '2026-12-01': { 'evidence.away': [3, 1, 1, 0, 2400], 'evidence.mark': [5, 0, 0, 0, 0], drag: [7, 7, 0, 0, 7] },
+    '2026-12-27': { 'evidence.away': [2, 1, 0, 1, 600] }
+  } }
+  assert.deepEqual(useOf(use, 'evidence', NOON), { counts: [10, 2, 1, 1, 3000], rest: 1, told: ['shown', 'followed', 'closed', 'passed'] })
+  assert.deepEqual(useOf(use, 'names', NOON), { counts: [0, 0, 0, 0, 0], rest: 0, told: ['shown', 'followed'] })
 })
