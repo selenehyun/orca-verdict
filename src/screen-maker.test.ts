@@ -280,18 +280,20 @@ jailTest('packages of a checkout are used only when they are not older than its 
 })
 
 // The first command of the project has run: from then on its work folder is a stranger's, and nothing out here may follow what it left there.
-jailTest('a link left by an install leads no copy out of the work folder', async () => {
+// A file: `cp` of macOS 26 writes through such a link, that of macOS 15 and of Linux does not. A folder: every `mkdir` goes through it.
+for (const [what, leave] of [
+  ['file', (place: string) => `fs.writeFileSync('.pnp.cjs', ''); fs.symlinkSync(${JSON.stringify(join(place, 'made'))}, '../before/.pnp.cjs')`],
+  ['folder', (place: string) => `fs.mkdirSync('packages/a/node_modules'); fs.rmSync('../before/packages', { recursive: true }); fs.symlinkSync(${JSON.stringify(place)}, '../before/packages')`]
+] as const) jailTest(`a link to a ${what} left by an install leads no copy out of the work folder`, async () => {
   const place = await folder()
-  const target = join(place, 'made-outside')
   // Yarn starts the program that the commit names.
   const p = await madeUp({ story: plain, files: {
-    'package.json': JSON.stringify({ name: 'made-up', private: true, packageManager: 'yarn@4.12.0' }), 'yarn.lock': '__metadata:\n  version: 8\n', '.yarnrc.yml': 'yarnPath: ./own.cjs\n',
-    'own.cjs': `const fs = require('fs'); fs.cpSync('sb', 'node_modules/storybook', { recursive: true }); fs.writeFileSync('.pnp.cjs', 'the code'); try { fs.symlinkSync(${JSON.stringify(target)}, '../before/.pnp.cjs') } catch {}`
+    'package.json': JSON.stringify({ name: 'made-up', private: true, packageManager: 'yarn@4.12.0' }), 'packages/a/package.json': '{}', 'yarn.lock': '__metadata:\n  version: 8\n', '.yarnrc.yml': 'yarnPath: ./own.cjs\n',
+    'own.cjs': `const fs = require('fs'); fs.cpSync('sb', 'node_modules/storybook', { recursive: true }); ${leave(place)}`
   } })
   try {
     const got = await p.make().catch(failure)
-    console.log(got)
-    assert.equal(existsSync(target), false)
+    assert.deepEqual(await readdir(place), [], 'made outside')
     assert.equal((got as { why?: string }).why, 'files', 'the program ran, and the copy was refused')
   } finally {
     await rm(p.dir, { recursive: true, force: true })
