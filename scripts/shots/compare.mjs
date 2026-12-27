@@ -3,7 +3,7 @@
 // node scripts/shots/compare.mjs <old> <new> [words of a scenes.txt line, or "all"] [--size=own,light-320]
 // --plan=<file>, for compare-jobs.mjs: a JSON list of what to play instead of words, each a scene at one size.
 // <old> and <new> are commits, or folders with a checkout (. for this one with its unsaved work).
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -138,13 +138,15 @@ function checkout(of, name, temp) {
   return dir
 }
 
-function play(dir, command, to) {
+async function play(dir, command, to) {
   const temp = mkdtempSync(join(tmpdir(), 'verdict-play-'))
   mkdirSync(join(temp, 'home'))
   mkdirSync(to, { recursive: true })
-  const { status, signal, stdout } = spawnSync('sh', ['-c', `exec env ${command} 2>&1`], {
-    cwd: dir, encoding: 'utf8', timeout: 900_000, maxBuffer: Infinity,
-    env: { ...process.env, TRACE: to, SHOTS_DIR: '.shots', TMPDIR: temp, SCENE_HOME: join(temp, 'home') }
+  const { status, signal, stdout } = await new Promise((done) => {
+    const child = execFile('sh', ['-c', `exec env ${command} 2>&1`], {
+      cwd: dir, encoding: 'utf8', timeout: 1_800_000, maxBuffer: Infinity,
+      env: { ...process.env, TRACE: to, SHOTS_DIR: '.shots', TMPDIR: temp, SCENE_HOME: join(temp, 'home') }
+    }, (_, stdout) => done({ status: child.exitCode, signal: child.signalCode, stdout }))
   })
   try { rmSync(temp, { recursive: true, force: true }) } catch {}
   const file = join(to, 'steps.json')
@@ -195,17 +197,17 @@ if (import.meta.main) {
   let bad = 0, short = 0, skipped = 0
   for (const [i, command] of plan.entries()) {
     const plays = [[], []], start = Date.now()
-    const again = (side) => plays[side].push(play(dirs[side], command, join(temp, `${i}-${side}-${plays[side].length}`)))
+    const again = async (side) => plays[side].push(await play(dirs[side], command, join(temp, `${i}-${side}-${plays[side].length}`)))
     let result, late
     const compare = () => {
       result = differences(...plays)
       late = later(...plays.map((list) => list.flatMap(({ steps }) => steps.find((s) => s.drawn)?.drawn ?? [])))
       return result.found.length || result.varies.length || late
     }
-    // A difference counts when it comes back every time.
-    for (let n = 0; n < TRIES && (!n || compare()); n++) for (const side of n % 2 ? [1, 0] : [0, 1]) again(side)
+    // A difference counts when it comes back every time. Both sides at once: half the time, and the machine is as busy for each.
+    for (let n = 0; n < TRIES && (!n || compare()); n++) await Promise.all([again(0), again(1)])
     // Does the old side do it too, only more seldom?
-    while (compare() && plays[0].length < TRIES * 2) again(0)
+    while (compare() && plays[0].length < TRIES * 2) await again(0)
     plays.forEach((list, side) => list.forEach(({ steps }) => { const at = steps.find((s) => s.drawn)?.drawn; if (at) drawn[side].push(at) }))
     const first = plays[0].find((p) => p.exit === 'passes') ?? plays[0][0], ends = first.exit === 'passes', { found, varies, unsteady } = result
     if (own.includes(command)) ownSteps.set(scene(command), first.steps.length)
