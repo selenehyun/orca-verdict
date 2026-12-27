@@ -5,8 +5,9 @@ import { commentTime, type GhComment, type GhThread, threadState } from '../src/
 import { nameOf } from '../src/merge'
 import { t, text as textOf } from '../src/i18n'
 import { markEntry, wideId } from './conversation'
-import { active, askBox, askBoxes, askedEl, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
-import { Btn, BusyBtn, Own, owned, type ReactNode, TextBox } from './ui'
+import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
+import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
+import { AskBox, askedCard } from './questions'
 
 export const commentCard = (c: GhComment, readOnly: boolean) => <Comment key={c.id} c={c} readOnly={readOnly} />
 function Comment({ c, readOnly }: { c: GhComment; readOnly: boolean }) {
@@ -66,7 +67,7 @@ function Thread({ x, tab }: { x: GhThread; tab?: Tab }) {
   const readOnly = x.isResolved && remote() && !hasCheckout()
   const checkoutError = readOnly && checkoutFailure?.source === loadSource(r()!) ? checkoutFailure.message : ''
   const mine = cards().filter((a) => a.thread === x.id)
-  const asks = mine.map((a) => owned(askedEl(a), a.turns[0]?.id))
+  const asks = mine.map(askedCard)
   const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]!
   const firstWords = folded ? markdown(firstLine) : undefined
   firstWords?.querySelector('.md-code-head button')?.remove() // a fence alone: its language's name stays, "Copy" is no word of the comment
@@ -155,10 +156,10 @@ function Foot({ x, tab, mine, canReply, children }: { x: GhThread; tab: boolean;
   const pending = load?.pr.pending
   return (
     <div className="gh-foot">
-      {on.askOpen.has(x.id) && <Own el={askBox(x.id, t('agent.askPlaceholder'), () => {
+      {on.askOpen.has(x.id) && <AskBox id={x.id} placeholder={t('agent.askPlaceholder')} cancel={closeAsk} about={() => {
         const thread = active() ? threads.find((y) => y.id === x.id) : undefined
         return thread && { review: nameOf(r()!), path: thread.path, thread: thread.id, title: t('ask.aboutThread'), context: threadContext(thread), turns: [] }
-      }, undefined, closeAsk)} />}
+      }} />}
       {canReply && (
         <div className="gh-reply">
           {oneLine
@@ -215,7 +216,7 @@ function PlaceHead({ x }: { x: GhThread }) {
   return <div className="gh-place"><Place x={x} short={lineLabel(x).slice(name)} />{name > 0 && <div className="gh-folder" title={x.path}>{x.path.slice(0, name - 1)}</div>}</div>
 }
 
-/** Under a file's header: the threads on the whole file, then `rest`, which is not in React yet. */
-export const fileCards = (list: GhThread[], rest: HTMLElement[]) => <div className="gh-file-threads">{list.map((x) => threadCard(x))}{rest.map((el, i) => owned(el, `rest:${i}`))}</div>
+/** Under a file's header: the threads on the whole file, then `rest`: question cards and the box being written. */
+export const fileCards = (list: GhThread[], rest: ReactElement[]) => <div className="gh-file-threads">{list.map((x) => threadCard(x))}{rest}</div>
 /** In the conversation tab, a thread that is read on the diff: its place and its first comment. */
 export const threadStart = (x: GhThread) => <><div className="gh-th-head"><PlaceHead x={x} /></div>{commentCard(x.comments[0]!, true)}</>
