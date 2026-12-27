@@ -790,7 +790,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const picked = old ? sel : !sel.side && stop?.ref === 'base' ? stop : undefined
     const origin = picked?.path && picked.line ? { path: picked.path, ref: 'base' as const, line: picked.line, endLine: picked.endLine } : undefined
     const head = r ? headOf(r) : ''
-    const busy = showsQuestion() || engine.has('tutorial') || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
+    const busy = questions.length || engine.has('tutorial') || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
     answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
     const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin }
@@ -1693,8 +1693,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const cost = host.cost()
     const { signal } = sending
     told = codeOfReview(r)
-    toldOff = AI_FEATURES.filter((f) => off.has(f))
-    const without = toldOff
+    toldOff = []
     director = { available: false, model: '', effort: '', reason: coded('cursor.preparing') }
     let facts: PrFacts | undefined
     if (r.github) {
@@ -1706,13 +1705,14 @@ export function mountCursor(host: CursorHost): CursorApi {
       }
       if (gen !== opening) return
     }
+    toldOff = AI_FEATURES.filter((f) => off.has(f)) // after the wait: turned off meanwhile, it is not paid for
     const brief = {
       title: r.title,
       code: codeOfReview(r),
       locale: locale(),
       ...(changedKeys() ? { keys: changedKeys() } : {}),
       ...(r.createdBy?.agent ? { agent: r.createdBy.agent } : {}),
-      ...(without.length ? { off: without } : {}),
+      ...(toldOff.length ? { off: toldOff } : {}),
       findings: r.findings.map((f) => ({ id: f.id, severity: levelOf(r, f.severity).label, title: f.title, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}) })),
       pr: prBriefOf(r.github, r.files, facts ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
     }
@@ -1919,6 +1919,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   async function readOff() {
     const settings = await orca.settings.get().catch((e: { retryAfterMs?: number }) => void window.setTimeout(readOff, e.retryAfterMs ?? 1000))
     if (settings) setOff(new Set(FEATURES.filter((f) => (settings as Record<string, unknown>)[featureSetting(f)] === false)))
+    return !!settings
   }
 
   // Its elements stay across renders (renderControls only updates them), so an open menu keeps its focus and scroll.
@@ -2127,7 +2128,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       orca.storage.get(TUTORIAL_KEY).catch(() => void (refused = true)),
       orca.storage.get(TAG_KEY).catch(() => null),
       orca.settings.get(COLOR_KEY).catch(() => undefined),
-      readOff()
+      readOff().then((read) => void (refused ||= !read))
     ])
     setColor(asColor(col), false)
     tagSeen = typeof tags === 'number' ? tags : 0
