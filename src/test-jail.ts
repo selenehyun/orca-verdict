@@ -41,10 +41,10 @@ async function bystanders() {
     console.log('ended meanwhile, of all on this machine:', before.filter((l) => !now.has(l) && !/ (\/bin\/)?ps$/.test(l)).join(', ') || 'none')
   }
 }
-/** A test of a real run: elsewhere it is reported as skipped, and in the job it never is. */
+/** A test of a real run: elsewhere it is reported as skipped, and in the job that fails the run (scripts/jail-test.sh). */
 export const jailTest = (name: string, body: () => Promise<void>, always = false) => {
-  // `!!`: Node skips a test for an empty string too.
-  test(name, { skip: (!hosted || !E.JAIL_JOB || (!!BROKEN && !always)) && 'only in .github/workflows/jail.yml' }, async () => {
+  if (BROKEN && !always) return // not a test of that run
+  test(name, { skip: !(hosted && E.JAIL_JOB) && 'only in .github/workflows/jail.yml' }, async () => {
     const check = await bystanders()
     try {
       await body()
