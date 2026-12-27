@@ -152,6 +152,12 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 | --- | --- | --- | --- |
 | `defaultDiffMode` | `unified` | `unified`, `split` | **Default diff layout.** How files open before you switch one. |
 | `cursorLevel` | `active` | `off`, `quiet`, `normal`, `active` | **Agent cursor: how often it steps in.** Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off for Cursor guide in View settings (the gear in the header). |
+| `cursorDrag` | `true` | boolean | **Agent cursor: explain a selection.** Drag over code and an explanation opens beside it. Off: the comment and ask buttons still show. Uses AI. |
+| `cursorNames` | `true` | boolean | **Agent cursor: usages and definition of a name.** Double-click a name to mark where it is used; with 'explain a selection' off, it also points to the definition. Click a changed value to see it before and after. |
+| `cursorAnswers` | `true` | boolean | **Agent cursor: show answers as they come.** Waits at the line you asked about and opens an answer that comes off screen. Off: the answer stays unread in its card. |
+| `cursorEvidence` | `true` | boolean | **Agent cursor: lines a finding is about.** Marks a finding's lines and leads to them when they are off screen. |
+| `cursorSummary` | `true` | boolean | **Agent cursor: one-line summary of a change.** Says in one line what a change does while you look at it. Uses AI. |
+| `cursorNext` | `true` | boolean | **Agent cursor: where to look next.** Suggests where to start and where to go after a decision. Uses AI. |
 | `changedBehavior` | `true` | boolean | **Changed behavior.** AI reads the pull request diff and points out up to three easy-to-miss behavior changes. It can miss important changes and some sentences may not be useful. Each pull request uses your own Claude login and tokens. On by default; turn it off here to stop it. |
 | `cursorColor` | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` | **Agent cursor: colour.** The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in View settings (the gear in the header). |
 | `agentRunner` | `auto` | `auto`, `claude`, `codex` | **Agent for the plugin's own calls.** Which agent CLI runs explain and check on the spot, and changes the sidebar's filters in words. Auto = the agent that wrote the review when it is claude or codex, else claude; for the filters claude, or codex when claude is not found. The cursor's director always runs on claude. |
@@ -576,6 +582,21 @@ flowchart LR
 
 Each event gets the rules' cues at once; the director (when the CLI is there and the level's budget allows a cue) answers about a second later with a plan in the same catalog, which can replace them. Without the CLI, or signed out, the header says `커서 기본 안내` and the rules carry on. The director process starts when the review opens (one warm-up turn), restarts after 30 turns, ends when the cursor is turned off, the code changes or another review takes the tab (what was still on its way to it is not sent, or refused), and is asked only when the screen key changes. It can prefetch a hunk plan before the cue is due.
 
+### Six switches
+
+Each feature of the cursor has a setting of its own, on by default (`FEATURES` in `src/cursor/cue.ts`). Off, it shows nothing and asks the model nothing; the change acts at once, also on what is on the screen. **Cursor guide** says how often what is on may step in. The engine drops the cues of a feature that is off whatever their source, `featureOf` in `src/cursor/screen.ts` says which feature an event belongs to, and the warm-up leaves out what is off (`warmParts` in `src/director.ts`). With `cursorDrag`, `cursorSummary` and `cursorNext` all off, no director process starts.
+
+| Setting | What it stops | What stays |
+|---|---|---|
+| `cursorDrag` (AI) | The explanation of a selection and its request, the model's remark on a click or a copy, **Explain again**; the guide skips its drag and ask steps | The comment and ask buttons beside the selection; saved explanations open and can be read |
+| `cursorNames` | Uses and definition of a name, a value before and after, `이 줄을 짚은 지적`, `file:line` references | Go to definition and usages by their own keys |
+| `cursorAnswers` | The dots that wait at the line, the label while steps are written, the bubble that opens by itself | The answer in its card and its unread mark; **New answer** still opens it |
+| `cursorEvidence` | The highlight when a finding opens, the guide to its lines off the screen, the hints after 8 s and 20 s on a card | The card's own link to its line |
+| `cursorSummary` (AI) | The one-line summary of a hunk, the risk marker, the missing-test remark, and the summaries in the warm-up | |
+| `cursorNext` (AI) | The start card, the pointer and count after a decision, all done, the hints of buttons, and the start order in the warm-up | The reading order of REVIEW.md and the order of the files, which do not come from the cursor |
+
+The walkthrough and the guide have no switch, nor do a REVIEW.md area's point and the one hint that says where the guidance is turned down. A warm-up that was sent before its switch went off cannot be recalled.
+
 ### Browsing the diff
 
 The cursor uses the same browsing signals in GitHub, local and self-reviews. A focused finding's evidence and hunks without findings can both get a summary.
@@ -592,9 +613,9 @@ A selection in either diff side, or text selected in a card or walkthrough step,
 
 | What was selected | Instant answer |
 |---|---|
-| an identifier (double-click, or a drag over one word) | its uses in both sides highlighted; a guide to its definition, `사용처 n곳 · 정의로 이동` (on the definition itself: `사용처 n곳`) |
-| a changed value on one line (literal or `key: value`) | `변경 전 3 → 변경 후 5` (the paired line of the change block) |
-| lines a finding points at (a drag, not a single identifier) | the ring on that finding's card, or its chip, with `이 줄을 짚은 지적: …` |
+| an identifier (double-click, or a drag over one word) | its uses in both sides highlighted; with `cursorDrag` off also a guide to its definition, `사용처 n곳 · 정의로 이동` (on the definition itself: `사용처 n곳`). With it on, the explanation card comes instead of the guide |
+| a changed value on one line (literal or `key: value`) | on a click `변경 전 3 → 변경 후 5` (the paired line of the change block); a double-click or a drag says it only with `cursorDrag` off |
+| lines a finding points at (a drag, not a single identifier) | with `cursorDrag` off, the ring on that finding's card, or its chip, with `이 줄을 짚은 지적: …` |
 | `file:line` (or `file:a-b`) in a card or step | a guide to that line, `언급한 곳: …` |
 
 Labels on code lines and the offer sit after the end of the selected line, never on code (removed lines included), a card, a finding row or each other: each slides right past what it touches, and goes above or below the lines at the view's right edge only when the row has no room (`placeBeside` in `src/cursor/geometry.ts`). A single click on an identifier only paints its uses. Next to text selected in a card, a small `선택한 코드로 질문하기` (`?`) opens the ask box with the selection quoted as code above the text box (its lines kept, common indent removed, `file:line` on top, a few lines then scroll, × drops it); the request carries it as a fenced block. A settled code selection turns the agent cursor into an explanation card, including at Minimal. If the cursor is already guiding you, a second cursor brings the answer while the guide continues. With reduced motion, the card opens beside the selection. Selecting walkthrough text also opens the explanation. The cursor shows a reading state while the director gets ready and answers. If the answer times out, Retry sends the selection again. The explanation opens above or below the selection, with its sharp corner pointing at the selected text. There is one place to ask: the buttons at the end of the selected code, or the card's own Ask button when those are not on screen (a saved explanation, a walkthrough, lines outside the diff). Expand **Code history** (**이 코드의 이력**) for available blame commits and merged PRs, nearby Verdict decisions and nearby comments. History starts loading alongside the answer and uses the reviewed commit in this tab's workspace. Esc closes the card. Off disables it.

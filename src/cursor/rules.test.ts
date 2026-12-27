@@ -19,7 +19,9 @@ test('evidence off screen: one guide to the finding\'s lines (hint → highlight
     // Nothing to say about the lines: the capsule says the evidence is there, the arrival is the highlight alone.
     assert.deepEqual([c.form, c.target, c.arrive, c.hint, c.text], ['scroll-hint', { kind: 'lines', path: 'src/api/client.ts', side: 'new', line: 8, endLine: 10 }, 'highlight', '근거', undefined])
     assert.equal(c.until, undefined) // scrolling never ends it
-    assert.deepEqual(validateCue(c), c)
+    const { feature, ...said } = c
+    assert.equal(feature, 'evidence')
+    assert.deepEqual(validateCue(c), said)
   }
   assert.deepEqual(rulesFor({ kind: 'evidence-offscreen', edge: 'top' }, ctx('off')), [])
   // No finding: only the bare edge arrow is left.

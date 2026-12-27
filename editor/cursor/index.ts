@@ -1,11 +1,11 @@
 // The agent cursor, wired: signals → rules (instant) + director (a moment later) → engine → renderer.
 // editor/main.ts only reports what happened (`signal`), places the header controls and calls
 // `refresh` after it renders; everything else about the cursor lives here.
-import { anchorKey, BASIS_MAX, hasMermaidFence, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
+import { AI_FEATURES, anchorKey, BASIS_MAX, type Feature, FEATURES, featureSetting, hasMermaidFence, inHunk, isBox, PRIORITY, type AnchorRef, type Cue } from '../../src/cursor/cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned, type UserKind } from '../../src/cursor/engine'
 import { inPopup, edgeOf, followStep, keyLabel, overlaps, placeBeside, placeClear, POINTER, shapeFor, type Beside, type Rect, type Shape, guideFrame, isJumpKey, asColor, paletteOf, paletteVars, type CursorColor } from '../../src/cursor/geometry'
 import { instantFor, MAX_EXPLAIN_SELECTION, nearestFinding, quoteOf, rangeCode, repeatsCard, selectionBase, selectionChanged, selectionHead, selKey, sideLines, type Place, type Quote, type Selected } from '../../src/cursor/interact'
-import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep, asLevel, DEFAULT_LEVEL, describeEvent, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
+import { atLeast, lookAt, rulesFor, tutorialCues, tutorialStep, asLevel, DEFAULT_LEVEL, describeEvent, featureOf, levelLabel, LEVELS, screenKey, type CursorEvent, type Level, type ScreenState } from '../../src/cursor/screen'
 import { codeKey, firstChange, HUNK_LINES, hunkAt, hunkDiff, hunkKey, startKey, startRows, StartGate, type HunkInView } from '../../src/cursor/pr-signals'
 import { codeLine, prDigest, type PrDigest, prBriefOf, type PrFacts, type PrIntent, behaviorAnchor, behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, prChecksOf, validateChecks, type PrCheck, type StartRow } from '../../src/pr-digest'
 import { ledgerKey } from '../../src/cost'
@@ -147,12 +147,16 @@ export function mountCursor(host: CursorHost): CursorApi {
   const anchors = new Anchors(host)
   const renderer = new CursorRenderer()
   let level = DEFAULT_LEVEL
+  /** What the person turned off. All of it until that is read: nothing they do not want shows or is paid for. */
+  let off: ReadonlySet<Feature> = new Set(FEATURES)
+  const wants = (e: CursorEvent) => ((f) => !f || !off.has(f))(featureOf(e))
   let savedLevel: Level = level
   const engine = new CueEngine(() => performance.now(), level, (c, why) => {
     if (why !== 'stale' && why !== 'replaced') console.debug(`cursor: ${c.source} cue ${c.id} dropped (${why})`)
     if (c.kind && why !== 'replaced') debug(`remark-${c.kind}-${why}`)
     log({ ev: 'drop', id: c.id, source: c.source, form: c.form, reason: why })
   })
+  engine.setOff(off)
   let tutorial: string | null | undefined // undefined until loaded
   /** The guide's sentences spoken so far: its label is hidden from screen readers. */
   const guideSaid = new Set<string>()
@@ -166,6 +170,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   let director: DirectorStatus | null = null
   /** The warm-up's summaries, by the hunk each was written about (hunkKey). */
   let summaries = new Map<string, string>()
+  const summaryOf = (hunk: string) => (off.has('summary') ? undefined : summaries.get(hunk))
   let lastKey = ''
   const recent: string[] = []
   let walkGlide = false
@@ -230,7 +235,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const h = r?.files.find((f) => f.path === path)?.hunks?.[index]
     if (!r || !h || digestOf(r.files).skipped.includes(path)) return undefined
     const key = hunkKey(headOf(r), path, h)
-    return { path, header: h.header, index, diff: hunkDiff(h), key, target: firstChange(path, h), summary: summaries.get(key), tagged: digestOf(r.files).hunks.some((d) => d.path === path && d.index === index && d.risks.length) }
+    return { path, header: h.header, index, diff: hunkDiff(h), key, target: firstChange(path, h), summary: summaryOf(key), tagged: digestOf(r.files).hunks.some((d) => d.path === path && d.index === index && d.risks.length) }
   }
   /** The hunk the person is studying: the dwelled one, a selection's, else the one at the middle of the view. */
   function studied(e: CursorEvent) {
@@ -350,8 +355,10 @@ export function mountCursor(host: CursorHost): CursorApi {
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
   let answerDot: Shape | undefined
-  type LineQuestion = { finding?: string; id: string; target: LineTarget; range?: SelectionRange }
+  type LineQuestion = { finding?: string; id: string; target: LineTarget; range?: SelectionRange; /** The person went to its answer. */ opened?: boolean }
   const questions: LineQuestion[] = []
+  /** With answers off only one the person opens shows; the others wait unseen, for when it is on again. */
+  const showsQuestion = () => !!questions[0] && (!off.has('answers') || !!questions[0].opened)
   const selectionTarget = ({ path, side, line, endLine }: SelectionRange): LineTarget => ({ kind: 'lines', path, side, line, endLine })
   const questionAnchor = (q: LineQuestion, review: Review | undefined): AnchorRef => {
     const range = review?.selectionExplanations?.find((entry) => entry.id === q.id) ?? host.selectionRange(q.id) ?? q.range
@@ -414,13 +421,15 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
 
   function queueQuestion(question: LineQuestion, reveal = false) {
+    question.opened = reveal
     if (!reveal) {
       if (!questions.length) clearSelection()
       questions.push(question)
       return
     }
     if (questionFlight) return false
-    if (questions[0]?.id !== question.id) {
+    if (questions[0]?.id === question.id) questions[0].opened = true
+    else {
       const index = questions.findIndex((q) => q.id === question.id)
       if (index >= 0) questions.splice(index, 1)
       clearSelection()
@@ -440,9 +449,17 @@ export function mountCursor(host: CursorHost): CursorApi {
   function placeQuestion(): boolean {
     for (const id of highlighted) answerRow(id)?.classList.add('question-landed')
     if (questionFlight) return true
+    const review = host.review()
+    if (questions[0] && !showsQuestion()) {
+      // One answered meanwhile stays unread in its card.
+      questions.splice(0, questions.length, ...questions.filter(({ id, finding }) => {
+        const asked = review?.findings.find((f) => f.id === finding)?.explain?.requests.find((x) => x.id === id)
+        return finding ? !asked || waitingForAgent(asked) : !review?.selectionExplanations?.some((x) => x.id === id)
+      }))
+      return false
+    }
     const q = questions[0]
     if (!q) return false
-    const review = host.review()
     const f = review?.findings.find((item) => item.id === q.finding)
     const request = f?.explain?.requests.find((item) => item.id === q.id)
     if (!response) {
@@ -793,7 +810,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (saved) {
       showMeaning(saved.text, saved)
       meaning.setAttribute('aria-busy', 'false')
-      retry.hidden = !stale.hidden
+      retry.hidden = !stale.hidden || off.has('drag') // it asks again
       placeSelection()
     } else void explainSelection(a)
     if (!sel.path || !sel.side || !sel.line) return
@@ -836,7 +853,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const near = a.event.near
     const finding = near?.overlaps ? a.source?.findings.find((f) => f.id === near.id) : undefined
     const hunk = studied(a.event)
-    meaning.textContent = textOf(reason) || finding?.title || (hunk && summaries.get(hunk.key)) || t('select.noAnswer')
+    meaning.textContent = textOf(reason) || finding?.title || (hunk && summaryOf(hunk.key)) || t('select.noAnswer')
     meaning.setAttribute('aria-busy', 'false')
     retry.hidden = false
     placeSelection()
@@ -958,7 +975,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     lastSel = selKey(sel)
     selected = sel
     if (sel.where !== 'code') dropCode()
-    const ctx = { level, files: r?.files ?? [], findings: r?.findings ?? [], current: host.current()?.id }
+    const ctx = { level, off, files: r?.files ?? [], findings: r?.findings ?? [], current: host.current()?.id }
     const inst = instantFor(sel, ctx, again)
     paintUses(inst.occurrences)
     const f = sel.findingId ? r?.findings.find((x) => x.id === sel.findingId) : undefined
@@ -1336,13 +1353,13 @@ export function mountCursor(host: CursorHost): CursorApi {
   function onEvent(e: CursorEvent) {
     if (e.kind === 'fast-scroll') fast = true
     else if (e.kind === 'scroll-settled') fast = false
-    start?.event(e, level)
+    start?.event(e, startLevel())
     if (e.kind === 'select') {
       if (handsFull() || level === 'off') return
       if (answer && selKey(answer.event.sel) === selKey(e.sel)) {
         return
       }
-      const explain = e.sel.where !== 'card' && e.sel.how !== 'click' && !!e.sel.text.trim()
+      const explain = !off.has('drag') && e.sel.where !== 'card' && e.sel.how !== 'click' && !!e.sel.text.trim()
       if (!explain) closeSelectionAnswer()
       e = onSelect(e, explain)
       if (explain) {
@@ -1409,7 +1426,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     // The prepared hunk summary takes the first finding hint's slot.
     if (e.kind === 'dwell' && e.seconds === DWELL_S[0] && atLeast(level, 'normal')) {
       const h = codeInView()
-      if (h && summaries.has(h.key) && engine.budget().speak) return draw()
+      if (h && summaryOf(h.key) && engine.budget().speak) return draw()
     }
     const ctx = ruleContext(e)
     const cues = rulesFor(e, ctx)
@@ -1476,7 +1493,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     sent('director.plan', { screen, key, ...(prefetch ? { prefetch } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: prefetch ? 30_000 : 10_000, signal: sending.signal })
 
   async function ask(e: CursorEvent) {
-    if (answer || !director?.available || level === 'off' || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
+    if (answer || !director?.available || level === 'off' || !wants(e) || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
     if (director.prWarm && !prWorthAsking(e)) return
     const b = engine.budget()
     // A selection's meaning rides on its instant answer's slot (the engine still rate-limits a lone label).
@@ -1512,9 +1529,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     const h = studied(e)
     const matching = s.hunk ? r.cues.filter((c) => c.hunk === s.hunk!.key && c.target.kind === 'lines' && c.kind !== 'test-gap' && (c.kind !== 'risk' || h?.tagged)) : r.cues
     const cues = e.kind === 'select' ? matching.filter((c) => c.form === 'label').slice(0, 1).map((c) => ({ ...c, priority: PRIORITY.answer })) : matching
+    const feature = featureOf(e)
     const hunkHere = !s.hunk || (e.kind === 'hunk-dwell' ? s.hunk.key === codeInView()?.key : s.hunk.key === h?.key)
     if (cues.length && current && hunkHere && !holdBack()) {
-      engine.offer(cues, 'director', version, askedAt, e.kind === 'select')
+      engine.offer(feature ? cues.map((c) => ({ ...c, feature })) : cues, 'director', version, askedAt, e.kind === 'select')
       draw()
     } else if (s.hunk) debug(!current || !hunkHere ? 'remark-hunk-changed' : holdBack() ? 'remark-blocked' : 'remark-no-director-cue')
     if (e.kind === 'finding-focused' && !director?.prWarm) {
@@ -1522,7 +1540,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       const next: ScreenState = { ...s, event: { kind: 'dwell', seconds: 8 }, recent: [...s.recent.slice(-4), describeEvent({ kind: 'dwell', seconds: 8 })] }
       window.setTimeout(() => {
         // `gen`: never a director opened since, also for the same card and screen.
-        if (answer || gen !== opening || lastKey !== key || !director?.available || atOff()) return
+        if (answer || gen !== opening || lastKey !== key || !director?.available || atOff() || !wants(next.event)) return
         void plan(next, screenKey(next), gen, true).catch(() => null)
       }, PREFETCH_AFTER_MS)
     }
@@ -1553,14 +1571,14 @@ export function mountCursor(host: CursorHost): CursorApi {
     const target = line && firstChange(h.path, { lines: [line] })
     if (!line || !target) return debug('test-gap-no-quoted-basis')
     const text = t('cursor.testGap', { symbol: gap.symbol })
-    engine.offer([{ id: `test-gap:${h.key}`, form: 'label', target, text, hint: text, durationMs: 4000, priority: PRIORITY.offscreen + 1, kind: 'test-gap', hunk: h.key, detail: { basis: line.text.trim(), reason: t('cursor.testGapReason') } }], 'rule')
+    engine.offer([{ id: `test-gap:${h.key}`, form: 'label', target, text, hint: text, durationMs: 4000, priority: PRIORITY.offscreen + 1, feature: 'summary', kind: 'test-gap', hunk: h.key, detail: { basis: line.text.trim(), reason: t('cursor.testGapReason') } }], 'rule')
   }
 
   /** A hunk centred and still for a moment: its 8 s dwell plan is asked now (it takes a few seconds
    *  cold), so the remark at 8 s comes from the cache. */
   function prefetchHunk(h: HunkInView): boolean {
     const e: CursorEvent = { kind: 'hunk-dwell', path: h.path, hunk: h.index, seconds: DWELL_S[0] }
-    if (answer || !director?.available || !prWorthAsking(e)) return false
+    if (answer || !director?.available || !wants(e) || !prWorthAsking(e)) return false
     const s = screen(e)
     void plan(s, screenKey(s), opening, true).catch(() => null)
     return true
@@ -1604,6 +1622,9 @@ export function mountCursor(host: CursorHost): CursorApi {
     // Ended here and not by the next open: with the cursor off there is none. Late, after that open, it closes nothing.
     void paced(() => tab('director.close', { turn })).catch(() => null)
   }
+  const usesDirector = () => level !== 'off' && AI_FEATURES.some((f) => !off.has(f))
+  /** What was off when the director opened: its warm-up left that out. */
+  let toldOff: Feature[] = []
   function reopenDirector() {
     endDirector()
     told = codeNow()
@@ -1661,7 +1682,7 @@ export function mountCursor(host: CursorHost): CursorApi {
 
   function setDirector(next: DirectorStatus, r: Review) {
     director = next
-    start?.ready(level)
+    start?.ready(startLevel())
     summaries = new Map(
       r.files.flatMap((f) => (f.hunks ?? []).flatMap((h, i) => ((text) => (text ? [[hunkKey(headOf(r), f.path, h), text] as const] : []))(next.prWarm?.summaries[`${f.path}#${i}`])))
     )
@@ -1669,13 +1690,14 @@ export function mountCursor(host: CursorHost): CursorApi {
   }
   async function openDirector() {
     const r = host.review()
-    // Off (or its setting not read yet): no paid call. setLevel opens it once the cursor is on.
-    if (!r || director || !opened || tutorial === undefined || level === 'off') return
+    // Off (or its setting not read yet), or nothing on that calls the model: no paid call. setLevel and setOff open it once there is.
+    if (!r || director || !opened || tutorial === undefined || !usesDirector()) return
     // Taken with the review, before any wait: what is paid for it is booked on it, and endDirector() ends it.
     const gen = ++opening
     const cost = host.cost()
     const { signal } = sending
     told = codeOfReview(r)
+    toldOff = []
     director = { available: false, model: '', effort: '', reason: coded('cursor.preparing') }
     let facts: PrFacts | undefined
     if (r.github) {
@@ -1687,12 +1709,14 @@ export function mountCursor(host: CursorHost): CursorApi {
       }
       if (gen !== opening) return
     }
+    toldOff = AI_FEATURES.filter((f) => off.has(f)) // after the wait: turned off meanwhile, it is not paid for
     const brief = {
       title: r.title,
       code: codeOfReview(r),
       locale: locale(),
       ...(changedKeys() ? { keys: changedKeys() } : {}),
       ...(r.createdBy?.agent ? { agent: r.createdBy.agent } : {}),
+      ...(toldOff.length ? { off: toldOff } : {}),
       findings: r.findings.map((f) => ({ id: f.id, severity: levelOf(r, f.severity).label, title: f.title, claim: claimOf(f)?.text ?? f.message, file: f.file, line: f.line, ...(f.endLine ? { endLine: f.endLine } : {}) })),
       pr: prBriefOf(r.github, r.files, facts ?? { viewed: () => false, threads: () => 0 }, digestOf(r.files).text)
     }
@@ -1754,8 +1778,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       drag = undefined
       return false
     }
-    // A walkthrough has its own code and cues, and with the guidance off a selection gets no card.
-    if (host.walking() || level === 'off') {
+    // A walkthrough has its own code and cues, and with the guidance or its explanations off a selection gets no card.
+    if (host.walking() || level === 'off' || off.has('drag')) {
       engine.pass()
       return true
     }
@@ -1796,8 +1820,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     const f = host.current()
     // A pull-request review may have no findings: its guide shows the GitHub controls instead.
     const plus = r.github ? r.files.flatMap((x) => (x.hunks ?? []).flatMap((hk) => hk.lines.filter((l) => l.type === 'add' && l.newNo).map((l) => ({ file: x.path, line: l.newNo! }))))[0] : undefined
-    // The drag and ask steps need a selection to get its card (not with the cursor off) and the review's own code (not a walkthrough's).
-    const code = level !== 'off' && !host.walking() && (host.canAsk() || director?.available) ? codeToDrag() : undefined
+    // The drag and ask steps need a selection to get its card (not with the cursor or that off) and the review's own code (not a walkthrough's).
+    const code = level !== 'off' && !off.has('drag') && !host.walking() && (host.canAsk() || director?.available) ? codeToDrag() : undefined
     const cues = tutorialCues({
       ask: host.canAsk(),
       ...(code ? { code } : {}),
@@ -1874,6 +1898,32 @@ export function mountCursor(host: CursorHost): CursorApi {
     settings.draw()
     host.orderModeChanged?.()
     draw()
+  }
+
+  // ---- what the person turned off ----
+  /** For the start card. */
+  const startLevel = (): Level => (off.has('next') ? 'off' : level)
+  function setOff(next: ReadonlySet<Feature>) {
+    if (next.size === off.size && [...next].every((f) => off.has(f))) return
+    const was = off
+    const gone = (f: Feature) => next.has(f) && !was.has(f)
+    off = next
+    engine.setOff(off)
+    lastKey = '' // what is on again may be asked about the screen as it is
+    if (gone('drag')) closeSelectionAnswer()
+    if (gone('names')) paintUses([])
+    if (gone('next')) start?.suppress()
+    if (gone('answers') && questions[0] && !showsQuestion() && !questionFlight) resetQuestion()
+    if (director && !usesDirector()) endDirector()
+    else if (director && toldOff.some((f) => f !== 'drag' && !off.has(f))) reopenDirector() // its warm-up left that out
+    else void openDirector()
+    draw()
+  }
+  /** Orca can refuse the read (its message limit): asked again until it answers. Off is only what says so. */
+  async function readOff() {
+    const settings = await orca.settings.get().catch((e: { retryAfterMs?: number }) => void window.setTimeout(readOff, e.retryAfterMs ?? 1000))
+    if (settings) setOff(new Set(FEATURES.filter((f) => (settings as Record<string, unknown>)[featureSetting(f)] === false)))
+    return !!settings
   }
 
   const settings = viewSettings({
@@ -1979,7 +2029,8 @@ export function mountCursor(host: CursorHost): CursorApi {
       orca.settings.get(LEVEL_KEY).catch(() => void (refused = true)),
       orca.storage.get(TUTORIAL_KEY).catch(() => void (refused = true)),
       orca.storage.get(TAG_KEY).catch(() => null),
-      orca.settings.get(COLOR_KEY).catch(() => undefined)
+      orca.settings.get(COLOR_KEY).catch(() => undefined),
+      readOff().then((read) => void (refused ||= !read))
     ])
     setColor(asColor(col), false)
     tagSeen = typeof tags === 'number' ? tags : 0
@@ -1990,6 +2041,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   })()
   orca.settings.onDidChange(({ key }) => {
     if (key === BEHAVIOR_SETTING) void updateBehaviorSetting()
+    if (FEATURES.some((f) => featureSetting(f) === key)) void readOff()
     if (key === COLOR_KEY) void orca.settings.get(COLOR_KEY).then((v) => asColor(v) !== color && setColor(asColor(v), false))
     if (key !== LEVEL_KEY) return
     void orca.settings.get(LEVEL_KEY).then((v) => {
@@ -2011,7 +2063,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       reveal: (ref) => host.reveal(ref),
       point: (ref) => {
         if (!anchors.rect(ref) || anchors.offscreen(ref)) return debug('start-card-finding-offscreen')
-        engine.offer([{ id: 'start-finding', form: 'pointer', target: ref, durationMs: 3500, priority: PRIORITY.offscreen + 1 }], 'rule')
+        engine.offer([{ id: 'start-finding', form: 'pointer', target: ref, durationMs: 3500, priority: PRIORITY.offscreen + 1, feature: 'next' }], 'rule')
         draw()
       },
       // A modal or another key mode: the card's 1-3 and Esc step back.
@@ -2092,7 +2144,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         // A label is never said twice in a session (engine): each ask gets its own words.
         const text = t('cursor.explaining', { what: what ?? 'none', n: ++asks })
         engine.cancel('walk')
-        engine.offer([{ id: THINKING, form: 'label', target: { kind: 'element', id: host.walking() ? 'walk.note' : 'card.steps' }, text, durationMs: 12_000, until: 'time', priority: PRIORITY.walk }], 'walk')
+        engine.offer([{ id: THINKING, form: 'label', target: { kind: 'element', id: host.walking() ? 'walk.note' : 'card.steps' }, text, durationMs: 12_000, until: 'time', priority: PRIORITY.walk, feature: 'answers' }], 'walk')
       } else if (engine.current()?.id === THINKING) engine.cancel('walk')
       draw()
     },

@@ -2,7 +2,7 @@
 // double-clicks an identifier or a value, selects text in a card or a walkthrough step, copies. Pure:
 // the settle rule (nothing fires while a selection is still being adjusted) and the instant answers
 // (<100 ms, no model) read only the review's own hunks, so they are tested without a screen.
-import { PRIORITY, type AnchorRef, type Cue, type Side } from './cue'
+import { PRIORITY, type AnchorRef, type Cue, type Feature, type Side } from './cue'
 import { atLeast, shorten, type Level } from './screen'
 import { type CitationOrigin, readHead, type Review, type ReviewFile, type SelectionRange } from '../format'
 import { t } from '../i18n'
@@ -270,6 +270,7 @@ export type InteractContext = {
   findings: FindingRef[]
   /** The open card's finding. */
   current?: string
+  off?: ReadonlySet<Feature>
 }
 export type Instant = {
   kind: 'ref' | 'value' | 'finding' | 'symbol' | 'none'
@@ -286,14 +287,14 @@ const lines = (path: string, side: Side, line: number, endLine = line): AnchorRe
  *  uses and a guide to its definition. Quiet paints the uses only: no words, no moves. */
 export function instantFor(sel: Selected, ctx: InteractContext, again = false): Instant {
   const none: Instant = { kind: 'none', cues: [], occurrences: [] }
-  if (ctx.level === 'off' || !sel.text.trim()) return none
+  if (ctx.level === 'off' || ctx.off?.has('names') || !sel.text.trim()) return none
   const word = sel.text.trim()
   const side: Side = sel.side ?? 'new'
   const occ = sel.where === 'code' || isIdent(word) ? occurrences(ctx.files, word, side) : []
   const def = occ.length ? definition(ctx.files, word) : undefined
   const speak = atLeast(ctx.level, 'normal') && !again
   let n = 0
-  const cue = (c: Omit<Cue, 'id' | 'priority'>): Cue => ({ id: `rule:select:${n++}`, priority: PRIORITY.answer, ...c })
+  const cue = (c: Omit<Cue, 'id' | 'priority'>): Cue => ({ id: `rule:select:${n++}`, priority: PRIORITY.answer, feature: 'names', ...c })
   const out = (kind: Instant['kind'], cues: Cue[]): Instant => ({ kind, cues: speak ? cues : [], occurrences: occ, ...(def ? { definition: def } : {}) })
 
   if (sel.where !== 'code') {

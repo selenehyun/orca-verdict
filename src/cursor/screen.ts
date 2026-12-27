@@ -2,7 +2,7 @@
 // the director read. Pure: shared by the editor, the worker and the tests.
 
 import { type Key, keyOf, t } from '../i18n'
-import { PRIORITY, type AnchorRef, type Cue, type ElementAnchor } from './cue'
+import { PRIORITY, type AnchorRef, type Cue, type ElementAnchor, type Feature } from './cue'
 import { codeLine, codeLines, promptPath, quoted } from '../pr-digest'
 import { MAX_EXPLAIN_SELECTION, repeatsCard, selectionExcerpt, selKey, type Selected } from './interact'
 
@@ -39,6 +39,18 @@ export type CursorEvent =
   /** A selection settled (drag, click or double-click on a word, copy), in code, a card or a step. `near`:
    *  the finding it overlaps or is closest to; `shown`: what the instant answer already said. */
   | { kind: 'select'; sel: Selected; near?: { id: string; overlaps: boolean }; shown?: string }
+
+/** The switch over what an event brings: its rules' cues and its call. A selection's own instant answer is `names` (interact.ts). */
+export function featureOf(e: CursorEvent): Feature | undefined {
+  switch (e.kind) {
+    case 'select': return 'drag'
+    case 'finding-focused': case 'dwell': case 'evidence-offscreen': return 'evidence'
+    case 'hunk-dwell': return 'summary'
+    case 'rest': return e.at ? 'summary' : 'next' // on code: the risk marker; on a button: what its key does
+    case 'review-opened': case 'decision': case 'idle': case 'skim': return 'next'
+    default: return undefined
+  }
+}
 
 export type ScreenState = {
   /** The commit the review shows: a plan is for its code only. */
@@ -190,7 +202,8 @@ export function rulesFor(e: CursorEvent, ctx: RuleContext): Cue[] {
   const { level, finding } = ctx
   if (level === 'off') return []
   let n = 0
-  const cue = (c: Omit<Cue, 'id'>): Cue => ({ id: `rule:${e.kind}:${n++}`, ...c })
+  const feature = featureOf(e)
+  const cue = (c: Omit<Cue, 'id'>): Cue => ({ id: `rule:${e.kind}:${n++}`, ...(feature ? { feature } : {}), ...c })
   switch (e.kind) {
     case 'review-opened':
       // Returning: nothing. A ring on the status sentence would only point at what it already says.

@@ -103,7 +103,15 @@ export type Cue = {
   hunk?: string
   /** PR mode: what Tab expands under the label: the diff lines it rests on, verbatim, and one reason. */
   detail?: CueDetail
+  /** The switch that stops it. None: the walkthrough and the tutorial, which the person starts. */
+  feature?: Feature
 }
+/** What the person can turn off, each its own setting (featureSetting). */
+export const FEATURES = ['drag', 'names', 'answers', 'evidence', 'summary', 'next'] as const
+export type Feature = (typeof FEATURES)[number]
+export const featureSetting = (f: Feature) => `cursor${f[0]!.toUpperCase()}${f.slice(1)}`
+/** The ones that call the model: with all of them off no director runs. */
+export const AI_FEATURES: readonly Feature[] = ['drag', 'summary', 'next']
 /** PR mode (no findings): the unprompted remarks the cursor may make on a hunk. */
 export const PR_KINDS = ['summary', 'risk', 'test-gap'] as const
 export type PrKind = (typeof PR_KINDS)[number]

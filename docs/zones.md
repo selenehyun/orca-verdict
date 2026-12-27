@@ -166,9 +166,10 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Focus:** it takes none, except the quote of an opened remark and View settings.
 - **Kept:** tutorial and level in `orca.storage` and settings; the guide starts by itself only once, also when it was left early; the last shown cue is not said twice (`guideSaid`).
 - **Shown once:** an answer is open in its card, or in the bubble while the card is out of sight, never in both (`inSight`). It counts as read only while the window has the focus.
+- **Turned off:** a feature that is off shows nothing and asks nothing, from the moment its setting changes (`setOff`); until the settings are read, all of them are off.
 - **Said:** the tutorial's text.
 - **State:** its own only; it reads the review through `CursorHost`. **Every other zone owes it its `data-anchor` names.**
-- **Scenes:** `remark-keys`, `explanation-toggle-copy`, `view-settings`, `answer-place`, `keys`, `focus-view`, `gh selection-mark-group`.
+- **Scenes:** `remark-keys`, `explanation-toggle-copy`, `view-settings`, `answer-place`, `cursor-off`, `keys`, `focus-view`, `gh selection-mark-group`.
 - **No scene:** the tutorial from its first to its last step (`tutorial-once` covers its start).
 
 ## Order of the move
