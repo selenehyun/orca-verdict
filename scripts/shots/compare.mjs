@@ -153,7 +153,7 @@ async function play(dir, command, to) {
   const steps = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
   steps.forEach((s, i) => { s.picture = existsSync(join(to, i + '.png')) ? readFileSync(join(to, i + '.png')).toString('base64') : undefined })
   const error = /^(?:\w*Error.*|FAIL.*|Timed out.*)$/m.exec(stdout)?.[0].replaceAll(dir, '').replace(/[\d.]+/g, 'N')
-  return { exit: status === 0 ? 'passes' : `fails: ${signal ?? error ?? 'exit ' + status}`, steps, to }
+  return { exit: status === 0 ? 'passes' : `fails: ${signal ?? error ?? 'exit ' + status}`, steps, to, log: stdout }
 }
 
 /** Whether every play of the new side drew its first diff later than every one of the old: one slow play is the machine. */
@@ -220,7 +220,11 @@ if (import.meta.main) {
     ].join('; ')})`)
     // On the old side a scene must hold where scenes.txt runs it; at another width it may give up, and is the same only until then.
     const broken = !first.steps.length || (!ends && own.includes(command))
-    if (broken) { bad++; console.log('  the scene does not hold on the old side') }
+    if (broken) {
+      bad++
+      console.log('  the scene does not hold on the old side; the end of what it printed:\n' + first.log.trim().split('\n').slice(-30).map((l) => '    ' + l.slice(0, 300)).join('\n'))
+      if (first.steps.length) writeFileSync(join(out, `${i}-last-old.png`), first.steps.at(-1).picture, 'base64')
+    }
     else if (!ends) short++
     if (found.length || varies.length || late) bad++
     if (late) console.log('  the first diff is drawn later in every play')
