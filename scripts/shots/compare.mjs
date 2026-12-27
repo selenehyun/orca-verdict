@@ -1,6 +1,7 @@
 // Are two commits the same to a person and to the worker? Plays the same scenes (this checkout's) on the editors of both and
 // reports what differs after a step: the picture, the accessibility tree, the focus, what is said, what is sent or saved.
 // node scripts/shots/compare.mjs <old> <new> [words of a scenes.txt line, or "all"] [--size=own,light-320]
+// --plan=<file>, for compare-jobs.mjs: a JSON list of what to play instead of words, each a scene at one size.
 // <old> and <new> are commits, or folders with a checkout (. for this one with its unsaved work).
 import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -163,6 +164,13 @@ export const later = (olds, news) => {
 export const choose = (text, words) => parse(text).map(({ command }) => command)
   .filter((command) => command.includes('real.mjs') && !command.endsWith('refresh-pinned worker') && (words[0] === 'all' || words.every((word) => command.split(/\s+/).includes(word))))
 
+const at = (command, theme, width) => command.replace(/\b(?:THEME|W)=\S+ /g, '').replace(/\bnode /, `THEME=${theme} W=${width} node `)
+/** `own` is the theme and width scenes.txt gives, real.mjs's defaults without. Many scenes hold only at that width. */
+export const atOwn = (command) => at(command, /\bTHEME=(\S+)/.exec(command)?.[1] ?? 'dark', /\bW=(\S+)/.exec(command)?.[1] ?? 1400)
+/** Each scene at each size, once. */
+export const atSizes = (scenes, sizes = ['own', 'dark-1400', 'light-1400', 'dark-320', 'light-320']) =>
+  [...new Set(sizes.flatMap((size) => scenes.map((command) => size === 'own' ? atOwn(command) : at(command, ...size.split('-')))))]
+
 export const summary = ({ bad, short, of, skipped }) => `${bad ? `${bad} differences` : 'No difference in what was compared'}; ${short} of ${of} scenes cut short, ${skipped} facts not compared`
 
 /** 2: nothing differs, but not all was compared. */
@@ -172,23 +180,21 @@ const median = (list) => list.toSorted((a, b) => a - b)[list.length >> 1]
 
 if (import.meta.main) {
   const args = process.argv.slice(2).filter((a) => !a.startsWith('--')), [old, next, ...words] = args
-  if (!next || !words.length) throw new Error('Usage: node scripts/shots/compare.mjs <old> <new> <words of a scene | all> [--size=own,dark-1400,light-1400,dark-320,light-320]')
-  const sizes = (process.argv.find((a) => a.startsWith('--size='))?.slice(7) ?? 'own,dark-1400,light-1400,dark-320,light-320').split(',')
-  const at = (command, theme, width) => command.replace(/\b(?:THEME|W)=\S+ /g, '').replace(/\bnode /, `THEME=${theme} W=${width} node `)
-  const scenes = choose(readFileSync(join(import.meta.dirname, 'scenes.txt'), 'utf8'), words)
-  // `own` is the theme and width scenes.txt gives, real.mjs's defaults without. Many scenes hold only at that width.
-  const own = scenes.map((command) => at(command, /\bTHEME=(\S+)/.exec(command)?.[1] ?? 'dark', /\bW=(\S+)/.exec(command)?.[1] ?? 1400))
-  const plan = [...new Set(sizes.flatMap((size) => size === 'own' ? own : scenes.map((command) => at(command, ...size.split('-')))))]
-  if (!scenes.length) throw new Error('No scene has all of: ' + words.join(' '))
+  const option = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3), list = option('plan')
+  if (!next || !(words.length || list)) throw new Error('Usage: node scripts/shots/compare.mjs <old> <new> <words of a scene | all> [--size=own,dark-1400,light-1400,dark-320,light-320]')
+  const scenes = choose(readFileSync(join(import.meta.dirname, 'scenes.txt'), 'utf8'), list ? ['all'] : words)
+  const own = scenes.map(atOwn), plan = list ? JSON.parse(readFileSync(list, 'utf8')) : atSizes(scenes, option('size')?.split(','))
+  if (!plan.length) throw new Error('No scene has all of: ' + words.join(' '))
   const temp = mkdtempSync(join(tmpdir(), 'verdict-compare-')), out = join(root, '.shots/compare')
   process.on('exit', () => rmSync(temp, { recursive: true, force: true }))
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
   const dirs = [old, next].map((of, i) => checkout(existsSync(of) && statSync(of).isDirectory() ? resolve(of) : of, ['old', 'new'][i], temp))
   const drawn = [[], []], ownSteps = new Map(), scene = (command) => command.replace(/\b(?:THEME|W)=\S+ /g, '')
+  const results = []
   let bad = 0, short = 0, skipped = 0
   for (const [i, command] of plan.entries()) {
-    const plays = [[], []]
+    const plays = [[], []], start = Date.now()
     const again = (side) => plays[side].push(play(dirs[side], command, join(temp, `${i}-${side}-${plays[side].length}`)))
     let result, late
     const compare = () => {
@@ -204,17 +210,22 @@ if (import.meta.main) {
     const first = plays[0].find((p) => p.exit === 'passes') ?? plays[0][0], ends = first.exit === 'passes', { found, varies, unsteady } = result
     if (own.includes(command)) ownSteps.set(scene(command), first.steps.length)
     const restless = Math.max(...plays.flat().map(({ steps }) => steps.filter((s) => s.restless).length))
-    console.log(`${found.length ? 'DIFFERENT ' : varies.length ? 'NOW VARIES' : late ? 'LATER     ' : ends ? 'same      ' : 'CUT SHORT '} ${command} (${[
+    const is = found.length ? 'DIFFERENT' : varies.length ? 'NOW VARIES' : late ? 'LATER' : ends ? 'same' : 'CUT SHORT'
+    console.log(`${is.padEnd(10)} ${command} (${[
       ends ? `${first.steps.length} records` : `${first.steps.length} of ${ownSteps.get(scene(command)) ?? 'an unknown number of'} records`, first.exit,
       ...(restless ? [`${restless} records taken while the page still changed`] : []),
       ...(unsteady.length ? ['not compared, it varies on the old side too: ' + unsteady.map(({ name, where }) => name + (where ? ` (${where})` : '')).join(', ')] : [])
     ].join('; ')})`)
     // On the old side a scene must hold where scenes.txt runs it; at another width it may give up, and is the same only until then.
-    if (!first.steps.length || (!ends && own.includes(command))) { bad++; console.log('  the scene does not hold on the old side') }
+    const broken = !first.steps.length || (!ends && own.includes(command))
+    if (broken) { bad++; console.log('  the scene does not hold on the old side') }
     else if (!ends) short++
     if (found.length || varies.length || late) bad++
     if (late) console.log('  the first diff is drawn later in every play')
     skipped += unsteady.length
+    const entries = (list) => list.map(({ name, where }) => ({ name, where }))
+    results.push({ command, is: broken ? 'DOES NOT HOLD' : is, bad: Boolean(broken || found.length || varies.length || late), records: first.steps.length, exit: first.exit, seconds: Math.round((Date.now() - start) / 1000), plays: plays.flat().length, different: entries([...found, ...varies]), skipped: entries(unsteady) })
+    writeFileSync(join(out, 'results.json'), JSON.stringify(results))
     for (const [is, list] of [['', found], ['only in some plays, ', varies]]) {
       for (const { name, old: a, new: b, where } of list.slice(0, 12)) {
         let what = `${JSON.stringify(a?.value)?.slice(0, 300) ?? 'absent'} is now ${JSON.stringify(b?.value)?.slice(0, 300) ?? 'absent'}`
