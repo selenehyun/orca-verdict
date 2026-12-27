@@ -2,7 +2,7 @@ import { REVIEW_EXT } from '../src/build.mjs'
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { afterEach, assert, test } from 'orca/testing'
@@ -362,7 +362,7 @@ test('the skill’s own command writes every remark on the last 100 pull request
   await writeFile(join(bin, 'prs.json'), JSON.stringify([
     pr(8, review('My own change, explained')), ...Array.from({ length: 99 }, () => pr(9, review(''))),
     // GitHub keeps each reply as a review of its own, after the one with the remarks.
-    pr(7, review('Overall', comment('r1', 'Close the handle'), comment('r2', 'Name the unit')), ...Array.from({ length: 12 }, () => review('', comment('r3', 'Done', { id: 'x' }))))
+    pr(7, review('Overall', comment('r1', 'Close the handle'), comment('r2', 'Name the unit\nhttps://github.com/o/app/pull/5 feature')), ...Array.from({ length: 12 }, () => review('', comment('r3', 'Done', { id: 'x' }))))
   ]))
   // gh as GitHub answers: the person's own pull request too unless left out, no more than asked for, and a field only when the query asks for it.
   await writeFile(join(bin, 'gh'), `#!/usr/bin/env node
@@ -378,9 +378,9 @@ else {
 }
 `, { mode: 0o755 })
   const { stdout } = await promisify(execFile)('sh', ['-c', command], { env: { ...process.env, TMPDIR: bin, PATH: `${bin}:${process.env.PATH}` } })
-  const file = stdout.trim().replace(/^\d+ /, '')
-  assert.equal(await readFile(file, 'utf8'), 'https://github.com/o/app/pull/7 feature\nOverall\n#r1 src/a.ts: Close the handle\n#r2 src/a.ts: Name the unit\n')
-  await rm(file)
+  const [, file, count] = /^ *\d+ (.+)\n *(\d+)\n$/.exec(stdout) ?? []
+  assert.equal(await readFile(file!, 'utf8'), '== https://github.com/o/app/pull/7 feature\nOverall\n#r1 src/a.ts: Close the handle\n#r2 src/a.ts: Name the unit\nhttps://github.com/o/app/pull/5 feature\n')
+  assert.deepEqual([dirname(file!), count], [bin, '1'], 'in the folder the agent may write to; a link in a remark is no pull request')
 })
 
 test('review_get_decisions shows only handed-over decisions: one made after the hand-off is not accepted yet', async () => {
