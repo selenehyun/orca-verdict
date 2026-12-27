@@ -94,7 +94,8 @@ function page() {
       return answer
     } finally { loads-- }
   }
-  const touch = () => { last = clock; if (!own) stirred = real() }
+  // Chrome finds what is under the pointer in the frame after it drew a change: the page's clock waits for both.
+  const touch = () => { last = clock; if (own) still = Math.min(still, 1); else stirred = real() }
   const run = (fn) => { try { fn(clock) } catch (e) { reportError(e) } }
   // Behind another tab Chrome draws nothing.
   let behind = false

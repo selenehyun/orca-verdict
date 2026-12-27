@@ -246,6 +246,18 @@ test('a scroll gets its real frames also when a record takes long', async () => 
   assert.deepEqual(seen.slice(1).map((n, i) => n - seen[i]), Array(19).fill(3))
 })
 
+test('Chrome gets two real frames after a change, to find what is under the pointer', async () => {
+  let paints = 0
+  const { page, change } = await recorded({ requestAnimationFrame: (fn) => setImmediate(() => { paints++; fn() }) }), seen = []
+  page.requestAnimationFrame(function step() {
+    seen.push(paints)
+    change()
+    if (seen.length < 8) page.requestAnimationFrame(step)
+  })
+  await page.__trace.pass(200)
+  assert.deepEqual(seen.slice(1).map((n, i) => n - seen[i]), Array(7).fill(2))
+})
+
 test("a spinner turns by the page's clock, and stands at its start in a record", async () => {
   const spinner = { playState: 'running', currentTime: 40, effect: { getComputedTiming: () => ({ endTime: Infinity, delay: -300 }) }, pause() { this.playState = 'paused' }, play() { this.playState = 'running' } }
   const { page } = await recorded()
