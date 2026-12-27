@@ -60,6 +60,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/main.ts` | The editor's core: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
 | `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme and the syntax colors of a diff that skips lines |
 | `editor/bar.tsx` | The bottom bar, with the dismiss note and the 예상 비용 popover, in React |
+| `editor/header.tsx` | The header: the PR, the agent session, the review skills, the progress and the checks, in React |
 | `editor/hint.tsx` | The hint line between the header and the code, with the lists of unsent texts and 마지막으로 본 이후, in React |
 | `editor/controls.tsx` | The buttons and notes the React zones share |
 | `editor/cards.ts` | The finding cards, the comment box, 마치기 and the hand-off, and the editor's keys |
@@ -684,7 +685,7 @@ The page asks for the settings, the document, the typography and the diff worker
 
 ### React in the review frame
 
-The review screen moves from `h()` to React [zone by zone](zones.md). The bottom bar (`editor/bar.tsx`) and the hint line (`editor/hint.tsx`) have moved: `render()` draws them with the rest, and `drawBar()` the bar alone, at once (`flushSync`), from the state in the other modules. A React file in `editor/` starts like this:
+The review screen moves from `h()` to React [zone by zone](zones.md). The header (`editor/header.tsx`), the hint line (`editor/hint.tsx`) and the bottom bar (`editor/bar.tsx`) have moved: `render()` draws them with the rest, and `drawBar()` the bar alone, at once (`flushSync`), from the state in the other modules. A React file in `editor/` starts like this:
 
 ```tsx
 /** @jsxImportSource ../vendor/react */

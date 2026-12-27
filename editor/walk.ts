@@ -1,6 +1,6 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
-import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, type CheckStatus, checkSummary, type ProjectCheck, textTag } from '../src/format'
+import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, checkSummary, type ProjectCheck, textTag } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, citationRef, type CitationRead, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
@@ -1266,51 +1266,19 @@ export async function refreshChecks(mode?: 'restore' | 'peek'): Promise<void> {
   if (mode === 'peek') return
   if (!out || [...ghItems(review), ...agentItems(review?.checks)].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
 }
-const CHECK_GLYPH: Record<CheckStatus, string> = { pass: '✓', fail: '✕', pending: '◌', skipped: '–' }
+/** The header's 검사 (header.tsx): in one line, and in its popover by who ran them. */
 export function checksPill(r: Review) {
   const own = agentItems(r.checks)
   const earlier = r.checks?.earlier ? r.checks.items : []
   const s = checkSummary([...own, ...ghItems(r)])
-  if (s.state === 'none' && !earlier.length) return null
-  const label = s.state === 'none' ? t('checks.earlier') : s.state === 'fail' ? t('checks.fail', { n: s.failed }) : s.state === 'pending' ? t('checks.pending') : s.state === 'skipped' ? t('checks.skipped') : t('checks.pass')
-  const toggle = () => ((checksOpen = !checksOpen), render())
-  const list = (title: string, items: ProjectCheck[]) =>
-    items.length
-      ? h(
-          'div',
-          { class: 'ck-group' },
-          h('div', { class: 'ck-title' }, title),
-          h(
-            'ul',
-            {},
-            ...items.map((c) =>
-              h(
-                'li',
-                { class: `ck ${c.status}` },
-                h('span', { class: 'g', 'aria-hidden': 'true' }, CHECK_GLYPH[c.status]),
-                c.url ? button(c.name, { class: 'link', title: c.url }, () => void orca.shell?.openExternal(c.url!)) : h('span', {}, c.name),
-                h('span', { class: 'st' }, t(`checks.st.${c.status}`))
-              )
-            )
-          )
-        )
-      : null
-  return h(
-    'span',
-    { class: 'checks-wrap', 'data-anchor': 'header.checks' },
-    button([h('span', { class: `cdot ${s.state}`, 'aria-hidden': 'true' }), label], { class: `checks ${s.state}`, 'aria-expanded': String(checksOpen), 'aria-haspopup': 'dialog', title: t('checks.aria') }, toggle),
-    checksOpen
-      ? h(
-          'div',
-          { class: 'checks-pop', role: 'dialog', tabindex: '-1', 'aria-label': t('checks.aria') },
-          h('div', { class: 'cost-head' }, h('b', {}, label), button(t('action.close'), { class: 'link' }, toggle)),
-          list(t('checks.agent', { time: r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : '' }), own),
-          list(t('checks.agentEarlier', { time: r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : '' }), earlier),
-          list(t('checks.github', { head: gh?.head ?? '' }), ghItems(r)),
-          gh?.reason === 'noGh' ? h('p', { class: 'hint' }, t('checks.noGh')) : null
-        )
-      : null
-  )
+  if (s.state === 'none' && !earlier.length) return
+  const time = r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : ''
+  return {
+    state: s.state, open: checksOpen, toggle: () => ((checksOpen = !checksOpen), render()),
+    label: s.state === 'none' ? t('checks.earlier') : s.state === 'fail' ? t('checks.fail', { n: s.failed }) : s.state === 'pending' ? t('checks.pending') : s.state === 'skipped' ? t('checks.skipped') : t('checks.pass'),
+    groups: [{ title: t('checks.agent', { time }), items: own }, { title: t('checks.agentEarlier', { time }), items: earlier }, { title: t('checks.github', { head: gh?.head ?? '' }), items: ghItems(r) }].filter((x) => x.items.length),
+    noGh: gh?.reason === 'noGh'
+  }
 }
 
 // ---- 마지막으로 본 이후: what changed since the person last looked (src/decisions.ts) ----

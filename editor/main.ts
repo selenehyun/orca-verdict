@@ -16,7 +16,7 @@ import { mountSkills } from './skills'
 import { dropKeys, keysDialog, keysOpen, openKeys } from './keys'
 import { onFrame, onFull, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { css, reviewOrderCss } from './style'
-import { actionOf, ariaKey, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf, withKey } from '../src/i18n'
+import { actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } from '../src/gh-model'
@@ -24,13 +24,14 @@ import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, mountReviewOrder, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
-import { addLive, askLive, cachedFileText, checksPill, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
-import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
+import { modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
 import { clearBar, showBar } from './bar'
+import { clearHeader, showHeader } from './header'
 import { awayRoom, drawAway, type LostText, showHint } from './hint'
-import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderSummary, sentChip, statusPill, updateQuestionFeedback } from './cards'
+import { againBusy, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderSummary, updateQuestionFeedback } from './cards'
 
 
 const style = document.createElement('style')
@@ -1705,7 +1706,7 @@ export const skills = mountSkills({
   rebind,
   session: () => hub.sessionAgent(),
   openAgent: () => hub.openSession(),
-  needsAgent: (el) => hub.needs('agent', el),
+  needing: () => hub.needing('agent'),
   opening: () => hub.opening(),
   openFailed: () => hub.openFailed(),
   draftable: () => readingOrder.draftable(),
@@ -2097,29 +2098,7 @@ export function render() {
   walkEl.setAttribute('aria-label', t('aria.walk'))
   const list = listState()
   document.body.classList.toggle('list-collapsed', list.collapsed)
-  const listLabel = list.collapsed ? t('list.expand') : t('list.collapse')
-  const p = progress(r)
-  slots.top.replaceChildren(
-    h(
-      'header',
-      { class: 'top', 'data-anchor': 'header' },
-      button('≡', { class: 'icon-btn', 'data-anchor': 'header.list', 'aria-label': listLabel, title: withKey(listLabel, 'list'), 'aria-keyshortcuts': ariaKey('list'), 'aria-expanded': String(!list.collapsed) }, toggleList),
-      h('h1', { title: r.summary || r.title, 'data-anchor': 'header.title' }, r.title),
-      hub.header(),
-      hub.sessionChip(),
-      skills.button(),
-      skills.chips(),
-      againButton(r),
-      sentChip(r) ??
-      (p.total && p.decided === p.total
-        ? button([t('finish'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary cta', 'aria-keyshortcuts': modEnter(), 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
-        : h('span', { class: 'progress', 'data-say': true, 'data-anchor': 'header.status' }, p.text)),
-      checksPill(r),
-      statusPill(r),
-      cursor?.controls(),
-      h('div', { class: 'meter', role: 'progressbar', 'aria-label': t('meter.aria'), 'aria-valuemin': '0', 'aria-valuemax': String(p.total), 'aria-valuenow': String(p.decided) }, h('span', { style: `width: ${p.total ? (100 * p.decided) / p.total : 0}%` }))
-    )
-  )
+  showHeader(r, list.collapsed)
   const hint = list.auto
     ? t('narrow.folded')
     : list.cramped
@@ -2216,7 +2195,7 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && tickCommentTimes())
 
 function renderError(errors: string[], retry?: () => void) {
-  slots.top.replaceChildren()
+  clearHeader()
   clearBar()
   slots.overlay.replaceChildren(
     h('div', { class: 'error', role: 'alert' }, h('h1', {}, t('error.cantShow')),
@@ -2545,7 +2524,7 @@ function show(result: ParseResult, same = false) {
       documentPending = false
       shownReview = undefined
       if (!emptyLauncher && !welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
-      slots.top.replaceChildren()
+      clearHeader()
       clearBar()
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)

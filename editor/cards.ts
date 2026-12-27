@@ -13,7 +13,7 @@ import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole,
 import { announce, answerPlaces, agentWho, askMark, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, backToFinding, boxKey, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
 import { button, codeSel, fileFolded, filesShown, filesToReadFirst, h, keyTag, lineComment, now, selHere } from './diff'
-import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
+import { inPopup, keyLabel, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
 
 
@@ -212,11 +212,10 @@ function handoffEnded(done: { of?: Named; result?: HandoffResult; error?: string
 const sentText = (last: { agent: string; at: string }) => t('handoff.sentChip', { agent: last.agent, time: new Date(last.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })
 /** The review's state in words: after a hand-off, who has it and since when (unless sentChip already says so). */
 export function statusPill(r: Review) {
-  if (r.status === 'open') return null
+  if (r.status === 'open') return
   const last = lastHandoff()
-  if (r.status === 'submitted' && last && !resend(r, last.key).changed) return null
-  const label = r.status === 'submitted' && last ? sentText(last) : t(`reviewStatus.${r.status}`)
-  return h('span', { class: 'st', 'aria-label': t('header.status', { status: label }) }, h('span', { class: 'dot', style: 'background: var(--add)', 'aria-hidden': 'true' }), label)
+  if (r.status === 'submitted' && last && !resend(r, last.key).changed) return
+  return r.status === 'submitted' && last ? sentText(last) : t(`reviewStatus.${r.status}`)
 }
 // ---- 다시 리뷰 요청: a finished round asks the same agent session for the next one ----
 export let againBusy = false
@@ -228,28 +227,25 @@ function againEnded(error?: string) {
   if (error) flash(textOf(error), 12_000)
   render()
 }
-export function againButton(r: Review) {
-  if (!roundDone(r) && !againBusy) return null
-  return button(againBusy ? t('again.busy') : t('again.offer'), { class: 'btn cta', title: t(againBusy ? 'again.busyHow' : 'again.offerHow'), disabled: againBusy, 'data-anchor': 'header.again' }, () => {
-    againBusy = true
-    render()
-    ofReview(r, (tags, of) => sent('review.again', { tags, of }, LONG))
-      .then(({ gen }) => {
-        // Its worker restarting ends it like review.againEnded would (unless that already came).
-        unwatchAgain?.()
-        if (againBusy) unwatchAgain = waits.watch(gen, () => againEnded(coded('worker.restarted')))
-        flash(t('again.busyHow'), 4000, false)
-      })
-      .catch((e: Error) => ((againBusy = false), flash(textOf(why(e))), render()))
-  })
+export const offersAgain = (r: Review) => roundDone(r) || againBusy
+export function requestAgain(r: Review) {
+  againBusy = true
+  render()
+  ofReview(r, (tags, of) => sent('review.again', { tags, of }, LONG))
+    .then(({ gen }) => {
+      // Its worker restarting ends it like review.againEnded would (unless that already came).
+      unwatchAgain?.()
+      if (againBusy) unwatchAgain = waits.watch(gen, () => againEnded(coded('worker.restarted')))
+      flash(t('again.busyHow'), 4000, false)
+    })
+    .catch((e: Error) => ((againBusy = false), flash(textOf(why(e))), render()))
 }
 /** The header's hand-off state: sent and unchanged (who has it, since when), or how many decisions changed since. */
 export function sentChip(r: Review) {
   const last = lastHandoff()
-  if (!last || handoffBusy() || unsure) return null
+  if (!last || handoffBusy() || unsure) return
   const { changed } = resend(r, last.key)
-  if (changed) return button([t('handoff.resend', { n: changed }), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary cta', 'aria-keyshortcuts': modEnter(), 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
-  return h('span', { class: 'progress', 'data-say': true, 'data-anchor': 'header.status' }, sentText(last))
+  return { changed, text: sentText(last) }
 }
 export function listenHandoff() {
   onFrame('handoff.progress', ({ text, terminalId }) => {

@@ -33,14 +33,14 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Header
 
-- **Drawn by:** `render()`, with `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `againButton`, `sentChip` and `statusPill` (`cards.ts`), `checksPill` (`walk.ts`) and `cursor.controls`.
+- **Drawn by:** React, `showHeader` in `header.tsx`, with new elements each time as in the bottom bar. What it shows comes from `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `sentChip` and `statusPill` (`cards.ts`) and `checksPill` (`walk.ts`). Put in as given: the gear with its menu (`cursor.controls`), and the REVIEW.md row of the skills popover, which the box above the file list shares (`draftRow`). The agent picker (shared with the Open PR form) and the merge menu are popovers of their own on the page, drawn by `github.ts` when they open.
 - **Keys:** `B` (list), `⌘↵` (finish). In the merge menu and the agent picker the arrows, `Enter` and `Esc`; in View settings `S`, `F`, `M`, `L`, `H`. `Esc` closes any open popover and the focus returns to its button.
 - **Focus:** while GitHub is read again, the focused PR button keeps it, else the PR number gets it.
 - **Kept:** the View settings menu is one element and is never drawn again. Picker, skills and checks popovers stay open over a redraw.
 - **Said:** progress, loading and failure of the PR read, the merge state, how each review skill ended (`data-say`, `role=alert`). The meter is a `progressbar`.
 - **State:** reads `review`, `prefs`, `cursor`, GitHub's `load`, `status`, `desk`, `session`, `merge`, and `gh` and `checksOpen` in `walk.ts`. Writes `mode`, `desk.submitOpen` and its own open popover.
-- **Scenes:** `agent-picker`, `agent-picker-pr`, `view-settings`, `gh merge`, `gh merge-ends`, `popup`, `self-review-github`, `gh refresh`, `refresh-pinned`, `gh skill-none`.
-- **No scene:** the skills popover and its drafts, the findings a pressed skill chip leaves in the list, **Review again**.
+- **Scenes:** `agent-picker`, `agent-picker-pr`, `view-settings`, `gh merge`, `gh merge-ends`, `popup`, `self-review-github`, `gh refresh`, `refresh-pinned`, `gh skill-none`, `gh review-md-draft`, `header`.
+- **No scene:** none found.
 
 ## Hint line
 
@@ -162,7 +162,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Order of the move
 
-1. **In parallel, each in a PR of its own:** bottom bar (moved), hint line (moved), header, left list, finish dialog. Each has one place in the page and is drawn from `render()` by one call, so none waits for another.
+1. **In parallel, each in a PR of its own:** bottom bar (moved), hint line (moved), header (moved), left list, finish dialog. Each has one place in the page and is drawn from `render()` by one call, so none waits for another.
 2. **In parallel too, from one base branch:** cards, GitHub threads, conversation, walkthrough, submit and merge dialogs. The base branch comes first, with what they share: the text boxes (`mode`, `draft`, `desk`), the focus rules and `placeZones`. Each zone is then a PR of its own on it. Mind that `threadEl` is drawn in two of them at once. While some of them draw in React and some do not, each redraw has two owners of the same focus and the same zone height: the base branch settles which one it is.
 3. **The code** stays as it is: Monaco draws it. Only its file heads can move, with the zones of step 2, which place its boxes between the lines.
 4. **Last, or not at all:** the cursor. It draws no controls but View settings, and depends on the others only by anchor names.

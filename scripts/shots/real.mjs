@@ -5114,6 +5114,69 @@ if (process.argv[5] === 'hint-line') {
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   process.exit(0)
 }
+// The header: the skills popover, the findings a pressed skill chip leaves in the list, and Review again.
+if (process.argv[5] === 'header') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (test, what) => {
+    for (let i = 0; i < 100; i++) { if (await ev(test).catch(() => false)) return; await sleep(100) }
+    assert.fail(what)
+  }
+  const press = async (selector) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await click(x, y)
+    await sleep(300)
+  }
+  const replace = async (change) => {
+    await ev(`{ const doc = JSON.parse(window.__ackBuffer()); (${change})(doc); window.__replace(JSON.stringify(doc)) }`)
+    await sleep(400)
+  }
+  const run = () => ev(`(() => { const b = document.querySelector('.skills-pop .skills-foot .primary'); return b && [b.textContent, b.disabled, b.ariaBusy] })()`)
+  await ev(`window.__runs = []; window.__handlers['skills.run'] = ({ names }) => new Promise((ok, no) => { window.__runs.push(names.join()); window.__run = { ok, no } })
+    window.__again = 0; window.__handlers['review.again'] = async () => (window.__again++, { gen: 'g1' })
+    window.__handlers['agent.attach'] = async ({ start }) => ({ workspace: { id: 'ws1', name: 'sample' }, next: null, ...(start || window.__attached ? (window.__attached = { agent: { agent: 'claude', terminalId: 't1', state: 'done' } }) : {}) })`)
+  await press('.skills-btn')
+  await until(`document.querySelectorAll('.skills-list input').length > 1 && !document.querySelector('.skills-head .spin')`, 'the skills did not come')
+  const none = await run()
+  assert.equal(none[1], true, 'nothing is picked: Run is off')
+  await ev(`document.querySelector('.skills-list input').focus()`)
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', text: ' ', windowsVirtualKeyCode: 32 })
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 })
+  await sleep(300)
+  assert.deepEqual([(await run())[1], await ev(`[document.activeElement.type, document.activeElement.checked].join()`)], [false, 'checkbox,true'], 'Space picks one, keeps the focus and turns Run on')
+  assert.notEqual((await run())[0], none[0], 'Run counts it')
+  await replace(`(doc) => { doc.summary = 'Drawn again' }`)
+  assert.deepEqual([(await run())[1], await ev(`[document.activeElement.type, document.activeElement.checked].join()`)], [false, 'checkbox,true'], 'also over a redraw')
+  await press('.skills-pop .skills-foot .primary')
+  await until('window.__runs.length === 1', 'the run is not sent')
+  assert.deepEqual((await run()).slice(1), [true, 'true'], 'it is on its way')
+  await ev(`window.__run.no(new Error('Seeded refusal'))`)
+  await until(`document.querySelector('.skills-pop .fail-note')?.textContent.includes('Seeded refusal')`, 'the failure is not told')
+  await press('.top h1')
+  assert.equal(await ev(`!!document.querySelector('.skills-pop')`), false, 'a click elsewhere closes it')
+
+  await replace(`(doc) => { const f = doc.findings[0]; doc.findings.push({ ...f, id: 'by-skill', skill: 'code-review', title: 'Found by the skill', shortTitle: 'Found by the skill', thread: [] })
+    doc.skillRun = { session: 't1', items: [{ name: 'code-review', status: 'done' }, { name: 'security-review', status: 'running' }] } }`)
+  const rows = () => ev(`[...document.querySelectorAll('.list-slot .row')].map((x) => x.dataset.anchor)`)
+  const all = (await rows()).length
+  assert.ok(all > 1)
+  await press('.skill-chip.done')
+  assert.deepEqual([await rows(), await ev(`document.querySelector('.skill-chip.done').ariaPressed`)], [['row.by-skill'], 'true'], 'only its finding is listed')
+  await press('.skill-chip.done')
+  assert.equal((await rows()).length, all, 'pressed again: all')
+
+  // A finished round: what was handed over, no finding, is what the review holds.
+  await replace(`(doc) => { delete doc.skillRun; doc.findings = []; doc.status = 'done'; doc.handoff = { agent: 'claude', terminalId: 't1', path: 'live', workspace: 'sample', at: '2026-12-21T08:58:00Z', key: 'v6;' } }`)
+  const again = () => ev(`(() => { const b = document.querySelector('[data-anchor="header.again"]'); return b && b.disabled })()`)
+  await until(`!!document.querySelector('[data-anchor="header.again"]')`, 'Review again is not offered')
+  await press('[data-anchor="header.again"]')
+  assert.deepEqual([await again(), await ev('window.__again')], [true, 1], 'asked once, and off while the agent works')
+  await ev(`window.__pon['review.againEnded'].forEach((f) => f({}))`)
+  await sleep(300)
+  assert.equal(await again(), false, 'offered again when it ended')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS the skills popover, a skill chip and Review again')
+  process.exit(0)
+}
 // node scripts/shots/real.mjs active sample unified walk-anchor
 if (process.argv[5] === 'walk-anchor') {
   const fs = await import('node:fs')
