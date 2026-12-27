@@ -2937,7 +2937,11 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
 }
 function revealTarget(ref: AnchorRef, mark = false, row = false) {
   const behavior = scrollBehavior()
-  if (ref.kind === 'element') return void document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)?.scrollIntoView({ block: 'center', behavior })
+  if (ref.kind === 'element') {
+    const el = document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)
+    if (el && !showInZone(el)) el.scrollIntoView({ block: 'center', behavior })
+    return
+  }
   if (ref.kind !== 'lines') return
   if (walk && walkEditor) return walkEditor.revealLinesInCenter(ref.line, ref.endLine, behavior === 'smooth' ? 0 : 1)
   const hidden = openForm(ref.path, ref.side, ref.line, ref.endLine)

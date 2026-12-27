@@ -80,6 +80,7 @@
 28 node scripts/shots/real.mjs off sample unified answer-place
 28 THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off sample unified answer-place
 7 node scripts/shots/real.mjs off sample split answer-place far
+10 node scripts/shots/real.mjs normal sample split answer-place long
 16 node scripts/shots/real.mjs normal sample unified cursor-off drag
 10 node scripts/shots/real.mjs normal sample unified cursor-off answers
 12 node scripts/shots/real.mjs normal sample unified cursor-off window
