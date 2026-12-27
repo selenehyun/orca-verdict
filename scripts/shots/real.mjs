@@ -5014,14 +5014,25 @@ if (process.argv[5] === 'bottom-bar') {
   await push('Enter', 'Enter', '\r', 13)
   assert.deepEqual(await cost(), [false, 'cost'], 'Enter closes it')
 
-  // Tab goes through the open cost and on, and back.
+  // Tab goes through the open cost, over the end of the page to its first control, and back.
   await push('Enter', 'Enter', '\r', 13)
   const stops = []
-  for (const shift of [0, 0, 8, 8]) {
+  for (const shift of [0, 0, 0, 8, 8, 8, 8]) {
     await push('Tab', 'Tab', undefined, 9, shift)
-    stops.push(await ev(`document.activeElement.closest('.cost-pop') ? 'close' : document.activeElement.closest('[data-anchor]').dataset.anchor`))
+    stops.push(await ev(`document.activeElement.closest('.cost-pop') ? 'close' : document.activeElement.closest('[data-anchor]')?.dataset.anchor ?? document.activeElement.localName`))
   }
-  assert.deepEqual(stops, ['close', 'bar.send', 'close', 'bar.cost'], 'Tab leaves the open cost at both ends')
+  assert.deepEqual(stops, ['close', 'bar.send', 'header.list', 'body', 'bar.send', 'close', 'bar.cost'], 'Tab leaves the open cost at both ends, with no stop but Chrome\'s own (body) at the ends of the page')
+
+  // What each model cost can be brought into view, also where the table is wider than the page.
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__ackBuffer()), agentUsage: { review: { model: 'claude-opus-5-6', costUsd: 1.25, inputTokens: 120000, outputTokens: 9000, cacheReadTokens: 80000, durationMs: 91500 } } }))`)
+  await sleep(400)
+  await push('Tab', 'Tab', undefined, 9)
+  for (let i = 0; i < 4; i++) await push('ArrowRight', 'ArrowRight', undefined, 39)
+  assert.deepEqual(await ev(`(() => {
+    const cell = document.querySelector('.cost-pop td.usd'), box = document.querySelector('.cost-pop').getBoundingClientRect(), r = cell.getBoundingClientRect()
+    return [cell.textContent, r.left >= box.left && r.right <= box.right]
+  })()`), ['$1.250', true], 'the cost of a row is in the popover')
+  await push('Tab', 'Tab', undefined, 9, 8)
   await push('Enter', 'Enter', '\r', 13)
 
   // The tooltip waits 600 ms, comes with no focus that is given back, and does not use up Esc.

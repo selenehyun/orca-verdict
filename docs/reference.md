@@ -704,7 +704,8 @@ Where Orca's part would be worse than what was there, the zone keeps the old beh
 
 - The focus ring is Verdict's solid blue one (`scripts/orca-ui.css`), and borders of controls are the ones with 3:1 (`outline-strong`, `border-muted-foreground/75`).
 - A popover takes neither the focus nor `Esc` nor the click elsewhere: Verdict's own rules do.
-- `Tab` leaves a popover at both ends: its last control, and its first, keep the key from Radix, which would go round inside. While one is open, Radix has an invisible stop at each end of the page.
+- `Tab` leaves a popover at both ends: its last control, and its first, keep the key from Radix, which would go round inside. Radix's own invisible stops at both ends of the page are not drawn (`scripts/orca-ui.css`).
+- A popover that can be wider than the page scrolls sideways (`.cost-wrap .cost-pop`): Orca's hides what does not fit.
 - A tooltip is never wider than the page, and what is under it can be pressed and scrolled (Orca's own rule for the box around it, in `scripts/orca-ui.css`).
 - A tooltip (`Tip`) does not open when the focus comes back from a popover, and the `Esc` that closes it still reaches the review.
 - A popover that closes stays in the page for a moment with `data-state="closed"`: code that looks for an open one leaves it out (`inPopup`, `seen`).

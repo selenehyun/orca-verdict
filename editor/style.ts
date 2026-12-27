@@ -504,6 +504,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 @keyframes cost-tick { from { color: var(--add); background: color-mix(in srgb, var(--add) 14%, transparent); } to { background: none; } }
 @media (prefers-reduced-motion: reduce) { .cost .tick { animation: none; } }
 .cost-pop { width: max-content; max-width: min(560px, calc(100vw - 24px)); padding: 12px; font-size: 12px; }
+.cost-wrap .cost-pop { overflow-x: auto; } /* two classes, to win over Orca's overflow-hidden: the table is wider than a narrow page */
 .checks-pop .cost-head, .cost-pop .cost-head { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
 .cost-pop table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .cost-pop th { font-weight: 500; color: var(--orca-muted-foreground); text-align: right; padding: 2px 8px; } .cost-pop th:first-child, .cost-pop th:nth-child(2) { text-align: left; }
