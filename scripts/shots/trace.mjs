@@ -225,7 +225,11 @@ function page() {
   const endless = (a) => a.effect?.getComputedTiming().endTime > 2000
   // The cursor's slow breath, too long to wait for: it stands on its first frame until it is over by the page's clock.
   const slow = new Map()
+  // A spinner turns by the page's clock too: a slow machine would turn it further than the page thinks.
+  const turning = new Map()
   const breathe = () => {
+    for (const a of moving()) if (a.effect?.getComputedTiming().endTime === Infinity) { a.pause(); turning.set(a, clock - (a.currentTime ?? 0)) }
+    for (const [a, from] of turning) if (a.playState === 'paused') a.currentTime = clock - from; else turning.delete(a)
     for (const a of moving()) if (endless(a) && a.effect.getComputedTiming().endTime < Infinity) { a.pause(); a.currentTime = a.effect.getComputedTiming().delay; slow.set(a, clock) }
     for (const [a, from] of slow) if (a.playState === 'idle' || clock - from >= a.effect.getComputedTiming().endTime) { slow.delete(a); if (a.playState !== 'idle') a.finish() }
   }
@@ -249,7 +253,7 @@ function page() {
       if (step) now += 1000
       sessionStorage.setItem('trace.clock', now - RealDate.parse('2026-12-21T09:00:00Z'))
       // A spinner stands still on its first frame for the picture, also one that started part way (a negative delay).
-      held = moving().filter(endless).map((a) => [a, a.currentTime])
+      held = [...[...turning.keys()].filter((a) => a.playState === 'paused'), ...moving().filter(endless)].map((a) => [a, a.currentTime])
       for (const [a] of held) { a.pause(); a.currentTime = a.effect.getComputedTiming().delay }
       await frame()
       await frame()
@@ -260,12 +264,13 @@ function page() {
       const current = [...document.querySelectorAll('[aria-current]:not([aria-current=false])')].filter((el) => el.checkVisibility()).map((el) => name(el) + ' = ' + el.getAttribute('aria-current'))
       return { focus, current, drawn, restless, said: said.splice(0).map((s) => s.text), sent: taken(), scroll: [...document.querySelectorAll('.diff, .plist')].map((el) => Math.round(el.scrollTop)).join(' ') }
     },
-    go() { for (const [a, at] of held) { a.currentTime = at; a.play() } held = []; free?.() },
+    go() { for (const [a, at] of held) { if (turning.has(a)) a.currentTime = clock - turning.get(a); else a.currentTime = at, a.play() } held = []; free?.() },
     /** The scene waits. */
     async pass(ms) {
       const done = await mine(), until = clock + ms
       await pump(() => until, { wait: ms })
       clock = Math.max(clock, until)
+      breathe()
       done()
     },
     /** What a scene's own script waits for in the page comes only when its clock moves. */
@@ -334,7 +339,9 @@ export async function traced(folder, send) {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${page})()` })
   return async (method, params = {}) => {
     const scripted = method === 'Runtime.evaluate' && SCRIPTED.test(params.expression)
-    const step = scripted ? 'script ' + params.expression.trim().replace(/\s+/g, ' ').slice(0, 80) : params.key ? 'key ' + params.key : params.type ?? 'text ' + params.text
+    const step = scripted ? 'script ' + params.expression.trim().replace(/\s+/g, ' ')
+      // Folders made for one play (mkdtemp): macOS has them further back than the name is long, Linux has not.
+      .replace(/-[A-Za-z0-9]{6}(?=\/)/g, '-<id>').slice(0, 80) : params.key ? 'key ' + params.key : params.type ?? 'text ' + params.text
     if (method === 'Page.captureScreenshot') await save(folder, steps, send, 'capture')
     // What the scene waited for since the last step.
     // Keys that a scene presses at once share it: else the second would come after all that the first one does.

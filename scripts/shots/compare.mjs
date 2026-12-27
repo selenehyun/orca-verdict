@@ -236,7 +236,8 @@ if (import.meta.main) {
           writeFileSync(join(out, file + '-old.png'), a.value, 'base64')
           writeFileSync(join(out, file + '-new.png'), b.value, 'base64')
           what = `${where} (${relative(root, out)}/${file}-old.png, -new.png)`
-        } else if (Array.isArray(a?.value) && Array.isArray(b?.value)) what = '\n      ' + lines(a.value, b.value)
+        } else if ((a ?? b)?.kind === 'picture') what = 'not in every play'
+        else if (Array.isArray(a?.value) && Array.isArray(b?.value)) what = '\n      ' + lines(a.value, b.value)
         console.log(`  ${is}${name}: ${what}`)
       }
       if (list.length > 12) console.log(`  and ${list.length - 12} more`)

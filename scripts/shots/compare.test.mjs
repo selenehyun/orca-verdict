@@ -125,7 +125,8 @@ test('records before and after a step, and fails when the page gives nothing', a
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'j' })
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'j' })
     await cdp('Runtime.evaluate', { expression: 'window.__welcomeDone()' })
-    assert.deepEqual(JSON.parse(readFileSync(join(folder, 'steps.json'))).map((s) => s.step), ['the wait before key j', 'key j', 'the wait before script window.__welcomeDone()', 'script window.__welcomeDone()'])
+    await cdp('Runtime.evaluate', { expression: "window.__send('/tmp/verdict-play-8WpMs0/rt-OYXRrf/finish')" })
+    assert.deepEqual(JSON.parse(readFileSync(join(folder, 'steps.json'))).map((s) => s.step), ['the wait before key j', 'key j', 'the wait before script window.__welcomeDone()', 'script window.__welcomeDone()', "the wait before script window.__send('/tmp/verdict-play-<id>/rt-<id>/finish')", "script window.__send('/tmp/verdict-play-<id>/rt-<id>/finish')"])
     state = undefined
     await assert.rejects(cdp('Page.captureScreenshot'), /Not recorded, the state/)
   } finally { rmSync(folder, { recursive: true }) }
@@ -228,6 +229,19 @@ test('a glide passes the same places on a slow machine, and stops where the page
   const quick = await play((fn) => setImmediate(fn))
   assert.deepEqual(quick, [0, 1, 5, 18, 31, 35, 36])
   assert.deepEqual(await play((fn) => setTimeout(fn, 20)), quick)
+})
+
+test("a spinner turns by the page's clock, and stands at its start in a record", async () => {
+  const spinner = { playState: 'running', currentTime: 40, effect: { getComputedTiming: () => ({ endTime: Infinity, delay: -300 }) }, pause() { this.playState = 'paused' }, play() { this.playState = 'running' } }
+  const { page } = await recorded()
+  page.document.getAnimations = () => [spinner]
+  await page.__trace.pass(500)
+  await new Promise((r) => setTimeout(r, 60))
+  assert.equal(Math.round(spinner.currentTime), 540)
+  await page.__trace.rest(true, false)
+  assert.equal(spinner.currentTime, -300)
+  page.__trace.go()
+  assert.ok(spinner.currentTime >= 1100 && spinner.playState === 'paused')
 })
 
 test('a record waits from its step on, and says when the page did not come to rest', async () => {
