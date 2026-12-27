@@ -3789,10 +3789,10 @@ function openForm(text: string): HTMLElement {
   focusSoon(() => { if (input.isConnected) (first ?? input).focus() })
   return h(
     'div',
-    { class: 'gh-modal' },
+    { class: 'overlay gh-modal' },
     h(
       'div',
-      { class: 'gh gh-open', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gh-open-title' },
+      { class: 'gh gh-submit gh-open', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gh-open-title' },
       h('h1', { id: 'gh-open-title' }, t('gh.openTitle')),
       choices,
       h('p', { class: 'gh-hint' }, t('gh.openDesc')),

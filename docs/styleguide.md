@@ -101,7 +101,7 @@ These stay outside the steps for a reason:
 - **The welcome page's** headings (17px, and 23px to 35px) and **the list's count** (26px) are the only big text.
 - **A finding's claim** (14px) is the one sentence the person decides on.
 - **Marks drawn as text** (`●`, `▸`, `+`, `•`) take the size at which they look right.
-- **Dialogs** have Orca's own radius (`.gh-submit`, `.summary`). A `.gh-submit` title is 14px.
+- **Dialogs** have Orca's own radius (`.gh-submit`, `.summary`). A `.gh-submit` title is 14px; in the one that opens a PR (`.gh-open`) it is 16px.
 - **The one-line field** `.gh-url` is 34px high: on the welcome page and in the dialog that opens a PR, it is what people came for.
 - **A joined pair**, such as a button and its menu arrow, is round on its outer side only.
 

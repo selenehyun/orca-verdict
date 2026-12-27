@@ -62,6 +62,8 @@
 14 THEME=light GH=remote LOCAL=merge node scripts/shots/real.mjs off thread-scroll unified controls
 10 GH=remote LOCAL=merge node scripts/shots/real.mjs off thread-scroll unified menus
 10 THEME=light GH=remote LOCAL=merge node scripts/shots/real.mjs off thread-scroll unified menus
+4 node scripts/shots/real.mjs off sample unified pr-launcher
+4 THEME=light node scripts/shots/real.mjs off sample unified pr-launcher
 8 NOHUNKS=fail node scripts/shots/real.mjs off sample unified file-keys
 8 node scripts/shots/real.mjs off sample unified left-list
 14 HOME_WS=1 node scripts/shots/real.mjs off sample unified header

@@ -415,6 +415,31 @@ if (flow) {
   const status = await scene({ flow, flowPath, flowStart, root, site, ev, cdp, click, key, sleep, logs, tab })
   process.exit(status)
 }
+// Orca's look, for the scenes that compare ours with it.
+// Where a change of colour or shadow ends, not a moment on the way: a slow machine is still in it.
+// `round`: its ends are half circles, which Orca writes as a huge radius and we as 50% or 99px.
+const styleOf = (selector, names, pseudo = '') => ev(`(() => { document.getAnimations().forEach((x) => x instanceof CSSTransition && x.finish()); const c = getComputedStyle(document.querySelector('${selector}'), '${pseudo}'); return ${JSON.stringify(names)}.map((x) => x === 'round' ? parseFloat(c.borderTopLeftRadius) >= parseFloat(c.height) / 2 : x === 'boxShadow' ? c[x].replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?/g, '').replace(/, $/, '') || 'none' : c[x]) })()`)
+/** How what `code` opens comes in: the time and the start of each animation, '' for none. */
+const HOW = "(x) => document.querySelector(x).getAnimations().map((a) => { const [k] = a.effect.getKeyframes(); return [a.effect.getTiming().duration, k.opacity, k.scale, k.translate].join(' ') }).join()"
+const comesIn = (code, ...selectors) => ev(`(() => { ${code}; return ${JSON.stringify(selectors)}.map(${HOW}) })()`)
+const DIALOG_IN = ['200 0  ', '200  0.95 ']
+const dialogLook = async (box, behind) => [await styleOf(box, ['border', 'borderRadius', 'boxShadow', 'backgroundColor', 'color']), await styleOf(behind, ['backgroundColor'])]
+/** The same of Orca's own dialog, which takes the page for itself: nothing else can be pressed after it. */
+const orcaDialog = async () => {
+  await ev(`(async () => {
+    const [{ createElement: e }, { createRoot }, O] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/compare.js'].map((x) => import('/vendor/' + x)))
+    document.body.append(Object.assign(document.createElement('style'), { textContent: O.compareCss }))
+    createRoot(document.body.appendChild(document.createElement('div'))).render(e(O.Dialog, { open: true }, e(O.DialogContent, { surface: 'opaque-panel', showCloseButton: false, 'aria-describedby': undefined }, 'x')))
+    await new Promise((done) => setTimeout(done, 400))
+  })()`)
+  return dialogLook('[data-slot="dialog-content"]', '[data-slot="dialog-overlay"]')
+}
+/** A window 300 px high: the dialog fits in it, and scrolls to its last button. */
+const lowWindow = async (selector) => {
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 900, height: 300, deviceScaleFactor: 1, mobile: false })
+  await sleep(300)
+  return ev(`(() => { const d = document.querySelector('${selector}'), b = [...d.querySelectorAll('button:not(:disabled)')].at(-1); b.focus(); return [d, b].map((x) => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }) })()`)
+}
 if (process.argv[5] === 'pr-launcher') {
   const assert = (await import('node:assert/strict')).default
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -448,8 +473,11 @@ if (process.argv[5] === 'pr-launcher') {
   await wait("document.querySelector('.error')?.textContent.includes('Worker unavailable') && !!document.querySelector('.error button')")
   await ev('window.__prWorkerReady = true')
   const point = await ev("(() => { const r = document.querySelector('.error button').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")
+  await ev(`new MutationObserver((_, o) => { if (!document.querySelector('.gh-open')) return; o.disconnect(); setTimeout(() => { window.__how = ['.overlay', '.gh-open'].map(${HOW}) }) }).observe(document.body, { childList: true, subtree: true })`)
   await click(...point)
   await wait("document.activeElement?.matches('.gh-url')")
+  assert.deepEqual(await ev('window.__how'), DIALOG_IN, 'how the dialog comes in')
+  await sleep(300)
   await empty()
   const { data } = await cdp('Page.captureScreenshot')
   writeFileSync(join(OUT, `pr-launcher-${theme}.png`), Buffer.from(data, 'base64'))
@@ -460,6 +488,12 @@ if (process.argv[5] === 'pr-launcher') {
   await wait('!!window.__openedPr')
   assert.deepEqual(await ev('window.__openedPr'), { url, focused: true })
   await empty()
+  assert.deepEqual(await lowWindow('.gh-open'), [true, true], 'the dialog and its last button in a low window')
+  await ev('document.activeElement.blur()')
+  const field = ['border', 'borderRadius', 'backgroundColor', 'boxShadow']
+  assert.deepEqual(await styleOf('.gh-pick', field), await styleOf('.gh-url', field), 'a select box looks as the field beside it')
+  const ours = await dialogLook('.gh-open', '.overlay')
+  assert.deepEqual(ours, await orcaDialog(), "the dialog looks as Orca's")
   console.log(`PASS pr-launcher ${theme}`)
   process.exit(0)
 }
@@ -5570,8 +5604,6 @@ if (process.argv[5] === 'menus') {
   const assert = (await import('node:assert/strict')).default
   const click = (selector) => `document.querySelector('${selector}').click()`
   const press = (selector) => ev(click(selector))
-  // Where a change of colour or shadow ends, not a moment on the way: a slow machine is still in it.
-  const looks = (selector, names, pseudo = '') => ev(`(() => { document.getAnimations().forEach((x) => x instanceof CSSTransition && x.finish()); const c = getComputedStyle(document.querySelector('${selector}'), '${pseudo}'); return ${JSON.stringify(names)}.map((x) => x === 'boxShadow' ? c[x].replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?/g, '') || 'none' : c[x]) })()`)
   const to = async (selector) => {
     const [x, y] = await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
@@ -5580,7 +5612,6 @@ if (process.argv[5] === 'menus') {
   /** Check results: some short, one name without a space. */
   const checks = (n) => ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), checks: { at: '2026-12-18T10:00:00Z', items: Array.from({ length: ${n} }, (_, i) => ({ name: i ? 'tests ' + i : 'a-check-with-a-long-name-and-no-space-in-it'.repeat(3), status: i % 9 ? 'pass' : 'fail', url: i % 2 ? 'https://example.com' : undefined })) } }))`)
   /** How many of them come in by `code`. Asked at once: it takes 0.15 s. */
-  const comesIn = (code, ...selectors) => ev(`(() => { ${code}; return ${JSON.stringify(selectors)}.map((x) => document.querySelector(x).getAnimations().length).join() })()`)
   const redraw = 'window.__on.theme.forEach((fn) => fn())'
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   // Orca's own parts, in a box that is not seen.
@@ -5601,36 +5632,38 @@ if (process.argv[5] === 'menus') {
     document.querySelector('#orca-menu [role=menuitemradio]').focus()
   })()`)
   const same = async (what, orca, ours, names) => {
-    const read = async (of) => { const values = await looks(of[0], names, of[1]); return Object.fromEntries(names.map((x, i) => [x, values[i]])) }
+    const read = async (of) => { const values = await styleOf(of[0], names, of[1]); return Object.fromEntries(names.map((x, i) => [x, values[i]])) }
     assert.deepEqual(await read(ours), await read(orca), `${what} looks as Orca's`)
   }
   const text = ['height', 'padding', 'borderRadius', 'backgroundColor', 'color', 'fontWeight', 'fontSize', 'lineHeight']
-  const lit = await looks('#orca-menu [aria-checked="true"]', text) // it has the focus now
+  const lit = await styleOf('#orca-menu [aria-checked="true"]', text) // it has the focus now
+  await ev(`document.querySelector('#orca-input').focus()`)
+  const typing = await styleOf('#orca-input', ['borderColor', 'boxShadow'])
   const popovers = [['.skills-btn', '.skills-pop'], ['[data-anchor="header.settings"]', '.ac-menu'], ['.agent-picker-toggle', '.agent-picker'], ['.checks', '.checks-pop']]
   const frame = ['border', 'borderRadius', 'backgroundColor', 'color', 'boxShadow']
   await checks(4)
   await sleep(500)
   await press('.bar .cost')
   await sleep(400)
-  const orca = await looks('.cost-pop', frame)
+  const orca = await styleOf('.cost-pop', frame)
   await press('.bar .cost')
   for (const [button, box] of popovers) {
-    assert.equal(await comesIn(click(button), box), '1', `${box} comes in`)
+    assert.deepEqual(await comesIn(click(button), box), ['150 0 0.95 0px -8px'], `how ${box} comes in`)
     await sleep(300)
-    assert.deepEqual(await looks(box, frame), orca, `${box} looks as Orca's popover`)
-    assert.equal(await comesIn(redraw, box), '0', `${box} does not come in again when it is drawn anew`)
+    assert.deepEqual(await styleOf(box, frame), orca, `${box} looks as Orca's popover`)
+    assert.deepEqual(await comesIn(redraw, box), [''], `${box} does not come in again when it is drawn anew`)
     if (box === '.ac-menu') {
       const control = '#orca-parts [data-slot="segmented-control"]'
-      await same('the segmented choice', [control], ['.segmented'], ['height', 'padding', 'border', 'borderRadius', 'backgroundColor'])
+      await same('the segmented choice', [control], ['.segmented'], ['height', 'padding', 'border', 'borderRadius', 'backgroundColor', 'gap'])
       for (const on of ['true', 'false']) await same('a part of it', [`${control} [aria-checked="${on}"]`], [`.seg[aria-checked="${on}"]`], text)
       const theirs = `${control} [aria-checked="false"]`, ours = '.seg[aria-checked="false"]'
       await ev(`Object.assign(document.querySelector('#orca-parts').style, { pointerEvents: 'auto', zIndex: 99 })`)
       await withMouse()
       await to(theirs)
-      const hovered = await looks(theirs, text)
+      const hovered = await styleOf(theirs, text)
       await ev(`Object.assign(document.querySelector('#orca-parts').style, { pointerEvents: 'none', zIndex: '' })`)
       await to(ours)
-      assert.deepEqual(await looks(ours, text), hovered, "a part under the pointer looks as Orca's")
+      assert.deepEqual(await styleOf(ours, text), hovered, "a part under the pointer looks as Orca's")
       const chosen = () => ev(`document.activeElement.role === 'radio' && [...document.activeElement.parentElement.children].map((x) => x.ariaChecked === 'true').join()`)
       await ev(`document.querySelector('.segmented [aria-checked="true"]').focus()`)
       await key('End', 'End')
@@ -5638,8 +5671,8 @@ if (process.argv[5] === 'menus') {
       await key('Home', 'Home')
       assert.equal(await chosen(), 'true,false', 'Home goes to the first')
       const flip = async (id) => {
-        await same(`the switch, ${id}`, [`#${id}`], ['.ac-menu [role="switch"] > i'], ['width', 'height', 'padding', 'backgroundColor', 'borderColor'])
-        await same('its thumb', [`#${id} > span`], ['.ac-menu [role="switch"] > i', '::after'], ['width', 'height', 'backgroundColor', 'translate', 'boxShadow'])
+        await same(`the switch, ${id}`, [`#${id}`], ['.ac-menu [role="switch"] > i'], ['width', 'height', 'padding', 'backgroundColor', 'borderColor', 'round', 'alignItems'])
+        await same('its thumb', [`#${id} > span`], ['.ac-menu [role="switch"] > i', '::after'], ['width', 'height', 'backgroundColor', 'translate', 'boxShadow', 'round'])
         await press('.ac-menu [role="switch"]')
         await sleep(300)
       }
@@ -5654,25 +5687,25 @@ if (process.argv[5] === 'menus') {
   await sleep(300)
   const [track, thumb] = await ev(`['', '::after'].map((p) => getComputedStyle(document.querySelector('.ac-menu [role="switch"] > i'), p || null).backgroundColor)`)
   assert.notEqual(track, thumb, 'the switch shows its state in high contrast')
-  assert.equal((await looks('.ac-menu [role="switch"] > i', ['borderColor']))[0], thumb, 'and its edge')
+  assert.equal((await styleOf('.ac-menu [role="switch"] > i', ['borderColor']))[0], thumb, 'and its edge')
   await cdp('Emulation.setEmulatedMedia', { features: [] })
-  assert.equal(await comesIn(click('[data-anchor="btn.ghMergeMenu"]'), '.gh-merge-menu'), '1', 'the menu comes in')
+  assert.deepEqual(await comesIn(click('[data-anchor="btn.ghMergeMenu"]'), '.gh-merge-menu'), ['150 0 0.98 0px -8px'], 'how the menu comes in')
   await sleep(300)
   await same('the menu', ['#orca-menu'], ['.gh-merge-menu'], ['border', 'borderRadius', 'backgroundColor', 'boxShadow', 'padding', 'minWidth'])
-  assert.deepEqual(await looks('.gh-merge-menu [aria-checked="true"]', text), lit, "its row with the focus looks as Orca's")
+  assert.deepEqual(await styleOf('.gh-merge-menu [aria-checked="true"]', text), lit, "its row with the focus looks as Orca's")
   await same('another row', ['#orca-menu [aria-checked="false"]'], ['.gh-merge-menu [aria-checked="false"]'], text)
   // The mark of the chosen one: the drawing is the check box's, which the scene controls compares as it is drawn.
   const [size, place, colour] = await ev(`(() => { const row = document.querySelector('#orca-menu [aria-checked="true"]'), svg = row.querySelector('svg'), a = row.getBoundingClientRect(), b = svg.getBoundingClientRect(); return [svg.clientWidth, [Math.round((b.x - a.x) * 10) / 10, Math.round((b.y - a.y) * 10) / 10], getComputedStyle(svg).color] })()`)
   const mark = '.gh-merge-menu [aria-checked="true"]'
-  assert.deepEqual(await looks(mark, ['width', 'height', 'left', 'top', 'backgroundColor'], '::before'), [`${size}px`, `${size}px`, `${place[0]}px`, `${place[1]}px`, colour], "the mark looks as Orca's")
-  assert.equal((await looks(mark, ['maskImage'], '::before'))[0], await ev(`(() => { const x = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true }); document.body.append(x); const m = getComputedStyle(x, '::before').maskImage; x.remove(); return m })()`), 'and is the same drawing')
+  assert.deepEqual(await styleOf(mark, ['width', 'height', 'left', 'top', 'backgroundColor'], '::before'), [`${size}px`, `${size}px`, `${place[0]}px`, `${place[1]}px`, colour], "the mark looks as Orca's")
+  assert.equal((await styleOf(mark, ['maskImage'], '::before'))[0], await ev(`(() => { const x = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true }); document.body.append(x); const m = getComputedStyle(x, '::before').maskImage; x.remove(); return m })()`), 'and is the same drawing')
   await to('.gh-merge-menu [aria-checked="false"]')
-  assert.deepEqual(await looks('.gh-merge-menu [aria-checked="false"]', text), lit, "a row under the pointer looks as Orca's")
+  assert.deepEqual(await styleOf('.gh-merge-menu [aria-checked="false"]', text), lit, "a row under the pointer looks as Orca's")
   await same('the row it left', ['#orca-menu [aria-checked="false"]'], [mark], text)
   assert.equal(await ev(`document.activeElement === document.querySelector('.gh-merge-menu [aria-checked="false"]')`), true, 'Enter takes the row that is lit')
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
   await sleep(300)
-  assert.notEqual((await looks(mark, ['backgroundColor'], '::before'))[0], (await looks('.gh-merge-menu', ['backgroundColor']))[0], 'the mark shows in high contrast')
+  assert.notEqual((await styleOf(mark, ['backgroundColor'], '::before'))[0], (await styleOf('.gh-merge-menu', ['backgroundColor']))[0], 'the mark shows in high contrast')
   await cdp('Emulation.setEmulatedMedia', { features: [] })
   await key('Escape', 'Escape')
   // Many checks: the popover stays in the window, under its button and in line with it wherever the header wraps, and scrolls.
@@ -5691,41 +5724,56 @@ if (process.argv[5] === 'menus') {
     await press('.checks')
   }
   // The dialogs.
+  const drawn = []
   const dialog = async (selector, what, open) => {
-    assert.equal(await comesIn(click(open), '.overlay', selector), '1,1', `${what} comes in`)
+    assert.deepEqual(await comesIn(click(open), '.overlay', selector), DIALOG_IN, `how ${what} comes in`)
     await sleep(400)
-    assert.equal(await comesIn(redraw, '.overlay', selector), '0,0', `${what} does not come in again when it is drawn anew`)
-    assert.deepEqual(await looks(selector, ['border', 'backgroundColor']), [orca[0], orca[2]], `the edge of ${what}`)
+    assert.deepEqual(await comesIn(redraw, '.overlay', selector), ['', ''], `${what} does not come in again when it is drawn anew`)
+    drawn.push([what, await dialogLook(selector, '.overlay')])
   }
   await dialog('.gh-submit', 'the submit dialog', '[data-anchor="btn.ghSubmit"]')
+  const dot = await ev(`getComputedStyle(document.querySelector('.gh-radio input:checked'), '::before').width`)
   const chosen = () => ev(`(() => { const b = document.querySelector('.gh-radio input:checked'); b.focus(); return [b.value, b.getBoundingClientRect().width, getComputedStyle(b, '::before').width] })()`)
-  assert.deepEqual(await chosen(), ['COMMENT', 16, '8px'], 'a radio with its dot')
+  assert.deepEqual(await chosen(), ['COMMENT', 16, dot], 'a radio with its dot')
   // Orca's empty radio has an edge that can hardly be seen, so its colour is ours.
-  await same('a radio', ['#orca-radio-b'], ['.gh-radio input:not(:checked)'], ['width', 'height', 'borderWidth', 'backgroundColor'])
+  await same('a radio', ['#orca-radio-b'], ['.gh-radio input:not(:checked)'], ['width', 'height', 'borderWidth', 'backgroundColor', 'round'])
+  await same('the chosen radio', ['#orca-radio-a'], ['.gh-radio input:checked'], ['width', 'height', 'borderWidth', 'backgroundColor', 'round'])
+  // Orca's circle: 8 px of 24 units, 20 across and a stroke of 2.
+  const circle = await ev(`(() => { const x = document.querySelector('#orca-radio-a svg'), c = x.querySelector('circle'); return x.clientWidth * (2 * c.r.baseVal.value + parseFloat(getComputedStyle(x).strokeWidth)) / 24 })()`)
+  const [across, high, round] = await styleOf('.gh-radio input:checked', ['width', 'height', 'round'], '::before')
+  assert.deepEqual([Math.abs(parseFloat(across) - circle) < 0.1, high, round, ...await styleOf('.gh-radio input:checked', ['placeContent'])], [true, across, true, 'center'], `the dot is Orca's: ${across}, ${circle}`)
   assert.equal(await ev(`getComputedStyle(document.querySelector('.gh-radio input:checked'), '::before').backgroundColor === getComputedStyle(document.querySelector('#orca-radio-a')).color`), true, 'its dot')
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
-  assert.deepEqual(await looks('.gh-radio input:checked', ['content'], '::before'), ['none'], 'in high contrast the browser draws the dot, and ours is not over it')
+  assert.deepEqual(await styleOf('.gh-radio input:checked', ['content'], '::before'), ['none'], 'in high contrast the browser draws the dot, and ours is not over it')
   await cdp('Emulation.setEmulatedMedia', { features: [] })
   await ev('document.activeElement.blur()')
   await sleep(300)
   await same('a text field', ['#orca-input'], ['.gh-submit .gh-input'], ['border', 'borderRadius', 'backgroundColor', 'fontSize', 'boxShadow'])
+  await ev(`document.querySelector('.gh-submit .gh-input').focus()`)
+  assert.deepEqual(await styleOf('.gh-submit .gh-input', ['borderColor', 'boxShadow']), typing, "a text field with the focus looks as Orca's")
   await chosen()
   await key('ArrowDown', 'ArrowDown')
   await sleep(200)
-  assert.deepEqual(await chosen(), ['APPROVE', 16, '8px'], 'the arrow moves the choice')
+  assert.deepEqual(await chosen(), ['APPROVE', 16, dot], 'the arrow moves the choice')
   await key('Escape', 'Escape')
   await sleep(100)
   assert.equal(await ev(`document.querySelector('.overlay')`), null, 'it closes at once')
+  for (const [open, box] of [['btn.ghSubmit', '.gh-submit'], ['btn.ghMerge', '.gh-merge']]) {
+    await press(`[data-anchor="${open}"]`)
+    assert.deepEqual(await lowWindow(box), [true, true], `${box} and its last button in a low window`)
+    await key('Escape', 'Escape')
+  }
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
   await dialog('.summary', 'the finish dialog', '.bar .send')
-  const window = ['border', 'borderRadius', 'boxShadow', 'backgroundColor', 'color'], ours = await looks('.summary', window), behind = await looks('.overlay', ['backgroundColor'])
   await key('Escape', 'Escape')
-  // Last: Orca's own takes the page for itself.
-  await ev(`(async () => {
-    const [{ createElement: e }, { createRoot }, O] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/compare.js'].map((x) => import('/vendor/' + x)))
-    createRoot(document.body.appendChild(document.createElement('div'))).render(e(O.Dialog, { open: true }, e(O.DialogContent, { surface: 'opaque-panel', showCloseButton: false, 'aria-describedby': undefined }, 'x')))
-    await new Promise((done) => setTimeout(done, 400))
-  })()`)
-  assert.deepEqual([ours, behind], [await looks('[data-slot="dialog-content"]', window), await looks('[data-slot="dialog-overlay"]', ['backgroundColor'])], 'a dialog looks as Orca\'s')
+  await dialog('.gh-merge', 'the merge dialog', '[data-anchor="btn.ghMerge"]')
+  await key('Escape', 'Escape')
+  await press('[data-anchor="header.settings"]')
+  await sleep(300)
+  await dialog('.keys-win', 'the shortcuts window', '[data-anchor="keys.open"]')
+  await key('Escape', 'Escape')
+  const real = await orcaDialog()
+  for (const [what, look] of drawn) assert.deepEqual(look, real, `${what} looks as Orca's`)
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log('PASS the popovers, the menu and the dialogs')
   process.exit(0)

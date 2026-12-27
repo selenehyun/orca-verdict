@@ -2544,7 +2544,10 @@ function show(result: ParseResult, same = false) {
       clearBar()
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)
-      return slots.overlay.replaceChildren(hub.openForm(emptyLauncher ? '{}' : text))
+      const form = hub.openForm(emptyLauncher ? '{}' : text), was = slots.overlay.firstElementChild?.className
+      slots.overlay.replaceChildren(form)
+      if (form.matches('.overlay') && form.className !== was) appearDialog(form)
+      return
     }
     return void (waitsForText(error) || error())
   }
