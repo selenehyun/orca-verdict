@@ -2087,11 +2087,11 @@ if (process.argv[5] === 'order') {
       const enter = async () => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(400) }
       await ev(`document.querySelector('${box} .icon-btn').focus()`); await key('Tab', 'Tab'); await enter()
       await ev(`(sessionStorage.setItem('draft-answer', '${JSON.stringify({ draft: { ...kept, kind: 'writing' } })}'), window.__drafts[2].ok({ workspace: 'review-md' }))`); await sleep(500)
-      assert.deepEqual(await text(), ['에이전트가 초안을 쓰고 있어요', ['터미널 보기']])
+      assert.deepEqual(await text(), ['에이전트가 REVIEW.md 작업을 하고 있어요', ['터미널 보기']])
       assert.equal(await ev(`document.activeElement.closest('${box}') !== null`), true, 'the focus stays in the box')
       await away(); await shot('invite-writing')
       await said({ draft: { ...kept, kind: 'ready' } })
-      assert.deepEqual(await text(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
+      assert.deepEqual(await text(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
       await shot('invite-ready')
       // Launched, and nobody knows yet whether the agent works: said once. Once it writes, that is no failure any more.
       const failure = () => ev(`document.querySelector('${box} [role=alert]')?.textContent ?? null`)
@@ -2104,7 +2104,7 @@ if (process.argv[5] === 'order') {
       assert.deepEqual([await starts(), (await text())[1]], [1, ['다시 시도', '터미널 보기']], 'as the failure, not twice')
       await shot('invite-starting')
       await said({ draft: { ...kept, kind: 'writing' } })
-      assert.deepEqual([await failure(), await text()], [null, ['에이전트가 초안을 쓰고 있어요', ['터미널 보기']]], 'it works after all')
+      assert.deepEqual([await failure(), await text()], [null, ['에이전트가 REVIEW.md 작업을 하고 있어요', ['터미널 보기']]], 'it works after all')
       // Put away: gone at once, though the pointer is on it, and the menu's row stays. The worker keeps it, per project (src/review-md.test.ts).
       await said({})
       await ev(`window.__handlers['skills.draft'] = async ({ away }) => { if (away) { if (window.__full) throw new Error('storage unavailable'); sessionStorage.setItem('draft-answer', '{"away":true}') } return JSON.parse(sessionStorage.getItem('draft-answer')) }`)
@@ -15442,7 +15442,7 @@ if (process.argv[5] === 'gh') {
     })()`)
     await said({ draft: { ...kept, kind: 'writing' } })
     await press('header .skills-btn'); await sleep(300)
-    assert.deepEqual(await menu(), ['에이전트가 초안을 쓰고 있어요', ['터미널 보기']])
+    assert.deepEqual(await menu(), ['에이전트가 REVIEW.md 작업을 하고 있어요', ['터미널 보기']])
     await shot('review-md-writing')
     await press('.skills-pop .skills-md .skills-foot button')
     assert.deepEqual(await ev('window.__focused'), ['t-draft'])
@@ -15452,10 +15452,10 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await menu(), ['에이전트가 REVIEW.md를 쓰지 않고 멈췄어요', ['터미널 보기', '다시 시도']])
     await shot('review-md-stopped')
     await said({ draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } })
-    assert.deepEqual(await menu(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
+    assert.deepEqual(await menu(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
     await shot('review-md-ready')
     await press('header .skills-btn'); await sleep(300)
-    assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await told()], [false, ['REVIEW.md 초안이 준비됐어요 초안 보기×']])
+    assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await told()], [false, ['REVIEW.md 제안이 준비됐어요 제안 보기×']])
     await shot('review-md-notice')
     const bar = await ev("(() => { const b = document.querySelector('.draft-ready').getBoundingClientRect(); return [...document.querySelectorAll('.draft-ready button')].every((x) => { const r = x.getBoundingClientRect(); return r.left >= b.left && r.right <= innerWidth && r.bottom <= b.bottom }) })()")
     assert.equal(bar, true, 'the notice holds its buttons')
@@ -15466,10 +15466,10 @@ if (process.argv[5] === 'gh') {
     await press('.skills-pop .skills-md .skills-foot button'); await sleep(400)
     assert.deepEqual([await ev('window.__draftSeen.length'), await ev("!!document.querySelector('.skills-pop')")], [2, false], 'the menu closes')
     await press('header .skills-btn'); await sleep(300)
-    assert.deepEqual(await menu(), ['REVIEW.md 초안이 준비됐어요', ['초안 보기']])
+    assert.deepEqual(await menu(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
     await press('header .skills-btn'); await sleep(300)
     await said({ notice: { project: 'q', name: 'billing' } })
-    assert.deepEqual(await told(), ['billing: REVIEW.md 초안이 준비됐어요 초안 보기×'], 'of another project')
+    assert.deepEqual(await told(), ['billing: REVIEW.md 제안이 준비됐어요 제안 보기×'], 'of another project')
     await press('.draft-ready .icon-btn'); await sleep(400)
     assert.deepEqual([await ev('window.__draftSeen.at(-1)'), await told()], [{ project: 'q' }, []])
     // Not known: the row does not claim there is none.
@@ -15485,6 +15485,56 @@ if (process.argv[5] === 'gh') {
     await sleep(800); await press('header .skills-btn'); await sleep(300)
     assert.deepEqual(await ev(`[!!document.querySelector('.skills-pop'), !!document.querySelector('${row}')]`), [true, false])
     console.log('PASS review-md-draft')
+  }
+  // The same row where the repository has a REVIEW.md: additions from the person's own reviews (src/pr-local.ts reviewMdDrafts).
+  if (scene === 'review-md-add') {
+    const assert = (await import('node:assert/strict')).default
+    const row = '.skills-pop .skills-md button.btn'
+    const load = async (rules, draft) => {
+      await ev(`(sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify(rules))}), sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(draft))}))`)
+      await cdp('Page.reload')
+      for (let i = 0; i < 80 && !await ev("!!document.querySelector('header .skills-btn') && document.querySelectorAll('.diff .file').length > 0"); i++) await sleep(100)
+      await sleep(1500)
+    }
+    const menu = () => ev("(() => { const m = document.querySelector('.skills-pop .skills-md'); return m && [m.querySelector('b').textContent, [...m.querySelectorAll('.skills-foot button')].map((b) => b.textContent)] })()")
+    const said = async (answer) => {
+      await ev(`(sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(answer))}), window.__pon['skills.draftChanged'].forEach((f) => f({})))`)
+      await sleep(400)
+    }
+    const there = { hash: 'x', text: 'Read a.ts first.', rules: [] }
+    await load(there, {})
+    await press('header .skills-btn'); await sleep(300)
+    assert.equal(await menu(), null, 'no project of the repository here')
+    await load(there, { local: true })
+    assert.equal(await ev("!!document.querySelector('.invite')"), false, 'no box in the file list')
+    await press('header .skills-btn'); await sleep(1500)
+    assert.deepEqual(await menu(), ['REVIEW.md에 추가하기', ['내 리뷰에서 추가할 내용 제안받기']])
+    assert.match(await ev(`document.getElementById(document.querySelector('${row}').getAttribute('aria-describedby')).textContent`), /토큰을 사용해요/, 'what it uses, before the press')
+    const box = await ev(`(() => { const p = document.querySelector('.skills-pop').getBoundingClientRect(), b = document.querySelector('${row}').getBoundingClientRect(); return p.left >= 0 && p.right <= innerWidth && b.left >= p.left && b.right <= p.right })()`)
+    assert.equal(box, true, 'the menu holds its button')
+    await shot('review-md-add')
+    // By key: one request for additions. The menu closes and the review stays as it is.
+    await ev(`(() => {
+      window.__drafts = []
+      window.__handlers['skills.draftReviewMd'] = async (input) => (window.__drafts.push(input.adds), { workspace: 'review-md' })
+      document.querySelector('${row}').focus()
+    })()`)
+    const file = await ev('window.__text')
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(500)
+    assert.deepEqual([await ev('window.__drafts'), await ev("!!document.querySelector('.skills-pop')"), await ev('window.__text') === file], [[true], false, true])
+    const kept = { project: 'p', terminalId: 't-draft' }
+    await press('header .skills-btn'); await sleep(300)
+    await said({ local: true, draft: { ...kept, kind: 'stopped' } })
+    assert.deepEqual(await menu(), ['에이전트가 추가할 내용을 제안하지 않고 멈췄어요', ['터미널 보기', '다시 시도']])
+    await shot('review-md-add-none')
+    await said({ local: true, draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } })
+    assert.deepEqual(await menu(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
+    await said({ local: true })
+    // The change under review touches REVIEW.md itself: no row.
+    await ev("(() => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, files: [...r.files, { ...r.files[0], path: 'REVIEW.md' }] })) })()")
+    await sleep(800)
+    assert.equal(await menu(), null)
+    console.log('PASS review-md-add')
   }
   if (scene === 'skills') {
     await ev(`(() => {
