@@ -11,12 +11,12 @@ import { type Quote, withQuote } from '../src/cursor/interact'
 import type { CodeView } from './cursor/anchors'
 import type { AnchorRef } from '../src/cursor/cue'
 import { inviteRoom, mountPanel } from './panel/panel'
-import { announce, announceDrawn, awayDue, awayRoom, behaviorId, closeCodeQuestion, drawAway, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
+import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { dropKeys, keysDialog, keysOpen, openKeys } from './keys'
 import { onFrame, onFull, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { css, reviewOrderCss } from './style'
-import { actionOf, ariaKey, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf, withKey } from '../src/i18n'
+import { actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } from '../src/gh-model'
@@ -24,13 +24,15 @@ import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, mountReviewOrder, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
-import { addLive, askLive, cachedFileText, checksPill, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderDelta, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
+import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
-import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
+import { modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
 import { clearBar, showBar } from './bar'
+import { clearHeader, showHeader } from './header'
+import { awayRoom, drawAway, type LostText, showHint } from './hint'
 import { finishDialog } from './finish'
-import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
+import { againBusy, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, updateQuestionFeedback } from './cards'
 
 
 const style = document.createElement('style')
@@ -163,9 +165,9 @@ export let briefMessage = false
 export let bound = false
 /** Why it did not (a remote workspace, a file moved or gone, several files that hold it, a write it has not shown yet, no
  *  answer), with what to do, shown above the list until a bind succeeds. Coded text (src/i18n.ts). */
-let refusal = ''
+export let refusal = ''
 /** The files that may all be this tab's, for the person to pick one (review.bind `choose`), until a bind succeeds. */
-let choices: Candidate[] = []
+export let choices: Candidate[] = []
 /** The one just picked, for the next bind. */
 let chosen: string | undefined
 let messageTimer = 0
@@ -178,14 +180,15 @@ let home: string | undefined
 /** The worker generation that bound this tab: another one starting has no binding for it. */
 let boundGen: string | undefined
 /** The file the tab was last bound to, kept until a bind succeeds: a rebind binds that file or none (never a search). */
-let boundFile: string | undefined
+export let boundFile: string | undefined
 export const keptFile = () => bound && boundFile && home ? JSON.stringify([home, boundFile]) : undefined
 /** The bind in flight: every caller waits for this one; a rebind asked meanwhile runs once after it. */
-let binding: Promise<void> | undefined
+export let binding: Promise<void> | undefined
 let bindingDisk: Promise<boolean> | undefined
 let rebindAfter = false
 /** Bound again (the worker lost the binding, or answered that the file is lost): to that same file, so it never lands on another copy. */
-const rebind = () => (review ? bindHome(review, true) : Promise.resolve())
+export const rebind = () => (review ? bindHome(review, true) : Promise.resolve())
+export const bindTo = (file: string) => ((chosen = file), void rebind())
 /** The review's workspace for a worker request. Orca rejects an input with an undefined field
  *  ("input: Invalid input"), so with neither a bound workspace nor `repo.workspacePath` it sends none. */
 export const inWorkspace = (r: Review | undefined) => {
@@ -319,7 +322,7 @@ const typographyRead = orca.host.has('editor.readTypography') ? orca.host.call('
 orca.settings.onDidChange(({ key }) => {
   if (isKeySetting(key)) void readKeys()
 })
-let diskChanged = false
+export let diskChanged = false
 const markDiskChanged = () => {
   diskChanged = true
   queueMicrotask(() => review && render())
@@ -925,22 +928,12 @@ function carriedBox(m: Mode) {
 }
 /** Texts no key opens here, to copy or discard: their finding is gone, a note's findings are not the ones D acts on, or they are of another
  *  review, where they go once it is back. With them the questions that are sent nowhere yet (`later`). */
-function lostBoxes(r: Review): HTMLElement[] {
+function lostBoxes(r: Review): LostText[] {
   const takes = (m: Mode) => (m.kind === 'dismiss' ? m.ids.every((id) => r.findings.some((f) => f.id === id && canDismiss(f))) : 'id' in m && r.findings.some((f) => f.id === m.id))
   /** A note D just passed over: it was written for other findings than these together. */
   const passed = (m: Mode) => m.kind === 'dismiss' && mode.kind === 'dismiss' && mode.ids.some((id) => m.ids.includes(id))
   const drop = <T>(list: T[], x: T) => list.includes(x) && list.splice(list.indexOf(x), 1)
-  const lost = (text: string, why: Key, drop: () => unknown) => {
-    const box = h('textarea', { class: 'gh-input', rows: '2', readonly: true, 'aria-label': t('gh.lostText') })
-    box.value = text
-    return h(
-      'section',
-      { class: 'gh gh-thread gh-lost', 'aria-label': t('gh.lostText') },
-      h('header', { class: 'gh-th-head' }, h('b', {}, t('gh.lostText'))),
-      box,
-      h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, t(why)), h('span', { class: 'spacer' }), button(t('gh.lostTextDiscard'), { class: 'btn sm' }, () => (drop(), render())))
-    )
-  }
+  const lost = (text: string, why: Key, drop: () => unknown): LostText => ({ text, why, discard: () => (drop(), render()) })
   return [
     ...asideBoxes.flatMap((x) => {
       if (!draftHere(x.mode, r)) return []
@@ -1707,14 +1700,14 @@ export const hub = mountGithub({
 walkEl.after(hub.wideEl)
 mergesFor({ boxes: () => hub.boxPaths(), tooBig: () => flash(t('error.mergeTooBig'), 12_000, false) })
 // 리뷰 스킬 ▾ (editor/skills.ts): the attached session's review skills, run one after another.
-const skills = mountSkills({
+export const skills = mountSkills({
   review: () => review,
   cost: () => costKey,
   file: () => boundFile,
   rebind,
   session: () => hub.sessionAgent(),
   openAgent: () => hub.openSession(),
-  needsAgent: (el) => hub.needs('agent', el),
+  needing: () => hub.needing('agent'),
   opening: () => hub.opening(),
   openFailed: () => hub.openFailed(),
   draftable: () => readingOrder.draftable(),
@@ -2106,29 +2099,7 @@ export function render() {
   walkEl.setAttribute('aria-label', t('aria.walk'))
   const list = listState()
   document.body.classList.toggle('list-collapsed', list.collapsed)
-  const listLabel = list.collapsed ? t('list.expand') : t('list.collapse')
-  const p = progress(r)
-  slots.top.replaceChildren(
-    h(
-      'header',
-      { class: 'top', 'data-anchor': 'header' },
-      button('≡', { class: 'icon-btn', 'data-anchor': 'header.list', 'aria-label': listLabel, title: withKey(listLabel, 'list'), 'aria-keyshortcuts': ariaKey('list'), 'aria-expanded': String(!list.collapsed) }, toggleList),
-      h('h1', { title: r.summary || r.title, 'data-anchor': 'header.title' }, r.title),
-      hub.header(),
-      hub.sessionChip(),
-      skills.button(),
-      skills.chips(),
-      againButton(r),
-      sentChip(r) ??
-      (p.total && p.decided === p.total
-        ? button([t('finish'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary cta', 'aria-keyshortcuts': modEnter(), 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
-        : h('span', { class: 'progress', 'data-say': true, 'data-anchor': 'header.status' }, p.text)),
-      checksPill(r),
-      statusPill(r),
-      cursor?.controls(),
-      h('div', { class: 'meter', role: 'progressbar', 'aria-label': t('meter.aria'), 'aria-valuemin': '0', 'aria-valuemax': String(p.total), 'aria-valuenow': String(p.decided) }, h('span', { style: `width: ${p.total ? (100 * p.decided) / p.total : 0}%` }))
-    )
-  )
+  showHeader(r, list.collapsed)
   const hint = list.auto
     ? t('narrow.folded')
     : list.cramped
@@ -2136,13 +2107,7 @@ export function render() {
       : ''
   snipsShown.clear()
   const banners = hub.banners()
-  // A refused bind says what to do, and its 다시 시도 binds again (the kept file only) once the person did it.
-  const refused = refusal ? [h('div', { class: 'hintbar', 'data-say': textOf(refusal) }, textOf(refusal), ' ', ...choices.map((c) => button(`${c.ws}: ${c.rel}`, { class: 'btn sm', title: c.file, disabled: !!binding }, () => ((chosen = c.file), void rebind()))), button(t('action.retry'), { class: 'btn sm', disabled: !!binding }, () => void rebind()))] : []
-  const changed = diskChanged || codeOf(refusal) === 'handoff.notThisFile'
-  const recovery = changed ? [h('div', { class: 'hintbar', 'data-say': t('sync.changed') }, t('sync.changed'), ' ', boundFile ? h('code', { title: boundFile }, boundFile.split(/[/\\]/).at(-1)) : null, ' ',
-    button(t('sync.reload'), { class: 'btn sm', disabled: reload.busy('disk') || submitting() }, reloadDisk),
-    reload.error('disk') ? h('span', { 'data-say': true }, textOf(reload.error('disk')!)) : null)] : []
-  slots.hint.replaceChildren(...renderBrief(r), ...skills.notice(), ...banners, ...lostBoxes(r), ...(changed ? [...recovery, ...(choices.length ? refused : [])] : refused), ...unsentBoxes(), ...(hint ? [h('div', { class: 'hintbar', 'data-say': true }, hint)] : []), ...renderDelta())
+  showHint(r, banners, lostBoxes(r), hint)
   const head = r.github?.headSha ?? readHead(r.repo)
   const base = r.github?.mergeBase ?? r.repo?.mergeBase ?? r.github?.baseSha ?? r.repo?.base
   if (orderDiff?.files !== r.files) orderDiff = { files: r.files, fingerprint: textTag(JSON.stringify(r.files)) }
@@ -2202,16 +2167,6 @@ export function selectWalkFile(path: string) {
   return next
 }
 
-/** The review's header lines, each only when the agent wrote it: what the change does, the verdict, what it could not check;
- *  then what a review skill's run said of the last two. */
-function renderBrief(r: Review): HTMLElement[] {
-  const line = (cls: string, k: Key, v?: string) => (v ? h('p', { class: cls }, h('b', {}, t(k)), h('span', {}, v)) : null)
-  const run = skills.said(r)
-  const of = (v?: string) => v && run?.name ? `${run.name} · ${v}` : v
-  const lines = [line('does', 'head.whatItDoes', r.whatItDoes), line('verdict', 'head.verdict', r.verdict), line('nc', 'head.notChecked', r.notChecked), line('verdict', 'head.verdict', of(run?.verdict)), line('nc', 'head.notChecked', of(run?.notChecked))].filter((x): x is HTMLParagraphElement => !!x)
-  return lines.length ? [h('section', { class: 'brief', 'data-anchor': 'header.brief', 'aria-label': t('head.aria') }, ...lines)] : []
-}
-
 wireDiff()
 listenExplain()
 wireIndicators()
@@ -2241,7 +2196,7 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && tickCommentTimes())
 
 function renderError(errors: string[], retry?: () => void) {
-  slots.top.replaceChildren()
+  clearHeader()
   clearBar()
   slots.overlay.replaceChildren(
     h('div', { class: 'error', role: 'alert' }, h('h1', {}, t('error.cantShow')),
@@ -2523,8 +2478,8 @@ function draw() {
 /** A text from Orca: the tab's first, or an outside write. Taken at once, so texts are shown in the order they came and the
  *  person's next action never goes on an older one. `same`: the text already on screen (a write that changed nothing):
  *  everything but the redraw. */
-const reload = pendingActions(render)
-function reloadDisk() {
+export const reload = pendingActions(render)
+export function reloadDisk() {
   if (!review || submitting()) return
   void reload.run('disk', async () => {
     const shown = review!
@@ -2570,7 +2525,7 @@ function show(result: ParseResult, same = false) {
       documentPending = false
       shownReview = undefined
       if (!emptyLauncher && !welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
-      slots.top.replaceChildren()
+      clearHeader()
       clearBar()
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)

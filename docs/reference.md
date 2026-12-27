@@ -60,9 +60,12 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/main.ts` | The editor's core: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
 | `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme and the syntax colors of a diff that skips lines |
 | `editor/bar.tsx` | The bottom bar, with the dismiss note and the 예상 비용 popover, in React |
+| `editor/header.tsx` | The header: the PR, the agent session, the review skills, the progress and the checks, in React |
+| `editor/hint.tsx` | The hint line between the header and the code, with the lists of unsent texts and 마지막으로 본 이후, in React |
+| `editor/controls.tsx` | The buttons and notes the React zones share |
 | `editor/cards.ts` | The finding cards, the comment box, the hand-off, and the editor's keys |
 | `editor/finish.tsx` | 마치기: the finish dialog with what the hand-off says, in React |
-| `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기), the cost ledger, and the indicators: 검사, 마지막으로 본 이후 |
+| `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기), the cost ledger, what changed since the last look, and the 검사 indicator |
 | `editor/keys.ts` | The window that [changes the keys](#changing-keys) |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.ts` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`) |
@@ -683,7 +686,7 @@ The page asks for the settings, the document, the typography and the diff worker
 
 ### React in the review frame
 
-The review screen moves from `h()` to React one [zone](zones.md) at a time. The bottom bar (`editor/bar.tsx`) has moved: `render()` and `drawBar()` draw it with the rest, at once (`flushSync`), from the state in `main.ts`, `cards.ts` and `walk.ts`. A React file in `editor/` starts like this:
+The review screen moves from `h()` to React one [zone](zones.md) at a time. The header (`editor/header.tsx`), the hint line (`editor/hint.tsx`) and the bottom bar (`editor/bar.tsx`) have moved: `render()` draws them with the rest, at once (`flushSync`), from the state in the other modules. A React file in `editor/` starts like this:
 
 ```tsx
 /** @jsxImportSource ../vendor/react */
