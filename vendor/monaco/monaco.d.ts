@@ -11,6 +11,7 @@ export declare namespace editor {
   type IStandaloneThemeData = { base: BuiltinTheme; inherit: boolean; rules: { token: string; foreground?: string; fontStyle?: string }[]; colors: Record<string, string> }
   type ITextModel = IDisposable & {
     readonly uri: Uri
+    readonly tokenization: { forceTokenization(line: number): void }
     setValue(value: string): void
     getValue(): string
     isDisposed(): boolean
@@ -165,9 +166,10 @@ export declare namespace editor {
     setPosition(position: { lineNumber: number; column: number }): void
     layout(dimension?: { width: number; height: number }): void
   }
+  type IDiffEditorViewModel = IDisposable & { waitForDiff(): Promise<void> }
   type IStandaloneDiffEditor = IDisposable & {
-    createViewModel(model: { original: ITextModel; modified: ITextModel }): IDisposable
-    setModel(model: { original: ITextModel; modified: ITextModel } | null): void
+    createViewModel(model: { original: ITextModel; modified: ITextModel }): IDiffEditorViewModel
+    setModel(model: { original: ITextModel; modified: ITextModel } | IDiffEditorViewModel | null): void
     getOriginalEditor(): ICodeEditor
     getModifiedEditor(): ICodeEditor
     updateOptions(options: IDiffEditorOptions): void

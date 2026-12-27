@@ -365,7 +365,7 @@ export function exposeZones(ed: monaco.editor.ICodeEditor) {
 
 /** Monaco's hovers and messages, over everything: inside a file of one or two lines they would be cut off. */
 export const overflow = { fixedOverflowWidgets: true, overflowWidgetsDomNode: h('div', { class: 'monaco-editor overflow-widgets' }) }
-const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOptions => ({
+export const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOptions => ({
   ...typography,
   ...overflow,
   originalAriaLabel: `${file.previousPath ?? file.path}, ${t('side.base')}`,

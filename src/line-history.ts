@@ -5,10 +5,10 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { type DiffLine, type Hunk, isLineNo, isRepoSlug, isTreePath } from './format'
 import { execProgram, gitPath, gitTop, isSafeRef, literal, parseUnifiedDiff, run } from './git'
-import { ghExec, githubCom, type GitHub, listThreads, mergeBaseOf, patchHunks } from './github'
+import { ghExec, githubCom, type GitHub, listThreads, mergeBaseOf, patchHunks, smallFileAt } from './github'
 import { around, changeBlocks, partsOf, repoOfRemote } from './gh-model'
 import { coded } from './i18n'
-import type { HistoryAnswer, HistoryAsk, HistoryPull, HistoryRow } from './protocol'
+import type { HistoryAnswer, HistoryAsk, HistoryPull, HistoryRow, HistorySide } from './protocol'
 
 /** Commits in one answer; the person asks for the next ones. */
 const PAGE = 10
@@ -18,6 +18,8 @@ const GH_MS = 20_000
 const PULL_MS = 2000
 /** A live row past this waits for the answer, which crosses in parts. */
 const LIVE_MAX = 40_000
+/** A file larger than this is not shown whole. GitHub gives no more in one answer. */
+const FILE_MAX = 1_000_000
 
 type Repo = { owner: string; repo: string }
 type RawPull = { number: number; title: string; url: string; mergedAt: string | null }
@@ -58,9 +60,10 @@ const said = (top: string, args: string[], signal: AbortSignal, heard?: (piece: 
   if (heard) child?.stdout?.on('data', heard)
 })
 
-/** `git show --cc` of a merge. Only what no parent has is its own: a line that came from one side is unchanged here. */
+/** `git show --cc` of a merge. Only what no parent has is its own: a line that came from one side is unchanged here, and one that a side took out is not in it. */
 function mergeHunks(text: string): Hunk[] {
   const hunks: Hunk[] = []
+  const ofOne = new Set<DiffLine>()
   let parents = 0
   let newNo = 0
   for (const row of text.split('\n')) {
@@ -71,10 +74,14 @@ function mergeHunks(text: string): Hunk[] {
       hunks.push({ header: row, lines: [] })
     } else if (hunks.length && row && row[0] !== '\\') {
       const [marks, text] = [row.slice(0, parents), row.slice(parents)]
-      hunks.at(-1)!.lines.push(marks.includes('-') ? { type: 'del', text } : { type: /^\++$/.test(marks) ? 'add' : 'ctx', newNo: newNo++, text })
+      const line: DiffLine = marks.includes('-') ? { type: 'del', text } : { type: /^\++$/.test(marks) ? 'add' : 'ctx', newNo: newNo++, text }
+      if (line.type === 'del' && marks.includes(' ')) ofOne.add(line)
+      hunks.at(-1)!.lines.push(line)
     }
   }
-  return hunks
+  // Beside a line the merge wrote, it is one of those that line took the place of.
+  for (const { dels, adds } of hunks.flatMap((x) => changeBlocks(x.lines))) if (adds.length) dels.forEach((l) => ofOne.delete(l))
+  return hunks.map((x) => ({ ...x, lines: x.lines.filter((l) => !ofOne.has(l)) }))
 }
 
 /** The last commit of each line, the newest ten, or the newest alone. `git blame` says each as it finds it, a recent one at once, and an old line's may take
@@ -165,6 +172,32 @@ async function fromClone(top: string, asked: HistoryAsk, revs: string[], signal:
   } finally {
     ended.abort()
   }
+}
+
+const isBinary = (text: string) => text.slice(0, 8000).includes('\0') // as git tells
+const sideOf = (shas: string[], path: string, text: string | 'tooLarge' | undefined): HistorySide =>
+  ({ shas, path, ...(text === undefined ? { why: 'none' } : text === 'tooLarge' ? { why: 'large' } : isBinary(text) ? { why: 'binary' } : { text }) })
+/** The file before and after a commit, from a clone that has both. */
+async function fileInClone(top: string, sha: string, path: string, signal: AbortSignal): Promise<{ before: HistorySide; after: HistorySide }> {
+  const parents = (await said(top, ['log', '-1', '--no-show-signature', '--format=%P', sha], signal)).out.trim().split(' ').filter(Boolean)
+  const read = async (blob: string) => {
+    if (Number((await said(top, ['cat-file', '-s', blob], signal)).out) > FILE_MAX) return 'tooLarge'
+    return (await said(top, ['cat-file', 'blob', blob], signal)).out
+  }
+  if (parents.length > 1) {
+    const text = await read(`${sha}:${path}`)
+    const after = sideOf([sha], path, text)
+    if (!('text' in after)) return { before: { ...after, shas: parents }, after }
+    const [whole] = mergeHunks((await said(top, ['show', '--cc', '-U1000000', ...FORMAT, sha, '--', literal(path)], signal)).out)
+    const was = whole?.lines.filter((l) => l.type !== 'add').map((l) => l.text).join('\n')
+    return { before: sideOf(parents, path, was === undefined ? text : was + (text.endsWith('\n') ? '\n' : '')), after }
+  }
+  // `^!`: that commit only. `--follow` finds the name before it.
+  const { out } = await said(top, ['log', '--follow', '--raw', '--no-abbrev', '-z', '-M', '--no-show-signature', '--format=', `${sha}^!`, '--', literal(path)], signal)
+  const [, was, now, old, name] = /:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) [A-Z]\d*\0([^\0]+)\0([^\0]+)?/.exec(out) ?? []
+  if (!was || !now) throw new Error(coded('git.noPath', { path, ref: sha }))
+  const [before, after] = await Promise.all([was, now].map((blob) => (/^0+$/.test(blob) ? undefined : read(blob))))
+  return { before: sideOf(parents, old!, before), after: sideOf([sha], name ?? old!, after) }
 }
 
 /** The PRs of those commits, in one request. A commit GitHub does not have is no failure. */
@@ -339,14 +372,48 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     return partsOf({ row: { ...row, ...(pull ? { pull } : {}) }, ...(pull === null ? { late: true as const } : {}) })
   })
 
+  /** What GitHub says of a commit. The newest twenty. */
+  type Commit = { parents?: { sha: string }[]; files?: { filename: string; previous_filename?: string; status: string; patch?: string }[] }
+  const commits = new Map<string, Promise<Commit>>()
+  const commitAt = ({ owner, repo }: Repo, sha: string) => {
+    const key = `repos/${owner}/${repo}/commits/${sha}`
+    if (failed.has(commits.get(key)!)) commits.delete(key)
+    const read = once(commits, key, () => hub(life).rest<Commit>(key, { noWait: true }))
+    if (commits.size > 20) commits.delete(commits.keys().next().value!)
+    return read
+  }
+
   /** A commit's diff of those lines, from GitHub, where the clone does not have it. */
-  orca.panels.handle('history.patch', async ({ github: g, sha, path, lines }, { panel, signal }) => {
+  orca.panels.handle('history.patch', async ({ github: g, sha, path, lines }, { panel }) => {
     if (!/^[0-9a-f]{40}$/.test(sha) || !isTreePath(path) || !Array.isArray(lines)) throw new Error('expected a commit, a path and lines')
     const pr = github(g)
     const at = await repoAt(pr, await topOf(panel.id, !pr))
     if (!at) throw new Error(coded('error.noSource'))
-    const { files = [] } = await hub(signal).rest<{ files?: { filename: string; patch?: string }[] }>(`repos/${at.owner}/${at.repo}/commits/${sha}`, { noWait: true })
+    const { files = [] } = await commitAt(at, sha)
     return partsOf(hunksWith(files, path, lines))
+  })
+
+  orca.panels.handle('history.file', async ({ github: g, sha, path }, { panel, signal }) => {
+    if (!/^[0-9a-f]{40}$/.test(sha) || !isTreePath(path)) throw new Error('expected a commit and a path')
+    const pr = github(g)
+    const stop = AbortSignal.any([signal, life])
+    const top = await topOf(panel.id, !pr)
+    if (top && await commitOf(top, sha) && !(await edgeOf(top)).has(sha)) return partsOf(await fileInClone(top, sha, path, stop))
+    const at = await repoAt(pr, top)
+    if (!at) throw new Error(coded('error.noSource'))
+    const { parents = [], files = [] } = await commitAt(at, sha)
+    // shortcut: GitHub names the first 300 files of a commit. The others are on its next pages.
+    const file = files.find((f) => f.filename === path)
+    if (!file) throw new Error(coded('git.noPath', { path, ref: sha }))
+    const gh = hub(stop)
+    const old = file.previous_filename ?? path
+    const read = async (name: string, ref: string) => {
+      const text = await smallFileAt(gh, at, name, ref, FILE_MAX)
+      if (text === undefined) throw new Error(coded('git.noPath', { path: name, ref }))
+      return text
+    }
+    const [before, after] = await Promise.all([file.status === 'added' || !parents[0] ? undefined : read(old, parents[0].sha), file.status === 'removed' ? undefined : read(path, sha)])
+    return partsOf({ before: sideOf(parents.slice(0, 1).map((p) => p.sha), old, before), after: sideOf([sha], path, after) })
   })
 
   /** The review threads a PR has on that file. */

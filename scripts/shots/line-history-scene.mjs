@@ -260,7 +260,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await ev('(window.__said = new Promise((go) => (window.__say = go))), __go()')
   await count(2)
   assert.deepEqual([await height(), (await line('taxFor(cart.region)'))[1]], [tall, top], 'the code stays where it is')
-  assert.match(await ev(`document.querySelector('${box} .lh-commit .lh-what').textContent`), /Mina Park · .+(ago|전) · 1f1f1f1#214/)
+  assert.match(await ev(`document.querySelector('${box} .lh-commit .lh-what').textContent`), /Mina Park · .+(ago|전) · 1f1f1f1(Open the whole file's diff|전체 파일 diff 열기)#214/)
   // Each has its diff open: numbers, colours, and only the changed words marked.
   await wait(`document.querySelectorAll('${box} .lh-diff').length === 2 && !!document.querySelector('${box} .lh-diff [class^=mtk]')`)
   assert.deepEqual(await ev(`[...document.querySelectorAll('${box} .lh-commit:first-of-type .row')].map((x) => [x.querySelector('.no').textContent, x.querySelector('.code').textContent.trim(), [...x.querySelectorAll('mark')].map((m) => m.textContent)])`), [

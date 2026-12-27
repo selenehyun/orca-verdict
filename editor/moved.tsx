@@ -45,7 +45,7 @@ export function keepMoves(s: Section, path: string) {
   kept = true
   // One service for every editor. Two empty texts are enough to reach it.
   const [original, modified] = ['', ''].map((text) => monaco.editor.createModel(text))
-  const view = s.editor!.createViewModel({ original, modified }) as monaco.IDisposable & { _diffProviderFactoryService: { createDiffProvider(options: unknown): DiffProvider } }
+  const view = s.editor!.createViewModel({ original, modified }) as monaco.editor.IDiffEditorViewModel & { _diffProviderFactoryService: { createDiffProvider(options: unknown): DiffProvider } }
   const service = view._diffProviderFactoryService
   for (const x of [view, original, modified]) x.dispose()
   const create = service.createDiffProvider.bind(service)

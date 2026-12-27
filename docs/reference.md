@@ -88,7 +88,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/forms.tsx` | [Formatting changes](#formatting-changes) on the diff: which rows are folded, their proof and their opening |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) and the [type on hover](#type-on-hover) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, hover, peek and message |
 | `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. Hovers have a second one. The thread runs the TypeScript service over those texts, held in memory |
-| `editor/line-history.tsx`, `editor/line-note.tsx`, `src/line-history.ts` | The [line history](#line-history): the box under the lines, the text at the end of the clicked line with its card, in React, and what the worker reads for it from git or GitHub |
+| `editor/line-history.tsx`, `editor/history-window.tsx`, `editor/line-note.tsx`, `src/line-history.ts` | The [line history](#line-history): the box under the lines, the window with a commit's whole file, the text at the end of the clicked line with its card, in React, and what the worker reads for it from git or GitHub |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
 | `vendor/mermaid/`, `scripts/vendor-mermaid.sh` | The local Mermaid module loads on the first Mermaid block. It renders flowcharts with Dagre and sequence diagrams. The source stays available when a diagram cannot render. |
 | `vendor/typescript/`, `scripts/vendor-typescript.sh` | TypeScript 5.9.3 as one minified file (3.5 MB) and the declarations of the language and the DOM. Loaded only by the search thread. Do not edit the generated files |
@@ -419,6 +419,23 @@ Click a line, or move the caret to one, and faint text at its end says who last 
 - In the unified view a deleted line can't be selected: press it and then the text at its end, select the line that replaced it, or use the split view.
 - A diff shows at most three unchanged lines on each side of a change. In a window up to 520 px wide the box covers the line numbers too.
 - Nothing of the history is read before you ask, except the last change of a line you click, and no model is called. A commit's review comments, and without a clone its diff, are read once it is in view.
+
+#### The whole file of a commit
+
+Double-click a commit in the box, press **Open the whole file's diff** (`전체 파일 diff 열기`) or press `Enter` on it: a window over the review shows the whole file before and after that commit, at your lines, which have a blue bar. A double-click on code still selects a word. The review's Unified / Split choice counts; in a window with less than 720 px for the code it is unified.
+
+| Key | Action |
+| --- | --- |
+| `,` / `.` | The older / newer commit of these lines, as **Older commit** and **Newer commit** (`이전 커밋`, `다음 커밋`) do |
+| Arrows, `Page Up` / `Page Down`, `Home` / `End` | Move through the code |
+| `Esc`, `×` or a press beside the window | Close it. The keyboard is back in the box, on the commit shown last |
+
+- **Going on:** the commits on both sides are read ahead, and what was read is kept while the window is open. The code on screen stays until the next commit is ready. `2 / 7` is the place among the commits of these lines; `2 / 10+` means there may be more. At the last one that is known, the next ten are read.
+- **Which lines:** their numbers differ in each version and come from git's own diff of them. Where they are not known for sure, as for some commits from GitHub, the file opens at its first change without a bar.
+- **Names:** each side says its commit, and also its name where the commit renamed the file. **No file** stands on the side where the commit made or deleted it.
+- **A merge** shows as its change only what someone wrote in it, against the lines of both sides, as the box does.
+- **Without the commit in a clone,** both versions come from GitHub, for the first 300 files of a commit.
+- **Not shown:** binary files, and files over 1 MB. The window says so.
 
 ### Type on hover
 
