@@ -657,6 +657,10 @@ if (process.argv[5] === 'reading-place') {
   await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, what: process.argv[6] })
   process.exit(0)
 }
+if (process.argv[5] === 'file-heads') {
+  await (await import('./file-heads-scene.mjs')).scene({ ev, mouse, key, sleep, logs })
+  process.exit(0)
+}
 if (process.argv[5] === 'moved') {
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
