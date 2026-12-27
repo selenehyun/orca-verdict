@@ -20,6 +20,7 @@ import { foldSpans, type FormSpan } from '../src/form-spans'
 import { type End, withoutTitles } from '../src/moved'
 import { screensShown } from './screens'
 import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
+import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
 import { noteCard } from './note'
 import { drawIn, type ReactElement } from './ui'
 
@@ -157,6 +158,7 @@ export function refreshBehaviorWidgets() {
     }
   }
   if (focused && document.activeElement === document.body) focusAnchor(focused)
+  yieldNote()
 }
 
 /** The files the review shows, the diff's and then the rest: a finding seen outside the change, or a note whose file left the
@@ -516,6 +518,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       }
       if (no) setCurrentLine({ file: file.path, line: no })
     })
+    s.host.addEventListener('click', (e) => noteRemoved(file.path, e, () => mod.focus()))
     commentWidget(s, file.path, mod, 'new')
     commentWidget(s, file.path, ed.getOriginalEditor(), 'old')
     plusGutter(s, file.path, mod, 'new')
@@ -653,6 +656,7 @@ addEventListener('pointerdown', () => ((pressed = ''), setKeyed()), true)
 const historyFrom = new WeakMap<monaco.editor.ICodeEditor, () => void>()
 /** The same for the code the person is in, by its key. */
 export const lineHistory = () => {
+  if (noteHistory()) return
   const ed = walk ? undefined : [...sections.values()].flatMap((s) => s.editor ? [s.editor.getModifiedEditor(), s.editor.getOriginalEditor()] : []).find((x) => x.hasTextFocus())
   if (ed) historyFrom.get(ed)?.()
   else flash(t('history.pickLine'), 3000)
@@ -727,6 +731,15 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     ed.setPosition(here)
     ed.setSelection({ selectionStartLineNumber: start.lineNumber, selectionStartColumn: start.column, positionLineNumber: here.lineNumber, positionColumn: here.column }, source)
   }
+  /** Who last changed the line the person's caret is on, at its end. */
+  const noted = (sel: monaco.editor.ISelection | null) => {
+    const at = sel?.isEmpty() ? sel.positionLineNumber : 0
+    const line = (view === 'new' ? s.sides.newNos : s.sides.oldNos)[at - 1]
+    const side = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
+    noteLine(!line ? undefined : { path, anchor: { side, line }, s, ed, view, at }, () => ed.focus())
+  }
+  // A press where the caret of this editor already was moves no selection.
+  ed.onMouseUp((e) => e.target.position?.lineNumber === ed.getPosition()?.lineNumber && noted(ed.getSelection()))
   // Not when the window comes back to the editor it left: the person may have moved on with J since.
   ed.onDidFocusEditorText(() => void (ed !== tookEd && take(ed.getSelection())))
   ed.onDidBlurEditorText(() => void (document.hasFocus() && (tookEd = undefined))) // left for another place on the page, not with the window
@@ -745,6 +758,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     }
     // The next key comes before Monaco has laid out the removed lines of a row that just opened.
     if (!over && !opening && e.source === 'keyboard' && endedHold) hold(sel.positionLineNumber)
+    if (e.source !== 'api') noted(e.source === 'modelChange' ? null : sel)
     const at = over || e.source === 'api' ? undefined : take(sel)
     if (!at) {
       if (shown) (ed.removeContentWidget(widget), (shown = false))
@@ -1538,6 +1552,30 @@ export function backToBox(box: Element) {
   const card = box.closest<HTMLElement>('.zone-inner > *')!
   scrollToZone(s, card, () => card.offsetHeight)
   showInZone(box)
+}
+/** The same for a box outside Monaco: what scrolls around it, or the head that sticks over it, leaves none of its text in view. */
+function scrolledAway(box: Element) {
+  if (box.closest('.zone-inner')) return false
+  let top = box.closest('.file, .wide')?.querySelector('.file-head, .wide-head')?.getBoundingClientRect().bottom ?? 0
+  let bottom = innerHeight
+  for (let p = box.parentElement; p; p = p.parentElement) {
+    if (getComputedStyle(p).overflowY === 'visible') continue
+    const room = p.getBoundingClientRect()
+    top = Math.max(top, room.top)
+    bottom = Math.min(bottom, room.bottom)
+  }
+  const at = box.getBoundingClientRect()
+  return at.bottom - 16 <= top || at.top + 16 >= bottom
+}
+/** For a key that sends: brings back a box that is out of view. False: it is in view, so the key sends. */
+export function showFirst(box: HTMLElement) {
+  if (scrolledAway(box)) {
+    // The head that sticks over it is no room: at 320 px it is 112 px high.
+    box.style.scrollMarginTop = `${box.closest('.file, .wide')?.querySelector<HTMLElement>('.file-head, .wide-head')?.offsetHeight ?? 0}px`
+    box.scrollIntoView({ block: 'center', behavior: 'instant' })
+  } else if (outOfView(box)) backToBox(box)
+  else return false
+  return true
 }
 /** Focuses a box, also in a zone that Monaco has hidden (style.ts keeps it alive from then on). The page does not move. */
 export function focusUnseen(box: HTMLElement) {

@@ -131,7 +131,7 @@ export function closeHistory(): boolean {
   return true
 }
 
-const repoOf = ({ github }: Review) => (github ? { github: { owner: github.owner, repo: github.repo } } : {})
+export const repoOf = ({ github }: Review) => (github ? { github: { owner: github.owner, repo: github.repo } } : {})
 /** The first commits, or those after the ones shown. */
 async function read(o: Open) {
   const { next: skip, end: was } = o
@@ -280,7 +280,7 @@ function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, o
     <div className="lh-what">
       <b id={`lh-${sha}`}>{subjectOf(row)}</b>
       <span className="lh-meta"><span id={`lh-by-${sha}`}>{row.author} · <time dateTime={row.date} title={fullTime(row.date)}>{agoTime(row.date)}</time></span> · <Btn className="lh-hash" title={t('history.copyHash')} aria-label={`${t('history.copyHash')}: ${sha.slice(0, 7)}`} onClick={() => copyText(sha)}>{sha.slice(0, 7)}</Btn></span>
-      {pull && <Btn id={`lh-pr-${sha}`} className="gh-badge" title={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} aria-label={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} onClick={() => void orca.shell?.openExternal(pull.url).catch(() => null)}>#{pull.number} <ExtIcon /></Btn>}
+      <PullChip pull={pull} id={`lh-pr-${sha}`} />
     </div>
     <div className="gh lh-of">
       {hunks?.length ? <LinesDiff hunks={hunks} path={path} drawn={o.drawn.has(sha)} /> : <p className="gh-hint">{patch?.error ? <>{t('history.diffFailed', { error: patch.error })} {retry(o.patches, sha)}</> : t(hunks ? 'history.noDiff' : 'history.diffReading')}</p>}
@@ -294,12 +294,13 @@ function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, o
     </div>
   </article>
 }
+export const PullChip = ({ pull, id }: Pick<HistoryRow, 'pull'> & { id?: string }) => pull && <Btn id={id} className="gh-badge" title={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} aria-label={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} onClick={() => void orca.shell?.openExternal(pull.url).catch(() => null)}>#{pull.number} <ExtIcon /></Btn>
 /** Without the PR's number GitHub puts at its end: the chip says it. */
-const subjectOf = ({ subject, pull }: HistoryRow) => (pull ? subject.replace(` (#${pull.number})`, '') : subject)
+export const subjectOf = ({ subject, pull }: HistoryRow) => (pull ? subject.replace(` (#${pull.number})`, '') : subject)
 
 /** What a commit changed, with three lines around: numbers, colours and the changed words, as the diff around the box has them.
  *  Drawn once: `colour` puts its own elements into the code. */
-const LinesDiff = memo(({ hunks, path, drawn }: { hunks: Hunk[]; path: string; drawn: boolean }) => {
+export const LinesDiff = memo(({ hunks, path, drawn }: { hunks: Hunk[]; path: string; drawn: boolean }) => {
   const changed = new Set(hunks.flatMap((x) => x.lines).filter((l) => l.type !== 'ctx'))
   const shown = around(hunks, changed, 3)
   // As high as it will be: the browser cuts each row's height to 1/64 px.

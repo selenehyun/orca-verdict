@@ -51,7 +51,7 @@ async function bound(name: string, input: unknown) {
 /** A request that starts from the review tab, sent once its bind settles. */
 export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), frameRequest(...a))) as typeof orca.plugin.request
 
-type Big = 'history.find' | 'history.patch' | 'history.threads' | 'gh.picture' | 'file.picture' | 'gh.load' | 'gh.asks' | 'ask.replies' | 'symbols.text' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
+type Big = 'history.find' | 'history.line' | 'history.patch' | 'history.threads' | 'gh.picture' | 'file.picture' | 'gh.load' | 'gh.asks' | 'ask.replies' | 'symbols.text' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
   if (name !== 'ask.replies') await bound(name, input)

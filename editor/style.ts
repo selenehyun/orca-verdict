@@ -244,7 +244,7 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 html .monaco-editor .monaco-resizable-hover, html .monaco-editor .monaco-hover { border-radius: var(--ctl-radius); }
 html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }
 .monaco-hover .codicon-copy { --verdict-icon: '⧉'; }
-body:has(${SPEAKS}) .monaco-resizable-hover { display: none !important; } /* Monaco sets it on the element */
+body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: none !important; } /* Monaco sets it on the element */
 .peekview-widget .monaco-progress-container { position: relative; height: 0; overflow: visible; z-index: 1; }
 .peekview-widget .progress-bit { background: var(--vscode-progressBar-background); }
 @media (prefers-reduced-motion: reduce) { .peekview-widget .monaco-progress-container.infinite .progress-bit { width: 100%; animation: none; } }
@@ -274,6 +274,12 @@ body:has(${SPEAKS}) .monaco-resizable-hover { display: none !important; } /* Mon
 .line-history .peek-note > *:empty { display: none; }
 @container (max-width: 480px) { .lh-head .where { display: none; } .lh-head { padding-left: 8px; } .lh-body, .line-history .peek-note { padding-inline: 8px; } .lh-commit { margin-inline: -4px; padding-inline: 4px; } .lh-commit::before { display: none; } .lh-what b { flex: 1 0 100%; } .lh-of { grid-column: 1 / -1; } .lh-diff { overflow-x: auto; } .lh-diff .rows { width: max-content; min-width: 100%; font-size: 11px; } .lh-diff .code { white-space: pre; } .lh-more { margin-left: 0; } .line-history .btn.sm { height: auto; min-height: var(--ctl-h-sm); white-space: normal; text-align: left; } }
 @media (max-width: 520px) { .line-history { margin-left: calc(-1 * var(--code-left, 0px)); } } /* as main.ts tiny() */
+/* Who last changed the line, at its end (line-note.tsx), and its card. */
+.line-note { box-sizing: border-box; height: var(--row); margin-left: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-muted-foreground); font: 12px/var(--row) var(--orca-font-sans, sans-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.line-note:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--orca-foreground); }
+.line-delete > .line-note-box { position: absolute; }
+.line-card { box-sizing: border-box; position: fixed; inset: auto; width: min(430px, calc(100vw - 16px)); max-height: min(360px, calc(100vh - 16px)); margin: 0; padding: 12px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--orca-card); color: var(--orca-foreground); box-shadow: var(--pop-shadow); font: 12px/1.5 var(--orca-font-sans, sans-serif); white-space: normal; cursor: default; }
+.line-card:popover-open { display: grid; justify-items: start; gap: 8px; } .line-card > .lh-what, .line-card > .lh-diff { justify-self: stretch; } .line-card .gh-avatar { margin: 0; } .line-card .gh-hint { margin: 0; } .line-card .lh-diff { min-width: 0; }
 .walk-host { flex: 1; min-height: 0; }
 .walk-patch { overflow: auto; padding-left: 24px; font: var(--code-size)/1.6 var(--code-font); }
 .walk { overflow: hidden; }

@@ -28,12 +28,13 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } fro
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { foldAgain, openForm, rowsIn, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { modKey } from '../src/cursor/geometry'
 import { wireHistory } from './line-history'
+import { hideNote } from './line-note'
 import { wireSymbols } from './symbols'
 import { appearDialog } from './appear'
 import { wireTips } from './tip'
@@ -92,6 +93,9 @@ export let focusMode = false // F: dim what is not under review and fold quiet c
 const FORMS_KEY = 'foldForms'
 /** Changed lines that differ only in form show as one row (forms.tsx). */
 export let foldForms: (typeof FORMS)[number] = 'lines'
+const NOTES_KEY = 'lineNotes'
+/** Who last changed the line the caret is on shows at its end (line-note.tsx). */
+export let lineNotes = true
 let prefsKey = ''
 export let prefs: Prefs = { overrides: {}, listCollapsed: false, opened: [] }
 let diffMode: DiffMode = 'unified'
@@ -121,7 +125,7 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
-  const [saved, focus, layout, marks, forms] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY)])) as [Partial<Prefs> | null, unknown, unknown, unknown, unknown]
+  const [saved, focus, layout, marks, forms, notes] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY)])) as [Partial<Prefs> | null, unknown, unknown, unknown, unknown, unknown]
   const split = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = key
@@ -135,6 +139,7 @@ async function loadPrefs(r: Review, still: () => boolean) {
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = focus === true
   foldForms = FORMS.find((x) => x === forms) ?? 'lines'
+  lineNotes = notes !== false
   diffMode = split
   explanationMarks = MARKS.find((m) => m === marks) ?? 'dot'
 }
@@ -274,6 +279,12 @@ export function toggleFocus(say = false) {
   scrollToCurrent()
 }
 
+function toggleNotes() {
+  lineNotes = !lineNotes
+  if (!lineNotes) hideNote()
+  void store(NOTES_KEY, lineNotes).catch((e: unknown) => console.warn('line notes not saved', e))
+  render()
+}
 function setForms(next: typeof foldForms) {
   foldForms = next
   foldAgain()
@@ -906,6 +917,13 @@ let cameBack = false
 /** The open box as its element names it: an empty one on another finding is not the same box (keepTyping). */
 const keyOfBox = (mode: Mode) => JSON.stringify([mode.kind, 'review' in mode && mode.review, 'ids' in mode ? mode.ids : 'id' in mode ? mode.id : '', mode.kind === 'more' && [mode.stop, mode.quote]])
 export const boxKey = () => keyOfBox(mode)
+/** A key that sends the open box, pressed elsewhere: out of view, the box is only shown and gets the focus. */
+export function showUnseen() {
+  const box = [...document.querySelectorAll<HTMLElement>('textarea')].find((x) => x.dataset.box === boxKey())
+  if (!box || !showFirst(box)) return false
+  focusUnseen(box)
+  return true
+}
 export const inBox = (el: Element | null) => !!el?.closest('.ask-more, .compose.in-card') // its buttons too
 document.addEventListener('focusin', (e) => void (inBox(e.target as Element) && (cameBack = false)))
 /** The mode as keys see it: a box that came back by itself takes none until the person is in it, so Esc does not drop it and ⌘↵ does not send it. */
@@ -1779,15 +1797,24 @@ addEventListener('beforeinput', (e) => {
   if (written && e.inputType === 'insertText' && e.data === written) e.preventDefault(), e.stopImmediatePropagation()
   written = ''
 }, true)
+const SENDS = '.ask-more, .compose.in-card, .gh'
+/** When a Mod+Enter that ended a composition was pressed. Chromium on macOS gives the page that one press again right after the text, as
+ *  the key it is, with the same time and a keyup between them: it would act on what the first one left. Only the browser's own: beforePress replays one too. */
+let sentComposing = -Infinity
+addEventListener('keydown', (e) => {
+  if (!e.isTrusted || e.repeat || !modKey(e) || e.key !== 'Enter') return
+  if (e.isComposing || e.keyCode === 229) return void ((e.target as Element).matches(BOX) && (e.target as Element).closest(SENDS) && (sentComposing = e.timeStamp))
+  if (e.timeStamp - sentComposing < 50) e.preventDefault(), e.stopImmediatePropagation()
+}, true)
 // Before the text (IME, paste and undo too), the caret or the focus (Tab) changes: the browser would scroll to where the hidden box is kept.
 addEventListener('beforeinput', (e) => void ((e.target as Element).matches(BOX) && backToBox(e.target as Element)), true)
 addEventListener('keydown', (e) => {
   const box = e.target as HTMLTextAreaElement
-  if (!box.matches(BOX) || !outOfView(box)) return
+  if (!box.matches(BOX)) return
   // A key that sends only shows the text it would send: the next press sends it.
   const sends = e.key === 'Enter' ? modKey(e) || (!e.shiftKey && !box.value.trim() && box.closest('.ask-more')) : /^[123]$/.test(e.key) && !box.value && box.closest('.ask-more')
-  if (sends) e.preventDefault(), e.stopImmediatePropagation()
-  if (sends || /^(Arrow.*|Home|End|Page.*)$/.test(e.key) || (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey)) backToBox(box)
+  if (sends) return void (showFirst(box) && (e.preventDefault(), e.stopImmediatePropagation()))
+  if (/^(Arrow.*|Home|End|Page.*)$/.test(e.key) || (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey)) backToBox(box) // outside Monaco the browser does
 }, true)
 // A press that keeps the focus (the cursor's buttons) leaves a box out of view all the same; the page's scrollbar does not.
 addEventListener('pointerdown', (e) => {
@@ -1799,7 +1826,7 @@ addEventListener('keydown', (e) => {
   const ime = e.isComposing || e.keyCode === 229
   const target = e.target as HTMLElement
   const box = target.matches(BOX) && !target.closest('.find-widget, .gh-lost') ? target as HTMLTextAreaElement : undefined
-  const send = !e.repeat && modKey(e) && e.key === 'Enter' && box && box.closest('.ask-more, .compose.in-card, .gh')
+  const send = !e.repeat && modKey(e) && e.key === 'Enter' && box && box.closest(SENDS)
   if (ime && !send) {
     if (!alone && !e.repeat) released()
     if (typed && document.activeElement !== typed) e.preventDefault(), flash(t('box.keysHeld'), 4000)
@@ -2694,7 +2721,10 @@ setInterval(checkLocale, 2000)
 await typographyRead
 if (firstTypography) applyTypography(firstTypography)
 orca.on('editor.typography.changed', applyTypography)
-onFrame('review.finish', () => { if (!beforePress()) endComposing(), review && openFinish() })
+onFrame('review.finish', () => {
+  if (slots.overlay.querySelector('.gh-submit:not(.keys-win)')) return // GitHub's submit and merge dialogs stay over it
+  if (!beforePress()) endComposing(), review && openFinish()
+})
 onFrame('review.rebind', () => {
   bound = false // the worker just refused a request of this tab: `loads` again once it is bound
   void rebind()
@@ -2993,10 +3023,11 @@ cursor = mountCursor({
   saveExplanation,
   followSelectionAnswer: openAnswerWalk,
   selectionRange: hub.selectionRange,
-  view: () => ({ layout: diffMode, focus: focusMode, forms: foldForms, marks: explanationMarks }),
+  view: () => ({ layout: diffMode, focus: focusMode, forms: foldForms, notes: lineNotes, marks: explanationMarks }),
   toggleLayout: () => toggleLayout(),
   toggleFocus: () => toggleFocus(),
   setForms,
+  toggleNotes,
   setMarks,
   openKeys,
   openSettings: openCursorSettings,

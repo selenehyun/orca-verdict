@@ -129,6 +129,8 @@ declare module 'orca' {
     'symbols.text': { input: { where: SymbolWhere; path: string }; output: { text: string } | Parts }
     /** The commits that changed some lines, newest first (src/line-history.ts). The last commit of each line also arrives as `history.live`, all known so far each time, before their PRs are. */
     'history.find': { input: HistoryAsk; output: HistoryAnswer | Parts }
+    /** The last commit of some lines alone, for the text at a line's end: no `row` where none is known. `late`: its PR is not known yet. */
+    'history.line': { input: Omit<HistoryAsk, 'id' | 'since' | 'skip'>; output: { row?: HistoryRow; late?: true } | Parts }
     'history.patch': { input: { github?: HistoryAsk['github']; sha: string; path: string; lines: string[] }; output: /** `path`: the file's name in that commit. `on`: which of its new lines they surely are. */ { hunks: Hunk[]; path: string; on: number[] } | Parts }
     'history.threads': { input: { github?: HistoryAsk['github']; number: number; path: string }; output: { threads: GhThread[] } | Parts }
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }

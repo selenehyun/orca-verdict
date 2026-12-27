@@ -220,6 +220,20 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   await wait(`!document.querySelector('.line-history')`)
   await sleep(700)
   assert.deepEqual(await selected(), before, 'the same lines are selected again')
+  // Who last changed a line stands at the end of the one right above a title, and never on the title: that is no line of the file.
+  if (wide) {
+    await ev(`window.__lines = []; window.__handlers['history.line'] = async (input) => (__lines.push(input.line), { row: { sha: 'abcdef1234567890', subject: 'Split long labels', author: 'Ann', date: '2026-12-01T09:00:00Z', path: ${JSON.stringify(was)}, hunks: [] } })`)
+    await ev(`document.querySelector('.file[aria-label="${was}"]').scrollIntoView()`)
+    await sleep(500)
+    const free = await ev(`(() => { const b = ${place('old', was, 1010)}.closest('.moved-title').querySelector('.moved-count').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 } })()`)
+    await click(free.x, free.y)
+    await sleep(700)
+    assert.deepEqual(await ev(`[__lines, document.querySelectorAll('.line-note').length]`), [[], 0], 'a title is no line to ask about')
+    await click(free.x, free.y - 20)
+    const seen = await wait(`(() => { const x = document.querySelector('.line-note'); return x?.checkVisibility({ visibilityProperty: true }) && x.getBoundingClientRect().bottom })()`)
+    assert.ok(seen <= await ev(`${place('old', was, 1010)}.closest('.moved-title').getBoundingClientRect().top + 1`), 'above the title')
+    await capture('note')
+  }
   // The menu beside the removed lines of Unified writes to the clipboard by itself.
   if (!split) {
     await ev(`document.querySelector('.file[aria-label="${was}"]').scrollIntoView(); window.__wrote = []; navigator.clipboard.writeText = async (text) => void __wrote.push(text)`)
