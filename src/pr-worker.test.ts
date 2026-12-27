@@ -488,6 +488,7 @@ test('a file GitHub could not blame is not asked for again by the next line, but
     const row = { sha: commit.oid, author: 'Ada', date: commit.authoredDate, subject: 'first', path: 'src/a.ts', lines: ['one'] }
     assert.deepEqual(await ask('history.find', { id: 'h', ...at }), { older: 'noClone', rows: [row] })
     assert.deepEqual(await ask('history.line', at), { row, late: true })
+    assert.deepEqual(await ask('history.line', { ...at, line: 9, endLine: 9 }), {}, 'Orca refuses an answer with undefined in it')
   })
 })
 

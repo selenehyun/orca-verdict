@@ -221,8 +221,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
       await new Promise((go) => { window.__go = go })
       return { rows: rows.slice(0, 2), next: 2 }
     }
+    const { hunks, ...bare } = rows[0]
     window.__lines = []
-    window.__handlers['history.line'] = async (input) => (__lines.push(input), window.__held ? new Promise((go) => { __held[input.line] = (author) => go({ row: { ...rows[0], hunks: undefined, lines: ['x'], author } }) }) : { row: rows[0] })
+    window.__handlers['history.line'] = async (input) => (__lines.push(input), window.__held ? new Promise((go) => { __held[input.line] = (author) => go({ row: { ...bare, lines: ['x'], author } }) }) : { row: rows[0] })
     window.__handlers['history.patch'] = async () => window.__held ? Promise.reject(new Error('offline')) : (${JSON.stringify(patch)})
     window.__said = Promise.resolve()
     window.__fail = 0

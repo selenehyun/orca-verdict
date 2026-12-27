@@ -332,7 +332,7 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     let row = top && sha ? (await lastOnes(top, ask, [sha], edge!, stop)).rows[0] : undefined
     if (!row && at && (!sha || edge!.size)) row = fromGitHub(await blamedFile(at, ask.path, sha ?? ask.ref), ask)[0]
     stop.throwIfAborted()
-    if (!row || !at) return partsOf({ row })
+    if (!row || !at) return partsOf(row ? { row } : {})
     const mine = row
     // The text waits for its PR's number, not for a network that is away.
     const pull = await Promise.race([once(pulls, `${at.owner}/${at.repo} ${row.sha}`, async () => (await pullsOf(hub(life), at, [mine]))[0]!.pull), new Promise<null>((go) => setTimeout(go, PULL_MS, null))]).catch(() => null)
