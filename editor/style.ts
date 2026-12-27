@@ -654,7 +654,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-take { margin-left: 4px; vertical-align: top; pointer-events: auto; }
 .gh-take kbd { vertical-align: top; }
 .gh-file-threads { padding: 0 0 4px; } .gh-file-threads > .gh { scroll-margin-top: 48px; } /* below the sticky file header */
-/* The conversation tab (conversation.ts): a box per entry, the current one marked as a list row is. */
+/* The conversation tab (conversation.tsx): a box per entry, the current one marked as a list row is. */
 .plist:has(> .conv) { background: var(--well); }
 .conv-item { min-width: 0; margin: 0 8px 12px; padding: 12px; background: var(--surface); border: 1px solid var(--orca-border); border-radius: 6px; overflow-wrap: anywhere; scroll-margin: 8px; }
 .conv-item:first-child { margin-top: 8px; }

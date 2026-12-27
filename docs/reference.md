@@ -71,7 +71,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기), the cost ledger, what changed since the last look, and the 검사 indicator |
 | `editor/keys.ts` | The window that [changes the keys](#changing-keys) |
 | `editor/style.ts` | The editor's CSS |
-| `editor/conversation.ts` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`) |
+| `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
 | `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. The thread runs the TypeScript service over those texts, held in memory |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |

@@ -76,14 +76,14 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Conversation
 
-- **Drawn by:** `conversation.ts`, inside the left list; its wide view covers the code. The entries are `Thread` and `Comment` of `thread.tsx`, in React, the same as on the code. Each entry is a box of its own; a thread ends with its reply box, **Ask** and **Resolve**, and a long comment has **More**.
+- **Drawn by:** `conversation.tsx`, inside the left list; its wide view covers the code. The entries are `Thread` and `Comment` of `thread.tsx`, in React, the same as on the code. Each entry is a box of its own; a thread ends with its reply box, **Ask** and **Resolve**, and a long comment has **More**.
 - **Keys:** `Esc` and the review keys close the wide view (`bindKeys`); in a reply box `⌘↵` sends and `Tab` takes the suggested reply.
 - **Focus:** any entry opens wide, and its boxes and buttons are then only there: the list keeps its first comment and says it is open on the right. An entry drawn again gives the focus back to the same control; closing the wide view gives it to the row that opened it, else to the tab, else to `≡`.
 - **Kept:** an entry is drawn again only when its content or the theme changed, so unsent text, open details and scroll stay.
 - **Said:** a failed read of comments or summaries (`role=alert`).
-- **State:** its own `root`, `draw`, `wideAt`, `entries`, `parts`, `shownWhole`; reads `focusKey`, `picked` of `github.ts`.
+- **State:** its own `root`, `draw`, `wideAt`, `entries`, `wides`, `shownWhole`; reads `focusKey`, `picked` of `github.ts`.
 - **Scenes:** `gh conversation`, `gh wide-code`, `gh resolved-thread`, `gh thread-reopen`, `gh comment-times`, `gh markdown`, `gh answer-look`, `gh wide-entry`, `gh thread-boxes`, `gh thread-foot`.
-- **No scene:** the list folded (`B`) while the wide view closes.
+- **No scene:** none found.
 
 ## Bottom bar
 

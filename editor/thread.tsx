@@ -4,18 +4,35 @@
 import { commentTime, type GhComment, type GhThread, threadState } from '../src/gh-model'
 import { nameOf } from '../src/merge'
 import { t, text as textOf } from '../src/i18n'
-import { markEntry, wideId } from './conversation'
+import { Cut, foldCode, markEntry, wideId } from './conversation'
 import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
 import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
 import { AskBox, askedCard } from './questions'
 
-export const commentCard = (c: GhComment, readOnly: boolean) => <Comment key={c.id} c={c} readOnly={readOnly} />
-function Comment({ c, readOnly }: { c: GhComment; readOnly: boolean }) {
+/** How the conversation tab shows a comment, in its list or at full width. */
+type InTab = {
+  /** In the list: its code as rows, and only its start when it is long. */
+  short?: boolean
+  /** The id of the entry that is named by its author and time. */
+  names?: string
+  /** It is on the page twice, and the other one has its id. */
+  twice?: boolean
+  /** The buttons at the end of its head, which stays in view at full width (`wide`). */
+  end?: ReactNode
+  wide?: boolean
+}
+export const commentCard = (c: GhComment, readOnly: boolean, tab?: InTab) => <Comment key={c.id} c={c} readOnly={readOnly} {...tab} />
+function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment; readOnly: boolean } & InTab) {
   const on = desk
   const own = !readOnly && (c.viewerCanUpdate || c.viewerCanDelete)
   const key = `edit:${c.id}`
   const isEditing = !readOnly && on.editing === c.id
-  const said = () => <Own el={markdown(c.body, undefined, false, undefined, `comment:${c.id}`)} />
+  const words = () => {
+    const el = markdown(c.body, undefined, false, undefined, `comment:${c.id}`)
+    if (short) foldCode(el)
+    return el
+  }
+  const said = () => short ? <Cut c={c} words={words()} /> : <Own el={words()} />
   // What an edit or a delete goes by: the comment as this card shows it.
   const was = { body: c.body, state: c.state }
   const save = () => {
@@ -23,18 +40,19 @@ function Comment({ c, readOnly }: { c: GhComment; readOnly: boolean }) {
     if (text) void write(on, 'edit', { op: 'edit', commentId: c.id, body: text, was }, key, () => (on.editing = undefined))
   }
   return (
-    <div className="gh-c" id={`ghc-${c.id}`}>
-      <div className="gh-meta">
+    <div className="gh-c" id={twice ? undefined : `ghc-${c.id}`}>
+      <div className={`gh-meta${wide ? ' wide-head' : ''}`}>
         <Own el={avatarEl(c.author, c.avatarUrl)} />
-        <b>{c.author ?? t('gh.ghost')}</b>
+        <b id={names && `conv-who-${names}`}>{c.author ?? t('gh.ghost')}</b>
         {c.author && c.author === load?.pr.author && <span className="gh-badge">{t('gh.authorBadge')}</span>}
-        <time dateTime={c.createdAt} title={fullTime(c.createdAt)}>{commentTime(c.createdAt)}</time>
+        <time id={names && `conv-when-${names}`} dateTime={c.createdAt} title={fullTime(c.createdAt)}>{commentTime(c.createdAt)}</time>
         {c.bot && <span className="gh-badge">bot</span>}
         {c.review && <span className={`gh-badge${c.review === 'APPROVED' ? ' ok' : c.review === 'CHANGES_REQUESTED' ? ' warn' : ''}`}>{t(`gh.review.${c.review}`)}</span>}
         {c.state === 'PENDING' && <span className="gh-badge pending">{t('gh.pendingBadge')}</span>}
         <span className="spacer" />
         {own && !isEditing && c.viewerCanUpdate && <Btn className="link" data-anchor={`edit.${c.id}`} disabled={!!busy} data-write="" onClick={() => editComment(c)}>{t('gh.edit')}</Btn>}
         {own && !isEditing && c.viewerCanDelete && <Btn needs="pr" className="link danger" data-anchor={`delete.${c.id}`} disabled={!!busy} data-write="" onClick={() => void write(on, 'delete', { op: 'delete', commentId: c.id, was })}>{t('gh.delete')}</Btn>}
+        {end}
       </div>
       {/* Edited on GitHub while its box is open here: that text too, as saving replaces it. */}
       {isEditing && on.editFrom !== c.body && said()}
@@ -46,13 +64,13 @@ function Comment({ c, readOnly }: { c: GhComment; readOnly: boolean }) {
             <Btn className="btn sm" onClick={() => { desk.editing = undefined; desk.drafts.delete(key); host.render() }}>{t('action.cancel')}</Btn>
           </div>
         </div>
-      ) : c.hidden !== undefined ? <details><summary>{t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })}</summary>{said()}</details> : said()}
+      ) : c.hidden !== undefined ? <details><summary>{t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })}</summary><Own el={words()} /></details> : said()}
     </div>
   )
 }
 
-/** In the conversation tab, or at full width (`wide`, the button that closes it): why it has no line, and the row of the code it was written on. */
-type Tab = { reason?: string; code?: HTMLElement; wide?: HTMLElement }
+/** In the conversation tab (`open`, the button that opens it at full width), or at full width (`close`): why it has no line, and the code it was written on. */
+type Tab = { reason?: string; code?: ReactNode; open?: ReactNode; close?: ReactNode }
 export const threadCard = (x: GhThread, tab?: Tab) => <Thread key={x.id} x={x} tab={tab} />
 /** A thread as a card on the diff, or whole in the conversation tab (`tab`: it has no line there). At full width it is drawn there alone,
  *  and its card on the diff behind is an empty one as high. */
@@ -63,7 +81,7 @@ function Thread({ x, tab }: { x: GhThread; tab?: Tab }) {
   }
   const on = desk
   const state = threadState(x)
-  const folded = x.isResolved && !openResolved.has(x.id) && !tab?.wide
+  const folded = x.isResolved && !openResolved.has(x.id) && !tab?.close
   const readOnly = x.isResolved && remote() && !hasCheckout()
   const checkoutError = readOnly && checkoutFailure?.source === loadSource(r()!) ? checkoutFailure.message : ''
   const mine = cards().filter((a) => a.thread === x.id)
@@ -98,21 +116,21 @@ function Thread({ x, tab }: { x: GhThread; tab?: Tab }) {
   return (
     <section className={`gh gh-thread ${state}${folded ? ' folded' : ''}`} id={`ght-${x.id}`} data-now={`thread:${x.id}`} aria-label={t('gh.threadAria', { where: lineLabel(x), state: stateLabel(state) })}
       onClick={tab ? undefined : () => (choose(x.id), markEntry(x.id, true))} ref={(el) => { if (el) follow(el, x.id, !tab) }}>
-      <header className={`gh-th-head${tab?.wide ? ' wide-head' : ''}`}>
-        {tab?.wide ? <Place x={x} /> : tab && <PlaceHead x={x} />}
+      <header className={`gh-th-head${tab?.close ? ' wide-head' : ''}`}>
+        {tab?.close ? <Place x={x} /> : tab && <PlaceHead x={x} open={tab.open} />}
         {tab?.reason && tab.reason !== 'noFile' && !nowAt(x) && <span className="gh-hint">{t('gh.toFile')}</span>}
-        {x.isResolved && !tab?.wide
+        {x.isResolved && !tab?.close
           ? <Btn className="gh-disclosure" data-anchor={`ghfold.${x.id}`} aria-expanded={!folded} onClick={(e) => unfold(e.currentTarget)}>{heading}<span className="spacer" /><span className="link">{t(folded ? 'gh.expand' : 'gh.fold')}</span></Btn>
           : heading}
         {folded && unresolve}
-        {tab?.wide && <><span className="spacer" /><Own el={tab.wide} /></>}
+        {tab?.close && <><span className="spacer" />{tab.close}</>}
       </header>
       {folded ? asks /* a question in flight stays in view when the thread folds */ : <>
         {checkoutError
           ? <div className="gh-row"><span className="gh-hint">{textOf(checkoutError)}</span><Btn className="btn sm" onClick={() => void checkCheckout()}>{t('action.retry')}</Btn></div>
           : readOnly && <p className="gh-hint">{t('gh.resolvedReadOnly')}</p>}
-        {tab?.code && <Own el={tab.code} />}
-        {x.comments.map((c) => commentCard(c, readOnly))}
+        {tab?.code}
+        {x.comments.map((c, i) => commentCard(c, readOnly, tab?.open ? { short: true, names: i ? undefined : x.id } : undefined))}
         {asks}
         <Foot x={x} tab={!!tab} mine={mine} canReply={!readOnly && x.viewerCanReply}>{unresolve}</Foot>
       </>}
@@ -211,12 +229,12 @@ function Place({ x, short }: { x: GhThread; short?: string }) {
   return <Btn className="link gh-where" title={t(p.kind !== 'apart' ? 'gh.toCode' : nowAt(x) ? 'gh.toCodeNow' : 'gh.toFile')} aria-label={short && lineLabel(x)} data-anchor={`ghrow.${x.id}`} onClick={() => reveal(x.id)}>{short ?? lineLabel(x)}</Btn>
 }
 /** The same in the narrow list: the file's name and line, with the folder below. A screen reader hears the whole path. */
-function PlaceHead({ x }: { x: GhThread }) {
+function PlaceHead({ x, open }: { x: GhThread; open?: ReactNode }) {
   const name = x.path.lastIndexOf('/') + 1
-  return <div className="gh-place"><Place x={x} short={lineLabel(x).slice(name)} />{name > 0 && <div className="gh-folder" title={x.path}>{x.path.slice(0, name - 1)}</div>}</div>
+  return <div className="gh-place"><Place x={x} short={lineLabel(x).slice(name)} />{open}{name > 0 && <div className="gh-folder" title={x.path}>{x.path.slice(0, name - 1)}</div>}</div>
 }
 
 /** Under a file's header: the threads on the whole file, then `rest`: question cards and the box being written. */
 export const fileCards = (list: GhThread[], rest: ReactElement[]) => <div className="gh-file-threads">{list.map((x) => threadCard(x))}{rest}</div>
 /** In the conversation tab, a thread that is read on the diff: its place and its first comment. */
-export const threadStart = (x: GhThread) => <><div className="gh-th-head"><PlaceHead x={x} /></div>{commentCard(x.comments[0]!, true)}</>
+export const threadStart = (x: GhThread, open: ReactNode) => <><div className="gh-th-head"><PlaceHead x={x} open={open} /></div>{commentCard(x.comments[0]!, true, { short: true, names: x.id, twice: true })}</>
