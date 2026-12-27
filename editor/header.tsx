@@ -1,0 +1,212 @@
+/** @jsxImportSource ../vendor/react */
+// The header: the PR, the agent session, the review skills, the progress and the checks. render() draws it (showHeader) from the state as
+// it is then. The menus of the agent and of the way to merge are their own elements on the page (github.ts); the gear is the cursor's.
+import { useState } from '../vendor/react/react.js'
+import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
+import { MCP_NAME } from '../src/build.mjs'
+import { keyLabel, modEnter } from '../src/cursor/geometry'
+import { progress } from '../src/decisions'
+import type { CheckStatus, Review } from '../src/format'
+import { ariaKey, t, text as textOf, withKey } from '../src/i18n'
+import { againBusy, requestAgain, offersAgain, sentChip, statusPill } from './cards'
+import { Btn, BusyBtn, FailNote, StateChip } from './controls'
+import { agentMark } from './github'
+import { cursor, hub, openMode, skills, slots, toggleList } from './main'
+import { checksPill } from './walk'
+
+let root: Root | undefined
+let made = 0
+/** With new elements each time (the key), as showBar. What asks for more is asked here, not while React draws. */
+export function showHeader(r: Review, folded: boolean) {
+  const parts = { gh: hub.header(), session: hub.sessionChip(), menu: skills.button(), chips: skills.chips(), checks: checksPill(r), gear: cursor?.controls() }
+  root ??= createRoot(slots.top)
+  flushSync(() => root!.render(<Header key={++made} r={r} folded={folded} {...parts} />))
+}
+export const clearHeader = () => flushSync(() => root?.render(null))
+
+type Shown<T> = NonNullable<T>
+type Parts = {
+  r: Review; folded: boolean; gh: ReturnType<typeof hub.header>; session: ReturnType<typeof hub.sessionChip>
+  menu: ReturnType<typeof skills.button>; chips: ReturnType<typeof skills.chips>; checks: ReturnType<typeof checksPill>; gear?: HTMLElement
+}
+function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
+  const p = progress(r)
+  const listLabel = folded ? t('list.expand') : t('list.collapse')
+  const status = statusPill(r)
+  return (
+    // The gear is one element, never drawn again: it goes before the meter.
+    <header className="top" data-anchor="header" ref={(el) => void (el && gear && el.insertBefore(gear, el.lastChild))}>
+      <button type="button" className="icon-btn" data-anchor="header.list" aria-label={listLabel} title={withKey(listLabel, 'list')} aria-keyshortcuts={ariaKey('list')} aria-expanded={!folded} onClick={toggleList}>≡</button>
+      <h1 title={r.summary || r.title} data-anchor="header.title">{r.title}</h1>
+      {gh && <Pr {...gh} />}
+      {session && <Session {...session} />}
+      {menu && <SkillsMenu {...menu} />}
+      {chips && <Chips {...chips} />}
+      {offersAgain(r) && <button type="button" className="btn cta" title={t(againBusy ? 'again.busyHow' : 'again.offerHow')} disabled={againBusy} data-anchor="header.again" onClick={() => requestAgain(r)}>{againBusy ? t('again.busy') : t('again.offer')}</button>}
+      <Progress sent={sentChip(r)} done={!!p.total && p.decided === p.total} text={p.text} />
+      {checks && <Checks {...checks} />}
+      {status && <span className="st" aria-label={t('header.status', { status })}><span className="dot" style={{ background: 'var(--add)' }} aria-hidden="true" />{status}</span>}
+      <div className="meter" role="progressbar" aria-label={t('meter.aria')} aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.decided}><span style={{ width: `${p.total ? (100 * p.decided) / p.total : 0}%` }} /></div>
+    </header>
+  )
+}
+
+/** How far the decisions are, the way to finish, or who has them and how many changed since. */
+function Progress({ sent, done, text }: { sent: ReturnType<typeof sentChip>; done: boolean; text: string }) {
+  if (sent?.changed || (!sent && done))
+    return <button type="button" className="btn primary cta" aria-keyshortcuts={modEnter()} data-anchor="header.status" onClick={() => openMode({ kind: 'finish' })}>{sent ? t('handoff.resend', { n: sent.changed }) : t('finish')}<kbd>{keyLabel('⌘↵')}</kbd></button>
+  return <span className="progress" data-say="" data-anchor="header.status">{sent ? sent.text : text}</span>
+}
+
+/** Octicons link-external-16 (MIT). The host only opens the default browser (shell.openExternal); it has no built-in-browser call. */
+const ExtIcon = () => <span className="ic" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2Zm6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03 9.28 7.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.75-3.75-1.543-1.543A.25.25 0 0 1 10.604 1Z" /></svg></span>
+const Chevron = () => <span aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span>
+
+function Pr(gh: Shown<Parts['gh']>) {
+  if (gh.wait !== undefined) return <span className="gh-pr muted" data-say="">{gh.wait}</span>
+  const { pr, openPrPage, merging, busy, count, changing, submit, refreshing, refresh } = gh
+  // With no merge button to say it, the reason is read with this one, which then gets the focus.
+  const alone = merging?.note && !merging.method
+  return (
+    <div className="gh-pr" data-anchor="header.github">
+      <Btn className="link" data-anchor="btn.ghPr" aria-label={t('gh.openInBrowser', { n: pr.number })} title={pr.url} aria-describedby={alone ? 'gh-merge-why' : undefined} onClick={openPrPage}>{`#${pr.number}`}<ExtIcon /></Btn>
+      <StateChip pr={pr} />
+      {changing && <BusyBtn className="link" title={t('gh.changePrTitle')} busy={changing.busy} onClick={changing.press}>{t('gh.changePr')}</BusyBtn>}
+      {pr.reviewDecision && <span className="gh-decision">{t(`gh.decision.${pr.reviewDecision as 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED'}`)}</span>}
+      <Btn className={merging?.main ? 'btn' : 'btn primary cta'} data-anchor="btn.ghSubmit" disabled={busy} onClick={submit}>{count ? t('gh.pendingSubmit', { n: count }) : t('gh.submit')}</Btn>
+      {merging && <Merge {...merging} openPrPage={openPrPage} />}
+      <BusyBtn className="icon-btn" data-anchor="btn.ghRefresh" aria-label={t('gh.refresh')} title={t('gh.refresh')} disabled={busy} busy={refreshing} onClick={refresh}>{!refreshing && '↻'}</BusyBtn>
+    </div>
+  )
+}
+type Merging = Shown<Extract<Parts['gh'], { pr: unknown }>['merging']>
+export function Merge({ note, role, queue, method, off, menuOpen, merge, pick, openPrPage }: Merging & { openPrPage: () => void }) {
+  if (queue) return <Btn className="btn primary cta" data-anchor="btn.ghMerge" onClick={openPrPage}>{t('gh.merge.queue')}<ExtIcon /></Btn>
+  // aria-disabled, not disabled: the focus can reach it, and the reason is read with it.
+  const main = method && <Btn className="btn primary cta" data-anchor="btn.ghMerge" aria-haspopup="dialog" aria-disabled={off || undefined} aria-describedby={note ? 'gh-merge-why' : undefined} onClick={merge}>{t(`gh.merge.${method}`)}</Btn>
+  return (
+    <span className="gh-merge-line">
+      {pick ? <span className="gh-merge-split">{main}<Btn className="btn primary gh-merge-toggle" data-anchor="btn.ghMergeMenu" aria-label={t('gh.merge.choose')} title={t('gh.merge.choose')} aria-haspopup="menu" aria-expanded={menuOpen} disabled={off} onClick={(e) => pick(e.currentTarget)}><Chevron /></Btn></span> : main}
+      {note && <span className="gh-merge-why" id="gh-merge-why" role={role}>{note}</span>}
+    </span>
+  )
+}
+
+function AgentIcon({ agent }: { agent: string }) {
+  const mark = agentMark(agent)
+  if (!mark) return <span className="agent-picker-mark neutral" aria-hidden="true">?</span>
+  return mark.theme ? <span className="agent-picker-mark monochrome" aria-hidden="true" style={{ maskImage: `url("${mark.url}")` }} /> : <img className="agent-picker-mark" aria-hidden="true" src={mark.url} alt="" width={16} height={16} />
+}
+function Session({ icon, dot, label, chosen, effort, title, opening, open, needs, problem, picking, pick, drawn }: Shown<Parts['session']>) {
+  const go = (press: () => void) => () => { if (!needs?.refuses()) press() }
+  return (
+    <div className="agent-picker-control">
+      <BusyBtn className="btn agent-chip" title={title} data-anchor="header.agent" busy={opening} {...needs?.look} onClick={go(open)}>
+        {icon !== undefined && <AgentIcon agent={icon} />}
+        {dot !== undefined && <span className={`agent-dot ${dot}`} aria-hidden="true" />}
+        <span className="agent-chip-label">{label}{chosen}</span>
+        {effort && <span className="agent-chip-effort">{effort}</span>}
+      </BusyBtn>
+      <Btn ref={drawn} className="btn agent-picker-toggle" aria-label={t('agent.choose')} title={t('agent.choose')} aria-haspopup="dialog" aria-expanded={picking} {...needs?.look}
+        onClick={(e) => { const at = e.currentTarget; go(() => pick(at))() }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) (e.preventDefault(), e.currentTarget.click()) }}><Chevron /></Btn>
+      {problem && <span className="agent-picker-error" data-say="" title={problem}>{problem}</span>}
+    </div>
+  )
+}
+
+const SkillsMenu = ({ open, press }: Shown<Parts['menu']>) => (
+  <span className="skills-wrap">
+    <Btn className="btn skills-btn" aria-haspopup="dialog" aria-expanded={!!open} title={t('skills.title')} onClick={press}>{t('skills.button')}{' ▾'}</Btn>
+    {open && <SkillsPopover {...open} />}
+  </span>
+)
+type Popover = Shown<Shown<Parts['menu']>['open']>
+const Spin = () => <span className="spin" aria-hidden="true" />
+function SkillsPopover(p: Popover) {
+  const { list, refreshing, refresh, pending, failed, session, openFailed, opening, openAgent, needs, draft } = p
+  return (
+    // The review's own keys (A, D, J, ...) stay out of it. Its last row is drawn with the box above the file list (skills.ts).
+    <div className="skills-pop" role="dialog" tabIndex={-1} aria-label={t('skills.aria')} onKeyDown={(e) => e.stopPropagation()} ref={(el) => el?.append(draft)}>
+      <div className="skills-head"><b>{t('skills.button')}</b>{refreshing ? <span className="hint" data-say={t('skills.refreshing')}><Spin />{' '}{t('skills.refreshing')}</span> : <Btn className="link" onClick={refresh}>{t('skills.refresh')}</Btn>}</div>
+      {list ? <>{!list.length && <p className="hint">{t('skills.empty')}</p>}<SkillList {...p} list={list} /></> : (
+        <>
+          {pending ? <p className="hint" data-say={t('skills.loading')}><Spin />{' '}{t('skills.loading')}</p> : failed && <p className="hint" role="alert">{failed}</p>}
+          {session && <p className="hint">{t('skills.mcpHelp', { server: MCP_NAME })}</p>}
+          {/* Nothing to list and nothing on its way (no workspace for the background call): open the agent. */}
+          {!session && !pending && (
+            <>
+              <p className="hint">{t('skills.noSession')}</p>
+              <div className="skills-foot">
+                {openFailed && <span className="hint fail-note" role="alert">{textOf(openFailed)}</span>}<span className="spacer" />
+                <BusyBtn className="btn sm primary" busy={opening} {...needs?.look} onClick={() => { if (!needs?.refuses()) openAgent() }}>{t(openFailed ? 'action.retry' : 'agent.open')}</BusyBtn>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+function SkillList({ list, session, running, sending, needs, run, runKey, presses, ticked, tick }: Popover & { list: Shown<Popover['list']> }) {
+  const [, count] = useState(0)
+  const n = list.filter((x) => ticked(x.name)).length
+  return (
+    <>
+      <ul className="skills-list">
+        {list.map((sk) => (
+          <li key={sk.name}><label>
+            <input type="checkbox" defaultChecked={ticked(sk.name)} onChange={(e) => { tick(sk.name, e.currentTarget.checked); count((x) => x + 1) }} />
+            {/* A user-only skill: Verdict types /name into the session, as the person would. */}
+            <span className="skills-name">{sk.name}{sk.userOnly && <span className="skills-typed" title={t('skills.typedTitle')} aria-label={t('skills.typedTitle')}>{t('skills.typed')}</span>}</span>
+            {sk.description && <span className="skills-desc">{sk.description}</span>}
+          </label></li>
+        ))}
+      </ul>
+      <div className="skills-foot">
+        {running ? <span className="hint">{t('skills.running')}</span> : !session && <span className="hint">{t('skills.opensAgent')}</span>}
+        <span className="spacer" />
+        <FailNote p={presses} of={runKey} retry={run} />
+        <BusyBtn className="btn sm primary" title={running ? t('skills.running') : undefined} busy={sending} disabled={!n || running} {...needs?.look} onClick={() => { if (!needs?.refuses()) run() }}><span>{t('skills.run', { n })}</span></BusyBtn>
+      </div>
+    </>
+  )
+}
+const Chips = ({ say, shows, note, queued, cancel, presses, terminal }: Shown<Parts['chips']>) => (
+  <span className="skill-chips" role="group" aria-label={t('skills.chipsAria')} data-say={say}>
+    {shows.map((c, i) => (
+      <Btn key={i} className={`skill-chip ${c.status}`} aria-pressed={c.pressed} title={c.title} onClick={c.press}>{c.icon === undefined ? <Spin /> : <span className="ic" aria-hidden="true">{c.icon}</span>}{c.text}</Btn>
+    ))}
+    {note !== undefined && <span className="hint" data-say="">{note}</span>}
+    {queued && <BusyBtn className="btn sm" busy={presses.busy('cancel')} onClick={cancel}>{t('skills.cancel')}</BusyBtn>}
+    {terminal && <Btn className="btn sm" onClick={terminal}>{t('handoff.showTerminal')}</Btn>}
+    {queued && <FailNote p={presses} of="cancel" retry={cancel} />}
+  </span>
+)
+
+const CHECK_GLYPH: Record<CheckStatus, string> = { pass: '✓', fail: '✕', pending: '◌', skipped: '–' }
+const Checks = ({ state, label, open, toggle, groups, noGh }: Shown<Parts['checks']>) => (
+  <span className="checks-wrap" data-anchor="header.checks">
+    <button type="button" className={`checks ${state}`} aria-expanded={open} aria-haspopup="dialog" title={t('checks.aria')} onClick={toggle}><span className={`cdot ${state}`} aria-hidden="true" />{label}</button>
+    {open && (
+      <div className="checks-pop" role="dialog" tabIndex={-1} aria-label={t('checks.aria')}>
+        <div className="cost-head"><b>{label}</b><button type="button" className="link" onClick={toggle}>{t('action.close')}</button></div>
+        {groups.map(({ title, items }) => (
+          <div key={title} className="ck-group">
+            <div className="ck-title">{title}</div>
+            <ul>
+              {items.map((c, i) => (
+                <li key={i} className={`ck ${c.status}`}>
+                  <span className="g" aria-hidden="true">{CHECK_GLYPH[c.status]}</span>
+                  {c.url ? <button type="button" className="link" title={c.url} onClick={() => void orca.shell?.openExternal(c.url!)}>{c.name}</button> : <span>{c.name}</span>}
+                  <span className="st">{t(`checks.st.${c.status}`)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        {noGh && <p className="hint">{t('checks.noGh')}</p>}
+      </div>
+    )}
+  </span>
+)
