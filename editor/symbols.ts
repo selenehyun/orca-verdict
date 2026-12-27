@@ -625,7 +625,8 @@ function open(l: Listing) {
     widget._onWidth = (width) => widget._doLayoutBody(me.size.height, width)
     me.size = { width: widget._dim.width, height: widget._dim.height }
     // The diff's editors leave scrolling to the page; the preview scrolls by itself, and its line numbers are the file's.
-    widget._preview.updateOptions({ lineNumbers: 'on', glyphMargin: false, lineDecorationsWidth: 10, padding: { top: 0, bottom: 0 }, scrollbar: { vertical: 'auto', horizontal: 'auto', handleMouseWheel: true, alwaysConsumeMouseWheel: true } })
+    // Monaco guesses the width of the code and measures it later: the bar's 12 px, coming and going, moved the code and ended a hover.
+    widget._preview.updateOptions({ lineNumbers: 'on', glyphMargin: false, lineDecorationsWidth: 10, padding: { top: 0, bottom: 12 }, scrollbar: { vertical: 'auto', horizontal: 'auto', ignoreHorizontalScrollbarInContentHeight: true, handleMouseWheel: true, alwaysConsumeMouseWheel: true } })
     widget._preview.onDidChangeModel(() => {
       const shownFile = widget._preview.getModel() && placeAt(widget._preview.getModel()!.uri)
       if (shownFile) widget._preview.updateOptions({ ariaLabel: shownFile.path })

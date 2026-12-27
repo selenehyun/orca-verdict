@@ -242,9 +242,16 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await wait(`document.querySelector('${peek} .preview .view-lines')?.innerText.replaceAll('\\u00a0', ' ').includes('return rateOf(region)')`)
       // Monaco draws it small first; it gets its size, and the code its place, once its list is there. A pointer already resting would lose its box.
       await wait(`!!document.querySelector('${peek} .peek-note')`)
+      // The code stays where it is from then on, also when Monaco measures its width again (seen on Linux in the split view's narrow room).
+      await ev(`(async () => {
+        const { editor } = await import('/vendor/monaco/monaco.js')
+        window.__moved = []
+        editor.getEditors().find((x) => x.getDomNode()?.closest('${peek}')).onDidScrollChange((e) => e.scrollTopChanged && __moved.push(e.scrollTop))
+      })()`)
       await rest('return rateOf(region)', 'rateOf')
       await wait(`${shown}.includes('rateOf(region: string): number')`)
       await sleep(300)
+      assert.deepEqual(await ev('__moved'), [])
       await capture('types-peek')
       await key('Escape', 'Escape')
       await wait(`!${shown}`)
