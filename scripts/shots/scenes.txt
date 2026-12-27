@@ -401,3 +401,21 @@
 14 PERSIST=1 GH=remote LOCAL=screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh screens
 14 PERSIST=1 GH=remote LOCAL=make-screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh make-screens
 14 PERSIST=1 GH=remote LOCAL=make-screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh make-screens
+7 node scripts/shots/real.mjs off sample unified direction
+10 node scripts/shots/real.mjs quiet sample unified finding-ask
+20 node scripts/shots/real.mjs off sample unified legacy-submission
+11 node scripts/shots/real.mjs active sample unified caption
+19 node scripts/shots/real.mjs active sample unified restart
+20 node scripts/shots/real.mjs active sample unified restart drag
+9 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh plus
+9 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 split gh plus old
+12 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh agent
+14 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh draft-send
+6 GH=remote AVATARS=fail node scripts/shots/real.mjs quiet sandbox-pr1 unified gh avatar-retry
+7 node scripts/shots/real.mjs quiet sample unified gh skill-import
+19 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-corners
+20 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
+20 GH=remote SELECTION_BUSY=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
+20 GH=remote SELECTION_REDUCED=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
+35 GH=remote SELECTION_SLOW=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
+22 GH=remote DIRECTOR=timeout node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection

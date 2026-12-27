@@ -2,7 +2,7 @@
 
 The review screen moves from `h()` to React zone by zone. This is what a move must keep, read from the code and the scenes at `3401897d`. `node scripts/shots/compare.mjs` ([How to run it](reference.md#same-screen-check)) finds a broken promise only where a scene goes, so write a scene for each **No scene** line of a zone on `main` before that zone moves. When a promise changes on purpose, change it here in the same PR.
 
-"No scene" means that no command in `scripts/shots/scenes.txt` presses that key or reaches that state. A unit test may still cover the rule behind it. `real.mjs` also has scenes that `scenes.txt` does not run, such as `skills` and `draft-send`: run them once by hand, and add them when they pass.
+"No scene" means that no command in `scripts/shots/scenes.txt` presses that key or reaches that state. A unit test may still cover the rule behind it. The scenes of `real.mjs` that `scenes.txt` does not run only take pictures for a person to look at: they check nothing.
 
 ## What every zone relies on
 
