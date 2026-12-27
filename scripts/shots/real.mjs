@@ -16638,12 +16638,12 @@ if (process.argv[5] === 'view-settings') {
   await type('ArrowRight', 'ArrowRight', 39)
   assert.equal(await chosen('변경 내용'), '분할', 'an arrow moves the choice')
   const stops = []
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     stops.push(await ev(`(() => { const e = document.activeElement.closest('[role="radiogroup"]') ?? document.activeElement; return e.getAttribute('aria-keyshortcuts') ?? e.className })()`))
     assert.ok(await ev(`document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle === 'solid'`), `the focus shows on stop ${i}`)
     await type('Tab', 'Tab', 9)
   }
-  assert.deepEqual(stops, ['S', 'F', 'M', 'L', 'ac-levels', 'ac-swatches'], 'Tab goes through the menu, one stop for each group')
+  assert.deepEqual(stops, ['S', 'F', 'M', 'L', 'ac-levels', 'ac-row', 'ac-swatches'], 'Tab goes through the menu, one stop for each group')
   assert.equal(await ev(`document.activeElement.getAttribute('aria-keyshortcuts')`), 'H')
   await press('header.top h1')
   assert.ok(!(await isOpen()) && (await onGear()), 'a press outside closes it and the focus goes back to the gear')
