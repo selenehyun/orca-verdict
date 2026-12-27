@@ -349,7 +349,9 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   // A new commit moves the box with its code: closing it goes to where that is now, here from line 31, which is in a row then, to 32.
   await refold()
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 520, deviceScaleFactor: 1, mobile: false })
-  await ev(`document.querySelector('${body}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
+  // The editor follows the window a little later. From then on the row is outside of it, where scrollIntoView does not reach: scroll the page.
+  await wait(`document.querySelector('${body}').closest('.monaco-editor').offsetHeight < 520`)
+  await ev(`(() => { const d = document.querySelector('main.diff'), at = d.getBoundingClientRect(); d.scrollTop += document.querySelector('${body}').getBoundingClientRect().top - at.top - at.height / 2 })()`)
   await sleep(400)
   await click(...await point('export function schedule'))
   for (let i = 0; i < 2; i++) await press('ArrowDown', 'ArrowDown', 40)
