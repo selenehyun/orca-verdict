@@ -6988,7 +6988,8 @@ if (process.argv[5] === 'sent-composing') {
       if (!late || name !== 'comment') assert.deepEqual(await ev(typed), rest, 'and is in the box')
       if (more) {
         if (how === 'typed') assert.equal(await ev('document.activeElement.value'), rest[0], 'and its box has the focus: the next letters go in')
-        await ev(`[...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}').focus()`)
+        // In view: right after an opening the page can go back to its finding, and a box out of view would only be shown.
+        await ev(`(() => { const b = [...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}'); b.scrollIntoView({ block: 'center' }); b.focus() })()`)
         for (const step of enter(13)) await step()
         await until('window.__sends.length === 2')
         assert.deepEqual(await ev('window.__sends[1]'), [op, rest[0]], 'a second press sends only the rest')
