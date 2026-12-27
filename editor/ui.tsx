@@ -1,0 +1,76 @@
+/** @jsxImportSource ../vendor/react */
+// What the zones in React share: where they are drawn (drawIn), what still makes its own elements inside them (Own), the buttons, and
+// the text box of a comment, a reply or a question. docs/zones.md says who owns what.
+import type { ComponentProps, MouseEvent, ReactElement, ReactNode } from '../vendor/react/react.js'
+import { createElement, Fragment } from '../vendor/react/react.js'
+import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
+import { desk, focusKey, refused, startReason, waitsFor, wireBox } from './github'
+
+const roots = new WeakMap<Element, Root>()
+let made = 0
+let thrown: { error: unknown } | undefined
+/** Draws `node` in `box`, an element that stays, at once. Each call makes new elements, as `replaceChildren` did: what gives back the
+ *  focus, the text and the selection (main.ts) counts on that. Throws what a component threw, for the caller to try again. */
+export const drawIn = (box: Element, node: ReactNode) => drawOver(box, node ? <Fragment key={++made}>{node}</Fragment> : null)
+/** The same, but what has the key and the type it had stays the same element: for a box that is being written in (walkthrough.tsx). */
+export function drawOver(box: Element, node: ReactNode) {
+  let root = roots.get(box)
+  if (!root) {
+    if (!node) return
+    roots.set(box, root = createRoot(box, { onUncaughtError: (error) => { thrown ??= { error } } }))
+  }
+  flushSync(() => root.render(node))
+  const failed = thrown
+  thrown = undefined
+  if (failed) throw failed.error
+}
+
+/** The other way round: an element of its own, to keep and to put anywhere. React hears a press only inside the box it draws in, so that box
+ *  is the part's own outer element, whose own `on…` are never heard. Components are called to have it: none with hooks. */
+export function elementOf({ type, props }: ReactElement<any>): HTMLElement {
+  while (typeof type === 'function') ({ type, props } = (type as (props: unknown) => ReactElement<any>)(props))
+  const { children, ...outer } = props
+  const box = document.createElement('div')
+  drawIn(box, createElement(type, outer))
+  const el = box.firstElementChild as HTMLElement
+  drawIn(el, children)
+  return el
+}
+
+/** An element made without React, in its place in a component: markdown, a picture, a part that has not moved. Nothing is around it. */
+export function Own({ el }: { el: Node }) {
+  return <i hidden ref={(at) => {
+    at!.replaceWith(el)
+    return () => (el as ChildNode).replaceWith(at!) // React takes away what it put there
+  }} />
+}
+
+type Button = Omit<ComponentProps<'button'>, 'onClick' | 'ref'> & {
+  ref?(el: HTMLButtonElement | null): void
+  onClick(event: MouseEvent<HTMLButtonElement>): void
+  /** What it sends to waits for this at the start (github.ts needs). */
+  needs?: 'pr' | 'agent'
+  [data: `data-${string}`]: string | boolean | undefined
+}
+/** github.ts `btn`: its press is its own, never one on the card around it.
+ *  `disabled` is the element's alone: conversation.tsx switches it in place, and React would hold back presses by the prop it remembers. */
+export function Btn({ onClick, needs, disabled, ref, ...attrs }: Button) {
+  const held = needs && waitsFor(needs) ? startReason(needs) : undefined
+  return <button type="button" {...attrs} {...held} ref={(b) => { if (b) b.disabled = !!disabled; ref?.(b) }} onClick={(e) => {
+    e.stopPropagation()
+    if (held && refused(needs!)) return e.preventDefault()
+    onClick(e)
+  }} />
+}
+/** github.ts `busyBtn`: while its press is on its way, a spinner before its words. */
+export function BusyBtn({ busy, disabled, children, ...attrs }: Button & { busy: boolean }) {
+  return <Btn {...attrs} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined}>{busy && <><span className="spin" aria-hidden="true" />{' '}</>}{children}</Btn>
+}
+
+/** The text box of a comment, a reply or a question. React makes the element and never touches it again: the text is the desk's, and the
+ *  caret, the suggestion and the keys are github.ts `wireBox`'s. */
+export function TextBox({ box, placeholder, operation, ...wiring }: { box: string; placeholder: string; /** What it sends, where one key can send two things. */ operation?: string } & Parameters<typeof wireBox>[3]) {
+  const focused = focusKey === box // now: React takes the box before off the page first, and its blur clears focusKey
+  return <textarea className="gh-input" rows={3} aria-label={placeholder} data-key={box} data-box={operation} data-box-scope={desk.scope} ref={(ta) => { if (ta) wireBox(ta, box, placeholder, wiring, focused) }} />
+}
+export type { ReactElement, ReactNode }

@@ -1,0 +1,133 @@
+# scripts/shots/compare.mjs on GitHub: is a branch the same to a person and to the worker as main was where it began?
+# Started by hand only. When and how: docs/reference.md, Same-screen check.
+name: same-screen
+run-name: "Same screen: ${{ inputs.ref }}, ${{ inputs.scenes }}"
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The branch (or commit) to compare. Its scenes are played.
+        required: true
+      scenes:
+        description: The scenes of scripts/shots/scenes.txt that match one of these regular expressions, separated by commas.
+        required: true
+      runs:
+        description: How many times each scene is compared at each size.
+        default: "3"
+      base:
+        description: The commit to compare with. Empty takes the merge base with main.
+      base_too:
+        description: Compare the base with itself as well, to see what varies there too. Takes twice as long.
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  SCENES: ${{ inputs.scenes }}
+  RUNS: ${{ inputs.runs }}
+  BASE_TOO: ${{ inputs.base_too }}
+  # As in full-check.yml.
+  FONT_URL: http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto-cjk/fonts-noto-cjk_20230817+repack1-3_all.deb
+  FONT_SHA256: 7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.commits.outputs.base }}
+      head: ${{ steps.commits.outputs.head }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Find the two commits
+        id: commits
+        env:
+          REF: ${{ inputs.ref }}
+          GIVEN: ${{ inputs.base }}
+        run: |
+          head=$(git rev-parse --verify --quiet "origin/$REF^{commit}" || git rev-parse --verify "$REF^{commit}")
+          base=$(git rev-parse --verify "${GIVEN:-$(git merge-base origin/main "$head")}^{commit}")
+          printf 'base=%s\nhead=%s\n' "$base" "$head" | tee -a "$GITHUB_OUTPUT"
+      # The tool is of the commit this workflow runs from, the scenes are the branch's: an older branch can be compared too.
+      - name: Take the branch's scenes
+        run: git checkout ${{ steps.commits.outputs.head }} -- scripts/shots ':!scripts/shots/compare*' ':!scripts/shots/trace.mjs'
+      - id: plan
+        run: node scripts/shots/compare-jobs.mjs plan
+
+  compare:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 6 # room for a full check: see jobs in compare-jobs.mjs
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+      HEAD: ${{ needs.plan.outputs.head }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache@v4
+        with:
+          path: ~/font.deb
+          key: font-${{ env.FONT_SHA256 }}
+      - name: Install the Korean, Chinese and Japanese font
+        run: |
+          [ -f ~/font.deb ] || curl -fsSL --speed-limit 200000 --speed-time 10 --retry 5 --retry-all-errors -o ~/font.deb "$FONT_URL"
+          echo "$FONT_SHA256  $HOME/font.deb" | sha256sum -c
+          sudo dpkg -i ~/font.deb
+        timeout-minutes: 5
+      - name: Take the branch's scenes
+        run: git checkout "$HEAD" -- scripts/shots ':!scripts/shots/compare*' ':!scripts/shots/trace.mjs'
+      - run: node scripts/shots/compare-jobs.mjs run ${{ matrix.job }}/${{ strategy.job-total }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.job }}
+          path: .shots/jobs/results
+          include-hidden-files: true
+          overwrite: true # by a second try
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: pictures-${{ matrix.job }}-try-${{ github.run_attempt }}
+          path: .shots/jobs/pictures
+          include-hidden-files: true
+
+  summary:
+    needs: [plan, compare]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+      HEAD: ${{ needs.plan.outputs.head }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Take the branch's scenes
+        run: git checkout "$HEAD" -- scripts/shots ':!scripts/shots/compare*' ':!scripts/shots/trace.mjs'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      - run: node scripts/shots/compare-jobs.mjs summary results

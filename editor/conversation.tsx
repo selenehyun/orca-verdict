@@ -1,10 +1,14 @@
+/** @jsxImportSource ../vendor/react */
 // The conversation tab of the left list: the PR's general comments, review texts and threads, oldest first. A thread on the
 // diff shows its first lines and is read there; one without a line is read whole here. Every entry opens whole over the diff at
 // full width (wideEl); code, one row in the narrow list, and the source of a diagram are read there. Entries are kept between draws and drawn again only when their own content
 // changed: the reading place, focus, selection and typed text stay.
 import { commentTime, type conversationOf, type GhComment, type GhThread, type PostsFailed } from '../src/gh-model'
 import { locale, t, text as textOf } from '../src/i18n'
-import { btn, cardLeft, checkCheckout, commentEl, focusAnchor, focusKey, h, picked, placeEl, placeHead, placementOf, threadEl, threadSig, writtenOn } from './github'
+import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResolved, picked, placementOf, threadSig, writtenOn } from './github'
+import { screensEl } from './screens'
+import { commentCard, threadCard, threadStart } from './thread'
+import { Btn, drawIn, elementOf, Own } from './ui'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -24,26 +28,27 @@ const cuts = new ResizeObserver((seen) => {
     if (box) box.classList.toggle('over', box.scrollHeight > box.clientHeight + 4)
   }
 })
-function cut(el: HTMLElement, c: GhComment) {
-  const text = el.querySelector(':scope > .md')
-  if (!text) return // being edited, or hidden on GitHub: folded already
-  const open = shownWhole.has(c.id)
-  const box = h('div', { class: `conv-cut${c.bot ? ' bot' : ''}${open ? ' open' : ''}` })
-  text.replaceWith(box)
-  box.append(text)
-  cuts.observe(box)
-  cuts.observe(text) // a picture that arrives makes only the text taller
-  const show = (on: boolean) => {
+/** A comment in the list (`words`, its markdown), and the button for the rest of it. Opened in place: nothing is drawn for it. */
+export function Cut({ c, words }: { c: GhComment; words: HTMLElement }) {
+  const isOpen = shownWhole.has(c.id)
+  const show = (box: HTMLElement, on: boolean) => {
+    const button = box.nextElementSibling!
     on ? shownWhole.add(c.id) : shownWhole.delete(c.id)
     box.classList.toggle('open', on)
     button.textContent = t(on ? 'gh.fold' : 'card.more')
     button.setAttribute('aria-expanded', String(on))
   }
-  const button = btn('', { class: 'link conv-more' }, () => show(!shownWhole.has(c.id)))
-  show(open)
-  // Tab went on to a link in the part that is cut off.
-  box.addEventListener('focusin', () => box.scrollTop && (box.scrollTop = 0, show(true)))
-  box.after(button)
+  const watch = (box: HTMLElement | null) => {
+    if (!box) return
+    cuts.observe(box)
+    cuts.observe(words) // a picture that arrives makes only the text taller
+    // Tab went on to a link in the part that is cut off.
+    box.addEventListener('focusin', () => box.scrollTop && (box.scrollTop = 0, show(box, true)))
+  }
+  return <>
+    <div className={`conv-cut${c.bot ? ' bot' : ''}${isOpen ? ' open' : ''}`} ref={watch}><Own el={words} /></div>
+    <Btn className="link conv-more" aria-expanded={isOpen} onClick={(e) => show(e.currentTarget.previousElementSibling as HTMLElement, !shownWhole.has(c.id))}>{t(isOpen ? 'gh.fold' : 'card.more')}</Btn>
+  </>
 }
 
 const codeKey = (id: string) => `code:${id}`
@@ -53,80 +58,53 @@ function codeRow(lines: number): HTMLElement {
   icon.innerHTML = '<svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="m5 4.5-3.5 3.5L5 11.5m6-7L14.5 8 11 11.5"/></svg>'
   return h('div', { class: 'conv-code' }, icon, t('gh.codeLines', { n: lines }))
 }
-/** The code blocks of a comment, each as a row. A diagram is a picture as wide as the list; its source is read at full width. */
-function foldCode(said: HTMLElement) {
+/** The code blocks of a comment, each as a row: done to its markdown before that is drawn. A diagram is a picture as wide as the list; its source is read at full width. */
+export function foldCode(said: HTMLElement) {
   said.querySelectorAll('.answer-diagram > button').forEach((toggle) => toggle.remove())
-  said.querySelectorAll('.md pre').forEach((pre) => {
+  said.querySelectorAll('pre').forEach((pre) => {
     const lines = pre.querySelector('code')!.textContent!.replace(/\n$/, '').split('\n').length
     pre.parentElement!.replaceWith(codeRow(lines))
   })
 }
 
-/** An entry's name: who, what and when, from the words it shows. */
-function named(el: HTMLElement, id: string, kind: string) {
-  const who = el.querySelector('.gh-meta > b')
-  const when = el.querySelector('.gh-meta time')
-  if (who) who.id = `conv-who-${id}`
-  if (when) when.id = `conv-when-${id}`
-  el.append(h('span', { hidden: true, id: `conv-kind-${id}` }, kind))
-  el.setAttribute('aria-labelledby', ['who', 'kind', 'when'].map((x) => `conv-${x}-${id}`).join(' '))
-}
-
 /** What an entry is called where its own words are not on screen. */
 const nameOf = (x: GhThread | GhComment) => 'comments' in x
-  ? t('gh.threadAria', { where: placeEl(x).textContent!, state: t(`gh.state.${stateOf(x)}`) })
+  ? t('gh.threadAria', { where: lineLabel(x), state: t(`gh.state.${stateOf(x)}`) })
   : `${x.author ?? t('gh.ghost')}, ${kindOf(x)}`
-/** At the right of an entry's first line: the button that opens it at full width. While it is open there, a line at the end says so. */
-function wideButton(el: HTMLElement, x: GhThread | GhComment): HTMLElement {
-  const [open, place] = [wideAt?.id === x.id, el.querySelector('.gh-place > .gh-where')]
-  const button = btn(t('gh.wide'), { class: 'link conv-wide', 'aria-label': `${t('gh.wide')}, ${nameOf(x)}`, 'aria-expanded': String(open), 'data-anchor': `convwide.${x.id}` }, () => {
+/** At the right of an entry's first line: the button that opens it at full width. While it is open there, a line at the end says so (`Item`). */
+const WideButton = ({ x }: { x: GhThread | GhComment }) => (
+  <Btn className="link conv-wide" aria-label={`${t('gh.wide')}, ${nameOf(x)}`} aria-expanded={wideAt?.id === x.id} data-anchor={`convwide.${x.id}`} onClick={() => {
     wideAt = { id: x.id, go: true }
     cardLeft(x.id)
     draw()
-  })
-  place ? place.after(button) : el.querySelector('.gh-meta')?.append(button)
-  if (open) el.append(h('div', { class: 'gh-hint' }, t('gh.wideHere')))
-  return el
-}
+  }}>{t('gh.wide')}</Btn>
+)
 
 const kindOf = (c: GhComment) => (c.review ? t(`gh.review.${c.review}`) : t('gh.kind.comment'))
-function post(c: GhComment): HTMLElement {
-  const said = commentEl(c, true)
-  foldCode(said)
-  cut(said, c)
-  const el = h('div', { class: 'conv-item', role: 'listitem', 'data-id': c.id }, said)
-  named(el, c.id, kindOf(c))
-  return wideButton(el, c)
-}
-
 const stateOf = (x: GhThread) => (x.isResolved ? 'resolved' : x.isOutdated ? 'outdated' : 'unresolved')
-function thread(x: GhThread): HTMLElement {
-  const p = placementOf(x)
-  const el = h('div', { class: 'conv-item', role: 'listitem', 'data-id': x.id })
-  const first = x.comments[0]
+function Item({ x }: { x: GhThread | GhComment }) {
   const open = wideAt?.id === x.id
+  const button = <WideButton x={x} />
+  const what = (kind: string) => <><span hidden id={`conv-kind-${x.id}`}>{kind}</span>{open && <div className="gh-hint">{t('gh.wideHere')}</div>}</>
+  if (!('comments' in x)) return <>{commentCard(x, true, { short: true, names: x.id, end: button })}{what(kindOf(x))}</>
+  const p = placementOf(x)
+  const kind = what(`${t('gh.kind.thread')}, ${t(`gh.state.${stateOf(x)}`)}`)
   if (p.kind === 'apart' && !open) {
     const code = writtenOn(x, shownWhole.has(codeKey(x.id)))
-    const card = threadEl(x, { reason: p.reason, code: code && codeRow(code.lines) })
-    for (const c of x.comments) {
-      const said = card.querySelector<HTMLElement>(`[id="ghc-${CSS.escape(c.id)}"]`)
-      if (!said) continue
-      foldCode(said)
-      cut(said, c)
-    }
-    el.append(card)
-  } else if (first) {
-    const said = commentEl(first, true)
-    said.removeAttribute('id') // the one on the diff has it
-    foldCode(said)
-    cut(said, first)
-    el.append(h('div', { class: 'gh-th-head' }, placeHead(x)), said)
-    if (x.comments.length > 1 && !open) el.append(h('div', { class: 'gh-hint' }, t('gh.replies', { n: x.comments.length - 1 })))
+    return <>{threadCard(x, { reason: p.reason, code: code && <Own el={codeRow(code.lines)} />, open: button })}{!unnamed(x) && kind}</>
   }
-  // Folded, a resolved thread without a line has no comment to be named by.
-  if (el.querySelector('.gh-meta')) named(el, x.id, `${t('gh.kind.thread')}, ${t(`gh.state.${stateOf(x)}`)}`)
-  else el.setAttribute('aria-label', `${first?.author ?? t('gh.ghost')}, ${t('gh.kind.thread')}, ${t('gh.state.resolved')}, ${commentTime(first?.createdAt ?? '')}`)
-  return wideButton(el, x)
+  if (!x.comments.length) return open && <div className="gh-hint">{t('gh.wideHere')}</div>
+  return <>{threadStart(x, button)}{x.comments.length > 1 && !open && <div className="gh-hint">{t('gh.replies', { n: x.comments.length - 1 })}</div>}{kind}</>
+}
+/** Folded, a resolved thread without a line has no comment to be named by. */
+const unnamed = (x: GhThread | GhComment): x is GhThread => 'comments' in x && (!x.comments.length || (placementOf(x).kind === 'apart' && wideAt?.id !== x.id && x.isResolved && !openResolved.has(x.id)))
+/** An entry is named by who, what and when, from the words it shows. */
+function item(x: GhThread | GhComment): HTMLElement {
+  const el = h('div', { class: 'conv-item', role: 'listitem', 'data-id': x.id, ...(unnamed(x)
+    ? { 'aria-label': `${x.comments[0]?.author ?? t('gh.ghost')}, ${t('gh.kind.thread')}, ${t('gh.state.resolved')}, ${commentTime(x.comments[0]?.createdAt ?? '')}` }
+    : { 'aria-labelledby': ['who', 'kind', 'when'].map((part) => `conv-${part}-${x.id}`).join(' ') }) })
+  drawIn(el, <Item x={x} />)
+  return el
 }
 
 /** Puts `next` in `box`, moving no element that is there already: a moved one loses its focus and scroll. */
@@ -147,7 +125,7 @@ function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
     for (const b of old.el.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = o.busy
     return old.el
   }
-  const el = isThread ? thread(x) : post(x)
+  const el = item(x)
   entries.set(x.id, { el, sig })
   return el
 }
@@ -159,13 +137,13 @@ function sameIn(box: Element | null, was: HTMLElement) {
   const named = all.filter((el) => el.textContent === was.textContent)
   return named.length === 1 ? named[0] : undefined
 }
-/** A proposal's focus goes back to that proposal: github.ts changeGroup and main.ts backOn see to it. */
+/** A proposal's focus goes back to that proposal: `ChangeGroup` in questions.tsx and main.ts backOn see to it. */
 const inProposal = (was: HTMLElement) => !!was.closest('[data-change]')
 /** Where the focus goes when its entry was drawn again: the same control, else a post's or row's first one. Text boxes are main.ts keepTyping's. */
 function refocus(was: HTMLElement, id: string | undefined) {
   if (was.isConnected || was.matches('textarea') || inProposal(was) || !root?.isConnected) return
   const box = root.querySelector(`[data-id="${CSS.escape(id ?? '')}"]`)
-  if (box?.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) return // a box just opened: it takes the focus itself (textBox)
+  if (box?.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)) return // a box just opened: it takes the focus itself (`TextBox`)
   // In a thread, main.ts backOn knows better: what opened the box that closed, or the thread.
   const next = sameIn(box, was) ?? (box?.querySelector('.gh-thread') ? undefined : box?.querySelector<HTMLElement>('button:not(:disabled), a, summary') ?? root.querySelector<HTMLElement>('button'))
   next?.focus({ preventScroll: true })
@@ -180,11 +158,16 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
   const wasIn = within ? was!.closest<HTMLElement>('[data-id]')?.dataset.id : undefined
   const showDone = shownWhole.has(RESOLVED)
 
-  const unread = (['comments', 'reviews'] as const).flatMap((kind) => failed[kind] ? [h('p', {}, h('b', {}, t(`gh.unread.${kind}`)), ' ', textOf(failed[kind]!))] : [])
+  const unread = (['comments', 'reviews'] as const).filter((kind) => failed[kind])
   const told = JSON.stringify([failed, !rows.count && !rows.open.length, locale()])
   if (note!.dataset.told !== told) {
     note!.dataset.told = told
-    note!.replaceChildren(...(unread.length ? [h('div', { class: 'gh-banner err', role: 'alert' }, h('div', {}, ...unread), btn(t('gh.retry'), { class: 'btn sm', 'data-anchor': 'conversation.retry' }, o.retry))] : !rows.count && !rows.open.length ? [h('p', { class: 'gh-sub' }, t('gh.noConversation'))] : []))
+    drawIn(note!, unread.length ? (
+      <div className="gh-banner err" role="alert">
+        <div>{unread.map((kind) => <p key={kind}><b>{t(`gh.unread.${kind}`)}</b>{' '}{textOf(failed[kind]!)}</p>)}</div>
+        <Btn className="btn sm" data-anchor="conversation.retry" onClick={o.retry}>{t('gh.retry')}</Btn>
+      </div>
+    ) : !rows.count && !rows.open.length && <p className="gh-sub">{t('gh.noConversation')}</p>)
   }
   open!.setAttribute('aria-label', t('gh.conversation'))
   done!.setAttribute('aria-label', t('gh.state.resolved'))
@@ -194,12 +177,15 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
   fill(open!, rows.open.map((x) => entry(x, o)))
   const label = `${t('gh.state.resolved')} ${rows.resolved.length}`
   const toggle = fold!.querySelector('button')
-  if (!rows.resolved.length) fold!.replaceChildren()
+  if (!rows.resolved.length) drawIn(fold!, null)
   else if (toggle?.textContent !== label || toggle.getAttribute('aria-expanded') !== String(showDone)) {
     const focused = !!toggle && toggle === was
-    const next = btn(h('span', { class: 'n' }, label), { class: 'fold-toggle', 'aria-expanded': String(showDone), 'data-anchor': 'conversation.resolved' }, () => (shownWhole.has(RESOLVED) ? shownWhole.delete(RESOLVED) : shownWhole.add(RESOLVED), o.draw()))
-    fold!.replaceChildren(h('div', { class: `fold${showDone ? ' open' : ''}` }, next))
-    if (focused) next.focus({ preventScroll: true })
+    drawIn(fold!, (
+      <div className={`fold${showDone ? ' open' : ''}`}>
+        <Btn className="fold-toggle" aria-expanded={showDone} data-anchor="conversation.resolved" onClick={() => (shownWhole.has(RESOLVED) ? shownWhole.delete(RESOLVED) : shownWhole.add(RESOLVED), o.draw())}><span className="n">{label}</span></Btn>
+      </div>
+    ))
+    if (focused) fold!.querySelector('button')!.focus({ preventScroll: true })
   }
   fill(done!, shown.map((x) => entry(x, o)))
   markEntry(picked)
@@ -220,24 +206,50 @@ export function markEntry(id: string | undefined, show = false) {
 // ---- One entry at full width, over the diff: that stays as it is below, only out of reach (main.ts render) ----
 export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
 /** The entry shown there; `go`: pressed just now, so the next draw goes there. */
-let wideAt: { id: string; go?: boolean } | undefined
-export const wideId = () => wideAt?.id
-/** What is shown, each part drawn again only when it changed: the places in long lines stay. */
-const parts = new Map<string, Entry>()
+let wideAt: { id: string; go?: boolean; /** The id is a file's path. */ screens?: true } | undefined
+export const wideId = () => wideAt?.screens ? undefined : wideAt?.id
+/** The entries shown there since it opened, by id, and what the button under a thread's old code (`more`) goes by. Each is drawn again only when
+ *  it changed: the places in long lines and what is unfolded stay, also when another entry was shown meanwhile. */
+const wides = new Map<string, Entry & { more?: string }>()
+
+/** The pictures of a file (screens.tsx) at full width, in the same place. */
+export function wideScreens(path: string) {
+  closeWide()
+  wideAt = { id: path, screens: true, go: true }
+}
+/** True while they are what is open there. */
+export function drawWideScreens(): boolean {
+  if (!wideAt?.screens) return false
+  const { id, go } = wideAt
+  const el = screensEl(id, true)
+  if (!el) return closeWide(), true
+  wideAt.go = false
+  fill(wideEl, [el])
+  wideEl.setAttribute('aria-label', el.getAttribute('aria-label')!)
+  wideEl.hidden = false
+  wideEl.dataset.now = 'wide'
+  if (go) {
+    wideEl.focus({ preventScroll: true })
+    wideEl.scrollTop = 0
+  }
+  return true
+}
 
 /** The code is in front again. The focus goes back to its entry's button (gone: the tab; list folded: ≡) if it was in here, or with `back`: the person closed it. */
 export function closeWide(back = false) {
   if (!wideAt) return
   const button = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`convwide.${wideAt.id}`)}"]`)
   const inside = back || wideEl.contains(document.activeElement)
+  const { id, screens } = wideAt
   wideAt = undefined
   wideEl.hidden = true
   delete wideEl.dataset.now
   wideEl.replaceChildren()
-  parts.clear()
+  wides.clear()
   markEntry(picked)
   if (!inside) return
-  if (document.body.classList.contains('list-collapsed')) focusAnchor('header.list') // the button is hidden
+  if (screens) focusAnchor(`screens.wide:${id}`, `screens:${id}`) // after the draw, which gives the code back
+  else if (document.body.classList.contains('list-collapsed')) focusAnchor('header.list') // the button is hidden
   else if (button?.checkVisibility()) button.focus({ preventScroll: true })
   else focusAnchor('tab.conversation') // after the draw, which makes the tab again
 }
@@ -248,37 +260,41 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
   const x = [...rows.open, ...rows.resolved].find((y) => y.id === id)
   if (!x) return closeWide()
   wideAt.go = false
-  const part = (key: string, of: unknown, make: () => HTMLElement) => {
-    const sig = JSON.stringify([of, by, locale()])
-    if (parts.get(key)?.sig !== sig) parts.set(key, { el: make(), sig })
-    return parts.get(key)!.el
-  }
   const isThread = 'comments' in x
   const placed = isThread && placementOf(x)
   const key = codeKey(id)
   const whole = shownWhole.has(key)
   const code = placed && placed.kind === 'apart' ? writtenOn(x, whole) : undefined
-  const close = () => btn([h('kbd', {}, 'Esc'), ` ${t('gh.backToCode')}`], { class: 'btn', 'aria-keyshortcuts': 'Escape', 'data-anchor': 'wide.close' }, () => (closeWide(true), draw()))
+  const close = <Btn className="btn" aria-keyshortcuts="Escape" data-anchor="wide.close" onClick={() => (closeWide(true), draw())}><kbd>Esc</kbd>{` ${t('gh.backToCode')}`}</Btn>
   const was = document.activeElement as HTMLElement | null
   const within = !!was && wideEl.contains(was)
-  // A thread as on the diff or in the list, with all its boxes and buttons. Its code is kept beside it: a new comment does not draw that again.
-  const card = isThread ? part(`thread:${id}`, threadSig(x), () => {
-    if (x.isResolved) void checkCheckout() // as when it is unfolded: whether it can be written in
-    return threadEl(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: h('div', { class: 'wide-old' }), wide: close() })
-  }) : undefined
-  for (const b of card?.querySelectorAll<HTMLButtonElement>('[data-write]') ?? []) b.disabled = busy
-  if (card) fill(card.querySelector('.wide-old')!, [
-    ...(code ? [code.el()] : []),
-    ...(code?.more ? [part(`more:${id}`, whole, () => btn(t(whole ? 'gh.lessCode' : 'gh.moreCode'), { class: 'link', 'aria-expanded': String(whole), 'data-anchor': 'wide.more' }, () => (whole ? shownWhole.delete(key) : shownWhole.add(key), draw())))] : [])
-  ])
-  fill(wideEl, card ? [card] : [part(`said:${id}`, x, () => {
-    const said = commentEl(x as GhComment, true)
-    said.removeAttribute('id') // the one in the list has it
-    const meta = said.querySelector('.gh-meta')!
-    meta.classList.add('wide-head')
-    meta.append(close())
-    return said
-  })])
+  const sig = JSON.stringify([isThread ? threadSig(x) : x, by, locale()])
+  let kept = wides.get(id)
+  if (kept?.sig !== sig) {
+    if (isThread && x.isResolved) void checkCheckout() // as when it is unfolded: whether it can be written in
+    // A thread as on the diff or in the list, with all its boxes and buttons. A comment has its id in the list.
+    const el = elementOf(isThread
+      ? threadCard(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: <div className="wide-old" />, close })
+      : commentCard(x, true, { twice: true, wide: true, end: close }))
+    wides.set(id, kept = { el, sig })
+  }
+  fill(wideEl, [kept.el])
+  for (const b of kept.el.querySelectorAll<HTMLButtonElement>('[data-write]')) b.disabled = busy
+  // Its code is kept beside it: a new comment does not draw that again.
+  const old = kept.el.querySelector<HTMLElement>('.wide-old')
+  if (old) {
+    const sig = JSON.stringify([whole, code?.more, locale()])
+    if (kept.more !== sig) {
+      drawIn(old, code?.more && <Btn className="link" aria-expanded={whole} data-anchor="wide.more" onClick={() => (whole ? shownWhole.delete(key) : shownWhole.add(key), draw())}>{t(whole ? 'gh.lessCode' : 'gh.moreCode')}</Btn>)
+      kept.more = sig
+    }
+    // Before the button, and moved only when it is another.
+    const [first, now] = [old.firstElementChild, code?.el()]
+    if (first !== (now ?? null)) {
+      if (first && !first.matches('button')) first.remove()
+      if (now) old.prepend(now)
+    }
+  }
   wideEl.setAttribute('aria-label', nameOf(x))
   wideEl.hidden = false
   wideEl.dataset.now = 'wide'

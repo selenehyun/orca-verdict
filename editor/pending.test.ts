@@ -168,13 +168,14 @@ test('a tab whose bind was refused sends nothing that needs its file, so no requ
     // Answered without the tab's file.
     sent('review.status', { text: '', tone: 'neutral' }),
     tab('gh.load', { github: github as never }),
-    sent('gh.mutate', { again: true } as never)
+    sent('gh.mutate', { again: true } as never),
+    tab('forms.prove', { was: { github } } as never)
   ])
   try {
     bindSettles(Promise.resolve('why not'))
     const got = await all()
-    assert.deepEqual(got.map((x) => (x.status === 'rejected' ? (x.reason as Error).message : 'sent')), ['why not', 'why not', 'why not', 'why not', 'sent', 'sent', 'sent'])
-    assert.deepEqual(asked.sort(), ['gh.load', 'gh.mutate', 'review.status'])
+    assert.deepEqual(got.map((x) => (x.status === 'rejected' ? (x.reason as Error).message : 'sent')), ['why not', 'why not', 'why not', 'why not', 'sent', 'sent', 'sent', 'sent'])
+    assert.deepEqual(asked.sort(), ['forms.prove', 'gh.load', 'gh.mutate', 'review.status'])
     // A write that ended here is not asked about: the worker would say it may have been sent.
     asked.length = 0
     await assert.rejects(answered((again) => sent('gh.mutate', (again ? { again } : {}) as never)), /^Error: why not$/)
@@ -184,7 +185,7 @@ test('a tab whose bind was refused sends nothing that needs its file, so no requ
   }
   asked.length = 0
   await all()
-  assert.equal(asked.length, 7)
+  assert.equal(asked.length, 8)
 })
 
 test('a bind that gave up sends nothing more: not its other pieces, nor what waits out a rate limit', async () => {

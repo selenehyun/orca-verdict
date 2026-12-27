@@ -16,6 +16,8 @@ export type CodeView = {
   editor: monaco.editor.ICodeEditor
   toModel(line: number): number | undefined
   fromModel(modelLine: number): number | undefined
+  /** Between these model lines a row stands in place of code: a selection over it opens it, and counts only then. */
+  hides?(from: number, to: number): boolean
 }
 
 export type AnchorHost = {
@@ -478,7 +480,7 @@ export class Signals {
       const last = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
       const line = fileLine(cv, sel.startLineNumber, 1)
       const endLine = fileLine(cv, last, -1)
-      if (text.trim() && line) next = { how: this.clicks >= 2 && !/\s/.test(text.trim()) ? 'double' : 'drag', ...excerpt, where: 'code', path: cv.path, side: cv.side, line, endLine: Math.max(line, endLine ?? line), col: cv.fromModel(sel.startLineNumber) ? sel.startColumn : 1, endCol: last === sel.endLineNumber && cv.fromModel(last) ? sel.endColumn : model.getLineMaxColumn(cv.toModel(endLine ?? line) ?? last) }
+      if (text.trim() && line && !cv.hides?.(sel.startLineNumber, last)) next = { how: this.clicks >= 2 && !/\s/.test(text.trim()) ? 'double' : 'drag', ...excerpt, where: 'code', path: cv.path, side: cv.side, line, endLine: Math.max(line, endLine ?? line), col: cv.fromModel(sel.startLineNumber) ? sel.startColumn : 1, endCol: last === sel.endLineNumber && cv.fromModel(last) ? sel.endColumn : model.getLineMaxColumn(cv.toModel(endLine ?? line) ?? last) }
     }
     return next
   }
