@@ -62,7 +62,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/bar.tsx` | The bottom bar, with the dismiss note and the 예상 비용 popover, in React |
 | `editor/cards.ts` | The finding cards, the comment box, 마치기 and the hand-off, and the editor's keys |
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기), the cost ledger, and the indicators: 검사, 마지막으로 본 이후 |
-| `editor/keys.ts` | The window that [changes the keys](#changing-keys) |
+| `editor/window.tsx` | The frame of a window over the review: overlay, title, close button, `Esc`, and the review's keys off while it is open, in React |
+| `editor/keys.tsx` | The window that [changes the keys](#changing-keys), in React |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.ts` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`) |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
