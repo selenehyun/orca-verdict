@@ -97,6 +97,7 @@ export declare namespace editor {
     renderSideBySideInlineBreakpoint?: number
     enableSplitViewResizing?: boolean
     renderOverviewRuler?: boolean
+    renderGutterMenu?: boolean
     renderIndicators?: boolean
     renderMarginRevertIcon?: boolean
     originalEditable?: boolean

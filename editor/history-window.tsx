@@ -176,6 +176,7 @@ function setOptions(w: Win, box: HTMLElement) {
     originalAriaLabel: `${file.before.path}, ${t('side.base')}`, modifiedAriaLabel: `${file.after.path}, ${t('side.head')}`,
     renderSideBySide: prefersSplit(w.o.path), useInlineViewWhenSpaceIsLimited: true, renderSideBySideInlineBreakpoint: SPLIT_ROOM, automaticLayout: true,
     scrollbar: { vertical: 'auto', horizontal: 'auto', useShadows: false, handleMouseWheel: true }, renderOverviewRuler: innerWidth > 520, glyphMargin: false,
+    renderGutterMenu: false, // it reads its keys once more after the window has closed, and throws
     hideUnchangedRegions: { enabled: false }, ignoreTrimWhitespace: false
   } satisfies monaco.editor.IDiffEditorOptions
   const { overflowWidgetsDomNode: _, ...said } = options

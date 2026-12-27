@@ -96,14 +96,18 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   })()`)
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   if (narrow) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
-  const [x, y] = await wait(`(() => {
+  const code = () => wait(`(() => {
     for (const row of document.querySelectorAll('.view-line')) {
       if (!row.checkVisibility() || !row.textContent.replaceAll('\\u00a0', ' ').includes('taxFor(cart.region)')) continue
       const b = row.querySelector('span').getBoundingClientRect(), y = b.y + b.height / 2
       if (b.width && row.contains(document.elementFromPoint(b.x + 30, y))) return [b.x + 30, y]
     }
   })()`)
-  await click(x, y)
+  // The page may still be taking its places: a press that lands before that puts the caret nowhere.
+  for (let i = 0; i < 20 && !(await ev(`!!document.activeElement?.closest('.monaco-editor')`)); i++) {
+    const [was, now] = [await code(), (await sleep(150), await code())]
+    if (`${was}` === `${now}`) await click(...now), await sleep(100)
+  }
   await key('t', 'KeyT')
   await wait(`document.querySelectorAll('${box} .lh-diff .row').length === 4 && ${chosen} === '${sha(1)}'`)
   await sleep(400)
