@@ -2454,8 +2454,8 @@ function drawOpen(another: boolean) {
   draw()
   comingBack = undefined
   if (back) restoreScroll(back)
-  // Not where the last review was scrolled to: one move to its own place, before the first frame.
-  else if (another) (diffEl.scrollTop = 0), scrollToCurrent('auto')
+  // One move to the finding before the first frame: a large review can take longer to draw than the settling lasts. Not where the last review was scrolled to.
+  else if (first || another) (diffEl.scrollTop = 0), scrollToCurrent('auto')
   // A PR opened by URL names its PR; a checkout review needs its workspace first (loads).
   if (review.github) hub.sync(review)
   cursor?.signal({ kind: 'review-opened', returning })
