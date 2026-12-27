@@ -151,8 +151,6 @@ const opensItself = (r: Review, path: string) => autoOpen(r) || !r.files.some((f
 /** Whether a file shows its head only: the person's choice, else its Viewed state, else whether it opens by itself. */
 export const fileFolded = (r: Review, path: string) => foldKept(r, path) ?? !(opensItself(r, path) || expanded.has(path))
 
-const splitOnScreen = (path: string) => splitRoom() && isSplit(path)
-
 /** `first`: a return's first draw, given the heights the files had. Only what is on screen gets its editor. */
 export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number>) {
   diffEl.classList.toggle('focus', focusMode)
@@ -162,6 +160,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   const fixed = new Set(changes.fixed)
   const news = new Set(changes.answered)
   if (returning) undrawn.clear()
+  const room = splitRoom() // once: asked again after each file, it lays out all files again
   files.forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
@@ -180,7 +179,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     let marks = explanationMarks === 'off' ? [] : (r.selectionExplanations ?? []).filter((x) => x.path === file.path)
     if (marks.length && !collapsed && file.hunks) {
       const sides = s.drawn === file.hunks ? s.sides : buildSides(file)
-      marks = marks.filter((x) => !markRows(r, sides, file, splitOnScreen(file.path), x).some(([no]) => no === x.line))
+      marks = marks.filter((x) => !markRows(r, sides, file, room && isSplit(file.path), x).some(([no]) => no === x.line))
     }
     drawIn(s.head, fileHead(r, file, collapsed, away, marks))
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
@@ -197,7 +196,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
         s.tall = first[r.files.indexOf(file)]
         s.track.style.height = `${s.tall ?? s.sides.newNos.length * lineHeight()}px`
       }
-      if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning)
+      if (!undrawn.has(file.path)) drawFile(s, file, r, fixed, news, returning, room)
     }
   })
   for (const [path, s] of sections)
@@ -224,13 +223,14 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
 }
 
 /** Draws an open file: its editor is only redone when something it shows changed (each redo relays its zones). */
-function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, returning = false) {
-  const sig = sectionSig(file, r, fixed, news)
+function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, returning = false, room = splitRoom()) {
+  const split = room && isSplit(file.path)
+  const sig = sectionSig(file, r, fixed, news, split)
   if (s.sig !== sig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
     // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
     if (deferFindingCardRedraw(s.host, r)) return
     try {
-      updateEditor(s, file, r, news)
+      updateEditor(s, file, r, news, split)
     } catch (e) {
       reportError(e) // The files after this one still have to be drawn; this one is tried again on the next draw.
       s.sig = undefined
@@ -287,7 +287,7 @@ export function linesNote() {
 }
 /** Everything a file's editor, cards and notes depend on. The current card also depends on the open
  *  mode, its expanded parts and its step checks. */
-function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>): string {
+function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, split: boolean): string {
   const cur = current()
   const mine = cur?.file === file.path
   return JSON.stringify([
@@ -300,7 +300,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     file.previousPath, r.repo?.base, r.repo?.mergeBase, r.github?.baseSha, r.github?.mergeBase,
     explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
     pickedBehavior?.path === file.path ? pickedBehavior : null,
-    splitOnScreen(file.path),
+    split,
     focusMode,
     typography,
     locale(),
@@ -376,10 +376,9 @@ function colorDiff(s: Section, file: ReviewFile, r: Review) {
   diffSyntax(s.models!.modified, s.sides.newNos, right)
 }
 
-function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>) {
+function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>, split: boolean) {
   if (s.behaviorWidgets) s.behaviorWidgets.key = ''
   const key = JSON.stringify(file.hunks)
-  const split = splitOnScreen(file.path)
   if (!s.editor) {
     const uri = (side: string, path = file.path) => monaco.Uri.parse(`review-${side}:/${path.split('/').map(encodeURIComponent).join('/')}${path === file.path ? '' : '?' + encodeURIComponent(file.path)}`)
     s.key = key
