@@ -81,7 +81,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/cursor-settings.tsx` | The window with [a switch for each thing the cursor does](#six-switches), in React; `editor/cursor-preview.tsx` draws its pictures |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
-| `editor/moved.tsx` | [Moved code](#moved-code) on the diff: the grey lines, the dashed margin and the label at each end |
+| `editor/moved.tsx` | [Moved code](#moved-code) on the diff: the blue lines, the bar beside them and the title above each end |
 | `editor/forms.tsx` | [Formatting changes](#formatting-changes) on the diff: which rows are folded, their proof and their opening |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) and the [type on hover](#type-on-hover) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, hover, peek and message |
 | `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. Hovers have a second one. The thread runs the TypeScript service over those texts, held in memory |
@@ -334,7 +334,17 @@ The peek says **confirmed usages** and never claims to be complete:
 
 ### Moved code
 
-A block that was cut in one place and pasted in another, in the same file or another file of the review, shows as moved: its lines are grey instead of red and green, with a dashed line in the margin. Lines changed on the way keep their full colours. The first line with room for it carries a label, **Moved to src/b.ts:40** at the old place and **Moved from src/a.ts:12** at the new one (only the line number when both are in one file, only an arrow where there is no room for words). Press it, or `Tab` to it and press `Enter`, to go to the other end; `⌃-` (`Alt+←` on Windows and Linux) comes back.
+A block that was cut in one place and pasted in another, in the same file or another file of the review, shows as moved: its lines are blue instead of red and green, numbers included, and a solid blue bar runs at their left through the whole block. Lines changed on the way keep their red and green.
+
+A title stands above the block at both ends:
+
+- **What moved**, when the block is nothing but declarations: the name of the function, class, method or constant, two of them at most and then how many more. Other blocks have no name.
+- **Moved to another file** or **Moved from another file**, and the place, such as `src/b.ts:40`. Within one file it says **another place in this file** and the line. Without room for these words, an arrow shows the way.
+- **How many lines changed**: **1 of 9 lines changed** or **No lines changed**, the same at both ends. When lines were added or dropped on the way, it counts the end with more of them.
+
+Press **View new place**, **View old place** or the place itself to go to the other end, or `Tab` to the place and press `Enter`; `⌃-` (`Alt+←` on Windows and Linux) comes back. In a narrow window only the place is there to press, cut in its middle.
+
+The title takes one line of the diff, from the first draw on, so it moves no code later. It has no line number, a selection may go across it, and copied code leaves it out. In Split the filler on the other side is one line taller, so both sides stay level.
 
 A false "moved" would hide a real change, so Verdict leaves out what it isn't sure of:
 

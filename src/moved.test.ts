@@ -1,6 +1,8 @@
 import { assert, test } from 'orca/testing'
 import type { Hunk, ReviewFile } from './format'
-import { findMoves } from './moved'
+import { buildSides } from './diff-model'
+import { foldSpans } from './form-spans'
+import { addTitles, findMoves, moveEnds, withoutTitles } from './moved'
 
 /** A hunk from the text of a diff, its first line being line `old` and `now`. */
 function hunk(old: number, now: number, text: string): Hunk {
@@ -143,7 +145,7 @@ test('moved: lines changed on the way are in the block, but not the same', () =>
   const now = block.replace('250', '500').replace('  return base', '  log(base)\n  return base')
   const [move, ...rest] = findMoves([file('a.ts', hunk(1, 1, all('-', `${block}\nconst delays = attempts.map(retryDelay)`))), file('b.ts', hunk(1, 1, all('+', `${now}\nconst delays = attempts.map(retryDelay)`)))])
   assert.equal(rest.length, 0)
-  assert.deepEqual([move.from, move.to], [{ path: 'a.ts', start: 1, end: 6 }, { path: 'b.ts', start: 1, end: 7 }])
+  assert.deepEqual([move.from, move.to], [{ path: 'a.ts', start: 1, end: 6, name: 'retryDelay, delays' }, { path: 'b.ts', start: 1, end: 7, name: 'retryDelay, delays' }])
   assert.deepEqual(move.same, [[1, 1], [3, 3], [4, 5], [5, 6], [6, 7]])
 })
 
@@ -190,4 +192,34 @@ test('moved: each line is in one block only', () => {
 }`
   const moves = findMoves([file('a.ts', hunk(1, 1, all('-', `${block}\n${other}`))), file('b.ts', hunk(1, 1, all('+', other)), hunk(80, 80, all('+', block)))])
   assert.deepEqual(moves.map(({ from, to }) => [from.start, from.end, to.start, to.end]), [[1, 5, 80, 84], [6, 10, 1, 5]])
+})
+
+test('moved: what moved has its name only when all of it is declared there', () => {
+  const name = (text: string, path = 'a.ts') => findMoves([file(path, hunk(1, 1, all('-', text))), file(`b/${path}`, hunk(1, 1, all('+', text)))])[0]?.from.name
+  const method = `  async retry(attempt: number) {\n${block.split('\n').slice(1, -1).map((line) => `  ${line}`).join('\n')}\n  }`
+  assert.equal(name(`/** How long to wait. */\nexport ${block}`), 'retryDelay')
+  assert.equal(name(method), 'retry')
+  assert.equal(name(`func (c *Client) Retry(attempt int) int {\n\tbase := 250 * attempt\n\tif base > maxDelay {\n\t\treturn maxDelay\n\t}\n\treturn base + jitter(attempt)\n}`, 'a.go'), 'Retry')
+  assert.equal(name(`${block}\n${block.replace('retryDelay', 'pause').replaceAll('base', 'wait')}\nconst LIMIT = 5\nconst MAX_DELAY = 9000`), 'retryDelay, pause +2')
+  assert.equal(name(block.split('\n').slice(1, -1).join('\n')), undefined, 'steps of a function')
+  assert.equal(name("  const first = orders.at(0)\n  const last = orders.at(-1)\n  const total = sum(orders)"), undefined, 'variables inside one')
+})
+
+test('moved: both ends tell the same count, and each knows its own lines that changed', () => {
+  const now = block.replace('250', '500').replace('  return base', '  log(base)\n  return base')
+  const ends = moveEnds([file('a.ts', hunk(1, 1, `-gone\n${all('-', `${block}\nconst delays = attempts.map(retryDelay)`)}`)), file('b.ts', hunk(1, 1, `+here\n${all('+', `${now}\nconst delays = attempts.map(retryDelay)`)}`))])
+  assert.deepEqual([...ends.values()].flat().map(({ side, at, changed, count }) => [side, at.path, at.start, changed, count]), [['old', 'a.ts', 2, [3], [2, 7]], ['new', 'b.ts', 2, [3, 5], [2, 7]]])
+})
+
+test('moved: the title is a line of its side above the block, with no number of the file', () => {
+  const files = [file('a.ts', hunk(10, 10, ` one\n-gone\n${all('-', block)}\n two`)), file('b.ts', hunk(1, 40, all('+', block)))]
+  const ends = moveEnds(files)
+  const [from, to] = files.map((f) => buildSides(addTitles(f, ends.get(f.path)!)))
+  assert.deepEqual([from.oldNos, from.newNos], [[undefined, 10, 11, 0, 12, 13, 14, 15, 16, 17], [undefined, 10, 11]])
+  assert.deepEqual(to.newNos, [undefined, 0, 40, 41, 42, 43, 44])
+  assert.equal(withoutTitles(from.original), buildSides(files[0]).original)
+  // Lines at its start that show as one row of formatting changes: above the first line that shows.
+  const span = { id: 'x', old: [12, 13] as [number, number], new: [11, 11] as [number, number], text: ['', ''] as [string, string] }
+  const both = file('a.ts', hunk(10, 10, ` one\n-gone\n${all('-', block)}\n+function retryDelay(attempt: number) {\n two`))
+  assert.deepEqual(buildSides(addTitles(foldSpans(both, [span]), ends.get('a.ts')!)).oldNos, [undefined, 10, 11, undefined, 0, 14, 15, 16, 17])
 })

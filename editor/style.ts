@@ -45,6 +45,8 @@ export const css = String.raw`
   --tone-critical: var(--orca-destructive); --tone-caution: #b45309; --tone-minor: var(--orca-muted-foreground); --tone-info: #2563eb; --tone-neutral: color-mix(in srgb, var(--orca-foreground) 55%, transparent);
   --add: #1a7f37; --del: var(--orca-destructive);
   --focus: #2f6fde;
+  /* Code that only moved. */
+  --moved: #2b7de9; --moved-tint: color-mix(in srgb, var(--moved) 12%, transparent); --moved-title: 24%;
   /* The box to look at now (main.ts showNow): grey, as blue is the keyboard's and purple the agent's. */
   --now: color-mix(in srgb, var(--orca-foreground) 60%, var(--orca-background));
   --code-font: var(--orca-font-mono); --code-size: 12px; --code-lh: 1.6;
@@ -69,7 +71,7 @@ export const css = String.raw`
 [data-now]:focus-visible { box-shadow: inset 0 0 0 4px var(--focus); }
 @media (forced-colors: active) { [data-now]:focus-visible { outline-width: 4px !important; outline-offset: -4px !important; } } /* no shadows there */
 html.dark {
-  --focus: #4c8dff; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 14%; --tint-line: 11%;
+  --focus: #4c8dff; --moved: #4c9bff; --moved-tint: color-mix(in srgb, var(--moved) 17%, transparent); --moved-title: 34%; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 14%; --tint-line: 11%;
   --surface: color-mix(in srgb, #fff 5%, var(--orca-background)); --ctl: color-mix(in srgb, #fff 7%, var(--orca-background)); --ctl-hover: color-mix(in srgb, #fff 12%, var(--orca-background));
   --btn: color-mix(in oklab, var(--orca-input) 30%, transparent); --btn-hover: color-mix(in oklab, var(--orca-input) 50%, transparent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 60%, transparent); --ghost-hover: color-mix(in oklab, var(--orca-accent) 50%, transparent);
   --well: var(--orca-background);
@@ -398,16 +400,39 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file.deleted .insert-sign { visibility: hidden; }
 .one-add { background: color-mix(in srgb, var(--add) var(--tint), transparent); }
 .one-del { background: color-mix(in srgb, var(--del) var(--tint), transparent); }
-/* Moved code: grey, painted first (zIndex) and without the green and red after it, with a dashed line in the margin along the block. Lines changed on the way keep the colours. */
-.host .monaco-editor .moved-line { background: color-mix(in srgb, var(--orca-foreground) 5%, var(--orca-background)); }
+/* Moved code: blue, painted first (zIndex) and without the green and red after it. Lines changed on the way keep the colours. The title above it and the bar beside it lie over the editors (moved.tsx). */
+.host .monaco-editor .moved-line { background: var(--moved-tint); }
 .host .monaco-editor :is(.moved-line ~ :is(.line-insert, .line-delete, .char-insert, .char-delete, .one-add, .one-del), .moved-line .char-delete, .has-moved) { background: none; }
 .host .monaco-editor .has-moved > .view-line:not(.moved-line) { background: var(--vscode-diffEditor-removedLineBackground); }
-.host .monaco-editor .moved-edge { border-left: 2px dashed color-mix(in srgb, var(--orca-foreground) 45%, transparent); }
-.line-delete > .moved-at { position: absolute; }
-.moved-label { display: block; box-sizing: border-box; min-width: 24px; max-width: 100%; height: 24px; margin-top: var(--lift); padding: 0 0 0 8px; white-space: nowrap; overflow: hidden; user-select: none; color: var(--orca-muted-foreground); }
-.moved-label span { display: block; padding: 0 4px; font: var(--chip-font)/17px var(--orca-font-sans); overflow: hidden; text-overflow: ellipsis; background: color-mix(in srgb, var(--orca-foreground) 5%, var(--orca-background)); }
-.moved-label:hover { color: var(--orca-foreground); text-decoration: underline; }
-.moved-label:focus-visible { outline-offset: -2px; }
+.moved-layer { position: absolute; top: 0; left: 0; right: 0; height: 0; z-index: 4; pointer-events: none; }
+.moved-layer > div { position: absolute; left: 0; }
+.moved-layer.split > .new, .moved-beside.old { left: var(--old-w); }
+.moved-beside { background: linear-gradient(var(--kept, transparent, transparent)); } .moved-beside.old { width: var(--new-x); } .moved-beside.new { width: var(--old-w); }
+.moved-bar { width: 4px; background: var(--moved); }
+.moved-title { container-type: inline-size; display: flex; align-items: center; gap: 8px; right: 0; box-sizing: border-box; height: var(--row); padding: 0 4px 0 12px; color: var(--orca-foreground); background: color-mix(in srgb, var(--moved) var(--moved-title), var(--orca-background)); font: 12px/var(--row) var(--orca-font-sans); white-space: nowrap; outline: 1px solid transparent; outline-offset: -1px; /* shows in high contrast */ }
+.moved-title > * { flex: none; }
+.moved-title svg { display: block; pointer-events: none; }
+.moved-title > :is(b, .moved-what) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.moved-title > b { font-weight: 600; }
+/* 24px to press, over the edges of a lower line. */
+.moved-title > button { position: relative; height: 24px; margin-block: calc((var(--row) - 24px) / 2); color: inherit; pointer-events: auto; }
+.moved-place { display: flex; flex: 0 99999 auto !important; min-width: 24px; padding: 0 2px; font: 12px/24px var(--code-font); color: color-mix(in srgb, var(--moved) 60%, var(--orca-foreground)) !important; }
+.moved-place > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.moved-place > span:first-child { flex-shrink: 1000; } .moved-place > span:last-child { flex: none; }
+.moved-place:hover { text-decoration: underline; }
+.moved-place:focus-visible { outline-offset: -2px; }
+.moved-count { color: color-mix(in srgb, var(--orca-foreground) 75%, transparent); }
+.moved-go { display: flex; align-items: center; margin-left: auto; }
+.moved-go { gap: 4px; min-width: 24px; justify-content: center; padding: 0 6px; font-size: 11px; line-height: 16px; }
+.moved-go::before { content: ''; position: absolute; inset: max(3px, (24px - var(--row)) / 2 + 1px) 0; border: 1px solid color-mix(in srgb, var(--moved) 60%, transparent); border-radius: 4px; }
+.moved-go:hover::before { background: color-mix(in srgb, var(--moved) 25%, transparent); }
+.moved-way, .moved-count > span + span { display: none; }
+.moved-way { margin-right: -6px; }
+@container (max-width: 620px) { .moved-go > span { display: none; } }
+@container (max-width: 440px) { .moved-what { display: none; } .moved-way { display: block; } }
+/* The place, itself a button, needs the room of the one at the end. */
+@container (max-width: 360px) { .moved-icon, .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
+.moved-layer.split > .moved-title.old { right: auto; width: var(--old-w); }
 .host .monaco-editor .form-text { color: transparent !important; }
 /* As a line that is new, or gone, from end to end: the line's colour with the text's over it. */
 .host .monaco-editor .form-line-old { --was: var(--vscode-diffEditor-removedLineBackground); --is: var(--was); --was-text: var(--vscode-diffEditor-removedTextBackground); --is-text: var(--was-text); }
@@ -434,11 +459,6 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .form-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .form-row:hover .form-why { text-decoration: underline; }
 .form-row:focus-visible { outline-offset: -2px; }
-/* A press meets the button: Monaco fails on an icon as its target. */
-.moved-label svg { display: none; pointer-events: none; }
-.moved-tight .moved-label { padding: 0; }
-.moved-tight span { display: none; }
-.moved-tight svg { display: block; margin: 0 6px; }
 
 .hunk-head { padding: 0 8px; color: var(--orca-muted-foreground); font: 11px var(--code-font); }
 
@@ -1011,7 +1031,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
   .host .monaco-diff-editor.side-by-side .editor.modified { border-left: 1px solid; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
-  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .host [class*='form-edge'], .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .host [class*='form-edge'], .moved-bar, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
   .host .form-row code span { color: inherit; }
 }
 `
