@@ -8,6 +8,7 @@ import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { progress } from '../src/decisions'
 import type { CheckStatus, Review } from '../src/format'
 import { ariaKey, t, text as textOf, withKey } from '../src/i18n'
+import { appear } from './appear'
 import { againBusy, requestAgain, offersAgain, sentChip, statusPill } from './cards'
 import { FailNote, StateChip } from './controls'
 import { agentMark } from './github'
@@ -22,8 +23,24 @@ let made = 0
 export function showHeader(r: Review, folded: boolean) {
   const parts = { gh: hub.header(), session: hub.sessionChip(), menu: skills.button(), chips: skills.chips(), checks: checksPill(r), gear: cursor?.controls() }
   root ??= createRoot(slots.top)
+  const popover = () => slots.top.querySelector<HTMLElement>('.skills-pop, .checks-pop')
+  const old = popover(), was = old?.className, at = old?.scrollTop ?? 0
   flushSync(() => root!.render(<Header key={++made} r={r} folded={folded} {...parts} />))
+  const now = popover()
+  placeChecks()
+  if (now && now.className !== was) appear(now)
+  else if (now) now.scrollTop = at
 }
+/** Under its button and in the window, wherever the header wrapped. */
+function placeChecks() {
+  const pop = slots.top.querySelector<HTMLElement>('.checks-pop')
+  if (!pop) return
+  const { right, bottom } = slots.top.querySelector('.checks')!.getBoundingClientRect()
+  pop.style.left = `${Math.max(12, Math.min(right, innerWidth - 12) - pop.offsetWidth)}px`
+  pop.style.top = `${bottom + 2}px`
+  pop.style.maxHeight = `${innerHeight - bottom - 10}px`
+}
+addEventListener('resize', placeChecks)
 export const clearHeader = () => flushSync(() => root?.render(null))
 
 type Shown<T> = NonNullable<T>
@@ -99,20 +116,21 @@ function AgentIcon({ agent }: { agent: string }) {
   if (!mark) return <span className="agent-picker-mark neutral" aria-hidden="true">?</span>
   return mark.theme ? <span className="agent-picker-mark monochrome" aria-hidden="true" style={{ maskImage: `url("${mark.url}")` }} /> : <img className="agent-picker-mark" aria-hidden="true" src={mark.url} alt="" width={16} height={16} />
 }
-function Session({ icon, dot, label, chosen, effort, title, opening, open, needs, problem, picking, pick, drawn }: Shown<Parts['session']>) {
+function Session({ icon, dot, label, chosen, effort, title, opening, open, needs, problem, note, picking, pick, drawn }: Shown<Parts['session']>) {
   const go = (press: () => void) => () => { if (!needs?.refuses()) press() }
   return (
     <div className="agent-picker-control">
       <BusyBtn className="btn agent-chip" title={title} data-anchor="header.agent" busy={opening} {...needs?.look} onClick={go(open)}>
         {icon !== undefined && <AgentIcon agent={icon} />}
         {dot !== undefined && <span className={`agent-dot ${dot}`} aria-hidden="true" />}
-        <span className="agent-chip-label">{label}{chosen}</span>
+        <span className="agent-chip-label" data-say={opening && dot === undefined ? label : undefined}>{label}{chosen}</span>
         {effort && <span className="agent-chip-effort">{effort}</span>}
       </BusyBtn>
       <Btn ref={drawn} className="btn agent-picker-toggle" aria-label={t('agent.choose')} title={t('agent.choose')} aria-haspopup="dialog" aria-expanded={picking} {...needs?.look}
         onClick={(e) => { const at = e.currentTarget; go(() => pick(at))() }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) (e.preventDefault(), e.currentTarget.click()) }}><Chevron /></Btn>
       {problem && <span className="agent-picker-error" data-say="" title={problem}>{problem}</span>}
+      {note && <span className="agent-picker-error note" data-say="" title={note}>{note}</span>}
     </div>
   )
 }
