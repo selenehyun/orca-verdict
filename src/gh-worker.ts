@@ -78,6 +78,8 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
     if (!(left = await missing())) return
   }
   if (failed) throw new GhError('network', failed.message)
+  const unread = !own.length && remotes.find((r) => r.unread)
+  if (unread) throw new GhError('network', `ssh did not say in time which host the remote ${unread.name} is on`)
   throw new GhError('network', `commit ${left.slice(0, 7)} is not in ${cwd} after git fetch`)
 }
 /** Commits on `ref` that no remote-tracking branch, no PR head fetched before (pullSpec) nor the PR head itself has: the local work GitHub cannot show.

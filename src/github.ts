@@ -1038,12 +1038,14 @@ export async function repoOf(exec: Exec): Promise<{ owner: string; repo: string 
 }
 
 /** The GitHub repo a remote's URL is of, an SSH alias by the host ssh itself resolves it to (as gh does). `unknown`: an alias
- *  ssh knows nothing of, which says nothing; a URL on any other host is simply not GitHub's. */
-export async function githubRepoAt(cwd: string, url: string): Promise<{ repo?: string; unknown?: true }> {
+ *  ssh knows nothing of, which says nothing; `unread`: ssh was ended before it answered (its time limit); a URL on any other
+ *  host is simply not GitHub's. */
+export async function githubRepoAt(cwd: string, url: string): Promise<{ repo?: string; unknown?: true; unread?: true }> {
   const repo = repoOfRemote(url)
   const at = remoteAt(url)
   if (repo || !at?.ssh) return repo ? { repo } : {}
-  const out = await new Promise<string>((ok) => execProgram('ssh', ['-G', at.host], { cwd, timeout: 10_000 }, (e, o) => ok(e ? '' : String(o))))
+  const out = await new Promise<string | undefined>((ok) => execProgram('ssh', ['-G', at.host], { cwd, timeout: 10_000 }, (e, o) => ok((e as { signal?: string } | null)?.signal ? undefined : e ? '' : String(o))))
+  if (out === undefined) return { unread: true }
   const host = /^hostname (\S+)/m.exec(out)?.[1]?.toLowerCase() ?? at.host.toLowerCase()
   if (host === 'github.com' || host === 'ssh.github.com') return { repo: at.repo }
   return host.includes('.') ? {} : { unknown: true }
@@ -1166,7 +1168,7 @@ export async function prOfHead(cwd: string, head?: string, o: { open?: boolean; 
   let failed: unknown
   const repoAt = async (url: string) => {
     const found = await githubRepoAt(cwd, url)
-    if (found.unknown) failed ??= new GhError('network', `could not resolve the GitHub SSH host for ${remoteAt(url)?.host}`)
+    if (found.unknown || found.unread) failed ??= new GhError('network', `could not resolve the GitHub SSH host for ${remoteAt(url)?.host}`)
     return found.repo
   }
   const exec = o.gh ?? ghExec(cwd)

@@ -6113,6 +6113,10 @@ if (process.argv[5] === 'menus') {
   assert.equal(await ev(`document.querySelector('.overlay')`), null, 'it closes at once')
   for (const [open, box] of [['btn.ghSubmit', '.gh-submit'], ['btn.ghMerge', '.gh-merge']]) {
     await press(`[data-anchor="${open}"]`)
+    await sleep(200)
+    await ev(`window.__pon['review.finish'].forEach((f) => f({}))`)
+    await sleep(200)
+    assert.deepEqual(await ev(`[document.querySelectorAll('.overlay').length, !!document.activeElement.closest('${box}')]`), [1, true], `Orca's finish command opens nothing behind ${box}, which keeps the focus`)
     assert.deepEqual(await lowWindow(box, redraw), [true, true], `${box} and its last button in a low window, drawn anew too`)
     if (box === '.gh-submit') {
       await ev(`(window.__mutate = window.__handlers['gh.mutate'], window.__handlers['gh.mutate'] = async () => { throw new Error('Not taken. '.repeat(40)) }, document.querySelector('.gh-submit .btn.primary').click())`)
@@ -6615,7 +6619,7 @@ if (process.argv[5] === 'hidden-box') {
     await until(`document.activeElement.matches('${question}')`)
     await sleep(300)
   }
-  const seen = (sel) => ev(`(() => { const t = document.querySelector('${sel}').getBoundingClientRect(), b = document.querySelector('${sel}').closest('.card-body')?.getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return t.height > 0 && t.bottom - 16 > Math.max(d.top, b?.top ?? 0) && t.top + 16 < Math.min(d.bottom, b?.bottom ?? 1e6) })()`)
+  const seen = (sel) => ev(`(() => { const t = document.querySelector('${sel}').getBoundingClientRect(), b = document.querySelector('${sel}').closest('.card-body')?.getBoundingClientRect(), d = document.querySelector('${sel}').closest('.diff, .wide, .list').getBoundingClientRect(); return t.height > 0 && t.bottom - 16 > Math.max(d.top, b?.top ?? 0) && t.top + 16 < Math.min(d.bottom, b?.bottom ?? 1e6) })()`)
   const cover = async () => {
     await ev(`(() => { const b = document.querySelector('.card .card-body'), t = document.querySelector('${question}').getBoundingClientRect(), v = b.getBoundingClientRect(); b.scrollTop = b.scrollTop + t.top - v.top > (b.scrollHeight - v.height) / 2 ? 0 : 1e6 })()`)
     await sleep(300)
@@ -6651,19 +6655,31 @@ if (process.argv[5] === 'hidden-box') {
   })()`)
   await ev(`document.querySelector('[data-anchor="header.agent"]').click()`)
   await until(`document.querySelector('[data-anchor="header.agent"] .agent-dot')`)
-  const sends = async (sel, press, op, why, hide) => {
+  const sends = async (sel, press, op, why, hide, again = press) => {
     await ev('window.__sends.length = 0')
     await (hide ?? (() => away(sel, why)))()
     const value = await ev(`document.querySelector('${sel}').value`)
     await press()
     await sleep(500)
     assert.deepEqual([await ev('window.__sends'), await ev(`document.querySelector('${sel}').value`), await seen(sel)], [[], value, true], why + ': the first press shows it')
-    await press()
+    await again()
     await until('window.__sends.length')
     await sleep(500)
     assert.deepEqual(await ev('window.__sends'), [op], why + ': the second sends it once')
   }
   const modEnter = () => key('Enter', 'Enter', MOD)
+  /** One press in a syllable, as Chromium gives it on macOS: for the input method (229), and once more as the key it is. */
+  const modEnterTwice = async () => {
+    const at = { key: 'Enter', code: 'Enter', modifiers: MOD, timestamp: Date.now() / 1000 }
+    // Together, so that a slow machine does not take them for two presses.
+    await Promise.all([
+      cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...at, windowsVirtualKeyCode: 229 }),
+      cdp('Input.insertText', { text: '한' }),
+      cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...at, windowsVirtualKeyCode: 229 }),
+      cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...at, windowsVirtualKeyCode: 13 }),
+      cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...at, windowsVirtualKeyCode: 13 })
+    ])
+  }
   // Only its border shows at the lower edge: nothing of the text can be read.
   for (let i = 0; i < 20 && !await inView(reply); i++) { await wheel(300); await sleep(150) }
   await press(reply)
@@ -6682,7 +6698,7 @@ if (process.argv[5] === 'hidden-box') {
     for (let i = 0; i < 20 && !await inView(reply); i++) { await wheel(300); await sleep(150) }
     await press(reply)
     await to()
-    await sends(reply, modEnter, 'reply', `reply, syllable ${syllable}`)
+    await sends(reply, syllable ? modEnterTwice : modEnter, 'reply', `reply, syllable ${syllable}`, undefined, modEnter)
     await pressRow()
     await key('c', 'KeyC')
     await until(`document.activeElement.matches('.gh-compose textarea')`)
@@ -6705,6 +6721,23 @@ if (process.argv[5] === 'hidden-box') {
   await away(plain, 'file thread')
   await type('e')
   await back(plain, 'e', 1, 'file thread')
+  // But a key that sends only shows it there too.
+  await sends(plain, modEnter, 'reply', 'file thread')
+  // The full-width view of a thread scrolls by itself, under a head that stays.
+  await conversation()
+  await ev(`document.querySelector('[data-anchor="convwide.${thread.slice(5)}"]').click()`)
+  const wide = '.wide .gh-reply textarea'
+  await until(`!!document.querySelector('${wide}')`)
+  await size(260)
+  await ev(`document.querySelector('${wide}').scrollIntoView({ block: 'center' })`)
+  await sleep(300)
+  await press(wide)
+  await type('e')
+  await sends(wide, modEnter, 'reply', 'full-width view', async () => {
+    await ev(`document.querySelector('.wide').scrollTop = 0`)
+    await sleep(300)
+    assert.equal(await seen(wide), false, 'the view is scrolled away from its box')
+  })
   console.log('PASS hidden-box')
   process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
 }
@@ -6887,7 +6920,7 @@ if (process.argv[5] === 'sent-composing') {
     submit: ['submit', () => press('[data-anchor="btn.ghSubmit"]')]
   }
   const typed = `[...document.querySelectorAll('textarea:not(.inputarea)')].map((x) => x.value).filter((x) => /ok|[가-힣ㄱ-ㅎ]/.test(x))`
-  const enter = (code) => [['rawKeyDown', code], ['keyUp', 13]].map(([type, windowsVirtualKeyCode]) => () => cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', modifiers: MOD, windowsVirtualKeyCode }))
+  const enter = (code, timestamp) => [['rawKeyDown', code], ['keyUp', code]].map(([type, windowsVirtualKeyCode]) => () => cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', modifiers: MOD, windowsVirtualKeyCode, timestamp }))
   const only = process.argv[6]?.split(',')
   const broken = []
   for (const [name, [op, open]] of Object.entries(boxes)) for (const how of ['key', 'late', 'button', ...(op === 'ask' ? [] : ['typed', 'next', 'answered', 'answeredPlain'])]) {
@@ -6915,9 +6948,10 @@ if (process.argv[5] === 'sent-composing') {
         // Save of an edit is not pressed again by itself when a redraw waited for the syllable: it asks for that.
         if (op === 'edit' && !await ev('window.__sends.length')) await sleep(200), await click(...at)
       } else {
-        const [down, up] = enter(how === 'late' ? 229 : 13)
-        // Together: the commit is on its way before the page has handled the key.
-        await Promise.all([down(), ...(how === 'late' ? [cdp('Input.insertText', { text: '한' })] : []), up()])
+        const at = Date.now() / 1000
+        const [down, up] = enter(how === 'late' ? 229 : 13, at)
+        // Together: the commit is on its way before the page has handled the key. Then the same press once more, as the key it is.
+        await Promise.all([down(), ...(how === 'late' ? [cdp('Input.insertText', { text: '한' })] : []), up(), ...(how === 'late' ? enter(13, at).map((step) => step()) : [])])
       }
       await until('window.__land')
       const more = how === 'typed' || how === 'next', late = how.startsWith('answered')
@@ -6945,6 +6979,7 @@ if (process.argv[5] === 'sent-composing') {
       // An edit is the whole comment: its box keeps all of it.
       const rest = !more && !late ? [] : [op === 'edit' ? 'ok한글' : '글']
       assert.deepEqual(await ev('window.__sends'), [[op, 'ok한']], 'sent once, whole')
+      assert.equal(await ev(`!!document.querySelector('.summary')`), false, 'and the finish dialog stays closed')
       const kept = `(window.__view?.drafts ?? []).map((x) => x[1]).filter((x) => x.trim())`
       for (let i = 0; i < 50 && JSON.stringify(await ev(kept)) !== JSON.stringify(rest); i++) await sleep(40)
       assert.deepEqual(await ev(kept), rest, 'only what was not sent is kept')
