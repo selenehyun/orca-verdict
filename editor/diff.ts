@@ -525,6 +525,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       s.sides = buildSides(shownFile(file))
       s.models!.original.setValue(s.sides.original)
       s.models!.modified.setValue(s.sides.modified)
+      if (lastPlus?.path === file.path) lastPlus = undefined // its number can be another line now
     }
   }
   const sides = s.sides
@@ -828,13 +829,15 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     lastPlus = { path, view, no: nos()[start - 1]! }
     openBox(s, path, view, lo, hi, anchor, hub.active() ? undefined : 'ask', extend)
   }
-  /** Goes back to the lines selected now. Rows above can open or fold until then, and new text puts the caret on row 1; lines folded by then are not selected. */
-  const wayBack = () => {
+  /** Goes back to the lines selected now. Rows above can open or fold until then, and new text puts the caret on row 1; lines folded by then are not selected.
+   *  `line`: where the last of them is by then, for a box that moves with its code. */
+  const wayBack = (line?: () => number | undefined) => {
     const sel = ed.getSelection()!
     const no = nos()[lastLine(sel) - 1]
     return () => {
       if (!ed.getModel()) return
-      const at = nos().indexOf(no) + 1
+      const last = line ? line() : no
+      const at = last ? nos().indexOf(last) + 1 : 0
       const by = at - lastLine(sel)
       if (at) ed.setSelection({ ...sel, selectionStartLineNumber: sel.selectionStartLineNumber + by, positionLineNumber: sel.positionLineNumber + by })
       ed.focus()
@@ -848,7 +851,8 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     if (from === to && nos()[from - 1] === undefined) return // a hunk header has no "+" either
     const before = hub.box()
     finish(from, to, from, false)
-    if (hub.box() !== before) backToLine = { box: hub.box(), go: wayBack() }
+    const box = hub.box()
+    if (box !== before) backToLine = { box, go: wayBack(() => box?.anchor?.line) }
   }
   historyFrom.set(ed, () => {
     const sel = ed.getSelection()
