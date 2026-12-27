@@ -523,7 +523,7 @@ export let threads: GhThread[] = []
 /** The PR's general comments and review texts. */
 let posts: GhComment[] = []
 let postsFailed: PostsFailed = {}
-let viewed: Record<string, ViewedState> = {}
+export let viewed: Record<string, ViewedState> = {}
 let busy = ''
 /** Inline ask boxes whose question is on its way (a second press is ignored). */
 const asksByDraft = new WeakMap<Map<string, string>, Map<symbol, string>>()
@@ -751,7 +751,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken, drawingBoard)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingComment, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingComment, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -805,7 +805,7 @@ const diffShown = (sure = false): ReturnType<typeof diffAt> => {
 }
 /** The review's diff is the PR's (the worker checks a write by the same rule): else line threads and line comments
  *  would land on other lines. */
-const headMatches = () => !!load && !diffDiffers(diffShown(), load.pr)
+export const headMatches = () => !!load && !diffDiffers(diffShown(), load.pr)
 
 /** Which PR a review is about: the one it names, else its checkout's branch's; with neither, only itself. */
 const prOf = (x: Review, workspace = host.where().workspacePath ?? x.repo?.workspacePath ?? '') =>
@@ -2507,24 +2507,9 @@ function viewedPaths(): string[] {
 }
 
 /** What a Viewed box drawn now does: nothing once a refresh brought another head while it was held. */
-function viewedToggle(path: string) {
+export function viewedToggle(path: string) {
   const shown = snapshotHead
   return (checked: boolean) => shown === snapshotHead ? toggleViewed(path, checked) : (host.flash(t('gh.err.changed')), host.render())
-}
-
-/** The file header's Viewed checkbox (set only by this explicit check). */
-function fileHeadExtras(path: string): HTMLElement[] {
-  if (!active()) return []
-  const state = viewed[path]
-  const box = needs('pr', h('input', { type: 'checkbox', 'data-anchor': `header.viewed.${path}`, disabled: !state || (state !== 'VIEWED' && !headMatches()) }) as HTMLInputElement)
-  box.checked = state === 'VIEWED'
-  box.addEventListener('click', (e) => e.stopPropagation())
-  const toggle = viewedToggle(path)
-  box.addEventListener('change', () => toggle(box.checked))
-  return [
-    state === 'DISMISSED' ? h('span', { class: 'gh-badge warn', title: t('gh.dismissedTitle') }, t('gh.dismissed')) : null,
-    h('label', { class: 'gh-viewed', title: state !== 'VIEWED' && !headMatches() ? canComment() : t('gh.viewedTitle') }, box, h('span', {}, t('gh.viewed')))
-  ].filter((x): x is HTMLElement => !!x)
 }
 
 // ---- merge ----

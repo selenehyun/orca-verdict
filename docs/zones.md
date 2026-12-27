@@ -110,14 +110,14 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Code
 
-- **Drawn by:** `renderDiff` in `diff.ts`: per file a head (`fileHead`: fold button, status, line counts, a comment and a question on the whole file, **Viewed**, **Open**) and a Monaco diff editor, with the explanation dots (`markButton`, `markPicker`), the changed-behavior notes and the box on a selection (`commentWidget`). `symbols.ts` adds go to definition and usages.
+- **Drawn by:** `renderDiff` in `diff.ts`: per file a head (React, `fileHead` in `file-head.tsx`, drawn in one `header` that stays: fold button, status, line counts, a comment and a question on the whole file, **Viewed**, **Open**) and a Monaco diff editor, with the explanation dots (`markButton`, `markPicker`; in the head when their line is not on screen), the changed-behavior notes and the box on a selection (`commentWidget`). `symbols.ts` adds go to definition and usages.
 - **Keys:** `J`, `K` (finding, or file in the files tab), `⇧J`, `⇧K` (file), `S` (layout), `⇧S` (layout of one file), `V` (viewed), `O` (open), `M` (marks). `F12` and `⌘`-click go to a definition, `⇧F12` lists usages (held down it does not step on), `⌥F12` shows it in place; in the list `F4` steps on, `Enter` opens, `Esc` closes. The back and forward keys return (`historyKey`).
 - **Focus:** a folded or opened file keeps it on its name. `Esc` in a box on the whole file gives it back to the button that opened it. The picker of the dots opens on its first row and gives it back.
 - **Kept:** each editor lives on while its file has the same content, so its selection and scroll stay. What is read stays at its place while files above change height. A file folded or Viewed is open while its fix waits, and the fold the person set stays theirs (`openForFix`).
 - **Said:** a failed read of the lines once, in the bottom bar and not in every head, which has **Retry** (`linesNote`); a search for a name (`symbols.ts`). Each head is a heading, and cards inside Monaco are open to screen readers (`exposeZones`).
 - **State:** reads `review`, `prefs`, `currentId`, `currentLine`, `focusMode`, `explanationMarks`, `walk`, `live`; its own `codeSel` is read by `cards.ts`. `symbols.ts` has 12 `let`, none read elsewhere.
-- **Scenes:** `list-toggle`, `gh viewed-fold`, `symbols`, `syntax`, `changed-behavior`, `explanation-dot-stack`, `explanation-toggle-copy`, `order review-md`, `focus-view`, `gh file-ask`, `gh title-line`, `gh held-file`.
-- **No scene:** `⇧S`, `O` on a file of the diff, **Retry** after a failed read of the lines.
+- **Scenes:** `list-toggle`, `gh viewed-fold`, `symbols`, `syntax`, `changed-behavior`, `explanation-dot-stack`, `explanation-toggle-copy`, `order review-md`, `focus-view`, `gh file-ask`, `gh title-line`, `gh held-file`, `file-keys`.
+- **No scene:** none found.
 
 ## Cards
 
@@ -174,5 +174,5 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 1. **Alone, in this order:** bottom bar, hint line, header, left list, finish dialog. Each has one place in the page and is drawn from `render()` by one call.
 2. **Together:** cards, GitHub threads, conversation, walkthrough, submit and merge dialogs. They share the text boxes (`mode`, `draft`, `desk`), the focus rules and `placeZones`, and a thread is drawn in two of them at once. Their common ground is in React ([who owns what](#who-owns-what-in-a-zone-in-react)), so the rest can move in any order: focus, text and height have one owner, whichever way a part draws itself.
-3. **The code** stays as it is: Monaco draws it. Only its file heads can move, with the group of step 2, which places its boxes between the lines.
+3. **The code** stays as it is: Monaco draws it. Only its file heads are in React.
 4. **Last, or not at all:** the cursor. It draws no controls but View settings, and depends on the others only by anchor names.

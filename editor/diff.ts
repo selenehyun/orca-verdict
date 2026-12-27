@@ -3,7 +3,7 @@ import { frameRequest, onFrame, sent, tab, store } from './pending'
 import type { FileRow } from './panel/panel'
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
-import { fileStatus, type FileStatus, type Hunk, isOneSided, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
+import { fileStatus, type Hunk, isOneSided, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, isSplit as splitIn, modelLine, sameShared, type Sides, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, bundlesOf, byReason, guidedReason, guideOrder, latestAgentAnswer, type OrderStep, requestOrder, restoreReviewOrder, type ReviewOrder, type ReviewRule, readFirst, ruleOrder, skimmed, turnOf, waitingForAgent } from '../src/panel-model'
@@ -12,12 +12,13 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { type Action, ariaKey, codeOf, keyOf, keyStamp, locale, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
+import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
+import { fileHead, noLines } from './file-head'
 import { noteCard } from './note'
-import { drawIn, owned, type ReactElement } from './ui'
+import { drawIn, type ReactElement } from './ui'
 
 type Child = Node | string | false | undefined | null
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | undefined> = {}, ...children: Child[]) {
@@ -37,7 +38,7 @@ export function button(label: Child | Child[], attrs: Record<string, string | bo
 }
 /** The key an action has now, for a button's end; nothing when it has none. */
 export const keyTag = (a: Action) => (keyOf(a) ? h('kbd', {}, keyOf(a)) : null)
-/** Opens the file in Orca's editor, as the key does. */
+/** Opens the file in Orca's editor, as the key does. For the walkthrough; a file head has its own (file-head.tsx). */
 export const openFileButton = (path: string) => button([t('file.open'), keyTag('openFile')], { class: 'btn', 'aria-label': t('file.openAria', { path }), 'aria-keyshortcuts': ariaKey('openFile') }, () => openInOrca(path))
 export const now = () => new Date().toISOString()
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
@@ -167,7 +168,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   files.forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
-      s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header'), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], twins: [], mates: [], inline: new Map(), split: false }
+      s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header', { class: 'file-head', 'data-anchor': `code-file.${file.path}` }), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], twins: [], mates: [], inline: new Map(), split: false }
       s.track.append(s.host)
       s.section.append(s.head, s.top, s.track, s.loose)
       sections.set(file.path, s)
@@ -179,24 +180,20 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     const collapsed = fileFolded(r, file.path)
     const status = fileStatus(file)
     s.section.className = `file${collapsed ? ' collapsed' : ''}${cur?.file === file.path ? ' current' : ''}${status === 'modified' ? '' : ` one-sided ${status === 'deleted' ? 'deleted' : 'added'}`}`
-    const head = fileHead(file, collapsed, away)
-    if (explanationMarks !== 'off') {
+    let marks = explanationMarks === 'off' ? [] : (r.selectionExplanations ?? []).filter((x) => x.path === file.path)
+    if (marks.length && !collapsed && file.hunks) {
       const sides = s.drawn === file.hunks ? s.sides : buildSides(file)
-      for (const x of r.selectionExplanations ?? []) {
-        if (x.path !== file.path || (!collapsed && file.hunks && markRows(r, sides, file, splitOnScreen(file.path), x).some(([no]) => no === x.line))) continue
-        head.append(markButton(r, x, true))
-      }
+      marks = marks.filter((x) => !markRows(r, sides, file, splitOnScreen(file.path), x).some(([no]) => no === x.line))
     }
-    s.section.replaceChild(head, s.head)
-    s.head = head
+    drawIn(s.head, fileHead(r, file, collapsed, away, marks))
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
     s.track.hidden = s.host.hidden = collapsed || !file.hunks || !!note
     drawIn(s.top, collapsed ? null : hub.fileThreads(file.path))
     drawIn(s.loose, collapsed ? null
-      : note ? [owned(h('div', { class: 'hunk-head file-note' }, note), 'note'), ...cards()]
-      : !file.hunks ? [owned(h('div', { class: 'hunk-head' }, linesNote() ?? t('diff.loading')), 'note'), ...cards()] : null)
+      : note ? [noLines(note), ...cards()]
+      : !file.hunks ? [noLines(), ...cards()] : null)
     if (!collapsed && file.hunks && !note) {
       if (first && !s.editor) {
         undrawn.add(file.path)
@@ -286,7 +283,7 @@ export function drawRest(now = false) {
 
 /** A failed read of the files' lines, in each such file head with 다시 시도. Quiet: the bar announces it once
  *  (main.ts loadDiff), not every file head on every redraw. */
-function linesNote() {
+export function linesNote() {
   const note = failNote(diffLoad, 'diff', () => loadDiff(true))
   note?.removeAttribute('role')
   return note
@@ -315,32 +312,6 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     // Live answer state and the "이전 답" fold are not in the document: without them here the card keeps its last frame.
     r.findings.filter((f) => f.file === file.path && (f.id === live?.id || earlierOpen.has(f.id))).map((f) => [f.id, earlierOpen.has(f.id), f.id === live?.id && [live.state, live.got, live.error, live.progress?.at(-1)]])
   ])
-}
-
-const statusLabel = (st: Exclude<FileStatus, 'modified'>) => t(`file.${st}`)
-function fileHead(file: ReviewFile, collapsed: boolean, away = false) {
-  const status = fileStatus(file)
-  const { plus, minus } = lineCounts(file)
-  return h(
-    'header',
-    { class: 'file-head', 'data-anchor': `code-file.${file.path}` },
-    h('span', { role: 'heading', 'aria-level': '2', style: 'display: contents' }, button(file.path, { class: 'name', 'aria-expanded': String(!collapsed) }, () => {
-      foldFile(file.path, !collapsed)
-      if (collapsed) openFileSection(file.path)
-      render()
-      sections.get(file.path)?.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
-    })),
-    file.previousPath ? h('span', { class: 'file-status renamed', title: file.previousPath }, t('file.renamedFrom', { path: file.previousPath })) : null,
-    status === 'modified' || file.note === 'emptied' ? null : h('span', { class: `file-status ${status}` }, statusLabel(status)),
-    file.note === 'rebuilt' ? h('span', { class: 'file-status', title: t('file.note.rebuiltTitle') }, t('file.note.rebuilt')) : null,
-    // Outside the change: no line counts, and nothing on GitHub to mark viewed.
-    ...(away ? [] : [h('span', { class: 'plus' }, `+${plus}`), h('span', { class: 'minus' }, `−${minus}`), ...hub.fileHeadExtras(file.path)]),
-    h('span', { class: 'gh-pair' }, ...(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
-      const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
-      return selButton(x, { 'aria-label': name, title: name, 'data-anchor': `${x}-file:${file.path}` }, () => hub.compose(file.path, undefined, undefined, undefined, x === 'ask' ? x : undefined))
-    })),
-    openFileButton(file.path)
-  )
 }
 
 /** Monaco hides its view zones and margin from screen readers, but our cards, notes and explanation dots are in them.
@@ -631,9 +602,10 @@ const SEL_ICONS = {
   comment: '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>',
   ask: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'
 }
+export const selIcon = (icon: keyof typeof SEL_ICONS) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEL_ICONS[icon]}</svg>`
 function selButton(icon: keyof typeof SEL_ICONS, attrs: Record<string, string | undefined>, onClick: () => void) {
   const b = button([], { class: 'btn sm', ...attrs }, onClick)
-  b.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEL_ICONS[icon]}</svg>`
+  b.innerHTML = selIcon(icon)
   return b
 }
 
@@ -1038,15 +1010,17 @@ function markRows(r: Review, sides: Sides, file: ReviewFile, split: boolean, x: 
     return line === undefined ? [] : [[no, line]]
   })
 }
-function markTitle(r: Review, x: SelectionExplanation) {
+export function markTitle(r: Review, x: SelectionExplanation) {
   return selectionChanged(r, x) ? `${t('selectionMarks.changed')} · ${x.summary}` : x.summary
 }
-function markButton(r: Review, x: SelectionExplanation, fallback = false) {
+/** What a dot of one explanation does; `at`: the dot. */
+export const pressMark = (x: SelectionExplanation, at: HTMLElement) => x.question ? openSelectionAnswer(x) : cursor?.reopenExplanation(x, at)
+function markButton(r: Review, x: SelectionExplanation) {
   const title = markTitle(r, x)
-  const b = button(fallback ? `L${x.line}` : h('span', { class: 'selection-mark-point', 'aria-hidden': 'true' }), {
-    class: `selection-mark-dot${fallback ? ' in-file' : ''}${selectionChanged(r, x) ? ' changed' : ''}`,
+  const b = button(h('span', { class: 'selection-mark-point', 'aria-hidden': 'true' }), {
+    class: `selection-mark-dot${selectionChanged(r, x) ? ' changed' : ''}`,
     title, 'aria-label': `${t('selectionMarks.count', { n: 1 })} · ${title}`, 'data-line': String(x.line)
-  }, () => x.question ? openSelectionAnswer(x) : cursor?.reopenExplanation(x, b))
+  }, () => pressMark(x, b))
   b.addEventListener('mousedown', (e) => e.stopPropagation())
   return b
 }
