@@ -43,7 +43,8 @@ async function bystanders() {
 }
 /** A test of a real run: elsewhere it is reported as skipped, and in the job it never is. */
 export const jailTest = (name: string, body: () => Promise<void>, always = false) => {
-  test(name, { skip: (!hosted || !E.JAIL_JOB || (BROKEN && !always)) && 'only in .github/workflows/jail.yml' }, async () => {
+  // `!!`: Node skips a test for an empty string too.
+  test(name, { skip: (!hosted || !E.JAIL_JOB || (!!BROKEN && !always)) && 'only in .github/workflows/jail.yml' }, async () => {
     const check = await bystanders()
     try {
       await body()
