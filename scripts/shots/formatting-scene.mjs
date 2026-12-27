@@ -235,7 +235,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await sleep(900)
     assert.ok(await ev(`(() => {
       const d = document.querySelector('main.diff').getBoundingClientRect(), caret = document.querySelector('.editor.${side} .cursors-layer .cursor').getBoundingClientRect()
-      return caret.height > 0 && caret.top >= d.top && caret.bottom <= d.bottom
+      return caret.height > 0 && caret.top >= d.top - 1 && caret.bottom <= d.bottom + 1 // the page scrolls by a rounded height
     })()`), `the caret is in view after ${key} past the edge, ${side} side`)
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
