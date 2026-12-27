@@ -53,12 +53,19 @@ export function addUse(use: Use, events: readonly Used[], now: Date): Use {
   return { v: 1, days: { ...days, [dayOf(now)]: today } }
 }
 
-/** A feature's counts over all its kinds and the last 30 days, with the outcomes that can be told of it. */
+/** A feature's counts over all its kinds and the last 30 days, with the outcomes that can be told of it. `rest`: what became of
+ *  these is not known; not of a kind that has nothing to follow. */
 export function useOf(use: Use, f: Feature, now: Date) {
   const kinds = (Object.keys(TOLD) as Kind[]).filter((k) => k.split('.')[0] === f)
   const counts: Counts = [0, 0, 0, 0, 0]
-  for (const day of Object.values(addUse(use, [], now).days)) for (const k of kinds) day[k]?.forEach((n, i) => (counts[i]! += n))
-  return { counts, told: OUTCOMES.filter((o) => kinds.some((k) => tells(k, o))) }
+  let rest = 0
+  for (const day of Object.values(addUse(use, [], now).days)) for (const k of kinds) {
+    const n = day[k]
+    if (!n) continue
+    n.forEach((x, i) => (counts[i]! += x))
+    if (TOLD[k].length) rest += n[0] - n[1] - n[2] - n[3]
+  }
+  return { counts, rest, told: OUTCOMES.filter((o) => kinds.some((k) => tells(k, o))) }
 }
 
 /** What a cue counts as. None: what the person started (the guide, the walkthrough), and the pointer that goes with the start card. */

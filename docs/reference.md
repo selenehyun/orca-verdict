@@ -619,7 +619,7 @@ How often each kind of cue came up and what the person did with it, so that the 
 
 An empty cell cannot be told, and neither can what is in no cell: a person who scrolls to the lines by hand may or may not have followed the guide. Only the first outcome of a cue counts. Nothing counts while the window has no focus. The guide and what comes up while it runs, the walkthrough and the pointer beside the start card are not counted. The same finding opened again does not pass its guide by. The frame sends its counts every 30 seconds (`cursor.use`), and when the page is hidden or closes, as far as Orca lets it; one queue in the worker adds those of every tab, and reads the switch before each write.
 
-**Cursor details…** shows the numbers of the switch it is on, all its kinds and the 30 days together, and says of the rest that it is not known. Only the outcomes that can be told of a switch have a number. The record is read when the window opens, never when a review does; this tab sends its counts then too. The switch **Keep a usage record** is at the bottom of the window.
+**Cursor details…** shows the numbers of the switch it is on, all its kinds and the 30 days together, and says of the rest that it is not known. A cue with nothing to follow, such as a highlight, counts as shown and is not in the rest. Only the outcomes that can be told of a switch have a number. The record is read when the window opens, never when a review does; this tab sends its counts then too. The switch **Keep a usage record** is at the bottom of the window.
 
 ### Browsing the diff
 

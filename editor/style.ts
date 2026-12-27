@@ -858,10 +858,11 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-use dd { margin: 0; font-size: 15px; font-weight: 600; }
 .cur-use .gh-hint { min-height: 1lh; margin-top: 8px; }
 .cur-keep { padding: 8px 12px; border-top: 1px solid var(--line); }
+.cur-keep .gh-hint { margin: 0 8px; }
 .cur-keep small { display: block; font-size: 11px; color: var(--orca-muted-foreground); }
 .cur-list h3 { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); }
 .cur-list .gh-hint { margin: 8px 8px 0; }
-.cur-list .bad { color: var(--tone-caution); }
+:is(.cur-list, .cur-keep) .bad { color: var(--tone-caution); }
 .cur-list .ac-row { min-height: 38px; }
 .cur-list .ac-row:is(:hover, [data-shown]) { background: var(--ctl-hover); }
 .cur-list .ac-row[data-shown] { box-shadow: inset 2px 0 rgb(var(--agent-line)); }

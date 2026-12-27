@@ -52,6 +52,6 @@ test('usage record: a feature adds up its kinds and days, without the days that 
     '2026-12-01': { 'evidence.away': [3, 1, 1, 0, 2400], 'evidence.mark': [5, 0, 0, 0, 0], drag: [7, 7, 0, 0, 7] },
     '2026-12-27': { 'evidence.away': [2, 1, 0, 1, 600] }
   } }
-  assert.deepEqual(useOf(use, 'evidence', NOON), { counts: [10, 2, 1, 1, 3000], told: ['shown', 'followed', 'closed', 'passed'] })
-  assert.deepEqual(useOf(use, 'names', NOON), { counts: [0, 0, 0, 0, 0], told: ['shown', 'followed'] })
+  assert.deepEqual(useOf(use, 'evidence', NOON), { counts: [10, 2, 1, 1, 3000], rest: 1, told: ['shown', 'followed', 'closed', 'passed'] })
+  assert.deepEqual(useOf(use, 'names', NOON), { counts: [0, 0, 0, 0, 0], rest: 0, told: ['shown', 'followed'] })
 })

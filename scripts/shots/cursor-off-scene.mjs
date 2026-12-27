@@ -334,6 +334,15 @@ async function usageRecord({ ev, click, key, sleep, wait, shot }) {
   const second = await numbers()
   assert.deepEqual([second.followed, second.closed, second.shown > first.shown], [1, 1, true], `Esc closed the next: ${JSON.stringify(second)}`)
 
+  // Its own finding opened again does not pass the guide by.
+  await close()
+  await guided('post-not-idempotent')
+  await click(...await middle('[data-anchor="row.post-not-idempotent"]'))
+  await sleep(500)
+  await open()
+  const third = await numbers()
+  assert.deepEqual([third.passed, third.shown > second.shown], [0, true], `the same finding again: ${JSON.stringify(third)}`)
+
   // Off: nothing is left, and nothing comes back.
   const record = '[data-key="cursor.use"]'
   await click(...await middle(record))
@@ -352,7 +361,8 @@ async function usageRecord({ ev, click, key, sleep, wait, shot }) {
   // Orca refuses to save: the switch stays off, and the window says so.
   await ev("orca.settings.set = async () => { throw new Error('refused') }; true")
   await click(...await middle(record))
-  await wait("!!document.querySelector('.cur-list [role=status].bad')", 'the window says that it was not saved')
+  await wait("document.querySelector('.cur-keep [role=status]').textContent", 'the window says that it was not saved')
   assert.equal(await ev(`document.querySelector('${record}').ariaChecked`), 'false')
+  await shot('use-not-saved')
   console.log('PASS cursor-off use')
 }

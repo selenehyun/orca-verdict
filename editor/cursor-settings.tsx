@@ -54,13 +54,12 @@ function useRecord(sendUse: CursorSettings['sendUse']) {
       setUnsaved(true)
     })
   }
-  return { record, keep, unsaved, settle: () => setUnsaved(false) }
+  return { record, keep, unsaved }
 }
 
 function Numbers({ use, of }: { use: Use; of: Feature }) {
-  const { counts, told } = useOf(use, of, new Date())
-  const [shown, followed, closed, passed, ms] = counts
-  const rest = shown - followed - closed - passed
+  const { counts, rest, told } = useOf(use, of, new Date())
+  const [, followed, , , ms] = counts
   const seconds = (ms / followed / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })
   return (
     <>
@@ -73,8 +72,7 @@ function Numbers({ use, of }: { use: Use; of: Feature }) {
 function Features({ settings }: { settings: CursorSettings }) {
   const [at, setAt] = useState<Feature>('drag')
   const off = settings.off()
-  const { record, keep, unsaved, settle } = useRecord(settings.sendUse)
-  const notSaved = unsaved || settings.unsaved()
+  const { record, keep, unsaved } = useRecord(settings.sendUse)
   return (
     <Window id="cursor-set" title={t('cursorSet.title')} help={t('cursorSet.help')}>
       <div className="cur-set">
@@ -85,23 +83,23 @@ function Features({ settings }: { settings: CursorSettings }) {
               {/* At the key's release: its press ends at the frame (window.tsx). */}
               {features.map((f) => (
                 <button key={f} type="button" role="switch" className="ac-row" data-key={`cursor.${f}`} data-shown={f === at || undefined} aria-checked={!off.has(f)} aria-describedby={`cur-about-${f}`}
-                  onFocus={() => setAt(f)} onKeyUp={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => (settle(), settings.set(f, off.has(f)))}>
+                  onFocus={() => setAt(f)} onKeyUp={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => settings.set(f, off.has(f))}>
                   <span>{t(`cursorSet.${f}`)}{AI_FEATURES.includes(f) && <> <span className="gh-badge">{t('cursorSet.ai')}</span></>}</span>
                   <i />
                 </button>
               ))}
             </section>
           ))}
-          <p className={notSaved ? 'gh-hint bad' : 'gh-hint'} role="status">{t(notSaved ? 'cursorSet.notSaved' : settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
+          <p className={settings.unsaved() ? 'gh-hint bad' : 'gh-hint'} role="status">{t(settings.unsaved() ? 'cursorSet.notSaved' : settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
         </div>
         <div className="cur-show">
           <Preview key={at} of={at} />
           {/* All six share one place, as tall as the longest: the list under it never moves. */}
           <div className="cur-about">
-            {all.map((f) => <div key={f} hidden={f !== at}><b>{t(`cursorSet.${f}`)}</b><p id={`cur-about-${f}`}>{t(`cursorSet.${f}.about`)}</p></div>)}
+            {all.map((f) => <div key={f} hidden={f !== at}><b id={`cur-name-${f}`}>{t(`cursorSet.${f}`)}</b><p id={`cur-about-${f}`}>{t(`cursorSet.${f}.about`)}</p></div>)}
           </div>
         </div>
-        <section className="cur-use" aria-labelledby="cur-use">
+        <section className="cur-use" aria-labelledby={`cur-use cur-name-${at}`}>
           <h3 id="cur-use">{t('cursorSet.use')}</h3>
           <div className="cur-about">{all.map((f) => <div key={f} hidden={f !== at}><Numbers use={record?.use ?? asUse(null)} of={f} /></div>)}</div>
         </section>
@@ -111,6 +109,7 @@ function Features({ settings }: { settings: CursorSettings }) {
           <span><span id="cur-keep">{t('cursorSet.use.keep')}</span><small id="cur-keep-about">{t('cursorSet.use.keep.about')}</small></span>
           <i />
         </button>
+        <p className="gh-hint bad" role="status">{unsaved && t('cursorSet.notSaved')}</p>
       </div>
     </Window>
   )
