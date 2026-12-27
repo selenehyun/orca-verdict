@@ -1036,7 +1036,7 @@ if (process.argv[5] === 'changed-behavior') {
   if (scenario === 'retry-off') {
     await wait('window.__behavior?.count === 1')
     await ev('window.__behaviorSetting(false)')
-    await sleep(800)
+    await sleep(1200)
     assert.equal(await ev('window.__behavior.count'), 1, 'no retry after turning off')
     finish()
   }
@@ -1049,7 +1049,7 @@ if (process.argv[5] === 'changed-behavior') {
       for (const file of doc.files) delete file.hunks
       window.__replace(JSON.stringify(doc))
     })()`)
-    await sleep(800)
+    await sleep(1200)
     assert.equal(await ev('window.__behavior.count'), 1, 'no retry for the previous head while the new diff is unread')
     finish()
   }
@@ -1379,6 +1379,14 @@ if (process.argv[5] === 'changed-behavior') {
     await wait(`!!document.querySelector('${card}') && ${present}`)
     await one('reopened')
     assert.ok((await text(card)).includes('refund()'))
+    // What comes late after a reopening moves the list: a press on the row's old place would miss it.
+    for (let held = 0, was, i = 0; held < 8; i++) {
+      assert.ok(i < 60, 'the list settles')
+      const at = await ev("document.querySelector('.changed-behavior-row').getBoundingClientRect().top")
+      held = at === was ? held + 1 : 0
+      was = at
+      await sleep(100)
+    }
 
     // Closed, the note is back with its button; asked again, the card follows its line onto the next head.
     await press('.changed-behavior-row')
@@ -8535,13 +8543,13 @@ if (process.argv[5] === 'gh') {
     const letGo = async () => { await cdp('Fetch.continueRequest', { requestId: await Promise.race([held, sleep(10_000).then(() => { throw new Error('No diagram was asked for') })]) }); await cdp('Fetch.disable') }
     await hold()
     await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
-    if (process.env.W) await press('.top .icon-btn[aria-expanded="false"]')
+    if (process.env.W < 900) await press('.top .icon-btn[aria-expanded="false"]')
     await ev(`window.__renders = []; new MutationObserver((all) => all.forEach((m) => m.addedNodes.forEach((n) => n.id?.startsWith('dverdict-diagram-') && window.__renders.push(n.id)))).observe(document.querySelector('.drawing-board') ?? document.body, { childList: true }); true`)
     await conversation()
     await wait(`document.querySelectorAll('.conv-item').length > 15`)
     assert.equal(await ev(`document.querySelector('${item('flow')} .conv-code').textContent`), '코드 6줄', 'its code is one row until it is drawn')
 
-    if (process.env.W) {
+    if (process.env.W < 900) {
       await letGo()
       await wait(has(item('flow')))
       await ev(`document.querySelector('${item('flow')} .conv-more').click()`)
@@ -8688,7 +8696,7 @@ if (process.argv[5] === 'gh') {
     await seedPictures()
     await hold()
     await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
-    if (process.env.W) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
+    if (process.env.W < 900) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
     await conversation()
     await wait('window.__pictureAsks?.length >= 5')
     await sleep(300)
@@ -8698,7 +8706,7 @@ if (process.argv[5] === 'gh') {
     const room = await height(2)
     assert.ok(room > 100, 'the size in the comment keeps the room: ' + room)
 
-    if (process.env.W) {
+    if (process.env.W < 900) {
       await letGo()
       await wait(has(1))
       for (const id of ['plain', 'sized']) await ev(`document.querySelector('.conv [data-id="${id}"] .conv-more')?.click()`)
@@ -8879,7 +8887,7 @@ if (process.argv[5] === 'gh') {
 
     // A thread without a line has its reply box here alone: the reply an answer suggests shows in it, and is used up at the press.
     if (process.env.AGENT) {
-      if (process.env.W) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
+      if (process.env.W < 900) await press('.top .icon-btn[aria-expanded="false"]') // a window this narrow folds the list
       await conversation()
       const at = item('apart-3'), box = `document.querySelector('${at} .gh-reply textarea')`
       const suggested = () => ev(`(() => { const g = document.querySelector('${at} .gh-ghost'); return g?.checkVisibility() ? g.firstChild.textContent : null })()`)
