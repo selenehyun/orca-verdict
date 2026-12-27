@@ -279,7 +279,7 @@ const ev = async (expr) => {
   const { result, exceptionDetails } = await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true })
   if (!result.objectId || exceptionDetails) return result.value
   // An element counts as {}: one React drew holds its whole tree, which Chrome refuses to copy.
-  return (await cdp('Runtime.callFunctionOn', { objectId: result.objectId, functionDeclaration: 'function () { return this instanceof Node ? {} : this }', returnByValue: true }))?.result?.value
+  return (await cdp('Runtime.callFunctionOn', { objectId: result.objectId, functionDeclaration: 'function () { return this instanceof Node ? {} : this }', returnByValue: true })).result.value
 }
 const mouse = (type, x, y, clickCount = 1, buttons = 1) => cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', buttons, clickCount })
 const click = async (x, y, n = 1) => { for (let c = 1; c <= n; c++) { await mouse('mousePressed', x, y, c); await mouse('mouseReleased', x, y, c, 0) } }

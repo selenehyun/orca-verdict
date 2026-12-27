@@ -205,7 +205,7 @@ function handoffEnded(done: { of?: Named; result?: HandoffResult; error?: string
     handoff = undefined
     if (done.error) flash(textOf(done.error), 12_000)
   } else handoff = done
-  // Sent: the dialog closes; the header says who has it. Decisions not kept for the next review: it stays and says so (renderHandoff).
+  // Sent: the dialog closes; the header says who has it. Decisions not kept for the next review: it stays and says so (finish.tsx).
   if (done.unrecorded && handoff && !(handoff.result && mode.kind === 'finish')) flash(t('handoff.unrecorded'), 12_000)
   else if (done.result && !done.unrecorded && mode.kind === 'finish') setMode({ kind: 'none' })
   render()

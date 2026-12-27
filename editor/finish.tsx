@@ -7,6 +7,7 @@ import type { Review, ReviewFile } from '../src/format'
 import { unread } from '../src/gh-model'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { again, blocked, checkHandoff, finish, lastHere, nextUncheckedFile, presses, sendLabel, sendUnknownAgain, unknownNow, unsure } from './cards'
+import { BusyBtn, FailNote } from './controls'
 import { h } from './diff'
 import { cancel, current, currentLine, flash, focusFinding, lineCounts, prefs, RETRY_IN_WORKSPACE, showFile } from './main'
 import { focusTerminal } from './pending'
@@ -143,19 +144,14 @@ function Handoff({ r }: { r: Review }) {
   // Decisions changed since: they can go, but what the agent may already have is still said.
   // (Or the tab has not merged the file's mark yet: Retry is offered here too, so 확인 never ends without a way on.)
   if (code === 'handoff.unknown') return <Alert><span>{textOf(last!.error)}</span> <Retry /></Alert>
-  if (code === 'handoff.unsure' || code === 'handoff.restarted') {
-    const busy = presses.busy('check')
-    const unchecked = busy ? undefined : presses.error('check')
+  if (code === 'handoff.unsure' || code === 'handoff.restarted')
     return (
       <div className="warn">
         <span data-say="">{textOf(last!.error)}</span>{' '}
-        <button type="button" className="btn sm" data-anchor="handoff.check" disabled={busy} aria-busy={busy || undefined} onClick={(e) => { e.stopPropagation(); void checkHandoff() }}>
-          {busy && <><span className="spin" aria-hidden="true" />{' '}</>}{t('handoff.check')}
-        </button>
-        {unchecked && <span className="hint fail-note" role="alert">{textOf(unchecked)} <button type="button" className="link" onClick={(e) => { e.stopPropagation(); void checkHandoff() }}>{t('action.retry')}</button></span>}
+        <BusyBtn className="btn sm" data-anchor="handoff.check" busy={presses.busy('check')} onClick={() => void checkHandoff()}>{t('handoff.check')}</BusyBtn>
+        <FailNote p={presses} of="check" retry={() => void checkHandoff()} />
       </div>
     )
-  }
   if (last?.error) return <Alert>{t('handoff.failed', { error: textOf(last.error).replace(/[.。．]\s*$/, '') || 'none' })}</Alert>
   // The agent waits for an answer in its terminal: the way there sits next to the wait.
   if (last?.text) return <p className="hint" data-say={textOf(last.text)}><span className="spin" aria-hidden="true" />{textOf(last.text)}{last.terminalId && <ShowTerminal id={last.terminalId} />}</p>
