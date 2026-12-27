@@ -570,6 +570,7 @@ if (process.argv[5] === 'large-open') {
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { if (this.classList.contains('diff')) now += 2000; return get.call(this) } })
   }` })
 }
+if (process.argv[5] === 'reading-place') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
   let orca
@@ -651,6 +652,10 @@ if (process.argv[5] === 'large-open') {
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log(`PASS large-open ${mode}`)
   ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'reading-place') {
+  await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, what: process.argv[6] })
+  process.exit(0)
 }
 if (process.argv[5] === 'moved') {
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
@@ -19376,8 +19381,8 @@ if (process.argv[5] === 'reopened') {
   assert.equal(await ev('window.__loads'), 3)
   // As on any read that finds new commits, a line's thread moves to the conversation tab, with its text.
   assert.deepEqual((await ev(kept)).slice(1), ['Unsent on the file'])
-  // That text is now listed above the diff. On screen the code makes room for the banner (8 px margin) only: the scroll takes up that line's height.
-  assert.equal(await ev(`Math.round(${place} - document.querySelector('.gh-banner').getBoundingClientRect().height - 8)`), Math.round(was), 'the code stays below the banner')
+  // That text is now listed above the diff, and the banner with it: the scroll takes up the height of both.
+  assert.equal(await ev(`Math.round(${place})`), Math.round(was), 'the code stays where it is')
   await conversation()
   await wait(`[...document.querySelectorAll('.conv textarea')].some((box) => box.value === 'Unsent on the line')`)
   await ev('window.__offline = true')

@@ -19,12 +19,12 @@ import { mountSkills } from './skills'
 import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
 import { drawWindow, dropWindow, windowDialog, windowOpen } from './window'
-import { onFrame, onFull, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
+import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { css, reviewOrderCss } from './style'
 import { actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
-import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } from '../src/gh-model'
+import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAnchor } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
@@ -100,11 +100,18 @@ const viewKey = (r: Review) => `view:${ledgerKey(r).slice('cost:'.length)}`
 // Orca allows a plugin 120 frame messages per 10 s across all its editors: J/K held down would spend them here.
 // Short, because Orca drops this frame the moment another file tab is shown: a scroll must be in by then.
 let prefsTimer = 0
+/** Paths as tags (loadPrefs), as in `folds`: of 1,000 files with long paths one list alone fills a frame message, and Orca refuses all of it.
+ *  Still too much: without what is made again, the reading order (the worker keeps the agent's) and the files it holds in place. */
+function storedPrefs() {
+  const kept = { ...prefs, opened: prefs.opened.map(textTag), ...(prefs.orderSeen ? { orderSeen: prefs.orderSeen.map(textTag) } : {}) }
+  for (const key of ['readingOrder', 'orderSeen'] as const) if (jsonSize(kept).bytes > PIECE) delete kept[key]
+  return kept
+}
 const writePrefs = () => {
   clearTimeout(prefsTimer)
   prefsTimer = 0
   if (!prefsKey) return // this review's own is still being read
-  void store(prefsKey, prefs).catch((e: unknown) => console.warn('view state not saved', e))
+  void store(prefsKey, storedPrefs()).catch((e: unknown) => console.warn('view state not saved', e))
 }
 const savePrefs = () => {
   clearTimeout(prefsTimer)
@@ -127,9 +134,11 @@ async function loadPrefs(r: Review, still: () => boolean) {
   prefsKey = key
   const { split: _v2, scroll: stored, orderMap, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
   const scroll = asScroll(stored)
+  // Whole paths in a value from before they were tags.
+  const paths = (list: unknown) => { const kept = new Set(Array.isArray(list) ? list : []); return r.files.map((f) => f.path).filter((path) => kept.has(textTag(path)) || kept.has(path)) }
   // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
   prefs = {
-    overrides: {}, listCollapsed: false, opened: [], ...rest, ...(scroll ? { scroll } : {}),
+    overrides: {}, listCollapsed: false, ...rest, opened: paths(rest.opened), ...(rest.orderSeen ? { orderSeen: paths(rest.orderSeen) } : {}), ...(scroll ? { scroll } : {}),
     ...(typeof orderMap?.open === 'boolean' && Number.isFinite(orderMap.scroll) && orderMap.scroll >= 0 ? { orderMap } : {})
   }
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
@@ -1383,10 +1392,10 @@ export const fileSizes = new ResizeObserver(() => prefs.scroll && savePrefs())
 function yOf(file: string, line?: number) {
   const s = sections.get(file)
   if (!s) return
-  const top = line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
   const edge = diffEl.getBoundingClientRect().top
-  return top - edge + awayRoom(edge)
+  return placeTop(s, line) - edge + awayRoom(edge)
 }
+const placeTop = (s: Section, line?: number) => line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
 function placeRead(): Place | undefined {
   const file = diffEl.scrollTop > 0 && readingOrder.reading()?.getAttribute('aria-label') // the top of the page stays the top
   const s = file && sections.get(file)
@@ -1423,16 +1432,38 @@ export function endRestore() {
   diffEl.style.opacity = ''
   drawRest()
 }
-/** The line of unsent texts above the diff. Returns what keeps the code being read where it is on screen. */
-function drawLine() {
-  // Whole pixels, as the scroll is: a list opened and folded again leaves no rest.
-  const edge = () => Math.round(diffEl.getBoundingClientRect().top)
-  const top = edge(), at = diffEl.scrollTop
+// Whole pixels, as the scroll is: a list opened and folded again leaves no rest.
+const edgeNow = () => Math.round(diffEl.getBoundingClientRect().top)
+/** Before a redraw: where the diff is, and how much higher than the line being read its cards and files get. Undefined at the top of
+ *  the page, which stays the top, and during a jump, which goes on to its place. */
+function readFrom() {
+  if (diffEl.hidden || diffEl.scrollTop <= 0 || performance.now() - jumpedAt < 1600) return
+  const read = placeRead(), at = diffEl.scrollTop
+  const s = read && sections.get(read.file)
+  const look = () => `${s!.split} ${s!.key}`
+  const looked = s && look()
+  const down = () => placeTop(s!, read!.line) - diffEl.getBoundingClientRect().top + diffEl.scrollTop
+  const was = s ? down() : 0
+  return { top: edgeNow(), at, grown: () => (s?.section.isConnected && look() === looked && !holdZone && diffEl.scrollTop === at ? Math.round(down() - was) : 0) }
+}
+/** The line of unsent texts above the diff. Returns what keeps the code being read where it is on screen: over that line, and with `from`
+ *  over all that changed above it since. */
+function drawLine(from?: ReturnType<typeof readFrom>) {
+  const { top, at } = from ?? { top: edgeNow(), at: diffEl.scrollTop }
   drawAway(undrawn)
-  const moved = edge() - top
+  const moved = edgeNow() - top
   // From `at`: a diff that got taller has already cut the scroll at its end.
   // Not while a restore still puts the code back itself.
-  return () => { if (moved && (!restore || (restore.placed && !restore.anchor))) diffEl.scrollTop = at + moved }
+  return () => {
+    if (restore && (!restore.placed || restore.anchor)) return
+    if (from && moved && holdZone) {
+      const now = diffEl.scrollTop
+      holdZone(now)
+      if (now !== at || diffEl.scrollTop !== now) return // held on screen there
+    }
+    const by = moved + (from?.grown() ?? 0)
+    if (by) diffEl.scrollTop = at + by
+  }
 }
 /** The last file drawn after a return is in (diff.ts). */
 export function allDrawn() {
@@ -2147,6 +2178,7 @@ export function render() {
   walkEl.setAttribute('aria-label', t('aria.walk'))
   const list = listState()
   document.body.classList.toggle('list-collapsed', list.collapsed)
+  const from = same ? readFrom() : undefined
   showHeader(r, list.collapsed)
   const hint = list.auto
     ? t('narrow.folded')
@@ -2182,7 +2214,7 @@ export function render() {
     const settle = keepTopFile(r)
     renderDiff(r, returningFromWalk, resizeCard, comingBack && (comingBack.tall ?? {}))
     if (comingBack) drawSeen(() => putBack(comingBack))
-    const keepRead = drawLine()
+    const keepRead = drawLine(from)
     if (settle) settle()
     else if (same && !returningFromWalk) keepRead()
   } else {
