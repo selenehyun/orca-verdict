@@ -5017,11 +5017,14 @@ if (process.argv[5] === 'bottom-bar') {
   // Tab goes through the open cost, over the end of the page to its first control, and back.
   await push('Enter', 'Enter', '\r', 13)
   const stops = []
-  for (const shift of [0, 0, 0, 8, 8, 8, 8]) {
-    await push('Tab', 'Tab', undefined, 9, shift)
-    stops.push(await ev(`document.activeElement.closest('.cost-pop') ? 'close' : document.activeElement.closest('[data-anchor]')?.dataset.anchor ?? document.activeElement.localName`))
+  for (const [shift, end] of [[0, 'header.list'], [8, 'bar.cost']]) {
+    for (let n = 0; n < 6 && stops.at(-1) !== end; n++) {
+      await push('Tab', 'Tab', undefined, 9, shift)
+      stops.push(await ev(`document.activeElement.closest('.cost-pop') ? 'close' : document.activeElement.closest('[data-anchor]')?.dataset.anchor ?? document.activeElement.localName`))
+    }
   }
-  assert.deepEqual(stops, ['close', 'bar.send', 'header.list', 'body', 'bar.send', 'close', 'bar.cost'], 'Tab leaves the open cost at both ends, with no stop but Chrome\'s own (body) at the ends of the page')
+  // body: Chrome's own stop at the end of a page, on macOS on the way back and on Linux on the way there.
+  assert.deepEqual(stops.filter((x) => x !== 'body'), ['close', 'bar.send', 'header.list', 'bar.send', 'close', 'bar.cost'], 'Tab leaves the open cost at both ends, with no stop of its own at the ends of the page')
 
   // What each model cost can be brought into view, also where the table is wider than the page.
   await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__ackBuffer()), agentUsage: { review: { model: 'claude-opus-5-6', costUsd: 1.25, inputTokens: 120000, outputTokens: 9000, cacheReadTokens: 80000, durationMs: 91500 } } }))`)
@@ -5032,8 +5035,8 @@ if (process.argv[5] === 'bottom-bar') {
     const cell = document.querySelector('.cost-pop td.usd'), box = document.querySelector('.cost-pop').getBoundingClientRect(), r = cell.getBoundingClientRect()
     return [cell.textContent, r.left >= box.left && r.right <= box.right]
   })()`), ['$1.250', true], 'the cost of a row is in the popover')
-  await push('Tab', 'Tab', undefined, 9, 8)
   await push('Enter', 'Enter', '\r', 13)
+  assert.deepEqual(await cost(), [false, 'cost'], 'Enter on Close gives the focus back to the cost button')
 
   // The tooltip waits 600 ms, comes with no focus that is given back, and does not use up Esc.
   const tip = () => ev(`document.querySelector('[data-slot="tooltip-content"]')?.getBoundingClientRect().width > 0`)

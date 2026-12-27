@@ -1970,7 +1970,7 @@ function keepPopupScroll() {
   const pop = document.activeElement?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
   const top = pop?.scrollTop
   return () => {
-    const now = pop && (pop.isConnected ? pop : document.querySelector(`.${pop.classList[0]}`))
+    const now = pop && (pop.isConnected ? pop : document.querySelector(`.${CSS.escape(pop.classList[0])}`))
     if (now) now.scrollTop = top!
   }
 }
