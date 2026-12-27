@@ -680,6 +680,10 @@ test('a type something missing decides is not told, and one the code states is',
     ['const v = process.pid + 1', 'v =', 'v', 'unknown'],
     ['for (const v of process.argv) v', 'v of', 'v', 'unknown'],
     ["import type { K } from 'k'\ndeclare namespace JSX { interface Element {} interface ElementChildrenAttribute { children: {} } }\ndeclare function Form(p: { children: (m: K) => any }): JSX.Element\nconst x = <Form>{({ v }) => v}</Form>", '{ v }', 'v', 'unknown'],
+    // Nor is a type TypeScript took from what is expected of the call; one the missing type has no part in is.
+    ["import type { K } from 'k'\ndeclare const t: K\ndeclare function keep<T extends string>(x: readonly T[]): T[]\ndeclare function want(x: readonly ('a' | 'b')[]): void\nwant(keep(t.xs))", 'keep(t', 'keep', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\ndeclare class Box<T extends string> { constructor(x: readonly T[]); x: T }\nconst b: Box<'a' | 'b'> = new Box(t.xs)", 'Box(t', 'Box', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\ndeclare function log<T>(x: T, more: unknown): T\nlog(1, t.a)", 'log(1', 'log', 'function log<1>(x: 1, more: unknown): 1'],
     // So a written `any` is not told either while Node's types may be missing.
     ["const v = JSON.parse('1')", 'v =', 'v', 'unknown'],
     // What is written is its type.

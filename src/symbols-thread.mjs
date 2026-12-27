@@ -29,7 +29,7 @@ const MAX_TEXT = 1_500_000
 /** Past this the loaded files are dropped and reading starts over; the thread's hard limit is higher (src/symbols-process.mjs). */
 const SOFT_HEAP = 480 * 1024 * 1024
 const MAX_LIB_FILES = 1500
-const MAX_LIB_BYTES = 24_000_000
+const MAX_LIB_BYTES = 12_000_000
 export const MAX_ROWS = 200
 const MAX_MS = 20_000
 const BATCH = 8
@@ -900,7 +900,20 @@ export class Finder {
         // A type also comes out as `any` for a global nothing declares, and nothing is `apart` then. In place of a file there was no
         // room for (`lost`) nothing stands.
         // Some code is `any` for a missing type and for what stands in for it alike (`a + 1`, `for (const v of a)`).
-        const vague = () => (met.apart || this.absent.length > 0) && /\bany\b/.test(ts.displayPartsToString(met.info?.displayParts))
+        // Nor does it say so where TypeScript took a call's own type from what is expected of it, as the argument that decides it is of a missing type.
+        const guessed = () => {
+          const to = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node
+          const call = to.parent
+          if (!ts.isCallOrNewExpression(call) || call.expression !== to) return false
+          const checker = this.svc.getProgram().getTypeChecker()
+          const { typeParameters: written, parameters, parent } = checker.getResolvedSignature(call)?.declaration ?? {}
+          const typeParameters = written ?? (ts.isNewExpression(call) && parent?.typeParameters) // a constructor's are its class's
+          if (!typeParameters || call.typeArguments) return false
+          const own = (n) => (ts.isIdentifier(n) && typeParameters.some((x) => x.name.text === n.text)) || !!ts.forEachChild(n, own)
+          const takes = parameters.filter((x) => x.name.text !== 'this').map((x) => !!x.type && own(x.type))
+          return !!call.arguments?.some((x, i) => takes[Math.min(i, takes.length - 1)] && checker.getTypeAtLocation(x).flags & ts.TypeFlags.Any)
+        }
+        const vague = () => (met.apart || this.absent.length > 0) && (/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) || guessed())
         return open || (this.types ? met.lost || vague() || moves() : met.apart && moves()) ? { state: 'unknown' } : { state: 'found', defs: met.defs, info: met.info }
       }
     }
