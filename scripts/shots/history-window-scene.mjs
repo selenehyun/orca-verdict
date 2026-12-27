@@ -239,7 +239,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await ev('window.__held = undefined')
 
   // What cannot be shown says why, and a failure is asked again.
-  await ev(`(__answer['${sha(1)}'] = { before: { shas: ['${sha(2)}'], path: '${path}', why: 'binary' }, after: { shas: ['${sha(1)}'], path: '${path}', why: 'binary' } }, __answer['${sha(2)}'] = 'fails')`)
+  await ev(`(__answer['${sha(1)}'] = { before: { shas: ['${sha(2)}'], path: '${was}', why: 'binary' }, after: { shas: ['${sha(1)}'], path: '${path}', why: 'binary' } }, __answer['${sha(2)}'] = 'fails')`)
   await enter()
   await wait(`/offline/.test(${win}?.querySelector('.hw-none')?.textContent)`)
   await capture('failed')
@@ -260,6 +260,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await wait(inCode)
   // The platform's key with an arrow: a word, on a Mac the whole line.
   const caret = `${win}.querySelector('.modified .cursor').getBoundingClientRect().left`
+  await wait('!document.getAnimations().some((x) => x.effect.target?.matches(".overlay, .commit-win"))') // it comes in smaller
   const from = await ev(caret)
   const mac = await ev(`/Mac/.test(navigator.platform)`)
   for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, modifiers: mac ? 4 : 2 })

@@ -255,6 +255,17 @@ test('a commit has the whole file before and after it: renamed, new, gone, and t
     await git('commit', '-q', '-m', 'copy')
     const [orig, copy] = await Promise.all(['HEAD~1', 'HEAD'].map(sha))
     assert.deepEqual((await file(copy!, 'src/copy.ts')).before, { shas: [orig], path: 'src/copy.ts', why: 'none' })
+    // Of many files renamed at once too: git's own limit would call each a new one.
+    await git('config', 'diff.renameLimit', '1')
+    const many = async (end: string, more: string) => {
+      for (const n of [1, 2]) await writeFile(join(root, `src/f${n}.${end}`), `${long.map((l) => `${n} ${l}`).join('\n')}\n${more}`)
+      await git('add', '-A')
+      await git('commit', '-q', '-m', end)
+    }
+    await many('js', '')
+    await Promise.all([1, 2].map((n) => rm(join(root, `src/f${n}.js`))))
+    await many('ts', 'typed\n')
+    assert.equal((await file(await sha('HEAD'), 'src/f2.ts')).before.path, 'src/f2.js')
     // The repository's first commit has none before it, whatever the person's git says of such.
     await git('config', 'log.showRoot', 'false')
     const first = await sha('main')
