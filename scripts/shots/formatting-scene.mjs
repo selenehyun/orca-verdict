@@ -23,16 +23,18 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   if (await ev('innerWidth < 600')) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
   /** Each row of a file: its text, and whether it lies whole in the file's box, on one line, open to a screen reader. */
-  const rows = (path) => ev(`[...[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === '${path}').querySelectorAll('.form-row')].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => {
+  const rows = (path) => ev(`[...[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === '${path}').querySelectorAll('button.form-row')].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => {
     const at = b.getBoundingClientRect(), host = b.closest('.host').getBoundingClientRect()
-    return [b.textContent, at.left >= host.left && at.height >= 24 && !b.closest('[aria-hidden="true"]')]
+    return [b.textContent, at.left >= host.left && at.right <= host.right && at.height >= 24 && !b.closest('[aria-hidden="true"]')]
   })`)
   const code = (path) => ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === '${path}').querySelector('.host').innerText.replaceAll('\\u00a0', ' ')`)
   const box = (sel) => ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: b.left + Math.min(40, b.width / 2), y: b.top + b.height / 2, top: b.top } })()`)
   const call = '[data-anchor="form.src/send.ts:8"]', body = '[data-anchor="form.src/send.ts:28"]', twin = '[data-anchor="form.src/send.ts:46"]'
 
+  const split = name.includes('split')
+  const look = process.env.LOOK ?? 'lines'
   // There from the first draw, before anything is proven, so that nothing moves later.
-  await wait(`document.querySelector('${call}')?.textContent.startsWith('Checking')`)
+  await wait(`document.querySelector('${call} .form-why')?.textContent.startsWith('Checking 4 changed lines')`)
   await wait('window.__asked?.length')
   await sleep(700)
   const before = await box(body)
@@ -45,20 +47,41 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     }
   }
   await answer()
-  await wait(`document.querySelector('${call}')?.textContent === '4 lines with only formatting changes'`)
+  await wait(`document.querySelector('${call} .form-why')?.textContent === 'Only line breaks, commas, semicolons changed'`)
   await sleep(700)
   // The third one, further down, is there when the screen has room for it.
-  assert.deepEqual((await rows('src/send.ts')).slice(0, 2), [['4 lines with only formatting changes', true], ['3 lines with only formatting changes', true]])
+  assert.deepEqual((await rows('src/send.ts')).slice(0, 2), [[`${split ? '' : '−1'}+4Only line breaks, commas, semicolons changed`, true], [`${split ? '' : '−3'}+3Only indentation changed`, true]])
   assert.equal((await box(body)).top, before.top, 'the code stood still')
   assert.match(await code('src/send.ts'), /RETRIES = 5/, 'a real change shows')
   assert.match(await code('src/send.ts'), /if \(!invoice\.paid\)/)
   assert.match(await code('src/send.ts'), /daysLate/, 'so do lines that stand under a condition now')
   assert.match(await code('src/send.ts'), /'planned'/, 'and the three lines beside a real change')
   assert.doesNotMatch(await code('src/send.ts'), /dueDate|currency/)
-  assert.equal(await ev(`document.querySelector('${call}').title`), '4 lines with only formatting changes. Show these lines')
+  // Told without colours too: the name, the numbers, the signs.
+  assert.equal(await ev(`document.querySelector('${call}').ariaLabel`), 'Removed lines: 1, added lines: 4. Only line breaks, commas, semicolons changed')
+  const margin = await ev(`[...document.querySelectorAll('.host')].slice(0, 1).flatMap((host) => ['original', 'modified'].map((side) => [...host.querySelectorAll('.editor.' + side + ' .line-numbers')].map((x) => x.textContent).filter((x) => x.includes('–') || x === '8')))`)
+  assert.deepEqual(margin.map((x) => x.sort()), [['23–25', '8'], ['28–30', '8–11']])
   await capture('folded')
+  // The whole reason, and that the code does the same, as a tooltip for the keyboard too.
+  await ev(`document.querySelector('.file-head .btn:last-of-type').focus()`)
+  for (let i = 0; i < 12 && !(await ev(`document.activeElement.matches('${call}')`)); i++) { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }); await sleep(60) }
+  await wait(`document.querySelector('[role="tooltip"]')?.textContent === 'Only line breaks, commas, semicolons changed. Folded because the code does the same. Press to open.'`)
+  // The name has the reason, so the description doesn't repeat it, also while the tooltip is open.
+  assert.deepEqual(await ev(`['aria-description', 'aria-describedby'].map((x) => document.querySelector('${call}').getAttribute(x))`), ['Folded because the code does the same. Press to open.', null])
+  await capture('tooltip')
+  await ev(`document.activeElement.blur()`)
+  // Focus view folds the unchanged lines around the rows and never a row.
+  const focusView = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, ...(type === 'keyDown' ? { text: 'f' } : {}) }); await sleep(900) }
+  const height = async (px) => { await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: px, deviceScaleFactor: 1, mobile: false }); await sleep(300) }
+  await height(1600) // room for all three rows, also at 320 px
+  await focusView()
+  assert.ok(await ev(`document.querySelectorAll('section.file .editor.modified .diff-hidden-lines').length > 0`), 'unchanged lines are folded')
+  assert.deepEqual((await rows('src/send.ts')).map(([, whole]) => whole), [true, true, true])
+  await capture('focus')
+  await focusView()
+  await height(900)
   await ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').scrollIntoView({ block: 'end', behavior: 'instant' })`)
-  await wait(`document.querySelector('${twin}')?.textContent === '1 line with only formatting changes'`)
+  await wait(`document.querySelector('${twin}')?.textContent.endsWith('Only indentation changed')`)
   assert.equal(await ev(`!!document.querySelector('[data-anchor="form.src/send.ts:42"]')`), false, 'the same line under a changed condition shows')
   await capture('twins')
   // A file is asked about once it is near the screen.
@@ -69,11 +92,12 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.deepEqual(paths.sort(), ['src/labels.ts', 'src/query.ts', 'src/send.ts'], 'only files with such lines, once')
   await ev(`document.querySelector('main.diff').scrollTop = 0`)
   await sleep(300)
-  assert.deepEqual(await rows('src/labels.ts'), [['5 lines with only formatting changes', true]], 'lines with a note never fold')
+  assert.deepEqual(await rows('src/labels.ts'), [[`${split ? '' : '−1'}+5Only line breaks, commas, semicolons, other formatting changed`, true]], 'lines with a note never fold')
   assert.match(await code('src/labels.ts'), /return labels\[state\];/)
   assert.deepEqual(await rows('src/query.ts'), [], 'white space inside a text is a change')
   assert.deepEqual(await rows('config/mail.yaml'), [], 'so it is in YAML')
   assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => x.querySelector('.file-status')?.textContent ?? '')`), ['', 'Only formatting changes', '', ''])
+  assert.equal(await ev(`document.querySelector('.file-head .file-status').title`), 'Only line breaks, commas, semicolons, quotes changed')
   const counts = files.map((f) => ['add', 'del'].map((type) => f.hunks.flatMap((h) => h.lines).filter((l) => l.type === type).length))
   assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => [Number(x.querySelector('.plus').textContent.slice(1)), Number(x.querySelector('.minus').textContent.slice(1))])`), counts, 'the counts stay')
 
@@ -83,7 +107,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await wait(`!document.querySelector('${call}')`)
   await sleep(700)
   assert.match(await code('src/send.ts'), /currency: invoice\.currency,/)
-  assert.equal((await rows('src/send.ts'))[0][0], '3 lines with only formatting changes')
+  assert.equal((await rows('src/send.ts'))[0][0], `${split ? '' : '−3'}+3Only indentation changed`)
   await capture('opened')
   await ev(`document.querySelector('${body}').focus()`)
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
@@ -93,9 +117,9 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.equal(await ev(`document.activeElement.closest('section.file')?.ariaLabel`), 'src/send.ts')
 
   // The switch in View settings: off shows every line, on again folds them all, also what was opened.
-  const flip = async () => { await ev(`document.querySelector('[data-anchor="settings.forms"]').click()`); await sleep(500) }
+  const flip = async (to) => { await ev(`document.querySelector('[data-anchor="settings.forms.${to}"]').click()`); await sleep(500) }
   await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
-  await wait(`document.querySelector('[data-anchor="settings.forms"]')?.ariaChecked === 'true'`)
+  await wait(`document.querySelector('[data-anchor="settings.forms.lines"]')?.ariaChecked === 'true'`)
   await capture('settings')
   // The code below the rows stays where it is on screen.
   const low = `(() => { const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.includes('limit')); return Math.round(l.getBoundingClientRect().top) })()`
@@ -104,14 +128,36 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await ev(`(() => { const d = document.querySelector('main.diff'), l = ${low}; d.scrollTop += l - d.getBoundingClientRect().top - 90 })()`)
   await sleep(700)
   const still = await ev(low)
-  await flip()
+  await flip('off')
   assert.equal(await ev(low), still, 'the code below stood still')
   assert.equal(await ev(`document.querySelectorAll('.form-row').length`), 0)
   await ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').scrollIntoView({ behavior: 'instant' })`)
   await sleep(300)
   assert.match(await code('src/labels.ts'), /paid: "Paid"/)
-  await flip()
+  await flip('lines')
   assert.equal((await rows('src/labels.ts')).length, 1)
+  // The other look: the first line of the code, on each side in Split, as it stands in the text, with its colours.
+  if (look === 'code') {
+    await flip('code')
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(300)
+    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+    await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
+    await sleep(700)
+    assert.deepEqual((await rows('src/send.ts')).slice(0, 2), [['  const body = render(invoice, {4 lines · Only line breaks, commas, semicolons changed', true], ['  const due = dueDate(invoice)3 lines · Only indentation changed', true]])
+    assert.equal(await ev(`document.querySelector('${body}').getAttribute('aria-description')`), 'Removed lines: 3, added lines: 3. Folded because the code does the same. Press to open.')
+    if (split) assert.deepEqual(await ev(`[...document.querySelectorAll('.editor.original .form-row')].slice(0, 2).map((x) => x.textContent)`), ['  const body = render(invoice, { currency: invoice.currency, locale: invoice.locale })', '    const due = dueDate(invoice)'])
+    const [indent, ...same] = await ev(`(() => {
+      const row = document.querySelector('${body}'), word = [...row.querySelectorAll('code [class^="mtk"]')].find((x) => x.textContent.includes('const'))
+      const line = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes('queue(invoice.email, text, early)')).querySelector('span span')
+      const style = getComputedStyle(row.querySelector('code')), beside = getComputedStyle(line)
+      return [word.getBoundingClientRect().left - line.getBoundingClientRect().left, style.fontSize === beside.fontSize, style.fontFamily === beside.fontFamily, getComputedStyle(word).color !== style.color]
+    })()`)
+    assert.ok(Math.abs(indent - 2 * 7.83) < 1, `two letters in, as the code around: ${indent}`)
+    assert.deepEqual(same, [true, true, true])
+    await capture('code')
+    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+  }
 
   // A selection over a row, by drag or by key, opens it and goes on over the code in it. The end that was moved stays where it is.
   await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
@@ -124,9 +170,9 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   })()`)
   const refold = async () => {
     await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
-    await wait(`document.querySelector('[data-anchor="settings.forms"]')`)
-    await flip()
-    await flip()
+    await wait(`document.querySelector('[data-anchor="settings.forms.off"]')`)
+    await flip('off')
+    await flip(look)
     await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
     await ev(`document.querySelector('main.diff').scrollTop = 0`)
     await wait(`document.querySelector('${call}')`)

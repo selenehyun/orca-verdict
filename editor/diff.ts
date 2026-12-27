@@ -9,7 +9,7 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, foldForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -318,7 +318,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     pickedBehavior?.path === file.path ? pickedBehavior : null,
     split,
     focusMode,
-    foldedSpans(file).map((x) => x.id),
+    foldedSpans(file).map((x) => [x.id, foldForms]),
     typography,
     locale(),
     keyStamp,
@@ -382,7 +382,7 @@ const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOptions => ({
   enableSplitViewResizing: false,
   lineDecorationsWidth: 8,
   diffWordWrap: 'inherit',
-  // Focus view folds quiet context; lines with a finding stay (see revealAnchors).
+  // Focus view folds quiet context; lines with a finding and rows of changed lines stay (see revealAnchors).
   hideUnchangedRegions: { enabled: focusMode, contextLineCount: 2, minimumLineCount: 3, revealLineCount: 20 }
 })
 
@@ -402,6 +402,14 @@ function replaceLines(model: monaco.editor.ITextModel, text: string) {
   while (end < Math.min(was.length, now.length) - start - 1 && was[was.length - 1 - end] === now[now.length - 1 - end]) end++
   const last = was.length - end
   model.applyEdits([{ range: new monaco.Range(start + 1, 1, last, model.getLineMaxColumn(last)), text: now.slice(start, now.length - end).join('\n') }])
+}
+
+/** The numbers of folded lines, for their row: the last one too when there is room. */
+const rowNos = ([from, to]: [number, number]) => (from === to ? `${from}` : `${from}–${`${from}${to}`.length > 6 ? '' : to}`)
+/** The number of each line. */
+function numbers(s: Section, side: 'old' | 'new', nos: Nos) {
+  const rows = new Map(rowsIn(s, side, 1, Infinity).map(({ at, span }) => [at, rowNos(span[side])]))
+  return (n: number) => rows.get(n) ?? String(nos[n - 1] ?? '')
 }
 
 function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>, split: boolean) {
@@ -524,8 +532,8 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   colorDiff(s, file, r)
   ed.updateOptions({ ...editorOptions(file), renderSideBySide: split })
   revealAnchors(s, file.path)
-  ed.getOriginalEditor().updateOptions({ lineNumbers: (n) => String(sides.oldNos[n - 1] ?? ''), tabIndex: split ? 0 : -1 }) // unified hides it
-  ed.getModifiedEditor().updateOptions({ lineNumbers: (n) => String(sides.newNos[n - 1] ?? '') })
+  ed.getOriginalEditor().updateOptions({ lineNumbers: numbers(s, 'old', sides.oldNos), tabIndex: split ? 0 : -1 }) // unified hides it
+  ed.getModifiedEditor().updateOptions({ lineNumbers: numbers(s, 'new', sides.newNos) })
   s.split = split
   decorate(s, file.path, r, news)
   placeZones(s, file.path, r)
@@ -1032,14 +1040,21 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
   const cur = current()
   const mod: monaco.editor.IModelDeltaDecoration[] = []
   const orig: monaco.editor.IModelDeltaDecoration[] = []
-  for (const line of sides.folds) mod.push({ range: wholeLines(models.modified, line, line), options: { isWholeLine: true, className: 'hunk-line', inlineClassName: 'form-text' } })
+  // A row in place of changed lines looks changed: the colours and the sign of the lines around, both in one where there is one side.
+  for (const [side, on, model] of [['old', orig, models.original], ['new', mod, models.modified]] as const) for (const { at, span } of rowsIn(s, side, 1, Infinity)) {
+    const sign = !s.split ? 'form-sign' : side === 'old' ? 'delete-sign codicon codicon-diff-remove' : 'insert-sign codicon codicon-diff-insert'
+    on.push({ range: wholeLines(model, at, at), options: {
+      isWholeLine: true, className: `form-line-${s.split ? side : foldForms === 'code' ? 'new' : 'both'}`, inlineClassName: 'form-text', linesDecorationsClassName: s.split || side === 'new' ? sign : undefined,
+      marginClassName: s.split ? `form-edge-${side}` : side === 'old' ? 'form-edge-both' : undefined, lineNumberClassName: span[side][0] === span[side][1] ? undefined : rowNos(span[side]).length > 5 ? 'form-nos-long' : 'form-nos'
+    } })
+  }
   for (const line of sides.headers) {
     mod.push({ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'hunk-line', inlineClassName: 'hunk-text' } })
   }
   // A new or deleted file is all one colour, drawn here: Monaco's diff of a whole file comes late (or not at all in a shot).
   const one = s.section.classList.contains('deleted') ? 'one-del' : s.section.classList.contains('one-sided') ? 'one-add' : ''
   if (one) sides.newNos.forEach((n, i) => n !== undefined && mod.push({ range: new monaco.Range(i + 1, 1, i + 1, 1), options: { isWholeLine: true, className: one } }))
-  sides.oldNos.forEach((n, i) => n === undefined && orig.push({ range: new monaco.Range(i + 1, 1, i + 1, 1), options: { isWholeLine: true, className: 'hunk-line', inlineClassName: sides.headers.includes(sides.pairs.find(([o]) => o === i + 1)![1]) ? 'hunk-text' : 'form-text' } }))
+  for (const [at, line] of sides.pairs) if (sides.oldNos[at - 1] === undefined && sides.headers.includes(line)) orig.push({ range: new monaco.Range(at, 1, at, 1), options: { isWholeLine: true, className: 'hunk-line', inlineClassName: 'hunk-text' } })
   // Gutter marker where each finding starts.
   for (const f of r.findings.filter((x) => x.file === path)) {
     const at = modelLine(sides, f.line)
@@ -1201,13 +1216,13 @@ function unfolded(ed: monaco.editor.IStandaloneDiffEditor) {
   return [...new Set(open.flatMap((n) => [n - 2, n - 1, n, n + 1, n + 2]))].filter((n) => !folded(n))
 }
 
-/** Focus view hides unchanged stretches, but not a line a finding or note points at. */
+/** Focus view hides unchanged stretches, but not a line a finding or note points at, nor a row in place of changed lines. */
 function revealAnchors(s: Section, path: string) {
   if (!focusMode || !s.editor || !review || s.refold || !s.host.clientWidth) return
   const lines = [...review.findings.filter((f) => f.file === path).flatMap((f) => [f.line, f.endLine ?? f.line]), ...review.notes.filter((n) => n.file === path).map((n) => n.line)]
     .map((no) => modelLine(s.sides, no))
     .filter((x): x is number => !!x)
-  unfold(s.editor, lines)
+  unfold(s.editor, [...lines, ...s.sides.folds])
 }
 
 /** Last measured zone heights, for a render while the file is hidden and nothing can be measured. */
@@ -1606,9 +1621,9 @@ export function paint(code: HTMLElement, tag: string): string {
   return lang.aliases?.[0] ?? lang.id
 }
 /** Of Monaco's HTML only each stretch's length and class are read: the text on screen stays the very same, with its links. */
-async function colour(code: HTMLElement) {
+export async function colour(code: HTMLElement) {
   await null
-  if (!code.closest('.md')) return // the list put a row in its place (conversation.tsx foldCode)
+  if (!code.closest('.md, .form-row')) return // the list put a row in its place (conversation.tsx foldCode)
   const text = code.textContent!
   const html = await monaco.editor.colorize(text, code.dataset.lang!, { tabSize: 1 }).catch(() => '')
   const runs = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[class^="mtk"], br')].map((e) => ({ of: e.className, n: e.tagName === 'BR' ? 1 : e.textContent!.length }))

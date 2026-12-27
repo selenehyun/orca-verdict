@@ -8,10 +8,10 @@ import { type Level, levelLabel, LEVELS } from '../../src/cursor/screen'
 import { type Action, ACTIONS, ariaKey, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
 import { appear } from '../appear'
 import { h } from '../diff'
-import { type CursorHost, MARKS } from './index'
+import { type CursorHost, FORMS, MARKS } from './index'
 
 type Settings = {
-  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'toggleFocus' | 'toggleForms' | 'setMarks' | 'openKeys'>
+  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'toggleFocus' | 'setForms' | 'setMarks' | 'openKeys'>
   level(): Level
   setLevel(next: Level): void
   color(): CursorColor
@@ -54,10 +54,10 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, of
   }, true)
 
   const Kbd = ({ a }: { a: Action }) => keyOf(a) && <kbd aria-hidden="true">{keyOf(a)}</kbd>
-  const Row = ({ label, a, children }: { label: string; a?: Action; children: ReactNode }) => <div className="ac-row"><span>{label}{a && <Kbd a={a} />}</span>{children}</div>
+  const Row = ({ label, a, help, children }: { label: string; a?: Action; help?: string; children: ReactNode }) => <div className="ac-row"><span>{label}{a && <Kbd a={a} />}{help && <small>{help}</small>}</span>{children}</div>
   function Controls() {
     const why = off()
-    const { focus, forms } = host.view()
+    const { focus } = host.view()
     const levelTitle = t('level.title', { level: levelLabel(level()) })
     return (
       <>
@@ -73,9 +73,9 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, of
           <button type="button" className="ac-row" role="switch" aria-label={t('focus.label')} aria-describedby="ac-focus-help" aria-keyshortcuts={ariaKey('focusView')} aria-checked={focus} onClick={() => host.toggleFocus()}>
             <span>{t('focus.label')}<Kbd a="focusView" /><small id="ac-focus-help">{t('focus.title')}</small></span><i />
           </button>
-          <button type="button" className="ac-row" role="switch" aria-label={t('forms.label')} aria-describedby="ac-forms-help" data-anchor="settings.forms" aria-checked={forms} onClick={() => { host.toggleForms(); draw() }}>
-            <span>{t('forms.label')}<small id="ac-forms-help">{t('forms.help')}</small></span><i />
-          </button>
+          <Row label={t('forms.label')} help={t('forms.help')}>
+            <Radios className="segmented" label={t('forms.label')} title={t('forms.help')} values={FORMS} chosen={() => host.view().forms} choose={host.setForms} item={(m) => ({ className: 'seg', 'data-anchor': `settings.forms.${m}`, children: t(`forms.${m}`) })} />
+          </Row>
           <Row label={t('selectionMarks.title')} a="marks">
             <Radios className="segmented" label={t('selectionMarks.title')} title={t('selectionMarks.tooltip')} keys={ariaKey('marks')} values={MARKS} chosen={() => host.view().marks} choose={host.setMarks} item={(m) => ({ className: 'seg', children: t(`selectionMarks.${m}`) })} />
           </Row>
