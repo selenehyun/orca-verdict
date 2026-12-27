@@ -29,6 +29,7 @@ import { askRequests } from './pr-ask'
 import { sidebarRequests } from './pr-local'
 import { reviewRecords } from './storage'
 import { startKey } from './cursor/pr-signals'
+import { historyRequests } from './line-history'
 import { symbolRequests } from './symbols'
 
 const STATUS_ITEM = 'review'
@@ -444,6 +445,7 @@ export default function activate(host: OrcaWorkerApi): void {
     return result((await readSnapshot(key, 300_000, read)).value)
   })
 
+  historyRequests(orca, tabWs, life.signal)
   symbolRequests(orca, { tabWs, tabText: async (panel) => (await tabAt(panel, false, reachText)).text }, life.signal)
 
   // The review files being handed over, one hand-off each at a time: a second press is refused. It ends as `handoff.done`,

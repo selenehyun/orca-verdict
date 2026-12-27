@@ -2,7 +2,7 @@
 import { REVIEW_EXT, LEDGER_PREFIX } from './build.mjs'
 import { createHash } from 'node:crypto'
 import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { writeAtomic } from './ask-reply'
 import { compareSaid, decidedAt, handedOver, type Said, SUMMARY_MAX, time, unchanged } from './decisions'
 import { DIFF, isSafeRef, lineOf, literal, parseUnifiedDiff, run as git } from './git'
@@ -174,10 +174,10 @@ function takenBack(copies: Review[], e: LedgerEntry): boolean {
   const gone = same.flatMap(settledOf).filter((x) => x.id === e.id)
   return gone.some((x) => dated(x.at) && compareSaid(x, said(e)) > 0) || (gone.some((x) => !dated(x.at)) && !same.some((r) => entriesOf(r, '').some((x) => x.id === e.id)))
 }
-/** Every review in the reviews folder, with its id or else its file name, as a ledger keys it. */
-async function reviewCopies(root: string): Promise<Review[]> {
+/** Every review in the reviews folder (only the files `own` names, when given), with its id or else its file name, as a ledger keys it. */
+async function reviewCopies(root: string, own?: Set<string>): Promise<Review[]> {
   const dir = reviewsDirOf(root)
-  const read = (await readdir(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT)).map(async ({ name }) => {
+  const read = (await readdir(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT) && (!own || own.has(entry.name))).map(async ({ name }) => {
     const p = parseReview(await readFile(join(dir, name), 'utf8').catch(() => ''))
     return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -REVIEW_EXT.length) }] : []
   })
@@ -231,6 +231,39 @@ export async function nearbyDecisions(root: string, path: string, line: number, 
     return true
   }).slice(0, 8)
     .map(({ id: _id, when: _when, title, text, ...rest }) => ({ ...rest, title: title.slice(0, 300), ...(text ? { text: text.slice(0, 500) } : {}) }))
+}
+
+/** What the person decided and wrote in the reviews of this repository, over all its worktrees, newest first: the last word of 100
+ *  findings, as handed over. `repos`: the GitHub repositories of its remotes. `change`: the PR or branch, to tell one change's remarks from a habit.
+ *  `finding`: the agent's title. `said`: only what the person typed. Read only. */
+export async function ownRemarks(root: string, repos: Set<string>) {
+  const trees = (await git(root, ['worktree', 'list', '--porcelain', '-z'])).split('\0').flatMap((l) => (l.startsWith('worktree ') ? [l.slice(9)] : []))
+  const found = new Map<string, { change: string; at: string; file: string; finding?: string; state?: 'accepted' | 'dismissed'; reason?: DismissReason; choice?: string; said?: string[] }>()
+  for (const dir of new Set([root, ...trees])) {
+    // A file that git has comes from whoever committed it, so only untracked ones are the person's. git never looks behind a link
+    // or into a submodule. A disk may take `.Orca`, or an accent written another way, for the same path while git does not: so no name counts that git has anywhere.
+    const [others, tracked] = await Promise.all([['--others', '-z', '--', '.orca/reviews'], ['-z', '--', `:(top,icase)*${REVIEW_EXT}`]].map(async (args) => (await git(dir, ['ls-files', ...args])).split('\0').map((path) => basename(path)))).catch(() => [[], []])
+    const plain = (name: string) => name.normalize('NFKC').toLowerCase()
+    const theirs = new Set(tracked!.map(plain))
+    for (const r of await reviewCopies(dir, new Set(others!.filter((name) => !theirs.has(plain(name)))))) {
+      // A PR of another repository may be reviewed from this folder.
+      if (r.github && !repos.has(`${r.github.owner}/${r.github.repo}`.toLowerCase())) continue
+      const change = r.github ? `https://github.com/${r.github.owner}/${r.github.repo}/pull/${r.github.number}` : (r.branch ?? r.repo?.head ?? 'HEAD')
+      const add = (id: string, x: { file: string; title?: string }, texts: (string | undefined)[], at: string, d?: Finding['decision']) => {
+        const said = [...new Set(texts.flatMap((s) => (s?.trim() ? [s.trim().slice(0, 500)] : [])))].slice(-5)
+        const key = `${r.id}/${id}`
+        if ((!d && !said.length) || time(at) <= time(found.get(key)?.at ?? '')) return
+        found.set(key, { change, at, file: x.file, ...(x.title ? { finding: x.title.slice(0, 300) } : {}), ...(d ? { state: d.state } : {}), ...(d?.reason ? { reason: d.reason } : {}), ...(d?.choice ? { choice: d.choice } : {}), ...(said.length ? { said } : {}) })
+      }
+      for (const f of r.findings) {
+        const d = f.decision && handedOver(r, f) ? f.decision : undefined
+        const own = f.thread.filter((e) => e.from === 'human')
+        add(f.id, f, [...own.map((e) => e.text), d?.text], [d?.at, ...own.map((e) => e.at)].reduce<string>((a, b) => (b && !(time(a) >= time(b)) ? b : a), ''), d)
+      }
+      for (const n of r.notes) add(n.id, { file: n.file }, [n.text], n.at)
+    }
+  }
+  return [...found.values()].sort((a, b) => time(b.at) - time(a.at)).slice(0, 100)
 }
 
 type LedgerAlias = { id?: string; ledgerFrom?: Review['ledgerFrom'] }

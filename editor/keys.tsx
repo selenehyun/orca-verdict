@@ -12,7 +12,7 @@ const GROUPS = ['move', 'decide', 'understand', 'view'] as const
 const GROUP: Record<Action, (typeof GROUPS)[number]> = {
   nextFinding: 'move', previousFinding: 'move', nextFile: 'move', previousFile: 'move', nextNew: 'move',
   accept: 'decide', dismiss: 'decide', comment: 'decide', undo: 'decide', fixAgain: 'decide', select: 'decide',
-  explain: 'understand', ask: 'understand', marks: 'understand', guide: 'understand', guideLevel: 'understand',
+  explain: 'understand', ask: 'understand', lineHistory: 'understand', marks: 'understand', guide: 'understand', guideLevel: 'understand',
   layout: 'view', fileLayout: 'view', list: 'view', focusView: 'view', openFile: 'view', viewed: 'view'
 }
 const nameOf = (a: Action) => t(ACTIONS[a][1])

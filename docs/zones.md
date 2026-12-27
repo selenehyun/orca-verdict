@@ -49,7 +49,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Kept:** the gear and the View settings menu (React, `cursor/settings.tsx`) are one element, which each draw of the header puts back in its place. Picker, skills and checks popovers stay open over a redraw.
 - **Said:** progress, loading and failure of the PR read, the merge state, how each review skill ended (`data-say`, `role=alert`). The meter is a `progressbar`.
 - **State:** reads `review`, `prefs`, `cursor`, GitHub's `load`, `status`, `desk`, `session`, `merge`, and `gh` and `checksOpen` in `walk.ts`. Writes `mode`, `desk.submitOpen` and its own open popover.
-- **Scenes:** `agent-picker`, `agent-choice`, `agent-picker-pr`, `view-settings`, `gh merge`, `gh merge-ends`, `popup`, `self-review-github`, `gh refresh`, `refresh-pinned`, `gh skill-none`, `gh review-md-draft`, `header`.
+- **Scenes:** `agent-picker`, `agent-choice`, `agent-picker-pr`, `view-settings`, `gh merge`, `gh merge-ends`, `popup`, `self-review-github`, `gh refresh`, `refresh-pinned`, `gh skill-none`, `gh review-md-draft`, `gh review-md-add`, `header`.
 - **No scene:** none found.
 
 ## Hint line
@@ -87,7 +87,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Bottom bar
 
-- **Drawn by:** React, `Bar` in `bar.tsx`; `drawBar` draws it alone. Its controls are [Orca's components](reference.md#orcas-components). It holds the dismiss note and the cost popover (`Cost`). Its elements stay from draw to draw, but for the note's field: new ones would open the popover and the tooltip again. A button pressed there with the mouse gives the focus up at the next draw (`leftFocus`), as in the zones that are drawn anew.
+- **Drawn by:** React, `Bar` in `bar.tsx`; `drawBar` draws it alone. Its controls are [Orca's components](reference.md#orcas-components). It holds the dismiss note and the cost popover (`Cost`). Its elements stay from draw to draw, but for the note's field: new ones would open the popover again. A button pressed there with the mouse gives the focus up at the next draw (`leftFocus`), as in the zones that are drawn anew.
 - **Keys:** `Enter` in the note dismisses; `1`, `2`, `3` choose the reason; `Esc` closes.
 - **Focus:** **Next unchecked file** keeps the focus over its own press; when it is gone, the finish button gets it.
 - **Kept:** the note's text, caret and draft record.
@@ -102,6 +102,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
 - **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.
 - **Shortcuts window** (React, `keys.tsx` in the frame of `window.tsx`): one element over redraws, so its focus, scroll and search stay. No review key acts while it is open. `Esc` or a click elsewhere ends the wait for a key, a key in use is refused with the reason, and the focus stays in the row.
+- **Cursor details window** (React, `cursor-settings.tsx` in the same frame): the picture follows the row under the pointer or the keyboard, one at a time, and is hidden from screen readers; the text beside it describes the row. A switch acts and saves at once, and goes back if it was not saved.
 - **Kept:** the submit text, the chosen verdict and the armed **Discard**; the dialog is open again after a tab return.
 - **Said:** hand-off result and refused write (`role=alert`, `data-say`).
 - **State:** finish reads `review`, `prefs`, `currentLine`, `handoff`, `sending`. Submit and merge read and write `desk`, `merge`, `busy`.
@@ -110,13 +111,14 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Code
 
-- **Drawn by:** `renderDiff` in `diff.ts`: per file a head (React, `fileHead` in `file-head.tsx`, drawn in one `header` that stays: fold button, status, line counts, a comment and a question on the whole file, **Viewed**, **Open**) and a Monaco diff editor, with the explanation dots (`markButton`, `markPicker`; in the head when their line is not on screen), the changed-behavior notes and the box on a selection (`commentWidget`). `symbols.ts` adds go to definition and usages.
-- **Keys:** `J`, `K` (finding, or file in the files tab), `⇧J`, `⇧K` (file), `S` (layout), `⇧S` (layout of one file), `V` (viewed), `O` (open), `M` (marks). `F12` and `⌘`-click go to a definition, `⇧F12` lists usages (held down it does not step on), `⌥F12` shows it in place; in the list `F4` steps on, `Enter` opens, `Esc` closes. The back and forward keys return (`historyKey`).
-- **Focus:** a folded or opened file keeps it on its name. `Esc` in a box on the whole file gives it back to the button that opened it. The picker of the dots opens on its first row and gives it back.
-- **Kept:** each editor lives on while its file has the same content, so its selection and scroll stay. What is read stays at its place while files above change height. A file folded or Viewed is open while its fix waits, and the fold the person set stays theirs (`openForFix`).
+- **Drawn by:** `renderDiff` in `diff.ts`: per file a head (React, `fileHead` in `file-head.tsx`, drawn in one `header` that stays: fold button, status, line counts, the button of its before and after pictures, a comment and a question on the whole file, **Viewed**, **Open**) and a Monaco diff editor, with the explanation dots (`markButton`, `markPicker`; in the head when their line is not on screen), the changed-behavior notes and the box on a selection (`commentWidget`). `symbols.ts` adds go to definition, usages and the type of a name the pointer rests on, `line-history.tsx` (React) the history of selected lines. `moved.tsx` greys moved code and puts a label at each end, and `forms.tsx` draws the row in place of lines with only formatting changes, in Split on both sides (React, `drawIn`).
+- **Keys:** `J`, `K` (finding, or file in the files tab), `⇧J`, `⇧K` (file), `S` (layout), `⇧S` (layout of one file), `V` (viewed), `O` (open), `M` (marks). `F12` and `⌘`-click go to a definition, `⇧F12` lists usages (held down it does not step on), `⌥F12` shows it in place; in the list `F4` steps on, `Enter` opens, `Esc` closes. The back and forward keys return (`historyKey`), from the other end of a move too. `⌘K ⌘I` shows the type of the name at the caret, pressed again it moves into the box; `Esc` closes that box alone. `T` opens the history of the lines, with the arrows, `Enter` and `Esc` in it.
+- **Focus:** a folded or opened file keeps it on its name. `Esc` in a box on the whole file gives it back to the button that opened it. The picker of the dots opens on its first row and gives it back. A press on the label of moved code moves it to the label at the other end, and the back key returns it. `Enter` on the row of formatting changes opens it, and its first line has the keyboard. A selection over a row opens it once the pointer is up, and takes in its lines; the end that was moved stays where it is on screen.
+- **Kept:** a row of formatting changes that was opened stays open for the session, until **Fold formatting changes** is changed. Each editor lives on while its file has the same content, so its selection and scroll stay. What is read stays at its place while files above change height. A file folded or Viewed is open while its fix waits, and the fold the person set stays theirs (`openForFix`).
+- **Pictures:** the box of before and after pictures under a head (`screens.tsx`) is one element while it shows the same. Its height is fixed, so a picture that arrives moves no code, and it is read only near the screen. Opened from a head that sticks, the diff goes to it; closed, the code stays.
 - **Said:** a failed read of the lines once, in the bottom bar and not in every head, which has **Retry** (`linesNote`); a search for a name (`symbols.ts`). Each head is a heading, and cards inside Monaco are open to screen readers (`exposeZones`).
 - **State:** reads `review`, `prefs`, `currentId`, `currentLine`, `focusMode`, `explanationMarks`, `walk`, `live`; its own `codeSel` is read by `cards.ts`. `symbols.ts` has 12 `let`, none read elsewhere.
-- **Scenes:** `list-toggle`, `gh viewed-fold`, `symbols`, `syntax`, `changed-behavior`, `explanation-dot-stack`, `explanation-toggle-copy`, `order review-md`, `focus-view`, `gh file-ask`, `gh title-line`, `gh held-file`, `file-keys`.
+- **Scenes:** `list-toggle`, `gh viewed-fold`, `symbols`, `line-history`, `syntax`, `changed-behavior`, `explanation-dot-stack`, `explanation-toggle-copy`, `order review-md`, `focus-view`, `gh file-ask`, `gh title-line`, `gh held-file`, `file-keys`, `moved`, `formatting`, `gh screens`.
 - **No scene:** none found.
 
 ## Cards
@@ -165,9 +167,10 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Focus:** it takes none, except the quote of an opened remark and View settings.
 - **Kept:** tutorial and level in `orca.storage` and settings; the guide starts by itself only once, also when it was left early; the last shown cue is not said twice (`guideSaid`).
 - **Shown once:** an answer is open in its card, or in the bubble while the card is out of sight, never in both (`inSight`). It counts as read only while the window has the focus.
+- **Turned off:** a feature that is off shows nothing and asks nothing, from the moment its setting changes (`setOff`); until the settings are read, all of them are off.
 - **Said:** the tutorial's text.
 - **State:** its own only; it reads the review through `CursorHost`. **Every other zone owes it its `data-anchor` names.**
-- **Scenes:** `remark-keys`, `explanation-toggle-copy`, `view-settings`, `answer-place`, `keys`, `focus-view`, `gh selection-mark-group`.
+- **Scenes:** `remark-keys`, `explanation-toggle-copy`, `view-settings`, `answer-place`, `cursor-off`, `keys`, `focus-view`, `gh selection-mark-group`.
 - **No scene:** the tutorial from its first to its last step (`tutorial-once` covers its start).
 
 ## Order of the move

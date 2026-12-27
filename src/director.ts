@@ -8,7 +8,7 @@ import type { spawn } from 'node:child_process'
 import { usageOf, type CallUsage } from './cost'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, SELECTION_DIAGRAM_MAX, TEXT_MAX, validatePlan, type Cue } from './cursor/cue'
+import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, SELECTION_DIAGRAM_MAX, TEXT_MAX, validatePlan, type Cue, type Feature } from './cursor/cue'
 import { summarize, type ScreenState } from './cursor/screen'
 import { findPrograms, onEnd, pathOr, spawnCli, starts, usable } from './git'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale } from './i18n'
@@ -27,7 +27,11 @@ export type ReviewBrief = {
   code?: string
   /** PR mode (a GitHub PR with no findings): its own prompt, schema and warm-up. Absent: a normal review. */
   pr?: PrBrief
+  /** Of AI_FEATURES, what the person turned off: nothing is asked for it. */
+  off?: Feature[]
 }
+/** What the warm-up asks for: its start order and its summaries each have a switch. */
+export const warmParts = ({ off = [] }: Pick<ReviewBrief, 'off'>) => [...(off.includes('next') ? [] : ['start' as const]), ...(off.includes('summary') ? [] : ['summaries' as const])]
 export type DirectorOptions = {
   /** The CLI and any leading args (tests run a stub script through node). */
   command: string[]
@@ -467,11 +471,13 @@ export class Director {
   /** Starts the process and spends one turn on a warm-up, so the first real plan meets a warm cache. */
   start(onUsage?: UsageListener): Promise<void> {
     if (this.unavailable) return Promise.resolve()
-    this.ensure()
-    const pr = this.opts.brief.pr
+    const { pr, off } = this.opts.brief
     // PR mode: the long structured warm-up runs beside, so the first plan never queues behind it.
-    if (pr && !this.prWarm) this.prReady ??= this.warmPr(pr, onUsage)
-    const user = pr ? prWarmTurn(true) : 'event: opened the review\nlevel: quiet\nfinding: none\n(warm-up turn: answer {"cues": []})'
+    if (pr && !this.prWarm && warmParts(this.opts.brief).length) this.prReady ??= this.warmPr(pr, onUsage)
+    // No plan will be asked: only the start order was wanted.
+    if (off?.includes('drag') && off.includes('summary')) return Promise.resolve()
+    this.ensure()
+    const user = pr ? prWarmTurn([]) : 'event: opened the review\nlevel: quiet\nfinding: none\n(warm-up turn: answer {"cues": []})'
     this.warm ??= this.enqueue('warm-up', user, false, onUsage).then((o) => {
       this.warm = null
       if (o.error && o.error !== 'killed') this.noteError(o.error)
@@ -486,7 +492,7 @@ export class Director {
       const side = new CliProcess(this.opts.command, cliArgs(this.opts.model, this.opts.effort, this.opts.brief), () => {}, { checkout: this.opts.checkout })
       this.side = side
       const timer = setTimeout(() => side.kill(), PR_WARM_TIMEOUT_MS)
-      side.send(prWarmTurn(false), (r) => {
+      side.send(prWarmTurn(warmParts(this.opts.brief)), (r) => {
         clearTimeout(timer)
         side.close()
         if (this.side === side) this.side = null

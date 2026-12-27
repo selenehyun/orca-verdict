@@ -3,6 +3,7 @@
 // the comment composer, and the Viewed checkbox. State is this editor
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
+import { shownFile } from './forms'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
 import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
@@ -13,13 +14,14 @@ import { parseMarkdown, type Block, type Inline, type Picture } from '../src/mar
 import { coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
+import { appear } from './appear'
 import { diskTags, held } from './sync'
 import type { ReactElement } from './ui'
 import { askedCard, behaviorNote, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
-import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
+import { closeWide, conversationEl, drawWide, drawWideScreens, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
 import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, whole, why, store } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
@@ -197,22 +199,26 @@ const pictureSizes = new Map<string, [number, number]>()
 /** shortcut: the tab keeps 64 MiB of pictures (about 400 usual ones) and leaves the rest links; let go of far ones if a PR needs more. */
 let pictureRoom = 64 * 1024 * 1024
 const PICTURE_HEIGHT = 360
+export const lessMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+/** The picture, ready to be drawn in the very draw that shows it. null: it cannot show. */
+export async function decoded(data: string): Promise<HTMLImageElement | null> {
+  try {
+    const got = Object.assign(new Image(), { decoding: 'sync' as const })
+    await new Promise((ok, no) => Object.assign(got, { onload: ok, onerror: no, src: data }))
+    // A small file can hold a picture that takes gigabytes to draw.
+    if (got.naturalWidth * got.naturalHeight > 50_000_000) return null
+    await got.decode()
+    return got
+  } catch {
+    return null
+  }
+}
 async function readPicture(id: string, asset: string) {
   let img: HTMLImageElement | null = null
   const { data, moves, never } = pictureRoom > 0 ? await whole('gh.picture', { id, asset }, LONG).catch(() => ({ data: undefined, moves: undefined, never: undefined })) : { never: true }
   if (!data && !never) return void (pictureFailed.set(asset, Date.now()), pictureReads.delete(asset))
-  try {
-    if (data && !(moves && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
-      const got = Object.assign(new Image(), { decoding: 'sync' })
-      await new Promise((ok, no) => Object.assign(got, { onload: ok, onerror: no, src: data }))
-      // A small file can hold a picture that takes gigabytes to draw.
-      if (got.naturalWidth * got.naturalHeight <= 50_000_000) {
-        await got.decode()
-        pictureRoom -= data.length
-        img = got
-      }
-    }
-  } catch {} // quiet: the link is there
+  if (data && !(moves && lessMotion())) img = await decoded(data)
+  if (img) pictureRoom -= data!.length
   pictures.set(asset, img)
 }
 const nearPicture = new WeakMap<Element, () => void>()
@@ -750,7 +756,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken, drawingBoard)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingComment, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (drawWideScreens()) return; if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingComment, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -1753,7 +1759,27 @@ export function tickCommentTimes() {
     if (el.textContent !== text) el.textContent = text
   }
 }
-export const placementOf = (x: GhThread): Placement => placeThread(r()?.files ?? [], x, headMatches())
+export function placementOf(x: GhThread): Placement {
+  const at = placeThread(r()?.files ?? [], x, headMatches())
+  const file = at.kind === 'line' ? r()!.files.find((f) => f.path === x.path)! : undefined
+  const shown = file && shownFile(file)
+  if (!shown || shown === file) return at
+  // The editor's lines; in a row that opens with this draw it has none yet.
+  const there = placeThread([shown], x, true)
+  return there.kind === 'line' ? there : at
+}
+/** The lines of a file that a thread, a question or the box being written is about: they never fold (forms.tsx). */
+export function pinnedLines(path: string): { side: 'old' | 'new'; from: number; to: number }[] {
+  const of = (side: LineAnchor['side'], line: number, startSide: LineAnchor['side'], start: number) => {
+    const at = (x: LineAnchor['side']) => (x === 'LEFT' ? 'old' as const : 'new' as const)
+    return startSide === side ? [{ side: at(side), from: Math.min(start, line), to: Math.max(start, line) }] : [{ side: at(side), from: line, to: line }, { side: at(startSide), from: start, to: start }]
+  }
+  const anchors = [...cards().filter((x) => x.path === path).map((x) => x.anchor), desk.composer?.path === path ? desk.composer.anchor : undefined]
+  return [
+    ...(active() ? threads : []).filter((x) => x.path === path && x.line !== null && x.diffSide).flatMap((x) => of(x.diffSide!, x.line!, x.startDiffSide ?? x.diffSide!, x.startLine ?? x.line!)),
+    ...anchors.flatMap((a) => (a ? of(a.side, a.line, a.startSide ?? a.side, a.startLine ?? a.line) : []))
+  ]
+}
 const lineLabel = (x: GhThread) => {
   const line = x.line ?? x.originalLine
   const start = x.startLine ?? x.originalStartLine
@@ -2028,10 +2054,10 @@ export function writtenOn(x: GhThread, whole: boolean) {
  *  hovering a card never re-renders. */
 const markClass = (id: string) => `ghr-${id.replace(/[^\w-]/g, '_')}`
 function marks(file: ReviewFile): { cls: string; original: number[]; modified: number[] }[] {
-  const out = active() ? threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(file, x) })) : []
+  const out = active() ? threads.filter((x) => x.path === file.path && placementOf(x).kind === 'line').map((x) => ({ cls: markClass(x.id), ...threadLines(shownFile(file), x) })) : []
   // The box's own lines stay marked (strong) while it is open.
   const a = desk.composer?.path === file.path ? desk.composer.anchor : undefined
-  if (a) out.push({ cls: 'ghr-composer', ...threadLines(file, { line: a.line, diffSide: a.side, startLine: a.startLine ?? null, startDiffSide: a.startSide ?? null } as GhThread) })
+  if (a) out.push({ cls: 'ghr-composer', ...threadLines(shownFile(file), { line: a.line, diffSide: a.side, startLine: a.startLine ?? null, startDiffSide: a.startSide ?? null } as GhThread) })
   return out
 }
 let hovered: string | undefined
@@ -2252,8 +2278,8 @@ function findingComment(f: Finding): (() => void) | undefined {
 function zones(file: ReviewFile): { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; node: ReactElement }[] {
   const out: { afterLine: number; fromLine: number; oldLine?: number; own?: boolean; node: ReactElement }[] = []
   const place = (a: LineAnchor, node: ReactElement) => {
-    const at = anchorLine(file, a.side, a.line)
-    const oldLine = oldAnchor(file, a.side, a.line)
+    const at = anchorLine(shownFile(file), a.side, a.line)
+    const oldLine = oldAnchor(shownFile(file), a.side, a.line)
     if (at) out.push({ afterLine: at, fromLine: at, ...(oldLine ? { oldLine } : {}), own: true, node })
   }
   // A card without lines sits under the file's header (looseAsks).
@@ -2595,7 +2621,7 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   if (mergeMenu) return mergeMenu.hidePopover()
   const on = desk
   const now = mergeMethod(info)
-  const rows = info.methods.map((x) => btn([h('span', {}, t(`gh.merge.${x}`)), x === now ? h('span', { 'aria-hidden': 'true' }, '✓') : null],
+  const rows = info.methods.map((x) => btn(h('span', {}, t(`gh.merge.${x}`)),
     { class: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': String(x === now), tabindex: '-1' }, () => {
       on.mergeMethod = x
       menu.hidePopover()
@@ -2613,6 +2639,8 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
     toggle?.setAttribute('aria-expanded', 'false')
     if (!document.activeElement || document.activeElement === document.body) toggle?.focus()
   })
+  // The pointer takes the focus along, so one row is lit: the one Enter takes.
+  menu.addEventListener('pointermove', (e) => (e.target as Element).closest('button')?.focus())
   menu.addEventListener('keydown', (e) => {
     e.stopPropagation()
     const i = rows.indexOf(document.activeElement as HTMLButtonElement)
@@ -2625,6 +2653,7 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   mergeMenu = menu
   document.body.append(menu)
   menu.showPopover()
+  appear(menu, 0.98)
   menu.style.left = `${Math.max(8, at.right - menu.offsetWidth)}px`
   button.setAttribute('aria-expanded', 'true')
   rows[Math.max(0, info.methods.indexOf(now!))]!.focus()
@@ -3386,6 +3415,7 @@ function pickAgent(button: HTMLButtonElement) {
   browse(preview)
   button.setAttribute('aria-expanded', 'true')
   panel.showPopover()
+  appear(panel)
   search.focus()
   pickerUpdated = () => {
     if (picker?.agents && !pickerLoading) {
@@ -3844,10 +3874,10 @@ function openForm(text: string): HTMLElement {
   focusSoon(() => { if (input.isConnected) (first ?? input).focus() })
   return h(
     'div',
-    { class: 'gh-modal' },
+    { class: 'overlay gh-modal' },
     h(
       'div',
-      { class: 'gh gh-open', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gh-open-title' },
+      { class: 'gh gh-submit gh-open', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gh-open-title' },
       h('h1', { id: 'gh-open-title' }, t('gh.openTitle')),
       choices,
       h('p', { class: 'gh-hint' }, t('gh.openDesc')),

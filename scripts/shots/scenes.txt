@@ -58,6 +58,12 @@
 10 node scripts/shots/real.mjs off sample unified walk-decide
 7 node scripts/shots/real.mjs off sample unified bottom-bar
 7 W=320 node scripts/shots/real.mjs off sample unified bottom-bar
+14 GH=remote LOCAL=merge node scripts/shots/real.mjs off thread-scroll unified controls
+14 THEME=light GH=remote LOCAL=merge node scripts/shots/real.mjs off thread-scroll unified controls
+26 GH=remote LOCAL=merge node scripts/shots/real.mjs off thread-scroll unified menus
+26 THEME=light GH=remote LOCAL=merge node scripts/shots/real.mjs off thread-scroll unified menus
+3 node scripts/shots/real.mjs off sample unified pr-launcher
+3 THEME=light node scripts/shots/real.mjs off sample unified pr-launcher
 8 NOHUNKS=fail node scripts/shots/real.mjs off sample unified file-keys
 8 node scripts/shots/real.mjs off sample unified left-list
 14 HOME_WS=1 node scripts/shots/real.mjs off sample unified header
@@ -74,6 +80,10 @@
 28 node scripts/shots/real.mjs off sample unified answer-place
 28 THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off sample unified answer-place
 7 node scripts/shots/real.mjs off sample split answer-place far
+16 node scripts/shots/real.mjs normal sample unified cursor-off drag
+10 node scripts/shots/real.mjs normal sample unified cursor-off answers
+12 node scripts/shots/real.mjs normal sample unified cursor-off window
+12 THEME=light LOC=en node scripts/shots/real.mjs normal sample unified cursor-off window
 12 node scripts/shots/real.mjs off sample unified self-review-github
 6 node scripts/shots/real.mjs off sample unified walk-question-local
 8 node scripts/shots/real.mjs off sample unified agent-picker
@@ -240,6 +250,8 @@
 17 GH=remote MOVED=1 VERIFY_REFRESH=1 DRAFT='A reply on its way' node scripts/shots/real.mjs quiet sandbox-pr1-finding unified gh refresh
 45 GH=remote HOME_WS=1 THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-draft
 45 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-draft
+25 GH=remote HOME_WS=1 THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-add
+25 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-add
 11 GH=remote LOC=en node scripts/shots/real.mjs quiet sandbox-pr1 unified gh optimistic
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-reopen
 7 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh press-covered
@@ -353,8 +365,26 @@
 25 HOME=$SCENE_HOME HOME_WS=drafts PERSIST=1 PREFIX=drafts- node scripts/shots/real.mjs quiet sample unified gh draft-followup 11
 11 THEME=dark node scripts/shots/real.mjs off symbols unified symbols
 11 THEME=light node scripts/shots/real.mjs off symbols split symbols
+9 THEME=dark node scripts/shots/real.mjs off symbols unified symbols types
+9 THEME=light node scripts/shots/real.mjs off symbols split symbols types
+7 THEME=dark W=320 node scripts/shots/real.mjs off symbols unified symbols types
+7 THEME=dark node scripts/shots/real.mjs off symbols unified line-history
+7 THEME=light node scripts/shots/real.mjs off symbols split line-history
+7 THEME=light W=320 node scripts/shots/real.mjs off symbols unified line-history
 25 GH=remote LOCAL=title-line THEME=dark WRAP=off node scripts/shots/real.mjs off thread-scroll split gh title-line
 25 GH=remote LOCAL=title-line THEME=light WRAP=on node scripts/shots/real.mjs off thread-scroll split gh title-line
 25 GH=remote LOCAL=title-line THEME=dark WRAP=on node scripts/shots/real.mjs off thread-scroll unified gh title-line
 25 GH=remote LOCAL=title-line THEME=light WRAP=off node scripts/shots/real.mjs off thread-scroll unified gh title-line
 11 PERSIST=1 node scripts/shots/real.mjs off symbols unified symbols
+5 LOC=en THEME=dark node scripts/shots/real.mjs off moved unified moved
+5 LOC=en THEME=light node scripts/shots/real.mjs off moved split moved
+5 LOC=en THEME=light W=320 node scripts/shots/real.mjs off moved unified moved
+8 LOC=en THEME=dark node scripts/shots/real.mjs off formatting unified formatting
+8 LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting
+8 LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting
+8 LOC=en LOOK=code THEME=light node scripts/shots/real.mjs off formatting unified formatting
+8 LOC=en LOOK=code THEME=dark node scripts/shots/real.mjs off formatting split formatting
+8 LOC=en LOOK=code THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting
+8 LOC=en THEME=dark node scripts/shots/real.mjs active formatting unified formatting
+14 PERSIST=1 GH=remote LOCAL=screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh screens
+14 PERSIST=1 GH=remote LOCAL=screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh screens

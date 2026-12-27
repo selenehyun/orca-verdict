@@ -27,6 +27,7 @@ export function dropWindow() {
   const was = open
   open = undefined
   was?.shown.dropped?.()
+  was?.root.unmount() // what runs in it, such as a moving picture, ends
 }
 function close() {
   dropWindow()

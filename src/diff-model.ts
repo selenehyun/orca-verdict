@@ -10,6 +10,8 @@ export type Sides = {
   newNos: (number | undefined)[]
   /** Model lines holding a hunk header, the same on both sides. */
   headers: number[]
+  /** Modified model lines that stand for folded lines (foldSpans). */
+  folds: number[]
   /** [original, modified] model lines that are the same line on both sides (hunk headers and context), in
    *  order: split view lines these up, so a card or a wrapped line on one side never paints over the other. */
   pairs: [number, number][]
@@ -25,7 +27,7 @@ export function buildSides(file: ReviewFile): Sides {
   }
   const orig: string[] = []
   const mod: string[] = []
-  const s: Sides = { original: '', modified: '', oldNos: [], newNos: [], headers: [], pairs: [] }
+  const s: Sides = { original: '', modified: '', oldNos: [], newNos: [], headers: [], folds: [], pairs: [] }
   for (const hunk of file.hunks ?? []) {
     orig.push(hunk.header)
     mod.push(hunk.header)
@@ -43,6 +45,7 @@ export function buildSides(file: ReviewFile): Sides {
         s.newNos.push(l.newNo)
       }
       if (l.type === 'ctx') s.pairs.push([orig.length, mod.length])
+      if (l.type === 'ctx' && l.newNo === undefined && l.oldNo === undefined) s.folds.push(mod.length)
     }
   }
   s.original = orig.join('\n')
@@ -78,9 +81,8 @@ export function findingLines(s: Sides, f: Pick<Finding, 'line' | 'endLine'>): [n
 
 /** Each hunk's model lines (header included) on both sides, in order. */
 export function hunkRanges(s: Sides): { old: [number, number]; new: [number, number] }[] {
-  const starts = (nos: (number | undefined)[]) => nos.flatMap((n, i) => (n === undefined ? [i + 1] : []))
-  const o = starts(s.oldNos)
-  const n = starts(s.newNos)
+  const n = s.headers
+  const o = s.pairs.filter(([, m]) => n.includes(m)).map(([line]) => line)
   return n.map((start, k) => ({ old: [o[k], (o[k + 1] ?? s.oldNos.length + 1) - 1], new: [start, (n[k + 1] ?? s.newNos.length + 1) - 1] }))
 }
 
