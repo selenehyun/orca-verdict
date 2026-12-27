@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { ReviewFile } from './format'
-import { changedAreas, isPicture, pastRoom, screensOf } from './screens'
+import { changedAreas, isPicture, pastRoom, screensOf, storiesOf } from './screens'
 
 const code = (path: string): ReviewFile => ({ path, hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] })
 const picture = (path: string): ReviewFile => ({ path, hunks: [], note: 'binary' })
@@ -30,6 +30,19 @@ test('a picture that is not surely of one UI file is of none', () => {
   assert.deepEqual(found([...ui, 'src/ui/OrderSummary.vue'], 'src/ui/OrderSummary.spec.tsx-snapshots/vip.png'), [], 'two files of that name')
   // A Git LFS pointer has lines: they are shown, as before.
   assert.equal(screensOf([code(ui[0]!), code('src/ui/OrderSummary.spec.tsx-snapshots/vip.png')]).size, 0)
+})
+
+test('a UI file has a story when its own is beside it, or one in its folder imports it', async () => {
+  const texts: Record<string, string> = { 'web/src/ui/Cart.stories.tsx': "import { CartRow } from './CartRow'\nimport { Cart } from './Cart'", 'web/src/ui/Old.stories.tsx': "import { Row } from '../other/CartTotal'" }
+  const tree = ['web/.storybook/main.ts', 'docs/.storybook/preview.ts', 'web/src/ui/Cart.tsx', 'web/src/ui/CartRow.tsx', 'web/src/ui/CartTotal.tsx', 'web/src/other/Page.tsx', 'docs/Page.tsx', 'docs/Page.stories.tsx', 'web/src/ui/Cart.test.tsx', ...Object.keys(texts)]
+  const read: string[] = []
+  const of = (...paths: string[]) => storiesOf(tree, paths, async (some) => (read.push(...some), some.map((p) => texts[p])))
+  const cart = { project: 'web', stories: ['web/src/ui/Cart.stories.tsx'] }
+  assert.deepEqual(await of('web/src/ui/Cart.tsx'), [{ path: 'web/src/ui/Cart.tsx', ...cart }])
+  assert.deepEqual(read, [], 'its own story needs no look')
+  assert.deepEqual(await of('web/src/ui/CartRow.tsx', 'web/src/ui/CartTotal.tsx', 'web/src/other/Page.tsx', 'web/src/ui/Cart.test.tsx', 'web/src/ui/Gone.tsx'), [{ path: 'web/src/ui/CartRow.tsx', ...cart }])
+  assert.equal(read.length, 2, 'each story file is read once')
+  assert.deepEqual(await of('docs/Page.tsx'), [], 'no Storybook holds it')
 })
 
 /** `paint` gives a pixel's grey on each side. */

@@ -1,0 +1,69 @@
+// Test helper (not loaded by Orca): what starts a real run of a pull request's code, or touches how one is ended, runs only on
+// a machine GitHub made for the job (.github/workflows/jail.yml). A mistake there once ended every program of a person.
+import { execFile, spawn } from 'node:child_process'
+import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { assert, test } from 'orca/testing'
+
+const E = process.env
+export const MAC = process.platform === 'darwin'
+const hosted = E.GITHUB_ACTIONS === 'true' && E.RUNNER_ENVIRONMENT === 'github-hosted'
+if (E.JAIL_JOB && !hosted) throw new Error('A real run is only for a machine GitHub made for it: .github/workflows/jail.yml')
+/** `make` starts no program of the project in this test, but one wrong line would. */
+export const hostedTest: typeof test = hosted ? test : (() => {}) as never
+/** The part broken on purpose in this run (scripts/jail-broken.sh): then our own cleanup may fail, a program that is not ours may not end. */
+export const BROKEN = E.JAIL_BROKEN ?? ''
+
+const sh = async (file: string, ...args: string[]) => (await promisify(execFile)(file, args)).stdout as string
+/** A process by its number and when it began; '' when it is gone. The system's `ps`, whatever is first on PATH. */
+const look = (pid: number) => sh('/bin/ps', '-o', 'pid=,lstart=', '-p', String(pid)).then((x) => x.trim(), () => '')
+export const lines = async (mark: string) => (await sh('/bin/ps', '-axo', 'command=')).split('\n').filter((l) => l.trim() === `/bin/sleep ${mark}`).length
+
+/** Programs that are not ours: one in the group of this test, one in its own, one whose parent is number 1, and all that runs
+ *  for this user. `check` fails when one of the three, or a parent of this test, is gone. */
+async function bystanders() {
+  const [near, away] = [false, true].map((detached) => spawn('/bin/sleep', ['900'], { detached, stdio: 'ignore' }))
+  const orphan = Number(await sh('/bin/sh', '-c', '/bin/sleep 900 >/dev/null 2>&1 & echo $!'))
+  const pids = [near!.pid!, away!.pid!, orphan]
+  for (let pid = process.pid; pid > 1;) (pids.push(pid), (pid = Number(await sh('/bin/ps', '-o', 'ppid=', '-p', String(pid)))))
+  const known = await Promise.all(pids.map(look))
+  assert.ok(known.every(Boolean), 'they run')
+  const all = async () => (await sh('/bin/ps', '-axo', 'pid=,comm=')).split('\n').map((l) => l.trim())
+  const before = await all()
+  return async () => {
+    assert.deepEqual(await Promise.all(pids.map(look)), known, 'a program that is not ours was ended')
+    for (const child of [near!, away!]) child.kill() // these two alone, by their own handles: they would keep the test open
+    const now = new Set(await all())
+    console.log('ended meanwhile, of all on this machine:', before.filter((l) => !now.has(l) && !/ (\/bin\/)?ps$/.test(l)).join(', ') || 'none')
+  }
+}
+/** A test of a real run: elsewhere it is not there at all, and in the job it is never skipped. */
+export const jailTest = (name: string, body: () => Promise<void>, always = false) => {
+  if (!hosted || !E.JAIL_JOB || (BROKEN && !always)) return
+  test(name, async () => {
+    const check = await bystanders()
+    try {
+      await body()
+    } finally {
+      await new Promise((r) => setTimeout(r, 1000))
+      await check()
+    }
+  })
+}
+/** Puts a `ps` of ours first on PATH for `body`. */
+export async function withPs<T>(script: string, body: () => Promise<T>) {
+  const dir = await mkdtemp(join(tmpdir(), 'verdict-ps-'))
+  await writeFile(join(dir, 'ps'), `#!/bin/sh\n${script}\n`)
+  await chmod(join(dir, 'ps'), 0o755)
+  const path = E.PATH
+  E.PATH = `${dir}:${path}`
+  try {
+    return await body()
+  } finally {
+    E.PATH = path
+  }
+}
+export const text = (path: string) => readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8')

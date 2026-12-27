@@ -16,11 +16,13 @@ declare module 'node:child_process' {
     stdin: { write(chunk: string): boolean; end(): void; on(event: 'error', fn: (error: Error) => void): void }
     stdout: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     stderr: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
-    on(event: 'exit' | 'close', fn: (code: number | null) => void): void
+    on(event: 'exit' | 'close', fn: (code: number | null, signal?: string | null) => void): void
     on(event: 'spawn', fn: () => void): void
     on(event: 'error', fn: (error: Error) => void): void
     kill: (signal?: 'SIGKILL') => boolean
     pid?: number
+    /** By number, as `stdio` asked for them. */
+    stdio: ({ setEncoding(encoding: 'utf8'): void; write(chunk: string): boolean; on(event: 'data', fn: (chunk: { toString(): string }) => void): void; on(event: 'error', fn: (error: Error) => void): void } | null)[]
   }
   export type ChildProcess = {
     spawnargs: string[]
@@ -39,7 +41,8 @@ declare module 'node:child_process' {
 declare module 'node:fs/promises' {
   type Stats = { mode: number; mtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
-  export function writeFile(path: string, data: string, options?: { flag?: string; mode?: number }): Promise<void>
+  export function readFile(path: string): Promise<Uint8Array>
+  export function writeFile(path: string, data: string | Uint8Array, options?: { flag?: string; mode?: number }): Promise<void>
   export function appendFile(path: string, data: string): Promise<void>
   export function rename(from: string, to: string): Promise<void>
   export function mkdir(path: string, options?: { recursive?: boolean; mode?: number }): Promise<unknown>
@@ -77,9 +80,38 @@ declare module 'node:path' {
   export function isAbsolute(p: string): boolean
   export const sep: string
 }
+declare module 'node:http' {
+  type Gone = (request: { url: string }, socket: import('node:net').Socket, head: Uint8Array) => void
+  export function createServer(answer: (q: { url: string }, r: { writeHead(status: number, headers?: Record<string, string>): { end(data?: Uint8Array): void } }) => void): {
+    listen(port: number, host: string, ready: () => void): void
+    on(event: 'connect' | 'upgrade', fn: Gone): void
+    address(): { port: number }
+    close(): void
+    closeAllConnections(): void
+  }
+}
+declare module 'node:net' {
+  export type Socket = {
+    write(chunk: string | Uint8Array): boolean
+    end(chunk?: string): void
+    destroy(): void
+    pipe(to: Socket): Socket
+    on(event: 'close' | 'error', fn: () => void): Socket
+  }
+  export function connect(to: { host: string; port: number }, ready: () => void): Socket
+  export class BlockList {
+    addSubnet(net: string, bits: number, family: 'ipv4' | 'ipv6'): void
+    addAddress(address: string, family: 'ipv4' | 'ipv6'): void
+    check(address: string, family: 'ipv4' | 'ipv6'): boolean
+  }
+}
+declare module 'node:dns/promises' {
+  export function lookup(name: string, o: { order: 'ipv4first' }): Promise<{ address: string; family: number }>
+}
 declare module 'node:os' {
   export function tmpdir(): string
   export function homedir(): string
+  export function networkInterfaces(): Record<string, { address: string; family: string }[]>
 }
 declare module 'node:crypto' {
   export function randomUUID(): string
@@ -112,6 +144,7 @@ declare var process: {
   cwd(): string
   argv: string[]
   execPath: string
+  execArgv: string[]
   platform: string
   env: Record<string, string | undefined>
   stdin: unknown

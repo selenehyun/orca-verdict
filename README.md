@@ -105,7 +105,7 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
 
 **Go to a definition or its usages.** Hold `⌘` (`Ctrl` on Windows and Linux) and click a name in the diff, or click the name and press `F12`. Verdict goes straight to the definition: to its line in the diff, or in the whole file at the reviewed commit when the PR doesn't change it. On the definition itself, and on any name with `⇧F12`, it opens the confirmed usages under the line as VSCode does, this PR's first. In the whole file, `Esc` returns you to the line where you started, and `O` opens the file in Orca's editor. It works for TypeScript and JavaScript; other languages aren't supported yet. See [what it can and can't find](docs/reference.md#definitions-and-usages).
 
-**Compare pictures before and after.** A picture the change adds, replaces or deletes (PNG, JPEG, GIF, WebP) shows under its file header. When the change also updates snapshot pictures of a component (Playwright, Vitest, Jest or Storybook), the component’s file header has a **Screens** button that opens them above the code. Look at both side by side, swipe between them, or outline what changed; **Open wide** gives them the full width. [How a picture is matched to a file](docs/reference.md#before-and-after-pictures).
+**Compare pictures before and after.** A picture the change adds, replaces or deletes (PNG, JPEG, GIF, WebP) shows under its file header. When the change also updates snapshot pictures of a component (Playwright, Vitest, Jest or Storybook), the component’s file header has a **Screens** button that opens them above the code. Look at both side by side, swipe between them, or outline what changed; **Open wide** gives them the full width. When a changed component has a Storybook story, **Make before/after pictures** builds the project's Storybook on both commits and takes the pictures. That runs the pull request's code on your computer in a sandbox (macOS, or Linux with bubblewrap), so it asks first; a setting makes it automatic, except for pull requests from a fork. [What that code can reach and leave behind](docs/reference.md#pictures-made-with-storybook). [How a picture is matched to a file](docs/reference.md#before-and-after-pictures).
 
 **Ask about a whole file.** Press the question icon in a file's header. The agent reads the file, and its answer opens right under the header. In a GitHub PR, the icon beside it comments on the whole file.
 
@@ -171,6 +171,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Setting | Default | Values |
 | --- | --- | --- |
 | Default diff layout | `unified` | `unified`, `split` |
+| Before/after pictures | `press` | `press`, `automatic` |
 | Agent cursor: how often it steps in | `active` | `off`, `quiet`, `normal`, `active` |
 | Changed behavior | on | on, off |
 | Agent cursor: colour | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` |

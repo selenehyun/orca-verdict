@@ -1,0 +1,49 @@
+# Real runs of a project's code in the jail (src/jail.ts), on a Mac and on Linux, among programs that are not ours and must live.
+# The only place where they run: never on a person's computer. Started by hand for a change of src/jail.ts, src/screen-maker.ts or endsGroup.
+name: jail
+on:
+  workflow_dispatch:
+  push: # until this file is on main, where a run can be started by hand
+    branches: [feature/screen-make]
+permissions:
+  contents: read
+concurrency:
+  group: jail-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  jail:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+        run:
+          - sh scripts/jail-test.sh src/jail.test.ts
+          - sh scripts/jail-test.sh src/screen-maker.test.ts
+          - sh scripts/jail-broken.sh
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Take the test runner out of Orca's package
+        # The version and checksum of full-check.yml.
+        run: |
+          pin() { sed -n "s/^  $1: //p" .github/workflows/full-check.yml; }
+          mkdir "$RUNNER_TEMP/orca" && cd "$RUNNER_TEMP/orca"
+          curl -fsSL --retry 3 -o orca.deb "https://github.com/stablyai/orca/releases/download/v$(cd "$GITHUB_WORKSPACE" && pin ORCA_VERSION)/orca-ide_$(cd "$GITHUB_WORKSPACE" && pin ORCA_VERSION)_amd64.deb"
+          echo "$(cd "$GITHUB_WORKSPACE" && pin ORCA_SHA256)  orca.deb" | shasum -a 256 -c
+          tar -xf orca.deb 2>/dev/null || ar x orca.deb # a Mac's ar does not know the format, its tar does
+          tar -xf data.tar.*
+          echo "ORCA_TEST_REGISTER=$(find "$PWD" -name orca-test-register.mjs | head -1)" >> "$GITHUB_ENV"
+      - name: Install bubblewrap
+        if: runner.os == 'Linux'
+        # Ubuntu 24.04 lets no program make a user namespace unless a profile of AppArmor allows it.
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: echo '127.0.0.1 verdict-inside.example' | sudo tee -a /etc/hosts
+      - run: ${{ matrix.run }}
