@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { ReviewFile } from './format'
-import { changedAreas, isPicture, screensOf } from './screens'
+import { changedAreas, isPicture, pastRoom, screensOf } from './screens'
 
 const code = (path: string): ReviewFile => ({ path, hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] })
 const picture = (path: string): ReviewFile => ({ path, hunks: [], note: 'binary' })
@@ -42,6 +42,14 @@ const areas = (width: number, height: number, paint: (x: number, y: number) => [
 test('a renamed picture is one to compare: GitHub calls it unchanged also when it is not', () => {
   assert.equal(isPicture({ path: 'new.png', previousPath: 'old.png', hunks: [], note: 'renamed' }), true)
   assert.equal(isPicture({ path: 'new.ts', previousPath: 'old.ts', hunks: [], note: 'renamed' }), false)
+})
+
+test('pictures past the room are forgotten, never the newest 20: those near the screen would be read again without end', () => {
+  const big = (n: number) => Array.from({ length: n }, () => 7)
+  assert.deepEqual(pastRoom(big(20), 64), [])
+  assert.deepEqual(pastRoom(big(23), 64), [20, 21, 22])
+  assert.deepEqual(pastRoom(big(23), 1000), [])
+  assert.deepEqual(pastRoom(big(42), 1000), [40, 41])
 })
 
 test('changed pixels become boxes: near ones one box, far ones their own, cut at the edge', () => {

@@ -3,7 +3,7 @@
 // its header (src/screens.ts). Both sides are read when the box comes near the screen; its height is fixed, so what arrives moves nothing.
 import { fileStatus, type Review } from '../src/format'
 import { t } from '../src/i18n'
-import { type Area, changedAreas, isPicture, type Screen, screensOf } from '../src/screens'
+import { type Area, changedAreas, isPicture, pastRoom, type Screen, screensOf } from '../src/screens'
 import type { CSSProperties } from '../vendor/react/react.js'
 import { closeWide, wideScreens } from './conversation'
 import { Radios } from './cursor/settings'
@@ -67,7 +67,7 @@ function near(path: string) {
 async function read(key: string) {
   const { ref, path, github } = JSON.parse(key) as NonNullable<ReturnType<typeof place>>
   pictures.set(key, { state: 'reading', since: Date.now() })
-  setTimeout(drawSoon, LATE_MS)
+  setTimeout(() => { if (pictures.get(key)?.state === 'reading') drawSoon() }, LATE_MS)
   const { data, moves, never } = await whole('file.picture', { ref, path, ...(github ? { github } : {}) }, LONG).catch(() => ({ data: undefined, moves: undefined, never: undefined }))
   let img = data ? await decoded(data) : null
   if (img && moves && lessMotion()) { // its first frame
@@ -76,8 +76,8 @@ async function read(key: string) {
     img = await decoded(still.toDataURL())
   }
   pictures.set(key, img ? { state: 'shown', img, ...(moves ? { moves } : {}), exact: /^data:image\/(?:png|gif)/.test(data!) } : { state: data || never ? 'never' : 'failed' })
-  let room = MOST_CHARS
-  for (const [i, [old, x]] of [...pictures].reverse().entries()) if ((room -= x.img?.src.length ?? 0) < 0 || i >= 40) if (x.state !== 'reading') pictures.delete(old)
+  const newest = [...pictures].reverse()
+  for (const i of pastRoom(newest.map(([, x]) => x.img?.src.length ?? 0), MOST_CHARS)) if (newest[i]![1].state !== 'reading') pictures.delete(newest[i]![0])
   for (const [id, { el }] of boxes) if (!el.isConnected) (seen.unobserve(el), boxes.delete(id))
   drawSoon()
 }

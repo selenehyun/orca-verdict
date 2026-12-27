@@ -4,6 +4,10 @@ import type { ReviewFile } from './format'
 /** A picture the frame can show that git or GitHub gave no lines for. (A Git LFS pointer has lines: those are shown.) GitHub calls a renamed one unchanged also when it is not. */
 export const isPicture = (f: ReviewFile) => /\.(?:png|jpe?g|gif|webp)$/i.test(f.path) && !f.hunks?.length && (f.note === 'binary' || f.note === 'missing' || (f.note === 'renamed' && !!f.previousPath))
 
+/** Which of the pictures read, the newest first, to forget by their lengths: past 40, or past the room for them. The newest 20 stay: one near the
+ *  screen that went would be read again, and push out the next. */
+export const pastRoom = (lengths: number[], room: number) => lengths.flatMap((length, i) => ((room -= length) < 0 && i >= 20) || i >= 40 ? [i] : [])
+
 /** One snapshot picture of a UI file: its path in the review, and the name of its test or story. */
 export type Screen = { path: string; name: string }
 
