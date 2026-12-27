@@ -12,7 +12,7 @@ import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
+import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
 import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
 import { drawIn } from './ui'
@@ -143,8 +143,10 @@ export async function readCitation(place: CitationPlace, source: Review): Promis
 }
 const sourceOfWalk = (f: Finding) => walk?.answer?.finding === f ? walk.answer.review : undefined
 const checkKey = (f: Finding, s: Stop) => JSON.stringify([sourceKey(s.ref, s.path, sourceOfWalk(f)), f.id, s.key, s.path, s.ref, s.line, s.endLine, s.snippet, s.unconfirmed, s.resolveSuffix, s.pick, s.deletedFallback, s.verification, s.preferred])
+/** GitHub says the same of a file that is not there, a commit that is gone and a repository the account cannot see. */
+const unseen = (found: FileText) => codeOf(found.error) === 'gh.err.notFound'
 /** A read that failed says why: that is no word on whether the file exists. */
-const verifyStop = (s: Stop, found: FileText): Check => found.error !== undefined && !missingFile(found) ? { ok: false, reason: found.error } : verifyPlace(found.preferred ? { path: found.path ?? s.path, ref: found.ref ?? s.ref, line: s.line } : { ...s, ...s.verification }, found.text)
+const verifyStop = (s: Stop, found: FileText): Check => found.error !== undefined && (!missingFile(found) || unseen(found)) ? { ok: false, reason: found.error } : verifyPlace(found.preferred ? { path: found.path ?? s.path, ref: found.ref ?? s.ref, line: s.line } : { ...s, ...s.verification }, found.text)
 export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(checkKey(f, s)))
 const stopsOf = (f: Finding) => [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()
 /** A step or hop by its answer, its id and what it says where: written again by the agent, it is another one (its line may move with the diff).
@@ -392,7 +394,7 @@ export function requestMore(quote = cursor?.selectionQuote()) {
   void tab('explain.warm', { cost: costKey }).catch(() => null)
 }
 export function sendMore(choice: ExplainChoice = 'more') {
-  if (mode.kind !== 'more' || !drawn) return // not on screen yet (act): the text stays
+  if (mode.kind !== 'more' || !drawn || notKept()) return // not on screen yet (act), or read-only: the text stays
   const f = review?.findings.find((x) => x.id === (mode as { id: string }).id)
   if (!f) return
   // A quick choice is its own question: the guide's example goes only with a plain send.
@@ -472,6 +474,7 @@ function questionTarget(f: Finding, request: ExplainRequest) {
   return { kind: 'lines' as const, path: place?.path ?? f.file, side, line: place?.line ?? f.line, endLine: place ? place.endLine ?? place.line : f.endLine ?? f.line } as const
 }
 export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin' | 'origin'>, retry?: ExplainRequest) {
+  if (notKept()) return // the answer would be lost with the tab
   stepBack() // one answer shows at a time
   const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
@@ -526,9 +529,10 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     cursor?.thinking(false)
     return render()
   }
-  // The finding's own code, on the first side that has the file. Unread, an answer about it would be a guess. (An attached session
-  // reads the workspace itself; a step's other file says on its card that it could not be read.)
-  const own = session ? undefined : found.find(({ path, file }) => path === f.file && !missingFile(file))
+  // The finding's own code, on the first side that has the file, else GitHub's word that it sees the file on neither: a PR's file is
+  // always on one. Unread, an answer about it would be a guess. (An attached session reads the workspace itself; a step's other file says on its card that it could not be read.)
+  const sides = session ? [] : found.filter(({ path }) => path === f.file)
+  const own = sides.find(({ file }) => !missingFile(file)) ?? sides.find(({ file }) => unseen(file))
   if (own?.file.error !== undefined) {
     cursor?.thinking(false)
     record(live)

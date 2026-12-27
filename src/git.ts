@@ -345,7 +345,7 @@ export async function gitFileAt(cwd: string, ref: string, path: string, resolveS
     if (!matches.length) throw new Error(coded('cited.none', { path }))
     return { path, text: '', matches }
   }
-  if (isDir) throw new Error(coded('git.notFile', { path }))
+  if (isDir || listed?.startsWith('160000 commit ')) throw new Error(coded('git.notFile', { path })) // a folder, or a submodule
   throw new Error(listed === '' ? coded('git.noPath', { path, ref }) : `git cat-file failed: ${error.message}`)
 }
 

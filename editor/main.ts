@@ -407,10 +407,12 @@ function saveExplanation(entry: SelectionExplanation, source: Review) {
   setReview(next)
   return true
 }
+/** Whether the document is read-only, and says so: Orca would drop a change to it without a word. */
+export const notKept = () => docApi.readOnly && (flash(t('sync.readOnly'), 4000), true)
 /** Whether the action was taken: what the person wrote for it is cleared only then. */
 export function act(action: Action): boolean {
   if (!review || !drawn) return false // not on screen yet: the person saw the review before it
-  if (docApi.readOnly) return flash(t('sync.readOnly'), 4000), false // Orca would drop it without a word
+  if (notKept()) return false
   // Nor for findings that went, while the redraw that says so waits for a composed text.
   const on = 'ids' in action ? action.ids : 'id' in action ? [action.id] : []
   if (on.length && !review.findings.some((f) => on.includes(f.id))) return false
@@ -695,7 +697,7 @@ function cardOnScreen(f: Finding) {
 export function undo() {
   if (!review || !drawn) return
   const last = undoStack.at(-1)
-  if (!last) return
+  if (!last || notKept()) return
   // Open a hidden finding before undoing its decision.
   const ids = last.type === 'restore' ? last.entries.map((x) => x.id) : [last.id]
   const findings = ids.flatMap((id) => review!.findings.filter((f) => f.id === id))
@@ -1769,7 +1771,8 @@ export const hub = mountGithub({
   },
   ask: (id, quote, text) => {
     const f = review?.findings.find((finding) => finding.id === id)
-    if (!f) return false
+    if (!f) return flash(t('agent.findingGone')), false
+    if (notKept()) return false
     if (currentId !== id) focusFinding(id)
     const stop = stopNow()
     void askLive(f, 'more', text, stop?.stepId, quote, stop)

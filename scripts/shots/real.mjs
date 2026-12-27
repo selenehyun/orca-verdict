@@ -668,7 +668,7 @@ if (process.argv[5] === 'reading-place') {
   process.exit(0)
 }
 if (process.argv[5] === 'failed-read') {
-  await (await import('./failed-read-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, name: process.env.THEME ?? 'dark' })
+  await (await import('./failed-read-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: process.env.THEME ?? 'dark' })
   process.exit(0)
 }
 if (process.argv[5] === 'moved') {

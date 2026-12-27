@@ -10273,7 +10273,7 @@ async function gitFileAt(cwd, ref, path, resolveSuffix = false) {
     if (!matches.length) throw new Error(coded("cited.none", { path }));
     return { path, text: "", matches };
   }
-  if (isDir) throw new Error(coded("git.notFile", { path }));
+  if (isDir || listed?.startsWith("160000 commit ")) throw new Error(coded("git.notFile", { path }));
   throw new Error(listed === "" ? coded("git.noPath", { path, ref }) : `git cat-file failed: ${error.message}`);
 }
 function gitDiff(cwd, base, head) {
