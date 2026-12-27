@@ -8,6 +8,7 @@ import type { CursorEvent } from '../../src/cursor/screen'
 import { selectionExcerpt, selKey, Settle, type Selected } from '../../src/cursor/interact'
 import { edgeOf, linesRect, modKey, type Rect } from '../../src/cursor/geometry'
 import { PrClock, type HunkInView } from '../../src/cursor/pr-signals'
+import { offPlace } from '../diff'
 import * as monaco from '../../vendor/monaco/monaco.js'
 
 /** One editor showing code the cursor may point at, with its model-line ↔ file-line mapping. */
@@ -61,7 +62,9 @@ export class Anchors {
     if (ref.kind === 'viewport') return this.view()
     if (ref.kind === 'element') {
       const el = this.element(ref.id)
-      return el ? toRect(el.getBoundingClientRect()) : null
+      if (!el) return null
+      const box = toRect(el.getBoundingClientRect())
+      return { ...box, y: box.y + offPlace(el) }
     }
     const cv = this.viewOf(ref)
     if (!cv) return null

@@ -32,7 +32,7 @@ import { DEFAULT_LEVEL, type Level } from './screen'
 export type Source = 'rule' | 'director' | 'tutorial' | 'walk'
 export type Phase = 'hint' | 'arrive' | 'say'
 export type Planned = Cue & { source: Source; screen: number; batch: number; /** Guides only: where the chain is. */ phase?: Phase }
-export type EndReason = 'done' | 'until' | 'input' | 'preempted' | 'replaced' | 'stale' | 'cancelled' | 'typing' | 'off' | 'dismissed'
+export type EndReason = 'done' | 'until' | 'input' | 'preempted' | 'replaced' | 'stale' | 'cancelled' | 'typing' | 'off' | 'dismissed' | /** Scrolled away from a guide's target. */ 'away'
 export type Ended = { cue: Planned; reason: EndReason }
 export type DropReason = 'stale' | 'off' | 'typing' | 'repeat' | 'rate' | 'replaced' | 'cancelled' | 'input'
 export type UserKind = 'click' | 'key' | 'scroll' | 'decision'
@@ -355,7 +355,7 @@ export class CueEngine {
   /** Advances time: ends what ran out, lets a higher cue interrupt, starts the next. */
   update(): { cue: Planned | null; hidden: boolean; ended: Ended[] } {
     const t = this.now()
-    if (this.active?.cue.phase === 'hint' && this.awaySince !== null && t - this.awaySince >= AWAY_MS) this.finish('cancelled')
+    if (this.active?.cue.phase === 'hint' && this.awaySince !== null && t - this.awaySince >= AWAY_MS) this.finish('away')
     if (this.active && this.active.end !== null && t >= this.active.end) {
       if (this.active.cue.phase === 'arrive') this.say(t)
       else this.finish(this.active.replaced ? 'replaced' : 'done')

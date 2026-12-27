@@ -163,7 +163,7 @@ export function failNote(p: Pending, key: string, retry?: () => void): HTMLEleme
 }
 
 /** The frame may not use navigator.clipboard; a copy the person pressed for goes through. */
-function copyText(text: string) {
+export function copyText(text: string) {
   // On the window first: the cursor's listener takes a copy for reading the selected words.
   const put = (e: ClipboardEvent) => (e.clipboardData!.setData('text/plain', text), e.preventDefault(), e.stopPropagation())
   addEventListener('copy', put, true)
@@ -1821,6 +1821,8 @@ function sliceMarks(ranges: MarkRange[], start: number, end: number): MarkRange[
 }
 const markIds = (ranges: MarkRange[]) => ranges.flatMap(({ first, size }) => Array.from({ length: size }, (_, i) => first + i))
 
+/** The box drawn last that still waits for the focus: the blur of the one it replaces leaves `focusKey` to it. */
+let due = ''
 /** Where the caret was in a box left: it is there again when the box is drawn in another place. */
 const carets = new Map<string, [number, number]>()
 /** All a new text box does: its text from the desk and back to it, its caret, the suggestion, its keys, and the focus when it is its turn (`focused`). */
@@ -1916,8 +1918,8 @@ export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: strin
     const x = threadOf(key)
     if (x) on.about.set(key, lineLabel(x))
   })
-  ta.addEventListener('focus', () => (focusKey = key))
-  ta.addEventListener('blur', () => (carets.set(key, [ta.selectionStart, ta.selectionEnd]), focusKey === key && (focusKey = '')))
+  ta.addEventListener('focus', () => ((focusKey = key), (due = '')))
+  ta.addEventListener('blur', () => (carets.set(key, [ta.selectionStart, ta.selectionEnd]), focusKey === key && due !== key && (focusKey = '')))
   ta.addEventListener('keydown', (e) => {
     e.stopPropagation()
     if (on !== desk) return
@@ -1941,6 +1943,7 @@ export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: strin
     if (e.key === 'Escape' && !e.repeat) onEscape ? onEscape() : leave && !ta.value.trim() ? leave() : ta.blur()
   })
   if (focused) {
+    focusKey = due = key // also for another redraw before the focus comes
     // The focus comes at the end of this draw, after the card is measured (editor/diff.ts measureZones): an empty reply box is open until then too.
     ta.classList.add('gets-focus')
     queueMicrotask(() => ta.classList.remove('gets-focus'))
