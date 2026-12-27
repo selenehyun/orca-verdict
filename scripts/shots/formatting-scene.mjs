@@ -279,7 +279,6 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await history()
   await close('.line-history', 'button')
   were.history = await ev('__of') // as the base numbers it
-  console.log('back to', were.history)
   // Without a pull request a box needs a finding to ask about.
   await ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'late', file: 'src/query.ts', line: 2, severity: 'warning', title: 'No index', message: 'This reads the whole table.', thread: [] }); window.__replace(JSON.stringify(r)) })()`)
   await wait("document.querySelector('.card')")

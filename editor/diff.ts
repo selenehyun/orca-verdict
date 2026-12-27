@@ -784,7 +784,7 @@ function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to
 
 /** GitHub's gutter "+": hover a line for the button, press and drag over lines of one side and one hunk,
  *  release to open the inline box under the last one; shift-press another "+" extends from the last start. */
-let lastPlus: { path: string; view: 'new' | 'old'; line: number } | undefined
+let lastPlus: { path: string; view: 'new' | 'old'; no: number } | undefined
 function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
   const hover = ed.createDecorationsCollection()
   const drag = ed.createDecorationsCollection()
@@ -817,8 +817,21 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     if (at) [lo, hi, start] = [at({ lineNumber: lo, column: 1 }).lineNumber, at({ lineNumber: hi, column: 1 }, true).lineNumber, at({ lineNumber: start, column: 1 }, start === hi).lineNumber]
     const anchor = rangeAnchor(nos().slice(lo - 1, hi), side())
     if (typeof anchor === 'string') return flash(t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'), 3000)
-    lastPlus = { path, view, line: start }
+    lastPlus = { path, view, no: nos()[start - 1]! }
     openBox(s, path, view, lo, hi, anchor, hub.active() ? undefined : 'ask', extend)
+  }
+  /** Goes back to the lines selected now. Rows above can open or fold until then, and new text puts the caret on row 1; lines folded by then are not selected. */
+  const wayBack = () => {
+    const sel = ed.getSelection()!
+    const no = nos()[lastLine(sel) - 1]
+    return () => {
+      if (!ed.getModel()) return
+      const at = nos().indexOf(no) + 1
+      const by = at - lastLine(sel)
+      if (at) ed.setSelection({ ...sel, selectionStartLineNumber: sel.selectionStartLineNumber + by, positionLineNumber: sel.positionLineNumber + by })
+      ed.focus()
+      byKey()
+    }
   }
   const comment = () => {
     const sel = ed.getSelection()
@@ -827,14 +840,14 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     if (from === to && nos()[from - 1] === undefined) return // a hunk header has no "+" either
     const before = hub.box()
     finish(from, to, from, false)
-    if (hub.box() !== before) backToLine = { box: hub.box(), go: () => void (ed.getModel() && (ed.setSelection(sel), ed.focus(), byKey())) } // new text meanwhile put the caret on row 1
+    if (hub.box() !== before) backToLine = { box: hub.box(), go: wayBack() }
   }
   historyFrom.set(ed, () => {
     const sel = ed.getSelection()
     if (!sel) return
     const anchor = rangeAnchor(nos().slice(sel.startLineNumber - 1, lastLine(sel)), side())
     if (typeof anchor === 'string') return flash(t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'), 3000)
-    openHistory(path, anchor, () => void (ed.getModel() && (ed.setSelection(sel), ed.focus(), byKey())))
+    openHistory(path, anchor, wayBack())
   })
   const byKey = () => {
     setKeyed({ ed, at: currentId, comment })
@@ -871,7 +884,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
       const [lo, hi] = dragLines(through(), from, at)
       if (at < lo || at > hi) return
     }
-    const a = !extend && e.shiftKey && lastPlus?.path === path && lastPlus.view === view ? lastPlus.line : at
+    const a = (!extend && e.shiftKey && lastPlus?.path === path && lastPlus.view === view && nos().indexOf(lastPlus.no) + 1) || at
     let b = at
     dragging = true
     const span = (): [number, number] => extend
