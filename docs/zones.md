@@ -21,7 +21,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 | Behind a modal dialog nothing takes the focus or the pointer. | `coverPage` | `finish-dialog`, `gh merge` |
 | Exactly one box has the current outline (`data-now`); its row has `aria-current`. | `nowBox`, `showNow` | `remark-keys`, `changed-behavior` |
 | New text of a `data-say` element is spoken once, in the `role=status` line, and stays there for up to 10 s. A newer line of the same kind takes its place at once; an answer that arrived never gives way. | `announceDrawn`, `announce` | `disk-recovery`, `welcome` |
-| Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; **no scene** for `N`, `⇧K` |
+| Letter keys come from one capturing listener on the document, in the order it tests them. A held key decides, sends or toggles once. | `bindKeys` in `editor/cards.ts` | `remark-keys`, `decision-autosave`; `hint-line` for `N`; **no scene** for `⇧K` |
 | The letters below are defaults: people choose the keys of the actions in Orca's settings. None acts before the settings are read. A changed key works at once, no button, title or message shows the old one, and the scroll and the focus stay. | `actionOf`, `keyOf`, `ariaKey` in `src/i18n.ts`; `readKeys` | `keys`, `keys-window` |
 | A tab return, a reload or a restart brings back layout, folds, current finding and scroll (scroll within an hour). They are saved 300 ms after a change and on page hide, as `view:<review>`. A card is open only if one was open when the tab was left, with two exceptions: the first return to a fix that waits, once every finding is decided, opens its card; and a return when the saved scroll is an hour old or more, while a finding is undecided, opens the finding that was current last, or the first one if that is gone. | `savePrefs`, `loadPrefs`, `restoreScroll` | `reopened`, `tabswitch-cache`, `focus-view`, `last-decision github` |
 | A return shows the files on screen first; the others get their editor right after, or at once at a key or a click. | `drawSeen`, `drawRest` | `tabswitch-first` |
@@ -44,14 +44,14 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Hint line
 
-- **Drawn by:** `renderBrief`, `skills.notice`, `hub.banners` (with the line of unsent texts, filled after the diff by `drawAway`), `lostBoxes`, `unsentBoxes`, `renderDelta`, and the recovery and refusal bars in `render()`.
+- **Drawn by:** React, `showHint` in `hint.tsx`, with new elements each time as in the bottom bar. `drawAway` draws the line of unsent texts again after the diff, whose boxes it asks for; until then the last one holds its room. What it shows comes from `skills.notice`, `hub.banners`, `lostBoxes`, `awayLine` and `deltaLine`. Put in as given: the question cards whose file is gone (`askedEl`), the lines of an outside change (`hunksDiff`), and the box of a text a hand-off could not put back, which is one element over all draws, so what is selected in it stays.
 - **Keys:** `N` goes to the next new thing.
 - **Focus:** by the general rule only.
 - **Kept:** a copied or discarded text does not come back. The set of the last PR texts stays open or folded (`awayOpen`).
 - **Said:** a changed file on disk, a refused bind, a moved head, sending (`data-say`); a refused write, and a failed read (`role=alert`). A failure that may pass is read again quietly up to three times first (`TRIES`).
 - **State:** reads `review`, the pressed skill chip (`skills.said`), `refusal`, `choices`, `diskChanged`, `boundFile`, `asideBoxes`, `unsent` (`sync.ts`), `desk`, `error`, `choosing`, `busy`, `outsideOpen`, `seen`. Writes `chosen`, `outsideOpen`, `desk.notice`.
-- **Scenes:** `disk-recovery`, `gh refresh`, `gh finding-answer-refresh`, `gh selection-question`, `decision-autosave`, `gh skill-none`, `gh unsent-line`, `return-read`.
-- **No scene:** `N` through the new things, a change outside every finding, choosing one of several PRs, the capped file list.
+- **Scenes:** `disk-recovery`, `gh refresh`, `gh finding-answer-refresh`, `gh selection-question`, `decision-autosave`, `gh skill-none`, `gh unsent-line`, `return-read`, `hint-line`.
+- **No scene:** none found.
 
 ## Left list
 

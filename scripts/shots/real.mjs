@@ -5034,6 +5034,82 @@ if (process.argv[5] === 'bottom-bar') {
   console.log('PASS the note, the third reason and the focus of the bottom bar')
   process.exit(0)
 }
+// The hint line. news: N through what is new since the last look, and a change outside every finding. pr (GH=remote): the capped
+// file list, and choosing one of several PRs.
+if (process.argv[5] === 'hint-line') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (test, what) => {
+    for (let i = 0; i < 80; i++) { if (await ev(test).catch(() => false)) return; await sleep(100) }
+    assert.fail(what)
+  }
+  const press = async (selector) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await click(x, y)
+    await sleep(300)
+  }
+  const replace = async (change) => {
+    await ev(`{ const doc = JSON.parse(window.__ackBuffer()); (${change})(doc); window.__replace(JSON.stringify(doc)) }`)
+    await sleep(400)
+  }
+  if (process.argv[6] === 'news') {
+    // `cut`: the worker lists a change too long to show without its lines.
+    await ev(`window.__handlers['delta.snap'] = async () => ({ snap: 'f'.repeat(40) }); window.__handlers['delta.changes'] = async () => ({ files: [
+      { path: 'src/new.ts', hunks: [{ header: '@@ -3,1 +3,2 @@', lines: [{ type: 'del', oldNo: 3, text: 'const old = 1' }, { type: 'add', newNo: 3, text: 'const next = 1' }, { type: 'add', newNo: 4, text: 'const more = 2' }] }] },
+      { path: 'src/long.ts', hunks: [{ header: '@@ -1,900 +1,900 @@', lines: [] }] }] })`)
+    const focus = async () => { await sleep(1700); await ev(`dispatchEvent(new Event('focus'))`); await sleep(300) }
+    const line = () => ev(`document.querySelector('.delta-row')?.innerText.replace(/\\s+/g, ' ') ?? ''`)
+    const hunk = () => ev(`document.querySelector('.delta-hunk')?.innerText.replace(/\\s+/g, ' ') ?? ''`)
+    await focus() // takes the snapshot the first look missed
+    await focus()
+    await until(`!!document.querySelector('.delta .outside')`, 'the change outside every finding is not told')
+    await replace(`(doc) => { const f = doc.findings.find((x) => x.id === 'magic-retries'); f.thread = [...(f.thread ?? []), { from: 'agent', text: 'Named it.', at: '2026-12-21T08:58:00Z' }] }`)
+    assert.match(await line(), /답변.* 1.*N/, 'the answer is told too, with the key')
+    await key('n', 'KeyN')
+    await sleep(500)
+    assert.equal(await ev(`document.querySelector('.row[aria-current="true"]')?.dataset.anchor`), 'row.magic-retries', 'N opens the answered finding')
+    await until(`!document.querySelector('.delta .answered')`, 'the opened answer is still told as new')
+    await key('n', 'KeyN')
+    await sleep(400)
+    assert.match(await hunk(), /src\/new\.ts.*const old = 1.*const next = 1.*const more = 2/, 'then the change')
+    await key('n', 'KeyN')
+    await sleep(400)
+    assert.match(await hunk(), /src\/long\.ts/, 'then the long one')
+    await press('.delta .link')
+    await until(`!document.querySelector('.delta')`, 'Clear leaves the line')
+    console.log('PASS N through the new things')
+  } else {
+    await ev(`{
+      const load = window.__handlers['gh.load'], pr = { owner: 'selenehyun', repo: 'verdict-sandbox', state: 'OPEN' }
+      window.__picked = []
+      window.__handlers['gh.load'] = async (input) => {
+        if (input.pick) window.__picked.push(input.pick.number)
+        if (!input.ask) return load(input)
+        if (window.__failAsk) throw new Error('\\u2063i18n:gh.err.network{"detail":"offline"}')
+        throw new Error('\\u2063i18n:gh.err.whichPr' + JSON.stringify({ detail: 'two', gone: 'none', full: 'none', shown: 0, prs: JSON.stringify([{ ...pr, number: 1, title: 'Sync test' }, { ...pr, number: 2, title: 'A draft', isDraft: true }]) }))
+      }
+    }`)
+    await replace(`(doc) => { doc.github.filesCapped = 3005; doc.repo = { base: doc.github.baseSha, head: doc.github.headSha } }`)
+    await until(`document.querySelector('.gh-banner.warn')?.textContent.includes('3005') || document.querySelector('.gh-banner.warn')?.textContent.includes('3,005')`, 'the cap is not told')
+    const change = `[...document.querySelectorAll('.gh-pr button.link')].at(-1)`
+    const ask = async () => { await until(`!!${change} && !${change}.disabled`, 'no button for another PR'); await ev(`${change}.focus(); ${change}.click()`); await sleep(400) }
+    const choices = () => ev(`[...document.querySelectorAll('.gh-banner[role=region] .gh-choice')].map((x) => [...x.children].map((y) => y.textContent).join(' | '))`)
+    await ev('window.__failAsk = true')
+    await ask()
+    assert.equal(await ev(`document.querySelectorAll('.gh-banner.err .fail-note button').length`), 1, 'a failed look has Retry')
+    await ev('window.__failAsk = false')
+    await press('.gh-banner.err .fail-note button')
+    assert.deepEqual(await choices(), ['selenehyun/verdict-sandbox#1 | Sync test | 열린 PR', 'selenehyun/verdict-sandbox#2 | A draft | 초안'], 'a button for each PR')
+    await press('.gh-banner[role=region] .icon-btn')
+    assert.deepEqual(await choices(), [], '× puts the choice away')
+    await ask()
+    await press('.gh-banner[role=region] .gh-choice')
+    await until(`!!document.querySelector('[data-anchor="btn.ghPr"]') && window.__picked.includes(1)`, 'the picked PR is not read')
+    assert.deepEqual(await choices(), [], 'the choice is over')
+    console.log('PASS the capped list and the choice of a PR')
+  }
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  process.exit(0)
+}
 // node scripts/shots/real.mjs active sample unified walk-anchor
 if (process.argv[5] === 'walk-anchor') {
   const fs = await import('node:fs')

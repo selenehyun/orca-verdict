@@ -290,10 +290,9 @@ const seenDraft = (project: string, go?: true) =>
   })
 const viewDraft = (project: string) => busyBtn(t('skills.viewDraft'), { class: 'btn sm' }, presses.busy(`draft ${project}`), () => seenDraft(project, true))
 /** Over the review: a finished draft the person has not been told of, until they go there or put it away. */
-function notice(): HTMLElement[] {
+function notice() {
   const n = draftKnown()?.notice
-  const said = `${n?.name ? `${n.name}: ` : ''}${t('skills.draftReady')}`
-  return n ? [h('div', { class: 'hintbar draft-ready', 'data-say': said }, said, ' ', viewDraft(n.project), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => seenDraft(n.project)))] : []
+  return n && { said: `${n.name ? `${n.name}: ` : ''}${t('skills.draftReady')}`, busy: presses.busy(`draft ${n.project}`), view: () => seenDraft(n.project, true), close: () => seenDraft(n.project) }
 }
 /** The box above the file list: the menu's last row, until the person puts it away for this repository. The notice says the same, so never both. */
 function invite(): HTMLElement | undefined {
