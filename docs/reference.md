@@ -55,6 +55,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/worker.ts` | Worker: `review.bind` (binds a tab to the one local file that holds its review; with several, the person picks; every later request is served from that file, never the focus), `review.openFile`, `review.status`, `review.refreshDiff`, palette commands (open latest: the open review, else the focused workspace's newest review, a self-review `10_report.json` imported, or a Markdown-only self-review handed to an agent to `review_create`; every outcome shows on the status item), the director requests |
 | `src/cursor/cue.ts` | The agent cursor's cue language: forms, anchors (`data-anchor` ids, line ranges, viewport edges), validator, the CLI's JSON schema |
 | `src/cursor/engine.ts` | The cue queue and scheduler: priority, rate limits per quietness level, no repeats, yield to typing, stale cancel, rules first then the director's plan |
+| `src/cursor/use.ts` | The cursor's usage record: its kinds and outcomes, which of them can be told, adding to a day, dropping days past 30 |
 | `src/cursor/screen.ts`, `src/cursor/geometry.ts` | Events and the screen snapshot the director reads; form shapes, springs, line-rect math, guides to off-screen targets and the colour palettes. Also holds the instant fallback rules per event and the tutorial scripts |
 | `src/director.ts` | The director: one `claude -p --input-format stream-json` process per open review, prompt, deadline, cache, prefetch |
 | `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer, and the CSS), `anchors.ts` (targets → screen rects, and the input that becomes discrete events), `index.ts` (wiring), `settings.tsx` (the header's gear and View settings menu, in React) |
@@ -141,6 +142,7 @@ The UI follows Orca's language (`orca.locale`): English, 한국어, 日本語, �
 - **Replies** to your questions, edit proposals and their results stay on this computer, in `~/.verdict/replies/`, for 30 days.
 - **Settings** (`settings:own`): the [settings table](#settings) below.
 - The cursor also keeps in `orca.storage`: `cursor.tutorial` (`done`; `skipped`, saved when the guide first starts and kept if it is left before its last step; `told`, after the one later pointer to View settings), `cursor.tagSeen` and `director.prWarm` (the start order and hunk summaries of the newest 30 review diffs). The reviews folder is fixed at `<workspace>/.orca/reviews/` because the MCP server cannot read plugin settings and its path checks depend on it.
+- `cursor.use` is the [cursor's usage record](#usage-record), one key for the whole computer.
 - When Verdict writes a review or the ledger, or opens a review under `.orca/reviews/`, in a git workspace where that folder is not ignored yet, it appends `.orca/reviews/` (prefixed with the workspace's path below the repo's top) to the repo's local exclude (`git rev-parse --git-path info/exclude`, shared by its worktrees; never `.gitignore`). It does this once per workspace per run. Review files then do not count as uncommitted; Orca's delete-workspace dialog lists them as local-only instead. A failure is logged and retried on the next write or open.
 
 ### Settings
@@ -160,6 +162,7 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 | `cursorSummary` | `true` | boolean | **Agent cursor: one-line summary of a change.** Says in one line what a change does while you look at it. Uses AI. |
 | `cursorNext` | `true` | boolean | **Agent cursor: where to look next.** Suggests where to start and where to go after a decision. Uses AI. |
 | `changedBehavior` | `true` | boolean | **Changed behavior.** AI reads the pull request diff and points out up to three easy-to-miss behavior changes. It can miss important changes and some sentences may not be useful. Each pull request uses your own Claude login and tokens. On by default; turn it off here to stop it. |
+| `cursorUse` | `true` | boolean | **Agent cursor: keep a usage record.** Counts how often each kind of cue comes up, is followed, closed or passed by, and how long following took. Kept on this computer for 30 days, without code, file names or text. Off: the record is deleted too. |
 | `cursorColor` | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` | **Agent cursor: colour.** The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in View settings (the gear in the header). |
 | `agentRunner` | `auto` | `auto`, `claude`, `codex` | **Agent for the plugin's own calls.** Which agent CLI runs explain and check on the spot, and changes the sidebar's filters in words. Auto = the agent that wrote the review when it is claude or codex, else claude; for the filters claude, or codex when claude is not found. The cursor's director always runs on claude. |
 | `directorModel` | `recommended` | string | **Agent cursor: director model.** The model that decides what the cursor shows (always on claude: codex is too slow for it). "recommended" = each agent's recommended model: claude claude-haiku-5-5; codex its own default model. Type a model name to override. |
@@ -597,6 +600,24 @@ Each feature of the cursor has a setting of its own, on by default (`FEATURES` i
 | `cursorNext` (AI) | The start card, the pointer and count after a decision, all done, the hints of buttons, and the start order in the warm-up | The reading order of REVIEW.md and the order of the files, which do not come from the cursor |
 
 The walkthrough and the guide have no switch, nor do a REVIEW.md area's point and the one hint that says where the guidance is turned down. A warm-up that was sent before its switch went off cannot be recalled.
+
+### Usage record
+
+How often each kind of cue came up and what the person did with it, so that the numbers can say which ones help (`src/cursor/use.ts`). It is on by default. With `cursorUse` off nothing is kept, and what was kept is deleted.
+
+`cursor.use` in `orca.storage` holds, per day of the last 30 and per kind, five numbers: shown, followed, closed, passed by, and the milliseconds until followed, summed (at most a minute each). There are 12 fixed kinds, and a kind or outcome without a name in the code is dropped, so no code, file name or text gets in. It never leaves this computer, and no model is told.
+
+| Kind | Followed | Closed | Passed by |
+|---|---|---|---|
+| `drag` | A question about the selection was begun after its words came (the card's or the selection's button, or `?`), or **Explain again** was pressed | | Closed before a word of it came |
+| `names` | `Enter` or a press on the guide to the definition | | |
+| `answers` | **Follow walkthrough** was pressed | | |
+| `evidence.away` (the guide to lines off the screen) | `Enter` or a press on it | `Esc` | Scrolled away, another finding, or a decision |
+| `summary.summary`, `summary.risk`, `summary.test-gap` | `Tab` opened it | `Esc` | A key or click ended it before it could be read |
+| `next.start` | A place on the card was picked | `Esc` | Went on without it |
+| `evidence.mark`, `evidence.stuck`, `next.rest`, `next.after` | | | |
+
+An empty cell cannot be told, and neither can what is in no cell: a person who scrolls to the lines by hand may or may not have followed the guide. Only the first outcome of a cue counts. Nothing counts while the window has no focus. The guide and what comes up while it runs, the walkthrough and the pointer beside the start card are not counted. The same finding opened again does not pass its guide by. The frame sends its counts every 30 seconds (`cursor.use`), and when the page is hidden or closes, as far as Orca lets it; one queue in the worker adds those of every tab, and reads the switch before each write.
 
 ### Browsing the diff
 

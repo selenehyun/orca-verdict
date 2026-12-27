@@ -932,3 +932,17 @@ test('every request that may cross in pieces is joined by its handler before any
   for (const name of ['review.handoff', 'explain.ask', 'explain.investigate', 'agent.ask', 'review.bind', 'review.status', 'gh.mutate', 'gh.lines', 'skills.run', 'director.open', 'director.plan', 'cursor.trace'] as const)
     await assert.rejects(Promise.resolve().then(() => worker!.request(name, { upload: 'none' } as never)), /upload none is gone/)
 })
+
+test('the cursor’s usage record: two tabs sending together add up, and off deletes it for good', async () => {
+  const host = mockHost()
+  let set!: WorkerApi['settings']['set']
+  worker = await mountWorker({ ...main, default: (orca) => (set = (...args) => orca.settings.set(...args), main.default(orca)) }, { host })
+  const send = (n: number) => worker!.request('cursor.use', { events: Array.from({ length: n }, () => ({ kind: 'drag' as const, outcome: 'shown' as const })) })
+  const kept = () => host.data().storage['cursor.use'] as { days: Record<string, unknown> } | undefined
+  await Promise.all([send(2), send(3)])
+  assert.deepEqual(Object.values(kept()!.days), [{ drag: [5, 0, 0, 0, 0] }])
+  await set('cursorUse', false)
+  await until(async () => kept() === undefined, 'the record goes')
+  await send(1) // counted before the switch, sent after it
+  assert.equal(kept(), undefined)
+})

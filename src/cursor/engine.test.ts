@@ -404,7 +404,7 @@ test('distance: getting closer never cancels; scrolling well away for AWAY_MS do
   s.e.distance(5000)
   const r = s.at(AWAY_MS)
   assert.equal(r.cue, null)
-  assert.deepEqual(ends(r), ['g:cancelled'])
+  assert.deepEqual(ends(r), ['g:away'])
 })
 
 test('arrival: the arrive form holds ARRIVE_MS, then the words speak, then it ends', () => {
