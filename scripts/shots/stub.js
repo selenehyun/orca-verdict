@@ -212,7 +212,8 @@ const handlers = {
     if (!q.has('behavior')) return {}
     window.__behavior = { count: (window.__behavior?.count ?? 0) + 1, card: !!document.querySelector('.ac-start.in:not([hidden])'), review: !!document.querySelector('.file-head') }
     if (['retry-off', 'retry-head'].includes(behaviorScenario) && window.__behavior.count === 1) {
-      throw Object.assign(new Error('retry later'), { code: 'rate_limited', retryAfterMs: 650 })
+      // A second, so it does not come while compare.mjs takes a record.
+      throw Object.assign(new Error('retry later'), { code: 'rate_limited', retryAfterMs: 1000 })
     }
     await new Promise((done) => { window.__finishBehavior = done })
     if (behaviorScenario === 'failed') throw Error('stub request failed')

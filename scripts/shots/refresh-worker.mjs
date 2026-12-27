@@ -7,13 +7,16 @@ import { runInNewContext } from 'node:vm'
 import { REVIEW_EXT } from '../../src/build.mjs'
 import { answer, hostAnswer, requestBody } from './wire.mjs'
 
+// The commits are named the same in every play, as compare.mjs compares what is sent.
+const DAY = '2026-12-19T09:00:00Z'
+
 export function refreshWorker(activate, review, large) {
   const { github } = review
   const fixture = mkdtempSync(join(tmpdir(), 'verdict-refresh-'))
   process.on('exit', () => rmSync(fixture, { recursive: true, force: true }))
   const dir = join(fixture, 'checkout')
   mkdirSync(dir)
-  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: DAY, GIT_COMMITTER_DATE: DAY } }).trim()
   git('init', '-q', '-b', 'seed-refresh')
   git('remote', 'add', 'origin', `https://github.com/${github.owner}/${github.repo}.git`)
   git('config', 'branch.seed-refresh.remote', 'origin')

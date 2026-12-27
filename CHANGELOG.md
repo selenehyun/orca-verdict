@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0
+
+- **Draft a `REVIEW.md` from the Files list.** If the repository has no `REVIEW.md`, the **Files** list now starts with a box that offers **Draft REVIEW.md** and then shows how the draft stands. Before, the offer was only at the end of **Review skills**, where it stays. As there, it needs the repository as a project in Orca on this computer, and it doesn’t show when the change under review adds a `REVIEW.md` itself. If your mouse is over the top of the list, the box waits until you move it away, so no file moves under it.
+- **Put the box away.** `×` hides it in every review of that repository, also after a restart. It can’t be brought back, but **Review skills** keeps its button.
+- **No new approval from 0.10.0 or later.** This version asks for no new access and adds no settings, so Orca keeps the approval you gave. If you update from an older version, Orca asks you to approve it.
+- Fixed “The agent may still be starting”, which could show twice under **Review skills** when you tried a draft of `REVIEW.md` again. An error from starting the agent now also goes away once the agent is at work after all.
+
 ## 0.12.1
 
 - **`REVIEW.md` always from GitHub.** A pull request’s review order now follows the `REVIEW.md` at the newest commit of its base branch on GitHub. Before, a local clone that was behind could order it by an older version. If GitHub can’t be read, Verdict doesn’t use the clone’s copy, and a pull request you haven’t opened before keeps the usual order. A review without a pull request still reads the file from your clone.

@@ -5,7 +5,7 @@ import { assert, mountWorker, test } from 'orca/testing'
 import { spawn } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { workspaceForPr } from './agent-session'
 import { isPrForm, parseReview, serializeReview } from './format'
@@ -13,6 +13,7 @@ import { type GhLoad, partOf, whichPrs } from './gh-model'
 import { paramsOf, text } from './i18n'
 import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest } from './gh-worker'
 import { run } from './git'
+import { historyRequests } from './line-history'
 import { GhError, ghPrChecks, prOfHead } from './github'
 import { cliGone, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
@@ -58,11 +59,16 @@ test('file.read uses GitHub for a pinned PR without a bound checkout', async () 
     case 'repos/o/app/compare/${base}...${head}?per_page=1': return api({ merge_base_commit: { sha: '${mergeBase}' } })
     case 'repos/o/app/contents/src/a.ts?ref=${head}': return api({ type: 'file', encoding: 'base64', content: Buffer.from('pinned head').toString('base64') })
     case 'repos/o/app/contents/src/old.ts?ref=${mergeBase}': return api({ type: 'file', encoding: 'base64', content: Buffer.from('old file at merge base').toString('base64') })
+    case 'repos/o/app/contents/a.png?ref=${head}': return api({ type: 'file', size: 12, encoding: 'base64', content: 'iVBORw0KGgpBQUFB' })
     default: return [1, '', 'unexpected endpoint: ' + args.at(-1)]
   }`, async () => {
     const worker = await mountWorker(main)
     try {
       const github = { owner: 'o', repo: 'app', number: 3 }
+      assert.deepEqual(await worker.request('file.picture', { github, ref: head, path: 'a.png' }), { data: 'data:image/png;base64,iVBORw0KGgpBQUFB' })
+      for (const bad of [{ ref: head, path: '../a.png' }, { ref: 'main', path: 'a.png' }, { ref: head, path: 'a.png', github: { ...github, repo: '../x' } }]) {
+        await assert.rejects(worker.request('file.picture', { github, ...bad }), /gh\.err\.invalid/)
+      }
       assert.deepEqual(await worker.request('file.read', { github, ref: head, path: 'src/a.ts' }), { text: 'pinned head' })
       assert.deepEqual(await worker.request('file.read', { github, ref: `${base}...${head}`, path: 'src/old.ts' }), { text: 'old file at merge base' })
     } finally {
@@ -159,6 +165,53 @@ test('usages in a PR without a clone say so when its files are more than a searc
       assert.deepEqual(answer.state === 'found' && [answer.scope, answer.limit, answer.unsure], ['pr', true, 0])
     } finally {
       await worker.deactivate()
+    }
+  })
+})
+
+test('a hover in a PR without a clone reads 20 files at most, says nothing until they are enough, and goes on from there', async () => {
+  const head = 'a'.repeat(40)
+  const uses = Array.from({ length: 30 }, (_, i) => `src/use${i}.ts`)
+  await withGh(`const uses = ${JSON.stringify(uses)}, path = args.at(-1)
+    if (path === 'repos/o/app/git/commits/${head}') return api({ tree: { sha: 'e1' } })
+    if (path === 'repos/o/app/git/trees/e1?recursive=1') return api({ tree: [...uses, 'src/all.ts'].map((path) => ({ path, type: 'blob' })) })
+    return [0, 'HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + (path.includes('/src/all.ts?') ? uses.map((_, i) => "import { u" + i + " } from './use" + i + "'\\n").join('') + 'export const all = [' + uses.map((_, i) => 'u' + i) + ']\\n' : 'export const u' + /use(\\d+)/.exec(path)[1] + ': number = 1\\n')]`, async () => {
+    const worker = await mountWorker(main)
+    try {
+      const where = { ref: head, github: { owner: 'o', repo: 'app', number: 3 }, files: ['src/all.ts'] }
+      const rest = () => worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/all.ts', line: 31, col: 14, word: 'all' } })
+      assert.deepEqual(await rest(), { state: 'unknown', limit: true, scope: 'pr' })
+      assert.deepEqual(await rest(), { state: 'type', signature: 'const all: number[]', docs: '' })
+    } finally {
+      await worker.deactivate()
+    }
+  })
+})
+
+test('hovers in a PR without a clone ask GitHub nothing more once they read 200 files', async () => {
+  const head = 'a'.repeat(40)
+  const uses = Array.from({ length: 230 }, (_, i) => `src/use${i}.ts`)
+  const asked = join(await mkdtemp(join(tmpdir(), 'verdict-asked-')), 'log')
+  await withGh(`fs.appendFileSync(${JSON.stringify(asked)}, args.at(-1) + '\\n')
+    const uses = ${JSON.stringify(uses)}, path = args.at(-1)
+    if (path.startsWith('repos/o/app/compare/')) return api({ merge_base_commit: { sha: '${head}' } })
+    if (path === 'repos/o/app/git/commits/${head}') return api({ tree: { sha: 'e1' } })
+    if (path === 'repos/o/app/git/trees/e1?recursive=1') return api({ tree: [...uses, 'src/all.ts'].map((path) => ({ path, type: 'blob' })) })
+    return [0, 'HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + (path.includes('/src/all.ts?') ? uses.map((_, i) => "import { u" + i + " } from './use" + i + "'\\n").join('') + 'export const all = [' + uses.map((_, i) => 'u' + i) + ']\\n' : 'export const u' + /use(\\d+)/.exec(path)[1] + ': number = 1\\n')]`, async () => {
+    const worker = await mountWorker(main)
+    try {
+      // The old side: finding its commit is a request of its own.
+      const where = { ref: `${'b'.repeat(40)}...${'c'.repeat(40)}`, github: { owner: 'o', repo: 'app', number: 3 }, files: ['src/all.ts'] }
+      const rest = () => worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/all.ts', line: 231, col: 14, word: 'all' } })
+      const files = async () => (await readFile(asked, 'utf8')).split('\n').filter(Boolean)
+      for (let i = 0; i < 10; i++) assert.deepEqual(await rest(), { state: 'unknown', limit: true, scope: 'pr' })
+      const before = await files()
+      assert.equal(before.filter((p) => p.includes('/contents/')).length, 200)
+      assert.deepEqual(await rest(), { state: 'unknown', limit: true, scope: 'pr' })
+      assert.deepEqual((await files()).slice(before.length), [])
+    } finally {
+      await worker.deactivate()
+      await rm(dirname(asked), { recursive: true, force: true })
     }
   })
 })
@@ -363,6 +416,38 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
     assert.equal(read.ok && read.review.github?.owner, 'jdoe_acme')
   })
   await rm(root, { recursive: true, force: true })
+})
+
+test('without a clone, line history is the last commit of each line, its PR and its diff, all from GitHub', async () => {
+  const at = '3'.repeat(40)
+  const [first, second] = ['4'.repeat(40), '5'.repeat(40)]
+  const pulls = (n: number, mergedAt: string | null) => ({ nodes: [{ number: n, title: `PR ${n}`, url: `https://github.com/o/app/pull/${n}`, mergedAt }] })
+  const commit = (oid: string, day: string) => ({ oid, messageHeadline: `commit ${oid[0]}`, authoredDate: `2026-01-${day}T00:00:00Z`, author: { name: 'Ada' } })
+  const blame = { data: { repository: { object: { file: { object: { text: 'one\ntwo\nthree\nfour' } }, blame: { ranges: [
+    { startingLine: 1, endingLine: 2, commit: commit(first, '01') },
+    { startingLine: 3, endingLine: 3, commit: commit(second, '05') },
+    { startingLine: 4, endingLine: 4, commit: commit('6'.repeat(40), '09') }
+  ] } } } } }
+  const named = { data: { repository: { c0: { associatedPullRequests: pulls(8, null) }, c1: { associatedPullRequests: pulls(7, '2026-01-02T00:00:00Z') } } } }
+  await withGh(`if (args.at(-1) === 'graphql') {
+  const { query } = JSON.parse(fs.readFileSync(0, 'utf8'))
+  if (!query.includes('blame')) return api(${JSON.stringify(named)})
+  // What GitHub does with both in one request, for a long file.
+  return query.includes('associatedPullRequests') ? [1, 'HTTP/2.0 502 Bad Gateway\\n\\n', 'gh: HTTP 502'] : api(${JSON.stringify(blame)})
+}
+if (args.at(-1) === 'repos/o/app/commits/${first}') return api({ files: [{ filename: 'src/was.ts', patch: '@@ -1 +1,2 @@\\n one\\n+two' }] })
+return [1, '', 'unexpected ' + args]`, async () => {
+    const handlers: Record<string, (i: object, at: object) => Promise<object>> = {}
+    const live: { rows: { sha: string; pull?: object }[] }[] = []
+    historyRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f), post: (_: string, x: never) => void live.push(x) } } as unknown as OrcaWorkerApi, () => Promise.reject(new Error('no workspace')), new AbortController().signal)
+    const ask = (name: string, input: object) => handlers[name]!({ github: { owner: 'o', repo: 'app' }, path: 'src/a.ts', ...input }, { panel: { id: 'tab' }, signal: new AbortController().signal })
+    assert.deepEqual(await ask('history.find', { id: 'h', line: 2, endLine: 3, ref: at }), { older: 'noClone', rows: [
+      { sha: second, author: 'Ada', date: '2026-01-05T00:00:00Z', subject: 'commit 5', path: 'src/a.ts', lines: ['three'] },
+      { sha: first, author: 'Ada', date: '2026-01-01T00:00:00Z', subject: 'commit 4', path: 'src/a.ts', lines: ['two'], pull: { number: 7, title: 'PR 7', url: 'https://github.com/o/app/pull/7' } }
+    ] })
+    assert.deepEqual(live.map((x) => x.rows.map((r) => [r.sha, r.pull])), [[[second, undefined], [first, undefined]]], 'the commits show before their PRs are known')
+    assert.deepEqual(await ask('history.patch', { sha: first, lines: ['two'] }), { path: 'src/was.ts', on: [2], hunks: [{ header: '@@ -1 +1,2 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'one' }, { type: 'add', newNo: 2, text: 'two' }] }] })
+  })
 })
 
 test('a gh that does not say its account after a read is a failed read, not another account', async () => {

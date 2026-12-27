@@ -1,0 +1,193 @@
+import { assert, test } from 'orca/testing'
+import type { Hunk, ReviewFile } from './format'
+import { findMoves } from './moved'
+
+/** A hunk from the text of a diff, its first line being line `old` and `now`. */
+function hunk(old: number, now: number, text: string): Hunk {
+  const lines = text.split('\n').map((line): Hunk['lines'][number] => {
+    const code = line.slice(1)
+    return line[0] === '-' ? { type: 'del', oldNo: old++, text: code } : line[0] === '+' ? { type: 'add', newNo: now++, text: code } : { type: 'ctx', oldNo: old++, newNo: now++, text: code }
+  })
+  return { header: '@@', lines }
+}
+const file = (path: string, ...hunks: Hunk[]): ReviewFile => ({ path, hunks })
+const block = `function retryDelay(attempt: number) {
+  const base = 250 * 2 ** attempt
+  if (base > MAX_DELAY) return MAX_DELAY
+  return base + Math.random() * 100
+}`
+const all = (sign: string, text: string, indent = '') => text.split('\n').map((line) => sign + (line && indent + line)).join('\n')
+const moved = (files: ReviewFile[]) => findMoves(files).map(({ from, to, same }) => `${from.path}:${from.start}-${from.end} > ${to.path}:${to.start}-${to.end} (${same.length})`)
+
+test('moved: a block cut in one file and pasted in another, or elsewhere in the same one', () => {
+  assert.deepEqual(moved([file('a.ts', hunk(10, 10, ` one\n${all('-', block)}\n two`)), file('b.ts', hunk(1, 40, all('+', block)))]), ['a.ts:11-15 > b.ts:40-44 (5)'])
+  assert.deepEqual(moved([file('a.ts', hunk(10, 10, all('-', block)), hunk(60, 55, ` one\n${all('+', block)}`))]), ['a.ts:10-14 > a.ts:56-60 (5)'])
+})
+
+test('moved: the whole block may have another indentation, one line of it may not', () => {
+  assert.deepEqual(moved([file('a.ts', hunk(1, 1, all('-', block))), file('b.ts', hunk(1, 1, all('+', block, '    ')))]), ['a.ts:1-5 > b.ts:1-5 (5)'])
+  // Python: the return left the condition.
+  const py = 'def total(cart, region):\n    amount = sum(cart.prices)\n    if region.taxed and cart.total:\n        amount = add_tax(amount, region)\n        return round_up(amount)'
+  const [move] = findMoves([file('a.py', hunk(1, 1, all('-', py))), file('b.py', hunk(1, 1, all('+', py.replace('        return', '    return'))))])
+  assert.deepEqual(move.same, [[1, 1], [2, 2], [3, 3], [4, 4]])
+})
+
+test('not moved: lines that went into a loop or out of a condition on the way', () => {
+  for (const [path, open, close] of [['a.py', ':', ''], ['a.ts', ' {', '\n}']]) {
+    const loop = `for order in open_orders_of(day)${open}\n    record_price(order, prices)\n    check_stock(order, stock)\n    print_label(order, printer)`
+    const after = 'save_total(day, total)\nnotify_owner(day, total)\nclose_books(day, ledger)'
+    const was = `${loop}${close}\n${after}`
+    const now = `${loop}\n${all('', after, '    ')}${close}`
+    const lines = findMoves([file(path, hunk(10, 10, all('-', was))), file(`b/${path}`, hunk(10, 10, all('+', now)))]).flatMap((m) => m.same.map(([old]) => old))
+    assert.deepEqual(lines.filter((n) => n < 14), [10, 11, 12, 13], path)
+    assert.deepEqual(lines.filter((n) => n > 14), [], path)
+  }
+})
+
+const steps = '  chargeCard(order, user)\n  writeLedger(order, ledger)\n  sendReceipt(order, user)'
+const checks = '  checkLimit(order, limit)\n  checkStock(order, stock)\n  checkFraud(order, user)\n  checkRegion(order, user)'
+const pay = (...parts: string[]) => `function pay(order, user) {\n${parts.join('\n')}\n}`
+
+test('not moved: lines that leave a guard or change their turn inside their file', () => {
+  const out = steps.replace(/^ {2}/gm, '')
+  for (const path of ['a.ts', 'a.py', 'a.java']) {
+    // Across a brace that stayed, out of it and into it, and from one branch to the other.
+    assert.deepEqual(moved([file(path, hunk(40, 40, ` if (user.isAdmin) {\n   log(user)\n${all('-', steps)}\n }\n${all('+', out)}\n done()`))]), [], path)
+    assert.deepEqual(moved([file(path, hunk(40, 40, ` for (const user of users) {\n   log(user)\n${all('+', steps)}\n }\n${all('-', out)}\n done()`))]), [], path)
+    assert.deepEqual(moved([file(path, hunk(40, 40, ` if (user.isAdmin) {\n${all('-', steps)}\n } else {\n${all('+', steps)}\n }`))]), [], path)
+    // Far apart too, and with the condition itself.
+    assert.deepEqual(moved([file(path, hunk(40, 40, all('-', steps)), hunk(90, 87, all('+', steps)))]), [], path)
+    assert.deepEqual(moved([file(path, hunk(40, 40, all('-', `  if (user.isNew) {\n${steps}\n  }`)), hunk(90, 85, all('+', `  if (user.isNew) {\n${steps}\n  }`)))]), [], path)
+  }
+  // A callback or a loop with a label is a step too, though its first line looks like a method's.
+  const starts = [
+    ['a.java', 'executor.submit(() -> {', '});'], ['a.java', 'transaction.execute((status) -> {', '});'], ['a.java', 'executor.submit(new Runnable() {', '});'],
+    ['a.ts', "button.on('click', function () {", '})'], ['a.ts', 'setTimeout(function () {', '}, 10)'], ['a.js', 'app.use(function requireLogin(req, res, next) {', '})'],
+    ['a.ts', 'install(app, { setup(user) {', '} })'], ['a.ts', 'register(class extends mixin(Base) {', '})'], ['a.ts', "test('1) refunds', function () {", '})'],
+    ['a.cs', 'Task.Run(delegate () {', '});'], ['a.cs', 'Run(delegate () {', '});'], ['a.ts', 'outer: for (const order of orders) {', '}']
+  ]
+  for (const [path, open, close] of starts) {
+    const call = `  ${open}\n${steps.replace(/^/gm, '  ')}\n  ${close}`
+    assert.deepEqual(moved([file(path, hunk(40, 40, ` if (user.isAdmin) {\n   log(user)\n${all('-', call)}\n }\n${all('+', call.replace(/^ {2}/gm, ''))}\n done()`))]), [], open)
+  }
+  // Behind a function that moved, and at the top of a script.
+  const helper = '  function rate(order) {\n    return order.total * RATE\n  }'
+  assert.deepEqual(moved([file('a.ts', hunk(40, 40, `${all('-', `${helper}\n${steps}`)}\n   }\n${all('+', `${helper}\n${steps}`)}`))]), [])
+  const script = 'const copy = await backUp(tables)\nconst done = await migrate(tables)\nawait announce(copy, done)'
+  assert.deepEqual(moved([file('a.ts', hunk(40, 40, `${all('-', script)}\n stop()\n${all('+', script)}`))]), [])
+})
+
+test('moved within a file: a top-level constant only when it runs nothing where it stands', () => {
+  const past = (text: string) => moved([file('a.ts', hunk(1, 1, `${all('-', text)}\n stop()\n${all('+', text)}`))]).length
+  const plain = [
+    "const states = [\n  'waiting for payment',\n  'paid and packed', // by hand\n  \"on its way\",\n  'delivered'\n]",
+    "export const limits: Limits = {\n  refundDays: 30,\n  /* in milliseconds */\n  'retry-delays': [250, 500, -1],\n  nested: { cancel: true, note: null },\n  remindBefore: 7\n} as const",
+    'const total = async (order: Order, rates: Rate[]): Promise<number> => {\n  const base = await sumOf(order.lines)\n  report(base, rates)\n  return base * rates.length\n}',
+    'const total = function (order, rates) {\n  const base = sumOf(order.lines)\n  report(base, rates)\n  return base * rates.length\n};',
+    'const isLate = (order) =>\n  order.paid === false &&\n  daysSince(order.sentAt) >= LATE_DAYS &&\n  !order.reminders.length'
+  ]
+  for (const text of plain) assert.equal(past(text), 1, text)
+  const row = (value: string) => `const copies = [\n  'the first of the copies',\n  'the second of the copies',\n  ${value},\n  'the last of the copies'\n]`
+  const runs = [
+    'const copies = [\n  await backUp(tables, target),\n  await migrate(tables, target),\n  await announce(tables, target)\n]',
+    'const found = { ok: await migrate(tables, target),\n  next: await announce(tables, target),\n  last: await clean(tables, target) }',
+    ...['load(tables)', 'new Copy', 'await copy', 'sql`select`', '...copies', '(count = 1)', 'count++', "import('./a')", 'config.limit', 'count', '`${count}`', '[load]', 'ready ? 1 : 2'].map(row),
+    'const total = 2500\n  * readRate(orders, region)\n  * readShare(orders, region)\n  * readTax(orders, region)',
+    'const total = function (order, rates) {\n  const base = sumOf(order.lines)\n  report(base, rates)\n  return base * rates.length\n}(order, rates)',
+    'const total = (order) => {\n  const base = sumOf(order.lines)\n  report(base, order)\n  return base\n}, share = readShare(orders)',
+    'const total = ((order) => {\n  const base = sumOf(order.lines)\n  report(base, order)\n  return base\n})(order)',
+    'const total = (\n  readRate(orders, region) +\n  readShare(orders, region) +\n  readTax(orders, region)\n)'
+  ]
+  for (const text of runs) assert.equal(past(text), 0, text)
+  // To another file, only the text is said to have moved.
+  assert.equal(moved([file('a.ts', hunk(1, 1, all('-', runs[0]))), file('b.ts', hunk(1, 1, all('+', runs[0])))]).length, 1)
+})
+
+test('not moved: another order inside a function that went to another file', () => {
+  const went = (was: string, now: string) => findMoves([file('a.ts', hunk(1, 1, all('-', was))), file('b.ts', hunk(1, 1, now))]).flatMap((m) => m.same.map(([old]) => old))
+  const early = went(pay(checks, steps), all('+', pay(steps, checks)))
+  assert.deepEqual(early.filter((n) => n >= 6 && n <= 8), [], 'the charge before the checks')
+  // Two that change places far behind a longer part that did not, and with a line between them that was there.
+  const rest = (name: string) => Array.from({ length: 7 }, (_, i) => `  ${name}(${i})`).join('\n')
+  const reads = Array.from({ length: 6 }, (_, i) => `  const part${i} = readPart(order, ${i})`).join('\n')
+  const behind = went(pay(reads, rest('old'), checks, steps), all('+', pay(reads, rest('young'), steps, checks)))
+  assert.deepEqual(behind, [1, 2, 3, 4, 5, 6, 7, 15, 16, 17, 18])
+  assert.deepEqual(went(pay(checks, steps), `${all('+', `function pay(order, user) {\n${steps}`)}\n   log(order)\n${all('+', `${checks}\n}`)}`).filter((n) => n >= 6 && n <= 8), [])
+  // Two constants at the top that run something: only one of them went the same way.
+  const [migrated, sent] = ['migrate', 'send'].map((name) => `const ${name}Done = [\n  await ${name}(customers, target),\n  await ${name}(invoices, target)\n]`)
+  assert.deepEqual(went(`${migrated}\n${sent}`, all('+', `${sent}\n${migrated}`)), [1, 2, 3, 4])
+})
+
+test('moved: whole functions and methods, in any order', () => {
+  const other = pay(checks).replace('pay', 'check')
+  assert.deepEqual(moved([file('a.ts', hunk(1, 1, all('-', `${pay(steps)}\n${other}`))), file('b.ts', hunk(1, 1, all('+', `${other}\n${pay(steps)}`)))]), ['a.ts:1-5 > b.ts:7-11 (5)', 'a.ts:6-11 > b.ts:1-6 (6)'])
+  const method = pay(steps).replace('function pay(order, user)', 'private async pay(order: Order, user: User): Promise<void>').replace(/^/gm, '  ')
+  assert.deepEqual(moved([file('a.ts', hunk(10, 10, `${all('-', method)}\n   next() {\n   }\n${all('+', method)}`))]), ['a.ts:10-14 > a.ts:12-16 (5)'])
+})
+
+test('not moved: another indentation where that is another program', () => {
+  for (const path of ['a.py', 'a.yaml', 'a.sh', 'a.unknown']) {
+    assert.deepEqual(moved([file(path, hunk(1, 1, all('-', block))), file(`b/${path}`, hunk(1, 1, all('+', block, '  ')))]), [], path)
+    assert.equal(moved([file(path, hunk(1, 1, all('-', block))), file(`b/${path}`, hunk(1, 1, all('+', block)))]).length, 1, path)
+  }
+})
+
+test('not moved: another function that looks like it', () => {
+  const was = 'function canRefund(order: Order) {\n  const age = daysSince(order.paidAt)\n  const open = order.lines.filter(isOpen)\n  if (age > REFUND_DAYS) return false\n  return order.paid && open.length\n}'
+  const now = 'function canCancel(order: Order) {\n  const age = daysSince(order.paidAt)\n  const open = order.lines.filter(isOpen)\n  if (age > CANCEL_DAYS) return false\n  return !order.sent\n}'
+  const tail = '\nconst limits = readLimits(settings)'
+  assert.deepEqual(moved([file('a.ts', hunk(1, 1, all('-', was + tail))), file('b.ts', hunk(1, 1, all('+', now + tail)))]), [])
+})
+
+test('moved: lines changed on the way are in the block, but not the same', () => {
+  const now = block.replace('250', '500').replace('  return base', '  log(base)\n  return base')
+  const [move, ...rest] = findMoves([file('a.ts', hunk(1, 1, all('-', `${block}\nconst delays = attempts.map(retryDelay)`))), file('b.ts', hunk(1, 1, all('+', `${now}\nconst delays = attempts.map(retryDelay)`)))])
+  assert.equal(rest.length, 0)
+  assert.deepEqual([move.from, move.to], [{ path: 'a.ts', start: 1, end: 6 }, { path: 'b.ts', start: 1, end: 7 }])
+  assert.deepEqual(move.same, [[1, 1], [3, 3], [4, 5], [5, 6], [6, 7]])
+})
+
+test('not moved: too little code, only imports, comments or braces', () => {
+  for (const text of [
+    'const first = readTheFirstPageOfTheList(cursor)\nconst second = readTheSecondPageOfTheList(cursor)',
+    "import { alpha } from './somewhere/alpha'\nimport { beta } from './somewhere/beta'\nimport { gamma } from './somewhere/gamma'\nimport { delta } from './somewhere/delta'",
+    'import {\n  type AlphaOptions,\n  type BetaOptions as Beta,\n  gammaOptions,\n  type DeltaOptions\n} from "./a"',
+    '// Copyright of the people who wrote it\n// Licensed under the terms of the file\n// that comes with it, without a warranty',
+    '    }\n  }\n})\n\n}'
+  ]) assert.deepEqual(moved([file('a.ts', hunk(1, 1, all('-', text))), file('b.ts', hunk(1, 1, all('+', text)))]), [], text)
+})
+
+test('not moved: a copy among several, and a change in place', () => {
+  const gone = file('a.ts', hunk(1, 1, all('-', block)))
+  assert.deepEqual(moved([gone, file('b.ts', hunk(1, 1, all('+', block))), file('c.ts', hunk(1, 1, all('+', block)))]), [])
+  assert.deepEqual(moved([gone, file('c.ts', hunk(1, 1, all('-', block))), file('b.ts', hunk(1, 1, all('+', block)))]), [])
+  // Only indented further, under a new condition.
+  assert.deepEqual(moved([file('a.ts', hunk(1, 1, `${all('-', block)}\n+if (ready) {\n${all('+', block, '  ')}\n+}`))]), [])
+  assert.deepEqual(moved([gone, file('b.ts', hunk(1, 1, all('+', block).replaceAll('+', ' ')))]), [], 'code that was there already')
+})
+
+test('not moved: another indentation inside a text of several lines', () => {
+  const sql = 'const report = await query(`\n  select region, sum(total) as total\n  from orders where paid = true\n  group by region order by total desc\n`)\nreturn report.rows.map(toRow)'
+  assert.deepEqual(moved([file('a.ts', hunk(1, 1, all('-', sql))), file('b.ts', hunk(1, 1, all('+', sql, '  ')))]), [])
+  assert.deepEqual(moved([file('a.ts', hunk(1, 1, all('-', sql))), file('b.ts', hunk(1, 1, all('+', sql)))]), ['a.ts:1-6 > b.ts:1-6 (6)'])
+  // The text starts above the block.
+  const rows = '  select region, sum(total) as total\n  from orders where paid = true\n  group by region order by total desc'
+  assert.deepEqual(moved([file('a.ts', hunk(1, 1, ` const sql = \`\n${all('-', rows)}`)), file('b.ts', hunk(1, 1, ` const sql = \`\n${all('+', rows, '  ')}`))]), [])
+  // Or above its hunk, which shows only its end.
+  const mail = 'Dear customer (and friend),\nyour order (all of it) left our warehouse today.\nIt should reach you (at home) within three days.\nThe people of the shop (both of us)'
+  const sent = (indent: string, end = '\n `') => moved([file('a.ts', hunk(20, 20, all('-', mail) + end)), file('b.ts', hunk(30, 30, all('+', mail, indent) + end))])
+  assert.deepEqual(sent('  '), [])
+  assert.equal(sent('').length, 1)
+  // Nor does the hunk show its end: words, not code.
+  assert.deepEqual(moved([file('a.ts', hunk(20, 20, all('-', mail.replace(/[()]/g, '')))), file('b.ts', hunk(30, 30, all('+', mail.replace(/[()]/g, ''), '  ')))]), [])
+})
+
+test('moved: each line is in one block only', () => {
+  const other = `function capDelay(delay: number, limit: number) {
+  const capped = Math.min(delay, limit)
+  report('delay', { delay, capped, limit })
+  return capped
+}`
+  const moves = findMoves([file('a.ts', hunk(1, 1, all('-', `${block}\n${other}`))), file('b.ts', hunk(1, 1, all('+', other)), hunk(80, 80, all('+', block)))])
+  assert.deepEqual(moves.map(({ from, to }) => [from.start, from.end, to.start, to.end]), [[1, 5, 80, 84], [6, 10, 1, 5]])
+})

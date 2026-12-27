@@ -2,14 +2,17 @@
 // parts.sh bundles this in place of editor/main.ts; it starts the real editor (on the stub, with thread-scroll.js's PR) and then
 // covers it. `data-part-state` on the page says `ready`, or `error` with the reason in `data-part-error`.
 import { Bar } from '../../editor/bar'
-import { keyBtn, renderCard, renderSummary } from '../../editor/cards'
-import { answerMarkdown, btn, busyBtn, commentEl, failNote, h, markdown, threadEl } from '../../editor/github'
+import { Merge } from '../../editor/header'
+import { findingCard } from '../../editor/finding-card'
+import { answerMarkdown, btn, busyBtn, failNote, h, markdown } from '../../editor/github'
+import { finishDialog } from '../../editor/finish'
 import { flash, focusFinding, hub, review, setReview } from '../../editor/main'
 import { pendingActions } from '../../editor/pending'
+import { commentCard, threadCard } from '../../editor/thread'
+import { drawIn } from '../../editor/ui'
 import type { ExplainRequest, Finding } from '../../src/format'
 import type { GhComment, GhThread } from '../../src/gh-model'
 import { createElement } from '../../vendor/react/react.js'
-import { createRoot, flushSync } from '../../vendor/react/react-dom.js'
 
 const at = '2026-12-21T08:58:00Z' // two minutes before the page's clock (real.mjs)
 const page = document.documentElement
@@ -48,13 +51,19 @@ const findings = {
 } satisfies Record<string, Finding>
 
 const comment = (id: string, more: Partial<GhComment> = {}): GhComment => ({ id, author: 'reviewer', body: 'Can the widget label be shorter?', createdAt: at, url: 'https://github.com/fixture/widgets/pull/42', state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false, ...more })
+/** The one element a component draws. */
+const drawn = (node: Parameters<typeof drawIn>[1]) => {
+  const at = h('div')
+  drawIn(at, node)
+  return at.firstElementChild!
+}
 const thread = (id: string, more: Partial<GhThread> = {}): GhThread => ({
   id, path: 'src/widget-00.tsx', subjectType: 'LINE', line: 2, startLine: null, diffSide: 'RIGHT', startDiffSide: null, originalLine: 2, originalStartLine: null, isResolved: false, isOutdated: false,
   viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true, comments: [comment(`${id}-1`), comment(`${id}-2`, { author: 'contributor', body: 'Shortened it.' })], ...more
 })
-const meta = (id: string, more: Partial<GhComment>) => inside(commentEl(comment(id, more), true), '.gh-meta')
+const meta = (id: string, more: Partial<GhComment>) => inside(drawn(commentCard(comment(id, more), true)), '.gh-meta')
 const reply = (id: string, text = '') => {
-  const box = inside(threadEl(thread(id)), '.gh-reply')
+  const box = inside(drawn(threadCard(thread(id))), '.gh-reply')
   const field = inside(box, 'textarea') as HTMLTextAreaElement
   field.value = text
   field.dispatchEvent(new Event('input'))
@@ -64,8 +73,8 @@ const reply = (id: string, text = '') => {
 const states = (attrs: Record<string, string>) => [
   btn('Rest', attrs, nothing), as('hover', btn('Hover', attrs, nothing)), as('focus', btn('Focus', attrs, nothing)), btn('Disabled', { ...attrs, disabled: true }, nothing)
 ]
-const card = (f: Finding) => (focusFinding(f.id, false), renderCard(f))
-const row = (f: Finding) => (focusFinding(undefined, false), renderCard({ ...f, id: `${f.id}-row` }))
+const card = (f: Finding) => (focusFinding(f.id, false), drawn(findingCard(f)))
+const row = (f: Finding) => (focusFinding(undefined, false), drawn(findingCard({ ...f, id: `${f.id}-row` })))
 const header = () => inside(document.body, '[data-anchor="header.github"]')
 /** A dialog the editor opens by a press in its header: drawn again for this page, then closed there. */
 const opened = async (button: string, close: string) => {
@@ -76,10 +85,13 @@ const opened = async (button: string, close: string) => {
   return dialog
 }
 const failed = pendingActions(nothing)
-const bar = () => {
+const bar = () => drawn(createElement(Bar))
+const merging = () => {
+  const gh = hub.header()
+  if (!gh?.pr || !gh.merging) throw new Error('No way to merge')
   const at = h('div')
-  flushSync(() => createRoot(at).render(createElement(Bar)))
-  return at.firstElementChild!
+  drawIn(at, createElement(Merge, { ...gh.merging, openPrPage: nothing }))
+  return at // with its root, which hears the press
 }
 
 type Drawn = Element | Element[]
@@ -90,7 +102,7 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     Small: () => states({ class: 'btn sm' }),
     'In text and comment heads': () => states({ class: 'link' }),
     'Deletes written text': () => [...states({ class: 'btn danger' }), ...states({ class: 'link danger' })],
-    'With its key': () => keyBtn('Accept', 'accept', {}, nothing),
+    'With its key': () => inside(card(findings.Current), '[data-anchor="btn.accept"]'),
     'Waiting, then failed': async () => {
       await failed.run('save', () => Promise.reject(new Error('GitHub did not answer.')))
       return [busyBtn('Save', { class: 'btn' }, true, nothing), busyBtn('Save', { class: 'btn' }, false, nothing), failNote(failed, 'save', nothing)!]
@@ -100,20 +112,20 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     'Comment: author, bot': () => [meta('author', { author: 'contributor' }), meta('bot', { author: 'widget-checks', bot: true })],
     'Comment: pending': () => meta('pending', { state: 'PENDING' }),
     'Review: approved, changes requested, commented': () => (['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED'] as const).map((review) => meta(review, { review })),
-    'Thread: outdated, resolved': () => [thread('old', { isOutdated: true }), thread('done', { isResolved: true })].map((x) => inside(threadEl(x), '.gh-th-head')),
+    'Thread: outdated, resolved': () => [thread('old', { isOutdated: true }), thread('done', { isResolved: true })].map((x) => inside(drawn(threadCard(x)), '.gh-th-head')),
     'Pull request: state': () => inside(header(), '.gh-state').cloneNode(true) as Element,
     'Finding, folded to a row': () => [findings.Current, findings.Accepted, findings.Dismissed].map(row)
   },
   dialog: {
-    'Finish, with findings left': () => renderSummary(review!),
-    'Finish, all decided': () => renderSummary({ ...review!, files: [], findings: [findings.Accepted, findings.Dismissed] }),
+    'Finish, with findings left': () => finishDialog(review!),
+    'Finish, all decided': () => finishDialog({ ...review!, files: [], findings: [findings.Accepted, findings.Dismissed] }),
     'Merge, asks once': () => opened('[data-anchor="btn.ghMerge"]', '[data-anchor="merge.cancel"]')
   },
   // Above the text field, which grows with the focus the scene gives it: the open menu would stay where its button was.
-  menu: { 'Open, the current choice marked': () => inside(header(), '.gh-merge-split') },
+  menu: { 'Open, the current choice marked': merging },
   finding: { Current: () => card(findings.Current), Accepted: () => card(findings.Accepted), Dismissed: () => card(findings.Dismissed) },
   question: Object.fromEntries((['Question sent', 'Answered', 'No answer'] as const).map((name) => [name, () => inside(card(findings[name]), '.thread')])),
-  thread: { Open: () => threadEl(thread('open')), Resolved: () => threadEl(thread('resolved', { isResolved: true })) },
+  thread: { Open: () => drawn(threadCard(thread('open'))), Resolved: () => drawn(threadCard(thread('resolved', { isResolved: true }))) },
   'text-field': {
     Empty: () => reply('empty'),
     Focus: () => { const box = reply('focus'); as('focus', inside(box, 'textarea')); return box },

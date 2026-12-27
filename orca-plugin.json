@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "verdict",
   "name": "Verdict",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "description": "Review GitHub pull requests and decide which findings an agent should fix, right on the diff in Orca.",
   "author": { "name": "selenehyun", "url": "https://github.com/selenehyun" },
   "repository": "https://github.com/selenehyun/orca-verdict",
@@ -380,6 +380,14 @@
         "title": "Key: Ask",
         "type": "string",
         "default": "?",
+        "maxLength": 40
+      },
+      {
+        "key": "keyLineHistory",
+        "title": "Key: Line history",
+        "description": "The commits that changed the selected lines.",
+        "type": "string",
+        "default": "T",
         "maxLength": 40
       },
       {
