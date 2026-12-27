@@ -545,6 +545,7 @@ export type LineAnchor = { line: number; side: DiffSide; startLine?: number; sta
 /** Selected model lines (their real numbers on one side, in order) → GitHub's anchor. A hunk header inside
  *  the selection means it spans two hunks, which GitHub refuses. */
 export function rangeAnchor(nos: readonly (number | undefined)[], side: DiffSide): LineAnchor | 'crossHunk' | 'empty' {
+  nos = nos.filter((n) => n !== 0) // the title of moved code
   if (!nos.length) return 'empty'
   if (nos.some((n) => n === undefined)) return nos.length === 1 ? 'empty' : 'crossHunk'
   const first = nos[0]!

@@ -45,6 +45,7 @@ Verdict adds these on top. Cards and controls sit one step off the page, in both
 | Variable | Means |
 | --- | --- |
 | `--add`, `--del` | Added and removed lines. `--add` is also "passed" and "done" |
+| `--moved`, `--moved-tint` | Code that only moved: its bar, title and lines. A selection (`--focus`) never tints the line numbers and has no bar |
 | `--tone-critical`, `--tone-caution`, `--tone-minor`, `--tone-info`, `--tone-neutral` | Severity of a finding. `--tone-caution` is also the warning colour, `--tone-info` the tint of an agent's message |
 
 - **A tint** mixes an existing variable, so both themes follow: `color-mix(in srgb, var(--add) 14%, transparent)`. Coloured text on its own tint is mixed toward the foreground to stay readable: `color-mix(in srgb, var(--add) 80%, var(--orca-foreground))`.

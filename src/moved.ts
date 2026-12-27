@@ -1,14 +1,16 @@
 /** Moved code: blocks of changed lines that were cut in one place of the change and pasted in another. Pure.
  *  Git's `--color-moved` rules, stricter, as a false "moved" hides a real change: what is not sure stays removed and added. */
-import type { ReviewFile } from './format'
+import type { Hunk, ReviewFile } from './format'
 
-/** `start` to `end` are the file's own line numbers: of the old side where the block left, of the new side where it is now. */
-export type MoveEnd = { path: string; start: number; end: number }
+/** `start` to `end` are the file's own line numbers: of the old side where the block left, of the new side where it is now. `name`: what moved, when all of it has one. */
+export type MoveEnd = { path: string; start: number; end: number; name?: string }
 /** `same`: [old, new] line numbers of the lines that are the same but for one indentation of the whole block. The others in it changed on the way. */
 export type Move = { from: MoveEnd; to: MoveEnd; same: [number, number][] }
+/** One end of a block, for the file it is in. `changed`: its lines that are other ones at the other end. `count`: changed lines and all lines, the same at both ends. */
+export type End = { side: 'old' | 'new'; at: MoveEnd; other: MoveEnd; changed: number[]; count: [number, number] }
 
 /** `change`: the run of changed lines it is in. `quoted`: it may be in a text of several lines, whose indentation means something. */
-type Line = { path: string; no: number; change: number; text: string; indent: string; quoted: boolean }
+type Line = { path: string; no: number; change: number; text: string; indent: string; quoted: () => boolean }
 /** Lines `old` to `old + size` are the lines `now` to `now + size`. */
 type Run = { old: number; now: number; size: number; shift: string }
 
@@ -39,9 +41,21 @@ const runsNothing = (constant: string) => {
 }
 /** `name(…) {`: a method, when all its brackets are closed. A call with a callback leaves one open, unless a text in it has another. */
 const METHOD = /^(?!(?:if|else|for|foreach|while|switch|catch|try|with|using|lock|fixed|synchronized|return|throw|await|yield|new|case|do)\b)(?!.*(?:->|\b(?:function|new|delegate)\b))[\w$#<[][^=;:.(]*\([^=;]*\)[^=;()]*\{$/
-const words = (text: string) => text.match(/[\p{L}\p{N}_$]+/gu) ?? []
-/** Enough of a statement to tell a place by. */
-const isCode = (text: string) => !IMPORT.test(text) && !COMMENT.test(text) && words(text).length > 1
+const NAME = /^(?:(?:export|default|declare|async|public|private|protected|internal|static|abstract|final|override|pub)\s+)*(?:function|class|interface|type|enum|struct|trait|def|fn|func|fun|protocol|const|let|var|val)\*?\s+(?:\([^()]*\)\s*)?([\p{L}_$][\p{L}\p{N}_$]*)/u
+/** What these lines declare, when they are nothing but declarations: variables inside something else name nothing. More than two are counted. */
+function nameOf(lines: Line[]) {
+  const code = lines.filter(({ text }) => text && !COMMENT.test(text) && !/^[@(){}[\]]/.test(text))
+  const least = Math.min(...code.map(({ indent }) => indent.length))
+  const names = code.filter(({ indent }) => indent.length === least)
+    .map(({ text }) => NAME.exec(text)?.[1] ?? (text.length < 300 && METHOD.test(text) ? /([\w$#]+)\s*(?:<[^()]*>)?\(/.exec(text)?.[1] : undefined))
+  if (!names.length || !names.every(Boolean) || (least && code.some(({ text, indent }) => indent.length === least && /^(?:const|let|var|val)\b/.test(text)))) return
+  return names.slice(0, 2).join(', ') + (names.length > 2 ? ` +${names.length - 2}` : '')
+}
+function enough(lines: Line[]) {
+  let chars = 0
+  return lines.some(({ text }) => (chars += text.match(/[\p{L}\p{N}_$]/gu)?.length ?? 0) >= MIN_CHARS)
+}
+const WORDS = /[\p{L}\p{N}_$][^\p{L}\p{N}_$]+[\p{L}\p{N}_$]/u
 
 /** What was put before the old indentation, or taken from it; undefined when the one does not come from the other. */
 const shiftOf = (old: Line, now: Line) =>
@@ -54,7 +68,10 @@ function changedLines(files: ReviewFile[]) {
   for (const { path, hunks } of files) for (const hunk of hunks ?? []) {
     change++
     // Nobody knows on which side of a quote the text is, as the hunk may start inside one: all of a side with an open quote may be text.
-    const opens = (side: 'del' | 'add') => hunk.lines.some((l) => (l.type === 'ctx' || l.type === side) && turnsText(l.text))
+    const opens = (side: 'del' | 'add') => {
+      let known: boolean | undefined
+      return () => known ??= hunk.lines.some((l) => (l.type === 'ctx' || l.type === side) && turnsText(l.text))
+    }
     const quoted = { del: opens('del'), add: opens('add') }
     for (const { type, text, oldNo, newNo } of hunk.lines) {
       if (type === 'ctx') change++
@@ -76,6 +93,13 @@ function places(lines: Line[]) {
 
 export function findMoves(files: ReviewFile[]): Move[] {
   const { del, add } = changedLines(files)
+  /** Enough of a statement to tell a place by. Asked again for the same text, as an opening waits for this. */
+  const asked = new Map<string, boolean>()
+  const isCode = (text: string) => {
+    let code = asked.get(text)
+    if (code === undefined) asked.set(text, code = !IMPORT.test(text) && !COMMENT.test(text) && WORDS.test(text))
+    return code
+  }
   const added = places(add)
   const [goneUsed, newUsed] = [new Set<number>(), new Set<number>()]
   /** The longest run around one pair of lines, of those that are in no block yet. */
@@ -98,13 +122,14 @@ export function findMoves(files: ReviewFile[]): Move[] {
   // A block needs a line that is in one place only on each side: a copy among several is left as it is.
   const anchors = [...places(del)].flatMap(([text, old]) => {
     const now = added.get(text) ?? -1
-    return old < 0 || now < 0 || !isCode(text) ? [] : [[old, now] as const]
+    return old < 0 || now < 0 ? [] : [[old, now, text] as const]
   })
   const runs: Run[] = []
   // The longest first: it takes the lines that also fit another block, such as a closing brace.
   let seen: Run | undefined
-  const first = anchors.flatMap(([old, now]) => {
+  const first = anchors.flatMap(([old, now, text]) => {
     if (seen && old >= seen.old && old < seen.old + seen.size && now - old === seen.now - seen.old) return [] // found from the line before
+    if (!isCode(text)) return []
     seen = grow(old, now)
     return seen ? [{ old, now, size: seen.size }] : []
   })
@@ -158,15 +183,54 @@ export function findMoves(files: ReviewFile[]): Move[] {
     const code = same.map(([old]) => del[old]).filter((line) => isCode(line.text))
     // An empty line can come along, but it is no place to name.
     const [[old, now], [oldEnd, nowEnd]] = [same.find(([o]) => del[o].text) ?? same[0], same.at(-1)!]
-    if (code.length < MIN_LINES || code.reduce((sum, { text }) => sum + words(text).join('').length, 0) < MIN_CHARS) return []
+    if (code.length < MIN_LINES || !enough(code)) return []
     // Another function that looks like it is no move: two thirds of the code in the block are the same lines.
     const most = Math.max(...[del.slice(old, oldEnd + 1), add.slice(now, nowEnd + 1)].map((lines) => lines.filter((line) => isCode(line.text)).length))
     if (code.length * 3 < most * 2) return []
-    if (block[0].shift.length > 1 && (![del[old].path, add[now].path].every((path) => FREE.test(path)) || code.filter(({ text }) => /[=(){}[\];]/.test(text)).length * 2 < code.length || same.some(([o, n]) => del[o].quoted || add[n].quoted))) return []
+    if (block[0].shift.length > 1 && (![del[old].path, add[now].path].every((path) => FREE.test(path)) || code.filter(({ text }) => /[=(){}[\];]/.test(text)).length * 2 < code.length || same.some(([o, n]) => del[o].quoted() || add[n].quoted()))) return []
+    const end = (lines: Line[], from: number, to: number): MoveEnd => {
+      const name = nameOf(lines.slice(from, to + 1))
+      return { path: lines[from].path, start: lines[from].no, end: lines[to].no, ...(name ? { name } : {}) }
+    }
     return [{
-      from: { path: del[old].path, start: del[old].no, end: del[oldEnd].no },
-      to: { path: add[now].path, start: add[now].no, end: add[nowEnd].no },
+      from: end(del, old, oldEnd),
+      to: end(add, now, nowEnd),
       same: same.map(([o, n]): [number, number] => [del[o].no, add[n].no])
     }]
   })
+}
+
+/** The ends of every move, by the file they are in. */
+export function moveEnds(files: ReviewFile[]): Map<string, End[]> {
+  const ends = new Map<string, End[]>()
+  for (const { from, to, same } of findMoves(files)) {
+    const [old, now] = [from, to].map(({ start, end }, i) => {
+      const kept = new Set(same.map((pair) => pair[i]))
+      return Array.from({ length: end - start + 1 }, (_, k) => start + k).filter((no) => !kept.has(no))
+    })
+    // Lines can also be added or dropped on the way: both ends tell of the one with more.
+    const most = Math.max(old.length, now.length)
+    const count: End['count'] = [most, same.filter(([no]) => no >= from.start).length + most] // an empty line before the first is not in it
+    for (const end of [{ side: 'old', at: from, other: to, changed: old, count }, { side: 'new', at: to, other: from, changed: now, count }] satisfies End[]) {
+      ends.set(end.at.path, [...(ends.get(end.at.path) ?? []), end])
+    }
+  }
+  return ends
+}
+
+/** What stands in the text for the title above a block: one line of its side with the number 0, which no line of a file has, so that whatever
+ *  counts lines counts it too. Not the same on both sides, or a diff would pair them. */
+export const TITLE = { old: '⇄', new: '⇆' }
+export const withoutTitles = (text: string) => text.replace(/^[⇄⇆](?:\r?\n|$)/gm, '')
+/** The file with a line for the title above each block, before its first line that shows. */
+export function addTitles(file: ReviewFile, ends: End[]): ReviewFile {
+  if (!ends.length || !file.hunks) return file
+  const left = new Set(ends)
+  return { ...file, hunks: file.hunks.map((hunk) => ({ ...hunk, lines: hunk.lines.flatMap((line): Hunk['lines'] => {
+    if (line.type === 'ctx' || !left.size) return [line]
+    const [side, no] = line.type === 'del' ? ['old', line.oldNo!] as const : ['new', line.newNo!] as const
+    const starts = [...left].filter((end) => end.side === side && no >= end.at.start && no <= end.at.end)
+    for (const end of starts) left.delete(end)
+    return [...starts.map(() => (side === 'old' ? { type: 'del' as const, oldNo: 0, text: TITLE.old } : { type: 'add' as const, newNo: 0, text: TITLE.new })), line]
+  }) })) }
 }
