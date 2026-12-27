@@ -19,6 +19,7 @@ import { keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan } from '../src/form-spans'
 import { screensShown } from './screens'
 import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
+import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
 import { noteCard } from './note'
 import { drawIn, type ReactElement } from './ui'
 
@@ -151,6 +152,7 @@ export function refreshBehaviorWidgets() {
     }
   }
   if (focused && document.activeElement === document.body) focusAnchor(focused)
+  yieldNote()
 }
 
 /** The files the review shows, the diff's and then the rest: a finding seen outside the change, or a note whose file left the
@@ -507,6 +509,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       }
       if (no) setCurrentLine({ file: file.path, line: no })
     })
+    s.host.addEventListener('click', (e) => noteRemoved(file.path, e, () => mod.focus()))
     commentWidget(s, file.path, mod, 'new')
     commentWidget(s, file.path, ed.getOriginalEditor(), 'old')
     plusGutter(s, file.path, mod, 'new')
@@ -644,6 +647,7 @@ addEventListener('pointerdown', () => ((pressed = ''), setKeyed()), true)
 const historyFrom = new WeakMap<monaco.editor.ICodeEditor, () => void>()
 /** The same for the code the person is in, by its key. */
 export const lineHistory = () => {
+  if (noteHistory()) return
   const ed = walk ? undefined : [...sections.values()].flatMap((s) => s.editor ? [s.editor.getModifiedEditor(), s.editor.getOriginalEditor()] : []).find((x) => x.hasTextFocus())
   if (ed) historyFrom.get(ed)?.()
   else flash(t('history.pickLine'), 3000)
@@ -711,6 +715,15 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     ed.setPosition(here)
     ed.setSelection({ selectionStartLineNumber: start.lineNumber, selectionStartColumn: start.column, positionLineNumber: here.lineNumber, positionColumn: here.column }, source)
   }
+  /** Who last changed the line the person's caret is on, at its end. */
+  const noted = (sel: monaco.editor.ISelection | null) => {
+    const at = sel?.isEmpty() ? sel.positionLineNumber : 0
+    const line = (view === 'new' ? s.sides.newNos : s.sides.oldNos)[at - 1]
+    const side = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
+    noteLine(line === undefined ? undefined : { path, anchor: { side, line }, s, ed, view, at }, () => ed.focus())
+  }
+  // A press where the caret of this editor already was moves no selection.
+  ed.onMouseUp((e) => e.target.position?.lineNumber === ed.getPosition()?.lineNumber && noted(ed.getSelection()))
   // Not when the window comes back to the editor it left: the person may have moved on with J since.
   ed.onDidFocusEditorText(() => void (ed !== tookEd && take(ed.getSelection())))
   ed.onDidBlurEditorText(() => void (document.hasFocus() && (tookEd = undefined))) // left for another place on the page, not with the window
@@ -729,6 +742,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     }
     // The next key comes before Monaco has laid out the removed lines of a row that just opened.
     if (!over && !opening && e.source === 'keyboard' && endedHold) hold(sel.positionLineNumber)
+    if (e.source !== 'api') noted(e.source === 'modelChange' ? null : sel)
     const at = over || e.source === 'api' ? undefined : take(sel)
     if (!at) {
       if (shown) (ed.removeContentWidget(widget), (shown = false))
