@@ -63,9 +63,10 @@ export function lookForStories(r: Review, paths: string[]) {
     if (asked !== id) return
     try {
       const got = await tab('screens.find', ask, LONG)
-      if (asked !== id) return
+      // None to make, or a worker that does not know the question.
+      if (asked !== id || !got?.projects.length) return
       found = { ask, ...got }
-      if (got.projects.length) still()
+      still()
       void automatic()
     } catch (e) {
       console.warn('stories not looked for', e)
