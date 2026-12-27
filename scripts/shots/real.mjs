@@ -9792,8 +9792,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await mine(), ['삭제', 3], 'the focus stays on its own Delete')
 
     // A comment hidden on GitHub and unfolded here is still unfolded after another entry was in its place. (A thread is drawn anew there.)
-    const hide = (reason) => ev(`window.__gh.posts.find((c) => c.id === 'general').hidden = ${reason}; true`)
-    await hide(`'OUTDATED'`)
+    await ev(`window.__gh.posts.find((c) => c.id === 'general').hidden = 'OUTDATED'`)
     await refresh()
     await pressWide('general')
     await press('.wide .gh-c > details > summary')
@@ -9802,7 +9801,7 @@ if (process.argv[5] === 'gh') {
     await pressWide('apart-3')
     await pressWide('general')
     assert.equal(await unfolded(), true, 'the hidden comment stays unfolded')
-    await hide('undefined')
+    await ev(`delete window.__gh.posts.find((c) => c.id === 'general').hidden`)
     await refresh()
     await pressWide('seed-thread')
 
