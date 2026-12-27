@@ -2,17 +2,21 @@
  *  guess: src/forms.mjs proves it over the whole files. */
 import { fileStatus, type Hunk, type ReviewFile, textTag } from './format'
 
-/** Real line numbers, first and last, on each side. `tag`: tells its lines apart from any others, also after a refresh moved them. */
-export type FormSpan = { old: [number, number]; new: [number, number]; tag: string }
+/** Real line numbers, first and last, on each side. `id`: tells it from the others of its file, those with the same text too, also after a
+ *  refresh moved its lines. */
+export type FormSpan = { old: [number, number]; new: [number, number]; id: string }
 
 const SCRIPT = /\.[cm]?[jt]sx?$/i
 /** The languages src/forms.mjs can prove. */
 const LANGUAGE = /\.(?:[cm]?[jt]sx?|jsonc?|css|scss|less|go|java|kts?|swift|cs|c|cc|cpp|cxx|h|hh|hpp|m|mm|rs)$/i
 /** In a changed run with real changes, a part this long folds by itself: as many lines as Focus view hides at least. */
 const MIN_PART = 3
+/** So many lines beside a real change stay open, as Git shows them around one: they explain it. */
+const NEAR = 3
 /** The most pairs of lines compared in one run: past it only its start and end are. */
 const MAX_PAIRS = 1_000_000
 
+const bare = (line: string) => line.replace(/^[ \t]+|[ \t\r]+$/g, '')
 const words = (lines: string[]) => lines.join('\n').replace(/\s+/g, ' ').replace(/(?<![\w$]) | (?![\w$])/g, '').replace(/[,;()]/g, '').replaceAll('"', "'").replaceAll("\\'", "'")
 /** Of a comment over several lines: its white space is text. */
 const inComment = (line: string) => /^\s*(?:\*|\/\*(?!.*\*\/\s*$))/.test(line)
@@ -38,48 +42,95 @@ function pairs(was: string[], now: string[]): [number, number][] {
   return out
 }
 
+/** Lines `old` (first and last) that may be the lines `now` in another form. They fold together or not at all. */
+type Unit = { run: number; old: [number, number]; now: [number, number] }
+const depth = (lines: string[]) => [...lines.join('\n').replace(/(["'`])(?:\\[^]|(?!\1)[^\\\n])*\1/g, '')].reduce((sum, c) => sum + ('{(['.includes(c) ? 1 : '})]'.includes(c) ? -1 : 0), 0)
+
 const found = new WeakMap<Hunk[], FormSpan[]>()
 export function formSpans(file: ReviewFile): FormSpan[] {
   if (!file.hunks || !LANGUAGE.test(file.path) || fileStatus(file) !== 'modified') return []
   const had = found.get(file.hunks)
   if (had) return had
-  const spans: FormSpan[] = []
+  const script = SCRIPT.test(file.path)
+  const units: Unit[] = []
+  const runs: Unit[] = []
+  const text = { old: new Map<number, string>(), now: new Map<number, string>() }
+  const moved = { old: new Set<number>(), now: new Set<number>() }
   for (const { lines } of file.hunks) {
     for (let i = 0; i < lines.length; ) {
       if (lines[i].type === 'ctx') { i++; continue }
       const del: typeof lines = []
       const add: typeof lines = []
       for (; i < lines.length && lines[i].type !== 'ctx'; i++) (lines[i].type === 'del' ? del : add).push(lines[i])
+      for (const l of del) text.old.set(l.oldNo!, l.text)
+      for (const l of add) text.now.set(l.newNo!, l.text)
       if (!del.length || !add.length) continue
-      /** Lines `a` to `b` of the old ones and `c` to `d` of the new ones, the ends not included. */
+      runs.push({ run: runs.length, old: [del[0].oldNo!, del.at(-1)!.oldNo!], now: [add[0].newNo!, add.at(-1)!.newNo!] })
+      // A comment line that only moved sideways never folds, but it is no real change to keep code open for.
+      const [said, says] = [del, add].map((side) => new Set(side.filter((l) => inComment(l.text)).map((l) => bare(l.text))))
+      for (const l of del) if (inComment(l.text) && says.has(bare(l.text))) moved.old.add(l.oldNo!)
+      for (const l of add) if (inComment(l.text) && said.has(bare(l.text))) moved.now.add(l.newNo!)
+      const [was, now] = [del, add].map((side) => side.map((l) => (inComment(l.text) ? `\0${l.text}` : bare(l.text))))
+      /** Lines `a` to `b` of the old ones and `c` to `d` of the new ones, the ends not included. Not where a bracket opened or closed before
+       *  them in the run: they stand under another condition then. */
       const put = (a: number, b: number, c: number, d: number) => {
-        const [old, now] = [del.slice(a, b), add.slice(c, d)]
-        if (!now.some((l) => /[\p{L}\p{N}]/u.test(l.text)) || [...old, ...now].some((l) => inComment(l.text))) return
-        spans.push({ old: [old[0].oldNo!, old.at(-1)!.oldNo!], new: [now[0].newNo!, now.at(-1)!.newNo!], tag: textTag([...old, { text: '' }, ...now].map((l) => l.text.replace(/\r$/, '')).join('\n')) })
+        if (depth(was.slice(0, a)) === depth(now.slice(0, c))) units.push({ run: runs.length - 1, old: [del[a].oldNo!, del[b - 1].oldNo!], now: [add[c].newNo!, add[d - 1].newNo!] })
       }
-      const [was, now] = [del, add].map((side) => side.map((l) => (inComment(l.text) ? `\0${l.text}` : l.text.trim())))
-      const alike = (a: number, b: number, c: number, d: number) => a < b && c < d && SCRIPT.test(file.path) && words(was.slice(a, b)) === words(now.slice(c, d))
-      const all = was.length === now.length && was.every((text, k) => text === now[k])
-      if (![...was, ...now].some((text) => text[0] === '\0') && (all || alike(0, was.length, 0, now.length))) { put(0, was.length, 0, now.length); continue }
-      // Parts of it: runs of the same lines, joined where what lies between is alike too.
-      let part: [number, number, number, number] | undefined
-      // Not where a bracket opened or closed before it in the run: the same lines stand under another condition then.
-      const depth = (side: string[], n: number) => side.slice(0, n).join('\n').replace(/(["'`])(?:\\[^]|(?!\1)[^\\\n])*\1/g, '').split('').reduce((sum, c) => sum + ('{(['.includes(c) ? 1 : '})]'.includes(c) ? -1 : 0), 0)
-      const end = () => part && part[1] - part[0] >= MIN_PART && part[3] - part[2] >= MIN_PART && depth(was, part[0]) === depth(now, part[2]) && put(...part)
-      for (const [o, n] of pairs(was, now)) {
-        if (was[o][0] === '\0') { end(); part = undefined; continue }
-        if (part && ((o === part[1] && n === part[3]) || alike(part[1], o, part[3], n))) part = [part[0], o + 1, part[2], n + 1]
-        else {
-          end()
-          part = [o, o + 1, n, n + 1]
-        }
+      const alike = (a: number, b: number, c: number, d: number) => a < b && c < d && script && ![...was.slice(a, b), ...now.slice(c, d)].some((x) => x[0] === '\0') && words(was.slice(a, b)) === words(now.slice(c, d))
+      const same = pairs(was, now)
+      if (same.length < Math.max(was.length, now.length) && alike(0, was.length, 0, now.length)) { put(0, was.length, 0, now.length); continue }
+      let [o, n] = [0, 0]
+      for (const [a, b] of same) {
+        if (o && alike(o, a, n, b)) put(o, a, n, b)
+        if (was[a][0] !== '\0') put(a, a + 1, b, b + 1)
+        ;[o, n] = [a + 1, b + 1]
       }
-      end()
     }
   }
+  // What is left of the changed lines are real changes.
+  const real = { old: new Set(text.old.keys()), now: new Set(text.now.keys()) }
+  for (const unit of units) for (const side of ['old', 'now'] as const) for (let n = unit[side][0]; n <= unit[side][1]; n++) real[side].delete(n)
+  if (!script && real.old.size + real.now.size) return found.set(file.hunks, []), []
+  for (const side of ['old', 'now'] as const) for (const n of moved[side]) real[side].delete(n)
+  const far = (unit: Unit) => (['old', 'now'] as const).every((side) => {
+    for (let n = unit[side][0] - NEAR; n <= unit[side][1] + NEAR; n++) if (real[side].has(n)) return false
+    return true
+  })
+  const parts: Unit[] = []
+  for (const unit of units.filter(far)) {
+    const last = parts.at(-1)
+    if (last && last.run === unit.run && last.old[1] + 1 === unit.old[0] && last.now[1] + 1 === unit.now[0]) [last.old[1], last.now[1]] = [unit.old[1], unit.now[1]]
+    else parts.push({ run: unit.run, old: [...unit.old], now: [...unit.now] })
+  }
+  const seen = new Map<string, number>()
+  const spans = parts.flatMap(({ run, old, now }): FormSpan[] => {
+    const lines = (side: 'old' | 'now', [from, to]: [number, number]) => Array.from({ length: to - from + 1 }, (_, i) => text[side].get(from + i)!.replace(/\r$/, ''))
+    const [size, sizeNow] = [old[1] - old[0] + 1, now[1] - now[0] + 1]
+    const whole = size === runs[run].old[1] - runs[run].old[0] + 1 && sizeNow === runs[run].now[1] - runs[run].now[0] + 1
+    if ((!whole && Math.min(size, sizeNow) < MIN_PART) || !lines('now', now).some((x) => /[\p{L}\p{N}]/u.test(x))) return []
+    const tag = textTag([...lines('old', old), '', ...lines('now', now)].join('\n'))
+    seen.set(tag, (seen.get(tag) ?? 0) + 1)
+    return [{ old, new: now, id: `${tag}#${seen.get(tag)}` }]
+  })
   found.set(file.hunks, spans)
   return spans
 }
+
+/** Which lines the hunks show, [first, how many] of the old side and of the new one, and a tag of their text. */
+export type Shown = { ranges: [number, number, number, number][]; tag: string }
+const tagOf = (lines: string[]) => textTag(lines.map((line) => line.replace(/\r$/, '')).join('\n'))
+const tagged = new WeakMap<Hunk[], Shown>()
+export function shownOf(hunks: Hunk[]): Shown {
+  const had = tagged.get(hunks)
+  if (had) return had
+  const sides = hunks.map(({ lines }) => [lines.filter((l) => l.type !== 'add'), lines.filter((l) => l.type !== 'del')])
+  const shown: Shown = { ranges: sides.map(([old, now]) => [old[0]?.oldNo ?? 1, old.length, now[0]?.newNo ?? 1, now.length]), tag: tagOf(sides.flatMap(([old, now]) => [...old, ...now].map((l) => l.text))) }
+  tagged.set(hunks, shown)
+  return shown
+}
+/** Whether these two files are the ones the hunks were made from, as far as they show them. */
+export const showsThese = ({ ranges, tag }: Shown, old: string[], now: string[]) =>
+  tagOf(ranges.flatMap(([a, n, b, m]) => [...old.slice(a - 1, a - 1 + n), ...now.slice(b - 1, b - 1 + m)])) === tag
 
 /** Whether every changed line of the file is in one of `spans`. */
 export const allForm = (file: ReviewFile, spans: FormSpan[]) =>

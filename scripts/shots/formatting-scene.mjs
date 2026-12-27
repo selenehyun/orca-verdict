@@ -1,7 +1,7 @@
 // Changes of form only on the real screen (node scripts/shots/real.mjs off formatting unified|split formatting), answered by the real
 // comparison (src/forms.mjs): invented code in the review `formatting`, with a reformatted call, a body indented for a new `if`, which shows, one with another
-// indentation beside a real change, a file with
-// nothing but formatting and a note on it, a query whose white space is text, and YAML.
+// indentation beside a real change, the same line under a changed condition and under an unchanged one, a file with nothing but formatting and a
+// note on it, a query whose white space is text, and YAML.
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -9,7 +9,7 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 import { sameForm } from '../../src/forms.mjs'
 import ts from '../../vendor/typescript/typescript.cjs'
 
-export async function scene({ ev, cdp, click, sleep, OUT, name, logs }) {
+export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   const { files } = JSON.parse(readFileSync(new URL(`./formatting${REVIEW_EXT}`, import.meta.url), 'utf8'))
   const wait = async (expr) => {
     for (let i = 0; i < 80; i++) {
@@ -29,7 +29,7 @@ export async function scene({ ev, cdp, click, sleep, OUT, name, logs }) {
   })`)
   const code = (path) => ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === '${path}').querySelector('.host').innerText.replaceAll('\\u00a0', ' ')`)
   const box = (sel) => ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: b.left + Math.min(40, b.width / 2), y: b.top + b.height / 2, top: b.top } })()`)
-  const call = '[data-anchor="form.src/send.ts:7"]', body = '[data-anchor="form.src/send.ts:27"]'
+  const call = '[data-anchor="form.src/send.ts:8"]', body = '[data-anchor="form.src/send.ts:28"]', twin = '[data-anchor="form.src/send.ts:46"]'
 
   // There from the first draw, before anything is proven, so that nothing moves later.
   await wait(`document.querySelector('${call}')?.textContent.startsWith('Checking')`)
@@ -52,8 +52,14 @@ export async function scene({ ev, cdp, click, sleep, OUT, name, logs }) {
   assert.match(await code('src/send.ts'), /RETRIES = 5/, 'a real change shows')
   assert.match(await code('src/send.ts'), /if \(!invoice\.paid\)/)
   assert.match(await code('src/send.ts'), /daysLate/, 'so do lines that stand under a condition now')
+  assert.match(await code('src/send.ts'), /'planned'/, 'and the three lines beside a real change')
   assert.doesNotMatch(await code('src/send.ts'), /dueDate|currency/)
+  assert.equal(await ev(`document.querySelector('${call}').title`), '4 lines with only formatting changes. Show these lines')
   await capture('folded')
+  await ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').scrollIntoView({ block: 'end', behavior: 'instant' })`)
+  await wait(`document.querySelector('${twin}')?.textContent === '1 line with only formatting changes'`)
+  assert.equal(await ev(`!!document.querySelector('[data-anchor="form.src/send.ts:42"]')`), false, 'the same line under a changed condition shows')
+  await capture('twins')
   // A file is asked about once it is near the screen.
   await ev(`document.querySelector('main.diff').scrollTop = 1e6`)
   await wait('__asked.length === 3')
@@ -85,7 +91,7 @@ export async function scene({ ev, cdp, click, sleep, OUT, name, logs }) {
   assert.match(await code('src/send.ts'), /dueDate/)
   assert.equal(await ev(`document.activeElement.closest('section.file')?.ariaLabel`), 'src/send.ts')
 
-  // The switch in View settings: off shows every line, on again leaves what was opened open.
+  // The switch in View settings: off shows every line, on again folds them all, also what was opened.
   const flip = async () => { await ev(`document.querySelector('[data-anchor="settings.forms"]').click()`); await sleep(500) }
   await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
   await wait(`document.querySelector('[data-anchor="settings.forms"]')?.ariaChecked === 'true'`)
@@ -104,17 +110,72 @@ export async function scene({ ev, cdp, click, sleep, OUT, name, logs }) {
   await sleep(300)
   assert.match(await code('src/labels.ts'), /paid: "Paid"/)
   await flip()
-  assert.deepEqual([(await rows('src/send.ts')).length, (await rows('src/labels.ts')).length], [0, 1])
+  assert.equal((await rows('src/labels.ts')).length, 1)
+
+  // A selection over a row, by drag or by key, opens it and goes on over the code in it. The end that was moved stays where it is.
+  await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+  await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
+  const point = (text, end = false) => ev(`(() => {
+    const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)}) && x.checkVisibility())
+    const spans = [...l.querySelectorAll('span span')].map((x) => x.getBoundingClientRect())
+    return [${end} ? Math.min(spans.at(-1).right, innerWidth - 24) : Math.max(spans[0].left + 1, l.closest('.editor-scrollable').getBoundingClientRect().left + 8), spans[0].top + spans[0].height / 2]
+  })()`)
+  const refold = async () => {
+    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+    await wait(`document.querySelector('[data-anchor="settings.forms"]')`)
+    await flip()
+    await flip()
+    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await wait(`document.querySelector('${call}')`)
+    await sleep(400)
+  }
+  const press = async (key, code, windowsVirtualKeyCode, modifiers = 0) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode, modifiers }) }
+  const asked = async (from, to) => {
+    await wait(`[...document.querySelectorAll('.gh-compose .gh-where')].some((x) => /\\b${from}\\b.*\\b${to}\\b/.test(x.textContent))`)
+    await wait(`document.activeElement.closest('.gh-compose textarea')`)
+    await sleep(400)
+    await press('Escape', 'Escape', 27)
+    await wait(`!document.querySelector('.gh-compose')`)
+  }
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await wait(`document.querySelector('${call}')`)
+  await sleep(500)
+  const below = await point('const sent', true)
+  await drag(await point('export async function send'), below)
+  await wait(`!document.querySelector('${call}')`)
+  await wait(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)
+  await sleep(700)
+  assert.ok(Math.abs((await point('const sent', true))[1] - below[1]) <= 1, 'the line under the pointer stood still')
+  assert.equal(await ev(`document.querySelector('.gh-sel-why')`), null)
+  await capture('selected')
+  // With the cursor on, it explains the selection: the code goes to it, once, and never the row.
+  if (process.argv[2] === 'active') {
+    await sleep(1500)
+    const code = files[0].content.head.split('\n').slice(6, 12).join('\n')
+    assert.deepEqual(await ev(`__log.filter((x) => x.plan === 'select').map((x) => x.sel.text)`), [code])
+    console.log(`PASS formatting explain ${name}`)
+    process.exit(0)
+  }
+  await ev(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]').click()`)
+  await asked(7, 12)
+  await refold()
+  await click(...await point('export async function send'))
+  await press('Home', 'Home', 36)
+  for (let i = 0; i < 3; i++) { await press('ArrowDown', 'ArrowDown', 40, 8); await sleep(150) }
+  await wait(`!document.querySelector('${call}')`)
+  await wait(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)
+  await press('?', 'Slash', 191, 8)
+  await asked(7, 12)
 
   // Going to a definition that is in a row opens it.
   await ev(`window.__handlers['symbols.find'] = async () => ({ state: 'found', places: [{ path: 'src/labels.ts', line: 3, col: 3, name: 'open', text: 'open: "Open",' }] })`)
-  await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
   await ev(`document.querySelector('main.diff').scrollTop = 0`)
   await sleep(500)
   const word = await ev(`(() => { const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.includes('RETRIES') && !x.closest('.line-delete')); const n = [...l.querySelectorAll('span span')].find((x) => x.textContent.includes('RETRIES')).getBoundingClientRect(); return { x: n.left + 20, y: n.top + n.height / 2 } })()`)
   await click(word.x, word.y)
   for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'F12', code: 'F12', windowsVirtualKeyCode: 123 })
-  await wait(`!document.querySelector('.form-row')`)
+  await wait(`![...document.querySelectorAll('.form-row')].some((x) => x.closest('section.file').ariaLabel === 'src/labels.ts')`)
   await wait(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').innerText.replaceAll('\\u00a0', ' ').includes('open: "Open",')`)
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC')), [])
   console.log(`PASS formatting ${name}`)

@@ -1,6 +1,6 @@
-// Whether changed lines differ only in form, proven over the two whole files: by TypeScript's own syntax tree for TypeScript and
-// JavaScript, by equal lines outside any text or comment for a few languages where white space means nothing.
-// A wrong yes hides a real change, so whatever is not proven is a no. Plain JavaScript, as src/symbols-thread.mjs runs it.
+// Whether changed lines differ only in form, proven over the two whole files. TypeScript and JavaScript: by TypeScript's own syntax tree, of
+// the lines and of everything they stand in. A few languages where white space means nothing: only when all of both files is the same line by
+// line. A wrong yes hides a real change, so whatever is not proven is a no. Plain JavaScript, as src/symbols-thread.mjs runs it.
 
 const SCRIPT = /\.[cm]?[jt]sx?$/i
 const COMMENT = String.raw`\/\*[^]*?\*\/|\/\/[^\n]*`
@@ -11,13 +11,13 @@ const OTHERS = [
   [/\.jsonc?$/i, `${COMMENT}|${LINE_TEXT}`],
   [/\.(?:css|scss|less)$/i, String.raw`${COMMENT}|${LINE_TEXT}|'(?:\\[^]|[^'\\\n])*'`],
   [/\.go$/i, `${COMMENT}|${LINE_TEXT}|\`[^\`]*\`|${CHAR}`],
-  [/\.(?:java|kts?|swift)$/i, `${COMMENT}|"""[^]*?"""|${LINE_TEXT}|${CHAR}`, /#"/],
+  [/\.(?:java|kts?|swift)$/i, `${COMMENT}|${LINE_TEXT}|${CHAR}`, /#"|"""/],
   [/\.cs$/i, `${COMMENT}|${LINE_TEXT}|${CHAR}`, /@\$?"|"""/],
-  [/\.(?:c|cc|cpp|cxx|h|hh|hpp|m|mm)$/i, `${COMMENT}|${LINE_TEXT}|${CHAR}`, /R"/],
-  [/\.rs$/i, String.raw`${COMMENT}|"(?:\\[^]|[^"\\])*"|${CHAR}`, /r#*"/]
+  [/\.(?:c|cc|cpp|cxx|h|hh|hpp|m|mm)$/i, `${COMMENT}|${LINE_TEXT}|${CHAR}`, /\b(?:u8|[uUL])?R"/],
+  [/\.rs$/i, String.raw`${COMMENT}|"(?:\\[^]|[^"\\])*"|${CHAR}`, /\b[bc]?r#*"/]
 ]
 
-/** The lines that start inside a text or a comment, from 0, and the code without those; nothing when the file cannot be read for sure. */
+/** The lines that start inside a text or a comment, from 0; nothing when the file cannot be read for sure. */
 function insides(text, [, source, unsure]) {
   if (unsure?.test(text)) return
   const inside = new Set()
@@ -29,43 +29,25 @@ function insides(text, [, source, unsure]) {
     if (found.startsWith('//') && /\\\r?$/.test(found)) sure = false // C goes on with the comment on the next line
     for (const c of found) if (c === '\n') inside.add(++line)
     last = at + found.length
-    return found.replace(/[^\n]+/g, '')
+    return ''
   })
   // A quote or a comment's end that is left over: read out of step somewhere.
-  if (sure && !/["`]|\/\*|\*\//.test(rest)) return { inside, code: rest.split('\n') }
-}
-
-/** What decides whether a line runs: the lines that open the brackets and the `#if`s it is in, and an `if (a)` without brackets just above. */
-function around(code, lines, line) {
-  const open = []
-  let above = ''
-  for (let n = 0; n < line - 1; n++) {
-    const text = lines[n].trim()
-    if (/^#\s*(?:endif|elif|else)\b/.test(text)) open.splice(open.findLastIndex((x) => x[0] === '#'))
-    if (/^#\s*(?:if|elif|else)/.test(text)) open.push(text)
-    for (const c of code[n]) {
-      // `{` on a line of its own belongs to the one above.
-      if ('([{'.includes(c)) open.push(/^[{\s]*$/.test(code[n]) ? above : text)
-      else if (')]}'.includes(c)) open.splice(open.findLastIndex((x) => x[0] !== '#'), 1)
-    }
-    if (code[n].trim()) above = text
-  }
-  return JSON.stringify([open, /[;{},]$/.test(above) ? '' : above])
+  if (sure && !/["`]|\/\*|\*\//.test(rest)) return inside
 }
 
 const linesOf = (text) => text.split('\n')
-/** The same lines one by one, but for the white space around each. */
-const lineByLine = (was, now, { old, new: here }) =>
-  old[1] - old[0] === here[1] - here[0] && was.slice(old[0] - 1, old[1]).every((line, i) => line.trim() === now[here[0] - 1 + i].trim())
+/** A line without its indentation. Any other white space, such as a no-break space, is a letter: in CSS it is part of a name. */
+const bare = (line) => line.replace(/^[ \t]+|[ \t\r]+$/g, '')
 
-function sameLines(language, was, now, spans) {
+/** All or nothing: where one line changed otherwise, the others may stand under another condition. */
+function sameLines(language, was, now) {
   const [a, b] = [insides(was, language), insides(now, language)]
-  if (!a || !b) return spans.map(() => false)
   const [before, after] = [linesOf(was), linesOf(now)]
-  // Nor may the line after it start inside one: white space at the end of a line is then in the text too.
-  const clear = (inside, [from, to]) => { for (let n = from - 1; n <= to; n++) if (inside.has(n)) return false; return true }
-  return spans.map((span) => lineByLine(before, after, span) && clear(a.inside, span.old) && clear(b.inside, span.new) &&
-    around(a.code, before, span.old[0]) === around(b.code, after, span.new[0]) && !before.slice(span.old[0] - 1, span.old[1]).some((line) => /\\\s*$/.test(line)))
+  if (!a || !b || before.length !== after.length) return false
+  // White space at the end of a line is in a text too when the next line starts inside one. A comment at the very start of a line can be
+  // a directive (`//go:generate`), further in it is none.
+  return before.every((line, n) => line === after[n] || (bare(line) === bare(after[n]) && ![a, b].some((x) => x.has(n) || x.has(n + 1)) &&
+    ![line, after[n], before[n - 1]].some((x) => /\\[ \t\r]*$/.test(x)) && ![line, after[n]].some((x) => x.startsWith('//'))))
 }
 
 /** JSX shows a text without the line breaks and the white space around them. */
@@ -76,8 +58,9 @@ const jsxText = (text) => {
 /** A quoted text without its quotes, and without the backslash that only a quote needs. */
 const unquoted = (text, jsx) => (jsx ? text.slice(1, -1) : text.slice(1, -1).replace(/\\([^])/g, (all, c) => (c === '"' || c === "'" ? c : all)))
 
-/** The syntax tree in reading order: where each node starts and ends, and its words. What only gives form is left out. */
-function outline(ts, path, text) {
+/** The syntax tree in reading order: where each node starts and ends, and its words, each as a number of `ids`. What only gives form is left
+ *  out. `tree`: the same as nodes, each with its part of that list. `loose`: a list whose members don't decide about each other. */
+function outline(ts, path, text, ids) {
   const { SyntaxKind: K } = ts
   const jsx = /x$/i.test(path) || /\.[cm]?js$/i.test(path)
   const file = ts.createSourceFile(path, text, { languageVersion: ts.ScriptTarget.Latest, jsDocParsingMode: ts.JSDocParsingMode.ParseNone }, true,
@@ -85,86 +68,123 @@ function outline(ts, path, text) {
   if (file.parseDiagnostics.length) return
   const out = []
   const comments = []
-  const first = []
+  const put = (at, end, what) => {
+    if (!ids.has(what)) ids.set(what, ids.size)
+    out.push({ at, end, id: ids.get(what) })
+  }
   let read = 0
+  const leaf = (node, at, siblings) => {
+    const { kind, parent } = node
+    const start = kind === K.JsxText ? node.pos : node.getStart(file)
+    const between = text.slice(read, start)
+    if (/\S/.test(between)) {
+      const from = read + between.search(/\S/)
+      comments.push({ at: from, end: from + between.trim().length, what: between.trim(), next: out.length })
+    }
+    read = Math.max(read, node.end)
+    const last = at === siblings.length - 1
+    if (kind === K.EndOfFileToken) return
+    if (kind === K.CommaToken && last && parent.kind !== K.SyntaxList && siblings.list) return
+    if (kind === K.SemicolonToken && last && ![K.EmptyStatement, K.SemicolonClassElement, K.ForStatement].includes(parent.kind)) return
+    if ((kind === K.OpenParenToken || kind === K.CloseParenToken) && parent.kind === K.ArrowFunction) return
+    const word = text.slice(start, node.end)
+    if (kind === K.JsxText) {
+      const shown = jsxText(word)
+      if (shown) put(start, node.end, `text ${shown}`)
+    } else put(start, node.end, `${kind} ${kind === K.StringLiteral ? unquoted(word, parent.kind === K.JsxAttribute) : word}`)
+  }
   const visit = (node, at, siblings) => {
     const { kind, parent } = node
     const children = node.getChildren(file)
-    const start = kind === K.JsxText ? node.pos : node.getStart(file)
-    if (!children.length && kind !== K.SyntaxList) {
-      const between = text.slice(read, start)
-      if (/\S/.test(between)) {
-        const from = read + between.search(/\S/)
-        comments.push({ at: from, end: from + between.trim().length, what: between.trim() })
-      }
-      read = Math.max(read, node.end)
-      if (kind !== K.EndOfFileToken) first.push(node)
-      const last = at === siblings.length - 1
-      if (kind === K.EndOfFileToken) return
-      if (kind === K.CommaToken && last && parent.kind !== K.SyntaxList && siblings.list) return
-      if (kind === K.SemicolonToken && last && ![K.EmptyStatement, K.SemicolonClassElement, K.ForStatement].includes(parent.kind)) return
-      if ((kind === K.OpenParenToken || kind === K.CloseParenToken) && parent.kind === K.ArrowFunction) return
-      const word = text.slice(start, node.end)
-      if (kind === K.JsxText) {
-        const shown = jsxText(word)
-        if (shown) out.push({ at: start, end: node.end, what: `text ${shown}` })
-      } else out.push({ at: start, end: node.end, what: `${kind} ${kind === K.StringLiteral ? unquoted(word, parent.kind === K.JsxAttribute) : word}` })
-      return
-    }
-    // ("use strict") is no directive.
-    const plain = kind === K.ParenthesizedExpression && node.expression.kind !== K.StringLiteral
-    const inner = Object.assign(children, { list: kind === K.SyntaxList })
-    if (!plain) out.push({ at: start, end: start, what: `<${kind}${node.flags & ts.NodeFlags.OptionalChain ? '?' : ''}` })
-    inner.forEach((child, i) => {
-      if (plain && (i === 0 || i === inner.length - 1)) {
+    const own = { i: out.length, j: 0, loose: false, kids: [] }
+    if (!children.length && kind !== K.SyntaxList) leaf(node, at, siblings)
+    else {
+      // Statements, the members of a class and the children of an element: what surrounds them all decides, one another they don't.
+      own.loose = kind === K.SyntaxList && [parent.statements, ts.isClassLike(parent) && parent.members, parent.children].some((x) => x && x.pos === node.pos && x.end === node.end)
+      // ("use strict") is no directive, and (a) = function () {} gives the function no name.
+      const plain = kind === K.ParenthesizedExpression && node.expression.kind !== K.StringLiteral && !(ts.isBinaryExpression(parent) && parent.left === node && ts.isAssignmentOperator(parent.operatorToken.kind))
+      const marked = !plain && !own.loose && kind !== K.SourceFile
+      const start = node.getStart(file)
+      const inner = Object.assign(children, { list: kind === K.SyntaxList })
+      if (marked) put(start, start, `<${kind}${node.flags & ts.NodeFlags.OptionalChain ? '?' : ''}`)
+      inner.forEach((child, i) => {
         const from = out.length
-        visit(child, i, inner)
-        out.length = from
-      } else visit(child, i, inner)
-    })
-    if (!plain) out.push({ at: node.end, end: node.end, what: '>' })
+        const kid = visit(child, i, inner)
+        if (plain && (i === 0 || i === inner.length - 1)) out.length = from
+        else if (kid.i < kid.j) own.kids.push(kid)
+      })
+      if (marked) put(node.end, node.end, '>')
+    }
+    own.j = out.length
+    return own
   }
-  visit(file, 0, [])
-  return { file, out, comments, first, starts: file.getLineStarts() }
+  const tree = visit(file, 0, [])
+  return { file, out, comments, tree, starts: file.getLineStarts() }
 }
 
-/** What decides whether the code at these lines runs: each node it is in that began above, which part of it that is, and its other parts, such as a condition. */
-function within(ts, { file, first, starts }, [from]) {
+/** The part of a list in reading order that touches these lines: the first one and the one after the last. */
+function touching({ starts, file }, all, [from, to]) {
+  const before = (at) => {
+    let [low, high] = [0, all.length]
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (all[middle].at < at) low = middle + 1
+      else high = middle
+    }
+    return low
+  }
   const start = starts[from - 1]
-  const chain = []
-  for (let node = first.find((x) => x.end > start); node?.parent; node = node.parent) {
-    const { parent } = node
-    if (parent.kind === ts.SyntaxKind.ParenthesizedExpression || parent.getStart(file) >= start) continue
-    const parts = ['expression', 'condition', 'initializer', 'incrementor', 'name', 'thenStatement', 'elseStatement', 'statement', 'tryBlock', 'catchClause', 'finallyBlock', 'whenTrue', 'whenFalse', 'left', 'right', 'operatorToken']
-    chain.push(parent.kind, ...parts.map((part) => (parent[part] === node ? part : /Statement|Block|when|Clause/.test(part) || !parent[part]?.getText ? '' : parent[part].getText(file).replace(/\s+/g, ''))))
-  }
-  return JSON.stringify(chain)
+  const first = before(start)
+  return [first && all[first - 1].end > start ? first - 1 : first, before(starts[to] ?? file.end + 1)]
 }
 
-/** Comments that say something about the next line. */
-const NEXT_LINE = /ignore|disable|expect-error/
+/** Everything the part `from` to `to` stands in: all of each node around it, itself left out. Of a loose list only what the part reaches
+ *  into counts. */
+function around({ tree }, from, to) {
+  const parts = []
+  const visit = (node) => {
+    if (node.i >= to || node.j <= from) return void (node.loose || parts.push([node.i, node.j]))
+    if (node.i >= from && node.j <= to) return
+    let read = node.i
+    for (const kid of node.loose ? node.kids.filter((x) => x.i < to && x.j > from) : node.kids) {
+      if (!node.loose) parts.push([read, kid.i])
+      visit(kid)
+      read = kid.j
+    }
+    if (!node.loose) parts.push([read, node.j])
+  }
+  visit(tree)
+  return parts
+}
 
 function sameTree(ts, path, was, now, spans) {
-  const [a, b] = [outline(ts, path, was), outline(ts, path, now)]
+  const ids = new Map()
+  const [a, b] = [outline(ts, path, was, ids), outline(ts, path, now, ids)]
   if (!a || !b) return spans.map(() => false)
   const [before, after] = [linesOf(was), linesOf(now)]
-  /** What touches these lines, by their first and last. */
-  const touching = ({ starts, file }, all, [from, to]) => {
-    const [start, end] = [starts[from - 1], starts[to] ?? file.end + 1]
-    return all.filter((x) => (x.at === x.end ? x.at >= start && x.at < end : x.at < end && x.end > start))
+  const equal = ([i, j], [k, l]) => {
+    if (j - i !== l - k) return false
+    for (; i < j; i++, k++) if (a.out[i].id !== b.out[k].id) return false
+    return true
   }
-  const words = (all) => all.map((x) => x.what.split('\n').map((line) => line.trim()).join('\n')).join('\n')
-  const what = (all) => all.map((x) => x.what).join('\0')
+  const words = (all) => all.map((x) => linesOf(x.what).map(bare).join('\n')).join('\n')
+  /** A comment that may be about these lines: nothing but white space stands between, or a number in it reaches as far (`ignore next 3`). */
+  const about = ({ comments, file }, first, [from]) => comments.some((c) => {
+    const line = file.getLineAndCharacterOfPosition(c.end).line + 1
+    return line <= from && (c.next >= first || (c.what.match(/\b\d{1,3}\b/g) ?? []).some((n) => line + Number(n) >= from))
+  })
   return spans.map((span) => {
-    if (what(touching(a, a.out, span.old)) !== what(touching(b, b.out, span.new)) || within(ts, a, span.old) !== within(ts, b, span.new)) return false
-    if (lineByLine(before, after, span)) {
-      const [x, y] = [touching(a, a.comments, span.old), touching(b, b.comments, span.new)]
-      // The lines of one comment over several lines are its text.
-      return words(x) === words(y) && ![...x, ...y].some((c) => /\/\*[^]*?\n/.test(c.what.replace(/\/\*.*?\*\/|\/\/.*/g, '')))
-    }
-    // Lines were broken or joined: a comment may stand for another part now, also one just above.
-    const above = (tree, [from]) => touching(tree, tree.comments, [Math.max(1, from - 1), from]).some((c) => NEXT_LINE.test(c.what))
-    return !touching(a, a.comments, span.old).length && !touching(b, b.comments, span.new).length && !above(a, span.old) && !above(b, span.new)
+    const [old, here] = [touching(a, a.out, span.old), touching(b, b.out, span.new)]
+    if (old[0] >= old[1] || !equal(old, here)) return false
+    const [outer, outerNow] = [around(a, ...old), around(b, ...here)]
+    if (outer.length !== outerNow.length || !outer.every((part, i) => equal(part, outerNow[i]))) return false
+    const [lines, linesNow] = [before.slice(span.old[0] - 1, span.old[1]), after.slice(span.new[0] - 1, span.new[1])]
+    if ([...lines, ...linesNow].some((line) => /[^\S \t\r]/.test(line))) return false
+    const [x, y] = [a.comments.slice(...touching(a, a.comments, span.old)), b.comments.slice(...touching(b, b.comments, span.new))]
+    // The lines of one comment over several lines are its text.
+    if (lines.length === linesNow.length && lines.every((line, i) => bare(line) === bare(linesNow[i]))) return words(x) === words(y) && ![...x, ...y].some((c) => /\/\*[^]*?\n/.test(c.what.replace(/\/\*.*?\*\/|\/\/.*/g, '')))
+    // Lines were broken or joined: a comment may stand for another part now.
+    return !x.length && !y.length && !about(a, old[0], span.old) && !about(b, here[0], span.new)
   })
 }
 
@@ -172,5 +192,6 @@ function sameTree(ts, path, was, now, spans) {
 export function sameForm(ts, path, was, now, spans) {
   if (SCRIPT.test(path)) return sameTree(ts(), path, was, now, spans)
   const language = OTHERS.find(([ending]) => ending.test(path))
-  return language ? sameLines(language, was, now, spans) : spans.map(() => false)
+  const same = !!language && sameLines(language, was, now)
+  return spans.map((x) => same && x.old[0] === x.new[0] && x.old[1] === x.new[1])
 }

@@ -5,7 +5,8 @@ import { fork, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { fileStatus, isRepoSlug, isTreePath, parseReview, textTag, type Hunk, type Review } from './format'
+import { showsThese } from './form-spans'
+import { fileStatus, isRepoSlug, isTreePath, parseReview, type Hunk, type Review } from './format'
 import { partsOf } from './gh-model'
 import { execProgram, gitTop, isSafeRef, run } from './git'
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
@@ -385,7 +386,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     return begin(message, { source, ...(source.scope ? { room: { left: MAX_REMOTE_FILES } } : {}), signal: stop, send: (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }) })
       .then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a) as SymbolAnswer)
   })
-  orca.panels.handle('forms.prove', async ({ was, now, spans }, { panel, signal }) => {
+  orca.panels.handle('forms.prove', async ({ was, now, spans, shown }, { panel, signal }) => {
     if (!isTreePath(was?.path) || !isTreePath(now?.path)) throw new Error('path must be inside the repository')
     const stop = AbortSignal.any([signal, life])
     const [before, after] = await Promise.all([was, now].map(async (side) => {
@@ -395,15 +396,12 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const none = { same: spans.map(() => false) }
     if (typeof before.text !== 'string' || typeof after.text !== 'string' || before.text.length + after.text.length > MAX_FORM_TEXT) return none
     // The file may have changed since its lines were read.
-    const [a, b] = [before.text, after.text].map((text) => text.split('\n'))
-    const cut = (lines: string[], [from, to]: [number, number]) => lines.slice(from - 1, to).map((line) => line.replace(/\r$/, ''))
-    const shown = spans.map((x) => textTag([...cut(a, x.old), '', ...cut(b, x.new)].join('\n')) === x.tag)
-    if (!shown.includes(true)) return none
+    if (!showsThese(shown, before.text.split('\n'), after.text.split('\n'))) return none
     stop.throwIfAborted()
     clearTimeout(idle)
     thread ??= start()
     const answer = await begin({ type: 'forms', id: ++count, path: now.path, was: before.text, now: after.text, spans }, { source: after.source, signal: stop })
-    return answer.state === 'forms' ? { same: answer.same.map((same, i) => same && shown[i]) } : none
+    return answer.state === 'forms' ? { same: answer.same } : none
   })
   /** A file as its review shows it, for the reader: with uncommitted lines it is not the commit's. */
   orca.panels.handle('symbols.text', async ({ where, path }, { panel, signal }) => {

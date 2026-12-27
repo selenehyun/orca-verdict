@@ -6,7 +6,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
-import { textTag } from './format'
+import { shownOf } from './form-spans'
+import { type Hunk, textTag } from './format'
 import { symbolRequests } from './symbols'
 import type { SymbolAnswer, SymbolRows, SymbolWhere } from './protocol'
 import { cliGone, makeRepo, usedVerdictHost } from './test-repo'
@@ -101,13 +102,17 @@ test('lines of a commit are told apart by what they mean: formatting, a change, 
   await git('checkout', '-q', '-b', 'format')
   await writeFile(join(root, 'src/theme.ts'), 'export class Theme {\n  apply(\n    name: string,\n  ) {\n    return name + 1;\n  }\n}\n')
   await git('commit', '-qam', 'format')
-  const span = (old: [number, number], now: [number, number], ...lines: string[]) => ({ old, new: now, tag: textTag(lines.join('\n')) })
-  const { same } = await worker!.request('forms.prove', { was: { ref: 'feature', path: 'src/theme.ts' }, now: { ref: 'format', path: 'src/theme.ts' }, spans: [
-    span([2, 2], [2, 4], '  apply(name: string) {', '', '  apply(', '    name: string,', '  ) {'),
-    span([3, 3], [5, 5], '    return name', '', '    return name + 1;'),
-    span([2, 2], [2, 4], '  apply(name: string) {', '', '  apply(', '    other: string,', '  ) {')
+  /** The hunk that the review shows, without the last line of the file. */
+  const hunk = (name: string): Hunk => ({ header: '@@ -1,4 +1,6 @@', lines: [
+    { type: 'ctx', text: 'export class Theme {', oldNo: 1, newNo: 1 }, { type: 'del', text: '  apply(name: string) {', oldNo: 2 },
+    ...['  apply(', `    ${name}: string,`, '  ) {'].map((text, i) => ({ type: 'add' as const, text, newNo: i + 2 })),
+    { type: 'del', text: '    return name', oldNo: 3 }, { type: 'add', text: '    return name + 1;', newNo: 5 }, { type: 'ctx', text: '  }', oldNo: 4, newNo: 6 }
   ] })
-  assert.deepEqual(same, [true, false, false])
+  const prove = async (name: string) => (await worker!.request('forms.prove', { was: { ref: 'feature', path: 'src/theme.ts' }, now: { ref: 'format', path: 'src/theme.ts' }, spans: [
+    { old: [2, 2], new: [2, 4] }, { old: [3, 3], new: [5, 5] }
+  ], shown: shownOf([hunk(name)]) })).same
+  assert.deepEqual(await prove('name'), [true, false])
+  assert.deepEqual(await prove('other'), [false, false], 'the file is another one than the review shows')
 })
 
 test('pointing at a name gets an answer only from code a search has loaded', async () => {

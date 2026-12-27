@@ -320,18 +320,17 @@ Line counts, **Viewed**, comments, findings and line numbers are those of the pl
 
 ### Formatting changes
 
-Changed lines that differ only in form fold into one row, **12 lines with only formatting changes**, counted on the new side. Press it, or `Tab` to it and press `Enter`, to open it; it stays open until the review is closed. A file with nothing else stays in the diff, and its header says **Only formatting changes**. **Fold formatting changes** in View settings (on by default) shows every line again.
+Changed lines that differ only in form fold into one row, **12 lines with only formatting changes**, counted on the new side. Press it, or `Tab` to it and press `Enter`, to open it; it stays open until the review is closed or the switch below is turned. A selection by drag or key that takes in a row opens it and goes on over its lines, so a comment, a question or an explanation gets the code. Find in the editor doesn't look into closed rows. A file with nothing else stays in the diff, and its header says **Only formatting changes**. **Fold formatting changes** in View settings (on by default) shows every line again.
 
-A wrong fold would hide a real change, so each one is proven over the two whole files:
+A wrong fold would hide a real change, so each one is proven over the two whole files, and whatever is not proven stays open:
 
-- **TypeScript and JavaScript:** both sides must give the same syntax tree. White space, line breaks, trailing commas, semicolons, parentheses that change nothing and the kind of quotes may differ. `return` with its value on the next line is another tree, so it stays visible.
-- **JSON, CSS, Go, Java, Kotlin, Swift, C, C++, C#, Objective-C and Rust:** only the white space at the start and end of lines may differ, line by line.
+- **TypeScript and JavaScript:** both sides must give the same syntax tree, for the lines and for everything they stand in: conditions, every argument of a call, the tag of a JSX element, all cases of a `switch`. Only other statements, class members and JSX children beside them may differ. White space, line breaks, trailing commas, semicolons, parentheses that change nothing and the kind of quotes may differ. `return` with its value on the next line is another tree, so it stays visible. So do lines broken or joined with a comment in them or right above, as `@ts-ignore` may be about the first line only.
+- **JSON, CSS, Go, Java, Kotlin, Swift, C, C++, C#, Objective-C and Rust:** they fold only when both files are the same line by line but for spaces and tabs around the lines. One other change keeps the whole file open.
 - **Every other language**, such as Python, YAML, Makefile, Markdown, Vue or HTML, never folds.
-- Lines that went into a condition or a loop, out of one, or stand under another one now are a change of behavior, so they stay visible, whatever their own form.
 - White space inside a string, a template or a comment over several lines is text, so it stays visible. So does a file that cannot be read for sure, such as one with a syntax error.
 - Lines with a finding, comment, thread, note, explanation or changed behavior never fold.
 
-The hunks tell which lines may fold, so the row is there from the first draw. It says **Checking 12 changed lines for more than formatting…** until the search thread has read both files, which it does once a file is near the screen. What it can't prove opens, and the code you are reading stays where it is. A part of a larger change folds only from 3 lines up. Added, deleted and renamed files don't fold, nor does a review with neither a repository nor a PR.
+The hunks tell which lines may fold, so the row is there from the first draw. It says **Checking 12 changed lines for more than formatting…** until the search thread has read both files, which it does once a file is near the screen. What it can't prove opens, and the code you are reading stays where it is. The three lines on each side of a real change stay open, as they explain it, and a part of a larger change folds only from 3 lines up. Added, deleted and renamed files don't fold, nor does a review with neither a repository nor a PR.
 
 Line counts, **Viewed** and line numbers are those of the plain diff.
 

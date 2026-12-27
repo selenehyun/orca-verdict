@@ -1,6 +1,6 @@
 // The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
 import type { AnswerAgentId, CitedFile, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
-import type { FormSpan } from './form-spans'
+import type { FormSpan, Shown } from './form-spans'
 import type { Skill } from './skills'
 import type { ExplainAsk, ExplainResult } from './explain'
 import type { InvestigateResult } from './investigator'
@@ -111,8 +111,8 @@ declare module 'orca' {
     /** Go to definition, or usages, of a name: by meaning, in the reviewed commit (src/symbols.ts). Usages arrive as
      *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. */
     'symbols.find': { input: { id: string; want: 'definition' | 'usages'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true }; output: SymbolAnswer }
-    /** Whether the changed lines `spans` of a file differ only in form, one answer for each (src/forms.mjs). `was`, `now`: where each side is, as for `symbols.find`. */
-    'forms.prove': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string }; spans: FormSpan[] }; output: { same: boolean[] } }
+    /** Whether the changed lines `spans` of a file differ only in form, one answer for each (src/forms.mjs): all no when its texts are not the ones the review shows (`shown`). `was`, `now`: where each side is, as for `symbols.find`. */
+    'forms.prove': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string }; spans: Pick<FormSpan, 'old' | 'new'>[]; shown: Shown }; output: { same: boolean[] } }
     /** A file as the review shows it, uncommitted lines included. */
     'symbols.text': { input: { where: SymbolWhere; path: string }; output: { text: string } | Parts }
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }

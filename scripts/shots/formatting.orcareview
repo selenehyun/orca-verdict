@@ -25,7 +25,7 @@
    "status": "modified",
    "hunks": [
     {
-     "header": "@@ -1,26 +1,31 @@",
+     "header": "@@ -1,43 +1,48 @@",
      "lines": [
       {
        "type": "ctx",
@@ -59,205 +59,331 @@
        "type": "ctx",
        "oldNo": 5,
        "newNo": 5,
-       "text": ""
+       "text": "const PAUSE = 200"
       },
       {
        "type": "ctx",
        "oldNo": 6,
        "newNo": 6,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 7,
+       "newNo": 7,
        "text": "export async function send(invoice: Invoice, copy: string[]) {"
       },
       {
        "type": "del",
-       "oldNo": 7,
+       "oldNo": 8,
        "text": "  const body = render(invoice, { currency: invoice.currency, locale: invoice.locale })"
       },
       {
        "type": "add",
-       "newNo": 7,
+       "newNo": 8,
        "text": "  const body = render(invoice, {"
       },
       {
        "type": "add",
-       "newNo": 8,
+       "newNo": 9,
        "text": "    currency: invoice.currency,"
       },
       {
        "type": "add",
-       "newNo": 9,
+       "newNo": 10,
        "text": "    locale: invoice.locale,"
       },
       {
        "type": "add",
-       "newNo": 10,
-       "text": "  });"
-      },
-      {
-       "type": "ctx",
-       "oldNo": 8,
        "newNo": 11,
-       "text": "  const sent = await post(invoice.email, body, copy)"
+       "text": "  });"
       },
       {
        "type": "ctx",
        "oldNo": 9,
        "newNo": 12,
-       "text": "  log('sent', invoice.id)"
+       "text": "  const sent = await post(invoice.email, body, copy)"
       },
       {
        "type": "ctx",
        "oldNo": 10,
        "newNo": 13,
-       "text": "  return sent"
+       "text": "  log('sent', invoice.id)"
       },
       {
        "type": "ctx",
        "oldNo": 11,
        "newNo": 14,
-       "text": "}"
+       "text": "  return sent"
       },
       {
        "type": "ctx",
        "oldNo": 12,
        "newNo": 15,
-       "text": ""
+       "text": "}"
       },
       {
        "type": "ctx",
        "oldNo": 13,
        "newNo": 16,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 14,
+       "newNo": 17,
        "text": "export function remind(invoice: Invoice) {"
       },
       {
        "type": "del",
-       "oldNo": 14,
+       "oldNo": 15,
        "text": "  const days = daysLate(invoice)"
       },
       {
        "type": "del",
-       "oldNo": 15,
+       "oldNo": 16,
        "text": "  const text = reminder(invoice, days)"
       },
       {
        "type": "del",
-       "oldNo": 16,
+       "oldNo": 17,
        "text": "  queue(invoice.email, text)"
       },
       {
        "type": "del",
-       "oldNo": 17,
+       "oldNo": 18,
        "text": "  mark(invoice.id, 'reminded')"
       },
       {
        "type": "del",
-       "oldNo": 18,
+       "oldNo": 19,
        "text": "  return days"
       },
       {
        "type": "add",
-       "newNo": 17,
+       "newNo": 18,
        "text": "  if (!invoice.paid) {"
       },
       {
        "type": "add",
-       "newNo": 18,
+       "newNo": 19,
        "text": "    const days = daysLate(invoice)"
       },
       {
        "type": "add",
-       "newNo": 19,
+       "newNo": 20,
        "text": "    const text = reminder(invoice, days)"
       },
       {
        "type": "add",
-       "newNo": 20,
+       "newNo": 21,
        "text": "    queue(invoice.email, text)"
       },
       {
        "type": "add",
-       "newNo": 21,
+       "newNo": 22,
        "text": "    mark(invoice.id, 'reminded')"
       },
       {
        "type": "add",
-       "newNo": 22,
+       "newNo": 23,
        "text": "    return days"
       },
       {
        "type": "add",
-       "newNo": 23,
-       "text": "  }"
-      },
-      {
-       "type": "ctx",
-       "oldNo": 19,
        "newNo": 24,
-       "text": "}"
+       "text": "  }"
       },
       {
        "type": "ctx",
        "oldNo": 20,
        "newNo": 25,
-       "text": ""
+       "text": "}"
       },
       {
        "type": "ctx",
        "oldNo": 21,
        "newNo": 26,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 22,
+       "newNo": 27,
        "text": "export function schedule(invoice: Invoice) {"
       },
       {
        "type": "del",
-       "oldNo": 22,
+       "oldNo": 23,
        "text": "    const due = dueDate(invoice)"
       },
       {
        "type": "del",
-       "oldNo": 23,
+       "oldNo": 24,
        "text": "    const early = before(due, 7)"
       },
       {
        "type": "del",
-       "oldNo": 24,
-       "text": "    queue(invoice.email, early)"
+       "oldNo": 25,
+       "text": "    const text = notice(invoice, due)"
       },
       {
        "type": "del",
-       "oldNo": 25,
+       "oldNo": 26,
+       "text": "    queue(invoice.email, text, early)"
+      },
+      {
+       "type": "del",
+       "oldNo": 27,
+       "text": "    mark(invoice.id, 'planned')"
+      },
+      {
+       "type": "del",
+       "oldNo": 28,
+       "text": "    log('planned', invoice.id)"
+      },
+      {
+       "type": "del",
+       "oldNo": 29,
        "text": "    return early"
       },
       {
        "type": "add",
-       "newNo": 27,
+       "newNo": 28,
        "text": "  const due = dueDate(invoice)"
       },
       {
        "type": "add",
-       "newNo": 28,
+       "newNo": 29,
        "text": "  const early = before(due, 7)"
       },
       {
        "type": "add",
-       "newNo": 29,
-       "text": "  queue(invoice.email, early)"
+       "newNo": 30,
+       "text": "  const text = notice(invoice, due)"
       },
       {
        "type": "add",
-       "newNo": 30,
+       "newNo": 31,
+       "text": "  queue(invoice.email, text, early)"
+      },
+      {
+       "type": "add",
+       "newNo": 32,
+       "text": "  mark(invoice.id, 'planned')"
+      },
+      {
+       "type": "add",
+       "newNo": 33,
+       "text": "  log('planned', invoice.id)"
+      },
+      {
+       "type": "add",
+       "newNo": 34,
        "text": "  return due"
       },
       {
        "type": "ctx",
-       "oldNo": 26,
-       "newNo": 31,
+       "oldNo": 30,
+       "newNo": 35,
+       "text": "}"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 31,
+       "newNo": 36,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 32,
+       "newNo": 37,
+       "text": "export function close(invoice: Invoice) {"
+      },
+      {
+       "type": "del",
+       "oldNo": 33,
+       "text": "  if (invoice.paid) {"
+      },
+      {
+       "type": "add",
+       "newNo": 38,
+       "text": "  if (invoice.late) {"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 34,
+       "newNo": 39,
+       "text": "    log('close', invoice.id)"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 35,
+       "newNo": 40,
+       "text": "    mark(invoice.id, 'closed')"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 36,
+       "newNo": 41,
+       "text": "    stop(invoice)"
+      },
+      {
+       "type": "del",
+       "oldNo": 37,
+       "text": "      drop(invoice.id)"
+      },
+      {
+       "type": "add",
+       "newNo": 42,
+       "text": "    drop(invoice.id)"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 38,
+       "newNo": 43,
+       "text": "  }"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 39,
+       "newNo": 44,
+       "text": "  if (invoice.test) {"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 40,
+       "newNo": 45,
+       "text": "    log('test', invoice.id)"
+      },
+      {
+       "type": "del",
+       "oldNo": 41,
+       "text": "      drop(invoice.id)"
+      },
+      {
+       "type": "add",
+       "newNo": 46,
+       "text": "    drop(invoice.id)"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 42,
+       "newNo": 47,
+       "text": "  }"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 43,
+       "newNo": 48,
        "text": "}"
       }
      ]
     }
    ],
    "content": {
-    "base": "import { post } from './mail'\nimport type { Invoice } from './invoice'\n\nconst RETRIES = 3\n\nexport async function send(invoice: Invoice, copy: string[]) {\n  const body = render(invoice, { currency: invoice.currency, locale: invoice.locale })\n  const sent = await post(invoice.email, body, copy)\n  log('sent', invoice.id)\n  return sent\n}\n\nexport function remind(invoice: Invoice) {\n  const days = daysLate(invoice)\n  const text = reminder(invoice, days)\n  queue(invoice.email, text)\n  mark(invoice.id, 'reminded')\n  return days\n}\n\nexport function schedule(invoice: Invoice) {\n    const due = dueDate(invoice)\n    const early = before(due, 7)\n    queue(invoice.email, early)\n    return early\n}\n",
-    "head": "import { post } from './mail'\nimport type { Invoice } from './invoice'\n\nconst RETRIES = 5\n\nexport async function send(invoice: Invoice, copy: string[]) {\n  const body = render(invoice, {\n    currency: invoice.currency,\n    locale: invoice.locale,\n  });\n  const sent = await post(invoice.email, body, copy)\n  log('sent', invoice.id)\n  return sent\n}\n\nexport function remind(invoice: Invoice) {\n  if (!invoice.paid) {\n    const days = daysLate(invoice)\n    const text = reminder(invoice, days)\n    queue(invoice.email, text)\n    mark(invoice.id, 'reminded')\n    return days\n  }\n}\n\nexport function schedule(invoice: Invoice) {\n  const due = dueDate(invoice)\n  const early = before(due, 7)\n  queue(invoice.email, early)\n  return due\n}\n"
+    "base": "import { post } from './mail'\nimport type { Invoice } from './invoice'\n\nconst RETRIES = 3\nconst PAUSE = 200\n\nexport async function send(invoice: Invoice, copy: string[]) {\n  const body = render(invoice, { currency: invoice.currency, locale: invoice.locale })\n  const sent = await post(invoice.email, body, copy)\n  log('sent', invoice.id)\n  return sent\n}\n\nexport function remind(invoice: Invoice) {\n  const days = daysLate(invoice)\n  const text = reminder(invoice, days)\n  queue(invoice.email, text)\n  mark(invoice.id, 'reminded')\n  return days\n}\n\nexport function schedule(invoice: Invoice) {\n    const due = dueDate(invoice)\n    const early = before(due, 7)\n    const text = notice(invoice, due)\n    queue(invoice.email, text, early)\n    mark(invoice.id, 'planned')\n    log('planned', invoice.id)\n    return early\n}\n\nexport function close(invoice: Invoice) {\n  if (invoice.paid) {\n    log('close', invoice.id)\n    mark(invoice.id, 'closed')\n    stop(invoice)\n      drop(invoice.id)\n  }\n  if (invoice.test) {\n    log('test', invoice.id)\n      drop(invoice.id)\n  }\n}\n",
+    "head": "import { post } from './mail'\nimport type { Invoice } from './invoice'\n\nconst RETRIES = 5\nconst PAUSE = 200\n\nexport async function send(invoice: Invoice, copy: string[]) {\n  const body = render(invoice, {\n    currency: invoice.currency,\n    locale: invoice.locale,\n  });\n  const sent = await post(invoice.email, body, copy)\n  log('sent', invoice.id)\n  return sent\n}\n\nexport function remind(invoice: Invoice) {\n  if (!invoice.paid) {\n    const days = daysLate(invoice)\n    const text = reminder(invoice, days)\n    queue(invoice.email, text)\n    mark(invoice.id, 'reminded')\n    return days\n  }\n}\n\nexport function schedule(invoice: Invoice) {\n  const due = dueDate(invoice)\n  const early = before(due, 7)\n  const text = notice(invoice, due)\n  queue(invoice.email, text, early)\n  mark(invoice.id, 'planned')\n  log('planned', invoice.id)\n  return due\n}\n\nexport function close(invoice: Invoice) {\n  if (invoice.late) {\n    log('close', invoice.id)\n    mark(invoice.id, 'closed')\n    stop(invoice)\n    drop(invoice.id)\n  }\n  if (invoice.test) {\n    log('test', invoice.id)\n    drop(invoice.id)\n  }\n}\n"
    }
   },
   {

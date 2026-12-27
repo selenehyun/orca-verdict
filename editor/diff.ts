@@ -9,12 +9,12 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { fileHead, noLines } from './file-head'
-import { foldedSpans, shownFile, showForms } from './forms'
+import { foldedSpans, openRows, rowsIn, shownFile, showForms } from './forms'
 import { keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan } from '../src/form-spans'
 import { noteCard } from './note'
@@ -84,6 +84,8 @@ export type Section = {
   split: boolean
   /** Monaco has computed this editor's diff once (its height is final until something changes). */
   diffed?: boolean
+  /** Rows opened or closed in it since that diff: the next one moves its lines once more. */
+  stale?: boolean
   /** The text was replaced: fold its unchanged lines anew once its diff is in, but not those that were unfolded, `lines` of `sides`. */
   refold?: { sides: Sides; lines: number[] }
   /** The height it had at the last visit, held until its diff is in. */
@@ -313,7 +315,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     pickedBehavior?.path === file.path ? pickedBehavior : null,
     split,
     focusMode,
-    foldedSpans(file).map((x) => x.tag),
+    foldedSpans(file).map((x) => x.id),
     typography,
     locale(),
     keyStamp,
@@ -402,7 +404,7 @@ function replaceLines(model: monaco.editor.ITextModel, text: string) {
 function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>, split: boolean) {
   if (s.behaviorWidgets) s.behaviorWidgets.key = ''
   const forms = foldedSpans(file)
-  const key = JSON.stringify([file.hunks, forms.map((x) => x.tag)])
+  const key = JSON.stringify([file.hunks, forms.map((x) => x.id)])
   if (s.key !== key) s.forms = forms
   if (!s.editor) {
     const uri = (side: string, path = file.path) => monaco.Uri.parse(`review-${side}:/${path.split('/').map(encodeURIComponent).join('/')}${path === file.path ? '' : '?' + encodeURIComponent(file.path)}`)
@@ -452,6 +454,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     ed.getOriginalEditor().onDidScrollChange(positionBehavior)
     ed.onDidUpdateDiff(() => {
       s.diffed = true
+      s.stale = false
       if (s.refold) {
         const { sides, lines } = s.refold
         s.refold = undefined
@@ -503,6 +506,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     if (s.drawn === file.hunks) {
       // Only rows opened or closed: the code around them keeps its colours meanwhile.
       s.sides = buildSides(shownFile(file))
+      s.stale = true
       replaceLines(s.models!.original, s.sides.original)
       replaceLines(s.models!.modified, s.sides.modified)
     } else {
@@ -644,6 +648,7 @@ function selButton(icon: keyof typeof SEL_ICONS, attrs: Record<string, string | 
 function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
   const node = h('div', { class: 'gh-sel' })
   let shown = false
+  let opening = false
   let pos: monaco.editor.IContentWidgetPosition | null = null
   const widget: monaco.editor.IContentWidget = { getId: () => `gh-sel-${view}-${path}`, getDomNode: () => node, getPosition: () => pos }
   /** The person is in this editor: its file is the one in view, and its selection (none: none) the one ? is about. */
@@ -660,12 +665,42 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (typeof anchor !== 'string') codeSel = { ed, at: currentId, path, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor, 'ask') }
     return { anchor, end }
   }
+  /** The rows of formatting changes in the selection open, and it goes on over their lines. */
+  const openSelected = (source: string) => {
+    const sel = ed.getSelection()
+    if (!sel || !ed.getModel()) return
+    const end = lastLine(sel)
+    // The end the person moved stays where it is on screen.
+    const line = sel.positionLineNumber
+    const down = line === sel.endLineNumber && sel.positionColumn === sel.endColumn
+    const y = s.track.getBoundingClientRect().top + ed.getTopForLineNumber(line)
+    const { top, bottom } = diffEl.getBoundingClientRect()
+    const rows = rowsIn(s, view, sel.startLineNumber, end)
+    if (!rows.length) return
+    const row = rows.find((x) => x.at === line)?.span.new
+    holdDiff(view === 'new' && y >= top && y < bottom ? { s, line, no: row?.[down ? 1 : 0] } : undefined)
+    const at = openRows(s, path, view, sel.startLineNumber, end)!
+    const [from, to] = [at({ lineNumber: sel.startLineNumber, column: sel.startColumn }), at({ lineNumber: sel.endLineNumber, column: sel.endColumn }, end === sel.endLineNumber)]
+    const [start, here] = down ? [from, to] : [to, from]
+    ed.setSelection({ selectionStartLineNumber: start.lineNumber, selectionStartColumn: start.column, positionLineNumber: here.lineNumber, positionColumn: here.column }, source)
+  }
   // Not when the window comes back to the editor it left: the person may have moved on with J since.
   ed.onDidFocusEditorText(() => void (ed !== tookEd && take(ed.getSelection())))
   ed.onDidBlurEditorText(() => void (document.hasFocus() && (tookEd = undefined))) // left for another place on the page, not with the window
   ed.onDidChangeCursorSelection((e) => {
     const sel = e.selection
-    const at = e.source === 'api' ? undefined : take(sel)
+    const over = e.source !== 'api' && !sel.isEmpty() && rowsIn(s, view, sel.startLineNumber, lastLine(sel)).length > 0
+    // 'modelChange': the rows were folded again under a selection. Code moves under no pressed pointer.
+    if (over && !opening && e.source !== 'modelChange') {
+      opening = true
+      const go = () => {
+        for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, go, true)
+        setTimeout(() => ((opening = false), openSelected(e.source)))
+      }
+      if (e.source !== 'mouse') go()
+      else for (const type of ['pointerup', 'pointercancel']) addEventListener(type, go, true)
+    }
+    const at = over || e.source === 'api' ? undefined : take(sel)
     if (!at) {
       if (shown) (ed.removeContentWidget(widget), (shown = false))
       if (codeSel?.ed === ed) codeSel = undefined
@@ -751,7 +786,11 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   const paint = (lo: number, hi: number) => {
     drag.set([{ range: new monaco.Range(lo, 1, hi, 1), options: { isWholeLine: true, className: 'gh-range ghr-composer', marginClassName: 'gh-range gh-range-edge ghr-composer' } }])
   }
+  /** For a drag, a row of formatting changes is code like the lines around it. */
+  const through = () => nos().map((no, i) => no ?? (rowsIn(s, view, i + 1, i + 1).length ? 0 : undefined))
   const finish = (lo: number, hi: number, start: number, extend: boolean) => {
+    const at = openRows(s, path, view, lo, hi)
+    if (at) [lo, hi, start] = [at({ lineNumber: lo, column: 1 }).lineNumber, at({ lineNumber: hi, column: 1 }, true).lineNumber, at({ lineNumber: start, column: 1 }, start === hi).lineNumber]
     const anchor = rangeAnchor(nos().slice(lo - 1, hi), side())
     if (typeof anchor === 'string') return flash(t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'), 3000)
     lastPlus = { path, view, line: start }
@@ -798,15 +837,15 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     const extend = from > 0 && to > 0
     if (pr && e.shiftKey && !extend) return
     if (extend) {
-      const [lo, hi] = dragLines(nos(), from, at)
+      const [lo, hi] = dragLines(through(), from, at)
       if (at < lo || at > hi) return
     }
     const a = !extend && e.shiftKey && lastPlus?.path === path && lastPlus.view === view ? lastPlus.line : at
     let b = at
     dragging = true
     const span = (): [number, number] => extend
-      ? [dragLines(nos(), from, Math.min(a, b))[0], dragLines(nos(), to, Math.max(a, b))[1]]
-      : dragLines(nos(), a, b)
+      ? [dragLines(through(), from, Math.min(a, b))[0], dragLines(through(), to, Math.max(a, b))[1]]
+      : dragLines(through(), a, b)
     paint(...span())
     const move = (m: PointerEvent) => {
       const l = lineAt(m)

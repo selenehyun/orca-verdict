@@ -363,3 +363,4 @@
 8 LOC=en THEME=dark node scripts/shots/real.mjs off formatting unified formatting
 8 LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting
 8 LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting
+8 LOC=en THEME=dark node scripts/shots/real.mjs active formatting unified formatting

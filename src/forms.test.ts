@@ -58,6 +58,15 @@ test('a real change stays visible, however small', () => {
     ['a() // @ts-ignore', 'a()\n// @ts-ignore'],
     ['a(b, c)', 'a(\n  b,\n  c\n)', '// @ts-ignore'],
     ['a(/* b */ c)', 'a(\n  /* b */ c\n)'],
+    // A comment above may be about the first of the lines only, also over a blank line or counting them.
+    ['a(b, c)', 'a(\n  b,\n  c\n)', '// @ts-ignore\n'],
+    ['a(b, c)', 'a(\n  b,\n  c\n)', '// $FlowFixMe\n'],
+    ['a(b, c)', 'a(\n  b,\n  c\n)', '/* whatever a tool reads */'],
+    ['a(b, c)', 'a(\n  b,\n  c\n)', '/* c8 ignore next 2 */\nb()'],
+    ['const a = (b)', 'const a = b', '/** @type {Foo} */'],
+    ['(b).c()', 'b.c()', '/** @type {Foo} */'],
+    ['(a) = function () {}', 'a = function () {}'],
+    ['\u00a0\u00a0a()', '  a()'],
     // Other words.
     ['let a = b', 'const a = b'],
     ['a.b()', 'a?.b()'],
@@ -80,6 +89,7 @@ test('lines inside a text or comment that began above are not folded', () => {
   assert.equal(same('a.ts', ...sql, '/*', '*/'), false)
   assert.equal(same('a.go', ...sql, 'const q = `', '`'), false)
   assert.equal(same('a.go', ...sql, '/*', '*/'), false)
+  for (const path of ['a.java', 'a.swift', 'a.kt']) assert.equal(same(path, ...sql, 'String q = """\n  a \\""" b', '  c \\""" d\n  """;'), false, path)
   assert.equal(same('a.java', ...sql, 'String q = """', '""";'), false)
   assert.equal(same('a.rs', ...sql, 'let q = "', '";'), false)
   assert.equal(same('a.cs', ...sql, 'var q = @"', '";'), false)
@@ -92,6 +102,8 @@ test('other languages fold indentation only, and only where it means nothing', (
   for (const path of ['a.py', 'a.yaml', 'a.yml', 'Makefile', 'a.md', 'a.haml', 'a.pug', 'a.vue', 'a.html', 'a.sh', 'a.rb', 'a.php', 'a.zzz']) assert.equal(same(path, 'a', '  a'), false, path)
   assert.equal(same('a.go', 'f(a, b)', 'f(\n  a,\n  b)'), false)
   assert.equal(same('a.go', 'return a', 'return  a'), false)
+  assert.equal(same('a.css', 'color: red;', '\u00a0color: red;'), false, 'a no-break space is a letter of the name')
+  for (const line of ['//go:generate mockgen', '//line a.go:1', '//export run']) assert.equal(same('a.go', line, `  ${line}`), false, line)
   assert.equal(same('a.rs', "fn a<'x>(b: &'x str) {", "    fn a<'x>(b: &'x str) {", '', '}'), true)
 })
 
@@ -120,4 +132,35 @@ test('lines under another condition are not folded, whatever their own form', ()
   assert.equal(under('a.c', ['#if A', '#endif'], ['#if B', '#endif']), false)
   assert.equal(under('a.c', ['#if A', '#endif'], ['#if A', '#endif']), true)
   assert.equal(under('a.css', ['a {', '}'], ['b {', '}']), false)
+  // Conditions on other lines than the bracket's.
+  const no: [string[], [string, string], [string, string]][] = [
+    [['a.java', 'a.go', 'a.ts'], ['switch (a) {\ncase REFUND:\nlog()', '}'], ['switch (a) {\ncase CHARGE:\nlog()', '}']],
+    [['a.java', 'a.go', 'a.ts'], ['if (a) {\nx()\n} else {', '}'], ['if (b) {\nx()\n} else {', '}']],
+    [['a.java', 'a.swift', 'a.ts'], ['if (admin\n&& ready) {', '}'], ['if (guest\n&& ready) {', '}']],
+    [['a.c'], ['#ifdef PROD\nx()\n#else', '#endif'], ['#ifdef TEST\nx()\n#else', '#endif']],
+    [['a.ts', 'a.java', 'a.c'], ['switch (a) {\ncase 1:\ncase 2:', '}'], ['switch (a) {\ncase 3:\ncase 2:', '}']],
+    [['a.ts'], ['when(admin, () => {', '})'], ['when(guest, () => {', '})']],
+    [['a.ts'], ['when(() => {', '}, admin)'], ['when(() => {', '}, guest)']],
+    [['a.ts'], ['when(() => { return admin }, () => {', '})'], ['when(() => { return guest }, () => {', '})']],
+    [['a.ts'], ['@admin\nclass A {\nb() {', '}\n}'], ['@guest\nclass A {\nb() {', '}\n}']]
+  ]
+  for (const [paths, was, now] of no) for (const path of paths) assert.equal(under(path, was, now), false, `${path}: ${now[0]}`)
+})
+
+test('children of an element are not folded where it changed', () => {
+  const inside = (was: string, now: string) => same('a.tsx', `<Can role="${was}">`, `<Can role="${now}">`, 'const a = (', 'x\n</Can>)')
+  assert.equal(inside('admin', 'admin'), true)
+  const under = (was: string, now: string, name = 'Can') => sameForm(ts, 'a.tsx', `const a = <Can role="${was}">\n<Wipe />\n</Can>`, `const a = <${name} role="${now}">\n  <Wipe />\n</${name}>`, [{ old: [2, 2], new: [2, 2] }])[0]
+  assert.equal(under('admin', 'admin'), true)
+  assert.equal(under('admin', 'guest'), false)
+  assert.equal(under('admin', 'admin', 'Show'), false)
+})
+
+test('what stands beside the lines but does not decide about them may change', () => {
+  /** Lines `n` of both texts. */
+  const line = (path: string, n: number, was: string, now: string) => sameForm(ts, path, was, now, [{ old: [n, n], new: [n, n] }])[0]
+  assert.equal(line('a.ts', 2, 'if (a) {\n  b()\nc(1)\n}', 'if (a) {\nb()\nc(2)\n}'), true)
+  assert.equal(line('a.ts', 1, 'function a(b) {\nc(1)\n}', 'function a (b) {\nc(2)\n}'), true)
+  assert.equal(line('a.ts', 2, 'class A {\n  b = 1\nc = 1\n}', 'class A {\nb = 1\nc = 2\n}'), true)
+  assert.equal(line('a.tsx', 2, 'const a = <b>\n  <c />\n<d e="1" />\n</b>', 'const a = <b>\n<c />\n<d e="2" />\n</b>'), true)
 })

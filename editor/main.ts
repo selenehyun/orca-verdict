@@ -27,7 +27,7 @@ import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
-import { openForm, shownFile } from './forms'
+import { foldAgain, openForm, rowsIn, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { modKey } from '../src/cursor/geometry'
@@ -271,6 +271,7 @@ export function toggleFocus(say = false) {
 
 function toggleForms() {
   foldForms = !foldForms
+  foldAgain()
   void store(FORMS_KEY, foldForms).catch((e: unknown) => console.warn('folding of formatting changes not saved', e))
   holdDiff()
   render()
@@ -1083,16 +1084,16 @@ function topSpot() {
   }
   return spot
 }
-/** Keeps the top of the diff where it is on screen while a new width wraps the lines and cards again. */
-export function holdDiff() {
+/** Keeps the top of the diff (or `place`, a line of a file) where it is on screen while a new width wraps the lines and cards again. */
+export function holdDiff(place?: { s: Section; line: number; no?: number }) {
   // A jump goes on to its place (a far one takes 1.5 s), an opening to its finding, and a saved line stays until its file's lines are in.
-  const spot = diffEl.hidden || lineLate || performance.now() - jumpedAt < 1600 || (performance.now() < settleUntil && current()) ? undefined : topSpot()
+  const spot = diffEl.hidden || lineLate || performance.now() - jumpedAt < 1600 || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => place.s.track.getBoundingClientRect().top + place.s.editor!.getModifiedEditor().getTopForLineNumber(place.line) } : topSpot()
   if (!spot) return
   const { s, line, y } = spot
   const head = () => s.head.getBoundingClientRect().top
   const [was, headWas] = [y(), head()]
   // Rows of formatting changes can open or close above it meanwhile: the line is told by its own number.
-  const no = line ? s.sides.newNos[line - 1] : undefined
+  const no = place?.no ?? (line ? s.sides.newNos[line - 1] : undefined)
   const at = () => (no === undefined || !s.editor ? y() : s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(modelLine(s.sides, no) ?? line))
   restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), anchor: () => {
     if (!s.section.isConnected || diffEl.hidden) return
@@ -1526,7 +1527,7 @@ const codeIn = (all: boolean) => {
   if (!review || (review.repo && !review.files.every((f) => f.hunks))) return false
   const screen = diffEl.getBoundingClientRect()
   return [...sections].every(([path, s]) => {
-    if (s.host.hidden || (s.editor ? s.diffed : !undrawn.has(path))) return true
+    if (s.host.hidden || (s.editor ? s.diffed && !s.stale : !undrawn.has(path))) return true
     if (all) return false
     const box = s.track.getBoundingClientRect()
     return box.bottom <= screen.top || box.top >= screen.bottom
@@ -1555,7 +1556,7 @@ function restoreScroll(from: ScrollRestore) {
     const scroller = saved.anchor?.()?.scroller ?? diffEl
     const place = `${scroller.scrollHeight}:${scroller.scrollTop}:${scroller.clientHeight}:${plist()?.scrollHeight}`
     // Once the code is in place, only the list is waited for: the files off screen may still change the diff's height.
-    const quiet = still(saved.placed && !saved.anchor ? `${plist()?.scrollHeight}` : place, now)
+    const quiet = still(saved.placed && !saved.anchor ? `${plist()?.scrollHeight}` : place, now) && (!saved.anchor || codeIn(all))
     // Monaco lays an editor out within two frames of its diff, so the third unchanged one is the final place.
     if (place !== last || !ready || !codeIn(all)) ((last = place), (same = 0))
     else same++
@@ -2759,13 +2760,13 @@ export function codeViews(): CodeView[] {
   for (const [path, s] of sections) {
     if (!s.editor || s.host.hidden) continue
     const sides = s.sides
-    const whole = { path, editor: s.editor.getModifiedEditor(), toModel: (n: number) => modelLine(sides, n), fromModel: (m: number) => sides.newNos[m - 1] }
+    const whole = { path, editor: s.editor.getModifiedEditor(), toModel: (n: number) => modelLine(sides, n), fromModel: (m: number) => sides.newNos[m - 1], hides: (from: number, to: number) => rowsIn(s, 'new', from, to).length > 0 }
     if (s.section.classList.contains('deleted')) views.push({ ...whole, side: 'old' })
     views.push({ ...whole, side: 'new' })
     if (!s.split && !s.section.classList.contains('deleted')) views.push({ ...whole, side: 'old',
       toModel: (n) => sides.pairs.find(([o]) => sides.oldNos[o - 1] === n)?.[1],
       fromModel: (m) => sides.oldNos[(sides.pairs.find(([, n]) => n === m)?.[0] ?? 0) - 1] })
-    if (s.split) views.push({ path, side: 'old', editor: s.editor.getOriginalEditor(), toModel: (n) => sides.oldNos.indexOf(n) + 1 || undefined, fromModel: (m) => sides.oldNos[m - 1] })
+    if (s.split) views.push({ path, side: 'old', editor: s.editor.getOriginalEditor(), toModel: (n) => sides.oldNos.indexOf(n) + 1 || undefined, fromModel: (m) => sides.oldNos[m - 1], hides: (from, to) => rowsIn(s, 'old', from, to).length > 0 })
   }
   return views
 }
