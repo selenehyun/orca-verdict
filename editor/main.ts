@@ -33,7 +33,7 @@ import { foldAgain, openForm, rowsIn, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { modKey } from '../src/cursor/geometry'
-import { commitTab, drawTab } from './commit-tab'
+import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
 import { wireSymbols } from './symbols'
@@ -2743,6 +2743,7 @@ function show(result: ParseResult, same = false) {
 
 wireSymbols()
 wireHistory()
+wireCommitTab()
 wireTips()
 bindKeys()
 

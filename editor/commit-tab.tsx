@@ -58,7 +58,8 @@ type Win = {
 }
 let win: Win | undefined
 let made = 0
-const root = h('div', { class: 'gh commit-tab', role: 'main', tabindex: '-1' })
+/** Made with the first draw: Orca loads the modules one by one, and what comes from a cycle of imports may not be there yet while this one loads. */
+let root: HTMLElement
 
 /** The text Orca gave the tab: while there is one, it is no review's. */
 let text: string | undefined
@@ -67,6 +68,7 @@ let failure = ''
 /** Draws the tab, if it is one: its element. The worker says what its file holds now, as Orca may still have an older text. */
 export function commitTab(now: string): HTMLElement {
   text = now
+  root ??= h('div', { class: 'gh commit-tab', role: 'main', tabindex: '-1' })
   void load(now)
   return root
 }
@@ -85,21 +87,28 @@ async function load(now: string) {
 }
 /** Bound again after the worker started anew. */
 const again = () => void (text !== undefined && load(text))
-onFrame('review.rebind', again)
-onFrame('worker.started', again)
+/** Called once by main.ts. */
+export function wireCommitTab() {
+  onFrame('review.rebind', again)
+  onFrame('worker.started', again)
+  // Before Monaco, which takes every key in the code. Esc does nothing: a frame cannot close its tab.
+  addEventListener('keydown', takeKey, true)
+}
 
+/** Older versions of Orca have none, nor their types. */
+const viewState: () => { getViewState?(): JsonValue; setViewState?(state: JsonValue): void } = () => orca.document ?? {}
 type View = { at: number; order: Order; row: HistoryRow; top: number }
 /** Where it is, for the tab when it comes back: Orca keeps it while it runs. */
 function keepView(w: Win) {
   const { shown: { row: { hunks: _, lines: _lines, ...row }, version }, order, file: { at } } = w
-  if (!version || win !== w || !orca.document || !('setViewState' in orca.document)) return
-  orca.document.setViewState({ at, order, row: { ...row, subject: row.subject.slice(0, 500) }, top: w.ed?.getModifiedEditor().getScrollTop() ?? 0 } satisfies View as unknown as JsonValue)
+  if (!version || win !== w) return
+  viewState().setViewState?.({ at, order, row: { ...row, subject: row.subject.slice(0, 500) }, top: w.ed?.getModifiedEditor().getScrollTop() ?? 0 } satisfies View as unknown as JsonValue)
 }
 function begin(file: CommitTab) {
   const was = win
   was?.stop.abort()
   for (const read of was?.reads.values() ?? []) read.stop.abort()
-  const view = (orca.document && 'getViewState' in orca.document ? orca.document.getViewState() : null) as View | null
+  const view = (viewState().getViewState?.() ?? null) as View | null
   // Asked for again since: that commit.
   const left = view?.at === file.at ? view : undefined
   const row = left?.row ?? file.row
@@ -339,8 +348,7 @@ function setOptions(w: Win, box: HTMLElement) {
 
 const OLDER = ','
 const NEWER = '.'
-// Before Monaco, which takes every key in the code. Esc does nothing: a frame cannot close its tab.
-addEventListener('keydown', (e) => {
+function takeKey(e: KeyboardEvent) {
   const w = win
   if (!w || e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return
   const placed = /^[\x20-\x7e]$/.test(e.key) ? e.key : { Comma: OLDER, Period: NEWER }[e.shiftKey ? '' : e.code] // with another script on, the key's place
@@ -348,7 +356,7 @@ addEventListener('keydown', (e) => {
   step(w, placed === OLDER ? 1 : -1)
   e.preventDefault()
   e.stopImmediatePropagation()
-}, true)
+}
 
 /** The place of the commit gone to, and of how many: `10+` while there may be more. */
 function placeOf(w: Win) {
