@@ -4709,6 +4709,11 @@ if (process.argv[5] === 'walk-motion') {
     const host = document.querySelector('.walk-host')
     const ed = editor.getEditors().find(e => host.contains(e.getDomNode()))
     if (!ed) throw Error('Build with Monaco external for walk-motion')
+    // Once the scroll is over: new text stops it where it is. The trail and the sweep still run then.
+    window.__walkArrived = (then) => {
+      const top = ed.getScrollTop()
+      requestAnimationFrame(() => ed.getScrollTop() === top && ed.getVisibleRanges().some(r => r.startLineNumber <= 68 && r.endLineNumber >= 68) ? then() : window.__walkArrived(then))
+    }
     const events = window.__walkMotionEvents = []
     const reveal = ed.revealLineInCenterIfOutsideViewport.bind(ed)
     ed.revealLineInCenterIfOutsideViewport = (...args) => { events.push('scroll'); return reveal(...args) }
@@ -4733,14 +4738,16 @@ if (process.argv[5] === 'walk-motion') {
     await ev(`(() => {
       document.querySelector('[data-anchor="walk.next"]').click()
       if (!${reload}) return
-      setTimeout(() => {
+      window.__walkArrived(() => {
+        // A record (TRACE) puts the motion at its end.
+        if (${!process.env.TRACE} && !document.querySelector('.walk-host').getAnimations().some(a => a.id === 'walk-trail' && a.playState === 'running')) throw Error('The motion was over before the reload')
         const r = JSON.parse(window.__text)
         const f = r.findings.find(f => f.id === 'post-not-idempotent')
         r.files.find(x => x.path === f.file).content.head += '// Reloaded during motion\\n'
         f.explain.steps[1].note = 'Reloaded during motion'
         window.__handlers['review.reload'] = async () => ({ text: JSON.stringify(r) })
         window.__pon['review.reloadDisk'].forEach(f => f({}))
-      }, 45)
+      })
     })()`)
     await shot('moving')
     await sleep(180)
@@ -5019,6 +5026,55 @@ if (process.argv[5] === 'picked-findings') {
   assert.deepEqual(await decisions(), [...accepted, ['sleep-already-aborted', 'dismissed', 'intended'], ['lost-attempts', 'dismissed', 'intended']], 'the second reason dismisses both')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log('PASS A and D on picked findings')
+  process.exit(0)
+}
+// A and D inside the walkthrough, at its second step with the keyboard on its button: D asks for the reason while the code stays, Esc takes
+// that back, and a decision leaves the walkthrough for the next finding.
+if (process.argv[5] === 'walk-decide') {
+  const assert = (await import('node:assert/strict')).default
+  const push = async (k, code) => { await key(k, code); await sleep(400) }
+  const state = () => ev(`(() => {
+    const walk = document.querySelector('.walk:not([hidden])')
+    const now = document.activeElement
+    return {
+      step: walk && [...walk.querySelectorAll('.steps button')].findIndex((b) => b.getAttribute('aria-current') === 'true') + 1,
+      note: walk && !!walk.querySelector('.walk-note'),
+      reasons: !!document.querySelector('.bar-wrap .compose input'),
+      focus: now.dataset.anchor ?? now.getAttribute('aria-keyshortcuts') ?? now.tagName,
+      row: document.querySelector('.row[aria-current="true"]')?.dataset.anchor
+    }
+  })()`)
+  const decision = (id) => ev(`(() => { const d = JSON.parse(window.__ackBuffer()).findings.find((f) => f.id === '${id}').decision; return d ? [d.state, d.reason ?? null] : null })()`)
+  const walkTo = async (id) => {
+    await ev(`document.querySelector('[data-anchor="row.${id}"]').click()`)
+    await sleep(400)
+    await push('e', 'KeyE')
+    await push('ArrowRight', 'ArrowRight')
+    await sleep(600)
+    await ev(`document.querySelector('[data-anchor="walk.next"], .narration .btn.primary').focus({ focusVisible: true })`)
+  }
+  const at = (id, focus, reasons = false) => ({ step: 2, note: true, reasons, focus, row: `row.${id}` })
+  const card = (id) => ({ step: null, note: null, reasons: false, focus: 'card', row: `row.${id}` })
+
+  await walkTo('magic-retries') // its second step is its last: the button closes
+  assert.deepEqual(await state(), at('magic-retries', 'Space'), 'the second step, with the keyboard on its button')
+  await push('d', 'KeyD')
+  assert.deepEqual(await state(), at('magic-retries', 'Space', true), 'D asks for the reason and the step stays')
+  await push('Escape', 'Escape')
+  assert.deepEqual(await state(), at('magic-retries', 'Space'), 'Esc takes only that back')
+  assert.equal(await decision('magic-retries'), null, 'and decides nothing')
+  await push('d', 'KeyD')
+  await push('2', 'Digit2')
+  assert.deepEqual(await decision('magic-retries'), ['dismissed', 'intended'], '2 dismisses with the second reason')
+  assert.deepEqual(await state(), card('lost-attempts'), 'and the next finding has its card open')
+
+  await walkTo('post-not-idempotent')
+  assert.deepEqual(await state(), at('post-not-idempotent', 'walk.next'), 'the second step of another finding')
+  await push('a', 'KeyA')
+  assert.deepEqual(await decision('post-not-idempotent'), ['accepted', null], 'A accepts it')
+  assert.deepEqual(await state(), card('abort-listener-leak'), 'and the next finding has its card open')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS A and D in the walkthrough')
   process.exit(0)
 }
 // The bottom bar: the note box over redraws, 3 as the reason, and where the focus is after its buttons.
