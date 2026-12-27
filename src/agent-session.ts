@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { summarize } from './cursor/screen'
-import { cliArgs, CliProcess, DEFAULT_MODEL, Director, findCli, isSignedOut } from './director'
+import { cliArgs, CliProcess, DEFAULT_MODEL, Director, findCli, isSignedOut, warmParts } from './director'
 import { behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, CHECK_BUDGET_BYTES, fenceUntrusted, intentText, prChecksPrompt, type PrCheck, type PrWarm, validateChecks, validateWarm } from './pr-digest'
 import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
@@ -1036,7 +1036,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     if (superseded()) return gone
     let s = sessions.get(panel.id)
     const head = brief.pr && brief.code
-    const code = `${brief.pr ? 'pr ' : ''}${brief.code ?? ''}${brief.keys ? ` ${brief.keys}` : ''}`
+    const code = `${brief.pr ? 'pr ' : ''}${brief.code ?? ''}${brief.keys ? ` ${brief.keys}` : ''}${brief.off?.length ? ` off ${brief.off}` : ''}`
     // The same tab with another turn ended this one, whose close is still on its way: what waits in it is not to be paid.
     const ended = !!s?.turn && !!turn && s.turn[0] === turn[0] && s.turn[1] !== turn[1]
     // Other code is a new prompt and a new warm-up: a fresh process, not setBrief. Only the same approved CLI in the same checkout,
@@ -1050,7 +1050,10 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       return s.status
     }
     const cli = run.cli
-    const stored = head ? await prWarms().then((m) => m[head]) : undefined
+    // One asked for a part only is kept apart: it is no answer once the other is on again.
+    const parts = warmParts(brief)
+    const warmKey = head && (parts.length === 2 ? head : `${head} ${parts}`)
+    const stored = head ? await prWarms().then((m) => m[head] ?? m[warmKey!]) : undefined
     if (superseded()) return gone
     if (!cli) {
       const status = { available: false, model, effort, reason: run.missing, ...(brief.pr ? { prWarm: stored ?? validateWarm(undefined, brief.pr) } : {}) }
@@ -1085,7 +1088,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       const settle = () => {
         const { warming: _w, ...status } = sess.status
         sess.status = { ...status, prWarm: director.prWarm ?? validateWarm(undefined, pr), ...(director.unavailable ? { available: false, reason: director.unavailable } : {}) }
-        if (head && !stored && director.prWarm) void storePrWarm(head, director.prWarm)
+        if (warmKey && !stored && director.prWarm) void storePrWarm(warmKey, director.prWarm)
       }
       settle()
       // Still answering: the cursor starts now with the static order and asks again for the model's.
