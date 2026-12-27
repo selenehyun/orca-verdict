@@ -204,7 +204,7 @@ test('the page hears a scroll before its end, and one in a frame at once', async
 })
 
 test('a glide passes the same places on a slow machine, and stops where the page puts the scroll', async () => {
-  const play = async (paint) => {
+  const play = async (paint, far) => {
     const places = [], heard = []
     class Element {
       at = 0; scrollLeft = 0
@@ -227,9 +227,17 @@ test('a glide passes the same places on a slow machine, and stops where the page
     box.scrollTop = 5
     await page.__trace.pass(100)
     assert.equal(box.at, 5)
+    if (far) {
+      heard.length = 0
+      box.scrollTo({ top: 10_005, behavior: 'smooth' }) // 1.5 s, the most
+      await page.__trace.pass(1400)
+      assert.deepEqual(heard, [])
+      await page.__trace.pass(200)
+      assert.deepEqual([box.at, heard], [10_005, ['scrollend']])
+    }
     return first
   }
-  const quick = await play((fn) => setImmediate(fn))
+  const quick = await play((fn) => setImmediate(fn), true)
   assert.deepEqual(quick, [0, 4, 23, 31, 34, 36, 36]) // the places Chrome 158 itself shows
   assert.deepEqual(await play((fn) => setTimeout(fn, 20)), quick)
 })

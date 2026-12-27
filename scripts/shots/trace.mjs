@@ -251,7 +251,7 @@ function page() {
     async rest(step, end) {
       free = await mine()
       if (step) stirred = real(), last = clock // from the step on, also when nothing changed for long before it
-      const from = clock, most = from + (end ? 4000 : 2500), limit = () => Math.min(most, last + (end ? 900 : 600))
+      const from = clock, most = from + (end ? 4000 : 3300), limit = () => Math.min(most, last + (end ? 900 : 600))
       await pump(limit, { all: end, settle: () => { for (const a of moving()) if (!endless(a)) a.finish() } })
       clock = Math.max(clock, limit())
       // Also when an answer is still out: the pump waits 5 s for it.
