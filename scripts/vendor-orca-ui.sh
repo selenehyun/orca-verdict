@@ -8,9 +8,9 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-npm i --silent --no-save radix-ui@1.6.7 class-variance-authority@0.7.1 clsx@2.1.1 tailwind-merge@3.7.3 tailwindcss@4.3.5 @tailwindcss/cli@4.3.5 tw-animate-css@1.4.0 esbuild@0.28.2 >/dev/null
+npm i --silent --no-save radix-ui@1.6.7 lucide-react@0.577.0 class-variance-authority@0.7.1 clsx@2.1.1 tailwind-merge@3.7.3 tailwindcss@4.3.5 @tailwindcss/cli@4.3.5 tw-animate-css@1.4.0 esbuild@0.28.2 >/dev/null
 for file in \
-  components/ui/ShortcutKeyCombo.tsx components/ui/button.tsx components/ui/input.tsx components/ui/popover.tsx components/ui/tooltip.tsx \
+  components/ui/ShortcutKeyCombo.tsx components/ui/button.tsx components/ui/checkbox.tsx components/ui/input.tsx components/ui/popover.tsx components/ui/tooltip.tsx \
   components/ui/menu-surface.ts components/ui/popover-layer-context.ts components/ui/portal-container-context.ts \
   components/ui/use-overlay-focus-scope.ts components/ui/use-suppress-initial-focus-ring.ts \
   lib/class-names.ts lib/wheel-scroll-delta.ts lib/keyboard/keyboard-input-modality.ts \
@@ -30,6 +30,7 @@ echo '@source "./src";' >> in.css
 npx tailwindcss -i in.css -o orca-ui.css --minify 2>/dev/null
 cat > entry.js <<'JS'
 export { Button } from '@/components/ui/button'
+export { Checkbox } from '@/components/ui/checkbox' // for the scene that compares the look with it
 export { Input } from '@/components/ui/input'
 export { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 export { ShortcutKeyCombo } from '@/components/ui/ShortcutKeyCombo'

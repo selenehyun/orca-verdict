@@ -35,7 +35,7 @@ Verdict adds these on top. Cards and controls sit one step off the page, in both
 | `--well` | What lies between the boxes of a list, as in the Conversation tab |
 | `--line` | Hairlines inside a card, edges of a box |
 | `--ctl`, `--ctl-hover`, `--ctl-line`, `--ctl-line-hover` | A control's fill and edge, at rest and hovered; `--ctl-hover` is also a list row's hover |
-| `--btn`, `--btn-hover`, `--btn-line`, `--btn-shadow` | Orca's `Button` and `Checkbox`: only `.btn` and check boxes |
+| `--btn`, `--btn-hover`, `--btn-line`, `--btn-shadow` | Orca's `Button` and `Checkbox`: only `.btn` and check boxes. `--btn-radius` goes with them |
 | `--focus` | Keyboard focus, links, what is selected or current. Orca's `--orca-ring` is a neutral grey |
 | `--now` | The outline of the box to look at now; only `showNow` in `editor/main.ts` draws it |
 | `rgb(var(--agent))` and its `-ink`, `-line`, `-deep` | The agent's cursor and what it draws, nothing else |
@@ -76,7 +76,8 @@ Use these and nothing between them. A variable, where there is one, comes before
 | Radius | 4px | Small things inside a box: key chips, inline code |
 |  | 6px | Boxes and rows |
 |  | 10px | Menus, popovers, dialogs |
-|  | `--ctl-radius` | Buttons and text fields |
+|  | `--btn-radius` | Buttons |
+|  | `--ctl-radius` | Text fields, tabs and links |
 |  | `--orca-radius` | Code blocks and tables |
 |  | `--chip-radius` | Chips |
 |  | 50% | Dots and avatars |

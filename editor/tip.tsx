@@ -10,6 +10,8 @@ let shown: { el: HTMLElement; text: string } | undefined
 let under: { el: HTMLElement; text: string } | undefined
 let timer = 0
 let nth = 0
+/** A key or a press closed it: it stays away while the pointer rests on the same control, also when that is drawn again. */
+let quiet = false
 /** Something drew the control again while the pointer is on it, with another title or none. */
 const redrawn = new MutationObserver(() => {
   const title = under?.el.getAttribute('title')
@@ -72,16 +74,18 @@ export function wireTips() {
     under = { el, text: el.title }
     take(under)
     redrawn.observe(el, { attributeFilter: ['title'] })
-    if (shown && was?.text === under.text && !was.el.isConnected) return show(under) // the same control, drawn again
+    if (was?.text === under.text && !was.el.isConnected && (shown || quiet)) return shown && show(under) // the same control, drawn again
+    quiet = false
     show(undefined)
     timer = setTimeout(show, 600, under)
-  }, true)
+  })
   document.documentElement.addEventListener('pointerleave', () => (leave(), show(undefined)))
+  for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { quiet = true }, true)
   for (const type of ['pointerdown', 'keydown', 'focusout', 'wheel', 'blur']) addEventListener(type, () => show(undefined), { capture: true, passive: true })
   // Only where Tab came from another control beside it: not when the focus goes into what a control opened or comes back, nor row by row in a list.
   const inside = (el: Element) => el.closest('[role="dialog"], [role="menu"]')
   addEventListener('focusin', (e) => {
     const el = e.target as HTMLElement
-    if (e.relatedTarget && inside(e.relatedTarget as Element) === inside(el) && el.matches('[title]:focus-visible:not(.row)')) show({ el, text: el.title || under?.text || '' })
+    if (e.relatedTarget && inside(e.relatedTarget as Element) === inside(el) && el.matches('[title]:focus-visible:not(.row, .frow input)')) show({ el, text: el.title || under?.text || '' })
   }, true)
 }
