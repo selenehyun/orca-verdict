@@ -822,6 +822,8 @@ function showCode(on: boolean) {
 /** Fits the code to its room. If the step's line was in view, as much of its note as showed stays in view too. When both no
  *  longer fit, the line stays at the top and the end of the note is cut. */
 export function layoutWalk() {
+  // "Loading" stands in its room: laid out in what is left, the code would stop on its way to a step. showStop does it once the file is read.
+  if (!walkWait.hidden) return
   const ed = walkEditor
   const zone = walkStop && walkZone?.zone
   if (!ed || !zone) return ed?.layout()

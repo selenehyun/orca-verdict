@@ -99,6 +99,9 @@
 3 node scripts/shots/real.mjs quiet sample unified start-together
 8 PERSIST=1 node scripts/shots/real.mjs off sample unified large-open
 9 PERSIST=1 node scripts/shots/real.mjs off sample split large-open
+9 GH=checkout LOCAL=intent-late PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place github
+12 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place many
+9 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place walk
 32 GH=remote THEME=light node scripts/shots/real.mjs normal sandbox-pr1 unified focus-view
 13 PERSIST=1 WRAP=on W=900 node scripts/shots/real.mjs off sample unified list-toggle
 6 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-toggle

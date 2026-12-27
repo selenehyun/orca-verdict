@@ -51,7 +51,7 @@ async function bound(name: string, input: unknown) {
 /** A request that starts from the review tab, sent once its bind settles. */
 export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), frameRequest(...a))) as typeof orca.plugin.request
 
-type Big = 'history.find' | 'history.patch' | 'history.threads' | 'gh.picture' | 'screens.picture' | 'file.picture' | 'gh.load' | 'gh.asks' | 'ask.replies' | 'symbols.text' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
+type Big = 'history.find' | 'history.line' | 'history.patch' | 'history.threads' | 'gh.picture' | 'screens.picture' | 'file.picture' | 'gh.load' | 'gh.asks' | 'ask.replies' | 'symbols.text' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
 /** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
 export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
   if (name !== 'ask.replies') await bound(name, input)
@@ -68,7 +68,7 @@ export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>
 }
 
 /** Orca refuses a frame message over 64 KiB (66,560 bytes with its envelope): an input past this crosses in pieces. */
-const PIECE = 48_000
+export const PIECE = 48_000
 /** Orca allows 600 messages in 10 s: a call it refused before running (rate_limited) waits out the limit and goes again. */
 export async function paced<T>(call: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   for (;;) {

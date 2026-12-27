@@ -78,6 +78,8 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
     if (!(left = await missing())) return
   }
   if (failed) throw new GhError('network', failed.message)
+  const unread = !own.length && remotes.find((r) => r.unread)
+  if (unread) throw new GhError('network', `ssh did not say in time which host the remote ${unread.name} is on`)
   throw new GhError('network', `commit ${left.slice(0, 7)} is not in ${cwd} after git fetch`)
 }
 /** Commits on `ref` that no remote-tracking branch, no PR head fetched before (pullSpec) nor the PR head itself has: the local work GitHub cannot show.
@@ -609,13 +611,13 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   /** Drops what is kept of one PR. A branch's read on its way may be of it, so it is not kept either. */
   const forget = (ref: PrRef) => {
     wrote.set(lockOf(ref), ++clock)
-    forgetPosts(ref)
     forgetSnapshots((key, value) => value === undefined
       ? key.startsWith('github:branch ') || key.startsWith(`github:${lockOf(ref)} `)
       : key.startsWith('github:') && samePr((value as { binding?: Entry }).binding?.ref, ref))
   }
   const change = (ref: PrRef) => {
     forget(ref)
+    forgetPosts(ref)
     changed.set(lockOf(ref), clock)
   }
 
@@ -780,7 +782,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   /** Each merge whose outcome nobody knows, by PR: no other one of that head is sent until GitHub shows it merged, or still open
    *  once LOST_MS have passed (`over`: kept, so that a tab that has not heard of it yet does not lock it again). */
   const lostMerges = new Map<string, LostMerge & { over?: true }>()
-  const LOST_MS = 3 * 60_000
+  const LOST_MS = 3 * 60_000 // either way: a clock set back would hold it until it has caught up
   orca.panels.handle('gh.mergeInfo', async ({ key, lost }): Promise<PluginRequests['gh.mergeInfo']['output']> => {
     const e = entry(key)
     const lock = lockOf(e.ref)
@@ -795,7 +797,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       }
       const known = lostMerges.get(lock)
       if (known && known.head !== info.head) lostMerges.delete(lock)
-      else if (known && began - known.at >= LOST_MS) known.over = true
+      else if (known && Math.abs(began - known.at) >= LOST_MS) known.over = true
       else if (known && !known.over) info.block = { why: 'unknown', at: known.at }
       return { info }
     } catch (err) {

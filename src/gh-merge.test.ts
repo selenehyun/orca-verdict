@@ -102,6 +102,7 @@ test('a viewer who can bypass a ruleset is offered no merge here', async () => {
   assert.equal(((await ruled('CODE_SCANNING', rest({ current_user_can_bypass: 'never' }))) as MergeInfo).method, 'SQUASH')
   assert.equal(((await ruled('DELETION', rest({ current_user_can_bypass: 'always' }))) as MergeInfo).method, 'SQUASH', 'a merge breaks no such rule')
   await assert.rejects(ruled('CODE_SCANNING', { code: 1, stdout: 'HTTP/2.0 500 Oops\nX: 1\n\n{}', stderr: '' }), (e: unknown) => e instanceof GhError)
+  await assert.rejects(readMerge(github(() => ok(policy({ rules: [{ type: 'CODE_SCANNING', parameters: null, repositoryRuleset: null }] }))).gh, ref, 'me'), (e: unknown) => e instanceof GhError && e.code === 'mergePolicy' && e.detail === 'main') // a rule that names no ruleset
   const blocked = policy({ rules: [{ type: 'CODE_SCANNING', parameters: null }], pr: { mergeStateStatus: 'BLOCKED' } })
   assert.deepEqual(((await readMerge(github(() => ok(blocked), rest({ current_user_can_bypass: 'always' })).gh, ref, 'me')) as MergeInfo).block, { why: 'blocked' }, 'what blocks it is said first')
 })
@@ -351,6 +352,18 @@ test('a lost merge that GitHub still shows open minutes later can be sent again,
     assert.equal((await info(0, first))?.block?.why, 'unknown', 'the second one has its own time')
     assert.equal(await send(0, 'third'), 'gh.err.unknownOutcome')
     assert.equal(await merges(), 'xx')
+  } finally {
+    Date.now = now
+  }
+}))
+
+test('a clock set back does not hold a lost merge for longer', () => twoTabs(true, async ({ send, info }) => {
+  const now = Date.now
+  try {
+    assert.equal(await send(0, 'press'), 'gh.err.unknownOutcome')
+    assert.equal((await info(0))?.block?.why, 'unknown')
+    Date.now = () => now() - 60 * 60_000
+    assert.equal((await info(0))?.block, undefined)
   } finally {
     Date.now = now
   }

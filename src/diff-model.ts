@@ -227,7 +227,7 @@ export const asMode = (v: unknown): DiffMode | undefined => (v === 'split' || v 
 /** Where the person had scrolled the diff and the list, and when, kept per review: a tab Orca tore down comes
  *  back there. `tall`: the height each open file had, by its index in the review, so a return can hold a file's room before it draws it. */
 export type Scroll = { diff: number; list: number; at: number; read?: Place; tall?: Record<string, number> }
-/** What was being read: a file, or a line of its editor (counted there) when the file starts above the screen, `y` px below the diff's top. */
+/** What was being read: a file, or a line of its editor (counted there) when the file starts above the screen, at `y` px on screen. */
 export type Place = { file: string; y: number; line?: number }
 const offset = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 /** Storage holds what an older build or another hand wrote: anything but two offsets and a time is no scroll. */

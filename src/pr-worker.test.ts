@@ -18,7 +18,7 @@ import { GhError, ghPrChecks, prOfHead } from './github'
 import { cliGone, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
-/** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */
+/** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host and is ended, as at its time limit, for `stuck`, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */
 async function withGh(reply: string, body: () => Promise<void>) {
   const bin = await mkdtemp(join(tmpdir(), 'fake-gh-'))
   await writeFile(join(bin, 'gh'), `#!${process.execPath}
@@ -31,7 +31,7 @@ const [code, out, err] = (() => { ${reply} })()
 process.stdout.write(out ?? ''); process.stderr.write(err ?? ''); process.exitCode = code
 `)
   await chmod(join(bin, 'gh'), 0o755)
-  await writeFile(join(bin, 'ssh'), '#!/bin/sh\ncase "$2" in gh-work|WorkGit) h=github.com;; corp) h=git.corp.example;; *) h="$2";; esac\necho "hostname $h"\n', { mode: 0o755 })
+  await writeFile(join(bin, 'ssh'), '#!/bin/sh\ncase "$2" in gh-work|WorkGit) h=github.com;; corp) h=git.corp.example;; stuck) kill $$;; *) h="$2";; esac\necho "hostname $h"\n', { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${bin}:${path}`
   try {
@@ -418,6 +418,12 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
   await rm(root, { recursive: true, force: true })
 })
 
+const historyAt = (path?: string) => {
+  const handlers: Record<string, (i: object, at: object) => Promise<object>> = {}
+  historyRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f), post: () => {} } } as unknown as OrcaWorkerApi, async () => path ? { path } : Promise.reject(new Error('no workspace')), new AbortController().signal)
+  return (name: string, input: object) => handlers[name]!(input, { panel: { id: 'tab' }, signal: new AbortController().signal })
+}
+
 test('without a clone, line history is the last commit of each line, its PR and its diff, all from GitHub', async () => {
   const at = '3'.repeat(40)
   const [first, second] = ['4'.repeat(40), '5'.repeat(40)]
@@ -428,10 +434,13 @@ test('without a clone, line history is the last commit of each line, its PR and 
     { startingLine: 3, endingLine: 3, commit: commit(second, '05') },
     { startingLine: 4, endingLine: 4, commit: commit('6'.repeat(40), '09') }
   ] } } } } }
-  const named = { data: { repository: { c0: { associatedPullRequests: pulls(8, null) }, c1: { associatedPullRequests: pulls(7, '2026-01-02T00:00:00Z') } } } }
+  const [none, merged] = [pulls(8, null), pulls(7, '2026-01-02T00:00:00Z')].map((associatedPullRequests) => ({ associatedPullRequests }))
   await withGh(`if (args.at(-1) === 'graphql') {
   const { query } = JSON.parse(fs.readFileSync(0, 'utf8'))
-  if (!query.includes('blame')) return api(${JSON.stringify(named)})
+  if (!query.includes('blame')) return api({ data: { repository: Object.fromEntries([...query.matchAll(/(c\\d+): object\\(oid: "(\\w+)"/g)].map(([, c, oid]) => [c, oid === '${first}' ? ${JSON.stringify(merged)} : ${JSON.stringify(none)}])) } })
+  // Whatever lines are asked about later: a file is blamed once.
+  if (fs.existsSync(log + 'blamed')) return [1, '', 'asked for the file again']
+  fs.writeFileSync(log + 'blamed', '')
   // What GitHub does with both in one request, for a long file.
   return query.includes('associatedPullRequests') ? [1, 'HTTP/2.0 502 Bad Gateway\\n\\n', 'gh: HTTP 502'] : api(${JSON.stringify(blame)})
 }
@@ -446,7 +455,40 @@ return [1, '', 'unexpected ' + args]`, async () => {
       { sha: first, author: 'Ada', date: '2026-01-01T00:00:00Z', subject: 'commit 4', path: 'src/a.ts', lines: ['two'], pull: { number: 7, title: 'PR 7', url: 'https://github.com/o/app/pull/7' } }
     ] })
     assert.deepEqual(live.map((x) => x.rows.map((r) => [r.sha, r.pull])), [[[second, undefined], [first, undefined]]], 'the commits show before their PRs are known')
+    assert.deepEqual(await ask('history.line', { line: 1, endLine: 2, ref: at }), { row: { sha: first, author: 'Ada', date: '2026-01-01T00:00:00Z', subject: 'commit 4', path: 'src/a.ts', lines: ['one', 'two'], pull: { number: 7, title: 'PR 7', url: 'https://github.com/o/app/pull/7' } } })
+    assert.deepEqual(await ask('history.line', { line: 4, endLine: 4, ref: at }), { row: { sha: '6'.repeat(40), author: 'Ada', date: '2026-01-09T00:00:00Z', subject: 'commit 6', path: 'src/a.ts', lines: ['four'] } })
     assert.deepEqual(await ask('history.patch', { sha: first, lines: ['two'] }), { path: 'src/was.ts', on: [2], hunks: [{ header: '@@ -1 +1,2 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'one' }, { type: 'add', newNo: 2, text: 'two' }] }] })
+  })
+})
+
+test('without a PR of its own, a review’s line history has the PRs of where its clone comes from, asked for once', async () => {
+  const { root, git } = await makeRepo()
+  try {
+    await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+    const pull = { number: 7, title: 'PR 7', url: 'https://github.com/o/app/pull/7' }
+    await withGh(`if (n > 2) return [1, '', 'asked again']
+return api({ data: { repository: { c0: { associatedPullRequests: { nodes: [${JSON.stringify({ ...pull, mergedAt: '2026-01-02T00:00:00Z' })}] } } } } })`, async () => {
+      const ask = historyAt(root)
+      const at = { path: 'src/a.ts', line: 2, endLine: 2, ref: 'feature' }
+      assert.deepEqual((await ask('history.find', { id: 'h', ...at }) as { rows: { pull?: object }[] }).rows.map((r) => r.pull), [pull, undefined])
+      for (let i = 0; i < 2; i++) assert.deepEqual((await ask('history.line', at) as { row: { pull?: object } }).row.pull, pull)
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a file GitHub could not blame is not asked for again by the next line, but by the history; a PR it did not tell is said to be unknown', async () => {
+  const commit = { oid: '4'.repeat(40), messageHeadline: 'first', authoredDate: '2026-01-01T00:00:00Z', author: { name: 'Ada' } }
+  const blame = { data: { repository: { object: { file: { object: { text: 'one' } }, blame: { ranges: [{ startingLine: 1, endingLine: 1, commit }] } } } } }
+  await withGh(`return n > 1 && fs.readFileSync(0, 'utf8').includes('blame') ? api(${JSON.stringify(blame)}) : [1, '', 'offline ' + n]`, async () => {
+    const ask = historyAt()
+    const at = { github: { owner: 'o', repo: 'app' }, path: 'src/a.ts', line: 1, endLine: 1, ref: '3'.repeat(40) }
+    for (let i = 0; i < 2; i++) await assert.rejects(ask('history.line', at), /offline 1/)
+    const row = { sha: commit.oid, author: 'Ada', date: commit.authoredDate, subject: 'first', path: 'src/a.ts', lines: ['one'] }
+    assert.deepEqual(await ask('history.find', { id: 'h', ...at }), { older: 'noClone', rows: [row] })
+    assert.deepEqual(await ask('history.line', at), { row, late: true })
+    assert.deepEqual(await ask('history.line', { ...at, line: 9, endLine: 9 }), {}, 'Orca refuses an answer with undefined in it')
   })
 })
 
@@ -651,6 +693,12 @@ test('새로고침 of a checkout review brings the PR head into its clone before
   await writeFile(asked, '')
   await withGh(prApi('o', third, await sha(origin.root, 'main')), async () => void (await handlers['gh.fresh']!({ github, checkout: true }, { panel: { id: 'tab' } })))
   assert.deepEqual((await readFile(asked, 'utf8')).match(/git@\S+/g), ['git@mystery'])
+  // One ssh did not answer for in time is not such an alias, and the refusal names it.
+  await run(clone, ['remote', 'set-url', 'upstream', 'git@stuck:o/app.git'])
+  const late = await push('late')
+  await writeFile(asked, '')
+  await withGh(prApi('o', late, await sha(origin.root, 'main')), async () => void (await assert.rejects(handlers['gh.fresh']!({ github, checkout: true }, { panel: { id: 'tab' } }), /in time.*upstream/)))
+  assert.deepEqual([await readFile(asked, 'utf8'), await has(late)], ['', false])
   await run(clone, ['remote', 'remove', 'upstream'])
   const unseen = await push('unseen')
   await writeFile(asked, '')
@@ -1241,18 +1289,18 @@ test('comments that are slow to come do not hold the threads back, and the next 
   const dir = await mkdtemp(join(tmpdir(), 'slow-posts-'))
   const go = (k: number) => writeFile(join(dir, `go${k}`), '')
   try {
-    // The first two requests for the comments answer once `go1` and `go2` are there; the third has one comment more.
+    // The first three requests for the comments answer once `go1` to `go3` are there; the fourth has one comment more.
     await withGh(`const { query, variables } = JSON.parse(fs.readFileSync(0, 'utf8')), page = (nodes) => ({ nodes, pageInfo: { hasNextPage: false } })
 let k = 0
 if (query.includes('isMinimized') && query.includes('comments(first: 100')) {
   fs.appendFileSync('${dir}/asked', '.')
   k = fs.readFileSync('${dir}/asked', 'utf8').length
-  for (const end = Date.now() + 30_000; k < 3 && !fs.existsSync('${dir}/go' + k) && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  for (const end = Date.now() + 30_000; k < 4 && !fs.existsSync('${dir}/go' + k) && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
 }
 const thread = { id: 'T', path: 'a.ts', comments: page([]) }
 const pr = { id: 'PR', number: variables.number, state: 'OPEN', headRefOid: 'a', baseRefOid: 'b', reviews: page([]), reviewThreads: page([thread]), files: page([]),
-  comments: page(['late', 'mine'].slice(0, k > 2 ? 2 : 1).map((id) => ({ id, body: id, url: '', createdAt: '2026-12-18T00:00:00Z', author: null }))) }
-return api({ data: { markFileAsViewed: { pullRequest: { id: 'PR' } }, viewer: { login: 'me' }, repository: { pullRequest: pr } } })`, async () => {
+  comments: page(['late', 'mine'].slice(0, k > 3 ? 2 : 1).map((id) => ({ id, body: id, url: '', createdAt: '2026-12-18T00:00:00Z', author: null }))) }
+return api({ data: { markFileAsViewed: { pullRequest: { id: 'PR' } }, resolveReviewThread: { thread: { id: 'T', isResolved: true } }, viewer: { login: 'me' }, repository: { pullRequest: pr } } })`, async () => {
       const load = () => handlers['gh.load']!({ github: { owner: 'o', repo: 'app', number: 9 } }, { panel: { id: 'tab' } })
       const first = await load()
       assert.equal(first.first.threads.items.length, 1)
@@ -1261,12 +1309,19 @@ return api({ data: { markFileAsViewed: { pullRequest: { id: 'PR' } }, viewer: { 
       const second = await load()
       assert.deepEqual([second.first.posts.items.map((c) => c.id), second.postsFailed], [['late'], undefined])
       assert.deepEqual(Object.keys((await load()).postsFailed ?? {}), ['comments'])
-      await handlers['gh.mutate']!({ key: first.key, id: 'w', mutation: { op: 'viewed', path: 'a.ts', viewed: true }, expectedHead: 'a', diff: { head: 'a', baseSha: 'b' }, pending: null, viewer: 'me' }, { panel: { id: 'tab' } })
+      const write = (id: string, mutation: object) => handlers['gh.mutate']!({ key: first.key, id, mutation, expectedHead: 'a', diff: { head: 'a', baseSha: 'b' }, pending: null, viewer: 'me' }, { panel: { id: 'tab' } })
+      // Viewed changes no comment: what is being read stays good.
+      await write('v', { op: 'viewed', path: 'a.ts', viewed: true })
       await go(2)
+      const viewed = await load()
+      assert.deepEqual([viewed.first.posts.items.map((c) => c.id), viewed.postsFailed], [['late'], undefined])
+      assert.deepEqual(Object.keys((await load()).postsFailed ?? {}), ['comments'])
+      await write('w', { op: 'resolve', threadId: 'T' })
+      await go(3)
       assert.deepEqual((await load()).first.posts.items.map((c) => c.id), ['late', 'mine'])
     })
   } finally {
-    await Promise.all([go(1), go(2)])
+    await Promise.all([go(1), go(2), go(3)])
     await rm(dir, { recursive: true, force: true })
   }
 })
