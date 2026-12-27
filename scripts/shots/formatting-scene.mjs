@@ -226,6 +226,68 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await asked(7, 9)
   }
 
+  // A row above that opens meanwhile moves the lines: closing a history or a box goes back to its own line, and Shift goes on from the one before.
+  const openAbove = async () => {
+    const at = await box(call)
+    await click(at.x, at.y)
+    await wait(`!document.querySelector('${call}')`)
+    await sleep(700)
+  }
+  const close = async (sel, inside) => {
+    await ev(`document.querySelector('${sel} ${inside}').focus()`)
+    await press('Escape', 'Escape', 27)
+    await wait(`!document.querySelector('${sel}')`)
+    await sleep(400)
+  }
+  const history = async () => {
+    await press('t', 'KeyT', 84)
+    await wait("document.querySelector('.line-history button')")
+    await sleep(400)
+  }
+  /** The lines the box that just opened is about. */
+  const about = async () => {
+    await wait("document.activeElement.closest('.gh-compose textarea')")
+    await sleep(400)
+    return ev("document.querySelector('.gh-compose .gh-where').textContent.match(/\\d+/g).map(Number)")
+  }
+  const plus = async (text, modifiers = 0) => {
+    const [x, y] = await point(text)
+    const mouse = (type, x, y, buttons) => cdp('Input.dispatchMouseEvent', { type, x, y, modifiers, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: 1 })
+    await mouse('mouseMoved', x + 20, y, 0)
+    const [left, top] = await wait(`(() => { const b = document.querySelector('.editor.modified .gh-plus')?.getBoundingClientRect(); return b && Math.abs(b.top + b.height / 2 - ${y}) < 8 && [b.left + b.width / 2, b.top + b.height / 2] })()`)
+    await mouse('mousePressed', left, top, 1)
+    await mouse('mouseReleased', left, top, 0)
+    return about()
+  }
+  const were = {}
+  await ev("window.__of = []; window.__handlers['history.find'] = async (input) => (__of.push(input.line), { rows: [] })")
+  await refold()
+  await click(...await point('const sent'))
+  await history()
+  await openAbove()
+  await close('.line-history', 'button')
+  await history()
+  await close('.line-history', 'button')
+  were.history = await ev('__of') // as the base numbers it
+  await refold()
+  await click(...await point('const sent'))
+  for (const [key, code] of [['ArrowDown', 40], ['ArrowUp', 38]]) await press(key, key, code)
+  await press('c', 'KeyC', 67)
+  were.box = await about()
+  await openAbove()
+  await close('.gh-compose', 'textarea')
+  await press('c', 'KeyC', 67)
+  were.again = await about()
+  await close('.gh-compose', 'textarea')
+  await refold()
+  await plus('const sent')
+  await close('.gh-compose', 'textarea')
+  await openAbove()
+  were.shift = await plus("log('sent'", 8)
+  await close('.gh-compose', 'textarea')
+  assert.deepEqual(were, { history: [9, 9], box: [12], again: [12], shift: [12, 13] })
+  await refold()
+
   // Going to a definition that is in a row opens it.
   await ev(`window.__handlers['symbols.find'] = async () => ({ state: 'found', places: [{ path: 'src/labels.ts', line: 3, col: 3, name: 'open', text: 'open: "Open",' }] })`)
   await ev(`document.querySelector('main.diff').scrollTop = 0`)
