@@ -23,7 +23,7 @@ import { callTool, readReport, updateReview } from '../mcp/tools'
 import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, type PrRef, viewerNow } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput, sweepChanges } from './gh-worker'
 import { partOf, partsOf } from './gh-model'
-import { closeRequests, directorRequests, newestTurns, sessionRequests } from './agent-session'
+import { closeRequests, directorRequests, keepChosen, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
 import { askRequests } from './pr-ask'
 import { sidebarRequests } from './pr-local'
@@ -892,6 +892,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const by = prev.createdBy
     const panels = new Set(panel ? [panel] : [])
     again.set(file, panels) // until its own job ends: the id is free, so no other round writes there
+    void keepChosen(orca, file, out())
     await agentJob(ws, id, AGAIN_PROMPT(file, id, REVIEW_ID_RE.test(previous) ? previous : undefined, ws.path !== home.path ? home.path : undefined), { ...(prev.github ? { ...pr, ...('note' in pr ? { note: AGAIN_NOTE(ws.path, `${prev.github.owner}/${prev.github.repo}#${prev.github.number}`) } : {}) } : 'terminalId' in pr ? pr : { ...(by?.sessionId ? { sessionId: by.sessionId } : { anyLive: true }), ...(by?.agent ? { agent: by.agent } : {}) }), before: stillHolds(file, prev) }, `re-review ${previous}`, {
       busy: reviewingNotice,
       opened: { head: t('notify.again'), review: prev.title },

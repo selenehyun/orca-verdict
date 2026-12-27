@@ -3210,6 +3210,7 @@ function agentProblem() {
   const { id } = shownChoice()
   if (choiceFailure) return choiceFailure
   if (session.error && (session.failed || choiceError(session.error))) return textOf(session.error)
+  if (session.agent || resumes()) return '' // the button goes to that one
   return id && picker?.agents && !picker.agents.some((a) => a.id === id) ? t('agent.choiceUnavailable', { agent: displayAgent(id) }) : ''
 }
 
@@ -3347,7 +3348,7 @@ function pickAgent(button: HTMLButtonElement) {
     const problem = agentProblem()
     content.replaceChildren(
       ...(problem ? [h('p', { id: 'agent-problem' }, problem)] : []),
-      ...(pending.busy(openKey()) ? [h('p', {}, t('agent.choiceNext'))] : []),
+      ...(pending.busy(openKey()) || (footer && (session.agent || resumes())) ? [h('p', {}, t('agent.choiceNext'))] : []),
       h('div', { class: 'agent-picker-grid' }, rail, menu),
       ...footer ? [footer] : []
     )
@@ -3406,11 +3407,13 @@ onFrame('handoff.done', ({ error, of }) => {
     host.render()
   }
 })
+/** The closed session's agent that a press on the button resumes: only a PR's review has one, and not once another was chosen. */
+const resumes = () => (!fresh && r()?.github && session.next) || ''
 const openKey = () => `agent.open ${r() ? prOf(r()!) : ''}`
 const pending = pendingActions(() => host.render())
 /** 에이전트 열기 (the chip, the skills popover): agent.launch can take seconds, so the chip shows it at once and one press launches one. */
 function openSession(/** One the worker says is on its way: its agent. */ join?: string) {
-  if (!pending.busy(openKey())) openingAgent = join ?? ((!fresh && (session.agent?.agent ?? session.next)) || shownChoice().id)
+  if (!pending.busy(openKey())) openingAgent = join ?? ((!fresh && session.agent?.agent) || resumes() || shownChoice().id)
   // The attached one makes room for the one just chosen, and is back if that does not open.
   const was = fresh && session.agent && !pending.busy(openKey()) ? session : undefined
   if (was) session = { workspace: was.workspace }
@@ -3443,13 +3446,14 @@ async function lookSession(start: boolean, join = false, was?: typeof session) {
       if (start) throw e // kept for when that review is back
       return
     }
-    if (!old()) session = start ? { ...was, error: notOpened(openingAgent, why(e)), failed: true } : { error: why(e) }
+    if (!old()) session = start ? { next: session.next, ...was, error: notOpened(openingAgent, why(e)), failed: true } : { error: why(e) }
     if (start) {
       looks++
       if (was) fresh = false // the button is the attached one's again
       // Shown here: the worker need not tell the next page. It says too who is attached still, and whether the start this page waited for was a choice.
-      void tab('agent.attach', { ...sessionWhere(), start: false }).then(({ failed, agent, workspace, next }) => {
-        if (!here() || !session.failed || pending.busy(openKey())) return
+      void tab('agent.attach', { ...sessionWhere(), start: false }).then(({ failed, agent, workspace, next, opening }) => {
+        // Still on its way there: what this page shows stays, and a press waits for that one.
+        if (!here() || !session.failed || pending.busy(openKey()) || opening !== undefined) return
         if (failed) fresh = !!failed.fresh && !agent
         session = { ...session, workspace, next, agent }
         host.render()
@@ -3545,7 +3549,7 @@ function sessionChip() {
   }
   showAskers()
   const a = session.agent
-  const choice = shownChoice()
+  const choice: AgentChoice = resumes() ? { id: resumes() } : shownChoice()
   const name = displayAgent(choice.id)
   const model = modelRows.get(modelKey(choice.id))?.find((m) => m.id === choice.model)
   const effort = model?.efforts.find((e) => e.value === choice.effort)?.label ?? choice.effort

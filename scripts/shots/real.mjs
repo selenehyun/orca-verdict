@@ -2824,6 +2824,16 @@ if (process.argv[5] === 'agent-choice') {
   assert.deepEqual([await chip(), await beside()], [['Codex 여는 중…', true], ''])
   await answer('start', REASON, true)
   await failed()
+  // Not chosen here, with a closed session of Claude: a review without a PR resumes none, so the wait names the chosen one as the button does.
+  await ev(`sessionStorage.setItem('came', '{"next":"claude"}')`)
+  await reload()
+  assert.deepEqual([await chip(), await beside()], [['Codex 열기', false], ''])
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual([await chip(), await held('start')], [['Codex 여는 중…', true], [null]])
+  await ev("sessionStorage.removeItem('came')")
+  await answer('start', REASON, true)
+  await failed()
 
   // With the keys: a list that lands while Space is down does not take the press, and Enter opens too.
   for (const [name, text, code] of [['Space', ' ', 32], ['Enter', '\r', 13]]) {
@@ -2890,6 +2900,28 @@ if (process.argv[5] === 'agent-choice') {
   await ev('window.__opens()')
   await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
   // Chosen again, it is found by the worker.
+  await codexRows()
+  await press(ROW)
+  await wait('window.__held.save?.length === 1')
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  await ev('window.__opens()')
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
+  // The page gives up waiting while the worker still opens the chosen one: the attached one stays at the button, with why.
+  await open()
+  await press('[data-pick="agent:grok"]')
+  await press('[data-pick="default:grok"]')
+  await wait('window.__held.save?.length === 1')
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  await ev('window.__slow = true')
+  await answer('start', REASON, true)
+  await wait('window.__held.look?.length === 1')
+  await answer('look', { workspace: { id: 'ws1', name: 'sample' }, opening: 'grok' })
+  await sleep(100)
+  assert.deepEqual([await chip(), await beside()], [['Codex · 작업 중', false], `Grok을(를) 열지 못했어요: ${REASON}`])
+  await ev('window.__slow = false')
+  // Back to Codex for what follows.
   await codexRows()
   await press(ROW)
   await wait('window.__held.save?.length === 1')
@@ -2965,6 +2997,18 @@ if (process.argv[5] === 'agent-choice') {
   await wait('window.__held.save?.length === 1')
   await answer('save', 'The setting could not be written', true)
   await wait("document.querySelector('.agent-picker-error')?.textContent === 'Codex: The setting could not be written'")
+  // With an agent attached the slider changes nothing for it, and says so.
+  const NEXT_ONE = "document.querySelector('.agent-picker:popover-open .agent-picker-content').innerText.includes('다음 새 에이전트에 적용돼요.')"
+  assert.equal(await ev(NEXT_ONE), false, 'no agent is attached')
+  await key('keyDown', 'Escape', undefined, 27)
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  await ev('window.__opens()')
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
+  await press('.agent-picker-toggle')
+  await wait("!!document.querySelector('.agent-picker:popover-open [data-pick=effort]')")
+  assert.equal(await ev(NEXT_ONE), true, 'said at the slider')
+  await key('keyDown', 'Escape', undefined, 27)
   // The chosen model lost its level: it opens as its row says.
   await reload()
   await open()
@@ -13823,12 +13867,19 @@ if (process.argv[5] === 'gh') {
       await until("!!document.querySelector('.gh-thread') && !!document.querySelector('.agent-chip')")
       await agents()
       await choose('claude')
-      await until("document.querySelector('.agent-chip').textContent.includes('Claude')")
+      // The header's button resumes that session too: it names its agent, and so does the wait.
+      await until(`document.querySelector('.agent-chip').innerText.trim() === '${why === 'closed' ? 'Codex' : 'Claude'} 열기'`)
       await select()
       await key('?', 'Slash', 8)
       await until("document.activeElement.matches('.gh-compose textarea')")
       await is('.gh-compose .gh-th-head', want, `${why}: the session a question resumes, not the chosen agent`)
       await shot(`ask-mark-lines-${why}-${state}`)
+      if (why !== 'closed') continue
+      await ev("window.__handlers['agent.attach'] = ({ start }) => start ? new Promise((_, no) => { window.__notResumed = () => no(new Error('no')) }) : new Promise(() => {}); document.querySelector('.agent-chip').click()")
+      await until("document.querySelector('.agent-chip').innerText.trim() === 'Codex 여는 중…'")
+      await ev('window.__notResumed()')
+      await until("document.querySelector('.agent-chip').innerText.trim() !== 'Codex 여는 중…'")
+      assert.equal(await ev("document.querySelector('.agent-chip').innerText.trim()"), 'Codex 열기', 'a press tries the same again')
     }
     // While the lookup on open waits, the header's button is off. A question goes out all the same and names its session:
     // the button is on again, and the lookup's late answer does not take that session's place.

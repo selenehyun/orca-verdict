@@ -20,7 +20,7 @@ import { behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, CHECK_BUDGET_BYTE
 import { Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
-import type { DirectorStatus, PrWhere, SelectionTrace, SkillsWhere, Uploaded } from './protocol'
+import type { AgentChoice, DirectorStatus, PrWhere, SelectionTrace, SkillsWhere, Uploaded } from './protocol'
 import { answerAgentId, isLineNo, isRepoSlug, isTreePath, parseReview, type Review, textTag } from './format'
 import { AGENT_WAIT_S } from './explain'
 import { promptReview, sameReview } from './merge'
@@ -90,7 +90,8 @@ export async function workspaceForPr(orca: OrcaWorkerApi, repo: string, branch?:
   return local.find((w, i) => heads[i] && heads[i] === o.headSha && !not.has(w))
 }
 
-type Kept = { headRef?: string; terminalId?: string; /** What the person chose in the menu: while its terminal has it, it is this review's agent. */ chosen?: { terminalId: string; agent: string; model?: string; at: number } }
+type Chosen = { terminalId: string; agent: string; model?: string; at: number }
+type Kept = { headRef?: string; terminalId?: string; /** What the person chose in the menu: while its terminal has it, it is this review's agent. */ chosen?: Chosen; /** The ones it took the place of, the last one attached first. */ before?: Chosen[] }
 /** What is known of a PR beside its review: its head branch, for who asks without GitHub's answer (signed out, the status item),
  *  and the agents started for it, which no review names. A review without a PR has one by its `file`. */
 export async function prAgent(orca: OrcaWorkerApi, about: PrWhere | { file: string }, more: Kept = {}): Promise<Kept> {
@@ -101,6 +102,13 @@ export async function prAgent(orca: OrcaWorkerApi, about: PrWhere | { file: stri
   const now = { ...was, ...more }
   if (JSON.stringify(now) !== JSON.stringify(was ?? {})) await orca.storage.set(key, now).catch((e: unknown) => orca.log(`agent of a PR not kept: ${String(e)}`))
   return now
+}
+
+/** The next round of a review without a PR is a new file: the agent chosen for `file` is that one's too. */
+export async function keepChosen(orca: OrcaWorkerApi, file: string, next: string) {
+  const real = (path: string) => realpath(path).catch(() => path)
+  const { chosen, before } = await prAgent(orca, { file: await real(file) })
+  if (chosen) await prAgent(orca, { file: join(await real(dirname(next)), basename(next)) }, { chosen, ...(before ? { before } : {}) })
 }
 
 /** A remote (SSH, runtime) workspace that looks like the repo's (its project or its folder named after it): Verdict can't read its git from here, so the refusal names it instead of saying there is none. */
@@ -154,7 +162,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     return local.find((_, i) => open[i])
   }
   /** The agent the person chose, while it is in its terminal; one opened before this worker started may not have reported yet. */
-  const chosenIn = async ({ chosen }: Kept, agents: Awaited<ReturnType<typeof liveAgents>>, local: Ws[]) => {
+  const chosenIn = async ({ chosen }: Pick<Kept, 'chosen'>, agents: Awaited<ReturnType<typeof liveAgents>>, local: Ws[]) => {
     if (!chosen) return
     const { terminalId } = chosen
     const a = agents.find((x) => x.terminalId === terminalId)
@@ -169,6 +177,18 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     if (!kept.chosen) return
     const local = await localWorkspaces(orca)
     return chosenIn(kept, await liveAgents(orca, local), local)
+  }
+  /** The last one attached before `now` that is what the person chose again, and still open. The row "Default" goes back to that agent
+   *  whatever its model; beside the same agent it asks for the default model. */
+  const openBefore = async ({ before = [] }: Kept, fresh: AgentChoice, now?: Chosen) => {
+    const same = before.filter((x) => x.terminalId !== now?.terminalId && x.agent === fresh.id && (x.model === fresh.model || (!fresh.model && now?.agent !== fresh.id)))
+    if (!same.length) return
+    const local = await localWorkspaces(orca)
+    const agents = await liveAgents(orca, local)
+    for (const chosen of same) {
+      const at = await chosenIn({ chosen }, agents, local)
+      if (at && at.agent === fresh.id) return { ws: at.ws, model: chosen.model, live: { terminalId: at.terminalId, agent: at.agent, state: at.state } }
+    }
   }
   /** The agent just opened in `ws`, while its terminal is there. */
   const openedIn = async (ws: Ws): Promise<SessionAgent | undefined> => {
@@ -401,14 +421,28 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     let to = github && (await agentFor(github, home, await tabReview(panel)))
     let ws = to?.ws ?? home
     let live = to ? to.terminalId && { terminalId: to.terminalId, agent: to.agent!, state: to.state! } : (await chosenFor((about as { file: string }).file)) ?? (await liveAgent(orca, ws)) ?? (await openedIn(ws))
-    const choose = async (terminalId: string) => { if (fresh) await prAgent(orca, about, { chosen: { terminalId, agent: fresh.id, ...(fresh.model ? { model: fresh.model } : {}), at: Date.now() } }) }
-    if (live && fresh) {
-      const { chosen } = await prAgent(orca, about)
-      // The one attached stays as it is, and a new one opens beside it.
-      if (live.agent !== fresh.id || (chosen?.terminalId === live.terminalId ? chosen.model : models.get(live.terminalId)) !== fresh.model) {
-        live = undefined
-        to = github && (await agentFor(github, home, await tabReview(panel), undefined, undefined, true))
-        ws = to?.ws ?? home
+    let left: Chosen | undefined
+    let row = fresh?.model
+    const choose = async (terminalId: string) => {
+      if (!fresh) return
+      const { before = [] } = await prAgent(orca, about)
+      // The last ten are enough to go back to.
+      const others = [...(left ? [left] : []), ...before.filter((x) => x.terminalId !== left?.terminalId)].filter((x) => x.terminalId !== terminalId).slice(0, 10)
+      await prAgent(orca, about, { chosen: { terminalId, agent: fresh.id, ...(row ? { model: row } : {}), at: Date.now() }, ...(others.length || before.length ? { before: others } : {}) })
+    }
+    if (fresh) {
+      const kept = await prAgent(orca, about)
+      const now: Chosen | undefined = live ? (kept.chosen?.terminalId === live.terminalId ? { ...kept.chosen, agent: live.agent } : { terminalId: live.terminalId, agent: live.agent, ...(models.get(live.terminalId) ? { model: models.get(live.terminalId) } : {}), at: 0 }) : undefined
+      // The one attached stays as it is. One attached before and still open is taken again, else a new one opens beside it.
+      if (now?.agent !== fresh.id || now.model !== fresh.model) {
+        left = now
+        const back = await openBefore(kept, fresh, now)
+        live = back?.live
+        if (back) [ws, row] = [back.ws, back.model]
+        else if (now) {
+          to = github && (await agentFor(github, home, await tabReview(panel), undefined, undefined, true))
+          ws = to?.ws ?? home
+        }
       }
     }
     if (live || !start) {
@@ -426,7 +460,8 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       await choose(terminalId)
       return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent: to.agent!, state: 'working' }, launched: true }
     }
-    const { terminalId, agent } = await launch(orca, ws.id, [SESSION_PROMPT(pr ?? ws.name), to?.note].filter(Boolean).join('\n\n'), fresh)
+    const { terminalId, agent, model } = await launch(orca, ws.id, [SESSION_PROMPT(pr ?? ws.name), to?.note].filter(Boolean).join('\n\n'), fresh)
+    models.set(terminalId, model)
     opening.set(terminalId, { agent, ws: ws.id, at: Date.now() })
     if (github) await prAgent(orca, github, { terminalId })
     await choose(terminalId)

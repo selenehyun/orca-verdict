@@ -1062,6 +1062,12 @@ test('the agent chosen again while it is attached is shown, and no second one op
   else process.env.ORCA_CLI_COMMAND = cli
 })
 
+test('back to the agent attached before, still open in its terminal: it is attached again, and no new one opens', async () => {
+  const { attach, ask, host, sent } = await switched()
+  assert.deepEqual([await attach({ id: 'claude' }), [...sent], await ask(), host.callsOf('agent.launch').length], ['t-old', [], 't-old', 1])
+  assert.deepEqual([await attach({ id: 'codex' }), await ask(), host.callsOf('agent.launch').length], ['t-new', 't-new', 1])
+})
+
 test('a terminal in which no agent reported for a minute is not waited for', async () => {
   const { host, github } = await justOpened()
   const now = Date.now
