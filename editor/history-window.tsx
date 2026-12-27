@@ -159,8 +159,7 @@ async function readList(w: Win, n: number) {
 }
 const near = (w: Win) => [beside(w, 1), beside(w, -1)].filter((r) => !!r)
 
-async function go(w: Win, to: HistoryRow) {
-  const row = same(rowsOf(w.o), to) ?? to // with its PR
+async function go(w: Win, row: HistoryRow) {
   const turn = w.turn = {}
   const late = () => win !== w || w.turn !== turn
   w.want = row
@@ -180,6 +179,8 @@ async function go(w: Win, to: HistoryRow) {
   if (late()) return
   w.shown = next
   drawWindow()
+  // What had the keyboard may be gone, or lie behind the message.
+  if (document.activeElement === document.body || document.activeElement?.closest('.commit-win [inert]')) document.querySelector<HTMLElement>('.commit-win')?.focus()
   put?.()
   const { at, of } = placeOf(w)
   announce([subjectOf(row), at && t('history.place', { at, of }), next.version?.still && t('history.still')].filter(Boolean).join(', '))
@@ -294,16 +295,16 @@ const MOVES: Record<string, string> = { ArrowUp: 'cursorUp', ArrowDown: 'cursorD
 function takeKey(w: Win, e: KeyboardEvent): boolean {
   if (e.isComposing || e.altKey) return false
   const mod = modKey(e)
-  const placed = /^[\x20-\x7e]$/.test(e.key) ? e.key : { Comma: OLDER, Period: NEWER }[e.code] // with another script on, the key's place
+  const placed = /^[\x20-\x7e]$/.test(e.key) ? e.key : { Comma: OLDER, Period: NEWER }[e.shiftKey ? '' : e.code] // with another script on, the key's place
   const ed = [w.ed?.getOriginalEditor(), w.ed?.getModifiedEditor()].find((x) => x?.hasTextFocus())
   const move = MOVES[e.key]
   if (e.key.startsWith('Arrow') && document.activeElement?.closest('.hw-order')) {
     choose(w, orderOf(w) === 'line' ? 'file' : 'line')
     document.querySelector<HTMLElement>('.hw-order [aria-checked="true"]')?.focus()
-  } else if (!mod && !e.shiftKey && (placed === OLDER || placed === NEWER)) step(w, placed === OLDER ? 1 : -1)
+  } else if (!mod && (placed === OLDER || placed === NEWER)) step(w, placed === OLDER ? 1 : -1)
   else if (ed && mod && e.key.toLowerCase() === 'a') ed.trigger('keyboard', 'editor.action.selectAll', null)
   else if (ed && move) {
-    const far = mod && { ArrowUp: 'cursorTop', ArrowDown: 'cursorBottom', ArrowLeft: 'cursorHome', ArrowRight: 'cursorEnd', Home: 'cursorTop', End: 'cursorBottom' }[e.key]
+    const far = mod && { ArrowUp: 'cursorTop', ArrowDown: 'cursorBottom', ArrowLeft: e.metaKey ? 'cursorHome' : 'cursorWordLeft', ArrowRight: e.metaKey ? 'cursorEnd' : 'cursorWordEndRight', Home: 'cursorTop', End: 'cursorBottom' }[e.key]
     ed.trigger('keyboard', `${far || move}${e.shiftKey ? 'Select' : ''}`, {})
   } else return false
   e.preventDefault()
@@ -325,11 +326,12 @@ const Side = ({ name, side, other }: { name: string; side: HistorySide; other: H
 function CommitWindow({ w }: { w: Win }) {
   const code = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => setOptions(w, code.current!))
-  const { o, list, shown: { row, version, error } } = w
+  const { o, list, shown: { version, error } } = w
+  const row = same(rowsOf(o), w.shown.row) ?? w.shown.row // its PR may come later
   const order = orderOf(w)
   const [older, newer] = [beside(w, 1), beside(w, -1)]
   const { at, of } = placeOf(w)
-  const busy = !!w.waits || w.want.sha !== row.sha
+  const busy = (w.waits && mayRead(w, w.waits)) || w.want.sha !== row.sha
   const none = version && [version.before, version.after].flatMap((x) => ('why' in x && x.why !== 'none' ? [x.why] : []))[0]
   const failed = !older && (order === 'file' ? list.error : o.end && 'error' in o.end && o.end.error)
   // Focusable at an end too: the keyboard stays on it.
@@ -360,11 +362,13 @@ function CommitWindow({ w }: { w: Win }) {
         <Side name={t('side.base')} side={version.before} other={version.after} />
         <Side name={t('side.head')} side={version.after} other={version.before} />
       </>}</div>
-      <div className={`host hw-code${version && 'why' in version.before ? ' born' : ''}${version && 'why' in version.after ? ' gone' : ''}`} ref={code} />
-      {(!version || none) && <div className="hw-none">
-        <p className="gh-hint" role="status">{error ? t('history.fileFailed', { error }) : none ? t(`history.${none}`) : t('history.fileReading')}</p>
-        {error && <Btn className="btn sm" onClick={() => void go(w, row)}>{t('action.retry')}</Btn>}
-      </div>}
+      <div className="hw-area">
+        <div className={`host hw-code${version && 'why' in version.before ? ' born' : ''}${version && 'why' in version.after ? ' gone' : ''}`} inert={!version || !!none} ref={code} />
+        {(!version || none) && <div className="hw-none">
+          <p className="gh-hint" role="status">{error ? t('history.fileFailed', { error }) : none ? t(`history.${none}`) : t('history.fileReading')}</p>
+          {error && <Btn className="btn sm" onClick={() => void go(w, row)}>{t('action.retry')}</Btn>}
+        </div>}
+      </div>
     </div>
   </Window>
 }

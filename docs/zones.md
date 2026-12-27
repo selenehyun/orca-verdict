@@ -104,10 +104,11 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.
 - **Shortcuts window** (React, `keys.tsx` in the frame of `window.tsx`): one element over redraws, so its focus, scroll and search stay. No review key acts while it is open. `Esc` or a click elsewhere ends the wait for a key, a key in use is refused with the reason, and the focus stays in the row.
 - **Cursor details window** (React, `cursor-settings.tsx` in the same frame): the picture follows the row under the pointer or the keyboard, one at a time, and is hidden from screen readers; the text beside it describes the row. A switch acts and saves at once, and goes back if it was not saved. The numbers below are of the same row; the usage record is read only when the window opens or the record changes, and its switch is outside the six.
+- **Window of a commit** (React, `history-window.tsx` in the same frame): opened from the line history by a double click on a commit, its button or `Enter`. `,` and `.` go to the older and newer commit, and the code on screen stays until the next one is ready. The switch between the commits of the line and those of the file keeps the commit on screen, and is remembered while the review is open. The arrows, `Page Up`, `Page Down`, `Home` and `End` read the code. `Esc`, `×` and a press outside close it, and the keyboard goes back to the commit shown last, else the one it was opened from.
 - **Kept:** the submit text, the chosen verdict and the armed **Discard**; the dialog is open again after a tab return.
 - **Said:** hand-off result and refused write (`role=alert`, `data-say`).
 - **State:** finish reads `review`, `prefs`, `currentLine`, `handoff`, `sending`. Submit and merge read and write `desk`, `merge`, `busy`.
-- **Scenes:** `finish-dialog`, `finish-command`, `gh merge`, `gh resolved-thread`, `answer-recovery`, `welcome`, `gh submit-unsent`, `keys-window`; the chosen verdict after a return: `gh draft-owner` (to the review), `return-read` (to the tab).
+- **Scenes:** `finish-dialog`, `finish-command`, `gh merge`, `gh resolved-thread`, `answer-recovery`, `welcome`, `gh submit-unsent`, `keys-window`, `history-window`; the chosen verdict after a return: `gh draft-owner` (to the review), `return-read` (to the tab).
 - **No scene:** none found.
 
 ## Code

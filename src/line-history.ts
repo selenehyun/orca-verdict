@@ -53,7 +53,7 @@ async function commitOf(top: string, ref: string): Promise<string | undefined> {
 const FORMAT = ['--format=%x01%H%x00%an%x00%aI%x00%s', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature', '--src-prefix=a/', '--dst-prefix=b/']
 /** What git said, and whether the time limit or the size limit ended it. `heard`: each piece as it comes. */
 const said = (top: string, args: string[], signal: AbortSignal, heard?: (piece: string) => void) => new Promise<{ out: string; cut: boolean }>((done, fail) => {
-  const child = execProgram('git', ['-C', top, '-c', 'diff.relative=false', '-c', 'blame.ignoreRevsFile=', ...args], { timeout: GIT_MS, signal, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+  const child = execProgram('git', ['-C', top, '-c', 'diff.relative=false', '-c', 'blame.ignoreRevsFile=', '-c', 'log.showRoot=true', ...args], { timeout: GIT_MS, signal, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
     if (signal.aborted) return fail(signal.reason as Error)
     const { killed, code } = (error ?? {}) as { killed?: boolean; code?: unknown }
     const cut = !!killed || code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
@@ -198,11 +198,14 @@ async function commitsInClone(top: string, path: string, sha: string, n: number,
   const read = async (n: number) => {
     // Unlike `log -L`, git says each commit as it finds it: what came before the time limit counts.
     const { out, cut } = await said(top, ['log', '--follow', '-c', '--raw', '-z', ...FORMAT, '-n', String(n + 1), sha, '--', literal(path)], signal)
-    const all = `\0${out}`.split(/\0\x01(?=[0-9a-f]{40}\0)/).slice(1, cut ? -1 : undefined).map((entry) => {
+    const found = `\0${out}`.split(/\0\x01(?=[0-9a-f]{40}\0)/).slice(1, cut ? -1 : undefined).map((entry) => {
       const [sha = '', author = '', date = '', subject = '', ...raw] = entry.split('\0')
-      return { merge: raw.some((x) => /^\s*::/.test(x)), row: { sha, author, date, subject, path: raw.filter(Boolean).at(-1) ?? path } }
+      return { copy: raw.some((x) => /^\s*:.* C\d+$/.test(x)), merge: raw.some((x) => /^\s*::/.test(x)), row: { sha, author, date, subject, path: raw.filter(Boolean).at(-1) ?? path } }
     })
-    return { all: all.slice(0, n), cut, more: all.length > n }
+    // `--follow` goes on in a similar file that was there too. This one begins here.
+    const born = found.findIndex((x) => x.copy)
+    const all = born < 0 ? found : found.slice(0, born + 1)
+    return { all: all.slice(0, n), cut: cut && born < 0, more: all.length > n }
   }
   let { all, cut, more } = await read(n)
   if (until && more && !all.some((x) => x.row.sha === until)) ({ all, cut, more } = await read(COMMITS_MAX))
@@ -223,12 +226,12 @@ async function fileInClone(top: string, sha: string, path: string, signal: Abort
     const was = whole?.lines.filter((l) => l.type !== 'add').map((l) => l.text).join('\n')
     return { before: sideOf(parents, path, was === undefined ? text : was + (text.endsWith('\n') ? '\n' : '')), after }
   }
-  // `^!`: that commit only. `--follow` finds the name before it.
-  const { out } = await said(top, ['log', '--follow', '--raw', '--no-abbrev', '-z', '-M', '--no-show-signature', '--format=', `${sha}^!`, '--', literal(path)], signal)
-  const [, was, now, old, name] = /:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) [A-Z]\d*\0([^\0]+)\0([^\0]+)?/.exec(out) ?? []
+  // All its files, as a rename is one only beside the file that is gone: `log --follow` also takes a similar file that is still there.
+  const { out } = await said(top, ['diff-tree', '-r', '--root', '-M', '--raw', '-z', '--no-abbrev', '--no-commit-id', sha], signal)
+  const [, was, now, old = path] = [...out.matchAll(/:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) (?:R\d+\0([^\0]+)|[A-Z]\d*)\0([^\0]+)\0/g)].find((x) => x[4] === path) ?? []
   if (!was || !now) throw new Error(coded('git.noPath', { path, ref: sha }))
   const [before, after] = await Promise.all([was, now].map((blob) => (/^0+$/.test(blob) ? undefined : read(blob))))
-  return { before: sideOf(parents, old!, before), after: sideOf([sha], name ?? old!, after) }
+  return { before: sideOf(parents, old, before), after: sideOf([sha], path, after) }
 }
 
 /** The PRs of those commits, in one request. A commit GitHub does not have is no failure. */
@@ -499,13 +502,13 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const file = files.find((f) => f.filename === path)
     if (!file) throw new Error(coded('git.noPath', { path, ref: sha }))
     const gh = hub(stop)
-    const old = file.previous_filename ?? path
+    const old = (file.status === 'renamed' && file.previous_filename) || path
     const read = async (name: string, ref: string) => {
       const text = await smallFileAt(gh, at, name, ref, FILE_MAX)
       if (text === undefined) throw new Error(coded('git.noPath', { path: name, ref }))
       return text
     }
-    const [before, after] = await Promise.all([file.status === 'added' || !parents[0] ? undefined : read(old, parents[0].sha), file.status === 'removed' ? undefined : read(path, sha)])
+    const [before, after] = await Promise.all([['added', 'copied'].includes(file.status) || !parents[0] ? undefined : read(old, parents[0].sha), file.status === 'removed' ? undefined : read(path, sha)])
     return { before: sideOf(parents.slice(0, 1).map((p) => p.sha), old, before), after: sideOf([sha], path, after) }
   }
 

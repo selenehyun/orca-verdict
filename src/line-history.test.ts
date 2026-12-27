@@ -242,8 +242,21 @@ test('a commit has the whole file before and after it: renamed, new, gone, and t
       before: { shas: [made], path: old, text: `${long.join('\n')}\n` },
       after: { shas: [renamed], path: now, text: `${swap(long, 20, 'another').join('\n')}\n` }
     })
+    // The line's own commits, each under the name it had then.
+    const { rows } = await handlersAt(root)({ path: now, line: 21, endLine: 21, ref: renamed! })
+    assert.deepEqual(await Promise.all(rows.map(async (r) => { const { before, after } = await file(r.sha, r.path); return [before.path, 'text' in before, after.path] })), [[old, true, now], [old, false, old]])
     assert.deepEqual((await file(gone!, now)).after, { shas: [gone], path: now, why: 'none' })
-    // The repository's first commit has none before it.
+    // One made from another that is still there took no name: it is new.
+    await writeFile(join(root, 'src/orig.ts'), `${long.join('\n')}\n`)
+    await git('add', '-A')
+    await git('commit', '-q', '-m', 'orig')
+    await writeFile(join(root, 'src/copy.ts'), `${long.join('\n')}\none more\n`)
+    await git('add', '-A')
+    await git('commit', '-q', '-m', 'copy')
+    const [orig, copy] = await Promise.all(['HEAD~1', 'HEAD'].map(sha))
+    assert.deepEqual((await file(copy!, 'src/copy.ts')).before, { shas: [orig], path: 'src/copy.ts', why: 'none' })
+    // The repository's first commit has none before it, whatever the person's git says of such.
+    await git('config', 'log.showRoot', 'false')
     const first = await sha('main')
     assert.deepEqual(await file(first, 'src/a.ts'), { before: { shas: [], path: 'src/a.ts', why: 'none' }, after: { shas: [first], path: 'src/a.ts', text: 'one\ntwo\nthree\n' } })
     assert.deepEqual([(await file(renamed!, 'picture.ts')).after, (await file(renamed!, 'large.ts')).after], [{ shas: [renamed], path: 'picture.ts', why: 'binary' }, { shas: [renamed], path: 'large.ts', why: 'large' }])
@@ -325,6 +338,13 @@ test('the commits of a file, under all its names, and where a line stood in each
     await assert.rejects(find({ path: now, ref: 'feature', n: 5, until: '--all' }), /expected a number/)
     await assert.rejects(file(last, now, { from: { ...from, path: '../x' } }), /expected lines/)
 
+    // One made from another that is still there begins with that commit, also where git's settings hide a first commit.
+    await git('config', 'log.showRoot', 'false')
+    await commit('src/copy.ts', ['top', 'more', ...swap(long, 19, 'TWENTY').filter((l) => l !== 'line 5'), 'one more'], 'copy')
+    const own = async (path: string) => (await find({ path, ref: 'feature', n: 50 })).rows.map((r) => [r.subject, r.path])
+    assert.deepEqual([await own('src/copy.ts'), (await own('src/a.ts')).at(-1)], [[['copy', 'src/copy.ts']], ['base', 'src/a.ts']])
+    await git('reset', '-q', '--hard', 'HEAD~1')
+
     // Nothing but the clone: as far as it goes, and it says so.
     await git('clone', '-q', '--depth', '3', '--branch', 'feature', `file://${root}`, shallow)
     const cut = await commitsAt(shallow)({ path: now, ref: 'feature', n: 50 })
@@ -369,7 +389,7 @@ test('without the commit in the clone, GitHub has the file at the commit and at 
   const texts = { [`src/new.ts?ref=${sha}`]: 'one\n2\n', [`src/old.ts?ref=${parent}`]: 'one\ntwo\n', [`src/born.ts?ref=${sha}`]: 'born\n' }
   const entry = (sha: string, message: string) => ({ sha, commit: { message, author: { name: 'Mina', date: '2026-01-01T00:00:00Z' } } })
   const lists = { [`src/new.ts ${'a'.repeat(40)}`]: [entry('b'.repeat(40), 'Later\n\nMore of it'), entry(sha, 'Rename')], [`src/old.ts ${parent}`]: [entry(parent, 'Make it')] }
-  const commit = { parents: [{ sha: parent }], files: [{ filename: 'src/new.ts', previous_filename: 'src/old.ts', status: 'renamed' }, { filename: 'src/born.ts', status: 'added' }, { filename: 'src/huge.ts', status: 'modified' }] }
+  const commit = { parents: [{ sha: parent }], files: [{ filename: 'src/new.ts', previous_filename: 'src/old.ts', status: 'renamed' }, { filename: 'src/born.ts', status: 'added' }, { filename: 'src/huge.ts', status: 'modified' }, { filename: 'src/copy.ts', previous_filename: 'src/old.ts', status: 'copied' }] }
   try {
     await writeFile(join(bin, 'gh'), `#!${process.execPath}
 const path = process.argv.at(-1), name = path.split('/contents/')[1], texts = ${JSON.stringify(texts)}
@@ -384,6 +404,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(body))
     const file = (name: string) => fileOf(root)(sha, name, { github: { owner: 'acme', repo: 'shop' } })
     assert.deepEqual(await file('src/new.ts'), { before: { shas: [parent], path: 'src/old.ts', text: 'one\ntwo\n' }, after: { shas: [sha], path: 'src/new.ts', text: 'one\n2\n' } })
     assert.deepEqual(await file('src/born.ts'), { before: { shas: [parent], path: 'src/born.ts', why: 'none' }, after: { shas: [sha], path: 'src/born.ts', text: 'born\n' } })
+    assert.deepEqual((await file('src/copy.ts')).before, { shas: [parent], path: 'src/copy.ts', why: 'none' })
     assert.deepEqual((await file('src/huge.ts')).after, { shas: [sha], path: 'src/huge.ts', why: 'large' })
     await assert.rejects(file('src/other.ts'), /git\.noPath/)
     // The order of the file, on under the name before, and where a line is: with the PR it came with.
