@@ -31,7 +31,8 @@ import { wireSymbols } from './symbols'
 import { clearBar, showBar } from './bar'
 import { clearHeader, showHeader } from './header'
 import { awayRoom, drawAway, type LostText, showHint } from './hint'
-import { againBusy, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderSummary, updateQuestionFeedback } from './cards'
+import { againBusy, bindKeys, carryCardHeights, listenHandoff, openFinish, renderSummary, updateQuestionFeedback } from './cards'
+import { questionAnswer } from './finding-card'
 
 
 const style = document.createElement('style')

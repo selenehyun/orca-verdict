@@ -6,9 +6,9 @@ import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import type { Review } from '../src/format'
 import type { PrChoice } from '../src/gh-model'
 import { ariaKey, codeOf, type Key, keyOf, t, text as textOf } from '../src/i18n'
-import { hunksDiff } from './cards'
 import { failed, FailNote, StateChip } from './controls'
 import { h } from './diff'
+import { HunksDiff } from './finding-card'
 import { awayLine } from './github'
 import { bindTo, binding, boundFile, choices, diskChanged, type hub, rebind, refusal, reload, reloadDisk, render, skills, slots } from './main'
 import { discardUnsent, submitting, unsent } from './sync'
@@ -186,7 +186,7 @@ function Delta({ fixed, answers, outside, left, open, openAnswer, clear }: NonNu
       </div>
       {open && (open.cut
         ? <div className="delta-hunk"><div className="label">{t('delta.outsideCut', { path: open.path, line: open.line })}</div></div>
-        : <div className="delta-hunk" ref={(el) => el?.append(hunksDiff([{ header: '', lines: open.lines }]))}><div className="label">{t('delta.outsideAt', { path: open.path, line: open.line, adds: open.adds, dels: open.dels })}</div></div>)}
+        : <div className="delta-hunk"><div className="label">{t('delta.outsideAt', { path: open.path, line: open.line, adds: open.adds, dels: open.dels })}</div><HunksDiff hunks={[{ header: '', lines: open.lines }]} /></div>)}
     </div>
   )
 }

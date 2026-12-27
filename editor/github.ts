@@ -11,7 +11,7 @@ import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
 import { parseMarkdown, type Block, type Inline, type Picture } from '../src/markdown'
-import { ariaKey, coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
+import { coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
 import { diskTags, held } from './sync'
@@ -747,7 +747,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken, drawingBoard)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingComment, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -2373,17 +2373,18 @@ function composeFinding(f: Finding): boolean {
   return true
 }
 
-function findingButton(f: Finding): HTMLElement | null {
+/** What the card's comment button does: a comment on the PR. Nothing where GitHub takes none. */
+function findingComment(f: Finding): (() => void) | undefined {
   const drawnFor = r()
   const on = desk
   // A finding outside the PR's files (a pre-existing one, or one at large): GitHub has no place there for a comment.
-  if (!active() || !drawnFor?.files.some((x) => x.path === f.file)) return null
-  return btn([t('action.comment'), keyOf('comment') && h('kbd', {}, keyOf('comment'))], { class: 'btn', title: t('gh.toPr'), 'data-anchor': 'btn.toPr', 'aria-keyshortcuts': ariaKey('comment') }, () => {
+  if (!active() || !drawnFor?.files.some((x) => x.path === f.file)) return
+  return () => {
     if (on !== desk || !host.shows(drawnFor) || fileDiff(r()!, f.file) !== fileDiff(drawnFor, f.file)) return
     const now = r()!.findings.find((x) => x.id === f.id)
     if (!now || now.file !== f.file || now.line !== f.line || now.endLine !== f.endLine || now.unconfirmed !== f.unconfirmed) return
     composeFinding(now)
-  })
+  }
 }
 
 /** Line threads and the composer as cards under their line (afterLine is a modified-model line).

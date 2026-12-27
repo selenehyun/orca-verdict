@@ -3,7 +3,8 @@
 // covers it. `data-part-state` on the page says `ready`, or `error` with the reason in `data-part-error`.
 import { Bar } from '../../editor/bar'
 import { Merge } from '../../editor/header'
-import { keyBtn, renderCard, renderSummary } from '../../editor/cards'
+import { renderSummary } from '../../editor/cards'
+import { findingCard } from '../../editor/finding-card'
 import { answerMarkdown, btn, busyBtn, failNote, h, markdown } from '../../editor/github'
 import { flash, focusFinding, hub, review, setReview } from '../../editor/main'
 import { pendingActions } from '../../editor/pending'
@@ -72,8 +73,8 @@ const reply = (id: string, text = '') => {
 const states = (attrs: Record<string, string>) => [
   btn('Rest', attrs, nothing), as('hover', btn('Hover', attrs, nothing)), as('focus', btn('Focus', attrs, nothing)), btn('Disabled', { ...attrs, disabled: true }, nothing)
 ]
-const card = (f: Finding) => (focusFinding(f.id, false), renderCard(f))
-const row = (f: Finding) => (focusFinding(undefined, false), renderCard({ ...f, id: `${f.id}-row` }))
+const card = (f: Finding) => (focusFinding(f.id, false), drawn(findingCard(f)))
+const row = (f: Finding) => (focusFinding(undefined, false), drawn(findingCard({ ...f, id: `${f.id}-row` })))
 const header = () => inside(document.body, '[data-anchor="header.github"]')
 /** A dialog the editor opens by a press in its header: drawn again for this page, then closed there. */
 const opened = async (button: string, close: string) => {
@@ -101,7 +102,7 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     Small: () => states({ class: 'btn sm' }),
     'In text and comment heads': () => states({ class: 'link' }),
     'Deletes written text': () => [...states({ class: 'btn danger' }), ...states({ class: 'link danger' })],
-    'With its key': () => keyBtn('Accept', 'accept', {}, nothing),
+    'With its key': () => inside(card(findings.Current), '[data-anchor="btn.accept"]'),
     'Waiting, then failed': async () => {
       await failed.run('save', () => Promise.reject(new Error('GitHub did not answer.')))
       return [busyBtn('Save', { class: 'btn' }, true, nothing), busyBtn('Save', { class: 'btn' }, false, nothing), failNote(failed, 'save', nothing)!]

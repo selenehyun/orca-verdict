@@ -4985,6 +4985,42 @@ if (process.argv[5] === 'decision-autosave') {
 ${logs.join(' ')}`)
   process.exit(0)
 }
+// A and D on several findings picked with X: both act on all of them at once, and Esc leaves them picked and undecided.
+if (process.argv[5] === 'picked-findings') {
+  const assert = (await import('node:assert/strict')).default
+  const press = async (selector) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await click(x, y)
+    await sleep(400)
+  }
+  const push = async (k, code) => { await key(k, code); await sleep(400) }
+  const picks = async (...ids) => {
+    for (const id of ids) {
+      await press(`[data-anchor="row.${id}"]`)
+      await push('x', 'KeyX')
+    }
+  }
+  const decisions = () => ev(`JSON.parse(window.__ackBuffer()).findings.flatMap((f) => ['post-not-idempotent', 'abort-listener-leak', 'sleep-already-aborted', 'lost-attempts'].includes(f.id) ? [[f.id, f.decision?.state ?? null, f.decision?.reason ?? null]] : [])`)
+
+  await picks('post-not-idempotent', 'abort-listener-leak')
+  await push('a', 'KeyA')
+  const accepted = [['post-not-idempotent', 'accepted', null], ['abort-listener-leak', 'accepted', null]]
+  assert.deepEqual(await decisions(), [...accepted, ['sleep-already-aborted', null, null], ['lost-attempts', null, null]], 'A accepts the two picked ones only')
+
+  await picks('sleep-already-aborted', 'lost-attempts')
+  await push('d', 'KeyD')
+  const reasons = '.card .card-foot[role="group"]'
+  assert.match(await ev(`document.querySelector('${reasons} .say').textContent`), /2/, 'the reasons name how many they are for')
+  await push('Escape', 'Escape')
+  assert.equal(await ev(`!!document.querySelector('${reasons}')`), false, 'Esc closes the reasons')
+  assert.deepEqual((await decisions()).slice(2), [['sleep-already-aborted', null, null], ['lost-attempts', null, null]], 'and decides nothing')
+  await push('d', 'KeyD')
+  await press(`${reasons} [aria-keyshortcuts="2"]`)
+  assert.deepEqual(await decisions(), [...accepted, ['sleep-already-aborted', 'dismissed', 'intended'], ['lost-attempts', 'dismissed', 'intended']], 'the second reason dismisses both')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS A and D on picked findings')
+  process.exit(0)
+}
 // The bottom bar: the note box over redraws, 3 as the reason, and where the focus is after its buttons.
 if (process.argv[5] === 'bottom-bar') {
   const assert = (await import('node:assert/strict')).default
