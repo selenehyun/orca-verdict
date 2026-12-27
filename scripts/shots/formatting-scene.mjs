@@ -226,6 +226,16 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await asked(7, 9)
   }
 
+  // Going to a definition that is in a row opens it.
+  await ev(`window.__handlers['symbols.find'] = async () => ({ state: 'found', places: [{ path: 'src/labels.ts', line: 3, col: 3, name: 'open', text: 'open: "Open",' }] })`)
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await sleep(500)
+  const word = await ev(`(() => { const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.includes('RETRIES') && !x.closest('.line-delete')); const n = [...l.querySelectorAll('span span')].find((x) => x.textContent.includes('RETRIES')).getBoundingClientRect(); return { x: n.left + 20, y: n.top + n.height / 2 } })()`)
+  await click(word.x, word.y)
+  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'F12', code: 'F12', windowsVirtualKeyCode: 123 })
+  await wait(`![...document.querySelectorAll('.form-row')].some((x) => x.closest('section.file').ariaLabel === 'src/labels.ts')`)
+  await wait(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').innerText.replaceAll('\\u00a0', ' ').includes('open: "Open",')`)
+
   // A row above that opens meanwhile moves the lines: closing a history or a box goes back to its own line, and Shift goes on from the one before.
   const openAbove = async () => {
     const at = await box(call)
@@ -269,6 +279,11 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await history()
   await close('.line-history', 'button')
   were.history = await ev('__of') // as the base numbers it
+  console.log('back to', were.history)
+  // Without a pull request a box needs a finding to ask about.
+  await ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'late', file: 'src/query.ts', line: 2, severity: 'warning', title: 'No index', message: 'This reads the whole table.', thread: [] }); window.__replace(JSON.stringify(r)) })()`)
+  await wait("document.querySelector('.card')")
+  await sleep(700)
   await refold()
   await click(...await point('const sent'))
   for (const [key, code] of [['ArrowDown', 40], ['ArrowUp', 38]]) await press(key, key, code)
@@ -286,17 +301,6 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   were.shift = await plus("log('sent'", 8)
   await close('.gh-compose', 'textarea')
   assert.deepEqual(were, { history: [9, 9], box: [12], again: [12], shift: [12, 13] })
-  await refold()
-
-  // Going to a definition that is in a row opens it.
-  await ev(`window.__handlers['symbols.find'] = async () => ({ state: 'found', places: [{ path: 'src/labels.ts', line: 3, col: 3, name: 'open', text: 'open: "Open",' }] })`)
-  await ev(`document.querySelector('main.diff').scrollTop = 0`)
-  await sleep(500)
-  const word = await ev(`(() => { const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.includes('RETRIES') && !x.closest('.line-delete')); const n = [...l.querySelectorAll('span span')].find((x) => x.textContent.includes('RETRIES')).getBoundingClientRect(); return { x: n.left + 20, y: n.top + n.height / 2 } })()`)
-  await click(word.x, word.y)
-  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'F12', code: 'F12', windowsVirtualKeyCode: 123 })
-  await wait(`![...document.querySelectorAll('.form-row')].some((x) => x.closest('section.file').ariaLabel === 'src/labels.ts')`)
-  await wait(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').innerText.replaceAll('\\u00a0', ' ').includes('open: "Open",')`)
   // Monaco's own note, when a part it shows whole gets shorter than it was: it goes on with the right number.
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])
   console.log(`PASS formatting ${name}`)
