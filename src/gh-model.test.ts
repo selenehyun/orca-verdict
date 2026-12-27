@@ -119,6 +119,9 @@ test('a selection anchors as line/side with a start only for a range; a hunk hea
   assert.deepEqual(rangeAnchor([2, 3, 4], 'LEFT'), { line: 4, side: 'LEFT', startLine: 2, startSide: 'LEFT' })
   assert.equal(rangeAnchor([5, undefined, 21], 'RIGHT'), 'crossHunk')
   assert.equal(rangeAnchor([undefined], 'RIGHT'), 'empty')
+  // The title of moved code is no line of the file, but the lines around it are one range.
+  assert.deepEqual(rangeAnchor([0, 2, 0, 3, 0], 'LEFT'), { line: 3, side: 'LEFT', startLine: 2, startSide: 'LEFT' })
+  assert.equal(rangeAnchor([0], 'LEFT'), 'empty')
   assert.equal(rangeAnchor([], 'RIGHT'), 'empty')
 })
 

@@ -5,6 +5,7 @@
 import { allForm, foldSpans, type FormKind, formKinds, type FormSpan, formSpans, SCRIPT, shownOf } from '../src/form-spans'
 import type { Review, ReviewFile } from '../src/format'
 import { locale, t } from '../src/i18n'
+import { addTitles } from '../src/moved'
 import * as monaco from '../vendor/monaco/monaco.js'
 import type { ReactElement, ReactNode } from '../vendor/react/react.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../vendor/orca-ui/orca-ui.js'
@@ -50,16 +51,17 @@ export function foldedSpans(file: ReviewFile): FormSpan[] {
   return all.filter((x) => !opened.has(idOf(file.path, x)) && proofs.get(at.key + x.id) !== false && !pins.some((p) => touches(x, p.side, p.from, p.to)))
 }
 
-const shown = new WeakMap<FormSpan[], { hunks: ReviewFile['hunks']; file: ReviewFile }>()
-/** The file as its editor shows it, with each folded span as one line: for whatever counts the editor's lines. */
+const shown = new WeakMap<Section, { of: unknown[]; file: ReviewFile }>()
+/** The file as its editor shows it, with each folded span as one line and a line for the title of each moved block: for whatever counts the editor's lines. */
 export function shownFile(file: ReviewFile): ReviewFile {
-  const forms = sections.get(file.path)?.forms
-  if (!forms?.length || !file.hunks) return file
-  const had = shown.get(forms)
-  if (had?.hunks === file.hunks) return had.file
-  const folded = foldSpans(file, forms)
-  shown.set(forms, { hunks: file.hunks, file: folded })
-  return folded
+  const s = sections.get(file.path)
+  if (!file.hunks || !s || (!s.forms?.length && !s.moved?.length)) return file
+  const of = [file.hunks, s.forms, s.moved]
+  const had = shown.get(s)
+  if (had?.of.every((x, i) => x === of[i])) return had.file
+  const now = addTitles(foldSpans(file, s.forms ?? []), s.moved ?? [])
+  shown.set(s, { of, file: now })
+  return now
 }
 
 /** Opens the row that holds this line, before going there. False: it is not in one. */

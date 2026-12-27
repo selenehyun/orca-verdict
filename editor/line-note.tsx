@@ -150,7 +150,7 @@ function atRemoved(row: HTMLElement, text: HTMLElement, box: HTMLElement) {
 }
 
 /** What has the end of a line before this: the agent's words, and the other labels of a line. */
-const FIRST = '.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden]), .changed-behavior-inline, .moved-at'
+const FIRST = '.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden]), .changed-behavior-inline, .moved-title'
 export function yieldNote() {
   const text = note?.box?.isConnected && (note.box.firstElementChild as HTMLElement)
   if (!text) return

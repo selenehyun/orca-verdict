@@ -1128,7 +1128,7 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
   const [was, headWas] = [y(), head()]
   // Rows of formatting changes can open or close above it meanwhile: the line is told by its own number.
   const nos = () => (old ? s.sides.oldNos : s.sides.newNos)
-  const no = place?.no ?? (line ? nos()[line - 1] : undefined)
+  const no = place?.no ?? (line && nos()[line - 1] || undefined)
   const at = () => (no === undefined || !s.editor ? y() : topOf(s, nos().indexOf(no) + 1 || line))
   restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), anchor: () => {
     if (!s.section.isConnected || diffEl.hidden) return
@@ -2852,13 +2852,13 @@ export function codeViews(): CodeView[] {
   for (const [path, s] of sections) {
     if (!s.editor || s.host.hidden) continue
     const sides = s.sides
-    const whole = { path, editor: s.editor.getModifiedEditor(), toModel: (n: number) => modelLine(sides, n), fromModel: (m: number) => sides.newNos[m - 1], hides: (from: number, to: number) => rowsIn(s, 'new', from, to).length > 0 }
+    const whole = { path, editor: s.editor.getModifiedEditor(), toModel: (n: number) => modelLine(sides, n), fromModel: (m: number) => sides.newNos[m - 1] || undefined, hides: (from: number, to: number) => rowsIn(s, 'new', from, to).length > 0 }
     if (s.section.classList.contains('deleted')) views.push({ ...whole, side: 'old' })
     views.push({ ...whole, side: 'new' })
     if (!s.split && !s.section.classList.contains('deleted')) views.push({ ...whole, side: 'old',
       toModel: (n) => sides.pairs.find(([o]) => sides.oldNos[o - 1] === n)?.[1],
       fromModel: (m) => sides.oldNos[(sides.pairs.find(([, n]) => n === m)?.[0] ?? 0) - 1] })
-    if (s.split) views.push({ path, side: 'old', editor: s.editor.getOriginalEditor(), toModel: (n) => sides.oldNos.indexOf(n) + 1 || undefined, fromModel: (m) => sides.oldNos[m - 1], hides: (from, to) => rowsIn(s, 'old', from, to).length > 0 })
+    if (s.split) views.push({ path, side: 'old', editor: s.editor.getOriginalEditor(), toModel: (n) => sides.oldNos.indexOf(n) + 1 || undefined, fromModel: (m) => sides.oldNos[m - 1] || undefined, hides: (from, to) => rowsIn(s, 'old', from, to).length > 0 })
   }
   return views
 }

@@ -727,7 +727,7 @@ function light(spot: Spot) {
 }
 const here = (spot: Spot | undefined, list?: Listing): Left => ({
   source: review!, walk, diffTop: diffEl.scrollTop, editorTop: walk ? walkEditor!.getScrollTop() : 0, spot,
-  label: document.activeElement?.closest<HTMLElement>('.moved-label')?.dataset.anchor,
+  label: document.activeElement?.closest('.moved-title')?.querySelector<HTMLElement>('.moved-place')!.dataset.anchor,
   // As it is now: a search that goes on elsewhere is not this one's any more.
   ...(list ? { list: { ...list, places: [...list.places], end: list.end ?? { state: 'stopped' } } } : {})
 })
@@ -783,14 +783,14 @@ export function jumpToMoved(path: string, side: 'old' | 'new', line: number, lab
   cancelAnswerJump()
   endSearch()
   shown?.close()
-  const go = (to = line) => showLine(path, side, to, false, true)
+  const go = () => showLine(path, side, line, false, true)
   go()
   say(t('symbols.went', { place: `${path}:${line}` }))
   focusLabel(label, go)
 }
 /** Puts the keyboard on a label of moved code once it is on screen. `again`: the scroll there, once more when it ended elsewhere: a file just opened had not
- *  its heights yet, or a card stands between the block's first line and the label's. */
-function focusLabel(id: string, again?: (line?: number) => void) {
+ *  its heights yet. */
+function focusLabel(id: string, again?: () => void) {
   const until = performance.now() + 5000
   const went = moves
   const still = stillness(200, 3000)
@@ -798,7 +798,7 @@ function focusLabel(id: string, again?: (line?: number) => void) {
     if (went !== moves) return
     const label = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)
     if (label?.checkVisibility({ visibilityProperty: true })) return label.focus({ preventScroll: true })
-    if (again && still(String(diffEl.scrollTop), performance.now())) (again(Number(label?.closest<HTMLElement>('.moved-at')?.dataset.line) || undefined), again = undefined)
+    if (again && still(String(diffEl.scrollTop), performance.now())) (again(), again = undefined)
     if (performance.now() < until) requestAnimationFrame(step)
   }
   requestAnimationFrame(step)

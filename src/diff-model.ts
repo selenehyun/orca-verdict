@@ -5,7 +5,7 @@ import { fileStatus, type Finding, type ReviewFile } from './format'
 export type Sides = {
   original: string
   modified: string
-  /** Real line number per model line (index = model line - 1); undefined on hunk header lines. */
+  /** Real line number per model line (index = model line - 1); undefined on hunk header lines, 0 on the title of moved code (moved.ts addTitles). */
   oldNos: (number | undefined)[]
   newNos: (number | undefined)[]
   /** Model lines holding a hunk header, the same on both sides. */
