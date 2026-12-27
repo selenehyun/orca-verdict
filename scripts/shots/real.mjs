@@ -489,9 +489,8 @@ new MutationObserver((all) => all.forEach((m) => m.target.nodeType === 1 && m.ta
 })()` })
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
-// The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 // A review of 300 files, 25 of them open with a finding, the first one far down. The page's clock goes on by its frames and by each time the
-// diff is asked for its width, as each can lay out every file: how fast the computer is does not matter.
+// diff is asked for its width, as each can lay out every file. One read takes longer than an opening settles, as on a slow computer.
 if (process.argv[5] === 'large-open') {
   const files = Array.from({ length: 300 }, (_, i) => ({ path: `src/part${String(i).padStart(3, '0')}.ts`, hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
     { type: 'del', oldNo: 1, text: `export const part = ${i}` }, { type: 'add', newNo: 1, text: `export const part = ${i + 1}` }, { type: 'ctx', oldNo: 2, newNo: 2, text: '' }] }] }))
@@ -500,13 +499,15 @@ if (process.argv[5] === 'large-open') {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
     sessionStorage.setItem('review-document', ${JSON.stringify(large)})
     let now = 0
+    window.__frames = 0
     performance.now = () => now
-    const frame = () => { now += 16; requestAnimationFrame(frame) }
+    const frame = () => { now += 16; window.__frames++; requestAnimationFrame(frame) }
     requestAnimationFrame(frame)
     const { get } = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
-    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { if (this.classList.contains('diff')) now += 50; return get.call(this) } })
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { if (this.classList.contains('diff')) now += 2000; return get.call(this) } })
   }` })
 }
+// The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
   let orca
   const held = new Promise((go) => (window.__answerSettings = go))
@@ -546,12 +547,26 @@ if (process.argv[5] === 'large-open') {
   const assert = (await import('node:assert/strict')).default
   const until = async (expr, what) => { for (let i = 0; i < 400; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + what) }
   await until("document.querySelector('.diff #card-large-0')", 'the first card')
-  await until('performance.now() > 6000', 'the end of the opening')
+  const later = async () => { const now = await ev('window.__frames'); await until(`window.__frames > ${now + 60}`, '60 frames') }
+  await later()
   const seen = await ev(`(() => {
     const diff = document.querySelector('.diff'), view = diff.getBoundingClientRect(), card = diff.querySelector('#card-large-0').getBoundingClientRect()
     return { files: diff.querySelectorAll('.file').length, scrolled: diff.scrollTop > view.height, inView: card.top >= view.top && card.bottom <= view.bottom }
   })()`)
   assert.deepEqual(seen, { files: 300, scrolled: true, inView: true })
+  // The person scrolls away: the page stays there, and comes back there after a reload.
+  const top = () => ev("Math.round(document.querySelector('.diff').scrollTop)")
+  const opened = await top()
+  const [x, y] = await ev("(() => { const b = document.querySelector('.diff').getBoundingClientRect(); return [b.left + b.width / 2, b.bottom - 20] })()")
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -2000 })
+  await later()
+  const left = await top()
+  assert.ok(left < opened - 1000, `scrolled away: ${opened} ${left}`)
+  await ev('window.__left = true')
+  await cdp('Page.reload')
+  await until("!window.__left && document.querySelector('.diff #card-large-0')", 'the first card after the reload')
+  await later()
+  assert.equal(await top(), left, 'back where the person left it')
   if (mode === 'split') {
     const split = "!!document.querySelector('.file.current .monaco-diff-editor.side-by-side')"
     const page = (width) => cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
