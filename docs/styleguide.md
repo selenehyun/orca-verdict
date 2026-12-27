@@ -100,7 +100,7 @@ These stay outside the steps for a reason:
 - **The welcome page's** headings (17px, and 23px to 35px) and **the list's count** (26px) are the only big text.
 - **A finding's claim** (14px) is the one sentence the person decides on.
 - **Marks drawn as text** (`●`, `▸`, `+`, `•`) take the size at which they look right.
-- **Dialogs** are rounder than a menu: twice Orca's radius (`.gh-submit`, `.summary`). A `.gh-submit` title is 14px.
+- **Dialogs** have Orca's own radius (`.gh-submit`, `.summary`). A `.gh-submit` title is 14px.
 - **The one-line field** `.gh-url` is 34px high: on the welcome page and in the dialog that opens a PR, it is what people came for.
 - **A joined pair**, such as a button and its menu arrow, is round on its outer side only.
 
@@ -111,7 +111,7 @@ Orca's radius is 10px by default and can change with a theme, so `--ctl-radius` 
 Two levels, no third:
 
 1. A hairline (`--line` or `--orca-border`): almost everything.
-2. A hairline and a shadow: only what floats over the page. A popover has Orca's `var(--pop-shadow)`, a menu `var(--menu-shadow)`, both with `var(--floating-border)`; anything else `var(--shadow)`.
+2. A hairline and a shadow: only what floats over the page. A popover has Orca's `var(--pop-shadow)`, a menu `var(--menu-shadow)` and a dialog `var(--dialog-shadow)`, all with `var(--floating-border)`; anything else `var(--shadow)`.
 
 ## Parts
 

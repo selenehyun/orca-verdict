@@ -31,6 +31,7 @@ import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, ke
 import { drawRest, drawSeen, undrawn } from './diff'
 import { modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
+import { appearDialog } from './appear'
 import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
@@ -2137,7 +2138,10 @@ export function render() {
   if (mode.kind === 'finish') dropWindow() // Orca's command opens it over the window, which must not come back still recording
   const over = [mode.kind === 'finish' ? finishDialog(r) : windowDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
   // A window (window.tsx) is one element, kept attached: its focus and scroll stay.
+  const dialogs = (of: Iterable<Element>) => Array.from(of, (x) => x.firstElementChild?.className)
+  const shown = dialogs(slots.overlay.children)
   if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)
+  dialogs(over).forEach((x, i) => shown.includes(x) || appearDialog(over[i]!))
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) {
     const settle = keepTopFile(r)

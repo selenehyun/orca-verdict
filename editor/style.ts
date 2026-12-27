@@ -56,8 +56,9 @@ export const css = String.raw`
   /* A list of boxes: what lies between them. */
   --well: color-mix(in srgb, var(--orca-foreground) 6%, var(--orca-background));
   --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.08);
-  /* Orca's Popover and DropdownMenu; --floating-border comes with its components. */
+  /* Orca's Popover, DropdownMenu and Dialog; --floating-border comes with its components. */
   --pop-shadow: 0 16px 36px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.14); --menu-shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.08); --menu-hover: rgb(0 0 0 / .08);
+  --dialog-shadow: 0 20px 60px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.08); --dialog-behind: rgb(0 0 0 / .55);
   --ctl-h: 28px; --ctl-h-sm: 24px; --ctl-px: 10px; --ctl-gap: 6px; --ctl-font: 12px; --ctl-radius: calc(var(--orca-radius) * .8);
   --chip-h: 18px; --chip-px: 6px; --chip-font: 11px; --chip-radius: 999px;
   color-scheme: light;
@@ -72,6 +73,7 @@ html.dark {
   --well: var(--orca-background);
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
   --pop-shadow: 0 20px 44px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.04); --menu-shadow: 0 12px 32px rgba(0,0,0,.45); --menu-hover: rgb(255 255 255 / .14);
+  --dialog-shadow: 0 24px 72px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -85,7 +87,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; paddin
 /* Text fields, one look everywhere: a border that shows an empty field (3:1; the host's --orca-input is 1.3:1), a sans
    face, one focus ring (no outline beside the border; high contrast shows the transparent one). Listed by class so
    Monaco's own input area is never touched; :where keeps each field's own sizes winning. */
-:where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { box-sizing: border-box; width: 100%; min-height: var(--ctl-h); padding: 5px var(--ctl-px); font: 13px/1.5 var(--orca-font-sans); color: inherit; background: transparent; border: 1px solid color-mix(in srgb, var(--orca-foreground) 50%, transparent); border-radius: var(--ctl-radius); transition: border-color .12s, box-shadow .12s; }
+:where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { box-sizing: border-box; width: 100%; min-height: var(--ctl-h); padding: 5px var(--ctl-px); font: 13px/1.5 var(--orca-font-sans); color: inherit; background: transparent; border: 1px solid var(--btn-line); border-radius: var(--ctl-radius); transition: border-color .12s, box-shadow .12s; }
 html.dark :where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { background: color-mix(in srgb, var(--orca-input) 30%, transparent); }
 :where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input)::placeholder { color: var(--orca-muted-foreground); opacity: 1; }
 /* The html prefix outranks Monaco's .monaco-editor textarea:focus outline (cards sit in its view zones; its CSS loads later). */
@@ -479,8 +481,8 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .bar .st { gap: 0; font-size: var(--ctl-font); white-space: pre; }
 
 /* Finish summary */
-.overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--orca-background) 70%, transparent); display: grid; place-items: center; z-index: 10; }
-.summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); }
+.overlay { position: fixed; inset: 0; background: var(--dialog-behind); display: grid; place-items: center; z-index: 10; }
+.summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: var(--orca-radius); padding: 23px; box-shadow: var(--dialog-shadow); }
 .summary h2 { margin: 0 0 8px; font-size: 15px; }
 .summary-counts { display: flex; align-items: baseline; gap: 8px; color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; }
 .summary-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
@@ -499,7 +501,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .summary-files .fname:is(:hover, :focus-visible) .file-open { visibility: visible; }
 .summary .warn { background: var(--orca-card); margin: 8px 0 0; }
 @media (max-width: 520px) {
-  .summary { padding: 16px; }
+  .summary { padding: 15px; }
   .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
   .bar :is(.keys, .st:not(.picked), .st > span) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
 }
@@ -653,7 +655,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 /* An empty reply box rests as one line (like GitHub's "Reply…"); it opens on focus. */
 .gh-reply:not(:focus-within, :has([data-suggestion], .gets-focus)):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
 .gh-reply:not(:focus-within, :has([data-suggestion], .gets-focus)):has(.gh-input:placeholder-shown) .gh-row { display: none; }
-.gh-input.one-line { width: 100%; min-height: 0; height: var(--ctl-h); padding-inline: var(--ctl-px); border: 1px solid color-mix(in srgb, var(--orca-foreground) 50%, transparent); resize: none; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--orca-muted-foreground); }
+.gh-input.one-line { width: 100%; min-height: 0; height: var(--ctl-h); padding-inline: var(--ctl-px); border: 1px solid var(--btn-line); resize: none; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--orca-muted-foreground); }
 /* A suggested reply lies over the empty box, which grows with it; the placeholder under it is the same text, for screen readers. */
 .gh-box { display: grid; margin: 6px 0; }
 .gh-box > * { grid-area: 1 / 1; min-width: 0; margin: 0; }
@@ -724,7 +726,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-pair { display: inline-flex; flex: none; margin-left: auto; /* on a second line too: a button's name goes to its left */ }
 .gh-pair .btn { height: var(--ctl-h); }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
-.gh-submit { width: min(560px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
+.gh-submit { width: min(560px, calc(100vw - 32px)); border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: var(--orca-radius); padding: 23px; box-shadow: var(--dialog-shadow); display: flex; flex-direction: column; gap: 8px; }
 .gh-submit h2 { margin: 0; font-size: 14px; }
 /* The shortcuts window (editor/keys.tsx). A row's look follows Orca's ShortcutCommandBlock. */
 .keys-win { width: min(620px, calc(100vw - 32px)); height: min(740px, calc(100dvh - 32px)); padding: 0; gap: 0; }
@@ -771,7 +773,9 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-radios { display: flex; flex-direction: column; gap: 4px; }
 .gh-radio { display: flex; gap: 8px; align-items: flex-start; padding: 4px 8px; margin: 0 -8px; border-radius: var(--ctl-radius); cursor: pointer; }
 .gh-radio:hover { background: var(--ctl-hover); }
-.gh-radio input { width: 14px; height: 14px; margin: 3px 0 0; flex: none; accent-color: var(--orca-primary); }
+.gh-radio input { appearance: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 2px 0 0; flex: none; border: 1px solid var(--btn-line); border-radius: 50%; cursor: pointer; } /* Orca's RadioGroupItem */
+.gh-radio input:checked::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
+@media (forced-colors: active) { .gh-radio input { appearance: auto; } }
 .gh-radio small { display: block; color: var(--orca-muted-foreground); font-size: 11px; }
 .gh-submit .gh-banner { margin: 0; }
 .gh-compose .gh-banner { margin: 6px 0; }

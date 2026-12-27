@@ -1,4 +1,10 @@
+const play = (el: HTMLElement, from: Keyframe, duration: number) => {
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([from, {}], { duration, easing: 'ease' })
+}
 /** A menu or popover comes in as Orca's does. For what opens it to call: with an animation in CSS, one drawn anew while it is open would come in again. */
-export function appear(el: HTMLElement, scale = 0.95) {
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ opacity: 0, scale, translate: '0 -8px' }, {}], { duration: 150, easing: 'ease' })
+export const appear = (el: HTMLElement, scale = 0.95) => play(el, { opacity: 0, scale, translate: '0 -8px' }, 150)
+/** The same for a dialog, with the page behind it. */
+export function appearDialog(overlay: HTMLElement) {
+  play(overlay, { opacity: 0 }, 200)
+  play(overlay.firstElementChild as HTMLElement, { scale: 0.95 }, 200)
 }
