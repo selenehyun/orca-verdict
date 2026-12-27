@@ -11,7 +11,7 @@ import { keyLabel } from '../src/cursor/geometry'
 import { earlierOpen, openSuggestions, resizeFindingCard, startComment } from './cards'
 import { agentWho, answerMarkdown, answerPlaces, askMark, elapsed } from './github'
 import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
-import { Btn, elementOf, Own, type ReactNode } from './ui'
+import { Btn, elementOf, keepScroll, Own, type ReactNode } from './ui'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stopKey, stopNow, unreadReply, walk } from './walk'
 
 /** The current finding is the one open card; every other finding is a one-line row. */
@@ -446,6 +446,7 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
         ref={(input) => {
           if (!input) return
           input.value = draft || example || ''
+          keepScroll(input)
           if (example) input.addEventListener('focus', () => input.select(), { once: true })
           requestAnimationFrame(() => grow(input))
         }}
@@ -467,7 +468,7 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
  *  (the finding stays the person's); ⇧⌘↵ hands the finding over (it moves to 에이전트 until a reply). */
 const CommentBox = () => (
   <div className="compose in-card">
-    <textarea rows={2} aria-label={t('aria.comments')} placeholder={t('comment.placeholder')} data-autofocus="" data-box={boxKey()} ref={(ta) => { if (ta) ta.value = draft }} onInput={(e) => setDraft(e.currentTarget.value)} />
+    <textarea rows={2} aria-label={t('aria.comments')} placeholder={t('comment.placeholder')} data-autofocus="" data-box={boxKey()} ref={(ta) => { if (ta) (ta.value = draft), keepScroll(ta) }} onInput={(e) => setDraft(e.currentTarget.value)} />
     <div className="reasons">
       <span className="spacer" />
       <button type="button" className="btn" onClick={cancel}>{t('action.cancel')}<kbd>Esc</kbd></button>

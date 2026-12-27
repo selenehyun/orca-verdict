@@ -496,7 +496,8 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       requestAnimationFrame(() => press.mark.question ? openSelectionAnswer(press.mark) : cursor?.reopenExplanation(press.mark))
     }, true)
     mod.onMouseDown((e) => {
-      if (beforePress(e.event.browserEvent)) return
+      // A send button in a card is left to its click, which makes the press again: a redraw here would take the button, and no click would come.
+      if (!(e.event.browserEvent.target as Element).closest('[data-send]') && beforePress(e.event.browserEvent)) return
       const line = e.target.position?.lineNumber
       if (!line) return
       const no = s.sides.newNos[line - 1]
@@ -683,7 +684,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (!review || walk || sel.isEmpty()) return
     const side: DiffSide = view === 'old' || s.section.classList.contains('deleted') ? 'LEFT' : 'RIGHT'
     const anchor = rangeAnchor(nos.slice(sel.startLineNumber - 1, end), side)
-    if (typeof anchor !== 'string') codeSel = { ed, at: currentId, path, open: () => openBox(s, path, view, sel.startLineNumber, end, anchor, 'ask') }
+    if (typeof anchor !== 'string') codeSel = { ed, at: currentId, path, open: () => (cursor?.askedSelection(), openBox(s, path, view, sel.startLineNumber, end, anchor, 'ask')) }
     return { anchor, end }
   }
   /** The end of the selection that the person moves stays where it is on screen while lines open above it (`no`: its number then). */
@@ -742,6 +743,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (typeof anchor === 'string') drawButtons = undefined, node.replaceChildren(h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
     else {
       const open = (action?: 'ask') => () => {
+        if (action) cursor?.askedSelection()
         ed.removeContentWidget(widget)
         shown = false
         openBox(s, path, view, sel.startLineNumber, end, anchor, action)
@@ -829,17 +831,18 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     lastPlus = { path, view, no: nos()[start - 1]! }
     openBox(s, path, view, lo, hi, anchor, hub.active() ? undefined : 'ask', extend)
   }
-  /** Goes back to the lines selected now. Rows above can open or fold until then, and new text puts the caret on row 1; lines folded by then are not selected.
-   *  `line`: where the last of them is by then, for a box that moves with its code. */
+  /** Goes back to the lines selected now. Rows above can open or fold until then, and new text puts the caret on row 1. Where they do not show by then: the next line that does.
+   *  `line`: where the last of them is by then, for a box that moves with its code; nothing once a commit took it away. */
   const wayBack = (line?: () => number | undefined) => {
     const sel = ed.getSelection()!
     const no = nos()[lastLine(sel) - 1]
     return () => {
       if (!ed.getModel()) return
-      const last = line ? line() : no
-      const at = last ? nos().indexOf(last) + 1 : 0
+      const last = (line?.() ?? no)!
+      const at = nos().indexOf(last) + 1
       const by = at - lastLine(sel)
       if (at) ed.setSelection({ ...sel, selectionStartLineNumber: sel.selectionStartLineNumber + by, positionLineNumber: sel.positionLineNumber + by })
+      else ed.setPosition({ lineNumber: nos().findIndex((n) => n! > last) + 1 || nos().length, column: 1 })
       ed.focus()
       byKey()
     }
@@ -1009,6 +1012,17 @@ export function zoneIsDrawn(element: Element) {
   return zone.node.hasAttribute('monaco-visible-view-zone')
 }
 
+/** Where the zone's cards start on screen by its line, also while Monaco does not draw it. */
+const zoneTop = (s: Section, { editor, line, preceding }: { editor: monaco.editor.ICodeEditor; line: number; preceding?: () => number }) =>
+  s.track.getBoundingClientRect().top + editor.getBottomForLineNumber(line) + (preceding?.() ?? 0)
+/** How far below its box `el` really is: split, a card that Monaco does not draw waits a million px up. */
+export function offPlace(el: Element) {
+  const slot = el.closest<HTMLElement>('.layer-zone')
+  const zone = slot && zoneOf.get(el.closest('.zone-inner > *')!)
+  const s = zone && !zone.node.hasAttribute('monaco-visible-view-zone') && [...sections.values()].find((x) => x.host.contains(slot))
+  return s ? zoneTop(s, zone) - slot!.getBoundingClientRect().top + (parseFloat(slot!.style.marginTop) || 0) : 0
+}
+
 /** Puts a thread at `y` on screen (first where it is) if it fits there whole, else at the usual place. Returns its `y`, or
  *  undefined while it has none. */
 export function scrollToZone(s: Section, element: HTMLElement, height: (top: number) => number, y?: number): number | undefined {
@@ -1018,8 +1032,7 @@ export function scrollToZone(s: Section, element: HTMLElement, height: (top: num
     // A virtual zone has no useful rectangle until Monaco draws it. Use its model line first.
     // Several model lines can share one folded row in Focus view.
     if (focusMode) zone.editor.setPosition({ lineNumber: zone.line, column: 1 })
-    const offset = zone.editor.getBottomForLineNumber(zone.line) + (zone.preceding?.() ?? 0)
-    scrollDiffTo(s, s.track.getBoundingClientRect().top + offset, 'instant', 0)
+    scrollDiffTo(s, zoneTop(s, zone), 'instant', 0)
     if (!zoneIsDrawn(element)) return
   }
   const { top, height: full } = element.getBoundingClientRect()
@@ -1429,7 +1442,8 @@ export function addZone(
   for (const el of inner.children) zoneOf.set(el, { editor: ed, line: afterLine, node: zone.domNode, preceding: opts.preceding })
   if (opts.layer) {
     // The zone stays empty and only reserves the height; the content rides above both columns at its top.
-    const slot = h('div', { class: 'zone layer-zone' }, inner)
+    // Out of sight until Monaco says where: with no top it would be at the file's start, and count as read there.
+    const slot = h('div', { class: 'zone layer-zone', style: 'top: -1000000px' }, inner)
     opts.layer.append(slot)
     zone.slot = slot
     zone.onDomNodeTop = (top) => (slot.style.top = `${top}px`)

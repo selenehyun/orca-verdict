@@ -28,7 +28,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } fro
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { foldAgain, openForm, rowsIn, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
@@ -1822,9 +1822,9 @@ addEventListener('keydown', (e) => {
     return e.stopImmediatePropagation()
   }
   if (!alone && (send || !box || /^(Enter|Escape|Tab|[123])$/.test(e.key))) {
-    if (beforePress(e, send && !box.closest('.gh-submit, .gh-edit') ? (same, text) => {
+    if (beforePress(e, send && !box.closest('.gh-submit') ? (same, text) => {
       const next = same && onScreen(box)
-      if (!next || next.value !== text) return false
+      if (!next || next.value !== text || editOf(next) !== editOf(box)) return false
       next.focus()
       next.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, bubbles: true, cancelable: true }))
       return true
@@ -1944,7 +1944,9 @@ export function beforePress(event?: Event, replay?: (same: boolean, text?: strin
   flash(t('toast.pressAgain'), 4000)
   return true
 }
-const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose')?.querySelector('textarea')
+const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
+/** The comment an edit box replaces, as its Save names it. */
+const editOf = (box: Element) => box.closest('.gh-edit')?.querySelector<HTMLElement>('[data-send]')?.dataset.send
 addEventListener('click', (e) => {
   const button = (e.target as Element).closest<HTMLElement>('[data-send]')
   const key = button?.dataset.send
@@ -2956,7 +2958,13 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
 }
 function revealTarget(ref: AnchorRef, mark = false, row = false) {
   const behavior = scrollBehavior()
-  if (ref.kind === 'element') return void document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)?.scrollIntoView({ block: 'center', behavior })
+  if (ref.kind === 'element') {
+    const el = document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)
+    const off = el && offPlace(el)
+    if (!off) return el?.scrollIntoView({ block: 'center', behavior })
+    const [box, view] = [el.getBoundingClientRect(), diffEl.getBoundingClientRect()]
+    return diffEl.scrollBy({ top: box.top + off + box.height / 2 - view.top - diffEl.clientHeight / 2, behavior })
+  }
   if (ref.kind !== 'lines') return
   if (walk && walkEditor) return walkEditor.revealLinesInCenter(ref.line, ref.endLine, behavior === 'smooth' ? 0 : 1)
   const hidden = openForm(ref.path, ref.side, ref.line, ref.endLine)
