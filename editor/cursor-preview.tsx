@@ -75,9 +75,11 @@ const FONT = 10.5
 let pen: CanvasRenderingContext2D | null | undefined
 /** A label is as wide as its words, in every language. */
 function widthOf(text: string) {
-  pen ??= document.createElement('canvas').getContext('2d')
+  if (pen === undefined) {
+    pen = document.createElement('canvas').getContext('2d')
+    if (pen) pen.font = `600 ${FONT}px ${getComputedStyle(document.body).fontFamily}`
+  }
   if (!pen) return text.length * FONT
-  pen.font = `600 ${FONT}px ${getComputedStyle(document.body).fontFamily}`
   return Math.ceil(pen.measureText(text).width)
 }
 const Words = ({ at: [x, y], o = 1, fill = 'currentColor', children }: { at: At; o?: number; fill?: string; children: string }) =>
