@@ -1,6 +1,6 @@
 import { REVIEW_EXT } from '../src/build.mjs'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -427,6 +427,16 @@ test('the person’s remarks come from every worktree of the repository: handed-
   await put(theirs, 'five', { branch: 'x1', ...stranger })
   await git('-C', theirs, 'add', '-f', '.orca')
   await git('-C', theirs, 'commit', '-q', '-m', 'x')
+  // The same under a path that a Mac's disk, but not git, takes for the reviews folder or for the name read there.
+  const blob = (await git('-C', theirs, 'rev-parse', `HEAD:.orca/reviews/five${REVIEW_EXT}`)).trim()
+  for (const path of ['.Orca/reviews/seven', '.orca/reviews/e\u0301']) await git('-C', theirs, '-c', 'core.precomposeunicode=false', 'update-index', '--add', '--cacheinfo', `100644,${blob},${path}${REVIEW_EXT}`)
+  await git('-C', theirs, 'commit', '-q', '-m', 'y')
+  await git('-C', theirs, 'checkout', '-q', '-f')
+  // The disk may have spelled the name its own way. By way of another name: a rename to the same name does nothing.
+  for (const [from, to] of [['.Orca/reviews/seven', '.Orca/reviews/SEVEN'], ['.orca/reviews/e\u0301', '.orca/reviews/\u00e9']]) {
+    await rename(join(theirs, from + REVIEW_EXT), join(theirs, 'moved'))
+    await rename(join(theirs, 'moved'), join(theirs, to + REVIEW_EXT))
+  }
   await git('worktree', 'add', '-q', '-b', 'x2', linked, 'main')
   await put(join(linked, 'docs'), 'six', { branch: 'x2', ...stranger })
   await mkdir(join(linked, '.orca'))

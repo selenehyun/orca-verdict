@@ -8854,13 +8854,13 @@ var promptReview = ({ id, github }) => id && github ? `${id}@${encodeURIComponen
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { lstat as lstat4, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
+import { basename as basename3, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/ledger-io.ts
 import { REVIEW_EXT as REVIEW_EXT9, LEDGER_PREFIX } from "../src/build.mjs";
 import { createHash } from "node:crypto";
 import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath } from "node:fs/promises";
-import { dirname as dirname3, join as join3, resolve } from "node:path";
+import { basename as basename2, dirname as dirname3, join as join3, resolve } from "node:path";
 
 // src/ask-reply.ts
 import { DATA_DIR } from "../src/build.mjs";
@@ -9312,8 +9312,10 @@ async function ownRemarks(root, repos) {
   const trees = (await run(root, ["worktree", "list", "--porcelain", "-z"])).split("\0").flatMap((l) => l.startsWith("worktree ") ? [l.slice(9)] : []);
   const found = /* @__PURE__ */ new Map();
   for (const dir of /* @__PURE__ */ new Set([root, ...trees])) {
-    const names = (await run(dir, ["ls-files", "--others", "-z", "--", ".orca/reviews"]).catch(() => "")).split("\0").map((path) => path.slice(".orca/reviews/".length));
-    for (const r of await reviewCopies(dir, new Set(names))) {
+    const [others, tracked] = await Promise.all([["--others", "-z", "--", ".orca/reviews"], ["-z", "--", `:(icase)*${REVIEW_EXT9}`]].map(async (args) => (await run(dir, ["ls-files", ...args])).split("\0").map((path) => basename2(path)))).catch(() => [[], []]);
+    const plain = (name) => name.normalize("NFKC").toLowerCase();
+    const theirs = new Set(tracked.map(plain));
+    for (const r of await reviewCopies(dir, new Set(others.filter((name) => !theirs.has(plain(name)))))) {
       if (r.github && !repos.has(`${r.github.owner}/${r.github.repo}`.toLowerCase())) continue;
       const change = r.github ? `https://github.com/${r.github.owner}/${r.github.repo}/pull/${r.github.number}` : r.branch ?? r.repo?.head ?? "HEAD";
       const add = (id, x, texts, at2, d) => {
@@ -9801,7 +9803,7 @@ async function locateFile(args, ctx) {
   if (args.path !== void 0) {
     if (typeof args.path !== "string" || !isAbsolute2(args.path) || !args.path.endsWith(EXT)) fail(`path: expected an absolute ${EXT} path`);
     const p = args.path;
-    const fromPath = basename2(p).slice(0, -EXT.length);
+    const fromPath = basename3(p).slice(0, -EXT.length);
     if (id !== void 0 && id !== fromPath) fail("id and path name different reviews");
     const root2 = await workspaceRoot(args, ctx);
     if (![root2, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be a ${EXT} file inside the workspace ${root2}`);
@@ -9833,9 +9835,9 @@ ${check.errors.join("\n")}`);
   if (bytes(text2) > MAX_REVIEW_BYTES) fail("review is too large to write (8 MiB at most)");
   if (exclusive) {
     await writeFile2(file, text2, { flag: "wx" }).catch(async (e) => {
-      if (e.code === "EEXIST") return fail(`${basename2(file)} already exists`);
+      if (e.code === "EEXIST") return fail(`${basename3(file)} already exists`);
       if (e.syscall !== "open") await rm2(file, { force: true }).catch(() => void 0);
-      fail(`${basename2(file)} could not be written: ${e.message}`);
+      fail(`${basename3(file)} could not be written: ${e.message}`);
     });
     return;
   }
@@ -10212,7 +10214,7 @@ async function appendFindings({ file, update }, batch, extra, checked) {
 ${parsed2.errors.join("\n")}`;
   }, { review: checked });
   const warnings = [...extra.warnings, ...renamed];
-  return { id: basename2(file).slice(0, -EXT.length), path: file, added: findings.map((f) => f.id), ...skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}, findings: next.findings.length, ...warnings.length ? { warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
+  return { id: basename3(file).slice(0, -EXT.length), path: file, added: findings.map((f) => f.id), ...skipped.length ? { skipped, note: `${skipped.length} finding(s) were already in the review and were not added again` } : {}, findings: next.findings.length, ...warnings.length ? { warnings } : {}, ...extra.dropped.length ? { dropped: extra.dropped } : {} };
 }
 function movedOn({ review: was, findings = [], refuse }, now) {
   const name = (r) => JSON.stringify(r.id ?? r.title);
@@ -10236,7 +10238,7 @@ function updateReview(file, change, read, written) {
       const changed = (read && movedOn(read, was)) ?? await change(was);
       if (changed === void 0) return was;
       if (typeof changed === "string") return fail(changed);
-      const name = basename2(file).slice(0, -EXT.length);
+      const name = basename3(file).slice(0, -EXT.length);
       const recorded = !changed.id && (was.status !== "open" || !!was.handoff);
       const id = changed.id ?? fresh;
       let ledgerFrom = changed.ledgerFrom;
@@ -10292,7 +10294,7 @@ async function reviewSkillDone(args, ctx) {
 async function previousRound(root, dir, id, { head, branch }, { previous, previousPath, previousWorkspace, workspace }, ctx, warnings) {
   const read = async (file) => {
     const p = parseReview(await readFile3(file, "utf8").catch(() => ""));
-    return p.ok ? { ...p.review, id: p.review.id ?? basename2(file).slice(0, -EXT.length) } : void 0;
+    return p.ok ? { ...p.review, id: p.review.id ?? basename3(file).slice(0, -EXT.length) } : void 0;
   };
   const isPrevious = (r) => !!r && (previous === void 0 || r.id === previous);
   if (previousPath !== void 0) {

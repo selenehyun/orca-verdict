@@ -2,7 +2,7 @@
 import { REVIEW_EXT, LEDGER_PREFIX } from './build.mjs'
 import { createHash } from 'node:crypto'
 import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { writeAtomic } from './ask-reply'
 import { compareSaid, decidedAt, handedOver, type Said, SUMMARY_MAX, time, unchanged } from './decisions'
 import { DIFF, isSafeRef, lineOf, literal, parseUnifiedDiff, run as git } from './git'
@@ -240,9 +240,12 @@ export async function ownRemarks(root: string, repos: Set<string>) {
   const trees = (await git(root, ['worktree', 'list', '--porcelain', '-z'])).split('\0').flatMap((l) => (l.startsWith('worktree ') ? [l.slice(9)] : []))
   const found = new Map<string, { change: string; at: string; file: string; finding?: string; state?: 'accepted' | 'dismissed'; reason?: DismissReason; choice?: string; said?: string[] }>()
   for (const dir of new Set([root, ...trees])) {
-    // A file that git has comes from whoever committed it, so only untracked ones are the person's. git never looks behind a link.
-    const names = (await git(dir, ['ls-files', '--others', '-z', '--', '.orca/reviews']).catch(() => '')).split('\0').map((path) => path.slice('.orca/reviews/'.length))
-    for (const r of await reviewCopies(dir, new Set(names))) {
+    // A file that git has comes from whoever committed it, so only untracked ones are the person's. git never looks behind a link
+    // or into a submodule. A disk may take `.Orca`, or an accent written another way, for the same path while git does not: so no name counts that git has anywhere.
+    const [others, tracked] = await Promise.all([['--others', '-z', '--', '.orca/reviews'], ['-z', '--', `:(icase)*${REVIEW_EXT}`]].map(async (args) => (await git(dir, ['ls-files', ...args])).split('\0').map((path) => basename(path)))).catch(() => [[], []])
+    const plain = (name: string) => name.normalize('NFKC').toLowerCase()
+    const theirs = new Set(tracked!.map(plain))
+    for (const r of await reviewCopies(dir, new Set(others!.filter((name) => !theirs.has(plain(name)))))) {
       // A PR of another repository may be reviewed from this folder.
       if (r.github && !repos.has(`${r.github.owner}/${r.github.repo}`.toLowerCase())) continue
       const change = r.github ? `https://github.com/${r.github.owner}/${r.github.repo}/pull/${r.github.number}` : (r.branch ?? r.repo?.head ?? 'HEAD')
