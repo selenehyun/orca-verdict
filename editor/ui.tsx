@@ -2,9 +2,9 @@
 // What the zones in React share: where they are drawn (drawIn), what still makes its own elements inside them (Own), the buttons, and
 // the text box of a comment, a reply or a question. docs/zones.md says who owns what.
 import type { ComponentProps, MouseEvent, ReactElement, ReactNode } from '../vendor/react/react.js'
-import { Fragment } from '../vendor/react/react.js'
+import { createElement, Fragment } from '../vendor/react/react.js'
 import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
-import { boxScope, refused, startReason, waitsFor, wireBox } from './github'
+import { desk, refused, startReason, waitsFor, wireBox } from './github'
 
 const roots = new WeakMap<Element, Root>()
 let made = 0
@@ -21,6 +21,18 @@ export function drawIn(box: Element, node: ReactNode) {
   const failed = thrown
   thrown = undefined
   if (failed) throw failed.error
+}
+
+/** The other way round: an element of its own, to keep and to put anywhere. React hears a press only inside the box it draws in, so that box
+ *  is the part's own outer element, whose own `on…` are never heard. Components are called to have it: none with hooks. */
+export function elementOf({ type, props }: ReactElement<any>): HTMLElement {
+  while (typeof type === 'function') ({ type, props } = (type as (props: unknown) => ReactElement<any>)(props))
+  const { children, ...outer } = props
+  const box = document.createElement('div')
+  drawIn(box, createElement(type, outer))
+  const el = box.firstElementChild as HTMLElement
+  drawIn(el, children)
+  return el
 }
 
 /** An element made without React, in its place in a component: markdown, a picture, a part that has not moved. Nothing is around it. */
@@ -58,6 +70,6 @@ export function BusyBtn({ busy, disabled, children, ...attrs }: Button & { busy:
 /** The text box of a comment, a reply or a question. React makes the element and never touches it again: the text is the desk's, and the
  *  caret, the suggestion and the keys are github.ts `wireBox`'s. */
 export function TextBox({ box, placeholder, operation, ...wiring }: { box: string; placeholder: string; /** What it sends, where one key can send two things. */ operation?: string } & Parameters<typeof wireBox>[3]) {
-  return <textarea className="gh-input" rows={3} aria-label={placeholder} data-key={box} data-box={operation} data-box-scope={boxScope()} ref={(ta) => { if (ta) wireBox(ta, box, placeholder, wiring) }} />
+  return <textarea className="gh-input" rows={3} aria-label={placeholder} data-key={box} data-box={operation} data-box-scope={desk.scope} ref={(ta) => { if (ta) wireBox(ta, box, placeholder, wiring) }} />
 }
 export type { ReactElement, ReactNode }

@@ -6,7 +6,7 @@ import { commentTime, type conversationOf, type GhComment, type GhThread, type P
 import { locale, t, text as textOf } from '../src/i18n'
 import { btn, cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, picked, placementOf, threadSig, writtenOn } from './github'
 import { commentCard, threadCard, threadStart } from './thread'
-import { drawIn } from './ui'
+import { drawIn, elementOf } from './ui'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -226,7 +226,6 @@ let wideAt: { id: string; go?: boolean } | undefined
 export const wideId = () => wideAt?.id
 /** What is shown, each part drawn again only when it changed: the places in long lines stay. */
 const parts = new Map<string, Entry>()
-let shownId: string | undefined
 
 /** The code is in front again. The focus goes back to its entry's button (gone: the tab; list folded: ≡) if it was in here, or with `back`: the person closed it. */
 export function closeWide(back = false) {
@@ -236,7 +235,7 @@ export function closeWide(back = false) {
   wideAt = undefined
   wideEl.hidden = true
   delete wideEl.dataset.now
-  drawIn(wideEl, null)
+  wideEl.replaceChildren()
   parts.clear()
   markEntry(picked)
   if (!inside) return
@@ -248,8 +247,6 @@ export function closeWide(back = false) {
 export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean, by?: string) {
   if (!wideAt) return
   const { id, go } = wideAt
-  if (shownId !== id) parts.clear() // drawIn takes the entry before it apart
-  shownId = id
   const x = [...rows.open, ...rows.resolved].find((y) => y.id === id)
   if (!x) return closeWide()
   wideAt.go = false
@@ -269,23 +266,21 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
   // A thread as on the diff or in the list, with all its boxes and buttons. Its code is kept beside it: a new comment does not draw that again.
   const card = isThread ? part(`thread:${id}`, threadSig(x), () => {
     if (x.isResolved) void checkCheckout() // as when it is unfolded: whether it can be written in
-    drawIn(wideEl, threadCard(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: h('div', { class: 'wide-old' }), wide: close() }))
-    return wideEl.firstElementChild as HTMLElement
+    return elementOf(threadCard(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: h('div', { class: 'wide-old' }), wide: close() }))
   }) : undefined
   for (const b of card?.querySelectorAll<HTMLButtonElement>('[data-write]') ?? []) b.disabled = busy
   if (card) fill(card.querySelector('.wide-old')!, [
     ...(code ? [code.el()] : []),
     ...(code?.more ? [part(`more:${id}`, whole, () => btn(t(whole ? 'gh.lessCode' : 'gh.moreCode'), { class: 'link', 'aria-expanded': String(whole), 'data-anchor': 'wide.more' }, () => (whole ? shownWhole.delete(key) : shownWhole.add(key), draw())))] : [])
   ])
-  if (!card) part(`said:${id}`, x, () => {
-    drawIn(wideEl, commentCard(x as GhComment, true))
-    const said = wideEl.firstElementChild as HTMLElement
+  fill(wideEl, card ? [card] : [part(`said:${id}`, x, () => {
+    const said = elementOf(commentCard(x as GhComment, true))
     said.removeAttribute('id') // the one in the list has it
     const meta = said.querySelector('.gh-meta')!
     meta.classList.add('wide-head')
     meta.append(close())
     return said
-  })
+  })])
   wideEl.setAttribute('aria-label', nameOf(x))
   wideEl.hidden = false
   wideEl.dataset.now = 'wide'

@@ -9712,6 +9712,21 @@ if (process.argv[5] === 'gh') {
     await wait(`document.querySelector('.wide').textContent.includes('Again.')`)
     assert.deepEqual(await mine(), ['삭제', 3], 'the focus stays on its own Delete')
 
+    // A comment hidden on GitHub and unfolded here is still unfolded after another entry was in its place.
+    const hide = (reason) => ev(`window.__gh.threads().find((x) => x.id === 'apart-3').comments[0].hidden = ${reason}; true`)
+    await hide(`'OUTDATED'`)
+    await refresh()
+    await pressWide('apart-3')
+    await press('.wide .gh-c > details > summary')
+    const unfolded = () => ev(`document.querySelector('.wide .gh-c > details').open`)
+    assert.equal(await unfolded(), true)
+    await pressWide('general')
+    await pressWide('apart-3')
+    assert.equal(await unfolded(), true, 'the hidden comment stays unfolded')
+    await hide('undefined')
+    await refresh()
+    await pressWide('seed-thread')
+
     // Resolved from there, by keyboard: it stays open with the focus in it, and with the PR in a worktree it can be opened again and replied to.
     await ev(`window.__handlers['gh.checkout'] = async () => ({ ok: true })`)
     await pressWide('apart-3')
