@@ -754,7 +754,7 @@ export const ko: Catalog = {
   'make.step.build': "Storybook 빌드 중",
   'make.step.pictures': "그림 찍는 중",
   'make.setup.unknown': "이 저장소의 Storybook을 어떻게 빌드하는지 아직 몰라요.",
-  'make.setup.how': "에이전트가 저장소를 읽고 빌드 명령을 찾아 여기에 적어요. 저장소의 파일은 바꾸지 않고, 명령을 실행하지도 않아요.",
+  'make.setup.how': "에이전트가 저장소를 읽고 빌드 명령을 찾아 여기에 적어요. 읽기만 하고, 파일을 바꾸거나 명령을 실행하지 말라고 지시해요. 에이전트의 토큰을 사용해요.",
   'make.setup.once': "저장소마다 한 번만 하면 돼요. 이 컴퓨터에 저장돼요.",
   'make.setup.find': "에이전트로 빌드 방법 찾기",
   'make.setup.again': "에이전트로 다시 찾기",

@@ -754,7 +754,7 @@ export const zh: Catalog = {
   'make.step.build': "正在构建 Storybook",
   'make.step.pictures': "正在拍摄图片",
   'make.setup.unknown': "Verdict 还不知道这个仓库如何构建 Storybook。",
-  'make.setup.how': "智能体会阅读仓库，找到构建命令并写在这里。它不会更改仓库中的文件，也不会运行该命令。",
+  'make.setup.how': "智能体会阅读仓库，找到构建命令并写在这里。它收到的指示是只读取，不更改文件，也不运行该命令。这会使用智能体的令牌。",
   'make.setup.once': "每个仓库只需一次，保存在这台电脑上。",
   'make.setup.find': "让智能体查找构建方法",
   'make.setup.again': "让智能体重新查找",

@@ -22,7 +22,7 @@ test('a build is one line of shell and a folder inside the repository; what a pe
 async function stage(body: (s: {
   setups: ReturnType<typeof screenSetups>; again(): ReturnType<typeof screenSetups>; calls: [string, Record<string, string>][]; posts: ScreenSetup[]
   state(next?: string): void; answer(text: string): Promise<void>
-}) => Promise<void>) {
+}) => Promise<void>, slow = 0) {
   const home = await mkdtemp(join(tmpdir(), 'verdict-setup-'))
   const was = process.env.HOME
   process.env.HOME = home
@@ -31,7 +31,10 @@ async function stage(body: (s: {
   let state: string | undefined = 'working', wake: (e: object) => void = () => {}
   const orca = {
     settings: { get: async () => 'claude' }, log() {},
-    storage: { get: async (key: string) => structuredClone(kept.get(key)) ?? null, set: async (key: string, value: unknown) => void kept.set(key, value) },
+    storage: { get: async (key: string) => structuredClone(kept.get(key)) ?? null, set: async (key: string, value: unknown) => {
+      if (slow) await new Promise((r) => setTimeout(r, slow))
+      kept.set(key, value)
+    } },
     events: { on: (_: string, f: typeof wake) => ((wake = f), { dispose() {} }) },
     panels: { post: (_: string, setup: ScreenSetup) => void posts.push(setup) },
     host: { call: async (method: string, params: Record<string, string>) => {
@@ -69,6 +72,7 @@ test('an answer is only a proposal, for its Storybook alone; run by hand it is k
   assert.deepEqual((await s.setups.now(A)).finding, { terminalId: 't1' })
   const { prompt } = s.calls.find(([m]) => m === 'agent.launch')![1]
   assert.ok(prompt!.includes('"apps/web"'))
+  assert.equal(prompt!.includes('${'), false)
   await s.answer('```json\n{"command": "yarn turbo run build-storybook --filter=web", "output": "apps/web/storybook-static"}\n```')
   await until(async () => !(await s.setups.now(A)).finding, 'the end')
   assert.deepEqual(await s.setups.now(A), { id: A, build: turbo })
@@ -118,6 +122,23 @@ test('Stop closes the terminal that was opened for the search and no other; a la
   await s.setups.stop(A)
   assert.equal(s.calls.filter(([m]) => m === 'terminal.close').length, 1)
 }))
+test('Stop while the search is still being stored closes its terminal too', () => stage(async (s) => {
+  await s.setups.search(A, 'apps/web', async () => 'ws')
+  await until(async () => s.calls.some(([m]) => m === 'agent.launch'), 'the agent')
+  await new Promise((r) => setTimeout(r, 50)) // it is open, and being stored
+  assert.deepEqual(await s.setups.stop(A), { id: A })
+  assert.deepEqual(s.calls.filter(([m]) => m === 'terminal.close').map(([, p]) => p), [{ terminalId: 't1' }])
+}, 150))
+test('a review opened while a Stop is still being stored does not bring the search back', () => stage(async (s) => {
+  await search(s)
+  await new Promise((r) => setTimeout(r, 300)) // it is stored
+  const stopped = s.setups.stop(A)
+  assert.deepEqual(await s.setups.now(A), { id: A })
+  assert.deepEqual(await stopped, { id: A })
+  s.state() // the terminal is gone: a search that came back would say it ended without an answer
+  await new Promise((r) => setTimeout(r, 300))
+  assert.deepEqual(await s.setups.now(A), { id: A })
+}, 150))
 test('a search goes on in the next worker', () => stage(async (s) => {
   await search(s)
   const next = s.again()

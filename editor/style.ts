@@ -385,6 +385,11 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens figcaption { display: flex; justify-content: space-between; gap: 8px; height: 20px; overflow: hidden; white-space: nowrap; margin-bottom: 4px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
 .screens-shot { display: grid; place-items: center; height: var(--screens-h); border-radius: 4px; background: var(--well); overflow: hidden; }
 .screens-shot > p { margin: 0; padding: 12px; text-align: center; }
+/* A press on Stop never lands on the button that runs, which can come in that very moment: Stop alone is always at the right end of
+   the first row. The buttons of the other states are one block: all in that row, the run first of them, or all below it. */
+.screens-box .screens-name { line-height: var(--ctl-h); }
+.screens-box .screens-name:has(+ .btn) { flex-basis: 0; }
+.screens-do { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 /* One height for every state: how many rows the buttons take moves no code. */
 .screens-box { display: flex; flex-direction: column; height: calc(var(--screens-h) + 85px); }
 .screens-make { flex: 1; box-sizing: border-box; min-height: 0; padding: 12px; overflow: auto; }

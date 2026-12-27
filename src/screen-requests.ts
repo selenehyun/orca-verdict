@@ -122,7 +122,7 @@ export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, wh
       if (stop.signal.aborted) return
       if (life.aborted) return say({ state: 'stopped' })
       orca.log(`pictures of ${p.project || '.'}: ${e.message}`)
-      say({ state: 'failed', why: e instanceof MakeError ? e.why : 'other', ...(e instanceof MakeError && e.side ? { side: e.side } : {}), ...(e instanceof MakeError && e.why === 'memory' ? { gb: MOST_GB } : {}), out: (e instanceof MakeError ? e.out : e.message).replace(/\x1b\[[\d;?]*[A-Za-z]/g, '').trim().slice(-4000) })
+      say({ state: 'failed', why: e instanceof MakeError ? e.why : 'other', ...(e instanceof MakeError && e.side ? { side: e.side } : {}), ...(e instanceof MakeError && e.why === 'memory' ? { gb: MOST_GB } : {}), build: { command: build.command, output: build.output }, out: (e instanceof MakeError ? e.out : e.message).replace(/\x1b\[[\d;?]*[A-Za-z]/g, '').trim().slice(-4000) })
     })
     return { making: mine.making }
   })

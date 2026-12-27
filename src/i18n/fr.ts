@@ -754,7 +754,7 @@ export const fr: Catalog = {
   'make.step.build': "Compilation de Storybook",
   'make.step.pictures': "Prise des images",
   'make.setup.unknown': "Verdict ne sait pas encore comment ce dépôt compile son Storybook.",
-  'make.setup.how': "Un agent lit le dépôt, trouve la commande de build et l'écrit ici. Il ne modifie aucun fichier du dépôt et n'exécute pas la commande.",
+  'make.setup.how': "Un agent lit le dépôt, trouve la commande de build et l'écrit ici. Il a pour consigne de seulement lire : ne modifier aucun fichier et ne pas exécuter la commande. Cela utilise les tokens de votre agent.",
   'make.setup.once': "Une fois par dépôt suffit. C'est conservé sur cet ordinateur.",
   'make.setup.find': "La trouver avec un agent",
   'make.setup.again': "Faire chercher à nouveau",

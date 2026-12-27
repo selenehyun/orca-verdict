@@ -156,8 +156,10 @@ export function MakeScreens({ path }: { path: string }) {
   const p = projectOf(path)!
   const { lacks, mac } = found!
   const note = `make.note:${encodeURIComponent(path)}`
-  const m = p.making
   const { id, build, found: other, finding, failed } = p.setup
+  // What was wrong with another build than the one kept now says nothing about this one.
+  const old = p.making.state === 'failed' ? p.making.build : undefined
+  const m: Making = old && (old.command !== build?.command || old.output !== build.output) ? { state: 'none' } : p.making
   const running = m.state === 'running'
   const typed = running || finding ? undefined : typing.get(id)
   const at = (name: string) => ({ 'data-anchor': `screens.${name}:${path}` })
@@ -208,10 +210,7 @@ export function MakeScreens({ path }: { path: string }) {
   return <div className="screens-box">
     <div className="screens-head">
       <span className="screens-name"><b>{path.slice(path.lastIndexOf('/') + 1)}</b></span>
-      {lacks ? back : running ? <Btn className="btn" {...at('make')} onClick={() => stop(p)}>{t('make.stop')}</Btn> : finding ? <>
-        <Btn className="btn" {...at('stopSearch')} onClick={() => send(tab('screens.stopSearch', { id }))}>{t('make.stop')}</Btn>
-        {finding.terminalId && <Btn className="btn" {...at('agent')} onClick={() => focusTerminal(finding.terminalId!, flash)}>{t('make.setup.see')}</Btn>}
-      </> : typed ? <>
+      {lacks ? back : running ? <Btn className="btn" {...at('make')} onClick={() => stop(p)}>{t('make.stop')}</Btn> : finding ? <Btn className="btn" {...at('stopSearch')} onClick={() => send(tab('screens.stopSearch', { id }))}>{t('make.stop')}</Btn> : <span className="screens-do">{typed ? <>
         <Btn className="btn primary" {...at('save')} onClick={() => save(typed)}>{t('make.setup.save')}</Btn>
         <Btn className="btn" {...at('search')} onClick={search}>{t(build ? 'make.setup.again' : 'make.setup.find')}</Btn>
         {back}
@@ -223,13 +222,14 @@ export function MakeScreens({ path }: { path: string }) {
         <Btn className="btn primary" {...at('search')} aria-describedby={note} onClick={search}>{t('make.setup.find')}</Btn>
         <Btn className="btn" {...at('type')} onClick={edit}>{t('make.setup.type')}</Btn>
         {back}
-      </>}
+      </>}</span>}
     </div>
     <div className="screens-make">
       {lacks ? <p>{t(`make.lacks.${lacks}`)}</p> : running ? <>
         <p><b>{stateText(m, path)}</b></p><p className="gh-hint">{t('make.meanwhile')}</p>
       </> : finding ? <>
         <p><span className="spin" aria-hidden="true" />{' '}<b>{t('make.setup.finding')}</b></p><p className="gh-hint">{t('make.setup.wait')}</p>
+        {finding.terminalId && <p><Btn className="btn" {...at('agent')} onClick={() => focusTerminal(finding.terminalId!, flash)}>{t('make.setup.see')}</Btn></p>}
       </> : typed ? <>
         {field('command')}
         {field('output')}

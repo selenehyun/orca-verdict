@@ -108,7 +108,7 @@ export type Making =
   | { state: 'running'; step: 'files' | 'install' | 'scripts' | 'build' | 'pictures'; side?: 'before' | 'after'; done?: number; of?: number }
   | { state: 'made'; screens: MadeScreen[] }
   | { state: 'stopped' }
-  | { state: 'failed'; why: 'busy' | 'browser' | 'node' | 'files' | 'lock' | 'tool' | 'corepack' | 'install' | 'scripts' | 'build' | 'refused' | 'output' | 'stories' | 'time' | 'memory' | 'other'; side?: 'before' | 'after'; /** What the project's tools printed last. */ out?: string; /** The most memory a run may use on this computer, in GB. */ gb?: number }
+  | { state: 'failed'; why: 'busy' | 'browser' | 'node' | 'files' | 'lock' | 'tool' | 'corepack' | 'install' | 'scripts' | 'build' | 'refused' | 'output' | 'stories' | 'time' | 'memory' | 'other'; side?: 'before' | 'after'; /** What the project's tools printed last. */ out?: string; /** The most memory a run may use on this computer, in GB. */ gb?: number; /** What was run. */ build?: ScreenBuild }
 /** How a repository builds a Storybook: a line of shell, run in its root, and the folder that then holds the build. */
 export type ScreenBuild = { command: string; output: string }
 /** What is known of it on this computer (src/screen-setup.ts). `ran`: the person has run it by hand. `found`: an agent's answer, beside what

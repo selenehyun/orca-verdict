@@ -36,7 +36,7 @@ export const BUILD_PROMPT = (project: string, id: string) => [
   `Find out how this repository builds its Storybook, for the code review tool Verdict. It is the Storybook whose .storybook folder is in this folder of the repository: ${JSON.stringify(project || '.')}.`,
   'Only read: package.json files (scripts, packageManager), turbo.json or nx.json, the .storybook folder, the CI workflows. Change no file, install nothing and do not run the build.',
   'Give one shell command, on one line. /bin/sh runs it in the root of the repository after the packages are installed, and it writes the built Storybook into a folder. If the Storybook needs other packages of the repository built first, the command builds them too: use the repository\'s own task for it when there is one.',
-  'It runs in a sandbox: no network, no git repository, ${MOST_GB} GB of memory for everything together, and no programs but Node.js, npm, yarn, pnpm and those of the installed packages. So no global tools, no remote cache, no sign-in, no server and no watch mode. A script that sets NODE_OPTIONS itself fails there: call the tools it calls instead.',
+  `It runs in a sandbox: no network, no git repository, ${MOST_GB} GB of memory for everything together, and no programs but Node.js, npm, yarn, pnpm and those of the installed packages. So no global tools, no remote cache, no sign-in, no server and no watch mode. A script that sets NODE_OPTIONS itself fails there: call the tools it calls instead.`,
   `Answer with the ${MCP_NAME} MCP tool review_reply, with id "${id}" and as text only this JSON: {"command": "<the command>", "output": "<the folder that then holds index.json and iframe.html, as a path from the root of the repository>"}. If there is no such command, the text says why in one or two sentences instead. If you do not have that tool, stop and tell the person.`
 ].join(' ')
 
@@ -46,7 +46,9 @@ type Kept = { build?: ScreenBuild & { by: 'person' | 'agent'; ran?: true }; foun
 
 export function screenSetups(orca: OrcaWorkerApi, life: AbortSignal) {
   /** The searches of this worker; `end` wakes the wait. */
-  const searches = new Map<string, { terminalId?: string; stop?: true; end?(): void }>()
+  const searches = new Map<string, { reply: string; terminalId?: string; stop?: true; end?(): void }>()
+  /** Searches that ended here: a record of one that is still being removed starts none again. */
+  const over = new Set<string>()
   const failed = new Map<string, NonNullable<ScreenSetup['failed']>>()
   const keyOf = (id: string) => {
     if (!/^[\da-f]{40}$/.test(id)) throw new Error('expected the id of a Storybook')
@@ -59,7 +61,7 @@ export function screenSetups(orca: OrcaWorkerApi, life: AbortSignal) {
 
   async function now(id: string): Promise<ScreenSetup> {
     const { build, found, search } = await read(id)
-    if (search && !searches.has(id)) void watch(id, search, true)
+    if (search && !searches.has(id) && !over.has(search.reply)) void watch(id, search, true)
     const [on, why] = [searches.get(id), failed.get(id)]
     return {
       id, ...(build ? { build: { command: build.command, output: build.output, ...(build.ran ? { ran: true as const } : {}) } } : {}), ...(found ? { found } : {}),
@@ -72,6 +74,7 @@ export function screenSetups(orca: OrcaWorkerApi, life: AbortSignal) {
     return setup
   }
   async function end(id: string, why?: NonNullable<ScreenSetup['failed']>, answer?: ScreenBuild) {
+    over.add(searches.get(id)!.reply)
     if (why) failed.set(id, why)
     // What the person typed stays: the answer stands beside it.
     await change(id, ({ search: _, ...was }) => !answer || sameBuild(was.build, answer) ? was : was.build?.by === 'person' ? { ...was, found: answer } : { build: { ...answer, by: 'agent' } })
@@ -81,7 +84,7 @@ export function screenSetups(orca: OrcaWorkerApi, life: AbortSignal) {
   /** Until the answer is there, or its agent has ended without one. */
   async function watch(id: string, s: Search, again?: true) {
     const waiter = agentWaiter(orca, inWorkspace(s.workspaceId, s.terminalId))
-    const mine = { terminalId: s.terminalId, end: waiter.dispose }
+    const mine = { reply: s.reply, terminalId: s.terminalId, end: waiter.dispose }
     searches.set(id, mine)
     life.addEventListener('abort', waiter.dispose, { once: true })
     try {
@@ -132,15 +135,16 @@ export function screenSetups(orca: OrcaWorkerApi, life: AbortSignal) {
       if (project && !isTreePath(project)) throw new Error('expected a folder of the repository')
       if (searches.has(id) || (await now(id)).finding) return now(id)
       failed.delete(id)
-      const mine: { stop?: true } = {}
+      const mine: { reply: string; terminalId?: string; stop?: true } = { reply: `build-${randomUUID()}` }
       searches.set(id, mine)
       void (async () => {
         const workspaceId = await where()
         if (mine.stop) return
         if (!workspaceId) return end(id, { why: 'checkout' })
-        const search = { reply: `build-${randomUUID()}`, workspaceId, at: Date.now() }
+        const search = { reply: mine.reply, workspaceId, at: Date.now() }
         const { terminalId } = await launch(orca, workspaceId, BUILD_PROMPT(project, search.reply))
         if (mine.stop) return void close(terminalId)
+        mine.terminalId = terminalId // from here on a Stop closes it
         await change(id, (was) => ({ ...was, search: { ...search, terminalId } }))
         if (mine.stop) return
         void watch(id, { ...search, terminalId })
@@ -152,10 +156,10 @@ export function screenSetups(orca: OrcaWorkerApi, life: AbortSignal) {
       const on = searches.get(id)
       if (on) {
         on.stop = true
+        over.add(on.reply)
         searches.delete(id)
         on.end?.()
-        const { terminalId = (await read(id)).search?.terminalId } = on
-        if (terminalId) void close(terminalId)
+        if (on.terminalId) void close(on.terminalId)
         await change(id, ({ search: _, ...was }) => was)
       }
       return tell(id)

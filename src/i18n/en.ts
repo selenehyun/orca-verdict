@@ -766,7 +766,7 @@ export const en = {
   'make.step.build': "Building Storybook",
   'make.step.pictures': "Taking pictures",
   'make.setup.unknown': "Verdict does not know yet how this repository builds its Storybook.",
-  'make.setup.how': "An agent reads the repository, finds the build command and writes it here. It changes no file of the repository and does not run the command.",
+  'make.setup.how': "An agent reads the repository, finds the build command and writes it here. It is told only to read: to change no file and not to run the command. This uses your agent’s tokens.",
   'make.setup.once': "Once per repository is enough. It is kept on this computer.",
   'make.setup.find': "Find it with an agent",
   'make.setup.again': "Have an agent look again",

@@ -754,7 +754,7 @@ export const es: Catalog = {
   'make.step.build': "Compilando Storybook",
   'make.step.pictures': "Tomando imágenes",
   'make.setup.unknown': "Verdict aún no sabe cómo compila este repositorio su Storybook.",
-  'make.setup.how': "Un agente lee el repositorio, busca el comando de compilación y lo escribe aquí. No cambia ningún archivo del repositorio ni ejecuta el comando.",
+  'make.setup.how': "Un agente lee el repositorio, busca el comando de compilación y lo escribe aquí. Se le indica que solo lea: que no cambie ningún archivo ni ejecute el comando. Usa los tokens de tu agente.",
   'make.setup.once': "Basta con una vez por repositorio. Se guarda en este equipo.",
   'make.setup.find': "Buscarlo con un agente",
   'make.setup.again': "Que un agente busque de nuevo",

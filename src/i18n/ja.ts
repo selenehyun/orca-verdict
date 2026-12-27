@@ -754,7 +754,7 @@ export const ja: Catalog = {
   'make.step.build': "Storybook をビルド中",
   'make.step.pictures': "画像を撮影中",
   'make.setup.unknown': "このリポジトリの Storybook をどうビルドするか、まだわかりません。",
-  'make.setup.how': "エージェントがリポジトリを読み、ビルドコマンドを見つけてここに書きます。リポジトリのファイルは変更せず、コマンドも実行しません。",
+  'make.setup.how': "エージェントがリポジトリを読み、ビルドコマンドを見つけてここに書きます。読むだけにして、ファイルの変更やコマンドの実行はしないよう指示します。エージェントのトークンを使います。",
   'make.setup.once': "リポジトリごとに一度だけで済みます。このコンピューターに保存されます。",
   'make.setup.find': "エージェントでビルド方法を探す",
   'make.setup.again': "エージェントでもう一度探す",
