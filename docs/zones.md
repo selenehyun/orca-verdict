@@ -162,7 +162,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Order of the move
 
-1. **Alone, in this order:** bottom bar, hint line, header, left list, finish dialog. Each has one place in the page and is drawn from `render()` by one call.
+1. **In parallel, each in a PR of its own:** bottom bar (moved), hint line, header, left list, finish dialog. Each has one place in the page and is drawn from `render()` by one call, so none waits for another.
 2. **Together:** cards, GitHub threads, conversation, walkthrough, submit and merge dialogs. They share the text boxes (`mode`, `draft`, `desk`), the focus rules and `placeZones`, and `threadEl` is drawn in two of them at once. While some of them draw in React and some do not, each redraw has two owners of the same focus and the same zone height.
 3. **The code** stays as it is: Monaco draws it. Only its file heads can move, with the group of step 2, which places its boxes between the lines.
 4. **Last, or not at all:** the cursor. It draws no controls but View settings, and depends on the others only by anchor names.
