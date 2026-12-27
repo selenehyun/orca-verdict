@@ -149,7 +149,7 @@ async function read(o: Open) {
   const since = o.of.ref === 'head' ? whereOf('base', o.path, o.source).where?.ref : undefined
   const end = await whole('history.find', { id: o.id, path: where!.path, line: o.of.line, endLine: o.of.endLine, ref: where!.ref, ...(since ? { since } : {}), ...repoOf(o.source), ...(skip ? { skip } : {}) }, { signal: o.stop.signal, timeoutMs: 90_000 })
     .catch((e: unknown) => ({ error: textOf(why(e)) }))
-  if (open !== o) return
+  if (open !== o) return historyRead(o)
   o.end = end
   if ('rows' in end) {
     o.placed = [...o.placed, ...end.rows]

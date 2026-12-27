@@ -193,7 +193,8 @@ async function fileInClone(top: string, sha: string, path: string, signal: Abort
     return { before: sideOf(parents, path, was === undefined ? text : was + (text.endsWith('\n') ? '\n' : '')), after }
   }
   // All its files, as a rename is one only beside the file that is gone: `log --follow` also takes a similar file that is still there.
-  const { out } = await said(top, ['diff-tree', '-r', '--root', '-M', '--raw', '-z', '--no-abbrev', '--no-commit-id', sha], signal)
+  // shortcut: past 16 MB, about 110,000 files in one commit, a file may not be found. Then read the output as it comes.
+  const { out } = await said(top, ['diff-tree', '-r', '--root', '-M', '-l0', '--raw', '-z', '--no-abbrev', '--no-commit-id', sha], signal)
   const [, was, now, old = path] = [...out.matchAll(/:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) (?:R\d+\0([^\0]+)|[A-Z]\d*)\0([^\0]+)\0/g)].find((x) => x[4] === path) ?? []
   if (!was || !now) throw new Error(coded('git.noPath', { path, ref: sha }))
   const [before, after] = await Promise.all([was, now].map((blob) => (/^0+$/.test(blob) ? undefined : read(blob))))
