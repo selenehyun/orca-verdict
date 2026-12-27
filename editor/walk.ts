@@ -15,7 +15,8 @@ import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } fro
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, exposeZones, fitHeight, h, keyTag, measureAgain, measureZones, newId, now, openFileButton, overflow, scrollDiffTo, sections, syncScroll } from './diff'
-import { hunksDiff, keyBtn, stepAsk } from './cards'
+import { keyBtn } from './cards'
+import { hunksDiff, stepAsk, stopStrip } from './finding-card'
 
 import { sameReview } from '../src/merge'
 import { LONG, announce, answerMarkdown } from './github'
@@ -190,26 +191,7 @@ export function checkStops(f: Finding) {
   }
 }
 export const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
-const stopLabel = (s: Stop) => (s.kind === 'claim' ? t('step.claim') : `${s.path.split('/').pop()}:${s.line}`)
 const stopWhere = (at: number, n: number, s: Stop, path = s.path) => t('walk.where', { at: at + 1, n, place: `${path}:${s.line}${s.endLine && s.endLine !== s.line ? `–${s.endLine}` : ''}` })
-/** `① 주장 → ② client.ts:20 → …`; every stop opens the walkthrough there. */
-export function stopStrip(f: Finding, stops: Stop[], at?: number, track?: string, select = (i: number) => openWalk(f.id, i, track)) {
-  return h(
-    'ol',
-    { class: 'steps', 'aria-label': t('steps.aria') },
-    ...stops.map((s, i) => {
-      const c = checkOf(f, s)
-      const bad = c && c !== 'pending' && !c.ok
-      return h(
-        'li',
-        {},
-        i ? h('span', { class: 'arrow', 'aria-hidden': 'true' }, '→') : null,
-        button([`${CIRCLED[i] ?? `${i + 1}.`} `, stopLabel(s)], { class: `step${bad ? ' unverified' : ''}`, 'aria-current': String(i === at), title: bad ? t('check.failed', { reason: textOf(c.reason) }) : s.note }, () => select(i))
-      )
-    })
-  )
-}
-
 /** `track`: an on-the-spot answer's id; the walkthrough then runs on that answer's steps only. */
 export let walk: { id: string; at: number; track?: string; answer?: { finding: Finding; review: Review; scrollTop: number; trail?: Trail } } | undefined
 /** The reader after a jump to a definition or a usage (editor/symbols.ts): what its header and Esc do. */

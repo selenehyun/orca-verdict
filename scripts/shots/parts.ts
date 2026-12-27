@@ -2,7 +2,8 @@
 // parts.sh bundles this in place of editor/main.ts; it starts the real editor (on the stub, with thread-scroll.js's PR) and then
 // covers it. `data-part-state` on the page says `ready`, or `error` with the reason in `data-part-error`.
 import { Bar } from '../../editor/bar'
-import { keyBtn, renderCard, renderSummary } from '../../editor/cards'
+import { keyBtn, renderSummary } from '../../editor/cards'
+import { findingCard } from '../../editor/finding-card'
 import { answerMarkdown, btn, busyBtn, failNote, h, markdown } from '../../editor/github'
 import { flash, focusFinding, hub, review, setReview } from '../../editor/main'
 import { pendingActions } from '../../editor/pending'
@@ -71,8 +72,8 @@ const reply = (id: string, text = '') => {
 const states = (attrs: Record<string, string>) => [
   btn('Rest', attrs, nothing), as('hover', btn('Hover', attrs, nothing)), as('focus', btn('Focus', attrs, nothing)), btn('Disabled', { ...attrs, disabled: true }, nothing)
 ]
-const card = (f: Finding) => (focusFinding(f.id, false), renderCard(f))
-const row = (f: Finding) => (focusFinding(undefined, false), renderCard({ ...f, id: `${f.id}-row` }))
+const card = (f: Finding) => (focusFinding(f.id, false), drawn(findingCard(f)))
+const row = (f: Finding) => (focusFinding(undefined, false), drawn(findingCard({ ...f, id: `${f.id}-row` })))
 const header = () => inside(document.body, '[data-anchor="header.github"]')
 /** A dialog the editor opens by a press in its header: drawn again for this page, then closed there. */
 const opened = async (button: string, close: string) => {

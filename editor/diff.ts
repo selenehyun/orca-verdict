@@ -14,7 +14,8 @@ import { type Action, ariaKey, codeOf, keyOf, keyStamp, locale, t, withKey } fro
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
 import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldFile, foldKept, holdZone, hub, isSplit, lineCounts, lvl, mode, openFileSection, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, render, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography, viewState } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
-import { deferFindingCardRedraw, earlierOpen, openSuggestions, renderCard } from './cards'
+import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
+import { findingCard } from './finding-card'
 import { noteCard } from './note'
 import { drawIn, owned, type ReactElement } from './ui'
 
@@ -189,7 +190,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     s.section.replaceChild(head, s.head)
     s.head = head
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
-    const cards = () => [...findings.map((f) => owned(renderCard(f), f.id)), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
+    const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
     s.track.hidden = s.host.hidden = collapsed || !file.hunks || !!note
     drawIn(s.top, collapsed ? null : hub.fileThreads(file.path))
@@ -1149,7 +1150,7 @@ function placeZones(s: Section, path: string, r: Review) {
   const [byLine, inline, underOld, beingWritten, placed]: Cards[] = [new Map(), new Map(), new Map(), new Map(), new Map()]
   for (const { id, afterLine } of zoneAnchors(s.sides, findings)) {
     const f = findings.find((f) => f.id === id)!
-    const card = owned(renderCard(f), `card-${id}`)
+    const card = findingCard(f)
     // Between shared rows the other pane can still have code here. Keep the card in its own pane.
     if (s.split && ((f.endLine ?? f.line) > f.line || splitAnchor(s.sides, afterLine) !== afterLine)) {
       add(inline, afterLine, card)
