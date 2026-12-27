@@ -96,6 +96,9 @@ export type HistoryAnswer = { rows: HistoryRow[]; last?: HistoryRow[]; next?: nu
 /** One side of a commit's file: the commits it is of (a merge has several before it, one that starts a history none), its name there, and its text or why there is none. */
 export type HistorySide = { shas: string[]; path: string } & ({ text: string } | { why: 'none' | 'binary' | 'large' })
 
+/** The commits that changed a file, newest first: all from the first one on, each time. Their PRs come with `history.file`. `more`: there are older ones. */
+export type HistoryCommits = { rows: HistoryRow[]; more?: true } & Pick<HistoryAnswer, 'cut' | 'older'>
+
 /** A story's pictures before and after, made by src/screen-maker.ts: `base` and `head` name the files, one alone for a story the other
  *  side does not have. `unstable`: two pictures of one commit differ, so what differs between the commits says nothing. */
 export type MadeScreen = { /** The story's file. */ path: string; name: string; base?: string; head?: string; same?: true; unstable?: true }
@@ -148,8 +151,11 @@ declare module 'orca' {
     /** The last commit of some lines alone, for the text at a line's end: no `row` where none is known. `late`: its PR is not known yet. */
     'history.line': { input: Omit<HistoryAsk, 'id' | 'since' | 'skip'>; output: { row?: HistoryRow; late?: true } | Parts }
     'history.patch': { input: { github?: HistoryAsk['github']; sha: string; path: string; lines: string[] }; output: /** `path`: the file's name in that commit. `on`: which of its new lines they surely are. */ { hunks: Hunk[]; path: string; on: number[] } | Parts }
-    /** The whole file before and after a commit, `path` as the commit has it. */
-    'history.file': { input: { github?: HistoryAsk['github']; sha: string; path: string }; output: { before: HistorySide; after: HistorySide } | Parts }
+    /** The commits that changed a file, `path` as it is at `ref`, also under the names it had before: `n` of them, or more to have `until` among them. */
+    'history.commits': { input: Pick<HistoryAsk, 'github' | 'path' | 'ref'> & { n: number; until?: string }; output: HistoryCommits | Parts }
+    /** The whole file before and after a commit, `path` as the commit has it. `from`: lines as another commit has them, whose numbers on each
+     *  side are `lines`; one that is not there as it was has none. `pull`: also the PR it came with, unless that takes long. */
+    'history.file': { input: { github?: HistoryAsk['github']; sha: string; path: string; from?: { sha: string; path: string; lines: number[] }; pull?: true }; output: { before: HistorySide; after: HistorySide; lines?: { old: number[]; new: number[] }; pull?: HistoryPull } | Parts }
     'history.threads': { input: { github?: HistoryAsk['github']; number: number; path: string }; output: { threads: GhThread[] } | Parts }
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }
     /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an

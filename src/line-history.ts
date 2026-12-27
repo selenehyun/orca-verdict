@@ -5,10 +5,10 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { type DiffLine, type Hunk, isLineNo, isRepoSlug, isTreePath } from './format'
 import { execProgram, gitPath, gitTop, isSafeRef, literal, parseUnifiedDiff, run } from './git'
-import { ghExec, githubCom, type GitHub, listThreads, mergeBaseOf, patchHunks, smallFileAt } from './github'
+import { diffTexts, ghExec, githubCom, type GitHub, listThreads, mergeBaseOf, patchHunks, smallFileAt } from './github'
 import { around, changeBlocks, partsOf, repoOfRemote } from './gh-model'
 import { coded } from './i18n'
-import type { HistoryAnswer, HistoryAsk, HistoryPull, HistoryRow, HistorySide } from './protocol'
+import type { HistoryAnswer, HistoryAsk, HistoryCommits, HistoryPull, HistoryRow, HistorySide } from './protocol'
 
 /** Commits in one answer; the person asks for the next ones. */
 const PAGE = 10
@@ -20,7 +20,10 @@ const PULL_MS = 2000
 const LIVE_MAX = 40_000
 /** A file larger than this is not shown whole. GitHub gives no more in one answer. */
 const FILE_MAX = 1_000_000
+/** Commits of a file in one answer. */
+const COMMITS_MAX = 2000
 
+const SHA = /^[0-9a-f]{40}$/
 type Repo = { owner: string; repo: string }
 type RawPull = { number: number; title: string; url: string; mergedAt: string | null }
 const PULLS = 'associatedPullRequests(first: 5) { nodes { number title url mergedAt } }'
@@ -50,7 +53,7 @@ async function commitOf(top: string, ref: string): Promise<string | undefined> {
 const FORMAT = ['--format=%x01%H%x00%an%x00%aI%x00%s', '-M', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature', '--src-prefix=a/', '--dst-prefix=b/']
 /** What git said, and whether the time limit or the size limit ended it. `heard`: each piece as it comes. */
 const said = (top: string, args: string[], signal: AbortSignal, heard?: (piece: string) => void) => new Promise<{ out: string; cut: boolean }>((done, fail) => {
-  const child = execProgram('git', ['-C', top, '-c', 'diff.relative=false', '-c', 'blame.ignoreRevsFile=', ...args], { timeout: GIT_MS, signal, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+  const child = execProgram('git', ['-C', top, '-c', 'diff.relative=false', '-c', 'blame.ignoreRevsFile=', '-c', 'log.showRoot=true', ...args], { timeout: GIT_MS, signal, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
     if (signal.aborted) return fail(signal.reason as Error)
     const { killed, code } = (error ?? {}) as { killed?: boolean; code?: unknown }
     const cut = !!killed || code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
@@ -177,13 +180,46 @@ async function fromClone(top: string, asked: HistoryAsk, revs: string[], signal:
 const isBinary = (text: string) => text.slice(0, 8000).includes('\0') // as git tells
 const sideOf = (shas: string[], path: string, text: string | 'tooLarge' | undefined): HistorySide =>
   ({ shas, path, ...(text === undefined ? { why: 'none' } : text === 'tooLarge' ? { why: 'large' } : isBinary(text) ? { why: 'binary' } : { text }) })
+const textIn = async (top: string, blob: string, signal: AbortSignal) =>
+  Number((await said(top, ['cat-file', '-s', blob], signal)).out) > FILE_MAX ? 'tooLarge' : (await said(top, ['cat-file', 'blob', blob], signal)).out
+/** The numbers those lines have after a diff. One it takes out has none. */
+const followed = (hunks: Hunk[], lines: number[]) => lines.flatMap((n) => {
+  let by = 0
+  for (const { type, oldNo, newNo } of hunks.flatMap((h) => h.lines)) {
+    if (oldNo === n) return type === 'del' ? [] : [newNo!]
+    if (oldNo && oldNo > n) break
+    by += type === 'add' ? 1 : type === 'del' ? -1 : 0
+  }
+  return [n + by]
+})
+/** The newest `n` commits of a file, or as many as it takes to have `until`. A merge is one only for what someone wrote in it. */
+async function commitsInClone(top: string, path: string, sha: string, n: number, until: string | undefined, signal: AbortSignal): Promise<HistoryCommits> {
+  // shortcut: from the first one on each time, as `--follow` cannot skip. A few seconds in a very large repository.
+  // shortcut: `--follow` has one name at a time, so it misses an edit under the old name on another branch than the rename, and takes a rename for a
+  // copy where another file is more alike: the list ends there. A second log of all the names found, and `diff-tree` at a copy, would cure both.
+  const read = async (n: number) => {
+    // Unlike `log -L`, git says each commit as it finds it: what came before the time limit counts.
+    const { out, cut } = await said(top, ['log', '--follow', '-c', '--raw', '-z', ...FORMAT, '-n', String(n + 1), sha, '--', literal(path)], signal)
+    const found = `\0${out}`.split(/\0\x01(?=[0-9a-f]{40}\0)/).slice(1, cut ? -1 : undefined).map((entry) => {
+      const [sha = '', author = '', date = '', subject = '', ...raw] = entry.split('\0')
+      return { copy: raw.some((x) => /^\s*:.* C\d+$/.test(x)), merge: raw.some((x) => /^\s*::/.test(x)), row: { sha, author, date, subject, path: raw.filter(Boolean).at(-1) ?? path } }
+    })
+    // `--follow` goes on in a similar file that was there too. This one begins here.
+    const born = found.findIndex((x) => x.copy)
+    const all = born < 0 ? found : found.slice(0, born + 1)
+    return { all: all.slice(0, n), cut: cut && born < 0, more: all.length > n }
+  }
+  let { all, cut, more } = await read(n)
+  if (until && more && !all.some((x) => x.row.sha === until)) ({ all, cut, more } = await read(COMMITS_MAX))
+  const merges = all.filter((x) => x.merge).map((x) => x.row)
+  const { out } = merges.length ? await said(top, ['show', '--cc', ...FORMAT, ...merges.map((r) => r.sha), '--', ...new Set(merges.map((r) => literal(r.path)))], signal) : { out: '' }
+  const own = new Set(`\n${out}`.split('\n\x01').filter((x) => mergeHunks(x).some((h) => changeBlocks(h.lines).length)).map((x) => x.slice(0, 40)))
+  return { rows: all.filter((x) => !x.merge || own.has(x.row.sha)).map((x) => x.row), ...(more && all.length < COMMITS_MAX ? { more } : {}), ...(cut || more && all.length >= COMMITS_MAX ? { cut: true as const } : {}) }
+}
 /** The file before and after a commit, from a clone that has both. */
 async function fileInClone(top: string, sha: string, path: string, signal: AbortSignal): Promise<{ before: HistorySide; after: HistorySide }> {
   const parents = (await said(top, ['log', '-1', '--no-show-signature', '--format=%P', sha], signal)).out.trim().split(' ').filter(Boolean)
-  const read = async (blob: string) => {
-    if (Number((await said(top, ['cat-file', '-s', blob], signal)).out) > FILE_MAX) return 'tooLarge'
-    return (await said(top, ['cat-file', 'blob', blob], signal)).out
-  }
+  const read = (blob: string) => textIn(top, blob, signal)
   if (parents.length > 1) {
     const text = await read(`${sha}:${path}`)
     const after = sideOf([sha], path, text)
@@ -356,6 +392,9 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
 
   /** Of a commit: many lines have the same one. */
   const pulls = new Map<string, Promise<HistoryPull | undefined>>()
+  /** What shows a commit waits for its PR's number, not for a network that is away: null. */
+  const pullSoon = (at: Repo, row: HistoryRow) =>
+    Promise.race([once(pulls, `${at.owner}/${at.repo} ${row.sha}`, async () => (await pullsOf(hub(life), at, [row]))[0]!.pull), new Promise<null>((go) => setTimeout(go, PULL_MS, null))]).catch(() => null)
   orca.panels.handle('history.line', async (ask, { panel, signal }) => {
     checkAsk(ask, [ask.ref])
     const pr = github(ask.github)
@@ -368,8 +407,7 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     stop.throwIfAborted()
     if (!row || !at) return partsOf(row ? { row } : {})
     const mine = row
-    // The text waits for its PR's number, not for a network that is away.
-    const pull = await Promise.race([once(pulls, `${at.owner}/${at.repo} ${row.sha}`, async () => (await pullsOf(hub(life), at, [mine]))[0]!.pull), new Promise<null>((go) => setTimeout(go, PULL_MS, null))]).catch(() => null)
+    const pull = await pullSoon(at, mine)
     return partsOf({ row: { ...row, ...(pull ? { pull } : {}) }, ...(pull === null ? { late: true as const } : {}) })
   })
 
@@ -386,7 +424,7 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
 
   /** A commit's diff of those lines, from GitHub, where the clone does not have it. */
   orca.panels.handle('history.patch', async ({ github: g, sha, path, lines }, { panel }) => {
-    if (!/^[0-9a-f]{40}$/.test(sha) || !isTreePath(path) || !Array.isArray(lines)) throw new Error('expected a commit, a path and lines')
+    if (!SHA.test(sha) || !isTreePath(path) || !Array.isArray(lines)) throw new Error('expected a commit, a path and lines')
     const pr = github(g)
     const at = await repoAt(pr, await topOf(panel.id, !pr))
     if (!at) throw new Error(coded('error.noSource'))
@@ -394,13 +432,73 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     return partsOf(hunksWith(files, path, lines))
   })
 
-  orca.panels.handle('history.file', async ({ github: g, sha, path }, { panel, signal }) => {
-    if (!/^[0-9a-f]{40}$/.test(sha) || !isTreePath(path)) throw new Error('expected a commit and a path')
+  /** GitHub's list of a path begins with the commit that gave the file this name: before that it goes on under the old one. */
+  async function commitsOnGitHub(gh: GitHub, at: Repo, path: string, ref: string, n: number, until?: string): Promise<HistoryCommits> {
+    type Entry = { sha: string; commit: { message: string; author: { name?: string; date?: string } | null } }
+    const rows: HistoryRow[] = []
+    const enough = () => rows.length >= COMMITS_MAX || (rows.length >= n && (!until || rows.some((r) => r.sha === until)))
+    for (let page = 1; ; page++) {
+      const got = await gh.rest<Entry[]>(`repos/${at.owner}/${at.repo}/commits?${new URLSearchParams({ sha: ref, path, per_page: '100', page: String(page) })}`, { noWait: true })
+      rows.push(...got.map(({ sha, commit: { message, author } }) => ({ sha, author: author?.name ?? '', date: author?.date ?? '', subject: message.split('\n')[0]!, path })))
+      const last = rows.at(-1)
+      if (got.length < 100) {
+        if (last?.path !== path) return { rows }
+        const { parents = [], files = [] } = await commitAt(at, last.sha)
+        const was = files.find((f) => f.filename === path && f.status === 'renamed')?.previous_filename
+        if (!was || !parents[0]) return { rows };
+        [path, ref, page] = [was, parents[0].sha, 0]
+      }
+      if (enough()) return { rows, ...(rows.length < COMMITS_MAX ? { more: true } : { cut: true }) }
+    }
+  }
+  orca.panels.handle('history.commits', async ({ github: g, path, ref, n, until }, { panel, signal }) => {
+    checkAsk({ path, line: 1, endLine: 1 }, [ref])
+    if (!isLineNo(n) || !(until === undefined || SHA.test(until))) throw new Error('expected a number of commits')
     const pr = github(g)
     const stop = AbortSignal.any([signal, life])
     const top = await topOf(panel.id, !pr)
-    if (top && await commitOf(top, sha) && !(await edgeOf(top)).has(sha)) return partsOf(await fileInClone(top, sha, path, stop))
     const at = await repoAt(pr, top)
+    const [sha, edge] = top ? await Promise.all([commitOf(top, ref), edgeOf(top)]) : []
+    const max = Math.min(n, COMMITS_MAX)
+    if (top && sha && !edge!.size) return partsOf(await commitsInClone(top, path, sha, max, until, stop))
+    if (at) {
+      const gh = hub(stop)
+      const [base, head] = ref.split('...')
+      const read = async () => commitsOnGitHub(gh, at, path, sha ?? (head ? await mergeBaseOf(gh, { ...at, number: 0 }, base!, head) : ref), max, until)
+      const found = await read().catch((e: Error) => { if (!sha) throw e; orca.log(`file history: ${e.message}`) })
+      stop.throwIfAborted()
+      if (found?.rows.length) return partsOf(found)
+    }
+    if (!top || !sha) throw new Error(coded('git.noPath', { path, ref }))
+    const { rows, ...rest } = await commitsInClone(top, path, sha, max, until, stop)
+    return partsOf<HistoryCommits>({ rows: rows.filter((r) => !edge!.has(r.sha)), ...rest, older: 'shallow' })
+  })
+
+  orca.panels.handle('history.file', async ({ github: g, sha, path, from, pull }, { panel, signal }) => {
+    if (!SHA.test(sha) || !isTreePath(path)) throw new Error('expected a commit and a path')
+    if (from && !(SHA.test(from.sha) && isTreePath(from.path) && Array.isArray(from.lines) && from.lines.every(isLineNo))) throw new Error('expected lines of a commit')
+    const pr = github(g)
+    const stop = AbortSignal.any([signal, life])
+    const top = await topOf(panel.id, !pr)
+    const at = await repoAt(pr, top)
+    const [file, lines, by] = await Promise.all([
+      wholeFile(top, at, sha, path, stop),
+      from && textAt(top, at, from.sha, from.path, stop).catch(() => undefined),
+      pull && at ? pullSoon(at, { sha, path, author: '', date: '', subject: '' }) : undefined
+    ])
+    // Not known is said by none, never by a guess.
+    const on = async (side: HistorySide) => ('text' in side && lines !== undefined ? followed(await diffTexts(lines, side.text), from!.lines) : [])
+    const [old, now] = from ? await Promise.all([file.before, file.after].map((side) => on(side).catch(() => []))) : []
+    stop.throwIfAborted()
+    return partsOf({ ...file, ...(old && now ? { lines: { old, new: now } } : {}), ...(by ? { pull: by } : {}) })
+  })
+  const inClone = async (top: string | undefined, sha: string): Promise<boolean> => !!top && !!(await commitOf(top, sha))
+  async function textAt(top: string | undefined, at: Repo | undefined, sha: string, path: string, stop: AbortSignal): Promise<string | undefined> {
+    const text = await inClone(top, sha) ? await textIn(top!, `${sha}:${path}`, stop) : at && await smallFileAt(hub(stop), at, path, sha, FILE_MAX)
+    return text === 'tooLarge' || (text && isBinary(text)) ? undefined : text
+  }
+  async function wholeFile(top: string | undefined, at: Repo | undefined, sha: string, path: string, stop: AbortSignal): Promise<{ before: HistorySide; after: HistorySide }> {
+    if (await inClone(top, sha) && !(await edgeOf(top!)).has(sha)) return fileInClone(top!, sha, path, stop)
     if (!at) throw new Error(coded('error.noSource'))
     const { parents = [], files = [] } = await commitAt(at, sha)
     // shortcut: GitHub names the first 300 files of a commit. The others are on its next pages.
@@ -414,8 +512,8 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
       return text
     }
     const [before, after] = await Promise.all([['added', 'copied'].includes(file.status) || !parents[0] ? undefined : read(old, parents[0].sha), file.status === 'removed' ? undefined : read(path, sha)])
-    return partsOf({ before: sideOf(parents.slice(0, 1).map((p) => p.sha), old, before), after: sideOf([sha], path, after) })
-  })
+    return { before: sideOf(parents.slice(0, 1).map((p) => p.sha), old, before), after: sideOf([sha], path, after) }
+  }
 
   /** The review threads a PR has on that file. */
   orca.panels.handle('history.threads', async ({ github: g, number, path }, { panel, signal }) => {

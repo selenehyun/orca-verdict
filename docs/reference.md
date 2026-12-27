@@ -426,12 +426,14 @@ Double-click a commit in the box, press **Open the whole file's diff** (`전체 
 
 | Key | Action |
 | --- | --- |
-| `,` / `.` | The older / newer commit of these lines, as **Older commit** and **Newer commit** (`이전 커밋`, `다음 커밋`) do |
+| `,` / `.` | The older / newer commit, as **Older commit** and **Newer commit** (`이전 커밋`, `다음 커밋`) do |
 | Arrows, `Page Up` / `Page Down`, `Home` / `End` | Move through the code |
 | `Esc`, `×` or a press beside the window | Close it. The keyboard is back in the box, on the commit shown last |
 
-- **Going on:** the commits on both sides are read ahead, and what was read is kept while the window is open. The code on screen stays until the next commit is ready. `2 / 7` is the place among the commits of these lines; `2 / 10+` means there may be more. At the last one that is known, the next ten are read.
-- **Which lines:** their numbers differ in each version and come from git's own diff of them. Where they are not known for sure, as for some commits from GitHub, the file opens at its first change without a bar.
+- **Which commits:** a switch in the window says which ones older and newer go through: **Changed this line** (`이 줄을 바꾼 커밋`, the default) or **Changed this file** (`이 파일을 바꾼 커밋`), also under the names the file had before. The commit on screen stays when you switch. Your choice counts for as long as the review is open. A commit that did not touch the line opens at its first change, and the window says **The line did not change here.** where the text on both sides shows that.
+- **The commits of the file** start at the version the lines are of, and come from the clone, or from GitHub without one or with a shallow one. Of the merges, only those someone wrote in are among them. Git follows one name of the file at a time: where one branch renamed the file while another still changed it under the old name, that change can be missing here. If the commits cannot be read, the window stays with those of the line and says why; press **Changed this file** to try again.
+- **Going on:** the commits on both sides are read ahead, and what was read is kept while the window is open. The code on screen stays until the next commit is ready. `2 / 7` is the place among these commits; `2 / 10+` means there may be more. At the last one that is known, the next ones are read: ten of the line, fifty of the file.
+- **Which lines:** their numbers differ in each version and come from git's own diffs. Where they are not known for sure, as for some commits from GitHub, the file opens at its first change without a bar.
 - **Names:** each side says its commit, and also its name where the commit renamed the file. **No file** stands on the side where the commit made or deleted it.
 - **A merge** shows as its change only what someone wrote in it, against the lines of both sides, as the box does.
 - **Without the commit in a clone,** both versions come from GitHub, for the first 300 files of a commit.

@@ -407,6 +407,11 @@ export function historyLines(file: ReviewFile, side: DiffSide, line: number, end
   return old.length ? { ref: 'base', line: Math.min(...old), endLine: Math.max(...old) } : { ref: 'head', line, endLine }
 }
 
+/** Whether a commit surely left the lines alone: each of `sent`, as an older commit has them, stands unchanged on both sides (`at`), with
+ *  nothing put between them, and they are all of the lines asked about. The history of a line alone does not say it: a merge solved by hand can be missing there. */
+export const stayed = (sent: number[], at: { old: number[]; new: number[] }, asked: number) =>
+  sent.length >= asked && [at.old, at.new].every((x) => x.length === sent.length) && at.old.every((n, i) => at.new[i]! - n === at.new[0]! - at.old[0]!)
+
 /** An outdated thread's own hunk as a one-hunk file (the snippet editor's input, through buildSides) and the
  *  model lines its comment covers on each side; model line 1 is the `@@` header on both. */
 export function hunkView(path: string, diffHunk: string, t: GhThread): { file: ReviewFile; original: number[]; modified: number[] } | undefined {

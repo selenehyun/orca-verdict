@@ -218,6 +218,11 @@ export const zh: Catalog = {
   'history.fileFailed': "无法读取文件：{error}",
   'history.binary': "这是二进制文件，没有可比较的文本。",
   'history.large': "文件超过 1 MB，无法在此显示。",
+  'history.order': "要浏览的提交",
+  'history.order.line': "修改此行的提交",
+  'history.order.file': "修改此文件的提交",
+  'history.still': "此行在这里没有变化。",
+  'history.noList': "无法获取此文件的提交。按“{name}”可重试。（{error}）",
   'side.base': '变更前',
   'side.head': '变更后',
 

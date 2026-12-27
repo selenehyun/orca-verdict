@@ -218,6 +218,11 @@ export const ja: Catalog = {
   'history.fileFailed': "ファイルを読み込めませんでした: {error}",
   'history.binary': "バイナリファイルのため、比較できるテキストがありません。",
   'history.large': "1 MB を超えるファイルのため、ここには表示できません。",
+  'history.order': "たどるコミット",
+  'history.order.line': "この行を変更",
+  'history.order.file': "このファイルを変更",
+  'history.still': "この行はここでは変わっていません。",
+  'history.noList': "このファイルのコミットを取得できませんでした。「{name}」を押すと再試行します。({error})",
   'side.base': '変更前',
   'side.head': '変更後',
 
