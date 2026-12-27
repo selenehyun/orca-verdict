@@ -8,15 +8,14 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-npm i --silent --no-save radix-ui@1.6.7 class-variance-authority@0.7.1 clsx@2.1.1 tailwind-merge@3.7.3 tailwindcss@4.3.5 @tailwindcss/cli@4.3.5 tw-animate-css@1.4.0 esbuild@0.28.2 >/dev/null
-for file in \
+npm i --silent --no-save radix-ui@1.6.7 lucide-react@0.577.0 class-variance-authority@0.7.1 clsx@2.1.1 tailwind-merge@3.7.3 tailwindcss@4.3.5 @tailwindcss/cli@4.3.5 tw-animate-css@1.4.0 esbuild@0.28.2 >/dev/null
+fetch() { for file; do curl -fsS --create-dirs -o "src/$file" "https://raw.githubusercontent.com/stablyai/orca/$commit/src/renderer/src/$file"; done; }
+fetch \
   components/ui/ShortcutKeyCombo.tsx components/ui/button.tsx components/ui/input.tsx components/ui/popover.tsx components/ui/tooltip.tsx \
   components/ui/menu-surface.ts components/ui/popover-layer-context.ts components/ui/portal-container-context.ts \
   components/ui/use-overlay-focus-scope.ts components/ui/use-suppress-initial-focus-ring.ts \
   lib/class-names.ts lib/wheel-scroll-delta.ts lib/keyboard/keyboard-input-modality.ts \
   lib/text-input/ime/ime-composition-keyboard-event.ts lib/text-input/ime/ime-overlay-escape.ts lib/text-input/ime/ime-text-field.tsx
-do curl -fsS --create-dirs -o "src/$file" "https://raw.githubusercontent.com/stablyai/orca/$commit/src/renderer/src/$file"
-done
 # Two parts of Orca's app that its components name and the frame has no use for: its texts (none is shown), and who gives a terminal the
 # focus back once an overlay closes.
 mkdir -p src/i18n src/lib/overlay-interaction
@@ -38,14 +37,36 @@ export { default as orcaCss } from './orca-ui.css'
 JS
 echo '{ "compilerOptions": { "jsx": "react-jsx", "paths": { "@/*": ["./src/*"] } } }' > tsconfig.json
 # The page's one React (vendor/react), not a second one.
-npx esbuild entry.js --bundle --format=esm --minify --legal-comments=none --loader:.css=text --define:process.env.NODE_ENV='"production"' \
-  --alias:react=../react/react.js --alias:react-dom=../react/react-dom.js --alias:react/jsx-runtime=../react/jsx-runtime.js '--external:../react/*' --metafile=meta.json --outfile=orca-ui.js
+build() {
+  npx esbuild "$1" --bundle --format=esm --minify --legal-comments=none --loader:.css=text --define:process.env.NODE_ENV='"production"' \
+    --alias:react=../react/react.js --alias:react-dom=../react/react-dom.js --alias:react/jsx-runtime=../react/jsx-runtime.js '--external:../react/*' --metafile="$2.json" --outfile="$2"
+}
+build entry.js orca-ui.js
+# The parts whose look editor/style.ts has: only the scenes load them, to compare (scripts/shots/real.mjs, controls and menus).
+fetch components/ui/checkbox.tsx components/ui/switch.tsx components/ui/radio-group.tsx components/ui/dialog.tsx components/ui/dialog-layout-context.ts components/ui/dropdown-menu.tsx components/settings/form-controls/SettingsSegmentedControl.tsx \
+  components/ui/menu-item.ts components/ui/menu-item-focus-guard.ts components/ui/menu-pointer-highlight.ts components/ui/security-surface.tsx
+cat >> in.css <<'CSS'
+@theme inline { --color-menu-border: var(--orca-menu-border); }
+:root { --orca-menu-border: rgb(0 0 0 / 0.07); }
+.dark { --orca-menu-border: rgb(255 255 255 / 0.09); }
+CSS
+npx tailwindcss -i in.css -o compare.css --minify 2>/dev/null
+cat > compare-entry.js <<'JS'
+export { Checkbox } from '@/components/ui/checkbox'
+export { Dialog, DialogContent } from '@/components/ui/dialog'
+export { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+export { Switch } from '@/components/ui/switch'
+export { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+export { SettingsSegmentedControl } from '@/components/settings/form-controls/SettingsSegmentedControl'
+export { default as compareCss } from './compare.css'
+JS
+build compare-entry.js compare.js
 # The notice of Orca, then of each package that is in the bundle.
 {
   curl -fsS "https://raw.githubusercontent.com/stablyai/orca/$commit/LICENSE"
   node -e '
     const { readdirSync, readFileSync } = require("node:fs")
-    const used = Object.keys(require("./meta.json").inputs).flatMap((path) => /^node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(path)?.[1] ?? [])
+    const used = ["./orca-ui.js.json", "./compare.js.json"].flatMap((x) => Object.keys(require(x).inputs)).flatMap((path) => /^node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(path)?.[1] ?? [])
     const same = new Map() // Radix alone is 28 packages with one text
     for (const name of [...new Set([...used, "tailwindcss", "tw-animate-css"])].sort()) {
       const dir = `node_modules/${name}`, file = readdirSync(dir).find((x) => /^licen[cs]e/i.test(x)), { version, license } = require(`./${dir}/package.json`)
@@ -57,5 +78,5 @@ npx esbuild entry.js --bundle --format=esm --minify --legal-comments=none --load
 # Every part is built: only now does the old copy go. orca-ui.d.ts is hand-written, kept.
 out="$here/vendor/orca-ui"
 mkdir -p "$out"
-rm -rf "$out/src" "$out/orca-ui.js"
-cp -R src LICENSE orca-ui.js "$out/"
+rm -rf "$out/src" "$out/orca-ui.js" "$out/compare.js"
+cp -R src LICENSE orca-ui.js compare.js "$out/"
