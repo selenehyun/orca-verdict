@@ -53,26 +53,40 @@ export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, wh
   }
 
   orca.panels.handle('screens.find', async ({ base, where, paths }, { panel }) => {
+    if (process.platform === 'win32') return { projects: [] } // no sandbox there
     const found = await look(panel.id, base, where, paths)
     const projects: ScreenProject[] = await Promise.all(found.map(async ({ key, project, files }) => ({ key, project, files, making: await making(key) })))
     const lack = !projects.length ? undefined : (await canJail()) ? await lacks() : 'sandbox' as const
-    return { projects, ...(lack ? { lacks: lack } : {}) }
+    return { projects, ...(lack ? { lacks: lack } : {}), ...(process.platform === 'darwin' ? { mac: true as const } : {}) }
   })
   orca.panels.handle('screens.make', async ({ base, where, paths, key, auto }, { panel }): Promise<{ making: Making }> => {
     if (auto && !((await orca.settings.get(SCREENS_SETTING).catch(() => undefined)) === 'automatic' && (await isOwn(where)))) return { making: await making(key) }
-    if (!(await canJail())) throw new Error('no sandbox')
-    const p = (await look(panel.id, base, where, paths)).find((x) => x.key === key)
-    if (!p) throw new Error('no such Storybook')
+    if (auto && (await making(key)).state !== 'none') return { making: await making(key) }
     const now = runs.get(key)
     if (now?.making.state === 'running') return { making: now.making }
-    if (auto && (await making(key)).state !== 'none') return { making: await making(key) }
     if ([...runs.values()].some((x) => x.making.state === 'running')) return { making: auto ? { state: 'none' } : { state: 'failed', why: 'busy' } }
+    // Known from the press on: a Stop can come while the files are looked for.
     const stop = new AbortController()
     const mine = { making: { state: 'running', step: 'files' } as Making, stop }
     runs.set(key, mine)
     const say = (next: Making) => {
       mine.making = next
       orca.panels.post('screens.live', { key, making: next })
+    }
+    let p: Awaited<ReturnType<typeof look>>[number] | undefined
+    try {
+      p = (await look(panel.id, base, where, paths)).find((x) => x.key === key)
+      if (!stop.signal.aborted) {
+        if (!p) throw new Error('no such Storybook')
+        if (!(await canJail())) throw new Error('no sandbox')
+      }
+    } catch (e) {
+      runs.delete(key)
+      throw e
+    }
+    if (!p || stop.signal.aborted) {
+      say({ state: 'stopped' })
+      return { making: mine.making }
     }
     const github = where.github
     const from = (s: Source) => (s.disk ? fromCheckout(s.disk, s.sha!) : fromGithub(`${github!.owner}/${github!.repo}`, s.sha!))
@@ -85,7 +99,7 @@ export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, wh
     }, (e: Error) => {
       if (stop.signal.aborted || life.aborted) return say({ state: 'stopped' })
       orca.log(`pictures of ${p.project || '.'}: ${e.message}`)
-      say({ state: 'failed', why: e instanceof MakeError ? e.why : 'other', out: (e instanceof MakeError ? e.out : e.message).replace(/\x1b\[[\d;?]*[A-Za-z]/g, '').trim().slice(-4000) })
+      say({ state: 'failed', why: e instanceof MakeError ? e.why : 'other', ...(e instanceof MakeError && e.side ? { side: e.side } : {}), out: (e instanceof MakeError ? e.out : e.message).replace(/\x1b\[[\d;?]*[A-Za-z]/g, '').trim().slice(-4000) })
     })
     return { making: mine.making }
   })

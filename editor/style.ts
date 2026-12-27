@@ -336,8 +336,9 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-shot { display: grid; place-items: center; height: var(--screens-h); border-radius: 4px; background: var(--well); overflow: hidden; }
 .screens-shot > p { margin: 0; padding: 12px; text-align: center; }
 .screens-make { box-sizing: border-box; height: calc(var(--screens-h) + 44px); padding: 12px; overflow: auto; }
-.screens-make > p { max-width: 72ch; margin: 0 0 8px; }
-.screens-make > pre { margin: 0 0 8px; padding: 8px 12px; border-radius: var(--orca-radius); background: var(--well); font: 11px/1.5 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.screens-make p { max-width: 72ch; margin: 0 0 8px; }
+/* Reversed, it opens at its end: the error is there. */
+.screens-make > pre { display: flex; flex-direction: column-reverse; max-height: 160px; overflow: auto; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--orca-radius); background: var(--well); font: 11px/1.5 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .screens-frame { background: repeating-conic-gradient(#fff 0 25%, #d0d0d4 0 50%) 0 0 / 16px 16px; /* style-ok: under the clear parts of a picture, the same in both themes, as GitHub has it */ position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
 .screens-frame img { position: absolute; top: 0; left: 0; }
 .screens-area { position: absolute; border-radius: 4px; outline: 2px solid var(--tone-caution); box-shadow: 0 0 0 3px var(--orca-background); }

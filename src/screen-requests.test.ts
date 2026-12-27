@@ -20,13 +20,30 @@ async function automatic(setting: string, pull: object, where: SymbolWhere) {
     const handlers: Record<string, (input: unknown, from: unknown) => Promise<{ making: Making }>> = {}
     let went = false
     screenRequests({ settings: { get: async () => setting }, panels: { handle: (name: string, fn: never) => void (handlers[name] = fn), post() {} }, log() {} } as unknown as OrcaWorkerApi, async () => ((went = true), Promise.reject(new Error('goes on'))), new AbortController().signal)
-    const got = await handlers['screens.make']!({ base: 'b'.repeat(40), where, paths: ['src/A.tsx'], key: 'c'.repeat(40), auto: true }, { panel: { id: 'p' } }).catch((e: Error) => (/goes on|no sandbox/.test(e.message) ? 'runs' : Promise.reject(e)))
+    const got = await handlers['screens.make']!({ base: 'b'.repeat(40), where, paths: ['src/A.tsx'], key: 'c'.repeat(40), auto: true }, { panel: { id: 'p' } }).catch((e: Error) => (/goes on/.test(e.message) ? 'runs' : Promise.reject(e)))
     return went || got === 'runs' ? 'runs' : (got as { making: Making }).making.state
   } finally {
     Object.assign(process.env, was)
     await rm(home, { recursive: true, force: true })
   }
 }
+test('Stop works from the press on, also while the files are still looked for', async () => {
+  const handlers: Record<string, (input: unknown, from: unknown) => Promise<{ making: Making }>> = {}
+  let letGo = () => {}
+  const held = new Promise<void>((go) => (letGo = go))
+  // No Storybook in it: were it to go on, it would end with that and start nothing.
+  const source = { sha: SHA, tree: async () => (await held, []), read: async () => [] }
+  screenRequests({ panels: { handle: (name: string, fn: never) => void (handlers[name] = fn), post() {} }, log() {} } as unknown as OrcaWorkerApi, async () => source as never, new AbortController().signal)
+  const ask = { base: 'b'.repeat(40), where, paths: ['src/A.tsx'] }
+  const from = { panel: { id: 'p' } }
+  const run = handlers['screens.make']!({ ...ask, key: 'c'.repeat(40) }, from)
+  const second = handlers['screens.make']!({ ...ask, key: 'd'.repeat(40) }, from)
+  await handlers['screens.stop']!({ key: 'c'.repeat(40) }, from)
+  letGo()
+  assert.deepEqual((await run).making, { state: 'stopped' })
+  assert.deepEqual((await second).making, { state: 'failed', why: 'busy' })
+})
+
 const pull = (sha: string, from: string | null) => ({ head: { sha, repo: from && { full_name: from } }, base: { repo: { full_name: 'acme/shop' } } })
 const where: SymbolWhere = { ref: SHA, github: { owner: 'acme', repo: 'shop', number: 7 } }
 

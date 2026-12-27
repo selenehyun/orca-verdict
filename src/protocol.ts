@@ -83,14 +83,14 @@ export type SymbolAnswer =
 
 /** A story's pictures before and after, made by src/screen-maker.ts: `base` and `head` name the files, one alone for a story the other
  *  side does not have. `unstable`: two pictures of one commit differ, so what differs between the commits says nothing. */
-export type MadeScreen = { /** The story's file. */ path: string; title: string; name: string; base?: string; head?: string; same?: true; unstable?: true }
+export type MadeScreen = { /** The story's file. */ path: string; name: string; base?: string; head?: string; same?: true; unstable?: true }
 /** How far the pictures of a Storybook's stories are, for the two commits of a review. */
 export type Making =
   | { state: 'none' }
   | { state: 'running'; step: 'files' | 'install' | 'scripts' | 'build' | 'pictures'; side?: 'before' | 'after'; done?: number; of?: number }
   | { state: 'made'; screens: MadeScreen[] }
   | { state: 'stopped' }
-  | { state: 'failed'; why: 'busy' | 'browser' | 'node' | 'files' | 'lock' | 'tool' | 'install' | 'scripts' | 'build' | 'refused' | 'storybook' | 'stories' | 'time' | 'memory' | 'other'; /** What the project's tools printed last. */ out?: string }
+  | { state: 'failed'; why: 'busy' | 'browser' | 'node' | 'files' | 'lock' | 'tool' | 'corepack' | 'install' | 'scripts' | 'build' | 'refused' | 'storybook' | 'stories' | 'time' | 'memory' | 'other'; side?: 'before' | 'after'; /** What the project's tools printed last. */ out?: string }
 /** A Storybook of the reviewed repository: the changed UI files with a story in it, each with its story files. */
 export type ScreenProject = { key: string; project: string; files: Record<string, string[]>; making: Making }
 
@@ -211,15 +211,15 @@ declare module 'orca' {
     'gh.avatar': { input: { url: string }; output: { data?: string } }
     /** A picture attached to the comment `id` (src/github.ts fetchPicture); without `data` it could not be read now, or `never` shows (another kind of file, too large). `moves`: it can be animated. */
     'gh.picture': { input: { id: string; asset: string }; output: { data?: string; moves?: true; never?: true } | Parts }
-    /** One side of a changed picture file (src/github.ts pictureFile), answered as gh.picture is. `ref` as in file.read. */
     /** The changed UI files with a story, by their Storybook (src/screen-requests.ts). Reads the file tree of the commit, no code.
-     *  `lacks`: what this computer has not got to make pictures. */
-    'screens.find': { input: { base: string; where: SymbolWhere; paths: string[] }; output: { projects: ScreenProject[]; lacks?: 'sandbox' | 'browser' | 'node' } }
+     *  `lacks`: what this computer has not got to make pictures; `mac`: what its sandbox does is said by system. */
+    'screens.find': { input: { base: string; where: SymbolWhere; paths: string[] }; output: { projects: ScreenProject[]; lacks?: 'sandbox' | 'browser' | 'node'; mac?: true } }
     /** Runs the project's code in the jail to make its pictures; it goes on when the tab is closed, and is told as `screens.live`.
      *  `auto`: no person pressed. It then runs only where the setting allows it and the PR is not from a fork. */
     'screens.make': { input: { base: string; where: SymbolWhere; paths: string[]; key: string; auto?: true }; output: { making: Making } }
     'screens.stop': { input: { key: string }; output: { ok: true } }
     'screens.picture': { input: { key: string; name: string }; output: { data?: string; never?: true } | Parts }
+    /** One side of a changed picture file (src/github.ts pictureFile), answered as gh.picture is. `ref` as in file.read. */
     'file.picture': { input: { ref: string; path: string; github?: { owner: string; repo: string; number: number } }; output: { data?: string; moves?: true; never?: true } | Parts }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }

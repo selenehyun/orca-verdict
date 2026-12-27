@@ -391,5 +391,5 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (text === undefined || text === null) throw new Error(coded('git.noPath', { path, ref: where.ref }))
     return partsOf({ text })
   })
-  return { sourceOf }
+  return { sourceOf: kept }
 }

@@ -25,7 +25,7 @@ function knownOf(r: Review) {
   if (known?.files !== r.files) {
     const of = screensOf(r.files)
     known = { files: r.files, own: new Set(r.files.filter(isPicture).map((f) => f.path)), of }
-    lookForStories(r, r.files.map((f) => f.path).filter((path) => !of.has(path)))
+    lookForStories(r, r.files.filter((f) => !of.has(f.path)))
   }
   return known
 }
@@ -65,13 +65,14 @@ const drawSoon = () => { due ||= requestAnimationFrame(() => ((due = 0), render(
 function near(path: string) {
   if (!review) return
   const keys = keysOf(review, path)
-  if (unstable(path)) moving.add(keys.join())
+  // A story that differs from itself: comparing its pictures says nothing.
+  const both = () => { if (!unstable(path)) void compare(keys) }
   for (const key of keys) {
     const was = key && pictures.get(key)
     if (was) (pictures.delete(key), pictures.set(key, was))
-    else if (key) void read(key).then(() => compare(keys))
+    else if (key) void read(key).then(both)
   }
-  compare(keys)
+  both()
 }
 async function read(key: string) {
   const { ref, path, github, made, name } = JSON.parse(key) as NonNullable<ReturnType<typeof place>> & { made?: string; name: string }
@@ -91,8 +92,6 @@ async function read(key: string) {
   drawSoon()
 }
 
-/** Pairs of a story that differs from itself: comparing them says nothing. */
-const moving = new Set<string>()
 /** The worker's whole text, with changedAreas put in: it can import nothing. */
 function serve(find: typeof changedAreas) {
   self.onmessage = ({ data: [a, b, most] }: MessageEvent<[ImageBitmap, ImageBitmap, number]>) => {
@@ -106,7 +105,6 @@ function serve(find: typeof changedAreas) {
   }
 }
 async function compare(keys: (string | undefined)[]) {
-  if (moving.has(keys.join())) return
   const [a, b] = keys.map((key) => (key ? pictures.get(key) : undefined))
   const pair = keys.join()
   if (!a?.img || !b?.img || compared.has(pair)) return

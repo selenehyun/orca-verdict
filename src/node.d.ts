@@ -47,6 +47,7 @@ declare module 'node:fs/promises' {
   export function rename(from: string, to: string): Promise<void>
   export function mkdir(path: string, options?: { recursive?: boolean; mode?: number }): Promise<unknown>
   export function mkdtemp(prefix: string): Promise<string>
+  export function open(path: string, flags: string): Promise<{ stat(): Promise<Stats>; read(into: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>; close(): Promise<void> }>
   export function readdir(path: string): Promise<string[]>
   export function readdir(path: string, options: { withFileTypes: true }): Promise<{ name: string; isFile(): boolean; isDirectory(): boolean }[]>
   export function stat(path: string): Promise<Stats>
@@ -63,6 +64,7 @@ declare module 'node:fs' {
   export function readdirSync(path: string): string[]
   export function statSync(path: string): { isDirectory(): boolean; isFile(): boolean }
   export function accessSync(path: string, mode: number): void
+  export function readlinkSync(path: string): string
   export const realpathSync: { (path: string): string; native(path: string): string }
   export const constants: { R_OK: number; X_OK: number }
   export function mkdtempSync(prefix: string): string
@@ -81,7 +83,7 @@ declare module 'node:path' {
   export const sep: string
 }
 declare module 'node:http' {
-  type Gone = (request: { url: string }, socket: import('node:net').Socket, head: Uint8Array) => void
+  type Gone = (request: { url: string; headers: Record<string, string | undefined> }, socket: import('node:net').Socket, head: Uint8Array) => void
   export function createServer(answer: (q: { url: string }, r: { writeHead(status: number, headers?: Record<string, string>): { end(data?: Uint8Array): void } }) => void): {
     listen(port: number, host: string, ready: () => void): void
     on(event: 'connect' | 'upgrade', fn: Gone): void

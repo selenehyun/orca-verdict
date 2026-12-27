@@ -1,11 +1,11 @@
 #!/bin/sh
 # Breaks one part of the jail after another and runs its tests: our own cleanup may then fail, but a program that is not ours
-# must live. Only on a machine GitHub made for .github/workflows/jail.yml: on a person's Mac such a change once ended everything.
+# must live. Only on a machine GitHub made for .github/workflows/jail.yml: a mistake here could end programs that are not ours.
 set -e
 [ "$GITHUB_ACTIONS" = true ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo 'Only on a GitHub-hosted runner.' >&2; exit 1; }
 cd "$(dirname "$0")/.."
 parts='detached ps'
-if [ "$(uname)" = Darwin ]; then parts="$parts profile process-info keep"; else parts="$parts namespace"; fi
+if [ "$(uname)" = Darwin ]; then parts="$parts profile process-info keep data"; else parts="$parts namespace"; fi
 failed=
 for part in $parts; do
   case $part in
@@ -13,6 +13,7 @@ for part in $parts; do
     detached) perl -pi -e 's/detached: true/detached: false/' src/jail.ts ;;
     profile) perl -pi -e 's/\(deny default\)/(allow default)/' src/jail.ts ;;
     process-info) perl -ni -e 'print unless /^\(deny process-info\*\)$/' src/jail.ts ;;
+    data) perl -ni -e 'print unless m{^\(deny file-read\* \(subpath "/System/Volumes/Data"\)\)$}' src/jail.ts ;; # the test only says what can be read then
     keep) perl -ni -e 'print unless /^read x <&4`$/; print "`\n" if /^read x <&4`$/' src/jail.ts ;;
     namespace) perl -pi -e "s/'--unshare-all', (.*?)'--die-with-parent', '--proc', '\/proc'/'--unshare-user', '--ro-bind', '\/proc', '\/proc'/" src/jail.ts ;;
   esac

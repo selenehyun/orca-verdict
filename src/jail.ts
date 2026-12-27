@@ -4,7 +4,8 @@
 // Linux the kernel ends all it started with it. On macOS a process that left the group on purpose stays, still in the sandbox.
 import { spawn } from 'node:child_process'
 import { lookup } from 'node:dns/promises'
-import { existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, readlinkSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { BlockList, connect, type Socket } from 'node:net'
 import { networkInterfaces } from 'node:os'
@@ -20,7 +21,7 @@ export type Ended = { code: number | null; out: string }
 export type Jail = {
   /** The only folder it may write to, by its real path; its home and temporary folders are in it. */
   work: string
-  /** More folders it may read: Node's. */
+  /** More files and folders it may read: Node's. */
   reads: string[]
   /** Folders with programs, first on its PATH. */
   bins: string[]
@@ -33,7 +34,7 @@ const q = (path: string) => {
 }
 const above = (path: string): string[] => (dirname(path) === path ? [path] : [path, ...above(dirname(path))])
 /** Everything is refused but what is listed: so no keychain, no `open`, no Apple events, no socket of Docker or an SSH agent. `process-info*` is
- *  not in `default`: without its line the environment of every other process, tokens in it too, can be read. The network is `door`, a port of this computer, and nothing else. A program signals only
+ *  not in `default`: without its line the environment of every other process, tokens in it too, can be read. The network is `door`, a port of this computer, and nothing else. `/System` holds a second name of the whole disk, `/System/Volumes/Data`. A program signals only
  *  its own children, so none can end the shell that keeps their group (KEEP). */
 export function macProfile({ work, reads }: Pick<Jail, 'work' | 'reads'>, door?: number) {
   const system = ['/usr', '/bin', '/System', '/Library/Apple', '/Library/Developer', '/private/var/db/timezone', '/private/var/db/dyld', '/private/var/select', '/private/etc/ssl']
@@ -50,6 +51,7 @@ export function macProfile({ work, reads }: Pick<Jail, 'work' | 'reads'>, door?:
 (allow sysctl-read ${['hw.', 'machdep.cpu.', 'kern.os', 'vm.loadavg', 'sysctl.name2oid'].map((n) => `(sysctl-name-prefix "${n}")`).join(' ')} ${['kern.argmax', 'kern.boottime', 'kern.hostname', 'kern.maxfilesperproc', 'kern.ngroups', 'kern.secure_kernel', 'kern.usrstack64', 'kern.version', 'kern.willshutdown'].map((n) => `(sysctl-name "${n}")`).join(' ')})
 (allow file-read* ${under} ${files.map((p) => `(literal ${q(p)})`).join(' ')} (subpath "/dev/fd"))
 (deny file-read-data (subpath "/usr/local/etc") (subpath "/usr/local/var"))
+(deny file-read* (subpath "/System/Volumes/Data"))
 (allow file-read-metadata ${names})
 (allow file-write* (subpath ${q(work)}))
 (deny file-write-flags file-write-setugid)
@@ -61,9 +63,17 @@ ${door ? `(allow network-outbound (remote tcp "localhost:${door}"))` : ''}
 `
 }
 function linuxArgs({ work, reads }: Pick<Jail, 'work' | 'reads'>, net: boolean, cwd: string) {
-  const seen = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/lib32', '/etc/ssl', '/etc/pki', '/etc/ca-certificates', '/etc/alternatives', '/etc/hosts', '/etc/resolv.conf', '/etc/nsswitch.conf', '/etc/passwd', '/etc/localtime', '/etc/ld.so.cache', ...(net ? ['/run/systemd/resolve/stub-resolv.conf'] : []), ...reads]
+  const seen = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/lib32', '/etc/ssl', '/etc/pki', '/etc/ca-certificates', '/etc/alternatives', '/etc/hosts', '/etc/resolv.conf', '/etc/nsswitch.conf', '/etc/passwd', '/etc/localtime', '/etc/ld.so.cache', ...(net ? ['/run/systemd/resolve/stub-resolv.conf'] : [])]
+  // A link stays one: npm finds the rest of itself from where its own leads.
+  const link = (p: string) => {
+    try {
+      return readlinkSync(p)
+    } catch {
+      return undefined
+    }
+  }
   return ['--unshare-all', ...(net ? ['--share-net'] : []), '--die-with-parent', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
-    ...seen.flatMap((p) => ['--ro-bind-try', p, p]), '--bind', work, work, '--chdir', cwd]
+    ...seen.flatMap((p) => ['--ro-bind-try', p, p]), ...reads.filter((p) => !seen.some((s) => p.startsWith(`${s}/`))).flatMap((p) => (link(p) ? ['--symlink', link(p)!, p] : ['--ro-bind-try', p, p])), '--bind', work, work, '--chdir', cwd]
 }
 const wrap = (jail: Pick<Jail, 'work' | 'reads'>, net: boolean, cwd: string, door?: number): string[] | undefined => {
   if (MAC) return existsSync('/usr/bin/sandbox-exec') ? ['/usr/bin/sandbox-exec', '-p', macProfile(jail, door)] : undefined
@@ -77,18 +87,24 @@ read x <&4`
 const run = (file: string, args: string[]) => new Promise<string | undefined>((done) => execProgram(file, args, { timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (e, out) => done(e ? undefined : String(out))))
 let works: Promise<boolean> | undefined
 /** Whether this computer can hold such code in: the sandbox is there and starts. */
-export const canJail = () => (works ??= (async () => {
-  const [file, ...args] = wrap({ work: '/usr/share', reads: [] }, false, '/usr/share') ?? []
-  return !!file && (await run(file, [...args, '/usr/bin/true'])) !== undefined
-})())
+export const canJail = async () => {
+  works ??= (async () => {
+    const [file, ...args] = wrap({ work: '/usr/share', reads: [] }, false, '/usr/share') ?? []
+    return !!file && (await run(file, [...args, '/usr/bin/true'])) !== undefined
+  })()
+  const can = await works
+  if (!can) works = undefined // it may be installed by the next time
+  return can
+}
 
 /** The network of an install on macOS, where a process can outlive its run: this door in our own process, which shuts with the step.
  *  It leads to port 443 of other computers. A name is looked up once and the address found is the one connected to, unless it is this
- *  computer's or link-local. (On Linux nothing outlives the run, and the network is the computer's own.) */
+ *  computer's or link-local. It asks for a word of its own: a process that stayed from another run may have the same port. (On Linux nothing outlives the run, and the network is the computer's own.) */
 async function openDoor() {
   const refused = new BlockList()
   for (const [net, bits, family] of [['0.0.0.0', 8, 'ipv4'], ['127.0.0.0', 8, 'ipv4'], ['169.254.0.0', 16, 'ipv4'], ['::', 96, 'ipv6'], ['fe80::', 10, 'ipv6']] as const) refused.addSubnet(net, bits, family)
   for (const { address, family } of Object.values(networkInterfaces()).flat()) refused.addAddress(address, family === 'IPv6' ? 'ipv6' : 'ipv4')
+  const word = `verdict:${randomUUID()}`
   const open = new Set<Socket>()
   const keep = (s: Socket, other?: Socket) => s.on('error', () => s.destroy()).on('close', () => (open.delete(s), other?.destroy())) && open.add(s)
   const server = createServer((_, r) => r.writeHead(403).end())
@@ -96,7 +112,7 @@ async function openDoor() {
     keep(near)
     const no = () => near.end('HTTP/1.1 403 Forbidden\r\n\r\n')
     const name = /^\[?([^\]]+)\]?:443$/.exec(q.url)?.[1]
-    if (!name) return void no()
+    if (!name || q.headers['proxy-authorization'] !== `Basic ${btoa(word)}`) return void no()
     lookup(name, { order: 'ipv4first' }).then(({ address, family }) => {
       if (refused.check(address, family === 6 ? 'ipv6' : 'ipv4')) return void no()
       if (!open.has(near)) return
@@ -110,7 +126,8 @@ async function openDoor() {
     }, no)
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  return { port: server.address().port, shut: () => (server.close(), [...open].forEach((s) => s.destroy())) }
+  const { port } = server.address()
+  return { port, proxy: `http://${word}@127.0.0.1:${port}`, shut: () => (server.close(), [...open].forEach((s) => s.destroy())) }
 }
 
 /** When a process began, beside its number: a number alone can be another's by now. Undefined when it is gone. */
@@ -126,21 +143,20 @@ const memory = async (pid?: number) => ((await run('ps', ['-axo', 'pgid=,rss='])
 export async function jailed(jail: Jail, command: string[], o: { cwd: string; net?: boolean; env?: Record<string, string> }): Promise<Ended> {
   const door = MAC && o.net ? await openDoor() : undefined
   try {
-    return await inside(jail, command, o, door?.port)
+    return await inside(jail, command, o, door)
   } finally {
     door?.shut()
   }
 }
-async function inside(jail: Jail, command: string[], o: Parameters<typeof jailed>[2], door?: number): Promise<Ended> {
+async function inside(jail: Jail, command: string[], o: Parameters<typeof jailed>[2], door?: { port: number; proxy: string }): Promise<Ended> {
   const { work, signal } = jail
   signal.throwIfAborted()
-  const [file, ...args] = wrap(jail, !!o.net, o.cwd, door) ?? []
+  const [file, ...args] = wrap(jail, !!o.net, o.cwd, door?.port) ?? []
   if (!file) throw new Error('no sandbox')
-  const proxy = `http://127.0.0.1:${door}`
   const env = {
     PATH: [...jail.bins, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'), HOME: `${work}/home`, TMPDIR: `${work}/tmp`, LANG: 'en_US.UTF-8', CI: '1', NO_COLOR: '1',
     STORYBOOK_DISABLE_TELEMETRY: '1', COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', YARN_ENABLE_TELEMETRY: '0', NX_DAEMON: 'false',
-    ...(door ? { HTTPS_PROXY: proxy, https_proxy: proxy, YARN_HTTPS_PROXY: proxy, NODE_USE_ENV_PROXY: '1' } : {}), ...o.env
+    ...(door ? { HTTPS_PROXY: door.proxy, https_proxy: door.proxy, YARN_HTTPS_PROXY: door.proxy, NODE_USE_ENV_PROXY: '1' } : {}), ...o.env
   }
   const child = spawn(file, [...args, ...(MAC ? ['/bin/sh', '-c', KEEP, 'sh'] : []), ...command], { cwd: o.cwd, env, detached: true, stdio: [MAC ? 'pipe' : 'ignore', 'pipe', 'pipe', ...(MAC ? ['pipe'] : [])] })
   endsGroup(child)

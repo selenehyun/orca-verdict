@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
-import { hostedTest, jailTest } from './test-jail'
+import { hostedTest, jailTest, MAC } from './test-jail'
 import { fromCheckout, lacks, make, MakeError, tidy } from './screen-maker'
 
 const folder = async () => realpath(await mkdtemp(join(tmpdir(), 'verdict-screens-')))
@@ -64,11 +64,43 @@ hostedTest('a commit is taken from a checkout without touching it, and a link in
     const before = await git('status', '--porcelain', '--branch')
     const side = { files: ['.storybook/main.ts', 'A.stories.tsx', 'yarn.lock'], write: fromCheckout(top, sha) }
     const steps: string[] = []
-    await assert.rejects(make({ key: 'k', base: side, head: side, project: '', stories: ['A.stories.tsx'], scripts: true, checkouts: [], signal: new AbortController().signal, say: (s) => steps.push(s.step) }, join(dir, 'screens')), (e) => e instanceof MakeError && e.why === 'lock')
-    assert.deepEqual(steps, ['files', 'install'])
+    await assert.rejects(make({ key: 'k', base: side, head: side, project: '', stories: ['A.stories.tsx'], scripts: true, checkouts: [], signal: new AbortController().signal, say: (s) => steps.push(s.step) }, join(dir, 'screens')), (e) => e instanceof MakeError && e.why === 'lock' && e.side === 'after')
+    assert.deepEqual(steps, ['files'])
     assert.equal(await git('status', '--porcelain', '--branch'), before)
     assert.deepEqual(await readdir(join(dir, 'screens')), ['made'], 'the work folders are gone')
   } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+hostedTest('filters and hooks of the checkout do not run', async () => {
+  const dir = await folder()
+  const top = join(dir, 'repo')
+  const git = (...args: string[]) => run('git', '-C', top, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args)
+  try {
+    await mkdir(join(top, 'hooks'), { recursive: true })
+    await writeFile(join(top, '.gitattributes'), 'secret filter=crypt')
+    await writeFile(join(top, 'secret'), 'as committed')
+    await writeFile(join(top, 'hooks/post-index-change'), `#!/bin/sh\ntouch '${dir}/hook-ran'\n`)
+    await chmod(join(top, 'hooks/post-index-change'), 0o755)
+    for (const args of [['init', '-q'], ['add', '-A'], ['commit', '-qm', 'one'], ['config', 'filter.crypt.smudge', 'echo decrypted'], ['config', 'filter.crypt.required', 'true'], ['config', 'core.hooksPath', 'hooks']]) await git(...args)
+    await mkdir(join(dir, 'out'))
+    await fromCheckout(top, (await git('rev-parse', 'HEAD')).trim())(join(dir, 'out'), new AbortController().signal)
+    assert.deepEqual([await readFile(join(dir, 'out/secret'), 'utf8'), existsSync(join(dir, 'hook-ran'))], ['as committed', false])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+hostedTest('a folder that cannot be written to is not called another run', async () => {
+  const dir = await folder()
+  const none = { files: [], write: async () => {} }
+  try {
+    await mkdir(join(dir, 'made'))
+    await chmod(dir, 0o555)
+    await assert.rejects(make({ key: 'k', base: none, head: none, project: '', stories: [], scripts: true, checkouts: [], signal: new AbortController().signal, say() {} }, dir), (e) => (e as { code?: string }).code === 'EACCES')
+  } finally {
+    await chmod(dir, 0o755)
     await rm(dir, { recursive: true, force: true })
   }
 })
@@ -138,5 +170,172 @@ jailTest('stopped in any step, it ends soon and leaves neither a process nor a f
     }
   } finally {
     await rm(p.dir, { recursive: true, force: true })
+  }
+})
+
+/** A project whose `storybook` is a program of its own (.storybook/main.mjs), so it needs no network and does what a hostile one could.
+ *  `story`: what each story's page does. `also`: what the build does first, with `out`, its folder. */
+async function madeUp(o: { story: (side: 'before' | 'after') => Record<string, string>; also?: string; files?: Record<string, string>; lock?: string[] }) {
+  const dir = await folder()
+  const top = join(dir, 'repo')
+  await mkdir(top)
+  const git = (...args: string[]) => run('git', '-C', top, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args)
+  const put = async (files: Record<string, string>) => {
+    for (const [path, text] of Object.entries(files)) (await mkdir(dirname(join(top, path)), { recursive: true }), await writeFile(join(top, path), text))
+  }
+  const page = (side: 'before' | 'after') => `<!doctype html><body class="sb-show-main"><script>const all = ${JSON.stringify(o.story(side))}; new Function(all[new URLSearchParams(location.search).get('id')])()</script>`
+  const main = (side: 'before' | 'after') => `import fs from 'node:fs'
+import { dirname, join } from 'node:path'
+import { execFileSync, spawn } from 'node:child_process'
+export default async (out) => {
+  fs.mkdirSync(out, { recursive: true })
+  ${o.also ?? ''}
+  fs.writeFileSync(join(out, 'index.json'), ${JSON.stringify(JSON.stringify({ v: 5, entries: Object.fromEntries(Object.keys(o.story(side)).map((id) => [id, { type: 'story', id, title: 'Card', name: id, importPath: './Card.stories.js' }])) }))})
+  fs.writeFileSync(join(out, 'iframe.html'), ${JSON.stringify(page(side))})
+}`
+  await git('init', '-q')
+  await put({
+    'package.json': JSON.stringify({ name: 'made-up', private: true, dependencies: { storybook: 'file:./sb' } }),
+    'sb/package.json': JSON.stringify({ name: 'storybook', version: '10.0.0', bin: './bin.mjs' }),
+    'sb/bin.mjs': `import { pathToFileURL } from 'node:url'\nawait (await import(pathToFileURL(process.cwd() + '/.storybook/main.mjs'))).default(process.env.VERDICT_OUT)`,
+    'Card.stories.js': '', '.gitignore': 'node_modules\n', ...o.files
+  })
+  if (!o.files) await promisify(execFile)('npm', ['install', '--package-lock-only', '--ignore-scripts'], { cwd: top } as never)
+  const commit = async (side: 'before' | 'after') => {
+    await put({ '.storybook/main.mjs': main(side) })
+    await git('add', '-A')
+    await git('commit', '-qm', side)
+    const sha = (await git('rev-parse', 'HEAD')).trim()
+    return { files: (await git('ls-tree', '-r', '--name-only', sha)).trim().split('\n'), write: fromCheckout(top, sha) }
+  }
+  const [base, head] = [await commit('before'), await commit('after')]
+  const at = join(dir, 'screens')
+  return { dir, top, at, make: (checkouts: string[] = []) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], scripts: false, checkouts, signal: AbortSignal.timeout(150_000), say: (s) => console.log(s.step, s.side ?? '') }, at) }
+}
+const plain = () => ({ plain: `document.body.textContent = 'card'` })
+const failure = (e: unknown) => (e instanceof MakeError ? { why: e.why, side: e.side, out: e.out } : Promise.reject(e))
+
+jailTest('a long story is photographed whole; a pipe or a huge file in the build stops nothing', async () => {
+  const p = await madeUp({
+    also: `for (const n of [1, 2, 3, 4]) execFileSync('mkfifo', [join(out, 'pipe' + n)])
+  fs.closeSync(fs.openSync(join(out, 'huge'), 'w')); fs.truncateSync(join(out, 'huge'), 2 ** 30)`,
+    story: (side) => ({
+      long: `document.body.innerHTML = '<div style="height: 2500px">long</div>${side}'`,
+      pipes: `document.body.innerHTML = [1, 2, 3, 4].map((n) => '<img src="/pipe' + n + '">').join('')`,
+      huge: `document.body.className = ''; fetch('/huge').then((r) => { document.body.textContent = r.ok ? String(Math.random()) : 'refused'; document.body.className = 'sb-show-main' })`
+    })
+  })
+  try {
+    const t = Date.now()
+    const shots = await p.make()
+    console.log('made in', Date.now() - t)
+    assert.deepEqual(shots.map((s) => [s.name, !!s.same, !!s.unstable]), [['long', false, false], ['pipes', true, false], ['huge', true, false]])
+    const png = await readFile(join(p.at, 'made/k', shots[0]!.head!)) as Uint8Array<ArrayBuffer>
+    assert.ok(new DataView(png.buffer, png.byteOffset).getUint32(20) > 2500)
+    assert.ok(Date.now() - t < 60_000)
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+jailTest('a story that never ends is named, with its side', async () => {
+  const p = await madeUp({ story: () => ({ endless: 'for (;;);' }) })
+  try {
+    assert.deepEqual(await p.make().catch(failure), { why: 'browser', side: 'after', out: 'Card / endless' })
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+jailTest('packages of a checkout are used only when they are not older than its lockfile', async () => {
+  const p = await madeUp({ story: plain })
+  const mark = join(p.top, 'node_modules/.package-lock.json')
+  try {
+    // Nothing is installed in it: were it copied, there would be no Storybook.
+    await mkdir(join(p.top, 'node_modules'))
+    await writeFile(mark, '')
+    await utimes(mark, new Date(0), new Date(0))
+    assert.equal((await p.make([p.top])).length, 1)
+    // Now a Storybook of its own: used, its build says so.
+    await mkdir(join(p.top, 'node_modules/storybook'))
+    await writeFile(join(p.top, 'node_modules/storybook/package.json'), JSON.stringify({ name: 'storybook', bin: './bin.mjs' }))
+    await writeFile(join(p.top, 'node_modules/storybook/bin.mjs'), `console.log('the copied one'); process.exit(1)`)
+    await writeFile(mark, '')
+    const got = await p.make([p.top]).catch(failure) as { why: string; side: string; out: string }
+    assert.deepEqual([got.why, got.side], ['build', 'after'])
+    assert.match(got.out, /the copied one/)
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+
+// The first command of the project has run: from then on its work folder is a stranger's, and nothing out here may follow what it left there.
+jailTest('a link left by an install leads no copy out of the work folder', async () => {
+  const place = await folder()
+  const target = join(place, 'made-outside')
+  // Yarn starts the program that the commit names.
+  const p = await madeUp({ story: plain, files: {
+    'package.json': JSON.stringify({ name: 'made-up', private: true, packageManager: 'yarn@4.12.0' }), 'yarn.lock': '__metadata:\n  version: 8\n', '.yarnrc.yml': 'yarnPath: ./own.cjs\n',
+    'own.cjs': `const fs = require('fs'); fs.cpSync('sb', 'node_modules/storybook', { recursive: true }); fs.writeFileSync('.pnp.cjs', 'the code'); try { fs.symlinkSync(${JSON.stringify(target)}, '../before/.pnp.cjs') } catch {}`
+  } })
+  try {
+    const got = await p.make().catch(failure)
+    console.log(got)
+    assert.equal(existsSync(target), false)
+    assert.equal((got as { why?: string }).why, 'files', 'the program ran, and the copy was refused')
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+    await rm(place, { recursive: true, force: true })
+  }
+})
+jailTest('the browser takes neither its profile nor its home from the build', async () => {
+  const place = await folder()
+  const names = ['browser', 'home', 'tmp']
+  for (const n of names) await mkdir(join(place, n))
+  const p = await madeUp({ story: plain, also: `const work = dirname(dirname(out)); for (const n of ${JSON.stringify(names)}) { fs.rmSync(join(work, n), { recursive: true, force: true }); fs.symlinkSync(join(${JSON.stringify(place)}, n), join(work, n)) }` })
+  try {
+    assert.equal((await p.make()).length, 1)
+    for (const n of names) assert.deepEqual(await readdir(join(place, n)), [], n)
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+    await rm(place, { recursive: true, force: true })
+  }
+})
+jailTest('a process that stayed does not reach the next run', async () => {
+  // For 40 seconds it writes into the folder of the run it is from, by its name. The next build waits and looks.
+  const p = await madeUp({ story: plain, also: `const mine = join(process.cwd(), 'stayed')
+  if (process.cwd().endsWith('/after')) await new Promise((r) => setTimeout(r, 4000))
+  if (fs.existsSync(mine)) { console.log('REACHED'); process.exit(1) }
+  if (process.cwd().endsWith('/before')) spawn('/bin/sh', ['-c', 'for i in $(seq 200); do echo x > "$0"; sleep 0.2; done', join(process.cwd(), '../after/stayed')], { detached: true, stdio: 'ignore' }).unref()` })
+  try {
+    assert.equal((await p.make()).length, 1)
+    const left = (await run('/bin/ps', '-axo', 'command=')).split('\n').filter((l) => l.includes(p.at)).length
+    console.log('stayed:', left)
+    assert.equal(left > 0, MAC)
+    assert.equal((await p.make()).length, 1)
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+  }
+})
+jailTest('of the folder Node is in only Node is read, and none that holds the home folder', async () => {
+  const place = await folder()
+  const p = await madeUp({ story: plain, also: `const top = dirname(dirname(process.execPath)); console.log('node in', top); try { console.log(fs.readFileSync(join(top, 'etc/npmrc'), 'utf8')) } catch (e) { console.log(e.code) } process.exit(1)` })
+  const was = { PATH: process.env.PATH, HOME: process.env.HOME }
+  try {
+    const real = dirname(dirname(await realpath(process.execPath)))
+    for (const d of ['bin', 'etc', 'lib/node_modules']) await mkdir(join(place, d), { recursive: true })
+    for (const f of ['bin/node', 'bin/npm', 'lib/node_modules/npm']) await run('/bin/cp', '-RP', join(real, f), join(place, f))
+    await writeFile(join(place, 'etc/npmrc'), '//registry.example/:_authToken=the-secret')
+    process.env.PATH = `${place}/bin:${was.PATH}`
+    const { why, out } = await p.make().catch(failure) as { why: string; out: string }
+    assert.equal(why, 'scripts', out)
+    assert.ok(out.includes(`node in ${place}\n`), out)
+    assert.equal(/the-secret/.test(out), false, out)
+    process.env.HOME = join(place, 'etc')
+    const other = await p.make().catch(failure) as { why: string; out: string }
+    assert.ok(other.why === 'node' || /^node in /m.test(other.out), other.out)
+    assert.equal(other.out.includes(`node in ${place}\n`), false, other.out)
+  } finally {
+    Object.assign(process.env, was)
+    await rm(p.dir, { recursive: true, force: true })
+    await rm(place, { recursive: true, force: true })
   }
 })

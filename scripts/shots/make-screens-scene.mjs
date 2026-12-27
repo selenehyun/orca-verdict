@@ -38,9 +38,9 @@ function worker() {
         await window.__held
         if (sessionStorage.getItem('automatic')) await window.orca.settings.set('screenPictures', 'automatic')
         const story = (name) => [`src/ui/${name}.stories.tsx`]
-        return { projects: [{ key: 'k'.repeat(40), project: '', files: { 'src/ui/OrderSummary.tsx': story('OrderSummary'), 'src/ui/Receipt.tsx': story('Receipt') }, making: { state: 'none' } }], ...(sessionStorage.getItem('lacks') ? { lacks: sessionStorage.getItem('lacks') } : {}) }
+        return { projects: [{ key: 'k'.repeat(40), project: '', files: { 'src/ui/OrderSummary.tsx': story('OrderSummary'), 'src/ui/Receipt.tsx': story('Receipt') }, making: { state: 'none' } }], mac: true, ...(sessionStorage.getItem('lacks') ? { lacks: sessionStorage.getItem('lacks') } : {}) }
       },
-      'screens.make': async (input) => { window.__runs.push(['make', input.key.length, !!input.auto].join(' ')); return { making: { state: 'running', step: 'files' } } },
+      'screens.make': async (input) => { window.__first = input.paths[0]; window.__runs.push(['make', input.key.length, !!input.auto].join(' ')); return { making: { state: 'running', step: 'files' } } },
       'screens.stop': async () => { window.__runs.push('stop'); window.__say({ state: 'stopped' }); return { ok: true } },
       'screens.picture': async ({ name }) => of[name === '0.head.png' ? '0.base.png' : name]()
     })
@@ -100,6 +100,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await enter()
   await has(box, '이 PR의 코드를 이 컴퓨터에서 실행해요')
   await has(box, '설치 스크립트')
+  await has(box, '끝난 뒤에도 프로세스가 샌드박스 안에')
+  assert.ok(await ev(`document.getElementById(document.querySelector('${box} [data-anchor^="screens.make"]').getAttribute('aria-describedby')).innerText.includes('이 PR의 코드를 이 컴퓨터에서 실행해요')`), 'the button is read with what it does')
   assert.deepEqual(await runs(), [], 'nothing runs before the note is answered')
   await shot('note')
   assert.ok(await ev(`(() => { const r = document.querySelector('${box}').getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return r.top >= d.top && r.top < d.bottom - 300 })()`), 'opened, the box shows')
@@ -117,8 +119,11 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   // How far it is, in the same room, with the focus on Stop.
   await say({ state: 'running', step: 'build', side: 'before' })
   await has(box, '이전: Storybook 빌드 중')
+  await ev(`window.__said = []; new MutationObserver((all) => window.__said.push(...all.flatMap((x) => [...x.addedNodes].map((n) => n.textContent)))).observe(document.querySelector('.question-status[role="status"]'), { childList: true }); true`)
+  for (const done of [0, 1, 2]) await say({ state: 'running', step: 'pictures', side: 'after', done, of: 8 })
   await say({ state: 'running', step: 'pictures', side: 'after', done: 3, of: 8 })
   await has(box, '이후: 그림 찍는 중 3 / 8')
+  assert.deepEqual(await ev('window.__said'), ['이후: 그림 찍는 중'], 'said once, not for every picture')
   assert.deepEqual([await text(`${box} [data-anchor^="screens.make"]`), await focused()], ['중지', 'screens.make:src/ui/OrderSummary.tsx'])
   assert.equal(await text(`${other} [data-anchor^="screens:"]`), '화면 만드는 중…', 'one run for all files of the Storybook')
   assert.equal(await top(`${ui} .track`), code, 'progress moves no code')
@@ -127,8 +132,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await has(box, '중지했어요')
   assert.deepEqual([await runs(), await focused()], [['make 40 false', 'stop'], 'screens.make:src/ui/OrderSummary.tsx'])
   await enter()
-  await say({ state: 'failed', why: 'build', out: 'src/ui/OrderSummary.tsx: Unexpected token (12:4)' })
-  await has(`${box} [role="alert"]`, 'Storybook을 빌드하지 못했어요')
+  await say({ state: 'failed', why: 'build', side: 'before', out: `${'line\n'.repeat(60)}src/ui/OrderSummary.tsx: Unexpected token (12:4)` })
+  await has(`${box} [role="alert"]`, '이전: Storybook을 빌드하지 못했어요')
+  assert.ok(await ev(`(() => { const e = document.querySelector('${box} pre'), r = document.createRange(); r.selectNodeContents(e); return e.scrollHeight > e.clientHeight && r.getBoundingClientRect().bottom <= e.getBoundingClientRect().bottom + 1 })()`), 'the end of the output shows')
   await has(`${box} pre`, 'Unexpected token')
   assert.equal(await top(`${ui} .track`), code, 'a failure moves no code')
   await shot('failed')
@@ -136,13 +142,27 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.deepEqual((await runs()).slice(2), ['make 40 false', 'make 40 false'])
 
   // The pictures, and one that differs from itself is not compared.
-  const story = (n, name, more) => ({ path: 'src/ui/OrderSummary.stories.tsx', title: 'OrderSummary', name, base: `${n}.base.png`, head: `${n}.head.png`, ...more })
+  const story = (n, name, more) => ({ path: 'src/ui/OrderSummary.stories.tsx', name, base: `${n}.base.png`, head: `${n}.head.png`, ...more })
   await say({ state: 'made', screens: [story(1, 'Vip'), story(2, 'With clock', { unstable: true }), story(0, 'Default', { same: true })] })
   await wait(`document.querySelectorAll('${box} img').length === 2 && document.querySelector('${box}').ariaLabel === 'OrderSummary / Vip, 바뀐 곳 2'`)
   assert.deepEqual([await text(button), await focused()], ['화면 3', 'screens:src/ui/OrderSummary.tsx'])
   assert.equal(await top(`${ui} .track`), code, 'the pictures move no code')
   assert.equal(await ev(`!!document.querySelector('${other} [data-anchor^="screens:"]')`), true, 'a file whose story made no picture keeps its button')
   await shot('made')
+  // The file whose story made none says so, and a press there takes it first. What comes then is read again, under the same names.
+  await ev(`document.querySelector('${other} [data-anchor^="screens:"]').click(); true`)
+  await has(`${other} .screens`, '이번 실행에서는 이 파일의 그림을 만들지 못했어요')
+  await shot('none')
+  await ev(`document.querySelector('${other} [data-anchor^="screens.make"]').focus(); true`)
+  await enter()
+  assert.equal(await ev('window.__first'), 'src/ui/Receipt.tsx')
+  await ev(`window.__read = 0; { const get = window.__handlers['screens.picture']; window.__handlers['screens.picture'] = (x) => (window.__read++, get(x)) }; true`)
+  await say({ state: 'made', screens: [story(1, 'Vip'), story(2, 'With clock', { unstable: true }), story(0, 'Default', { same: true })] })
+  await has(`${other} .screens`, '이번 실행에서는 이 파일의 그림을 만들지 못했어요')
+  assert.equal(await focused(), 'screens.make:src/ui/Receipt.tsx', 'the button is still there')
+  await ev(`document.querySelector('${other} [data-anchor^="screens:"]').click(); document.querySelector('${ui}').scrollIntoView(); true`)
+  await wait('window.__read >= 2')
+  await wait(`document.querySelectorAll('${box} img').length === 2 && document.querySelector('${box}').ariaLabel === 'OrderSummary / Vip, 바뀐 곳 2'`)
   await ev(`document.querySelector('${box} [data-anchor^="screens.next"]').click(); true`)
   await wait(`document.querySelectorAll('${box} img').length === 2 && document.querySelector('${box}').ariaLabel === 'OrderSummary / With clock, 불안정'`)
   assert.equal(await ev(`document.querySelector('${box} [role="radio"]')`), null, 'nothing to compare')
@@ -163,6 +183,18 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await say({ state: 'failed', why: 'scripts', out: '' })
   await has(box, '설치 스크립트 없이는 빌드가 실패했어요')
   assert.deepEqual(await runs(), ['make 40 true'], 'once, and named as automatic')
+  // A new commit: the run of the old one is stopped, as nobody could stop it any more.
+  await ev(`sessionStorage.removeItem('automatic'); true`)
+  await open()
+  await ev(`window.orca.settings.set('screenPictures', 'press'); true`)
+  await wait(`!!document.querySelector('${box} [data-anchor^="screens.make"]')`)
+  await ev(`document.querySelector('${box} [data-anchor^="screens.make"]').click(); true`)
+  await has(box, '작업 폴더에 쓰는 중')
+  const asked = await runs()
+  await ev(`(() => { const r = JSON.parse(window.__ackBuffer()); r.github.headSha = 'f'.repeat(40); window.__replace(JSON.stringify(r), true) })(); true`)
+  await wait(`window.__runs.length > ${asked.length}`)
+  assert.deepEqual((await runs()).slice(asked.length), ['stop'])
+  await ev(`sessionStorage.setItem('automatic', '1'); true`)
   // What the computer lacks is said, and nothing can be pressed or runs.
   await ev(`sessionStorage.setItem('lacks', 'browser'); true`)
   await open()

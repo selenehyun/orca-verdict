@@ -1,5 +1,5 @@
 // Test helper (not loaded by Orca): what starts a real run of a pull request's code, or touches how one is ended, runs only on
-// a machine GitHub made for the job (.github/workflows/jail.yml). A mistake there once ended every program of a person.
+// a machine GitHub made for the job (.github/workflows/jail.yml). A mistake here could end programs that are not ours.
 import { execFile, spawn } from 'node:child_process'
 import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

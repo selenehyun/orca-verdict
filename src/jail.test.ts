@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -106,6 +106,27 @@ echo end`)
   }
 })
 
+if (MAC) jailTest('the second name of the disk opens nothing', async () => {
+  const { out } = await inJail((_, secret) => `cat /System/Volumes/Data${secret}`)
+  console.log('/System/Volumes/Data:', /the secret/.test(out) ? 'READ' : 'refused', BROKEN)
+  mine(() => assert.equal(/the secret/.test(out), false, out))
+}, true)
+
+jailTest('of a folder only the files named can be read, a link among them too', async () => {
+  const top = await realpath(await mkdtemp(join(tmpdir(), 'verdict-node-')))
+  try {
+    for (const d of ['bin', 'lib', 'etc', 'work', 'work/home', 'work/tmp']) await mkdir(join(top, d))
+    await writeFile(join(top, 'lib/tool'), 'the tool')
+    await symlink('../lib/tool', join(top, 'bin/tool'))
+    await writeFile(join(top, 'etc/npmrc'), 'the secret')
+    const { out } = await jailed({ work: join(top, 'work'), bins: [], reads: [join(top, 'bin/tool'), join(top, 'lib/tool')], signal: new AbortController().signal }, ['/bin/sh', '-c', `exec 2>&1; cat ${top}/bin/tool ${top}/etc/npmrc`], { cwd: join(top, 'work') })
+    assert.match(out, /^the tool/)
+    assert.equal(/the secret/.test(out), false, out)
+  } finally {
+    await rm(top, { recursive: true, force: true })
+  }
+})
+
 jailTest('the build reaches no server, and an install none of this computer', async () => {
   let asked = 0
   const server = createServer((_, r) => (asked++, r.writeHead(200).end()))
@@ -124,6 +145,9 @@ jailTest('the build reaches no server, and an install none of this computer', as
     assert.equal((refused.match(/response 403/g) ?? []).length, inside.length, refused)
     assert.equal((refused.match(/^curl [1-9]/gm) ?? []).length, inside.length + 1, refused)
     assert.equal(asked, 0)
+    // The door of a run is for that run: another process that knows its port has not its word.
+    const { out: strange } = await inJail(() => `${curl('https://registry.npmjs.org/')}; HTTPS_PROXY= https_proxy= /usr/bin/curl -sS --max-time 8 -x "http://127.0.0.1:\${HTTPS_PROXY##*:}" -o /dev/null https://registry.npmjs.org/`, { net: true })
+    assert.match(strange, /^curl 0\n[^]*response 403/, strange)
   } finally {
     server.close()
   }
