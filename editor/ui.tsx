@@ -11,13 +11,15 @@ let made = 0
 let thrown: { error: unknown } | undefined
 /** Draws `node` in `box`, an element that stays, at once. Each call makes new elements, as `replaceChildren` did: what gives back the
  *  focus, the text and the selection (main.ts) counts on that. Throws what a component threw, for the caller to try again. */
-export function drawIn(box: Element, node: ReactNode) {
+export const drawIn = (box: Element, node: ReactNode) => drawOver(box, node ? <Fragment key={++made}>{node}</Fragment> : null)
+/** The same, but what has the key and the type it had stays the same element: for a box that is being written in (walkthrough.tsx). */
+export function drawOver(box: Element, node: ReactNode) {
   let root = roots.get(box)
   if (!root) {
     if (!node) return
     roots.set(box, root = createRoot(box, { onUncaughtError: (error) => { thrown ??= { error } } }))
   }
-  flushSync(() => root.render(node ? <Fragment key={++made}>{node}</Fragment> : null))
+  flushSync(() => root.render(node))
   const failed = thrown
   thrown = undefined
   if (failed) throw failed.error
