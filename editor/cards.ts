@@ -1,17 +1,16 @@
-// The finding cards and the comment box; 마치기 and the hand-off to an agent
-// (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
-import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, type ReviewFile, serializeReview } from '../src/format'
+// The finding cards and the comment box; the hand-off to an agent
+// (다시 리뷰 요청, the header's status; its dialog is finish.tsx); and the editor's keys.
+import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
-import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed, isStructured, looseHunks } from '../src/decisions'
-import { unread } from '../src/gh-model'
+import { ASK_AGAIN_MS, canAskAgain, fixAnswers, needsDecision, newSend, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed, isStructured, looseHunks } from '../src/decisions'
 import { agentQuestionError, listTitle, nextUnseen, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { type Action, actionOf, ariaKey, coded, codeOf, type Key, keyOf, locale, t, text as textOf } from '../src/i18n'
 import { heightScope } from '../src/storage'
 import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
-import { onFrame, focusTerminal, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
-import { announce, answerPlaces, agentWho, askMark, answerAgentName, answerMarkdown, busyBtn, elapsed, failNote, LONG } from './github'
-import { accept, act, backToFinding, boxKey, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, lineCounts, listTab, lvl, mode, openInOrca, openMode, openTexts, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setDraft, setMode, setReview, sevVar, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
+import { onFrame, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
+import { announce, answerPlaces, agentWho, askMark, answerAgentName, answerMarkdown, elapsed, LONG } from './github'
+import { accept, act, backToFinding, boxKey, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusBox, focusFinding, hub, inBox, keyMode, listTab, lvl, mode, openInOrca, openMode, openTexts, render, review, selected, send, setDraft, setMode, setReview, sevVar, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
 import { button, codeSel, fileFolded, filesShown, filesToReadFirst, h, keyTag, lineComment, now, selHere } from './diff'
 import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, closeWalk, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stepDelta, stopKey, stopNow, stopStrip, unreadReply, walk, walkStep } from './walk'
@@ -26,7 +25,7 @@ let sending: Review | undefined
 /** The review the last hand-off here was of: how that ended says nothing of another review that took the tab since, but one still
  *  on its way or unchecked does (Send waits for it), and that it was refused for the other review. */
 let handoffOf: Review | undefined
-const lastHere = () => (handoff && (handoffBusy() || unsure || codeOf(handoff.error) === 'handoff.otherReview' || !handoffOf || !review || sameReview(handoffOf, review)) ? handoff : undefined)
+export const lastHere = () => (handoff && (handoffBusy() || unsure || codeOf(handoff.error) === 'handoff.otherReview' || !handoffOf || !review || sameReview(handoffOf, review)) ? handoff : undefined)
 /** When the hand-off the file already records was made, for decisions asked again: that record is no sign this one landed. */
 let askedAfter: string | undefined
 /** This press of Send (Review.sends): what the file's mark and record of it name. */
@@ -66,7 +65,7 @@ export const blocked = () => (review && !unsure ? sendBlocked(review, lastHandof
 /** The submission a gone worker was delivering (the file says so, for every tab): nobody knows whether the agent got it. */
 const unknownKey = () => (review?.delivering && waits.now() !== undefined && review.delivering.gen !== waits.now() ? review.delivering.key : undefined) // no gen yet: it may be running
 /** The decisions on screen are the ones nobody knows arrived: a send or an ask-again of them is refused until Retry. */
-const unknownNow = () => { const k = unknownKey(); return !!review && k !== undefined && !resend(review, k).changed }
+export const unknownNow = () => { const k = unknownKey(); return !!review && k !== undefined && !resend(review, k).changed }
 /** Nothing new to send, but the agent stopped with answers still owed: it can be asked again (the worker refuses while it works). */
 export const again = () => {
   const last = lastHandoff()
@@ -92,8 +91,10 @@ export function openFinish() {
   if (blocked() === 'same' && !again()) return flash(t('handoff.duplicate'), 2500, false)
   openMode({ kind: 'finish' })
 }
+/** Retry after nobody knew whether the last one arrived. */
+export const sendUnknownAgain = () => ((handoff = undefined), finish(true))
 /** `resendUnknown`: the person sends again a submission whose delivery is unknown (the worker refuses it otherwise). */
-function finish(resendUnknown = false) {
+export function finish(resendUnknown = false) {
   if (!drawn) return // pressed on the review before this one
   if (again()) return askAgain(review!, resendUnknown)
   const refused = blocked()
@@ -167,11 +168,11 @@ function askAgain(r: Review, resendUnknown = false) {
     .catch((e: Error) => (asked && (e as { code?: unknown }).code === 'timeout' ? noAnswer(r) : handoffEnded({ error: why(e) })))
 }
 /** The review sent when Orca gave up waiting on the hand-off: 확인 tells whether it landed. */
-let unsure: Review | undefined
-const presses = pendingActions(() => render())
+export let unsure: Review | undefined
+export const presses = pendingActions(() => render())
 /** 확인: the file on disk says whether the hand-off landed (the agent has it), is on its way (the decisions are
  *  written, the agent not reached yet), or never arrived (send again: the review is still in the tab). */
-const checkHandoff = () =>
+export const checkHandoff = () =>
   presses.run('check', async () => {
     const r = unsure
     if (!r) return
@@ -276,52 +277,6 @@ export const unsentBoxes = () =>
       h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, t('handoff.unsentHint')), h('span', { class: 'spacer' }), button(t('gh.lostTextDiscard'), { class: 'btn sm' }, () => (discardUnsent(key), unsentText.delete(key), render())))
     )
   })
-function renderHandoff(r: Review) {
-  const last = lastHere()
-  // Nobody knows whether the agent got these decisions: said before any earlier hand-off's record. Send of them stays off
-  // (the worker refuses them for every tab); sending them again is a choice made here.
-  // A Retry that failed says why (the workspace not focused…); the file still says unknown, so Retry stays.
-  const failed = last?.error && codeOf(last.error) !== 'handoff.unknown' ? last.error : undefined
-  if (!unsure && unknownNow())
-    return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(coded('handoff.unknown'))), failed ? h('span', {}, ' ', textOf(failed)) : null, ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
-  const done = last?.result ?? (r.status === 'submitted' && !last ? r.handoff : undefined) // asked again: how that goes
-  if (done)
-    return h(
-      'div',
-      { class: 'handoff' },
-      h('span', { 'data-say': true }, t('handoff.where', { path: t(done.queued ? 'handoff.queued' : `handoff.path.${done.path}`), workspace: done.workspace })),
-      h('span', { class: 'who' }, `${done.agent}${done.sessionId ? ` · ${t('handoff.session', { id: done.sessionId.slice(0, 8) })}` : ''} · ${new Date(done.at).toLocaleTimeString(locale())}`),
-      button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(done.terminalId, flash)),
-      // The worker wrote the file and the tab reloaded it: nothing to save.
-      h('span', { class: 'who' }, t('handoff.noSave')),
-      last?.unrecorded ? h('span', { class: 'warn', 'data-say': true }, t('handoff.unrecorded')) : null
-    )
-  const code = codeOf(last?.error)
-  // Only the focus was wrong, or nobody knows whether the agent got it: said as it is, not as a failed hand-off.
-  // Another review took the file: telling the agent to read this file's decisions would not hand over the ones sent.
-  if (code && (['handoff.otherReview', 'handoff.notSubmitted', 'handoff.nothingLeft', 'handoff.notKept'].includes(code) || RETRY_IN_WORKSPACE.includes(code))) return h('div', { class: 'warn', role: 'alert' }, textOf(last!.error))
-  // Decisions changed since: they can go, but what the agent may already have is still said.
-  // (Or the tab has not merged the file's mark yet: Retry is offered here too, so 확인 never ends without a way on.)
-  if (code === 'handoff.unknown') return h('div', { class: 'warn', role: 'alert' }, h('span', {}, textOf(last!.error)), ' ', button(t('action.retry'), { class: 'btn sm' }, () => ((handoff = undefined), finish(true))))
-  if (code === 'handoff.unsure' || code === 'handoff.restarted')
-    return h(
-      'div',
-      { class: 'warn' },
-      h('span', { 'data-say': true }, textOf(last!.error)),
-      ' ',
-      busyBtn(t('handoff.check'), { class: 'btn sm', 'data-anchor': 'handoff.check' }, presses.busy('check'), () => void checkHandoff()),
-      failNote(presses, 'check', () => void checkHandoff())
-    )
-  if (last?.error) return h('div', { class: 'warn', role: 'alert' }, t('handoff.failed', { error: textOf(last.error).replace(/[.。．]\s*$/, '') || 'none' }))
-  if (last?.text) {
-    const term = last.terminalId
-    // The agent waits for an answer in its terminal: the way there sits next to the wait.
-    const go = term && button(t('handoff.showTerminal'), { class: 'btn' }, () => focusTerminal(term, flash))
-    return h('p', { class: 'hint', 'data-say': textOf(last.text) }, h('span', { class: 'spin', 'aria-hidden': 'true' }), textOf(last.text), go || null)
-  }
-  return null
-}
-
 function miniDiff(text: string) {
   const lines = text.split('\n')
   const isDiff = lines.some((l) => /^[+-]/.test(l))
@@ -1030,100 +985,6 @@ function startComment() {
   if (!currentId) return
   if (walk) closeWalk() // the box is in the card
   openMode({ kind: 'comment', id: currentId })
-}
-
-function uncheckedFiles(r: Review, paths: string[], jump: (path: string) => void) {
-  const unopened = new Set(paths)
-  const folders = new Map<string, ReviewFile[]>()
-  for (const file of r.files) {
-    if (!unopened.has(file.path)) continue
-    const folder = file.path.slice(0, Math.max(0, file.path.lastIndexOf('/'))) || '.'
-    const group = folders.get(folder)
-    if (group) group.push(file)
-    else folders.set(folder, [file])
-  }
-  const list = h('details', { open: !!document.querySelector('.summary details[open]') },
-    h('summary', { 'data-anchor': 'finish.files' }, t('summary.showFiles', { n: paths.length })),
-    h('div', { class: 'summary-files files' }, ...Array.from(folders, ([folder, group]) =>
-      h('section', {},
-        h('h3', { class: 'dir', title: folder }, folder),
-        ...group.map((file) => {
-          const { path } = file
-          const counts = unread(file) || file.note === 'binary' ? undefined : lineCounts(file)
-          return h('div', { class: 'frow' },
-            button([
-              h('span', { class: 't' }, path.slice(path.lastIndexOf('/') + 1)),
-              h('span', { class: 'sp' }),
-              counts ? h('span', { class: 'plus' }, `+${counts.plus}`) : null,
-              counts ? h('span', { class: 'minus' }, `−${counts.minus}`) : null,
-              h('span', { class: 'file-open', 'aria-hidden': 'true' }, '↗')
-            ], { class: 'fname', title: path, 'data-anchor': `finish.file:${path}` }, () => jump(path))
-          )
-        })
-      )
-    ))
-  )
-  list.addEventListener('keydown', (e) => {
-    if (!list.open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
-    const row = (e.target as HTMLElement).closest<HTMLButtonElement>('.fname')
-    if (e.key === 'Enter' && row) {
-      e.preventDefault()
-      row.click()
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      const rows = [...list.querySelectorAll<HTMLButtonElement>('.fname')]
-      const at = row ? rows.indexOf(row) : -1
-      const next = rows[at + (e.key === 'ArrowDown' ? 1 : -1)]
-      next?.focus({ preventScroll: true })
-      next?.scrollIntoView({ block: 'nearest' })
-    }
-  })
-  return list
-}
-
-export function renderSummary(r: Review) {
-  const s = finishSummary(r, new Set(prefs.opened))
-  const first = s.undecided ? orderFindings(r).find((f) => !f.decision && needsDecision(f)) : undefined
-  const nextFile = nextUncheckedFile(r, s.unopenedFiles, currentLine?.file ?? current()?.file)
-  const jumpFile = (path: string) => { cancel(); showFile(path) }
-  const off = !!blocked() && !again()
-  const handOff = button(sendLabel(t('summary.handOff')), {
-    class: first ? 'btn send-review' : 'btn primary send-review',
-    'data-autofocus': !first,
-    'data-anchor': 'finish.send',
-    disabled: off
-  }, () => finish())
-  const counts = [['accepted', s.accepted], ['dismissed', s.dismissed], ['comments', s.comments]] as const
-  return h(
-    'div',
-    { class: 'overlay', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sum-title' },
-    h(
-      'div',
-      { class: 'summary', tabindex: '-1' },
-      h('h2', { id: 'sum-title' }, t('finish')),
-      h('div', { class: 'summary-counts' },
-        h('span', { class: 'summary-dot', 'aria-hidden': 'true' }),
-        [...counts.map(([kind, n]) => `${t(`summary.${kind}`)} ${n}`),
-          ...(s.acceptedWithSuggestion ? [t('summary.suggested', { n: s.acceptedWithSuggestion })] : [])].join(' · ')
-      ),
-      first || nextFile ? h('div', { class: 'summary-remaining' },
-        first ? h('div', { class: 'summary-row' },
-          `${t('summary.undecided')} ${s.undecided}`,
-          button(t('summary.undecidedJump'), { class: 'btn primary', 'data-autofocus': true, 'data-anchor': 'finish.finding' }, () => { cancel(); focusFinding(first.id) })
-        ) : null,
-        nextFile ? h('div', { class: 'summary-row' },
-          t('summary.unseen', { n: s.unopenedFiles.length }),
-          button(t('summary.nextUnchecked'), { class: 'btn', 'data-autofocus': !first && off, 'data-anchor': 'finish.nextFile' }, () => jumpFile(nextFile))
-        ) : null,
-        nextFile ? uncheckedFiles(r, s.unopenedFiles, jumpFile) : null
-      ) : null,
-      renderHandoff(r),
-      h('div', { class: 'actions' },
-        button(t('action.cancel'), { class: 'link', 'data-anchor': 'finish.cancel' }, cancel),
-        handOff
-      )
-    )
-  )
 }
 
 // ---- keys ----

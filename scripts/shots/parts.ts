@@ -2,7 +2,8 @@
 // parts.sh bundles this in place of editor/main.ts; it starts the real editor (on the stub, with thread-scroll.js's PR) and then
 // covers it. `data-part-state` on the page says `ready`, or `error` with the reason in `data-part-error`.
 import { Bar } from '../../editor/bar'
-import { keyBtn, renderCard, renderSummary } from '../../editor/cards'
+import { keyBtn, renderCard } from '../../editor/cards'
+import { finishDialog } from '../../editor/finish'
 import { answerMarkdown, btn, busyBtn, commentEl, failNote, h, markdown, threadEl } from '../../editor/github'
 import { flash, focusFinding, hub, review, setReview } from '../../editor/main'
 import { pendingActions } from '../../editor/pending'
@@ -105,8 +106,8 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     'Finding, folded to a row': () => [findings.Current, findings.Accepted, findings.Dismissed].map(row)
   },
   dialog: {
-    'Finish, with findings left': () => renderSummary(review!),
-    'Finish, all decided': () => renderSummary({ ...review!, files: [], findings: [findings.Accepted, findings.Dismissed] }),
+    'Finish, with findings left': () => finishDialog(review!),
+    'Finish, all decided': () => finishDialog({ ...review!, files: [], findings: [findings.Accepted, findings.Dismissed] }),
     'Merge, asks once': () => opened('[data-anchor="btn.ghMerge"]', '[data-anchor="merge.cancel"]')
   },
   // Above the text field, which grows with the focus the scene gives it: the open menu would stay where its button was.

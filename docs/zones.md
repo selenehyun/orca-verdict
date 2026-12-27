@@ -87,7 +87,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Dialogs
 
-- **Drawn by:** `renderSummary` in `cards.ts` (finish), `overlay` and `mergeDialog` in `github.ts` (submit, merge), and the Open PR form (`openForm`), which runs without a review.
+- **Drawn by:** React, `finishDialog` in `finish.tsx` (finish; each draw makes its elements anew, as before the move), `overlay` and `mergeDialog` in `github.ts` (submit, merge), and the Open PR form (`openForm`), which runs without a review.
 - **Keys:** finish: `Enter` only on the main button (hand over, also with files unchecked; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `⌘↵`, `Esc`.
 - **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
 - **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.

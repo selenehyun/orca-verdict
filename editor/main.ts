@@ -29,7 +29,8 @@ import { drawRest, drawSeen, undrawn } from './diff'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
 import { clearBar, showBar } from './bar'
-import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
+import { finishDialog } from './finish'
+import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
 const style = document.createElement('style')
@@ -2158,7 +2159,7 @@ export function render() {
   // Before the diff: its text box is one of those drawAway asks for.
   const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
   if (mode.kind === 'finish') dropKeys() // Orca's command opens it over the window, which must not come back still recording
-  const over = [mode.kind === 'finish' ? renderSummary(r) : keysDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
+  const over = [mode.kind === 'finish' ? finishDialog(r) : keysDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
   // The shortcuts window is one element, kept attached: its focus and scroll stay.
   if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)
   // Monaco needs the visible diff width before swapping models or laying out its zones.

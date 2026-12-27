@@ -60,7 +60,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/main.ts` | The editor's core: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
 | `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme and the syntax colors of a diff that skips lines |
 | `editor/bar.tsx` | The bottom bar, with the dismiss note and the 예상 비용 popover, in React |
-| `editor/cards.ts` | The finding cards, the comment box, 마치기 and the hand-off, and the editor's keys |
+| `editor/cards.ts` | The finding cards, the comment box, the hand-off, and the editor's keys |
+| `editor/finish.tsx` | 마치기: the finish dialog with what the hand-off says, in React |
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기), the cost ledger, and the indicators: 검사, 마지막으로 본 이후 |
 | `editor/keys.ts` | The window that [changes the keys](#changing-keys) |
 | `editor/style.ts` | The editor's CSS |
