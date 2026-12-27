@@ -829,17 +829,18 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     lastPlus = { path, view, no: nos()[start - 1]! }
     openBox(s, path, view, lo, hi, anchor, hub.active() ? undefined : 'ask', extend)
   }
-  /** Goes back to the lines selected now. Rows above can open or fold until then, and new text puts the caret on row 1; lines folded by then are not selected.
-   *  `line`: where the last of them is by then, for a box that moves with its code. */
+  /** Goes back to the lines selected now. Rows above can open or fold until then, and new text puts the caret on row 1. Where they do not show by then: the next line that does.
+   *  `line`: where the last of them is by then, for a box that moves with its code; nothing once a commit took it away. */
   const wayBack = (line?: () => number | undefined) => {
     const sel = ed.getSelection()!
     const no = nos()[lastLine(sel) - 1]
     return () => {
       if (!ed.getModel()) return
-      const last = line ? line() : no
-      const at = last ? nos().indexOf(last) + 1 : 0
+      const last = (line?.() ?? no)!
+      const at = nos().indexOf(last) + 1
       const by = at - lastLine(sel)
       if (at) ed.setSelection({ ...sel, selectionStartLineNumber: sel.selectionStartLineNumber + by, positionLineNumber: sel.positionLineNumber + by })
+      else ed.setPosition({ lineNumber: nos().findIndex((n) => n! > last) + 1 || nos().length, column: 1 })
       ed.focus()
       byKey()
     }
