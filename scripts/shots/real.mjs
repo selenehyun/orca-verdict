@@ -5570,7 +5570,8 @@ if (process.argv[5] === 'menus') {
   const assert = (await import('node:assert/strict')).default
   const click = (selector) => `document.querySelector('${selector}').click()`
   const press = (selector) => ev(click(selector))
-  const looks = (selector, names, pseudo = '') => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}'), '${pseudo}'); return ${JSON.stringify(names)}.map((x) => x === 'boxShadow' ? c[x].replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?/g, '') || 'none' : c[x]) })()`)
+  // Where a change of colour or shadow ends, not a moment on the way: a slow machine is still in it.
+  const looks = (selector, names, pseudo = '') => ev(`(() => { document.getAnimations().forEach((x) => x instanceof CSSTransition && x.finish()); const c = getComputedStyle(document.querySelector('${selector}'), '${pseudo}'); return ${JSON.stringify(names)}.map((x) => x === 'boxShadow' ? c[x].replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?/g, '') || 'none' : c[x]) })()`)
   const to = async (selector) => {
     const [x, y] = await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
     await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
