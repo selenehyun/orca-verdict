@@ -47,7 +47,16 @@ export function realPath(said: string): string {
 export const PATH_NOTE = 'A path in double quotes is a JSON string, as its name has unusual characters; where you answer with a path, copy it as shown.'
 /** One line of a PR's code in a prompt: what would break the line is escaped (a tab stays, a CRLF file's \r goes). */
 export const codeLine = (text: string) => text.replace(/\r$/, '').replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (c) => (c === '\t' ? c : escaped(c)))
-export const codeLines = (text: string) => text.split('\n').map(codeLine).join('\n')
+/** Lines of code for a prompt within `max` characters: each cut at the first of `widths` at which all of them fit, else at the last,
+ *  without the lines at the end that still do not fit. What is cut is said in square brackets. */
+export function fitCode(lines: string[], max: number, ...widths: number[]): string {
+  const cut = (width: number) => lines.map((l) => l.length > width ? `${l.slice(0, width).replace(/[\uD800-\uDBFF]$/, '')} [cut: ${l.length - width} more characters in this line]` : l)
+  let shown: string[] = []
+  for (const width of widths) if ((shown = cut(width)).join('\n').length <= max) return shown.join('\n')
+  let size = 40 // the last mark
+  const end = shown.findIndex((l) => (size += l.length + 1) > max)
+  return [...shown.slice(0, end), `[cut: ${shown.length - end} more lines]`].join('\n')
+}
 const SCHEMA_PATH = /(^|\/)(routes?|schemas?|migrations?)(\/|\.)|\.(proto|graphql|gql|sql|prisma)$|openapi|swagger/i
 
 const LINE_RISKS: [RiskTag, RegExp][] = [
@@ -203,6 +212,27 @@ function fence(chars: string[], max: number): string {
 }
 /** Author-controlled text as inert data, template comments out. */
 export const fenceUntrusted = (text: string, max = PR_BODY_MAX) => fence(Array.from(authorWords(text)), max)
+
+/** A diff's files and relations as inert JSON of at most `max` characters: whole entries only, those at the end left out and counted.
+ *  Nothing is taken out of an excerpt: a "<!--" in one and a "-->" in another are code, not a template comment. */
+export function fenceFiles(files: { path: string }[], relations: [string, string][], max: number): string {
+  let room = max - 100 // the keys and the two counts
+  const fit = <T>(all: T[]) => {
+    const shown: T[] = []
+    for (const x of all) {
+      const size = JSON.stringify(x).length + 1
+      if (size > room) break
+      room -= size
+      shown.push(x)
+    }
+    return shown
+  }
+  const shown = fit(files)
+  const paths = new Set(shown.map((f) => f.path))
+  const related = fit(relations.filter((ends) => ends.every((path) => paths.has(path))))
+  const left = { filesLeftOut: files.length - shown.length, relationsLeftOut: relations.length - related.length }
+  return fence(Array.from(JSON.stringify({ files: shown, relations: related, ...(left.filesLeftOut || left.relationsLeftOut ? left : {}) })), max)
+}
 
 /** A PR's title and description as GitHub has them: what its author says the change is for. */
 export type PrIntent = { title: string; body?: string }

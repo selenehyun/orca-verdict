@@ -292,7 +292,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const h = r?.files.find((f) => f.path === path)?.hunks?.[index]
     if (!r || !h || digestOf(r.files).skipped.includes(path)) return undefined
     const key = hunkKey(headOf(r), path, h)
-    return { path, header: h.header, index, diff: hunkDiff(h), key, target: firstChange(path, h), summary: summaryOf(key), tagged: digestOf(r.files).hunks.some((d) => d.path === path && d.index === index && d.risks.length) }
+    return { path, header: h.header, index, diff: hunkDiff(h), more: Math.max(0, h.lines.length - HUNK_LINES), key, target: firstChange(path, h), summary: summaryOf(key), tagged: digestOf(r.files).hunks.some((d) => d.path === path && d.index === index && d.risks.length) }
   }
   /** The hunk the person is studying: the dwelled one, a selection's, else the one at the middle of the view. */
   function studied(e: CursorEvent) {
@@ -1549,7 +1549,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const r = w?.source ?? host.review()
     const f = w?.finding ?? host.current()
     const h = studied(e)
-    const hunk = h && { key: h.key, path: h.path, header: h.header, index: h.index, diff: h.diff }
+    const hunk = h && { key: h.key, path: h.path, header: h.header, index: h.index, diff: h.diff, more: h.more }
     const p = r ? progress(r) : { decided: 0, total: 0, blockingLeft: 0 }
     const step = engine.current()?.source === 'tutorial' ? tutorialStep(engine.current()!.id) : 0
     const head = r ? headOf(r) : ''
