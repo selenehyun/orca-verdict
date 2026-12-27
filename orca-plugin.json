@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "verdict",
   "name": "Verdict",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Review GitHub pull requests and decide which findings an agent should fix, right on the diff in Orca.",
   "author": { "name": "selenehyun", "url": "https://github.com/selenehyun" },
   "repository": "https://github.com/selenehyun/orca-verdict",
@@ -143,6 +143,13 @@
         "key": "changedBehavior",
         "title": "Changed behavior",
         "description": "AI reads the pull request diff and points out up to three easy-to-miss behavior changes. It can miss important changes and some sentences may not be useful. Each pull request uses your own Claude login and tokens. On by default; turn it off here to stop it.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "cursorUse",
+        "title": "Agent cursor: keep a usage record",
+        "description": "Counts how often each kind of cue comes up, is followed, closed or passed by, and how long following took. Kept on this computer for 30 days, without code, file names or text. Off: the record is deleted too.",
         "type": "boolean",
         "default": true
       },
