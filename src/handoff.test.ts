@@ -317,6 +317,7 @@ test('a press while a question or a hand-over opens an agent gets that one, not 
     opened({ terminalId: 't-new' })
     const outs = await Promise.all([back, pressed, first]) as { opening?: string; agent?: { terminalId: string } }[]
     assert.deepEqual([outs[0].opening, outs[1].agent?.terminalId, host.callsOf('agent.launch').length], ['', 't-new', 1], by)
+    if (by === 'hand-over') await until(() => worker!.posts.some((p) => p.event === 'handoff.done'), 'handoff.done') // it still writes the file
     await worker.deactivate()
   }
 })

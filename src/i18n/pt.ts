@@ -21,6 +21,7 @@ export const pt: Catalog = {
   'error.host.timeout': "O worker do Verdict não respondeu a tempo. Ele ainda pode terminar; se nada mudar, tente de novo.",
   'error.host.consent': "O Verdict está desativado ou esta versão ainda não foi aprovada. Aprove em Configurações → Plugins e tente de novo.",
   'error.noSource': 'A revisão não tem dados do repositório nem conteúdo de arquivos',
+  'save.busy': "Esta alteração não foi salva: outros programas estão salvando a mesma revisão agora. Aguarde alguns segundos e tente de novo.",
   'error.cantShow': 'Não foi possível mostrar este arquivo de revisão',
   'error.fixInSource': 'Corrija na visualização do código-fonte e ele aparece de novo na hora.',
 

@@ -3,7 +3,7 @@
 // read a session's output, so the answer comes back through a file, one per question, per machine.
 import type { AnswerAgentId, Step } from './format'
 import { DATA_DIR } from './build.mjs'
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
@@ -42,15 +42,70 @@ export const repliesDir = (home: string) => join(home, DATA_DIR, 'replies')
 
 // Here, not in ledger-io: the MCP server's entry imports this file and stays free of the rest.
 /** A tmp file of its own, renamed over `file`: a reader never sees half a file, two writers never move each other's
- *  half-written one, and a link put at `file` is replaced, not followed. */
-export async function writeAtomic(file: string, text: string, mode?: number): Promise<void> {
+ *  half-written one, and a link put at `file` is replaced, not followed. For the owner only: most of these files hold code.
+ *  Not for a file that more than one process changes: that is writeOver. */
+export async function writeAtomic(file: string, text: string): Promise<void> {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`)
-  await writeFile(tmp, text, { flag: 'wx', ...(mode === undefined ? {} : { mode }) })
+  await writeFile(tmp, text, { flag: 'wx', mode: 0o600 })
     .then(() => rename(tmp, file))
     .catch(async (e: unknown) => {
       await rm(tmp, { force: true })
       throw e
     })
+}
+
+/** A waiter removes a lock it has seen unchanged for this long. */
+const LOCK_STALE_MS = 2000
+/** How long one save waits for the lock in all. */
+const LOCK_WAIT_MS = 5000
+/** How often a change is made again on a file that keeps changing: each time another writer got through, so this is about how many may save at once. */
+export const SAVE_TRIES = 20
+/** The file system's words for a lock that is taken. Windows says EPERM or EACCES, also while a scanner has the folder open. */
+const TAKEN = new Set(['ENOTEMPTY', 'EEXIST', 'EPERM', 'EACCES', 'EBUSY'])
+
+/** Puts `text` in place of what the caller read from `file` (`was`; undefined: there was no file), so that no change of another
+ *  process is lost. 'moved': the file holds something else by now. 'held': the lock stayed taken. Either way nothing is written.
+ *
+ *  The lock is the folder `.<name>.lock`, and it is taken while a file is in it: the holder's new text, under a name of its own.
+ *  The folder is made elsewhere and renamed into place, which fails while the lock is taken. The rename of the text over `file`
+ *  saves and unlocks in one step.
+ *  A crashed holder: whoever sees the same lock for LOCK_STALE_MS removes that text by its name. No clock or process id decides
+ *  whether this is safe. A holder that was only slow (a sleeping laptop) finds its text gone, so its rename fails and it writes
+ *  nothing; a second waiter finds that name gone too, and never removes the next holder's lock, which has another name.
+ *  Limit: it holds between Verdict's own writers. Another program (Orca saving the tab, an MCP server from before the lock) can
+ *  still write in the few ms between the last look and the rename, and is overwritten. */
+export async function writeOver(file: string, was: string | undefined, text: string): Promise<'saved' | 'moved' | 'held'> {
+  const own = randomUUID()
+  const lock = join(dirname(file), `.${basename(file)}.lock`)
+  const made = join(dirname(file), `.${basename(file)}.${own}.tmp`)
+  try {
+    await mkdir(made, { mode: 0o700 })
+    await writeFile(join(made, own), text, { flag: 'wx', mode: 0o600 })
+    if (!(await takeLock(made, lock))) return 'held'
+    const now = await readFile(file, 'utf8').catch((e: { code?: string }) => (e.code === 'ENOENT' ? undefined : Promise.reject(e)))
+    if (now !== was) return 'moved'
+    return await rename(join(lock, own), file).then(() => 'saved' as const, (e: { code?: string }) => (e.code === 'ENOENT' ? 'moved' : Promise.reject(e)))
+  } finally {
+    // By its own name, and the folder only when empty (rmdir): never another holder's lock. A failure here does not undo a save.
+    await rm(made, { recursive: true, force: true }).catch(() => undefined)
+    await rm(join(lock, own), { force: true }).catch(() => undefined)
+    await rmdir(lock).catch(() => undefined)
+  }
+}
+async function takeLock(made: string, lock: string): Promise<boolean> {
+  let holder: string | undefined
+  let since = performance.now()
+  for (const end = since + LOCK_WAIT_MS; ; ) {
+    if (await rename(made, lock).then(() => true, (e: { code?: string }) => (TAKEN.has(e.code ?? '') ? false : Promise.reject(e)))) return true
+    const now = performance.now()
+    if (now > end) return false
+    // Never through a link put in its place.
+    const [name] = await lstat(lock).then((s) => (s.isDirectory() ? readdir(lock) : [])).catch(() => [])
+    if (!name) await rmdir(lock).catch(() => undefined) // free: Windows does not rename over an empty folder either
+    else if (name !== holder) (holder = name), (since = now)
+    else if (now - since > LOCK_STALE_MS) await rm(join(lock, name), { force: true }).catch(() => undefined)
+    await new Promise((r) => setTimeout(r, 5 + Math.random() * 20))
+  }
 }
 
 export async function writeReply(home: string, id: string, reply: Reply): Promise<void> {
