@@ -151,7 +151,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .zone .chip { width: 100%; margin: 2px 0; }
 .zone .note { margin: 4px 24px 8px 0; }
 .loose .card, .loose .chip { margin-left: 8px; }
-/* Split: one layer over both columns; each slot sits at its (empty) zone's top. */
+/* Split, and the line history: one layer over both columns; each slot sits at its (empty) zone's top. */
 .zone-layer { position: absolute; left: 0; right: 0; top: 0; height: 0; z-index: 5; }
 .layer-zone { position: absolute; left: var(--code-left, 0px); right: 0; }
 .layer-zone .card, .layer-zone .chip, .layer-zone .note { margin-left: 0; }
@@ -257,21 +257,21 @@ body:has(${SPEAKS}) .monaco-resizable-hover { display: none !important; } /* Mon
 .line-history.lh-only-note { height: auto; min-height: 0; resize: none; }
 .lh-head { display: flex; align-items: center; gap: 8px; min-height: var(--ctl-h); padding-left: 20px; border-bottom: 1px solid var(--line); }
 .lh-head > b { flex: none; } .lh-head > :is(.where, .lh-count) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lh-head .where, .lh-meta, .lh-count { color: var(--orca-muted-foreground); } .lh-head .icon-btn { font-size: 15px; }
-.lh-body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 20px 12px; background: var(--orca-background); }
-.lh-commit { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 12px; margin-inline: -8px; padding: 6px 8px 8px; }
+.lh-body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; padding: 4px 20px 12px; background: var(--orca-background); } /* draw() holds the place */
+.lh-commit { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 12px; margin-inline: -8px; padding: 6px 8px 2px; }
 .lh-commit:focus-visible, .lh-body:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 6px; }
 .lh-commit::before { content: ''; position: absolute; left: 18px; top: 32px; bottom: -6px; border-left: 1px solid var(--orca-border); }
 .lh-commit > .gh-avatar { margin: 2px 0 0; }
 .lh-what { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: var(--ctl-h-sm); overflow-wrap: anywhere; } .lh-what .gh-badge { gap: 4px; height: var(--ctl-h-sm); margin-left: auto; background: none; color: var(--focus); cursor: pointer; } .lh-what .gh-badge svg { width: 10px; height: 10px; fill: currentColor; }
 .lh-hash { min-height: var(--ctl-h-sm); padding: 0 2px; border: 0; border-radius: 4px; background: none; color: inherit; font: 11px var(--code-font); cursor: pointer; } :is(.lh-hash, .lh-what .gh-badge):hover { background: var(--ctl-hover); }
-.lh-of { grid-column: 2; display: grid; justify-items: start; gap: 6px; min-width: 0; margin-top: 4px; } .lh-of > .gh-hint { margin: 0; } .lh-diff, .lh-thread { justify-self: stretch; min-width: 0; }
+.lh-of { grid-column: 2; display: grid; justify-items: start; gap: 6px; min-width: 0; margin-top: 4px; } .lh-of > .gh-hint { margin: 0; } .lh-comments { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: var(--ctl-h-sm); } .lh-comments .gh-hint { margin: 0; } .lh-diff, .lh-thread { justify-self: stretch; min-width: 0; }
 .lh-diff { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; } .lh-diff .rows { font: var(--code-size)/1.6 var(--code-font); } .lh-diff .rows + .rows { border-top: 1px solid var(--line); } .lh-diff .row { display: flex; }
 .lh-diff .no { flex: none; min-width: 4ch; padding: 0 8px 0 4px; text-align: right; color: var(--orca-muted-foreground); user-select: none; } .lh-diff .sign { flex: none; width: 2ch; } .lh-diff .code { min-width: 0; font: inherit; tab-size: 4; }
 .lh-diff mark { border-radius: 4px; background: color-mix(in srgb, var(--add) var(--tint-line), transparent); color: inherit; } .lh-diff .del mark { background: color-mix(in srgb, var(--del) var(--tint-line), transparent); }
 .lh-thread + .lh-thread { border-top: 1px solid var(--line); padding-top: 4px; } .lh-more { margin: 4px 0 0 32px; }
 .line-history .peek-note > *:empty { display: none; }
 @container (max-width: 480px) { .lh-head .where { display: none; } .lh-head { padding-left: 8px; } .lh-body, .line-history .peek-note { padding-inline: 8px; } .lh-commit { margin-inline: -4px; padding-inline: 4px; } .lh-commit::before { display: none; } .lh-what b { flex: 1 0 100%; } .lh-of { grid-column: 1 / -1; } .lh-diff { overflow-x: auto; } .lh-diff .rows { width: max-content; min-width: 100%; font-size: 11px; } .lh-diff .code { white-space: pre; } .lh-more { margin-left: 0; } .line-history .btn.sm { height: auto; min-height: var(--ctl-h-sm); white-space: normal; text-align: left; } }
-@container (max-width: 240px) { .lh-count { display: none; } }
+@media (max-width: 520px) { .line-history { margin-left: calc(-1 * var(--code-left, 0px)); } } /* as main.ts tiny() */
 .walk-host { flex: 1; min-height: 0; }
 .walk-patch { overflow: auto; padding-left: 24px; font: var(--code-size)/1.6 var(--code-font); }
 .walk { overflow: hidden; }

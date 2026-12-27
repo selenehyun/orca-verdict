@@ -374,7 +374,7 @@ Line counts, **Viewed** and line numbers are those of the plain diff.
 
 ### Line history
 
-Select code in the diff and press the history icon at the end of the selection, or press `T` with the caret on a line. A box opens under the line, as the usages do: one timeline, newest first. Each commit has its subject, author, age (the exact date as its tooltip) and hash, which a press copies, its pull request, which opens on GitHub, and its diff of these lines with the changed words marked. The review comments its pull request has on them wait behind one button with their number. `↑` / `↓` go from commit to commit, `Home` / `End` to the first and the last, and `Esc` closes the box and cancels what is still being read.
+Select code in the diff and press the history icon at the end of the selection, or press `T` with the caret on a line. A box opens under the line, as the usages do: one timeline, newest first. Each commit has its subject, author, age (the exact date as its tooltip) and hash, which a press copies, its pull request, which opens on GitHub, and its diff of these lines with the changed words marked, or none where less than half of a line stayed. The review comments its pull request has on them wait behind one button with their number. `↑` / `↓` go from commit to commit, `Home` / `End` to the first and the last, and `Esc` closes the box and cancels what is still being read.
 
 - **Which lines:** a deleted or unchanged line has its own history at the merge base. A changed line has that of the lines it replaced: line for line when a change removes and adds equally many, else all the lines the change removed. The box's title names them.
 - **New lines** have no history at their place before the change, and the box says so, also for code the change only moved there: its history is where it was removed. When several commits of the change wrote them, it lists those.
@@ -382,7 +382,7 @@ Select code in the diff and press the history icon at the end of the selection, 
 - **Without the commit in a local clone,** GitHub's blame gives the last commit of each line only, and the box says that older history needs a clone. The diff has three lines around these; text the commit wrote in more than one place shows at each. In a shallow clone the history ends where the clone does, and the box says that too.
 - **Pull requests** are the merged ones that GitHub links to a commit. A review comment shows only when it is surely about these lines: a line it was written on is in the commit's diff with the same text and number, or, moved by other changes, with the lines above it. The box says how many others the file has; the pull request, one press away, shows them.
 - In the unified view a deleted line can't be selected: select the line that replaced it, or use the split view.
-- A diff shows at most three unchanged lines on each side of a change.
+- A diff shows at most three unchanged lines on each side of a change. In a window up to 520 px wide the box covers the line numbers too.
 - Nothing is read before you ask, and no model is called. A commit's review comments, and without a clone its diff, are read once it is in view.
 
 ### Type on hover

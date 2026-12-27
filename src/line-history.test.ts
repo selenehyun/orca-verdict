@@ -29,11 +29,14 @@ test('changed lines have the history of the lines they took the place of, new on
 test('of two versions of a line, only the words that differ are marked', () => {
   const marked = (was: string, is: string) => changedWords(was, is).map((side, i) => side.map(([from, to]) => (i ? is : was).slice(from, to)))
   assert.deepEqual(marked('const tax = Math.round(cart.total * 0.1)', 'const tax = cart.total * 0.1'), [['Math.round(', ')'], []])
-  assert.deepEqual(marked('세율 = 옛날값', '세율 = 새값'), [['옛날값'], ['새값']])
+  assert.deepEqual(marked('지역별 세율 = 옛값', '지역별 세율 = 새값'), [['옛값'], ['새값']])
   // Not letter by letter, nor with the unchanged sign between them left out.
-  assert.deepEqual(marked('a.old.one', 'a.new.two'), [['old.one'], ['new.two']])
+  assert.deepEqual(marked('config.old.one', 'config.new.two'), [['old.one'], ['new.two']])
+  // Little is equal: the lines are another, not some of their words. A line that only grew is still marked.
+  assert.deepEqual(marked('const total = coupon.apply(cart.total)', 'return { mode, total: rate * (1 + tax) }'), [[], []])
+  assert.deepEqual(marked('pay(cart)', 'pay(cart, { currency, region, coupon })'), [[], [', { currency, region, coupon }']])
   // Over lines, a break is never part of a mark; only added lines have none.
-  assert.deepEqual(marked('one\ntwo', 'ONE\nTWO'), [['one', 'two'], ['ONE', 'TWO']])
+  assert.deepEqual(marked('const one\nconst two', 'const ONE\nconst TWO'), [['one', 'two'], ['ONE', 'TWO']])
   assert.deepEqual(marked('', 'new'), [[], []])
 })
 
