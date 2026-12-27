@@ -305,10 +305,12 @@ The answer is a certain one or none, as for a definition. Verdict works the type
 
 A type is told under the project's own compiler options and global types:
 
-- The options come from the `tsconfig.json` (or `jsconfig.json`) that includes the file. A config it extends is read from the commit, or from the workspace when git doesn't have it (an installed package's, or one a tool writes). If one can't be read, nothing shows in that project.
+- The options come from the `tsconfig.json` (or `jsconfig.json`) that includes the file. A config it extends is read from the commit, or from the workspace when git doesn't have it (an installed package's, or one a tool writes), and so are the declarations in its `typeRoots`. If one can't be read, nothing shows in that project.
 - An option that isn't written means what the project's TypeScript takes for it: 5 or 6, by the installed version or `package.json`. When the version isn't known, or no config includes the file, only a type that is the same with the strict options on and off shows.
-- The DOM is there only when the project's `lib` has it. Without Node's types, `setTimeout` and the other timers have no hover, as those types change them; without another package of global types the config names, nothing of the DOM has.
-- Code that declares globals or adds to a package (`declare global`, `declare module`) is read for the whole project. Without a local clone only declaration files are, 10 at most; with more, nothing shows.
+- The DOM is there only when the project's `lib` has it. Without Node's types, `setTimeout` and the other timers have no hover, as those types change them; without another package of global types the config names, nothing of the DOM has. A custom element's tag or an event the DOM doesn't know has a hover only when the code that declares it was read.
+- A package counts as missing when the installed version isn't one `package.json` asks for (`catalog:`, a tag or a link says none, so the installed one is taken). Nothing shows in a project on a TypeScript older than 5.5, which tells other types for the same code, nor in one whose settings the bundled TypeScript 5.9.3 doesn't know, such as `target` or `lib` `es2025`.
+- Nothing shows either when a declaration file of the project imports a package for its global types alone (`import '@total-typescript/ts-reset'`) and that isn't installed.
+- Code that declares globals or adds to a package (`declare global`, `declare module`) is read for the whole project. Without a local clone only declaration files are, 10 at most (with more, nothing shows), and the code the file imports. So a type can be told wrong there when a `.ts` file that nothing read imports changes a member the language already has, or adds to an interface whose keys a type lists (`keyof`). With a clone the same goes for files git ignores, such as types a framework generates.
 
 What it costs:
 

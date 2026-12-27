@@ -150,6 +150,7 @@ export const ko: Catalog = {
   'symbols.unsure': "이름이 같은 {n}곳은 같은 대상인지 확인하지 못했어요.",
   'symbols.library': "{name}은(는) 이 저장소 밖의 {library}에 정의되어 있어요.",
   'symbols.unknown': "{name}의 정의를 확인할 수 없어요. 타입이 없거나 여기서 알 수 없어요.",
+  'symbols.noType': "{name}의 타입을 확인할 수 없어요.",
   'symbols.unknownLimit': "파일과 메모리 한도 안에서 {name}의 정의를 확인하지 못했어요.",
   'symbols.unknownPr': "{name}의 정의를 확인하지 못했어요. 이 PR의 커밋이 로컬 클론에 없으면 검색 한 번에 GitHub에서 파일을 80개까지만 읽어요.",
   'symbols.none': "'{name}'의 정의를 찾지 못했어요",

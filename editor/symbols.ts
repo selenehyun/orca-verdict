@@ -299,11 +299,11 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
   if (answer && (answer.state === 'type' || answer.state === 'none' || (answer.state === 'unknown' && !answer.limit))) known.set(key, answer)
   return answer?.state === 'type' && !signal.aborted && !quiet() ? answer : undefined
 }
-/** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A word joiner parts
- *  `!` from `[`, as a backslash may be escaped itself, and nothing in the signature is long enough to end its block. */
+/** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A space parts `!`
+ *  from `[`, as a backslash may be escaped itself, and nothing in the signature is long enough to end its block. */
 function contentsOf({ signature, docs }: NameType) {
   const fence = '~'.repeat(Math.max(3, ...[...signature.matchAll(/~+/g)].map((m) => m[0].length + 1)))
-  return [`${fence}typescript\n${signature}\n${fence}`, docs.replaceAll('![', '!\u2060[')].filter(Boolean).map((value) => ({ value }))
+  return [`${fence}typescript\n${signature}\n${fence}`, docs.replaceAll('![', '! [')].filter(Boolean).map((value) => ({ value }))
 }
 /** Where the box of a name at `y` leaves the buttons of a selection in sight; between two of them, nowhere. */
 function sideAt(y: number): 'above' | 'below' | undefined {
@@ -329,7 +329,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   const stop = new AbortController()
   token.onCancellationRequested(() => stop.abort())
   const type = await typeOf(spot, stop.signal)
-  if (!type) return void (keyed && !stop.signal.aborted && say(t('symbols.unknown', { name: spot.word })))
+  if (!type) return void (keyed && !stop.signal.aborted && say(t('symbols.noType', { name: spot.word })))
   if (keyed) say([type.signature, type.docs].filter(Boolean).join('. '))
   return { range: rangeAt(at.lineNumber, spot.col, spot.word.length), contents: contentsOf(type) }
 }

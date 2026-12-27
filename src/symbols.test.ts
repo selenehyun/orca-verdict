@@ -687,6 +687,66 @@ test('a type something missing decides is not told, and one the code states is',
   ]) assert.equal(await type(code, at, word), want, code)
 })
 
+test('a type is not told where the project may have another one', async () => {
+  const [timer, json, clone] = ['const v = setTimeout(() => {}, 1)', "const v = JSON.parse('1')", "import { k } from 'k'\nconst v = k"]
+  const config = (options = {}) => JSON.stringify({ compilerOptions: { target: 'es2022', strict: true, ...options } })
+  const manifest = (packages = {}, more = {}) => JSON.stringify({ devDependencies: { typescript: '5.9.3', ...packages }, ...more })
+  const type = async (code: string, files: Record<string, string>, { installed, remote, path = 'm.ts' }: { installed?: Record<string, string>; remote?: boolean; path?: string } = {}) => {
+    const disk = await mkdtemp(join(tmpdir(), 'verdict-types-'))
+    try {
+      for (const [at, text] of Object.entries(installed ?? {})) {
+        await mkdir(dirname(join(disk, at)), { recursive: true })
+        await writeFile(join(disk, at), text)
+      }
+      const { finder, spot } = engine({ [path]: `${code}\nexport {}\n`, 'tsconfig.json': config(), 'package.json': manifest(), ...files }, { types: true, remote, ...(installed ? { disk } : {}) })
+      const a = (await finder.type(spot(path, code.includes('(v)') ? '(v)' : 'v =', 'v'))) as SymbolAnswer
+      return a.state === 'type' ? a.signature.replace(/^.*?\bv: /, '') : a.state
+    } finally {
+      await rm(disk, { recursive: true, force: true })
+    }
+  }
+
+  // Lit's way to name its elements, in a file this one imports or not. Without a clone only an imported one is read.
+  const lit = { 'my-button.ts': "export class MyButton extends HTMLElement {}\ndeclare global { interface HTMLElementTagNameMap { 'my-button': MyButton } interface WindowEventMap { cart: CustomEvent<number> } }\n" }
+  const [button, cart] = ["const v = document.createElement('my-button')", "addEventListener('cart', (v) => { v })"]
+  for (const [code, want] of [
+    [button, 'unknown'], [`import './my-button'\n${button}`, 'MyButton'], [cart, 'unknown'], [`import './my-button'\n${cart}`, 'CustomEvent<number>'],
+    ["const v = document.createElement('div')", 'HTMLDivElement'], ["const v = document.querySelector('.foo-bar')", 'Element | null'], ["document.body.addEventListener('keydown', (v) => { v })", 'KeyboardEvent']
+  ]) assert.equal(await type(code, lit, { remote: true }), want, code)
+  assert.equal(await type(button, lit), 'MyButton')
+  assert.equal(await type("const v = document.querySelector('sl-button')", { 'main.ts': "import 'shoelace'\n" }), 'unknown', 'of a library another file imports')
+
+  // A package that changes the language's own types.
+  const reset = { 'package.json': manifest({ '@total-typescript/ts-reset': '1' }) }
+  const kit = { 'node_modules/@total-typescript/ts-reset/package.json': '{ "version": "1.0.0", "types": "i.d.ts" }', 'node_modules/@total-typescript/ts-reset/i.d.ts': 'export {}\ndeclare global { interface JSON { parse(text: string): "reset" } }\n' }
+  assert.equal(await type(json, { 'globals.d.ts': "import 'some-globals'\n" }), 'unknown')
+  assert.equal(await type(json, { 'main.ts': "import 'dotenv/config'\n" }), 'any')
+  assert.equal(await type(json, { ...reset, 'src/reset.ts': "import '@total-typescript/ts-reset'\n" }, { remote: true }), 'unknown')
+  assert.equal(await type(json, { ...reset, 'src/reset.ts': "import '@total-typescript/ts-reset'\n" }, { installed: kit }), '"reset"')
+
+  // Node's types where pnpm puts them: in the app alone. And a repository with more manifests than are read.
+  const app = { 'package.json': '{}', 'apps/a/package.json': manifest({ '@types/node': '20' }), 'apps/a/tsconfig.json': config() }
+  const node = { 'apps/a/node_modules/@types/node/package.json': '{ "version": "20.1.0", "types": "i.d.ts" }', 'apps/a/node_modules/@types/node/i.d.ts': 'declare namespace NodeJS { interface Timeout { ref(): this } }\ndeclare function setTimeout(run: () => void, ms?: number): NodeJS.Timeout\n' }
+  assert.equal(await type(timer, app, { path: 'apps/a/m.ts', installed: node }), 'NodeJS.Timeout')
+  assert.equal(await type(timer, { 'package.json': '{}', ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`p/${i}/package.json`, '{}'])) }, { remote: true }), 'unknown')
+
+  // What is installed is of another version than the commit asks for; and the declarations its `module` alone leads to.
+  const k = { 'node_modules/k/package.json': '{ "version": "1.2.0", "types": "old.d.ts", "exports": { "types": "./new.d.ts" } }', 'node_modules/k/old.d.ts': 'export declare const k: "old"\n', 'node_modules/k/new.d.ts': 'export declare const k: "new"\n' }
+  for (const [range, module, want] of [['^1.0.0', 'nodenext', '"new"'], ['^2.0.0', 'nodenext', 'unknown'], ['catalog:', 'nodenext', '"new"'], ['^1.0.0', 'commonjs', '"old"']])
+    assert.equal(await type(clone, { 'tsconfig.json': config({ module }), 'package.json': manifest({ k: range }, { type: 'module' }) }, { installed: k }), want, `${range} ${module}`)
+
+  // A config that a tool writes and git ignores, in a workspace without installed packages.
+  assert.equal(await type('const v = [1].find(Boolean)', { 'tsconfig.json': '{ "extends": "./.tool/tsconfig.json" }' }, { installed: { '.tool/tsconfig.json': '{ "compilerOptions": { "strict": false, "target": "es2022" } }' } }), 'number')
+
+  // And the declarations it has there, as an Orca plugin has: also for a file that is imported for them alone.
+  const typings = { '.tool/tsconfig.json': '{ "compilerOptions": { "strict": true, "target": "es2022", "typeRoots": ["."], "types": ["host"] } }', '.tool/host.d.ts': "declare module 'host' { export const v: 'host' }\n" }
+  assert.equal(await type("import * as h from 'host'\nconst v = h.v", { 'tsconfig.json': '{ "extends": "./.tool/tsconfig.json" }', 'h.d.ts': "import 'host'\n" }, { installed: typings }), '"host"')
+
+  // TypeScript before 5.5 does not narrow by this callback.
+  for (const [version, want] of [['~5.4.5', 'unknown'], ['^4.9.0', 'unknown'], ['^5.0.0', 'number[]'], ['~5.6.2', 'number[]']])
+    assert.equal(await type('const v = [1, undefined].filter((x) => x !== undefined)', { 'package.json': manifest({ typescript: version }) }), want, version)
+})
+
 test('a type is told under the settings of its project, or not at all', async () => {
   const [find, item, caught, timer, body] = ['const v = [1].find(Boolean)', 'const a = [1]\nconst v = a[0]', 'try {} catch (v) { v }', 'const v = setTimeout(() => {}, 1)', 'const v = document.body']
   const type = async (settings: object | undefined, code: string, more: Record<string, string> = {}, options = {}) => {

@@ -43,6 +43,10 @@ const LOOSE = Object.fromEntries(['strict', ...STRICT, 'noUncheckedIndexedAccess
 /** What Node's types declare again and otherwise than the DOM. */
 const TIMERS = /^(set|clear)(Timeout|Interval)$/
 const DOM = /^\/lib\/lib\.dom\./
+/** Changes what JSON.parse and others of the language give, for a project that imports it anywhere. */
+const RESET = '@total-typescript/ts-reset'
+/** Keys a custom element or an event of the project may add to the DOM's maps, and the DOM itself has none of. */
+const TAGS = [...'abcdefghijklmnopqrstuvwxyz'].map((c) => `\`${c}\${string}-\${string}\``).join(' | ')
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const wholeWord = (name) => new RegExp(`(?<![\\w$#])${escape(name)}(?![\\w$])`, 'g')
@@ -107,6 +111,10 @@ export class Finder {
     this.remote = remote
     this.types = types
     this.disk = disk && existsSync(disk) ? realpathSync(disk) : undefined
+    /** Also when no package is installed there. */
+    this.folder = this.disk
+    /** Folders of declarations a config names (`typeRoots`) that git does not have: read as installed ones are. */
+    this.typings = new Set()
     this.texts = new Map()
     /** Files too large to read: what they hold cannot be told. */
     this.big = new Set()
@@ -121,6 +129,8 @@ export class Finder {
     this.chains = new WeakMap()
     this.packages = new Map()
     this.libFiles = new Map()
+    /** By package folder: installed in another version than asked for. */
+    this.versions = new Map()
     /** The declaration files the project holds now. */
     this.libTexts = new Map()
     this.libBytes = 0
@@ -168,20 +178,26 @@ export class Finder {
     if (this.disk && !dirs.some((d) => existsSync(join(this.disk, d, 'node_modules')))) this.disk = undefined
     this.libs = this.types && !!this.disk
     this.dependencies = new Set()
+    /** What each folder's package.json asks of its packages. */
+    this.ranges = new Map()
     const names = new Map()
     for (const dir of dirs) {
       const json = manifest(dir)
       if (typeof json.name === 'string' && dir !== '.') names.set(dir, json.name)
-      for (const key of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) for (const name of Object.keys(json[key] ?? {})) this.dependencies.add(name)
+      for (const key of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) for (const [name, range] of Object.entries(json[key] ?? {})) {
+        this.dependencies.add(name)
+        const at = posix.join('/r', dir)
+        this.ranges.set(at, { ...this.ranges.get(at), [name]: String(range) })
+      }
     }
-    this.compiler = this.types ? this.compilerOf(dirs.map(manifest)) : undefined
+    this.partial = all.length > dirs.length
     // Only a workspace's own packages stand for their name, and only below it: a fixture or a copy may have the name of a real one.
     this.packages.clear()
     for (const root of dirs) for (const dir of members(root, globsOf(root), [...names.keys()])) this.packages.set(posix.join('/r', root, 'node_modules', names.get(dir)), dir)
     // Declarations of globals are in no import: read with every file of the project that includes them. As folders, for its patterns.
     this.declared = new Map()
     // Code that declares globals or adds to a package does so for its whole project too, imported or not.
-    this.adding = new Set(this.types && !this.remote ? await this.io.grep(['declare global', 'declare module']) : [])
+    this.adding = new Set(this.types && !this.remote ? await this.io.grep(['declare global', 'declare module', RESET]) : [])
     const folder = (d) => this.declared.get(d) ?? this.declared.set(d, { files: [], directories: new Set() }).get(d)
     for (const p of this.tree) {
       if (!(AMBIENT.test(p) || this.adding.has(p)) || p.includes('node_modules/')) continue
@@ -216,7 +232,7 @@ export class Finder {
         const at = real(d.replace(/\/$/, ''))
         if (this.dirs.has(at)) return true
         if (/\/node_modules(\/@[^/]+)?$/.test(at) && this.packages.size) return true
-        return !!this.libs && at.includes('/node_modules') && at.startsWith(ROOT) && !!statSync(join(this.disk, at.slice(ROOT.length)), { throwIfNoEntry: false })?.isDirectory()
+        return (this.typing(at) || (!!this.libs && at.includes('/node_modules'))) && at.startsWith(ROOT) && !!statSync(join(this.folder, at.slice(ROOT.length)), { throwIfNoEntry: false })?.isDirectory()
       },
       readFile: (f) => {
         if (f.startsWith(LIB)) return readFileSync(VENDOR + f.slice(LIB.length), 'utf8')
@@ -231,9 +247,9 @@ export class Finder {
       },
       readDirectory: () => [],
       getDirectories: (d) => {
-        if (!this.libs || !/\/node_modules\/@types\/?$/.test(d) || !d.startsWith(ROOT)) return []
+        if (!(this.typing(d) || (this.libs && /\/node_modules\/@types\/?$/.test(d))) || !d.startsWith(ROOT)) return []
         try {
-          return readdirSync(join(this.disk, d.slice(ROOT.length)))
+          return readdirSync(join(this.folder, d.slice(ROOT.length)))
         } catch {
           return []
         }
@@ -243,60 +259,94 @@ export class Finder {
     this.ready = true
   }
 
+  typing(f) {
+    return [...this.typings].some((d) => f === d || f.startsWith(`${d}/`))
+  }
+
   /** The real file behind an installed declaration file or manifest, never one outside the workspace. */
   onDisk(f) {
-    if (!this.libs || !f.startsWith(ROOT) || !f.includes('/node_modules/') || !(AMBIENT.test(f) || f.endsWith('/package.json'))) return
+    const own = this.typing(f)
+    if (!(own || (this.libs && f.includes('/node_modules/'))) || !f.startsWith(ROOT) || !(AMBIENT.test(f) || f.endsWith('/package.json'))) return
     if (!this.libFiles.has(f)) {
       let found
-      try {
-        const at = realpathSync(join(this.disk, f.slice(ROOT.length)))
+      if (!this.stale(f)) try {
+        const at = realpathSync(join(this.folder, f.slice(ROOT.length)))
         const name = at.replaceAll('\\', '/')
-        if (at.startsWith(join(this.disk, '/')) && name.includes('/node_modules/') && (AMBIENT.test(name) || name.endsWith('/package.json')) && statSync(at).isFile()) found = at
+        if (at.startsWith(join(this.folder, '/')) && (own || name.includes('/node_modules/')) && (AMBIENT.test(name) || name.endsWith('/package.json')) && statSync(at).isFile()) found = at
       } catch {} // not installed
       this.libFiles.set(f, found)
     }
     return this.libFiles.get(f)
   }
 
+  /** Whether the package a file is in is installed in another version than the commit asks for: its types are not the project's. */
+  stale(f) {
+    const [, dir, name] = /^(.*?)\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(f) ?? []
+    if (!this.types || !name) return false
+    const key = `${dir}/node_modules/${name}`
+    if (!this.versions.has(key)) {
+      const own = this.ranges.get(dir)?.[name]
+      // One that lies higher may be there for any folder below. `catalog:`, a tag or a link says no version.
+      const asked = (own ? [own] : [...this.ranges.values()].map((x) => x[name]).filter(Boolean)).map((x) => ts.VersionRange.tryParse(x))
+      const version = asked.length && asked.every(Boolean) ? this.versionAt(key) : undefined
+      this.versions.set(key, !!version && !asked.some((x) => x.test(version)))
+    }
+    return this.versions.get(key)
+  }
+
+  versionAt(folder) {
+    try {
+      return JSON.parse(readFileSync(join(this.folder, folder.slice(ROOT.length), 'package.json'), 'utf8')).version
+    } catch {} // not installed
+  }
+
   /** A config that one of the commit's extends and git does not have: a package's, or one a tool writes. */
   setting(f) {
-    if (!this.configs || !this.libs || !f.startsWith(ROOT) || !f.endsWith('.json')) return
+    if (!this.configs || !this.folder || !f.startsWith(ROOT) || !f.endsWith('.json') || this.stale(f)) return
     try {
-      const at = realpathSync(join(this.disk, f.slice(ROOT.length)))
-      return at.startsWith(join(this.disk, '/')) && statSync(at).isFile() ? at : undefined
+      const at = realpathSync(join(this.folder, f.slice(ROOT.length)))
+      return at.startsWith(join(this.folder, '/')) && statSync(at).isFile() ? at : undefined
     } catch {} // not there
   }
 
-  /** The major version of the project's TypeScript, which decides what a setting that is not written means. */
-  compilerOf(manifests) {
-    const at = this.onDisk(`${ROOT}node_modules/typescript/package.json`)
-    let version
-    try {
-      version = at && JSON.parse(readFileSync(at, 'utf8')).version
-    } catch {} // broken: as not installed
-    version ??= manifests.flatMap((m) => [m.devDependencies?.typescript, m.dependencies?.typescript]).find(Boolean)
-    return Number(/^[\^~>=v\s]*(\d+)/.exec(version)?.[1]) || undefined
+  /** The major version of the TypeScript nearest to the file, which decides what a setting that is not written means. `old`: before
+   *  5.5 it told other types for the same code (a filter's callback did not narrow). */
+  compilerOf(path) {
+    for (let dir = posix.dirname(ROOT + path); dir.startsWith('/r'); dir = posix.dirname(dir)) {
+      const asked = this.ranges.get(dir)?.typescript
+      const at = `${dir}/node_modules/typescript`
+      const [, open, major, minor = 0] = /^([\^~>=v\s]*)(\d+)(?:\.(\d+))?/.exec((this.libs && !this.stale(`${at}/`) && this.versionAt(at)) || asked) ?? []
+      if (major) return { major: +major, old: major < 5 || (+major === 5 && minor < 5 && !/[\^>]/.test(open)) }
+    }
+    return {}
   }
 
   /** The settings a type is told under; `sure`: they could be read, `both`: only a type that is the same strict and loose is. */
   told({ options, sure = true, guess = false }, path) {
-    const six = this.compiler >= 6
-    const both = guess || (!this.compiler && options.strict === undefined)
+    const { major, old } = this.compilerOf(path)
+    const six = major >= 6
+    const both = guess || (!major && options.strict === undefined)
+    const from = options.configFilePath ?? `${ROOT}tsconfig.json`
     const target = options.target ?? (six ? ts.ScriptTarget.ES2024 : ts.getEmitScriptTarget(options))
     const year = target >= ts.ScriptTarget.ESNext ? 'esnext' : target <= ts.ScriptTarget.ES5 ? 'es5' : ts.ScriptTarget[target].toLowerCase()
     // Without a config, as VSCode reads such a file.
     const lib = options.lib ?? [guess && !options.target ? 'lib.esnext.d.ts' : `lib.${year}.d.ts`, 'lib.dom.d.ts', 'lib.dom.iterable.d.ts']
     const set = {
       ...Object.fromEntries(CHECKS.filter((k) => options[k] !== undefined && !(both && STRICT.includes(k))).map((k) => [k, options[k]])),
+      // Where its packages of global types are looked for.
+      ...(this.libs ? { configFilePath: options.configFilePath } : {}),
       ...(six && !options.types ? { types: [] } : {}), strict: both || (options.strict ?? six), target,
       lib: lib.filter((name) => existsSync(VENDOR + name)) // a name of one that is not here is missing, like any other
     }
     const every = !set.types || set.types.includes('*')
     const wanted = [...(set.types ?? []).filter((n) => n !== '*'), ...(every ? [...this.dependencies].filter((n) => n.startsWith('@types/')).map((n) => n.slice(7)) : [])]
-    const absent = wanted.filter((n) => this.untyped(n, ROOT + path, set))
+    const absent = wanted.filter((n) => this.untyped(n, from, set))
     // Packages bring Node's types along, which only the installed ones tell.
-    if (every && !this.libs && this.dependencies.size) absent.push('node')
-    return { set, sure, both, absent }
+    if (every && !this.libs && (this.dependencies.size || this.partial)) absent.push('node')
+    // Without it TypeScript 5 goes by `module`, 6 as a bundler does.
+    const kind = options.moduleResolution ?? (major && !six && !guess ? ts.getEmitModuleResolutionKind(options) : undefined)
+    const reset = this.dependencies.has(RESET) && !ts.resolveModuleName(RESET, from, { moduleResolution: ts.ModuleResolutionKind.Bundler }, this.fs).resolvedModule
+    return { set, kind, sure: sure && !old && !reset, both, absent }
   }
 
   /** Whether the package of global types is not here. */
@@ -333,8 +383,9 @@ export class Finder {
       }
       const { options } = found
       const { NodeNext, Bundler, Classic } = ts.ModuleResolutionKind
-      const kind = options.moduleResolution
+      if (this.types && this.folder) for (const d of options.typeRoots ?? []) if (d.startsWith(ROOT) && !d.includes('/node_modules') && !this.dirs.has(d)) this.typings.add(d)
       const told = this.types ? this.told(found, path) : undefined
+      const kind = told ? told.kind : options.moduleResolution
       const next = {
         ...(options.paths ? { paths: options.paths, pathsBasePath: options.pathsBasePath } : {}), ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
         ...(options.customConditions ? { customConditions: options.customConditions } : {}), ...(options.rootDirs ? { rootDirs: options.rootDirs } : {}),
@@ -413,7 +464,7 @@ export class Finder {
     this.version++
     this.cache = ts.createModuleResolutionCache('/r', (x) => x, this.options)
     const text = (f) => {
-      if (!f.startsWith(ROOT) || !f.includes('/node_modules/')) return f.startsWith(ROOT) ? this.texts.get(f.slice(ROOT.length)) : this.fs.readFile(f)
+      if (!f.startsWith(ROOT) || !(this.typing(f) || f.includes('/node_modules/'))) return f.startsWith(ROOT) ? this.texts.get(f.slice(ROOT.length)) : this.fs.readFile(f)
       const at = this.onDisk(f)
       if (!at) return
       const had = this.libTexts.get(f)
@@ -432,7 +483,7 @@ export class Finder {
       ...this.fs,
       useCaseSensitiveFileNames: () => true,
       jsDocParsingMode: this.jsDoc(),
-      getCompilationSettings: () => (this.libs ? this.options : { ...this.options, types: [] }),
+      getCompilationSettings: () => (this.libs || this.typings.size ? this.options : { ...this.options, types: [] }),
       getProjectVersion: () => String(this.version),
       getScriptFileNames: () => [...this.roots].map((p) => ROOT + p),
       getScriptVersion: () => '1',
@@ -627,6 +678,8 @@ export class Finder {
       for (const c of this.chains.get(file)) chains.add(c)
       for (const { fileName } of file.typeReferenceDirectives) if (this.untyped(fileName, file.fileName, this.options)) absent.add(fileName)
     }
+    // There was no room for all that is installed.
+    if (this.libFull) absent.add('node')
     // Of the packages of global types only Node's, Bun's and those that are no `@types/` one say anything about what the DOM has.
     this.gone = { dom: [...absent].some((n) => n === 'bun' || (n !== 'node' && !this.dependencies.has(`@types/${n}`))) }
     const { Value, Type, Namespace } = ts.SymbolFlags
@@ -636,6 +689,8 @@ export class Finder {
       return !found || (this.gone.dom && !!found.declarations?.every((d) => DOM.test(d.getSourceFile().fileName))) || (meaning === Value && absent.has('node') && TIMERS.test(n))
     }
     let out = ''
+    // A component library or a file that is not read here may add to these.
+    for (const f of this.svc.getProgram().getSourceFiles()) if (DOM.test(f.fileName)) for (const [, map, kind] of f.text.matchAll(/^interface (\w+(TagName|Event)Map)\b/gm)) out += `interface ${map} { [name: ${kind === 'Event' ? 'string' : TAGS}]: $Any }\n`
     for (const n of names) if (/^[A-Za-z_$][\w$]*$/.test(n) && n !== 'JSX') out += `${free(n, Value) ? `declare var ${n}: $Any\n` : ''}${free(n, Type | Namespace) ? `interface ${n} extends $Any {}\n` : ''}`
     for (const c of chains) {
       const [root, ...rest] = c.split('.')
@@ -817,6 +872,18 @@ export class Finder {
         if (!next.length) return { state: 'unknown', limit: true }
         await this.join(next)
         continue
+      }
+      if (this.types) {
+        // Nothing asks for a file imported only for what it does, or for the globals it declares.
+        const bare = this.svc.getProgram().getSourceFiles().filter((f) => f.fileName.startsWith(ROOT)).flatMap((f) => f.imports.filter((x) => ts.isImportDeclaration(x.parent) && !x.parent.importClause).map((x) => ({ by: f.fileName.slice(ROOT.length), at: this.resolve(x.text, f.fileName)?.resolvedFileName })))
+        const next = this.remote ? [...new Set(bare.map((x) => x.at?.slice(ROOT.length)))].filter((p) => p && this.tree.has(p) && !this.texts.has(p)) : []
+        if (next.length) {
+          if (this.spent || round >= MAX_ROUNDS) return { state: 'unknown', limit: true }
+          await this.join(next)
+          continue
+        }
+        // In a declaration file such an import is there for its types alone.
+        if (bare.some((x) => AMBIENT.test(x.by) && this.ambient.includes(x.by) && !(x.at && this.svc.getProgram().getSourceFile(x.at)))) return { state: 'unknown' }
       }
       const open = met.m.open
       met.apart ||= this.tagless(file)

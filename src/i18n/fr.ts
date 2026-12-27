@@ -150,6 +150,7 @@ export const fr: Catalog = {
   'symbols.unsure': "{n, plural, one {# autre endroit portant ce nom n’a pas pu être vérifié.} other {# autres endroits portant ce nom n’ont pas pu être vérifiés.}}",
   'symbols.library': "{name} est défini dans {library}, hors de ce dépôt.",
   'symbols.unknown': "Impossible de déterminer où {name} est défini. Son type manque ou n’est pas connu ici.",
+  'symbols.noType': "Impossible de déterminer le type de {name}.",
   'symbols.unknownLimit': "Impossible de déterminer où {name} est défini dans la limite de fichiers et de mémoire.",
   'symbols.unknownPr': "Impossible de déterminer où {name} est défini : sans le commit de cette PR dans un clone local, une recherche lit au plus 80 fichiers sur GitHub.",
   'symbols.none': "Aucune définition trouvée pour « {name} »",

@@ -150,6 +150,7 @@ export const ja: Catalog = {
   'symbols.unsure': "同じ名前の {n}件は確認できませんでした。",
   'symbols.library': "{name} はこのリポジトリの外の {library} で定義されています。",
   'symbols.unknown': "{name} の定義を特定できませんでした。型がないか、ここでは分かりません。",
+  'symbols.noType': "{name} の型を特定できませんでした。",
   'symbols.unknownLimit': "ファイル数とメモリの上限内で {name} の定義を特定できませんでした。",
   'symbols.unknownPr': "{name}の定義を確認できませんでした。この PR のコミットがローカルのクローンにない場合、1 回の検索で GitHub から読むのは 80 ファイルまでです。",
   'symbols.none': "「{name}」の定義が見つかりません",

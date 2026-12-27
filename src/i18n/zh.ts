@@ -150,6 +150,7 @@ export const zh: Catalog = {
   'symbols.unsure': "另有 {n} 处同名位置无法确认。",
   'symbols.library': "{name} 定义在此仓库之外的 {library} 中。",
   'symbols.unknown': "无法确定 {name} 的定义位置。缺少类型，或在此处无法得知。",
+  'symbols.noType': "无法确定 {name} 的类型。",
   'symbols.unknownLimit': "在文件和内存上限内无法确定 {name} 的定义位置。",
   'symbols.unknownPr': "无法确定 {name} 的定义位置：本地克隆中没有此 PR 的提交时，一次搜索最多从 GitHub 读取 80 个文件。",
   'symbols.none': "未找到“{name}”的定义",
