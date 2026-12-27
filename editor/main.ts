@@ -13,7 +13,8 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { inviteRoom, mountPanel } from './panel/panel'
 import { announce, announceDrawn, awayDue, awayRoom, behaviorId, closeCodeQuestion, drawAway, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
 import { mountSkills } from './skills'
-import { dropKeys, keysDialog, keysOpen, openKeys } from './keys'
+import { openKeys } from './keys'
+import { dropWindow, windowDialog, windowOpen } from './window'
 import { onFrame, onFull, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { css, reviewOrderCss } from './style'
 import { actionOf, ariaKey, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf, withKey } from '../src/i18n'
@@ -2157,9 +2158,9 @@ export function render() {
   renderWalk()
   // Before the diff: its text box is one of those drawAway asks for.
   const openingFinish = mode.kind === 'finish' && !slots.overlay.querySelector('.summary')
-  if (mode.kind === 'finish') dropKeys() // Orca's command opens it over the window, which must not come back still recording
-  const over = [mode.kind === 'finish' ? renderSummary(r) : keysDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
-  // The shortcuts window is one element, kept attached: its focus and scroll stay.
+  if (mode.kind === 'finish') dropWindow() // Orca's command opens it over the window, which must not come back still recording
+  const over = [mode.kind === 'finish' ? renderSummary(r) : windowDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
+  // A window (window.tsx) is one element, kept attached: its focus and scroll stay.
   if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) {
@@ -2982,7 +2983,7 @@ cursor = mountCursor({
     const f = walkFinding()
     return f && !walk!.answer?.trail && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
-  blocked: () => mode.kind === 'finish' || keysOpen() || !hub.wideEl.hidden,
+  blocked: () => mode.kind === 'finish' || windowOpen() || !hub.wideEl.hidden,
   // A key mode (dismiss, comment, ask) or a focused text box (a thread reply, the inline GitHub box): the person is writing, not reading.
   writing,
   composing: () => writing() || hub.composing(),

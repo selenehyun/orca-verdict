@@ -45,7 +45,7 @@ export type CursorHost = AnchorHost & {
   toggleLayout(): void
   toggleFocus(): void
   setMarks(next: (typeof MARKS)[number]): void
-  /** The window that changes the review's keys (editor/keys.ts). */
+  /** The window that changes the review's keys (editor/keys.tsx). */
   openKeys(): void
   /** Its ledger key: what the director costs is booked there. */
   cost(): string
