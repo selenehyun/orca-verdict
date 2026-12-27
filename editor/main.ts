@@ -1992,12 +1992,15 @@ addEventListener('focusin', (e) => {
   const layer = LAYERS.find((x) => el.closest(x))
   let from = layer ? lastOn : undefined
   for (let x = lastOn; x && layer; x = x.from) if (x.layer === layer) from = x.from
+  // Opened with the mouse and reached with Tab: the keyboard goes back to the button that opened it.
+  const opener = !byPointer && (!from || from.pointer) && firstSeen(`[aria-controls="${el.closest('[role="dialog"]')?.id}"]`)
+  if (opener) from = { el: opener, boxes: [], pointer: false }
   lastOn = { el, own: keptName(el), boxes, layer, from, pointer: byPointer }
 }, true)
 /** Before a redraw. Nothing has the focus though its control is there: the person left it. */
 function leftFocus() {
   // The bar's elements stay: a button pressed there with the mouse gives the focus up here, as one that is drawn away does.
-  if (lastOn?.pointer && lastOn.el === document.activeElement && lastOn.el.matches('.bar button')) lastOn.el.blur()
+  if (lastOn?.pointer && lastOn.el === document.activeElement && lastOn.el.matches('.bar button')) return lastOn.el.blur()
   if (lastOn && document.activeElement === document.body && (lastOn.at ?? lastOn.el).checkVisibility() && usable(lastOn.at ?? lastOn.el)) lastOn = undefined
 }
 function sameControl({ el, own, boxes }: Held) {

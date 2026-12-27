@@ -5015,6 +5015,17 @@ if (process.argv[5] === 'bottom-bar') {
   assert.equal((await cost())[0], true, 'so Space does not press it again')
   await press('.top h1')
   assert.equal((await cost())[0], false, 'a click elsewhere closes it')
+  for (const [k, code, text, n] of [['Enter', 'Enter', '\r', 13], ['Escape', 'Escape', undefined, 27]]) {
+    await press('[data-anchor="bar.cost"] button')
+    await push('Tab', 'Tab', undefined, 9)
+    await push(k, code, text, n)
+    assert.deepEqual(await cost(), [false, 'cost'], `opened with the mouse, ${k} on Close goes to the cost button`)
+    await press('.top h1')
+  }
+  await press('[data-anchor="bar.send"]')
+  await push('Tab', 'Tab', undefined, 9)
+  await push('Escape', 'Escape', undefined, 27)
+  assert.deepEqual(await cost(), [false, 'body'], 'after the finish dialog that a click opened the next key is the review\'s')
   await ev(`document.querySelector('[data-anchor="bar.send"]').focus()`)
   await key('Shift', 'ShiftLeft') // the last input was a key, not the mouse
   await ev(`document.querySelector('[data-anchor="bar.cost"] button').focus()`)
