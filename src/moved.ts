@@ -7,7 +7,7 @@ export type MoveEnd = { path: string; start: number; end: number }
 /** `same`: [old, new] line numbers of the lines that are the same but for one indentation of the whole block. The others in it changed on the way. */
 export type Move = { from: MoveEnd; to: MoveEnd; same: [number, number][] }
 
-/** `change`: the run of changed lines it is in. `quoted`: in or at a text of several lines, whose indentation means something. */
+/** `change`: the run of changed lines it is in. `quoted`: it may be in a text of several lines, whose indentation means something. */
 type Line = { path: string; no: number; change: number; text: string; indent: string; quoted: boolean }
 /** Lines `old` to `old + size` are the lines `now` to `now + size`. */
 type Run = { old: number; now: number; size: number; shift: string }
@@ -24,6 +24,12 @@ const FREE = /\.(?:[cm]?[jt]sx?|jsonc?|css|scss|less|go|java|kts?|swift|cs|c|cc|
 /** A text of several lines may start or end on this line: a quote is left open. */
 const turnsText = (text: string) => ['`', '"'].some((quote) => text.includes(quote) && text.replace(/\\.|'["`]'/g, '').split(quote).length % 2 === 0)
 const COMMENT = /^(?:\/\/|\/\*|\*(?:\s|\/|$)|#\s|<!--|--\s|"""|''')/
+/** The first line of a whole function, class or type: it does the same wherever it stands. */
+const DECLARES = /^(?:(?:export|default|declare|async|public|private|protected|internal|static|abstract|final|override|pub)\s+)*(?:function|class|interface|type|enum|struct|trait|impl|def|fn|func|fun|protocol)\*?\s+[\w$(]/
+/** A constant that runs nothing: a function, a table or a plain value. */
+const TOP = /^(?:export\s+)?(?:const|let|var)\s[^=]*=\s*(?:async\b\s*)?(?:[({['"`\d]|function\b|[\w$]+\s*=>)/
+/** `name(…) {`: a method, where a statement cannot look like that. */
+const METHOD = /^(?!(?:if|else|for|foreach|while|switch|catch|try|with|using|lock|fixed|synchronized|return|throw|await|yield|new|case|do)\b)[\w$#<[][^=;]*\([^=;]*\)[^=;()]*\{$/
 const words = (text: string) => text.match(/[\p{L}\p{N}_$]+/gu) ?? []
 /** Enough of a statement to tell a place by. */
 const isCode = (text: string) => !IMPORT.test(text) && !COMMENT.test(text) && words(text).length > 1
@@ -38,25 +44,15 @@ function changedLines(files: ReviewFile[]) {
   let change = 0
   for (const { path, hunks } of files) for (const hunk of hunks ?? []) {
     change++
-    const quotes = { del: false, add: false }
-    // Further down in a file nobody knows whether the hunk starts inside a text: then all of a side with such a line may be one.
-    const unsure = (side: 'del' | 'add') => {
-      const own = hunk.lines.filter((l) => l.type === 'ctx' || l.type === side)
-      return (side === 'del' ? own[0]?.oldNo : own[0]?.newNo) !== 1 && own.some((l) => turnsText(l.text))
-    }
-    const whole = { del: unsure('del'), add: unsure('add') }
+    // Nobody knows on which side of a quote the text is, as the hunk may start inside one: all of a side with an open quote may be text.
+    const opens = (side: 'del' | 'add') => hunk.lines.some((l) => (l.type === 'ctx' || l.type === side) && turnsText(l.text))
+    const quoted = { del: opens('del'), add: opens('add') }
     for (const { type, text, oldNo, newNo } of hunk.lines) {
       if (type === 'ctx') change++
-      const turns = turnsText(text)
-      for (const side of ['del', 'add'] as const) {
-        if (type !== 'ctx' && type !== side) continue
-        const quoted = whole[side] || quotes[side] || turns
-        if (turns) quotes[side] = !quotes[side]
-        const no = side === 'del' ? oldNo : newNo
-        if (type === 'ctx' || no === undefined) continue
-        const bare = text.trimStart()
-        sides[side].push({ path, no, change, text: bare, indent: text.slice(0, text.length - bare.length), quoted })
-      }
+      const no = type === 'del' ? oldNo : newNo
+      if (type === 'ctx' || no === undefined) continue
+      const bare = text.trimStart()
+      sides[type].push({ path, no, change, text: bare, indent: text.slice(0, text.length - bare.length), quoted: quoted[type] })
     }
   }
   return sides
@@ -109,19 +105,35 @@ export function findMoves(files: ReviewFile[]): Move[] {
     runs.push(run)
     for (let i = 0; i < run.size; i++) (goneUsed.add(run.old + i), newUsed.add(run.now + i))
   }
-  // Between the same two changes one indentation is the block's: lines that came along with another one mean something else now.
-  const shifts = new Map<string, string>()
-  const between = ({ old, now }: Run) => `${del[old].change} ${add[now].change}`
-  for (const run of [...runs].sort((a, b) => b.size - a.size)) if (!shifts.has(between(run))) shifts.set(between(run), run.shift)
   const blocks: Run[][] = []
-  for (const run of runs.filter((x) => shifts.get(between(x)) === x.shift).sort((a, b) => a.old - b.old)) {
+  for (const run of runs.sort((a, b) => a.old - b.old)) {
     const last = blocks.at(-1)?.at(-1)
     const [gone, here] = last ? [run.old - last.old - last.size, run.now - last.now - last.size] : [-1, -1]
     if (last && last.shift === run.shift && gone >= 0 && gone <= GAP && here >= 0 && here <= GAP &&
       del[last.old].change === del[run.old].change && add[last.now].change === add[run.now].change) blocks.at(-1)!.push(run)
     else blocks.push([run])
   }
-  return blocks.flatMap((block) => {
+  /** Whether a block is whole functions or the like, so that its place decides nothing: no line beside them is a step that came along. */
+  const whole = (block: Run[]) => {
+    const lines = block.flatMap(({ old, now, size }) => Array.from({ length: size }, (_, i) => ({ ...del[old + i], top: !del[old + i].indent && !add[now + i].indent })))
+      .filter(({ text }) => text && !/^@/.test(text) && !COMMENT.test(text))
+    const declares = ({ path, text, top }: (typeof lines)[number]) => DECLARES.test(text) || (top && TOP.test(text)) ||
+      (/\.(?:[cm]?[jt]sx?|java|cs)$/i.test(path) || (top && /\.(?:c|cc|cpp|cxx|h|hh|hpp)$/i.test(path))) && text.length < 300 && METHOD.test(text)
+    return lines.length > 0 && declares(lines[0]) && lines.every((line) => line.indent.length > lines[0].indent.length || /^[)\]}{]/.test(line.text) || declares(line))
+  }
+  // Other lines are steps of something: out of a condition, into a loop or before a check they do something else. So they are no move within
+  // their file, and between two files they keep the order and the indentation of all that went the same way.
+  const sure = new Map<string, Run[][]>()
+  const cross = (x: Run, y: Run) => x.old < y.old !== x.now < y.now
+  const length = (block: Run[]) => block.reduce((sum, run) => sum + run.size, 0)
+  for (const { block, free } of blocks.map((block) => ({ block, free: whole(block) })).sort((a, b) => Number(b.free) - Number(a.free) || length(b.block) - length(a.block))) {
+    const [{ old, now, shift }] = block
+    const way = `${del[old].path}\0${add[now].path}`
+    const others = sure.get(way) ?? []
+    if (!free && (del[old].path === add[now].path || others.some((other) => other[0].shift !== shift || other.some((x) => block.some((y) => cross(x, y)))))) continue
+    sure.set(way, [...others, block])
+  }
+  return [...sure.values()].flat().sort(([a], [b]) => a.old - b.old).flatMap((block) => {
     const same = block.flatMap(({ old, now, size }) => Array.from({ length: size }, (_, i) => [old + i, now + i] as const))
     const code = same.map(([old]) => del[old]).filter((line) => isCode(line.text))
     // An empty line can come along, but it is no place to name.

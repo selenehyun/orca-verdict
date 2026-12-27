@@ -44,6 +44,47 @@ test('not moved: lines that went into a loop or out of a condition on the way', 
   }
 })
 
+const steps = '  chargeCard(order, user)\n  writeLedger(order, ledger)\n  sendReceipt(order, user)'
+const checks = '  checkLimit(order, limit)\n  checkStock(order, stock)\n  checkFraud(order, user)\n  checkRegion(order, user)'
+const pay = (...parts: string[]) => `function pay(order, user) {\n${parts.join('\n')}\n}`
+
+test('not moved: lines that leave a guard or change their turn inside their file', () => {
+  const out = steps.replace(/^ {2}/gm, '')
+  for (const path of ['a.ts', 'a.py', 'a.java']) {
+    // Across a brace that stayed, out of it and into it, and from one branch to the other.
+    assert.deepEqual(moved([file(path, hunk(40, 40, ` if (user.isAdmin) {\n   log(user)\n${all('-', steps)}\n }\n${all('+', out)}\n done()`))]), [], path)
+    assert.deepEqual(moved([file(path, hunk(40, 40, ` for (const user of users) {\n   log(user)\n${all('+', steps)}\n }\n${all('-', out)}\n done()`))]), [], path)
+    assert.deepEqual(moved([file(path, hunk(40, 40, ` if (user.isAdmin) {\n${all('-', steps)}\n } else {\n${all('+', steps)}\n }`))]), [], path)
+    // Far apart too, and with the condition itself.
+    assert.deepEqual(moved([file(path, hunk(40, 40, all('-', steps)), hunk(90, 87, all('+', steps)))]), [], path)
+    assert.deepEqual(moved([file(path, hunk(40, 40, all('-', `  if (user.isNew) {\n${steps}\n  }`)), hunk(90, 85, all('+', `  if (user.isNew) {\n${steps}\n  }`)))]), [], path)
+  }
+  // Behind a function that moved, and at the top of a script.
+  const helper = '  function rate(order) {\n    return order.total * RATE\n  }'
+  assert.deepEqual(moved([file('a.ts', hunk(40, 40, `${all('-', `${helper}\n${steps}`)}\n   }\n${all('+', `${helper}\n${steps}`)}`))]), [])
+  const script = 'const copy = await backUp(tables)\nconst done = await migrate(tables)\nawait announce(copy, done)'
+  assert.deepEqual(moved([file('a.ts', hunk(40, 40, `${all('-', script)}\n stop()\n${all('+', script)}`))]), [])
+})
+
+test('not moved: another order inside a function that went to another file', () => {
+  const went = (was: string, now: string) => findMoves([file('a.ts', hunk(1, 1, all('-', was))), file('b.ts', hunk(1, 1, now))]).flatMap((m) => m.same.map(([old]) => old))
+  const early = went(pay(checks, steps), all('+', pay(steps, checks)))
+  assert.deepEqual(early.filter((n) => n >= 6 && n <= 8), [], 'the charge before the checks')
+  // Two that change places far behind a longer part that did not, and with a line between them that was there.
+  const rest = (name: string) => Array.from({ length: 7 }, (_, i) => `  ${name}(${i})`).join('\n')
+  const reads = Array.from({ length: 6 }, (_, i) => `  const part${i} = readPart(order, ${i})`).join('\n')
+  const behind = went(pay(reads, rest('old'), checks, steps), all('+', pay(reads, rest('young'), steps, checks)))
+  assert.deepEqual(behind, [1, 2, 3, 4, 5, 6, 7, 15, 16, 17, 18])
+  assert.deepEqual(went(pay(checks, steps), `${all('+', `function pay(order, user) {\n${steps}`)}\n   log(order)\n${all('+', `${checks}\n}`)}`).filter((n) => n >= 6 && n <= 8), [])
+})
+
+test('moved: whole functions and methods, in any order', () => {
+  const other = pay(checks).replace('pay', 'check')
+  assert.deepEqual(moved([file('a.ts', hunk(1, 1, all('-', `${pay(steps)}\n${other}`))), file('b.ts', hunk(1, 1, all('+', `${other}\n${pay(steps)}`)))]), ['a.ts:1-5 > b.ts:7-11 (5)', 'a.ts:6-11 > b.ts:1-6 (6)'])
+  const method = pay(steps).replace('function pay(order, user)', 'private async pay(order: Order, user: User): Promise<void>').replace(/^/gm, '  ')
+  assert.deepEqual(moved([file('a.ts', hunk(10, 10, `${all('-', method)}\n   next() {\n   }\n${all('+', method)}`))]), ['a.ts:10-14 > a.ts:12-16 (5)'])
+})
+
 test('not moved: another indentation where that is another program', () => {
   for (const path of ['a.py', 'a.yaml', 'a.sh', 'a.unknown']) {
     assert.deepEqual(moved([file(path, hunk(1, 1, all('-', block))), file(`b/${path}`, hunk(1, 1, all('+', block, '  ')))]), [], path)
