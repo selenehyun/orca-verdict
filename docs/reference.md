@@ -716,7 +716,11 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 node scripts/shots/compare.mjs origin/main . finish-dialog        # two commits or folders (. has your unsaved work), then words of a scenes.txt line
 node scripts/shots/compare.mjs origin/main . gh conversation --size=own,light-320
 node scripts/shots/compare.mjs origin/main . all                  # every scene as listed, and in light and dark at 1400 and 320 px: hours
+gh workflow run same-screen.yml -f ref=<branch> -f scenes='finish-dialog,unified order '                    # on GitHub, on the pushed head: three runs, all five sizes
+gh workflow run same-screen.yml -f ref=<branch> -f scenes='finish-dialog' -f runs=1 -f base_too=true         # and the merge base with itself
 ```
+
+On GitHub, `scenes` are regular expressions as in the full check, and the branch is compared with its merge base with `main`, or with the commit in `base`. Each scene at each size in each run is a comparison of its own, and up to six jobs at once share them, which leaves room for a full check. An exit 1 anywhere fails the run. Its summary lists each scene and size, then each step that differs or was not compared, with `base_too` beside what the base shows against itself. The pictures of a failed job are its artifact. The scenes are the branch's, `compare.mjs` and `compare-jobs.mjs` are of the branch the workflow runs from (`--ref`, else `main`).
 
 - Both sides play this checkout's scenes, so a scene that names a new control fails on the old side.
 - The page runs on a clock of its own, so a record is the same on a slow machine: its timers, frames and `performance.now` move by what the scene waits, and in a record straight on until nothing has changed for 0.6 s of page time, counted from the step at the earliest. A record is taken all the same when the page still changes after 2.5 s of page time (4 s at the end), or when an answer is still out after 5 s: that only one side does so is a difference, and when both do, that step is listed as not compared (`restless after …`). Timers of about a second or more wait while a record is taken. `Date` moves one second per step. A page inside the page (an iframe) keeps the real clock and Chrome's own scroll events, and a record does not wait for it.
