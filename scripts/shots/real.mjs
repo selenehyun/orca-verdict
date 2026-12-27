@@ -4975,6 +4975,49 @@ ${logs.join(' ')}`)
   process.exit(0)
 }
 // The bottom bar: the note box over redraws, 3 as the reason, and where the focus is after its buttons.
+// NOHUNKS=fail: the first read of the lines fails. Each file says so with Retry; then the keys that act on the file in view, and its head's buttons.
+if (process.argv[5] === 'file-keys') {
+  const assert = (await import('node:assert/strict')).default
+  const wait = async (expr, what) => { for (let i = 0; i < 100; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + what) }
+  const notes = `[...document.querySelectorAll('.file:not(.collapsed) .hunk-head')]`
+  await wait(`${notes}.length && ${notes}.every((x) => x.querySelector('button')?.textContent === '다시 시도')`, 'a retry in each file')
+  assert.equal(await ev(`document.querySelectorAll('.hunk-head [role="alert"], .hunk-head[role="alert"]').length`), 0, 'no file head shouts: the bar says it once')
+  await ev(`${notes}[0].querySelector('button').click()`)
+  await wait(`${notes}.length === 0 && !!document.querySelector('.file .editor.modified .view-line')`, 'the lines after Retry')
+
+  await ev(`window.__opened = []; window.__handlers['review.openFile'] = async ({ path }) => (window.__opened.push(path), { opened: true }); true`)
+  const file = (path) => `.file[aria-label="${path}"]`
+  const split = () => ev(`[...document.querySelectorAll('.file:not(.collapsed):not(.one-sided)')].map((x) => [x.ariaLabel, !!x.querySelector('.side-by-side')])`)
+  const before = await split()
+  assert.ok(before.length > 1 && before.every(([, on]) => !on), 'two files or more in one column: ' + JSON.stringify(before))
+  const path = await ev(`document.querySelector('.file.current').ariaLabel`)
+  assert.ok(before.some(([x]) => x === path), 'the current file has two sides')
+  await key('S', 'KeyS', 8)
+  await wait(`!!document.querySelector('${file(path)} .side-by-side')`, 'Shift+S splits the file')
+  assert.deepEqual(await split(), before.map(([x]) => [x, x === path]), 'and no other')
+  await key('S', 'KeyS', 8)
+  await wait(`!document.querySelector('${file(path)} .side-by-side')`, 'and puts it back')
+
+  await key('o', 'KeyO')
+  await wait('window.__opened.length === 1', 'O opens the file')
+  const other = before.find(([x]) => x !== path)[0]
+  await ev(`document.querySelector('${file(other)} .file-head [aria-keyshortcuts="O"]').click()`)
+  await wait('window.__opened.length === 2', 'the button in a head opens its file')
+  assert.deepEqual(await ev('window.__opened'), [path, other])
+
+  // Folded and opened by its name, which keeps the focus.
+  const name = `${file(other)} .file-head .name`
+  for (const open of ['false', 'true']) {
+    await ev(`document.querySelector('${name}').focus()`)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    await wait(`document.querySelector('${name}').ariaExpanded === '${open}'`, 'fold ' + open)
+    assert.ok(await ev(`document.activeElement === document.querySelector('${name}')`), 'the name keeps the focus')
+  }
+  assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
+  console.log('PASS file-keys')
+  ws.close(); chrome.kill(); process.exit(0)
+}
 if (process.argv[5] === 'bottom-bar') {
   const assert = (await import('node:assert/strict')).default
   const press = async (selector) => {
