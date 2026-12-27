@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { summarize } from './cursor/screen'
+import { addUse, asUse, USE_KEY, USE_SETTING, type Used } from './cursor/use'
 import { cliArgs, CliProcess, DEFAULT_MODEL, Director, findCli, isSignedOut, warmParts } from './director'
 import { behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, CHECK_BUDGET_BYTES, fenceUntrusted, intentText, prChecksPrompt, type PrCheck, type PrWarm, validateChecks, validateWarm } from './pr-digest'
 import { Explainer } from './explainer'
@@ -1343,6 +1344,9 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     return { ok: true }
   })
 
+  orca.panels.handle('cursor.use', async ({ events }) => (await keepUse(orca, events), { ok: true }))
+  orca.settings.onDidChange(({ key }) => void (key === USE_SETTING && keepUse(orca, [])))
+
   // The review shows other code: its session ends, also when no new one starts (the cursor is off), and so does an open on its way.
   orca.panels.handle('director.close', ({ turn }, { panel }) => {
     // Late (a newer open came first, and may have failed): it still ends the session it was sent for, never a newer one.
@@ -1592,6 +1596,17 @@ const costTo = (orca: OrcaWorkerApi, key: string | undefined, source: Source) =>
     .then(async () => orca.storage.set(key, addCall(asLedger(await orca.storage.get(key)), source, usage, warm)))
     .catch((e: unknown) => orca.log(`cost not saved: ${String(e)}`))
 }
+
+let useChain = Promise.resolve()
+/** One queue too, for the same reason. The switch is read right before each write, so what a tab sends late brings nothing back.
+ *  Written without making room (src/storage.ts): these counts are worth no review's records. */
+const keepUse = (orca: OrcaWorkerApi, events: Used[]) =>
+  (useChain = useChain
+    .then(async () => {
+      if ((await orca.settings.get(USE_SETTING)) === false) return orca.storage.delete(USE_KEY)
+      if (events.length) await orca.storage.set(USE_KEY, addUse(asUse(await orca.storage.get(USE_KEY)), events, new Date()))
+    })
+    .catch((e: unknown) => orca.log(`cursor use not saved: ${String(e)}`)))
 
 /** The newest turn each tab asked with: its frame and its number there. A frame not seen yet is the tab reloaded, so it replaces
  *  the one before (`gone`), whatever its number. A request without a turn is never late. */

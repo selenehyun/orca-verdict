@@ -156,6 +156,13 @@
         "default": true
       },
       {
+        "key": "cursorUse",
+        "title": "Agent cursor: keep a usage record",
+        "description": "Counts how often each kind of cue comes up, is followed, closed or passed by, and how long following took. Kept on this computer for 30 days, without code, file names or text. Off: the record is deleted too.",
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "cursorColor",
         "title": "Agent cursor: colour",
         "description": "The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in View settings (the gear in the header).",
