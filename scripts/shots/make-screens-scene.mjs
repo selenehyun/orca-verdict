@@ -152,6 +152,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   // The file whose story made none says so, and a press there takes it first. What comes then is read again, under the same names.
   await ev(`document.querySelector('${other} [data-anchor^="screens:"]').click(); true`)
   await has(`${other} .screens`, '이번 실행에서는 이 파일의 그림을 만들지 못했어요')
+  await ev(`document.querySelector('${other}').scrollIntoView(); true`)
+  await sleep(300)
   await shot('none')
   await ev(`document.querySelector('${other} [data-anchor^="screens.make"]').focus(); true`)
   await enter()
