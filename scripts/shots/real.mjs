@@ -297,6 +297,11 @@ const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what t
 // A title is empty while the pointer is there (editor/tip.tsx): its text is the description then, or the name where both are the same.
 const titleOf = (el) => `(${el}.title || ${el}.ariaDescription || ${el}.ariaLabel)`
 const titled = (text) => `:is([title="${text}"], [title=""]:is([aria-description="${text}"], [aria-label="${text}"]))`
+/** GitHub's machines have no mouse: there what Orca's parts do under a pointer, all in `@media (hover: hover)`, would not show. */
+const withMouse = () => ev(`(() => {
+  const all = (rules) => { for (const x of rules) { if (x.media?.mediaText.includes('hover')) x.media.mediaText = 'all'; if (x.cssRules) all(x.cssRules) } }
+  for (const x of document.styleSheets) all(x.cssRules)
+})()`)
 const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
 /** For a page's own `setTimeout(fn, ms)`: the wait before a failed read of GitHub is made again (editor/github.ts readFailed). It is 3 s less
  *  the time since that failure, so 2999 when the clock passes a millisecond in between. Not 2500: the stub's `skills.list` takes that long. */
@@ -5464,6 +5469,7 @@ if (process.argv[5] === 'controls') {
     await new Promise((done) => setTimeout(done, 300))
     return pairs
   })()`)
+  await withMouse()
   const look = async (id, hover) => {
     if (hover) await to(`[data-look="${id}"]`)
     return ev(`(() => {
@@ -5615,6 +5621,7 @@ if (process.argv[5] === 'menus') {
       for (const on of ['true', 'false']) await same('a part of it', [`${control} [aria-checked="${on}"]`], [`.seg[aria-checked="${on}"]`], text)
       const theirs = `${control} [aria-checked="false"]`, ours = '.seg[aria-checked="false"]'
       await ev(`Object.assign(document.querySelector('#orca-parts').style, { pointerEvents: 'auto', zIndex: 99 })`)
+      await withMouse()
       await to(theirs)
       const hovered = await looks(theirs, text)
       await ev(`Object.assign(document.querySelector('#orca-parts').style, { pointerEvents: 'none', zIndex: '' })`)
