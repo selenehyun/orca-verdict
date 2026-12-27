@@ -4997,7 +4997,7 @@ if (process.argv[5] === 'bottom-bar') {
   }
 
   // First, as a message may lie over the button on a narrow screen.
-  const cost = () => ev(`[!!document.querySelector('.cost-pop'), document.activeElement.closest('[data-anchor="bar.cost"]') ? document.activeElement.className : document.activeElement.localName]`)
+  const cost = () => ev(`[!!document.querySelector('.cost-pop:not([data-state="closed"])'), document.activeElement.matches('.cost') ? 'cost' : document.activeElement.localName]`)
   await press('[data-anchor="bar.cost"] button')
   assert.deepEqual(await cost(), [true, 'body'], 'a click opens the cost and leaves no focus there')
   await push(' ', 'Space', ' ', 32)
@@ -5013,6 +5013,20 @@ if (process.argv[5] === 'bottom-bar') {
   assert.deepEqual(await cost(), [true, 'cost'], 'also over a redraw')
   await push('Enter', 'Enter', '\r', 13)
   assert.deepEqual(await cost(), [false, 'cost'], 'Enter closes it')
+
+  // The tooltip waits 600 ms, comes with no focus that is given back, and does not use up Esc.
+  const tip = () => ev(`document.querySelector('[data-slot="tooltip-content"]')?.getBoundingClientRect().width > 0`)
+  const over = () => ev(`(() => { const r = document.querySelector('.cost').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+  await push('Enter', 'Enter', '\r', 13)
+  await push('Escape', 'Escape', undefined, 27)
+  assert.deepEqual([await cost(), await tip()], [[false, 'cost'], false], 'Esc closes the cost, and no tooltip comes with the focus')
+  const [x, y] = await over()
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+  await sleep(1000)
+  assert.equal(await tip(), true, 'the pointer brings the tooltip')
+  await ev(`addEventListener('keydown', (e) => { window.__escUsed = e.defaultPrevented }, { once: true })`)
+  await push('Escape', 'Escape', undefined, 27)
+  assert.deepEqual([await tip(), await ev('window.__escUsed')], [false, false], 'Esc closes the tooltip and stays free for the cursor')
 
   await press(`[data-anchor="row.${id}"]`)
   await key('d', 'KeyD')
@@ -17639,18 +17653,14 @@ if (process.argv[5] === 'starting') {
   const speak = (locale) => ev(`(orca.locale = '${locale}', window.__on.theme.forEach((fn) => fn()), document.documentElement.scrollWidth - innerWidth)`)
   assert.equal(await speak('es'), 0, 'its longest words do not widen the page')
   await speak('ko')
-  // Redrawn, the spinner is as far round as if it had never been replaced.
-  for (let i = 0; i < 2; i++) {
-    await sleep(230)
-    assert.ok(await ev(`(async () => {
-      const old = document.querySelector('.starting .spin')
-      window.__on.theme.forEach((fn) => fn())
-      const spin = document.querySelector('.starting .spin')
-      await new Promise(requestAnimationFrame)
-      const off = Math.abs(spin.getAnimations()[0].effect.getComputedTiming().progress - document.timeline.currentTime % 1000 / 1000)
-      return spin !== old && Math.min(off, 1 - off) < 0.1
-    })()`), 'a redraw does not restart the spinner')
-  }
+  // Redrawn, the spinner turns on: it is the same animation, begun at the same time.
+  assert.ok(await ev(`(async () => {
+    const turn = () => document.querySelector('.starting .spin').getAnimations()[0]
+    const old = turn(), began = old.startTime
+    window.__on.theme.forEach((fn) => fn())
+    await new Promise(requestAnimationFrame)
+    return turn() === old && old.startTime === began
+  })()`), 'a redraw does not restart the spinner')
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   assert.deepEqual(await ev("[document.querySelector('.starting .spin').getAnimations().length, document.querySelector('.starting').textContent]"), [0, '준비 중: 리뷰 파일, GitHub, 에이전트'])
   await cdp('Emulation.setEmulatedMedia', { features: [] })

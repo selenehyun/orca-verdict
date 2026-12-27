@@ -28,12 +28,13 @@ import { addLive, askLive, cachedFileText, checksPill, fixPending, focusCurrent,
 import { drawRest, drawSeen, undrawn } from './diff'
 import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
 import { wireSymbols } from './symbols'
+import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
 import { againBusy, againButton, bindKeys, carryCardHeights, listenHandoff, openFinish, questionAnswer, renderSummary, sentChip, statusPill, updateQuestionFeedback, unsentBoxes } from './cards'
 
 
 const style = document.createElement('style')
-style.textContent = css + reviewOrderCss
+style.textContent = css + reviewOrderCss + orcaCss
 document.head.append(style)
 // Monaco's stylesheet and Verdict's icon overrides, from the plugin folder (no network).
 const monacoCss = document.createElement('link')
@@ -1909,7 +1910,7 @@ addEventListener('click', (e) => {
   } : undefined, box ?? undefined)
 }, true)
 // Not by its size: Monaco lays out a card one frame after a redraw. Its find box is never where it went.
-const seen = (x: Element) => x.isConnected && !x.closest('[hidden], [inert], .find-widget')
+const seen = (x: Element) => x.isConnected && !x.closest('[hidden], [inert], .find-widget, [role="dialog"][data-state="closed"]')
 /** A text box as it is on the page now: itself, or the one a redraw made for the same text (emptied once it was sent: `data-sent`). */
 const onScreen = (was: HTMLTextAreaElement | HTMLInputElement) =>
   seen(was) ? was : [...document.querySelectorAll<HTMLTextAreaElement>(BOX)].find((x) => seen(x) && x.readOnly === was.readOnly && (x.value === was.value || (was.dataset.sent === '' && !x.value)) && x.dataset.key === was.dataset.key && x.dataset.box === was.dataset.box && x.dataset.boxScope === was.dataset.boxScope)
@@ -2002,6 +2003,8 @@ addEventListener('focusin', (e) => {
 }, true)
 /** Before a redraw. Nothing has the focus though its control is there: the person left it. */
 function leftFocus() {
+  // The bar's elements stay: a button pressed there with the mouse gives the focus up here, as one that is drawn away does.
+  if (lastOn?.pointer && lastOn.el === document.activeElement && lastOn.el.matches('.bar button')) lastOn.el.blur()
   if (lastOn && document.activeElement === document.body && (lastOn.at ?? lastOn.el).checkVisibility() && usable(lastOn.at ?? lastOn.el)) lastOn = undefined
 }
 function sameControl({ el, own, boxes }: Held) {

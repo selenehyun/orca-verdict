@@ -1,0 +1,53 @@
+/* The stylesheet of Orca's components in vendor/orca-ui, compiled by scripts/vendor-orca-ui.sh. Not Tailwind's reset: it would reach
+   the zones that do not use them, Monaco and the cursor. What it must do for a component is the rule under "Reset". */
+@import 'tailwindcss/theme.css';
+@import 'tw-animate-css';
+@custom-variant dark (&:is(.dark *));
+
+/* Orca's src/renderer/src/assets/main.css. Its tokens come from the --orca-* variables a frame gets. */
+@theme {
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: calc(1 / 0.6875);
+}
+@theme inline {
+  --color-background: var(--orca-background);
+  --color-foreground: var(--orca-foreground);
+  --color-popover: var(--orca-popover);
+  --color-popover-foreground: var(--orca-popover-foreground);
+  --color-primary: var(--orca-primary);
+  --color-primary-foreground: var(--orca-primary-foreground);
+  --color-secondary: var(--orca-secondary);
+  --color-secondary-foreground: var(--orca-secondary-foreground);
+  --color-muted: var(--orca-muted);
+  --color-muted-foreground: var(--orca-muted-foreground);
+  --color-accent: var(--orca-accent);
+  --color-accent-foreground: var(--orca-accent-foreground);
+  --color-destructive: var(--orca-destructive);
+  --color-border: var(--orca-border);
+  --color-input: var(--orca-input);
+  /* Orca's ring is grey; the keyboard's place is blue everywhere in Verdict (docs/styleguide.md). */
+  --color-ring: var(--focus);
+  /* What Orca shows with a theme of the person's: its own see-through tint does not fit every theme, and a frame cannot tell. */
+  --color-floating-surface: var(--orca-popover);
+  --color-floating-border: var(--floating-border);
+  --shadow-floating: 0 10px 24px rgb(0 0 0 / 0.18);
+  --radius-sm: calc(var(--orca-radius) * 0.6);
+  --radius-md: calc(var(--orca-radius) * 0.8);
+  --radius-lg: var(--orca-radius);
+}
+:root { --floating-border: rgb(0 0 0 / 0.14); }
+.dark { --floating-border: rgb(255 255 255 / 0.14); }
+
+/* Reset. :where, so that every other rule wins. */
+:where([data-slot]) { margin: 0; padding: 0; border: 0 solid; font: inherit; color: inherit; }
+[data-suppress-initial-focus-ring] :focus-visible { outline-style: none; box-shadow: none; }
+/* Verdict's own ring on a button: Orca's is half see-through, too faint where the button has no border. */
+button[data-slot]:focus-visible:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; box-shadow: none; }
+/* Shadows, and so Orca's rings, are not drawn in high contrast. */
+@media (forced-colors: active) { [data-slot]:focus-visible { outline: 2px solid !important; } }
+@media (prefers-reduced-motion: reduce) { [data-slot] { animation: none !important; } }
+
+/* Only in Orca's components: `fixed` and `grid` are also names in Verdict. After its rules, and in no layer, as those would win.
+   A plain class in @scope does not reach the scope's own root, so any parent is a root, and what is in no component is cut out again.
+   Not :has() for the root: it made the first diff come 150 ms later. */
+@scope (*) to (:not([data-slot], [data-slot] *)) { @tailwind utilities; }
