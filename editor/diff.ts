@@ -1504,7 +1504,7 @@ export function backToBox(box: Element) {
   showInZone(box)
 }
 /** The same for a box outside Monaco: what scrolls around it, or the head that sticks over it, leaves none of its text in view. */
-export function scrolledAway(box: Element) {
+function scrolledAway(box: Element) {
   if (box.closest('.zone-inner')) return false
   let top = box.closest('.file, .wide')?.querySelector('.file-head, .wide-head')?.getBoundingClientRect().bottom ?? 0
   let bottom = innerHeight
@@ -1516,6 +1516,16 @@ export function scrolledAway(box: Element) {
   }
   const at = box.getBoundingClientRect()
   return at.bottom - 16 <= top || at.top + 16 >= bottom
+}
+/** For a key that sends: brings back a box that is out of view. False: it is in view, so the key sends. */
+export function showFirst(box: HTMLElement) {
+  if (scrolledAway(box)) {
+    // The head that sticks over it is no room: at 320 px it is 112 px high.
+    box.style.scrollMarginTop = `${box.closest('.file, .wide')?.querySelector<HTMLElement>('.file-head, .wide-head')?.offsetHeight ?? 0}px`
+    box.scrollIntoView({ block: 'center', behavior: 'instant' })
+  } else if (outOfView(box)) backToBox(box)
+  else return false
+  return true
 }
 /** Focuses a box, also in a zone that Monaco has hidden (style.ts keeps it alive from then on). The page does not move. */
 export function focusUnseen(box: HTMLElement) {

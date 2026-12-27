@@ -6565,7 +6565,7 @@ if (process.argv[5] === 'hidden-box') {
   await back(reply, 'helaxc한lohebl', 12, 'redraw')
 
   // 5. A much lower window.
-  const size = (height) => cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height, deviceScaleFactor: 1, mobile: false })
+  const size = (height, width = 1400) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
   await ev(`(() => { const d = document.querySelector('.diff'); d.scrollTop += document.querySelector('${reply}').getBoundingClientRect().bottom - d.getBoundingClientRect().bottom + 20 })()`)
   await sleep(300)
   await size(420)
@@ -6661,7 +6661,9 @@ if (process.argv[5] === 'hidden-box') {
     const value = await ev(`document.querySelector('${sel}').value`)
     await press()
     await sleep(500)
-    assert.deepEqual([await ev('window.__sends'), await ev(`document.querySelector('${sel}').value`), await seen(sel)], [[], value, true], why + ': the first press shows it')
+    // Its first line too, with nothing over it, and the next letter goes in.
+    const first = await ev(`(() => { const t = document.querySelector('${sel}'), r = t.getBoundingClientRect(); return document.elementFromPoint(r.x + 14, r.y + 14) === t && document.activeElement === t })()`)
+    assert.deepEqual([await ev('window.__sends'), await ev(`document.querySelector('${sel}').value`), await seen(sel), first], [[], value, true, true], why + ': the first press shows it')
     await again()
     await until('window.__sends.length')
     await sleep(500)
@@ -6712,6 +6714,24 @@ if (process.argv[5] === 'hidden-box') {
     await type(text)
     await sends(question, () => key(k, code, mods), 'agent.ask', `question, ${mods ? 'Mod+' : ''}${k}`, cover)
   }
+  // Left half written: the focus is in the code.
+  for (const [k, code, mods] of [['Enter', 'Enter', MOD], ['1', 'Digit1', 0]]) {
+    await openQuestion()
+    await ev(`document.querySelector('${question}').select(); document.execCommand('delete')`)
+    await type('why')
+    await sends(question, () => key(k, code, mods), 'agent.ask', `question left, ${mods ? 'Mod+' : ''}${k}`, async () => {
+      for (let i = 0; i < 12 && await inView(question); i++) { await wheel(400); await sleep(120) }
+      await gone(question, 'question left')
+      let at
+      for (let i = 0; i < 12 && !at; i++) {
+        at = await ev(`(() => { for (const x of document.querySelectorAll('.editor.modified .view-line span span')) { const r = x.getBoundingClientRect(), at = [r.x + r.width / 2, r.y + r.height / 2]; if (r.width && document.elementFromPoint(...at) === x) return at } })()`)
+        if (!at) await wheel(200), await sleep(300)
+      }
+      await click(...at)
+      await sleep(300)
+      assert.deepEqual([await ev(`document.activeElement.matches('.inputarea, .native-edit-context')`), await inView(question)], [true, false], 'the focus is in the code, the question out of view')
+    }, modEnter)
+  }
 
   // 11. A thread on the whole file is in no editor, as those in the Conversation tab: the browser does it alone.
   const plain = '#ght-PRRT_kwDOWX9GK87F8EWF .gh-reply textarea'
@@ -6723,6 +6743,18 @@ if (process.argv[5] === 'hidden-box') {
   await back(plain, 'e', 1, 'file thread')
   // But a key that sends only shows it there too.
   await sends(plain, modEnter, 'reply', 'file thread')
+  // In a narrow, low window the file's head is 112 px high and sticks over the box.
+  await size(480, 320)
+  await sleep(500)
+  await ev(`(() => { const t = document.querySelector('${plain}'); t.scrollIntoView({ block: 'center' }); t.focus({ preventScroll: true }) })()`)
+  await type('e')
+  await sends(plain, modEnter, 'reply', 'file thread, 320x480', async () => {
+    await ev(`document.querySelector('.diff').scrollTop = 1e6`)
+    await sleep(400)
+    assert.equal(await inView(plain), false, 'scrolled away')
+  })
+  await size(900)
+  await sleep(500)
   // The full-width view of a thread scrolls by itself, under a head that stays.
   await conversation()
   await ev(`document.querySelector('[data-anchor="convwide.${thread.slice(5)}"]').click()`)

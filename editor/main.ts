@@ -28,7 +28,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, oldAnchor } fro
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrolledAway, scrollToZone, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { foldAgain, openForm, rowsIn, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
@@ -906,6 +906,13 @@ let cameBack = false
 /** The open box as its element names it: an empty one on another finding is not the same box (keepTyping). */
 const keyOfBox = (mode: Mode) => JSON.stringify([mode.kind, 'review' in mode && mode.review, 'ids' in mode ? mode.ids : 'id' in mode ? mode.id : '', mode.kind === 'more' && [mode.stop, mode.quote]])
 export const boxKey = () => keyOfBox(mode)
+/** A key that sends the open box, pressed elsewhere: out of view, the box is only shown and gets the focus. */
+export function showUnseen() {
+  const box = [...document.querySelectorAll<HTMLElement>('textarea')].find((x) => x.dataset.box === boxKey())
+  if (!box || !showFirst(box)) return false
+  focusUnseen(box)
+  return true
+}
 export const inBox = (el: Element | null) => !!el?.closest('.ask-more, .compose.in-card') // its buttons too
 document.addEventListener('focusin', (e) => void (inBox(e.target as Element) && (cameBack = false)))
 /** The mode as keys see it: a box that came back by itself takes none until the person is in it, so Esc does not drop it and ⌘↵ does not send it. */
@@ -1795,11 +1802,8 @@ addEventListener('keydown', (e) => {
   if (!box.matches(BOX)) return
   // A key that sends only shows the text it would send: the next press sends it.
   const sends = e.key === 'Enter' ? modKey(e) || (!e.shiftKey && !box.value.trim() && box.closest('.ask-more')) : /^[123]$/.test(e.key) && !box.value && box.closest('.ask-more')
-  const away = sends && scrolledAway(box) // for the other keys the browser itself scrolls there
-  if (!away && !outOfView(box)) return
-  if (sends) e.preventDefault(), e.stopImmediatePropagation()
-  if (away) box.scrollIntoView({ block: 'center', behavior: 'instant' })
-  else if (sends || /^(Arrow.*|Home|End|Page.*)$/.test(e.key) || (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey)) backToBox(box)
+  if (sends) return void (showFirst(box) && (e.preventDefault(), e.stopImmediatePropagation()))
+  if (/^(Arrow.*|Home|End|Page.*)$/.test(e.key) || (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey)) backToBox(box) // outside Monaco the browser does
 }, true)
 // A press that keeps the focus (the cursor's buttons) leaves a box out of view all the same; the page's scrollbar does not.
 addEventListener('pointerdown', (e) => {
