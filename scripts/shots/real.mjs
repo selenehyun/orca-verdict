@@ -9781,6 +9781,18 @@ if (process.argv[5] === 'gh') {
     await sleep(300)
     await shot(`thread-boxes-narrow-${tag}`)
     assert.deepEqual(await ev(`[...document.querySelectorAll('.plist, .conv-item')].map((e) => e.scrollWidth - e.clientWidth).filter((over) => over > 0)`), [], 'nothing runs out sideways')
+    // An entry drawn while something is being sent, and not again after: its buttons work once that is over.
+    await ev(`{ const api = window.__handlers, mutate = api['gh.mutate']; api['gh.mutate'] = async (x) => { await new Promise((ok) => (window.__send = ok)); api['gh.mutate'] = mutate; return mutate(x) } }`)
+    await press(`${item('apart-2')} .gh-foot button`, '해결')
+    await wait('!!window.__send')
+    await press(`${item('apart-1')} .gh-foot button`, '질문')
+    await wait(`!!document.querySelector('${item('apart-1')} .gh-ask textarea') && ${resolve}.disabled`)
+    await ev(`window.__was = ${resolve}; window.__send(); true`)
+    await wait(`!${resolve}.disabled`)
+    await sleep(600)
+    assert.ok(await ev(`window.__was === ${resolve}`), 'the entry is the one drawn meanwhile')
+    await press(`${item('apart-1')} .gh-foot button`, '해결')
+    await wait(`window.__gh.writes.some((m) => m.op === 'resolve' && m.threadId === 'apart-1')`)
     console.log('PASS thread-boxes')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
