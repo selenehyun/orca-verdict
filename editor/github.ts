@@ -20,7 +20,7 @@ import { askedCard, behaviorNote, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
-import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
+import { closeWide, conversationEl, drawWide, drawWideScreens, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
 import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, whole, why, store } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
@@ -198,22 +198,26 @@ const pictureSizes = new Map<string, [number, number]>()
 /** shortcut: the tab keeps 64 MiB of pictures (about 400 usual ones) and leaves the rest links; let go of far ones if a PR needs more. */
 let pictureRoom = 64 * 1024 * 1024
 const PICTURE_HEIGHT = 360
+export const lessMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+/** The picture, ready to be drawn in the very draw that shows it. null: it cannot show. */
+export async function decoded(data: string): Promise<HTMLImageElement | null> {
+  try {
+    const got = Object.assign(new Image(), { decoding: 'sync' as const })
+    await new Promise((ok, no) => Object.assign(got, { onload: ok, onerror: no, src: data }))
+    // A small file can hold a picture that takes gigabytes to draw.
+    if (got.naturalWidth * got.naturalHeight > 50_000_000) return null
+    await got.decode()
+    return got
+  } catch {
+    return null
+  }
+}
 async function readPicture(id: string, asset: string) {
   let img: HTMLImageElement | null = null
   const { data, moves, never } = pictureRoom > 0 ? await whole('gh.picture', { id, asset }, LONG).catch(() => ({ data: undefined, moves: undefined, never: undefined })) : { never: true }
   if (!data && !never) return void (pictureFailed.set(asset, Date.now()), pictureReads.delete(asset))
-  try {
-    if (data && !(moves && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
-      const got = Object.assign(new Image(), { decoding: 'sync' })
-      await new Promise((ok, no) => Object.assign(got, { onload: ok, onerror: no, src: data }))
-      // A small file can hold a picture that takes gigabytes to draw.
-      if (got.naturalWidth * got.naturalHeight <= 50_000_000) {
-        await got.decode()
-        pictureRoom -= data.length
-        img = got
-      }
-    }
-  } catch {} // quiet: the link is there
+  if (data && !(moves && lessMotion())) img = await decoded(data)
+  if (img) pictureRoom -= data!.length
   pictures.set(asset, img)
 }
 const nearPicture = new WeakMap<Element, () => void>()
@@ -751,7 +755,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken, drawingBoard)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingComment, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (drawWideScreens()) return; if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingComment, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 

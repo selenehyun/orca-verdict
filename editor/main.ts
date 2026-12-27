@@ -1,5 +1,6 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
+import type { ScreensState } from './screens'
 import { type CodeRef, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
@@ -75,7 +76,7 @@ HTMLElement.prototype.focus = function (this: HTMLElement, o?: FocusOptions) {
 // Per review: per-file layout overrides, list collapsed, last focus, opened files, the list tab and where the
 // diff and list were scrolled. Across reviews: the diff layout (DIFF_MODE_KEY); the defaultDiffMode setting
 // only seeds it until the person picks one.
-type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; /** No card was open when the tab was left: none opens by itself. */ closed?: boolean; /** The waiting fixes that were shown (fixKey): a return goes to each once. With the file open for it, whatever `folds` says, until it is judged; '' once the person folds that. */ fixShown?: Record<string, string>; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
+type Prefs = { overrides: Record<string, DiffMode>; listCollapsed: boolean; lastFocused?: string; /** No card was open when the tab was left: none opens by itself. */ closed?: boolean; /** The waiting fixes that were shown (fixKey): a return goes to each once. With the file open for it, whatever `folds` says, until it is judged; '' once the person folds that. */ fixShown?: Record<string, string>; opened: string[]; folds?: Record<string, string>; orderSeen?: string[]; readingOrder?: { head: string; order: ReviewOrder }; orderExpanded?: Record<string, boolean>; orderMap?: { open: boolean; scroll: number }; /** The boxes of before and after pictures, by file (screens.tsx). */ screens?: Record<string, ScreensState>; tab?: 'findings' | 'files'; /** The conversation shows in the list, over that tab: what is open in the diff goes by that one. */ conversation?: true; scroll?: Scroll }
 const DIFF_MODE_KEY = 'diffMode'
 const MARKS_KEY = 'selectionExplanationMarks'
 export let explanationMarks: typeof MARKS[number] = 'dot'
@@ -1114,6 +1115,11 @@ export function openFileSection(path: string) {
     prefs.opened = [...prefs.opened, path]
     savePrefs()
   }
+}
+export function keepScreens(path: string, next: ScreensState) {
+  settleUntil = 0
+  prefs.screens = { ...prefs.screens, [path]: { ...prefs.screens?.[path], ...next } }
+  savePrefs()
 }
 // ---- folded files ----
 // prefs.folds, by the path's textTag (a frame message holds 64 KiB, and prefs is one): whether the file was Viewed (v/u), what the

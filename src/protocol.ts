@@ -213,6 +213,8 @@ declare module 'orca' {
     'gh.avatar': { input: { url: string }; output: { data?: string } }
     /** A picture attached to the comment `id` (src/github.ts fetchPicture); without `data` it could not be read now, or `never` shows (another kind of file, too large). `moves`: it can be animated. */
     'gh.picture': { input: { id: string; asset: string }; output: { data?: string; moves?: true; never?: true } | Parts }
+    /** One side of a changed picture file (src/github.ts pictureFile), answered as gh.picture is. `ref` as in file.read. */
+    'file.picture': { input: { ref: string; path: string; github?: { owner: string; repo: string; number: number } }; output: { data?: string; moves?: true; never?: true } | Parts }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */

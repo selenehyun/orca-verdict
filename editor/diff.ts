@@ -13,7 +13,8 @@ import { allDrawn, changedPlaces, fileSizes, focusBehavior, pickedBehavior, auto
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
-import { fileHead, noLines } from './file-head'
+import { fileHead, noLines, underHead } from './file-head'
+import { screensShown } from './screens'
 import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
 import { noteCard } from './note'
 import { drawIn, type ReactElement } from './ui'
@@ -187,9 +188,10 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
     s.track.hidden = s.host.hidden = collapsed || !file.hunks || !!note
-    drawIn(s.top, collapsed ? null : hub.fileThreads(file.path))
+    const pictures = !collapsed && !away && screensShown(r, file.path)
+    drawIn(s.top, collapsed ? null : underHead(pictures ? file.path : undefined, hub.fileThreads(file.path)))
     drawIn(s.loose, collapsed ? null
-      : note ? [noLines(note), ...cards()]
+      : note ? [!pictures && noLines(note), ...cards()]
       : !file.hunks ? [noLines(), ...cards()] : null)
     if (!collapsed && file.hunks && !note) {
       if (first && !s.editor) {

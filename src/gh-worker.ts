@@ -8,12 +8,12 @@ import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fetchPicture, fileAt, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
+import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
 import { execProgram, gitShow, isSafeRef, run } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
-import { isPrForm, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
+import { isPrForm, isRepoSlug, isTreePath, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
 import { changeContextFile, changeProposal, takeReplies, writeAtomic, type ChangeProposal } from './ask-reply'
 import { codeOf, coded, t } from './i18n'
 import { prAgent, remotesOf } from './agent-session'
@@ -973,13 +973,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   const pictures = new Map<string, Picture>()
   const queue: (() => void)[] = []
   let reading = 0
-  orca.panels.handle('gh.picture', async ({ id, asset }) => {
-    const key = `${id} ${asset}`
+  const pictureOf = async (key: string, read: () => Promise<Picture | null | undefined>) => {
     let got: Picture | null | undefined = pictures.get(key)
     if (!got) {
       if (reading < 4) reading++
       else await new Promise<void>((go) => queue.push(go))
-      got = await fetchPicture(githubCom(ghExec(undefined, 20_000)), id, asset)
+      got = await read()
       const next = queue.shift()
       next ? next() : reading--
     }
@@ -993,6 +992,15 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       size -= p.data.length
     }
     return partsOf(got)
+  }
+  orca.panels.handle('gh.picture', ({ id, asset }) => pictureOf(`${id} ${asset}`, () => fetchPicture(githubCom(ghExec(undefined, 20_000)), id, asset)))
+  orca.panels.handle('file.picture', async ({ github, ref, path }, { panel }) => {
+    if (!isTreePath(path) || typeof ref !== 'string' || (github && (!isRepoSlug(github.owner, github.repo) || !/^[0-9a-f]{40}(?:\.\.\.[0-9a-f]{40})?$/.test(ref)))) throw new Error(coded('gh.err.invalid', { detail: 'expected a commit and a file path' }))
+    const ws = github ? await deps.tabWs(panel.id, false).catch(() => undefined) : await deps.tabWs(panel.id)
+    return pictureOf(JSON.stringify([ws?.path, github?.owner, github?.repo, ref, path]), () => pictureFile({ cwd: ws?.path, ...(github ? { gh: { gh: githubCom(ghExec()), pr: github } } : {}) }, path, ref).catch((e: unknown) => {
+      orca.log(`file.picture ${path}: ${(e as Error).message}`)
+      return undefined
+    }))
   })
 
   // Re-reads only the threads and Viewed states (after a write), keeping the key, and keeps them for the tab's next draw.

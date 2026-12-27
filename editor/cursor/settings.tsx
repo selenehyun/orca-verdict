@@ -98,7 +98,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, of
 }
 
 /** One choice of several: Tab reaches the chosen one, the arrows, Home and End move the choice. */
-function Radios<T extends string>({ className, id, hidden, label, title, keys, values, chosen, choose, item }: {
+export function Radios<T extends string>({ className, id, hidden, label, title, keys, values, chosen, choose, item }: {
   className: string; id?: string; hidden?: boolean; label: string; title?: string; keys?: string
   values: readonly T[]; chosen(): T; choose(v: T): void; item(v: T): ComponentProps<'button'>
 }) {

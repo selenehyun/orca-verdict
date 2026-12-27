@@ -492,7 +492,7 @@ export function bindKeys() {
     if (!review || e.defaultPrevented) return
     /** What a held key does once: decisions, sends and toggles. Moves (J/K, N, the walkthrough's steps) and text repeat. */
     const once = (act: () => unknown) => void (e.repeat || act())
-    const typing = t.matches('textarea, input') && !t.classList.contains('inputarea')
+    const typing = t.matches('textarea, input:not([type="range"])') && !t.classList.contains('inputarea')
     const mod = e.metaKey || e.ctrlKey // any modifier: 1-9 stay off
     const plain = !mod && !e.altKey
     const digit = plain && /^[1-9]$/.test(e.key) ? e.key : undefined

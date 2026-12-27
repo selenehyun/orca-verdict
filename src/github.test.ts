@@ -1,7 +1,11 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
 import { mock } from 'node:test'
-import { GhError, GitHub, repoOf, buildRemoteReview, citedFileAt, diffTexts, fetchAvatar, fetchPicture, forgetPosts, listPosts, listThreads, listViewed, mutate, prMeta, type Exec, type Mutation, type Seen } from './github'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { GhError, GitHub, repoOf, buildRemoteReview, citedFileAt, diffTexts, fetchAvatar, fetchPicture, forgetPosts, listPosts, listThreads, listViewed, mutate, pictureFile, prMeta, type Exec, type Mutation, type Seen } from './github'
+import { run } from './git'
 import { codeOf } from './i18n'
 import { parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
@@ -210,6 +214,41 @@ test('a slow read of the comments is joined, but never shown once the PR has cha
 const PNG = '\x89PNG\r\n\x1a\n'
 /** A picture's first bytes, then `A` up to `size`. */
 const imageBytes = (start: string, size: number) => Uint8Array.from({ length: size }, (_, i) => i < start.length ? start.charCodeAt(i) : 65)
+
+test('a picture file is read at its commit: from the checkout as bytes, else from GitHub, up to 5 MiB', async () => {
+  const pr = { owner: 'o', repo: 'app', number: 3 }, [base, head] = ['b'.repeat(40), 'a'.repeat(40)]
+  const bytes = imageBytes(PNG + '\xff\0\x80', 60)
+  const text = btoa(String.fromCharCode(...bytes))
+  const shown = { data: `data:image/png;base64,${text}` }
+  const { exec, calls } = fake(({ path }) => {
+    if (path.includes('/compare/')) return http(200, { merge_base_commit: { sha: 'c'.repeat(40) } })
+    if (path.includes('/git/blobs/')) return http(200, { content: text })
+    const size = path.includes('big') ? 2_000_000 : path.includes('huge') ? 5 * 1024 * 1024 + 1 : bytes.length
+    return http(200, { type: 'file', size, sha: 'd1', ...(size > 1_000_000 ? { encoding: 'none', content: '' } : { encoding: 'base64', content: text.replace(/(.{60})/g, '$1\n') }) })
+  })
+  const gh = { gh: new GitHub(exec), pr }
+  assert.deepEqual(await pictureFile({ gh }, 'ui/a b.png', head), shown)
+  assert.deepEqual(await pictureFile({ gh }, 'big.png', head), shown, 'over 1 MiB: from its blob')
+  assert.equal(await pictureFile({ gh }, 'huge.png', head), null)
+  assert.deepEqual(await pictureFile({ gh }, 'a.png', `${base}...${head}`), shown)
+  assert.deepEqual(calls.map((c) => c.path), [
+    `repos/o/app/contents/ui/a%20b.png?ref=${head}`, `repos/o/app/contents/big.png?ref=${head}`, 'repos/o/app/git/blobs/d1', `repos/o/app/contents/huge.png?ref=${head}`,
+    `repos/o/app/compare/${base}...${head}?per_page=1`, `repos/o/app/contents/a.png?ref=${'c'.repeat(40)}`
+  ])
+
+  const cwd = await mkdtemp(join(tmpdir(), 'verdict-picture-'))
+  try {
+    await writeFile(join(cwd, 'a.png'), bytes as unknown as string)
+    await writeFile(join(cwd, 'huge.png'), imageBytes(PNG, 5 * 1024 * 1024 + 1) as unknown as string)
+    for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'x']]) await run(cwd, args)
+    calls.length = 0
+    assert.deepEqual([await pictureFile({ cwd, gh }, 'a.png', 'HEAD'), await pictureFile({ cwd, gh }, 'huge.png', 'HEAD'), calls.length], [shown, null, 0], 'the checkout has them')
+    assert.deepEqual(await pictureFile({ cwd, gh }, 'a.png', head), shown, 'a commit it does not have comes from GitHub')
+    await assert.rejects(pictureFile({ cwd }, 'none.png', 'HEAD'))
+  } finally {
+    await rm(cwd, { recursive: true, force: true })
+  }
+})
 
 test('an attached picture is read only from its own signed GitHub address, by its content, up to 5 MiB', async () => {
   const asset = '0b7f3c52-1111-4222-8333-944445555666'

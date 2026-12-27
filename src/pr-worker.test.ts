@@ -59,11 +59,16 @@ test('file.read uses GitHub for a pinned PR without a bound checkout', async () 
     case 'repos/o/app/compare/${base}...${head}?per_page=1': return api({ merge_base_commit: { sha: '${mergeBase}' } })
     case 'repos/o/app/contents/src/a.ts?ref=${head}': return api({ type: 'file', encoding: 'base64', content: Buffer.from('pinned head').toString('base64') })
     case 'repos/o/app/contents/src/old.ts?ref=${mergeBase}': return api({ type: 'file', encoding: 'base64', content: Buffer.from('old file at merge base').toString('base64') })
+    case 'repos/o/app/contents/a.png?ref=${head}': return api({ type: 'file', size: 12, encoding: 'base64', content: 'iVBORw0KGgpBQUFB' })
     default: return [1, '', 'unexpected endpoint: ' + args.at(-1)]
   }`, async () => {
     const worker = await mountWorker(main)
     try {
       const github = { owner: 'o', repo: 'app', number: 3 }
+      assert.deepEqual(await worker.request('file.picture', { github, ref: head, path: 'a.png' }), { data: 'data:image/png;base64,iVBORw0KGgpBQUFB' })
+      for (const bad of [{ ref: head, path: '../a.png' }, { ref: 'main', path: 'a.png' }, { ref: head, path: 'a.png', github: { ...github, repo: '../x' } }]) {
+        await assert.rejects(worker.request('file.picture', { github, ...bad }), /gh\.err\.invalid/)
+      }
       assert.deepEqual(await worker.request('file.read', { github, ref: head, path: 'src/a.ts' }), { text: 'pinned head' })
       assert.deepEqual(await worker.request('file.read', { github, ref: `${base}...${head}`, path: 'src/old.ts' }), { text: 'old file at merge base' })
     } finally {
