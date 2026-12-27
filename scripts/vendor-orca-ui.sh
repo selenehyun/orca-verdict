@@ -43,16 +43,25 @@ build() {
 }
 build entry.js orca-ui.js
 # The parts whose look editor/style.ts has: only the scenes load them, to compare (scripts/shots/real.mjs, controls and menus).
-fetch components/ui/checkbox.tsx components/ui/switch.tsx components/ui/dropdown-menu.tsx components/settings/form-controls/SettingsSegmentedControl.tsx \
-  components/ui/menu-item.ts components/ui/menu-item-focus-guard.ts components/ui/menu-pointer-highlight.ts components/ui/security-surface.tsx
-cat >> in.css <<'CSS'
+parts="components/ui/menu-surface.ts components/ui/checkbox.tsx components/ui/switch.tsx components/ui/radio-group.tsx components/ui/dialog.tsx components/ui/dialog-layout-context.ts \
+  components/ui/dropdown-menu.tsx components/ui/menu-item.ts components/ui/menu-item-focus-guard.ts components/ui/menu-pointer-highlight.ts \
+  components/ui/security-surface.tsx components/settings/form-controls/SettingsSegmentedControl.tsx"
+fetch $parts
+# Compiled from these files only: the page has the rest.
+{
+  sed -e 's#@tailwind utilities;#@tailwind utilities source(none);#' -e '/@source/d' in.css
+  for file in $parts; do echo "@source \"./src/$file\";"; done
+  cat <<'CSS'
 @theme inline { --color-menu-border: var(--orca-menu-border); }
 :root { --orca-menu-border: rgb(0 0 0 / 0.07); }
 .dark { --orca-menu-border: rgb(255 255 255 / 0.09); }
 CSS
-npx tailwindcss -i in.css -o compare.css --minify 2>/dev/null
+} > compare-in.css
+npx tailwindcss -i compare-in.css -o compare.css --minify 2>/dev/null
 cat > compare-entry.js <<'JS'
 export { Checkbox } from '@/components/ui/checkbox'
+export { Dialog, DialogContent } from '@/components/ui/dialog'
+export { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 export { Switch } from '@/components/ui/switch'
 export { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 export { SettingsSegmentedControl } from '@/components/settings/form-controls/SettingsSegmentedControl'

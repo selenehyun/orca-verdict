@@ -15,8 +15,8 @@ export const STEPS = {
     ['4px', '', 'Small things inside a box: key chips, inline code'],
     ['6px', '', 'Boxes and rows'],
     ['10px', '', 'Cards that float over the page'],
-    ['', '--btn-radius', 'Buttons, popovers and the rows of a menu'],
-    ['', '--ctl-radius', 'Text fields, tabs and links'],
+    ['', '--btn-radius', 'Buttons, text fields, popovers and the rows of a menu'],
+    ['', '--ctl-radius', 'Tabs and links'],
     ['', '--orca-radius', 'Code blocks and tables'],
     ['', '--chip-radius', 'Chips'],
     ['50%', '', 'Dots and avatars']
