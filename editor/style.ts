@@ -408,6 +408,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .host .monaco-editor .moved-line { background: var(--moved-tint); }
 .host .monaco-editor :is(.moved-line ~ :is(.line-insert, .line-delete, .char-insert, .char-delete, .one-add, .one-del), .moved-line .char-delete, .has-moved) { background: none; }
 .host .monaco-editor .has-moved > .view-line:not(.moved-line) { background: var(--vscode-diffEditor-removedLineBackground); }
+.host .monaco-editor .moved-sign { user-select: none !important; -webkit-user-select: none !important; } /* removed lines can be dragged out */
 .moved-layer { position: absolute; top: 0; left: 0; right: 0; height: 0; z-index: 4; pointer-events: none; }
 .moved-layer > div { position: absolute; left: 0; }
 .moved-layer.split > .new, .moved-beside.old { left: var(--old-w); }
@@ -419,12 +420,16 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 /* What gives way, in turn: the folder of the place, the words, the name. The place keeps its line and its file, or the end of the row says nothing. */
 .moved-title > :is(b, .moved-what) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .moved-title > .moved-what { flex-shrink: 1000; }
+.moved-what { display: flex; flex-wrap: wrap; height: var(--row); }
+/* With no room for a few letters they wrap out of sight: a piece of one says nothing. */
+.moved-what::before { content: ''; height: 100%; }
+.moved-what > span { flex: 1 1 48px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .moved-title > b { font-weight: 600; }
 /* 24px to press, over the edges of a lower line. */
 .moved-title > button { position: relative; height: 24px; margin-block: calc((var(--row) - 24px) / 2); color: inherit; pointer-events: auto; }
-.moved-place { display: flex; flex: 0 999999 auto !important; min-width: max(24px, min(var(--place), 20) * 1ch + 8px); padding: 0 2px; overflow: hidden; font: 12px/24px var(--code-font); color: color-mix(in srgb, var(--moved) 60%, var(--orca-foreground)) !important; }
+.moved-place { display: flex; flex: 0 999999 auto !important; min-width: max(24px, min(var(--place), 20) * 1ch + 5px); padding: 0 2px; overflow: hidden; font: 12px/24px var(--code-font); color: color-mix(in srgb, var(--moved) 60%, var(--orca-foreground)) !important; }
 .moved-place > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.moved-place > span:first-child { flex-shrink: 1000; } .moved-place > span:last-child { flex: none; }
+.moved-place > span:first-child { flex-shrink: 999999; } .moved-place > span:last-child { flex: none; }
 .moved-place:hover { text-decoration: underline; }
 .moved-place:focus-visible { outline-offset: -2px; }
 .moved-count { color: color-mix(in srgb, var(--orca-foreground) 75%, transparent); }
@@ -434,8 +439,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-go:hover::before { background: color-mix(in srgb, var(--moved) 25%, transparent); }
 .moved-way, .moved-count > span + span { display: none; }
 .moved-way { margin-right: -6px; }
-@container (max-width: 620px) { .moved-go > span { display: none; } }
-@container (max-width: 440px) { .moved-what { display: none; } .moved-way { display: block; } .moved-place { min-width: max(24px, min(var(--place), var(--digits) + 4) * 1ch + 8px); } }
+@container (max-width: 620px) { .moved-go > span { display: none; } .moved-way { display: block; } }
+@container (max-width: 440px) { .moved-what { display: none; } .moved-place { min-width: max(24px, min(var(--place), var(--digits) + 4) * 1ch + 8px); } }
 /* The place, itself a button, needs the room of the one at the end. */
 @container (max-width: 360px) { .moved-icon, .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
 .moved-layer.split > .moved-title.old { right: auto; width: var(--old-w); }

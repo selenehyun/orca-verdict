@@ -96,8 +96,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   for (let i = 0; i < 4; i++) for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 8 })
   await wait(`document.querySelector('.gh-sel')?.checkVisibility() && !document.querySelector('.gh-sel-why')`)
   await capture('selected')
-  await ev(`addEventListener('copy', (e) => { window.__copied = [e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html')] }, { once: true }); document.execCommand('copy')`)
-  assert.deepEqual(await ev('__copied'), ['\n\n/** What a parcel costs, by its weight and where it goes. */\ne', ''], 'the title is no code, in the copy with colours either')
+  for (const [type, letter, code] of [['copy', 'c', 67], ['cut', 'x', 88]]) {
+    await ev(`window.__copied = undefined; addEventListener('${type}', (e) => { window.__copied = [e.clipboardData.getData('text/plain'), e.clipboardData.getData('text/html')] }, { once: true })`)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: letter, code: `Key${letter.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers: process.platform === 'darwin' ? 4 : 2, commands: [type] })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: letter, code: `Key${letter.toUpperCase()}`, windowsVirtualKeyCode: code })
+    await wait('window.__copied')
+    assert.deepEqual(await ev('__copied'), ['\n\n/** What a parcel costs, by its weight and where it goes. */\ne', ''], `the title is no code for ${type}, in the text with colours either`)
+  }
   const back = () => (process.platform === 'darwin' ? key('-', 'Minus', 2) : key('ArrowLeft', 'ArrowLeft', 1))
   await back()
   await focused('old', total)
@@ -183,14 +188,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   const told = (side, path, line) => ev(`(() => {
     const b = ${place(side, path, line)}, [dir, file, no] = [...b.children].map((x) => x.getBoundingClientRect()), row = b.closest('.moved-title')
     const next = [...row.querySelectorAll('.moved-count > span')].find((x) => x.checkVisibility()).getBoundingClientRect()
-    return { file: file.width >= 28, no: no.right <= b.getBoundingClientRect().right && b.getBoundingClientRect().right <= next.left, count: next.right <= row.getBoundingClientRect().right }
+    const words = row.querySelector('.moved-what > span'), at = words.getBoundingClientRect(), shows = words.checkVisibility() && at.top < row.getBoundingClientRect().bottom - 2
+    return { way: row.querySelector('.moved-way').checkVisibility() || shows && words.scrollWidth <= words.clientWidth, words: !shows || at.width >= 47, file: file.width >= 28, no: no.right <= b.getBoundingClientRect().right && b.getBoundingClientRect().right <= next.left, count: next.right <= row.getBoundingClientRect().right }
   })()`)
   for (const locale of ['en', 'fr']) {
     await ev(`orca.locale = '${locale}'; dispatchEvent(new Event('focus'))`)
     await wait(`${place('new', now, 1010)}?.ariaLabel.startsWith('${locale === 'en' ? 'Moved from' : 'Déplacé'}')`)
     await sleep(300)
     await capture(`labels-${locale}`)
-    for (const at of [['old', was, 1010], ['old', was, 1018], ['new', now, 1010], ['new', now, 1018]]) if (await ev(`!!${place(...at)}`)) assert.deepEqual(await told(...at), { file: true, no: true, count: true }, `${locale}: ${at}`)
+    for (const at of [['old', was, 1010], ['old', was, 1018], ['new', now, 1010], ['new', now, 1018]]) if (await ev(`!!${place(...at)}`)) assert.deepEqual(await told(...at), { way: true, words: true, file: true, no: true, count: true }, `${locale}: ${at}`)
   }
   await ev(`orca.locale = 'en'; dispatchEvent(new Event('focus'))`)
   await wait(`${place('new', now, 1018)}?.ariaLabel.startsWith('Moved from')`)
@@ -227,6 +233,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
     await click(item.x, item.y)
     await wait('__wrote.length')
     assert.deepEqual(await ev('__wrote'), [labels(was, 'del').hunks[0].lines.filter((l) => l.type === 'del').slice(0, 5).map((l) => l.text).join('\n') + '\n'], 'nor in what the menu copies')
+    // Those lines are text of the page, which can be dragged out.
+    const dragged = await ev(`(() => { const s = getSelection(); s.selectAllChildren(document.querySelector('.file[aria-label="${was}"] .view-zones > .line-delete')); const text = s.toString(); s.removeAllRanges(); return text })()`)
+    assert.deepEqual([dragged.includes('toUpperCase'), dragged.includes('⇄')], [true, false])
   }
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC')), [])
   console.log(`PASS moved ${name}`)

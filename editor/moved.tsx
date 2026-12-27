@@ -80,8 +80,8 @@ export function keepMoves(s: Section, path: string) {
   } })
 }
 
-// A title in what the person copies is no code.
-addEventListener('copy', (e) => {
+// A title in what the person copies is no code. Monaco fills the clipboard for a cut too, though nothing here can be cut.
+for (const type of ['copy', 'cut'] as const) addEventListener(type, (e) => {
   const text = (e.target as Element | null)?.closest?.('.host') && e.clipboardData?.getData('text/plain')
   if (!text || withoutTitles(text) === text) return
   e.clipboardData!.clearData() // Monaco's copy with colours has it too
@@ -111,7 +111,7 @@ function Title({ side, at, other, count: [changed, all] }: End) {
   return <>
     <span className="moved-icon" aria-hidden="true">{icon('M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4')}</span>
     {at.name && <b aria-hidden="true">{at.name}</b>}
-    <span className="moved-what" aria-hidden="true">{t(old ? (here ? 'moved.toHere' : 'moved.toFile') : here ? 'moved.fromHere' : 'moved.fromFile')}</span>
+    <span className="moved-what" aria-hidden="true"><span>{t(old ? (here ? 'moved.toHere' : 'moved.toFile') : here ? 'moved.fromHere' : 'moved.fromFile')}</span></span>
     {/* Where there is no room for the words, it says the way. */}
     <span className="moved-way" aria-hidden="true">{icon(old ? 'M5 12h14M12 5l7 7-7 7' : 'M19 12H5M12 19l-7-7 7-7')}</span>
     {/* Too long, it is cut in its middle: the folder first, then the name, never the line. */}
@@ -183,9 +183,10 @@ function draw(s: Section, ends: End[]) {
       x.title.style.top = x.bar.style.top = x.beside.style.top = `${top}px`
       x.bar.style.height = x.beside.style.height = `${bottom - top}px`
       // One element for a block: its lines changed on the way and the cards in it are the gaps.
+      if (s.split) continue
       const spans: number[][] = []
-      if (!s.split) for (const [from, to] of x.kept.map(at)) if (spans.at(-1)?.[1] === from) spans.at(-1)![1] = to; else spans.push([from, to])
-      if (!s.split) x.beside.style.setProperty('--kept', `${spans.map(([a, b]) => `transparent ${a - top}px, var(--moved-tint) ${a - top}px ${b - top}px, transparent ${b - top}px`).join()}`)
+      for (const [from, to] of x.kept.map(at)) if (spans.at(-1)?.[1] === from) spans.at(-1)![1] = to; else spans.push([from, to])
+      x.beside.style.setProperty('--kept', `${spans.map(([a, b]) => `transparent ${a - top}px, var(--moved-tint) ${a - top}px ${b - top}px, transparent ${b - top}px`).join()}`)
     }
     scroll()
   }
@@ -218,6 +219,7 @@ function markGone(s: Section, lines: Set<number>) {
       do {
         rest -= solid(rows[row]?.textContent ?? '').length
         rows[row]?.classList.toggle('moved-line', lines.has(n))
+        rows[row]?.classList.toggle('moved-sign', s.sides.oldNos[n - 1] === 0)
         row++
       } while (rest > 0 && row < rows.length)
       any ||= lines.has(n)
