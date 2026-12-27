@@ -119,7 +119,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Pictures:** the box of before and after pictures under a head (`screens.tsx`) is one element while it shows the same. Its height is fixed, so a picture that arrives moves no code, and it is read only near the screen. Opened from a head that sticks, the diff goes to it; closed, the code stays. With a story and no pictures, the same box holds the note, the progress and the end of a run (`make-screens.tsx`); none of them, nor the button that comes a second after the review, moves the code.
 - **Said:** a failed read of the lines once, in the bottom bar and not in every head, which has **Retry** (`linesNote`); a search for a name (`symbols.ts`). Each head is a heading, and cards inside Monaco are open to screen readers (`exposeZones`).
 - **State:** reads `review`, `prefs`, `currentId`, `currentLine`, `focusMode`, `lineNotes`, `explanationMarks`, `walk`, `live`; its own `codeSel` is read by `cards.ts`. `symbols.ts` has 12 `let`, none read elsewhere.
-- **Scenes:** `list-toggle`, `gh viewed-fold`, `symbols`, `line-history`, `syntax`, `changed-behavior`, `explanation-dot-stack`, `explanation-toggle-copy`, `order review-md`, `focus-view`, `gh file-ask`, `gh title-line`, `gh held-file`, `file-keys`, `moved`, `formatting`, `gh screens`.
+- **Scenes:** `list-toggle`, `gh viewed-fold`, `symbols`, `line-history`, `history-window`, `syntax`, `changed-behavior`, `explanation-dot-stack`, `explanation-toggle-copy`, `order review-md`, `focus-view`, `gh file-ask`, `gh title-line`, `gh held-file`, `file-keys`, `moved`, `formatting`, `gh screens`.
 - **No scene:** none found.
 
 ## Cards

@@ -218,6 +218,11 @@ export const pt: Catalog = {
   'history.fileFailed': "Não foi possível ler o arquivo: {error}",
   'history.binary': "Arquivo binário: não há texto para comparar.",
   'history.large': "O arquivo passa de 1 MB e é grande demais para mostrar aqui.",
+  'history.order': "Commits a percorrer",
+  'history.order.line': "Alteram a linha",
+  'history.order.file': "Alteram o arquivo",
+  'history.still': "A linha não mudou aqui.",
+  'history.noList': "Não foi possível obter os commits deste arquivo: {error}",
   'side.base': 'Antes',
   'side.head': 'Depois',
 

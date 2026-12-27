@@ -222,6 +222,11 @@ export const en = {
   'history.fileFailed': "Couldn't read the file: {error}",
   'history.binary': "A binary file: there is no text to compare.",
   'history.large': "This file is over 1 MB, too large to show here.",
+  'history.order': "Commits to go through",
+  'history.order.line': "Changed this line",
+  'history.order.file': "Changed this file",
+  'history.still': "The line did not change here.",
+  'history.noList': "Couldn't get this file's commits: {error}",
   'side.base': 'Before',
   'side.head': 'After',
 

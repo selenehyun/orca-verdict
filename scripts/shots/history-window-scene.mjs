@@ -27,7 +27,11 @@ const rows = [
   { sha: sha(2), author: 'Jonas Weber', date: '2026-08-02T15:40:00Z', subject: 'Round tax down for small carts', path, hunks: hunk(at[2], at[1], `-${line(2)}`, `+${line(1)}`), pull: pull(187, 'Fix totals that are off by one cent') },
   { sha: sha(3), author: 'Mina Park', date: '2025-12-11T11:05:00Z', subject: 'Add checkout', path: was, hunks: hunk(0, at[2], `+${line(2)}`) }
 ]
+/** A commit of the file, between the first two, that did not touch the line. */
+const other = { sha: sha(5), author: 'Priya Nair', date: '2026-09-20T08:00:00Z', subject: 'Say what the totals are in', path }
+const listed = [rows[0], other, rows[1], rows[2]].map(({ hunks, pull, ...row }) => row)
 const files = {
+  [sha(5)]: { before: { shas: [sha(2)], path, text: texts[1].replace('// Totals are in cents.', '// Totals.') }, after: { shas: [sha(5)], path, text: texts[1] }, lines: { old: [at[1]], new: [at[1]] }, pull: pull(199, 'Say what the totals are in') },
   [sha(1)]: { before: { shas: [sha(2)], path, text: texts[1] }, after: { shas: [sha(1)], path, text: texts[0] } },
   [sha(2)]: { before: { shas: [sha(9)], path: was, text: texts[2] }, after: { shas: [sha(2)], path, text: texts[1] } },
   [sha(3)]: { before: { shas: [sha(8)], path: was, why: 'none' }, after: { shas: [sha(3)], path: was, text: texts[2] } }
@@ -70,6 +74,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await wait('!!window.__handlers')
   await ev(`(() => {
     const rows = ${JSON.stringify(rows)}, files = ${JSON.stringify(files)}
+    window.__list = async () => ({ rows: ${JSON.stringify(listed)} })
+    window.__handlers['history.commits'] = (input) => (window.__asked = input, __list(input))
+    window.__from = {}
     window.__files = []
     window.__stopped = []
     window.__held = undefined
@@ -86,7 +93,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
     }
     window.__handlers['history.threads'] = async () => ({ threads: [] })
     window.__handlers['history.line'] = async () => ({})
-    window.__handlers['history.file'] = async ({ sha, path }) => {
+    window.__handlers['history.file'] = async ({ sha, path, from }) => {
+      __from[sha] = from
       __files.push([sha, path])
       if (window.__held) await new Promise((go) => { __held[sha] = go })
       const other = __answer[sha]
@@ -136,7 +144,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   if (split) assert.deepEqual(await marked('original'), [String(at[1])])
   await wait(`!!${win}.querySelector('.modified .char-insert')`)
   await wait(`document.activeElement.closest('.hw-code .modified')`)
-  await wait('!document.getAnimations().some((x) => x.effect.target?.matches(".overlay, .commit-win"))') // it comes in smaller
+  const still = () => wait('!document.getAnimations().some((x) => x.effect.target?.matches(".overlay, .commit-win"))') // it comes in smaller
+  await still()
   assert.ok(await ev(`(() => { const b = ${win}.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight && ${win}.scrollWidth <= ${win}.clientWidth })()`), 'inside the screen')
   assert.deepEqual(await ev(`[...${win}.querySelectorAll('button')].filter((x) => { const b = x.getBoundingClientRect(), w = ${win}.getBoundingClientRect(); return b.right > w.right || b.left < w.left || b.height < 24 }).map((x) => x.ariaLabel)`), [])
   await capture('window')
@@ -242,6 +251,88 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await older()
   await shows(1)
   assert.equal(await ev(`!!${win}.querySelector('.hw-none')`), false)
+  await esc()
+  await closed()
+
+  // All commits of the file. The one on screen stays when the order changes, and is not read again.
+  const part = (n) => `${win}.querySelectorAll('.hw-order [role=radio]')[${n}]`
+  const said = `${win}.querySelector('.hw-order [role=status]').textContent`
+  const at5 = async () => {
+    await wait(`${subject} === ${JSON.stringify(other.subject)}`)
+    await wait(`[...${win}.querySelectorAll('.modified .view-line')].some((x) => x.textContent.replaceAll('\\u00a0', ' ').includes('// Totals are in cents.'))`)
+  }
+  await ev(`(delete __answer['${sha(1)}'])`)
+  await real('Home', 'Home', 36)
+  await enter()
+  await shows(0)
+  await wait(`${place} === '1 / 3'`)
+  await ev('__files.length = 0')
+  await ev(`${part(1)}.click()`)
+  await wait(`${place} === '1 / 4' && ${part(1)}.ariaChecked === 'true'`)
+  assert.equal(await ev(subject), subjects[0])
+  assert.equal(await ev('__asked.path'), path)
+  await wait(`__files.length === 1`)
+  assert.deepEqual(await ev('[__files, __from[__files[0][0]]]'), [[[sha(5), path]], { sha: sha(2), path, lines: [at[1]] }], 'only the next one is read, with the lines as the commit before it left them')
+  await ev(watched)
+  await older()
+  await at5()
+  await sleep(200)
+  const on = await ev('(window.__watch = false, __seen)')
+  assert.ok(on.every(([, n, , coloured]) => n > 3 && coloured), `no empty picture: ${JSON.stringify(on)}`)
+  assert.match(await ev(said), /did not change|바뀌지 않았어요/)
+  assert.deepEqual([await ev(place), await ev(`${win}.querySelector('.gh-badge').textContent.trim()`)], ['2 / 4', '#199'])
+  assert.ok(await ev(`(() => { const w = ${win}.getBoundingClientRect(); return [...${win}.querySelectorAll('.hw-order *')].every((x) => x.getBoundingClientRect().right <= w.right) })()`))
+  await sleep(300)
+  assert.deepEqual(await ev(`[...${win}.querySelectorAll('.wordHighlightText')].map((x) => getComputedStyle(x).backgroundColor).filter((x) => x !== 'rgba(0, 0, 0, 0)')`), [], 'no word is marked that nobody asked for')
+  await capture('file-order')
+  await older()
+  await shows(1)
+  assert.deepEqual([await ev(place), await ev(said), await ev(`${win}.querySelector('.gh-badge')?.textContent.trim()`)], ['3 / 4', '', '#187'])
+  await newer()
+  await at5()
+  // The other way with the keyboard: it stays though it is none of the line's, and older and newer are those around it.
+  await ev(`${part(1)}.focus()`)
+  await real('ArrowLeft', 'ArrowLeft', 37)
+  await wait(`document.activeElement === ${part(0)} && ${part(0)}.ariaChecked === 'true'`)
+  assert.deepEqual([await ev(subject), await ev(place)], [other.subject, ''])
+  await older()
+  await shows(1)
+  assert.equal(await ev(place), '2 / 3')
+  await real('ArrowRight', 'ArrowRight', 39)
+  await wait(`${place} === '3 / 4'`)
+  await newer()
+  await at5()
+  // It is not in the box: the keyboard is on the commit it was opened from.
+  await esc()
+  await closed()
+  assert.equal(await ev(chosen), sha(1))
+  // Remembered, and still being read: older goes on once it is there.
+  await ev('(window.__good = __list, __list = async (x) => { await new Promise((go) => { window.__goList = go }); return __good(x) })')
+  await enter()
+  await shows(0)
+  await wait(`!!window.__goList && ${part(1)}.ariaChecked === 'true'`)
+  await older()
+  assert.equal(await ev(subject), subjects[0])
+  await ev('__goList()')
+  await at5()
+  await esc()
+  await closed()
+  // It cannot be had: that half is off and says why.
+  await ev(`(__list = async () => { throw new Error('rate limit') })`)
+  await enter()
+  await wait(`${win} && ${part(1)}.ariaDisabled === 'true' && ${part(0)}.ariaChecked === 'true' && ${said}.includes('rate limit')`)
+  await ev(`${part(1)}.click()`)
+  await shows(0)
+  assert.deepEqual([await ev(`${part(0)}.ariaChecked`), await ev(place)], ['true', '1 / 3'])
+  await still()
+  await capture('no-file-order')
+  await esc()
+  await closed()
+  await ev('__list = __good')
+  await enter()
+  await wait(`${win} && ${place} === '1 / 4'`)
+  await ev(`${part(0)}.click()`)
+  await wait(`${place} === '1 / 3'`)
   await esc()
   await closed()
 

@@ -2,36 +2,53 @@
 // A commit of the line history (line-history.tsx) as a diff of the whole file, in a window over the review, and on from it to the older and
 // newer ones. One Monaco diff editor for as long as it is open: what it shows stays until the next one is read, compared and coloured.
 import { modKey } from '../src/cursor/geometry'
+import type { Review } from '../src/format'
 import { t, text as textOf } from '../src/i18n'
-import type { HistoryRow, HistorySide } from '../src/protocol'
+import type { HistoryCommits, HistoryPull, HistoryRow, HistorySide } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { useLayoutEffect, useRef } from '../vendor/react/react.js'
+import { Radios } from './cursor/settings'
 import { editorOptions, repaintDeleted } from './diff'
 import { announce, avatarEl } from './github'
 import { backToCommit, canReadOlder, CommitHead, type Open, patchOf, readOlder, repoOf, rowsOf, subjectOf } from './line-history'
-import { prefersSplit } from './main'
+import { prefersSplit, shows } from './main'
 import { whole, why } from './pending'
 import { Btn, Own } from './ui'
+import { whereOf } from './walk'
 import { drawWindow, openWindow, Window } from './window'
 
 /** Under this the two sides are one below the other, as in the review (main.ts splitRoom). The CSS has it too. */
 const SPLIT_ROOM = 720
 /** As far as this a file has its colours before it shows. The rest gets them from Monaco, a moment later. */
 const COLOURED = 3000
+/** Commits of the file read at a time. */
+const PAGE = 50
+/** As long as this a commit of the file waits for the history of the line, which says whether it changed that. */
+const LINE_MS = 3000
 
-/** `lines`: the ones the history is of, as each side has them; none where that is not known. */
-type Version = { before: HistorySide; after: HistorySide; lines: { old: number[]; new: number[] } }
+/** `lines`: the ones the history is of, as each side has them; none where that is not known. `still`: this commit surely did not change them. */
+type Version = { before: HistorySide; after: HistorySide; lines: { old: number[]; new: number[] }; still?: boolean; pull?: HistoryPull }
 type Read = { stop: AbortController; ended?: true; version: Promise<Version> }
+/** What older and newer go through: the commits that changed the line, or all that changed the file. */
+const ORDERS = ['line', 'file'] as const
+type Order = (typeof ORDERS)[number]
+/** The commits of the file. `error` without an `answer`: there is no such order. */
+type List = { rows: HistoryRow[]; n: number; reading?: boolean; answer?: HistoryCommits; error?: string }
 type Win = {
   o: Open
+  order: Order
+  list: List
   from: string
   /** The commit the person went to last, and the one on screen until that is there. */
-  want: string
+  want: HistoryRow
   shown: { row: HistoryRow; version?: Version; error?: string }
   /** Which `go` is the last one. */
   turn: object
-  /** The next older commit is still being read: goes on to it then. */
-  waits?: boolean
+  /** The commit on that side is still being read: goes on to it then. */
+  waits?: 1 | -1 | undefined
+  stop: AbortController
+  /** Called when more commits are known. */
+  heard: Set<() => void>
   reads: Map<string, Read>
   ed?: monaco.editor.IStandaloneDiffEditor
   opts?: string
@@ -39,13 +56,16 @@ type Win = {
 }
 let win: Win | undefined
 let made = 0
+/** What the person chose last, for as long as that review is open. */
+let chose: { of: Review; order: Order } | undefined
 
 export function openCommit(o: Open, row: HistoryRow) {
-  const w: Win = win = { o, from: row.sha, want: row.sha, shown: { row }, turn: {}, reads: new Map() }
+  const w: Win = win = { o, order: chose && shows(chose.of) ? chose.order : 'line', list: { rows: [], n: 0 }, from: row.sha, want: row, shown: { row }, turn: {}, stop: new AbortController(), heard: new Set(), reads: new Map() }
   openWindow({
     draw: () => <CommitWindow w={w} />, key: (e) => takeKey(w, e), outside: true,
     dropped() {
       win = undefined
+      w.stop.abort()
       for (const read of w.reads.values()) read.stop.abort()
       w.ed?.dispose()
       w.drop?.()
@@ -56,14 +76,49 @@ export function openCommit(o: Open, row: HistoryRow) {
   void go(w, row)
 }
 
-/** Its lines in the file, from the hunks: git's own are of these lines alone, GitHub's say which are surely theirs. */
-async function read({ o }: Win, row: HistoryRow, signal: AbortSignal): Promise<Version> {
+const orderOf = (w: Win): Order => (w.list.answer || !w.list.error ? w.order : 'line')
+const same = (rows: HistoryRow[], { sha }: HistoryRow) => rows.find((r) => r.sha === sha)
+const rowsIn = (w: Win) => (orderOf(w) === 'line' ? rowsOf(w.o) : w.list.rows)
+/** By their places in the file's order, which is git's own; else by their dates. */
+function isOlder({ list: { rows } }: Win, a: HistoryRow, than: HistoryRow) {
+  const [i, j] = [a, than].map((x) => rows.findIndex((r) => r.sha === x.sha)) as [number, number]
+  return i < 0 || j < 0 ? Date.parse(a.date) < Date.parse(than.date) : i > j
+}
+
+/** The lines as a commit that changed them has them, from the hunks: git's own are of these lines alone, GitHub's say which are surely theirs. */
+async function linesOf(o: Open, row: HistoryRow, signal: AbortSignal) {
+  const { path, hunks, on } = patchOf(o, row)?.value ?? await whole('history.patch', { ...repoOf(o.source), path: row.path, sha: row.sha, lines: row.lines ?? [] }, { signal, timeoutMs: 60_000 })
+  const lines = row.hunks ? hunks.flatMap((x) => x.lines) : []
+  return { path, lines: { old: lines.flatMap((l) => (l.type !== 'add' && l.oldNo) || []), new: on ?? lines.flatMap((l) => (l.type !== 'del' && l.newNo) || []) } }
+}
+/** Of a commit that is none of the line's: whether that is sure, and the one that wrote the line as it was then. */
+function lineAt(w: Win, row: HistoryRow): { still?: boolean; by?: HistoryRow; reading?: boolean } {
+  const { o } = w
+  const { end } = o
+  const rows = rowsOf(o)
+  const by = rows.find((r) => isOlder(w, r, row))
+  // Between two placed ones there is no other. GitHub knows each line's last commit only, so of those just the first says something.
+  if (by && end && (by === rows[0] || (by.hunks && o.placed.includes(by)))) return { still: true, by }
+  if (!end || (!('error' in end) && end.next !== undefined)) return { reading: true }
+  return { still: 'rows' in end && !end.cut && !end.older }
+}
+async function read(w: Win, row: HistoryRow, signal: AbortSignal): Promise<Version> {
+  const { o } = w
   const options = { signal, timeoutMs: 60_000 }
   const at = repoOf(o.source)
-  const { path, hunks, on } = patchOf(o, row)?.value ?? await whole('history.patch', { ...at, path: row.path, sha: row.sha, lines: row.lines ?? [] }, options)
-  const lines = row.hunks ? hunks.flatMap((x) => x.lines) : []
-  const file = await whole('history.file', { ...at, sha: row.sha, path }, options)
-  return { ...file, lines: { old: lines.flatMap((l) => (l.type !== 'add' && l.oldNo) || []), new: on ?? lines.flatMap((l) => (l.type !== 'del' && l.newNo) || []) } }
+  for (const until = Date.now() + LINE_MS; !same(rowsOf(o), row) && lineAt(w, row).reading && Date.now() < until && !signal.aborted;) {
+    readOlder(o)
+    await new Promise<void>((go) => { w.heard.add(go); setTimeout(go, until - Date.now()) })
+  }
+  const mine = same(rowsOf(o), row)
+  if (mine) {
+    const { path, lines } = await linesOf(o, mine, signal)
+    return { ...await whole('history.file', { ...at, sha: row.sha, path }, options), lines }
+  }
+  const { still, by } = lineAt(w, row)
+  const its = by && await linesOf(o, by, signal).catch(() => undefined)
+  const { lines = { old: [], new: [] }, ...file } = await whole('history.file', { ...at, sha: row.sha, path: row.path, pull: true, ...(its?.lines.new.length ? { from: { sha: by!.sha, path: its.path, lines: its.lines.new } } : {}) }, options)
+  return { ...file, lines, still: still ?? false }
 }
 /** Once for as long as the window is open; a failure is asked again. */
 function versionOf(w: Win, row: HistoryRow): Promise<Version> {
@@ -76,19 +131,41 @@ function versionOf(w: Win, row: HistoryRow): Promise<Version> {
   return mine.version
 }
 const beside = (w: Win, step: 1 | -1): HistoryRow | undefined => {
-  const rows = rowsOf(w.o)
-  const at = rows.findIndex((r) => r.sha === w.want)
-  return at < 0 ? undefined : rows[at + step]
+  const rows = rowsIn(w)
+  const at = rows.findIndex((r) => r.sha === w.want.sha)
+  if (at >= 0) return rows[at + step]
+  // It is only in the other order: the ones around it.
+  return step > 0 ? rows.find((r) => isOlder(w, r, w.want)) : rows.filter((r) => isOlder(w, w.want, r)).at(-1)
+}
+/** There may be one on that side that is not read yet. */
+const mayRead = (w: Win, step: 1 | -1) =>
+  orderOf(w) === 'line' ? step > 0 && canReadOlder(w.o) : !w.list.answer || (step > 0 && !!w.list.answer.more)
+/** The commits of the file, `n` of them or down to the one the person is on. */
+async function readList(w: Win, n: number) {
+  const { o, list } = w
+  if (list.reading) return
+  list.reading = true
+  list.error = undefined
+  try {
+    const { path, ref } = whereOf(o.of.ref, o.path, o.source).where!
+    list.answer = await whole('history.commits', { ...repoOf(o.source), path, ref, n, until: w.want.sha }, { signal: w.stop.signal, timeoutMs: 90_000 })
+    list.rows = list.answer.rows
+    list.n = Math.max(n, list.rows.length)
+  } catch (e) {
+    list.error = textOf(why(e))
+  }
+  list.reading = false
+  if (win === w) moreRead(w)
 }
 const near = (w: Win) => [beside(w, 1), beside(w, -1)].filter((r) => !!r)
 
-async function go(w: Win, row: HistoryRow) {
+async function go(w: Win, to: HistoryRow) {
+  const row = same(rowsOf(w.o), to) ?? to // with its PR
   const turn = w.turn = {}
   const late = () => win !== w || w.turn !== turn
-  w.want = row.sha
-  w.waits = false
-  const wanted = new Set([row, ...near(w)].map((r) => r.sha))
-  for (const [sha, { stop, ended }] of w.reads) if (!ended && !wanted.has(sha)) w.reads.delete(sha), stop.abort()
+  w.want = row
+  w.waits = undefined
+  dropUnwanted(w)
   drawWindow()
   let next: Win['shown']
   let put: (() => void) | undefined
@@ -96,7 +173,7 @@ async function go(w: Win, row: HistoryRow) {
     const version = await versionOf(w, row)
     if (late()) return
     if ('text' in version.before || 'text' in version.after) put = await prepare(w, version, late)
-    next = { row, version }
+    next = { row: version.pull ? { ...row, pull: version.pull } : row, version }
   } catch (e) {
     next = { row, error: textOf(why(e)) }
   }
@@ -105,35 +182,55 @@ async function go(w: Win, row: HistoryRow) {
   drawWindow()
   put?.()
   const { at, of } = placeOf(w)
-  announce([subjectOf(row), at && t('history.place', { at, of })].filter(Boolean).join(', '))
+  announce([subjectOf(row), at && t('history.place', { at, of }), next.version?.still && t('history.still')].filter(Boolean).join(', '))
   readAhead(w)
 }
-/** The commits beside it, and the next page of them where it is the last one. */
+function dropUnwanted(w: Win) {
+  const wanted = new Set([w.want, ...near(w)].map((r) => r.sha))
+  for (const [sha, { stop, ended }] of w.reads) if (!ended && !wanted.has(sha)) w.reads.delete(sha), stop.abort()
+}
+/** The commits beside it, the next page of them where it is the last one, and once the other order: the switch says at once whether there is one. */
 function readAhead(w: Win) {
+  const { list } = w
   for (const row of near(w)) versionOf(w, row).catch(() => {}) // said when they go there
-  if (!beside(w, 1)) readOlder(w.o)
+  if (!list.answer) { if (!list.error) void readList(w, PAGE) }
+  else if (orderOf(w) === 'file' && list.answer.more && !list.error && (!beside(w, 1) || !same(list.rows, w.want))) void readList(w, list.n + PAGE)
+  if (orderOf(w) === 'line' && !beside(w, 1)) readOlder(w.o)
+}
+function choose(w: Win, order: Order) {
+  if (order === orderOf(w) || (order === 'file' && w.list.error && !w.list.answer)) return
+  chose = { of: w.o.source, order }
+  w.order = order
+  w.waits = undefined
+  dropUnwanted(w)
+  drawWindow()
+  if (w.shown.row.sha === w.want.sha) readAhead(w)
 }
 /** The history has other commits now, or could not be read on (line-history.tsx). */
 export function historyRead(o: Open) {
   const w = win
-  if (w?.o !== o) return
-  const next = w.waits && beside(w, 1)
+  if (w?.o === o) moreRead(w)
+}
+function moreRead(w: Win) {
+  const next = w.waits && beside(w, w.waits)
+  for (const go of w.heard) w.heard.delete(go), go()
   if (next) return void go(w, next)
-  if (o.end) w.waits = false
+  if (orderOf(w) === 'line' ? w.o.end : !w.list.reading) w.waits = undefined
   drawWindow()
   for (const row of near(w)) versionOf(w, row).catch(() => {})
 }
 function step(w: Win, by: 1 | -1) {
   const row = beside(w, by)
   if (row) return void go(w, row)
-  if (by < 0 || !canReadOlder(w.o)) return
-  w.waits = true
-  readOlder(w.o, true)
+  if (!mayRead(w, by)) return
+  w.waits = by
+  if (orderOf(w) === 'line') readOlder(w.o, true)
+  else void readList(w, w.list.n + PAGE)
   drawWindow()
 }
 
 /** Compares and colours both texts; what it returns shows them, at once. */
-async function prepare(w: Win, { before, after, lines }: Version, late: () => boolean): Promise<(() => void) | undefined> {
+async function prepare(w: Win, { before, after, lines, still }: Version, late: () => boolean): Promise<(() => void) | undefined> {
   const n = ++made
   const [original, modified] = ([['before', before], ['after', after]] as const).map(([name, side]) =>
     monaco.editor.createModel('text' in side ? side.text : '', undefined, monaco.Uri.parse(`history-${name}:/${n}/${side.path.split('/').map(encodeURIComponent).join('/')}`))) as [monaco.editor.ITextModel, monaco.editor.ITextModel]
@@ -155,11 +252,12 @@ async function prepare(w: Win, { before, after, lines }: Version, late: () => bo
     repaintDeleted(ed, original, () => isSplit(w))
     for (const [side, nos] of [[old, lines.old], [now, lines.new]] as const)
       side.createDecorationsCollection(nos.map((line) => ({ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, marginClassName: 'hw-line' } })))
-    // The first change where the lines are not known, or are only on the side before it.
+    // The first change where the lines are not known, are only on the side before it, or are no part of what this commit did.
     const changes = ed.getLineChanges() ?? []
     const change = changes.find((c) => lines.old.some((n) => n >= c.originalStartLineNumber && n <= c.originalEndLineNumber)) ?? changes[0]
-    const from = lines.new.length ? Math.min(...lines.new) : Math.max(1, change?.modifiedStartLineNumber ?? 1)
-    const to = lines.new.length ? Math.max(...lines.new) : from
+    const known = lines.new.length > 0 && !(still !== undefined && change)
+    const from = known ? Math.min(...lines.new) : Math.max(1, change?.modifiedStartLineNumber ?? 1)
+    const to = known ? Math.max(...lines.new) : from
     now.setPosition({ lineNumber: from, column: 1 })
     now.revealLinesInCenter(from, to, 1)
     for (const side of [old, now]) side.render(true) // in this frame, not in the next one: nothing blank between
@@ -199,7 +297,10 @@ function takeKey(w: Win, e: KeyboardEvent): boolean {
   const placed = /^[\x20-\x7e]$/.test(e.key) ? e.key : { Comma: OLDER, Period: NEWER }[e.code] // with another script on, the key's place
   const ed = [w.ed?.getOriginalEditor(), w.ed?.getModifiedEditor()].find((x) => x?.hasTextFocus())
   const move = MOVES[e.key]
-  if (!mod && !e.shiftKey && (placed === OLDER || placed === NEWER)) step(w, placed === OLDER ? 1 : -1)
+  if (e.key.startsWith('Arrow') && document.activeElement?.closest('.hw-order')) {
+    choose(w, orderOf(w) === 'line' ? 'file' : 'line')
+    document.querySelector<HTMLElement>('.hw-order [aria-checked="true"]')?.focus()
+  } else if (!mod && !e.shiftKey && (placed === OLDER || placed === NEWER)) step(w, placed === OLDER ? 1 : -1)
   else if (ed && mod && e.key.toLowerCase() === 'a') ed.trigger('keyboard', 'editor.action.selectAll', null)
   else if (ed && move) {
     const far = mod && { ArrowUp: 'cursorTop', ArrowDown: 'cursorBottom', ArrowLeft: 'cursorHome', ArrowRight: 'cursorEnd', Home: 'cursorTop', End: 'cursorBottom' }[e.key]
@@ -210,11 +311,11 @@ function takeKey(w: Win, e: KeyboardEvent): boolean {
 }
 
 /** The place of the commit gone to, and of how many: `10+` while there may be more. */
-function placeOf({ o, want }: Win) {
-  const rows = rowsOf(o)
-  const { end } = o
-  const all = end && 'rows' in end && end.next === undefined && !end.cut && !end.older
-  return { at: rows.findIndex((r) => r.sha === want) + 1, of: `${rows.length}${all ? '' : '+'}` }
+function placeOf(w: Win) {
+  const { o: { end }, list: { answer }, want } = w
+  const rows = rowsIn(w)
+  const all = orderOf(w) === 'line' ? end && 'rows' in end && end.next === undefined && !end.cut && !end.older : answer && !answer.more && !answer.cut && !answer.older
+  return { at: rows.findIndex((r) => r.sha === want.sha) + 1, of: `${rows.length}${all ? '' : '+'}` }
 }
 const short = (sha: string) => sha.slice(0, 7)
 const Side = ({ name, side, other }: { name: string; side: HistorySide; other: HistorySide }) => <div>
@@ -224,12 +325,13 @@ const Side = ({ name, side, other }: { name: string; side: HistorySide; other: H
 function CommitWindow({ w }: { w: Win }) {
   const code = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => setOptions(w, code.current!))
-  const { o, shown: { row, version, error } } = w
+  const { o, list, shown: { row, version, error } } = w
+  const order = orderOf(w)
   const [older, newer] = [beside(w, 1), beside(w, -1)]
   const { at, of } = placeOf(w)
-  const busy = w.waits || w.want !== row.sha
+  const busy = !!w.waits || w.want.sha !== row.sha
   const none = version && [version.before, version.after].flatMap((x) => ('why' in x && x.why !== 'none' ? [x.why] : []))[0]
-  const failed = !older && !!o.end && 'error' in o.end && o.end.error
+  const failed = !older && (order === 'file' ? list.error : o.end && 'error' in o.end && o.end.error)
   // Focusable at an end too: the keyboard stays on it.
   const move = (by: 1 | -1, off: boolean, reason?: string) => {
     const name = t(by > 0 ? 'history.older' : 'history.newer')
@@ -238,15 +340,20 @@ function CommitWindow({ w }: { w: Win }) {
       {by > 0 && <span aria-hidden="true">‹</span>}<span className="hw-name">{name}</span>{by < 0 && <span aria-hidden="true">›</span>}
     </Btn>
   }
-  const known = o.end && 'older' in o.end && o.end.older
+  const known = order === 'file' ? list.answer?.older : o.end && 'older' in o.end && o.end.older
+  const noList = !list.answer && list.error && t('history.noList', { error: list.error })
   return <Window id="commit" className="commit-win" title={version?.after.path ?? row.path} head={
     <div className="hw-moves">
-      {move(1, !older && !canReadOlder(o), known ? t(`history.${known}`) : undefined)}
+      {move(1, !older && !mayRead(w, 1), known ? t(`history.${known}`) : undefined)}
       <span className="hw-at"><span className="spin" hidden={!busy} aria-hidden="true" />{!!at && `${at} / ${of}`}</span>
-      {move(-1, !newer)}
+      {move(-1, !newer && !mayRead(w, -1))}
     </div>
   }>
     <div className="hw-commit"><Own key={row.author} el={avatarEl(row.author, undefined)} /><CommitHead row={row} /></div>
+    <div className="hw-order">
+      <Radios className="segmented" label={t('history.order')} values={ORDERS} chosen={() => order} choose={(v) => choose(w, v)} item={(v) => ({ className: 'seg', children: t(`history.order.${v}`), ...(v === 'file' && noList ? { 'aria-disabled': true, 'aria-describedby': 'hw-said', title: noList } : {}) })} />
+      <span className="gh-hint" id="hw-said" role="status">{noList || (version?.still && t('history.still'))}</span>
+    </div>
     {failed && <p className="gh-hint hw-failed" role="status">{t('history.failed', { error: failed })}</p>}
     <div className="hw-box">
       <div className={`hw-sides${prefersSplit(o.path) ? ' split' : ''}`}>{version && <>
