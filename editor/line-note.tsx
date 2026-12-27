@@ -4,14 +4,14 @@
 // show: no placeholder, and nothing on the page moves.
 import type { Hunk } from '../src/format'
 import { agoTime, historyLines, type LineAnchor } from '../src/gh-model'
-import { ariaKey, keyOf, locale, t } from '../src/i18n'
+import { ariaKey, keyOf, locale, t, text as textOf } from '../src/i18n'
 import type { HistoryRow } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { h, lineHeight, type Section } from './diff'
 import { avatarEl } from './github'
 import { hasHistory, LinesDiff, openHistory, PullChip, repoOf, subjectOf } from './line-history'
 import { lineNotes, review } from './main'
-import { whole } from './pending'
+import { whole, why } from './pending'
 import { removedLine } from './symbols'
 import { Btn, drawOver, Own } from './ui'
 import { whereOf } from './walk'
@@ -46,8 +46,10 @@ export function noteLine(place: Place | undefined, back: () => void = () => {}) 
   setTimeout(async () => {
     if (note !== me) return
     // A failure is not worth a word here: the history itself says it when asked.
-    if (!known.has(key)) await whole('history.line', { path: where.path, line, endLine, ref: where.ref, ...repoOf(source) }, { signal: me.stop.signal, timeoutMs: 40_000 }).then(({ row }) => known.set(key, row ?? null), () => {})
-    const row = known.get(key)
+    const row = known.has(key) ? known.get(key) : await whole('history.line', { path: where.path, line, endLine, ref: where.ref, ...repoOf(source) }, { signal: me.stop.signal, timeoutMs: 40_000 }).then(({ row, late }) => {
+      if (!late) known.set(key, row ?? null)
+      return row
+    }, () => undefined)
     if (note === me && row) show(me, row)
   }, REST_MS)
 }
@@ -123,7 +125,11 @@ function atCaret({ s, ed, view, at, anchor }: Extract<Place, { at: number }>, te
     }
   }
   ed.addContentWidget(widget)
-  return () => ed.getModel() && ed.removeContentWidget(widget)
+  const sized = ed.onDidLayoutChange(() => ed.layoutContentWidget(widget))
+  return () => {
+    sized.dispose()
+    if (ed.getModel()) ed.removeContentWidget(widget)
+  }
 }
 /** In the zone Monaco draws them in. It makes a new one with the next diff, and the text goes with the old. */
 function atRemoved(row: HTMLElement, text: HTMLElement, box: HTMLElement) {
@@ -158,13 +164,14 @@ export function yieldNote() {
   text.style.visibility = taken ? 'hidden' : ''
 }
 
-const hunksOf = new Map<string, Promise<{ hunks: Hunk[]; path: string } | undefined>>()
+type Diff = { hunks: Hunk[]; path: string } | { error: string }
+const hunksOf = new Map<string, Promise<Diff>>()
 /** From GitHub the commit's diff is a request of its own: once the card is asked for. */
 function openCard(me: Note) {
   const { card, box } = me
   const row = me.row!
   if (!card || !box?.isConnected || (box.firstElementChild as HTMLElement).style.visibility || card.matches(':popover-open')) return
-  const draw = (diff?: { hunks: Hunk[]; path: string } | null) => {
+  const draw = (diff?: Diff) => {
     drawOver(card, <LineCard row={row} diff={diff} />)
     place()
   }
@@ -180,8 +187,8 @@ function openCard(me: Note) {
   if (row.hunks) return draw({ hunks: row.hunks, path: row.path })
   draw()
   const key = `${row.sha} ${row.path} ${row.lines?.join('\n')}`
-  if (!hunksOf.has(key)) hunksOf.set(key, whole('history.patch', { ...repoOf(review!), path: row.path, sha: row.sha, lines: row.lines ?? [] }, { timeoutMs: 40_000 }).catch(() => void hunksOf.delete(key)))
-  void hunksOf.get(key)!.then((diff) => note === me && draw(diff ?? null))
+  if (!hunksOf.has(key)) hunksOf.set(key, whole('history.patch', { ...repoOf(review!), path: row.path, sha: row.sha, lines: row.lines ?? [] }, { timeoutMs: 40_000 }).catch((e: unknown) => (hunksOf.delete(key), { error: textOf(why(e)) })))
+  void hunksOf.get(key)!.then((diff) => note === me && draw(diff))
 }
 function closeCard({ card, box }: Note) {
   if (!card?.matches(':popover-open')) return
@@ -196,8 +203,9 @@ export function leaveCard(): boolean {
   if (inside) note.back()
   return true
 }
-/** `diff`: undefined while it is read, null when it could not be. */
-function LineCard({ row, diff }: { row: HistoryRow; diff?: { hunks: Hunk[]; path: string } | null }) {
+/** `diff`: undefined while it is read. */
+function LineCard({ row, diff }: { row: HistoryRow; diff?: Diff }) {
+  const read = diff && 'hunks' in diff ? diff : undefined
   return <>
     <div className="lh-what">
       <Own el={avatarEl(row.author, undefined)} />
@@ -206,7 +214,7 @@ function LineCard({ row, diff }: { row: HistoryRow; diff?: { hunks: Hunk[]; path
       <PullChip pull={row.pull} />
     </div>
     <b>{subjectOf(row)}</b>
-    {diff?.hunks.length ? <LinesDiff hunks={diff.hunks} path={diff.path} drawn /> : <p className="gh-hint">{t(diff === undefined ? 'history.diffReading' : 'history.noDiff')}</p>}
+    {read?.hunks.length ? <LinesDiff hunks={read.hunks} path={read.path} drawn /> : <p className="gh-hint">{diff && 'error' in diff ? t('history.diffFailed', { error: diff.error }) : t(diff ? 'history.noDiff' : 'history.diffReading')}</p>}
     <Btn className="btn sm" aria-keyshortcuts={ariaKey('lineHistory')} onClick={openNoted}>{t('history.open')} {keyOf('lineHistory') && <kbd>{keyOf('lineHistory')}</kbd>}</Btn>
   </>
 }

@@ -77,12 +77,12 @@ function mergeHunks(text: string): Hunk[] {
   return hunks
 }
 
-/** The last commit of each line, the newest ten. `git blame` says each as it finds it, a recent one at once, and an old line's may take
+/** The last commit of each line, the newest ten, or the newest alone. `git blame` says each as it finds it, a recent one at once, and an old line's may take
  *  as long as the whole history: `tell` gets all found so far. It names a merge only for lines written in it, as for a conflict. */
-async function lastOnes(top: string, { path, line, endLine }: Pick<HistoryAsk, 'path' | 'line' | 'endLine'>, revs: string[], edge: Set<string>, signal: AbortSignal, tell: (rows: HistoryRow[]) => void): Promise<{ rows: HistoryRow[]; cut: boolean }> {
+async function lastOnes(top: string, { path, line, endLine }: Pick<HistoryAsk, 'path' | 'line' | 'endLine'>, revs: string[], edge: Set<string>, signal: AbortSignal, tell?: (rows: HistoryRow[]) => void): Promise<{ rows: HistoryRow[]; cut: boolean }> {
   type Found = { sha: string; at: number; past: boolean; name: string; ranges: [number, number][]; row?: HistoryRow; stale: boolean }
   const found = new Map<string, Found>()
-  const newest = () => [...found.values()].filter((x) => !x.past && !edge.has(x.sha)).sort((a, b) => b.at - a.at).slice(0, PAGE)
+  const newest = () => [...found.values()].filter((x) => !x.past && !edge.has(x.sha)).sort((a, b) => b.at - a.at).slice(0, tell ? PAGE : 1)
   const rows = () => newest().flatMap(({ row }) => (row?.hunks?.length ? [row] : []))
   const read = async (x: Found) => {
     x.stale = false
@@ -104,7 +104,7 @@ async function lastOnes(top: string, { path, line, endLine }: Pick<HistoryAsk, '
   const readNew = async () => {
     for (let next = newest().filter((x) => x.stale); next.length; next = newest().filter((x) => x.stale)) {
       await Promise.all(next.map(read))
-      if (rows().length) tell(rows())
+      if (rows().length) tell?.(rows())
     }
   }
   let rest = ''
@@ -127,8 +127,8 @@ async function lastOnes(top: string, { path, line, endLine }: Pick<HistoryAsk, '
         found.set(of.sha, of)
       }
     }
-    // One that cannot be read is left out; the rest are read at the end.
-    if (!reading) void (reading = readNew().finally(() => (reading = undefined))).catch(() => {})
+    // One that cannot be read is left out; the rest are read at the end. The newest is known only then.
+    if (tell && !reading) void (reading = readNew().finally(() => (reading = undefined))).catch(() => {})
   })
   await reading
   await readNew()
@@ -247,22 +247,32 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
   const topOf = (panel: string, needed: boolean) => tabWs(panel, needed).then((ws) => gitTop(ws.path), (e: unknown) => needed ? Promise.reject(e) : undefined)
   /** The review's repository on GitHub: its PR's, else where its clone comes from. */
   const repoAt = async (at: Repo | undefined, top: string | undefined) => {
-    const [owner, repo] = at ? [] : (top && repoOfRemote(await run(top, ['remote', 'get-url', 'origin']).catch(() => '')) || '').split('/')
+    const [owner, repo] = at ? [] : (top && repoOfRemote((await run(top, ['remote', 'get-url', 'origin']).catch(() => '')).trim()) || '').split('/')
     return at ?? (owner && isRepoSlug(owner, repo!) ? { owner, repo: repo! } : undefined)
   }
   const hub = (signal: AbortSignal) => githubCom(ghExec(undefined, GH_MS, undefined, AbortSignal.any([signal, life])))
 
-  /** Files blamed on GitHub: once each, whatever lines are asked about, so no one request's end ends it. The newest twenty. */
+  /** When. */
+  const failed = new WeakMap<Promise<unknown>, number>()
+  /** Asks GitHub once, so no one request's end ends it. A failure stays for a minute: each line the person goes to would ask again. */
+  const once = <T>(of: Map<string, Promise<T>>, key: string, get: () => Promise<T>): Promise<T> => {
+    const had = of.get(key)
+    if (had && !(Date.now() - (failed.get(had) ?? Infinity) > 60_000)) return had
+    const read = get()
+    of.set(key, read)
+    read.catch(() => failed.set(read, Date.now()))
+    return read
+  }
+  /** Files blamed on GitHub, whatever lines are asked about. The newest twenty. `again`: also one that failed just now. */
   const blames = new Map<string, Promise<Blamed>>()
-  const blamedFile = (at: Repo, path: string, ref: string): Promise<Blamed> => {
+  const blamedFile = (at: Repo, path: string, ref: string, again = false): Promise<Blamed> => {
     const key = JSON.stringify([at.owner, at.repo, path, ref])
-    const had = blames.get(key)
-    if (had) return had
-    const gh = hub(life)
-    const [base, head] = ref.split('...')
-    const read = (head ? mergeBaseOf(gh, { ...at, number: 0 }, base!, head) : Promise.resolve(ref)).then((sha) => blameOf(gh, at, path, sha))
-    blames.set(key, read)
-    read.catch(() => blames.delete(key))
+    if (again && failed.has(blames.get(key)!)) blames.delete(key)
+    const read = once(blames, key, async () => {
+      const gh = hub(life)
+      const [base, head] = ref.split('...')
+      return blameOf(gh, at, path, head ? await mergeBaseOf(gh, { ...at, number: 0 }, base!, head) : ref)
+    })
     if (blames.size > 20) blames.delete(blames.keys().next().value!)
     return read
   }
@@ -289,7 +299,7 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
       return named
     }
     const blamed = async (at: Repo, ref: string) => {
-      const rows = fromGitHub(await blamedFile(at, ask.path, ref), ask)
+      const rows = fromGitHub(await blamedFile(at, ask.path, ref, true), ask)
       stop.throwIfAborted()
       live(rows)
       return withPulls(at, rows)
@@ -311,7 +321,7 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
   })
 
   /** Of a commit: many lines have the same one. */
-  const pulls = new Map<string, HistoryPull | undefined>()
+  const pulls = new Map<string, Promise<HistoryPull | undefined>>()
   orca.panels.handle('history.line', async (ask, { panel, signal }) => {
     checkAsk(ask, [ask.ref])
     const pr = github(ask.github)
@@ -319,16 +329,14 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const top = await topOf(panel.id, !pr)
     const at = await repoAt(pr, top)
     const [sha, edge] = top ? await Promise.all([commitOf(top, ask.ref), edgeOf(top)]) : []
-    let row = top && sha ? (await lastOnes(top, ask, [sha], edge!, stop, () => {})).rows[0] : undefined
+    let row = top && sha ? (await lastOnes(top, ask, [sha], edge!, stop)).rows[0] : undefined
     if (!row && at && (!sha || edge!.size)) row = fromGitHub(await blamedFile(at, ask.path, sha ?? ask.ref), ask)[0]
     stop.throwIfAborted()
-    if (row && at && !pulls.has(row.sha)) {
-      // The text waits for its PR's number, not for a network that is away.
-      const [named] = await Promise.race([pullsOf(hub(signal), at, [row]), new Promise<HistoryRow[]>((go) => setTimeout(go, PULL_MS, []))]).catch(() => [])
-      if (named) pulls.set(row.sha, named.pull)
-    }
-    const pull = row && pulls.get(row.sha)
-    return partsOf<{ row?: HistoryRow }>(row ? { row: { ...row, ...(pull ? { pull } : {}) } } : {})
+    if (!row || !at) return partsOf({ row })
+    const mine = row
+    // The text waits for its PR's number, not for a network that is away.
+    const pull = await Promise.race([once(pulls, `${at.owner}/${at.repo} ${row.sha}`, async () => (await pullsOf(hub(life), at, [mine]))[0]!.pull), new Promise<null>((go) => setTimeout(go, PULL_MS, null))]).catch(() => null)
+    return partsOf({ row: { ...row, ...(pull ? { pull } : {}) }, ...(pull === null ? { late: true as const } : {}) })
   })
 
   /** A commit's diff of those lines, from GitHub, where the clone does not have it. */

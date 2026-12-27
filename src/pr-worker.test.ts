@@ -418,6 +418,12 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
   await rm(root, { recursive: true, force: true })
 })
 
+const historyAt = (path?: string) => {
+  const handlers: Record<string, (i: object, at: object) => Promise<object>> = {}
+  historyRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f), post: () => {} } } as unknown as OrcaWorkerApi, async () => path ? { path } : Promise.reject(new Error('no workspace')), new AbortController().signal)
+  return (name: string, input: object) => handlers[name]!(input, { panel: { id: 'tab' }, signal: new AbortController().signal })
+}
+
 test('without a clone, line history is the last commit of each line, its PR and its diff, all from GitHub', async () => {
   const at = '3'.repeat(40)
   const [first, second] = ['4'.repeat(40), '5'.repeat(40)]
@@ -452,6 +458,36 @@ return [1, '', 'unexpected ' + args]`, async () => {
     assert.deepEqual(await ask('history.line', { line: 1, endLine: 2, ref: at }), { row: { sha: first, author: 'Ada', date: '2026-01-01T00:00:00Z', subject: 'commit 4', path: 'src/a.ts', lines: ['one', 'two'], pull: { number: 7, title: 'PR 7', url: 'https://github.com/o/app/pull/7' } } })
     assert.deepEqual(await ask('history.line', { line: 4, endLine: 4, ref: at }), { row: { sha: '6'.repeat(40), author: 'Ada', date: '2026-01-09T00:00:00Z', subject: 'commit 6', path: 'src/a.ts', lines: ['four'] } })
     assert.deepEqual(await ask('history.patch', { sha: first, lines: ['two'] }), { path: 'src/was.ts', on: [2], hunks: [{ header: '@@ -1 +1,2 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'one' }, { type: 'add', newNo: 2, text: 'two' }] }] })
+  })
+})
+
+test('without a PR of its own, a review’s line history has the PRs of where its clone comes from, asked for once', async () => {
+  const { root, git } = await makeRepo()
+  try {
+    await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+    const pull = { number: 7, title: 'PR 7', url: 'https://github.com/o/app/pull/7' }
+    await withGh(`if (n > 2) return [1, '', 'asked again']
+return api({ data: { repository: { c0: { associatedPullRequests: { nodes: [${JSON.stringify({ ...pull, mergedAt: '2026-01-02T00:00:00Z' })}] } } } } })`, async () => {
+      const ask = historyAt(root)
+      const at = { path: 'src/a.ts', line: 2, endLine: 2, ref: 'feature' }
+      assert.deepEqual((await ask('history.find', { id: 'h', ...at }) as { rows: { pull?: object }[] }).rows.map((r) => r.pull), [pull, undefined])
+      for (let i = 0; i < 2; i++) assert.deepEqual((await ask('history.line', at) as { row: { pull?: object } }).row.pull, pull)
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a file GitHub could not blame is not asked for again by the next line, but by the history; a PR it did not tell is said to be unknown', async () => {
+  const commit = { oid: '4'.repeat(40), messageHeadline: 'first', authoredDate: '2026-01-01T00:00:00Z', author: { name: 'Ada' } }
+  const blame = { data: { repository: { object: { file: { object: { text: 'one' } }, blame: { ranges: [{ startingLine: 1, endingLine: 1, commit }] } } } } }
+  await withGh(`return n > 1 && fs.readFileSync(0, 'utf8').includes('blame') ? api(${JSON.stringify(blame)}) : [1, '', 'offline ' + n]`, async () => {
+    const ask = historyAt()
+    const at = { github: { owner: 'o', repo: 'app' }, path: 'src/a.ts', line: 1, endLine: 1, ref: '3'.repeat(40) }
+    for (let i = 0; i < 2; i++) await assert.rejects(ask('history.line', at), /offline 1/)
+    const row = { sha: commit.oid, author: 'Ada', date: commit.authoredDate, subject: 'first', path: 'src/a.ts', lines: ['one'] }
+    assert.deepEqual(await ask('history.find', { id: 'h', ...at }), { older: 'noClone', rows: [row] })
+    assert.deepEqual(await ask('history.line', at), { row, late: true })
   })
 })
 

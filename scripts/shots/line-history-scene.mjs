@@ -155,6 +155,33 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await real('Escape', 27)
     await closed()
 
+    // An answer that comes after the person went on shows at neither line.
+    await ev('window.__held = {}')
+    await click(...(await line('import type { Cart }')).slice(0, 2))
+    await wait('!!__held[2]')
+    await click(...(await line(split ? "'./billing/flat'" : "'./billing/tax'")).slice(0, 2))
+    await wait('!!__held[1]')
+    await ev(`__held[2]('Too Late')`)
+    await sleep(400)
+    assert.equal(await ev(`document.querySelectorAll('.line-note').length`), 0)
+    await ev(`__held[1]('Jonas Weber')`)
+    await wait(`${note}?.checkVisibility({ visibilityProperty: true })`)
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.line-note')].map((x) => x.textContent.split(',')[0])`), ['Jonas Weber'])
+    // Its card says that the diff could not be read, not that there is none.
+    await move(...await at(note))
+    await wait(`${card}?.querySelector('.gh-hint')?.textContent.includes('offline')`)
+    await move(x, y)
+    await wait(`!${card}`)
+    // In a narrower window it is cut again, or left out.
+    const size = await ev('[innerWidth, innerHeight]')
+    const wide = (width) => cdp('Emulation.setDeviceMetricsOverride', { width, height: size[1], deviceScaleFactor: 1, mobile: false })
+    await wide(split ? 1250 : 760)
+    await sleep(600)
+    assert.ok(await ev(`(() => { const b = ${note}?.getBoundingClientRect(); return !b?.width || b.right <= ${note}.closest('.editor').getBoundingClientRect().right })()`), 'inside the file')
+    await wide(size[0])
+    await sleep(600)
+    await ev('window.__held = undefined')
+
     // Off in View settings, a click shows none.
     await ev(`document.querySelector('.ac-gear').click()`)
     await sleep(400)
@@ -195,8 +222,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
       return { rows: rows.slice(0, 2), next: 2 }
     }
     window.__lines = []
-    window.__handlers['history.line'] = async (input) => (__lines.push(input), { row: rows[0] })
-    window.__handlers['history.patch'] = async () => (${JSON.stringify(patch)})
+    window.__handlers['history.line'] = async (input) => (__lines.push(input), window.__held ? new Promise((go) => { __held[input.line] = (author) => go({ row: { ...rows[0], hunks: undefined, lines: ['x'], author } }) }) : { row: rows[0] })
+    window.__handlers['history.patch'] = async () => window.__held ? Promise.reject(new Error('offline')) : (${JSON.stringify(patch)})
     window.__said = Promise.resolve()
     window.__fail = 0
     window.__handlers['history.threads'] = async (input) => (__asked.push(input), await __said, __fail === input.number && (await (__fail = 0, Promise.reject(new Error('offline')))), { threads: input.number === 187 ? ${JSON.stringify(threads)} : [] })
