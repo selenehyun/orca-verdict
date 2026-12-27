@@ -584,7 +584,7 @@ if (process.argv[5] === 'syntax') {
     process.exit(0)
   }
   if (scenario === 'thread') {
-    await wait("document.querySelector('[data-anchor=\"tab.conversation\"]')")
+    await wait("!!document.querySelector('[data-anchor=\"tab.conversation\"]')") // !!: CDP cannot give back an element that React drew
     await conversation()
     await ev(`document.querySelector('.conv-item:has(.gh-thread .conv-code) .conv-wide').click()`)
     await wait("document.querySelector('.gh-snip .view-line')")
