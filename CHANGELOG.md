@@ -1,6 +1,17 @@
 # Changelog
 
+## 0.15.1
+
+- **Reviews and pull requests open again.** In 0.15.0 each one opened as a blank page in Orca.
+- **Who has to approve this update.** If you come from 0.14.0 or older, Orca asks you to approve it because of the eight settings that 0.15.0 added. If you have already approved 0.15.0, Orca keeps that approval: this version adds no settings and asks for no new access.
+- **See the whole file of a commit.** Double-click a commit in **Line history**, press **Open the whole file’s diff** or press `Enter` on it. A large window over the review shows the file before and after that commit, at your lines, with a blue bar beside them. `Esc`, `×` or a click beside the window closes it and takes you back to the commit you looked at last.
+  - **Go on from there:** `,` goes to the older commit and `.` to the newer one, as **Older commit** and **Newer commit** do. A switch says which commits they go through: **Changed this line**, as at first, or **Changed this file**, also under the names the file had before. Your choice stays for as long as the review is open.
+  - **Where it opens:** at the commit’s first change if the commit didn’t touch your lines, and the window then says **The line did not change here.** when that is certain. It also opens there, without a bar, if Verdict can’t tell for sure where your lines are.
+  - **What it can’t show:** binary files and files over 1 MB. Without the commit in a local clone, both versions come from GitHub, and only for the first 300 files of a commit. If one branch renamed the file while another still changed it under the old name, that change can be missing under **Changed this file**.
+
 ## 0.15.0
+
+This version was withdrawn because reviews opened as a blank page. 0.15.1 has all of it.
 
 - **Orca asks you to approve this update** because it adds eight settings: six for what the agent cursor does, one for its usage record and one for before and after pictures. Verdict gets no new permissions.
 - **Make before and after pictures.** If a changed component has a Storybook story next to it and the change has no snapshot pictures of it, its file header now has **Make before/after pictures**. Verdict builds the project’s Storybook on both commits, photographs the stories and shows the pictures above the code, as it does with committed ones. This takes minutes, and you can go on reviewing. A picture marked **Not stable** came out different twice on the same commit, so what differs there may not come from the change.
