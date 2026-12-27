@@ -90,6 +90,8 @@ function Label({ side, at, other }: End) {
   return <button type="button" className="moved-label" title={full} aria-label={full} data-anchor={labelId(side, at)} onMouseDown={(e) => e.stopPropagation()}
     onClick={() => jumpToMoved(other.path, back, other.start, labelId(back, other))}>
     <span>{other.path === at.path ? place(`L${other.start}`) : full}</span>
+    {/* Lucide's arrow icons (ISC), where there is no room for words. */}
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={side === 'old' ? 'M5 12h14M12 5l7 7-7 7' : 'M19 12H5M12 19l-7-7 7-7'} /></svg>
   </button>
 }
 
@@ -104,15 +106,16 @@ function wide(text: string) {
   }
   return pen.measureText(text.replaceAll('\t', '    ')).width
 }
-/** The line of the block for its label: one of the first with room for it beside the code, else the shortest. */
+/** The line of the block for its label: one of the first with room for it beside the code, else the shortest of those. */
 function lineFor(model: monaco.editor.ITextModel, lines: number[], taken: Set<number>, ed: monaco.editor.ICodeEditor, label: string) {
   const room = ed.getLayoutInfo().contentWidth - wide(label)
-  const free = lines.filter((n) => !taken.has(n)).slice(0, 200).map((n) => ({ n, px: wide(model.getLineContent(n)) }))
-  return free.slice(0, 8).find(({ px }) => px <= room) ?? free.sort((a, b) => a.px - b.px)[0]
+  const free = lines.filter((n) => !taken.has(n)).slice(0, 8).map((n) => ({ n, px: wide(model.getLineContent(n)) }))
+  return free.find(({ px }) => px <= room) ?? free.sort((a, b) => a.px - b.px)[0]
 }
 
-/** Smallest part of a label: enough to press. */
+/** Smallest part of a label: enough to press. Under `WORDS` it shows an arrow in place of its text. */
 const LEAST = 24
+const WORDS = 72
 /** Lines of a change that are looked through in a few ms. More wait until the code is drawn: Monaco's own colours come after that too. */
 const QUICK = 5000
 let later = 0
@@ -149,13 +152,14 @@ function draw(s: Section, ends: End[], taken: Set<string>): { clear(): void; rep
     const lines = nos.flatMap((no, i) => (no !== undefined && no >= end.at.start && no <= end.at.end ? [i + 1] : []))
     for (const n of lines) {
       const same = end.same.has(nos[n - 1]!)
-      deco[on].push({ range: new monaco.Range(n, 1, n, 1), options: { isWholeLine: true, className: same ? 'moved-line' : undefined, marginClassName: 'moved-edge' } })
+      deco[on].push({ range: new monaco.Range(n, 1, n, 1), options: { isWholeLine: true, className: same ? 'moved-line' : undefined, zIndex: -1, marginClassName: 'moved-edge' } })
       if (same && on === 'old' && !s.split) gone.lines.add(n)
     }
     const box = h('div', { class: 'moved-at', style: `--lift: ${(lineHeight() - LEAST) / 2}px` })
     drawIn(box, <Label {...end} />)
     const at = lineFor(model, lines, new Set(lines.filter((n) => taken.has(`${end.side}:${nos[n - 1]}`))), on === 'old' && !s.split ? mod : editor, box.textContent!)
     if (!at) continue
+    box.dataset.line = String(nos[at.n - 1])
     if (on === 'old' && !s.split) {
       gone.labels.set(at.n, { box, px: at.px })
       continue
@@ -168,6 +172,7 @@ function draw(s: Section, ends: End[], taken: Set<string>): { clear(): void; rep
         const { contentWidth } = editor.getLayoutInfo()
         const room = contentWidth - (typography.wordWrap === 'on' ? at.px % contentWidth : at.px - editor.getScrollLeft()) - 4
         box.style.marginLeft = `${Math.min(0, room - LEAST)}px`
+        box.classList.toggle('moved-tight', room < WORDS)
         ;(box.firstElementChild as HTMLElement).style.maxWidth = `${Math.max(LEAST, room)}px` // Monaco sets the box's own
         return { position, preference: [monaco.editor.ContentWidgetPositionPreference.EXACT] }
       }
@@ -219,6 +224,7 @@ function markGone(s: Section, { lines, labels }: { lines: Set<number>; labels: M
       const left = row - first > 1 ? `var(--zone-w) - ${LEAST}px` : `min(${label.px}px, var(--zone-w) - ${LEAST}px)`
       label.box.style.left = `calc(${left})`
       label.box.style.maxWidth = `calc(var(--zone-w) - (${left}))`
+      label.box.classList.toggle('moved-tight', row - first > 1 || s.editor!.getModifiedEditor().getLayoutInfo().contentWidth - label.px < WORDS)
       if (label.box.parentElement !== zone) zone.append(label.box)
     }
     zone.classList.toggle('has-moved', any)

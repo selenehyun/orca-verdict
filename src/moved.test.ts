@@ -32,6 +32,32 @@ test('moved: the whole block may have another indentation, one line of it may no
   assert.deepEqual(move.same, [[1, 1], [2, 2], [3, 3], [4, 4]])
 })
 
+test('not moved: lines that went into a loop or out of a condition on the way', () => {
+  for (const [path, open, close] of [['a.py', ':', ''], ['a.ts', ' {', '\n}']]) {
+    const loop = `for order in open_orders_of(day)${open}\n    record_price(order, prices)\n    check_stock(order, stock)\n    print_label(order, printer)`
+    const after = 'save_total(day, total)\nnotify_owner(day, total)\nclose_books(day, ledger)'
+    const was = `${loop}${close}\n${after}`
+    const now = `${loop}\n${all('', after, '    ')}${close}`
+    const lines = findMoves([file(path, hunk(10, 10, all('-', was))), file(`b/${path}`, hunk(10, 10, all('+', now)))]).flatMap((m) => m.same.map(([old]) => old))
+    assert.deepEqual(lines.filter((n) => n < 14), [10, 11, 12, 13], path)
+    assert.deepEqual(lines.filter((n) => n > 14), [], path)
+  }
+})
+
+test('not moved: another indentation where that is another program', () => {
+  for (const path of ['a.py', 'a.yaml', 'a.sh', 'a.unknown']) {
+    assert.deepEqual(moved([file(path, hunk(1, 1, all('-', block))), file(`b/${path}`, hunk(1, 1, all('+', block, '  ')))]), [], path)
+    assert.equal(moved([file(path, hunk(1, 1, all('-', block))), file(`b/${path}`, hunk(1, 1, all('+', block)))]).length, 1, path)
+  }
+})
+
+test('not moved: another function that looks like it', () => {
+  const was = 'function canRefund(order: Order) {\n  const age = daysSince(order.paidAt)\n  const open = order.lines.filter(isOpen)\n  if (age > REFUND_DAYS) return false\n  return order.paid && open.length\n}'
+  const now = 'function canCancel(order: Order) {\n  const age = daysSince(order.paidAt)\n  const open = order.lines.filter(isOpen)\n  if (age > CANCEL_DAYS) return false\n  return !order.sent\n}'
+  const tail = '\nconst limits = readLimits(settings)'
+  assert.deepEqual(moved([file('a.ts', hunk(1, 1, all('-', was + tail))), file('b.ts', hunk(1, 1, all('+', now + tail)))]), [])
+})
+
 test('moved: lines changed on the way are in the block, but not the same', () => {
   const now = block.replace('250', '500').replace('  return base', '  log(base)\n  return base')
   const [move, ...rest] = findMoves([file('a.ts', hunk(1, 1, all('-', `${block}\nconst delays = attempts.map(retryDelay)`))), file('b.ts', hunk(1, 1, all('+', `${now}\nconst delays = attempts.map(retryDelay)`)))])
@@ -66,6 +92,13 @@ test('not moved: another indentation inside a text of several lines', () => {
   // The text starts above the block.
   const rows = '  select region, sum(total) as total\n  from orders where paid = true\n  group by region order by total desc'
   assert.deepEqual(moved([file('a.ts', hunk(1, 1, ` const sql = \`\n${all('-', rows)}`)), file('b.ts', hunk(1, 1, ` const sql = \`\n${all('+', rows, '  ')}`))]), [])
+  // Or above its hunk, which shows only its end.
+  const mail = 'Dear customer (and friend),\nyour order (all of it) left our warehouse today.\nIt should reach you (at home) within three days.\nThe people of the shop (both of us)'
+  const sent = (indent: string, end = '\n `') => moved([file('a.ts', hunk(20, 20, all('-', mail) + end)), file('b.ts', hunk(30, 30, all('+', mail, indent) + end))])
+  assert.deepEqual(sent('  '), [])
+  assert.equal(sent('').length, 1)
+  // Nor does the hunk show its end: words, not code.
+  assert.deepEqual(moved([file('a.ts', hunk(20, 20, all('-', mail.replace(/[()]/g, '')))), file('b.ts', hunk(30, 30, all('+', mail.replace(/[()]/g, ''), '  ')))]), [])
 })
 
 test('moved: each line is in one block only', () => {

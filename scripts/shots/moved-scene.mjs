@@ -38,6 +38,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   })()`)
   const total = 'src/checkout/total.ts:10', rates = 'src/shipping/rates.ts:12'
 
+  await wait(`(() => { const tab = document.querySelector('[data-anchor="tab.files"]'); tab?.click(); return tab })()`) // every file open
+  await sleep(700)
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
   await wait(label('old', total))
   await sleep(500)
   const out = await ev(label('old', total))
@@ -79,8 +82,16 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   await wait(`(${label('new', 'src/format/money.ts:7')})?.focused`)
   await sleep(500)
   await capture('new-file')
+  // A finding on moved lines keeps its tint: it is painted last there. (In a narrow window the jump went past its card, to the label.)
+  const wide = await ev('innerWidth > 600')
+  if (wide) assert.deepEqual(await ev(`(() => {
+    const file = [...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/format/money.ts')
+    const row = [...file.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes('const sign = SIGNS') && !x.closest('.line-delete')).getBoundingClientRect(), y = row.top + row.height / 2
+    const over = [...file.querySelectorAll('.editor.modified .view-overlays > div > div')].filter((x) => { const b = x.getBoundingClientRect(); return b.top < y && b.bottom > y && b.width && !/, 0\\)$| 0\\)$/.test(getComputedStyle(x).backgroundColor) })
+    return over.map((x) => ['moved-line', 'hot-line'].find((c) => x.classList.contains(c)) ?? x.className)
+  })()`), ['moved-line', 'hot-line'])
   assert.deepEqual(await line('src/format/money.ts', 'const grouped', 'new'), { colors: 1, moved: true, edge: true })
-  assert.deepEqual(await line('src/format/money.ts', 'class Money', 'new').then((x) => [x.moved, x.edge]), [false, false])
+  if (wide) assert.deepEqual(await line('src/format/money.ts', 'class Money', 'new').then((x) => [x.moved, x.edge]), [false, false])
   assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => x.querySelector('.plus').textContent + x.querySelector('.minus').textContent)`),
     ['+3−12', '+13−0', '+9−9', '+0−8', '+12−0'], 'the counts stay')
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC')), [])

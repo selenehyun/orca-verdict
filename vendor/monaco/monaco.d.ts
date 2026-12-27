@@ -28,6 +28,7 @@ export declare namespace editor {
   type IModelDecorationOptions = {
     isWholeLine?: boolean
     className?: string
+    zIndex?: number
     inlineClassName?: string
     glyphMarginClassName?: string
     marginClassName?: string

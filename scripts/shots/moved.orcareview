@@ -9,7 +9,17 @@
   "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "mergeBase": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
  },
- "findings": [],
+ "findings": [
+  {
+   "id": "sign",
+   "file": "src/format/money.ts",
+   "line": 7,
+   "severity": "minor",
+   "title": "An unknown currency has no sign",
+   "message": "Its code is shown in lower case.",
+   "thread": []
+  }
+ ],
  "notes": [],
  "files": [
   {

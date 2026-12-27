@@ -19,7 +19,10 @@ const MIN_CHARS = 40
 const GAP = 5
 
 const IMPORT = /^(?:import|from|using|use|require|package|include|@import|@use)\b|^#\s*include|^export\b.*\bfrom\b|=\s*require\(|^(?:type\s+)?[\w$]+(?:\s+as\s+[\w$]+)?,?$/
-const QUOTE = /`|"""|'''/
+/** Where the indentation of whole lines means nothing. Elsewhere (Python, YAML, a heredoc of a shell script) other indentation is another program. */
+const FREE = /\.(?:[cm]?[jt]sx?|jsonc?|css|scss|less|go|java|kts?|swift|cs|c|cc|cpp|cxx|h|hh|hpp|m|mm|rs)$/i
+/** A text of several lines may start or end on this line: a quote is left open. */
+const turnsText = (text: string) => ['`', '"'].some((quote) => text.includes(quote) && text.replace(/\\.|'["`]'/g, '').split(quote).length % 2 === 0)
 const COMMENT = /^(?:\/\/|\/\*|\*(?:\s|\/|$)|#\s|<!--|--\s|"""|''')/
 const words = (text: string) => text.match(/[\p{L}\p{N}_$]+/gu) ?? []
 /** Enough of a statement to tell a place by. */
@@ -36,12 +39,18 @@ function changedLines(files: ReviewFile[]) {
   for (const { path, hunks } of files) for (const hunk of hunks ?? []) {
     change++
     const quotes = { del: false, add: false }
+    // Further down in a file nobody knows whether the hunk starts inside a text: then all of a side with such a line may be one.
+    const unsure = (side: 'del' | 'add') => {
+      const own = hunk.lines.filter((l) => l.type === 'ctx' || l.type === side)
+      return (side === 'del' ? own[0]?.oldNo : own[0]?.newNo) !== 1 && own.some((l) => turnsText(l.text))
+    }
+    const whole = { del: unsure('del'), add: unsure('add') }
     for (const { type, text, oldNo, newNo } of hunk.lines) {
       if (type === 'ctx') change++
-      const turns = QUOTE.test(text) && text.split(QUOTE).length % 2 === 0
+      const turns = turnsText(text)
       for (const side of ['del', 'add'] as const) {
         if (type !== 'ctx' && type !== side) continue
-        const quoted = quotes[side] || turns
+        const quoted = whole[side] || quotes[side] || turns
         if (turns) quotes[side] = !quotes[side]
         const no = side === 'del' ? oldNo : newNo
         if (type === 'ctx' || no === undefined) continue
@@ -100,8 +109,12 @@ export function findMoves(files: ReviewFile[]): Move[] {
     runs.push(run)
     for (let i = 0; i < run.size; i++) (goneUsed.add(run.old + i), newUsed.add(run.now + i))
   }
+  // Between the same two changes one indentation is the block's: lines that came along with another one mean something else now.
+  const shifts = new Map<string, string>()
+  const between = ({ old, now }: Run) => `${del[old].change} ${add[now].change}`
+  for (const run of [...runs].sort((a, b) => b.size - a.size)) if (!shifts.has(between(run))) shifts.set(between(run), run.shift)
   const blocks: Run[][] = []
-  for (const run of runs.sort((a, b) => a.old - b.old)) {
+  for (const run of runs.filter((x) => shifts.get(between(x)) === x.shift).sort((a, b) => a.old - b.old)) {
     const last = blocks.at(-1)?.at(-1)
     const [gone, here] = last ? [run.old - last.old - last.size, run.now - last.now - last.size] : [-1, -1]
     if (last && last.shift === run.shift && gone >= 0 && gone <= GAP && here >= 0 && here <= GAP &&
@@ -114,8 +127,10 @@ export function findMoves(files: ReviewFile[]): Move[] {
     // An empty line can come along, but it is no place to name.
     const [[old, now], [oldEnd, nowEnd]] = [same.find(([o]) => del[o].text) ?? same[0], same.at(-1)!]
     if (code.length < MIN_LINES || code.reduce((sum, { text }) => sum + words(text).join('').length, 0) < MIN_CHARS) return []
-    if (same.length * 2 < Math.max(oldEnd - old, nowEnd - now) + 1) return []
-    if (block[0].shift.length > 1 && same.some(([o, n]) => del[o].quoted || add[n].quoted)) return []
+    // Another function that looks like it is no move: two thirds of the code in the block are the same lines.
+    const most = Math.max(...[del.slice(old, oldEnd + 1), add.slice(now, nowEnd + 1)].map((lines) => lines.filter((line) => isCode(line.text)).length))
+    if (code.length * 3 < most * 2) return []
+    if (block[0].shift.length > 1 && (![del[old].path, add[now].path].every((path) => FREE.test(path)) || code.filter(({ text }) => /[=(){}[\];]/.test(text)).length * 2 < code.length || same.some(([o, n]) => del[o].quoted || add[n].quoted))) return []
     return [{
       from: { path: del[old].path, start: del[old].no, end: del[oldEnd].no },
       to: { path: add[now].path, start: add[now].no, end: add[nowEnd].no },

@@ -656,13 +656,14 @@ export function jumpToMoved(path: string, side: 'old' | 'new', line: number, lab
   cancelAnswerJump()
   endSearch()
   shown?.close()
-  const go = () => showLine(path, side, line, false, true)
+  const go = (to = line) => showLine(path, side, to, false, true)
   go()
   say(t('symbols.went', { place: `${path}:${line}` }))
   focusLabel(label, go)
 }
-/** Puts the keyboard on a label of moved code once it is on screen. `again`: the scroll there, once more when it ended elsewhere: a file just opened had not its heights yet. */
-function focusLabel(id: string, again?: () => void) {
+/** Puts the keyboard on a label of moved code once it is on screen. `again`: the scroll there, once more when it ended elsewhere: a file just opened had not
+ *  its heights yet, or a card stands between the block's first line and the label's. */
+function focusLabel(id: string, again?: (line?: number) => void) {
   const until = performance.now() + 5000
   const went = moves
   const still = stillness(200, 3000)
@@ -670,7 +671,7 @@ function focusLabel(id: string, again?: () => void) {
     if (went !== moves) return
     const label = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)
     if (label?.checkVisibility({ visibilityProperty: true })) return label.focus({ preventScroll: true })
-    if (again && still(String(diffEl.scrollTop), performance.now())) (again(), again = undefined)
+    if (again && still(String(diffEl.scrollTop), performance.now())) (again(Number(label?.closest<HTMLElement>('.moved-at')?.dataset.line) || undefined), again = undefined)
     if (performance.now() < until) requestAnimationFrame(step)
   }
   requestAnimationFrame(step)

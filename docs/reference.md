@@ -302,14 +302,15 @@ The peek says **confirmed usages** and never claims to be complete:
 
 ### Moved code
 
-A block that was cut in one place and pasted in another, in the same file or another file of the review, shows as moved: its lines are grey instead of red and green, with a dashed line in the margin. Lines changed on the way keep their full colours. The first line with room for it carries a label, **Moved to src/b.ts:40** at the old place and **Moved from src/a.ts:12** at the new one (only the line number when both are in one file). Press it, or `Tab` to it and press `Enter`, to go to the other end; `⌃-` (`Alt+←` on Windows and Linux) comes back.
+A block that was cut in one place and pasted in another, in the same file or another file of the review, shows as moved: its lines are grey instead of red and green, with a dashed line in the margin. Lines changed on the way keep their full colours. The first line with room for it carries a label, **Moved to src/b.ts:40** at the old place and **Moved from src/a.ts:12** at the new one (only the line number when both are in one file, only an arrow where there is no room for words). Press it, or `Tab` to it and press `Enter`, to go to the other end; `⌃-` (`Alt+←` on Windows and Linux) comes back.
 
 A false "moved" would hide a real change, so Verdict leaves out what it isn't sure of:
 
 - A block needs at least 3 lines and 40 characters of its own. Imports, comments, and lines of only brackets don't count towards that.
 - A block is found by lines that occur once among the removed lines and once among the added ones. Code copied to two places stays red and green.
-- Lines must be the same, apart from one shift of the indentation for the whole block. A block with text over several lines (a template, a docstring) must keep its indentation.
-- Each line belongs to one move at most. At least half of a block must be unchanged, with no more than 5 changed lines in a row.
+- Lines must be the same, apart from one shift of the indentation for the whole block. Lines beside it that got another shift, such as those that went into a loop, stay red and green.
+- Another indentation is accepted only in languages where it means nothing: JavaScript, TypeScript, JSON, CSS, Go, Java, Kotlin, Swift, C, C++, C#, Objective-C and Rust. In all others (Python, YAML, shell scripts) a block must keep its indentation, and so must a block with text over several lines (a template), or one that may be inside such a text that starts above its hunk.
+- Each line belongs to one move at most. At least two thirds of a block's lines of code must be the same, with no more than 5 changed lines in a row. So a function that only looks like the removed one stays red and green.
 
 Line counts, **Viewed**, comments, findings and line numbers are those of the plain diff. Only the hunks are compared, so code copied from unchanged lines is not a move.
 
