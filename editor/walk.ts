@@ -1,7 +1,7 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
 import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, checkSummary, type ProjectCheck, textTag } from '../src/format'
-import { answerOf, answersOf, type Check, type CitationPlace, citationRef, type CitationRead, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
+import { answerOf, answersOf, type Check, type CitationPlace, citationRef, type CitationRead, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
 import { diffSource } from '../src/gh-model'
@@ -9,20 +9,20 @@ import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { type Quote, withQuote } from '../src/cursor/interact'
 import { promptPath } from '../src/pr-digest'
-import { ariaKey, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
-import { backKey } from '../src/cursor/geometry'
+import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
-import { addZone, button, exposeZones, fitHeight, h, keyTag, measureAgain, measureZones, newId, now, openFileButton, overflow, scrollDiffTo, sections, syncScroll } from './diff'
-import { hunksDiff, stepAsk, stopStrip } from './finding-card'
+import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
+import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
+import { drawIn } from './ui'
 
 import { sameReview } from '../src/merge'
-import { LONG, announce, answerMarkdown } from './github'
+import { LONG } from './github'
 
 // ---- explanations: whole files, checks, the walkthrough ----
 /** `matches`: every file the citation can mean, the likeliest first; `path` is the one read. */
-type FileText = { text?: string; error?: string; path?: string; ref?: CodeRef; preferred?: true; matches?: string[]; partial?: true }
+export type FileText = { text?: string; error?: string; path?: string; ref?: CodeRef; preferred?: true; matches?: string[]; partial?: true }
 /** Whole-file text read from git per (workspace, actual ref, path), for this editor session only; a failed
  *  read is not kept, so the next look asks again. Embedded content is read from the review each time. */
 const fileCache = new Map<string, { pending: Promise<FileText>; text?: string }>()
@@ -190,7 +190,7 @@ export function checkStops(f: Finding) {
   }
 }
 export const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
-const stopWhere = (at: number, n: number, s: Stop, path = s.path) => t('walk.where', { at: at + 1, n, place: `${path}:${s.line}${s.endLine && s.endLine !== s.line ? `–${s.endLine}` : ''}` })
+export const stopWhere = (at: number, n: number, s: Stop, path = s.path) => t('walk.where', { at: at + 1, n, place: `${path}:${s.line}${s.endLine && s.endLine !== s.line ? `–${s.endLine}` : ''}` })
 /** `track`: an on-the-spot answer's id; the walkthrough then runs on that answer's steps only. */
 export let walk: { id: string; at: number; track?: string; answer?: { finding: Finding; review: Review; scrollTop: number; trail?: Trail } } | undefined
 /** The reader after a jump to a definition or a usage (editor/symbols.ts): what its header and Esc do. */
@@ -216,8 +216,6 @@ export function trailFile(): { path: string; shown?: string; failed?: boolean } 
   const stop = stopNow()
   return stop && { path: stop.path, failed: !!walkFailed }
 }
-/** What the ask box in the walkthrough was drawn for. */
-let askDrawn: { mode: unknown; locale: string } | undefined
 /** The step last brought into view and announced: a redraw of the same one moves nothing. */
 let walkPlace = ''
 let walkToken = 0
@@ -747,18 +745,6 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
   })
 }
 
-/** The walkthrough's first line: the finding's claim, or on an answer track the question and its answer. */
-function walkHeadline(f: Finding, track?: string) {
-  const a = track ? answerOf(f, track) : undefined
-  const request = a?.requestId ? f.explain?.requests.find((q) => q.id === a.requestId) : undefined
-  return h(
-    'div',
-    { class: 'claim-line', 'data-anchor': 'walk.claim' },
-    h('span', { class: 'dot', 'aria-hidden': 'true' }),
-    ...(a ? [h('span', { class: 'track-q' }, questionLabel(a)), ' ', a.answer ? answerMarkdown(a.answer, a.steps, a.citationsStale || request?.citationsStale ? null : review, questionOrigin(request ?? { text: a.question }, review?.files), `walk-answer:${f.id}:${a.id}`) : ''] : [claimOf(f)?.text ?? f.title])
-  )
-}
-
 export function renderWalk() {
   const f = walkFinding()
   const stops = f ? walkStops(f, walk!.track, review!.files.find((x) => x.path === f.file)) : []
@@ -775,7 +761,6 @@ export function renderWalk() {
   checkStops(f)
   const at = Math.min(walk!.at, stops.length - 1)
   const stop = stops[at]
-  const last = at === stops.length - 1
   // A redraw makes new buttons: the one the keyboard is on keeps the focus (Space would step forward from the page).
   const buttons = () => [...walkEl.querySelectorAll<HTMLElement>('.narration button')]
   const nameOf = (b: HTMLElement) => JSON.stringify([
@@ -785,75 +770,43 @@ export function renderWalk() {
   const active = document.activeElement
   const held = active instanceof HTMLElement && active.matches(':focus-visible') &&
     (buttons().includes(active) || active.matches('.narration [data-question][tabindex="-1"]')) ? active : undefined
-  const trail = walk!.answer?.trail
-  const parts = trail ? [h(
-    'div',
-    { class: 'nav trail' },
-    h('span', { class: 'where' }, `${stop.path}:${stop.line}`),
-    stop.ref === 'base' ? h('span', { class: 'side' }, t('side.base')) : null,
-    h('span', { class: 'spacer' }),
-    openFileButton(stop.path),
-    button([h('kbd', {}, backKey()), ` ${t('symbols.back')}`], { class: 'btn', 'aria-keyshortcuts': backKey(true) }, trail.back),
-    button([h('kbd', {}, 'Esc'), ` ${t('symbols.leave')}`], { class: 'btn', 'aria-keyshortcuts': 'Escape' }, trail.leave)
-  )] : [
-    walkHeadline(f, walk!.track),
-    stopStrip(f, stops, at, walk!.track, (i) => walkStep(i - at)),
-    h(
-      'div',
-      { class: 'nav', 'data-anchor': 'walk.nav' },
-      h('span', { class: 'walk-location' },
-        h('span', { class: 'where', 'data-say': true }, stopWhere(at, stops.length, stop)),
-        fileChip
-      ),
-      h('span', { class: 'spacer' }),
-      button(t('walk.prev'), { class: 'btn', disabled: at === 0, 'aria-keyshortcuts': 'ArrowLeft' }, () => walkStep(-1)),
-      last
-        ? button(t('walk.close'), { class: 'btn primary', 'aria-keyshortcuts': 'Space' }, () => closeWalk(true))
-        : button(t('walk.next'), { class: 'btn primary', 'aria-keyshortcuts': 'Space ArrowRight', 'data-anchor': 'walk.next' }, () => walkStep(1)),
-      walk!.answer ? null : button([keyTag('ask'), ` ${t('ask.button')}`], { class: 'btn', 'aria-keyshortcuts': ariaKey('ask') }, () => requestMore()),
-      button([h('kbd', {}, 'Esc'), ` ${t('walk.back')}`], { class: 'btn', 'aria-keyshortcuts': 'Escape' }, () => closeWalk())
-    ),
-    ...(walk!.answer ? [] : stepAsk(f, stop))
-  ]
-  // The code and an open ask box stay where they are: taken out of the page, even to be put back, they lose the focus and
-  // what is being composed.
+  // The code stays where it is: taken out of the page, even to be put back, it loses the focus and its scroll.
   let head = walkEl.querySelector<HTMLElement>('.narration')
   if (!head) walkEl.replaceChildren((head = h('header', { class: 'narration', role: 'group', tabindex: '-1' })), walkWait, walkMatches, walkPatch, walkHost)
   head.setAttribute('style', sevVar(f))
   head.setAttribute('aria-label', f.title)
+  // All of the page before is read here: drawing takes it apart.
   const previousThread = head.querySelector<HTMLElement>('[data-walk-thread]')
-  const thread = parts.find((p) => p.dataset.walkThread)
-  const threadScroll = thread?.dataset.walkThread === previousThread?.dataset.walkThread ? previousThread?.scrollTop : undefined
+  const previousScroll = previousThread?.scrollTop
   const threadBox = previousThread?.getBoundingClientRect()
   const threadTop = threadBox?.top ?? 0
+  const heldName = held && nameOf(held)
+  const heldRow = !!held?.matches('[data-question]')
   const heldQuestion = held?.closest<HTMLElement>('[data-question]')?.dataset.question
   const heldInThread = !!held?.closest('[data-walk-thread]')
+  const heldInProgress = !!held?.closest('.question-progress')
   const heldBox = heldQuestion && heldInThread ? held?.getBoundingClientRect() : undefined
   const heldOffscreen = !!(heldBox && threadBox && (heldBox.bottom <= threadBox.top || heldBox.top >= threadBox.bottom))
   const heldId = heldQuestion && CSS.escape(heldQuestion)
-  const arrived = heldId && held?.closest('.question-progress') && thread?.querySelector(`[data-question="${heldId}"] .answer-text`)
-  const atBottom = previousThread && threadScroll && !arrived && previousThread.scrollHeight - previousThread.clientHeight - threadScroll < 1
-  const reading = previousThread && threadScroll && !atBottom ? [...previousThread.querySelectorAll<HTMLElement>('[data-question]')]
+  const wasAtBottom = !!previousThread && previousThread.scrollHeight - previousThread.clientHeight - previousScroll! < 1
+  const reading = previousThread && previousScroll ? [...previousThread.querySelectorAll<HTMLElement>('[data-question]')]
     .find((row) => row.getBoundingClientRect().bottom > threadTop) : undefined
   const readingOffset = reading ? reading.getBoundingClientRect().top - threadTop : 0
-  const box = askDrawn?.mode === mode && askDrawn.locale === locale() ? head.querySelector('.ask-more') : null
-  const boxAt = box ? parts.findIndex((p) => p.matches('.ask-more')) : -1
-  if (box && boxAt >= 0) {
-    for (const c of [...head.children]) if (c !== box) c.remove()
-    box.before(...parts.slice(0, boxAt))
-    box.after(...parts.slice(boxAt + 1))
-  } else head.replaceChildren(...parts)
-  askDrawn = { mode, locale: locale() }
+  showNarration(head, f, stops, at, fileChip)
+  const thread = head.querySelector<HTMLElement>('[data-walk-thread]')
+  const threadScroll = thread?.dataset.walkThread === previousThread?.dataset.walkThread ? previousScroll : undefined
+  const arrived = heldId && heldInProgress && thread?.querySelector(`[data-question="${heldId}"] .answer-text`)
+  const atBottom = wasAtBottom && !arrived
   if (thread && threadScroll) {
     const row = reading && thread.querySelector(`[data-question="${CSS.escape(reading.dataset.question!)}"]`)
     thread.scrollTop = atBottom ? thread.scrollHeight
       : row ? row.getBoundingClientRect().top - thread.getBoundingClientRect().top - readingOffset : threadScroll
   }
   if (held) {
-    const same = buttons().find((b) => nameOf(b) === nameOf(held))
+    const same = buttons().find((b) => nameOf(b) === heldName)
     const row = heldId ? head.querySelector<HTMLElement>(`[data-question="${heldId}"]`) ?? head.querySelector<HTMLElement>(`[data-retry-of="${heldId}"]`) : null
     // A newly arrived answer replaces Cancel. Focus its start without jumping to Follow.
-    const focus = arrived || held.matches('[data-question]') ? row : same ?? row?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? row
+    const focus = arrived || heldRow ? row : same ?? row?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? row
     focus?.focus({ preventScroll: heldOffscreen || (!!same && (!heldQuestion || heldInThread)) || focus === row })
   }
   void showStop(f, stop, at, stops.length)
@@ -864,16 +817,7 @@ function showCode(on: boolean) {
   walkHost.inert = !on
   walkHost.style.opacity = on ? '' : '0' // Monaco's layers set their own visibility
   walkWait.hidden = on
-  walkWait.textContent = on ? '' : t('diff.loading')
-}
-/** The review already has the changed lines while git is reading the whole file. */
-function previewStop(stop: Stop) {
-  const file = (walk?.answer?.review ?? review)?.files.find((f) => f.path === stop.path)
-  const line = stop.ref === 'base' ? 'oldNo' : 'newNo'
-  for (const hunk of file?.hunks ?? []) {
-    const at = hunk.lines.findIndex((row) => row[line] === stop.line)
-    if (at >= 0) return hunksDiff([{ ...hunk, lines: hunk.lines.slice(Math.max(0, at - 12), at + 24) }])
-  }
+  drawIn(walkWait, on ? null : t('diff.loading'))
 }
 /** Fits the code to its room. If the step's line was in view, as much of its note as showed stays in view too. When both no
  *  longer fit, the line stays at the top and the end of the note is cut. */
@@ -902,7 +846,7 @@ export function layoutWalk() {
   follow()
 }
 /** The person takes another of the files a shortened path can mean, for every step of this answer that cites it. */
-function pickMatch(stop: Stop, pick: string) {
+export function pickMatch(stop: Stop, pick: string) {
   const answer = walk?.answer
   if (!answer) return
   const { finding } = answer
@@ -911,36 +855,7 @@ function pickMatch(stop: Stop, pick: string) {
   walk = { ...walk!, answer: { ...answer, finding: { ...finding, explain: { ...finding.explain!, steps } } } }
   render()
 }
-const stepOf = (f: Finding, stop: Stop) => JSON.stringify([f.id, stop.key])
-let onPick = (_: string) => {}
-/** Which of several files is on screen, and the others to take instead. The list stays the same element, so it keeps the focus. */
-function showMatches({ path, matches, partial }: FileText, f: Finding, stop: Stop) {
-  walkMatches.dataset.step = stepOf(f, stop)
-  const wasHidden = walkMatches.hidden
-  walkMatches.hidden = !matches
-  if (!matches) return
-  onPick = (pick) => pickMatch(stop, pick)
-  const says = t(partial ? 'cited.partial' : 'cited.several', { n: matches.length, path: stop.path })
-  const drawn = JSON.stringify([says, matches])
-  if (walkMatches.dataset.drawn !== drawn) {
-    const list = h('select', { class: 'gh-pick', 'aria-label': says }, ...matches.map((at) => h('option', { value: at }, at))) as HTMLSelectElement
-    list.addEventListener('change', () => onPick(list.value))
-    walkMatches.dataset.drawn = drawn
-    walkMatches.replaceChildren(h('span', {}, says), list)
-  }
-  walkMatches.querySelector('select')!.value = path!
-  // Spoken here, not as `data-say`: the file is read after the redraw.
-  const line = `${says} ${path}`
-  if (wasHidden || walkMatches.dataset.said !== line) announce(line, 'cited')
-  walkMatches.dataset.said = line
-}
-/** The repository's files on GitHub at the commit the step cites. */
-function browseButton(ref: CodeRef, source: Review | undefined) {
-  const at = source && citationRef(source, ref)?.split('...')[0]
-  if (!at || !source.github) return null
-  const { owner, repo } = source.github
-  return button(t('cited.browse'), { class: 'btn sm' }, () => void orca.shell?.openExternal(`https://github.com/${owner}/${repo}/tree/${at}`).catch(() => null))
-}
+export const stepOf = (f: Finding, stop: Stop) => JSON.stringify([f.id, stop.key])
 async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   const token = ++walkToken
   const pinned = sourceOfWalk(f)
@@ -961,7 +876,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     if (walkMatches.dataset.step !== stepOf(f, stop)) walkMatches.hidden = true
     showCode(false)
     const patch = !stop.preferred && previewStop(stop)
-    walkPatch.replaceChildren(...(patch ? [patch] : []))
+    drawIn(walkPatch, patch || null)
     walkPatch.hidden = !patch
   }
   if (!alreadyShown) dropSelection()
@@ -970,23 +885,22 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   if (token !== walkToken) return
   if (ft.error !== undefined) {
     walkFailed = { ...ft, key: shown, error: ft.error }
-    showMatches(ft, f, stop)
+    showMatches(walkMatches, ft, f, stop)
     const why = codeOf(ft.error)
-    walkWait.replaceChildren(
-      t('walk.unreadable', { ref: stop.ref, path: stop.path, error: textOf(ft.error) }),
+    showUnreadable(walkWait, stop, ft.error, {
       // The commit does not change, so reading it again finds no other file.
-      why === 'cited.none' || why === 'cited.truncated' ? '' : button(t('action.retry'), { class: 'btn sm' }, () => { walkFailed = undefined; render() }),
-      (missingFile(ft) && browseButton(stop.ref, pinned ?? review)) || ''
-    )
+      retry: why === 'cited.none' || why === 'cited.truncated' ? undefined : () => { walkFailed = undefined; render() },
+      missingIn: missingFile(ft) ? pinned ?? review : undefined
+    })
     return
   }
   walkPatch.hidden = true
-  walkPatch.replaceChildren()
+  drawIn(walkPatch, null)
   walkShown = step
   walkSource = source
   const { text: _, ...resolved } = ft
   walkResolved = resolved
-  showMatches(ft, f, stop)
+  showMatches(walkMatches, ft, f, stop)
   showCode(true)
   if (!walkEditor) {
     walkEditor = monaco.editor.create(walkHost, { ...typography, ...overflow, readOnly: true, domReadOnly: true, minimap: { enabled: false }, glyphMargin: false, folding: false, scrollBeyondLastLine: false, renderLineHighlight: 'none', contextmenu: false, stickyScroll: { enabled: false }, occurrencesHighlight: 'off', lineDecorationsWidth: 8, padding: { top: 8, bottom: 8 } })
@@ -1033,16 +947,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
   // A jump's target sits near the middle, the last lines of a file too.
   ed.updateOptions({ ariaLabel: `${path}, ${t(ref === 'base' ? 'side.base' : 'side.head')}`, scrollBeyondLastLine: !!trail })
   walkDeco!.set([{ range: new monaco.Range(from, 1, to, 1), options: { isWholeLine: true, className: c && c !== 'pending' && !c.ok ? 'walk-line unverified' : 'walk-line', linesDecorationsClassName: 'hot-edge' } }])
-  const kind = t(stop.kind === 'claim' ? 'step.claim' : stop.kind === 'code' ? 'step.code' : 'step.path')
-  const isLive = [...(f.explain?.steps ?? []), ...answersOf(f).flatMap((a) => a.steps)].find((x) => x.id === stop.stepId)?.live
-  const note = h(
-    'div',
-    { class: `walk-note${c && c !== 'pending' && !c.ok ? ' unverified' : ''}`, style: sevVar(f), 'data-anchor': 'walk.note', 'data-now': 'step' },
-    h('div', { class: 'walk-note-head' }, h('span', { class: 'sev' }, `${CIRCLED[at] ?? at + 1} ${kind}`), isLive ? h('span', { class: 'live-tag', title: t('walk.liveTagTitle') }, t('walk.liveTag')) : null, stop.symbol ? h('code', {}, stop.symbol) : null, h('span', { class: 'loc' }, `${t(ref === 'base' ? 'side.base' : 'side.head')} · ${at + 1}/${total}`)),
-    h('p', {}, stop.note),
-    c && c !== 'pending' && !c.ok ? h('div', { class: 'unverified-why' }, t('check.failed', { reason: textOf(c.reason) })) : null,
-    stop.kind === 'claim' && claimOf(f)?.suggestion ? h('p', { class: 'suggestion' }, claimOf(f)!.suggestion!) : null
-  )
+  const drawNote = (box: Element) => showNote(box, f, stop, { at, total, ref, check: c })
   const place = JSON.stringify([f.id, walk?.track, stop.key, uri.toString()])
   // Keep the zone the viewport is rendering. Step and answer updates replace its contents in place.
   if (trail) {
@@ -1053,12 +958,16 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
     }
   } else if (walkZone) {
     const { id, zone } = walkZone
-    zone.domNode.firstElementChild?.replaceChildren(note)
+    drawNote(zone.domNode.firstElementChild!)
     if (zone.afterLineNumber !== to) {
       zone.afterLineNumber = to
       ed.changeViewZones((acc) => acc.layoutZone(id))
     }
-  } else ed.changeViewZones((acc) => measureZones(acc, [walkZone = addZone(ed, acc, to, h('div', { class: 'zone-inner' }, note), 96)]))
+  } else {
+    const inner = h('div', { class: 'zone-inner' })
+    drawNote(inner)
+    ed.changeViewZones((acc) => measureZones(acc, [walkZone = addZone(ed, acc, to, inner, 96)]))
+  }
   walkStop = lastWalkStop = { ...stop, path, ref }
   fileCount.textContent = `${at + 1}/${total}`
   const paintMotion = (leftLine: number) => {

@@ -34,7 +34,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 ## Who owns what in a zone in React
 
 - **Where it is drawn:** `drawIn` in `editor/ui.tsx` keeps one React root per box that is on the page anyway: `.zone-inner` for the cards of one line, `.gh-top` and `.loose` of a file, `.conv-item`. At full width each entry is its own box (`elementOf`), as an entry shown again is the same one. No box is added for React, and Monaco moves the box with its root. A part that still makes its own elements goes in with `Own`, which adds nothing around it. Markdown, pictures and a snippet's Monaco stay that way.
-- **Elements:** each draw makes them anew, so the rules above hold unchanged. Nothing is kept with `useState`, as the next draw would lose it.
+- **Elements:** each draw makes them anew, so the rules above hold unchanged. Only the walkthrough's open ask box and its list of files stay (`drawOver`). Nothing is kept with `useState`, as the next draw would lose it.
 - **Text:** the desk's (`desk.drafts`) or the open card's (`draft`). The box is uncontrolled: `TextBox` makes it, and `wireBox` in `github.ts` fills it, listens to it and keeps its caret.
 - **Text composition:** no draw comes while one is open (`waitsForText`), so no box sees one end.
 - **Focus and selection:** `main.ts` gives them back by the names above. `focusKey` names the box that takes the focus when it is new.
@@ -148,15 +148,15 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Walkthrough
 
-- **Drawn by:** `renderWalk` and `showStop` in `walk.ts`, with its own Monaco editor and a view zone for the note.
+- **Drawn by:** React, `walkthrough.tsx`: the part above the code (`showNarration`), the choice among several files, the changed lines and the failure while a file is read, and the note in its view zone. `renderWalk` and `showStop` in `walk.ts` say when, and have the Monaco editor, its motion and the scroll and focus of the questions. Put in as given: the chip of a changed file, **Open file**. All elements are new each time, but for an open ask box and the list of files (`drawOver`).
 - **Keys:** `Space`, `→`, `←`, `Esc`, `E`; `?` asks about the step. In an answer's trail only `Esc`. A list of files takes its own keys while it has the focus.
 - **Focus:** it stays in the walkthrough from step to step. Closing goes back to the code at the place it was opened from.
 - **Shortened path:** when several files match a cited one, the likeliest opens, and a line above the code names it, says how many match and lets the person take another; that choice is kept (`showMatches`, `picks`).
 - **Kept:** step and place over a tab return; a press on **Next** survives a redraw between press and release (`waitsForText`).
 - **Said:** the step through `data-say`, except while the walkthrough is hidden.
 - **State:** `walk`, `walkStop`, `walkEditor`, `live` are read by other files, `walk` all over `main.ts` and `cards.ts`. It reads `review` of `main.ts` throughout.
-- **Scenes:** `walk-question`, `walk-question-local`, `walk-bubble`, `walk-return`, `walk-anchor`, `walk-glide`, `walk-motion` (passes by itself, but fails while `compare.mjs` records it, on `main` too: after the reload the step's code is not on screen; make it steady before this zone moves), `walk-first-retry`, `walk-pr-import`, `step-selection`, `gh line-answers` (a shortened path).
-- **No scene:** a decision by `A` or `D` from inside the walkthrough.
+- **Scenes:** `walk-question`, `walk-question-local`, `walk-bubble`, `walk-return`, `walk-anchor`, `walk-glide`, `walk-motion`, `walk-decide`, `walk-first-retry`, `walk-pr-import`, `step-selection`, `gh line-answers` (a shortened path).
+- **No scene:** none found.
 
 ## Cursor
 

@@ -64,14 +64,15 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/bar.tsx` | The bottom bar, with the dismiss note and the 예상 비용 popover, in React |
 | `editor/ui.tsx` | What the parts in React share: `drawIn` (where they are drawn), `Own` (an element made without React), the buttons and `TextBox` ([who owns what](zones.md#who-owns-what-in-a-zone-in-react)) |
 | `editor/thread.tsx`, `editor/note.tsx` | A GitHub thread and comment, wherever they are drawn, and a note of the review, in React |
-| `editor/finding-card.tsx` | The finding cards with their answers, ask box, comment box and buttons, in React; the walkthrough and the cursor get parts of them as elements |
+| `editor/finding-card.tsx` | The finding cards with their answers, ask box, comment box and buttons, in React; the walkthrough shares its parts, and the cursor gets an answer as an element |
 | `editor/questions.tsx` | Question cards and the edits proposed in them, the boxes of a new comment or question, and the note of a changed behavior, in React |
+| `editor/walkthrough.tsx` | What stands around the walkthrough's code: the steps, buttons, ask box and answers above it, the choice among several files, and the step's note, in React |
 | `editor/header.tsx` | The header: the PR, the agent session, the review skills, the progress and the checks, in React |
 | `editor/hint.tsx` | The hint line between the header and the code, with the lists of unsent texts and 마지막으로 본 이후, in React |
 | `editor/controls.tsx` | The error note and the PR's state chip, which the header and the hint line share |
 | `editor/cards.ts` | What the finding cards keep (height, folds, clocks), the hand-off, and the editor's keys |
 | `editor/finish.tsx` | 마치기: the finish dialog with what the hand-off says, in React |
-| `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기), the cost ledger, what changed since the last look, and the 검사 indicator |
+| `editor/walk.ts` | Explanations (whole files, checks, the walkthrough's state, editor and motion, 묻기), the cost ledger, what changed since the last look, and the 검사 indicator |
 | `editor/window.tsx` | The frame of a window over the review: overlay, title, close button, `Esc`, and the review's keys off while it is open, in React |
 | `editor/keys.tsx` | The window that [changes the keys](#changing-keys), in React |
 | `editor/style.ts` | The editor's CSS |
@@ -693,7 +694,7 @@ The page asks for the settings, the document, the typography and the diff worker
 
 ### React in the review frame
 
-The review screen moves from `h()` to React one [zone](zones.md) at a time. The header (`editor/header.tsx`), the hint line (`editor/hint.tsx`), the left list (`editor/panel/panel.tsx`, `editor/order.tsx`) and the bottom bar (`editor/bar.tsx`) have moved: `render()` draws them with the rest, at once (`flushSync`), from the state in the other modules. The finding cards (`editor/finding-card.tsx`), GitHub threads, comments, questions, the boxes on the code and notes have moved too, drawn by `drawIn` (`editor/ui.tsx`) in the boxes that were there. A React file in `editor/` starts like this:
+The review screen moves from `h()` to React one [zone](zones.md) at a time. The header (`editor/header.tsx`), the hint line (`editor/hint.tsx`), the left list (`editor/panel/panel.tsx`, `editor/order.tsx`) and the bottom bar (`editor/bar.tsx`) have moved: `render()` draws them with the rest, at once (`flushSync`), from the state in the other modules. The finding cards (`editor/finding-card.tsx`), the walkthrough (`editor/walkthrough.tsx`), GitHub threads, comments, questions, the boxes on the code and notes have moved too, drawn by `drawIn` (`editor/ui.tsx`) in the boxes that were there. A React file in `editor/` starts like this:
 
 ```tsx
 /** @jsxImportSource ../vendor/react */

@@ -16,7 +16,7 @@ import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED,
 
 /** The current finding is the one open card; every other finding is a one-line row. */
 export const findingCard = (f: Finding) => <Card key={`card-${f.id}`} f={f} />
-const sev = (f: Finding) => ({ '--sev': `var(--tone-${lvl(f).tone})` }) as CSSProperties
+export const sev = (f: Finding) => ({ '--sev': `var(--tone-${lvl(f).tone})` }) as CSSProperties
 
 function Card({ f }: { f: Finding }) {
   const status = statusLine(f)
@@ -325,7 +325,7 @@ function ExplainParts({ f }: { f: Finding }) {
 
 const stopLabel = (s: Stop) => (s.kind === 'claim' ? t('step.claim') : `${s.path.split('/').pop()}:${s.line}`)
 /** `① 주장 → ② client.ts:20 → …`; every stop opens the walkthrough there. */
-function StopStrip({ f, stops, at, track, select = (i) => openWalk(f.id, i, track) }: { f: Finding; stops: Stop[]; at?: number; track?: string; select?(i: number): void }) {
+export function StopStrip({ f, stops, at, track, select = (i) => openWalk(f.id, i, track) }: { f: Finding; stops: Stop[]; at?: number; track?: string; select?(i: number): void }) {
   return (
     <ol className="steps" aria-label={t('steps.aria')}>
       {stops.map((s, i) => {
@@ -427,7 +427,7 @@ function AnswerRows({ f }: { f: Finding }) {
 
 /** The one ask box: three quick choices (1/2/3) or the person's own line, which can also ask for a check
  *  ("배포된 번들에 이 값이 있는지 확인해 봐"); empty ↵ = more detail. */
-function AskMore({ atStep = false }: { atStep?: boolean }) {
+export function AskMore({ atStep = false }: { atStep?: boolean }) {
   const say = atStep ? t('ask.sayStep') : t('ask.sayFinding')
   const { example, quote: q } = mode.kind === 'more' ? mode : {}
   // Grows with its lines up to the CSS max-height, then scrolls.
@@ -477,28 +477,28 @@ const CommentBox = () => (
   </div>
 )
 
-// ---- the same as elements, for what is not in React yet: the walkthrough (walk.ts) and the cursor ----
-export const hunksDiff = (hunks: Hunk[]) => elementOf(HunksDiff({ hunks }))
-export const stopStrip = (f: Finding, stops: Stop[], at: number, track: string | undefined, select: (i: number) => void) => elementOf(StopStrip({ f, stops, at, track, select }))
-export function questionAnswer(f: Finding, q: ExplainRequest) {
-  const { body } = questionReply(f, q, f.thread.find((m) => m.from === 'agent' && m.requestId === q.id))
-  return body ? elementOf(body) : undefined
-}
-/** In the walkthrough, under the step on screen: its ask box, the question being answered, its answers. */
-export function stepAsk(f: Finding, stop: Stop): HTMLElement[] {
+/** In the walkthrough, under the step on screen: whether its ask box is open, and below that the question being answered and its answers. */
+export function stepAsk(f: Finding, stop: Stop): { asking: boolean; rest: ReactNode } {
   const at = questionStop(f, stop, walk?.track)
   const here = (q?: ExplainRequest) => !!at && (q?.walkStop === at || q?.walkOrigin === at)
   const saved = f.explain?.requests.find((q) => q.id === live?.requestId)
   const l = live?.id === f.id && here(saved ?? live.request) && !saved?.answeredAt ? live : undefined
   const draftStop = stopKey(f, stop, walk?.track)
-  const asking = mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === draftStop
-  return [
-    asking && AskMore({ atStep: true }),
-    l?.state === 'thinking' && !l.got ? LiveRow({ l }) : l?.state === 'error' && LiveError({ f, l }),
-    ...answersOf(f).filter((a) => {
-      const q = f.explain?.requests.find((q) => q.id === a.requestId)
-      return q?.walkStop ? here(q) : a.stepId === stop.stepId
-    }).slice(-2).map((a) => AnswerRow({ f, a })),
-    at && FindingThread({ f, at, liveRequest: l?.request, walkThread: JSON.stringify([f.id, walk?.track, draftStop ?? at]) })
-  ].flatMap((part) => (part ? [elementOf(part)] : []))
+  return {
+    asking: mode.kind === 'more' && mode.id === f.id && !!mode.stop && mode.stop === draftStop,
+    rest: <>
+      {l?.state === 'thinking' && !l.got ? <LiveRow l={l} /> : l?.state === 'error' && <LiveError f={f} l={l} />}
+      {answersOf(f).filter((a) => {
+        const q = f.explain?.requests.find((q) => q.id === a.requestId)
+        return q?.walkStop ? here(q) : a.stepId === stop.stepId
+      }).slice(-2).map((a) => <AnswerRow key={a.id} f={f} a={a} />)}
+      {at && <FindingThread f={f} at={at} liveRequest={l?.request} walkThread={JSON.stringify([f.id, walk?.track, draftStop ?? at])} />}
+    </>
+  }
+}
+
+// ---- the same as an element, for what is not in React yet: the cursor ----
+export function questionAnswer(f: Finding, q: ExplainRequest) {
+  const { body } = questionReply(f, q, f.thread.find((m) => m.from === 'agent' && m.requestId === q.id))
+  return body ? elementOf(body) : undefined
 }
