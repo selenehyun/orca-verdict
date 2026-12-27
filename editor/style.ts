@@ -290,20 +290,14 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 .hintbar .gh-pick { flex: 0 1 auto; min-width: 0; max-width: 100%; height: var(--ctl-h-sm); min-height: 0; font: 12px var(--code-font); color: var(--orca-foreground); }
 .hintbar.draft-ready { color: var(--orca-foreground); }
 .hintbar .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
-.checks-wrap { position: relative; }
 .checks { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); font-size: var(--ctl-font); white-space: nowrap; border: 1px solid var(--ctl-line); }
 .checks.fail { color: var(--tone-critical); border-color: color-mix(in srgb, var(--tone-critical) 45%, var(--ctl-line)); }
 .cdot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone-neutral); }
 .cdot.pass { background: var(--add); } .cdot.fail { background: var(--tone-critical); } .cdot.pending { background: var(--tone-caution); }
-.checks-pop { position: absolute; top: 30px; right: 0; z-index: 20; min-width: 300px; max-width: 460px; max-height: calc(100vh - 60px); overflow: auto; padding: 10px 12px; border: 1px solid var(--floating-border); border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow); font-size: 12px; }
+.checks-pop { position: fixed; z-index: 20; min-width: min(300px, calc(100vw - 24px)); max-width: min(460px, calc(100vw - 24px)); overflow: auto; padding: 10px 12px; border: 1px solid var(--floating-border); border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow); font-size: 12px; }
 .ck-group + .ck-group { margin-top: 10px; }
 .ck-title { color: var(--orca-muted-foreground); margin: 6px 0 4px; }
 .ck-group ul { list-style: none; margin: 0; padding: 0; }
-/* Where the header may wrap, its button may be at the left: under the header then, as .skills-pop. */
-@media (max-width: 1200px) {
-  .checks-wrap { position: static; }
-  .checks-pop { top: 100%; right: 12px; min-width: min(300px, calc(100vw - 24px)); max-width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 100% - 8px); }
-}
 .ck { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; overflow-wrap: anywhere; gap: 6px; padding: 2px 0; align-items: center; }
 .ck .st { color: var(--orca-muted-foreground); }
 .ck.fail .g, .ck.fail .st { color: var(--tone-critical); } .ck.pass .g { color: var(--add); } .ck.pending .g { color: var(--tone-caution); }
@@ -772,7 +766,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-merge-menu { position: fixed; inset: auto; margin: 0; min-width: 176px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--menu-line); border-radius: 12px; /* style-ok: Orca's menu */ background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--menu-shadow); }
 .gh-merge-menu .agent-picker-row { cursor: default; position: relative; min-height: 26px; padding: 5px 10px 5px 32px; border-radius: var(--btn-radius); font-size: 13px; line-height: 16px; }
 .gh-merge-menu [aria-checked="true"]::before { position: absolute; left: 10px; top: 6px; }
-@media (forced-colors: active) { .gh-merge-menu [aria-checked="true"]::before { forced-color-adjust: none; background: CanvasText; } }
+@media (forced-colors: active) { .gh-merge-menu [aria-checked="true"]::before { forced-color-adjust: none; } }
 .gh-merge-menu .agent-picker-row:focus { background: var(--menu-hover); }
 .gh-merge-menu .agent-picker-row:focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
 .gh-radios { display: flex; flex-direction: column; gap: 4px; }

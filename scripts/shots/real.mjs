@@ -294,6 +294,14 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
   await mouse('mouseReleased', x2, y2, 1, 0)
 }
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
+// A title is empty while the pointer is there (editor/tip.tsx): its text is the description then, or the name where both are the same.
+const titleOf = (el) => `(${el}.title || ${el}.ariaDescription || ${el}.ariaLabel)`
+const titled = (text) => `:is([title="${text}"], [title=""]:is([aria-description="${text}"], [aria-label="${text}"]))`
+/** GitHub's machines have no mouse: there what Orca's parts do under a pointer, all in `@media (hover: hover)`, would not show. */
+const withMouse = () => ev(`(() => {
+  const all = (rules) => { for (const x of rules) { if (x.media?.mediaText.includes('hover')) x.media.mediaText = 'all'; if (x.cssRules) all(x.cssRules) } }
+  for (const x of document.styleSheets) all(x.cssRules)
+})()`)
 const key = async (k, code, mods = 0) => { await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers: mods, commands: k === 'c' && mods ? ['copy'] : [] }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers: mods }) }
 /** For a page's own `setTimeout(fn, ms)`: the wait before a failed read of GitHub is made again (editor/github.ts readFailed). It is 3 s less
  *  the time since that failure, so 2999 when the clock passes a millisecond in between. Not 2500: the stub's `skills.list` takes that long. */
@@ -1482,6 +1490,7 @@ if (process.argv[5] === 'agent-picker-pr') {
   await wait("document.querySelector('[data-anchor=\"header.agent\"]')?.title.includes('verdict-sandbox')")
   await ev(`document.querySelector('.agent-picker-toggle').click()
     window.__pickerElement = document.querySelector('.agent-picker')
+    window.__pickerElement.getAnimations().forEach((x) => x.finish()) // where it is once it has come in
     window.__pickerOrigin = window.__pickerElement.getBoundingClientRect()`)
   assert.equal(await ev("!!window.__pickerElement.querySelector('.agent-picker-loading .spin')"), true)
   assert.equal(await ev("!!window.__pickerElement.querySelector('[role=alert]')"), false)
@@ -1641,7 +1650,7 @@ if (process.argv[5] === 'order') {
   assert.ok(await ev("document.querySelector('.body').getBoundingClientRect().bottom <= innerHeight"), 'The diff keeps its scroll region')
   const diffOrder = () => ev("[...document.querySelectorAll('.diff .file')].map(el => el.getAttribute('aria-label'))")
   if (['dense', 'bundles', 'map-restore'].includes(mode)) {
-    const box = (path) => `.review-order-box[title="${path}"]`
+    const box = (path) => `.review-order-box${titled(path)}`
     const clip = '.review-order-clip'
     const viewport = await ev('innerWidth')
     const compact = viewport <= 620
@@ -1677,7 +1686,7 @@ if (process.argv[5] === 'order') {
     const edges = () => ev(`(() => {
       const graph = document.querySelector('.review-order-graph')
       const arrows = graph.querySelector('svg')
-      const rects = [...graph.querySelectorAll('button')].map(box => [box.title, box.getBoundingClientRect()])
+      const rects = [...graph.querySelectorAll('button')].map(box => [${titleOf('box')}, box.getBoundingClientRect()])
       return [...arrows.querySelectorAll('path:not(.head)')].map(path => {
         const length = path.getTotalLength()
         const point = (i) => path.getPointAtLength(i).matrixTransform(arrows.getScreenCTM())
@@ -2902,7 +2911,7 @@ if (process.argv[5] === 'explanation-dot-stack') {
       const row = (${number}).getBoundingClientRect()
       const gutter = b.closest('.editor').querySelector('.glyph-margin').getBoundingClientRect()
       return {
-        count: dots.length, label: b.getAttribute('aria-label'), title: b.title, text: b.textContent,
+        count: dots.length, label: b.getAttribute('aria-label'), title: ${titleOf('b')}, text: b.textContent,
         centers: dots.map(d => d.x + d.width / 2),
         ys: dots.map(d => d.y + d.height / 2),
         rowCenter: row.y + row.height / 2,
@@ -5461,6 +5470,7 @@ if (process.argv[5] === 'controls') {
     await new Promise((done) => setTimeout(done, 300))
     return pairs
   })()`)
+  await withMouse()
   const look = async (id, hover) => {
     if (hover) await to(`[data-look="${id}"]`)
     return ev(`(() => {
@@ -5614,6 +5624,7 @@ if (process.argv[5] === 'menus') {
       for (const on of ['true', 'false']) await same('a part of it', [`${control} [aria-checked="${on}"]`], [`.seg[aria-checked="${on}"]`], text)
       const theirs = `${control} [aria-checked="false"]`, ours = '.seg[aria-checked="false"]'
       await ev(`Object.assign(document.querySelector('#orca-parts').style, { pointerEvents: 'auto', zIndex: 99 })`)
+      await withMouse()
       await to(theirs)
       const hovered = await looks(theirs, text)
       await ev(`Object.assign(document.querySelector('#orca-parts').style, { pointerEvents: 'none', zIndex: '' })`)
@@ -5663,15 +5674,19 @@ if (process.argv[5] === 'menus') {
   assert.notEqual((await looks(mark, ['backgroundColor'], '::before'))[0], (await looks('.gh-merge-menu', ['backgroundColor']))[0], 'the mark shows in high contrast')
   await cdp('Emulation.setEmulatedMedia', { features: [] })
   await key('Escape', 'Escape')
-  // Many checks: the popover stays in the window and scrolls.
+  // Many checks: the popover stays in the window, under its button wherever the header wraps, and scrolls.
   await checks(45)
-  for (const width of [320, 900, 1201, 1400]) {
+  for (const [width, chips] of [[320, 0], [900, 0], [1400, 0], [1201, 3], [1400, 5], [1600, 7]]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false })
+    await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), skillRun: { session: 't1', items: Array.from({ length: ${chips} }, (_, i) => ({ name: 'review-skill-' + i, status: 'done' })) } }))`)
     await sleep(500)
     await press('.checks')
     await sleep(300)
-    const fit = await ev(`(() => { const p = document.querySelector('.checks-pop'), r = p.getBoundingClientRect(); p.scrollTop = 1e6; const last = [...p.querySelectorAll('.ck')].at(-1).getBoundingClientRect(); return { left: r.left >= 0, right: r.right <= innerWidth, bottom: r.bottom <= innerHeight, wide: p.scrollWidth <= p.clientWidth, last: last.bottom <= innerHeight } })()`)
-    assert.deepEqual(fit, { left: true, right: true, bottom: true, wide: true, last: true }, `45 checks at ${width} px`)
+    const fit = await ev(`(() => { const p = document.querySelector('.checks-pop'), r = p.getBoundingClientRect(); p.scrollTop = 1e6; const last = [...p.querySelectorAll('.ck')].at(-1).getBoundingClientRect(); return { left: r.left >= 0, right: r.right <= innerWidth, bottom: r.bottom <= innerHeight, wide: p.scrollWidth <= p.clientWidth, last: last.bottom <= innerHeight, gap: Math.round(r.top - document.querySelector('.checks').getBoundingClientRect().bottom) } })()`)
+    assert.deepEqual(fit, { left: true, right: true, bottom: true, wide: true, last: true, gap: 2 }, `45 checks at ${width} px with ${chips} chips`)
+    const place = () => ev(`document.querySelector('.checks-pop').scrollTop`), was = await place()
+    await ev(redraw)
+    assert.equal(await place(), was, 'a redraw keeps the place in the list')
     await press('.checks')
   }
   // The dialogs.
@@ -15257,7 +15272,7 @@ if (process.argv[5] === 'gh') {
       await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...doc, findings: [], ...more, skillRun: { session: 't1', items } }))})`)
       await sleep(400)
     }
-    const seen = () => ev(`({ chips: [...document.querySelectorAll('.skill-chip')].map((x) => x.textContent), titles: [...document.querySelectorAll('.skill-chip')].map((x) => x.title.split('\\n')[0]), brief: [...document.querySelectorAll('.brief p')].map((x) => [...x.children].map((y) => y.textContent).join(': ')) })`)
+    const seen = () => ev(`({ chips: [...document.querySelectorAll('.skill-chip')].map((x) => x.textContent), titles: [...document.querySelectorAll('.skill-chip')].map((x) => ${titleOf('x')}.split('\\n')[0]), brief: [...document.querySelectorAll('.brief p')].map((x) => [...x.children].map((y) => y.textContent).join(': ')) })`)
     const name = 'ponytail:ponytail-review'
     // Everything the live region says from here on.
     await ev(`(() => { window.__spoken = []; new MutationObserver((all) => { for (const m of all) for (const n of m.addedNodes) if (n.dataset?.kind) window.__spoken.push(n.textContent) }).observe(document.body, { childList: true, subtree: true }) })()`)
@@ -18437,7 +18452,7 @@ if (process.argv[5] === 'starting') {
   const AGENT = '[data-anchor="header.agent"]', PICK = '.top .agent-picker-toggle', VIEWED = '.gh-viewed input', LIST = '.frow .cb input', RESOLVE = '.gh-thread .gh-foot > .gh-row [data-write]', REPLY = '.gh-reply [data-write]'
   /** Each control as [off, how it looks]. */
   const looks = (...at) => ev(`${JSON.stringify(at)}.map((x) => { const el = document.querySelector(x); return [el.getAttribute('aria-disabled'), getComputedStyle(el.closest('label') ?? el).opacity] })`)
-  const OFF = ['true', '0.45'], ON = [null, '1']
+  const OFF = ['true', '0.5'], ON = [null, '1']
   const press = (at) => ev(`(document.querySelector('${at}').click(), new Promise((ok) => setTimeout(ok, 100)))`)
   const sentNow = () => ev('window.__sent')
   const flashed = () => ev("document.querySelector('.bar .msg-line')?.textContent ?? ''")
