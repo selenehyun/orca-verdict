@@ -18744,6 +18744,14 @@ if (process.argv[5] === 'return-read') {
     await succeed()
     assert.equal(await ev(verdict), was, 'the verdict picked now stays')
   })
+  await check('submit is back', async () => {
+    await frame({ submit: 'APPROVE', draftFocus: 'submit', drafts: [['submit', 'from the visit before']] })
+    await succeed()
+    assert.deepEqual(await ev(typing), ['submit', 'from the visit before', 21], 'the dialog is open again, with its text')
+    assert.equal(await ev(`document.querySelector('.gh-submit input:checked').value`), 'APPROVE', 'and its verdict')
+    await ev(`for (const x of ['REQUEST_CHANGES', 'APPROVE']) document.querySelector('[data-anchor="submit.' + x + '"]').click(); document.querySelector('[data-anchor="submit.cancel"]').click(); document.querySelector('[data-anchor="btn.ghSubmit"]').click(); true`)
+    assert.equal(await ev(`document.querySelector('.gh-submit input:checked').value`), 'APPROVE', 'one picked, left and picked again')
+  })
   const boxes = `[...document.getElementById('ght-${reply}').querySelectorAll('textarea')].filter((x) => x.checkVisibility()).map((x) => [x.dataset.key, x.value])`
   await check('one question box', async () => {
     const review = { id: 'gh-selenehyun-verdict-sandbox-1', title: '', findings: [] }

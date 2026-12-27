@@ -17,6 +17,7 @@ import { ledgerKey } from '../src/cost'
 import { diskTags, held } from './sync'
 import type { ReactElement } from './ui'
 import { askedCard, behaviorNote, composeBox } from './questions'
+import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
 import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
@@ -24,7 +25,7 @@ import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, s
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
-import { keyLabel, modEnter, modKey } from '../src/cursor/geometry'
+import { keyLabel, modKey } from '../src/cursor/geometry'
 import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, isRepoPath, parseExplain, parseReview, readHead, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
 
 /** What the zones in React (thread.tsx) read and call here. */
@@ -516,7 +517,7 @@ let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
 let error = ''
 let load: GhLoad | undefined
 /** The head the review shows: a URL review's own head; in checkout mode the PR head when it loaded. */
-let snapshotHead = ''
+export let snapshotHead = ''
 let source = ''
 export let threads: GhThread[] = []
 /** The PR's general comments and review texts. */
@@ -815,7 +816,7 @@ let loadedFor = ''
 const loadedHere = (x: Review) => !!load && (loadedFor === loadSource(x) && (!x.github || samePr(x.github, load.pr)))
 
 /** The PR and account on screen, once they are known. */
-const deskOf = () => (r() && loadedHere(r()!) ? `${load!.pr.owner}/${load!.pr.repo}#${load!.pr.number}@${load!.pr.viewer}`.toLowerCase() : undefined)
+export const deskOf = () => (r() && loadedHere(r()!) ? `${load!.pr.owner}/${load!.pr.repo}#${load!.pr.number}@${load!.pr.viewer}`.toLowerCase() : undefined)
 /** Restores the boxes of the review, PR and account now shown. */
 function seat() {
   const now = r()!
@@ -1012,7 +1013,7 @@ let wantFull = false
 /** A saved write is on screen from its own answer, and no read after it has landed yet. */
 let uncorrected = false
 /** Submit, discard and merge go by the whole PR, which only that read brings. After a failed one the worker's own check decides. */
-const settling = () => uncorrected && !error
+export const settling = () => uncorrected && !error
 /** Set only while 새로고침 puts a new diff in: the load it read just before, used for that diff. */
 let carry: string | undefined
 /** A failure that may pass is quiet and read again this long after the first one in a row; one after the last of them is said.
@@ -1271,7 +1272,7 @@ function logRestore(request: 'gh.peek' | 'agent.peek' | 'gh.fresh', error: unkno
 /** 새로고침: reads the PR (and the local head) again; when the review's diff is still not the PR head's and no
  *  unpushed local commit is the cause, rebuilds the diff from GitHub and swaps it in place (src/gh-model.ts):
  *  decisions, notes, drafts, the current finding and the scroll stay. */
-const freshen = () => {
+export const freshen = () => {
   const at = r()
   if (!at) return
   retryPictures()
@@ -1744,7 +1745,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
 }
 
 // ---- pieces ----
-const shortSha = (s: string) => s.slice(0, 7)
+export const shortSha = (s: string) => s.slice(0, 7)
 const fullTime = (iso: string) => new Date(iso).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })
 /** Keeps the comment times on screen true: only a text that changed is written, the comment is not redrawn. */
 export function tickCommentTimes() {
@@ -1797,12 +1798,6 @@ const markIds = (ranges: MarkRange[]) => ranges.flatMap(({ first, size }) => Arr
 
 /** Where the caret was in a box left: it is there again when the box is drawn in another place. */
 const carets = new Map<string, [number, number]>()
-/** ui.tsx `TextBox`, for the parts that are not in React yet. */
-function textBox(key: string, placeholder: string, onSubmit: () => void, initial = '', onEscape?: () => void, operation?: string, composer?: Composer, leave?: () => void) {
-  const ta = h('textarea', { class: 'gh-input', rows: '3', 'aria-label': placeholder, 'data-key': key, 'data-box': operation, 'data-box-scope': desk.scope }) as HTMLTextAreaElement
-  wireBox(ta, key, placeholder, { onSubmit, initial, onEscape, composer, leave })
-  return ta
-}
 /** All a new text box does: its text from the desk and back to it, its caret, the suggestion, its keys, and the focus when it is its turn (focusKey). */
 export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: string, { onSubmit, initial, onEscape, composer, leave }: { onSubmit(): void; initial?: string; onEscape?(): void; composer?: Composer; /** Esc in the empty box. */ leave?(): void }) {
   const on = desk
@@ -2339,10 +2334,10 @@ function awayTexts(later?: Set<string>): Away[] {
   })
 }
 /** This PR's and account's comments that are not on GitHub, also those whose box is on screen. Another round's come last. */
-const unsentHere = () => [...new Set([desk, ...desks])].filter((d) => d.of === desk.of).flatMap((d) =>
+export const unsentHere = () => [...new Set([desk, ...desks])].filter((d) => d.of === desk.of).flatMap((d) =>
   unsentComments(d.drafts, d.inflight?.key, (id) => threadOf(`edit:${id}`)?.comments.find((c) => c.id === id)?.body).filter((key) => !untouched(d, key)).map((key) => ({ on: d, key })))
 /** Closes the submit dialog and goes to that comment's box, or to its text in the list above the diff when no box can hold it. */
-function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
+export function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
   desk.submitOpen = false
   const box = boxOf(key)
   const x = threadOf(key)
@@ -2578,15 +2573,17 @@ async function readMergeInfo(tries = 1): Promise<void> {
   if (known) void refresh(false) // the PR says how it ended
 }
 /** The read for the PR on screen; none while merging it is not offered. */
-const mergeHere = () => (merge && merge.key === mergeKey() && (merge.info || (load!.pr.reviewDecision ?? 'APPROVED') === 'APPROVED') ? merge : undefined)
+export const mergeHere = () => (merge && merge.key === mergeKey() && (merge.info || (load!.pr.reviewDecision ?? 'APPROVED') === 'APPROVED') ? merge : undefined)
 const mergeMethod = (info: MergeInfo) => info.methods.find((x) => x === desk.mergeMethod) ?? info.method
 /** Why it cannot be merged now, in words. */
-const mergeBlock = (info: MergeInfo) =>
+export const mergeBlock = (info: MergeInfo) =>
   !headMatches() || info.head !== load!.pr.headSha || (load!.pr.baseRef && info.base !== load!.pr.baseRef) ? t('gh.merge.why.moved')
     : info.block ? t(`gh.merge.why.${info.block.why}`, { n: info.block.n ?? 0 }) : ''
 const openPrPage = () => void orca.shell?.openExternal(load!.pr.url).catch(() => null)
 /** Back to the merge button or, once it is gone, to the PR's number: the other buttons are off while GitHub is read. */
-const focusMerge = () => focusSoon(() => (document.querySelector<HTMLElement>('[data-anchor="btn.ghMerge"]') ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus())
+export const focusMerge = () => focusSoon(() => (document.querySelector<HTMLElement>('[data-anchor="btn.ghMerge"]') ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus())
+/** Merged from here. Shown at once: the read after it may take seconds, or fail. */
+export const mergedHere = (url: string) => { if (load?.pr.url === url) load = { ...load, pr: { ...load.pr, state: 'MERGED' } } }
 /** The header's merge action (header.tsx); `main`: it is the PR's main action now, and submitting a review an ordinary one. `note`: why it cannot be merged. */
 function mergeAction() {
   const { info, unapproved, error } = mergeHere() ?? {}
@@ -2648,80 +2645,6 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   button.setAttribute('aria-expanded', 'true')
   rows[Math.max(0, info.methods.indexOf(now!))]!.focus()
 }
-/** One question before a merge, which cannot be taken back. */
-function mergeDialog(): HTMLElement | null {
-  const on = desk
-  const { method, base, head, methods } = on.merging!
-  const pr = load!.pr
-  const { url } = pr
-  const sending = busy === 'merge'
-  if (pr.state === 'MERGED' && !sending) return (on.merging = undefined), null
-  const { info, error } = mergeHere() ?? {}
-  // What it says is what is sent: whatever GitHub says otherwise since turns it off, and never takes its place.
-  const why = sending ? '' : error ? textOf(error)
-    : info && !info.methods.includes(method) ? t('gh.merge.why.method')
-      : !info || info.queue || info.head !== head || info.base !== base || info.methods.join() !== methods.join() ? t('gh.merge.why.changed') : mergeBlock(info)
-  const off = !!why || !!busy || settling()
-  const close = () => {
-    if (sending) return // it is on its way: closing would look like stopping it
-    on.merging = undefined
-    host.render()
-    focusMerge()
-  }
-  const shown = snapshotHead
-  const go = () => {
-    if (off) return
-    if (shown !== snapshotHead) return (on.notice = coded('gh.err.mergeChanged')), host.render()
-    on.mergeOver = undefined
-    void write(on, 'merge', { op: 'merge', method, base, methods }, undefined, () => {
-      on.merging = undefined
-      // Shown at once: the read after it may take seconds, or fail.
-      if (load?.pr.url === url) load = { ...load, pr: { ...load.pr, state: 'MERGED' } }
-      host.render()
-      if (on === desk) focusMerge()
-    })
-  }
-  const failing = info?.checks.failing ?? []
-  const facts = !info ? '' : [t('gh.merge.checks', { n: info.checks.passed }), info.checks.running ? t('gh.merge.running', { n: info.checks.running }) : '', t('gh.merge.approvals', { n: info.approvals }), info.block?.why === 'conflicts' || info.block?.why === 'checking' ? '' : t('gh.merge.noConflicts')].filter(Boolean).join(' · ')
-  const title = t(`gh.merge.title.${method}`, { n: pr.number })
-  const dialog = h(
-    'div',
-    { class: 'gh gh-submit gh-merge', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, 'aria-describedby': 'gh-merge-facts' },
-    h('h2', {}, title),
-    h('div', { id: 'gh-merge-facts' },
-      h('p', { class: 'gh-merge-refs' }, h('code', {}, pr.headRef ?? shortSha(pr.headSha)), ' → ', h('code', {}, base)),
-      facts ? h('p', { class: 'gh-hint' }, facts) : null,
-      info?.older ? h('p', { class: 'gh-merge-warn' }, t('gh.merge.older')) : null,
-      failing.length ? h('p', { class: 'gh-merge-warn' }, t('gh.merge.optional', { names: failing.join(', ') })) : null,
-      pr.pending?.count ? h('p', { class: 'gh-merge-warn' }, t('gh.merge.pending', { n: pr.pending.count })) : null,
-      why && !desk.notice ? h('p', { class: 'gh-merge-warn' }, why) : null),
-    desk.notice ? h('p', { class: 'gh-banner err', role: 'alert' }, h('span', {}, textOf(desk.notice)), btn(t('gh.refresh'), { class: 'btn sm', 'data-anchor': 'merge.refresh' }, () => {
-      on.merging = undefined
-      on.notice = ''
-      void freshen()
-      focusMerge()
-    })) : null,
-    h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }),
-      btn(t('action.cancel'), { class: 'btn', 'data-anchor': 'merge.cancel', 'aria-disabled': sending ? 'true' : undefined }, close),
-      btn([sending ? t('gh.sending') : t(`gh.merge.${method}`), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', 'data-anchor': 'merge.go', 'aria-keyshortcuts': modEnter(), 'aria-disabled': off ? 'true' : undefined }, go))
-  )
-  dialog.addEventListener('keydown', (e) => {
-    e.stopPropagation()
-    if (e.key === 'Escape') close()
-    else if (e.key === 'Enter' && modKey(e)) {
-      e.preventDefault()
-      if (!e.repeat) go()
-    }
-  })
-  // Cancel has the focus first: the Enter that opened this, still held down, must not merge.
-  const was = document.activeElement?.closest('.gh-merge') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
-  queueMicrotask(() => {
-    const at = was && dialog.querySelector<HTMLButtonElement>(`[data-anchor="${was}"]`)
-    ;(at || dialog.querySelector<HTMLElement>('[data-anchor="merge.cancel"]'))?.focus()
-  })
-  return h('div', { class: 'overlay' }, dialog)
-}
-
 /** The header's PR line (header.tsx): number, state, review decision, pending count and submit. */
 function header() {
   if (status === 'off') return undefined
@@ -2789,62 +2712,6 @@ function reveal(id: string) {
   host.chooseBox(`thread:${id}`)
   host.openFiles([x.path], true)
   host.revealZone(x.path, card, (thread, top) => (thread.querySelector('.gh-c') ?? thread.querySelector('.gh-th-head') ?? thread).getBoundingClientRect().bottom - top)
-}
-
-const armKey = () => (load?.pr.pending ? JSON.stringify(load.pr.pending) : '')
-function overlay(): HTMLElement | null {
-  if (desk.merging) return mergeDialog()
-  if (!desk.submitOpen || !load || desk.of !== deskOf()) return null
-  const on = desk
-  const pending = load.pr.pending?.count ?? 0
-  const unsent = unsentHere()
-  const seen = () => armKey() + snapshotHead
-  const shown = seen()
-  const submit = () => shown !== seen() ? (on.notice = coded('gh.err.changed'), host.render()) // a read ended while the button was held
-    : void write(on, 'submit', { op: 'submit', event: desk.submitEvent, body: draftOf('submit') }, 'submit', () => (on.submitOpen = false))
-  const radio = (ev: Desk['submitEvent']) => {
-    const input = h('input', { type: 'radio', name: 'gh-event', value: ev, 'data-anchor': `submit.${ev}` }) as HTMLInputElement
-    input.checked = desk.submitEvent === ev
-    input.addEventListener('change', () => {
-      on.submitEvent = ev
-      on.submitRevision++
-    })
-    return h('label', { class: 'gh-radio' }, input, h('span', {}, h('b', {}, t(`gh.event.${ev}`)), h('small', {}, t(`gh.eventDesc.${ev}`))))
-  }
-  const summary = textBox('submit', t('gh.submitPlaceholder'), submit, '', () => ((desk.submitOpen = false), host.render()))
-  summary.dataset.anchor = 'submit.text'
-  const dialog = h(
-    'div',
-    { class: 'gh gh-submit', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('gh.submitTitle'), 'aria-describedby': unsent.length ? 'gh-submit-unsent' : undefined },
-    h('h2', {}, t('gh.submitTitle')),
-    h('p', { class: 'gh-hint' }, pending ? t('gh.submitPending', { n: pending }) : t('gh.submitNoPending')),
-    unsent.length
-      ? h('div', { class: 'gh-banner warn' }, h('span', { id: 'gh-submit-unsent' }, t('gh.submitUnsent', { n: unsent.length })), btn(t('gh.submitUnsentShow'), { class: 'btn sm', 'data-anchor': 'submit.unsent' }, () => goToUnsent(unsent[0]!)))
-      : null,
-    summary,
-    h('div', { class: 'gh-radios', role: 'radiogroup' }, radio('COMMENT'), radio('APPROVE'), radio('REQUEST_CHANGES')),
-    desk.notice ? h('p', { class: 'gh-banner err', role: 'alert' }, textOf(desk.notice)) : null,
-    h(
-      'div',
-      { class: 'gh-row' },
-      load.pr.pending
-        ? needs('pr', btn(desk.discardArmed === armKey() ? t('gh.discardConfirm', { n: pending }) : t('gh.discard'), { class: `btn${desk.discardArmed === armKey() ? ' danger' : ''}`, 'data-anchor': 'submit.discard', disabled: !!busy || settling() }, () => {
-            const key = armKey()
-            if (!key || desk.discardArmed !== key) return (desk.discardArmed = key), host.render()
-            desk.discardArmed = ''
-            void write(on, 'discard', { op: 'discard' }, undefined, () => (on.submitOpen = false))
-          }))
-        : null,
-      h('span', { class: 'spacer' }),
-      btn(t('action.cancel'), { class: 'btn', 'data-anchor': 'submit.cancel' }, () => ((desk.submitOpen = false), host.render())),
-      needs('pr', busyBtn([busy === 'submit' ? t('gh.sending') : t('gh.submit'), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary', disabled: !!busy }, settling(), submit))
-    )
-  )
-  dialog.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') (desk.submitOpen = false), host.render()
-    e.stopPropagation()
-  })
-  return h('div', { class: 'overlay' }, dialog)
 }
 
 /** The state of the changes proposed in these cards. */
