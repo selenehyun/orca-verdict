@@ -3381,7 +3381,7 @@ if (process.argv[5] === 'finding-range' || threadWidth || cardHeight) {
     // so the drag check also covers reflow from a card above the handle.
     await ev(`document.querySelector('[data-anchor="row.delivery-brief"]').click()`)
     await sleep(500)
-    await ev(`window.__otherCard = document.querySelector('#card-delivery-brief.card')`)
+    await ev(`window.__otherCard = document.querySelector('#card-delivery-brief.card'); true`)
     await ev(`document.querySelector('[data-anchor="row.delivery"]').click()`)
     await sleep(500)
     const alone = await read()
@@ -5669,7 +5669,7 @@ if (process.argv[5] === 'sent-composing') {
       await compose('ㅎ', '하', '한')
       if (how === 'button') {
         // Taken only now: a redraw before the composition puts another box in its place, and the button of the old one is at 0,0.
-        await ev('window.__box = document.activeElement')
+        await ev('window.__box = document.activeElement; true')
         const send = `[...window.__box.closest('.gh-compose, .gh-reply, .gh-ask, .gh-edit, .gh-submit, .ask-more').querySelectorAll('button')].filter((x) => x.matches('[data-send], .primary')).at(${name === 'findingQuestion' ? 0 : -1})`
         await ev(`${send}.scrollIntoView({ block: 'center' })`)
         await sleep(200)
@@ -7153,7 +7153,7 @@ if (process.argv[5] === 'finding-answers') {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
     // J with an answer in the same moment: both are said, the focus stays, and the status outlives the redraws.
     await said()
-    await ev("document.activeElement.blur(); window.__status = document.querySelector('body > .question-status')")
+    await ev("document.activeElement.blur(); window.__status = document.querySelector('body > .question-status'); true")
     f.thread.push({ id: 'second-answer', from: 'agent', at: new Date().toISOString(), text: '한 번 더 확인했습니다.' })
     await ev(`window.__replace(${JSON.stringify(JSON.stringify(file))}); 0`)
     await key('j', 'KeyJ')
@@ -7713,7 +7713,7 @@ if (process.argv[5] === 'gh') {
     assert.equal(await ev("document.querySelectorAll('.frow.mute input:checked').length"), 3)
     await shot('state-sending')
     await focusHead(paths[0])
-    await ev('window.__focusedBeforeSuccess = document.activeElement')
+    await ev('window.__focusedBeforeSuccess = document.activeElement; true')
     await release(paths[0])
     await wait(`window.__finished === '${paths[0]}'`)
     const sameHeaderAfterSuccess = await ev('document.activeElement === window.__focusedBeforeSuccess')
@@ -7900,7 +7900,7 @@ if (process.argv[5] === 'gh') {
       const ax = await cdp('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false })
       names.push(ax.nodes.find(node => node.role?.value === 'checkbox')?.name?.value)
     }
-    await ev(`window.__detailsBeforeAsk = document.querySelector('${md} details')`)
+    await ev(`window.__detailsBeforeAsk = document.querySelector('${md} details'); true`)
     await ev(`document.querySelector('${card} .gh-foot').scrollIntoView({ block: 'center' })`) // out from under the file's sticky header
     await press(`${card} .gh-foot button`, 'Ask')
     const stateAfterAsk = await ev(`({
@@ -8853,7 +8853,7 @@ if (process.argv[5] === 'gh') {
     await conversation()
     await press(`${item('apart-3')} .gh-reply textarea`)
     await type('Half a thought')
-    await ev(`window.__same = Object.fromEntries([...document.querySelectorAll('.conv-item')].map((e) => [e.dataset.id, e]))`)
+    await ev(`window.__same = Object.fromEntries([...document.querySelectorAll('.conv-item')].map((e) => [e.dataset.id, e])); true`)
     const at = await list()
     await ev(`window.__gh.posts.find((c) => c.id === 'review').body = 'One thing left'; window.__gh.posts.push({ ...window.__gh.posts[0], id: 'new', body: 'One more thing', createdAt: '2026-12-20T09:00:00Z' })`)
     await refresh()
@@ -9527,7 +9527,7 @@ if (process.argv[5] === 'gh') {
       await wait(`document.querySelector('${wide}').textContent.includes('Edited.')`)
       assert.deepEqual([await focused().then((k) => k.replace(/:.*/s, '')), await ev('[document.activeElement.value, document.activeElement.selectionStart]')], ['ask-more', ['Half a question', 6]], name)
       // Nothing new: nothing drawn again.
-      await ev(`window.__same = document.querySelector('${wide}')`)
+      await ev(`window.__same = document.querySelector('${wide}'); true`)
       await refresh()
       assert.ok(await ev(`window.__same === document.querySelector('${wide}')`), `${name}: the same data draws nothing`)
 
@@ -10946,7 +10946,7 @@ if (process.argv[5] === 'gh') {
     if (!(await ev("!!document.querySelector('.ac-answer:not([hidden])')"))) throw new Error('Opening history hid the answer')
     await shot('selection-history')
     if (!busy && !process.env.SELECTION_LIVE) {
-      await ev("window.__answerCursor = document.querySelector('.ac-answer')")
+      await ev("window.__answerCursor = document.querySelector('.ac-answer'); true")
       const next = await at(line, 'max')
       await drag(next, b, false)
       await until("document.querySelector('.ac-answer [aria-busy=true]') !== null", 420)
@@ -12928,7 +12928,7 @@ if (process.argv[5] === 'gh') {
     /** The open box, through every state; the text and the caret stay. */
     const through = async (line, name, finding) => {
       await type(TEXT)
-      await ev('document.activeElement.setSelectionRange(3, 3); window.__box = document.activeElement')
+      await ev('document.activeElement.setSelectionRange(3, 3); window.__box = document.activeElement; true')
       await shot(`ask-mark-${name}-none-${state}`)
       await is(line, nobody, `${name}: no agent is known`)
       for (const [id, want] of [['claude', agent('claude.svg', 'Claude')], ['codex', agent('codex.svg', 'Codex')]]) {
