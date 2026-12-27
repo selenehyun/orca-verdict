@@ -7946,8 +7946,8 @@ if (process.argv[5] === 'plus-under-card') {
 // The answer to a question on a finding is open in one place on screen: in its card, or in the cursor's bubble while the card is out of sight.
 if (process.argv[5] === 'answer-place') {
   const assert = (await import('node:assert/strict')).default
-  const far = process.argv[6] === 'far'
-  const finding = far ? 'magic-retries' : 'post-not-idempotent'
+  const far = process.argv[6] === 'far', long = process.argv[6] === 'long'
+  const finding = far || long ? 'magic-retries' : 'post-not-idempotent'
   const reduced = !!process.env.SELECTION_REDUCED
   const shot = async (name) => writeFileSync(join(OUT, `${process.env.PREFIX ?? ''}answer-place-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const until = async (expr, what) => {
@@ -7971,6 +7971,18 @@ if (process.argv[5] === 'answer-place') {
     window.__bubble = () => document.querySelector('.ac-question:not([hidden]):not(.waiting)')?.checkVisibility({ visibilityProperty: true }) ? document.querySelector('.ac-question').dataset.question : ''`))
   // On the file's last line, the same row on both sides: split, its card then rides above both columns.
   if (far) await ev(`window.__edit(f => { f.line = 28 })`), await sleep(500)
+  // The same deep in a file of several screens: `// line 67` is line 100.
+  if (long) {
+    await ev(`(() => {
+      const r = JSON.parse(window.__text), hunk = r.files.find((f) => f.path === 'src/api/client.ts').hunks.at(-1)
+      hunk.header = '@@ -18,162 +19,165 @@'
+      for (let i = 0; i < 150; i++) hunk.lines.push({ type: 'ctx', oldNo: 30 + i, newNo: 34 + i, text: '// line ' + (i + 1) })
+      r.findings = r.findings.filter((f) => f.id === '${finding}')
+      r.findings[0].line = 100
+      window.__replace(JSON.stringify(r))
+    })()`)
+    await sleep(500)
+  }
   const row = await ev(`document.querySelector('[data-anchor="row.${finding}"]').getBoundingClientRect().toJSON()`)
   await click(row.left + 30, row.top + row.height / 2)
   await ev(`document.querySelector('[data-anchor="header.agent"]').click()`)
@@ -8029,6 +8041,75 @@ if (process.argv[5] === 'answer-place') {
     await shot('far')
     assert.ok(at.scroll > 300 && at.top >= 0 && at.bottom >= 0, 'the answer in the card is on screen')
     console.log('PASS answer-place far')
+    process.exit(0)
+  }
+
+  if (long) {
+    const slot = `document.querySelector('#card-${finding}').closest('.layer-zone')`
+    const undrawn = `parseFloat(${slot}?.style.top) < -10000`
+
+    // The guide to a card far below points down, and goes there.
+    await ev(`orca.settings.set('cursorDrag', false)`)
+    const line = `[...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ') === '// line 67')`
+    await until(`(() => {
+      const diff = document.querySelector('.diff'), row = ${line}
+      const by = row ? row.getBoundingClientRect().bottom - diff.getBoundingClientRect().bottom - 8 : 300
+      if (Math.abs(by) > 2) diff.scrollTop += by
+      return row && Math.abs(by) <= 2
+    })()`, 'the line of the finding is the last on screen, and its card is below')
+    await sleep(400)
+    const at = await ev(`${line}.querySelector('span').getBoundingClientRect().toJSON()`)
+    await drag([at.left + 2, at.top + 9], [at.right - 2, at.top + 9], false)
+    const guide = `document.querySelector('.ac.go')?.innerText ?? ''`
+    // A click on the guide glides to the card at the first go: one that is drawn as the browser does it, one that is not to the middle.
+    const glide = async (what) => {
+      await ev(`(() => {
+        const diff = document.querySelector('.diff'), trail = window.__trail = [diff.scrollTop]
+        ;(function frame() { if (window.__trail !== trail) return; if (trail.at(-1) !== diff.scrollTop) trail.push(diff.scrollTop); requestAnimationFrame(frame) })()
+        document.querySelector('.ac.go').click()
+      })()`)
+      await sleep(1500)
+      const { trail, off, whole } = await ev(`(() => {
+        const r = document.querySelector('#card-${finding}').getBoundingClientRect(), diff = document.querySelector('.diff')
+        return { trail: window.__trail, whole: r.top > diff.getBoundingClientRect().top && r.bottom < diff.getBoundingClientRect().bottom, off: r.top + r.height / 2 - diff.getBoundingClientRect().top - diff.clientHeight / 2 }
+      })()`)
+      console.log('GLIDE', what, trail.length, trail[0], trail.at(-1), 'off the middle by', off)
+      assert.ok(trail.length > 5, `${what}: it glides`)
+      assert.deepEqual(trail, [...trail].sort((a, b) => a - b), `${what}: it never turns back`)
+      const steps = trail.slice(1).map((y, i) => y - trail[i])
+      assert.ok(steps.at(-1) < Math.max(...steps) / 2, `${what}: it slows down to its end, with no jump there`)
+      assert.ok(whole, `${what}: the whole card is on screen`)
+      assert.equal(await ev(`!!document.querySelector('.ac.go')`), false, `${what}: the guide arrived`)
+      return off
+    }
+    const led = () => until(`(${guide}).includes('이 줄을 짚은 지적')`, 'the cursor leads to the card')
+    await led()
+    const start = await ev(`document.querySelector('.diff').scrollTop`)
+    await glide('a drawn card')
+    await ev(`document.querySelector('.diff').scrollTop = ${start}`)
+    await sleep(400)
+    await click(at.left + 60, at.top - 31)
+    await drag([at.left + 2, at.top + 9], [at.right - 2, at.top + 9], false)
+    await led()
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.left, y: 300, deltaX: 0, deltaY: -900 })
+    await until(undrawn, 'the card is on the layer, and not drawn')
+    await sleep(300)
+    await shot('guide')
+    assert.match(await ev(guide), /^↓ \d{1,2}줄/, 'the guide points down to the card, by its lines')
+    const off = await glide('a card not drawn')
+    await shot('arrived')
+    assert.ok(Math.abs(off) < 3, 'a card not drawn comes to the middle')
+
+    // An answer far below is not read: its card is made anew, and has no place until Monaco draws.
+    const asked = await ask('왜 같은 키를 써야 하나요?')
+    await ev(`document.querySelector('.diff').scrollTop = 72`)
+    await until(undrawn, 'the card is far below')
+    await sleep(300)
+    await reply(asked)
+    await until(`window.__bubble() === '${asked}'`, 'the bubble opens for an answer far below')
+    assert.ok(await fresh(), 'the answer stays new')
+    await shot('long')
+    console.log('PASS answer-place long')
     process.exit(0)
   }
 

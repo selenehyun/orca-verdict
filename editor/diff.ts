@@ -1011,6 +1011,17 @@ export function zoneIsDrawn(element: Element) {
   return zone.node.hasAttribute('monaco-visible-view-zone')
 }
 
+/** Where the zone's cards start on screen by its line, also while Monaco does not draw it. */
+const zoneTop = (s: Section, { editor, line, preceding }: { editor: monaco.editor.ICodeEditor; line: number; preceding?: () => number }) =>
+  s.track.getBoundingClientRect().top + editor.getBottomForLineNumber(line) + (preceding?.() ?? 0)
+/** How far below its box `el` really is: split, a card that Monaco does not draw waits a million px up. */
+export function offPlace(el: Element) {
+  const slot = el.closest<HTMLElement>('.layer-zone')
+  const zone = slot && zoneOf.get(el.closest('.zone-inner > *')!)
+  const s = zone && !zone.node.hasAttribute('monaco-visible-view-zone') && [...sections.values()].find((x) => x.host.contains(slot))
+  return s ? zoneTop(s, zone) - slot!.getBoundingClientRect().top + (parseFloat(slot!.style.marginTop) || 0) : 0
+}
+
 /** Puts a thread at `y` on screen (first where it is) if it fits there whole, else at the usual place. Returns its `y`, or
  *  undefined while it has none. */
 export function scrollToZone(s: Section, element: HTMLElement, height: (top: number) => number, y?: number): number | undefined {
@@ -1020,8 +1031,7 @@ export function scrollToZone(s: Section, element: HTMLElement, height: (top: num
     // A virtual zone has no useful rectangle until Monaco draws it. Use its model line first.
     // Several model lines can share one folded row in Focus view.
     if (focusMode) zone.editor.setPosition({ lineNumber: zone.line, column: 1 })
-    const offset = zone.editor.getBottomForLineNumber(zone.line) + (zone.preceding?.() ?? 0)
-    scrollDiffTo(s, s.track.getBoundingClientRect().top + offset, 'instant', 0)
+    scrollDiffTo(s, zoneTop(s, zone), 'instant', 0)
     if (!zoneIsDrawn(element)) return
   }
   const { top, height: full } = element.getBoundingClientRect()
@@ -1431,7 +1441,8 @@ export function addZone(
   for (const el of inner.children) zoneOf.set(el, { editor: ed, line: afterLine, node: zone.domNode, preceding: opts.preceding })
   if (opts.layer) {
     // The zone stays empty and only reserves the height; the content rides above both columns at its top.
-    const slot = h('div', { class: 'zone layer-zone' }, inner)
+    // Out of sight until Monaco says where: with no top it would be at the file's start, and count as read there.
+    const slot = h('div', { class: 'zone layer-zone', style: 'top: -1000000px' }, inner)
     opts.layer.append(slot)
     zone.slot = slot
     zone.onDomNodeTop = (top) => (slot.style.top = `${top}px`)
