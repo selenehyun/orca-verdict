@@ -81,7 +81,7 @@ function Tip({ text, children }: { text: string | false; children: ReactNode }) 
       {/* Not when the focus comes back from what the control opened: only Tab comes from another control. */}
       <TooltipTrigger asChild onFocus={(e) => { if (!e.relatedTarget || (e.relatedTarget as Element).closest('[role="dialog"]')) e.preventDefault() }}>{children}</TooltipTrigger>
       {/* Esc closes it and still reaches the review: Radix would mark the key as used, and a second Esc would be needed. */}
-      {text && <TooltipContent onEscapeKeyDown={(e) => { e.preventDefault = () => Reflect.deleteProperty(e, 'preventDefault') }}>{text}</TooltipContent>}
+      {text && <TooltipContent className="max-w-[calc(100vw-1rem)]" onEscapeKeyDown={(e) => { e.preventDefault = () => Reflect.deleteProperty(e, 'preventDefault') }}>{text}</TooltipContent>}
     </Tooltip>
   )
 }
@@ -104,7 +104,10 @@ function Cost() {
         {/* Beside its button, so that Tab goes from one to the other. The focus stays, and Esc and a click elsewhere are ours, as with every popover
             here: after a click the next key is the review's. */}
         <PopoverContent className="cost-pop" aria-label={t('cost.aria')} portalContainer={wrap} side="top" align="end" sideOffset={6} collisionPadding={12} onOpenAutoFocus={stay} onCloseAutoFocus={stay} onEscapeKeyDown={stay} onInteractOutside={stay}>
-          <div className="cost-head"><b>{t('cost.head', { usd: usd(b.total) })}</b><Button type="button" variant="ghost-muted" size="xs" onClick={toggleCost}>{t('action.close')}</Button></div>
+          <div className="cost-head"><b>{t('cost.head', { usd: usd(b.total) })}</b>
+            {/* Radix would send Tab from the last control back to the first. */}
+            <Button type="button" variant="ghost-muted" size="xs" onKeyDown={(e) => { if (e.key === 'Tab') e.stopPropagation() }} onClick={toggleCost}>{t('action.close')}</Button>
+          </div>
           {b.rows.length ? (
             <table>
               <thead><tr><th />{(['model', 'calls', 'tokens', 'cache', 'time', 'cost'] as const).map((c) => <th key={c}>{t(`cost.col.${c}`)}</th>)}</tr></thead>

@@ -4,7 +4,7 @@ type Side = 'top' | 'right' | 'bottom' | 'left'
 type Align = 'start' | 'center' | 'end'
 
 export function Button(props: ComponentProps<'button'> & {
-  variant?: 'default' | 'outline-strong' | 'ghost' | 'ghost-muted' | 'ghost-muted-disclosure'
+  variant?: 'default' | 'outline-strong' | 'ghost-muted' | 'ghost-muted-disclosure'
   /** 24px, 28px. */
   size?: 'xs' | 'toolbar'
   [data: `data-${string}`]: unknown
@@ -28,5 +28,5 @@ export function ShortcutKeyCombo(props: { keys: string[]; size?: 'compact'; onFi
 export function TooltipProvider(props: { children: ReactNode }): ReactNode
 export function Tooltip(props: { children: ReactNode }): ReactNode
 export function TooltipTrigger(props: { asChild: true; onFocus?(event: FocusEvent): void; children: ReactNode }): ReactNode
-export function TooltipContent(props: { onEscapeKeyDown?(event: KeyboardEvent): void; side?: Side; align?: Align; sideOffset?: number; collisionPadding?: number; className?: string; children: ReactNode }): ReactNode
+export function TooltipContent(props: { onEscapeKeyDown?(event: KeyboardEvent): void; className?: string; children: ReactNode }): ReactNode
 export const orcaCss: string

@@ -41,6 +41,8 @@
 /* Reset. :where, so that every other rule wins. */
 :where([data-slot]) { margin: 0; padding: 0; border: 0 solid; font: inherit; color: inherit; }
 [data-suppress-initial-focus-ring] :focus-visible { outline-style: none; box-shadow: none; }
+/* Orca's: the box Radix puts around a tooltip would take the clicks and the wheel from what is under it. */
+[data-radix-popper-content-wrapper]:has(> [data-slot='tooltip-content'].pointer-events-none) { pointer-events: none !important; }
 /* Verdict's own ring on a button: Orca's is half see-through, too faint where the button has no border. */
 button[data-slot]:focus-visible:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; box-shadow: none; }
 /* Shadows, and so Orca's rings, are not drawn in high contrast. */

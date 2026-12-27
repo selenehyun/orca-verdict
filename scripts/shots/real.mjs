@@ -4983,9 +4983,9 @@ if (process.argv[5] === 'bottom-bar') {
     await sleep(300)
   }
   // With its text and key code, so that a focused button is pressed too.
-  const push = async (k, code, text, windowsVirtualKeyCode) => {
-    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, text, windowsVirtualKeyCode })
-    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode })
+  const push = async (k, code, text, windowsVirtualKeyCode, modifiers) => {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, text, windowsVirtualKeyCode, modifiers })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode, modifiers })
     await sleep(300)
   }
   const id = 'post-not-idempotent'
@@ -5014,6 +5014,16 @@ if (process.argv[5] === 'bottom-bar') {
   await push('Enter', 'Enter', '\r', 13)
   assert.deepEqual(await cost(), [false, 'cost'], 'Enter closes it')
 
+  // Tab goes through the open cost and on, and back.
+  await push('Enter', 'Enter', '\r', 13)
+  const stops = []
+  for (const shift of [0, 0, 8, 8]) {
+    await push('Tab', 'Tab', undefined, 9, shift)
+    stops.push(await ev(`document.activeElement.closest('.cost-pop') ? 'close' : document.activeElement.closest('[data-anchor]').dataset.anchor`))
+  }
+  assert.deepEqual(stops, ['close', 'bar.send', 'close', 'bar.cost'], 'Tab leaves the open cost at both ends')
+  await push('Enter', 'Enter', '\r', 13)
+
   // The tooltip waits 600 ms, comes with no focus that is given back, and does not use up Esc.
   const tip = () => ev(`document.querySelector('[data-slot="tooltip-content"]')?.getBoundingClientRect().width > 0`)
   const over = () => ev(`(() => { const r = document.querySelector('.cost').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
@@ -5024,6 +5034,10 @@ if (process.argv[5] === 'bottom-bar') {
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
   await sleep(1000)
   assert.equal(await tip(), true, 'the pointer brings the tooltip')
+  assert.deepEqual(await ev(`(() => {
+    const r = document.querySelector('[data-slot="tooltip-content"]').getBoundingClientRect()
+    return [r.left >= 0 && r.right <= innerWidth, !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('[data-radix-popper-content-wrapper]')]
+  })()`), [true, false], 'it is on the screen whole, and what is under it can be pressed')
   await ev(`addEventListener('keydown', (e) => { window.__escUsed = e.defaultPrevented }, { once: true })`)
   await push('Escape', 'Escape', undefined, 27)
   assert.deepEqual([await tip(), await ev('window.__escUsed')], [false, false], 'Esc closes the tooltip and stays free for the cursor')
