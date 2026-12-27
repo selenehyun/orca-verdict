@@ -99,7 +99,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `mcp/server.mjs`, `mcp/tools.mjs` | `mcp/server.ts` and `mcp/tools.ts` bundled by `scripts/build-mcp.sh`; Orca runs server.mjs once per agent session, and it imports tools.mjs again whenever that file changes, so a long session never runs stale tools. Do not edit |
 | `skills/init-review-md/SKILL.md` | The skill that drafts a `REVIEW.md`: installed with `npx skills add`, and returned by `review_guide` |
 | `scripts/smoke.mjs` | End-to-end stdio smoke test of the bundled server |
-| `scripts/check-ci.sh` | Runs the GitHub `docs` checks locally. Set `PR_BODY` to check a proposed PR body. |
+| `scripts/check-ci.sh` | Runs the GitHub `docs` checks locally, without the one scene that runs there. Set `PR_BODY` to check a proposed PR body. |
 | `scripts/check.sh` | Runs the shared CI checks first, then the full Orca, browser and dev MCP checks. GitHub runs it as the full check (next rows). |
 | `scripts/shots/scenes.txt`, `scripts/shots/scenes.mjs` | The browser scenes of the full check, one command per line, and their runner. `check.sh` runs them all; the GitHub `full-check` runs one shard per job, about five minutes each by the seconds in the list, and can run only [chosen scenes](#develop). Add a new scene to the list only |
 | `.github/workflows/full-check.yml` | The full check: every step of `check.sh`, on Linux, so it does not cover the Mac's Cmd keys and Apple fonts. Runs on pushes to `main`, where a newer push replaces a run that is still waiting, and on a branch's head when [started by hand](#develop), with all scenes or chosen ones. A run of chosen scenes has a title that starts with `Scenes:` and is not a full check. The summary of a run lists its scenes. It does not run on PRs by itself; [Checks](../AGENTS.md#checks) says when to start it. A failed scene's log and pictures are in the run's artifacts. The file pins the Orca version and its checksum, and says how to update them |
@@ -907,7 +907,7 @@ The review screen moves from `h()` to React [zone by zone](zones.md). The header
 import { useState } from '../vendor/react/react.js'
 ```
 
-Two things give JSX its meaning, and both are needed. Orca ignores that comment: it compiles the JSX of every `.tsx` file to `orca/jsx-runtime`, and the import map in `editor/frame.html` points that name to React. In the sidebar (`editor/sidebar-prs.tsx`) Orca's own page points it to Orca's elements. `tsc` and the esbuild of `scripts/shots/build.sh` have no import map and read the comment: without it `tsc` takes the file for a sidebar file. A `.tsx` file therefore belongs to one of the two pages, never to both. Its path in the comment is relative to the file.
+Two things give JSX its meaning, and both are needed. Orca ignores that comment: it compiles the JSX of every `.tsx` file to `orca/jsx-runtime`, and the import map in `editor/frame.html` points that name to React. In the sidebar (`editor/sidebar-prs.tsx`) Orca's own page points it to Orca's elements. `tsc` and the bundler of `scripts/shots/build.sh` have no import map and read the comment: without it `tsc` takes the file for a sidebar file. A `.tsx` file therefore belongs to one of the two pages, never to both. Its path in the comment is relative to the file.
 
 Orca refuses a bare import such as `react`, so import the files of `vendor/react/` by path.
 
@@ -933,7 +933,7 @@ Where Orca's part would be worse than what was there, the zone keeps the old beh
 
 ### Screenshots without Orca
 
-`scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. Output goes to `.shots/` in the checkout (gitignored). It serves only the page's files (`scripts/shots/`, `.shots/`, `vendor/`, `examples/` and `src/build.mjs`) on a free loopback port and Chrome picks its own debugging port, so several worktrees can run it at once.
+`scripts/shots/` (dev only, not part of the plugin) runs the real editor bundle in headless Chrome against a stubbed frame API and a recorded PR (`gh-stub.js`, `sandbox-pr1.rec.json`), driven with trusted CDP input. The bundle keeps the order in which Orca runs the editor's files: a `const` that is read before its file ran throws in both. Output goes to `.shots/` in the checkout (gitignored). It serves only the page's files (`scripts/shots/`, `.shots/`, `vendor/`, `examples/` and `src/build.mjs`) on a free loopback port and Chrome picks its own debugging port, so several worktrees can run it at once.
 
 ```sh
 sh scripts/shots/build.sh                          # bundles editor/main.ts into .shots/main.js; rerun after editor changes
