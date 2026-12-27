@@ -21,7 +21,7 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
     assert.fail(`${what}: ${await ev('document.body.innerText.slice(0, 800)')}`)
   }
   const shot = async (name) => writeFileSync(join(OUT, `cursor-off-${name}-${process.env.THEME ?? 'dark'}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
-  const set = (name, on) => ev(`orca.settings.set('${name}', ${on})`)
+  const set = (name, on) => ev(`orca.settings.set('${name}', ${JSON.stringify(on)})`)
   const plans = (kind) => ev(`window.__log.filter((x) => x.plan === '${kind}').length`)
   const card = "!!document.querySelector('.ac-selection:not(.ac-question):not([hidden])')"
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -187,7 +187,7 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   await sleep(200)
   assert.equal(await note(), often)
 
-  await ev("window.__stage = document.querySelector('.cur-stage')")
+  await ev("window.__stage = document.querySelector('.cur-stage'); true")
   await key('Escape', 'Escape')
   await sleep(200)
   const left = await ev('__stage.innerHTML')

@@ -752,7 +752,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-list .ac-row { min-height: 38px; }
 .cur-list .ac-row:is(:hover, [data-shown]) { background: var(--ctl-hover); }
 .cur-list .ac-row[data-shown] { box-shadow: inset 2px 0 rgb(var(--agent-line)); }
-.cur-list .gh-badge { margin-left: 4px; white-space: nowrap; }
+.cur-list .gh-badge { margin-left: 0; white-space: nowrap; }
 .cur-show { overflow: auto; padding: 16px; }
 .cur-stage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--orca-background); color: var(--orca-foreground); }
 .cur-about { display: grid; margin-top: 12px; }
