@@ -630,6 +630,8 @@ export const ja: Catalog = {
   'gh.badUrl': "プルリクエストではありません。PR の URL、owner/repo#123、owner/repo 123、または 123 を入力してください。",
   'gh.noRepo': "このワークスペースで gh が GitHub リポジトリを見つけられません。owner/repo#123 と入力してください。",
   'file.renamedFrom': "{path} から移動",
+  'moved.to': "移動先: {place}",
+  'moved.from': "移動元: {place}",
   'screens.button': "画面 {n}",
   'screens.title': "このファイルが変える画面の前後の画像",
   'screens.views': "比較方法",

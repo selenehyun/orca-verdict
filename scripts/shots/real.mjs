@@ -642,6 +642,9 @@ if (process.argv[5] === 'large-open') {
   console.log(`PASS large-open ${mode}`)
   ws.close(); chrome.kill(); process.exit(0)
 }
+if (process.argv[5] === 'moved') {
+  await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+}
 if (process.argv[6] === 'screens') {
   await (await import('./screens-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)

@@ -14,6 +14,7 @@ import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent,
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { fileHead, noLines, underHead } from './file-head'
+import { keepMoves, showMoves } from './moved'
 import { screensShown } from './screens'
 import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
 import { noteCard } from './note'
@@ -75,6 +76,8 @@ export type Section = {
   deco?: { original: monaco.editor.IEditorDecorationsCollection; modified: monaco.editor.IEditorDecorationsCollection }
   behaviorWidgets?: { widgets: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IContentWidget }[]; key: string }
   marks?: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IGlyphMarginWidget }[]
+  /** The moved code it shows (moved.tsx), and what that was drawn for. `repaint`: Monaco has made the removed lines anew. */
+  moves?: { key: unknown[]; clear(): void; repaint(): void }
   split: boolean
   /** Monaco has computed this editor's diff once (its height is final until something changes). */
   diffed?: boolean
@@ -91,11 +94,12 @@ export const sections = new Map<string, Section>()
 /** Open files without their editor yet: a return draws the ones on screen first (drawSeen), the others once those show (drawRest). */
 export const undrawn = new Set<string>()
 
-const lineHeight = () => (typography.lineHeight ?? 0) >= 8 ? typography.lineHeight! : Math.round((typography.fontSize ?? 13) * 1.5)
+export const lineHeight = () => (typography.lineHeight ?? 0) >= 8 ? typography.lineHeight! : Math.round((typography.fontSize ?? 13) * 1.5)
 
 export function refreshBehaviorWidgets() {
   const focused = document.activeElement?.closest<HTMLElement>('.changed-behavior-inline')?.dataset.anchor
   const places = changedPlaces()
+  showMoves()
   for (const [path, s] of sections) {
     const selected = pickedBehavior?.path === path ? pickedBehavior : undefined
     const entries = places.filter((p) => p.path === path)
@@ -393,6 +397,8 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     counts.editors++
     exposeZones(s.editor.getOriginalEditor())
     exposeZones(s.editor.getModifiedEditor())
+    s.editor.getModifiedEditor().onDidChangeViewZones(() => s.moves?.repaint())
+    keepMoves(s, file.path)
     s.editor.setModel(s.models)
     repaintDeleted(s.editor, s.models.original, () => !!s.split)
     s.host.append(s.layer)

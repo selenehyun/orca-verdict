@@ -630,6 +630,8 @@ export const zh: Catalog = {
   'gh.badUrl': "这不是拉取请求：请输入 PR URL、owner/repo#123、owner/repo 123 或 123。",
   'gh.noRepo': "gh 在此工作区找不到 GitHub 仓库：请输入 owner/repo#123。",
   'file.renamedFrom': "由 {path} 重命名",
+  'moved.to': "移至 {place}",
+  'moved.from': "移自 {place}",
   'screens.button': "界面 {n}",
   'screens.title': "此文件所改界面的前后图片",
   'screens.views': "比较方式",

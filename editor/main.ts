@@ -2843,8 +2843,8 @@ export function showInDiff(file: ReviewFile, ref: CodeRef, line: number): boolea
   showLine(file.path, side === 'LEFT' ? 'old' : 'new', line)
   return true
 }
-/** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment. */
-function showLine(path: string, side: 'old' | 'new', line: number, mark = false) {
+/** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment; `row`: a removed line of a unified view itself, not the line it follows. */
+export function showLine(path: string, side: 'old' | 'new', line: number, mark = false, row = false) {
   hub.closeWide()
   leaveWalk()
   endRestore() // nor may an opening's settling scroll back from there
@@ -2852,7 +2852,7 @@ function showLine(path: string, side: 'old' | 'new', line: number, mark = false)
   openFileSection(path)
   currentLine = { file: path, line }
   render()
-  revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark)
+  revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark, row)
 }
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, then?: () => void) {
   cancelAnswerJump()
@@ -2907,7 +2907,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   }
   requestAnimationFrame(reveal)
 }
-function revealTarget(ref: AnchorRef, mark = false) {
+function revealTarget(ref: AnchorRef, mark = false, row = false) {
   const behavior = scrollBehavior()
   if (ref.kind === 'element') return void document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)?.scrollIntoView({ block: 'center', behavior })
   if (ref.kind !== 'lines') return
@@ -2918,8 +2918,8 @@ function revealTarget(ref: AnchorRef, mark = false) {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const s = sections.get(ref.path)
     if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
-    const old = ref.side === 'old' && s.split && !s.section.classList.contains('deleted')
-    const m = diffModelLine(s, ref)
+    const old = ref.side === 'old' && (s.split || row) && !s.section.classList.contains('deleted')
+    const m = old && row ? s.sides.oldNos.indexOf(ref.line) + 1 : diffModelLine(s, ref)
     if (!m) return
     const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
     scrollDiffTo(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m), scrollBehavior())

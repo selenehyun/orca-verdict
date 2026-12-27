@@ -642,6 +642,8 @@ export const en = {
   'gh.badUrl': "That isn't a pull request: use a PR URL, owner/repo#123, owner/repo 123 or 123.",
   'gh.noRepo': "This workspace has no GitHub repo gh can find: type owner/repo#123.",
   'file.renamedFrom': "from {path}",
+  'moved.to': "Moved to {place}",
+  'moved.from': "Moved from {place}",
   'screens.button': "Screens {n}",
   'screens.title': "Before and after pictures of the screens this file changes",
   'screens.views': "How to compare",

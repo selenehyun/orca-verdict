@@ -630,6 +630,8 @@ export const fr: Catalog = {
   'gh.badUrl': "Ce n'est pas une pull request : utilisez une URL de PR, owner/repo#123, owner/repo 123 ou 123.",
   'gh.noRepo': "gh ne trouve aucun dépôt GitHub dans cet espace de travail : tapez owner/repo#123.",
   'file.renamedFrom': "depuis {path}",
+  'moved.to': "Déplacé vers {place}",
+  'moved.from': "Déplacé depuis {place}",
   'screens.button': "Écrans {n}",
   'screens.title': "Images avant et après des écrans que ce fichier modifie",
   'screens.views': "Mode de comparaison",

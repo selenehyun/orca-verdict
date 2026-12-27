@@ -1,0 +1,571 @@
+{
+ "version": 3,
+ "title": "Move shipping out of the checkout",
+ "summary": "",
+ "status": "open",
+ "repo": {
+  "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "mergeBase": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+ },
+ "findings": [
+  {
+   "id": "sign",
+   "file": "src/format/money.ts",
+   "line": 7,
+   "severity": "minor",
+   "title": "An unknown currency has no sign",
+   "message": "Its code is shown in lower case.",
+   "thread": []
+  }
+ ],
+ "notes": [],
+ "files": [
+  {
+   "path": "src/checkout/total.ts",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -1,22 +1,13 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "oldNo": 1,
+       "newNo": 1,
+       "text": "import { roundTo } from '../format/number'"
+      },
+      {
+       "type": "del",
+       "oldNo": 2,
+       "text": "import type { Cart, Line } from './cart'"
+      },
+      {
+       "type": "add",
+       "newNo": 2,
+       "text": "import { shippingCost } from '../shipping/rates'"
+      },
+      {
+       "type": "add",
+       "newNo": 3,
+       "text": "import type { Cart } from './cart'"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 3,
+       "newNo": 4,
+       "text": ""
+      },
+      {
+       "type": "del",
+       "oldNo": 4,
+       "text": "const FREE_FROM = 50"
+      },
+      {
+       "type": "add",
+       "newNo": 5,
+       "text": "const FREE_FROM = 60"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 5,
+       "newNo": 6,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 6,
+       "newNo": 7,
+       "text": "export function subtotal(cart: Cart): number {"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 7,
+       "newNo": 8,
+       "text": "  return cart.lines.reduce((sum, line) => sum + line.price * line.count, 0)"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 8,
+       "newNo": 9,
+       "text": "}"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 9,
+       "newNo": 10,
+       "text": ""
+      },
+      {
+       "type": "del",
+       "oldNo": 10,
+       "text": "/** What a parcel costs, by its weight and where it goes. */"
+      },
+      {
+       "type": "del",
+       "oldNo": 11,
+       "text": "export function shippingCost(lines: Line[], region: string): number {"
+      },
+      {
+       "type": "del",
+       "oldNo": 12,
+       "text": "  const weight = lines.reduce((sum, line) => sum + line.weight * line.count, 0)"
+      },
+      {
+       "type": "del",
+       "oldNo": 13,
+       "text": "  const rate = REGION_RATES[region] ?? REGION_RATES.world"
+      },
+      {
+       "type": "del",
+       "oldNo": 14,
+       "text": "  if (weight === 0) return 0"
+      },
+      {
+       "type": "del",
+       "oldNo": 15,
+       "text": "  const steps = Math.ceil(weight / 500)"
+      },
+      {
+       "type": "del",
+       "oldNo": 16,
+       "text": "  const cost = rate.base + steps * rate.perStep"
+      },
+      {
+       "type": "del",
+       "oldNo": 17,
+       "text": "  return roundTo(cost, 2)"
+      },
+      {
+       "type": "del",
+       "oldNo": 18,
+       "text": "}"
+      },
+      {
+       "type": "del",
+       "oldNo": 19,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 20,
+       "newNo": 11,
+       "text": "export function total(cart: Cart): number {"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 21,
+       "newNo": 12,
+       "text": "  const goods = subtotal(cart)"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 22,
+       "newNo": 13,
+       "text": "  const shipping = goods >= FREE_FROM ? 0 : shippingCost(cart.lines, cart.region)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/shipping/rates.ts",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -1,3 +1,6 @@",
+     "lines": [
+      {
+       "type": "add",
+       "newNo": 1,
+       "text": "import { roundTo } from '../format/number'"
+      },
+      {
+       "type": "add",
+       "newNo": 2,
+       "text": "import type { Line } from '../checkout/cart'"
+      },
+      {
+       "type": "add",
+       "newNo": 3,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 1,
+       "newNo": 4,
+       "text": "export type Rate = { base: number; perStep: number }"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 2,
+       "newNo": 5,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 3,
+       "newNo": 6,
+       "text": "export const REGION_RATES: Record<string, Rate> = {"
+      }
+     ]
+    },
+    {
+     "header": "@@ -5,3 +8,13 @@ export const REGION_RATES: Record<string, Rate> = {",
+     "lines": [
+      {
+       "type": "ctx",
+       "oldNo": 5,
+       "newNo": 8,
+       "text": "  south: { base: 5, perStep: 1.75 },"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 6,
+       "newNo": 9,
+       "text": "  world: { base: 12, perStep: 4 }"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 7,
+       "newNo": 10,
+       "text": "}"
+      },
+      {
+       "type": "add",
+       "newNo": 11,
+       "text": ""
+      },
+      {
+       "type": "add",
+       "newNo": 12,
+       "text": "/** What a parcel costs, by its weight and where it goes. */"
+      },
+      {
+       "type": "add",
+       "newNo": 13,
+       "text": "export function shippingCost(lines: Line[], region: string): number {"
+      },
+      {
+       "type": "add",
+       "newNo": 14,
+       "text": "  const weight = lines.reduce((sum, line) => sum + line.weight * line.count, 0)"
+      },
+      {
+       "type": "add",
+       "newNo": 15,
+       "text": "  const rate = REGION_RATES[region] ?? REGION_RATES.world"
+      },
+      {
+       "type": "add",
+       "newNo": 16,
+       "text": "  if (weight === 0) return 0"
+      },
+      {
+       "type": "add",
+       "newNo": 17,
+       "text": "  const steps = Math.ceil(weight / 1000)"
+      },
+      {
+       "type": "add",
+       "newNo": 18,
+       "text": "  const cost = rate.base + steps * rate.perStep"
+      },
+      {
+       "type": "add",
+       "newNo": 19,
+       "text": "  return roundTo(cost, 2)"
+      },
+      {
+       "type": "add",
+       "newNo": 20,
+       "text": "}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/checkout/cart.ts",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -1,15 +1,6 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "oldNo": 1,
+       "newNo": 1,
+       "text": "export type Line = { id: string; price: number; weight: number; count: number; values: number[] }"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 2,
+       "newNo": 2,
+       "text": "export type Cart = { lines: Line[]; region: string }"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 3,
+       "newNo": 3,
+       "text": ""
+      },
+      {
+       "type": "del",
+       "oldNo": 4,
+       "text": "export function mergeLines(lines: Line[]): Line[] {"
+      },
+      {
+       "type": "del",
+       "oldNo": 5,
+       "text": "  const byId = new Map<string, Line>()"
+      },
+      {
+       "type": "del",
+       "oldNo": 6,
+       "text": "  for (const line of lines) {"
+      },
+      {
+       "type": "del",
+       "oldNo": 7,
+       "text": "    const known = byId.get(line.id)"
+      },
+      {
+       "type": "del",
+       "oldNo": 8,
+       "text": "    byId.set(line.id, known ? { ...known, count: known.count + line.count } : line)"
+      },
+      {
+       "type": "del",
+       "oldNo": 9,
+       "text": "  }"
+      },
+      {
+       "type": "del",
+       "oldNo": 10,
+       "text": "  return [...byId.values()]"
+      },
+      {
+       "type": "del",
+       "oldNo": 11,
+       "text": "}"
+      },
+      {
+       "type": "del",
+       "oldNo": 12,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 13,
+       "newNo": 4,
+       "text": "export const field0 = (line: Line) => line.values[0]"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 14,
+       "newNo": 5,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 15,
+       "newNo": 6,
+       "text": "export const field1 = (line: Line) => line.values[1]"
+      }
+     ]
+    },
+    {
+     "header": "@@ -37,3 +28,12 @@ export const field11 = (line: Line) => line.values[11]",
+     "lines": [
+      {
+       "type": "ctx",
+       "oldNo": 37,
+       "newNo": 28,
+       "text": "export const field12 = (line: Line) => line.values[12]"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 38,
+       "newNo": 29,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 39,
+       "newNo": 30,
+       "text": "export const field13 = (line: Line) => line.values[13]"
+      },
+      {
+       "type": "add",
+       "newNo": 31,
+       "text": ""
+      },
+      {
+       "type": "add",
+       "newNo": 32,
+       "text": "export function mergeLines(lines: Line[]): Line[] {"
+      },
+      {
+       "type": "add",
+       "newNo": 33,
+       "text": "  const byId = new Map<string, Line>()"
+      },
+      {
+       "type": "add",
+       "newNo": 34,
+       "text": "  for (const line of lines) {"
+      },
+      {
+       "type": "add",
+       "newNo": 35,
+       "text": "    const known = byId.get(line.id)"
+      },
+      {
+       "type": "add",
+       "newNo": 36,
+       "text": "    byId.set(line.id, known ? { ...known, count: known.count + line.count } : line)"
+      },
+      {
+       "type": "add",
+       "newNo": 37,
+       "text": "  }"
+      },
+      {
+       "type": "add",
+       "newNo": 38,
+       "text": "  return [...byId.values()]"
+      },
+      {
+       "type": "add",
+       "newNo": 39,
+       "text": "}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/legacy/money.ts",
+   "status": "deleted",
+   "hunks": [
+    {
+     "header": "@@ -1,8 +0,0 @@",
+     "lines": [
+      {
+       "type": "del",
+       "oldNo": 1,
+       "text": "const SIGNS: Record<string, string> = { eur: '€', usd: '$' }"
+      },
+      {
+       "type": "del",
+       "oldNo": 2,
+       "text": ""
+      },
+      {
+       "type": "del",
+       "oldNo": 3,
+       "text": "export function money(amount: number, currency: string) {"
+      },
+      {
+       "type": "del",
+       "oldNo": 4,
+       "text": "  const sign = SIGNS[currency.toLowerCase()] ?? currency"
+      },
+      {
+       "type": "del",
+       "oldNo": 5,
+       "text": "  const [whole, cents] = amount.toFixed(2).split('.')"
+      },
+      {
+       "type": "del",
+       "oldNo": 6,
+       "text": "  const grouped = whole.replace(/\\B(?=(\\d{3})+$)/g, ' ')"
+      },
+      {
+       "type": "del",
+       "oldNo": 7,
+       "text": "  return `${sign}${grouped},${cents}`"
+      },
+      {
+       "type": "del",
+       "oldNo": 8,
+       "text": "}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/format/money.ts",
+   "status": "added",
+   "hunks": [
+    {
+     "header": "@@ -0,0 +1,12 @@",
+     "lines": [
+      {
+       "type": "add",
+       "newNo": 1,
+       "text": "const SIGNS: Record<string, string> = { eur: '€', usd: '$', gbp: '£' }"
+      },
+      {
+       "type": "add",
+       "newNo": 2,
+       "text": ""
+      },
+      {
+       "type": "add",
+       "newNo": 3,
+       "text": "export class Money {"
+      },
+      {
+       "type": "add",
+       "newNo": 4,
+       "text": "  constructor(readonly currency: string) {}"
+      },
+      {
+       "type": "add",
+       "newNo": 5,
+       "text": ""
+      },
+      {
+       "type": "add",
+       "newNo": 6,
+       "text": "  format(amount: number, currency = this.currency) {"
+      },
+      {
+       "type": "add",
+       "newNo": 7,
+       "text": "    const sign = SIGNS[currency.toLowerCase()] ?? currency"
+      },
+      {
+       "type": "add",
+       "newNo": 8,
+       "text": "    const [whole, cents] = amount.toFixed(2).split('.')"
+      },
+      {
+       "type": "add",
+       "newNo": 9,
+       "text": "    const grouped = whole.replace(/\\B(?=(\\d{3})+$)/g, ' ')"
+      },
+      {
+       "type": "add",
+       "newNo": 10,
+       "text": "    return `${sign}${grouped},${cents}`"
+      },
+      {
+       "type": "add",
+       "newNo": 11,
+       "text": "  }"
+      },
+      {
+       "type": "add",
+       "newNo": 12,
+       "text": "}"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

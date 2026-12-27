@@ -13,6 +13,7 @@ export declare namespace editor {
     readonly uri: Uri
     setValue(value: string): void
     getValue(): string
+    isDisposed(): boolean
     getLineCount(): number
     getLineMaxColumn(line: number): number
     getLineContent(line: number): string
@@ -27,6 +28,7 @@ export declare namespace editor {
   type IModelDecorationOptions = {
     isWholeLine?: boolean
     className?: string
+    zIndex?: number
     inlineClassName?: string
     glyphMarginClassName?: string
     marginClassName?: string
@@ -158,6 +160,7 @@ export declare namespace editor {
     layout(dimension?: { width: number; height: number }): void
   }
   type IStandaloneDiffEditor = IDisposable & {
+    createViewModel(model: { original: ITextModel; modified: ITextModel }): IDisposable
     setModel(model: { original: ITextModel; modified: ITextModel } | null): void
     getOriginalEditor(): ICodeEditor
     getModifiedEditor(): ICodeEditor

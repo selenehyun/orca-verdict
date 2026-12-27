@@ -12,7 +12,7 @@ import { t, text as textOf } from '../src/i18n'
 import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
-import { cancelAnswerJump, codeViews, diffEl, flash, hub, mode, review, showInDiff, shows } from './main'
+import { cancelAnswerJump, codeViews, diffEl, flash, hub, mode, review, showInDiff, showLine, shows } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
@@ -55,7 +55,7 @@ type Listing = {
   end?: SymbolAnswer | { state: 'language' | 'stopped' } | { state: 'failed'; error: string }
 }
 /** A place left by a jump, as it was. */
-type Left = { source: Review; walk: typeof walk; diffTop: number; editorTop: number; spot?: Spot; list?: Listing }
+type Left = { source: Review; walk: typeof walk; diffTop: number; editorTop: number; spot?: Spot; list?: Listing; /** The label of moved code that had the focus. */ label?: string }
 
 // What this uses of Monaco 0.55.1's references peek (contrib/gotoSymbol/browser/peek), which its public API doesn't cover.
 type PeekRef = { constructor: new (first: boolean, file: PeekFile, link: { uri: monaco.Uri; range: monaco.editor.IRange }, changed: () => void) => PeekRef; uri: monaco.Uri; range: monaco.editor.IRange }
@@ -726,6 +726,7 @@ function light(spot: Spot) {
 }
 const here = (spot: Spot | undefined, list?: Listing): Left => ({
   source: review!, walk, diffTop: diffEl.scrollTop, editorTop: walk ? walkEditor!.getScrollTop() : 0, spot,
+  label: document.activeElement?.closest<HTMLElement>('.moved-label')?.dataset.anchor,
   // As it is now: a search that goes on elsewhere is not this one's any more.
   ...(list ? { list: { ...list, places: [...list.places], end: list.end ?? { state: 'stopped' } } } : {})
 })
@@ -773,6 +774,34 @@ async function go(place: SymbolPlace, from: Listing, keep = false) {
   onceWalkShown(() => focusName(spot, landed))
   openTrail({ path: spot.path, ref, line: spot.line }, shownReview, { back: () => travel(past, future), leave })
 }
+/** To the other end of moved code (moved.tsx), whose label is `label`; the way back is the same. */
+export function jumpToMoved(path: string, side: 'old' | 'new', line: number, label: string) {
+  if (!review) return
+  past.push(here(undefined))
+  future = []
+  cancelAnswerJump()
+  endSearch()
+  shown?.close()
+  const go = (to = line) => showLine(path, side, to, false, true)
+  go()
+  say(t('symbols.went', { place: `${path}:${line}` }))
+  focusLabel(label, go)
+}
+/** Puts the keyboard on a label of moved code once it is on screen. `again`: the scroll there, once more when it ended elsewhere: a file just opened had not
+ *  its heights yet, or a card stands between the block's first line and the label's. */
+function focusLabel(id: string, again?: (line?: number) => void) {
+  const until = performance.now() + 5000
+  const went = moves
+  const still = stillness(200, 3000)
+  const step = () => {
+    if (went !== moves) return
+    const label = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)
+    if (label?.checkVisibility({ visibilityProperty: true })) return label.focus({ preventScroll: true })
+    if (again && still(String(diffEl.scrollTop), performance.now())) (again(Number(label?.closest<HTMLElement>('.moved-at')?.dataset.line) || undefined), again = undefined)
+    if (performance.now() < until) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}
 /** One step from `from`, which holds it last; where the person is now goes on `to`. */
 function travel(from: Left[], to: Left[]) {
   const next = from.pop()
@@ -800,6 +829,7 @@ function restore(to: Left) {
   const arrive = () => {
     settle()
     if (to.list) focusName(to.list.anchor, () => open(to.list!))
+    else if (to.label) focusLabel(to.label)
     else if (to.spot) focusName(to.spot, settle)
     if (!to.list) requestAnimationFrame(settle)
   }
