@@ -109,6 +109,7 @@
 53 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified return-read
 60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing question,fileQuestion,threadQuestion,findingQuestion,edit,submit
 60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing comment,fileComment,reply
+30 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified box-scroll
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large

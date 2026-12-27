@@ -35,7 +35,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 - **Where it is drawn:** `drawIn` in `editor/ui.tsx` keeps one React root per box that is on the page anyway: `.zone-inner` for the cards of one line, `.gh-top` and `.loose` of a file, `.conv-item`. At full width each entry is its own box (`elementOf`), as an entry shown again is the same one. No box is added for React, and Monaco moves the box with its root. A part that still makes its own elements goes in with `Own`, which adds nothing around it. Markdown, pictures and a snippet's Monaco stay that way.
 - **Elements:** each draw makes them anew, so the rules above hold unchanged. Only the walkthrough's open ask box and its list of files stay (`drawOver`). Nothing is kept with `useState`, as the next draw would lose it.
-- **Text:** the desk's (`desk.drafts`) or the open card's (`draft`). The box is uncontrolled: `TextBox` makes it, and `wireBox` in `github.ts` fills it, listens to it and keeps its caret.
+- **Text:** the desk's (`desk.drafts`) or the open card's (`draft`). The box is uncontrolled: `TextBox` makes it, and `wireBox` in `github.ts` fills it, listens to it and keeps its caret. A new one is scrolled to where its text was (`keepScroll`).
 - **Text composition:** no draw comes while one is open (`waitsForText`), so no box sees one end.
 - **Focus and selection:** `main.ts` gives them back by the names above. `focusKey` names the box that takes the focus when it is new.
 - **Height:** `placeZones` draws a zone's cards first, then `measureZones` reads their height before Monaco shows them. So a draw is never left for later (`flushSync` in `drawIn`).
@@ -126,7 +126,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** React for a finding (`finding-card.tsx`) and a note (`note.tsx`), placed by `placeZones` in `diff.ts` as Monaco view zones. In split view each card has an empty twin on the other side.
 - **Keys:** `A`, `D`, `R`, `1` to `9`, `E`, `C`, `?`, `U`, `X`; `↑`, `↓` and `Enter` on the resize handle; `⌘↵` and `⇧⌘↵` in the box. From another box, or with the card off screen after a return, the first press only goes back to the finding.
 - **Focus:** a decision moves on to the next undecided card without a scroll jump. After the last one the card closes, none opens by itself, and the focus goes to the finish button, or to the finding's row while that button is off (`closeLast`). `focusCurrent` gives the card the keyboard.
-- **Kept:** the card body's scroll, or its end while an answer comes; the height the person chose (`card-height:`, `resizeFindingCard` in `cards.ts`); the text and caret of the open box (`mode`, `draft`).
+- **Kept:** the card body's scroll, or its end while an answer comes; the height the person chose (`card-height:`, `resizeFindingCard` in `cards.ts`); the text, caret and scroll of the open box (`mode`, `draft`, `keepScroll`).
 - **Said:** the finding on every move, an answer, a waiting answer.
 - **State:** reads and writes `review`, `mode`, `draft`, `currentId`, `selected`, `openTexts`, `handoff`; reads `live`, `walk`, `cursor`.
 - **Scenes:** `finding-answers`, `finding-height`, `finding-range`, `finding-thread-width`, `answer-agents`, `answer-recovery`, `decision-autosave`, `last-decision`, `drag-explain`, `explanation-dot-stack`, `remark-keys`, `answer-place`, `hidden-box`, `new-card`, `picked-findings`.
@@ -145,7 +145,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Kept:** each review round's `desk` (texts, open boxes, question cards, verdict), over a refresh to a new head and in the worker's memory while the editor tab lives.
 - **Said:** an answer, a suggested reply, an edit that waits for approval, sending.
 - **State:** `desk`, `threads`, `posts`, `load`, `busy`, `picked`, `focusKey`, `viewed`: 85 `let` in `github.ts`, 2 of them read elsewhere. It calls the rest through `HubHost`.
-- **Scenes:** `gh draft-remount`, `gh box-space`, `gh change-approval`, `gh line-answers`, `gh optimistic`, `gh saved-at-once`, `gh reply-suggestion`, `gh finding-ghost`, `gh review-md-draft`, `gh thread-scroll`, `gh thread-steady`, `gh selection-marks`, `gh threadask`, `gh one-box`, `gh answer-look`, `gh pictures`, `gh select-buttons`, `gh ask-mark`, `gh draft-owner`, `gh file-ask`, `gh ask-kept`, `gh ask-left`, `gh redraw-press`, `gh thread-foot`, `pr-intent`.
+- **Scenes:** `gh draft-remount`, `gh box-space`, `gh change-approval`, `gh line-answers`, `gh optimistic`, `gh saved-at-once`, `gh reply-suggestion`, `gh finding-ghost`, `gh review-md-draft`, `gh thread-scroll`, `gh thread-steady`, `gh selection-marks`, `gh threadask`, `gh one-box`, `gh answer-look`, `gh pictures`, `gh select-buttons`, `gh ask-mark`, `gh draft-owner`, `gh file-ask`, `gh ask-kept`, `gh ask-left`, `gh redraw-press`, `gh thread-foot`, `pr-intent`, `sent-composing`, `box-scroll`.
 - **No scene:** none found.
 
 ## Walkthrough

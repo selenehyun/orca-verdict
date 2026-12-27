@@ -6909,11 +6909,17 @@ if (process.argv[5] === 'sent-composing') {
         await ev(`${send}.scrollIntoView({ block: 'center' })`)
         await sleep(200)
         // Pressed once it stands still and nothing is over it. Scrolled to again while it is not: right after an opening the page goes back to its finding (settle).
-        await until(`(() => { const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = b.contains(document.elementFromPoint(...window.__at)); if (!free) b.scrollIntoView({ block: 'center' }); return free && was === String(window.__at) })()`)
-        const at = await ev('window.__at')
-        await click(...at)
-        // Save of an edit is not pressed again by itself when a redraw waited for the syllable: it asks for that.
-        if (op === 'edit' && !await ev('window.__sends.length')) await sleep(200), await click(...at)
+        const pressSend = async () => {
+          await ev('window.__at = 0')
+          await until(`(() => { const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = b.contains(document.elementFromPoint(...window.__at)); if (!free) b.scrollIntoView({ block: 'center' }); return free && was === String(window.__at) })()`)
+          await click(...await ev('window.__at'))
+        }
+        await pressSend()
+        // Save of an edit is not pressed again by itself when a redraw waited for the syllable: it asks for that. The redraw made another box, and may have moved it.
+        if (op === 'edit') {
+          await until(`window.__sends.length || document.querySelector('[data-anchor="bar.message"]').textContent.includes('다시 눌러')`)
+          if (!await ev('window.__sends.length')) await ev(`window.__box = document.querySelector('.gh-edit textarea')`), await pressSend()
+        }
       } else {
         const [down, up] = enter(how === 'late' ? 229 : 13)
         // Together: the commit is on its way before the page has handled the key.
@@ -6952,7 +6958,7 @@ if (process.argv[5] === 'sent-composing') {
       if (late && !await ev(`!!${typed}.length`) && name !== 'comment') await open(), await sleep(400)
       if (!late || name !== 'comment') assert.deepEqual(await ev(typed), rest, 'and is in the box')
       if (more) {
-        if (how === 'typed') assert.equal(await ev('document.activeElement.value'), rest[0], 'and its box has the focus: the next letters go in')
+        assert.equal(await ev('document.activeElement.value'), rest[0], 'and its box has the focus: the next letters go in')
         await ev(`[...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value === '${rest[0]}').focus()`)
         for (const step of enter(13)) await step()
         await until('window.__sends.length === 2')
@@ -6967,6 +6973,71 @@ if (process.argv[5] === 'sent-composing') {
   assert.deepEqual(broken, [])
   assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
   console.log('PASS sent-composing')
+  process.exit(0)
+}
+// A long text scrolled inside its box stays there when a redraw puts another box in its place, with the caret in it or not
+// (GH=remote HOME_WS=1 node real.mjs off sandbox-pr1-finding unified box-scroll [boxes, by comma]).
+if (process.argv[5] === 'box-scroll') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr) => {
+    for (let i = 0; i < 150; i++) {
+      if (await ev(expr).catch(() => false)) return
+      await sleep(40)
+    }
+    assert.fail(`Timed out: ${expr}`)
+  }
+  const thread = 'PRRT_kwDOWX9GK87F8EU-'
+  const ready = async () => {
+    await until(`!!document.getElementById('ght-${thread}')?.querySelector('textarea') && !!document.querySelector('.editor.modified .view-line span span')`)
+    await sleep(500)
+  }
+  const press = (sel) => ev(`(() => { const b = document.querySelector('${sel}'); b.scrollIntoView({ block: 'center' }); b.click() })()`)
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await ready()
+  const url = await ev('location.href')
+  const own = await ev(`window.__gh.threads().find((x) => !x.isResolved && x.comments[0].viewerCanUpdate).comments[0].id`)
+  const boxes = {
+    comment: () => press('[data-anchor^="comment-file:"]'),
+    reply: () => ev(`(() => { const b = document.querySelector('#ght-${thread} .gh-reply textarea'); b.scrollIntoView({ block: 'center' }); b.focus() })()`),
+    edit: () => press(`[data-anchor="edit.${own}"]`),
+    question: async () => (await press('.row[data-anchor^="row."]'), await sleep(300), await key('?', 'Slash', 8)),
+    submit: () => press('[data-anchor="btn.ghSubmit"]')
+  }
+  const only = process.argv[6]?.split(',')
+  const broken = []
+  for (const [name, open] of Object.entries(boxes)) {
+    if (only && !only.includes(name)) continue
+    await cdp('Page.navigate', { url: 'about:blank' })
+    await cdp('Page.navigate', { url })
+    await ready()
+    await open()
+    await until(`document.activeElement.matches('textarea:not(.inputarea)')`)
+    await sleep(200)
+    await ev('document.activeElement.select()')
+    await cdp('Input.insertText', { text: Array.from({ length: 30 }, (_, i) => `Line ${i + 1}`).join('\n') })
+    const box = `[...document.querySelectorAll('textarea:not(.inputarea)')].find((x) => x.value.includes('Line 30'))`
+    for (const typing of [true, false]) {
+      if (!typing) await ev('document.activeElement.blur()')
+      await ev(`${box}.scrollIntoView({ block: 'center' })`)
+      await sleep(300)
+      const at = await ev(`(() => { const r = ${box}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at[0], y: at[1], deltaX: 0, deltaY: -120 })
+      await sleep(300)
+      const was = await ev(`(window.__box = ${box}).scrollTop`)
+      // Everything is drawn again: another comment on GitHub, and other words in the finding.
+      await ev(`(() => { const r = JSON.parse(window.__text); for (const f of r.findings) f.title += '.'; for (const x of window.__gh.threads()) x.comments[0].body += '.'; window.__replace(JSON.stringify(r)) })()`)
+      await sleep(200)
+      await ev(`document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+      await sleep(700)
+      const now = await ev(`(() => { const b = ${box}; return { top: b.scrollTop, another: b !== window.__box, focus: document.activeElement === b } })()`)
+      const ok = was > 0 && now.top === was && now.another && (now.focus || !typing)
+      console.log(ok ? 'ok' : 'FAIL', name, typing ? 'typing' : 'left', was, JSON.stringify(now))
+      if (!ok) broken.push(`${name} ${typing ? 'typing' : 'left'}`)
+    }
+  }
+  assert.deepEqual(broken, [], 'the text stays where it was scrolled to')
+  assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
+  console.log('PASS box-scroll')
   process.exit(0)
 }
 // The last undecided finding (node real.mjs normal|off sample unified last-decision [after|github], PERSIST=marks): its card closes, the code stays,
