@@ -65,7 +65,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Left list
 
-- **Drawn by:** React: `editor/panel/panel.tsx`, with the REVIEW.md box (`editor/invite.tsx`), and the review order's steps, map and file groups (`mountReviewOrder` in `editor/order.tsx`). The panel, the list with its scroll, the handle, the map and its toggle stay; the rows, tabs and boxes in them are made anew at each draw, as in the bottom bar. The lines of the map go by where its boxes are on the page (`drawArrows`).
+- **Drawn by:** React: `editor/panel/panel.tsx`, with the REVIEW.md box (`editor/invite.tsx`), and the review order's steps, map and file groups (`mountReviewOrder` in `editor/order.tsx`). The panel, the list with its scroll, the handle, the map and its toggle stay; the rows, tabs and boxes in them are made anew at each draw. The lines of the map go by where its boxes are on the page (`drawArrows`).
 - **Keys:** arrows, `Home` and `End` on the tabs and on the resize handle; `Enter` folds a group, or resets the handle; `Tab` from the page goes to the current card.
 - **Focus:** a tab chosen by key keeps it, as does a clicked checkbox. In the files tab `J` and `K` step through files.
 - **Kept:** the list stays attached, so its scroll stays, also when the REVIEW.md box above the files (`invited` in `skills.ts`) comes or goes. The tab the person picked stays (`tabPicked`). Same-cause groups and the outside, decided and clean lines stay open while the tab is open; the review order's groups and the width are saved.

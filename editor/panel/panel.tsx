@@ -292,7 +292,7 @@ function paint(r: Review) {
   shownTab = tab
 }
 
-/** The panel's own elements stay: the list keeps its scroll and the handle its drag. What is in them is new at each draw (the key), as in bar.tsx. */
+/** The panel's own elements stay: the list keeps its scroll and the handle its drag. What is in them is new at each draw (the key). */
 function Panel({ draw, tab, changed, kept, top, foot, children }: { draw: number; tab: ListTab; changed: boolean; /** The conversation's element, which conversation.ts keeps: the list's only child then. */ kept?: HTMLElement; top: ReactNode; foot: ReactNode; children: ReactNode }) {
   useLayoutEffect(() => {
     // Not React's onPointerLeave: it goes by the element the pointer was on, which a redraw may have taken away.
