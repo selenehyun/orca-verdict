@@ -52,13 +52,13 @@ export const css = String.raw`
   --ctl: color-mix(in srgb, var(--orca-foreground) 3%, var(--orca-background)); --ctl-hover: color-mix(in srgb, var(--orca-foreground) 8%, var(--orca-background));
   --ctl-line: color-mix(in srgb, var(--orca-foreground) 22%, transparent); --ctl-line-hover: color-mix(in srgb, var(--orca-foreground) 38%, transparent);
   /* Orca's Button and Checkbox. */
-  --btn: var(--orca-background); --btn-hover: var(--orca-accent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 75%, transparent); --btn-shadow: 0 1px 2px rgb(0 0 0 / .05);
+  --btn: var(--orca-background); --btn-hover: var(--orca-accent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 75%, transparent); --btn-shadow: 0 1px 2px rgb(0 0 0 / .05); --ghost-hover: var(--orca-accent);
   /* A list of boxes: what lies between them. */
   --well: color-mix(in srgb, var(--orca-foreground) 6%, var(--orca-background));
   --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.08);
   /* Orca's Popover, DropdownMenu and Dialog; --floating-border comes with its components. */
   --pop-shadow: 0 16px 36px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.14); --menu-shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.08); --menu-hover: rgb(0 0 0 / .08); --menu-line: rgb(0 0 0 / .07); --thumb-shadow: 0 1px 3px rgba(0,0,0,.1), 0 1px 2px -1px rgba(0,0,0,.1);
-  --dialog-shadow: 0 20px 60px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.08); --dialog-behind: rgb(0 0 0 / .55);
+  --dialog-shadow: 0 20px 60px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.08); --dialog-behind: color-mix(in oklab, #000 55%, transparent);
   --ctl-h: 28px; --ctl-h-sm: 24px; --ctl-px: 10px; --ctl-gap: 6px; --ctl-font: 12px; --ctl-radius: var(--orca-radius); --btn-radius: calc(var(--orca-radius) * .8);
   --chip-h: 18px; --chip-px: 6px; --chip-font: 11px; --chip-radius: 999px;
   color-scheme: light;
@@ -69,7 +69,7 @@ export const css = String.raw`
 html.dark {
   --focus: #4c8dff; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 14%; --tint-line: 11%;
   --surface: color-mix(in srgb, #fff 5%, var(--orca-background)); --ctl: color-mix(in srgb, #fff 7%, var(--orca-background)); --ctl-hover: color-mix(in srgb, #fff 12%, var(--orca-background));
-  --btn: color-mix(in oklab, var(--orca-input) 30%, transparent); --btn-hover: color-mix(in oklab, var(--orca-input) 50%, transparent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 60%, transparent);
+  --btn: color-mix(in oklab, var(--orca-input) 30%, transparent); --btn-hover: color-mix(in oklab, var(--orca-input) 50%, transparent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 60%, transparent); --ghost-hover: color-mix(in oklab, var(--orca-accent) 50%, transparent);
   --well: var(--orca-background);
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
   --pop-shadow: 0 20px 44px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.04); --menu-shadow: 0 12px 32px rgba(0,0,0,.45); --menu-hover: rgb(255 255 255 / .14); --menu-line: rgb(255 255 255 / .09);
@@ -278,8 +278,8 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 .top .progress b { color: var(--orca-foreground); }
 .meter { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--orca-border); }
 .meter span { display: block; height: 100%; background: var(--focus); transition: width .3s; }
-.icon-btn { width: var(--ctl-h); height: var(--ctl-h); flex: none; border-radius: var(--btn-radius); display: inline-grid; place-items: center; color: var(--orca-muted-foreground); }
-.icon-btn:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
+.icon-btn { width: var(--ctl-h); height: var(--ctl-h); flex: none; border-radius: var(--btn-radius); display: inline-grid; place-items: center; color: var(--orca-muted-foreground); transition: color .15s, background-color .15s, opacity .15s; }
+.icon-btn:where(:hover:not(:disabled, [aria-disabled="true"])) { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
 /* Orca's segmented control, small. */
 .segmented { display: inline-flex; flex: none; padding: 2px; border: 1px solid var(--orca-border); border-radius: var(--btn-radius); background: color-mix(in oklab, var(--orca-background) 50%, transparent); }
 .seg { padding: 2px var(--ctl-px); border-radius: calc(var(--orca-radius) * .6); /* style-ok: Orca's rounded-sm */ font-size: var(--ctl-font); line-height: 16px; color: var(--orca-muted-foreground); white-space: nowrap; transition: color .15s, background-color .15s; }
@@ -449,13 +449,12 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 /* Buttons: a box with a label and its key chip. All the same weight; only the send button fills, and only when nothing is left.
    The looks are Orca's Button (vendor/orca-ui/src/components/ui/button.tsx): outline-strong, .primary is default; toolbar, .sm is xs. */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--ctl-gap); flex: none; height: var(--ctl-h); padding: 0 var(--ctl-px); border-radius: var(--btn-radius); border: 1px solid var(--btn-line); background: var(--btn); box-shadow: var(--btn-shadow); color: var(--orca-foreground); font-size: var(--ctl-font); font-weight: 500; line-height: 16px; white-space: nowrap; transition: color .15s, background-color .15s, opacity .15s; }
-.btn:has(kbd) { padding-right: 6px; } .btn kbd { padding: 0 3px; } /* narrower than in the bar: a card's four buttons fit in one line where they did */
 .btn:where(:hover:not(:disabled, [aria-disabled="true"])) { background: var(--btn-hover); border-color: var(--orca-muted-foreground); color: var(--orca-accent-foreground); }
-.btn:disabled { opacity: .5; cursor: default; }
-.btn.primary { background: var(--orca-primary); border-color: transparent; box-shadow: none; color: var(--orca-primary-foreground); }
+:is(.btn, .icon-btn):disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--orca-primary); border: 0; box-shadow: none; color: var(--orca-primary-foreground); }
 .btn.primary:where(:hover:not(:disabled, [aria-disabled="true"])) { background: color-mix(in oklab, var(--orca-primary) 90%, transparent); }
-.btn.primary kbd { border: 0; padding: 0 4px; background: color-mix(in oklab, currentColor 15%, transparent); color: inherit; }
-@media (forced-colors: active) { .btn.primary kbd { border: 1px solid; } }
+.btn.primary kbd { border: 0; background: color-mix(in oklab, currentColor 15%, transparent); color: inherit; }
+@media (forced-colors: active) { .btn.primary, .btn.primary kbd { border: 1px solid; } }
 .btn[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--focus); }
 .bar-wrap { box-shadow: 0 -1px 0 var(--line); }
 .bar-wrap > .compose { margin: 0; padding: 8px 16px 0; }
@@ -483,7 +482,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 
 /* Finish summary */
 .overlay { position: fixed; inset: 0; background: var(--dialog-behind); display: grid; place-items: center; z-index: 10; }
-.summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: var(--orca-radius); padding: 23px; box-shadow: var(--dialog-shadow); }
+.summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px; box-shadow: var(--dialog-shadow); }
 .summary h2 { margin: 0 0 8px; font-size: 15px; }
 .summary-counts { display: flex; align-items: baseline; gap: 8px; color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; }
 .summary-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
@@ -502,7 +501,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .summary-files .fname:is(:hover, :focus-visible) .file-open { visibility: visible; }
 .summary .warn { background: var(--orca-card); margin: 8px 0 0; }
 @media (max-width: 520px) {
-  .summary { padding: 15px; }
+  .summary { padding: 16px; }
   .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
   .bar :is(.keys, .st:not(.picked), .st > span) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
 }
@@ -534,7 +533,6 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 /* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no
    severity colour, the author first. */
 .btn.sm { height: var(--ctl-h-sm); gap: 4px; padding: 0 8px; }
-.btn.sm:has(kbd) { padding-right: 4px; }
 .btn.danger, .link.danger { color: var(--orca-destructive); }
 .gh-pr { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); white-space: nowrap; }
 .gh-pr .ic { display: inline-flex; width: 14px; height: 14px; } .gh-pr .ic svg { width: 100%; height: 100%; fill: currentColor; }
@@ -727,7 +725,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-pair { display: inline-flex; flex: none; margin-left: auto; /* on a second line too: a button's name goes to its left */ }
 .gh-pair .btn { height: var(--ctl-h); }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
-.gh-submit { width: min(560px, calc(100vw - 32px)); border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: var(--orca-radius); padding: 23px; box-shadow: var(--dialog-shadow); display: flex; flex-direction: column; gap: 8px; }
+.gh-submit { width: min(560px, calc(100vw - 32px)); border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px; box-shadow: var(--dialog-shadow); display: flex; flex-direction: column; gap: 8px; }
 .gh-submit h2 { margin: 0; font-size: 14px; }
 /* The shortcuts window (editor/keys.tsx). A row's look follows Orca's ShortcutCommandBlock. */
 .keys-win { width: min(620px, calc(100vw - 32px)); height: min(740px, calc(100dvh - 32px)); padding: 0; gap: 0; }
@@ -762,9 +760,9 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-merge-why { white-space: normal; overflow-wrap: anywhere; }
 .gh-merge-split { display: inline-flex; }
 .gh-merge-split > .btn:first-child { border-radius: var(--btn-radius) 0 0 var(--btn-radius); }
-.gh-merge-split > .gh-merge-toggle { display: grid; place-items: center; width: 28px; padding: 0; border-radius: 0 var(--btn-radius) var(--btn-radius) 0; border-inline-start-color: color-mix(in srgb, currentColor 40%, transparent); }
+.gh-merge-split > .gh-merge-toggle { display: grid; place-items: center; width: 28px; padding: 0; border-radius: 0 var(--btn-radius) var(--btn-radius) 0; border-inline-start: 1px solid color-mix(in srgb, currentColor 40%, transparent); }
 .gh-merge-toggle svg { display: block; }
-:is(.btn, .link)[aria-disabled="true"], :is(.gh-viewed, .cb):has([aria-disabled="true"]) { opacity: .5; cursor: default; }
+:is(.btn, .icon-btn, .link)[aria-disabled="true"], :is(.gh-viewed, .cb):has([aria-disabled="true"]) { opacity: .5; cursor: default; }
 /* Orca's DropdownMenu: 26px rows, the mark of the chosen one at the left. */
 .gh-merge-menu { position: fixed; inset: auto; margin: 0; min-width: 176px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--menu-line); border-radius: 12px; /* style-ok: Orca's menu */ background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--menu-shadow); }
 .gh-merge-menu .agent-picker-row { position: relative; min-height: 26px; padding: 5px 10px 5px 32px; border-radius: var(--btn-radius); font-size: 13px; line-height: 16px; }
