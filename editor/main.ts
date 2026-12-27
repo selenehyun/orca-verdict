@@ -1969,10 +1969,13 @@ function keepSelection() {
 /** A popup drawn again, or taken off the page and put back, is scrolled to where it was. */
 function keepPopupScroll() {
   const pop = document.activeElement?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
-  const top = pop?.scrollTop
+    ?? slots.overlay.querySelector<HTMLElement>('.summary, .gh-submit') // also with the focus on none of it, after a press on its text
+  const top = pop?.scrollTop, said = pop?.querySelector('[role="alert"]')?.textContent
   return () => {
-    const now = pop && (pop.isConnected ? pop : document.querySelector(`.${CSS.escape(pop.classList[0])}`))
+    const now = pop && (pop.isConnected ? pop : document.querySelector(pop.matches('.gh-submit') ? '.gh-submit' : `.${CSS.escape(pop.classList[0])}`))
     if (now) now.scrollTop = top!
+    const says = now?.closest('.overlay') && now.querySelector('[role="alert"]')
+    if (says && says.textContent !== said) says.scrollIntoView({ block: 'nearest' }) // why it was not sent, in a low window too
   }
 }
 /** The control the person is on, by names a redraw keeps; `at` is the box that has the focus while the control is gone.

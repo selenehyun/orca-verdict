@@ -434,11 +434,11 @@ const orcaDialog = async () => {
   })()`)
   return dialogLook('[data-slot="dialog-content"]', '[data-slot="dialog-overlay"]')
 }
-/** A window 300 px high: the dialog fits in it, and scrolls to its last button. */
-const lowWindow = async (selector) => {
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 900, height: 300, deviceScaleFactor: 1, mobile: false })
+/** A window 300 px high: the dialog fits in it, and scrolls to its last button, which stays in view after `then`. */
+const lowWindow = async (selector, then = '', width = 900) => {
+  await cdp('Emulation.setDeviceMetricsOverride', { width, height: 300, deviceScaleFactor: 1, mobile: false })
   await sleep(300)
-  return ev(`(() => { const d = document.querySelector('${selector}'), b = [...d.querySelectorAll('button:not(:disabled)')].at(-1); b.focus(); return [d, b].map((x) => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }) })()`)
+  return ev(`(() => { const d = document.querySelector('${selector}'), b = [...d.querySelectorAll('button:not(:disabled)')].at(-1); b.focus(); ${then}; return [document.querySelector('${selector}'), document.activeElement].map((x) => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }) })()`)
 }
 if (process.argv[5] === 'pr-launcher') {
   const assert = (await import('node:assert/strict')).default
@@ -489,6 +489,11 @@ if (process.argv[5] === 'pr-launcher') {
   assert.deepEqual(await ev('window.__openedPr'), { url, focused: true })
   await empty()
   assert.deepEqual(await lowWindow('.gh-open'), [true, true], 'the dialog and its last button in a low window')
+  await lowWindow('.gh-open', '', 320)
+  await ev(`(() => { const i = document.querySelector('.gh-url'); i.focus(); i.select() })()`)
+  await cdp('Input.insertText', { text: 'x' })
+  await wait("document.querySelector('.gh-preview').textContent.startsWith('That')")
+  assert.equal(await ev(`(() => { const p = document.querySelector('.gh-preview'); return p.scrollHeight <= p.clientHeight && p.getBoundingClientRect().height > 20 })()`), true, 'what is wrong with the address is not cut, nor under a button')
   await ev('document.activeElement.blur()')
   const field = ['border', 'borderRadius', 'backgroundColor', 'boxShadow']
   assert.deepEqual(await styleOf('.gh-pick', field), await styleOf('.gh-url', field), 'a select box looks as the field beside it')
@@ -5760,7 +5765,13 @@ if (process.argv[5] === 'menus') {
   assert.equal(await ev(`document.querySelector('.overlay')`), null, 'it closes at once')
   for (const [open, box] of [['btn.ghSubmit', '.gh-submit'], ['btn.ghMerge', '.gh-merge']]) {
     await press(`[data-anchor="${open}"]`)
-    assert.deepEqual(await lowWindow(box), [true, true], `${box} and its last button in a low window`)
+    assert.deepEqual(await lowWindow(box, redraw), [true, true], `${box} and its last button in a low window, drawn anew too`)
+    if (box === '.gh-submit') {
+      await ev(`(window.__mutate = window.__handlers['gh.mutate'], window.__handlers['gh.mutate'] = async () => { throw new Error('Not taken. '.repeat(40)) }, document.querySelector('.gh-submit .btn.primary').click())`)
+      await sleep(600)
+      assert.equal(await ev(`(() => { const r = document.querySelector('.gh-submit [role="alert"]').getBoundingClientRect(), d = document.querySelector('.gh-submit').getBoundingClientRect(); return r.top >= d.top && r.bottom <= d.bottom })()`), true, 'why a review was not taken is in view in a low window')
+      await ev(`window.__handlers['gh.mutate'] = window.__mutate`)
+    }
     await key('Escape', 'Escape')
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
