@@ -8051,14 +8051,44 @@ if (process.argv[5] === 'answer-place') {
     const at = await ev(`${line}.querySelector('span').getBoundingClientRect().toJSON()`)
     await drag([at.left + 2, at.top + 9], [at.right - 2, at.top + 9], false)
     const guide = `document.querySelector('.ac.go')?.innerText ?? ''`
-    await until(`(${guide}).includes('이 줄을 짚은 지적')`, 'the cursor leads to the card')
+    // A click on the guide glides to the card at the first go: one that is drawn as the browser does it, one that is not to the middle.
+    const glide = async (what) => {
+      await ev(`(() => {
+        const diff = document.querySelector('.diff'), trail = window.__trail = [diff.scrollTop]
+        ;(function frame() { if (window.__trail !== trail) return; if (trail.at(-1) !== diff.scrollTop) trail.push(diff.scrollTop); requestAnimationFrame(frame) })()
+        document.querySelector('.ac.go').click()
+      })()`)
+      await sleep(1500)
+      const { trail, off, whole } = await ev(`(() => {
+        const r = document.querySelector('#card-${finding}').getBoundingClientRect(), diff = document.querySelector('.diff')
+        return { trail: window.__trail, whole: r.top > diff.getBoundingClientRect().top && r.bottom < diff.getBoundingClientRect().bottom, off: r.top + r.height / 2 - diff.getBoundingClientRect().top - diff.clientHeight / 2 }
+      })()`)
+      console.log('GLIDE', what, trail.length, trail[0], trail.at(-1), 'off the middle by', off)
+      assert.ok(trail.length > 5, `${what}: it glides`)
+      assert.deepEqual(trail, [...trail].sort((a, b) => a - b), `${what}: it never turns back`)
+      const steps = trail.slice(1).map((y, i) => y - trail[i])
+      assert.ok(steps.at(-1) < Math.max(...steps) / 2, `${what}: it slows down to its end, with no jump there`)
+      assert.ok(whole, `${what}: the whole card is on screen`)
+      assert.equal(await ev(`!!document.querySelector('.ac.go')`), false, `${what}: the guide arrived`)
+      return off
+    }
+    const led = () => until(`(${guide}).includes('이 줄을 짚은 지적')`, 'the cursor leads to the card')
+    await led()
+    const start = await ev(`document.querySelector('.diff').scrollTop`)
+    await glide('a drawn card')
+    await ev(`document.querySelector('.diff').scrollTop = ${start}`)
+    await sleep(400)
+    await click(at.left + 60, at.top - 31)
+    await drag([at.left + 2, at.top + 9], [at.right - 2, at.top + 9], false)
+    await led()
     await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.left, y: 300, deltaX: 0, deltaY: -900 })
     await until(undrawn, 'the card is on the layer, and not drawn')
     await sleep(300)
     await shot('guide')
     assert.match(await ev(guide), /^↓ \d{1,2}줄/, 'the guide points down to the card, by its lines')
-    await ev(`document.querySelector('.ac.go').click()`)
-    await until(`(() => { const r = document.querySelector('#card-${finding}').getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return r.top > d.top && r.top + 40 < d.bottom && !document.querySelector('.ac.go') })()`, 'a click on the guide goes to the card')
+    const off = await glide('a card not drawn')
+    await shot('arrived')
+    assert.ok(Math.abs(off) < 3, 'a card not drawn comes to the middle')
 
     // An answer far below is not read: its card is made anew, and has no place until Monaco draws.
     const asked = await ask('왜 같은 키를 써야 하나요?')

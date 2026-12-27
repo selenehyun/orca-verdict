@@ -1014,10 +1014,10 @@ const zoneTop = (s: Section, { editor, line, preceding }: { editor: monaco.edito
   s.track.getBoundingClientRect().top + editor.getBottomForLineNumber(line) + (preceding?.() ?? 0)
 /** How far below its box `el` really is: split, a card that Monaco does not draw waits a million px up. */
 export function offPlace(el: Element) {
-  const slot = el.closest('.layer-zone')
+  const slot = el.closest<HTMLElement>('.layer-zone')
   const zone = slot && zoneOf.get(el.closest('.zone-inner > *')!)
   const s = zone && !zone.node.hasAttribute('monaco-visible-view-zone') && [...sections.values()].find((x) => x.host.contains(slot))
-  return s ? zoneTop(s, zone) - slot.getBoundingClientRect().top : 0
+  return s ? zoneTop(s, zone) - slot!.getBoundingClientRect().top + (parseFloat(slot!.style.marginTop) || 0) : 0
 }
 
 /** Puts a thread at `y` on screen (first where it is) if it fits there whole, else at the usual place. Returns its `y`, or
