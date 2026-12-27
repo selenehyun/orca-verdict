@@ -1,5 +1,5 @@
 import { REVIEW_EXT } from './build.mjs'
-import { fork } from 'node:child_process'
+import { type ChildProcess, fork } from 'node:child_process'
 import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -14,7 +14,9 @@ import { ledgerPath, readLedger, recordDecisions } from './ledger-io'
 import { makeRepo, strict } from './test-repo'
 
 const dirs: string[] = []
+const others: ChildProcess[] = []
 afterEach(async () => {
+  for (const c of others.splice(0)) c.kill('SIGKILL') // one still waiting for a word after a failed test would hold the run open
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true })
 })
 const at = '2026-12-17T10:00:00Z'
@@ -36,9 +38,10 @@ async function setUp(kb = 0) {
 const answer = (root: string, findingId: string) => ['review_answer', { id: 'r1', findingId, text: `about ${findingId}` }, { cwd: root }] as const
 const answered = async (file: string) => (await read(file)).findings.map((f) => f.thread.map((e) => e.text).join())
 
-/** The other process. `next`: where its next rename goes, or how it ended. It ends by itself. */
+/** The other process. `next`: where its next rename goes, or how it ended. It ends by itself, or after the test. */
 function other(module: string, name: string, args: readonly unknown[]) {
   const child = fork(fileURLToPath(new URL('./fixtures/stepped.mjs', import.meta.url)), [JSON.stringify({ module, name, args })])
+  others.push(child)
   const said: object[] = []
   let wake = () => {}
   child.on('message', (m: object) => (said.push(m), wake()))
