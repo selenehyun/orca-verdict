@@ -73,6 +73,8 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
     // On again: at once, with a model to ask.
     await set('cursorDrag', true)
     await wait('window.__opens === 1', 'the model is opened')
+    await sleep(2500) // a hunk held for 2 s is asked about ahead
+    assert.equal(await plans('hunk-dwell'), 0, 'open for the explanations, the model is asked for no summary')
     await select('lastError = error', 'lastError')
     await wait(card, 'the explanation card')
     await wait("document.querySelector('.ac-selection:not(.ac-question) [aria-busy=false]')?.textContent.includes('수량을 0 이상으로')", 'its answer')
@@ -81,6 +83,15 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
     await set('cursorDrag', false)
     await wait(`!(${card})`, 'turned off: the open card goes at once')
     assert.equal(await ev("!!document.querySelector('.gh-sel button')?.checkVisibility()"), true, 'the buttons stay')
+
+    // And open for the summaries, it is asked for no explanation.
+    await set('cursorSummary', true)
+    await wait('window.__opens === 2', 'the model is opened again')
+    await click(name[0] + 4, name[1], 2)
+    await wait("getSelection().toString() || document.querySelector('.gh-sel button')?.checkVisibility()", 'a name is picked')
+    await sleep(1500)
+    assert.equal(await plans('select'), 1, 'no call for a selection')
+    assert.ok(await plans('hunk-dwell'), 'while the summary of the hunk is asked for')
     console.log('PASS cursor-off drag')
     return
   }
