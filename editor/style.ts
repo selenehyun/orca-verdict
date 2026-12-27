@@ -52,7 +52,7 @@ export const css = String.raw`
   --ctl: color-mix(in srgb, var(--orca-foreground) 3%, var(--orca-background)); --ctl-hover: color-mix(in srgb, var(--orca-foreground) 8%, var(--orca-background));
   --ctl-line: color-mix(in srgb, var(--orca-foreground) 22%, transparent); --ctl-line-hover: color-mix(in srgb, var(--orca-foreground) 38%, transparent);
   /* Orca's Button and Checkbox. */
-  --btn: var(--orca-background); --btn-hover: var(--orca-accent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 75%, transparent);
+  --btn: var(--orca-background); --btn-hover: var(--orca-accent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 75%, transparent); --btn-shadow: 0 1px 2px rgb(0 0 0 / .05);
   /* A list of boxes: what lies between them. */
   --well: color-mix(in srgb, var(--orca-foreground) 6%, var(--orca-background));
   --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.08);
@@ -90,7 +90,7 @@ html :is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .c
 :where(.gh-url, .gh-pick, .compose input) { padding-block: 0; }
 .gh-pick option { background: var(--orca-popover); color: var(--orca-popover-foreground); }
 /* Orca's Checkbox on the browser's own box, which keeps its keys, its focus and a click that is refused. */
-input[type="checkbox"] { appearance: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0; flex: none; border: 1px solid var(--btn-line); border-radius: 4px; background: var(--orca-background); box-shadow: 0 1px 2px rgb(0 0 0 / .05); cursor: pointer; }
+input[type="checkbox"] { appearance: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0; flex: none; border: 1px solid var(--btn-line); border-radius: 4px; background: var(--orca-background); box-shadow: var(--btn-shadow); cursor: pointer; }
 input[type="checkbox"]:checked { border-color: var(--orca-primary); background: var(--orca-primary); color: var(--orca-primary-foreground); }
 input[type="checkbox"]:checked::before { content: ''; width: 4.7px; height: 9.7px; border: solid; border-width: 0 1.2px 1.2px 0; translate: 0 -1.7px; rotate: 45deg; }
 input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
@@ -442,7 +442,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 
 /* Buttons: a box with a label and its key chip. All the same weight; only the send button fills, and only when nothing is left.
    The looks are Orca's Button (vendor/orca-ui/src/components/ui/button.tsx): outline-strong, .primary is default; toolbar, .sm is xs. */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--ctl-gap); flex: none; height: var(--ctl-h); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); border: 1px solid var(--btn-line); background: var(--btn); box-shadow: 0 1px 2px rgb(0 0 0 / .05); color: var(--orca-foreground); font-size: var(--ctl-font); font-weight: 500; line-height: 16px; white-space: nowrap; transition: color .15s, background-color .15s, opacity .15s; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--ctl-gap); flex: none; height: var(--ctl-h); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); border: 1px solid var(--btn-line); background: var(--btn); box-shadow: var(--btn-shadow); color: var(--orca-foreground); font-size: var(--ctl-font); font-weight: 500; line-height: 16px; white-space: nowrap; transition: color .15s, background-color .15s, opacity .15s; }
 .btn:has(kbd) { padding-right: 6px; } .btn kbd { padding: 0 3px; } /* narrower than in the bar: a card's four buttons fit in one line where they did */
 .btn:hover { background: var(--btn-hover); border-color: var(--orca-muted-foreground); color: var(--orca-accent-foreground); }
 .btn:disabled { opacity: .5; cursor: default; }
