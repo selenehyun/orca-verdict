@@ -7,7 +7,7 @@ import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
-import { type Action, ariaKey, keyOf, keyStamp, locale, t, withKey } from '../src/i18n'
+import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
 import { allDrawn, foldForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
@@ -103,7 +103,11 @@ export const sections = new Map<string, Section>()
 /** Open files without their editor yet: a return draws the ones on screen first (drawSeen), the others once those show (drawRest). */
 export const undrawn = new Set<string>()
 
-export const lineHeight = () => (typography.lineHeight ?? 0) >= 8 ? typography.lineHeight! : Math.round((typography.fontSize ?? 13) * 1.5)
+/** As Monaco works it out: below 8 it is a factor of the font size, and without one the factor of the platform. */
+export function lineHeight() {
+  const height = typography.lineHeight || (mac() ? 1.5 : 1.35)
+  return Math.round(height < 8 ? height * (typography.fontSize ?? 13) : height)
+}
 
 export function refreshBehaviorWidgets() {
   const focused = document.activeElement?.closest<HTMLElement>('.changed-behavior-inline')?.dataset.anchor
