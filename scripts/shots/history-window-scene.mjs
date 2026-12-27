@@ -19,7 +19,14 @@ const texts = [
   file('  const tax = Math.round(cart.total * 0.1)')
 ]
 const at = texts.map((text) => text.split('\n').findIndex((l) => l.startsWith('  const tax')) + 1)
-const hunk = (old, now, ...lines) => [{ header: `@@ -${old} +${now} @@`, lines: lines.map((l) => ({ type: l[0] === '+' ? 'add' : 'del', text: l.slice(1), ...(l[0] === '+' ? { newNo: now } : { oldNo: old }) })) }]
+const hunk = (old, now, ...lines) => [{ header: `@@ -${old} +${now} @@`, lines: [
+  // As git does, with all three lines that were asked about.
+  { type: old ? 'ctx' : 'add', text: 'export function checkout(cart: Cart) {', ...(old ? { oldNo: old - 1 } : {}), newNo: now - 1 },
+  ...lines.map((l) => ({ type: l[0] === '+' ? 'add' : 'del', text: l.slice(1), ...(l[0] === '+' ? { newNo: now } : { oldNo: old }) })),
+  { type: old ? 'ctx' : 'add', text: '  return cart.total + tax', ...(old ? { oldNo: old + 1 } : {}), newNo: now + 1 }
+] }]
+/** Those three, by the middle one. */
+const three = (n) => [n - 1, n, n + 1]
 const pull = (number, title) => ({ number, title, url: `https://github.com/acme/shop/pull/${number}` })
 const line = (n) => texts[n].split('\n')[at[n] - 1]
 const rows = [
@@ -31,7 +38,7 @@ const rows = [
 const other = { sha: sha(5), author: 'Priya Nair', date: '2026-09-20T08:00:00Z', subject: 'Say what the totals are in', path }
 const listed = [rows[0], other, rows[1], rows[2]].map(({ hunks, pull, ...row }) => row)
 const files = {
-  [sha(5)]: { before: { shas: [sha(2)], path, text: texts[1].replace('// Totals are in cents.', '// Totals.') }, after: { shas: [sha(5)], path, text: texts[1] }, lines: { old: [at[1]], new: [at[1]] }, pull: pull(199, 'Say what the totals are in') },
+  [sha(5)]: { before: { shas: [sha(2)], path, text: texts[1].replace('// Totals are in cents.', '// Totals.') }, after: { shas: [sha(5)], path, text: texts[1] }, lines: { old: three(at[1]), new: three(at[1]) }, pull: pull(199, 'Say what the totals are in') },
   [sha(1)]: { before: { shas: [sha(2)], path, text: texts[1] }, after: { shas: [sha(1)], path, text: texts[0] } },
   [sha(2)]: { before: { shas: [sha(9)], path: was, text: texts[2] }, after: { shas: [sha(2)], path, text: texts[1] } },
   [sha(3)]: { before: { shas: [sha(8)], path: was, why: 'none' }, after: { shas: [sha(3)], path: was, text: texts[2] } }
@@ -117,13 +124,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
     if (`${was}` === `${now}`) await click(...now), await sleep(100)
   }
   await key('t', 'KeyT')
-  await wait(`document.querySelectorAll('${box} .lh-diff .row').length === 4 && ${chosen} === '${sha(1)}'`)
+  await wait(`document.querySelectorAll('${box} .lh-diff .row').length === 8 && ${chosen} === '${sha(1)}'`)
   await sleep(400)
   assert.deepEqual(await ev('__files'), [], 'nothing of a whole file is read before it is asked for')
   await capture('box')
 
   // Two presses on code take a word, on a control they are its own.
-  await twice(...await ev(`(() => { const b = [...${commit(0)}.querySelectorAll('.code')].at(-1).getBoundingClientRect(); return [b.x + 60, b.y + b.height / 2] })()`))
+  await twice(...await ev(`(() => { const b = [...${commit(0)}.querySelectorAll('.code')].at(-1).getBoundingClientRect(); return [b.x + 36, b.y + b.height / 2] })()`))
   assert.ok(await ev('getSelection().toString().trim()'), 'a word is selected')
   await twice(...await middle(`${commit(0)}.querySelector('.lh-hash')`))
   await sleep(100)
@@ -140,8 +147,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
     return [...ed.querySelectorAll('.margin-view-overlays > div')].filter((x) => x.querySelector('.hw-line') || [...ed.querySelectorAll('.margin-view-overlays .hw-line, .hw-line')].some((m) => Math.abs(m.getBoundingClientRect().top - x.getBoundingClientRect().top) < 1))
       .filter((x) => x.getBoundingClientRect().top >= box.top && x.getBoundingClientRect().bottom <= box.bottom).map((x) => x.querySelector('.line-numbers')?.textContent.trim())
   })()`)
-  assert.deepEqual(await marked('modified'), [String(at[0])])
-  if (split) assert.deepEqual(await marked('original'), [String(at[1])])
+  assert.deepEqual(await marked('modified'), three(at[0]).map(String))
+  if (split) assert.deepEqual(await marked('original'), three(at[1]).map(String))
   await wait(`!!${win}.querySelector('.modified .char-insert')`)
   await wait(`document.activeElement.closest('.hw-code .modified')`)
   const still = () => wait('!document.getAnimations().some((x) => x.effect.target?.matches(".overlay, .commit-win"))') // it comes in smaller
@@ -182,8 +189,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   const seen = await ev('(window.__watch = false, __seen)')
   assert.ok(seen.every(([, n, , coloured]) => n > 3 && coloured), `no empty or uncoloured picture: ${JSON.stringify(seen)}`)
   assert.ok(seen.filter(([x]) => x === subjects[1]).every(([, , tax]) => tax === line(1).trim()), `its line is there from its first picture: ${JSON.stringify(seen)}`)
-  assert.deepEqual(await marked('modified'), [String(at[1])])
-  if (split) assert.deepEqual(await marked('original'), [String(at[2])])
+  assert.deepEqual(await marked('modified'), three(at[1]).map(String))
+  if (split) assert.deepEqual(await marked('original'), three(at[2]).map(String))
   // The names it had, and its place: the next page was read ahead, and is the last.
   assert.ok((await ev(`${win}.querySelector('.hw-sides').textContent`)).includes(was))
   await wait(`${place} === '2 / 3'`)
@@ -266,7 +273,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, modifiers: mac ? 4 : 2 })
   await wait(`${caret} > ${from}`)
   const moved = (await ev(caret) - from) / await ev(`(() => { const x = [...${win}.querySelectorAll('.modified .view-line span span')].find((x) => x.textContent.length > 3), b = x.getBoundingClientRect(); return b.width / x.textContent.length })()`)
-  if (!narrow) assert.equal(Math.round(moved), mac ? line(1).length : '  const'.length)
+  if (!narrow) assert.equal(Math.round(moved), mac ? 'export function checkout(cart: Cart) {'.length : 'export'.length)
   await esc()
   await closed()
 
@@ -288,7 +295,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   assert.equal(await ev(subject), subjects[0])
   assert.equal(await ev('__asked.path'), path)
   await wait(`__files.length === 1`)
-  assert.deepEqual(await ev('[__files, __from[__files[0][0]]]'), [[[sha(5), path]], { sha: sha(2), path, lines: [at[1]] }], 'only the next one is read, with the lines as the commit before it left them')
+  assert.deepEqual(await ev('[__files, __from[__files[0][0]]]'), [[[sha(5), path]], { sha: sha(2), path, lines: three(at[1]) }], 'only the next one is read, with the lines as the commit before it left them')
   await ev(watched)
   await older()
   await at5()
@@ -336,17 +343,23 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   // It cannot be had: that half is off and says why.
   await ev(`(__list = async () => { throw new Error('rate limit') })`)
   await enter()
-  await wait(`${win} && ${part(1)}.ariaDisabled === 'true' && ${part(0)}.ariaChecked === 'true' && ${said}.includes('rate limit')`)
-  await ev(`${part(1)}.click()`)
+  await wait(`${win} && ${part(0)}.ariaChecked === 'true' && ${said}.includes('rate limit')`)
   await shows(0)
-  assert.deepEqual([await ev(`${part(0)}.ariaChecked`), await ev(place)], ['true', '1 / 3'])
+  assert.equal(await ev(place), '1 / 3')
   await still()
   await capture('no-file-order')
-  await esc()
-  await closed()
+  // A press tries again: it fails once more, then it is there.
+  await ev(`(__list = async () => { throw new Error('still offline') })`)
+  await ev(`${part(1)}.click()`)
+  await wait(`${part(0)}.ariaChecked === 'true' && ${said}.includes('still offline')`)
   await ev('__list = __good')
-  await enter()
-  await wait(`${win} && ${place} === '1 / 4'`)
+  await ev(`${part(1)}.click()`)
+  await wait(`${place} === '1 / 4' && ${part(1)}.ariaChecked === 'true' && ${said} === ''`)
+  await ev(`${part(1)}.focus()`)
+  await real('Home', 'Home', 36)
+  await wait(`${place} === '1 / 3' && document.activeElement === ${part(0)}`)
+  await real('End', 'End', 35)
+  await wait(`${place} === '1 / 4' && document.activeElement === ${part(1)}`)
   await ev(`${part(0)}.click()`)
   await wait(`${place} === '1 / 3'`)
   await esc()

@@ -2,6 +2,7 @@
 // A commit of the line history (line-history.tsx) as a diff of the whole file, in a window over the review, and on from it to the older and
 // newer ones. One Monaco diff editor for as long as it is open: what it shows stays until the next one is read, compared and coloured.
 import { modKey } from '../src/cursor/geometry'
+import { stayed } from '../src/gh-model'
 import type { Review } from '../src/format'
 import { t, text as textOf } from '../src/i18n'
 import type { HistoryCommits, HistoryPull, HistoryRow, HistorySide } from '../src/protocol'
@@ -26,9 +27,10 @@ const PAGE = 50
 /** As long as this a commit of the file waits for the history of the line, which says whether it changed that. */
 const LINE_MS = 3000
 
-/** `lines`: the ones the history is of, as each side has them; none where that is not known. `still`: this commit surely did not change them. */
+/** `lines`: the ones the history is of, as each side has them; none where that is not known. `still`: of a commit that is none of theirs, whether it surely left them alone. */
 type Version = { before: HistorySide; after: HistorySide; lines: { old: number[]; new: number[] }; still?: boolean; pull?: HistoryPull }
-type Read = { stop: AbortController; ended?: true; version: Promise<Version> }
+/** `other`: read as none of the line's commits. */
+type Read = { stop: AbortController; ended?: true; other?: boolean; version: Promise<Version> }
 /** What older and newer go through: the commits that changed the line, or all that changed the file. */
 const ORDERS = ['line', 'file'] as const
 type Order = (typeof ORDERS)[number]
@@ -91,43 +93,47 @@ async function linesOf(o: Open, row: HistoryRow, signal: AbortSignal) {
   const lines = row.hunks ? hunks.flatMap((x) => x.lines) : []
   return { path, lines: { old: lines.flatMap((l) => (l.type !== 'add' && l.oldNo) || []), new: on ?? lines.flatMap((l) => (l.type !== 'del' && l.newNo) || []) } }
 }
-/** Of a commit that is none of the line's: whether that is sure, and the one that wrote the line as it was then. */
-function lineAt(w: Win, row: HistoryRow): { still?: boolean; by?: HistoryRow; reading?: boolean } {
-  const { o } = w
-  const { end } = o
-  const rows = rowsOf(o)
-  const by = rows.find((r) => isOlder(w, r, row))
-  // Between two placed ones there is no other. GitHub knows each line's last commit only, so of those just the first says something.
-  if (by && end && (by === rows[0] || (by.hunks && o.placed.includes(by)))) return { still: true, by }
-  if (!end || (!('error' in end) && end.next !== undefined)) return { reading: true }
-  return { still: 'rows' in end && !end.cut && !end.older }
-}
 async function read(w: Win, row: HistoryRow, signal: AbortSignal): Promise<Version> {
   const { o } = w
   const options = { signal, timeoutMs: 60_000 }
   const at = repoOf(o.source)
-  for (const until = Date.now() + LINE_MS; !same(rowsOf(o), row) && lineAt(w, row).reading && Date.now() < until && !signal.aborted;) {
-    readOlder(o)
-    await new Promise<void>((go) => { w.heard.add(go); setTimeout(go, until - Date.now()) })
+  const file = { ...at, sha: row.sha }
+  const until = Date.now() + LINE_MS
+  const mine = () => same(rowsOf(o), row)
+  /** The line's history, further on: not to its end where that is slow. */
+  const readLine = async (enough: () => unknown) => {
+    while (!enough() && (!o.end || (!('error' in o.end) && o.end.next !== undefined)) && Date.now() < until && !signal.aborted) {
+      readOlder(o)
+      await new Promise<void>((go) => { w.heard.add(go); setTimeout(go, until - Date.now()) })
+    }
   }
-  const mine = same(rowsOf(o), row)
-  if (mine) {
+  const ofLine = async (mine: HistoryRow) => {
     const { path, lines } = await linesOf(o, mine, signal)
-    return { ...await whole('history.file', { ...at, sha: row.sha, path }, options), lines }
+    return { ...await whole('history.file', { ...file, path }, options), lines }
   }
-  const { still, by } = lineAt(w, row)
-  const its = by && await linesOf(o, by, signal).catch(() => undefined)
-  const { lines = { old: [], new: [] }, ...file } = await whole('history.file', { ...at, sha: row.sha, path: row.path, pull: true, ...(its?.lines.new.length ? { from: { sha: by!.sha, path: its.path, lines: its.lines.new } } : {}) }, options)
-  return { ...file, lines, still: still ?? false }
+  /** The older one that wrote the line, as it may have been then. */
+  const by = () => rowsOf(o).find((r) => isOlder(w, r, row))
+  await readLine(() => mine() ?? by())
+  let its = mine()
+  if (its) return ofLine(its)
+  const writer = by()
+  const wrote = writer && await linesOf(o, writer, signal).catch(() => undefined)
+  const sent = wrote?.lines.new ?? []
+  const { lines = { old: [], new: [] }, ...rest } = await whole('history.file', { ...file, path: row.path, pull: true, ...(sent.length ? { from: { sha: writer!.sha, path: wrote!.path, lines: sent } } : {}) }, options)
+  const still = stayed(sent, lines, o.of.endLine - o.of.line + 1)
+  // Commits of two branches: this one may come later in the line's history than an older one.
+  if (!still) await readLine(mine)
+  its = mine()
+  return its ? ofLine(its) : { ...rest, lines, still }
 }
 /** Once for as long as the window is open; a failure is asked again. */
 function versionOf(w: Win, row: HistoryRow): Promise<Version> {
   const had = w.reads.get(row.sha)
-  if (had) return had.version
+  if (had && !(had.other && same(rowsOf(w.o), row))) return had.version
   const stop = new AbortController()
   const mine: Read = { stop, version: read(w, row, stop.signal) }
   w.reads.set(row.sha, mine)
-  mine.version.then(() => { mine.ended = true }, () => { if (w.reads.get(row.sha) === mine) w.reads.delete(row.sha) })
+  mine.version.then(({ still }) => { mine.ended = true; mine.other = still !== undefined }, () => { if (w.reads.get(row.sha) === mine) w.reads.delete(row.sha) })
   return mine.version
 }
 const beside = (w: Win, step: 1 | -1): HistoryRow | undefined => {
@@ -183,7 +189,7 @@ async function go(w: Win, row: HistoryRow) {
   if (document.activeElement === document.body || document.activeElement?.closest('.commit-win [inert]')) document.querySelector<HTMLElement>('.commit-win')?.focus()
   put?.()
   const { at, of } = placeOf(w)
-  announce([subjectOf(row), at && t('history.place', { at, of }), next.version?.still && t('history.still')].filter(Boolean).join(', '))
+  announce([subjectOf(row), at && t('history.place', { at, of })].filter(Boolean).join(', '))
   readAhead(w)
 }
 function dropUnwanted(w: Win) {
@@ -199,7 +205,8 @@ function readAhead(w: Win) {
   if (orderOf(w) === 'line' && !beside(w, 1)) readOlder(w.o)
 }
 function choose(w: Win, order: Order) {
-  if (order === orderOf(w) || (order === 'file' && w.list.error && !w.list.answer)) return
+  if (order === orderOf(w)) return
+  if (!w.list.answer) w.list.error = undefined // tries again
   chose = { of: w.o.source, order }
   w.order = order
   w.waits = undefined
@@ -298,8 +305,8 @@ function takeKey(w: Win, e: KeyboardEvent): boolean {
   const placed = /^[\x20-\x7e]$/.test(e.key) ? e.key : { Comma: OLDER, Period: NEWER }[e.shiftKey ? '' : e.code] // with another script on, the key's place
   const ed = [w.ed?.getOriginalEditor(), w.ed?.getModifiedEditor()].find((x) => x?.hasTextFocus())
   const move = MOVES[e.key]
-  if (e.key.startsWith('Arrow') && document.activeElement?.closest('.hw-order')) {
-    choose(w, orderOf(w) === 'line' ? 'file' : 'line')
+  if ((e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') && document.activeElement?.closest('.hw-order')) {
+    choose(w, e.key === 'Home' || (e.key !== 'End' && orderOf(w) === 'file') ? 'line' : 'file')
     document.querySelector<HTMLElement>('.hw-order [aria-checked="true"]')?.focus()
   } else if (!mod && (placed === OLDER || placed === NEWER)) step(w, placed === OLDER ? 1 : -1)
   else if (ed && mod && e.key.toLowerCase() === 'a') ed.trigger('keyboard', 'editor.action.selectAll', null)
@@ -353,7 +360,7 @@ function CommitWindow({ w }: { w: Win }) {
   }>
     <div className="hw-commit"><Own key={row.author} el={avatarEl(row.author, undefined)} /><CommitHead row={row} /></div>
     <div className="hw-order">
-      <Radios className="segmented" label={t('history.order')} values={ORDERS} chosen={() => order} choose={(v) => choose(w, v)} item={(v) => ({ className: 'seg', children: t(`history.order.${v}`), ...(v === 'file' && noList ? { 'aria-disabled': true, 'aria-describedby': 'hw-said', title: noList } : {}) })} />
+      <Radios className="segmented" label={t('history.order')} values={ORDERS} chosen={() => order} choose={(v) => choose(w, v)} item={(v) => ({ className: 'seg', children: t(`history.order.${v}`), ...(v === 'file' && noList ? { 'aria-describedby': 'hw-said', title: noList } : {}) })} />
       <span className="gh-hint" id="hw-said" role="status">{noList || (version?.still && t('history.still'))}</span>
     </div>
     {failed && <p className="gh-hint hw-failed" role="status">{t('history.failed', { error: failed })}</p>}

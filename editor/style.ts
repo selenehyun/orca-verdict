@@ -898,7 +898,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .hw-at .spin { position: absolute; left: -2px; top: calc(50% - 4px); animation: spin 1s linear infinite, hw-late 0s .2s both; } /* a fast answer shows none */
 @keyframes hw-late { from { visibility: hidden; } }
 .hw-commit { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 8px; padding: 8px 16px; } .hw-commit .gh-avatar { margin: 2px 0 0; }
-.hw-order { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 16px 8px; } .hw-order .seg { padding-block: 4px; } .hw-order .gh-hint { min-height: 18px; } .seg[aria-disabled="true"] { opacity: .5; cursor: default; }
+.hw-order { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 16px 8px; } .hw-order .seg { padding-block: 4px; } .hw-order .gh-hint { min-height: 18px; }
 .hw-failed { margin: 0; padding: 0 16px 8px; }
 .commit-win > .hw-box { container-type: inline-size; position: relative; flex: 1 1 0; display: flex; flex-direction: column; min-height: 160px; margin: 0 16px 16px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--orca-background); }
 .hw-sides { display: flex; flex-wrap: wrap; gap: 2px 16px; min-height: 28px; box-sizing: border-box; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: var(--ctl-font); line-height: 20px; }

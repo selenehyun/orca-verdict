@@ -195,6 +195,8 @@ const followed = (hunks: Hunk[], lines: number[]) => lines.flatMap((n) => {
 /** The newest `n` commits of a file, or as many as it takes to have `until`. A merge is one only for what someone wrote in it. */
 async function commitsInClone(top: string, path: string, sha: string, n: number, until: string | undefined, signal: AbortSignal): Promise<HistoryCommits> {
   // shortcut: from the first one on each time, as `--follow` cannot skip. A few seconds in a very large repository.
+  // shortcut: `--follow` has one name at a time, so it misses an edit under the old name on another branch than the rename, and takes a rename for a
+  // copy where another file is more alike: the list ends there. A second log of all the names found, and `diff-tree` at a copy, would cure both.
   const read = async (n: number) => {
     // Unlike `log -L`, git says each commit as it finds it: what came before the time limit counts.
     const { out, cut } = await said(top, ['log', '--follow', '-c', '--raw', '-z', ...FORMAT, '-n', String(n + 1), sha, '--', literal(path)], signal)

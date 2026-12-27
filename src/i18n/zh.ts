@@ -222,7 +222,7 @@ export const zh: Catalog = {
   'history.order.line': "修改此行的提交",
   'history.order.file': "修改此文件的提交",
   'history.still': "此行在这里没有变化。",
-  'history.noList': "无法获取此文件的提交：{error}",
+  'history.noList': "无法获取此文件的提交。按下可重试。（{error}）",
   'side.base': '变更前',
   'side.head': '变更后',
 

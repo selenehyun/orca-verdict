@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ReviewFile } from './format'
-import { agoTime, changedWords, type GhThread, historyLines, threadOn } from './gh-model'
+import { agoTime, changedWords, type GhThread, historyLines, stayed, threadOn } from './gh-model'
 import { historyRequests, hunksWith } from './line-history'
 import type { HistoryAnswer, HistoryAsk, HistoryCommits, HistoryRow, HistorySide } from './protocol'
 import { cliGone, makeRepo } from './test-repo'
@@ -387,6 +387,38 @@ test('of the merges, only one that someone wrote in is a commit of the file', as
     await write(swap(swap(base, 17, 'eighteen'), 1, 'by hand'), 'by hand')
     const { rows } = await commitsAt(root)({ path: 'src/a.ts', ref: 'feature', n: 50 })
     assert.deepEqual([rows[0]!.subject, rows.map((r) => r.subject).sort()], ['by hand', ['again of main', 'again of the PR', 'base', 'by hand', 'change', 'of main', 'of the PR', 'twenty']])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a commit is said to leave a line alone only where its text shows that', async () => {
+  const { root, git } = await makeRepo()
+  const lines = Array.from({ length: 12 }, (_, i) => `${i + 1}`)
+  const write = async (second: string, last: string) => {
+    await writeFile(join(root, 'src/a.ts'), `${swap(swap(lines, 1, second), 11, last).join('\n')}\n`)
+    await git('commit', '-q', '-am', `${second}, ${last}`)
+    return (await git('rev-parse', 'HEAD')).trim()
+  }
+  const leaves = async (sha: string, by: string) => stayed([2], (await fileOf(root)(sha, 'src/a.ts', { from: { sha: by, path: 'src/a.ts', lines: [2] } })).lines!, 1)
+  try {
+    await write('2', '12')
+    await git('checkout', '-q', '-b', 'pr')
+    const other = await write('of the PR', '12')
+    await git('checkout', '-q', 'feature')
+    const main = await write('of main', '12')
+    const alone = await write('of main', 'twelve')
+    // On the other branch too, where the line's history may be read no further than this one.
+    const next = await write('of main again', 'twelve')
+    await assert.rejects(git('merge', '-q', 'pr'))
+    const merge = await write('by hand', 'twelve')
+    await write('later', 'twelve')
+    assert.equal(await leaves(alone, main), true)
+    assert.equal(await leaves(merge, next), false, 'someone wrote the line in the merge')
+    assert.equal(await leaves(next, other), false, 'the older commit is of the other branch')
+    assert.equal(await leaves(next, main), false)
+    // Of two lines asked about, the older commit wrote one: it says nothing of the other.
+    assert.equal(stayed([2], { old: [2], new: [2] }, 2), false)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
