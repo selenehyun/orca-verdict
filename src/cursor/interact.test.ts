@@ -87,6 +87,11 @@ test('settle: one double-click is one answer, even with the presses 320 ms apart
   // A lone click still counts, after the double-click interval.
   s.change({ ...word, text: 'retries', how: 'click' }, 3000)
   assert.equal(s.take(3000 + DOUBLE_MS)?.how, 'click')
+  // A drag or a slow double-click over that word asks for more than the click did, so it counts too, once.
+  s.change({ ...word, text: 'retries', how: 'drag' }, 4000)
+  assert.equal(s.take(4000 + SETTLE_MS)?.how, 'drag')
+  s.change({ ...word, text: 'retries', how: 'click' }, 5000)
+  assert.equal(s.take(5000 + DOUBLE_MS), null, 'a click after it says nothing new')
 })
 
 // ---------- reading the diff ----------

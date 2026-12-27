@@ -50,6 +50,7 @@ export class Settle {
   private pending: Selected | null = null
   private at = -Infinity
   private last = ''
+  private clicked = false
 
   pointer(down: boolean, now: number) {
     this.down = down
@@ -65,8 +66,10 @@ export class Settle {
     const p = this.pending
     if (!p || this.down || now - this.at < wait(p)) return null
     const k = selKey(p)
-    if (k === this.last) return null
+    // The same word dragged or double-clicked after a click asks for more than the click did.
+    if (k === this.last && (!this.clicked || p.how === 'click')) return null
     this.last = k
+    this.clicked = p.how === 'click'
     return p
   }
   /** When take() could next return something, or null. */
