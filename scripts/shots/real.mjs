@@ -12528,7 +12528,7 @@ if (process.argv[5] === 'gh') {
         assert.equal(await ev(`document.activeElement === ${list}`), true, 'The list keeps the focus')
         assert.match(await ev(`document.querySelector('.walk-location').textContent`), /docs\/domain\/model\.md:12/)
         // Its popup is the system's own, so the mouse's choice is made as the popup makes it.
-        await ev(`(() => { const list = ${list}; list.value = 'admin/domain/model.md'; list.dispatchEvent(new Event('change')) })()`)
+        await ev(`(() => { const list = ${list}; list.value = 'admin/domain/model.md'; list.dispatchEvent(new Event('change', { bubbles: true })) })()`)
         await code('admin/domain/model.md')
         await shot('cited-matches-picked')
         await key('Escape', 'Escape')
