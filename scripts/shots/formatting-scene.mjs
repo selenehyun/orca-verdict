@@ -192,6 +192,20 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     })()`), `the caret is in view after ${key} past the edge, ${side} side`)
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
+  // Select all opens the rows above the screen as well, and scrolls nothing.
+  await refold()
+  await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 420, deviceScaleFactor: 1, mobile: false })
+  await sleep(300)
+  await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += document.querySelector('${body}').getBoundingClientRect().bottom - d.getBoundingClientRect().top })()`)
+  await sleep(300)
+  await click(...await point("log('close'"))
+  await sleep(300)
+  const read = (await point("log('close'"))[1]
+  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2, commands: type === 'keyDown' ? ['selectAll'] : [] })
+  await wait(`!document.querySelector('${body}')`)
+  await sleep(900)
+  assert.ok(Math.abs((await point("log('close'"))[1] - read) <= 1, 'the code being read stood still under select all')
+  await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
   // A row for one line, which leaves the selection as it was, and in Split a row that is one line on the old side.
   await refold()
   await ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').scrollIntoView({ block: 'end', behavior: 'instant' })`)
