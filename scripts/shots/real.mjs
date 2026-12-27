@@ -5664,15 +5664,19 @@ if (process.argv[5] === 'menus') {
   assert.notEqual((await looks(mark, ['backgroundColor'], '::before'))[0], (await looks('.gh-merge-menu', ['backgroundColor']))[0], 'the mark shows in high contrast')
   await cdp('Emulation.setEmulatedMedia', { features: [] })
   await key('Escape', 'Escape')
-  // Many checks: the popover stays in the window and scrolls.
+  // Many checks: the popover stays in the window, under its button wherever the header wraps, and scrolls.
   await checks(45)
-  for (const width of [320, 900, 1201, 1400]) {
+  for (const [width, chips] of [[320, 0], [900, 0], [1400, 0], [1201, 3], [1400, 5], [1600, 7]]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false })
+    await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), skillRun: { session: 't1', items: Array.from({ length: ${chips} }, (_, i) => ({ name: 'review-skill-' + i, status: 'done' })) } }))`)
     await sleep(500)
     await press('.checks')
     await sleep(300)
-    const fit = await ev(`(() => { const p = document.querySelector('.checks-pop'), r = p.getBoundingClientRect(); p.scrollTop = 1e6; const last = [...p.querySelectorAll('.ck')].at(-1).getBoundingClientRect(); return { left: r.left >= 0, right: r.right <= innerWidth, bottom: r.bottom <= innerHeight, wide: p.scrollWidth <= p.clientWidth, last: last.bottom <= innerHeight } })()`)
-    assert.deepEqual(fit, { left: true, right: true, bottom: true, wide: true, last: true }, `45 checks at ${width} px`)
+    const fit = await ev(`(() => { const p = document.querySelector('.checks-pop'), r = p.getBoundingClientRect(); p.scrollTop = 1e6; const last = [...p.querySelectorAll('.ck')].at(-1).getBoundingClientRect(); return { left: r.left >= 0, right: r.right <= innerWidth, bottom: r.bottom <= innerHeight, wide: p.scrollWidth <= p.clientWidth, last: last.bottom <= innerHeight, gap: Math.round(r.top - document.querySelector('.checks').getBoundingClientRect().bottom) } })()`)
+    assert.deepEqual(fit, { left: true, right: true, bottom: true, wide: true, last: true, gap: 2 }, `45 checks at ${width} px with ${chips} chips`)
+    const place = () => ev(`document.querySelector('.checks-pop').scrollTop`), was = await place()
+    await ev(redraw)
+    assert.equal(await place(), was, 'a redraw keeps the place in the list')
     await press('.checks')
   }
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')

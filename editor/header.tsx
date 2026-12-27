@@ -24,11 +24,23 @@ export function showHeader(r: Review, folded: boolean) {
   const parts = { gh: hub.header(), session: hub.sessionChip(), menu: skills.button(), chips: skills.chips(), checks: checksPill(r), gear: cursor?.controls() }
   root ??= createRoot(slots.top)
   const popover = () => slots.top.querySelector<HTMLElement>('.skills-pop, .checks-pop')
-  const was = popover()?.className
+  const old = popover(), was = old?.className, at = old?.scrollTop ?? 0
   flushSync(() => root!.render(<Header key={++made} r={r} folded={folded} {...parts} />))
   const now = popover()
+  placeChecks()
   if (now && now.className !== was) appear(now)
+  else if (now) now.scrollTop = at
 }
+/** Under its button and in the window, wherever the header wrapped. */
+function placeChecks() {
+  const pop = slots.top.querySelector<HTMLElement>('.checks-pop')
+  if (!pop) return
+  const { right, bottom } = slots.top.querySelector('.checks')!.getBoundingClientRect()
+  pop.style.left = `${Math.max(12, Math.min(right, innerWidth - 12) - pop.offsetWidth)}px`
+  pop.style.top = `${bottom + 2}px`
+  pop.style.maxHeight = `${innerHeight - bottom - 10}px`
+}
+addEventListener('resize', placeChecks)
 export const clearHeader = () => flushSync(() => root?.render(null))
 
 type Shown<T> = NonNullable<T>
