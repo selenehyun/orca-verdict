@@ -28,10 +28,38 @@ function page() {
   // Real frames since the page began a scroll or Chrome told of one: its first word comes some frames after the call.
   let still = 3
   const { set, ...rest } = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
-  Object.defineProperty(Element.prototype, 'scrollTop', { ...rest, set(v) { still = 0; set.call(this, v) } })
+  Object.defineProperty(Element.prototype, 'scrollTop', { ...rest, set(v) { still = 0; gliding.delete(this); set.call(this, v) } })
+  // Chrome glides by the real clock, and a slow machine shows fewer places on the way: a file that only passes was read in some
+  // plays. So a glide moves in the frames of the page's clock, for as long as Chrome's.
+  const gliding = new Map()
+  const boxes = (el) => { const all = []; for (; el; el = el.parentElement) all.push(el); return all }
+  const glide = (of, jump) => {
+    const from = of.map((el) => [el, el.scrollLeft, el.scrollTop])
+    jump()
+    for (const [el, x, y] of from) {
+      const left = el.scrollLeft, end = el.scrollTop, begun = clock, ms = Math.min(Math.sqrt(Math.max(Math.abs(left - x), Math.abs(end - y))), 43.2) / 0.06
+      if (!ms) continue
+      const to = (part) => { still = 1; el.scrollLeft = x + (left - x) * part; set.call(el, y + (end - y) * part) }
+      const step = () => {
+        if (gliding.get(el) !== step) return
+        const part = Math.min(1, (clock - begun) / ms)
+        // Its end is told a frame later: by then Chrome's own word on the last step, or on none when it moved by nothing, is past.
+        requestAnimationFrame(part < 1 ? step : () => { if (gliding.get(el) === step) gliding.delete(el), el.dispatchEvent(new Event('scrollend')) })
+        to(part < 0.5 ? 4 * part ** 3 : 1 - 4 * (1 - part) ** 3)
+      }
+      gliding.set(el, step)
+      to(0)
+      requestAnimationFrame(step)
+    }
+  }
   for (const [of, name] of [[Element, 'scrollTo'], [Element, 'scrollBy'], [Element, 'scrollIntoView'], [HTMLElement, 'focus']]) {
     const call = of.prototype[name]
-    of.prototype[name] = function (...a) { still = 0; return call.apply(this, a) }
+    of.prototype[name] = function (...a) {
+      still = 0
+      const of = name === 'scrollIntoView' ? boxes(this) : name === 'focus' ? [] : [this]
+      for (const el of of) gliding.delete(el)
+      return top && of.length && a[0]?.behavior === 'smooth' ? glide(of, () => call.call(this, { ...a[0], behavior: 'instant' })) : call.apply(this, a)
+    }
   }
   const hear = () => { for (const [type, of] of [['scroll', scrolled], ['scrollend', ended]]) for (const el of [...of]) of.delete(el), el.dispatchEvent(new Event(type, { bubbles: el === document })) }
   const add = (fn, ms, every) => {
@@ -145,18 +173,24 @@ function page() {
   // Whether Chrome draws between two scrolls, and so tells of one or of two, depends on the machine: the page hears once in a frame of its clock.
   if (top) addEventListener('scroll', (e) => {
     if (!e.isTrusted) return
-    touch()
-    stirred = real()
-    still = 0
+    if (gliding.has(e.target)) last = clock
+    else {
+      touch()
+      stirred = real()
+      still = 0
+    }
     e.stopImmediatePropagation()
     scrolled.add(e.target)
   }, true)
   // The end of a scroll that the page has not heard of yet comes after it.
   addEventListener('scrollend', (e) => {
+    if (e.isTrusted && gliding.has(e.target)) return e.stopImmediatePropagation()
     if (!e.isTrusted || !scrolled.has(e.target)) return
     e.stopImmediatePropagation()
     ended.add(e.target)
   }, true)
+  // The person's own scroll stops a glide.
+  addEventListener('wheel', (e) => { if (e.isTrusted) for (const el of boxes(e.target)) gliding.delete(el) }, { capture: true, passive: true })
   addEventListener('DOMContentLoaded', () => {
     const style = new CSSStyleSheet()
     style.replaceSync('* { caret-color: transparent !important } /* the ruler shows only where the caret is */ .monaco-editor :is(.cursors-layer, .decorationsOverviewRuler) { visibility: hidden !important }')

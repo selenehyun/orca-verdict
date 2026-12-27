@@ -199,6 +199,37 @@ test('the page hears a scroll before its end, and one in a frame at once', async
   assert.deepEqual([inner.tell('scroll', box), inner.tell('scrollend', box)], [true, true])
 })
 
+test('a glide passes the same places on a slow machine, and stops where the page puts the scroll', async () => {
+  const play = async (paint) => {
+    const places = [], heard = []
+    class Element {
+      at = 0; scrollLeft = 0
+      get scrollTop() { return this.at }
+      set scrollTop(v) { this.at = v; places.push(Math.round(v)) }
+      scrollTo({ top, behavior }) { assert.equal(behavior, 'instant'); this.at = top }
+      scrollBy() {} scrollIntoView() {}
+      dispatchEvent(e) { heard.push(e.type) }
+    }
+    const { page, tell } = await recorded({ Element, requestAnimationFrame: paint }), box = new Element()
+    box.scrollTo({ top: 36, behavior: 'smooth' }) // 0.1 s
+    assert.equal(tell('scrollend', box), false)
+    await page.__trace.pass(60)
+    assert.deepEqual(heard, [])
+    await page.__trace.pass(100)
+    assert.deepEqual([box.at, heard], [36, ['scrollend']])
+    const first = places.splice(0)
+    box.scrollTo({ top: 72, behavior: 'smooth' })
+    await page.__trace.pass(50)
+    box.scrollTop = 5
+    await page.__trace.pass(100)
+    assert.equal(box.at, 5)
+    return first
+  }
+  const quick = await play((fn) => setImmediate(fn))
+  assert.deepEqual(quick, [0, 1, 5, 18, 31, 35, 36])
+  assert.deepEqual(await play((fn) => setTimeout(fn, 20)), quick)
+})
+
 test('a record waits from its step on, and says when the page did not come to rest', async () => {
   const { page, change } = await recorded(), { __trace: trace } = page, ran = []
   await trace.pass(700)

@@ -56,7 +56,7 @@ jobs:
           printf 'base=%s\nhead=%s\n' "$base" "$head" | tee -a "$GITHUB_OUTPUT"
       # The tool is of the commit this workflow runs from, the scenes are the branch's: an older branch can be compared too.
       - name: Take the branch's scenes
-        run: git checkout ${{ steps.commits.outputs.head }} -- scripts/shots ':!scripts/shots/compare*'
+        run: git checkout ${{ steps.commits.outputs.head }} -- scripts/shots ':!scripts/shots/compare*' ':!scripts/shots/trace.mjs'
       - id: plan
         run: node scripts/shots/compare-jobs.mjs plan
 
@@ -91,7 +91,7 @@ jobs:
           sudo dpkg -i ~/font.deb
         timeout-minutes: 5
       - name: Take the branch's scenes
-        run: git checkout "$HEAD" -- scripts/shots ':!scripts/shots/compare*'
+        run: git checkout "$HEAD" -- scripts/shots ':!scripts/shots/compare*' ':!scripts/shots/trace.mjs'
       - run: node scripts/shots/compare-jobs.mjs run ${{ matrix.job }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@v4
         if: always()
@@ -124,7 +124,7 @@ jobs:
         with:
           node-version: 24
       - name: Take the branch's scenes
-        run: git checkout "$HEAD" -- scripts/shots ':!scripts/shots/compare*'
+        run: git checkout "$HEAD" -- scripts/shots ':!scripts/shots/compare*' ':!scripts/shots/trace.mjs'
       - uses: actions/download-artifact@v4
         with:
           pattern: results-*
