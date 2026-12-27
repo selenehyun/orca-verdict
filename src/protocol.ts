@@ -93,6 +93,9 @@ export type HistoryRow = { sha: string; author: string; date: string; subject: s
 /** `next`: the `skip` that goes on. `cut`: a limit ended it. `last`: then, the last commits of some lines, older than `rows`. `older`: why commits before these are not known here. */
 export type HistoryAnswer = { rows: HistoryRow[]; last?: HistoryRow[]; next?: number; cut?: true; older?: 'noClone' | 'shallow' }
 
+/** One side of a commit's file: the commits it is of (a merge has several before it, one that starts a history none), its name there, and its text or why there is none. */
+export type HistorySide = { shas: string[]; path: string } & ({ text: string } | { why: 'none' | 'binary' | 'large' })
+
 /** A story's pictures before and after, made by src/screen-maker.ts: `base` and `head` name the files, one alone for a story the other
  *  side does not have. `unstable`: two pictures of one commit differ, so what differs between the commits says nothing. */
 export type MadeScreen = { /** The story's file. */ path: string; name: string; base?: string; head?: string; same?: true; unstable?: true }
@@ -145,6 +148,8 @@ declare module 'orca' {
     /** The last commit of some lines alone, for the text at a line's end: no `row` where none is known. `late`: its PR is not known yet. */
     'history.line': { input: Omit<HistoryAsk, 'id' | 'since' | 'skip'>; output: { row?: HistoryRow; late?: true } | Parts }
     'history.patch': { input: { github?: HistoryAsk['github']; sha: string; path: string; lines: string[] }; output: /** `path`: the file's name in that commit. `on`: which of its new lines they surely are. */ { hunks: Hunk[]; path: string; on: number[] } | Parts }
+    /** The whole file before and after a commit, `path` as the commit has it. */
+    'history.file': { input: { github?: HistoryAsk['github']; sha: string; path: string }; output: { before: HistorySide; after: HistorySide } | Parts }
     'history.threads': { input: { github?: HistoryAsk['github']; number: number; path: string }; output: { threads: GhThread[] } | Parts }
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }
     /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an

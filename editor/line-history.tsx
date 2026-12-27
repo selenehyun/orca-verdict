@@ -13,9 +13,10 @@ import { shownFile } from './forms'
 import { announce, avatarEl, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
 import { render, review, shows } from './main'
+import { historyRead, openCommit } from './history-window'
 import { onFrame, whole, why } from './pending'
 import { commentCard } from './thread'
-import { Btn, drawOver, Own, type ReactElement } from './ui'
+import { Btn, drawOver, Own, type ReactElement, type ReactNode } from './ui'
 import { whereOf } from './walk'
 
 /** Its key among the cards of a line. */
@@ -24,7 +25,7 @@ export const HISTORY = 'line-history'
 type Read<T> = { value?: T; error?: string }
 /** A commit's diff of the lines, the name its file had, and, where the diff has other lines too, which of its new ones they are. */
 type Patch = { hunks: Hunk[]; path: string; on?: number[] }
-type Open = {
+export type Open = {
   id: string
   path: string
   anchor: LineAnchor
@@ -148,7 +149,7 @@ async function read(o: Open) {
   const since = o.of.ref === 'head' ? whereOf('base', o.path, o.source).where?.ref : undefined
   const end = await whole('history.find', { id: o.id, path: where!.path, line: o.of.line, endLine: o.of.endLine, ref: where!.ref, ...(since ? { since } : {}), ...repoOf(o.source), ...(skip ? { skip } : {}) }, { signal: o.stop.signal, timeoutMs: 90_000 })
     .catch((e: unknown) => ({ error: textOf(why(e)) }))
-  if (open !== o) return
+  if (open !== o) return historyRead(o)
   o.end = end
   if ('rows' in end) {
     o.placed = [...o.placed, ...end.rows]
@@ -186,11 +187,11 @@ function readSeen(o: Open) {
     }
   }, 200)
 }
-const patchOf = (o: Open, { sha, hunks, path }: HistoryRow): Read<Patch> | undefined => (hunks ? { value: { hunks, path } } : o.patches.get(sha))
+export const patchOf = (o: Open, { sha, hunks, path }: HistoryRow): Read<Patch> | undefined => (hunks ? { value: { hunks, path } } : o.patches.get(sha))
 /** The threads are on the file as the PR named it. */
 const threadsKey = ({ pull }: HistoryRow, path: string) => `${pull?.number} ${path}`
 
-const rowsOf = ({ placed, loose }: Open) => [...placed, ...loose.filter((r) => !placed.some((x) => x.sha === r.sha))]
+export const rowsOf = ({ placed, loose }: Open) => [...placed, ...loose.filter((r) => !placed.some((x) => x.sha === r.sha))]
 
 const commitsOf = (o: Open) => [...o.el.querySelectorAll<HTMLElement>('.lh-commit')]
 function draw() {
@@ -216,6 +217,23 @@ function draw() {
   // Waited on before there were any.
   if (document.activeElement?.matches('.lh-body')) commits[0]?.focus({ preventScroll: true })
   readSeen(o)
+  historyRead(o)
+}
+
+// ---- for the window of a commit (history-window.tsx) ----
+/** Older commits may come: the search goes on, or can. */
+export const canReadOlder = (o: Open) => open === o && (!o.end || 'error' in o.end || o.end.next !== undefined)
+/** `again`: also after a failure. */
+export const readOlder = (o: Open, again = false) => { if (o.end && canReadOlder(o) && (again || !('error' in o.end))) void read(o) }
+/** The keyboard goes to the first of these commits that is here, else to the lines. */
+export function backToCommit(o: Open, ...shas: string[]) {
+  const commits = open === o ? commitsOf(o) : []
+  const el = shas.map((sha) => commits.find((x) => x.dataset.sha === sha)).find((x) => !!x)
+  if (!el) return o.back()
+  el.focus({ preventScroll: true })
+  const body = el.parentElement!
+  const [box, at] = [body.getBoundingClientRect(), el.getBoundingClientRect()]
+  if (at.top < box.top || at.bottom > box.bottom) body.scrollTop = el.offsetTop
 }
 
 function noteOf(o: Open): string {
@@ -275,13 +293,16 @@ function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, o
   const others = count(read?.value) - count(threads)
   const retry = (from: Map<string, unknown>, key: string) => <Btn className="link" onClick={(e) => { e.currentTarget.closest('article')!.focus({ preventScroll: true }); from.delete(key); draw() }}>{t('action.retry')}</Btn>
   const isOpen = o.said.has(sha)
-  return <article className="lh-commit" data-sha={sha} tabIndex={0} aria-labelledby={`lh-${sha}`} aria-describedby={`lh-by-${sha} lh-pr-${sha}`} aria-posinset={at} aria-setsize={of}>
+  return <article className="lh-commit" data-sha={sha} tabIndex={0} aria-labelledby={`lh-${sha}`} aria-describedby={`lh-by-${sha} lh-pr-${sha}`} aria-posinset={at} aria-setsize={of} aria-keyshortcuts="Enter" onDoubleClick={(e) => {
+    // On code it takes a word, on a control or a comment it is theirs.
+    if (!(e.target as Element).closest('button, a, .lh-diff, .lh-thread')) openCommit(o, row)
+  }} onKeyDown={(e) => {
+    if (e.key !== 'Enter' || e.target !== e.currentTarget || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+    e.preventDefault()
+    openCommit(o, row)
+  }}>
     <Own el={avatarEl(row.author, undefined)} />
-    <div className="lh-what">
-      <b id={`lh-${sha}`}>{subjectOf(row)}</b>
-      <span className="lh-meta"><span id={`lh-by-${sha}`}>{row.author} · <time dateTime={row.date} title={fullTime(row.date)}>{agoTime(row.date)}</time></span> · <Btn className="lh-hash" title={t('history.copyHash')} aria-label={`${t('history.copyHash')}: ${sha.slice(0, 7)}`} onClick={() => copyText(sha)}>{sha.slice(0, 7)}</Btn></span>
-      <PullChip pull={pull} id={`lh-pr-${sha}`} />
-    </div>
+    <CommitHead row={row} id={sha}><Btn className="btn sm lh-file" onClick={() => openCommit(o, row)}>{t('history.file')}</Btn></CommitHead>
     <div className="gh lh-of">
       {hunks?.length ? <LinesDiff hunks={hunks} path={path} drawn={o.drawn.has(sha)} /> : <p className="gh-hint">{patch?.error ? <>{t('history.diffFailed', { error: patch.error })} {retry(o.patches, sha)}</> : t(hunks ? 'history.noDiff' : 'history.diffReading')}</p>}
       {/* As high while they are read, and with none. */}
@@ -293,6 +314,17 @@ function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, o
       {isOpen && threads.map((x) => <div key={x.id} className="lh-thread">{x.comments.map((c) => commentCard(c, true, { twice: true }))}</div>)}
     </div>
   </article>
+}
+/** What a commit was. `id`: ends the ids of its parts. */
+export const CommitHead = ({ row, id, children }: { row: HistoryRow; id?: string; children?: ReactNode }) => {
+  const { sha, author, date, pull } = row
+  const named = (part: string) => id && `lh-${part}${id}`
+  return <div className="lh-what">
+    <b id={named('')}>{subjectOf(row)}</b>
+    <span className="lh-meta"><span id={named('by-')}>{author} · <time dateTime={date} title={fullTime(date)}>{agoTime(date)}</time></span> · <Btn className="lh-hash" title={t('history.copyHash')} aria-label={`${t('history.copyHash')}: ${sha.slice(0, 7)}`} onClick={() => copyText(sha)}>{sha.slice(0, 7)}</Btn></span>
+    {children}
+    <PullChip pull={pull} id={named('pr-')} />
+  </div>
 }
 export const PullChip = ({ pull, id }: Pick<HistoryRow, 'pull'> & { id?: string }) => pull && <Btn id={id} className="gh-badge" title={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} aria-label={`${t('history.openPr', { n: pull.number })}: ${pull.title}`} onClick={() => void orca.shell?.openExternal(pull.url).catch(() => null)}>#{pull.number} <ExtIcon /></Btn>
 /** Without the PR's number GitHub puts at its end: the chip says it. */

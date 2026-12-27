@@ -1085,7 +1085,9 @@ export function toggleFileSplit(path = currentLine?.file ?? current()?.file) {
 /** New and deleted files have one side only: always one full-width editor, whatever Unified/Split says. */
 // Use the outer width so a scrollbar appearing in split view cannot flip the layout back.
 export const splitRoom = () => diffEl.offsetWidth >= 720
-export const isSplit = (path: string) => splitIn(viewState(), path) && !oneSided(path)
+/** What the person chose, whether or not the file has two sides. */
+export const prefersSplit = (path: string) => splitIn(viewState(), path)
+export const isSplit = (path: string) => prefersSplit(path) && !oneSided(path)
 const oneSided = (path: string) => { const f = review?.files.find((x) => x.path === path); return !!f && isOneSided(f) }
 // Split needs ~480px a side: with the list open on a narrow window, fold it (not saved) and say so.
 let listForced = false
