@@ -35,7 +35,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 ## Who owns what in a zone in React
 
 - **Where it is drawn:** `drawIn` in `editor/ui.tsx` keeps one React root per box that is on the page anyway: `.zone-inner` for the cards of one line, `.gh-top` and `.loose` of a file, `.conv-item`. At full width each entry is its own box (`elementOf`), as an entry shown again is the same one. No box is added for React, and Monaco moves the box with its root. A part that still makes its own elements goes in with `Own`, which adds nothing around it. Markdown, pictures and a snippet's Monaco stay that way.
-- **Elements:** each draw makes them anew, so the rules above hold unchanged. Only the walkthrough's open ask box and its list of files stay (`drawOver`). Nothing is kept with `useState`, as the next draw would lose it.
+- **Elements:** each draw makes them anew, so the rules above hold unchanged. Only the walkthrough's open ask box, its list of files and the heads of the files stay (`drawOver`). A button that stays must be named in `leftFocus` (`main.ts`), as those in the bottom bar and in the heads are: else it keeps the focus after a click, and the next `Space` presses it again. Nothing is kept with `useState`, as the next draw would lose it.
 - **Text:** the desk's (`desk.drafts`) or the open card's (`draft`). The box is uncontrolled: `TextBox` makes it, and `wireBox` in `github.ts` fills it, listens to it and keeps its caret. A new one is scrolled to where its text was (`keepScroll`).
 - **Text composition:** no draw comes while one is open (`waitsForText`), so no box sees one end.
 - **Focus and selection:** `main.ts` gives them back by the names above. `focusKey` names the box that takes the focus when it is new.
@@ -120,7 +120,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Pictures:** the box of before and after pictures under a head (`screens.tsx`) is one element while it shows the same. Its height is fixed, so a picture that arrives moves no code, and it is read only near the screen. Opened from a head that sticks, the diff goes to it; closed, the code stays. With a story and no pictures, the same box holds the note, the progress and the end of a run (`make-screens.tsx`); none of them, nor the button that comes a second after the review, moves the code.
 - **Said:** a failed read of the lines once, in the bottom bar and not in every head, which has **Retry** (`linesNote`); a search for a name (`symbols.ts`). Each head is a heading, and cards inside Monaco are open to screen readers (`exposeZones`).
 - **State:** reads `review`, `prefs`, `currentId`, `currentLine`, `focusMode`, `lineNotes`, `explanationMarks`, `walk`, `live`; its own `codeSel` is read by `cards.ts`. `symbols.ts` has 12 `let`, none read elsewhere.
-- **Scenes:** `list-toggle`, `gh viewed-fold`, `symbols`, `line-history`, `history-window`, `syntax`, `changed-behavior`, `explanation-dot-stack`, `explanation-toggle-copy`, `order review-md`, `focus-view`, `gh file-ask`, `gh title-line`, `gh held-file`, `file-keys`, `moved`, `formatting`, `gh screens`.
+- **Scenes:** `list-toggle`, `gh viewed-fold`, `symbols`, `line-history`, `history-window`, `syntax`, `changed-behavior`, `explanation-dot-stack`, `explanation-toggle-copy`, `order review-md`, `focus-view`, `gh file-ask`, `gh title-line`, `gh held-file`, `file-keys`, `moved`, `formatting`, `gh screens`, `file-heads`.
 - **No scene:** none found.
 
 ## Cards

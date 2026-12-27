@@ -1,10 +1,10 @@
 // The heads of the files over their code: a redraw keeps their elements, and a press on Viewed does what it was pressed for.
 import assert from 'node:assert/strict'
 
-const BOX = 'header.viewed.src/cart.ts'
-const VIEWED = `document.querySelector('[data-anchor="${BOX}"]')`
+const BOX = '[data-anchor="header.viewed.src/cart.ts"]'
+const VIEWED = `document.querySelector('${BOX}')`
 
-export async function scene({ ev, mouse, key, sleep, logs }) {
+export async function scene({ ev, cdp, mouse, key, sleep, logs }) {
   const until = async (what, expr) => {
     for (let i = 0; i < 200; i++) { if (await ev(expr)) return; await sleep(50) }
     assert.fail(`${what}: ${await ev(`document.querySelector('.bar-wrap')?.innerText`)}\n${logs.slice(-6).join('\n')}`)
@@ -22,16 +22,30 @@ export async function scene({ ev, mouse, key, sleep, logs }) {
   assert.equal(await ev(`${heads}.every((head, i) => head.length === window.__heads[i].length && head.every((el, j) => el === window.__heads[i][j]))`), true, 'a redraw keeps the elements of every head')
   assert.equal(await ev('window.__focus.isConnected'), true)
 
-  const press = async (anchor, during = () => {}) => {
+  const press = async (selector, during = () => {}) => {
     // Once it stands still with nothing over it: J may still be scrolling.
     await ev('window.__at = undefined')
-    await until(`${anchor} stands still`, `(() => { const el = document.querySelector('[data-anchor="${anchor}"]'), r = el.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = el.contains(document.elementFromPoint(...window.__at)); if (!free) el.scrollIntoView({ block: 'center' }); return free && was === String(window.__at) })()`)
+    await until(`${selector} stands still`, `(() => { const el = document.querySelector('${selector}'), r = el.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = el.contains(document.elementFromPoint(...window.__at)); if (!free) el.scrollIntoView({ block: 'center' }); return free && was === String(window.__at) })()`)
     const [x, y] = await ev('window.__at')
     await mouse('mousePressed', x, y, 1)
     await during()
     await mouse('mouseReleased', x, y, 1, 0)
     await sleep(500)
   }
+  // After a click the next key is the review's: it does not press the button in the head again.
+  const name = '.file[aria-label="src/cart.ts"] .file-head .name'
+  const folded = () => ev(`document.querySelector('${name}').ariaExpanded`)
+  const was = await folded()
+  await press(name)
+  assert.notEqual(await folded(), was, 'the click folds the file, or opens it')
+  await key('j', 'KeyJ')
+  await sleep(300)
+  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, ...(type === 'keyDown' && { text: ' ' }) })
+  await sleep(300)
+  assert.notEqual(await folded(), was, 'Space after J leaves the file as the click made it')
+  await press(name)
+  assert.equal(await folded(), was)
+
   const said = `document.querySelector('[data-anchor="bar.message"]').textContent`
   const state = () => ev(`({ writes: window.__gh.writes.map(({ op, path, viewed }) => [op, path, viewed]), checked: ${VIEWED}.checked })`)
 
@@ -40,9 +54,9 @@ export async function scene({ ev, mouse, key, sleep, logs }) {
   await press(BOX)
   assert.deepEqual(await state(), { writes: [['viewed', 'src/cart.ts', true], ['viewed', 'src/cart.ts', false]], checked: false })
   // A box that was pressed follows what is set elsewhere.
-  await press('tab.files')
+  await press('[data-anchor="tab.files"]')
   for (const checked of [true, false]) {
-    await press('file.viewed.src/cart.ts')
+    await press('[data-anchor="file.viewed.src/cart.ts"]')
     assert.equal((await state()).checked, checked, 'the box in the head follows the one in the list')
   }
 

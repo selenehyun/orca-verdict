@@ -658,7 +658,7 @@ if (process.argv[5] === 'reading-place') {
   process.exit(0)
 }
 if (process.argv[5] === 'file-heads') {
-  await (await import('./file-heads-scene.mjs')).scene({ ev, mouse, key, sleep, logs })
+  await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'moved') {
