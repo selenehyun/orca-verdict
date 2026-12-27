@@ -712,7 +712,7 @@ Zones in React take their controls from `vendor/orca-ui/orca-ui.js`. The names `
 
 Tailwind's reset is left out, and its classes work only inside an element with `data-slot`, which Orca puts on its components. So nothing reaches the other zones, Monaco or the cursor, and a component without `data-slot` needs a parent that has it (`Keys` in `bar.tsx`). Keep `:has()` out of that scope: with it the first diff came about 150 ms later.
 
-A control whose part of Orca is only a look takes that look in `editor/style.ts`, on the element it already is: buttons (`.btn`), check boxes and key chips. So what they do with keys, focus and a refused press stays, and a list of hundreds of rows costs nothing. The scene `controls` compares a `.btn` with Orca's `Button` in the bar, both as the browser computes them.
+A control whose part of Orca is only a look takes that look in `editor/style.ts`, on the element it already is: buttons (`.btn`), check boxes, key chips, the frames of menus and popovers, switches and segmented choices. So what they do with keys, focus and a refused press stays, and a list of hundreds of rows costs nothing. The scenes `controls` and `menus` compare them with Orca's `Button` and `Popover` in the bar, as the browser computes both. How a menu or popover comes in is `appear` (`editor/appear.ts`), called where it opens: the header draws its open popover anew each time.
 
 The tooltip is Orca's own, one for the page (`editor/tip.tsx`): it opens for whatever has a `title`, and empties that `title` while the pointer is there, so that the browser shows none.
 

@@ -887,7 +887,6 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
   .host .monaco-diff-editor.side-by-side .editor.modified { border-left: 1px solid; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
-  [role="switch"] > i { border-color: CanvasText; }
   .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
 }
 `

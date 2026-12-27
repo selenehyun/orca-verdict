@@ -5519,6 +5519,12 @@ if (process.argv[5] === 'menus') {
     await press(button)
     await sleep(200)
   }
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  await sleep(300)
+  const [track, thumb] = await ev(`['', '::after'].map((p) => getComputedStyle(document.querySelector('[role="switch"] > i'), p || null).backgroundColor)`)
+  assert.notEqual(track, thumb, 'the switch shows its state in high contrast')
+  assert.equal((await looks('[role="switch"] > i', ['borderColor']))[0], thumb, 'and its edge')
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
   await press('[data-anchor="btn.ghMergeMenu"]')
   assert.equal(await comesIn('.gh-merge-menu'), 1, 'the menu comes in')
   await sleep(300)

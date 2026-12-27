@@ -577,6 +577,11 @@ button.ac-row { flex-wrap: nowrap; }
 [role="switch"] > i::after { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--orca-background); box-shadow: var(--btn-shadow); transition: translate .15s; }
 [role="switch"][aria-checked="true"] > i { background: var(--orca-foreground); }
 [role="switch"][aria-checked="true"] > i::after { translate: 16px; }
+@media (forced-colors: active) {
+  [role="switch"] > i { border-color: CanvasText; background: Canvas; }
+  [role="switch"] > i::after, [role="switch"][aria-checked="true"] > i { background: CanvasText; }
+  [role="switch"][aria-checked="true"] > i::after { background: Canvas; }
+}
 .ac-levels { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); column-gap: 8px; }
 .ac-levels button { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; padding: 6px 8px; border-radius: 6px; text-align: left; }
 .ac-levels span { white-space: nowrap; }
