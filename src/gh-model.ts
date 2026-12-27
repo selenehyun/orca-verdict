@@ -1,7 +1,7 @@
 /** GitHub PR sync as the editor sees it: the shapes the worker sends, where a thread sits on the diff,
  *  and what a selection anchors to. Pure (no Node): the editor, the worker and the tests share it.
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
-import { type AgentChecks, bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
+import { type AgentChecks, bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, type Hunk, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
 import { REVIEW_EXT } from './build.mjs'
 import { needsDecision } from './decisions'
 import { coded, codeOf, locale, paramsOf } from './i18n'
@@ -303,6 +303,43 @@ export function hunkLines(diffHunk: string, t: GhThread): number[] {
     return { type: 'ctx', oldNo: oldNo++, newNo: newNo++ }
   })
   return rowsBetween(rows, t.diffSide, t.originalLine, t.startDiffSide, t.originalStartLine).map((i) => i + 1)
+}
+
+/** Whether a PR's thread is about lines of a commit that came with it: a line it was written on is among them. One the PR changed
+ *  since has its place only by number, which is near enough: the PR's lines may have moved before it merged. */
+export function threadOn(t: GhThread, hunks: readonly Hunk[]): boolean {
+  const written = t.comments[0]?.diffHunk ?? ''
+  const rows = written.split('\n')
+  const on = new Set(hunks.flatMap((h) => h.lines).map((l) => l.text.trim()).filter((x) => /[\p{L}\p{N}]/u.test(x)))
+  if (hunkLines(written, t).some((i) => on.has(rows[i]!.slice(1).trim()))) return true
+  const [from, to] = [t.originalStartLine ?? t.originalLine, t.originalLine]
+  return t.isOutdated && from !== null && to !== null && hunks.some((h) => h.lines.some((l) => {
+    const no = t.diffSide === 'LEFT' ? l.oldNo : l.newNo
+    return no !== undefined && no >= from && no <= to
+  }))
+}
+
+/** Whose history tells how lines of a diff came to be: on the old side their own, on the new side that of the lines they took the
+ *  place of or are still. New lines have none before the change: `head`, by their own numbers. */
+export function historyLines(file: ReviewFile, side: DiffSide, line: number, endLine: number): { ref: 'base' | 'head'; line: number; endLine: number } {
+  if (side === 'LEFT') return { ref: 'base', line, endLine }
+  const within = (l: DiffLine) => l.newNo !== undefined && l.newNo >= line && l.newNo <= endLine
+  const old: number[] = []
+  for (const { lines } of file.hunks ?? []) for (let i = 0; i < lines.length; ) {
+    if (lines[i]!.type === 'ctx') {
+      if (within(lines[i]!)) old.push(lines[i]!.oldNo!)
+      i++
+      continue
+    }
+    let end = i
+    while (end < lines.length && lines[end]!.type !== 'ctx') end++
+    const block = lines.slice(i, end)
+    const [dels, adds] = [block.filter((l) => l.type === 'del'), block.filter((l) => l.type === 'add')]
+    // As many out as in: line for line. Else any of them may be what a line was.
+    old.push(...(dels.length === adds.length ? dels.filter((_, k) => within(adds[k]!)) : adds.some(within) ? dels : []).map((l) => l.oldNo!))
+    i = end
+  }
+  return old.length ? { ref: 'base', line: Math.min(...old), endLine: Math.max(...old) } : { ref: 'head', line, endLine }
 }
 
 /** An outdated thread's own hunk as a one-hunk file (the snippet editor's input, through buildSides) and the

@@ -1,0 +1,156 @@
+// The history of selected lines on the real screen, over the invented shop of the symbols scene. The page asks; what a clone and GitHub would say is here.
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const hunk = (at, ...lines) => {
+  const [oldNo, newNo] = at
+  let [o, n] = at
+  return [{ header: `@@ -${oldNo} +${newNo} @@`, lines: lines.map((l) => ({ type: l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : 'ctx', text: l.slice(1), ...(l[0] === '+' ? {} : { oldNo: o++ }), ...(l[0] === '-' ? {} : { newNo: n++ }) })) }]
+}
+const pull = (number, title) => ({ number, title, url: `https://github.com/acme/shop/pull/${number}` })
+const path = 'src/checkout.ts'
+const rows = [
+  { sha: '1f'.repeat(20), author: 'Mina Park', date: '2026-11-18T09:12:00Z', subject: 'Move the flat rate into billing (#214)', path, hunks: hunk([4, 4], ' export function checkout(cart: Cart) {', '-  const tax = cart.total * 0.1', '+\tconst tax = flatTax(cart.total)', '   return cart.total + tax'), pull: pull(214, 'Move the flat rate into billing') },
+  { sha: '2e'.repeat(20), author: 'Jonas Weber', date: '2026-08-02T15:40:00Z', subject: 'Round tax down for small carts', path, hunks: hunk([4, 4], ' export function checkout(cart: Cart) {', '-  const tax = Math.round(cart.total * 0.1)', '+  const tax = cart.total * 0.1', '   return cart.total + tax'), pull: pull(187, 'Fix totals that are off by one cent') },
+  { sha: '3d'.repeat(20), author: 'Mina Park', date: '2025-12-11T11:05:00Z', subject: 'Add checkout', path: 'src/cart/checkout.ts', hunks: hunk([0, 3], '+export function checkout(cart: Cart) {', '+  const tax = Math.round(cart.total * 0.1)', '+  return cart.total + tax') }
+]
+const comment = (id, author, body, createdAt, diffHunk) => ({ id, author, body, createdAt, url: '', state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false, ...(diffHunk ? { diffHunk } : {}) })
+const thread = (id, diffHunk, comments) => ({ id, path, subjectType: 'LINE', line: 5, startLine: null, diffSide: 'RIGHT', startDiffSide: null, originalLine: 5, originalStartLine: null, isResolved: true, isOutdated: false, viewerCanReply: false, viewerCanResolve: false, viewerCanUnresolve: false, comments: comments(diffHunk) })
+const threads = [
+  thread('t1', '@@ -5,1 +5,1 @@\n-  const tax = Math.round(cart.total * 0.1)\n+  const tax = cart.total * 0.1', (at) => [
+    comment('c1', 'priya-n', 'Rounding here loses a cent on small carts, and the invoice rounds again. Can we round **once**, on the invoice?', '2026-08-01T10:00:00Z', at),
+    comment('c2', 'jonas-w', 'Yes. `checkout` keeps the exact amount now.', '2026-08-01T11:30:00Z')
+  ]),
+  thread('t2', '@@ -5,1 +5,1 @@\n+  const elsewhere = 1', (at) => [comment('c3', 'priya-n', 'Not about these lines.', '2026-08-01T10:00:00Z', at)])
+]
+
+export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narrow }) {
+  const wait = async (expr) => {
+    for (let i = 0; i < 80; i++) {
+      const result = await ev(expr)
+      if (result) return result
+      await sleep(50)
+    }
+    throw new Error(`Timed out: ${expr}\n${await ev('document.body.innerText.slice(0, 1500)')}\n${logs.join('\n')}`)
+  }
+  const capture = async (stage) => {
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
+    writeFileSync(join(OUT, `line-history-${name}-${stage}.png`), Buffer.from(data, 'base64'))
+  }
+  const real = async (key, windowsVirtualKeyCode, text) => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode, ...(text && type === 'keyDown' ? { text } : {}) }) }
+  /** The middle of a line of code on screen, and of its end. */
+  const line = (text) => wait(`(() => {
+    for (const row of document.querySelectorAll('.view-line')) {
+      if (!row.checkVisibility() || !row.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)})) continue
+      const b = row.querySelector('span').getBoundingClientRect(), y = b.y + b.height / 2
+      if (b.width && row.contains(document.elementFromPoint(b.x + 30, y))) return [b.x + 30, y, b.x + Math.min(b.width, 200) - 4]
+    }
+  })()`)
+  const select = async (text) => {
+    const [x, y, end] = await line(text)
+    for (const [type, at] of [['mousePressed', x], ['mouseMoved', end], ['mouseReleased', end]]) await cdp('Input.dispatchMouseEvent', { type, x: at, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
+  }
+  const box = '.line-history'
+  const closed = () => wait(`!document.querySelector('${box}')`)
+  const chosen = `document.querySelector('${box} [aria-selected="true"] .lh-subject')?.textContent`
+  const height = () => ev(`document.querySelector('${box}').offsetHeight`)
+  const button = `document.querySelector('.gh-sel button:has(+ button)')`
+
+  await wait('!!window.__handlers')
+  await ev(`(() => {
+    const rows = ${JSON.stringify(rows)}
+    window.__asked = []
+    window.__opened = []
+    orca.shell = { openExternal: async (url) => (__opened.push(url), { opened: true }) }
+    const { request } = orca.plugin
+    orca.plugin.request = (name, input, options) => {
+      if (name === 'history.find') options.signal.addEventListener('abort', () => (window.__closed = true))
+      return request(name, input, options)
+    }
+    window.__handlers['history.find'] = async (input) => {
+      __asked.push(input)
+      if (input.since) return { rows: rows.slice(0, 1) }
+      if (input.skip) return { rows: rows.slice(2) }
+      const { pull, ...first } = rows[0]
+      for (const tell of __pon['history.live']) tell({ id: input.id, rows: [first] })
+      await new Promise((go) => { window.__go = go })
+      return { rows: rows.slice(0, 2), next: 2 }
+    }
+    window.__handlers['history.threads'] = async (input) => (__asked.push(input), { threads: input.number === 187 ? ${JSON.stringify(threads)} : [] })
+  })()`)
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
+  if (narrow) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
+  await line('taxFor(cart.region)')
+  await sleep(500)
+
+  // The button at the end of a selection. The first commit is there at once, and what comes later moves nothing.
+  await select('taxFor(cart.region)')
+  await wait(`!!${button}`)
+  assert.match(await ev(`${button}.title`), /\(T\)$/)
+  await capture('before')
+  const [x, y] = await ev(`(() => { const b = ${button}.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`)
+  // The end of a long line, and its buttons, can be past the edge of a narrow window.
+  if (narrow) await key('t', 'KeyT')
+  else await click(x, y)
+  await wait(`${chosen} === ${JSON.stringify(rows[0].subject)}`)
+  const asked = await ev('__asked[0]')
+  // The three lines the new ones took the place of, on the old side.
+  assert.deepEqual([asked.path, asked.line, asked.endLine, asked.ref.slice(0, 40), asked.since], [path, 4, 6, 'b'.repeat(40), undefined])
+  await wait(`document.activeElement?.getAttribute('role') === 'listbox'`)
+  // Opening scrolls it into view; from then on the code stands still.
+  const tall = await height()
+  let top
+  for (let same = 0; same < 5; await sleep(50)) {
+    const now = (await line('taxFor(cart.region)'))[1]
+    same = now === top ? same + 1 : 0
+    top = now
+  }
+  await ev('__go()')
+  await wait(`document.querySelectorAll('${box} [role=option]').length === 2`)
+  assert.deepEqual([await height(), (await line('taxFor(cart.region)'))[1]], [tall, top], 'the code stays where it is')
+  assert.match(await ev(`document.querySelector('${box} [role=option] .lh-meta').textContent`), /Mina Park · .+ · #214/)
+
+  // ↓ shows the next one's diff and what was said of these lines, not the PR's other threads.
+  await real('ArrowDown', 40)
+  await wait(`${chosen} === ${JSON.stringify(rows[1].subject)}`)
+  await wait(`document.querySelectorAll('${box} .gh-c').length === 2`)
+  assert.deepEqual(await ev(`[...document.querySelectorAll('${box} .row:is(.add, .del) .code')].map((x) => x.textContent.trim())`), ['const tax = Math.round(cart.total * 0.1)', 'const tax = cart.total * 0.1'])
+  await capture('open')
+  assert.deepEqual(await ev(`(() => { const b = document.querySelector('${box}'), { right } = b.getBoundingClientRect(); return [...b.querySelectorAll('button')].filter((x) => x.getBoundingClientRect().right > Math.min(right, innerWidth)).map((x) => x.ariaLabel ?? x.textContent) })()`), [], 'no button is cut at the side')
+
+  await ev(`document.querySelector('${box} .lh-what .link').click()`)
+  assert.deepEqual(await ev('__opened'), [rows[1].pull.url])
+
+  // The next ones on demand. Enter goes to the diff, Esc back to the code.
+  await ev(`document.querySelector('${box} .peek-note button').click()`)
+  await wait(`document.querySelectorAll('${box} [role=option]').length === 3`)
+  assert.equal(await ev(chosen), rows[1].subject)
+  await ev(`document.querySelector('${box} [role=listbox]').focus()`)
+  await real('Enter', 13, '\r')
+  await wait(`document.activeElement?.matches('.lh-code')`)
+  await real('Escape', 27)
+  await closed()
+  assert.equal(await ev('window.__closed'), true, 'closing ends the search')
+  await wait(`document.activeElement?.closest('.monaco-editor') && !document.activeElement.closest('${box}')`)
+
+  // The key does the same from the line the keyboard is on, and Esc there closes it too.
+  await key('t', 'KeyT')
+  await wait(`${chosen} === ${JSON.stringify(rows[0].subject)}`)
+  assert.deepEqual(await ev('[__asked.at(-1).line, __asked.at(-1).endLine]'), [4, 6])
+  await real('Escape', 27)
+  await closed()
+
+  // New lines have no history: that is said, without an empty list.
+  await ev(`document.querySelector('.diff').scrollTop += 200`)
+  await sleep(300)
+  await select('apply(total: number)')
+  await wait(`!!${button}`)
+  await key('t', 'KeyT')
+  await wait(`document.querySelector('${box}.lh-only-note [role=status]')?.textContent.length > 20`)
+  assert.equal(await ev(`document.querySelectorAll('${box} [role=listbox]').length`), 0)
+  assert.equal(await ev('__asked.at(-1).since.slice(0, 40)'), 'b'.repeat(40))
+  await capture('new')
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log(`PASS line-history ${name}`)
+}

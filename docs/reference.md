@@ -79,6 +79,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
 | `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. The thread runs the TypeScript service over those texts, held in memory |
+| `editor/line-history.tsx`, `src/line-history.ts` | The [line history](#line-history): the box under the lines, in React, and what the worker reads for it from git or GitHub |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
 | `vendor/mermaid/`, `scripts/vendor-mermaid.sh` | The local Mermaid module loads on the first Mermaid block. It renders flowcharts with Dagre and sequence diagrams. The source stays available when a diagram cannot render. |
 | `vendor/typescript/`, `scripts/vendor-typescript.sh` | TypeScript 5.9.3 as one minified file (3.5 MB) and the declarations of the language and the DOM. Loaded only by the search thread. Do not edit the generated files |
@@ -177,6 +178,7 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 | `keyOpenFile` | `O` | string | **Key: Open file.** Opens the file in Orca's editor. |
 | `keyExplain` | `E` | string | **Key: Step-by-step.** |
 | `keyAsk` | `?` | string | **Key: Ask.** |
+| `keyLineHistory` | `T` | string | **Key: Line history.** The commits that changed the selected lines. |
 | `keyMarks` | `M` | string | **Key: Explains.** Dots, highlight or off. |
 | `keyGuide` | `H` | string | **Key: Show the guide again.** |
 | `keyGuideLevel` | `L` | string | **Key: Cursor guide.** How often the cursor steps in. |
@@ -211,6 +213,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `F4` / `⇧F4` in the peek | Go to the next / previous place, the peek with it |
 | `⌃-` / `⌃⇧-` (`Alt+←` / `Alt+→` on Windows and Linux) | After a jump: back / forward one step. In the file a jump opened, `Esc` returns to the line where the first jump started |
 | `?` | 묻기: a text box that grows to a few lines (⌘↵ sends, ↵ is a new line, ↵ in an empty box = more detail, as the hint under it says), "이 지적에 대해 묻거나 확인을 맡기세요" in the card, "이 단계에 대해 …" in the walkthrough (the answer attaches to the step on screen), with chips 1 왜 문제인지 · 2 어떤 경로로 터지는지 · 3 어떻게 고치는지. Explained or checked on the spot (below) |
+| `T` on selected code or a clicked line | The [line history](#line-history): the commits that changed these lines, under them |
 | `M` | Cycle Explains through dots (default), highlight and off (also in View settings) |
 | `H` | Replay the agent cursor tutorial (also in View settings) |
 | `L` | Cycle how often the agent cursor steps in: Off, Minimal (`quiet`), Normal, Detailed (`active`) (also in View settings, with the cursor's colour) |
@@ -296,6 +299,18 @@ The peek says **confirmed usages** and never claims to be complete:
 - An import of a package from the same repository leads to its source when the root's `workspaces` or `pnpm-workspace.yaml` lists it.
 - A library's declarations are read from the workspace's `node_modules` when they are there. Verdict names the package and does not open it.
 - Only TypeScript and JavaScript are supported. SSH workspaces are not.
+
+### Line history
+
+Select code in the diff and press the history icon at the end of the selection, or press `T` with the caret on a line. A box opens under the line, as the usages do: commits on the right, the chosen one's diff of these lines on the left, with the review comments its pull request has on them. `↑` / `↓` choose, `Enter` goes to the diff, `Esc` closes the box and cancels what is still being read. A pull request opens on GitHub. In a narrow window the list is above the diff.
+
+- **Which lines:** a deleted or unchanged line has its own history at the merge base. A changed line has that of the lines it replaced: line for line when a change removes and adds equally many, else all the lines the change removed. The box's title names them.
+- **New lines** have no history before the change, and the box says so. When several commits of the change wrote them, it lists those.
+- **With a local clone,** `git log -L` follows the lines back through renames, ten commits at a time and for at most 20 seconds a time. **Show older commits** goes on.
+- **Without the commit in a local clone,** GitHub's blame gives the last commit of each line only, and the box says that older history needs a clone. In a shallow clone the history ends where the clone does, and the box says that too.
+- **Pull requests** are the merged ones that GitHub links to a commit. A review comment counts as being on these lines when a line it was written on is in the commit's diff of them. For a comment on code that changed later in the same pull request, its line number counts too, so one from a nearby line can appear.
+- In the unified view a deleted line can't be selected: select the line that replaced it, or use the split view.
+- Nothing is read before you ask, and no model is called.
 
 ### 마지막으로 본 이후
 

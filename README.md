@@ -105,6 +105,8 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
 
 **Go to a definition or its usages.** Hold `⌘` (`Ctrl` on Windows and Linux) and click a name in the diff, or click the name and press `F12`. Verdict goes straight to the definition: to its line in the diff, or in the whole file at the reviewed commit when the PR doesn't change it. On the definition itself, and on any name with `⇧F12`, it opens the confirmed usages under the line as VSCode does, this PR's first. In the whole file, `Esc` returns you to the line where you started, and `O` opens the file in Orca's editor. It works for TypeScript and JavaScript; other languages aren't supported yet. See [what it can and can't find](docs/reference.md#definitions-and-usages).
 
+**See how a line came to be.** Select code in the diff, or click a line, and press the clock icon or `T`. The commits that changed those lines open under them, newest first, each with its pull request. Choose one to see what it did to these lines and what reviewers said about them there. For changed lines, this is the history of the code they replace. See [where the history ends](docs/reference.md#line-history).
+
 **Ask about a whole file.** Press the question icon in a file's header. The agent reads the file, and its answer opens right under the header. In a GitHub PR, the icon beside it comments on the whole file.
 
 <picture>
@@ -202,6 +204,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Key: Open file | `O` | text |
 | Key: Step-by-step | `E` | text |
 | Key: Ask | `?` | text |
+| Key: Line history | `T` | text |
 | Key: Explains | `M` | text |
 | Key: Show the guide again | `H` | text |
 | Key: Cursor guide | `L` | text |

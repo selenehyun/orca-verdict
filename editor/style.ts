@@ -231,6 +231,22 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 .peekview-widget .monaco-tl-twistie:not(.collapsible)::before { display: none; }
 .peek-note { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px 4px 20px; border-top: 1px solid var(--line); background: var(--surface); color: var(--orca-muted-foreground); font: 12px/1.5 var(--orca-font-sans, sans-serif); overflow-wrap: anywhere; }
 .peek-note[hidden] { display: none; }
+/* The history of lines (line-history.tsx), under them as that list is: as high from the start as it stays, and its sides one under the other where they are narrow. */
+.line-history { container-type: inline-size; box-sizing: border-box; display: flex; flex-direction: column; height: min(400px, 60vh); min-height: 160px; overflow: hidden; resize: vertical; border-block: 1px solid var(--focus); border-bottom-color: var(--orca-border); background: var(--surface); color: var(--orca-foreground); font: 12px/1.5 var(--orca-font-sans, sans-serif); }
+.line-history.lh-only-note { height: auto; min-height: 0; resize: none; }
+.lh-head { display: flex; align-items: center; gap: 8px; min-height: var(--ctl-h); padding-left: 20px; border-bottom: 1px solid var(--line); }
+.lh-head > :is(b, .lh-count) { flex: none; } .lh-head .where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lh-head .where, .lh-meta, .lh-count { color: var(--orca-muted-foreground); } .lh-head .icon-btn { font-size: 15px; }
+.lh-body { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(200px, 34%); }
+.lh-code, .lh-list { overflow: auto; overscroll-behavior: contain; }
+.lh-code { background: var(--orca-background); } .lh-list { border-left: 1px solid var(--line); }
+.lh-code:focus-visible, .lh-list:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.lh-what { display: grid; justify-items: start; gap: 2px; padding: 8px 20px; overflow-wrap: anywhere; } .lh-what .link { color: var(--focus); text-align: left; min-height: var(--ctl-h-sm); }
+.lh-code .rows { font: var(--code-size)/1.6 var(--code-font); } .lh-code .row { display: flex; padding-left: 8px; } .lh-code .sign { flex: none; width: 12px; } .lh-code .gh-hint { margin: 0; padding: 8px 20px; }
+.lh-said h3 { margin: 8px 20px 4px; font-size: 12px; } .lh-thread { padding: 0 20px; } .lh-thread + .lh-thread { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+.line-history .peek-note > :empty { display: none; }
+.lh-row { display: grid; padding: 6px 12px; cursor: pointer; } .lh-row > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lh-row:hover, .lh-row[aria-selected="true"] { background: var(--ctl-hover); } .lh-row[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--focus); }
+@container (max-width: 480px) { .lh-count { display: none; } .lh-head { padding-left: 8px; } .lh-row, .lh-what, .lh-code .gh-hint, .line-history .peek-note { padding-inline: 8px; } .lh-thread { padding: 0 8px; } .lh-said h3 { margin-inline: 8px; } .line-history .peek-note .btn { height: auto; white-space: normal; text-align: left; } .lh-body { grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr); } .lh-list { grid-row: 1; border-left: 0; border-bottom: 1px solid var(--line); } }
 .walk-host { flex: 1; min-height: 0; }
 .walk-patch { overflow: auto; padding-left: 24px; font: var(--code-size)/1.6 var(--code-font); }
 .walk { overflow: hidden; }

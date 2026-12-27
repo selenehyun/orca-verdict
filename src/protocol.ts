@@ -1,5 +1,5 @@
 // The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
-import type { AnswerAgentId, CitedFile, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
+import type { AnswerAgentId, CitedFile, Hunk, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
 import type { Skill } from './skills'
 import type { ExplainAsk, ExplainResult } from './explain'
 import type { InvestigateResult } from './investigator'
@@ -9,7 +9,7 @@ import type { Cue } from './cursor/cue'
 import type { ScreenState } from './cursor/screen'
 import type { PlanSource, ReviewBrief } from './director'
 import type { CheckHunk, PrCheck, PrIntent, PrWarm } from './pr-digest'
-import type { GhLoad, LineAnchor, LostMerge, Maps, MergeInfo, Parts, Versions } from './gh-model'
+import type { GhLoad, GhThread, LineAnchor, LostMerge, Maps, MergeInfo, Parts, Versions } from './gh-model'
 import type { ChangeProposal } from './ask-reply'
 import type { Applied, Mutation, Seen } from './github'
 
@@ -81,6 +81,14 @@ export type SymbolAnswer =
   | { state: 'unknown'; limit?: true; scope?: 'pr' }
   | { state: 'none' | 'gone' | 'cancelled' }
 
+/** Lines whose history is asked for, as `path` has them at `ref`. `since`: only the commits after that one. `skip`: those shown already. */
+export type HistoryAsk = { id: string; path: string; line: number; endLine: number; ref: string; since?: string; github?: Pick<GithubSource, 'owner' | 'repo'>; skip?: number }
+export type HistoryPull = { number: number; title: string; url: string }
+/** A commit that changed the lines. `hunks`: its diff of them; from GitHub `lines` instead, the ones it wrote last (`history.patch` has its diff). */
+export type HistoryRow = { sha: string; author: string; date: string; subject: string; path: string; hunks?: Hunk[]; lines?: string[]; pull?: HistoryPull }
+/** `next`: the `skip` that goes on. `cut`: the time limit ended it. `older`: why commits before these are not known here. */
+export type HistoryAnswer = { rows: HistoryRow[]; next?: number; cut?: true; older?: 'noClone' | 'shallow' }
+
 declare module 'orca' {
   interface PluginRequests {
     /** The tab is still open: its review's records are in use. */
@@ -112,6 +120,10 @@ declare module 'orca' {
     'symbols.find': { input: { id: string; want: 'definition' | 'usages'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true }; output: SymbolAnswer }
     /** A file as the review shows it, uncommitted lines included. */
     'symbols.text': { input: { where: SymbolWhere; path: string }; output: { text: string } | Parts }
+    /** The commits that changed some lines, newest first (src/line-history.ts). From a clone they also arrive as `history.live`, before their PRs are known. */
+    'history.find': { input: HistoryAsk; output: HistoryAnswer | Parts }
+    'history.patch': { input: { github?: HistoryAsk['github']; sha: string; path: string; lines: string[] }; output: { hunks: Hunk[] } | Parts }
+    'history.threads': { input: { github?: HistoryAsk['github']; number: number; path: string }; output: { threads: GhThread[] } | Parts }
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }
     /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an
      *  agent read out of it, once per content. No `rules`: none stored and `ask` is off, or the agent did not answer. Null: the
@@ -267,6 +279,7 @@ declare module 'orca' {
      *  passed the format and no-repeat checks. */
     'cursor.selectionAnswer': { id: string; text: string }
     'symbols.live': SymbolRows & { id: string }
+    'history.live': { id: string; rows: HistoryRow[] }
     'explain.live': { requestId: string; answer?: string; step?: Step; progress?: string }
     /** How an investigation ended: a verdict with evidence, or why there is none. */
     'explain.done': { requestId: string; result: InvestigateResult }

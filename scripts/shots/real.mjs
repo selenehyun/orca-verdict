@@ -599,6 +599,11 @@ if (process.argv[5] === 'symbols') {
   await (await import('./symbols-scene.mjs')).scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   process.exit(0)
 }
+if (process.argv[5] === 'line-history') {
+  const W = Number(process.env.W ?? 1400)
+  await (await import('./line-history-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, narrow: W < 600, name: [process.env.THEME ?? 'dark', mode, W].join('-') })
+  process.exit(0)
+}
 // Build with Monaco external. The stub releases both pinned file reads after the initial paint.
 if (process.argv[5] === 'syntax') {
   const assert = (await import('node:assert/strict')).default
@@ -6076,7 +6081,7 @@ if (process.argv[5] === 'sent-composing') {
   const own = await ev(`window.__gh.threads().find((x) => !x.isResolved && x.comments[0].viewerCanUpdate).comments[0].id`)
   /** What is sent, and how its box opens. A question's box closes as it is sent. */
   const boxes = {
-    question: ['ask', () => select('[aria-keyshortcuts]')],
+    question: ['ask', () => select('[aria-keyshortcuts="?"]')],
     fileQuestion: ['ask', () => press('[data-anchor^="ask-file:"]')],
     threadQuestion: ['ask', () => press(`.diff [data-anchor="ask:${thread}"]`)],
     findingQuestion: ['ask', async () => (await press('.row[data-anchor^="row."]'), await sleep(300), await key('?', 'Slash', 8))],
@@ -11869,9 +11874,9 @@ if (process.argv[5] === 'gh') {
     }
     const box = () => ev("document.querySelector('.gh-compose')?.innerText ?? ''")
     const comment = { named: true, titled: true, key: null, text: '', height: 24 }
-    const ask = { ...comment, key: '?' }
+    const [history, ask] = [{ ...comment, key: 'T' }, { ...comment, key: '?' }]
     await select()
-    assert.deepEqual(await buttons(), gh ? [comment, ask] : [ask])
+    assert.deepEqual(await buttons(), gh ? [history, comment, ask] : [history, ask])
     await until(answered)
     await sleep(700)
     await shot('select-buttons')
@@ -13430,7 +13435,7 @@ if (process.argv[5] === 'gh') {
       await sleep(400)
     }
     await select()
-    await press('.gh-sel button')
+    await press('.gh-sel button:not([aria-keyshortcuts])')
     await until("document.activeElement.matches('.gh-compose textarea')")
     const github = await mark('.gh-compose .gh-th-head')
     assert.deepEqual([github.name, github.size, github.gap], ['GitHub', nobody.size, nobody.gap], 'a comment keeps the GitHub mark, in the same place')

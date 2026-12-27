@@ -24,10 +24,10 @@ export class GhError extends Error {
 
 const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
 /** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
-export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void): Exec {
+export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void, signal?: AbortSignal): Exec {
   const once = (bin: string, args: string[], stdin: string | undefined, write: boolean | undefined) =>
     new Promise<ExecResult & { failed?: string }>((resolve, reject) => {
-      execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
+      execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, signal, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
         if (error instanceof GhError) return reject(error)
         const code = (error as { code?: unknown } | null)?.code
         const failed = (error as { syscall?: string } | null)?.syscall?.startsWith('spawn') ? error!.message : undefined // gh is there and did not start
@@ -866,7 +866,7 @@ const REBUILD_MAX = 60
 const REBUILD_BYTES = 1024 * 1024
 
 /** A REST `patch` (hunks only, no file headers) → hunks with real line numbers. */
-function patchHunks(patch: string) {
+export function patchHunks(patch: string) {
   return parseUnifiedDiff(`--- a/x\n+++ b/x\n${patch}`)[0]?.hunks ?? []
 }
 

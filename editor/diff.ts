@@ -14,6 +14,7 @@ import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent,
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { fileHead, noLines } from './file-head'
+import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
 import { noteCard } from './note'
 import { drawIn, type ReactElement } from './ui'
 
@@ -296,7 +297,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     // A fix's "new" mark: the seen state loads after the first draw, and goes once looked at.
     r.findings.filter((f) => f.file === file.path && fixed.has(f.id)).map((f) => f.id),
     r.findings.filter((f) => f.file === file.path).map((f) => [f.explain?.requests.filter((q) => q.agent).map(agentQuestionError), news.has(f.id), pendingAgentRequests(f)]),
-    hub.sig(file.path),
+    hub.sig(file.path), historySig(file.path),
     file.previousPath, r.repo?.base, r.repo?.mergeBase, r.github?.baseSha, r.github?.mergeBase,
     explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
     pickedBehavior?.path === file.path ? pickedBehavior : null,
@@ -394,7 +395,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     repaintDeleted(s.editor, s.models.original, () => !!s.split)
     s.host.append(s.layer)
     const sideways = (e: WheelEvent) => {
-      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || (e.target as Element).closest('.peekview-widget')) return
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || (e.target as Element).closest('.peekview-widget, .line-history')) return
       e.preventDefault()
       for (const side of [s.editor!.getModifiedEditor(), s.editor!.getOriginalEditor()]) side.setScrollLeft(side.getScrollLeft() + e.deltaX)
     }
@@ -589,12 +590,21 @@ function setKeyed(next?: typeof keyed) {
 }
 addEventListener('keydown', (e) => void (pressed = e.key === 'Tab' && (e.metaKey || e.ctrlKey || e.altKey) ? '' : e.key), true)
 addEventListener('pointerdown', () => ((pressed = ''), setKeyed()), true)
+/** How each code editor opens the history of the lines selected in it, or of the one the caret is on. */
+const historyFrom = new WeakMap<monaco.editor.ICodeEditor, () => void>()
+/** The same for the code the person is in, by its key. */
+export const lineHistory = () => {
+  const ed = walk ? undefined : [...sections.values()].flatMap((s) => s.editor ? [s.editor.getModifiedEditor(), s.editor.getOriginalEditor()] : []).find((x) => x.hasTextFocus())
+  if (ed) historyFrom.get(ed)?.()
+  else flash(t('history.pickLine'), 3000)
+}
 /** What C does in that code; undefined anywhere else. */
 export const lineComment = () => (keyed && !walk && keyed.at === currentId && keyed.ed.hasTextFocus() ? keyed.comment : undefined)
 const lastLine = (sel: monaco.editor.ISelection) => (sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber)
 
-/** Lucide message-square and circle-question-mark (ISC). */
+/** Lucide history, message-square and circle-question-mark (ISC). */
 const SEL_ICONS = {
+  history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
   comment: '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>',
   ask: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'
 }
@@ -605,7 +615,7 @@ function selButton(icon: keyof typeof SEL_ICONS, attrs: Record<string, string | 
   return b
 }
 
-/** A selection of lines gets its buttons at its end: a GitHub comment on those lines (pending review; only with GitHub), and Ask.
+/** A selection of lines gets its buttons at its end: the lines' history, a GitHub comment on those lines (pending review; only with GitHub), and Ask.
  *  The modified side is RIGHT (a deleted file's one editor shows the old side: LEFT); split's left is LEFT. */
 function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
   const node = h('div', { class: 'gh-sel' })
@@ -651,6 +661,11 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
       }
       const ask = t('select.askAgent')
       drawButtons = () => node.replaceChildren(
+        ...(hasHistory(path) ? [selButton('history', { 'aria-label': t('history.title'), title: withKey(t('history.title'), 'lineHistory'), 'aria-keyshortcuts': ariaKey('lineHistory') }, () => {
+          ed.removeContentWidget(widget)
+          shown = false
+          historyFrom.get(ed)?.()
+        })] : []),
         ...(hub.active() ? [selButton('comment', { 'aria-label': t('gh.comment'), title: t('gh.commentTitle') }, open())] : []),
         selButton('ask', { 'aria-label': ask, title: withKey(ask, 'ask'), 'aria-keyshortcuts': ariaKey('ask') }, open('ask'))
       )
@@ -732,6 +747,13 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     finish(from, to, from, false)
     if (hub.box() !== before) backToLine = { box: hub.box(), go: () => void (ed.getModel() && (ed.setSelection(sel), ed.focus(), byKey())) } // new text meanwhile put the caret on row 1
   }
+  historyFrom.set(ed, () => {
+    const sel = ed.getSelection()
+    if (!sel) return
+    const anchor = rangeAnchor(nos().slice(sel.startLineNumber - 1, lastLine(sel)), side())
+    if (typeof anchor === 'string') return flash(t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'), 3000)
+    openHistory(path, anchor, () => void (ed.getModel() && (ed.setSelection(sel), ed.focus(), byKey())))
+  })
   const byKey = () => {
     setKeyed({ ed, at: currentId, comment })
     // The page scrolls, not the editor: it follows the caret.
@@ -1130,17 +1152,19 @@ function placeZones(s: Section, path: string, r: Review) {
   const ghFile = r.files.find((f) => f.path === path)
   requestAnimationFrame(() => fitBehaviorBox(s))
   if (ghFile)
-    for (const z of hub.zones(ghFile))
+    for (const z of [...historyZone(ghFile), ...hub.zones(ghFile)])
       if (z.oldLine && s.split) add(underOld, z.oldLine, z.node)
       else if (z.own && s.split) add(beingWritten, z.afterLine, z.node)
       else add(byLine, z.afterLine, z.node)
   for (const [line, cards] of byLine) add(placed, s.split ? splitAnchor(s.sides, line) : line, ...cards)
   // Split, the box being written: under its own last line.
   for (const [line, cards] of beingWritten) add(placed, line, ...cards)
+  const first = ({ key }: ReactElement) => key === HISTORY ? 2 : Number(key === cardId) // right under its lines, then the open card
+  const historyScroll = keepHistoryScroll()
   // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
   const drawn = (at: Cards) => [...at].map(([line, cards]) => {
     const inner = h('div', { class: 'zone-inner' })
-    drawIn(inner, cards.sort((a, b) => Number(b.key === cardId) - Number(a.key === cardId))) // the open card first
+    drawIn(inner, cards.sort((a, b) => first(b) - first(a)))
     return { line, inner, sort: [...inner.children].map((e) => e.className).join(), guess: inner.childElementCount * 40 }
   })
   const [onOld, beside, under] = [underOld, inline, placed].map(drawn) as [ReturnType<typeof drawn>, ReturnType<typeof drawn>, ReturnType<typeof drawn>]
@@ -1213,6 +1237,7 @@ function placeZones(s: Section, path: string, r: Review) {
     for (const [line, card] of rightCards) twin(acc, s.twins, 'new', line, card)
   })
   layTwins(s)
+  requestAnimationFrame(historyScroll)
   if (cardId && (cardScroll || waitingAtEnd)) requestAnimationFrame(() => {
     const body = document.getElementById(cardId)?.querySelector('.card-body')
     if (!body) return
