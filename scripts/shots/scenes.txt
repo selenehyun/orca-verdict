@@ -80,6 +80,7 @@
 28 node scripts/shots/real.mjs off sample unified answer-place
 28 THEME=light SELECTION_REDUCED=1 node scripts/shots/real.mjs off sample unified answer-place
 7 node scripts/shots/real.mjs off sample split answer-place far
+10 node scripts/shots/real.mjs normal sample split answer-place long
 16 node scripts/shots/real.mjs normal sample unified cursor-off drag
 10 node scripts/shots/real.mjs normal sample unified cursor-off answers
 12 node scripts/shots/real.mjs normal sample unified cursor-off window
@@ -111,6 +112,8 @@
 53 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified return-read
 60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing question,fileQuestion,threadQuestion,findingQuestion,edit,submit
 60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing comment,fileComment,reply
+30 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified box-scroll
+7 node scripts/shots/real.mjs off sample unified box-scroll
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large

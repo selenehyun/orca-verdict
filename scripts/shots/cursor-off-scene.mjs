@@ -78,10 +78,26 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
     await wait('window.__opens === 1', 'the model is opened')
     await sleep(2500) // a hunk held for 2 s is asked about ahead
     assert.equal(await plans('hunk-dwell'), 0, 'open for the explanations, the model is asked for no summary')
+    // Also right after a click on the very word, which says less than a drag over it.
+    await ends('lastError = error', 'lastError')
+    await sleep(400)
+    const [start] = await ends('lastError = error', 'lastError')
+    await click(...start)
+    await wait("window.__log.some((x) => x.plan === 'select')", 'the click is asked about')
     await select('lastError = error', 'lastError')
     await wait(card, 'the explanation card')
     await wait("document.querySelector('.ac-selection:not(.ac-question) [aria-busy=false]')?.textContent.includes('수량을 0 이상으로')", 'its answer')
-    assert.equal(await plans('select'), 1)
+    assert.equal(await plans('select'), 2, 'one call for the click, one for the drag')
+    // Closed by a click on the word, the same drag brings it back, from the saved answer: right after the click, and once it has settled.
+    for (const pause of [100, 700]) {
+      const [from, to] = await ends('lastError = error', 'lastError')
+      await click(from[0] + 20, from[1])
+      await wait(`!(${card})`, 'the click closes it')
+      await sleep(pause)
+      await drag(from, to, false)
+      await wait(card, `the explanation is back, ${pause} ms after the click`)
+    }
+    assert.equal(await plans('select'), 2, 'no new call')
     assert.equal(await ev("!!document.querySelector('.ac-use')"), false, 'and the uses stay off')
     await set('cursorDrag', false)
     await wait(`!(${card})`, 'turned off: the open card goes at once')
@@ -93,7 +109,7 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
     await click(name[0] + 4, name[1], 2)
     await wait("getSelection().toString() || document.querySelector('.gh-sel button')?.checkVisibility()", 'a name is picked')
     await sleep(1500)
-    assert.equal(await plans('select'), 1, 'no call for a selection')
+    assert.equal(await plans('select'), 2, 'no call for a selection')
     assert.ok(await plans('hunk-dwell'), 'while the summary of the hunk is asked for')
 
     // The usage record: a question from the selection's own button follows the explanation, and what is counted goes out as the page closes.
@@ -138,8 +154,12 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
   await wait(dots, 'on again: they are back')
   await set('cursorAnswers', false)
   await wait(`!(${dots})`, 'and off')
-  await ev(`document.querySelector('.diff').scrollTop = 0`)
+  // A person's wheel, which ends the app's own scroll to the opened card: one set from here could come before it.
+  const [x, y] = await ev(`(() => { const r = document.querySelector('.diff').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -20000 })
+  await wait("document.querySelector('.diff').scrollTop === 0", 'the page is at the top')
   await sleep(300)
+  assert.equal(await ev("document.querySelector('.diff').scrollTop"), 0, 'and stays there')
   await ev(`window.__edit((f) => {
     const q = f.explain.requests.at(-1)
     q.answeredAt = new Date().toISOString()

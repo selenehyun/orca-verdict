@@ -496,7 +496,8 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       requestAnimationFrame(() => press.mark.question ? openSelectionAnswer(press.mark) : cursor?.reopenExplanation(press.mark))
     }, true)
     mod.onMouseDown((e) => {
-      if (beforePress(e.event.browserEvent)) return
+      // A send button in a card is left to its click, which makes the press again: a redraw here would take the button, and no click would come.
+      if (!(e.event.browserEvent.target as Element).closest('[data-send]') && beforePress(e.event.browserEvent)) return
       const line = e.target.position?.lineNumber
       if (!line) return
       const no = s.sides.newNos[line - 1]
@@ -1011,6 +1012,17 @@ export function zoneIsDrawn(element: Element) {
   return zone.node.hasAttribute('monaco-visible-view-zone')
 }
 
+/** Where the zone's cards start on screen by its line, also while Monaco does not draw it. */
+const zoneTop = (s: Section, { editor, line, preceding }: { editor: monaco.editor.ICodeEditor; line: number; preceding?: () => number }) =>
+  s.track.getBoundingClientRect().top + editor.getBottomForLineNumber(line) + (preceding?.() ?? 0)
+/** How far below its box `el` really is: split, a card that Monaco does not draw waits a million px up. */
+export function offPlace(el: Element) {
+  const slot = el.closest<HTMLElement>('.layer-zone')
+  const zone = slot && zoneOf.get(el.closest('.zone-inner > *')!)
+  const s = zone && !zone.node.hasAttribute('monaco-visible-view-zone') && [...sections.values()].find((x) => x.host.contains(slot))
+  return s ? zoneTop(s, zone) - slot!.getBoundingClientRect().top + (parseFloat(slot!.style.marginTop) || 0) : 0
+}
+
 /** Puts a thread at `y` on screen (first where it is) if it fits there whole, else at the usual place. Returns its `y`, or
  *  undefined while it has none. */
 export function scrollToZone(s: Section, element: HTMLElement, height: (top: number) => number, y?: number): number | undefined {
@@ -1020,8 +1032,7 @@ export function scrollToZone(s: Section, element: HTMLElement, height: (top: num
     // A virtual zone has no useful rectangle until Monaco draws it. Use its model line first.
     // Several model lines can share one folded row in Focus view.
     if (focusMode) zone.editor.setPosition({ lineNumber: zone.line, column: 1 })
-    const offset = zone.editor.getBottomForLineNumber(zone.line) + (zone.preceding?.() ?? 0)
-    scrollDiffTo(s, s.track.getBoundingClientRect().top + offset, 'instant', 0)
+    scrollDiffTo(s, zoneTop(s, zone), 'instant', 0)
     if (!zoneIsDrawn(element)) return
   }
   const { top, height: full } = element.getBoundingClientRect()
@@ -1232,7 +1243,9 @@ const zoneHeights = new Map<string, number>()
 function placeColumns(s: Section) {
   const old = s.editor!.getOriginalEditor().getLayoutInfo()
   const now = s.editor!.getModifiedEditor().getLayoutInfo()
-  const px = { 'code-left': old.contentLeft, 'old-w': old.contentWidth, 'new-x': old.contentWidth + now.contentLeft, 'new-w': now.contentWidth }
+  const px = s.split
+    ? { 'code-left': old.contentLeft, 'old-w': old.contentWidth, 'new-x': old.contentWidth + now.contentLeft, 'new-w': now.contentWidth }
+    : { 'code-left': s.editor!.getModifiedEditor().getDomNode()!.getBoundingClientRect().left - s.host.getBoundingClientRect().left + now.contentLeft, 'old-w': now.contentWidth, 'new-x': 0, 'new-w': now.contentWidth }
   for (const [name, value] of Object.entries(px)) s.layer.style.setProperty(`--${name}`, `${value}px`)
 }
 function fitBehaviorBox(s: Section) {
@@ -1341,7 +1354,8 @@ function placeZones(s: Section, path: string, r: Review) {
       // Unified: the evidence lines' left edge runs on down the margin into the open card's rail.
       const margin = !s.split && inner.firstElementChild?.id === cardId ? link(ranged ? 11 : 30) : undefined
       const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)),
-        { layer: s.split ? s.layer : undefined, margin, ordinal: 1, preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
+        // The history goes over the numbers where the window is narrow: Monaco's own zones end at the code.
+        { layer: s.split || inner.querySelector('.line-history') ? s.layer : undefined, margin, ordinal: 1, preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
       added.push(card)
       s.zones.push(card.id)
       if (s.split) rightCards.push([afterLine, card])
@@ -1431,7 +1445,8 @@ export function addZone(
   for (const el of inner.children) zoneOf.set(el, { editor: ed, line: afterLine, node: zone.domNode, preceding: opts.preceding })
   if (opts.layer) {
     // The zone stays empty and only reserves the height; the content rides above both columns at its top.
-    const slot = h('div', { class: 'zone layer-zone' }, inner)
+    // Out of sight until Monaco says where: with no top it would be at the file's start, and count as read there.
+    const slot = h('div', { class: 'zone layer-zone', style: 'top: -1000000px' }, inner)
     opts.layer.append(slot)
     zone.slot = slot
     zone.onDomNodeTop = (top) => (slot.style.top = `${top}px`)
@@ -1611,23 +1626,58 @@ export function applyTheme() {
   })
   monaco.editor.setTheme('orca')
   for (const code of document.querySelectorAll<HTMLElement>('code[data-lang]')) void colour(code) // the same class is another colour now
+  for (const rows of document.querySelectorAll<HTMLElement>('.rows[data-lang]')) void colourRows(rows)
 }
 
-export function paint(code: HTMLElement, tag: string): string {
+const langOf = (tag: string) => {
   const name = tag.toLowerCase()
-  const lang = name && monaco.languages.getLanguages().find((l) => [l.id, ...(l.aliases ?? [])].some((x) => x.toLowerCase() === name) || l.extensions?.includes(`.${name}`))
+  return name ? monaco.languages.getLanguages().find((l) => [l.id, ...(l.aliases ?? [])].some((x) => x.toLowerCase() === name) || l.extensions?.includes(`.${name}`)) : undefined
+}
+/** `colourRows` for a file's name. */
+export function paintRows(rows: HTMLElement, path: string) {
+  const lang = langOf(path.slice(path.lastIndexOf('.') + 1))
+  if (!lang) return
+  rows.dataset.lang = lang.id
+  void colourRows(rows)
+}
+export function paint(code: HTMLElement, tag: string): string {
+  const lang = langOf(tag)
   if (!lang) return tag
   code.dataset.lang = lang.id
   void colour(code)
   return lang.aliases?.[0] ?? lang.id
 }
-/** Of Monaco's HTML only each stretch's length and class are read: the text on screen stays the very same, with its links. */
+type Runs = { of: string; n: number }[]
+/** Of Monaco's HTML only each stretch's length and class are read. */
+const runsOf = async (text: string, lang: string): Promise<Runs> => {
+  const html = await monaco.editor.colorize(text, lang, { tabSize: 1 }).catch(() => '')
+  return [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[class^="mtk"], br')].map((e) => ({ of: e.className, n: e.tagName === 'BR' ? 1 : e.textContent!.length }))
+}
 export async function colour(code: HTMLElement) {
   await null
   if (!code.closest('.md, .form-row')) return // the list put a row in its place (conversation.tsx foldCode)
+  putRuns(code, await runsOf(code.textContent!, code.dataset.lang!))
+}
+/** The rows of a hunk, a side at a time: what a line is can be told by the ones before it, as in a comment over several lines. */
+export async function colourRows(rows: HTMLElement) {
+  const all = [...rows.children].map((row) => ({ row, code: row.querySelector<HTMLElement>('.code')! }))
+  for (const other of ['add', 'del']) {
+    const side = all.filter(({ row }) => !row.classList.contains(other))
+    // shortcut: a hunk that begins inside a comment is known by the `*` of its line alone, other text over several lines is not. Needs the file's text.
+    const inside = rows.dataset.lang !== 'markdown' && /^\s*\*(\s|\/|$)/.test(side[0]?.code.textContent ?? '')
+    const lines: Runs[] = [[]]
+    // A carriage return would be one break with the line feed after it.
+    for (const run of await runsOf([...(inside ? ['/*'] : []), ...side.map((x) => x.code.textContent!.replaceAll('\r', ' '))].join('\n'), rows.dataset.lang!)) {
+      lines.at(-1)!.push(run)
+      if (!run.of) lines.push([]) // a break
+    }
+    if (inside) lines.shift()
+    side.forEach(({ row, code }, i) => (other === 'del' || row.classList.contains('del')) && putRuns(code, lines[i] ?? []))
+  }
+}
+/** The text on screen stays the very same, with its links. */
+function putRuns(code: HTMLElement, runs: Runs) {
   const text = code.textContent!
-  const html = await monaco.editor.colorize(text, code.dataset.lang!, { tabSize: 1 }).catch(() => '')
-  const runs = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[class^="mtk"], br')].map((e) => ({ of: e.className, n: e.tagName === 'BR' ? 1 : e.textContent!.length }))
   if (runs.reduce((sum, x) => sum + x.n, 0) !== text.length + 1) return // plain; the last line has a break too
   for (const old of code.querySelectorAll('[class^="mtk"]')) old.replaceWith(...old.childNodes)
   code.normalize()
