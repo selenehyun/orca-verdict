@@ -125,7 +125,10 @@ test('records before and after a step, and fails when the page gives nothing', a
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'j' })
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'j' })
     await cdp('Runtime.evaluate', { expression: 'window.__welcomeDone()' })
-    assert.deepEqual(JSON.parse(readFileSync(join(folder, 'steps.json'))).map((s) => s.step), ['the wait before key j', 'key j', 'the wait before script window.__welcomeDone()', 'script window.__welcomeDone()'])
+    await cdp('Runtime.evaluate', { expression: 'document.querySelector("[data-question=\\"0b6f1c9e-52a1-4c55-9d0e-3f6a7b8c9d01\\"]").click()' })
+    await cdp('Runtime.evaluate', { expression: "window.__send('/tmp/verdict-play-8WpMs0/rt-OYXRrf/finish')" })
+    assert.deepEqual(JSON.parse(readFileSync(join(folder, 'steps.json'))).map((s) => s.step), ['the wait before key j', 'key j', 'the wait before script window.__welcomeDone()', 'script window.__welcomeDone()',
+      'the wait before script document.querySelector("[data-question=\\"<id>\\"]").click()', 'script document.querySelector("[data-question=\\"<id>\\"]").click()', "the wait before script window.__send('/tmp/verdict-play-<id>/rt-<id>/finish')", "script window.__send('/tmp/verdict-play-<id>/rt-<id>/finish')"], 'an id made in the play is not in a name')
     state = undefined
     await assert.rejects(cdp('Page.captureScreenshot'), /Not recorded, the state/)
   } finally { rmSync(folder, { recursive: true }) }
@@ -157,6 +160,7 @@ test('the page notes a deleted draft, a saved setting and an opened page', async
   page.orca.storage.delete('draft:s:1:one')
   page.orca.settings.set('cursorLevel', 'calm')
   page.orca.shell.openExternal('https://a.test/1')
+  page.orca.shell.openExternal('/tmp/verdict-play-2JFJzp/verdict-refresh-NE3V0z/refresh-worker/a')
   const opened = [], own = { openExternal: (url) => opened.push(url) }
   page.orca.shell = own
   // As a scene does: replace it, then put back what it read.
@@ -166,7 +170,7 @@ test('the page notes a deleted draft, a saved setting and an opened page', async
   assert.deepEqual(opened, ['https://a.test/2'])
   assert.deepEqual(JSON.parse(kept['trace.sent']), [
     { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: '"text"' }, { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: 'deleted' }, 'settings "cursorLevel" "calm"',
-    'open "https://a.test/1"', 'open "https://a.test/2"', 'open "https://a.test/2"'
+    'open "https://a.test/1"', 'open "/tmp/verdict-play-<id>/verdict-refresh-<id>/refresh-worker/a"', 'open "https://a.test/2"', 'open "https://a.test/2"'
   ])
 })
 
@@ -197,6 +201,91 @@ test('the page hears a scroll before its end, and one in a frame at once', async
   assert.equal(tell('scrollend', box), true)
   const inner = await recorded({ parent: {} })
   assert.deepEqual([inner.tell('scroll', box), inner.tell('scrollend', box)], [true, true])
+})
+
+test('a glide passes the same places on a slow machine, and stops where the page puts the scroll', async () => {
+  const play = async (paint) => {
+    const places = [], heard = []
+    class Element {
+      at = 0; scrollLeft = 0
+      get scrollTop() { return this.at }
+      set scrollTop(v) { this.at = v; places.push(Math.round(v)) }
+      scrollTo({ top, behavior }) { assert.equal(behavior, 'instant'); this.at = top }
+      scrollBy() {} scrollIntoView() {}
+      dispatchEvent(e) { heard.push(e.type) }
+    }
+    const { page, tell } = await recorded({ Element, requestAnimationFrame: paint }), box = new Element()
+    box.scrollTo({ top: 36, behavior: 'smooth' }) // 0.1 s
+    assert.equal(tell('scrollend', box), false)
+    await page.__trace.pass(60)
+    assert.deepEqual(heard, [])
+    await page.__trace.pass(100)
+    assert.deepEqual([box.at, heard], [36, ['scrollend']])
+    const first = places.splice(0)
+    box.scrollTo({ top: 72, behavior: 'smooth' })
+    await page.__trace.pass(50)
+    box.scrollTop = 5
+    await page.__trace.pass(100)
+    assert.equal(box.at, 5)
+    return first
+  }
+  const quick = await play((fn) => setImmediate(fn))
+  assert.deepEqual(quick, [0, 1, 5, 18, 31, 35, 36])
+  assert.deepEqual(await play((fn) => setTimeout(fn, 20)), quick)
+})
+
+test('a scroll gets its real frames also when a record takes long', async () => {
+  let real = 0, paints = 0
+  class Element { get scrollTop() { return 0 } set scrollTop(_) {} scrollTo() {} scrollBy() {} scrollIntoView() {} }
+  const { page } = await recorded({ Element, performance: { now: () => real }, requestAnimationFrame: (fn) => setImmediate(() => { real += 200; paints++; fn() }) })
+  const box = new Element(), seen = []
+  page.requestAnimationFrame(function step() {
+    seen.push(paints)
+    box.scrollTop = seen.length
+    if (seen.length < 20) page.requestAnimationFrame(step)
+  })
+  await page.__trace.pass(500)
+  assert.deepEqual(seen.slice(1).map((n, i) => n - seen[i]), Array(19).fill(3))
+})
+
+test('Chrome gets two real frames after a change, to find what is under the pointer', async () => {
+  let paints = 0
+  const { page, change } = await recorded({ requestAnimationFrame: (fn) => setImmediate(() => { paints++; fn() }) }), seen = []
+  page.requestAnimationFrame(function step() {
+    seen.push(paints)
+    change()
+    if (seen.length < 8) page.requestAnimationFrame(step)
+  })
+  await page.__trace.pass(200)
+  assert.deepEqual(seen.slice(1).map((n, i) => n - seen[i]), Array(7).fill(2))
+})
+
+test("a spinner turns by the page's clock, and stands at its start in a record", async () => {
+  const spinner = { playState: 'running', currentTime: 40, effect: { getComputedTiming: () => ({ endTime: Infinity, delay: -300 }) }, pause() { this.playState = 'paused' }, play() { this.playState = 'running' } }
+  const { page } = await recorded()
+  page.document.getAnimations = () => [spinner]
+  await page.__trace.pass(500)
+  await new Promise((r) => setTimeout(r, 60))
+  assert.equal(Math.round(spinner.currentTime), 540)
+  await page.__trace.rest(true, false)
+  assert.equal(spinner.currentTime, -300)
+  page.__trace.go()
+  assert.ok(spinner.currentTime >= 1100 && spinner.playState === 'paused')
+})
+
+test('the second press of a double click comes at the time of the first, though each is recorded', async () => {
+  const { page } = await recorded(), folder = mkdtempSync(join(tmpdir(), 'verdict-trace-')), presses = []
+  try {
+    const cdp = await traced(folder, async (method, params) => {
+      if (method === 'Input.dispatchMouseEvent' && params.type === 'mousePressed') presses.push(page.Date.now())
+      if (method === 'Page.captureScreenshot') return { data: dark }
+      if (method === 'Accessibility.getFullAXTree') return { nodes: [{ nodeId: '1', role: { value: 'button' }, name: { value: 'Send' } }] }
+      if (method === 'Runtime.evaluate') return { result: { value: await runInNewContext(params.expression, page) } }
+    })
+    for (const clickCount of [1, 2, 1]) for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, clickCount })
+    assert.deepEqual(presses.map((at) => at - presses[0]), [0, 0, 1000])
+    assert.equal(JSON.parse(readFileSync(join(folder, 'steps.json'))).length, 6)
+  } finally { rmSync(folder, { recursive: true }) }
 })
 
 test('a record waits from its step on, and says when the page did not come to rest', async () => {
