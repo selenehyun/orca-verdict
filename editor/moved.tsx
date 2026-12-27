@@ -121,7 +121,9 @@ function Title({ side, at, other, count: [changed, all] }: End) {
   </>
 }
 
-const near = new IntersectionObserver((seen) => seen.some((x) => x.isIntersecting) && showMoves(), { root: diffEl, rootMargin: '100% 0px' })
+let observer: IntersectionObserver | undefined
+/** Made at its first use: main.ts, which has `diffEl`, runs after this file. */
+const near = () => observer ??= new IntersectionObserver((seen) => seen.some((x) => x.isIntersecting) && showMoves(), { root: diffEl, rootMargin: '100% 0px' })
 /** Draws the moved blocks of the files that have their editor, each once it is a screen away: an opening waits for no other. Cheap when nothing changed. */
 export function showMoves() {
   const focused = document.activeElement?.closest('.moved-title')?.querySelector<HTMLElement>('.moved-place')!.dataset.anchor
@@ -133,8 +135,8 @@ export function showMoves() {
   const screen = diffEl.getBoundingClientRect()
   const boxes = wait.map((s) => s.section.getBoundingClientRect()) // before any is drawn, or each would be a layout of its own
   for (const [i, s] of wait.entries()) {
-    if (!boxes[i].height || boxes[i].bottom < screen.top - screen.height || boxes[i].top > screen.bottom + screen.height) { near.observe(s.section); continue }
-    near.unobserve(s.section)
+    if (!boxes[i].height || boxes[i].bottom < screen.top - screen.height || boxes[i].top > screen.bottom + screen.height) { near().observe(s.section); continue }
+    near().unobserve(s.section)
     s.moves = { key: [s.moved, s.sides, s.split, locale(), typography], clear: draw(s, s.moved!) }
   }
   if (focused && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
