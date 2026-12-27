@@ -3176,17 +3176,17 @@ function saveChoice(choice: AgentChoice) {
   const where = pickerWhere()
   pickerRevision++
   pickerLoading = false
-  picker = { ...picker, choice }
+  picker = { ...picker, choice, ...(choice.model ? { efforts: { ...picker?.efforts, [`${choice.id}/${choice.model}`]: choice.effort ?? '' } } : {}) }
   unsaved = choice
   choiceFailure = ''
   session = { ...session, error: undefined }
   const saved = (savingChoice ?? Promise.resolve()).catch(() => {}).then(() => tab('agent.picker', { ...where, choice }, LONG))
   savingChoice = saved
-  void saved.then(() => '', (e: unknown) => textOf(why(e))).then((failure) => {
+  void saved.then(() => '', why).then((failure) => {
     if (savingChoice !== saved) return // a newer one tells how it ended
     savingChoice = unsaved = undefined
     if (!failure || context !== pickerKey) return
-    choiceFailure = failure
+    if (!fresh) choiceFailure = choiceError(failure) ? textOf(failure) : `${displayAgent(choice.id)}: ${textOf(failure)}` // else the start that waited for it says so
     paintPicker()
     void readPicker(context) // what is chosen still
   })
@@ -3203,6 +3203,22 @@ function pressed(choice: AgentChoice) {
   clearTimeout(choiceNoteTimer)
   choiceNoteTimer = window.setTimeout(() => { choiceNote = ''; host.render() }, 4000)
   host.render()
+  // The attached one may be closed by now: then this one opens.
+  const of = openKey()
+  if (session.agent) void lookSession(false).then(() => {
+    if (of !== openKey() || session.agent || (session.error && !session.failed) || pending.busy(of)) return
+    choiceNote = ''
+    fresh = true
+    void openSession()
+  })
+}
+
+/** Why no agent was opened or can be: cut beside the button, whole in the menu. */
+function agentProblem() {
+  const { id } = shownChoice()
+  if (choiceFailure) return choiceFailure
+  if (session.error && (session.failed || choiceError(session.error))) return textOf(session.error)
+  return id && picker?.agents && !picker.agents.some((a) => a.id === id) ? t('agent.choiceUnavailable', { agent: displayAgent(id) }) : ''
 }
 
 function pickAgent(button: HTMLButtonElement) {
@@ -3270,8 +3286,8 @@ function pickAgent(button: HTMLButtonElement) {
     const top = list === shownList ? content.querySelector('.agent-picker-rows')!.scrollTop : 0
     shownList = list
     const matches = (value: string) => value.toLocaleLowerCase().includes(query)
-    const row = (label: string, id: string, active: boolean, action: () => void) => btn([
-      h('span', {}, label), active ? h('span', { 'aria-hidden': 'true' }, '✓') : null
+    const row = (label: string, id: string, active: boolean, action: () => void, level = '') => btn([
+      h('span', {}, label, level && h('span', { class: 'agent-chip-effort' }, ` ${level}`)), active ? h('span', { 'aria-hidden': 'true' }, '✓') : null
     ], { class: 'agent-picker-row', 'aria-pressed': String(active), 'data-pick': id }, action)
     const rail = h('div', { class: 'agent-picker-rail' }, ...options.map((a) => btn(agentIcon(a.id), {
       title: a.name, 'aria-label': a.name, 'aria-pressed': String(a.id === preview), 'data-pick': `agent:${a.id}`
@@ -3289,7 +3305,9 @@ function pickAgent(button: HTMLButtonElement) {
       if (matchingAgent && agents) group.append(row(t('agent.modelDefault'), `default:${a.id}`, current.id === a.id && !current.model, () => press({ id: a.id })))
       for (const model of shown) {
         const active = current.id === a.id && current.model === model.id
-        group.append(row(model.label, `model:${a.id}:${model.id}`, active, () => press(active ? current : { id: a.id, model: model.id })))
+        const last = active ? current.effort : picker?.efforts?.[`${a.id}/${model.id}`]
+        const level = model.efforts.find((e) => e.value === last)
+        group.append(row(model.label, `model:${a.id}:${model.id}`, active, () => press(active ? current : { id: a.id, model: model.id, effort: level?.value }), model.efforts.length ? level?.label ?? t('agent.modelDefault') : ''))
       }
       if (!query && agents && !models && waiting.has(a.id)) group.append(loading(t('agent.loadingModels')))
       if (!query && agents && modelRows.has(cacheKey) && !models && !waiting.has(a.id)) group.append(h('p', {}, t('agent.modelsMissing')))
@@ -3334,7 +3352,9 @@ function pickAgent(button: HTMLButtonElement) {
       footer = h('label', { class: 'agent-picker-effort' }, label, slider,
         h('datalist', { id: 'agent-effort-stops' }, ...levels.map((_, i) => h('option', { value: String(i) }))))
     }
+    const problem = agentProblem()
     content.replaceChildren(
+      ...(problem ? [h('p', {}, problem)] : []),
       ...(session.agent ? [h('p', {}, t('agent.choiceNext'))] : []),
       h('div', { class: 'agent-picker-grid' }, rail, menu),
       ...footer ? [footer] : []
@@ -3377,7 +3397,7 @@ function pickAgent(button: HTMLButtonElement) {
   pickerUpdated = () => {
     if (picker?.agents && !pickerLoading) {
       if (!picker.agents.some((a) => a.id === preview)) preview = shownChoice().id || picker.agents[0]?.id || ''
-      if (!modelRows.has(modelKey(preview))) return browse(preview)
+      if (!modelRows.has(modelKey(preview))) return host.afterText(() => { if (panel.isConnected) browse(preview) })
     }
     drawLater()
   }
@@ -3402,6 +3422,8 @@ function openSession(/** One the worker says is on its way: its agent. */ join?:
   return pending.run(openKey(), () => lookSession(true, join !== undefined)).then(() => undefined)
 }
 let openingAgent = ''
+/** Why it did not open, the agent's name first: it stays readable where the rest is cut. */
+const notOpened = (agent: string, error: string) => choiceError(error) || !agent ? error : coded('agent.openFailed', { agent: displayAgent(agent), error })
 /** The person chose the agent here and it has not opened yet: no closed session of another one is opened in its place. */
 let fresh = false
 /** Raised by each lookup, and once an agent was opened or got a question: the answer of a lookup from before that is old. */
@@ -3411,7 +3433,7 @@ async function lookSession(start: boolean, join = false) {
   const old = () => !start && look !== looks
   const of = r() && prOf(r()!)
   const here = () => !!r() && prOf(r()!) === of
-  const ask = { ...sessionWhere(), start, ...(start ? { agent: openingAgent } : {}), ...(join ? { join } : {}), ...(start && fresh ? { fresh } : {}), ...(loadHere() ? { pr: loadHere()!.pr.url } : {}) }
+  const ask = { ...sessionWhere(), start, ...(start ? { agent: openingAgent } : {}), ...(join ? { join } : {}), ...(start && fresh ? { fresh: shownChoice() } : {}), ...(loadHere() ? { pr: loadHere()!.pr.url } : {}) }
   if (start) choiceFailure = ''
   try {
     if (start) await savingChoice
@@ -3419,18 +3441,19 @@ async function lookSession(start: boolean, join = false) {
     if (!here()) return
     if (start) looks++, fresh = false
     if (out.opening !== undefined && !old()) void openSession(out.opening)
-    if (!old()) session = { workspace: out.workspace, next: out.next, ...(out.agent ? { agent: out.agent } : {}) }
+    if (!old()) session = { workspace: out.workspace, next: out.next, ...(out.agent ? { agent: out.agent } : out.failed ? { error: notOpened(out.failed.agent, out.failed.error), failed: true } : {}) }
   } catch (e) {
     if (!here()) {
       if (start) throw e // kept for when that review is back
       return
     }
-    if (!old()) session = { error: why(e), ...(start ? { failed: true } : {}) }
+    if (!old()) session = start ? { error: notOpened(openingAgent, why(e)), failed: true } : { error: why(e) }
     if (start) {
+      looks++
       host.flash(textOf(session.error!))
       host.sessionLooked?.(start)
       host.render()
-      throw e // the press's own place (the skills popover) says it too, with 다시 시도
+      throw new Error(session.error) // the press's own place (the skills popover) says it too, with 다시 시도
     }
   }
   host.sessionLooked?.(start)
@@ -3541,8 +3564,7 @@ function sessionChip() {
         document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor)}"]`)?.focus({ preventScroll: true })
     })
   }
-  const unavailable = name && picker?.agents && !picker.agents.some((a) => a.id === choice.id)
-  const problem = opening ? '' : choiceFailure || (session.error && (session.failed || choiceError(session.error)) ? textOf(session.error) : unavailable ? t('agent.choiceUnavailable', { agent: name }) : '')
+  const problem = opening ? '' : agentProblem()
   const chosen = !a && !opening && choice.model ? ` · ${model?.label ?? choice.model}` : ''
   return {
     icon: a?.agent ?? (opening || !name ? undefined : choice.id), dot: a?.state, label, chosen, effort: a || opening ? undefined : effort, title: `${label}${chosen} · ${title}`,

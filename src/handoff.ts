@@ -532,15 +532,24 @@ async function chosenAgent(orca: OrcaWorkerApi): Promise<AgentChoice | undefined
   return saved ? { id: saved } : undefined
 }
 
+/** The level last chosen for each model, by `agent/model`: what it opens with when it is chosen again. */
+const EFFORTS_KEY = 'agent.efforts'
+const efforts = async (orca: OrcaWorkerApi) => ((await orca.storage.get(EFFORTS_KEY).catch(() => null)) ?? {}) as Record<string, string>
+export async function keepEffort(orca: OrcaWorkerApi, { id, model, effort }: AgentChoice) {
+  const all = { ...await efforts(orca), [`${id}/${model}`]: effort ?? '' }
+  await orca.storage.set(EFFORTS_KEY, all).catch((e: unknown) => orca.log(`effort not kept: ${String(e)}`))
+  return all
+}
+
 export async function agentPicker(orca: OrcaWorkerApi, id: string, restore?: true | 'peek'): Promise<AgentPicker> {
   const cached = restore === 'peek' ? cachedSnapshot<InstalledAgent[]>(`installed:${id}`, true) : undefined
   const list: Promise<Omit<AgentPicker, 'choice'>> = restore === 'peek'
     ? Promise.resolve(cached ? { agents: cached.value, stale: true } : {})
     : installedAgents(orca, id, restore).then(({ value: agents, stale }) => ({ agents, ...(stale ? { stale } : {}) }), (e: Error) => ({ error: e.message }))
-  const [chosen, info] = await Promise.all([chosenAgent(orca), list])
+  const [chosen, info, levels] = await Promise.all([chosenAgent(orca), list, efforts(orca)])
   const preferred = info.agents?.find((a) => a.default)
   const choice = chosen ?? (preferred && { id: preferred.id })
-  return { ...(choice ? { choice } : {}), ...info }
+  return { ...(choice ? { choice } : {}), ...info, ...(Object.keys(levels).length ? { efforts: levels } : {}) }
 }
 
 /** What a new session opens. The person's own choice waits for nothing (Orca checks the launch too); Orca's default is

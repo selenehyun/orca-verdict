@@ -127,7 +127,8 @@ if (args[1] === 'models') {
   assert.deepEqual(await worker!.request('agent.attach', { github, start: false }, panel), { workspace: { id: 'picker-raw', name: workspaces(root).workspaces[0]!.name }, next: null })
   await worker!.request('agent.models', { github, agent: 'grok' }, panel)
   await worker!.request('agent.picker', { github, choice: { id: 'grok', model: 'grok-4', effort: 'high' } }, panel)
-  await worker!.request('agent.picker', { github, choice: { id: 'grok' } }, panel)
+  // The level goes with its model: chosen again, it opens with that one.
+  assert.deepEqual((await worker!.request('agent.picker', { github, choice: { id: 'grok' } }, panel) as { efforts?: object }).efforts, { 'grok/grok-4': 'high' })
   assert.deepEqual(picker.agents.map((a) => a.id), ['claude', 'grok'])
   await paths()
   assert.deepEqual(host.callsOf('agent.launch').map((p) => (p as { agent: string }).agent), ['grok', 'grok', 'grok'])
@@ -231,8 +232,8 @@ test('an agent on its way is opened once: a second press waits for the same one,
   } })
   worker = await mountWorker(main, { host })
   await bindTab(file)
-  type Out = { agent?: { terminalId: string }; opening?: string }
-  const attach = (start: boolean, join?: true) => worker!.request('agent.attach', { start, ...(start ? { agent: 'codex' } : {}), ...(join ? { join } : {}) }, { panel: 'review-tour' }) as Promise<Out>
+  type Out = { agent?: { terminalId: string }; opening?: string; failed?: object }
+  const attach = (start: boolean, more: { join?: true; fresh?: { id: string } } = {}) => worker!.request('agent.attach', { start, ...(start ? { agent: 'codex' } : {}), ...more }, { panel: 'review-tour' }) as Promise<Out>
   const launches = () => host.callsOf('agent.launch').length
   const first = attach(true)
   await until(() => launches() === 1, 'agent.launch')
@@ -252,21 +253,29 @@ test('an agent on its way is opened once: a second press waits for the same one,
   terminals = []
   const failing = attach(true)
   await until(() => launches() === 2, 'the second launch')
+  let failure = ''
+  failing.catch((e: Error) => { failure = e.message })
   held.pop()!.no(hostError('unavailable', 'gone'))
   await assert.rejects(failing)
-  assert.deepEqual([(await attach(true, true)).agent, launches()], [undefined, 2])
-  const again = attach(true)
+  // Why is told to the next page that asks, as the one that pressed may be gone: once.
+  const told = await attach(true, { join: true })
+  assert.deepEqual([told.agent, told.failed, (await attach(false)).failed, launches()], [undefined, { agent: 'codex', error: failure }, undefined, 2])
+  // Another agent chosen in the menu: that one opens, whatever the setting holds by then.
+  const again = attach(true, { fresh: { id: 'claude' } })
   await until(() => launches() === 3, 'the third launch')
   held.pop()!.ok({ terminalId: 't-again' })
   assert.equal((await again).agent?.terminalId, 't-again')
+  assert.deepEqual(host.callsOf('agent.launch').map((p) => (p as { agent: string }).agent), ['codex', 'codex', 'claude'])
 })
 
-test('a question sent while the agent is on its way goes to that one', async () => {
+for (const closed of [[], [session('s-old')]])
+test(`a question sent while the agent is on its way goes to that one, though Orca lists its terminal first (${closed.length} closed sessions)`, async () => {
   const { root, file } = await reviewFile({ submit: false })
   const agents: object[] = []
   let opened!: (out: object) => void
   const host = mockHost({ capabilities: CAPS, settings: { fixAgent: 'codex' }, results: {
-    'workspace.list': workspaces(root), 'agents.list': () => ({ agents }), 'agent.listSessions': { sessions: [], truncated: false }, 'workspace.open': { opened: true },
+    'workspace.list': workspaces(root), 'agents.list': () => ({ agents }), 'agent.listSessions': { sessions: closed, truncated: false }, 'workspace.open': { opened: true },
+    'terminal.list': { terminals: [{ id: 't-new', title: 'codex' }], truncated: false }, 'agent.resume': { terminalId: 't-old', started: true },
     'agent.launch': () => new Promise((ok) => { opened = ok }), 'terminal.sendText': { accepted: true },
     'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] }
   } })
@@ -276,11 +285,38 @@ test('a question sent while the agent is on its way goes to that one', async () 
   await until(() => host.callsOf('agent.launch').length === 1, 'agent.launch')
   const asked = worker.request('agent.ask', { prompt: 'Why caps?' }, { panel: 'review-tour' })
   await new Promise((ok) => setTimeout(ok, 100))
-  agents.push({ terminalId: 't-new', title: null, agent: 'codex', state: 'done', stateStartedAt: 1, sessionId: null })
   opened({ terminalId: 't-new' })
+  setTimeout(() => agents.push({ terminalId: 't-new', title: null, agent: 'codex', state: 'done', stateStartedAt: 1, sessionId: null }), 700)
   await first
   assert.equal((await asked as { terminalId: string }).terminalId, 't-new')
-  assert.equal(host.callsOf('agent.launch').length, 1)
+  assert.deepEqual([host.callsOf('agent.launch').length, host.callsOf('agent.resume').length], [1, 0])
+})
+
+test('a start that never ends holds a question up for 4 minutes, not longer', async () => {
+  const { root, file } = await reviewFile({ submit: false })
+  const held: ((out: object) => void)[] = []
+  const host = mockHost({ capabilities: CAPS, settings: { fixAgent: 'codex' }, results: {
+    'workspace.list': workspaces(root), 'agents.list': { agents: [] }, 'agent.listSessions': { sessions: [], truncated: false }, 'terminal.list': { terminals: [], truncated: false },
+    'workspace.readContext': { workspaceId: 'ws-1', branch: 'feature', displayName: 'feature', terminals: [] },
+    'agent.launch': () => new Promise((ok) => void held.push(ok))
+  } })
+  worker = await mountWorker(main, { host })
+  await bindTab(file)
+  const launches = () => host.callsOf('agent.launch').length
+  const first = worker.request('agent.attach', { start: true, agent: 'codex' }, { panel: 'review-tour' })
+  await until(() => launches() === 1, 'agent.launch')
+  const now = Date.now
+  Date.now = () => now() + 239_000
+  const asked = worker.request('agent.ask', { prompt: 'Why caps?' }, { panel: 'review-tour' })
+  try {
+    await new Promise((ok) => setTimeout(ok, 300))
+    assert.equal(launches(), 1)
+    await until(() => launches() === 2, 'its own launch')
+  } finally {
+    Date.now = now
+    held.forEach((ok, i) => ok({ terminalId: `t-${i}` }))
+  }
+  await Promise.all([first, asked])
 })
 
 test('(1) the live session that wrote the review: a working agent gets the prompt at once (queued), a blocked one only once answered', async () => {
