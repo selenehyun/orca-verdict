@@ -64,6 +64,113 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   const height = () => ev(`document.querySelector('${box}').offsetHeight`)
   const button = `document.querySelector('.gh-sel button:last-child')`
 
+  /** Who last changed a line, at its end. */
+  const notes = async () => {
+    const note = `document.querySelector('.line-note')`
+    const card = `document.querySelector('.line-card:popover-open')`
+    const none = () => wait(`!${note} || !${note}.checkVisibility({ visibilityProperty: true })`)
+    const at = (el) => ev(`(() => { const b = ${el}.getBoundingClientRect(); return [b.x + 20, b.y + b.height / 2] })()`)
+    const move = (x, y) => cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    // The pointer alone asks nothing.
+    // In split the new line fills its side; the one it took the place of has room.
+    const split = name.includes('split')
+    const code = split ? 'flatTax(cart.total)' : 'taxFor(cart.region)'
+    const [x, y] = await line(code)
+    await move(x, y)
+    await sleep(600)
+    assert.equal(await ev('__lines.length'), 0)
+    await click(x, y)
+    if (narrow) {
+      // No room beside the code: left out.
+      await wait('__lines.length === 1')
+      await sleep(300)
+      assert.equal(await ev(`${note}?.getBoundingClientRect().width || 0`), 0)
+      await real('Escape', 27)
+      return
+    }
+    await wait(`${note}?.checkVisibility({ visibilityProperty: true })`)
+    assert.match(await ev(`${note}.textContent`), /^Mina Park, (1 month ago|1개월 전) · Move the flat rate into billing \(#214\)$/)
+    // The lines the new ones took the place of, before the change.
+    assert.deepEqual(await ev('[__lines[0].path, __lines[0].line, __lines[0].endLine]'), [path, ...(split ? [5, 5] : [4, 6])])
+    assert.deepEqual((await line(code)).slice(0, 2), [x, y], 'the code stays where it is')
+    assert.ok(await ev(`(() => {
+      const row = [...document.querySelectorAll('.view-line')].find((el) => el.textContent.replaceAll('\\u00a0', ' ').includes('${code}'))
+      return ${note}.getBoundingClientRect().left > row.querySelector('span').getBoundingClientRect().right + 8 && ${note}.getBoundingClientRect().right <= row.closest('.editor').getBoundingClientRect().right
+    })()`), 'after the code, inside the file')
+    await capture('note')
+
+    // The pointer on it: the card, which stays while the pointer goes into it.
+    await move(...await at(note))
+    await wait(`!!${card}`)
+    assert.deepEqual(await ev(`[...${card}.querySelectorAll('mark')].map((x) => x.textContent)`), ['  ', ' * 0.1', '\t', 'flatTax(', ')'])
+    await wait(`!!${card}.querySelector('[class^=mtk]')`)
+    await capture('card')
+    await move(...await at(`${card}.querySelector('.lh-diff')`))
+    await sleep(500)
+    assert.equal(await ev(`!!${card}`), true)
+    await move(x, y)
+    await wait(`!${card}`)
+
+    // By the keyboard: Tab goes from the code to the text, and on into the card. Esc is back in the code.
+    await ev(`${note}.closest('.monaco-editor').querySelector('.inputarea, .native-edit-context').focus()`)
+    for (let i = 0; i < 12 && !await ev(`document.activeElement === ${note}`); i++) await real('Tab', 9)
+    await wait(`document.activeElement === ${note} && !!${card} && ${note}.ariaExpanded === 'true'`)
+    await real('Tab', 9)
+    await wait(`document.activeElement.matches('.line-card .gh-badge')`)
+    await real('Escape', 27)
+    await wait(`!${card} && document.activeElement.matches('.monaco-editor :is(.inputarea, .native-edit-context)')`)
+
+    // Another line has it instead, and one of the same change is known by now.
+    await real('ArrowDown', 40)
+    await none()
+    await wait(`${note}?.checkVisibility({ visibilityProperty: true })`)
+    assert.deepEqual(await ev(`[__lines.length, document.querySelectorAll('.line-note').length]`), [split ? 2 : 1, 1])
+
+    // The agent cursor's label on the line comes first.
+    await ev(`document.querySelector('.ac') ?? document.body.append(Object.assign(document.createElement('div'), { className: 'ac', hidden: true }))`)
+    await real('ArrowUp', 38)
+    await none()
+    await wait(`${note}?.checkVisibility({ visibilityProperty: true })`)
+    const was = await ev(`(() => { const ac = document.querySelector('.ac'), b = ${note}.getBoundingClientRect(), was = [ac.className, ac.style.cssText, ac.hidden]; ac.hidden = false; ac.className = 'ac lbl'; ac.style.cssText = 'position: fixed; left: ' + b.left + 'px; top: ' + b.top + 'px; width: 80px; height: 20px'; return was })()`)
+    await none()
+    await ev(`(() => { const ac = document.querySelector('.ac'); [ac.className, ac.style.cssText, ac.hidden] = ${JSON.stringify(was)} })()`)
+    await wait(`${note}.checkVisibility({ visibilityProperty: true })`)
+
+    // A line that is new has none, and is not asked about.
+    const asks = await ev('__lines.length')
+    await click(...(await line('apply(total: number)')).slice(0, 2))
+    await none()
+    await sleep(500)
+    assert.deepEqual([await ev(`!!${note}`), await ev('__lines.length')], [false, asks])
+
+    // A removed line has it too; a press opens its history.
+    await click(...(await line('flatTax(cart.total)')).slice(0, 2))
+    await wait(`${note}?.checkVisibility({ visibilityProperty: true })`)
+    if (!split) assert.deepEqual(await ev('[__lines.at(-1).line, __lines.at(-1).endLine]'), [5, 5])
+    await capture('note-removed')
+    await click(...await at(note))
+    await wait(`!!document.querySelector('${box}') && !${note}`)
+    assert.deepEqual(await ev('[__asked[0].line, __asked[0].endLine]'), [5, 5])
+    await wait(chosen)
+    await real('Escape', 27)
+    await closed()
+
+    // Off in View settings, a click shows none.
+    await ev(`document.querySelector('.ac-gear').click()`)
+    await sleep(400)
+    await capture('settings')
+    await ev(`document.querySelector('[data-anchor="settings.notes"]').click()`)
+    assert.equal(await ev(`document.querySelector('[data-anchor="settings.notes"]').ariaChecked`), 'false')
+    await real('Escape', 27)
+    await click(x, y)
+    await sleep(600)
+    assert.equal(await ev(`!!${note}`), false)
+    await ev(`document.querySelector('.ac-gear').click()`)
+    await ev(`document.querySelector('[data-anchor="settings.notes"]').click()`)
+    await real('Escape', 27)
+    await ev('__asked.length = 0')
+  }
+
   await wait('!!window.__handlers')
   await ev(`(() => {
     const rows = ${JSON.stringify(rows)}
@@ -86,6 +193,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
       await new Promise((go) => { window.__go = go })
       return { rows: rows.slice(0, 2), next: 2 }
     }
+    window.__lines = []
+    window.__handlers['history.line'] = async (input) => (__lines.push(input), { row: rows[0] })
     window.__handlers['history.patch'] = async () => (${JSON.stringify(patch)})
     window.__handlers['history.threads'] = async (input) => (__asked.push(input), { threads: input.number === 187 ? ${JSON.stringify(threads)} : [] })
   })()`)
@@ -93,6 +202,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   if (narrow) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
   await line('taxFor(cart.region)')
   await sleep(500)
+
+  await notes()
 
   // The button at the end of a selection. The first commit is there at once, and what comes later moves nothing.
   await select('taxFor(cart.region)')

@@ -15,6 +15,7 @@ const PAGE = 10
 /** One search in the clone: a history of a very large repository can take longer, and is then cut. */
 const GIT_MS = 20_000
 const GH_MS = 20_000
+const PULL_MS = 2000
 /** A live row past this waits for the answer, which crosses in parts. */
 const LIVE_MAX = 40_000
 
@@ -78,7 +79,7 @@ function mergeHunks(text: string): Hunk[] {
 
 /** The last commit of each line, the newest ten. `git blame` says each as it finds it, a recent one at once, and an old line's may take
  *  as long as the whole history: `tell` gets all found so far. It names a merge only for lines written in it, as for a conflict. */
-async function lastOnes(top: string, { path, line, endLine }: HistoryAsk, revs: string[], edge: Set<string>, signal: AbortSignal, tell: (rows: HistoryRow[]) => void): Promise<{ rows: HistoryRow[]; cut: boolean }> {
+async function lastOnes(top: string, { path, line, endLine }: Pick<HistoryAsk, 'path' | 'line' | 'endLine'>, revs: string[], edge: Set<string>, signal: AbortSignal, tell: (rows: HistoryRow[]) => void): Promise<{ rows: HistoryRow[]; cut: boolean }> {
   type Found = { sha: string; at: number; past: boolean; name: string; ranges: [number, number][]; row?: HistoryRow; stale: boolean }
   const found = new Map<string, Found>()
   const newest = () => [...found.values()].filter((x) => !x.past && !edge.has(x.sha)).sort((a, b) => b.at - a.at).slice(0, PAGE)
@@ -134,10 +135,11 @@ async function lastOnes(top: string, { path, line, endLine }: HistoryAsk, revs: 
   return { rows: rows(), cut }
 }
 
+/** A shallow clone's last commits have no parents in it: git shows every line as theirs. */
+const edgeOf = async (top: string) => new Set((await run(top, ['rev-parse', '--git-path', 'shallow']).then((at) => readFile(resolve(top, at.trim()), 'utf8')).catch(() => '')).split('\n').filter(Boolean))
 async function fromClone(top: string, asked: HistoryAsk, revs: string[], signal: AbortSignal, live: (rows: HistoryRow[]) => void): Promise<HistoryAnswer> {
   const { path, line, endLine, skip = 0 } = asked
-  // A shallow clone's last commits have no parents in it: git shows every line as theirs.
-  const edge = new Set((await run(top, ['rev-parse', '--git-path', 'shallow']).then((at) => readFile(resolve(top, at.trim()), 'utf8')).catch(() => '')).split('\n').filter(Boolean))
+  const edge = await edgeOf(top)
   const ended = new AbortController()
   const lastOf = (tell: (rows: HistoryRow[]) => void) => lastOnes(top, asked, revs, edge, AbortSignal.any([signal, ended.signal]), tell).catch(() => ({ rows: [], cut: false }))
   try {
@@ -176,15 +178,18 @@ async function pullsOf(gh: GitHub, at: Repo, rows: HistoryRow[]): Promise<Histor
   })
 }
 
+type Blame = { startingLine: number; endingLine: number; commit: { oid: string; messageHeadline: string; authoredDate: string; author: { name: string | null } | null } }
+type Blamed = { ranges: Blame[]; text: string[] }
 /** Without the PRs: asked for with every range of a long file, GitHub gives up after 10 s (HTTP 502). */
-async function fromGitHub(gh: GitHub, at: Repo, { path, line, endLine }: HistoryAsk, sha: string): Promise<HistoryRow[]> {
-  type Blame = { startingLine: number; endingLine: number; commit: { oid: string; messageHeadline: string; authoredDate: string; author: { name: string | null } | null } }
+async function blameOf(gh: GitHub, at: Repo, path: string, sha: string): Promise<Blamed> {
   const { repository: { object } } = await gh.graphql<{ repository: { object: { blame: { ranges: Blame[] }; file: { object: { text?: string | null } | null } | null } | null } }>(
     `query($owner: String!, $repo: String!, $sha: GitObjectID!, $path: String!) { repository(owner: $owner, name: $repo) { object(oid: $sha) { ... on Commit { file(path: $path) { object { ... on Blob { text } } } blame(path: $path) { ranges { startingLine endingLine commit { oid messageHeadline authoredDate author { name } } } } } } } }`, { ...at, sha, path }, { noWait: true })
   if (!object) throw new Error(coded('git.noPath', { path, ref: sha }))
-  const text = object.file?.object?.text?.split('\n') ?? []
+  return { ranges: object.blame.ranges, text: object.file?.object?.text?.split('\n') ?? [] }
+}
+function fromGitHub({ ranges, text }: Blamed, { path, line, endLine }: Pick<HistoryAsk, 'path' | 'line' | 'endLine'>): HistoryRow[] {
   const rows = new Map<string, HistoryRow & { lines: string[] }>()
-  for (const { startingLine, endingLine, commit: c } of object.blame.ranges) {
+  for (const { startingLine, endingLine, commit: c } of ranges) {
     const [from, to] = [Math.max(startingLine, line), Math.min(endingLine, endLine)]
     if (from > to) continue
     const row = rows.get(c.oid) ?? { sha: c.oid, author: c.author?.name ?? '', date: c.authoredDate, subject: c.messageHeadline, path, lines: [] }
@@ -247,9 +252,28 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
   }
   const hub = (signal: AbortSignal) => githubCom(ghExec(undefined, GH_MS, undefined, AbortSignal.any([signal, life])))
 
+  /** Files blamed on GitHub: once each, whatever lines are asked about, so no one request's end ends it. The newest twenty. */
+  const blames = new Map<string, Promise<Blamed>>()
+  const blamedFile = (at: Repo, path: string, ref: string): Promise<Blamed> => {
+    const key = JSON.stringify([at.owner, at.repo, path, ref])
+    const had = blames.get(key)
+    if (had) return had
+    const gh = hub(life)
+    const [base, head] = ref.split('...')
+    const read = (head ? mergeBaseOf(gh, { ...at, number: 0 }, base!, head) : Promise.resolve(ref)).then((sha) => blameOf(gh, at, path, sha))
+    blames.set(key, read)
+    read.catch(() => blames.delete(key))
+    if (blames.size > 20) blames.delete(blames.keys().next().value!)
+    return read
+  }
+  const checkAsk = (ask: Pick<HistoryAsk, 'path' | 'line' | 'endLine'>, refs: unknown[]) => {
+    if (!isTreePath(ask.path) || !isLineNo(ask.line) || !isLineNo(ask.endLine) || ask.endLine < ask.line || !refs.every((r) => typeof r === 'string' && r.split('...').length < 3 && r.split('...').every(isSafeRef))) throw new Error('expected lines of a file at a plain git ref')
+  }
+
   orca.panels.handle('history.find', async (ask, { panel, signal }) => {
     const refs = [ask.ref, ...(ask.since === undefined ? [] : [ask.since])]
-    if (!isTreePath(ask.path) || !isLineNo(ask.line) || !isLineNo(ask.endLine) || ask.endLine < ask.line || !(ask.skip === undefined || isLineNo(ask.skip)) || !refs.every((r) => typeof r === 'string' && r.split('...').length < 3 && r.split('...').every(isSafeRef))) throw new Error('expected lines of a file at a plain git ref')
+    checkAsk(ask, refs)
+    if (!(ask.skip === undefined || isLineNo(ask.skip))) throw new Error('expected a number of commits')
     const pr = github(ask.github)
     const stop = AbortSignal.any([signal, life])
     const top = await topOf(panel.id, !pr)
@@ -264,8 +288,9 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
       stop.throwIfAborted()
       return named
     }
-    const blamed = async (at: Repo, sha: string) => {
-      const rows = await fromGitHub(gh, at, ask, sha)
+    const blamed = async (at: Repo, ref: string) => {
+      const rows = fromGitHub(await blamedFile(at, ask.path, ref), ask)
+      stop.throwIfAborted()
       live(rows)
       return withPulls(at, rows)
     }
@@ -282,9 +307,28 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
       return partsOf<HistoryAnswer>({ rows: await blamed(at, sha), older: 'shallow' })
     }
     if (!at) throw new Error(coded('git.noPath', { path: ask.path, ref: ask.ref }))
-    const [base, head] = ask.ref.split('...')
-    const pinned = head ? await mergeBaseOf(gh, { ...at, number: 0 }, base!, head) : ask.ref
-    return partsOf<HistoryAnswer>({ rows: await blamed(at, pinned), older: 'noClone' })
+    return partsOf<HistoryAnswer>({ rows: await blamed(at, ask.ref), older: 'noClone' })
+  })
+
+  /** Of a commit: many lines have the same one. */
+  const pulls = new Map<string, HistoryPull | undefined>()
+  orca.panels.handle('history.line', async (ask, { panel, signal }) => {
+    checkAsk(ask, [ask.ref])
+    const pr = github(ask.github)
+    const stop = AbortSignal.any([signal, life])
+    const top = await topOf(panel.id, !pr)
+    const at = await repoAt(pr, top)
+    const [sha, edge] = top ? await Promise.all([commitOf(top, ask.ref), edgeOf(top)]) : []
+    let row = top && sha ? (await lastOnes(top, ask, [sha], edge!, stop, () => {})).rows[0] : undefined
+    if (!row && at && (!sha || edge!.size)) row = fromGitHub(await blamedFile(at, ask.path, sha ?? ask.ref), ask)[0]
+    stop.throwIfAborted()
+    if (row && at && !pulls.has(row.sha)) {
+      // The text waits for its PR's number, not for a network that is away.
+      const [named] = await Promise.race([pullsOf(hub(signal), at, [row]), new Promise<HistoryRow[]>((go) => setTimeout(go, PULL_MS, []))]).catch(() => [])
+      if (named) pulls.set(row.sha, named.pull)
+    }
+    const pull = row && pulls.get(row.sha)
+    return partsOf<{ row?: HistoryRow }>(row ? { row: { ...row, ...(pull ? { pull } : {}) } } : {})
   })
 
   /** A commit's diff of those lines, from GitHub, where the clone does not have it. */

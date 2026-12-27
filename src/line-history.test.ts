@@ -82,7 +82,7 @@ test('a file renamed since is found by its lines, and named as the commit had it
 const handlersAt = (path: string, live: (rows: HistoryRow[]) => void = () => {}) => {
   const handlers: Record<string, (input: HistoryAsk, at: object) => Promise<HistoryAnswer>> = {}
   historyRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f), post: (_: string, { rows }: { rows: HistoryRow[] }) => live(rows) } } as unknown as OrcaWorkerApi, async () => ({ path }), new AbortController().signal)
-  return (ask: Omit<HistoryAsk, 'id'>, signal = new AbortController().signal) => handlers['history.find']!({ id: 'h', ...ask }, { panel: { id: 'tab' }, signal })
+  return (ask: Omit<HistoryAsk, 'id'>, signal = new AbortController().signal, name = 'history.find') => handlers[name]!({ id: 'h', ...ask }, { panel: { id: 'tab' }, signal })
 }
 
 test('a clone tells every commit of the lines, through a rename, ten at a time; a shallow one says where it ends', async () => {
@@ -100,6 +100,8 @@ test('a clone tells every commit of the lines, through a rename, ten at a time; 
       ['number', 'src/b.ts', ['del TWO', 'add 2']], ['change', 'src/a.ts', ['del two', 'add TWO']], ['base', 'src/a.ts', ['add two']]
     ])
     assert.equal(found.next, undefined)
+    // The text at the end of a line: its last commit alone.
+    assert.deepEqual(await find({ path: 'src/b.ts', line: 3, endLine: 3, ref: 'feature' }, undefined, 'history.line'), { row: found.rows[0] })
     // New lines: this change's own commits only.
     assert.deepEqual((await find({ path: 'src/b.ts', line: 3, endLine: 3, ref: 'feature', since: 'main' })).rows.map((r) => r.subject), ['number', 'change'])
 

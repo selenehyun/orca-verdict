@@ -428,10 +428,13 @@ test('without a clone, line history is the last commit of each line, its PR and 
     { startingLine: 3, endingLine: 3, commit: commit(second, '05') },
     { startingLine: 4, endingLine: 4, commit: commit('6'.repeat(40), '09') }
   ] } } } } }
-  const named = { data: { repository: { c0: { associatedPullRequests: pulls(8, null) }, c1: { associatedPullRequests: pulls(7, '2026-01-02T00:00:00Z') } } } }
+  const [none, merged] = [pulls(8, null), pulls(7, '2026-01-02T00:00:00Z')].map((associatedPullRequests) => ({ associatedPullRequests }))
   await withGh(`if (args.at(-1) === 'graphql') {
   const { query } = JSON.parse(fs.readFileSync(0, 'utf8'))
-  if (!query.includes('blame')) return api(${JSON.stringify(named)})
+  if (!query.includes('blame')) return api({ data: { repository: Object.fromEntries([...query.matchAll(/(c\\d+): object\\(oid: "(\\w+)"/g)].map(([, c, oid]) => [c, oid === '${first}' ? ${JSON.stringify(merged)} : ${JSON.stringify(none)}])) } })
+  // Whatever lines are asked about later: a file is blamed once.
+  if (fs.existsSync(log + 'blamed')) return [1, '', 'asked for the file again']
+  fs.writeFileSync(log + 'blamed', '')
   // What GitHub does with both in one request, for a long file.
   return query.includes('associatedPullRequests') ? [1, 'HTTP/2.0 502 Bad Gateway\\n\\n', 'gh: HTTP 502'] : api(${JSON.stringify(blame)})
 }
@@ -446,6 +449,8 @@ return [1, '', 'unexpected ' + args]`, async () => {
       { sha: first, author: 'Ada', date: '2026-01-01T00:00:00Z', subject: 'commit 4', path: 'src/a.ts', lines: ['two'], pull: { number: 7, title: 'PR 7', url: 'https://github.com/o/app/pull/7' } }
     ] })
     assert.deepEqual(live.map((x) => x.rows.map((r) => [r.sha, r.pull])), [[[second, undefined], [first, undefined]]], 'the commits show before their PRs are known')
+    assert.deepEqual(await ask('history.line', { line: 1, endLine: 2, ref: at }), { row: { sha: first, author: 'Ada', date: '2026-01-01T00:00:00Z', subject: 'commit 4', path: 'src/a.ts', lines: ['one', 'two'], pull: { number: 7, title: 'PR 7', url: 'https://github.com/o/app/pull/7' } } })
+    assert.deepEqual(await ask('history.line', { line: 4, endLine: 4, ref: at }), { row: { sha: '6'.repeat(40), author: 'Ada', date: '2026-01-09T00:00:00Z', subject: 'commit 6', path: 'src/a.ts', lines: ['four'] } })
     assert.deepEqual(await ask('history.patch', { sha: first, lines: ['two'] }), { path: 'src/was.ts', on: [2], hunks: [{ header: '@@ -1 +1,2 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: 'one' }, { type: 'add', newNo: 2, text: 'two' }] }] })
   })
 })
