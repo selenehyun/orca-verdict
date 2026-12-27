@@ -1077,7 +1077,7 @@ async function showStop(f: Finding, stop: Stop, at: number, total: number) {
       zone.afterLineNumber = to
       ed.changeViewZones((acc) => acc.layoutZone(id))
     }
-  } else ed.changeViewZones((acc) => measureZones(acc, [walkZone = addZone(ed, acc, to, [note], 96)]))
+  } else ed.changeViewZones((acc) => measureZones(acc, [walkZone = addZone(ed, acc, to, h('div', { class: 'zone-inner' }, note), 96)]))
   walkStop = lastWalkStop = { ...stop, path, ref }
   fileCount.textContent = `${at + 1}/${total}`
   const paintMotion = (leftLine: number) => {

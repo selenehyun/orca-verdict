@@ -3,13 +3,14 @@
 // covers it. `data-part-state` on the page says `ready`, or `error` with the reason in `data-part-error`.
 import { Bar } from '../../editor/bar'
 import { keyBtn, renderCard, renderSummary } from '../../editor/cards'
-import { answerMarkdown, btn, busyBtn, commentEl, failNote, h, markdown, threadEl } from '../../editor/github'
+import { answerMarkdown, btn, busyBtn, failNote, h, markdown } from '../../editor/github'
 import { flash, focusFinding, hub, review, setReview } from '../../editor/main'
 import { pendingActions } from '../../editor/pending'
+import { commentCard, threadCard } from '../../editor/thread'
+import { drawIn } from '../../editor/ui'
 import type { ExplainRequest, Finding } from '../../src/format'
 import type { GhComment, GhThread } from '../../src/gh-model'
 import { createElement } from '../../vendor/react/react.js'
-import { createRoot, flushSync } from '../../vendor/react/react-dom.js'
 
 const at = '2026-12-21T08:58:00Z' // two minutes before the page's clock (real.mjs)
 const page = document.documentElement
@@ -48,13 +49,19 @@ const findings = {
 } satisfies Record<string, Finding>
 
 const comment = (id: string, more: Partial<GhComment> = {}): GhComment => ({ id, author: 'reviewer', body: 'Can the widget label be shorter?', createdAt: at, url: 'https://github.com/fixture/widgets/pull/42', state: 'SUBMITTED', viewerCanUpdate: false, viewerCanDelete: false, ...more })
+/** The one element a component draws. */
+const drawn = (node: Parameters<typeof drawIn>[1]) => {
+  const at = h('div')
+  drawIn(at, node)
+  return at.firstElementChild!
+}
 const thread = (id: string, more: Partial<GhThread> = {}): GhThread => ({
   id, path: 'src/widget-00.tsx', subjectType: 'LINE', line: 2, startLine: null, diffSide: 'RIGHT', startDiffSide: null, originalLine: 2, originalStartLine: null, isResolved: false, isOutdated: false,
   viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true, comments: [comment(`${id}-1`), comment(`${id}-2`, { author: 'contributor', body: 'Shortened it.' })], ...more
 })
-const meta = (id: string, more: Partial<GhComment>) => inside(commentEl(comment(id, more), true), '.gh-meta')
+const meta = (id: string, more: Partial<GhComment>) => inside(drawn(commentCard(comment(id, more), true)), '.gh-meta')
 const reply = (id: string, text = '') => {
-  const box = inside(threadEl(thread(id)), '.gh-reply')
+  const box = inside(drawn(threadCard(thread(id))), '.gh-reply')
   const field = inside(box, 'textarea') as HTMLTextAreaElement
   field.value = text
   field.dispatchEvent(new Event('input'))
@@ -76,11 +83,7 @@ const opened = async (button: string, close: string) => {
   return dialog
 }
 const failed = pendingActions(nothing)
-const bar = () => {
-  const at = h('div')
-  flushSync(() => createRoot(at).render(createElement(Bar)))
-  return at.firstElementChild!
-}
+const bar = () => drawn(createElement(Bar))
 
 type Drawn = Element | Element[]
 const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
@@ -100,7 +103,7 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     'Comment: author, bot': () => [meta('author', { author: 'contributor' }), meta('bot', { author: 'widget-checks', bot: true })],
     'Comment: pending': () => meta('pending', { state: 'PENDING' }),
     'Review: approved, changes requested, commented': () => (['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED'] as const).map((review) => meta(review, { review })),
-    'Thread: outdated, resolved': () => [thread('old', { isOutdated: true }), thread('done', { isResolved: true })].map((x) => inside(threadEl(x), '.gh-th-head')),
+    'Thread: outdated, resolved': () => [thread('old', { isOutdated: true }), thread('done', { isResolved: true })].map((x) => inside(drawn(threadCard(x)), '.gh-th-head')),
     'Pull request: state': () => inside(header(), '.gh-state').cloneNode(true) as Element,
     'Finding, folded to a row': () => [findings.Current, findings.Accepted, findings.Dismissed].map(row)
   },
@@ -113,7 +116,7 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
   menu: { 'Open, the current choice marked': () => inside(header(), '.gh-merge-split') },
   finding: { Current: () => card(findings.Current), Accepted: () => card(findings.Accepted), Dismissed: () => card(findings.Dismissed) },
   question: Object.fromEntries((['Question sent', 'Answered', 'No answer'] as const).map((name) => [name, () => inside(card(findings[name]), '.thread')])),
-  thread: { Open: () => threadEl(thread('open')), Resolved: () => threadEl(thread('resolved', { isResolved: true })) },
+  thread: { Open: () => drawn(threadCard(thread('open'))), Resolved: () => drawn(threadCard(thread('resolved', { isResolved: true }))) },
   'text-field': {
     Empty: () => reply('empty'),
     Focus: () => { const box = reply('focus'); as('focus', inside(box, 'textarea')); return box },

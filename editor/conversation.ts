@@ -4,7 +4,9 @@
 // changed: the reading place, focus, selection and typed text stay.
 import { commentTime, type conversationOf, type GhComment, type GhThread, type PostsFailed } from '../src/gh-model'
 import { locale, t, text as textOf } from '../src/i18n'
-import { btn, cardLeft, checkCheckout, commentEl, focusAnchor, focusKey, h, picked, placeEl, placeHead, placementOf, threadEl, threadSig, writtenOn } from './github'
+import { btn, cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, picked, placementOf, threadSig, writtenOn } from './github'
+import { commentCard, threadCard, threadStart } from './thread'
+import { drawIn } from './ui'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -74,7 +76,7 @@ function named(el: HTMLElement, id: string, kind: string) {
 
 /** What an entry is called where its own words are not on screen. */
 const nameOf = (x: GhThread | GhComment) => 'comments' in x
-  ? t('gh.threadAria', { where: placeEl(x).textContent!, state: t(`gh.state.${stateOf(x)}`) })
+  ? t('gh.threadAria', { where: lineLabel(x), state: t(`gh.state.${stateOf(x)}`) })
   : `${x.author ?? t('gh.ghost')}, ${kindOf(x)}`
 /** At the right of an entry's first line: the button that opens it at full width. While it is open there, a line at the end says so. */
 function wideButton(el: HTMLElement, x: GhThread | GhComment): HTMLElement {
@@ -91,10 +93,11 @@ function wideButton(el: HTMLElement, x: GhThread | GhComment): HTMLElement {
 
 const kindOf = (c: GhComment) => (c.review ? t(`gh.review.${c.review}`) : t('gh.kind.comment'))
 function post(c: GhComment): HTMLElement {
-  const said = commentEl(c, true)
+  const el = h('div', { class: 'conv-item', role: 'listitem', 'data-id': c.id })
+  drawIn(el, commentCard(c, true))
+  const said = el.firstElementChild as HTMLElement
   foldCode(said)
   cut(said, c)
-  const el = h('div', { class: 'conv-item', role: 'listitem', 'data-id': c.id }, said)
   named(el, c.id, kindOf(c))
   return wideButton(el, c)
 }
@@ -107,20 +110,19 @@ function thread(x: GhThread): HTMLElement {
   const open = wideAt?.id === x.id
   if (p.kind === 'apart' && !open) {
     const code = writtenOn(x, shownWhole.has(codeKey(x.id)))
-    const card = threadEl(x, { reason: p.reason, code: code && codeRow(code.lines) })
+    drawIn(el, threadCard(x, { reason: p.reason, code: code && codeRow(code.lines) }))
     for (const c of x.comments) {
-      const said = card.querySelector<HTMLElement>(`[id="ghc-${CSS.escape(c.id)}"]`)
+      const said = el.querySelector<HTMLElement>(`[id="ghc-${CSS.escape(c.id)}"]`)
       if (!said) continue
       foldCode(said)
       cut(said, c)
     }
-    el.append(card)
   } else if (first) {
-    const said = commentEl(first, true)
+    drawIn(el, threadStart(x))
+    const said = el.lastElementChild as HTMLElement
     said.removeAttribute('id') // the one on the diff has it
     foldCode(said)
     cut(said, first)
-    el.append(h('div', { class: 'gh-th-head' }, placeHead(x)), said)
     if (x.comments.length > 1 && !open) el.append(h('div', { class: 'gh-hint' }, t('gh.replies', { n: x.comments.length - 1 })))
   }
   // Folded, a resolved thread without a line has no comment to be named by.
@@ -224,6 +226,7 @@ let wideAt: { id: string; go?: boolean } | undefined
 export const wideId = () => wideAt?.id
 /** What is shown, each part drawn again only when it changed: the places in long lines stay. */
 const parts = new Map<string, Entry>()
+let shownId: string | undefined
 
 /** The code is in front again. The focus goes back to its entry's button (gone: the tab; list folded: ≡) if it was in here, or with `back`: the person closed it. */
 export function closeWide(back = false) {
@@ -233,7 +236,7 @@ export function closeWide(back = false) {
   wideAt = undefined
   wideEl.hidden = true
   delete wideEl.dataset.now
-  wideEl.replaceChildren()
+  drawIn(wideEl, null)
   parts.clear()
   markEntry(picked)
   if (!inside) return
@@ -245,6 +248,8 @@ export function closeWide(back = false) {
 export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean, by?: string) {
   if (!wideAt) return
   const { id, go } = wideAt
+  if (shownId !== id) parts.clear() // drawIn takes the entry before it apart
+  shownId = id
   const x = [...rows.open, ...rows.resolved].find((y) => y.id === id)
   if (!x) return closeWide()
   wideAt.go = false
@@ -264,21 +269,23 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
   // A thread as on the diff or in the list, with all its boxes and buttons. Its code is kept beside it: a new comment does not draw that again.
   const card = isThread ? part(`thread:${id}`, threadSig(x), () => {
     if (x.isResolved) void checkCheckout() // as when it is unfolded: whether it can be written in
-    return threadEl(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: h('div', { class: 'wide-old' }), wide: close() })
+    drawIn(wideEl, threadCard(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: h('div', { class: 'wide-old' }), wide: close() }))
+    return wideEl.firstElementChild as HTMLElement
   }) : undefined
   for (const b of card?.querySelectorAll<HTMLButtonElement>('[data-write]') ?? []) b.disabled = busy
   if (card) fill(card.querySelector('.wide-old')!, [
     ...(code ? [code.el()] : []),
     ...(code?.more ? [part(`more:${id}`, whole, () => btn(t(whole ? 'gh.lessCode' : 'gh.moreCode'), { class: 'link', 'aria-expanded': String(whole), 'data-anchor': 'wide.more' }, () => (whole ? shownWhole.delete(key) : shownWhole.add(key), draw())))] : [])
   ])
-  fill(wideEl, card ? [card] : [part(`said:${id}`, x, () => {
-    const said = commentEl(x as GhComment, true)
+  if (!card) part(`said:${id}`, x, () => {
+    drawIn(wideEl, commentCard(x as GhComment, true))
+    const said = wideEl.firstElementChild as HTMLElement
     said.removeAttribute('id') // the one in the list has it
     const meta = said.querySelector('.gh-meta')!
     meta.classList.add('wide-head')
     meta.append(close())
     return said
-  })])
+  })
   wideEl.setAttribute('aria-label', nameOf(x))
   wideEl.hidden = false
   wideEl.dataset.now = 'wide'

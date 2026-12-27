@@ -1,0 +1,61 @@
+/** @jsxImportSource ../vendor/react */
+// What the zones in React share: where they are drawn (drawIn), what still makes its own elements inside them (Own), the buttons, and
+// the text box of a comment, a reply or a question. docs/zones.md says who owns what.
+import type { ComponentProps, MouseEvent, ReactElement, ReactNode } from '../vendor/react/react.js'
+import { Fragment } from '../vendor/react/react.js'
+import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
+import { boxScope, refused, startReason, waitsFor, wireBox } from './github'
+
+const roots = new WeakMap<Element, Root>()
+let made = 0
+let thrown: { error: unknown } | undefined
+/** Draws `node` in `box`, an element that stays, at once. Each call makes new elements, as `replaceChildren` did: what gives back the
+ *  focus, the text and the selection (main.ts) counts on that. Throws what a component threw, for the caller to try again. */
+export function drawIn(box: Element, node: ReactNode) {
+  let root = roots.get(box)
+  if (!root) {
+    if (!node) return
+    roots.set(box, root = createRoot(box, { onUncaughtError: (error) => { thrown ??= { error } } }))
+  }
+  flushSync(() => root.render(node ? <Fragment key={++made}>{node}</Fragment> : null))
+  const failed = thrown
+  thrown = undefined
+  if (failed) throw failed.error
+}
+
+/** An element made without React, in its place in a component: markdown, a picture, a part that has not moved. Nothing is around it. */
+export function Own({ el }: { el: Node }) {
+  return <i hidden ref={(at) => {
+    at!.replaceWith(el)
+    return () => (el as ChildNode).replaceWith(at!) // React takes away what it put there
+  }} />
+}
+/** The same for a file without JSX. */
+export const owned = (el: Node, key?: string) => <Own key={key} el={el} />
+
+type Button = Omit<ComponentProps<'button'>, 'onClick'> & {
+  onClick(event: MouseEvent<HTMLButtonElement>): void
+  /** What it sends to waits for this at the start (github.ts needs). */
+  needs?: 'pr' | 'agent'
+  [data: `data-${string}`]: string | boolean | undefined
+}
+/** github.ts `btn`: its press is its own, never one on the card around it. */
+export function Btn({ onClick, needs, ...attrs }: Button) {
+  const held = needs && waitsFor(needs) ? startReason(needs) : undefined
+  return <button type="button" {...attrs} {...held} onClick={(e) => {
+    e.stopPropagation()
+    if (held && refused(needs!)) return e.preventDefault()
+    onClick(e)
+  }} />
+}
+/** github.ts `busyBtn`: while its press is on its way, a spinner before its words. */
+export function BusyBtn({ busy, disabled, children, ...attrs }: Button & { busy: boolean }) {
+  return <Btn {...attrs} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined}>{busy && <><span className="spin" aria-hidden="true" />{' '}</>}{children}</Btn>
+}
+
+/** The text box of a comment, a reply or a question. React makes the element and never touches it again: the text is the desk's, and the
+ *  caret, the suggestion and the keys are github.ts `wireBox`'s. */
+export function TextBox({ box, placeholder, operation, ...wiring }: { box: string; placeholder: string; /** What it sends, where one key can send two things. */ operation?: string } & Parameters<typeof wireBox>[3]) {
+  return <textarea className="gh-input" rows={3} aria-label={placeholder} data-key={box} data-box={operation} data-box-scope={boxScope()} ref={(ta) => { if (ta) wireBox(ta, box, placeholder, wiring) }} />
+}
+export type { ReactElement, ReactNode }

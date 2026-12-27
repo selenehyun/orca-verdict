@@ -31,6 +31,16 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 | When storage is full, one message says so. | `store` in `pending.ts` | `storage-full` |
 | The status bar item gets the progress 300 ms after a draw, only when it changed, and again every 30 s. | `pushStatus` | **No scene** for the texts |
 
+## Who owns what in a zone in React
+
+- **Where it is drawn:** `drawIn` in `editor/ui.tsx` keeps one React root per box that is on the page anyway: `.zone-inner` for the cards of one line, `.gh-top` and `.loose` of a file, `.conv-item`, `.wide`. No box is added for React, and Monaco moves the box with its root. A part that still makes its own elements goes in with `Own`, which adds nothing around it. Markdown, pictures and a snippet's Monaco stay that way.
+- **Elements:** each draw makes them anew, so the rules above hold unchanged. Nothing is kept with `useState`, as the next draw would lose it.
+- **Text:** the desk's (`desk.drafts`) or the open card's (`draft`). The box is uncontrolled: `TextBox` makes it, and `wireBox` in `github.ts` fills it, listens to it and keeps its caret.
+- **Text composition:** no draw comes while one is open (`waitsForText`), so no box sees one end.
+- **Focus and selection:** `main.ts` gives them back by the names above. `focusKey` names the box that takes the focus when it is new.
+- **Height:** `placeZones` draws a zone's cards first, then `measureZones` reads their height before Monaco shows them. So a draw is never left for later (`flushSync` in `drawIn`).
+- **A draw that fails** throws out of `drawIn`, and `drawFile` tries that file again on the next draw.
+
 ## Header
 
 - **Drawn by:** `render()`, with `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `againButton`, `sentChip` and `statusPill` (`cards.ts`), `checksPill` (`walk.ts`) and `cursor.controls`.
@@ -66,7 +76,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Conversation
 
-- **Drawn by:** `conversation.ts`, inside the left list; its wide view covers the code. The entries are `threadEl` and `commentEl` of `github.ts`, the same as on the code. Each entry is a box of its own; a thread ends with its reply box, **Ask** and **Resolve**, and a long comment has **More**.
+- **Drawn by:** `conversation.ts`, inside the left list; its wide view covers the code. The entries are `Thread` and `Comment` of `thread.tsx`, in React, the same as on the code. Each entry is a box of its own; a thread ends with its reply box, **Ask** and **Resolve**, and a long comment has **More**.
 - **Keys:** `Esc` and the review keys close the wide view (`bindKeys`); in a reply box `⌘↵` sends and `Tab` takes the suggested reply.
 - **Focus:** any entry opens wide, and its boxes and buttons are then only there: the list keeps its first comment and says it is open on the right. An entry drawn again gives the focus back to the same control; closing the wide view gives it to the row that opened it, else to the tab, else to `≡`.
 - **Kept:** an entry is drawn again only when its content or the theme changed, so unsent text, open details and scroll stay.
@@ -111,7 +121,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Cards
 
-- **Drawn by:** `renderCard` in `cards.ts`, placed by `placeZones` in `diff.ts` as Monaco view zones. In split view each card has an empty twin on the other side.
+- **Drawn by:** `renderCard` in `cards.ts`, and React for a note (`note.tsx`), placed by `placeZones` in `diff.ts` as Monaco view zones. In split view each card has an empty twin on the other side.
 - **Keys:** `A`, `D`, `R`, `1` to `9`, `E`, `C`, `?`, `U`, `X`; `↑`, `↓` and `Enter` on the resize handle; `⌘↵` and `⇧⌘↵` in the box. From another box, or with the card off screen after a return, the first press only goes back to the finding.
 - **Focus:** a decision moves on to the next undecided card without a scroll jump. After the last one the card closes, none opens by itself, and the focus goes to the finish button, or to the finding's row while that button is off (`closeLast`). `focusCurrent` gives the card the keyboard.
 - **Kept:** the card body's scroll, or its end while an answer comes; the height the person chose (`card-height:`); the text and caret of the open box (`mode`, `draft`).
@@ -122,7 +132,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## GitHub threads
 
-- **Drawn by:** `threadEl`, `composerEl`, `behaviorNote`, `askedEl` and `changeBox` in `github.ts`, as zones from `hub.zones`.
+- **Drawn by:** React for a thread and its comments (`thread.tsx`); `composerEl`, `behaviorNote`, `askedEl` and `changeBox` in `github.ts`. They are zones from `hub.zones`.
 - **Keys:** `C` on a line writes a comment; in a box `⌘↵`, `Esc` and `Tab` (suggestion). `Esc` in an empty question box gives the reply box back. Text boxes stop every other key.
 - **Focus:** `focusKey` names the box that takes it when drawn; `focusSoon` gives up when the person has gone on (`focusEpoch`).
 - **Selection:** the newest one has two icon buttons at its end, comment and question (`?`), each with its own draft. A question box starts with the icon of the agent that gets it, empty until that is known (`askMark`).
@@ -163,6 +173,6 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 ## Order of the move
 
 1. **Alone, in this order:** bottom bar, hint line, header, left list, finish dialog. Each has one place in the page and is drawn from `render()` by one call.
-2. **Together:** cards, GitHub threads, conversation, walkthrough, submit and merge dialogs. They share the text boxes (`mode`, `draft`, `desk`), the focus rules and `placeZones`, and `threadEl` is drawn in two of them at once. While some of them draw in React and some do not, each redraw has two owners of the same focus and the same zone height.
+2. **Together:** cards, GitHub threads, conversation, walkthrough, submit and merge dialogs. They share the text boxes (`mode`, `draft`, `desk`), the focus rules and `placeZones`, and a thread is drawn in two of them at once. Their common ground is in React ([who owns what](#who-owns-what-in-a-zone-in-react)), so the rest can move in any order: focus, text and height have one owner, whichever way a part draws itself.
 3. **The code** stays as it is: Monaco draws it. Only its file heads can move, with the group of step 2, which places its boxes between the lines.
 4. **Last, or not at all:** the cursor. It draws no controls but View settings, and depends on the others only by anchor names.

@@ -123,8 +123,8 @@ Two levels, no third:
 | A chip | `.gh-badge` with `.ok`, `.warn` or `.pending`; a PR's state `.gh-state` | A new pill |
 | A question and its answer | `.msg.human` and `.msg.agent`, the name first in `.who` or from `agentWho` | A card inside a card |
 | A finding | `renderCard`; folded to one row, `.chip` | Severity shown as a fill |
-| A GitHub thread | `threadEl`: comments joined by a line, the reply box and buttons in `.gh-foot`; in the list a box, `.conv-item` | A severity colour: people's comments have none; a full-width line between comments |
-| A text field | `textBox`: `.gh-input` with drafts, keys and sending; one line `.gh-url`; a choice `.gh-pick` | A class without the shared rule at the top of `editor/style.ts` |
+| A GitHub thread | `Thread` (`editor/thread.tsx`): comments joined by a line, the reply box and buttons in `.gh-foot`; in the list a box, `.conv-item` | A severity colour: people's comments have none; a full-width line between comments |
+| A text field | `TextBox` (`editor/ui.tsx`): `.gh-input` with drafts, keys and sending; one line `.gh-url`; a choice `.gh-pick` | A class without the shared rule at the top of `editor/style.ts` |
 | Text from a person or an agent | `markdown`, or `answerMarkdown` for an answer that names code | `innerHTML` |
 | A code block, a table | The same two functions: `.md-code` with its language and Copy, `.md-table` | A bare `pre` or `table` |
 | A menu | `popover="auto"`, `role="menu"` and `.agent-picker-row` rows, as `.gh-merge-menu` | A dialog |

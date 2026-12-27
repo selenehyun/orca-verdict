@@ -60,6 +60,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/main.ts` | The editor's core: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |
 | `editor/diff.ts` | The DOM helpers (`h`, `button`) and the diff: one Monaco diff editor per file, with cards, threads and outdated snippets as zones; the Monaco theme and the syntax colors of a diff that skips lines |
 | `editor/bar.tsx` | The bottom bar, with the dismiss note and the 예상 비용 popover, in React |
+| `editor/ui.tsx` | What the parts in React share: `drawIn` (where they are drawn), `Own` (an element made without React), the buttons and `TextBox` ([who owns what](zones.md#who-owns-what-in-a-zone-in-react)) |
+| `editor/thread.tsx`, `editor/note.tsx` | A GitHub thread and comment, wherever they are drawn, and a note of the review, in React |
 | `editor/cards.ts` | The finding cards, the comment box, 마치기 and the hand-off, and the editor's keys |
 | `editor/walk.ts` | Explanations (whole files, checks, the walkthrough, 묻기), the cost ledger, and the indicators: 검사, 마지막으로 본 이후 |
 | `editor/keys.ts` | The window that [changes the keys](#changing-keys) |
@@ -682,7 +684,7 @@ The page asks for the settings, the document, the typography and the diff worker
 
 ### React in the review frame
 
-The review screen moves from `h()` to React one [zone](zones.md) at a time. The bottom bar (`editor/bar.tsx`) has moved: `render()` and `drawBar()` draw it with the rest, at once (`flushSync`), from the state in `main.ts`, `cards.ts` and `walk.ts`. A React file in `editor/` starts like this:
+The review screen moves from `h()` to React one [zone](zones.md) at a time. The bottom bar (`editor/bar.tsx`) has moved: `render()` and `drawBar()` draw it with the rest, at once (`flushSync`), from the state in `main.ts`, `cards.ts` and `walk.ts`. GitHub threads, comments and notes have moved too, drawn by `drawIn` (`editor/ui.tsx`) in the boxes that were there. A React file in `editor/` starts like this:
 
 ```tsx
 /** @jsxImportSource ../vendor/react */

@@ -1,6 +1,6 @@
 // The finding cards and the comment box; 마치기 and the hand-off to an agent
 // (summary, 다시 리뷰 요청, the header's status); and the editor's keys.
-import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, type Note, parseReview, placeRef, type Review, type ReviewFile, serializeReview } from '../src/format'
+import { type Answer, type ExplainRequest, DISMISS_REASONS, type Finding, type HandoffResult, type Hunk, parseReview, placeRef, type Review, type ReviewFile, serializeReview } from '../src/format'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, visibleRequests, verdictLabel, walkStops } from '../src/explain'
 import { ASK_AGAIN_MS, canAskAgain, finishSummary, fixAnswers, needsDecision, newSend, orderFindings, reasonLabel, resend, roundDone, sendBlocked, statusLine, submissionKey, unfixed, isStructured, looseHunks } from '../src/decisions'
 import { unread } from '../src/gh-model'
@@ -995,10 +995,6 @@ function askMoreRow(atStep = false) {
     h('div', { class: 'hint', id: 'ask-keys' }, askMark(draft), keyLabel(t('ask.keys'))),
     h('div', { class: 'choices' }, ...CHOICES.map((c, i) => kbtn(choiceLabel(c.choice), String(i + 1), { 'aria-keyshortcuts': String(i + 1), 'data-send': `${boxKey()}:${c.choice}` }, () => sendMore(c.choice))))
   )
-}
-
-export function renderNote(n: Note) {
-  return h('div', { class: 'note', role: 'note' }, h('b', {}, t('note.label')), n.text, n.exportToPr ? t('note.export') : '', n.unconfirmed ? h('span', { class: 'unverified-why' }, t('check.unconfirmed')) : null)
 }
 
 // Typing (questions, notes, dismiss reasons) happens in the bar, outside Monaco, so the editor's own
