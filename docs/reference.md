@@ -54,7 +54,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/cursor/engine.ts` | The cue queue and scheduler: priority, rate limits per quietness level, no repeats, yield to typing, stale cancel, rules first then the director's plan |
 | `src/cursor/screen.ts`, `src/cursor/geometry.ts` | Events and the screen snapshot the director reads; form shapes, springs, line-rect math, guides to off-screen targets and the colour palettes. Also holds the instant fallback rules per event and the tutorial scripts |
 | `src/director.ts` | The director: one `claude -p --input-format stream-json` process per open review, prompt, deadline, cache, prefetch |
-| `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer, and the CSS), `anchors.ts` (targets → screen rects, and the input that becomes discrete events), `index.ts` (wiring, the header's View settings menu) |
+| `editor/cursor/` | The cursor in the editor: `renderer.ts` (one element + dim layer, and the CSS), `anchors.ts` (targets → screen rects, and the input that becomes discrete events), `index.ts` (wiring), `settings.tsx` (the header's gear and View settings menu, in React) |
 | `editor/sync.ts` | The only code that talks to the document: `session({ decode, encode, merge })`, merge by id |
 | `editor/frame.html` | The editor's page: it loads `main.ts` and maps `orca/jsx-runtime` to React ([React in the review frame](#react-in-the-review-frame)). Orca answers a request for an entry with a page, so no module may import it (`scripts/frame-entries.mjs` checks) |
 | `editor/main.ts` | The editor's core: session state, actions, `render()` and the Orca wiring. The other editor modules import from it and assign its state only through its setters |

@@ -36,7 +36,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** `render()`, with `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `againButton`, `sentChip` and `statusPill` (`cards.ts`), `checksPill` (`walk.ts`) and `cursor.controls`.
 - **Keys:** `B` (list), `⌘↵` (finish). In the merge menu and the agent picker the arrows, `Enter` and `Esc`; in View settings `S`, `F`, `M`, `L`, `H`. `Esc` closes any open popover and the focus returns to its button.
 - **Focus:** while GitHub is read again, the focused PR button keeps it, else the PR number gets it.
-- **Kept:** the View settings menu is one element and is never drawn again. Picker, skills and checks popovers stay open over a redraw.
+- **Kept:** the gear and the View settings menu (React, `cursor/settings.tsx`) are one element, which each draw of the header puts back in its place. Picker, skills and checks popovers stay open over a redraw.
 - **Said:** progress, loading and failure of the PR read, the merge state, how each review skill ended (`data-say`, `role=alert`). The meter is a `progressbar`.
 - **State:** reads `review`, `prefs`, `cursor`, GitHub's `load`, `status`, `desk`, `session`, `merge`, and `gh` and `checksOpen` in `walk.ts`. Writes `mode`, `desk.submitOpen` and its own open popover.
 - **Scenes:** `agent-picker`, `agent-picker-pr`, `view-settings`, `gh merge`, `gh merge-ends`, `popup`, `self-review-github`, `gh refresh`, `refresh-pinned`, `gh skill-none`.
