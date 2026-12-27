@@ -490,6 +490,23 @@ new MutationObserver((all) => all.forEach((m) => m.target.nodeType === 1 && m.ta
 // The keys scene: Orca refuses the first read of the settings, until the scene lets it answer.
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
+// A review of 300 files, 25 of them open with a finding, the first one far down. The page's clock goes on by its frames and by each time the
+// diff is asked for its width, as each can lay out every file: how fast the computer is does not matter.
+if (process.argv[5] === 'large-open') {
+  const files = Array.from({ length: 300 }, (_, i) => ({ path: `src/part${String(i).padStart(3, '0')}.ts`, hunks: [{ header: '@@ -1,2 +1,2 @@', lines: [
+    { type: 'del', oldNo: 1, text: `export const part = ${i}` }, { type: 'add', newNo: 1, text: `export const part = ${i + 1}` }, { type: 'ctx', oldNo: 2, newNo: 2, text: '' }] }] }))
+  const findings = files.slice(-25).map(({ path }, i) => ({ id: `large-${i}`, file: path, line: 1, severity: 'major', title: `Finding ${i}`, message: 'Seeded.', thread: [] }))
+  const large = JSON.stringify({ version: 3, title: 'Large', summary: '', status: 'open', repo: { base: 'main', head: 'large' }, files, findings, notes: [] })
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+    sessionStorage.setItem('review-document', ${JSON.stringify(large)})
+    let now = 0
+    performance.now = () => now
+    const frame = () => { now += 16; requestAnimationFrame(frame) }
+    requestAnimationFrame(frame)
+    const { get } = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { if (this.classList.contains('diff')) now += 50; return get.call(this) } })
+  }` })
+}
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
   let orca
   const held = new Promise((go) => (window.__answerSettings = go))
@@ -522,6 +539,34 @@ if (process.argv[5] === 'start-together') {
   assert.equal(await ev("window.__asked.filter((x) => x === 'diff worker').length"), 1, 'the editors use the worker that was started')
   assert.equal(await ev("document.documentElement.style.getPropertyValue('--code-size')"), '16px', 'a zoom during the start is kept')
   console.log('PASS start-together')
+  ws.close(); chrome.kill(); process.exit(0)
+}
+// PERSIST=1 node real.mjs off sample unified|split large-open: a large review opens at its first finding too, and the split view follows the width.
+if (process.argv[5] === 'large-open') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expr, what) => { for (let i = 0; i < 400; i++) { if (await ev(expr)) return; await sleep(50) } throw new Error('Timed out: ' + what) }
+  await until("document.querySelector('.diff #card-large-0')", 'the first card')
+  await until('performance.now() > 6000', 'the end of the opening')
+  const seen = await ev(`(() => {
+    const diff = document.querySelector('.diff'), view = diff.getBoundingClientRect(), card = diff.querySelector('#card-large-0').getBoundingClientRect()
+    return { files: diff.querySelectorAll('.file').length, scrolled: diff.scrollTop > view.height, inView: card.top >= view.top && card.bottom <= view.bottom }
+  })()`)
+  assert.deepEqual(seen, { files: 300, scrolled: true, inView: true })
+  if (mode === 'split') {
+    const split = "!!document.querySelector('.file.current .monaco-diff-editor.side-by-side')"
+    const page = (width) => cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+    assert.equal(await ev(split), true, 'split at first')
+    await page(600)
+    await until(`!(${split})`, 'one column on a narrow page')
+    await page(1400)
+    await until(split, 'split again on a wide page')
+    // A press right after the width changed draws before the page has told of the new width.
+    const pressAt = (width, id) => ev(`(() => { document.querySelector('.diff').style.width = '${width}'; document.querySelector('[data-anchor="row.${id}"]').click(); return ${split} })()`)
+    assert.equal(await pressAt('700px', 'large-1'), false, 'one column at the next draw')
+    assert.equal(await pressAt('', 'large-2'), true, 'split at the next draw')
+  }
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log(`PASS large-open ${mode}`)
   ws.close(); chrome.kill(); process.exit(0)
 }
 if (process.argv[5] === 'symbols') {
