@@ -2730,7 +2730,7 @@ if (process.argv[5] === 'agent-choice') {
       }
       v['agent.models'] = ({ agent }) => hold('models', agent)
       // As the worker: it opens what came with the press, else what is saved by the time it opens.
-      window.__opens = () => { const { input, ok } = window.__held.start.shift(); ok({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: (input ?? chosen()).id, state: 'working' }, launched: true }) }
+      window.__opens = () => { const { input, ok } = window.__held.start.shift(); ok({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: input?.id ?? JSON.parse(sessionStorage.getItem('came') ?? '{}').agent?.agent ?? chosen().id, state: 'working' }, launched: true }) }
       v['agent.attach'] = async ({ start, join, fresh }) => start ? hold(join ? 'join' : 'start', fresh) : window.__slow ? hold('look', {})
         : { workspace: { id: 'ws1', name: 'sample' }, next: null, ...JSON.parse(sessionStorage.getItem('came') ?? '{}') }
     } })
@@ -2870,14 +2870,33 @@ if (process.argv[5] === 'agent-choice') {
   await wait("!document.querySelector('[data-anchor=\"header.agent\"]').disabled")
   assert.deepEqual(await chip(), ['Codex · 작업 중', false])
 
-  // With an agent attached a press only saves, and says so there.
+  // With an agent attached, the one chosen opens new. It fails: the attached one is back at the button, with why, and a press goes to it.
   await ev(`sessionStorage.setItem('came', '{"agent":{"terminalId":"t1","agent":"codex","state":"working"}}')`)
+  await open()
+  await press('[data-pick="agent:grok"]')
+  await press('[data-pick="default:grok"]')
+  await wait('window.__held.save?.length === 1')
+  assert.deepEqual([await chip(), await beside()], [['Grok 여는 중…', true], ''])
+  await answer('save', null)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual(await held('start'), [{ id: 'grok' }])
+  await answer('start', REASON, true)
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
+  assert.equal(await beside(), `Grok을(를) 열지 못했어요: ${REASON}`)
+  await sleep(100)
+  await press(CHIP)
+  await wait('window.__held.start?.length === 1')
+  assert.deepEqual(await held('start'), [null])
+  await ev('window.__opens()')
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
+  // Chosen again, it is found by the worker.
   await codexRows()
   await press(ROW)
   await wait('window.__held.save?.length === 1')
-  assert.deepEqual([await chip(), await beside(), await held('start')], [['Codex · 작업 중', false], 'Codex · 다음 새 에이전트에 적용돼요.', []])
   await answer('save', null)
-  await wait("!document.querySelector('.agent-picker-error')")
+  await wait('window.__held.start?.length === 1')
+  await ev('window.__opens()')
+  await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
 
   // A question finds nobody in its terminal, and the look for another agent ends after the button failed: the reason stays.
   await ev(`window.__slow = true; window.__handlers['agent.ask'] = async () => { throw new Error('\\u2063i18n:agent.questionNoSession') }; document.activeElement.blur()`)
@@ -2904,7 +2923,7 @@ if (process.argv[5] === 'agent-choice') {
   await ev('window.__opens()')
   await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
 
-  // It was closed meanwhile: the press opens. A model has its level from last time beside its name, and opens with it.
+  // A model has its level from last time beside its name, and opens with it.
   await ev("sessionStorage.removeItem('came')")
   await codexRows()
   for (const agent of await held('models')) await answer('models', models(agent))
