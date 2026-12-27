@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -68,6 +68,8 @@ test('a commit opens in the workspace of its review, and the same lines take the
   const name = `a.ts (line 2, commits)${REVIEW_EXT}`
   assert.deepEqual(await tabFiles(), [name])
   assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: 'ws-repo', path: join('.orca', 'reviews', name) }])
+  const rights = async () => ((await stat(join(dir, name))).mode & 0o777).toString(8)
+  assert.equal(await rights(), '600')
   const was = await read(name)
   const first = await tab(was)
   assert.deepEqual([first.row.sha, first.lines.line, first.split], [sha, 2, true])
@@ -81,6 +83,7 @@ test('a commit opens in the workspace of its review, and the same lines take the
   // The tab may still have the text from before.
   const second = await tab(was)
   assert.deepEqual([second.id, second.row.sha, second.at > first.at], [first.id, base, true])
+  assert.equal(await rights(), '600', 'written again')
 
   await open({ line: 1, endLine: 1 })
   assert.deepEqual(await tabFiles(), [`a.ts (line 1, commits)${REVIEW_EXT}`, name])
@@ -106,26 +109,36 @@ test('a tab opens only what Verdict made, and says so when that is gone', async 
 })
 
 test('files whose tabs were not shown for a month go, but never one Verdict did not write', async () => {
-  const [old, taken, recent] = ['old', 'taken', 'recent'].map((n) => n + REVIEW_EXT) as [string, string, string]
-  const { open, tabFiles, host } = await opened(
-    () => ({ [old]: text(OLD_ID), [taken]: '{"mine":true}', [recent]: text(NEW_ID) }),
+  const [old, taken, brought, recent] = ['old', 'taken', 'brought', 'recent'].map((n) => n + REVIEW_EXT) as [string, string, string, string]
+  const [locked, other] = ['44444444-4444-4444-8444-444444444444', '55555555-5555-4555-8555-555555555555']
+  const { open, tabFiles, host, dir } = await opened(
+    // `brought`: another tab's file, as a branch can carry one, where Verdict's own was.
+    () => ({ [old]: text(OLD_ID), [taken]: '{"mine":true}', [brought]: text('66666666-6666-4666-8666-666666666666'), [recent]: text(NEW_ID) }),
     (dir) => ({ 'commit-tabs': {
+      [locked]: { file: join(dir, 'locked', old), of: 'd', at: Date.now() - 31 * DAY },
       [OLD_ID]: { file: join(dir, old), of: 'a', at: Date.now() - 31 * DAY },
       '33333333-3333-4333-8333-333333333333': { file: join(dir, taken), of: 'b', at: Date.now() - 31 * DAY },
+      [other]: { file: join(dir, brought), of: 'e', at: Date.now() - 31 * DAY },
       [NEW_ID]: { file: join(dir, recent), of: 'c', at: Date.now() - 29 * DAY }
     } }) as never
   )
+  // One that cannot be deleted now keeps none of the others.
+  await mkdir(join(dir, 'locked'))
+  await writeFile(join(dir, 'locked', old), text(locked))
+  await chmod(join(dir, 'locked'), 0o500)
   await open()
   await until(async () => !(await tabFiles()).includes(old), 'the old file goes', 5000)
-  assert.deepEqual(await tabFiles(), [`a.ts (line 2, commits)${REVIEW_EXT}`, recent, taken])
   await worker!.deactivate()
   worker = undefined
-  assert.deepEqual(Object.values(host.data().storage['commit-tabs'] as Record<string, { file: string }>).map((x) => x.file.split('/').at(-1)).sort(), [`a.ts (line 2, commits)${REVIEW_EXT}`, recent])
+  await chmod(join(dir, 'locked'), 0o700)
+  assert.deepEqual(await tabFiles(), [`a.ts (line 2, commits)${REVIEW_EXT}`, brought, 'locked', recent, taken])
+  assert.deepEqual(Object.values(host.data().storage['commit-tabs'] as Record<string, { file: string }>).map((x) => x.file.split('/').at(-1)).sort(), [`a.ts (line 2, commits)${REVIEW_EXT}`, old, recent])
 })
 
 test('a file of a commit tab may hold only what a request may', () => {
   assert.equal(parseCommitTab(text(OLD_ID))?.row.author, 'Ada')
   assert.equal(notReview(text(OLD_ID)), true)
+  assert.equal(notReview('{"verdict":"line-history","findings":[]}'), false, 'a review may say so of itself')
   for (const bad of [
     text('../../x'), text(OLD_ID, { at: 'now' }), text(OLD_ID, { split: 1 }),
     text(OLD_ID, {}, { path: '../secret' }), text(OLD_ID, {}, { path: '/etc/passwd' }), text(OLD_ID, {}, { line: 3 }), text(OLD_ID, {}, { ref: '--output=x' }), text(OLD_ID, {}, { since: '-x' }), text(OLD_ID, {}, { github: { owner: '..', repo: 'a/b' } }),

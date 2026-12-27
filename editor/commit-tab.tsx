@@ -109,12 +109,12 @@ function begin(file: CommitTab) {
   was?.stop.abort()
   for (const read of was?.reads.values() ?? []) read.stop.abort()
   const view = (viewState().getViewState?.() ?? null) as View | null
-  // Asked for again since: that commit.
+  // Asked for again since: that commit, in the order chosen here.
   const left = view?.at === file.at ? view : undefined
   const row = left?.row ?? file.row
   const stop = new AbortController()
   const o: Lines = { id: newId(), ask: file.lines, placed: [], loose: [], stop }
-  const w: Win = win = { file, o, order: left?.order ?? was?.order ?? 'line', list: { rows: [], n: 0 }, want: row, shown: { row }, turn: {}, stop, heard: new Set(), reads: new Map(), ...(left ? { left: { sha: row.sha, top: left.top } } : {}), ...(was?.ed ? { ed: was.ed } : {}), ...(was?.drop ? { drop: was.drop } : {}) }
+  const w: Win = win = { file, o, order: view?.order ?? was?.order ?? 'line', list: { rows: [], n: 0 }, want: row, shown: { row }, turn: {}, stop, heard: new Set(), reads: new Map(), ...(left ? { left: { sha: row.sha, top: left.top } } : {}), ...(was?.ed ? { ed: was.ed } : {}), ...(was?.drop ? { drop: was.drop } : {}) }
   void readOn(w)
   drawTab()
   if (document.activeElement === document.body) root.focus()

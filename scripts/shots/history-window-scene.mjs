@@ -405,14 +405,14 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await wait(`${place} === '3 / 4'`)
   await newer()
   await at5()
-  // A return finds that order. Asked for again while the commits are still being read: older goes on once they are there.
+  // A return finds that order. Another commit is asked for while the commits are still being read: older goes on once they are there.
   await load(tabUrl)
   await at5()
   assert.equal(await ev(`${part(1)}.ariaChecked`), 'true')
   await openTab(0, 'const list = __list; __list = async (x) => { await new Promise((go) => { window.__goList = go }); return list(x) }')
   await shows(0)
   await wait(`!!window.__goList`)
-  await ev(`${part(1)}.click()`)
+  assert.equal(await ev(`${part(1)}.ariaChecked`), 'true', 'another commit is opened in the order chosen in the tab')
   await older()
   assert.equal(await ev(subject), subjects[0])
   await ev('__goList()')

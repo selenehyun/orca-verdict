@@ -9267,7 +9267,7 @@ var COMMIT_TAB = "line-history";
 function isCommitTab(text2) {
   try {
     const o = JSON.parse(text2);
-    return isObj2(o) && o.verdict === COMMIT_TAB;
+    return isObj2(o) && o.verdict === COMMIT_TAB && isObj2(o.row);
   } catch {
     return false;
   }

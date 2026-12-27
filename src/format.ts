@@ -371,7 +371,7 @@ export const COMMIT_TAB = 'line-history'
 export function isCommitTab(text: string): boolean {
   try {
     const o: unknown = JSON.parse(text)
-    return isObj(o) && o.verdict === COMMIT_TAB
+    return isObj(o) && o.verdict === COMMIT_TAB && isObj(o.row) // a review's own `verdict` is free text
   } catch {
     return false
   }
