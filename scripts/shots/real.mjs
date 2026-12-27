@@ -570,6 +570,7 @@ if (process.argv[5] === 'large-open') {
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { if (this.classList.contains('diff')) now += 2000; return get.call(this) } })
   }` })
 }
+if (process.argv[5] === 'reading-place') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
   let orca
@@ -651,6 +652,10 @@ if (process.argv[5] === 'large-open') {
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log(`PASS large-open ${mode}`)
   ws.close(); chrome.kill(); process.exit(0)
+}
+if (process.argv[5] === 'reading-place') {
+  await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, what: process.argv[6] })
+  process.exit(0)
 }
 if (process.argv[5] === 'moved') {
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
@@ -6826,15 +6831,18 @@ if (process.argv[5] === 'new-card') {
     await ev(`(() => {
       const d = document.querySelector('.diff'), seen = window.__seen = []
       window.__watch = true
-      const frame = () => { const now = [Math.round(d.scrollTop), d.scrollHeight, d.querySelector('.track').offsetHeight]; if (seen.at(-1)?.join() !== now.join()) seen.push(now); if (window.__watch) requestAnimationFrame(frame) }
+      // Where the page is on screen: a line that comes above the diff scrolls it along.
+      const edge = () => d.getBoundingClientRect().top
+      window.__end = () => d.scrollHeight - d.clientHeight - edge()
+      const frame = () => { const now = [Math.round(d.scrollTop - edge()), d.scrollHeight, d.querySelector('.track').offsetHeight]; if (seen.at(-1)?.join() !== now.join()) seen.push(now); if (window.__watch) requestAnimationFrame(frame) }
       frame()
     })()`)
     await act()
     await until(done)
     await settled()
-    const { seen, room } = await ev(`(window.__watch = false, { seen: window.__seen, room: document.querySelector('.diff').clientHeight })`)
-    const [[top, , before], [, page, after]] = [seen[0], seen.at(-1)]
-    const ends = Math.min(top, page - room) // a page that really ends earlier takes the place along
+    const { seen, end } = await ev(`(window.__watch = false, { seen: window.__seen, end: window.__end() })`)
+    const [[top, , before], [, , after]] = [seen[0], seen.at(-1)]
+    const ends = Math.min(top, end) // a page that really ends earlier takes the place along
     // Split, Monaco's sideways scroll bar (12 px) comes and goes with any redraw.
     const bar = mode === 'split' ? 12 : 0
     const ok = seen.every(([y, , h]) => h >= Math.min(before, after) - bar - 1 && y >= ends - 1 && y <= top + 1)
@@ -19743,8 +19751,8 @@ if (process.argv[5] === 'reopened') {
   assert.equal(await ev('window.__loads'), 3)
   // As on any read that finds new commits, a line's thread moves to the conversation tab, with its text.
   assert.deepEqual((await ev(kept)).slice(1), ['Unsent on the file'])
-  // That text is now listed above the diff. On screen the code makes room for the banner (8 px margin) only: the scroll takes up that line's height.
-  assert.equal(await ev(`Math.round(${place} - document.querySelector('.gh-banner').getBoundingClientRect().height - 8)`), Math.round(was), 'the code stays below the banner')
+  // That text is now listed above the diff, and the banner with it: the scroll takes up the height of both.
+  assert.equal(await ev(`Math.round(${place})`), Math.round(was), 'the code stays where it is')
   await conversation()
   await wait(`[...document.querySelectorAll('.conv textarea')].some((box) => box.value === 'Unsent on the line')`)
   await ev('window.__offline = true')
