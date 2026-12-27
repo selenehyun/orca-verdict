@@ -17,6 +17,7 @@ import { ledgerKey } from '../src/cost'
 import { diskTags, held } from './sync'
 import { owned, type ReactElement } from './ui'
 import { fileCards, threadCard } from './thread'
+import type { LostText } from './hint'
 import { closeWide, conversationEl, drawWide, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
 import { onFrame, frameRequest, answered, focusTerminal, ofTab, pendingActions, type Pending, sent, tab, whole, why, store } from './pending'
 import { promptPath } from '../src/pr-digest'
@@ -133,12 +134,6 @@ function showAsker(el: HTMLElement, text = el.closest('.ask-more, .gh-compose')?
 /** In place: an open box keeps its focus and text. */
 const showAskers = () => document.querySelectorAll<HTMLElement>('.ask-mark').forEach((el) => showAsker(el))
 document.addEventListener('input', showAskers)
-/** Octicons link-external-16 (MIT). The host only opens the default browser (shell.openExternal); it has no built-in-browser call. */
-function extIcon() {
-  const el = h('span', { class: 'ic', 'aria-hidden': 'true' })
-  el.innerHTML = '<svg viewBox="0 0 16 16"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2Zm6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03 9.28 7.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.75-3.75-1.543-1.543A.25.25 0 0 1 10.604 1Z"/></svg>'
-  return el
-}
 export function btn(label: Child | Child[], attrs: Record<string, string | boolean | undefined>, onClick: (event: MouseEvent) => void) {
   const b = h('button', { type: 'button', ...attrs }, ...(Array.isArray(label) ? label : [label]))
   b.addEventListener('click', (e) => {
@@ -752,7 +747,7 @@ addEventListener('input', () => keepView())
 export function mountGithub(next: HubHost) {
   host = next
   document.body.append(spoken, drawingBoard)
-  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
+  return { settled: () => !!error || (active() && !provisional), answered: () => active() && !provisional, sync, warm, warmPicker, confirmPicker, keepView, resume, adopted, startSign, boxPaths, active, pressContext, loadedPr: () => active() ? loadHere()?.pr : undefined, sessionChip, needs, needing, sessionAgent: () => session.agent, openSession, opening: () => pending.busy(openKey()), openFailed: () => (pending.busy(openKey()) ? undefined : pending.error(openKey())), sessionWhere, askAgent, sessionReady, threadCount, viewedOf, toggleViewed, viewedToggle, header, banners, prFacts, prBody: () => loadHere()?.pr.body, wideEl, closeWide, drawWide: () => { if (active()) drawWide(conversationOf(threads, posts), !!busy, load?.pr.author); else if (status === 'error' || status === 'off') closeWide() }, composing: () => !!desk.composer || !!desk.editing, box: () => desk.composer, closeBox: () => ((desk.composer = undefined), host.render()), noAgent: () => !session.agent && picker?.agents?.length === 0, conversation, fileHeadExtras, fileThreads, zones, marks, sig, compose, commentRange, canComment, composeFinding, findingButton, overlay, viewedPaths, openForm, isLauncher,
     selectionRange: (id: string) => asksHere().find((a) => a.selection && a.turns.some((turn) => turn.id === id))?.selection }
 }
 
@@ -2431,7 +2426,7 @@ function fileThreads(path: string): ReactElement | null {
   return fileCards(list, [...loose.map(askedEl), ...(writing ? [composerEl(desk.composer!)] : [])])
 }
 /** Unsent texts whose place is gone (a file the PR dropped, a thread or comment deleted on GitHub), to copy or discard. */
-function lostTexts(): HTMLElement[] {
+function lostTexts(): LostText[] {
   const owner = desk
   return [...owner.drafts].flatMap(([key, text]) => {
     const box = boxOf(key)
@@ -2439,13 +2434,7 @@ function lostTexts(): HTMLElement[] {
     const note = behaviorOf(key)
     const lost = box ? gone(box.path, box.gh) || findingGone : note ? !host.behaviors().some((p) => `ask:${behaviorId(p)}` === key) : /^(?:reply|ask|edit):/.test(key) && active() && !threadOf(key)
     if (!lost || !text.trim()) return []
-    return h(
-      'section',
-      { class: 'gh gh-thread gh-lost', 'aria-label': t('gh.lostText') },
-      h('header', { class: 'gh-th-head' }, h('b', {}, t('gh.lostText')), h('span', { class: 'gh-where' }, box?.path ?? (note ? `${note.path} · ${note.text}` : t('gh.lostThread')))),
-      Object.assign(h('textarea', { class: 'gh-input', rows: '2', readonly: true, 'aria-label': t('gh.lostText') }), { value: text }),
-      h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, t('gh.lostTextHint')), h('span', { class: 'spacer' }), btn(t('gh.lostTextDiscard'), { class: 'btn sm' }, () => (dropSent(key, owner), host.render())))
-    )
+    return { text, where: box?.path ?? (note ? `${note.path} · ${note.text}` : t('gh.lostThread')), why: 'gh.lostTextHint', stop: true, discard: () => (dropSent(key, owner), host.render()) }
   })
 }
 
@@ -2524,54 +2513,34 @@ function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
     (card, top) => (input() ?? card).getBoundingClientRect().bottom - top, arrive)
 }
 let awayOpen: boolean | undefined
-/** Its place above the diff. It keeps the last draw's line until this draw's boxes are there to ask (drawAway), so the diff keeps its height. */
-const awayHost = h('div', { class: 'gh-away-room' })
-/** How far it moves the diff down, in the whole pixels the scroll makes up for. */
-export const awayRoom = (top: number) => Math.round(top) - Math.round(top - awayHost.getBoundingClientRect().height)
 let listed = 0
-export function drawAway(later?: Set<string>) {
+/** Those texts for the line above the diff (hint.tsx), as they are now. */
+export function awayLine(later?: Set<string>) {
   const list = awayTexts(later)
   listed = list.length
-  awayHost.replaceChildren(...(list.length ? [awayEl(list)] : []))
-}
-/** The files drawn later are in, and one of their texts has no box after all. */
-export const awayDue = () => awayTexts().length !== listed
-/** Those texts, by PR and account, to read and copy whatever is on screen. Folded until asked for, open when the PR failed to load. */
-function awayEl(list: Away[]): HTMLElement {
+  if (!list.length) return
   const open = awayOpen ?? status === 'error'
   const whose = (d: Desk) => {
     const [pr, viewer] = d.of.replace(/^ws:/, '').split('@') as [string, string?]
     return d.named && viewer ? `${pr} · ${t('gh.awayAccount', { account: viewer })}` : d.of.replace(/^ws:/, '')
   }
-  const item = ({ on, key, text, what }: Away) => {
-    const ta = h('textarea', { class: 'gh-input', rows: '3', readonly: true, 'aria-label': `${whose(on)} · ${what}` }) as HTMLTextAreaElement
-    ta.value = text
-    ta.addEventListener('keydown', (e) => e.stopPropagation())
-    const copy = () => (ta.select(), document.execCommand('copy') && host.flash(t('gh.copied')))
-    const discard = () => {
-      on.drafts.delete(key)
-      if (key === 'submit') Object.assign(on, { submitEvent: 'COMMENT', submitOpen: false })
-      if (key === `edit:${on.editing}`) on.editing = undefined
-      redrawDraft(on, key)
-      host.render()
-    }
-    return h(
-      'section',
-      { class: 'gh gh-thread gh-lost', 'aria-label': what },
-      h('header', { class: 'gh-th-head' }, h('b', {}, whose(on)), h('span', { class: 'gh-where' }, what)),
-      text.trim() ? ta : null,
-      h('div', { class: 'gh-row' }, h('span', { class: 'spacer' }), text.trim() ? btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': `copy.away:${on.scope}:${key}` }, copy) : null, btn(t('gh.lostTextDiscard'), { class: 'btn sm', 'data-anchor': `discard.away:${on.scope}:${key}`, disabled: !!busy && on.inflight?.key === key }, discard))
-    )
+  return {
+    title: t('gh.away', { n: list.length }), open, toggle: () => ((awayOpen = !open), host.render()),
+    texts: list.map(({ on, key, text, what }) => ({
+      id: `${on.scope}:${key}`, whose: whose(on), what, text, off: !!busy && on.inflight?.key === key,
+      copy: (box: HTMLTextAreaElement) => (box.select(), document.execCommand('copy') && host.flash(t('gh.copied'))),
+      discard() {
+        on.drafts.delete(key)
+        if (key === 'submit') Object.assign(on, { submitEvent: 'COMMENT', submitOpen: false })
+        if (key === `edit:${on.editing}`) on.editing = undefined
+        redrawDraft(on, key)
+        host.render()
+      }
+    }))
   }
-  const title = t('gh.away', { n: list.length })
-  return h(
-    'section',
-    { class: 'gh-apart', id: 'gh-away' },
-    btn(h('b', {}, title), { class: 'fold-toggle', 'aria-expanded': String(open) }, () => ((awayOpen = !open), host.render())),
-    open ? h('div', { class: 'gh-apart-list', role: 'region', tabindex: '0', 'aria-label': title }, ...list.map(item)) : null
-  )
 }
-
+/** The files drawn later are in, and one of their texts has no box after all. */
+export const awayDue = () => awayTexts().length !== listed
 /** Open threads on a file (the files tab's count). */
 const threadCount = (path: string) => (active() ? threads.filter((x) => x.path === path && !x.isResolved).length : 0)
 const viewedOf = (path: string): ViewedState | undefined => (active() ? viewed[path] : undefined)
@@ -2752,31 +2721,28 @@ const mergeBlock = (info: MergeInfo) =>
 const openPrPage = () => void orca.shell?.openExternal(load!.pr.url).catch(() => null)
 /** Back to the merge button or, once it is gone, to the PR's number: the other buttons are off while GitHub is read. */
 const focusMerge = () => focusSoon(() => (document.querySelector<HTMLElement>('[data-anchor="btn.ghMerge"]') ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus())
-/** The header's merge action; `main`: it is the PR's main action now, and submitting a review an ordinary one. */
-function mergeAction(): { main: boolean; el: HTMLElement } | undefined {
+/** The header's merge action (header.tsx); `main`: it is the PR's main action now, and submitting a review an ordinary one. `note`: why it cannot be merged. */
+function mergeAction() {
   const { info, unapproved, error } = mergeHere() ?? {}
-  const note = (text: string, role?: string) => h('span', { class: 'gh-merge-why', id: 'gh-merge-why', role }, text)
-  const line = (...parts: Child[]) => h('span', { class: 'gh-merge-line' }, ...parts)
-  if (mergeKey() && desk.mergeLost) return { main: false, el: line(note(t('gh.merge.why.unknown'), 'status')) }
-  if (error || unapproved) return { main: false, el: line(note(error ? textOf(error) : t('gh.merge.unapproved'))) }
+  if (mergeKey() && desk.mergeLost) return { main: false, note: t('gh.merge.why.unknown'), role: 'status' }
+  if (error || unapproved) return { main: false, note: error ? textOf(error) : t('gh.merge.unapproved') }
   if (!info) return undefined
-  if (info.queue) return { main: true, el: info.queue === 'in' ? line(note(t('gh.merge.queued'))) : btn([t('gh.merge.queue'), extIcon()], { class: 'btn primary cta', 'data-anchor': 'btn.ghMerge' }, openPrPage) }
+  if (info.queue) return info.queue === 'in' ? { main: true, note: t('gh.merge.queued') } : { main: true, queue: true }
   const method = mergeMethod(info)
-  if (!method) return { main: false, el: line(note(t('gh.merge.none'))) }
+  if (!method) return { main: false, note: t('gh.merge.none') }
   const why = mergeBlock(info)
-  const said = [desk.mergeOver === info.head ? t('gh.merge.over') : '', why].filter(Boolean).join(' ')
   const off = !!why || !!busy || settling()
-  // aria-disabled, not disabled: the focus can reach it, and the reason is read with it.
-  const main = btn(t(`gh.merge.${method}`), { class: 'btn primary cta', 'data-anchor': 'btn.ghMerge', 'aria-haspopup': 'dialog', 'aria-disabled': off ? 'true' : undefined, 'aria-describedby': said ? 'gh-merge-why' : undefined }, () => {
-    if (off) return
-    desk.merging = { method, base: info.base, head: info.head, methods: info.methods }
-    desk.notice = ''
-    host.render()
-    void (mergeReading = readMergeInfo())
-  })
-  if (info.methods.length === 1) return { main: true, el: line(main, said ? note(said) : null) }
-  const toggle = btn(chevron(), { class: 'btn primary gh-merge-toggle', 'data-anchor': 'btn.ghMergeMenu', 'aria-label': t('gh.merge.choose'), title: t('gh.merge.choose'), 'aria-haspopup': 'menu', 'aria-expanded': String(!!mergeMenu), disabled: off }, () => pickMethod(toggle, info))
-  return { main: true, el: line(h('span', { class: 'gh-merge-split' }, main, toggle), said ? note(said) : null) }
+  return {
+    main: true, note: [desk.mergeOver === info.head ? t('gh.merge.over') : '', why].filter(Boolean).join(' '), method, off, menuOpen: !!mergeMenu,
+    merge() {
+      if (off) return
+      desk.merging = { method, base: info.base, head: info.head, methods: info.methods }
+      desk.notice = ''
+      host.render()
+      void (mergeReading = readMergeInfo())
+    },
+    pick: info.methods.length > 1 ? (button: HTMLButtonElement) => pickMethod(button, info) : undefined
+  }
 }
 function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   if (mergeMenu) return mergeMenu.hidePopover()
@@ -2890,63 +2856,39 @@ function mergeDialog(): HTMLElement | null {
   return h('div', { class: 'overlay' }, dialog)
 }
 
-/** The header's PR line: number, state, review decision, pending count and submit. */
-function header(): HTMLElement | null {
-  if (status === 'off') return null
-  if (!active() || !load) return h('span', { class: 'gh-pr muted', 'data-say': true }, status === 'error' ? t('gh.failed') : t('gh.loading'))
+/** The header's PR line (header.tsx): number, state, review decision, pending count and submit. */
+function header() {
+  if (status === 'off') return undefined
+  if (!active() || !load) return { wait: status === 'error' ? t('gh.failed') : t('gh.loading') }
   const pr = load.pr
-  const refreshing = pending.busy(freshKey())
-  const count = pr.pending?.count ?? 0
-  const merging = mergeAction()
   // GitHub is read again under the person's hands: the button that has the focus keeps it, or the PR's number once it is gone.
   const was = document.activeElement?.closest('.gh-pr') ? (document.activeElement as HTMLElement).dataset.anchor : undefined
   if (was) queueMicrotask(() => document.activeElement === document.body && (document.querySelector<HTMLElement>(`.gh-pr [data-anchor="${was}"]`) ?? document.querySelector<HTMLElement>('[data-anchor="btn.ghPr"]'))?.focus({ preventScroll: true }))
-  return h(
-    'div',
-    { class: 'gh-pr', 'data-anchor': 'header.github' },
-    // With no merge button to say it, the reason is read with this one, which then gets the focus.
-    btn([`#${pr.number}`, extIcon()], { class: 'link', 'data-anchor': 'btn.ghPr', 'aria-label': t('gh.openInBrowser', { n: pr.number }), title: pr.url, 'aria-describedby': merging?.el.querySelector('.gh-merge-why:only-child') ? 'gh-merge-why' : undefined }, openPrPage),
-    stateChip(pr),
+  return {
+    pr, openPrPage, merging: mergeAction(), busy: !!busy, count: pr.pending?.count ?? 0,
     // A review of a checkout goes by its branch, which may fit more than one; a PR opened by its URL is that one.
-    !remote() || r()?.repo ? busyBtn(t('gh.changePr'), { class: 'link', title: t('gh.changePrTitle') }, pending.busy(chooseKey()), () => void changePr()) : null,
-    pr.reviewDecision ? h('span', { class: 'gh-decision' }, t(`gh.decision.${pr.reviewDecision as 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED'}`)) : null,
-    btn(count ? t('gh.pendingSubmit', { n: count }) : t('gh.submit'), { class: merging?.main ? 'btn' : 'btn primary cta', 'data-anchor': 'btn.ghSubmit', disabled: !!busy }, () => ((desk.submitOpen = true), (desk.discardArmed = ''), (focusKey = 'submit'), host.render())),
-    merging?.el,
-    busyBtn(refreshing ? [] : '↻', { class: 'icon-btn', 'data-anchor': 'btn.ghRefresh', 'aria-label': t('gh.refresh'), title: t('gh.refresh'), disabled: !!busy }, refreshing, () => void freshen())
-  )
+    changing: !remote() || r()?.repo ? { busy: pending.busy(chooseKey()), press: () => void changePr() } : undefined,
+    submit: () => ((desk.submitOpen = true), (desk.discardArmed = ''), (focusKey = 'submit'), host.render()),
+    refreshing: pending.busy(freshKey()), refresh: () => void freshen()
+  }
 }
 
-/** Above the diff: why GitHub is not reachable (with the fix), a moved head, the 3,000-file cap, the last
- *  refused write, and texts whose place is gone. */
-function banners(): HTMLElement[] {
-  const out: HTMLElement[] = []
+/** What the hint line (hint.tsx) says of GitHub, as it is now. */
+function banners() {
   const review = r()
-  if (warned() && (status === 'error' || active())) out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('b', {}, 'GitHub'), h('span', {}, active() ? `${t('gh.cachedReadFailed')}${codeOf(error) === 'gh.readFailed' ? '' : ` ${textOf(error).split('\n')[0]}`}` : textOf(error)), ...choiceBtns(error, (pr) => void takePr(pr)), btn(t('gh.retry'), { class: 'btn sm' }, () => void readNow())))
-  if (review && choosing?.of === prOf(review))
-    out.push(h('div', { class: 'gh-banner', role: 'region', 'aria-label': t('gh.changePr') }, h('span', {}, allRead(choosing.which) ? t('gh.pickPr') : textOf(choosing.which)), ...choiceBtns(choosing.which, (pr) => void takePr(pr)), btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((choosing = undefined), host.render()))))
-  const unasked = failNote(pending, chooseKey(), () => void changePr())
-  if (unasked) out.push(h('div', { class: 'gh-banner err' }, unasked))
-  out.push(awayHost)
-  if (review?.github?.filesCapped) out.push(h('div', { class: 'gh-banner warn' }, t('gh.capped', { shown: review.files.length, total: review.github.filesCapped })))
-  if (active() && !headMatches())
-    out.push(
-      h(
-        'div',
-        { class: 'gh-banner warn' },
-        h('span', { 'data-say': true }, headMoved() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')),
-        busyBtn(t('gh.rebuild'), { class: 'btn sm', disabled: !!busy, 'data-anchor': 'btn.ghFresh' }, pending.busy(freshKey()), () => void freshen()),
-        failNote(pending, freshKey(), () => void freshen())
-      )
-    )
-  else if (active() && pending.error(freshKey())) out.push(h('div', { class: 'gh-banner err' }, failNote(pending, freshKey(), () => void freshen())))
-  if (desk.notice && !desk.merging) { // the open question says it itself
-    const stale = ['gh.err.stale', 'gh.err.mergeChanged'].includes(codeOf(desk.notice) ?? '')
-    out.push(h('div', { class: 'gh-banner err', role: 'alert' }, h('span', {}, textOf(desk.notice)), stale ? btn(t('gh.refresh'), { class: 'btn sm' }, () => void freshen()) : null, btn('×', { class: 'icon-btn', 'aria-label': t('action.close') }, () => ((desk.notice = ''), host.render()))))
+  return {
+    unread: warned() && (status === 'error' || active()) ? { text: active() ? `${t('gh.cachedReadFailed')}${codeOf(error) === 'gh.readFailed' ? '' : ` ${textOf(error).split('\n')[0]}`}` : textOf(error), prs: whichPrs(error), retry: () => void readNow() } : undefined,
+    choosing: review && choosing?.of === prOf(review) ? { text: allRead(choosing.which) ? t('gh.pickPr') : textOf(choosing.which), prs: whichPrs(choosing.which), close: () => ((choosing = undefined), host.render()) } : undefined,
+    take: (pr: PrChoice) => void takePr(pr),
+    pending, unasked: chooseKey(), choose: () => void changePr(), fresh: freshKey(), freshen: () => void freshen(),
+    capped: review?.github?.filesCapped ? { shown: review.files.length, total: review.github.filesCapped } : undefined,
+    active: active(),
+    moved: active() && !headMatches() ? (headMoved() ? t('gh.headMoved', { head: shortSha(load!.pr.headSha), mine: shortSha(review!.github!.headSha) }) : load!.unpushed ? t('gh.unpushed', { n: load!.unpushed }) : t('gh.headDiffers')) : undefined,
+    // The open question says it itself.
+    notice: desk.notice && !desk.merging ? { text: desk.notice, stale: ['gh.err.stale', 'gh.err.mergeChanged'].includes(codeOf(desk.notice) ?? ''), close: () => ((desk.notice = ''), host.render()) } : undefined,
+    busy: !!busy,
+    lost: lostTexts(), asks: [...new Set(cards().map((a) => a.path))].filter((path) => gone(path)).flatMap(looseAsks).map(askedEl)
   }
-  if (busy) out.push(h('div', { class: 'gh-banner', 'data-say': true }, t('gh.sending')))
-  const homeless = [...lostTexts(), ...[...new Set(cards().map((a) => a.path))].filter((path) => gone(path)).flatMap(looseAsks).map(askedEl)]
-  if (homeless.length) out.push(h('div', { class: 'gh-apart' }, h('div', { class: 'gh-apart-list' }, ...homeless)))
-  return out
 }
 
 /** The conversation tab: its count once the PR is read, and its list. None for a review without a PR. */
@@ -3583,16 +3525,21 @@ const agentPngIcons = new Set([
 ])
 const agentColorIcons = new Set(['claude', 'droid', 'kilo', 'omp'])
 const agentThemeIcons = new Set(['aider', 'codex', 'copilot', 'grok', 'opencode', 'pi'])
-function agentIcon(agent: string) {
+/** Its picture; none for an agent without one. `theme`: drawn in the text's colour. */
+export function agentMark(agent: string) {
   const id = agentIconAliases.get(agent) ?? agent
   const png = agentPngIcons.has(id)
   const theme = agentThemeIcons.has(id)
+  if (!png && !theme && !agentColorIcons.has(id)) return
+  return { theme, url: new URL(`../vendor/orca-agent-icons/${id}.${png ? 'png' : 'svg'}`, import.meta.url).href }
+}
+function agentIcon(agent: string) {
+  const mark = agentMark(agent)
   const attrs = { class: 'agent-picker-mark', 'aria-hidden': 'true' }
-  if (!png && !theme && !agentColorIcons.has(id)) return h('span', { ...attrs, class: `${attrs.class} neutral` }, '?')
-  const url = new URL(`../vendor/orca-agent-icons/${id}.${png ? 'png' : 'svg'}`, import.meta.url)
-  return theme
-    ? h('span', { ...attrs, class: `${attrs.class} monochrome`, style: `mask-image: url("${url.href}")` })
-    : h('img', { ...attrs, src: url.href, alt: '', width: '16', height: '16' })
+  if (!mark) return h('span', { ...attrs, class: `${attrs.class} neutral` }, '?')
+  return mark.theme
+    ? h('span', { ...attrs, class: `${attrs.class} monochrome`, style: `mask-image: url("${mark.url}")` })
+    : h('img', { ...attrs, src: mark.url, alt: '', width: '16', height: '16' })
 }
 export const answerAgentName = (id?: AnswerAgentId) => id === 'claude' ? 'Claude' : id === 'codex' ? 'Codex' : t('who.agent')
 export function agentWho(value?: AnswerAgentId) {
@@ -3970,6 +3917,8 @@ export function refused(what: 'pr' | 'agent') {
   if (!signDue) host.flash(reasonOf(what))
   return true
 }
+/** The same for a control of the header, asked for before it is drawn. */
+const needing = (what: 'pr' | 'agent') => waitsFor(what) ? { look: startReason(what), refuses: () => refused(what) } : undefined
 /** Names it at the bar's right once it took 400 ms. Read out once, and again when the order joins: a name that drops out is no news.
  *  The review order keeps its own 400 ms (editor/diff.ts) and turns nothing off. */
 function startSign() {
@@ -3990,10 +3939,10 @@ orca.on?.('agent.status.changed', (e: { terminalId?: string; workspaceId?: strin
   if (session.agent && e.terminalId === session.agent.terminalId && e.state !== session.agent.state) (session = { ...session, agent: { ...session.agent, state: e.state } }), host.render()
   if (e.state === 'done') blockedChanges(({ existing }) => !!existing && [e.workspaceListId, e.workspaceId].includes(existing.id))
 })
-/** The header's session chip: which agent is attached and whether it is busy; a press focuses it (or starts one). */
-function sessionChip(): HTMLElement | null {
+/** The header's session chip (header.tsx): which agent is attached and whether it is busy; a press focuses it (or starts one). */
+function sessionChip() {
   const review = r()
-  if (!review) return null
+  if (!review) return undefined
   if (sessionOf !== prOf(review)) (sessionOf = prOf(review)), (session = {}), (sessionLooked = '')
   const key = JSON.stringify([sessionWhere(), host.where()])
   if (pickerKey !== sessionOf) {
@@ -4018,19 +3967,13 @@ function sessionChip(): HTMLElement | null {
   const label = a ? t('agent.chip', { agent: displayAgent(a.agent), state: t(`agent.state.${(['working', 'blocked', 'waiting', 'done'].includes(a.state) ? a.state : 'done') as 'working' | 'blocked' | 'waiting' | 'done'}`) }) : name ? t('agent.openChoice', { agent: name }) : t('agent.open')
   const title = a ? t('agent.chipTitle', { workspace: session.workspace?.name ?? '' }) : session.error ? textOf(session.error) : t('agent.openTitle', { workspace: session.workspace?.name ?? '' })
   const opening = pending.busy(openKey())
-  const open = needs('agent', busyBtn([
-    a || name ? agentIcon(a?.agent ?? choice.id) : null,
-    a ? h('span', { class: `agent-dot ${a.state}`, 'aria-hidden': 'true' }) : null,
-    h('span', { class: 'agent-chip-label' }, label, !a && choice.model ? ` · ${model?.label ?? choice.model}` : null),
-    !a && effort ? h('span', { class: 'agent-chip-effort' }, effort) : null
-  ], { class: 'btn agent-chip', title: `${label}${!a && choice.model ? ` · ${model?.label ?? choice.model}` : ''} · ${title}`, 'data-anchor': 'header.agent' }, opening, () => void openSession()))
-  const toggle = needs('agent', agentToggle())
+  let toggle: HTMLButtonElement | null = null
   if (showPicker || returnFocus) {
     const show = showPicker, anchor = returnFocus
     showPicker = false
     returnFocus = ''
     requestAnimationFrame(() => {
-      if (!toggle.isConnected) {
+      if (!toggle?.isConnected) {
         showPicker ||= show
         returnFocus ||= anchor
         return
@@ -4042,7 +3985,11 @@ function sessionChip(): HTMLElement | null {
   }
   const unavailable = name && picker?.agents && !picker.agents.some((a) => a.id === choice.id)
   const problem = choiceError(session.error) ? textOf(session.error) : unavailable ? t('agent.choiceUnavailable', { agent: name }) : ''
-  return h('div', { class: 'agent-picker-control' }, open, toggle, problem ? h('span', { class: 'agent-picker-error', 'data-say': true, title: problem }, problem) : null)
+  const chosen = !a && choice.model ? ` · ${model?.label ?? choice.model}` : ''
+  return {
+    icon: a || name ? a?.agent ?? choice.id : undefined, dot: a?.state, label, chosen, effort: a ? undefined : effort, title: `${label}${chosen} · ${title}`,
+    opening, open: () => void openSession(), needs: needing('agent'), problem, picking: !!pickerPanel, pick: pickAgent, drawn: (el: HTMLButtonElement | null) => void (toggle = el)
+  }
 }
 function chevron() {
   const el = h('span', { 'aria-hidden': 'true' })

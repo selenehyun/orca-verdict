@@ -2,6 +2,7 @@
 // parts.sh bundles this in place of editor/main.ts; it starts the real editor (on the stub, with thread-scroll.js's PR) and then
 // covers it. `data-part-state` on the page says `ready`, or `error` with the reason in `data-part-error`.
 import { Bar } from '../../editor/bar'
+import { Merge } from '../../editor/header'
 import { keyBtn, renderCard, renderSummary } from '../../editor/cards'
 import { answerMarkdown, btn, busyBtn, failNote, h, markdown } from '../../editor/github'
 import { flash, focusFinding, hub, review, setReview } from '../../editor/main'
@@ -84,6 +85,13 @@ const opened = async (button: string, close: string) => {
 }
 const failed = pendingActions(nothing)
 const bar = () => drawn(createElement(Bar))
+const merging = () => {
+  const gh = hub.header()
+  if (!gh?.pr || !gh.merging) throw new Error('No way to merge')
+  const at = h('div')
+  drawIn(at, createElement(Merge, { ...gh.merging, openPrPage: nothing }))
+  return at // with its root, which hears the press
+}
 
 type Drawn = Element | Element[]
 const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
@@ -113,7 +121,7 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     'Merge, asks once': () => opened('[data-anchor="btn.ghMerge"]', '[data-anchor="merge.cancel"]')
   },
   // Above the text field, which grows with the focus the scene gives it: the open menu would stay where its button was.
-  menu: { 'Open, the current choice marked': () => inside(header(), '.gh-merge-split') },
+  menu: { 'Open, the current choice marked': merging },
   finding: { Current: () => card(findings.Current), Accepted: () => card(findings.Accepted), Dismissed: () => card(findings.Dismissed) },
   question: Object.fromEntries((['Question sent', 'Answered', 'No answer'] as const).map((name) => [name, () => inside(card(findings[name]), '.thread')])),
   thread: { Open: () => drawn(threadCard(thread('open'))), Resolved: () => drawn(threadCard(thread('resolved', { isResolved: true }))) },
