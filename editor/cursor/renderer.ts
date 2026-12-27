@@ -22,6 +22,9 @@ export type ShowOptions = {
   handoff?: () => void
 }
 
+/** The cursor has words or a mark on screen: what the page itself says of code keeps quiet. */
+export const SPEAKS = '.ac:is(.lbl, .go, .spot, .hl, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden])'
+
 const NEAR_PX = 48
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 

@@ -3,6 +3,8 @@
 // warning/info hues, or for an accent hue (--orca-ring is neutral), so those keep their own light and dark values keyed off `html.dark`.
 // Text sizes, radii and spacing: the steps in docs/styleguide.md.
 // Controls share one size set (--ctl-*): buttons, toggles and inputs, and one for chips/badges (--chip-*).
+import { SPEAKS } from './cursor/renderer'
+
 export const css = String.raw`
 .changed-behavior-head { color: var(--orca-muted-foreground); font-size: 11px; padding: 8px 12px 4px; }
 .plist .row.changed-behavior-row { display: flex; align-items: center; gap: 8px; width: calc(100% - 12px); padding: 7px 12px; text-align: left; }
@@ -236,6 +238,11 @@ html.symbols-caret .monaco-editor .cursors-layer { display: block; }
 .peekview-widget .peekview-actions .action-label { border-radius: var(--ctl-radius); color: var(--orca-muted-foreground); }
 .peekview-widget .peekview-actions .action-label:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
 html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(--ctl-radius); box-shadow: var(--shadow); }
+/* Monaco's hover: the type of a name, and the definition behind the link. It goes while the agent cursor speaks. */
+html .monaco-editor .monaco-resizable-hover, html .monaco-editor .monaco-hover { border-radius: var(--ctl-radius); }
+html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }
+.monaco-hover .codicon-copy { --verdict-icon: '⧉'; }
+body:has(${SPEAKS}) .monaco-resizable-hover { display: none !important; } /* Monaco sets it on the element */
 .peekview-widget .monaco-progress-container { position: relative; height: 0; overflow: visible; z-index: 1; }
 .peekview-widget .progress-bit { background: var(--vscode-progressBar-background); }
 @media (prefers-reduced-motion: reduce) { .peekview-widget .monaco-progress-container.infinite .progress-bit { width: 100%; animation: none; } }

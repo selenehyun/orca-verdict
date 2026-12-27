@@ -77,8 +77,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/keys.tsx` | The window that [changes the keys](#changing-keys), in React |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
-| `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, peek and message |
-| `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. The thread runs the TypeScript service over those texts, held in memory |
+| `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) and the [type on hover](#type-on-hover) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, hover, peek and message |
+| `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. Hovers have a second one. The thread runs the TypeScript service over those texts, held in memory |
 | `vendor/monaco/` | monaco-editor 0.55.1 bundled to one ESM file (`monaco.js`, 3.6 MB), its CSS with Verdict's icon overrides, and its editor worker. `monaco.d.ts` is hand-written with only what the editor uses. Do not edit the generated files |
 | `vendor/mermaid/`, `scripts/vendor-mermaid.sh` | The local Mermaid module loads on the first Mermaid block. It renders flowcharts with Dagre and sequence diagrams. The source stays available when a diagram cannot render. |
 | `vendor/typescript/`, `scripts/vendor-typescript.sh` | TypeScript 5.9.3 as one minified file (3.5 MB) and the declarations of the language and the DOM. Loaded only by the search thread. Do not edit the generated files |
@@ -277,7 +277,7 @@ Unsent questions, comments and dismiss notes stay on this computer. When you reo
 
 ### Definitions and usages
 
-This works as in VSCode, with the parts of Monaco that VSCode uses. Hold `⌘` (`Ctrl` on Windows and Linux) and the name under the pointer becomes a link. The link also shows the definition when an earlier search has already loaded the code for it. Pointing at a name starts no search and reads no files. `F12`, `⇧F12` and `⌥F12` act on the name you last clicked. On macOS, `Ctrl`+click stays the context menu.
+This works as in VSCode, with the parts of Monaco that VSCode uses. Hold `⌘` (`Ctrl` on Windows and Linux) and the name under the pointer becomes a link. The link also shows the definition when an earlier search has already loaded the code for it, and never starts a search for that. Resting on a name does start one, [for its type](#type-on-hover). `F12`, `⇧F12` and `⌥F12` act on the name you last clicked. On macOS, `Ctrl`+click stays the context menu.
 
 - One definition: Verdict goes to it, in the diff when its line is shown there, else in the whole file at the reviewed commit. Several (overloads, merged declarations) open in the peek. None: a message at the name says why, until the next key.
 - `↗ 파일 열기` or `O` in that window opens the file in Orca's editor, at its top. The window shows the reviewed commit and the editor the file on disk, so Verdict compares the two first. When they differ it says so and opens the file only when you press again. When the file isn't on disk it says that. When the window could not read the file there is nothing to compare: it says so, and opens the file when you press again.
@@ -297,6 +297,30 @@ The peek says **confirmed usages** and never claims to be complete:
 - An import of a package from the same repository leads to its source when the root's `workspaces` or `pnpm-workspace.yaml` lists it.
 - A library's declarations are read from the workspace's `node_modules` when they are there. Verdict names the package and does not open it.
 - Only TypeScript and JavaScript are supported. SSH workspaces are not.
+
+### Type on hover
+
+Rest the pointer on a name in TypeScript or JavaScript code and Monaco's hover, the one VSCode uses, shows its signature and its JSDoc after VSCode's 300 ms. It works in the diff, in the whole-file window and in the peek's code. The box stays while the pointer goes into it. `⌘K ⌘I` (`Ctrl+K Ctrl+I`) shows it for the name at the caret and reads it to a screen reader; press it again to move into the box, where the arrow keys scroll. `Esc` closes the box and nothing else.
+
+The answer is a certain one or none, as for a definition. Verdict works the type out again with something else in place of every import, type and global that is missing. When the text changes, or a file could not be read, nothing shows: so `const cwd = process.cwd()` without Node's types has no hover, and is not called `any`. An `any` the code itself states is shown, one that only means TypeScript could not work something out is not. Where an import or a package of global types is missing, the two can't always be told apart, so no type with `any` in it shows. A name on a deleted line is looked up in the base commit.
+
+A type is told under the project's own compiler options and global types:
+
+- The options come from the `tsconfig.json` (or `jsconfig.json`) that includes the file. A config it extends is read from the commit, or from the workspace when git doesn't have it (an installed package's, or one a tool writes), and so are the declarations in its `typeRoots`. If one can't be read, nothing shows in that project.
+- An option that isn't written means what the project's TypeScript takes for it: 5 or 6, by the installed version or `package.json`. When the version isn't known, or no config includes the file, only a type that is the same with the strict options on and off shows.
+- The DOM is there only when the project's `lib` has it. Without Node's types, `setTimeout` and the other timers have no hover, as those types change them; without another package of global types the config names, nothing of the DOM has. A custom element's tag or an event the DOM doesn't know has a hover only when the code that declares it was read.
+- A package counts as missing when the installed version isn't one `package.json` asks for (`catalog:`, a tag or a link says none, so the installed one is taken). The lockfile isn't read. When a package isn't installed, its version is the range in `package.json`: a project that asks for `^5.4.5` and locks 5.4.5 is read as TypeScript 5.5 or later, so the result of a callback such as `filter((x) => x !== undefined)` can be told wrong there. Nothing shows in a project on a TypeScript older than 5.5, which tells other types for the same code, nor in one whose settings the bundled TypeScript 5.9.3 doesn't know, such as `target` or `lib` `es2025`.
+- Code that declares globals or adds to a package (`declare global`, `declare module`) is read for the whole project. Without a local clone only declaration files are, 10 at most (with more, nothing shows), and the code the file imports. So a type can be told wrong there when a `.ts` file that nothing read imports changes a member the language already has, or adds to an interface whose keys a type lists (`keyof`). With a clone the same goes for files git ignores, such as types a framework generates.
+
+What it costs:
+
+- Nothing is asked when a review opens or while the pointer passes over code. The search starts once the pointer has rested for 150 ms, as VSCode's does, and moving to another name cancels it. An answer is kept as long as the diff is the same.
+- Hovers have a TypeScript process of their own, with the same limits as the one for searches. `F12` and usages never wait for a hover, and what they loaded stays loaded. While both are in use, that is up to twice the memory; each ends after 5 minutes without use.
+- With a local clone it reads what it needs from git. On a large repository the first hover takes a second or two.
+- When the PR's commit isn't in a local clone, a hover asks GitHub for at most 20 files, and all hovers on one commit for at most 200. Finding the commit and checking the account take a few requests more each time. When 20 files aren't enough nothing shows, and the next rest on the name goes on from what was read. After the 200, hovers on that commit ask GitHub nothing at all and stay silent until Verdict restarts.
+- It makes no model call.
+
+It keeps out of the way: there is no hover while the agent cursor speaks or marks code, or while a mouse button is held, and it opens on the side of the name where a selection's buttons are not. Nothing in the box is loaded from the network: a picture in a doc comment shows as text, and a link opens in the browser only when pressed. Only one box is open at a time. When `⌘K ⌘I` finds nothing certain, a screen reader hears so.
 
 ### 마지막으로 본 이후
 

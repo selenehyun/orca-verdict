@@ -46,9 +46,12 @@ export function checkout(cart: Cart, coupon: Coupon) {
 }
 export const dark = new Theme().apply('dark')
 `,
-  'src/mode.ts': `/** Where money moves for real. */
+  'src/mode.ts': `/** Where money moves for real. \\![Hostile text](https://evil.example/doc.png) */
 export type Mode = 'live' | 'test'
-export const Mode = { live: 'live', test: 'test' } as const
+export const Mode = { live: 'live', test: 'test', note: null! as \`
+~~~
+![type](https://evil.example/type.png)
+\${string}\` } as const
 `,
   'src/billing/tax.ts': `import { rateOf } from './rates'
 
