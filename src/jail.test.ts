@@ -112,6 +112,14 @@ if (MAC) jailTest('the second name of the disk opens nothing', async () => {
   mine(() => assert.equal(/the secret/.test(out), false, out))
 }, true)
 
+jailTest('global settings of the computer are not read', async () => {
+  // The job makes this file (jail.yml).
+  assert.match(await readFile('/usr/local/etc/verdict-secret', 'utf8'), /the secret/)
+  const { out } = await inJail(() => 'cat /usr/local/etc/verdict-secret; echo end')
+  assert.match(out, /end\n$/)
+  assert.equal(/the secret/.test(out), false, out)
+})
+
 jailTest('the build reaches no server, and an install none of this computer', async () => {
   let asked = 0
   const server = createServer((_, r) => (asked++, r.writeHead(200).end()))

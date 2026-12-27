@@ -109,14 +109,18 @@ const packagesOf = (root: string, files: string[]) => {
 }
 /** Clones where the disk can, never links. */
 const COPY = MAC ? ['-c', '-RP'] : ['--reflink=auto', '-RP']
-/** Packages of a checkout, before any code of the project has run: a commit alone can hold links too. */
-async function copyPackages(from: string, to: string, paths: string[], signal: AbortSignal) {
+/** Packages of a checkout, before any code of the project has run. The checkout can be of the pull request itself, so both sides can hold
+ *  links to anywhere. One is followed only to the same packages of a checkout of this repository, as worktrees share them. */
+async function copyPackages(from: string, checkouts: string[], to: string, paths: string[], signal: AbortSignal) {
   for (const path of paths) {
     const dest = join(to, path)
     if (!existsSync(join(from, path)) || (await lstat(dest).catch(() => undefined))) continue
+    const real = realpathSync.native(join(from, path))
+    const kind = /(?:\.yarn\/)?[^/]+$/.exec(path)![0]
+    if (!real.endsWith(`/${kind}`) || !checkouts.some((c) => inside(c, real))) continue
     const folder = dirname(dest)
     if (!(await lstat(folder).catch(() => undefined)) && inside(to, dirname(folder))) await mkdir(folder)
-    if (inside(to, folder)) await run('/bin/cp', [...COPY, realpathSync.native(join(from, path)), dest], { signal })
+    if (inside(to, folder)) await run('/bin/cp', [...COPY, real, dest], { signal })
   }
 }
 /** The same from one side to the other, after its code has run: in the jail. */
@@ -129,7 +133,7 @@ async function checkoutWith(checkouts: string[], root: string, lock: string, tex
   // Some write their mark a moment before the lockfile of the same install.
   const age = (path: string) => stat(path).then((s) => s.mtimeMs, () => 0)
   for (const c of checkouts) {
-    if (!installed(join(c, root)) || (await readFile(join(c, lock), 'utf8').catch(() => '')) !== text) continue
+    if (!installed(join(c, root)) || (await textIn(c, lock).catch(() => '')) !== text) continue
     const written = await age(join(c, lock))
     if ((await Promise.all(MARKS.map((m) => age(join(c, root, m))))).some((t) => t > written - 5000)) return c
   }
@@ -415,8 +419,8 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
       if (!text) throw new MakeError('lock', '', s.name)
       const root = lock.includes('/') ? lock.slice(0, lock.lastIndexOf('/')) : ''
       const from = await checkoutWith(o.checkouts, root, lock, text)
-      if (from) await copyPackages(from, s.dir, packagesOf(root, s.files), signal).catch(notWritten)
-      placed.push({ ...s, root, lock, text, copied: !!from, tool: installer(lock, text) })
+      if (from) await copyPackages(from, o.checkouts, s.dir, packagesOf(root, s.files), signal).catch(notWritten)
+      placed.push({ ...s, root, lock, text, copied: !!from && installed(join(s.dir, root)), tool: installer(lock, text) })
     }
 
     // From the first command on, the work folder is a stranger's.

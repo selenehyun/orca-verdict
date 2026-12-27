@@ -46,4 +46,5 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: echo '127.0.0.1 verdict-inside.example' | sudo tee -a /etc/hosts
+      - run: sudo mkdir -p /usr/local/etc && echo 'the secret' | sudo tee /usr/local/etc/verdict-secret
       - run: ${{ matrix.run }}

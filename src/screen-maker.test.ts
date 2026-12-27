@@ -279,6 +279,30 @@ jailTest('packages of a checkout are used only when they are not older than its 
   }
 })
 
+jailTest('a link in a checkout is followed to the packages of another checkout, and nowhere else', async () => {
+  const place = await folder()
+  const p = await madeUp({ story: plain, files: { 'package-lock.json': '{}', 'packages/a/package.json': '{}', 'packages/b/package.json': '{}' }, also: `for (const side of ['before', 'after']) for (const f of ['.pnp.cjs', '.yarn/cache/key', 'packages/a/node_modules/key', 'packages/b/node_modules/key']) try { console.log(side, f, fs.readFileSync(join(dirname(process.cwd()), side, f), 'utf8')) } catch (e) { console.log(side, f, e.code) }
+  process.exit(1)` })
+  try {
+    for (const d of ['keys', 'cache', 'node_modules', 'other']) await mkdir(join(place, d))
+    for (const d of ['keys', 'cache', 'node_modules']) await writeFile(join(place, d, 'key'), 'the-secret')
+    await writeFile(join(place, 'npmrc'), '// the-secret')
+    // Installed in one worktree, linked from the other.
+    await mkdir(join(place, 'other/node_modules'))
+    await run('/bin/cp', '-RP', join(p.top, 'sb'), join(place, 'other/node_modules/storybook'))
+    await writeFile(join(place, 'other/node_modules/.package-lock.json'), '')
+    await mkdir(join(p.top, '.yarn'))
+    for (const [to, at] of [['other/node_modules', 'node_modules'], ['npmrc', '.pnp.cjs'], ['cache', '.yarn/cache'], ['keys', 'packages/a/node_modules'], ['node_modules', 'packages/b/node_modules']]) await symlink(join(place, to!), join(p.top, at!))
+    const got = await p.make([p.top, join(place, 'other')]).catch(failure) as { why: string; out: string }
+    assert.equal(got.why, 'build', got.out)
+    assert.match(got.out, /^after packages\/b\/node_modules\/key ENOENT$/m)
+    assert.equal(/the-secret/.test(got.out), false, got.out)
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
+    await rm(place, { recursive: true, force: true })
+  }
+})
+
 // The first command of the project has run: from then on its work folder is a stranger's, and nothing out here may follow what it left there.
 // A file: `cp` of macOS 26 writes through such a link, that of macOS 15 and of Linux does not. A folder: every `mkdir` goes through it.
 for (const [what, leave] of [

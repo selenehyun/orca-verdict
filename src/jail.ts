@@ -64,6 +64,8 @@ ${door ? `(allow network-outbound (remote tcp "localhost:${door}"))` : ''}
 }
 function linuxArgs({ work, reads }: Pick<Jail, 'work' | 'reads'>, net: boolean, cwd: string) {
   const seen = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/lib32', '/etc/ssl', '/etc/pki', '/etc/ca-certificates', '/etc/alternatives', '/etc/hosts', '/etc/resolv.conf', '/etc/nsswitch.conf', '/etc/passwd', '/etc/localtime', '/etc/ld.so.cache', ...(net ? ['/run/systemd/resolve/stub-resolv.conf'] : [])]
+  // Global settings, npm's among them: a token can be in them. macOS hides them by its profile.
+  const hidden = ['/usr/etc', '/usr/local/etc'].filter((p) => existsSync(p))
   // A link stays one: npm finds the rest of itself from where its own leads.
   const link = (p: string) => {
     try {
@@ -73,7 +75,7 @@ function linuxArgs({ work, reads }: Pick<Jail, 'work' | 'reads'>, net: boolean, 
     }
   }
   return ['--unshare-all', ...(net ? ['--share-net'] : []), '--die-with-parent', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
-    ...seen.flatMap((p) => ['--ro-bind-try', p, p]), ...reads.filter((p) => !seen.some((s) => p.startsWith(`${s}/`))).flatMap((p) => (link(p) ? ['--symlink', link(p)!, p] : ['--ro-bind-try', p, p])), '--bind', work, work, '--chdir', cwd]
+    ...seen.flatMap((p) => ['--ro-bind-try', p, p]), ...hidden.flatMap((p) => ['--tmpfs', p]), ...reads.filter((p) => !seen.some((s) => p.startsWith(`${s}/`))).flatMap((p) => (link(p) ? ['--symlink', link(p)!, p] : ['--ro-bind-try', p, p])), '--bind', work, work, '--chdir', cwd]
 }
 const wrap = (jail: Pick<Jail, 'work' | 'reads'>, net: boolean, cwd: string, door?: number): string[] | undefined => {
   if (MAC) return existsSync('/usr/bin/sandbox-exec') ? ['/usr/bin/sandbox-exec', '-p', macProfile(jail, door)] : undefined
