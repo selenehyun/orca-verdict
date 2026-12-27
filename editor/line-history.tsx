@@ -203,10 +203,11 @@ function draw() {
     o.drawn.add(sha)
     room -= hunks.reduce((n, x) => n + x.lines.length, 4)
   }
-  // What arrives for one commit moves none that the person looks at: the one the keys or the pointer are on, else the first in view.
+  // What arrives for one commit moves none that the person looks at: the one the keys are on while it is in view, or the pointer, else the first in view.
   const body = o.el.querySelector('.lh-body')
-  const looked = body && (body.querySelector('.lh-commit:is(:focus-visible, :has(:focus-visible))') ?? body.querySelector('.lh-commit:hover')
-    ?? commitsOf(o).find((el) => el.getBoundingClientRect().bottom > body.getBoundingClientRect().top))
+  const { top: from = 0, bottom: to = 0 } = body?.getBoundingClientRect() ?? {}
+  const inView = commitsOf(o).filter((el) => el.getBoundingClientRect().bottom > from && el.getBoundingClientRect().top < to)
+  const looked = inView.find((el) => el.matches(':focus-visible, :has(:focus-visible)')) ?? inView.find((el) => el.matches(':hover')) ?? inView[0]
   const top = looked?.getBoundingClientRect().top
   drawOver(o.el, <History o={o} />)
   if (looked?.isConnected) body!.scrollTop += looked.getBoundingClientRect().top - top!
@@ -301,7 +302,8 @@ const subjectOf = ({ subject, pull }: HistoryRow) => (pull ? subject.replace(` (
 const LinesDiff = memo(({ hunks, path, drawn }: { hunks: Hunk[]; path: string; drawn: boolean }) => {
   const changed = new Set(hunks.flatMap((x) => x.lines).filter((l) => l.type !== 'ctx'))
   const shown = around(hunks, changed, 3)
-  if (!drawn) return <div style={{ height: `calc(${shown.reduce((n, x) => n + x.lines.length, 0)} * 1.6 * var(--code-size) + 2px)` }} />
+  // As high as it will be: the browser cuts each row's height to 1/64 px.
+  if (!drawn) return <div className="lh-diff">{shown.map((x, i) => <div key={i} className="rows" style={{ height: `calc(${x.lines.length} * round(down, 1lh, .015625px))` }} />)}</div>
   return <Own key="drawn" el={h('div', { class: 'lh-diff' }, ...shown.map(({ lines }) => {
     // As many out as in: line for line.
     const marks = new Map(changeBlocks(lines).flatMap(({ dels, adds }) => dels.length === adds.length ? dels.map((l, i) => ({ dels: [l], adds: [adds[i]!] })) : [{ dels, adds }]).flatMap(({ dels, adds }) => {

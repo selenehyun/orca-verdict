@@ -1653,7 +1653,8 @@ export async function colourRows(rows: HTMLElement) {
     // shortcut: a hunk that begins inside a comment is known by the `*` of its line alone, other text over several lines is not. Needs the file's text.
     const inside = rows.dataset.lang !== 'markdown' && /^\s*\*(\s|\/|$)/.test(side[0]?.code.textContent ?? '')
     const lines: Runs[] = [[]]
-    for (const run of await runsOf([...(inside ? ['/*'] : []), ...side.map((x) => x.code.textContent)].join('\n'), rows.dataset.lang!)) {
+    // A carriage return would be one break with the line feed after it.
+    for (const run of await runsOf([...(inside ? ['/*'] : []), ...side.map((x) => x.code.textContent!.replaceAll('\r', ' '))].join('\n'), rows.dataset.lang!)) {
       lines.at(-1)!.push(run)
       if (!run.of) lines.push([]) // a break
     }
