@@ -278,7 +278,12 @@ const HOVER_MS = 300
 const types = new WeakMap<Review['files'], Map<string, SymbolAnswer>>()
 /** The one whose hover may be on screen. */
 let hovered: HoverController | undefined
-const hoverOf = (editor: monaco.editor.ICodeEditor) => (hovered = editor.getContribution<HoverController>('editor.contrib.contentHover'))
+function hoverOf(editor: monaco.editor.ICodeEditor) {
+  const own = editor.getContribution<HoverController>('editor.contrib.contentHover')
+  // Each editor has a box of its own: one at a time.
+  if (own !== hovered) hovered?.hideContentHover()
+  return (hovered = own)
+}
 /** Its type, or nothing: also while the agent cursor speaks or a button is held. */
 async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undefined> {
   const source = review
@@ -294,8 +299,12 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
   if (answer && (answer.state === 'type' || answer.state === 'none' || (answer.state === 'unknown' && !answer.limit))) known.set(key, answer)
   return answer?.state === 'type' && !signal.aborted && !quiet() ? answer : undefined
 }
-/** The comment is text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. */
-const contentsOf = ({ signature, docs }: NameType) => [`~~~typescript\n${signature}\n~~~`, docs.replaceAll('![', '\\![')].filter(Boolean).map((value) => ({ value }))
+/** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A word joiner parts
+ *  `!` from `[`, as a backslash may be escaped itself, and nothing in the signature is long enough to end its block. */
+function contentsOf({ signature, docs }: NameType) {
+  const fence = '~'.repeat(Math.max(3, ...[...signature.matchAll(/~+/g)].map((m) => m[0].length + 1)))
+  return [`${fence}typescript\n${signature}\n${fence}`, docs.replaceAll('![', '!\u2060[')].filter(Boolean).map((value) => ({ value }))
+}
 /** Where the box of a name at `y` leaves the buttons of a selection in sight; between two of them, nowhere. */
 function sideAt(y: number): 'above' | 'below' | undefined {
   const near = [...document.querySelectorAll('.gh-sel, .ac-ask')].map((x) => x.getBoundingClientRect()).filter((b) => b.height && Math.abs(b.top - y) < 260)
@@ -314,11 +323,13 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   const widget = hoverOf(editor)._getOrCreateContentWidget()
   // "Loading..." would come and go where there is nothing to say.
   for (const p of widget._participants) p.createLoadingMessage = undefined
+  // A removed line's box was moved to its name.
+  widget.getDomNode().style.translate = ''
   const keyed = widget._hoverOperation.options?.source === KEYBOARD
   const stop = new AbortController()
   token.onCancellationRequested(() => stop.abort())
   const type = await typeOf(spot, stop.signal)
-  if (!type) return
+  if (!type) return void (keyed && !stop.signal.aborted && say(t('symbols.unknown', { name: spot.word })))
   if (keyed) say([type.signature, type.docs].filter(Boolean).join('. '))
   return { range: rangeAt(at.lineNumber, spot.col, spot.word.length), contents: contentsOf(type) }
 }
@@ -340,8 +351,8 @@ function overRemoved(target: Element | null) {
     const me = removed
     const on = target?.closest('.monaco-resizable-hover') || [...me.range.getClientRects()].some((b) => x >= b.left - 1 && x <= b.right + 1 && y >= b.top && y <= b.bottom)
     if (on) return clearTimeout(me.leaving), void (me.leaving = undefined)
-    // Time to reach the box.
-    if (me.type) return void (me.leaving ??= window.setTimeout(() => (hideHover(), overRemoved(document.elementFromPoint(pointer.x, pointer.y))), HOVER_MS))
+    // Time to reach the box. Monaco heard no move meanwhile: it may rest on another name by then.
+    if (me.type) return void (me.leaving ??= window.setTimeout(() => (hideHover(), movedOn(), overRemoved(document.elementFromPoint(pointer.x, pointer.y))), HOVER_MS))
     hideHover()
   }
   if (pointer.down || !target?.closest('.view-zones .view-line')) return
@@ -352,7 +363,9 @@ function overRemoved(target: Element | null) {
   hideHover()
   const stop = new AbortController()
   const me: NonNullable<typeof removed> = removed = { range: at.range, editor, line, stop, timer: window.setTimeout(async () => {
-    me.type = await typeOf(at.spot, stop.signal)
+    // The search has the second half of the delay, as Monaco's own.
+    const [type] = await Promise.all([typeOf(at.spot, stop.signal), new Promise((go) => setTimeout(go, HOVER_MS / 2))])
+    me.type = type
     const side = sideAt(at.range.getBoundingClientRect().top)
     if (!me.type || !side || removed !== me) return void (me.type = undefined)
     const hover = hoverOf(editor)
@@ -367,7 +380,7 @@ function overRemoved(target: Element | null) {
       box.style.translate = `${Math.max(8, Math.min(name.left, innerWidth - now.width - 8)) - now.left}px ${(side === 'above' && name.top >= now.height ? name.top - now.height : name.bottom) - now.top}px`
     }
     box.style.visibility = ''
-  }, HOVER_MS) }
+  }, HOVER_MS / 2) }
 }
 
 // ---- searching ----

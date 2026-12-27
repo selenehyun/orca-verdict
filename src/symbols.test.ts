@@ -2,7 +2,8 @@
 // here gives another answer when names are searched instead.
 import type { ChildProcess } from 'node:child_process'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
@@ -672,6 +673,75 @@ test('a type something missing decides is not told, and one the code states is',
     ["import type { K } from 'k'\nconst v = (x: K) => 1", 'v =', 'v', 'const v: (x: K) => number'],
     ["const v = JSON.parse('1')", 'v =', 'v', 'const v: any'],
     ['function f(x: any) { return x }', 'x:', 'x', '(parameter) x: any'],
-    ["import type { Foo } from './t'\nconst v = (x: Foo) => x.id", 'x.id', 'id', '(property) Foo.id: number']
+    ["import type { Foo } from './t'\nconst v = (x: Foo) => x.id", 'x.id', 'id', '(property) Foo.id: number'],
+    // Names TypeScript itself has another meaning for, or none it says: what Node's types, a bundler's or an unread package would add.
+    ['const v = setTimeout(() => {}, 1)', 'v =', 'v', 'unknown'],
+    ["const v = require('fs')", 'v =', 'v', 'unknown'],
+    ['const v = module.id', 'v =', 'v', 'unknown'],
+    ['const v = globalThis.process', 'v =', 'v', 'unknown'],
+    ['const v = import.meta.env', 'v =', 'v', 'unknown'],
+    ['const v = { a: window.dataLayer }', 'v =', 'v', 'unknown'],
+    ["import 'k/more'\nconst v = [1].sum()", 'v =', 'v', 'unknown'],
+    ['const v = () => [1].sum()', 'v =', 'v', 'unknown'],
+    ['const v = document.title', 'v =', 'v', 'const v: string']
   ]) assert.equal(await type(code, at, word), want, code)
+})
+
+test('a type is told under the settings of its project, or not at all', async () => {
+  const [find, item, caught, timer, body] = ['const v = [1].find(Boolean)', 'const a = [1]\nconst v = a[0]', 'try {} catch (v) { v }', 'const v = setTimeout(() => {}, 1)', 'const v = document.body']
+  const type = async (settings: object | undefined, code: string, more: Record<string, string> = {}, options = {}) => {
+    const { finder, spot } = engine({ 'm.ts': `${code}\nexport {}\n`, ...(settings ? { 'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'es2022', ...settings } }) } : {}), ...more }, { types: true, ...options })
+    const a = (await finder.type(spot('m.ts', code === caught ? '(v)' : 'v =', 'v'))) as SymbolAnswer
+    return a.state === 'type' ? a.signature.replace(/^\w+ v: /, '') : a.state
+  }
+  const typescript = (version: string) => ({ 'package.json': JSON.stringify({ devDependencies: { typescript: version } }) })
+  const node = { 'package.json': '{ "devDependencies": { "@types/node": "20" } }' }
+  for (const [settings, code, want, more] of [
+    [{ strict: false }, find, 'number'],
+    [{ strict: false, strictNullChecks: true }, find, 'number | undefined'],
+    [{ strict: true }, item, 'number'],
+    [{ strict: true, noUncheckedIndexedAccess: true }, item, 'number | undefined'],
+    [{ strict: true }, caught, 'unknown'],
+    [{ strict: true, useUnknownInCatchVariables: false }, caught, 'any'],
+    // Not written: what the project's TypeScript takes for it. One that is not known tells only what is so either way.
+    [{}, find, 'number', typescript('^5.9.3')],
+    [{}, find, 'number | undefined', typescript('~6.0.2')],
+    [{}, find, 'unknown'],
+    [{}, item, 'number'],
+    [undefined, find, 'unknown'],
+    [undefined, item, 'number'],
+    // Settings that cannot be read.
+    [undefined, item, 'unknown', { 'tsconfig.json': '{ "extends": "@tsconfig/node22/tsconfig.json" }' }],
+    [{ strict: true, lib: ['es2099'] }, item, 'unknown'],
+    // The DOM, where the project has it.
+    [{ strict: true }, body, 'HTMLElement'],
+    [{ strict: true, lib: ['es2022'] }, body, 'unknown'],
+    [{ strict: true, types: [] }, timer, 'number'],
+    [{ strict: true, types: [] }, timer, 'number', node],
+    [{ strict: true }, timer, 'unknown', node],
+    [{ strict: true, types: ['node'] }, body, 'HTMLElement', node],
+    [{ strict: true, types: ['@cloudflare/workers-types'] }, body, 'unknown']
+  ] as [object | undefined, string, string, Record<string, string>?][]) assert.equal(await type(settings, code, more), want, JSON.stringify([settings, code, more]))
+
+  // A global that code of the project declares, not imported here.
+  const global = { 'types.d.ts': 'interface Registry { a: 1 }\n', 'reg.ts': "export {}\ndeclare global { interface Registry { b: 2 } }\n" }
+  assert.equal(await type({ strict: true }, 'const v = null! as Registry extends { b: infer B } ? B : 0', global), '2')
+
+  // What is installed is read: the config it extends, and Node's types.
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-types-'))
+  try {
+    for (const [path, text] of Object.entries({
+      '@tsconfig/loose/tsconfig.json': '{ "compilerOptions": { "strict": false, "target": "es2022" } }',
+      '@types/node/package.json': '{ "name": "@types/node", "version": "20.0.0", "types": "index.d.ts" }',
+      '@types/node/index.d.ts': 'declare namespace NodeJS { interface Timeout { ref(): this } }\ndeclare function setTimeout(run: () => void, ms?: number): NodeJS.Timeout\n'
+    })) {
+      await mkdir(dirname(join(disk, 'node_modules', path)), { recursive: true })
+      await writeFile(join(disk, 'node_modules', path), text)
+    }
+    const extended = { ...node, 'tsconfig.json': '{ "extends": "@tsconfig/loose/tsconfig.json" }' }
+    assert.equal(await type(undefined, find, extended, { disk }), 'number')
+    assert.equal(await type(undefined, timer, extended, { disk }), 'NodeJS.Timeout')
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
 })

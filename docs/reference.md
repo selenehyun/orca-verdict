@@ -301,17 +301,24 @@ The peek says **confirmed usages** and never claims to be complete:
 
 Rest the pointer on a name in TypeScript or JavaScript code and Monaco's hover, the one VSCode uses, shows its signature and its JSDoc after VSCode's 300 ms. It works in the diff, in the whole-file window and in the peek's code. The box stays while the pointer goes into it. `⌘K ⌘I` (`Ctrl+K Ctrl+I`) shows it for the name at the caret and reads it to a screen reader; press it again to move into the box, where the arrow keys scroll. `Esc` closes the box and nothing else.
 
-The answer is a certain one or none, as for a definition. Verdict works the type out again with something else in place of every import, type and global that is missing. When the text changes, or a file could not be read, nothing shows: so `const cwd = process.cwd()` without Node's types has no hover, and is not called `any`. An `any` the code itself states is shown. A name on a deleted line is looked up in the base commit.
+The answer is a certain one or none, as for a definition. Verdict works the type out again with something else in place of every import, type and global that is missing. When the text changes, or a file could not be read, nothing shows: so `const cwd = process.cwd()` without Node's types has no hover, and is not called `any`. An `any` the code itself states is shown, one that only means TypeScript could not work something out is not. A name on a deleted line is looked up in the base commit.
+
+A type is told under the project's own compiler options and global types:
+
+- The options come from the `tsconfig.json` (or `jsconfig.json`) that includes the file. A config it extends is read from the commit, or from the workspace when git doesn't have it (an installed package's, or one a tool writes). If one can't be read, nothing shows in that project.
+- An option that isn't written means what the project's TypeScript takes for it: 5 or 6, by the installed version or `package.json`. When the version isn't known, or no config includes the file, only a type that is the same with the strict options on and off shows.
+- The DOM is there only when the project's `lib` has it. Without Node's types, `setTimeout` and the other timers have no hover, as those types change them; without another package of global types the config names, nothing of the DOM has.
+- Code that declares globals or adds to a package (`declare global`, `declare module`) is read for the whole project. Without a local clone only declaration files are, 10 at most; with more, nothing shows.
 
 What it costs:
 
 - Nothing is asked when a review opens or while the pointer passes over code. The search starts once the pointer has rested for 150 ms, as VSCode's does, and moving to another name cancels it. An answer is kept as long as the diff is the same.
 - Hovers have a TypeScript process of their own, with the same limits as the one for searches. `F12` and usages never wait for a hover, and what they loaded stays loaded. While both are in use, that is up to twice the memory; each ends after 5 minutes without use.
 - With a local clone it reads what it needs from git. On a large repository the first hover takes a second or two.
-- When the PR's commit isn't in a local clone, a hover asks GitHub for at most 20 files, and all hovers on one commit for at most 200. Finding the commit and checking the account take a few requests more. When that isn't enough nothing shows, and the next rest on the name goes on from what was read.
+- When the PR's commit isn't in a local clone, a hover asks GitHub for at most 20 files, and all hovers on one commit for at most 200. Finding the commit and checking the account take a few requests more each time. When 20 files aren't enough nothing shows, and the next rest on the name goes on from what was read. After the 200, hovers on that commit ask GitHub nothing at all and stay silent until Verdict restarts.
 - It makes no model call.
 
-It keeps out of the way: there is no hover while the agent cursor speaks or marks code, or while a mouse button is held, and it opens on the side of the name where a selection's buttons are not. Pictures in a doc comment are not loaded, and its links open in the browser.
+It keeps out of the way: there is no hover while the agent cursor speaks or marks code, or while a mouse button is held, and it opens on the side of the name where a selection's buttons are not. Nothing in the box is loaded from the network: a picture in a doc comment shows as text, and a link opens in the browser only when pressed. Only one box is open at a time. When `⌘K ⌘I` finds nothing certain, a screen reader hears so.
 
 ### 마지막으로 본 이후
 

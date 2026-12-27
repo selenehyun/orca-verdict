@@ -32,8 +32,6 @@ type Room = { left: number; out?: true }
 /** What the thread reads for one side of one review. */
 type Source = {
   key: string
-  /** How many files hovers asked GitHub for. */
-  hovered?: number
   disk?: string
   scope?: 'pr'
   tree(signal?: AbortSignal): Promise<string[]>
@@ -341,6 +339,8 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   const searches = engine(orca, sources, life)
   // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
   const hovers = engine(orca, sources, life, true)
+  /** How many files hovers read from GitHub for each commit. */
+  const hovered = new Map<string, number>()
 
   /** The commit a side is read at, from where this machine or GitHub has it. */
   async function sourceOf(panel: string, { ref, github, files }: SymbolWhere): Promise<Source> {
@@ -398,10 +398,14 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const commit = JSON.stringify([panel.id, where?.ref, where?.github])
     const stop = AbortSignal.any([signal, life])
     if (want === 'type') {
+      const at = JSON.stringify([where?.ref, where?.github])
+      const left = HOVER_REMOTE_TOTAL - (hovered.get(at) ?? 0)
+      // Before the commit is looked for and the account checked: those are requests too.
+      if (left <= 0) return { state: 'unknown', limit: true, scope: 'pr' } as SymbolAnswer
       const source = await kept(panel.id, where)
-      const room = source.scope ? { left: Math.min(HOVER_REMOTE_FILES, HOVER_REMOTE_TOTAL - (source.hovered ?? 0)) } : undefined
-      const most = room?.left ?? 0
-      return hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) source.hovered = (source.hovered ?? 0) + most - room.left })
+      const most = Math.min(HOVER_REMOTE_FILES, left)
+      const room = source.scope ? { left: most } : undefined
+      return hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
     }
     const ready = searches.ready(commit)
     // The link under the pointer starts nothing and asks GitHub nothing.

@@ -5,7 +5,7 @@ import { assert, mountWorker, test } from 'orca/testing'
 import { spawn } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { workspaceForPr } from './agent-session'
 import { isPrForm, parseReview, serializeReview } from './format'
@@ -178,6 +178,34 @@ test('a hover in a PR without a clone reads 20 files at most, says nothing until
       assert.deepEqual(await rest(), { state: 'type', signature: 'const all: number[]', docs: '' })
     } finally {
       await worker.deactivate()
+    }
+  })
+})
+
+test('hovers in a PR without a clone ask GitHub nothing more once they read 200 files', async () => {
+  const head = 'a'.repeat(40)
+  const uses = Array.from({ length: 230 }, (_, i) => `src/use${i}.ts`)
+  const asked = join(await mkdtemp(join(tmpdir(), 'verdict-asked-')), 'log')
+  await withGh(`fs.appendFileSync(${JSON.stringify(asked)}, args.at(-1) + '\\n')
+    const uses = ${JSON.stringify(uses)}, path = args.at(-1)
+    if (path.startsWith('repos/o/app/compare/')) return api({ merge_base_commit: { sha: '${head}' } })
+    if (path === 'repos/o/app/git/commits/${head}') return api({ tree: { sha: 'e1' } })
+    if (path === 'repos/o/app/git/trees/e1?recursive=1') return api({ tree: [...uses, 'src/all.ts'].map((path) => ({ path, type: 'blob' })) })
+    return [0, 'HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + (path.includes('/src/all.ts?') ? uses.map((_, i) => "import { u" + i + " } from './use" + i + "'\\n").join('') + 'export const all = [' + uses.map((_, i) => 'u' + i) + ']\\n' : 'export const u' + /use(\\d+)/.exec(path)[1] + ': number = 1\\n')]`, async () => {
+    const worker = await mountWorker(main)
+    try {
+      // The old side: finding its commit is a request of its own.
+      const where = { ref: `${'b'.repeat(40)}...${'c'.repeat(40)}`, github: { owner: 'o', repo: 'app', number: 3 }, files: ['src/all.ts'] }
+      const rest = () => worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/all.ts', line: 231, col: 14, word: 'all' } })
+      const files = async () => (await readFile(asked, 'utf8')).split('\n').filter(Boolean)
+      for (let i = 0; i < 10; i++) assert.deepEqual(await rest(), { state: 'unknown', limit: true, scope: 'pr' })
+      const before = await files()
+      assert.equal(before.filter((p) => p.includes('/contents/')).length, 200)
+      assert.deepEqual(await rest(), { state: 'unknown', limit: true, scope: 'pr' })
+      assert.deepEqual((await files()).slice(before.length), [])
+    } finally {
+      await worker.deactivate()
+      await rm(dirname(asked), { recursive: true, force: true })
     }
   })
 })

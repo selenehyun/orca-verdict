@@ -16,7 +16,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       if (result) return result
       await sleep(100)
     }
-    throw new Error(`Timed out: ${expr}\n${await ev('document.body.innerText.slice(0, 1500)')}\n${logs.join('\n')}`)
+    throw new Error(`Timed out: ${expr}\nasked: ${await ev(`__asked.map((x) => x.want + ' ' + x.spot.word).join()`)}\n${await ev('document.body.innerText.slice(0, 1500)')}\n${logs.join('\n')}`)
   }
   const capture = async (stage) => {
     const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
@@ -173,9 +173,16 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     await sleep(700)
     assert.ok(await ev(shown), 'it stays under the pointer there too')
     await away()
+    // The next box is at its own name again.
+    await beside(await (async () => { const point = await rest('taxFor(cart.region)', 'taxFor'); await wait(shown); return point })(), 'a new line after a removed one')
 
-    // While the agent cursor speaks there is no second box; nor during a drag.
+    // While the agent cursor speaks there is no second box, not one that was open either, and Esc is the page's; nor during a drag.
     await ev(`document.body.append(Object.assign(document.createElement('div'), { className: 'ac-cap in', id: 'speaks' })), true`)
+    assert.equal(await ev(shown), '')
+    await ev(`window.__esc = 0, addEventListener('keydown', (e) => e.key === 'Escape' && __esc++), true`)
+    await key('Escape', 'Escape')
+    assert.equal(await ev('__esc'), 1)
+    await press('mouseMoved', [5, 5])
     await rest('coupon.apply(cart.total)', 'coupon')
     await sleep(700)
     assert.equal(await ev(shown), '')
@@ -212,6 +219,20 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await key('Escape', 'Escape')
       await wait(`!${shown}`)
       await onName('mode')
+      // One box at a time, though each file's editor has its own.
+      await chord('k', 75)
+      await chord('i', 73)
+      await wait(shown)
+      await rest('apply(total: number)', 'apply')
+      await wait(`${shown}.includes('Coupon.apply(total: number): number')`)
+      assert.equal(await ev(`[...document.querySelectorAll('.monaco-resizable-hover')].filter((x) => x.checkVisibility({ visibilityProperty: true }) && !x.querySelector('.monaco-hover.hidden')).length`), 1)
+      await away()
+      // Text of the code never loads anything, from the comment nor from the type.
+      await rest('const mode = Mode.live', 'Mode')
+      await wait(`${shown}.includes('Hostile text')`)
+      await sleep(300)
+      assert.deepEqual(await ev(`[document.querySelectorAll('.monaco-hover img').length, performance.getEntriesByType('resource').filter((x) => x.name.includes('evil.example')).length]`), [0, 0])
+      await away()
 
       // In the peek's code and in the whole file; Esc there leaves both open.
       const peek = '.peekview-widget'
@@ -219,6 +240,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await onName('taxFor')
       await key('F12', 'F12', 1)
       await wait(`document.querySelector('${peek} .preview .view-lines')?.innerText.replaceAll('\\u00a0', ' ').includes('return rateOf(region)')`)
+      // Monaco draws it small first; it gets its size, and the code its place, once its list is there. A pointer already resting would lose its box.
+      await wait(`!!document.querySelector('${peek} .peek-note')`)
       await rest('return rateOf(region)', 'rateOf')
       await wait(`${shown}.includes('rateOf(region: string): number')`)
       await sleep(300)

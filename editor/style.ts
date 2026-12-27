@@ -228,7 +228,7 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 html .monaco-editor .monaco-resizable-hover, html .monaco-editor .monaco-hover { border-radius: var(--ctl-radius); }
 html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }
 .monaco-hover .codicon-copy { --verdict-icon: '⧉'; }
-body:has(${SPEAKS}) .monaco-resizable-hover { display: none; }
+body:has(${SPEAKS}) .monaco-resizable-hover { display: none !important; } /* Monaco sets it on the element */
 .peekview-widget .monaco-progress-container { position: relative; height: 0; overflow: visible; z-index: 1; }
 .peekview-widget .progress-bit { background: var(--vscode-progressBar-background); }
 @media (prefers-reduced-motion: reduce) { .peekview-widget .monaco-progress-container.infinite .progress-bit { width: 100%; animation: none; } }
