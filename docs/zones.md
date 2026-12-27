@@ -127,8 +127,8 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Kept:** the card body's scroll, or its end while an answer comes; the height the person chose (`card-height:`); the text and caret of the open box (`mode`, `draft`).
 - **Said:** the finding on every move, an answer, a waiting answer.
 - **State:** reads and writes `review`, `mode`, `draft`, `currentId`, `selected`, `openTexts`, `handoff`; reads `live`, `walk`, `cursor`.
-- **Scenes:** `finding-answers`, `finding-height`, `finding-range`, `finding-thread-width`, `answer-agents`, `answer-recovery`, `decision-autosave`, `last-decision`, `drag-explain`, `explanation-dot-stack`, `remark-keys`, `answer-place`, `hidden-box`, `new-card`.
-- **No scene:** `A` or `D` on several findings picked with `X`.
+- **Scenes:** `finding-answers`, `finding-height`, `finding-range`, `finding-thread-width`, `answer-agents`, `answer-recovery`, `decision-autosave`, `last-decision`, `drag-explain`, `explanation-dot-stack`, `remark-keys`, `answer-place`, `hidden-box`, `new-card`, `picked-findings`.
+- **No scene:** none found.
 
 ## GitHub threads
 
