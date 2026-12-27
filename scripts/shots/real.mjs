@@ -10202,6 +10202,21 @@ if (process.argv[5] === 'gh') {
     await weak("the current file's + count", '.frow.cur .plus')
     await weak("the current file's - count", '.frow.cur .minus')
 
+    // A new commit comes without a saved view: the opened comment is folded, so its first press opens it.
+    await conversation()
+    if (!await unfoldedNow()) await press(`${item('general')} .conv-more`)
+    assert.ok(await unfoldedNow())
+    await ev(`(() => {
+      const head = window.__gh.pr.headSha = 'e'.repeat(40)
+      window.__handlers['gh.fresh'] = async () => { const next = JSON.parse(window.__ackBuffer()); next.github.headSha = head; return { review: next } }
+    })()`)
+    await refresh()
+    await wait(`window.__doc?.review.github.headSha[0] === 'e' && !document.querySelector('.gh-pr [aria-busy="true"]')`)
+    await sleep(600)
+    assert.ok(!await unfoldedNow(), 'an opened comment is folded on a new commit')
+    await press(`${item('general')} .conv-more`)
+    assert.ok(await unfoldedNow(), 'its first press there opens it')
+
     // Reopened when the branch has no PR any more: nothing holds the list once that is known.
     await conversation()
     await ev("document.querySelector('.plist').scrollTop = 1e6; sessionStorage.setItem('gh-cold', '1')")
@@ -14185,6 +14200,22 @@ if (process.argv[5] === 'gh') {
     await answer(unaware, '게시한 답글을 모르는 답입니다.', '게시한 답글을 모르는 제안')
     await sleep(300)
     assert.equal(await suggested(), null)
+
+    // Nor does an answer the agent puts in the place of one that was there as the reply was posted.
+    const replaced = await follow('답이 바뀔 질문')
+    await ev(`(() => { const api = window.__handlers; window.__prepare = api['gh.changePrepare']; api['gh.changePrepare'] = () => new Promise((go) => { window.__approved = go }) })()`)
+    await answer(replaced, '곧 바뀔 답입니다.', '곧 바뀔 제안', { proposal: { changes: ['정수 확인'], commit: false, push: false } })
+    await until('!!window.__approved')
+    await toBox()
+    await focus()
+    await type('바뀌기 전에 게시한 답글')
+    await press(`${thread} .gh-reply .gh-row button`)
+    await until(`window.__gh.writes.length === 4 && ${box}?.value === ''`)
+    await ev(`window.__approved({ replacement: { text: '바뀐 답입니다.', githubReply: '게시한 답글을 모르는 새 제안' } })`)
+    await until(`document.querySelector('${thread}').innerText.includes('바뀐 답입니다.')`)
+    await sleep(300)
+    assert.equal(await suggested(), null)
+    await ev(`window.__handlers['gh.changePrepare'] = window.__prepare; delete window.__approved`)
 
     // Approved in another tab before a newer question: heard of only now, it does not hide that one's suggestion.
     const elsewhere = await follow('다른 탭에서 승인할 질문')

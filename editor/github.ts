@@ -1171,7 +1171,7 @@ function applyLoad(next: GhLoad & { view?: GhView }, got: Awaited<ReturnType<typ
   seat()
   const viewKey = JSON.stringify([source, now.id ?? now.title, next.pr.viewer])
   if (!provisional && restoredView !== viewKey) {
-    if (restoredView) (openResolved.clear(), shownWhole.clear())
+    if (restoredView) (openResolved.clear(), shownWhole.clear(), redrawEntries()) // a new commit brings no view
     restoredView = viewKey
     if (view && desk.restored) view.drafts = [] // one sent or discarded since the save would be back
     desk.restored = true
@@ -1661,7 +1661,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
   if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) {
     delete turn.githubReply
-    if (!hasAnswer(turn)) turn.replied = true
+    turn.replied = true
   }
   const verdictRevision = from.submitRevision
   let failed = false

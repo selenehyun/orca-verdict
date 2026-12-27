@@ -34,8 +34,9 @@ const comment = (body) => ({ id: 'C_' + ++n, author: pr.viewer, body, createdAt:
 // The worker's memory of an open tab, for the scenes that reopen one.
 const keepsView = q.get('behavior')?.startsWith('ask') || ['conversation', 'pictures', 'diagrams'].includes(q.get('local'))
 const pieces = {}
+let loadedAt // the head of the review last loaded: as in the worker, a view comes back only on the head it was kept on
 // A copy, as from the worker: a later write never changes what the editor holds.
-const answer = () => structuredClone({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, ...(window.__gh.postsFailed ? { postsFailed: window.__gh.postsFailed } : {}), first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) }, posts: window.__gh.postsFailed ? { items: window.__gh.posts.filter((c) => c.review) } : pageOf(0) }, ...(keepsView && sessionStorage.getItem('gh-view') ? { view: JSON.parse(sessionStorage.getItem('gh-view')) } : {}) })
+const answer = () => structuredClone({ key: `${pr.viewer}@${pr.owner}/${pr.repo}#${pr.number}`, pr: meta(), threads: threads.length, files: Object.keys(viewed).length, ...(window.__gh.postsFailed ? { postsFailed: window.__gh.postsFailed } : {}), first: { threads: { items: threads }, viewed: { items: Object.entries(viewed) }, posts: window.__gh.postsFailed ? { items: window.__gh.posts.filter((c) => c.review) } : pageOf(0) } })
 // Two a page, so the editor asks for the rest.
 const pageOf = (from) => ({ items: window.__gh.posts.slice(from, from + 2), ...(from + 2 < window.__gh.posts.length ? { next: from + 2 } : {}) })
 const slow = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -58,13 +59,15 @@ Object.assign(window.__handlers, {
   'gh.avatar': async () => (q.get('avatars') === 'fail' ? {} : { data: 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#6e40c9"/><circle cx="20" cy="16" r="8" fill="#f2cc60"/><rect x="8" y="27" width="24" height="13" rx="6" fill="#f2cc60"/></svg>') }),
   // sessionStorage.ghView: the view a scene kept before it reloads the page, for the account it was kept for, as the worker does.
   // sessionStorage 'gh-cold': no quick copy, and the PR is read only once the scene calls window.__readPr.
-  'gh.load': async () => {
+  'gh.load': async ({ github }) => {
     await firstLoad, await cold, await slow(sessionStorage.getItem('gh-late') ? 1500 : 150)
     const got = answer(), kept = JSON.parse(sessionStorage.ghView ?? '{}')
-    return { ...got, ...(rec.view ? { view: rec.view } : {}), ...(kept.key === got.key ? { view: kept.view } : {}) }
+    loadedAt = github?.headSha ?? ''
+    const saved = keepsView && sessionStorage.getItem('gh-view-head') === loadedAt && sessionStorage.getItem('gh-view')
+    return { ...got, ...(saved ? { view: JSON.parse(saved) } : {}), ...(rec.view ? { view: rec.view } : {}), ...(kept.key === got.key ? { view: kept.view } : {}) }
   },
   // Its quick copy has no view: that comes with gh.load.
-  ...(q.get('local') === 'conversation' && !sessionStorage.getItem('gh-cold') ? { 'gh.peek': async () => { const { view, ...copy } = answer(); return copy } } : {}),
+  ...(q.get('local') === 'conversation' && !sessionStorage.getItem('gh-cold') ? { 'gh.peek': async () => answer() } : {}),
   // The seed's `copy`: the saved copy is shown before the held load.
   ...(JSON.parse(sessionStorage.getItem('seed') ?? '{}').copy ? { 'gh.peek': async () => answer() } : {}),
   'gh.checkout': async () => ({ ok: q.get('gh') === 'checkout' }),
@@ -107,7 +110,7 @@ Object.assign(window.__handlers, {
   'gh.asks': async () => ({}),
   // A view over one message crosses in pieces (editor/pending.ts sent), joined here as the worker does.
   ...(keepsView ? { 'upload.part': async ({ token = `u${Object.keys(pieces).length}`, text }) => ((pieces[token] = (pieces[token] ?? '') + text), { token }) } : {}),
-  'gh.view': async (input) => (keepsView && sessionStorage.setItem('gh-view', JSON.stringify((input.upload ? JSON.parse(pieces[input.upload]) : input).view)), { ok: true }),
+  'gh.view': async (input) => (keepsView && (sessionStorage.setItem('gh-view', JSON.stringify((input.upload ? JSON.parse(pieces[input.upload]) : input).view)), loadedAt !== undefined && sessionStorage.setItem('gh-view-head', loadedAt)), { ok: true }),
   'gh.openPr': async () => ({ file: `sandbox-pr1${REVIEW_EXT}` }),
   // Scene ask-mark sets whose closed session a question would resume ({}: that could not be read), and holds the lookup on open.
   'agent.attach': async ({ start }) => (await (sessionStorage.getItem('agent-hold') ? new Promise((go) => { window.__answerLookup = go }) : slow(200)), { workspace: { id: 'ws1', name: 'verdict-sandbox' }, ...(start || q.get('agent') ? { agent: { terminalId: 't1', agent: 'claude', state: q.get('agent') ?? 'working' }, ...(start ? { launched: true } : {}) } : JSON.parse(sessionStorage.getItem('agent-next') ?? '{"next":null}')) }),
