@@ -232,14 +232,15 @@ export function ScreensButton({ r, path, collapsed }: { r: Review; path: string;
   return !!n && <button type="button" className="btn" aria-expanded={open} title={t('screens.title')} data-anchor={`screens:${path}`} onClick={() => {
     const s = sections.get(path)!
     const edge = () => s.head.getBoundingClientRect().bottom
-    const [code, stuck] = [s.track.getBoundingClientRect().top, s.top.getBoundingClientRect().top < edge() - 1]
+    const [code, start, stuck] = [s.track.getBoundingClientRect().top, s.section.getBoundingClientRect().top, s.top.getBoundingClientRect().top < edge() - 1]
     pressed = open ? '' : path
     keepScreens(path, { open: !open })
     if (collapsed) (foldFile(path, false), openFileSection(path))
     render()
-    // The header sticks while the code under it is read. The box opens above that code: go there. Closed, the code stays.
+    // The header sticks while the code under it is read. The box opens above that code: go there. Closed, the code stays. The browser by itself
+    // would keep the code in both, and open the box where nobody sees it.
     if (open && code < edge()) diffEl.scrollTop += s.track.getBoundingClientRect().top - code
-    else if (!open && stuck) diffEl.scrollTop += s.section.getBoundingClientRect().top - diffEl.getBoundingClientRect().top
+    else if (!open) diffEl.scrollTop += s.section.getBoundingClientRect().top - (stuck ? diffEl.getBoundingClientRect().top : start)
     s.head.querySelector<HTMLElement>('[data-anchor^="screens:"]')?.focus({ preventScroll: true })
   }}>
     <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M16 13.25A1.75 1.75 0 0 1 14.25 15H1.75A1.75 1.75 0 0 1 0 13.25V2.75C0 1.784.784 1 1.75 1h12.5c.966 0 1.75.784 1.75 1.75ZM1.75 2.5a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h.94l.03-.03 6.077-6.078a1.75 1.75 0 0 1 2.412-.06L14.5 10.31V2.75a.25.25 0 0 0-.25-.25Zm12.5 11a.25.25 0 0 0 .25-.25v-.917l-4.298-3.889a.25.25 0 0 0-.344.009L4.81 13.5ZM7 6a2 2 0 1 1-3.999.001A2 2 0 0 1 7 6ZM5.5 6a.5.5 0 1 0-1 0 .5.5 0 0 0 1 0Z" /></svg>

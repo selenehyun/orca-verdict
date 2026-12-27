@@ -165,6 +165,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await press(button)
   await sleep(300)
   assert.ok(await ev(`(() => { const r = document.querySelector('${box}').getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect(); return r.top >= d.top && r.bottom <= d.bottom })()`), 'opened, the box shows')
+  // The same from a header that came to the top just now and sticks to nothing yet: it stays, and the box opens under it.
+  await press(button)
+  await ev(`document.querySelector('.diff').scrollTop += document.querySelector('${ui}').getBoundingClientRect().top - document.querySelector('.diff').getBoundingClientRect().top; true`)
+  await sleep(300)
+  const header = await top(ui)
+  await press(button)
+  await sleep(300)
+  const [boxTop, headBottom, now] = await ev(`[document.querySelector('${box}').getBoundingClientRect().top, document.querySelector('${button}').closest('header, .file-head').getBoundingClientRect().bottom, document.querySelector('${ui}').getBoundingClientRect().top]`)
+  assert.ok(Math.abs(now - header) <= 1 && boxTop >= headBottom - 1, `the header stays and the box shows under it: ${header} ${now}, ${headBottom} ${boxTop}`)
 
   // Pictures under their own headers: a pair, a new one, a deleted one, one that cannot show, one that could not be read.
   const go = async (path) => { await ev(`document.querySelector('${file(path)}').scrollIntoView({ block: 'center' })`); await sleep(400) }
