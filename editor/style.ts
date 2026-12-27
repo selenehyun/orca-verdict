@@ -57,7 +57,7 @@ export const css = String.raw`
   --well: color-mix(in srgb, var(--orca-foreground) 6%, var(--orca-background));
   --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.08);
   /* Orca's Popover and DropdownMenu; --floating-border comes with its components. */
-  --pop-shadow: 0 16px 36px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.14); --menu-shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.08); --menu-hover: rgb(0 0 0 / .08); --menu-line: rgb(0 0 0 / .07); --thumb-shadow: 0 1px 3px rgba(0,0,0,.1), 0 1px 2px -1px rgba(0,0,0,.1);
+  --pop-shadow: 0 16px 36px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.14); --menu-shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.08); --menu-hover: color-mix(in oklab, #000 8%, transparent); --menu-line: rgb(0 0 0 / .07); --thumb-shadow: 0 1px 3px rgba(0,0,0,.1), 0 1px 2px -1px rgba(0,0,0,.1);
   --ctl-h: 28px; --ctl-h-sm: 24px; --ctl-px: 10px; --ctl-gap: 6px; --ctl-font: 12px; --ctl-radius: var(--orca-radius); --btn-radius: calc(var(--orca-radius) * .8);
   --chip-h: 18px; --chip-px: 6px; --chip-font: 11px; --chip-radius: 999px;
   color-scheme: light;
@@ -71,7 +71,7 @@ html.dark {
   --btn: color-mix(in oklab, var(--orca-input) 30%, transparent); --btn-hover: color-mix(in oklab, var(--orca-input) 50%, transparent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 60%, transparent); --ghost-hover: color-mix(in oklab, var(--orca-accent) 50%, transparent);
   --well: var(--orca-background);
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
-  --pop-shadow: 0 20px 44px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.04); --menu-shadow: 0 12px 32px rgba(0,0,0,.45); --menu-hover: rgb(255 255 255 / .14); --menu-line: rgb(255 255 255 / .09);
+  --pop-shadow: 0 20px 44px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.04); --menu-shadow: 0 12px 32px rgba(0,0,0,.45); --menu-hover: color-mix(in oklab, #fff 14%, transparent); --menu-line: rgb(255 255 255 / .09);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -95,7 +95,7 @@ html :is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .c
 /* Orca's Checkbox on the browser's own box, which keeps its keys, its focus and a click that is refused. */
 input[type="checkbox"] { appearance: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0; flex: none; border: 1px solid var(--btn-line); border-radius: 4px; background: var(--orca-background); box-shadow: var(--btn-shadow); cursor: pointer; }
 input[type="checkbox"]:checked { border-color: var(--orca-primary); background: var(--orca-primary); color: var(--orca-primary-foreground); }
-input[type="checkbox"]:checked::before { content: ''; width: 14px; height: 14px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
+:is(input[type="checkbox"]:checked, .gh-merge-menu [aria-checked="true"])::before { content: ''; width: 14px; height: 14px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
 input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 @media (forced-colors: active) { input[type="checkbox"] { appearance: auto; } }
 /* One chip: a small rounded label (state, author, pending, counts) on the text baseline of its row. */
@@ -293,11 +293,16 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 .checks.fail { color: var(--tone-critical); border-color: color-mix(in srgb, var(--tone-critical) 45%, var(--ctl-line)); }
 .cdot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone-neutral); }
 .cdot.pass { background: var(--add); } .cdot.fail { background: var(--tone-critical); } .cdot.pending { background: var(--tone-caution); }
-.checks-pop { position: absolute; top: 30px; right: 0; z-index: 20; min-width: 300px; max-width: 460px; padding: 10px 12px; border: 1px solid var(--floating-border); border-radius: var(--btn-radius); background: var(--orca-popover, var(--orca-card)); box-shadow: var(--pop-shadow); font-size: 12px; }
+.checks-pop { position: absolute; top: 30px; right: 0; z-index: 20; min-width: 300px; max-width: 460px; max-height: calc(100vh - 60px); overflow: auto; padding: 10px 12px; border: 1px solid var(--floating-border); border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow); font-size: 12px; }
 .ck-group + .ck-group { margin-top: 10px; }
 .ck-title { color: var(--orca-muted-foreground); margin: 6px 0 4px; }
 .ck-group ul { list-style: none; margin: 0; padding: 0; }
-.ck { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; padding: 2px 0; align-items: center; }
+/* Where the header may wrap, its button may be at the left: under the header then, as .skills-pop. */
+@media (max-width: 1200px) {
+  .checks-wrap { position: static; }
+  .checks-pop { top: 100%; right: 12px; min-width: min(300px, calc(100vw - 24px)); max-width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 100% - 8px); }
+}
+.ck { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; overflow-wrap: anywhere; gap: 6px; padding: 2px 0; align-items: center; }
 .ck .st { color: var(--orca-muted-foreground); }
 .ck.fail .g, .ck.fail .st { color: var(--tone-critical); } .ck.pass .g { color: var(--add); } .ck.pending .g { color: var(--tone-caution); }
 .delta { border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--focus) 7%, var(--orca-background)); }
@@ -763,9 +768,10 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 :is(.btn, .icon-btn, .link)[aria-disabled="true"], :is(.gh-viewed, .cb):has([aria-disabled="true"]) { opacity: .5; cursor: default; }
 /* Orca's DropdownMenu: 26px rows, the mark of the chosen one at the left. */
 .gh-merge-menu { position: fixed; inset: auto; margin: 0; min-width: 176px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--menu-line); border-radius: 12px; /* style-ok: Orca's menu */ background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--menu-shadow); }
-.gh-merge-menu .agent-picker-row { position: relative; min-height: 26px; padding: 5px 10px 5px 32px; border-radius: var(--btn-radius); font-size: 13px; line-height: 16px; }
-.gh-merge-menu [aria-hidden] { position: absolute; left: 10px; }
-.gh-merge-menu .agent-picker-row:is(:hover, :focus) { background: var(--menu-hover); }
+.gh-merge-menu .agent-picker-row { cursor: default; position: relative; min-height: 26px; padding: 5px 10px 5px 32px; border-radius: var(--btn-radius); font-size: 13px; line-height: 16px; }
+.gh-merge-menu [aria-checked="true"]::before { position: absolute; left: 10px; top: 6px; }
+@media (forced-colors: active) { .gh-merge-menu [aria-checked="true"]::before { forced-color-adjust: none; background: CanvasText; } }
+.gh-merge-menu .agent-picker-row:focus { background: var(--menu-hover); }
 .gh-merge-menu .agent-picker-row:focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
 .gh-radios { display: flex; flex-direction: column; gap: 4px; }
 .gh-radio { display: flex; gap: 8px; align-items: flex-start; padding: 4px 8px; margin: 0 -8px; border-radius: var(--ctl-radius); cursor: pointer; }

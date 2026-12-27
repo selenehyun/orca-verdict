@@ -5560,17 +5560,25 @@ if (process.argv[5] === 'menus') {
   const assert = (await import('node:assert/strict')).default
   const click = (selector) => `document.querySelector('${selector}').click()`
   const press = (selector) => ev(click(selector))
-  const looks = (selector, names) => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}')); return ${JSON.stringify(names)}.map((x) => c[x]) })()`)
+  const looks = (selector, names, pseudo = '') => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}'), '${pseudo}'); return ${JSON.stringify(names)}.map((x) => x === 'boxShadow' ? c[x].replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?/g, '') || 'none' : c[x]) })()`)
+  const to = async (selector) => {
+    const [x, y] = await ev(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await sleep(300)
+  }
+  /** Check results: some short, one name without a space. */
+  const checks = (n) => ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), checks: { at: '2026-12-18T10:00:00Z', items: Array.from({ length: ${n} }, (_, i) => ({ name: i ? 'tests ' + i : 'a-check-with-a-long-name-and-no-space-in-it'.repeat(3), status: i % 9 ? 'pass' : 'fail', url: i % 2 ? 'https://example.com' : undefined })) } }))`)
   /** How many of them come in by `code`. Asked at once: it takes 0.15 s. */
   const comesIn = (code, ...selectors) => ev(`(() => { ${code}; return ${JSON.stringify(selectors)}.map((x) => document.querySelector(x).getAnimations().length).join() })()`)
   const redraw = 'window.__on.theme.forEach((fn) => fn())'
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   // Orca's own parts, in a box that is not seen.
   await ev(`(async () => {
     const [{ createElement: e }, { createRoot }, O] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/compare.js'].map((x) => import('/vendor/' + x)))
     const box = document.createElement('div')
     box.id = 'orca-parts'
     box.style.cssText = 'position: fixed; left: 0; top: 0; width: 400px; opacity: 0; pointer-events: none'
-    document.body.append(Object.assign(document.createElement('style'), { textContent: O.compareCss }), box)
+    document.body.append(Object.assign(document.createElement('style'), { textContent: O.compareCss + '#orca-menu svg { display: block }' }), box) // as Tailwind's reset in Orca's own page
     createRoot(box).render([
       e(O.Switch, { key: 1, id: 'orca-off' }), e(O.Switch, { key: 2, id: 'orca-on', defaultChecked: true }),
       e(O.SettingsSegmentedControl, { key: 3, size: 'sm', wrap: false, value: 1, onChange() {}, options: [1, 2].map((value) => ({ value, label: 'One' })) }),
@@ -5580,12 +5588,15 @@ if (process.argv[5] === 'menus') {
     document.querySelector('#orca-menu [role=menuitemradio]').focus()
   })()`)
   const same = async (what, orca, ours, names) => {
-    const read = ([selector, pseudo]) => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}')${pseudo ? `, '${pseudo}'` : ''}); return Object.fromEntries(${JSON.stringify(names)}.map((x) => [x, x === 'boxShadow' ? c[x].replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?/g, '') : c[x]])) })()`)
+    const read = async (of) => { const values = await looks(of[0], names, of[1]); return Object.fromEntries(names.map((x, i) => [x, values[i]])) }
     assert.deepEqual(await read(ours), await read(orca), `${what} looks as Orca's`)
   }
   const text = ['height', 'padding', 'borderRadius', 'backgroundColor', 'color', 'fontWeight', 'fontSize', 'lineHeight']
-  const popovers = [['.skills-btn', '.skills-pop'], ['[data-anchor="header.settings"]', '.ac-menu'], ['.agent-picker-toggle', '.agent-picker']]
-  const frame = ['border', 'borderRadius', 'backgroundColor', 'color']
+  const lit = await looks('#orca-menu [aria-checked="true"]', text) // it has the focus now
+  const popovers = [['.skills-btn', '.skills-pop'], ['[data-anchor="header.settings"]', '.ac-menu'], ['.agent-picker-toggle', '.agent-picker'], ['.checks', '.checks-pop']]
+  const frame = ['border', 'borderRadius', 'backgroundColor', 'color', 'boxShadow']
+  await checks(4)
+  await sleep(500)
   await press('.bar .cost')
   await sleep(400)
   const orca = await looks('.cost-pop', frame)
@@ -5599,6 +5610,19 @@ if (process.argv[5] === 'menus') {
       const control = '#orca-parts [data-slot="segmented-control"]'
       await same('the segmented choice', [control], ['.segmented'], ['height', 'padding', 'border', 'borderRadius', 'backgroundColor'])
       for (const on of ['true', 'false']) await same('a part of it', [`${control} [aria-checked="${on}"]`], [`.seg[aria-checked="${on}"]`], text)
+      const theirs = `${control} [aria-checked="false"]`, ours = '.seg[aria-checked="false"]'
+      await ev(`Object.assign(document.querySelector('#orca-parts').style, { pointerEvents: 'auto', zIndex: 99 })`)
+      await to(theirs)
+      const hovered = await looks(theirs, text)
+      await ev(`Object.assign(document.querySelector('#orca-parts').style, { pointerEvents: 'none', zIndex: '' })`)
+      await to(ours)
+      assert.deepEqual(await looks(ours, text), hovered, "a part under the pointer looks as Orca's")
+      const chosen = () => ev(`document.activeElement.role === 'radio' && [...document.activeElement.parentElement.children].map((x) => x.ariaChecked === 'true').join()`)
+      await ev(`document.querySelector('.segmented [aria-checked="true"]').focus()`)
+      await key('End', 'End')
+      assert.equal(await chosen(), 'false,true', 'End goes to the last choice')
+      await key('Home', 'Home')
+      assert.equal(await chosen(), 'true,false', 'Home goes to the first')
       const flip = async (id) => {
         await same(`the switch, ${id}`, [`#${id}`], ['.ac-menu [role="switch"] > i'], ['width', 'height', 'padding', 'backgroundColor', 'borderColor'])
         await same('its thumb', [`#${id} > span`], ['.ac-menu [role="switch"] > i', '::after'], ['width', 'height', 'backgroundColor', 'translate', 'boxShadow'])
@@ -5621,11 +5645,33 @@ if (process.argv[5] === 'menus') {
   assert.equal(await comesIn(click('[data-anchor="btn.ghMergeMenu"]'), '.gh-merge-menu'), '1', 'the menu comes in')
   await sleep(300)
   await same('the menu', ['#orca-menu'], ['.gh-merge-menu'], ['border', 'borderRadius', 'backgroundColor', 'boxShadow', 'padding', 'minWidth'])
-  await same('its row with the focus', ['#orca-menu [aria-checked="true"]'], ['.gh-merge-menu [aria-checked="true"]'], text)
+  assert.deepEqual(await looks('.gh-merge-menu [aria-checked="true"]', text), lit, "its row with the focus looks as Orca's")
   await same('another row', ['#orca-menu [aria-checked="false"]'], ['.gh-merge-menu [aria-checked="false"]'], text)
-  const [row, mark, name] = await ev(`(() => { const b = document.querySelector('.gh-merge-menu [aria-checked="true"]'), r = document.createRange(); r.selectNodeContents(b.firstChild); return [b, b.lastChild, r].map((x) => x.getBoundingClientRect()).map((x) => [x.left, x.right, x.height]) })()`)
-  assert.equal(row[2], 26, 'a row of the menu')
-  assert.ok(mark[0] > row[0] && mark[1] < name[0], `the mark is at the left of the name: ${[mark, name]}`)
+  // The mark of the chosen one: the drawing is the check box's, which the scene controls compares as it is drawn.
+  const [size, place, colour] = await ev(`(() => { const row = document.querySelector('#orca-menu [aria-checked="true"]'), svg = row.querySelector('svg'), a = row.getBoundingClientRect(), b = svg.getBoundingClientRect(); return [svg.clientWidth, [Math.round((b.x - a.x) * 10) / 10, Math.round((b.y - a.y) * 10) / 10], getComputedStyle(svg).color] })()`)
+  const mark = '.gh-merge-menu [aria-checked="true"]'
+  assert.deepEqual(await looks(mark, ['width', 'height', 'left', 'top', 'backgroundColor'], '::before'), [`${size}px`, `${size}px`, `${place[0]}px`, `${place[1]}px`, colour], "the mark looks as Orca's")
+  assert.equal((await looks(mark, ['maskImage'], '::before'))[0], await ev(`(() => { const x = Object.assign(document.createElement('input'), { type: 'checkbox', checked: true }); document.body.append(x); const m = getComputedStyle(x, '::before').maskImage; x.remove(); return m })()`), 'and is the same drawing')
+  await to('.gh-merge-menu [aria-checked="false"]')
+  assert.deepEqual(await looks('.gh-merge-menu [aria-checked="false"]', text), lit, "a row under the pointer looks as Orca's")
+  await same('the row it left', ['#orca-menu [aria-checked="false"]'], [mark], text)
+  assert.equal(await ev(`document.activeElement === document.querySelector('.gh-merge-menu [aria-checked="false"]')`), true, 'Enter takes the row that is lit')
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  await sleep(300)
+  assert.notEqual((await looks(mark, ['backgroundColor'], '::before'))[0], (await looks('.gh-merge-menu', ['backgroundColor']))[0], 'the mark shows in high contrast')
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
+  await key('Escape', 'Escape')
+  // Many checks: the popover stays in the window and scrolls.
+  await checks(45)
+  for (const width of [320, 900, 1201, 1400]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false })
+    await sleep(500)
+    await press('.checks')
+    await sleep(300)
+    const fit = await ev(`(() => { const p = document.querySelector('.checks-pop'), r = p.getBoundingClientRect(); p.scrollTop = 1e6; const last = [...p.querySelectorAll('.ck')].at(-1).getBoundingClientRect(); return { left: r.left >= 0, right: r.right <= innerWidth, bottom: r.bottom <= innerHeight, wide: p.scrollWidth <= p.clientWidth, last: last.bottom <= innerHeight } })()`)
+    assert.deepEqual(fit, { left: true, right: true, bottom: true, wide: true, last: true }, `45 checks at ${width} px`)
+    await press('.checks')
+  }
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log('PASS the popovers and the menu')
   process.exit(0)

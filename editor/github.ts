@@ -2596,7 +2596,7 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   if (mergeMenu) return mergeMenu.hidePopover()
   const on = desk
   const now = mergeMethod(info)
-  const rows = info.methods.map((x) => btn([h('span', {}, t(`gh.merge.${x}`)), x === now ? h('span', { 'aria-hidden': 'true' }, '✓') : null],
+  const rows = info.methods.map((x) => btn(h('span', {}, t(`gh.merge.${x}`)),
     { class: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': String(x === now), tabindex: '-1' }, () => {
       on.mergeMethod = x
       menu.hidePopover()
@@ -2614,6 +2614,8 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
     toggle?.setAttribute('aria-expanded', 'false')
     if (!document.activeElement || document.activeElement === document.body) toggle?.focus()
   })
+  // The pointer takes the focus along, so one row is lit: the one Enter takes.
+  menu.addEventListener('pointermove', (e) => (e.target as Element).closest('button')?.focus())
   menu.addEventListener('keydown', (e) => {
     e.stopPropagation()
     const i = rows.indexOf(document.activeElement as HTMLButtonElement)
