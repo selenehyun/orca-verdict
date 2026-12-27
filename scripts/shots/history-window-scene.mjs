@@ -235,13 +235,28 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await wait(`/offline/.test(${win}?.querySelector('.hw-none')?.textContent)`)
   await capture('failed')
   await ev(`delete __answer['${sha(2)}']`)
-  await ev(`${win}.querySelector('.hw-none button').click()`)
+  assert.equal(await ev(`${win}.querySelector('.hw-code').inert`), true, 'what is behind the message is out of reach')
+  await ev(`${win}.querySelector('.hw-none button').focus()`)
+  await enter()
   await shows(1)
-  await newer()
+  const inCode = `!!document.activeElement.closest('.hw-code .modified')`
+  await wait(inCode) // the button is gone, the keyboard is in the code
+  // On a French keyboard a full stop has Shift.
+  for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: '.', code: 'Comma', windowsVirtualKeyCode: 188, modifiers: 8 })
   await wait(`/binary|바이너리/.test(${win}.querySelector('.hw-none')?.textContent)`)
+  assert.equal(await ev(`(() => { const [a, b] = ['.hw-sides', '.hw-none'].map((x) => ${win}.querySelector(x).getBoundingClientRect()); return b.top >= a.bottom - 1 })()`), true, 'the names stay in view')
   await older()
   await shows(1)
   assert.equal(await ev(`!!${win}.querySelector('.hw-none')`), false)
+  await wait(inCode)
+  // The platform's key with an arrow: a word, on a Mac the whole line.
+  const caret = `${win}.querySelector('.modified .cursor').getBoundingClientRect().left`
+  const from = await ev(caret)
+  const mac = await ev(`/Mac/.test(navigator.platform)`)
+  for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, modifiers: mac ? 4 : 2 })
+  await wait(`${caret} > ${from}`)
+  const moved = (await ev(caret) - from) / await ev(`(() => { const x = [...${win}.querySelectorAll('.modified .view-line span span')].find((x) => x.textContent.length > 3), b = x.getBoundingClientRect(); return b.width / x.textContent.length })()`)
+  if (!narrow) assert.equal(Math.round(moved), mac ? line(1).length : '  const'.length)
   await esc()
   await closed()
 

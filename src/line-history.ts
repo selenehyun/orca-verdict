@@ -192,12 +192,12 @@ async function fileInClone(top: string, sha: string, path: string, signal: Abort
     const was = whole?.lines.filter((l) => l.type !== 'add').map((l) => l.text).join('\n')
     return { before: sideOf(parents, path, was === undefined ? text : was + (text.endsWith('\n') ? '\n' : '')), after }
   }
-  // `^!`: that commit only. `--follow` finds the name before it.
-  const { out } = await said(top, ['log', '--follow', '--raw', '--no-abbrev', '-z', '-M', '--no-show-signature', '--format=', `${sha}^!`, '--', literal(path)], signal)
-  const [, was, now, old, name] = /:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) [A-Z]\d*\0([^\0]+)\0([^\0]+)?/.exec(out) ?? []
+  // All its files, as a rename is one only beside the file that is gone: `log --follow` also takes a similar file that is still there.
+  const { out } = await said(top, ['diff-tree', '-r', '--root', '-M', '--raw', '-z', '--no-abbrev', '--no-commit-id', sha], signal)
+  const [, was, now, old = path] = [...out.matchAll(/:\d+ \d+ ([0-9a-f]+) ([0-9a-f]+) (?:R\d+\0([^\0]+)|[A-Z]\d*)\0([^\0]+)\0/g)].find((x) => x[4] === path) ?? []
   if (!was || !now) throw new Error(coded('git.noPath', { path, ref: sha }))
   const [before, after] = await Promise.all([was, now].map((blob) => (/^0+$/.test(blob) ? undefined : read(blob))))
-  return { before: sideOf(parents, old!, before), after: sideOf([sha], name ?? old!, after) }
+  return { before: sideOf(parents, old, before), after: sideOf([sha], path, after) }
 }
 
 /** The PRs of those commits, in one request. A commit GitHub does not have is no failure. */
@@ -406,13 +406,13 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const file = files.find((f) => f.filename === path)
     if (!file) throw new Error(coded('git.noPath', { path, ref: sha }))
     const gh = hub(stop)
-    const old = file.previous_filename ?? path
+    const old = (file.status === 'renamed' && file.previous_filename) || path
     const read = async (name: string, ref: string) => {
       const text = await smallFileAt(gh, at, name, ref, FILE_MAX)
       if (text === undefined) throw new Error(coded('git.noPath', { path: name, ref }))
       return text
     }
-    const [before, after] = await Promise.all([file.status === 'added' || !parents[0] ? undefined : read(old, parents[0].sha), file.status === 'removed' ? undefined : read(path, sha)])
+    const [before, after] = await Promise.all([['added', 'copied'].includes(file.status) || !parents[0] ? undefined : read(old, parents[0].sha), file.status === 'removed' ? undefined : read(path, sha)])
     return partsOf({ before: sideOf(parents.slice(0, 1).map((p) => p.sha), old, before), after: sideOf([sha], path, after) })
   })
 
