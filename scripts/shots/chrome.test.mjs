@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-const binary = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const binary = process.env.CHROME ?? '/Applications/Google Chrome.app'
 
 test('a stopped Chrome leaves no process behind on macOS', { skip: process.platform !== 'darwin' || !existsSync(binary) }, async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'verdict-chrome-test-'))
