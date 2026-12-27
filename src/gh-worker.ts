@@ -997,7 +997,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   orca.panels.handle('file.picture', async ({ github, ref, path }, { panel }) => {
     if (!isTreePath(path) || typeof ref !== 'string' || (github && (!isRepoSlug(github.owner, github.repo) || !/^[0-9a-f]{40}(?:\.\.\.[0-9a-f]{40})?$/.test(ref)))) throw new Error(coded('gh.err.invalid', { detail: 'expected a commit and a file path' }))
     const ws = github ? await deps.tabWs(panel.id, false).catch(() => undefined) : await deps.tabWs(panel.id)
-    return pictureOf(JSON.stringify([ws?.path, github?.owner, github?.repo, ref, path]), () => pictureFile({ cwd: ws?.path, ...(github ? { gh: { gh: new GitHub(ghExec()), pr: github } } : {}) }, path, ref).catch((e: unknown) => {
+    return pictureOf(JSON.stringify([ws?.path, github?.owner, github?.repo, ref, path]), () => pictureFile({ cwd: ws?.path, ...(github ? { gh: { gh: githubCom(ghExec()), pr: github } } : {}) }, path, ref).catch((e: unknown) => {
       orca.log(`file.picture ${path}: ${(e as Error).message}`)
       return undefined
     }))

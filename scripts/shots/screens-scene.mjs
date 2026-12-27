@@ -34,7 +34,10 @@ function pictures(BASE) {
   const rows = (vip) => [['2 items', '$48.00'], ...(vip ? [['VIP discount', '-$4.80', '#1a7f37']] : []), ['Shipping', '$4.00'], ['Total', vip ? '$47.20' : '$52.00']]
   const of = {
     'vip-1-snap.png': (old) => order(rows(!old), 320), 'default-1-snap.png': (old) => order(rows(false), old ? 320 : 352), 'default-chromium-linux.png': () => order(rows(false), 320),
-    'empty-cart.png': () => icon('#8250df'), 'old-logo.png': () => icon('#bf3989'), 'poster.png': () => ({ never: true })
+    'empty-cart.png': () => icon('#8250df'), 'old-logo.png': () => icon('#bf3989'), 'poster.png': () => ({ never: true }),
+    // Two frames, only the second differs; and a grey anyone can see, within what a JPEG may differ.
+    'spinner.gif': (old) => ({ data: `data:image/gif;base64,R0lGODlhKAAoAPAAAP///wAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAMgAAACwAAAAAKAAoAAACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQAh+QQAMgAAACwAAAAAKAAoA${old ? 'AACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQA7' : 'ID/AAAAAAACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQA7'}`, moves: true }),
+    'photo.jpg': (old) => { const c = Object.assign(document.createElement('canvas'), { width: 96, height: 96 }), g = c.getContext('2d'); g.fillStyle = old ? '#f6f6f7' : '#e4e4e7'; g.fillRect(0, 0, 96, 96); return { data: c.toDataURL('image/jpeg', 1) } }
   }
   window.__asked = []
   window.__broken = JSON.parse(sessionStorage.getItem('broken') ?? '[]')
@@ -91,7 +94,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   // Its box opens above the code at once, in the room its pictures will take.
   await ev('window.__held = new Promise((go) => { window.__letGo = go }); true')
   await press(button)
-  await wait(`!!document.querySelector('${box} .spin')`)
+  await wait(`document.querySelector('${box}').innerText.includes('그림을 읽는 중')`)
+  // Another redraw does not make the line blink.
+  await ev(`window.__blinks = 0; (function look() { if (!document.querySelector('${box}')?.innerText.includes('그림을 읽는 중')) window.__blinks++; window.__look = requestAnimationFrame(look) })(); true`)
+  for (let i = 0; i < 2; i++) await ev(`document.querySelector('${file('src/ui/Receipt.tsx')} [data-anchor^="screens:"]').click(); true`), await sleep(60)
+  await sleep(400)
+  assert.equal(await ev('cancelAnimationFrame(window.__look), window.__blinks'), 0)
+  await ev(`document.querySelector('${button}').focus({ preventScroll: true }); true`)
   const code = await top(`${ui} .track`)
   assert.deepEqual((await asked()).filter((x) => x.includes('snap')).sort(), ['order-summary-test-tsx-default-1-snap.png base', 'order-summary-test-tsx-default-1-snap.png head'], 'only the picture shown is read')
   await ev('window.__letGo(); true')
@@ -130,13 +139,20 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await press(`${box} [data-anchor^="screens.wide"]`)
   await wait(`!document.querySelector('.wide').hidden && document.querySelectorAll('.wide .screens-area').length === 2`)
   await shot('wide')
+  // The line of Swipe has its arrows; every other key is the review's.
+  await press('.wide [data-anchor^="screens.full.swipe"]')
+  await ev(`document.querySelector('.wide input[type="range"]').focus(); true`)
+  await key('ArrowRight', 'ArrowRight')
+  assert.equal(await ev(`document.querySelector('.wide input[type="range"]').value`), '41')
   await key('Escape', 'Escape')
   await wait(`document.querySelector('.wide').hidden && document.activeElement.dataset.anchor === 'screens.wide:src/ui/OrderSummary.tsx'`)
+  await press(`${box} [data-anchor^="screens.changes"]`)
 
   // Read on, then close it from the header that sticks: the code stays. Opened from there, the box is what shows.
   await ev(`document.querySelector('.diff').scrollTop += document.querySelector('${ui} .track').getBoundingClientRect().top + 200`)
   await sleep(300)
-  const line = `[...document.querySelectorAll('${ui} .view-line')].map((x) => [x.textContent, Math.round(x.getBoundingClientRect().top)]).find(([, y]) => y > 200)`
+  // The first line that shows: under the header that sticks.
+  const line = `[...document.querySelectorAll('${ui} .view-line')].map((x) => [x.textContent, Math.round(x.getBoundingClientRect().top)]).find(([, y]) => y > document.querySelector('${button}').closest('header, .file-head').getBoundingClientRect().bottom)`
   const [words] = await ev(line)
   const at = (words) => ev(`Math.round([...document.querySelectorAll('${ui} .view-line')].find((x) => x.textContent === ${JSON.stringify(words)})?.getBoundingClientRect().top)`)
   const was = await at(words)
@@ -161,6 +177,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 그림이라 이후 그림이 없어요/)
   await go('assets/poster.png')
   await wait(`document.querySelector('${file('assets/poster.png')} .screens').innerText.includes('여기에 표시할 수 없는 그림')`)
+  // What the comparison left out is said: never "no difference" for one it could not see.
+  for (const [path, said] of [['assets/spinner.gif', '첫 장면만 비교했고 같아요'], ['assets/photo.jpg', '작은 색 차이를 빼면 같아요']]) {
+    await go(path)
+    await wait(`document.querySelector('${file(path)} .screens').ariaLabel.endsWith(${JSON.stringify(said)})`)
+    assert.ok((await text(`${file(path)} .screens-name`)).endsWith(said))
+  }
+  // A clear part of a picture stands on the same ground in both themes.
+  assert.match(await ev(`getComputedStyle(document.querySelector('${file('assets/photo.jpg')} .screens-frame')).backgroundImage`), /conic-gradient/)
+  await go('assets/poster.png')
   assert.equal(await ev(`[...document.querySelectorAll('.file .loose')].some((x) => x.innerText.includes('바이너리'))`), false, 'a picture is not only a binary file')
   await shot('own')
 

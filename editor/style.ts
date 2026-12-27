@@ -326,7 +326,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 /* One line each: what arrives late makes nothing taller. */
 .screens-name { flex: 1 1 200px; min-width: 0; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
 .screens-name > b { overflow: hidden; text-overflow: ellipsis; }
-.screens-name > .gh-hint { flex: none; }
+.screens-name > .gh-hint { flex: 0 .01 auto; overflow: hidden; text-overflow: ellipsis; }
 .screens-step { display: inline-flex; gap: 4px; }
 .screens-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .screens-pair.alone { grid-template-columns: minmax(0, 1fr); }
@@ -335,9 +335,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens figcaption { display: flex; justify-content: space-between; gap: 8px; height: 20px; overflow: hidden; white-space: nowrap; margin-bottom: 4px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
 .screens-shot { display: grid; place-items: center; height: var(--screens-h); border-radius: 4px; background: var(--well); overflow: hidden; }
 .screens-shot > p { margin: 0; padding: 12px; text-align: center; }
-.screens-shot .late { animation: screens-late .2s step-end; }
-@keyframes screens-late { from { visibility: hidden; } }
-.screens-frame { position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
+.screens-frame { background: repeating-conic-gradient(#fff 0 25%, #d0d0d4 0 50%) 0 0 / 16px 16px; /* style-ok: under the clear parts of a picture, the same in both themes, as GitHub has it */ position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
 .screens-frame img { position: absolute; top: 0; left: 0; }
 .screens-area { position: absolute; border-radius: 4px; outline: 2px solid var(--tone-caution); box-shadow: 0 0 0 3px var(--orca-background); }
 /* Each side is cut at the line, so that nothing of the other shows through a clear picture. */

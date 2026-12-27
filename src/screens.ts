@@ -1,8 +1,8 @@
 // The pictures of screens in a change: which changed files are pictures, which UI file each belongs to, and where two pictures differ.
 import type { ReviewFile } from './format'
 
-/** A picture the frame can show that git or GitHub gave no lines for. (A Git LFS pointer has lines: those are shown.) */
-export const isPicture = (f: ReviewFile) => /\.(?:png|jpe?g|gif|webp)$/i.test(f.path) && !f.hunks?.length && (f.note === 'binary' || f.note === 'missing')
+/** A picture the frame can show that git or GitHub gave no lines for. (A Git LFS pointer has lines: those are shown.) GitHub calls a renamed one unchanged also when it is not. */
+export const isPicture = (f: ReviewFile) => /\.(?:png|jpe?g|gif|webp)$/i.test(f.path) && !f.hunks?.length && (f.note === 'binary' || f.note === 'missing' || (f.note === 'renamed' && !!f.previousPath))
 
 /** One snapshot picture of a UI file: its path in the review, and the name of its test or story. */
 export type Screen = { path: string; name: string }

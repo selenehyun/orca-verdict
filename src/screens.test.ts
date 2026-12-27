@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { ReviewFile } from './format'
-import { changedAreas, screensOf } from './screens'
+import { changedAreas, isPicture, screensOf } from './screens'
 
 const code = (path: string): ReviewFile => ({ path, hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] })
 const picture = (path: string): ReviewFile => ({ path, hunks: [], note: 'binary' })
@@ -38,6 +38,11 @@ const areas = (width: number, height: number, paint: (x: number, y: number) => [
   for (let i = 0; i < width * rows; i++) paint(i % width, top + Math.floor(i / width)).forEach((grey, side) => sides[side]!.fill(grey, i * 4, i * 4 + 4))
   return sides
 }, most)
+
+test('a renamed picture is one to compare: GitHub calls it unchanged also when it is not', () => {
+  assert.equal(isPicture({ path: 'new.png', previousPath: 'old.png', hunks: [], note: 'renamed' }), true)
+  assert.equal(isPicture({ path: 'new.ts', previousPath: 'old.ts', hunks: [], note: 'renamed' }), false)
+})
 
 test('changed pixels become boxes: near ones one box, far ones their own, cut at the edge', () => {
   assert.deepEqual(areas(300, 600, () => [9, 9]), [])

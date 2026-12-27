@@ -34,7 +34,7 @@ if (mode === 'screens') {
   files.splice(0, 28,
     { path: 'src/ui/OrderSummary.tsx', hunks: [{ header: '@@ -1,0 +1,61 @@', lines: code(60) }] },
     { path: 'src/ui/Receipt.tsx', hunks: [{ header: '@@ -1,0 +1,41 @@', lines: code(40) }] },
-    picture('assets/empty-cart.png'), picture('assets/old-logo.png', 'deleted'), picture('assets/poster.png'),
+    picture('assets/empty-cart.png'), picture('assets/old-logo.png', 'deleted'), picture('assets/poster.png'), picture('assets/spinner.gif'), picture('assets/photo.jpg'),
     picture('src/ui/Receipt.spec.tsx-snapshots/default-chromium-linux.png', 'added'),
     picture('src/ui/__image_snapshots__/order-summary-test-tsx-default-1-snap.png'),
     picture('src/ui/__image_snapshots__/order-summary-test-tsx-vip-1-snap.png'))

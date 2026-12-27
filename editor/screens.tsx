@@ -15,9 +15,9 @@ import { Btn, drawIn, Own } from './ui'
 import { whereOf } from './walk'
 
 const VIEWS = ['side', 'swipe', 'changes'] as const
-export type ScreensState = { open?: boolean; at?: number; view?: (typeof VIEWS)[number] }
+export type ScreensState = { open?: boolean; /** The path of the picture shown; a new head can put others before it. */ shot?: string; view?: (typeof VIEWS)[number] }
 type Side = 'base' | 'head'
-type Got = { img?: HTMLImageElement; exact?: boolean; state: 'reading' | 'shown' | 'failed' | 'never' }
+type Got = { img?: HTMLImageElement; /** Every colour of it means something; a JPEG or WebP differs a little everywhere once it is saved again. */ exact?: boolean; /** It has more frames than the first. */ moves?: true; /** When its read began. */ since?: number; state: 'reading' | 'shown' | 'failed' | 'never' }
 
 let known: { files: Review['files']; own: Set<string>; of: Map<string, Screen[]> } | undefined
 const knownOf = (r: Review) => (known?.files === r.files ? known : (known = { files: r.files, own: new Set(r.files.filter(isPicture).map((f) => f.path)), of: screensOf(r.files) }))
@@ -30,9 +30,14 @@ export const screensShown = (r: Review, path: string) => isOwn(r, path) || (!!pr
 /** Both sides by where they are read, the last used 40. */
 const pictures = new Map<string, Got>()
 /** What changed between two of them. */
-const compared = new Map<string, Area[] | 'comparing' | 'failed'>()
+const compared = new Map<string, { areas: Area[]; /** What the comparison left out. */ not?: 'frames' | 'colours' | 'both' } | 'comparing' | 'failed'>()
 /** Where the line of Swipe is, in per cent, by file. */
 const splits = new Map<string, number>()
+/** At most as many characters of pictures as comments keep (github.ts). */
+const MOST_CHARS = 64 * 1024 * 1024
+/** A read that is over sooner says nothing. */
+const LATE_MS = 200
+const late = (all: (Got | undefined)[]) => all.some((x) => x?.state === 'reading' && !!x.since && Date.now() - x.since >= LATE_MS)
 /** The file whose button was pressed last: what arrives for it is said. */
 let pressed = ''
 
@@ -61,7 +66,8 @@ function near(path: string) {
 }
 async function read(key: string) {
   const { ref, path, github } = JSON.parse(key) as NonNullable<ReturnType<typeof place>>
-  pictures.set(key, { state: 'reading' })
+  pictures.set(key, { state: 'reading', since: Date.now() })
+  setTimeout(drawSoon, LATE_MS)
   const { data, moves, never } = await whole('file.picture', { ref, path, ...(github ? { github } : {}) }, LONG).catch(() => ({ data: undefined, moves: undefined, never: undefined }))
   let img = data ? await decoded(data) : null
   if (img && moves && lessMotion()) { // its first frame
@@ -69,11 +75,10 @@ async function read(key: string) {
     still.getContext('2d')!.drawImage(img, 0, 0)
     img = await decoded(still.toDataURL())
   }
-  pictures.set(key, img ? { state: 'shown', img, exact: /^data:image\/(?:png|gif)/.test(data!) } : { state: data || never ? 'never' : 'failed' })
-  for (const [old, { state }] of pictures) {
-    if (pictures.size <= 40) break
-    if (state !== 'reading') pictures.delete(old)
-  }
+  pictures.set(key, img ? { state: 'shown', img, ...(moves ? { moves } : {}), exact: /^data:image\/(?:png|gif)/.test(data!) } : { state: data || never ? 'never' : 'failed' })
+  let room = MOST_CHARS
+  for (const [i, [old, x]] of [...pictures].reverse().entries()) if ((room -= x.img?.src.length ?? 0) < 0 || i >= 40) if (x.state !== 'reading') pictures.delete(old)
+  for (const [id, { el }] of boxes) if (!el.isConnected) (seen.unobserve(el), boxes.delete(id))
   drawSoon()
 }
 
@@ -99,13 +104,14 @@ async function compare(keys: (string | undefined)[]) {
   let worker: Worker | undefined
   try {
     const both = await Promise.all([createImageBitmap(a.img), createImageBitmap(b.img)])
-    compared.set(pair, await new Promise<Area[]>((ok, no) => {
+    const exact = !!a.exact && !!b.exact
+    const areas = await new Promise<Area[]>((ok, no) => {
       worker = new Worker(url)
       worker.onmessage = (e) => ok(e.data as Area[])
       worker.onerror = no
-      // A JPEG or WebP differs a little everywhere once it is saved again.
-      worker.postMessage([...both, a.exact && b.exact ? 0 : 24], both)
-    }))
+      worker.postMessage([...both, exact ? 0 : 24], both)
+    })
+    compared.set(pair, { areas, not: a.moves || b.moves ? (exact ? 'frames' : 'both') : exact ? undefined : 'colours' })
   } catch (e) {
     console.warn('pictures not compared', e)
     compared.set(pair, 'failed')
@@ -115,14 +121,14 @@ async function compare(keys: (string | undefined)[]) {
   if (pressed && review && keysOf(review, now(review, pressed)?.shot.path ?? '').join() === pair) announce(areasText(compared.get(pair))!)
   drawSoon()
 }
-const areasText = (areas: ReturnType<typeof compared.get>) =>
-  Array.isArray(areas) ? (areas.length ? t('screens.areas', { n: areas.length }) : t('screens.same')) : areas === 'failed' ? t('screens.uncompared') : undefined
+const areasText = (got: ReturnType<typeof compared.get>) =>
+  typeof got === 'object' ? (got.areas.length ? t('screens.areas', { n: got.areas.length }) : t(got.not ? `screens.same.${got.not}` : 'screens.same')) : got === 'failed' ? t('screens.uncompared') : undefined
 
 /** The picture the box of `path` shows now. */
 function now(r: Review, path: string) {
   const list = isOwn(r, path) ? [{ path, name: '' }] : screens(r).get(path)
   if (!list) return
-  const at = Math.min(prefs.screens?.[path]?.at ?? 0, list.length - 1)
+  const at = Math.max(0, list.findIndex((x) => x.path === prefs.screens?.[path]?.shot))
   const file = path.slice(path.lastIndexOf('/') + 1)
   const { name } = list[at]!
   return { list, at, shot: list[at]!, title: name ? `${file.replace(/\.\w+$/, '')} / ${name}` : file }
@@ -139,7 +145,7 @@ export function screensEl(path: string, wide = false): HTMLElement | undefined {
   if (!shown) return
   const keys = keysOf(r, shown.shot.path)
   const id = `${wide ? 'wide.' : ''}${path}`
-  const sig = JSON.stringify([keys, keys.map((key) => key && pictures.get(key)?.state), compared.get(keys.join()), shown.list, shown.at, prefs.screens?.[path]?.view, r.github?.baseRef ?? r.repo?.base, t('screens.next')])
+  const sig = JSON.stringify([keys, keys.map((key) => key && [pictures.get(key)?.state, late([pictures.get(key)])]), compared.get(keys.join()), shown.list, shown.at, prefs.screens?.[path]?.view, r.github?.baseRef ?? r.repo?.base, t('screens.next')])
   const old = boxes.get(id)
   if (old?.sig === sig) return old.el
   const el = h('div', { class: 'screens', role: 'group', 'aria-label': [shown.title, areasText(compared.get(keys.join()))].filter(Boolean).join(', '), 'data-shot': shown.shot.path })
@@ -163,7 +169,7 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
     render()
   }
   const go = (to: number) => {
-    put({ at: to })
+    put({ shot: list[to]!.path })
     announce(`${now(r, path)!.title}, ${to + 1} / ${list.length}`)
   }
   const base = r.github?.baseRef ?? r.repo?.base
@@ -178,7 +184,7 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
       for (const key of keys) if (key && pictures.get(key)?.state === 'failed') pictures.delete(key)
       put({})
     }}>{t('gh.retry')}</Btn></p>
-    if (all.some((x) => x?.state === 'reading')) return <p className="gh-hint late"><span className="spin" aria-hidden="true" />{' '}{t('screens.reading')}</p>
+    if (all.some((x) => x?.state === 'reading')) return <p className="gh-hint">{late(all) && t('screens.reading')}</p>
   }
   const frame = { '--w': `${W}px`, '--ratio': W / H } as CSSProperties
   const one = (x: Got | undefined, side: Side) => x && <figure>
@@ -188,7 +194,7 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
   const split = splits.get(path) ?? 50
   return <>
     <div className="screens-head">
-      <span className="screens-name"><b title={title}>{title}</b><span className="gh-hint">{[list.length > 1 && `${at + 1} / ${list.length}`, areasText(areas)].filter(Boolean).join(' · ')}</span></span>
+      <span className="screens-name"><b title={title}>{title}</b><span className="gh-hint" title={areasText(areas)}>{[list.length > 1 && `${at + 1} / ${list.length}`, areasText(areas)].filter(Boolean).join(' · ')}</span></span>
       {both && <Radios className="segmented" label={t('screens.views')} values={VIEWS} chosen={() => view} choose={(v) => put({ view: v })} item={(v) => ({ className: 'seg', children: t(`screens.view.${v}`), ...{ 'data-anchor': id(v) } })} />}
       {list.length > 1 && <span className="screens-step">
         <Btn className="btn" aria-label={t('screens.previous')} title={t('screens.previous')} data-anchor={id('previous')} onClick={() => go((at + list.length - 1) % list.length)}>‹</Btn>
@@ -213,7 +219,7 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
         </div>
         : <div className="screens-frame" style={frame}>
           {image(after!, 'head')}
-          {Array.isArray(areas) && areas.map((a, i) => <i key={i} className="screens-area" style={{ left: `${(a.x / W) * 100}%`, top: `${(a.y / H) * 100}%`, width: `${(a.width / W) * 100}%`, height: `${(a.height / H) * 100}%` }} />)}
+          {typeof areas === 'object' && areas.areas.map((a, i) => <i key={i} className="screens-area" style={{ left: `${(a.x / W) * 100}%`, top: `${(a.y / H) * 100}%`, width: `${(a.width / W) * 100}%`, height: `${(a.height / H) * 100}%` }} />)}
         </div>)}</div>
     </figure>}
   </>
