@@ -739,6 +739,7 @@ type PrCase = {
   /** The main folder's remote. */ remote?: string
   /** What GitHub said of the PR's branch before; null when it never answered. */ headRef?: string | null
   /** The terminal of the agent started for the PR before, from its chip or a question. */ chat?: string
+  /** Answers agent.launch. */ launch?: () => unknown
   /** A resumed agent has its terminal, and does not report to Orca yet. */ slowStart?: true
 }
 /** A PR's review open in the repo's main folder (`main`); the PR's branch is checked out in another worktree (`pr`), unless `noCheckout`. */
@@ -786,7 +787,7 @@ async function prReview(o: PrCase) {
       'terminal.list': (p: { workspaceId?: string }) => ({ terminals: seats(p.workspaceId).map((a) => ({ id: a.terminalId })), truncated: false }),
       'agent.listSessions': (p: { workspaceId: string }) => ({ sessions: (o.past?.[p.workspaceId] ?? []).map((s) => ({ agent: 'claude', running: false, title: 't', workspaceId: p.workspaceId, hostId: 'local', createdAt: 1, updatedAt: 1, messageCount: 1, totalTokens: 1, ...s })), truncated: false }),
       'agent.resume': (p: { workspaceId: string; sessionId: string }) => ((live[p.workspaceId] ??= []).push({ terminalId: 't-resumed', state: o.slowStart ? 'starting' : 'done', sessionId: p.sessionId }), { terminalId: 't-resumed', started: true }),
-      'agent.launch': { terminalId: 't-new' },
+      'agent.launch': o.launch ?? { terminalId: 't-new' },
       'terminal.sendText': (p: { terminalId: string; text: string }) => {
         if (!seats(focus.on).some((a) => a.terminalId === p.terminalId)) throw new Error('terminal is outside the active worktree')
         sent.push(p)
@@ -919,6 +920,21 @@ for (const noCheckout of [undefined, true] as const)
     assert.deepEqual([agent, terminalId, sent.map((x) => x.terminalId), host.callsOf('agent.launch')], ['codex', 't-resumed', ['t-resumed'], []])
   })
 
+test('the agent just chosen opens anew, and not the closed session of another one or of another model; the same agent is resumed', async () => {
+  // A launch with a model goes through Orca's command line: none here.
+  const cli = process.env.ORCA_CLI_COMMAND
+  process.env.ORCA_CLI_COMMAND = '/usr/bin/false'
+  for (const [fresh, launches, resumes] of [[{ id: 'claude' }, 1, 0], [{ id: 'codex' }, 0, 1], [{ id: 'codex', model: 'gpt-5' }, 0, 0]] as const) {
+    const mine: Past = { sessionId: 's-mine', branch: 'feature', agent: 'codex' }
+    const { host } = await prReview({ slowStart: true, live: { main: [] }, past: { main: [mine] }, review: by('s-mine') })
+    await worker!.request('agent.attach', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, start: true, agent: fresh.id, fresh }).catch((e: Error) => assert.match(e.message, /launchUnconfirmed/))
+    assert.deepEqual([host.callsOf('agent.launch').length, host.callsOf('agent.resume').length], [launches, resumes], JSON.stringify(fresh))
+    await worker!.deactivate()
+  }
+  if (cli === undefined) delete process.env.ORCA_CLI_COMMAND
+  else process.env.ORCA_CLI_COMMAND = cli
+})
+
 const why = { id: 'q1', kind: 'question' as const, text: 'why?', at: '2026-01-01T00:00:00Z' }
 const savedQuestion = async (file: string) => JSON.parse(await readFile(file, 'utf8')).findings[0].explain?.requests[0]
 test('a finding’s question right after “Open agent” is in the file while it waits for the agent, and goes once', async () => {
@@ -966,6 +982,21 @@ test('a hand-off right after “Open agent” goes to the author that was resume
   setTimeout(reports, 300)
   assert.equal((await handOver()).result?.terminalId, 't-resumed')
   assert.equal(host.callsOf('agent.resume').length, 1)
+})
+
+test('a hand-off sent while the agent is on its way goes to that one, not to a second one', async () => {
+  let opened!: (out: object) => void
+  const main: Seat[] = []
+  const { host, handOver } = await prReview({ noCheckout: true, live: { main }, launch: () => new Promise((ok) => { opened = ok }) })
+  const first = worker!.request('agent.attach', { github: { owner: 'o', repo: 'r', number: 7, headRef: 'fix/cart' }, start: true })
+  await until(() => host.callsOf('agent.launch').length === 1, 'agent.launch')
+  const handed = handOver()
+  await new Promise((ok) => setTimeout(ok, 300))
+  main.push(live('t-new'))
+  opened({ terminalId: 't-new' })
+  await first
+  assert.equal((await handed).result?.terminalId, 't-new')
+  assert.equal(host.callsOf('agent.launch').length, 1)
 })
 
 test('a terminal in which no agent reported for a minute is not waited for', async () => {

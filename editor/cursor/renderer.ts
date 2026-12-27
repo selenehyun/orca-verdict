@@ -22,6 +22,9 @@ export type ShowOptions = {
   handoff?: () => void
 }
 
+/** The cursor has words or a mark on screen: what the page itself says of code keeps quiet. */
+export const SPEAKS = '.ac:is(.lbl, .go, .spot, .hl, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden])'
+
 const NEAR_PX = 48
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -558,7 +561,7 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 /* Header: the gear and its view settings menu, fixed so that it fits a narrow, zoomed or wrapped header. */
 .ac-ctl { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .btn.ac-gear { width: var(--ctl-h); padding: 0; }
-.ac-menu { position: fixed; z-index: 40; box-sizing: border-box; width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; padding: 6px; border-radius: 8px; background: var(--orca-popover); color: var(--orca-popover-foreground); font-size: 12.5px; box-shadow: 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.25); }
+.ac-menu { position: fixed; z-index: 40; box-sizing: border-box; width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; padding: 5px; border: 1px solid var(--floating-border); border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); font-size: 12.5px; box-shadow: var(--pop-shadow); }
 .ac-menu [hidden], .ac-menu[hidden] { display: none; }
 .ac-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; box-sizing: border-box; width: 100%; min-height: 32px; padding: 4px 8px; border-radius: 6px; text-align: left; }
 .ac-row > span { flex: 1 1 auto; min-width: 0; }
@@ -572,10 +575,16 @@ button.ac-row { flex-wrap: nowrap; }
 .ac-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .ac-row [aria-expanded]::after { content: '▾'; }
 .ac-row [aria-expanded="true"]::after { content: '▴'; }
-[role="switch"] > i { position: relative; flex: none; width: 28px; height: 16px; border-radius: 99px; background: var(--orca-muted-foreground); }
-[role="switch"] > i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
-[role="switch"][aria-checked="true"] > i { background: var(--focus); }
-[role="switch"][aria-checked="true"] > i::after { left: 14px; }
+/* Orca's Switch, black and white, faint while off: the owner's choice. */
+[role="switch"] > i { display: inline-flex; align-items: center; box-sizing: border-box; flex: none; width: 36px; height: 20px; padding: 2px; border: 1px solid transparent; border-radius: 99px; background: color-mix(in oklab, var(--orca-muted-foreground) 30%, transparent); transition: background-color .15s; }
+[role="switch"] > i::after { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--orca-background); box-shadow: var(--thumb-shadow); translate: 0; transition: translate .15s; }
+[role="switch"][aria-checked="true"] > i { background: var(--orca-foreground); }
+[role="switch"][aria-checked="true"] > i::after { translate: 16px; }
+@media (forced-colors: active) {
+  [role="switch"] > i { border-color: CanvasText; background: Canvas; }
+  [role="switch"] > i::after, [role="switch"][aria-checked="true"] > i { background: CanvasText; }
+  [role="switch"][aria-checked="true"] > i::after { background: Canvas; }
+}
 .ac-levels { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); column-gap: 8px; }
 .ac-levels button { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; padding: 6px 8px; border-radius: 6px; text-align: left; }
 .ac-levels span { white-space: nowrap; }

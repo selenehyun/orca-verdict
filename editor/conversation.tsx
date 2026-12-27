@@ -6,6 +6,7 @@
 import { commentTime, type conversationOf, type GhComment, type GhThread, type PostsFailed } from '../src/gh-model'
 import { locale, t, text as textOf } from '../src/i18n'
 import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResolved, picked, placementOf, threadSig, writtenOn } from './github'
+import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
 import { Btn, drawIn, elementOf, Own } from './ui'
 
@@ -205,17 +206,41 @@ export function markEntry(id: string | undefined, show = false) {
 // ---- One entry at full width, over the diff: that stays as it is below, only out of reach (main.ts render) ----
 export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
 /** The entry shown there; `go`: pressed just now, so the next draw goes there. */
-let wideAt: { id: string; go?: boolean } | undefined
-export const wideId = () => wideAt?.id
+let wideAt: { id: string; go?: boolean; /** The id is a file's path. */ screens?: true } | undefined
+export const wideId = () => wideAt?.screens ? undefined : wideAt?.id
 /** The entries shown there since it opened, by id, and what the button under a thread's old code (`more`) goes by. Each is drawn again only when
  *  it changed: the places in long lines and what is unfolded stay, also when another entry was shown meanwhile. */
 const wides = new Map<string, Entry & { more?: string }>()
+
+/** The pictures of a file (screens.tsx) at full width, in the same place. */
+export function wideScreens(path: string) {
+  closeWide()
+  wideAt = { id: path, screens: true, go: true }
+}
+/** True while they are what is open there. */
+export function drawWideScreens(): boolean {
+  if (!wideAt?.screens) return false
+  const { id, go } = wideAt
+  const el = screensEl(id, true)
+  if (!el) return closeWide(), true
+  wideAt.go = false
+  fill(wideEl, [el])
+  wideEl.setAttribute('aria-label', el.getAttribute('aria-label')!)
+  wideEl.hidden = false
+  wideEl.dataset.now = 'wide'
+  if (go) {
+    wideEl.focus({ preventScroll: true })
+    wideEl.scrollTop = 0
+  }
+  return true
+}
 
 /** The code is in front again. The focus goes back to its entry's button (gone: the tab; list folded: ≡) if it was in here, or with `back`: the person closed it. */
 export function closeWide(back = false) {
   if (!wideAt) return
   const button = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`convwide.${wideAt.id}`)}"]`)
   const inside = back || wideEl.contains(document.activeElement)
+  const { id, screens } = wideAt
   wideAt = undefined
   wideEl.hidden = true
   delete wideEl.dataset.now
@@ -223,7 +248,8 @@ export function closeWide(back = false) {
   wides.clear()
   markEntry(picked)
   if (!inside) return
-  if (document.body.classList.contains('list-collapsed')) focusAnchor('header.list') // the button is hidden
+  if (screens) focusAnchor(`screens.wide:${id}`, `screens:${id}`) // after the draw, which gives the code back
+  else if (document.body.classList.contains('list-collapsed')) focusAnchor('header.list') // the button is hidden
   else if (button?.checkVisibility()) button.focus({ preventScroll: true })
   else focusAnchor('tab.conversation') // after the draw, which makes the tab again
 }

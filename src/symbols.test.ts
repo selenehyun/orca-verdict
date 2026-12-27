@@ -2,7 +2,8 @@
 // here gives another answer when names are searched instead.
 import type { ChildProcess } from 'node:child_process'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
@@ -69,7 +70,7 @@ async function open(review: object = {}, files: Record<string, string> = FILES) 
   return repo
 }
 /** Asks about the `nth` place `word` is written on a line of the text the person sees. */
-async function find(want: 'definition' | 'usages', path: string, line: number, word: string, o: { nth?: number; where?: Partial<SymbolWhere>; text?: string; loaded?: true } = {}) {
+async function find(want: 'definition' | 'usages' | 'type', path: string, line: number, word: string, o: { nth?: number; where?: Partial<SymbolWhere>; text?: string; loaded?: true } = {}) {
   let at = -1
   const row = (o.text ?? (await readFile(join(root, path), 'utf8'))).split('\n')[line - 1]
   for (let i = o.nth ?? 1; i > 0; i--) at = row.indexOf(word, at + 1)
@@ -106,6 +107,24 @@ test('pointing at a name gets an answer only from code a search has loaded', asy
   assert.deepEqual((await find('definition', 'src/deep/far.ts', 2, 'levy', { loaded: true })).answer, { state: 'gone' })
   assert.deepEqual((await find('definition', 'src/deep/far.ts', 2, 'levy')).places, ['src/tax.ts:2:17'])
   assert.deepEqual((await find('definition', 'src/cart.ts', 5, 'apply', { loaded: true, where: { ref: 'main' } })).answer, { state: 'gone' })
+})
+
+test('a hover gets a type and its comment, from a process of its own that a search never meets', async () => {
+  const pids: number[] = []
+  const started = (m: unknown) => pids.push((m as { process: ChildProcess }).process.pid!)
+  await open({}, { ...FILES, 'src/tax.ts': '/**\n * Tax of a {@link Region}.\n * @param region where it is sold\n */\nexport function taxFor(region: string) {\n  return region.length\n}\n' })
+  subscribe('child_process', started)
+  try {
+    assert.deepEqual((await find('type', 'src/cart.ts', 5, 'taxFor')).answer, { state: 'type', signature: '(alias) taxFor(region: string): number\nimport taxFor', docs: 'Tax of a `Region`.\n\n*@param* `region` — where it is sold' })
+    const hovers = pids.length
+    // The hover loaded nothing for the link, and the search starts its own.
+    assert.deepEqual((await find('definition', 'src/cart.ts', 5, 'taxFor', { loaded: true })).answer, { state: 'gone' })
+    await find('definition', 'src/cart.ts', 5, 'taxFor')
+    assert.ok(pids.length > hovers)
+    assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'unknown' })
+  } finally {
+    unsubscribe('child_process', started)
+  }
 })
 
 test('usages leave out other symbols of that name, follow another export name, and start with the files under review', async () => {
@@ -192,7 +211,7 @@ test('a name is only ever text: no flag, pattern or path reaches git', async () 
 })
 
 /** The engine alone, over files in memory. `places` and `rows` as path:line. */
-function engine(files: Record<string, string>, options: { disk?: string; remote?: boolean } = {}) {
+function engine(files: Record<string, string>, options: { disk?: string; remote?: boolean; types?: boolean } = {}) {
   const paths = () => Object.keys(files)
   const finder = new Finder({
     tree: async () => paths(), read: async (list: string[]) => list.map((p) => files[p]),
@@ -632,5 +651,179 @@ test('a search that takes all the memory ends alone', async () => {
     assert.deepEqual(waiting.places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
   } finally {
     life.abort()
+  }
+})
+
+test('a type something missing decides is not told, and one the code states is', async () => {
+  const files = { 'package.json': '{ "dependencies": { "k": "1" } }', 't.ts': 'export interface Foo { id: number }\n' }
+  const type = async (code: string, at: string, word: string) => {
+    const path = code.includes('</') ? 'm.tsx' : 'm.ts'
+    const { finder, spot } = engine({ ...files, [path]: `${code}\nexport {}\n` }, { types: true })
+    const a = (await finder.type(spot(path, at, word))) as SymbolAnswer
+    return a.state === 'type' ? a.signature : a.state
+  }
+  for (const [code, at, word, want] of [
+    // A package that is not installed: named by an import, or only by the globals it would declare.
+    ["import { k } from 'k'\nconst v = k(1)", 'v =', 'v', 'unknown'],
+    ['const v = process.cwd()', 'v =', 'v', 'unknown'],
+    ['const v = { a: process, b: 1 }', 'v =', 'v', 'unknown'],
+    ["$('a').each((i, el) => el.id)", 'el)', 'el', 'unknown'],
+    ['let t: NodeJS.Timeout\nconst v = t.ref', 'v =', 'v', 'unknown'],
+    ['declare function g(a: string): 1\ndeclare function g(a: number): 2\nconst v = g(gone)', 'v =', 'v', 'unknown'],
+    // TypeScript says `any` here for the missing type and for whatever stands in for it.
+    ["import type { K } from 'k'\ndeclare const t: K\nfor (const v of t.items) v", 'v of', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\nconst [v] = t.items", '[v]', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\nconst v = [...t.items]", 'v =', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\nconst v = new Set(t.items)", 'v =', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\nconst v = t.a + t.b", 'v =', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\nconst v = t.a + 1", 'v =', 'v', 'unknown'],
+    ['const v = process.pid + 1', 'v =', 'v', 'unknown'],
+    ['for (const v of process.argv) v', 'v of', 'v', 'unknown'],
+    ["import type { K } from 'k'\ndeclare namespace JSX { interface Element {} interface ElementChildrenAttribute { children: {} } }\ndeclare function Form(p: { children: (m: K) => any }): JSX.Element\nconst x = <Form>{({ v }) => v}</Form>", '{ v }', 'v', 'unknown'],
+    // Nor is a type TypeScript took from what is expected of the call; one the missing type has no part in is.
+    ["import type { K } from 'k'\ndeclare const t: K\ndeclare function keep<T extends string>(x: readonly T[]): T[]\ndeclare function want(x: readonly ('a' | 'b')[]): void\nwant(keep(t.xs))", 'keep(t', 'keep', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\ndeclare class Box<T extends string> { constructor(x: readonly T[]); x: T }\nconst b: Box<'a' | 'b'> = new Box(t.xs)", 'Box(t', 'Box', 'unknown'],
+    ["import type { K } from 'k'\ndeclare const t: K\ndeclare function log<T>(x: T, more: unknown): T\nlog(1, t.a)", 'log(1', 'log', 'function log<1>(x: 1, more: unknown): 1'],
+    // So a written `any` is not told either while Node's types may be missing.
+    ["const v = JSON.parse('1')", 'v =', 'v', 'unknown'],
+    // What is written is its type.
+    ["import type { K } from 'k'\nconst v = (x: K) => 1", 'v =', 'v', 'const v: (x: K) => number'],
+    ["import type { Foo } from './t'\nconst v = (x: Foo) => x.id", 'x.id', 'id', '(property) Foo.id: number'],
+    // Names TypeScript itself has another meaning for, or none it says: what Node's types, a bundler's or an unread package would add.
+    ['const v = setTimeout(() => {}, 1)', 'v =', 'v', 'unknown'],
+    ["const v = require('fs')", 'v =', 'v', 'unknown'],
+    ['const v = module.id', 'v =', 'v', 'unknown'],
+    ['const v = globalThis.process', 'v =', 'v', 'unknown'],
+    ['const v = import.meta.env', 'v =', 'v', 'unknown'],
+    ['const v = { a: window.dataLayer }', 'v =', 'v', 'unknown'],
+    ["import 'k/more'\nconst v = [1].sum()", 'v =', 'v', 'unknown'],
+    ['const v = () => [1].sum()', 'v =', 'v', 'unknown'],
+    ['const v = document.title', 'v =', 'v', 'const v: string']
+  ]) assert.equal(await type(code, at, word), want, code)
+})
+
+test('a type is not told where the project may have another one', async () => {
+  const [timer, json, clone] = ['const v = setTimeout(() => {}, 1)', "const v = JSON.parse('1')", "import { k } from 'k'\nconst v = k"]
+  const config = (options = {}) => JSON.stringify({ compilerOptions: { target: 'es2022', strict: true, ...options } })
+  const manifest = (packages = {}, more = {}) => JSON.stringify({ devDependencies: { typescript: '5.9.3', ...packages }, ...more })
+  const type = async (code: string, files: Record<string, string>, { installed, remote, path = 'm.ts' }: { installed?: Record<string, string>; remote?: boolean; path?: string } = {}) => {
+    const disk = await mkdtemp(join(tmpdir(), 'verdict-types-'))
+    try {
+      for (const [at, text] of Object.entries(installed ?? {})) {
+        await mkdir(dirname(join(disk, at)), { recursive: true })
+        await writeFile(join(disk, at), text)
+      }
+      const { finder, spot } = engine({ [path]: `${code}\nexport {}\n`, 'tsconfig.json': config(), 'package.json': manifest(), ...files }, { types: true, remote, ...(installed ? { disk } : {}) })
+      const a = (await finder.type(spot(path, code.includes('(v)') ? '(v)' : 'v =', 'v'))) as SymbolAnswer
+      return a.state === 'type' ? a.signature.replace(/^.*?\bv: /, '') : a.state
+    } finally {
+      await rm(disk, { recursive: true, force: true })
+    }
+  }
+
+  // Lit's way to name its elements, in a file this one imports or not. Without a clone only an imported one is read.
+  const lit = { 'my-button.ts': "export class MyButton extends HTMLElement {}\ndeclare global { interface HTMLElementTagNameMap { 'my-button': MyButton } interface WindowEventMap { cart: CustomEvent<number> } }\n" }
+  const [button, cart] = ["const v = document.createElement('my-button')", "addEventListener('cart', (v) => { v })"]
+  for (const [code, want] of [
+    [button, 'unknown'], [`import './my-button'\n${button}`, 'MyButton'], [cart, 'unknown'], [`import './my-button'\n${cart}`, 'CustomEvent<number>'],
+    ["const v = document.createElement('div')", 'HTMLDivElement'], ["const v = document.querySelector('.foo-bar')", 'Element | null'], ["document.body.addEventListener('keydown', (v) => { v })", 'KeyboardEvent']
+  ]) assert.equal(await type(code, lit, { remote: true }), want, code)
+  assert.equal(await type(button, lit), 'MyButton')
+  assert.equal(await type("const v = document.querySelector('sl-button')", { 'main.ts': "import 'shoelace'\n" }), 'unknown', 'of a library another file imports')
+
+  // A package that changes the language's own types.
+  const reset = { 'package.json': manifest({ '@total-typescript/ts-reset': '1' }) }
+  const kit = { 'node_modules/@total-typescript/ts-reset/package.json': '{ "version": "1.0.0", "types": "i.d.ts" }', 'node_modules/@total-typescript/ts-reset/i.d.ts': 'export {}\ndeclare global { interface JSON { parse(text: string): "reset" } }\n' }
+  const whole = { 'tsconfig.json': config({ types: [] }) } // no package of global types is missing: a written `any` is told
+  assert.equal(await type(json, { ...whole, 'main.ts': "import 'dotenv/config'\n" }), 'any')
+  assert.equal(await type('function f(v: any) { const w = (v) }', whole), 'any')
+  assert.equal(await type(json, { ...reset, 'src/reset.ts': "import '@total-typescript/ts-reset'\n" }, { remote: true }), 'unknown')
+  assert.equal(await type(json, { ...reset, 'src/reset.ts': "import '@total-typescript/ts-reset'\n" }, { installed: kit }), '"reset"')
+
+  // A file that adds to a package which isn't there takes nothing from the rest.
+  assert.equal(await type('const v = [1].length', { 'theme.d.ts': "import 'csstype'\ndeclare module 'csstype' { interface Properties { '--gap'?: string } }\n" }, { remote: true }), 'number')
+  // As many declarations as a Node service with its packages takes.
+  const many = Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`node_modules/k/f${i}.d.ts`, `export interface F${i} { id: ${i} }\n`]))
+  assert.equal(await type(clone, { 'package.json': manifest({ k: '1' }) }, { installed: { ...many, 'node_modules/k/package.json': '{ "version": "1.0.0", "types": "i.d.ts" }', 'node_modules/k/i.d.ts': `${Object.keys(many).map((_, i) => `import type { F${i} } from './f${i}'\n`).join('')}export declare const k: F899['id']\n` } }), '899')
+
+  // Node's types where pnpm puts them: in the app alone. And a repository with more manifests than are read.
+  const app = { 'package.json': '{}', 'apps/a/package.json': manifest({ '@types/node': '20' }), 'apps/a/tsconfig.json': config() }
+  const node = { 'apps/a/node_modules/@types/node/package.json': '{ "version": "20.1.0", "types": "i.d.ts" }', 'apps/a/node_modules/@types/node/i.d.ts': 'declare namespace NodeJS { interface Timeout { ref(): this } }\ndeclare function setTimeout(run: () => void, ms?: number): NodeJS.Timeout\n' }
+  assert.equal(await type(timer, app, { path: 'apps/a/m.ts', installed: node }), 'NodeJS.Timeout')
+  assert.equal(await type(timer, { 'package.json': '{}', ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`p/${i}/package.json`, '{}'])) }, { remote: true }), 'unknown')
+
+  // What is installed is of another version than the commit asks for; and the declarations its `module` alone leads to.
+  const k = { 'node_modules/k/package.json': '{ "version": "1.2.0", "types": "old.d.ts", "exports": { "types": "./new.d.ts" } }', 'node_modules/k/old.d.ts': 'export declare const k: "old"\n', 'node_modules/k/new.d.ts': 'export declare const k: "new"\n' }
+  for (const [range, module, want] of [['^1.0.0', 'nodenext', '"new"'], ['^2.0.0', 'nodenext', 'unknown'], ['catalog:', 'nodenext', '"new"'], ['^1.0.0', 'commonjs', '"old"']])
+    assert.equal(await type(clone, { 'tsconfig.json': config({ module }), 'package.json': manifest({ k: range }, { type: 'module' }) }, { installed: k }), want, `${range} ${module}`)
+
+  // A config that a tool writes and git ignores, in a workspace without installed packages.
+  assert.equal(await type('const v = [1].find(Boolean)', { 'tsconfig.json': '{ "extends": "./.tool/tsconfig.json" }' }, { installed: { '.tool/tsconfig.json': '{ "compilerOptions": { "strict": false, "target": "es2022" } }' } }), 'number')
+
+  // And the declarations it has there, as an Orca plugin has: also for a file that is imported for them alone.
+  const typings = { '.tool/tsconfig.json': '{ "compilerOptions": { "strict": true, "target": "es2022", "typeRoots": ["."], "types": ["host"] } }', '.tool/host.d.ts': "declare module 'host' { export const v: 'host' }\n" }
+  assert.equal(await type("import * as h from 'host'\nconst v = h.v", { 'tsconfig.json': '{ "extends": "./.tool/tsconfig.json" }', 'h.d.ts': "import 'host'\n" }, { installed: typings }), '"host"')
+
+  // TypeScript before 5.5 does not narrow by this callback.
+  for (const [version, want] of [['~5.4.5', 'unknown'], ['^4.9.0', 'unknown'], ['^5.0.0', 'number[]'], ['~5.6.2', 'number[]']])
+    assert.equal(await type('const v = [1, undefined].filter((x) => x !== undefined)', { 'package.json': manifest({ typescript: version }) }), want, version)
+})
+
+test('a type is told under the settings of its project, or not at all', async () => {
+  const [find, item, caught, timer, body] = ['const v = [1].find(Boolean)', 'const a = [1]\nconst v = a[0]', 'try {} catch (v) { v }', 'const v = setTimeout(() => {}, 1)', 'const v = document.body']
+  const type = async (settings: object | undefined, code: string, more: Record<string, string> = {}, options = {}) => {
+    const { finder, spot } = engine({ 'm.ts': `${code}\nexport {}\n`, ...(settings ? { 'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'es2022', ...settings } }) } : {}), ...more }, { types: true, ...options })
+    const a = (await finder.type(spot('m.ts', code === caught ? '(v)' : 'v =', 'v'))) as SymbolAnswer
+    return a.state === 'type' ? a.signature.replace(/^\w+ v: /, '') : a.state
+  }
+  const typescript = (version: string) => ({ 'package.json': JSON.stringify({ devDependencies: { typescript: version } }) })
+  const node = { 'package.json': '{ "devDependencies": { "@types/node": "20" } }' }
+  for (const [settings, code, want, more] of [
+    [{ strict: false }, find, 'number'],
+    [{ strict: false, strictNullChecks: true }, find, 'number | undefined'],
+    [{ strict: true }, item, 'number'],
+    [{ strict: true, noUncheckedIndexedAccess: true }, item, 'number | undefined'],
+    [{ strict: true }, caught, 'unknown'],
+    [{ strict: true, useUnknownInCatchVariables: false }, caught, 'any'],
+    // Not written: what the project's TypeScript takes for it. One that is not known tells only what is so either way.
+    [{}, find, 'number', typescript('^5.9.3')],
+    [{}, find, 'number | undefined', typescript('~6.0.2')],
+    [{}, find, 'unknown'],
+    [{}, item, 'number'],
+    [undefined, find, 'unknown'],
+    [undefined, item, 'number'],
+    // Settings that cannot be read.
+    [undefined, item, 'unknown', { 'tsconfig.json': '{ "extends": "@tsconfig/node22/tsconfig.json" }' }],
+    [{ strict: true, lib: ['es2099'] }, item, 'unknown'],
+    // The DOM, where the project has it.
+    [{ strict: true }, body, 'HTMLElement'],
+    [{ strict: true, lib: ['es2022'] }, body, 'unknown'],
+    [{ strict: true, types: [] }, timer, 'number'],
+    [{ strict: true, types: [] }, timer, 'number', node],
+    [{ strict: true }, timer, 'unknown', node],
+    [{ strict: true, types: ['node'] }, body, 'HTMLElement', node],
+    [{ strict: true, types: ['@cloudflare/workers-types'] }, body, 'unknown']
+  ] as [object | undefined, string, string, Record<string, string>?][]) assert.equal(await type(settings, code, more), want, JSON.stringify([settings, code, more]))
+
+  // A global that code of the project declares, not imported here.
+  const global = { 'types.d.ts': 'interface Registry { a: 1 }\n', 'reg.ts': "export {}\ndeclare global { interface Registry { b: 2 } }\n" }
+  assert.equal(await type({ strict: true }, 'const v = null! as Registry extends { b: infer B } ? B : 0', global), '2')
+
+  // What is installed is read: the config it extends, and Node's types.
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-types-'))
+  try {
+    for (const [path, text] of Object.entries({
+      '@tsconfig/loose/tsconfig.json': '{ "compilerOptions": { "strict": false, "target": "es2022" } }',
+      '@types/node/package.json': '{ "name": "@types/node", "version": "20.0.0", "types": "index.d.ts" }',
+      '@types/node/index.d.ts': 'declare namespace NodeJS { interface Timeout { ref(): this } }\ndeclare function setTimeout(run: () => void, ms?: number): NodeJS.Timeout\n'
+    })) {
+      await mkdir(dirname(join(disk, 'node_modules', path)), { recursive: true })
+      await writeFile(join(disk, 'node_modules', path), text)
+    }
+    const extended = { ...node, 'tsconfig.json': '{ "extends": "@tsconfig/loose/tsconfig.json" }' }
+    assert.equal(await type(undefined, find, extended, { disk }), 'number')
+    assert.equal(await type(undefined, timer, extended, { disk }), 'NodeJS.Timeout')
+  } finally {
+    await rm(disk, { recursive: true, force: true })
   }
 })

@@ -25,8 +25,8 @@ export type SkillsHost = {
   opening(): boolean
   /** Why the last 에이전트 열기 failed (until the next press). */
   openFailed(): string | undefined
-  /** The repository is known to have no REVIEW.md, and one can be drafted in it. */
-  draftable(): boolean
+  /** The repository is known to have no REVIEW.md and one can be drafted in it (`new`), or to have one to add to (`add`). */
+  draftable(): 'new' | 'add' | undefined
   where(): Omit<SkillsWhere, 'review'>
   /** Asks review.bind again (it failed when the review opened); `bound` is set when it finds the file. */
   rebind(): Promise<void>
@@ -237,7 +237,7 @@ const draftRepo = () => {
   return owner && repo ? { github: { owner, repo } } : {}
 }
 /** How the REVIEW.md draft of the review `of` stands. Undefined: not known, so the row says nothing. */
-let drafts: { of: string; draft?: ReviewMdDraft; notice?: { project: string; name?: string }; away?: true } | undefined
+let drafts: { of: string; draft?: ReviewMdDraft; notice?: { project: string; name?: string }; away?: true; local?: true } | undefined
 let draftLooks = 0
 async function lookDraft() {
   const of = host.cost()
@@ -255,7 +255,7 @@ const draftKnown = () => (drafts?.of === host.cost() ? drafts : undefined)
 export type RowId = 'skills-md' | 'invite-md'
 /** Where the draft of a review (draftKey) was last asked for: only that row says why it failed. */
 const draftIn = new Map<string, RowId>()
-/** REVIEW.md 초안 만들기: an agent in a new worktree. The review stays as it is. */
+/** REVIEW.md 초안 만들기, or 내 리뷰에서 추가할 내용 제안받기: an agent in a new worktree. The review stays as it is. */
 export function draft(id: RowId) {
   const at = shownNow()
   const key = draftKey()
@@ -263,7 +263,7 @@ export function draft(id: RowId) {
   draftIn.set(key, id)
   const inList = !!document.querySelector('.invite :focus-visible') // after a click the next key is the review's (backOn)
   void presses.run(key, async () => {
-    const { workspace, ready } = await tab('skills.draftReviewMd', draftRepo(), { timeoutMs: 120_000 })
+    const { workspace, ready } = await tab('skills.draftReviewMd', { ...draftRepo(), ...(host.draftable() === 'add' ? { adds: true } : {}) }, { timeoutMs: 120_000 })
     await lookDraft()
     if (ready) return // it was there already: the row and the notice say so
     host.flash(t('skills.draftStarted', { workspace }))
@@ -296,7 +296,7 @@ function notice() {
 /** The box above the file list shows until the person puts it away for this repository. The notice says the same, so never both. */
 export const invited = () => {
   const known = draftKnown()
-  return !!known && !known.away && !known.notice && !!draftState('invite-md')
+  return !!known && host.draftable() === 'new' && !known.away && !known.notice && !!draftState('invite-md')
 }
 export function putAway() {
   const key = `away ${host.cost()}`
@@ -314,17 +314,18 @@ export function putAway() {
     if (focused) document.querySelector<HTMLElement>('.plist button:not(.invite *)')?.focus({ preventScroll: true })
   })
 }
-/** How the draft row stands: only where the repository has no REVIEW.md and the change under review adds none. */
+/** How the draft row stands: not where the change under review touches REVIEW.md. */
 export function draftState(id: RowId) {
   const known = draftKnown()
-  if (!known || !host.draftable() || host.review()?.files.some((f) => f.path === 'REVIEW.md')) return
+  const adds = host.draftable() === 'add'
+  if (!known || !host.draftable() || (adds && !known.local) || host.review()?.files.some((f) => f.path === 'REVIEW.md')) return
   const { kind, project, terminalId, asks, starting } = known.draft ?? {}
   // Only while it can be true: an agent that works after all is no failure.
   const fails = (!kind || kind === 'stopped' || starting) && draftIn.get(draftKey()) === id
   const failed = fails && !presses.busy(draftKey()) ? textOf(presses.error(draftKey()) ?? '') : ''
   return {
-    title: asks ? t('agent.blocked', { agent: asks }) : t(kind === 'writing' ? 'skills.draftWriting' : kind === 'ready' ? 'skills.draftReady' : kind === 'stopped' ? 'skills.draftStopped' : 'skills.noReviewMd'),
-    why: !kind ? t('skills.noReviewMdWhy') : starting && !failed.includes(t('skills.draftStarting')) ? t('skills.draftStarting') : '',
+    title: asks ? t('agent.blocked', { agent: asks }) : t(kind === 'writing' ? 'skills.draftWriting' : kind === 'ready' ? 'skills.draftReady' : kind === 'stopped' ? (adds ? 'skills.addNone' : 'skills.draftStopped') : adds ? 'skills.addTitle' : 'skills.noReviewMd'),
+    why: !kind ? t(adds ? 'skills.addWhy' : 'skills.noReviewMdWhy') : starting && !failed.includes(t('skills.draftStarting')) ? t('skills.draftStarting') : '',
     fails, presses, key: draftKey(),
     /** The failure has a Retry of its own. */
     again: !!starting,
@@ -332,7 +333,7 @@ export function draftState(id: RowId) {
     /** The finished draft, to go to. */
     ready: kind === 'ready' ? { project: project!, busy: presses.busy(`draft ${project}`) } : undefined,
     /** The button that asks for a draft. */
-    make: kind === 'stopped' ? t('action.retry') : kind ? undefined : t('skills.draftReviewMd'),
+    make: kind === 'stopped' ? t('action.retry') : kind ? undefined : t(adds ? 'skills.addReviewMd' : 'skills.draftReviewMd'),
     busy: presses.busy(draftKey())
   }
 }

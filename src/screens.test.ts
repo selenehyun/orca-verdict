@@ -1,0 +1,67 @@
+import { assert, test } from 'orca/testing'
+import type { ReviewFile } from './format'
+import { changedAreas, isPicture, pastRoom, screensOf } from './screens'
+
+const code = (path: string): ReviewFile => ({ path, hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] })
+const picture = (path: string): ReviewFile => ({ path, hunks: [], note: 'binary' })
+const found = (ui: string[], ...pictures: string[]) => [...screensOf([...ui.map(code), ...pictures.map(picture)])].map(([path, list]) => [path, ...list.map((x) => x.name)])
+
+test('a changed snapshot belongs to the UI file its folder and name say, for each tool', () => {
+  const ui = ['web/src/ui/OrderSummary.tsx', 'web/src/ui/Receipt.vue', 'web/src/cart.ts']
+  const of = (path: string) => found(ui, path)
+  const order = (name: string) => [['web/src/ui/OrderSummary.tsx', name]]
+  assert.deepEqual(of('web/src/ui/OrderSummary.spec.tsx-snapshots/vip-chromium-linux.png'), order('vip-chromium-linux'), 'Playwright')
+  assert.deepEqual(of('web/src/ui/__screenshots__/OrderSummary.test.tsx/vip-chromium-darwin.png'), order('vip-chromium-darwin'), 'Vitest')
+  assert.deepEqual(of('web/src/ui/__image_snapshots__/order-summary-test-tsx-vip-order-1-snap.png'), order('vip-order'), 'Jest')
+  assert.deepEqual(of('web/src/ui/__tests__/__image_snapshots__/order-summary-stories-tsx-vip-2-snap.png'), order('vip-2'), 'Jest, in __tests__')
+  assert.deepEqual(of('web/__snapshots__/ui-ordersummary--vip-snap.png'), order('vip'), 'Storybook, at the root of its package')
+  assert.deepEqual(of('web/src/ui/__snapshots__/ui-ordersummary--vip.png'), order('vip'), 'Storybook, beside the component')
+  assert.deepEqual(found(['src/Button/Button.tsx'], '__snapshots__/button--primary.png'), [['src/Button/Button.tsx', 'primary']], 'Button/Button is the title Button')
+})
+
+test('a picture that is not surely of one UI file is of none', () => {
+  const ui = ['src/ui/OrderSummary.tsx']
+  for (const path of [
+    'e2e/OrderSummary.spec.ts-snapshots/vip-chromium-linux.png', // another folder
+    'src/ui/OrderSummaryList.spec.tsx-snapshots/a.png', 'src/ui/__image_snapshots__/order-summary-list-test-tsx-a-1-snap.png', // another file
+    '__snapshots__/checkout-ordersummary--vip.png', 'other/__snapshots__/ui-ordersummary--vip.png', // another title, another package
+    'src/ui/__image_snapshots__/__diff_output__/order-summary-test-tsx-vip-1-diff.png', 'src/ui/OrderSummary.png'
+  ]) assert.deepEqual(found(ui, path), [], path)
+  assert.deepEqual(found([...ui, 'src/ui/OrderSummary.vue'], 'src/ui/OrderSummary.spec.tsx-snapshots/vip.png'), [], 'two files of that name')
+  // A Git LFS pointer has lines: they are shown, as before.
+  assert.equal(screensOf([code(ui[0]!), code('src/ui/OrderSummary.spec.tsx-snapshots/vip.png')]).size, 0)
+})
+
+/** `paint` gives a pixel's grey on each side. */
+const areas = (width: number, height: number, paint: (x: number, y: number) => [number, number], most = 0) => changedAreas(width, height, (top, rows) => {
+  const sides = [new Uint8ClampedArray(width * rows * 4), new Uint8ClampedArray(width * rows * 4)] as [Uint8ClampedArray, Uint8ClampedArray]
+  for (let i = 0; i < width * rows; i++) paint(i % width, top + Math.floor(i / width)).forEach((grey, side) => sides[side]!.fill(grey, i * 4, i * 4 + 4))
+  return sides
+}, most)
+
+test('a renamed picture is one to compare: GitHub calls it unchanged also when it is not', () => {
+  assert.equal(isPicture({ path: 'new.png', previousPath: 'old.png', hunks: [], note: 'renamed' }), true)
+  assert.equal(isPicture({ path: 'new.ts', previousPath: 'old.ts', hunks: [], note: 'renamed' }), false)
+})
+
+test('pictures past the room are forgotten, never the newest 20: those near the screen would be read again without end', () => {
+  const big = (n: number) => Array.from({ length: n }, () => 7)
+  assert.deepEqual(pastRoom(big(20), 64), [])
+  assert.deepEqual(pastRoom(big(23), 64), [20, 21, 22])
+  assert.deepEqual(pastRoom(big(23), 1000), [])
+  assert.deepEqual(pastRoom(big(42), 1000), [40, 41])
+})
+
+test('changed pixels become boxes: near ones one box, far ones their own, cut at the edge', () => {
+  assert.deepEqual(areas(300, 600, () => [9, 9]), [])
+  const at = (...points: [number, number][]) => areas(300, 600, (x, y) => [0, points.some(([a, b]) => a === x && b === y) ? 255 : 0])
+  assert.deepEqual(at([10, 10], [25, 10], [100, 500]), [{ x: 8, y: 8, width: 24, height: 8 }, { x: 96, y: 496, width: 8, height: 8 }])
+  assert.deepEqual(at([299, 599]), [{ x: 296, y: 592, width: 4, height: 8 }])
+  assert.deepEqual(areas(300, 600, (_, y) => [y < 300 ? 0 : 0, y < 300 ? 0 : 7]), [{ x: 0, y: 296, width: 300, height: 304 }], 'a taller picture: all that came')
+  assert.deepEqual(areas(64, 64, () => [100, 120], 24), [], 'what saving a JPEG again changes')
+})
+
+test('noise all over is a few boxes, not thousands', () => {
+  const noisy = areas(2000, 2000, (x, y) => [0, x % 40 === 0 && y % 40 === 0 ? 255 : 0])
+  assert.ok(noisy.length >= 1 && noisy.length <= 50, String(noisy.length))
+})

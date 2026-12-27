@@ -3,6 +3,8 @@
 // warning/info hues, or for an accent hue (--orca-ring is neutral), so those keep their own light and dark values keyed off `html.dark`.
 // Text sizes, radii and spacing: the steps in docs/styleguide.md.
 // Controls share one size set (--ctl-*): buttons, toggles and inputs, and one for chips/badges (--chip-*).
+import { SPEAKS } from './cursor/renderer'
+
 export const css = String.raw`
 .changed-behavior-head { color: var(--orca-muted-foreground); font-size: 11px; padding: 8px 12px 4px; }
 .plist .row.changed-behavior-row { display: flex; align-items: center; gap: 8px; width: calc(100% - 12px); padding: 7px 12px; text-align: left; }
@@ -51,10 +53,15 @@ export const css = String.raw`
   --surface: var(--orca-background); --line: color-mix(in srgb, var(--orca-foreground) 12%, transparent);
   --ctl: color-mix(in srgb, var(--orca-foreground) 3%, var(--orca-background)); --ctl-hover: color-mix(in srgb, var(--orca-foreground) 8%, var(--orca-background));
   --ctl-line: color-mix(in srgb, var(--orca-foreground) 22%, transparent); --ctl-line-hover: color-mix(in srgb, var(--orca-foreground) 38%, transparent);
+  /* Orca's Button and Checkbox. */
+  --btn: var(--orca-background); --btn-hover: var(--orca-accent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 75%, transparent); --btn-shadow: 0 1px 2px rgb(0 0 0 / .05); --ghost-hover: var(--orca-accent);
   /* A list of boxes: what lies between them. */
   --well: color-mix(in srgb, var(--orca-foreground) 6%, var(--orca-background));
   --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 20px rgba(0,0,0,.08);
-  --ctl-h: 28px; --ctl-h-sm: 24px; --ctl-px: 10px; --ctl-gap: 6px; --ctl-font: 12px; --ctl-radius: var(--orca-radius);
+  /* Orca's Popover, DropdownMenu and Dialog; --floating-border comes with its components. */
+  --pop-shadow: 0 16px 36px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.14); --menu-shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.08); --menu-hover: color-mix(in oklab, #000 8%, transparent); --menu-line: rgb(0 0 0 / .07); --thumb-shadow: 0 1px 3px rgba(0,0,0,.1), 0 1px 2px -1px rgba(0,0,0,.1);
+  --dialog-shadow: 0 20px 60px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.08); --dialog-behind: color-mix(in oklab, #000 55%, transparent);
+  --ctl-h: 28px; --ctl-h-sm: 24px; --ctl-px: 10px; --ctl-gap: 6px; --ctl-font: 12px; --ctl-radius: var(--orca-radius); --btn-radius: calc(var(--orca-radius) * .8);
   --chip-h: 18px; --chip-px: 6px; --chip-font: 11px; --chip-radius: 999px;
   color-scheme: light;
 }
@@ -64,8 +71,11 @@ export const css = String.raw`
 html.dark {
   --focus: #4c8dff; --tone-caution: #e3b341; --tone-info: #58a6ff; --add: #3fb950; --tint: 6%; --tint-hot: 14%; --tint-line: 11%;
   --surface: color-mix(in srgb, #fff 5%, var(--orca-background)); --ctl: color-mix(in srgb, #fff 7%, var(--orca-background)); --ctl-hover: color-mix(in srgb, #fff 12%, var(--orca-background));
+  --btn: color-mix(in oklab, var(--orca-input) 30%, transparent); --btn-hover: color-mix(in oklab, var(--orca-input) 50%, transparent); --btn-line: color-mix(in oklab, var(--orca-muted-foreground) 60%, transparent); --ghost-hover: color-mix(in oklab, var(--orca-accent) 50%, transparent);
   --well: var(--orca-background);
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+  --pop-shadow: 0 20px 44px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.04); --menu-shadow: 0 12px 32px rgba(0,0,0,.45); --menu-hover: color-mix(in oklab, #fff 14%, transparent); --menu-line: rgb(255 255 255 / .09);
+  --dialog-shadow: 0 24px 72px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -74,18 +84,24 @@ body { font: 13px/1.5 var(--orca-font-sans); display: grid; grid-template-column
 .list-slot { display: contents; }
 button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--ctl-line); border-radius: 4px; font: 11px/1 var(--code-font); color: var(--orca-muted-foreground); }
+/* Orca's ShortcutKeyCombo, compact. */
+kbd { display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; border: 1px solid color-mix(in oklab, var(--orca-border) 80%, transparent); border-radius: 4px; background: color-mix(in oklab, var(--orca-secondary) 70%, transparent); font: 500 11px/16px var(--orca-font-sans); color: var(--orca-muted-foreground); }
 /* Text fields, one look everywhere: a border that shows an empty field (3:1; the host's --orca-input is 1.3:1), a sans
    face, one focus ring (no outline beside the border; high contrast shows the transparent one). Listed by class so
    Monaco's own input area is never touched; :where keeps each field's own sizes winning. */
-:where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { box-sizing: border-box; width: 100%; min-height: var(--ctl-h); padding: 5px var(--ctl-px); font: 13px/1.5 var(--orca-font-sans); color: inherit; background: transparent; border: 1px solid color-mix(in srgb, var(--orca-foreground) 50%, transparent); border-radius: var(--ctl-radius); transition: border-color .12s, box-shadow .12s; }
-html.dark :where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { background: color-mix(in srgb, var(--orca-input) 30%, transparent); }
+:where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { box-sizing: border-box; width: 100%; min-height: var(--ctl-h); padding: 5px var(--ctl-px); font: 13px/1.5 var(--orca-font-sans); color: inherit; background: transparent; border: 1px solid color-mix(in oklab, var(--orca-muted-foreground) 75%, transparent); border-radius: var(--btn-radius); transition: border-color .12s, box-shadow .12s; }
+html.dark :where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input) { background: color-mix(in oklab, var(--orca-input) 30%, transparent); }
 :where(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input)::placeholder { color: var(--orca-muted-foreground); opacity: 1; }
 /* The html prefix outranks Monaco's .monaco-editor textarea:focus outline (cards sit in its view zones; its CSS loads later). */
-html :is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input):focus-visible { outline: 2px solid transparent; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 30%, transparent); }
+html :is(.gh-input, .gh-url, .gh-pick, .ask-more textarea, .compose textarea, .compose input):focus-visible { outline: 2px solid transparent; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 50%, transparent); }
 :where(.gh-url, .gh-pick, .compose input) { padding-block: 0; }
 .gh-pick option { background: var(--orca-popover); color: var(--orca-popover-foreground); }
-input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--orca-primary); cursor: pointer; }
+/* Orca's Checkbox on the browser's own box, which keeps its keys, its focus and a click that is refused. */
+input[type="checkbox"] { appearance: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0; flex: none; border: 1px solid var(--btn-line); border-radius: 4px; background: var(--orca-background); box-shadow: var(--btn-shadow); cursor: pointer; }
+input[type="checkbox"]:checked { border-color: var(--orca-primary); background: var(--orca-primary); color: var(--orca-primary-foreground); }
+:is(input[type="checkbox"]:checked, .gh-merge-menu [aria-checked="true"])::before { content: ''; width: 14px; height: 14px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E"); }
+input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
+@media (forced-colors: active) { input[type="checkbox"] { appearance: auto; } }
 /* One chip: a small rounded label (state, author, pending, counts) on the text baseline of its row. */
 .gh-badge, .gh-state, .file-status, .live-tag, span.verdict { display: inline-flex; align-items: center; height: var(--chip-h); padding: 0 var(--chip-px); border-radius: var(--chip-radius); font: 500 var(--chip-font)/1 var(--orca-font-sans); white-space: nowrap; flex: none; }
 .st { display: inline-flex; align-items: center; gap: 6px; color: var(--orca-muted-foreground); white-space: nowrap; }
@@ -222,6 +238,11 @@ html.symbols-caret .monaco-editor .cursors-layer { display: block; }
 .peekview-widget .peekview-actions .action-label { border-radius: var(--ctl-radius); color: var(--orca-muted-foreground); }
 .peekview-widget .peekview-actions .action-label:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
 html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(--ctl-radius); box-shadow: var(--shadow); }
+/* Monaco's hover: the type of a name, and the definition behind the link. It goes while the agent cursor speaks. */
+html .monaco-editor .monaco-resizable-hover, html .monaco-editor .monaco-hover { border-radius: var(--ctl-radius); }
+html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }
+.monaco-hover .codicon-copy { --verdict-icon: '⧉'; }
+body:has(${SPEAKS}) .monaco-resizable-hover { display: none !important; } /* Monaco sets it on the element */
 .peekview-widget .monaco-progress-container { position: relative; height: 0; overflow: visible; z-index: 1; }
 .peekview-widget .progress-bit { background: var(--vscode-progressBar-background); }
 @media (prefers-reduced-motion: reduce) { .peekview-widget .monaco-progress-container.infinite .progress-bit { width: 100%; animation: none; } }
@@ -231,6 +252,22 @@ html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(
 .peekview-widget .monaco-tl-twistie:not(.collapsible)::before { display: none; }
 .peek-note { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px 4px 20px; border-top: 1px solid var(--line); background: var(--surface); color: var(--orca-muted-foreground); font: 12px/1.5 var(--orca-font-sans, sans-serif); overflow-wrap: anywhere; }
 .peek-note[hidden] { display: none; }
+/* The history of lines (line-history.tsx), under them as that list is: as high from the start as it stays, and its sides one under the other where they are narrow. */
+.line-history { container-type: inline-size; box-sizing: border-box; display: flex; flex-direction: column; height: min(400px, 60vh); min-height: 160px; overflow: hidden; resize: vertical; border-block: 1px solid var(--focus); border-bottom-color: var(--orca-border); background: var(--surface); color: var(--orca-foreground); font: 12px/1.5 var(--orca-font-sans, sans-serif); }
+.line-history.lh-only-note { height: auto; min-height: 0; resize: none; }
+.lh-head { display: flex; align-items: center; gap: 8px; min-height: var(--ctl-h); padding-left: 20px; border-bottom: 1px solid var(--line); }
+.lh-head > :is(b, .lh-count) { flex: none; } .lh-head .where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lh-head .where, .lh-meta, .lh-count { color: var(--orca-muted-foreground); } .lh-head .icon-btn { font-size: 15px; }
+.lh-body { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(200px, 34%); }
+.lh-code, .lh-list { overflow: auto; overscroll-behavior: contain; }
+.lh-code { background: var(--orca-background); } .lh-list { border-left: 1px solid var(--line); }
+.lh-code:focus-visible, .lh-list:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.lh-what { display: grid; justify-items: start; gap: 2px; padding: 8px 20px; overflow-wrap: anywhere; } .lh-what .link { color: var(--focus); text-align: left; min-height: var(--ctl-h-sm); }
+.lh-code .rows { font: var(--code-size)/1.6 var(--code-font); } .lh-code .rows + .rows { border-top: 1px solid var(--line); } .lh-code .row { display: flex; padding-left: 8px; } .lh-code .sign { flex: none; width: 12px; } .lh-code .gh-hint { margin: 0; padding: 8px 20px; }
+.lh-said h3 { margin: 8px 20px 4px; font-size: 12px; } .lh-thread { padding: 0 20px; } .lh-thread + .lh-thread { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+:is(.line-history .peek-note > *, .lh-said > p):empty { display: none; }
+.lh-row { display: grid; padding: 6px 12px; cursor: pointer; } .lh-row > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lh-row:hover, .lh-row[aria-selected="true"] { background: var(--ctl-hover); } .lh-row[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--focus); }
+@container (max-width: 480px) { .lh-count { display: none; } .lh-head { padding-left: 8px; } .lh-row, .lh-what, .lh-code .gh-hint, .line-history .peek-note { padding-inline: 8px; } .lh-thread { padding: 0 8px; } .lh-said h3 { margin-inline: 8px; } .line-history .peek-note .btn { height: auto; white-space: normal; text-align: left; } .lh-body { grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr); } .lh-list { grid-row: 1; border-left: 0; border-bottom: 1px solid var(--line); } }
 .walk-host { flex: 1; min-height: 0; }
 .walk-patch { overflow: auto; padding-left: 24px; font: var(--code-size)/1.6 var(--code-font); }
 .walk { overflow: hidden; }
@@ -264,27 +301,27 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 .top .progress b { color: var(--orca-foreground); }
 .meter { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--orca-border); }
 .meter span { display: block; height: 100%; background: var(--focus); transition: width .3s; }
-.icon-btn { width: var(--ctl-h); height: var(--ctl-h); flex: none; border-radius: var(--ctl-radius); display: inline-grid; place-items: center; color: var(--orca-muted-foreground); }
-.icon-btn:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
-.segmented { display: inline-flex; flex: none; height: var(--ctl-h); padding: 2px; border-radius: var(--ctl-radius); background: var(--orca-muted); }
-.seg { display: inline-flex; align-items: center; height: 100%; font-size: var(--ctl-font); padding: 0 var(--ctl-px); border-radius: calc(var(--ctl-radius) - 2px); color: var(--orca-muted-foreground); white-space: nowrap; }
+.icon-btn { width: var(--ctl-h); height: var(--ctl-h); flex: none; border-radius: var(--btn-radius); display: inline-grid; place-items: center; color: var(--orca-muted-foreground); transition: color .15s, background-color .15s, opacity .15s; }
+.icon-btn:where(:hover:not(:disabled, [aria-disabled="true"])) { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
+/* Orca's segmented control, small. */
+.segmented { display: inline-flex; flex: none; padding: 2px; border: 1px solid var(--orca-border); border-radius: var(--btn-radius); background: color-mix(in oklab, var(--orca-background) 50%, transparent); }
+.seg { padding: 2px var(--ctl-px); border-radius: calc(var(--orca-radius) * .6); /* style-ok: Orca's rounded-sm */ font-size: var(--ctl-font); line-height: 16px; color: var(--orca-muted-foreground); white-space: nowrap; transition: color .15s, background-color .15s; }
 .seg:hover { color: var(--orca-foreground); }
-.seg[aria-checked="true"] { background: var(--orca-background); color: var(--orca-foreground); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+.seg[aria-checked="true"] { background: var(--orca-accent); color: var(--orca-accent-foreground); font-weight: 500; }
 .hintbar { padding: 4px 16px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
 .hintbar:has(.btn, .gh-pick):not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .hintbar .gh-pick { flex: 0 1 auto; min-width: 0; max-width: 100%; height: var(--ctl-h-sm); min-height: 0; font: 12px var(--code-font); color: var(--orca-foreground); }
 .hintbar.draft-ready { color: var(--orca-foreground); }
 .hintbar .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
-.checks-wrap { position: relative; }
 .checks { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); font-size: var(--ctl-font); white-space: nowrap; border: 1px solid var(--ctl-line); }
 .checks.fail { color: var(--tone-critical); border-color: color-mix(in srgb, var(--tone-critical) 45%, var(--ctl-line)); }
 .cdot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone-neutral); }
 .cdot.pass { background: var(--add); } .cdot.fail { background: var(--tone-critical); } .cdot.pending { background: var(--tone-caution); }
-.checks-pop { position: absolute; top: 30px; right: 0; z-index: 20; min-width: 300px; max-width: 460px; padding: 10px 12px; border: 1px solid var(--orca-border); border-radius: 8px; background: var(--orca-popover, var(--orca-card)); box-shadow: 0 8px 24px rgb(0 0 0 / 25%); font-size: 12px; }
+.checks-pop { position: fixed; z-index: 20; width: max-content; min-width: min(300px, calc(100vw - 24px)); max-width: min(460px, calc(100vw - 24px)); overflow: auto; padding: 10px 12px; border: 1px solid var(--floating-border); border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow); font-size: 12px; }
 .ck-group + .ck-group { margin-top: 10px; }
 .ck-title { color: var(--orca-muted-foreground); margin: 6px 0 4px; }
 .ck-group ul { list-style: none; margin: 0; padding: 0; }
-.ck { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; padding: 2px 0; align-items: center; }
+.ck { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; overflow-wrap: anywhere; gap: 6px; padding: 2px 0; align-items: center; }
 .ck .st { color: var(--orca-muted-foreground); }
 .ck.fail .g, .ck.fail .st { color: var(--tone-critical); } .ck.pass .g { color: var(--add); } .ck.pending .g { color: var(--tone-caution); }
 .delta { border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--focus) 7%, var(--orca-background)); }
@@ -320,6 +357,35 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .file-head .btn, .file-head .gh-viewed, .file-head .gh-badge { font-family: var(--orca-font-sans); }
+/* Before and after pictures. Each picture has a room of one height, whatever its size and before it is there. */
+.screens { --screens-h: 300px; container-type: inline-size; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); }
+.screens-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+/* One line each: what arrives late makes nothing taller. */
+.screens-name { flex: 1 1 200px; min-width: 0; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
+.screens-name > b { overflow: hidden; text-overflow: ellipsis; }
+.screens-name > .gh-hint { flex: 0 .01 auto; overflow: hidden; text-overflow: ellipsis; }
+.screens-step { display: inline-flex; gap: 4px; }
+.screens-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.screens-pair.alone { grid-template-columns: minmax(0, 1fr); }
+.screens-pair.alone > p { margin: 0; padding: 0 12px 12px; }
+.screens figure { min-width: 0; margin: 0; padding: 8px 12px 12px; }
+.screens figcaption { display: flex; justify-content: space-between; gap: 8px; height: 20px; overflow: hidden; white-space: nowrap; margin-bottom: 4px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
+.screens-shot { display: grid; place-items: center; height: var(--screens-h); border-radius: 4px; background: var(--well); overflow: hidden; }
+.screens-shot > p { margin: 0; padding: 12px; text-align: center; }
+.screens-frame { background: repeating-conic-gradient(#fff 0 25%, #d0d0d4 0 50%) 0 0 / 16px 16px; /* style-ok: under the clear parts of a picture, the same in both themes, as GitHub has it */ position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
+.screens-frame img { position: absolute; top: 0; left: 0; }
+.screens-area { position: absolute; border-radius: 4px; outline: 2px solid var(--tone-caution); box-shadow: 0 0 0 3px var(--orca-background); }
+/* Each side is cut at the line, so that nothing of the other shows through a clear picture. */
+.swipe > div { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+.swipe > div + div { clip-path: inset(0 0 0 var(--split)); }
+.swipe::after { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--split) - 1px); width: 2px; background: var(--focus); box-shadow: 0 0 0 1px var(--orca-background); pointer-events: none; }
+.swipe input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: none; cursor: ew-resize; }
+.swipe input:focus-visible { outline-offset: -2px; }
+.swipe input::-webkit-slider-thumb { appearance: none; width: 1px; height: 100%; }
+.wide .screens { margin: 16px 0 0; }
+.wide .screens-shot { height: auto; min-height: 200px; }
+.wide .screens-frame { width: min(100%, var(--w)); }
+@container (max-width: 560px) { .screens-pair { grid-template-columns: minmax(0, 1fr); } .screens-pair .screens-shot { height: 180px; } .screens-pair .screens-frame { width: min(100%, var(--w), calc(180px * var(--ratio))); } .wide .screens-pair .screens-shot { height: auto; } .wide .screens-pair .screens-frame { width: min(100%, var(--w)); } }
 /* New and deleted files: one full-width editor and a label; a deleted file's lines are its old lines, so
    they read as removed (Monaco draws them as inserted: the colours swap and the + goes). */
 .file-status { border: 1px solid currentColor; }
@@ -446,15 +512,15 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .note { margin: 4px 16px 8px 48px; padding: 4px 8px; border-left: 2px solid var(--orca-border); font: 11px/1.5 var(--orca-font-sans); white-space: normal; color: var(--orca-muted-foreground); }
 .note b { color: var(--orca-foreground); font-weight: 600; margin-right: 8px; }
 
-/* Buttons: a box with a label and its key chip. All the same weight; only the send button fills, and only when nothing is left. */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--ctl-gap); flex: none; height: var(--ctl-h); padding: 0 6px 0 var(--ctl-px); border-radius: var(--ctl-radius); border: 1px solid var(--ctl-line); background: var(--ctl); color: var(--orca-foreground); font-size: var(--ctl-font); line-height: 1; white-space: nowrap; }
-.btn:not(:has(kbd)) { padding: 0 var(--ctl-px); }
-.btn kbd { height: 16px; min-width: 16px; font-size: 10px; }
-.btn:hover { background: var(--ctl-hover); border-color: var(--ctl-line-hover); }
-.btn:disabled { opacity: .45; cursor: default; }
-.btn.primary { background: var(--orca-primary); border-color: var(--orca-primary); color: var(--orca-primary-foreground); font-weight: 600; }
-.btn.primary:hover { filter: brightness(1.08); }
-.btn.primary kbd { border-color: color-mix(in srgb, currentColor 50%, transparent); color: inherit; }
+/* Buttons: a box with a label and its key chip. All the same weight; only the send button fills, and only when nothing is left.
+   The looks are Orca's Button (vendor/orca-ui/src/components/ui/button.tsx): outline-strong, .primary is default; toolbar, .sm is xs. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--ctl-gap); flex: none; height: var(--ctl-h); padding: 0 var(--ctl-px); border-radius: var(--btn-radius); border: 1px solid var(--btn-line); background: var(--btn); box-shadow: var(--btn-shadow); color: var(--orca-foreground); font-size: var(--ctl-font); font-weight: 500; line-height: 16px; white-space: nowrap; transition: color .15s, background-color .15s, opacity .15s; }
+.btn:where(:hover:not(:disabled, [aria-disabled="true"])) { background: var(--btn-hover); border-color: var(--orca-muted-foreground); color: var(--orca-accent-foreground); }
+:is(.btn, .icon-btn):disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--orca-primary); border: 0; box-shadow: none; color: var(--orca-primary-foreground); }
+.btn.primary:where(:hover:not(:disabled, [aria-disabled="true"])) { background: color-mix(in oklab, var(--orca-primary) 90%, transparent); }
+.btn.primary kbd { border: 0; background: color-mix(in oklab, currentColor 15%, transparent); color: inherit; }
+@media (forced-colors: active) { .btn.primary, .btn.primary kbd { border: 1px solid; } }
 .btn[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--focus); }
 .bar-wrap { box-shadow: 0 -1px 0 var(--line); }
 .bar-wrap > .compose { margin: 0; padding: 8px 16px 0; }
@@ -481,8 +547,8 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .bar .st { gap: 0; font-size: var(--ctl-font); white-space: pre; }
 
 /* Finish summary */
-.overlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--orca-background) 70%, transparent); display: grid; place-items: center; z-index: 10; }
-.summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); }
+.overlay { position: fixed; inset: 0; background: var(--dialog-behind); display: grid; place-items: center; z-index: 10; }
+.summary { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px; box-shadow: var(--dialog-shadow); }
 .summary h2 { margin: 0 0 8px; font-size: 15px; }
 .summary-counts { display: flex; align-items: baseline; gap: 8px; color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; }
 .summary-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
@@ -532,8 +598,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .error { padding: 24px; overflow: auto; } .error li { font-family: var(--code-font); }
 /* GitHub PR sync (editor/github.ts). Threads are people's comments, not agent findings: a neutral rail, no
    severity colour, the author first. */
-.btn.sm { height: var(--ctl-h-sm); padding: 0 8px; }
-.btn.sm:has(kbd) { padding: 0 4px 0 8px; }
+.btn.sm { height: var(--ctl-h-sm); gap: 4px; padding: 0 8px; }
 .btn.danger, .link.danger { color: var(--orca-destructive); }
 .gh-pr { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); white-space: nowrap; }
 .gh-pr .ic { display: inline-flex; width: 14px; height: 14px; } .gh-pr .ic svg { width: 100%; height: 100%; fill: currentColor; }
@@ -655,7 +720,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 /* An empty reply box rests as one line (like GitHub's "Reply…"); it opens on focus. */
 .gh-reply:not(:focus-within, :has([data-suggestion], .gets-focus)):has(.gh-input:placeholder-shown) .gh-input { min-height: 0; height: var(--ctl-h); padding-block: 0; line-height: calc(var(--ctl-h) - 2px); resize: none; overflow: hidden; scrollbar-width: none; }
 .gh-reply:not(:focus-within, :has([data-suggestion], .gets-focus)):has(.gh-input:placeholder-shown) .gh-row { display: none; }
-.gh-input.one-line { width: 100%; min-height: 0; height: var(--ctl-h); padding-inline: var(--ctl-px); border: 1px solid color-mix(in srgb, var(--orca-foreground) 50%, transparent); resize: none; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--orca-muted-foreground); }
+.gh-input.one-line { width: 100%; min-height: 0; height: var(--ctl-h); padding-inline: var(--ctl-px); border: 1px solid color-mix(in oklab, var(--orca-muted-foreground) 75%, transparent); resize: none; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--orca-muted-foreground); }
 /* A suggested reply lies over the empty box, which grows with it; the placeholder under it is the same text, for screen readers. */
 .gh-box { display: grid; margin: 6px 0; }
 .gh-box > * { grid-area: 1 / 1; min-width: 0; margin: 0; }
@@ -725,10 +790,10 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 :is(.gh-sel, .gh-pair) .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
 .gh-pair { display: inline-flex; flex: none; margin-left: auto; /* on a second line too: a button's name goes to its left */ }
 .gh-pair .btn { height: var(--ctl-h); }
-.gh-pair .btn:focus-visible::after { content: attr(aria-label); position: absolute; top: calc(100% + 10px /* below the top line of the code box, which is drawn over it */); right: 0; padding: 4px 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 0 0 1px var(--orca-border); white-space: nowrap; pointer-events: none; }
 .gh-sel-why { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); font-size: 11px; padding: 0 8px; border-radius: var(--ctl-radius); background: var(--orca-popover); color: var(--orca-muted-foreground); box-shadow: 0 0 0 1px var(--orca-border); }
-.gh-submit { width: min(560px, calc(100vw - 32px)); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 2); padding: 24px; box-shadow: 0 0 0 1px var(--orca-border), 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; }
+.gh-submit { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-foreground); border-radius: var(--orca-radius); padding: 24px; box-shadow: var(--dialog-shadow); display: flex; flex-direction: column; gap: 8px; }
 .gh-submit h2 { margin: 0; font-size: 14px; }
+.gh-submit > * { flex-shrink: 0; } /* in a low window it scrolls: nothing is squeezed under what comes after it */
 /* The shortcuts window (editor/keys.tsx). A row's look follows Orca's ShortcutCommandBlock. */
 .keys-win { width: min(620px, calc(100vw - 32px)); height: min(740px, calc(100dvh - 32px)); padding: 0; gap: 0; }
 .keys-win [hidden] { display: none; }
@@ -761,18 +826,23 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-merge-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; max-width: 100%; }
 .gh-merge-why { white-space: normal; overflow-wrap: anywhere; }
 .gh-merge-split { display: inline-flex; }
-.gh-merge-split > .btn:first-child { border-radius: var(--ctl-radius) 0 0 var(--ctl-radius); }
-.gh-merge-split > .gh-merge-toggle { display: grid; place-items: center; width: 28px; padding: 0; border-radius: 0 var(--ctl-radius) var(--ctl-radius) 0; border-inline-start-color: color-mix(in srgb, currentColor 40%, transparent); }
+.gh-merge-split > .btn:first-child { border-radius: var(--btn-radius) 0 0 var(--btn-radius); }
+.gh-merge-split > .gh-merge-toggle { display: grid; place-items: center; width: 28px; padding: 0; border-radius: 0 var(--btn-radius) var(--btn-radius) 0; border-inline-start: 1px solid color-mix(in srgb, currentColor 40%, transparent); }
 .gh-merge-toggle svg { display: block; }
-:is(.btn, .link)[aria-disabled="true"], :is(.gh-viewed, .cb):has([aria-disabled="true"]) { opacity: .45; cursor: default; } .btn.primary[aria-disabled="true"]:hover { filter: none; }
-.gh-merge-menu { position: fixed; inset: auto; margin: 0; min-width: 200px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 12px; }
-.gh-merge-menu .agent-picker-row { min-height: 32px; }
-.gh-merge-menu .agent-picker-row:is(:hover, :focus-visible, [aria-checked="true"]) { background: var(--orca-accent); }
+:is(.btn, .icon-btn, .link)[aria-disabled="true"], :is(.gh-viewed, .cb):has([aria-disabled="true"]) { opacity: .5; cursor: default; }
+/* Orca's DropdownMenu: 26px rows, the mark of the chosen one at the left. */
+.gh-merge-menu { position: fixed; inset: auto; margin: 0; min-width: 176px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--menu-line); border-radius: 12px; /* style-ok: Orca's menu */ background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--menu-shadow); }
+.gh-merge-menu .agent-picker-row { cursor: default; position: relative; min-height: 26px; padding: 5px 10px 5px 32px; border-radius: var(--btn-radius); font-size: 13px; line-height: 16px; }
+.gh-merge-menu [aria-checked="true"]::before { position: absolute; left: 10px; top: 6px; }
+@media (forced-colors: active) { .gh-merge-menu [aria-checked="true"]::before { forced-color-adjust: none; } }
+.gh-merge-menu .agent-picker-row:focus { background: var(--menu-hover); }
 .gh-merge-menu .agent-picker-row:focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
 .gh-radios { display: flex; flex-direction: column; gap: 4px; }
 .gh-radio { display: flex; gap: 8px; align-items: flex-start; padding: 4px 8px; margin: 0 -8px; border-radius: var(--ctl-radius); cursor: pointer; }
 .gh-radio:hover { background: var(--ctl-hover); }
-.gh-radio input { width: 14px; height: 14px; margin: 3px 0 0; flex: none; accent-color: var(--orca-primary); }
+.gh-radio input { appearance: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 2px 0 0; flex: none; border: 1px solid var(--btn-line); border-radius: 50%; cursor: pointer; } /* Orca's RadioGroupItem */
+.gh-radio input:checked::before { content: ''; width: calc(8px * 22 / 24); height: calc(8px * 22 / 24); border-radius: 50%; background: var(--orca-primary); } /* its circle: 22 of 24 units */
+@media (forced-colors: active) { .gh-radio input { appearance: auto; } .gh-radio input:checked::before { content: none; } }
 .gh-radio small { display: block; color: var(--orca-muted-foreground); font-size: 11px; }
 .gh-submit .gh-banner { margin: 0; }
 .gh-compose .gh-banner { margin: 6px 0; }
@@ -798,8 +868,9 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .welcome-keys { border-top: 1px solid var(--orca-border); padding-block: 16px; flex-wrap: wrap; }
 .welcome-keys span { white-space: nowrap; }
 .welcome footer { justify-content: space-between; flex-wrap: wrap; margin-top: 12px; }
-.gh-modal { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 14vh; background: color-mix(in srgb, #000 45%, transparent); }
-.gh-open { width: min(560px, calc(100vw - 32px)); padding: 20px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--orca-border); border-radius: 10px; box-shadow: 0 12px 40px rgb(0 0 0 / .35); }
+/* The dialog that opens a PR hangs from a fixed place: its height changes while an address is typed. */
+.gh-modal { place-items: start center; padding-top: 14vh; }
+.gh-open { max-height: calc(86dvh - 16px); }
 .gh-open .gh-preview { margin: 0; min-height: 1.5em; font-size: 12px; overflow-wrap: anywhere; }
 .gh-open p { margin: 0; }
 .gh-open .gh-actions { margin-top: 8px; }
@@ -824,7 +895,8 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .agent-picker-mark.monochrome { background: currentColor; mask-position: center; mask-size: contain; mask-repeat: no-repeat; }
 .agent-picker-mark.neutral { display: grid; place-items: center; background: var(--orca-accent); color: var(--orca-muted-foreground); font-size: 10px; font-weight: 700; }
 .agent-picker-error { margin-inline-start: 6px; max-width: 180px; color: var(--orca-destructive); font-size: 11px; }
-.agent-picker { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 112px); overflow: auto; padding: 0; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: 0 8px 24px rgba(0,0,0,.24); font-size: 12px; }
+.agent-picker-error.note { color: var(--orca-muted-foreground); }
+.agent-picker { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 112px); overflow: auto; padding: 0; border: 1px solid var(--floating-border); border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow); font-size: 12px; }
 .agent-picker > input { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--orca-border); background: transparent; color: inherit; font: inherit; }
 .agent-picker-grid { display: grid; grid-template-columns: 52px minmax(0, 1fr); min-height: min(220px, 40vh); }
 .agent-picker-rail { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-inline-end: 1px solid var(--orca-border); }
@@ -844,7 +916,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }
 /* The menu opens from the header's right edge, not its button's: it fits wherever the button is. 100% in its height is the header's own, which wraps in a narrow pane. */
 .skills-wrap { display: inline-flex; }
-.skills-pop { position: absolute; top: 100%; right: 12px; z-index: 30; width: max-content; min-width: 280px; max-width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 100% - 8px); overflow: auto; padding: 10px 12px; background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: calc(var(--orca-radius) * 1.5); box-shadow: 0 0 0 1px var(--orca-border), 0 8px 24px rgba(0,0,0,.2); font-size: 12px; }
+.skills-pop { position: absolute; top: 100%; right: 12px; z-index: 30; width: max-content; min-width: 280px; max-width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 100% - 8px); overflow: auto; padding: 9px 11px; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: var(--btn-radius); box-shadow: var(--pop-shadow); font-size: 12px; }
 .skills-pop .hint, .invite .hint { margin: 4px 0; color: var(--orca-muted-foreground); }
 .skills-head, .skills-foot { display: flex; align-items: center; gap: 8px; }
 .skills-head { justify-content: space-between; margin-bottom: 6px; } .skills-foot { margin-top: 8px; } .skills-foot .spacer { flex: 1; }
