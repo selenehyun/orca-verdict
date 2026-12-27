@@ -5643,6 +5643,9 @@ if (process.argv[5] === 'menus') {
   // Orca's empty radio has an edge that can hardly be seen, so its colour is ours.
   await same('a radio', ['#orca-radio-b'], ['.gh-radio input:not(:checked)'], ['width', 'height', 'borderWidth', 'backgroundColor'])
   assert.equal(await ev(`getComputedStyle(document.querySelector('.gh-radio input:checked'), '::before').backgroundColor === getComputedStyle(document.querySelector('#orca-radio-a')).color`), true, 'its dot')
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+  assert.deepEqual(await looks('.gh-radio input:checked', ['content'], '::before'), ['none'], 'in high contrast the browser draws the dot, and ours is not over it')
+  await cdp('Emulation.setEmulatedMedia', { features: [] })
   await ev('document.activeElement.blur()')
   await sleep(300)
   await same('a text field', ['#orca-input'], ['.gh-submit .gh-input'], ['border', 'borderRadius', 'backgroundColor', 'fontSize', 'boxShadow'])

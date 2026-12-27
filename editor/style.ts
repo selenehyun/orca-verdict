@@ -774,7 +774,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .gh-radio:hover { background: var(--ctl-hover); }
 .gh-radio input { appearance: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 2px 0 0; flex: none; border: 1px solid var(--btn-line); border-radius: 50%; cursor: pointer; } /* Orca's RadioGroupItem */
 .gh-radio input:checked::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
-@media (forced-colors: active) { .gh-radio input { appearance: auto; } }
+@media (forced-colors: active) { .gh-radio input { appearance: auto; } .gh-radio input:checked::before { content: none; } }
 .gh-radio small { display: block; color: var(--orca-muted-foreground); font-size: 11px; }
 .gh-submit .gh-banner { margin: 0; }
 .gh-compose .gh-banner { margin: 6px 0; }
