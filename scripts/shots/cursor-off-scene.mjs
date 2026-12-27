@@ -85,6 +85,16 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
     await wait(card, 'the explanation card')
     await wait("document.querySelector('.ac-selection:not(.ac-question) [aria-busy=false]')?.textContent.includes('수량을 0 이상으로')", 'its answer')
     assert.equal(await plans('select'), 2, 'one call for the click, one for the drag')
+    // Closed by a click on the word, the same drag brings it back, from the saved answer: right after the click, and once it has settled.
+    for (const pause of [100, 700]) {
+      const [from, to] = await ends('lastError = error', 'lastError')
+      await click(from[0] + 20, from[1])
+      await wait(`!(${card})`, 'the click closes it')
+      await sleep(pause)
+      await drag(from, to, false)
+      await wait(card, `the explanation is back, ${pause} ms after the click`)
+    }
+    assert.equal(await plans('select'), 2, 'no new call')
     assert.equal(await ev("!!document.querySelector('.ac-use')"), false, 'and the uses stay off')
     await set('cursorDrag', false)
     await wait(`!(${card})`, 'turned off: the open card goes at once')
