@@ -5472,6 +5472,53 @@ if (process.argv[5] === 'controls') {
   console.log('PASS the look of the controls and the tooltip')
   process.exit(0)
 }
+// Orca's look on the header's popovers and the merge method menu, which come in once. THEME.
+if (process.argv[5] === 'menus') {
+  const assert = (await import('node:assert/strict')).default
+  const press = (selector) => ev(`document.querySelector('${selector}').click()`)
+  const looks = (selector, names) => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}')); return ${JSON.stringify(names)}.map((x) => c[x]) })()`)
+  const size = (selector, pseudo) => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}')${pseudo ? `, '${pseudo}'` : ''}); return [parseFloat(c.width), parseFloat(c.height)] })()`)
+  const comesIn = (selector) => ev(`document.querySelector('${selector}').getAnimations().length`)
+  const popovers = [['.skills-btn', '.skills-pop'], ['[data-anchor="header.settings"]', '.ac-menu'], ['.agent-picker-toggle', '.agent-picker']]
+  const frame = ['border', 'borderRadius', 'backgroundColor', 'color']
+  await press('.bar .cost')
+  await sleep(400)
+  const orca = await looks('.cost-pop', frame)
+  await press('.bar .cost')
+  for (const [button, box] of popovers) {
+    await press(button)
+    assert.equal(await comesIn(box), 1, `${box} comes in`)
+    await sleep(300)
+    assert.deepEqual(await looks(box, frame), orca, `${box} looks as Orca's popover`)
+    await ev(`window.__on.theme.forEach((fn) => fn())`)
+    assert.equal(await comesIn(box), 0, `${box} does not come in again when it is drawn anew`)
+    if (box === '.ac-menu') {
+      assert.deepEqual([await size('[role="switch"] > i'), await size('[role="switch"] > i', '::after')], [[36, 20], [14, 14]], 'the switch')
+      assert.deepEqual([(await size('.segmented'))[1], await looks('.seg[aria-checked="true"]', ['fontWeight', 'fontSize', 'padding'])], [26, ['500', '12px', '2px 10px']], 'the segmented choice')
+      const track = () => looks('[role="switch"] > i', ['backgroundColor'])
+      const text = await looks('.ac-menu', ['color'])
+      if (await ev(`document.querySelector('[role="switch"]').ariaChecked === 'true'`)) await press('[role="switch"]')
+      await sleep(400)
+      const off = await track()
+      await press('[role="switch"]')
+      await sleep(400)
+      assert.notDeepEqual(off, await track(), 'on is not off')
+      assert.deepEqual(await track(), await looks('body', ['color']), `on is black or white, not blue: ${text}`)
+      await press('[role="switch"]')
+    }
+    await press(button)
+    await sleep(200)
+  }
+  await press('[data-anchor="btn.ghMergeMenu"]')
+  assert.equal(await comesIn('.gh-merge-menu'), 1, 'the menu comes in')
+  await sleep(300)
+  const [row, mark, name] = await ev(`(() => { const b = document.querySelector('.gh-merge-menu [aria-checked="true"]'), r = document.createRange(); r.selectNodeContents(b.firstChild); return [b, b.lastChild, r].map((x) => x.getBoundingClientRect()).map((x) => [x.left, x.right, x.height]) })()`)
+  assert.equal(row[2], 26, 'a row of the menu')
+  assert.ok(mark[0] > row[0] && mark[1] < name[0], `the mark is at the left of the name: ${[mark, name]}`)
+  assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
+  console.log('PASS the popovers and the menu')
+  process.exit(0)
+}
 // The hint line. news: N through what is new since the last look, and a change outside every finding. pr (GH=remote): the capped
 // file list, and choosing one of several PRs.
 if (process.argv[5] === 'hint-line') {

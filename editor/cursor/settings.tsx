@@ -6,6 +6,7 @@ import { createRoot, flushSync } from '../../vendor/react/react-dom.js'
 import { COLORS, type CursorColor, PALETTES } from '../../src/cursor/geometry'
 import { type Level, levelLabel, LEVELS } from '../../src/cursor/screen'
 import { type Action, ACTIONS, ariaKey, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
+import { appear } from '../appear'
 import { h } from '../diff'
 import { type CursorHost, MARKS } from './index'
 
@@ -41,6 +42,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, of
   const open = (on: boolean) => {
     shown = on
     draw()
+    if (on) appear(el.querySelector('.ac-menu')!)
     ;(on ? el.querySelector<HTMLElement>('.ac-menu [aria-checked="true"]') : gear())?.focus()
   }
   addEventListener('resize', place)

@@ -8,6 +8,7 @@ import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { progress } from '../src/decisions'
 import type { CheckStatus, Review } from '../src/format'
 import { ariaKey, t, text as textOf, withKey } from '../src/i18n'
+import { appear } from './appear'
 import { againBusy, requestAgain, offersAgain, sentChip, statusPill } from './cards'
 import { FailNote, StateChip } from './controls'
 import { agentMark } from './github'
@@ -22,7 +23,11 @@ let made = 0
 export function showHeader(r: Review, folded: boolean) {
   const parts = { gh: hub.header(), session: hub.sessionChip(), menu: skills.button(), chips: skills.chips(), checks: checksPill(r), gear: cursor?.controls() }
   root ??= createRoot(slots.top)
+  const popover = () => slots.top.querySelector<HTMLElement>('.skills-pop, .checks-pop')
+  const was = popover()?.className
   flushSync(() => root!.render(<Header key={++made} r={r} folded={folded} {...parts} />))
+  const now = popover()
+  if (now && now.className !== was) appear(now)
 }
 export const clearHeader = () => flushSync(() => root?.render(null))
 

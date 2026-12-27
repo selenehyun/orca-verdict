@@ -13,6 +13,7 @@ import { parseMarkdown, type Block, type Inline, type Picture } from '../src/mar
 import { coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
+import { appear } from './appear'
 import { diskTags, held } from './sync'
 import type { ReactElement } from './ui'
 import { askedCard, behaviorNote, composeBox } from './questions'
@@ -2625,6 +2626,7 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   mergeMenu = menu
   document.body.append(menu)
   menu.showPopover()
+  appear(menu, 0.98)
   menu.style.left = `${Math.max(8, at.right - menu.offsetWidth)}px`
   button.setAttribute('aria-expanded', 'true')
   rows[Math.max(0, info.methods.indexOf(now!))]!.focus()
@@ -3354,6 +3356,7 @@ function pickAgent(button: HTMLButtonElement) {
   browse(preview)
   button.setAttribute('aria-expanded', 'true')
   panel.showPopover()
+  appear(panel)
   search.focus()
   pickerUpdated = () => {
     if (picker?.agents && !pickerLoading) {
