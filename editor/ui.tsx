@@ -34,6 +34,7 @@ export function Own({ el }: { el: Node }) {
 export const owned = (el: Node, key?: string) => <Own key={key} el={el} />
 
 type Button = Omit<ComponentProps<'button'>, 'onClick' | 'ref'> & {
+  ref?(el: HTMLButtonElement | null): void
   onClick(event: MouseEvent<HTMLButtonElement>): void
   /** What it sends to waits for this at the start (github.ts needs). */
   needs?: 'pr' | 'agent'
@@ -41,9 +42,9 @@ type Button = Omit<ComponentProps<'button'>, 'onClick' | 'ref'> & {
 }
 /** github.ts `btn`: its press is its own, never one on the card around it.
  *  `disabled` is the element's alone: conversation.ts switches it in place, and React would hold back presses by the prop it remembers. */
-export function Btn({ onClick, needs, disabled, ...attrs }: Button) {
+export function Btn({ onClick, needs, disabled, ref, ...attrs }: Button) {
   const held = needs && waitsFor(needs) ? startReason(needs) : undefined
-  return <button type="button" {...attrs} {...held} ref={(b) => { if (b) b.disabled = !!disabled }} onClick={(e) => {
+  return <button type="button" {...attrs} {...held} ref={(b) => { if (b) b.disabled = !!disabled; ref?.(b) }} onClick={(e) => {
     e.stopPropagation()
     if (held && refused(needs!)) return e.preventDefault()
     onClick(e)

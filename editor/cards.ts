@@ -6,14 +6,14 @@ import { ASK_AGAIN_MS, canAskAgain, finishSummary, needsDecision, newSend, order
 import { unread } from '../src/gh-model'
 import { nextUnseen, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
-import { type Action, actionOf, ariaKey, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
+import { type Action, actionOf, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { heightScope } from '../src/storage'
-import { discardUnsent, dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto, unsent } from './sync'
+import { dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto } from './sync'
 import { onFrame, focusTerminal, ofTab, pendingActions, sent, waits, whole, why, store } from './pending'
 import { announce, answerAgentName, busyBtn, elapsed, failNote, LONG } from './github'
 import { accept, act, backToFinding, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusFinding, hub, inBox, keyMode, lineCounts, listTab, mode, openInOrca, openMode, prefs, render, RETRY_IN_WORKSPACE, review, selected, send, setMode, setReview, showFile, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
-import { button, codeSel, fileFolded, filesShown, filesToReadFirst, h, keyTag, lineComment, now, selHere } from './diff'
-import { inPopup, keyLabel, modEnter, modKey } from '../src/cursor/geometry'
+import { button, codeSel, fileFolded, filesShown, filesToReadFirst, h, lineComment, now, selHere } from './diff'
+import { inPopup, modKey } from '../src/cursor/geometry'
 import { closeWalk, fixPending, fixVerdict, openWalk, pendingAgentRequests, requestMore, sendMore, stepDelta, walk, walkStep } from './walk'
 
 
@@ -212,11 +212,10 @@ function handoffEnded(done: { of?: Named; result?: HandoffResult; error?: string
 const sentText = (last: { agent: string; at: string }) => t('handoff.sentChip', { agent: last.agent, time: new Date(last.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })
 /** The review's state in words: after a hand-off, who has it and since when (unless sentChip already says so). */
 export function statusPill(r: Review) {
-  if (r.status === 'open') return null
+  if (r.status === 'open') return
   const last = lastHandoff()
-  if (r.status === 'submitted' && last && !resend(r, last.key).changed) return null
-  const label = r.status === 'submitted' && last ? sentText(last) : t(`reviewStatus.${r.status}`)
-  return h('span', { class: 'st', 'aria-label': t('header.status', { status: label }) }, h('span', { class: 'dot', style: 'background: var(--add)', 'aria-hidden': 'true' }), label)
+  if (r.status === 'submitted' && last && !resend(r, last.key).changed) return
+  return r.status === 'submitted' && last ? sentText(last) : t(`reviewStatus.${r.status}`)
 }
 // ---- 다시 리뷰 요청: a finished round asks the same agent session for the next one ----
 export let againBusy = false
@@ -228,28 +227,25 @@ function againEnded(error?: string) {
   if (error) flash(textOf(error), 12_000)
   render()
 }
-export function againButton(r: Review) {
-  if (!roundDone(r) && !againBusy) return null
-  return button(againBusy ? t('again.busy') : t('again.offer'), { class: 'btn cta', title: t(againBusy ? 'again.busyHow' : 'again.offerHow'), disabled: againBusy, 'data-anchor': 'header.again' }, () => {
-    againBusy = true
-    render()
-    ofReview(r, (tags, of) => sent('review.again', { tags, of }, LONG))
-      .then(({ gen }) => {
-        // Its worker restarting ends it like review.againEnded would (unless that already came).
-        unwatchAgain?.()
-        if (againBusy) unwatchAgain = waits.watch(gen, () => againEnded(coded('worker.restarted')))
-        flash(t('again.busyHow'), 4000, false)
-      })
-      .catch((e: Error) => ((againBusy = false), flash(textOf(why(e))), render()))
-  })
+export const offersAgain = (r: Review) => roundDone(r) || againBusy
+export function requestAgain(r: Review) {
+  againBusy = true
+  render()
+  ofReview(r, (tags, of) => sent('review.again', { tags, of }, LONG))
+    .then(({ gen }) => {
+      // Its worker restarting ends it like review.againEnded would (unless that already came).
+      unwatchAgain?.()
+      if (againBusy) unwatchAgain = waits.watch(gen, () => againEnded(coded('worker.restarted')))
+      flash(t('again.busyHow'), 4000, false)
+    })
+    .catch((e: Error) => ((againBusy = false), flash(textOf(why(e))), render()))
 }
 /** The header's hand-off state: sent and unchanged (who has it, since when), or how many decisions changed since. */
 export function sentChip(r: Review) {
   const last = lastHandoff()
-  if (!last || handoffBusy() || unsure) return null
+  if (!last || handoffBusy() || unsure) return
   const { changed } = resend(r, last.key)
-  if (changed) return button([t('handoff.resend', { n: changed }), h('kbd', {}, keyLabel('⌘↵'))], { class: 'btn primary cta', 'aria-keyshortcuts': modEnter(), 'data-anchor': 'header.status' }, () => openMode({ kind: 'finish' }))
-  return h('span', { class: 'progress', 'data-say': true, 'data-anchor': 'header.status' }, sentText(last))
+  return { changed, text: sentText(last) }
 }
 export function listenHandoff() {
   onFrame('handoff.progress', ({ text, terminalId }) => {
@@ -259,23 +255,6 @@ export function listenHandoff() {
   onFrame('review.againEnded', ({ error }) => againEnded(error))
   onFrame('handoff.done', handoffEnded)
 }
-const unsentText = new Map<string, HTMLElement>()
-/** What a hand-off could not put back (editor/sync.ts recallSubmission), above the diff, to copy or discard. */
-export const unsentBoxes = () =>
-  unsent.map(({ key, text }) => {
-    // The same box at each redraw, so what the person selected in it to copy stays.
-    const box = unsentText.get(key) ?? h('textarea', { class: 'gh-input', rows: String(Math.min(8, text.split('\n').length + 1)), readonly: true, 'aria-label': t('gh.lostText') }, text)
-    unsentText.set(key, box)
-    const at = box.scrollTop
-    if (document.activeElement === box) queueMicrotask(() => (box.focus({ preventScroll: true }), (box.scrollTop = at)))
-    return h(
-      'section',
-      { class: 'gh gh-thread gh-lost', 'aria-label': t('gh.lostText') },
-      h('header', { class: 'gh-th-head' }, h('b', {}, t('gh.lostText'))),
-      box,
-      h('div', { class: 'gh-row' }, h('span', { class: 'gh-hint' }, t('handoff.unsentHint')), h('span', { class: 'spacer' }), button(t('gh.lostTextDiscard'), { class: 'btn sm' }, () => (discardUnsent(key), unsentText.delete(key), render())))
-    )
-  })
 function renderHandoff(r: Review) {
   const last = lastHere()
   // Nobody knows whether the agent got these decisions: said before any earlier hand-off's record. Send of them stays off
@@ -322,9 +301,6 @@ function renderHandoff(r: Review) {
   return null
 }
 
-/** A button with the key of its action, which people can change (src/i18n.ts). */
-export const keyBtn = (label: string, a: Action, attrs: Record<string, string | boolean | undefined>, onClick: () => void) =>
-  button([label, keyTag(a)], { class: 'btn', 'aria-keyshortcuts': ariaKey(a), ...attrs }, onClick)
 export const openSuggestions = new Set<string>() // the person opened the suggestion; kept across re-renders
 
 const heightKey = (r: Review, f: Finding, scope = heightScope(r)) => `card-height:${scope}:${JSON.stringify(r.id ? f.id : spotOf(f))}`

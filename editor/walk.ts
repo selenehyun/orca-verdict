@@ -1,6 +1,6 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
-import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, type CheckStatus, checkSummary, type ProjectCheck, textTag } from '../src/format'
+import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, checkSummary, type ProjectCheck, textTag } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, citationRef, type CitationRead, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionLabel, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
@@ -15,7 +15,6 @@ import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } fro
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
 import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, slots, syncDisk, typography, walkEl } from './main'
 import { addZone, button, exposeZones, fitHeight, h, keyTag, measureAgain, measureZones, newId, now, openFileButton, overflow, scrollDiffTo, sections, syncScroll } from './diff'
-import { keyBtn } from './cards'
 import { hunksDiff, stepAsk, stopStrip } from './finding-card'
 
 import { sameReview } from '../src/merge'
@@ -1248,51 +1247,19 @@ export async function refreshChecks(mode?: 'restore' | 'peek'): Promise<void> {
   if (mode === 'peek') return
   if (!out || [...ghItems(review), ...agentItems(review?.checks)].some((c) => c.status === 'pending')) checksTimer = window.setTimeout(() => void refreshChecks(), 30_000)
 }
-const CHECK_GLYPH: Record<CheckStatus, string> = { pass: '✓', fail: '✕', pending: '◌', skipped: '–' }
+/** The header's 검사 (header.tsx): in one line, and in its popover by who ran them. */
 export function checksPill(r: Review) {
   const own = agentItems(r.checks)
   const earlier = r.checks?.earlier ? r.checks.items : []
   const s = checkSummary([...own, ...ghItems(r)])
-  if (s.state === 'none' && !earlier.length) return null
-  const label = s.state === 'none' ? t('checks.earlier') : s.state === 'fail' ? t('checks.fail', { n: s.failed }) : s.state === 'pending' ? t('checks.pending') : s.state === 'skipped' ? t('checks.skipped') : t('checks.pass')
-  const toggle = () => ((checksOpen = !checksOpen), render())
-  const list = (title: string, items: ProjectCheck[]) =>
-    items.length
-      ? h(
-          'div',
-          { class: 'ck-group' },
-          h('div', { class: 'ck-title' }, title),
-          h(
-            'ul',
-            {},
-            ...items.map((c) =>
-              h(
-                'li',
-                { class: `ck ${c.status}` },
-                h('span', { class: 'g', 'aria-hidden': 'true' }, CHECK_GLYPH[c.status]),
-                c.url ? button(c.name, { class: 'link', title: c.url }, () => void orca.shell?.openExternal(c.url!)) : h('span', {}, c.name),
-                h('span', { class: 'st' }, t(`checks.st.${c.status}`))
-              )
-            )
-          )
-        )
-      : null
-  return h(
-    'span',
-    { class: 'checks-wrap', 'data-anchor': 'header.checks' },
-    button([h('span', { class: `cdot ${s.state}`, 'aria-hidden': 'true' }), label], { class: `checks ${s.state}`, 'aria-expanded': String(checksOpen), 'aria-haspopup': 'dialog', title: t('checks.aria') }, toggle),
-    checksOpen
-      ? h(
-          'div',
-          { class: 'checks-pop', role: 'dialog', tabindex: '-1', 'aria-label': t('checks.aria') },
-          h('div', { class: 'cost-head' }, h('b', {}, label), button(t('action.close'), { class: 'link' }, toggle)),
-          list(t('checks.agent', { time: r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : '' }), own),
-          list(t('checks.agentEarlier', { time: r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : '' }), earlier),
-          list(t('checks.github', { head: gh?.head ?? '' }), ghItems(r)),
-          gh?.reason === 'noGh' ? h('p', { class: 'hint' }, t('checks.noGh')) : null
-        )
-      : null
-  )
+  if (s.state === 'none' && !earlier.length) return
+  const time = r.checks ? new Date(r.checks.at).toLocaleTimeString(locale()) : ''
+  return {
+    state: s.state, open: checksOpen, toggle: () => ((checksOpen = !checksOpen), render()),
+    label: s.state === 'none' ? t('checks.earlier') : s.state === 'fail' ? t('checks.fail', { n: s.failed }) : s.state === 'pending' ? t('checks.pending') : s.state === 'skipped' ? t('checks.skipped') : t('checks.pass'),
+    groups: [{ title: t('checks.agent', { time }), items: own }, { title: t('checks.agentEarlier', { time }), items: earlier }, { title: t('checks.github', { head: gh?.head ?? '' }), items: ghItems(r) }].filter((x) => x.items.length),
+    noGh: gh?.reason === 'noGh'
+  }
 }
 
 // ---- 마지막으로 본 이후: what changed since the person last looked (src/decisions.ts) ----
@@ -1422,47 +1389,30 @@ export function stepDelta() {
   lookAt(next)
   render()
 }
-export function renderDelta(): HTMLElement[] {
-  if (seenKey && !seenHere()) return void refreshChanges(), []
+export function deltaLine() {
+  if (seenKey && !seenHere()) return void refreshChanges()
   const d = delta()
   const selections = review?.selectionExplanations?.filter((entry) => entry.unread) ?? []
   const answers = selections.length + d.answered.length
-  if (isEmpty(d) && !outsideOpen && !answers) return []
-  const left = review ? deltaItems(d, orderFindings(review).map((f) => f.id)).length : 0
-  return [
-    h(
-      'div',
-      { class: 'delta', role: 'region', 'aria-label': t('delta.since'), 'data-anchor': 'delta' },
-      h(
-        'div',
-        { class: 'delta-row' },
-        h('b', {}, t('delta.since')),
-        d.fixed.length ? h('span', { class: 'chip-n fixed' }, t('delta.fixed', { n: d.fixed.length })) : null,
-        answers ? button(t('delta.answered', { n: answers }), { class: 'btn sm chip-n answered', 'data-anchor': 'btn.newAnswer' }, () => {
-          if (selections[0]) return openSelectionAnswer(selections[0])
-          const f = review?.findings.find((item) => item.id === d.answered[0])
-          if (!f) return
-          const answered = (f.explain?.requests ?? []).filter((q) => q.answeredAt)
-          const request = answered.filter((q) => unreadReply(f.id, q)).at(-1) ?? answered.at(-1)
-          leaveWalk()
-          focusFinding(f.id)
-          if (request) cursor?.question(f.id, request.id, questionTarget(f, request), true)
-        }) : null,
-        d.outside.length ? h('span', { class: 'chip-n outside' }, t('delta.outside', { n: d.lines })) : null,
-        h('span', { class: 'spacer' }),
-        left ? keyBtn(t('delta.next', { n: left }), 'nextNew', { 'data-anchor': 'btn.deltaNext' }, stepDelta) : null,
-        outsideOpen || left ? button(t('delta.clear'), { class: 'link' }, () => {
-          outsideOpen = undefined
-          if (review) void renewSeen(review).then(render)
-        }) : null
-      ),
-      outsideOpen
-        ? outsideOpen.cut
-          ? h('div', { class: 'delta-hunk' }, h('div', { class: 'label' }, t('delta.outsideCut', { path: outsideOpen.path, line: outsideOpen.line })))
-          : h('div', { class: 'delta-hunk' }, h('div', { class: 'label' }, t('delta.outsideAt', { path: outsideOpen.path, line: outsideOpen.line, adds: outsideOpen.adds, dels: outsideOpen.dels })), hunksDiff([{ header: '', lines: outsideOpen.lines }]))
-        : null
-    )
-  ]
+  if (isEmpty(d) && !outsideOpen && !answers) return
+  return {
+    fixed: d.fixed.length, answers, outside: d.outside.length ? d.lines : undefined, open: outsideOpen,
+    left: review ? deltaItems(d, orderFindings(review).map((f) => f.id)).length : 0,
+    openAnswer() {
+      if (selections[0]) return openSelectionAnswer(selections[0])
+      const f = review?.findings.find((item) => item.id === d.answered[0])
+      if (!f) return
+      const answered = (f.explain?.requests ?? []).filter((q) => q.answeredAt)
+      const request = answered.filter((q) => unreadReply(f.id, q)).at(-1) ?? answered.at(-1)
+      leaveWalk()
+      focusFinding(f.id)
+      if (request) cursor?.question(f.id, request.id, questionTarget(f, request), true)
+    },
+    clear() {
+      outsideOpen = undefined
+      if (review) void renewSeen(review).then(render)
+    }
+  }
 }
 /** An accepted finding whose fix, made for the decision as it is now, the person has not judged yet. */
 export const fixPending = (f: Finding) => !!f.fix && f.decision?.state === 'accepted' && !!f.decision.submitted && fixAnswers(f.fix, f.decision) && !f.fix.verdict

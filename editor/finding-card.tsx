@@ -87,7 +87,7 @@ function MiniDiff({ text }: { text: string }) {
   const isDiff = lines.some((l) => /^[+-]/.test(l))
   return <div className="rows">{lines.map((l, i) => <Row key={i} type={isDiff && l[0] === '+' ? 'add' : isDiff && l[0] === '-' ? 'del' : 'ctx'} text={isDiff ? l.slice(1) : l} />)}</div>
 }
-const HunksDiff = ({ hunks }: { hunks: Hunk[] }) => <div className="rows">{hunks.flatMap((hk) => hk.lines).map((l, i) => <Row key={i} type={l.type} text={l.text} />)}</div>
+export const HunksDiff = ({ hunks }: { hunks: Hunk[] }) => <div className="rows">{hunks.flatMap((hk) => hk.lines).map((l, i) => <Row key={i} type={l.type} text={l.text} />)}</div>
 
 /** The fix, hunk by hunk, each under what it serves: another finding, or a reason (marked: it serves none),
  *  or nothing (marked: unexplained). Fixes attached before hunks were explained show plain. */
