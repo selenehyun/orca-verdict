@@ -350,6 +350,11 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const previewed = `document.querySelector('${peek} .preview .view-lines')?.innerText.replaceAll('\\u00a0', ' ')`
   if (narrow) assert.equal(await ev(`document.querySelector('${peek} .preview').checkVisibility()`), false, 'the list alone when there is no room')
   else await wait(`${previewed}.includes('taxFor(cart.region)')`)
+  // Every row of the file is marked in it, not only the first one, which opened the peek.
+  if (!narrow) assert.deepEqual(await ev(`[...document.querySelectorAll('${peek} .preview .reference-decoration')].map((mark) => {
+    const y = mark.getBoundingClientRect().top
+    return [...document.querySelectorAll('${peek} .preview .view-line')].find((line) => Math.abs(line.getBoundingClientRect().top - y) < 4)?.textContent.replaceAll('\u00a0', ' ').trim()
+  }).sort()`), ['const tax = taxFor(cart.region) // 지역별 세율', "import { taxFor } from './billing/tax'"], 'the marks in the preview')
   await sleep(300)
   await capture('peek')
   // A row is its line, with the name in it marked and nothing else.
