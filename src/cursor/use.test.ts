@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Planned } from './engine'
-import { addUse, asUse, kindOf, passedBy, useOf, type Use, type Used } from './use'
+import { addUse, asUse, kindOf, passedBy, tells, useOf, type Use, type Used } from './use'
 
 const cue = (c: Partial<Planned>) => ({ id: 'x', form: 'label', target: { kind: 'element', id: 'card' }, priority: 1, source: 'rule', feature: 'summary', batch: 1, screen: 1, ...c }) as Planned
 const NOON = new Date(2026, 11, 27, 12)
@@ -29,6 +29,11 @@ test('usage record: a mark and the guide it turns into count apart; what the per
   assert.equal(kindOf(cue({ kind: 'test-gap' })), 'summary.test-gap')
   assert.equal(kindOf(cue({ source: 'tutorial' })), undefined)
   assert.equal(kindOf(cue({ id: 'start-finding', feature: 'next' })), undefined)
+})
+
+test('usage record: a remark of a kind without a place here is not counted, and asking about it throws nothing', () => {
+  const kind = kindOf(cue({ kind: 'compat' as never }))!
+  assert.deepEqual([tells(kind, 'shown'), tells(kind, 'followed'), tells('constructor', 'closed')], [false, false, false])
 })
 
 test('usage record: scrolling away from a guide passes it by, Esc does not; a summary only when it went before it could be read', () => {

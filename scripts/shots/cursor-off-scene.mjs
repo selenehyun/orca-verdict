@@ -8,6 +8,8 @@ export const turnedOff = (keys) => `Object.defineProperty(window, 'orca', { conf
   Object.defineProperty(window, 'orca', { value: v, configurable: true, writable: true })
   for (const k of ${JSON.stringify(keys)}) v.settings.set(k, false)
 } })`
+/** What the page counts for the usage record, as it sends it. */
+export const keepUsed = "window.__handlers['cursor.use'] = async ({ events }) => ((window.__used ??= []).push(...events), { ok: true }); true"
 /** Nothing on that asks the model. */
 export const AI = ['cursorDrag', 'cursorSummary', 'cursorNext']
 
@@ -93,6 +95,19 @@ export async function scene({ ev, cdp, mouse, click, drag, key, sleep, MOD, OUT,
     await sleep(1500)
     assert.equal(await plans('select'), 1, 'no call for a selection')
     assert.ok(await plans('hunk-dwell'), 'while the summary of the hunk is asked for')
+
+    // The usage record: a question from the selection's own button follows the explanation, and what is counted goes out as the page closes.
+    await ev(keepUsed)
+    await set('cursorDrag', true)
+    await select('lastError = error', 'lastError')
+    await wait(card, 'its card')
+    await wait("document.querySelector('.ac-selection:not(.ac-question) [aria-busy=false]')?.textContent.includes('수량을 0 이상으로')", 'the explanation')
+    const askButton = await ev(`(() => { const r = [...document.querySelectorAll('.gh-sel button[aria-keyshortcuts="?"]')].find((e) => e.checkVisibility({ visibilityProperty: true })).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+    await click(...askButton)
+    await wait("document.activeElement.matches('textarea')", 'the question box opens')
+    await ev("dispatchEvent(new Event('pagehide')); true")
+    await wait("window.__used?.some((e) => e.kind === 'drag' && e.outcome === 'shown')", 'the counts are sent')
+    assert.equal(await ev("window.__used.filter((e) => e.kind === 'drag' && e.outcome === 'followed').length"), 1, 'the question counts as followed')
     console.log('PASS cursor-off drag')
     return
   }

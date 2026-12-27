@@ -34,7 +34,8 @@ export type Used = { kind: Kind; outcome: Outcome; ms?: number }
 export type Counts = [number, number, number, number, number]
 export type Use = { v: 1; days: Record<string, Partial<Record<Kind, Counts>>> }
 
-export const tells = (kind: Kind, outcome: Outcome) => outcome === 'shown' || (TOLD[kind] as readonly Outcome[]).includes(outcome)
+/** Never throws, also for a kind of a remark that has no place here: the keys and the drawing ask it. */
+export const tells = (kind: string, outcome: Outcome) => Object.hasOwn(TOLD, kind) && (outcome === 'shown' || (TOLD[kind as Kind] as readonly Outcome[]).includes(outcome))
 export const asUse = (v: unknown): Use => ((v as Use | null)?.v === 1 && typeof (v as Use).days === 'object' ? (v as Use) : { v: 1, days: {} })
 const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
@@ -44,7 +45,7 @@ export function addUse(use: Use, events: readonly Used[], now: Date): Use {
   const days = Object.fromEntries(Object.entries(use.days).filter(([day]) => day >= first))
   const today = { ...days[dayOf(now)] }
   for (const { kind, outcome, ms } of events) {
-    if (!Object.hasOwn(TOLD, kind) || !tells(kind, outcome)) continue
+    if (!tells(kind, outcome)) continue
     const n = (today[kind] = [...(today[kind] ?? [0, 0, 0, 0, 0])] as Counts)
     n[OUTCOMES.indexOf(outcome)]!++
     if (outcome === 'followed' && Number.isFinite(ms)) n[4] += Math.round(Math.max(0, Math.min(MOST_MS, ms!)))

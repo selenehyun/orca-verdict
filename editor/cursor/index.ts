@@ -119,6 +119,8 @@ export type CursorApi = {
   example(): string | undefined
   /** What was selected left the screen (another walkthrough step): no offer, no quote. */
   dropSelection(): void
+  /** The person begins a question about the selection by its own button or key: for the usage record. */
+  askedSelection(): void
   /** PR mode: a file was checked Viewed (the start card goes). */
   viewed(): void
   /** The tab got its file after it had none: a director refused meanwhile is asked for again. */
@@ -230,11 +232,13 @@ export function mountCursor(host: CursorHost): CursorApi {
     return paced(() => tab('cursor.use', { events })).catch(() => null)
   }
   /** What came up and was counted: a cue, the explanation of a selection, a question's answer, the start card. */
-  const cameUp = new WeakMap<object, { kind: Kind; at: number; told?: true }>()
-  /** With the window in the background nobody sees it: not counted, nor what becomes of it. `known`: counted already. */
+  const cameUp = new WeakMap<object, { kind: Kind; at: number; finding?: string; told?: true }>()
+  /** With the window in the background nobody sees it, and in the guide the guide asks for it: not counted. */
+  const counting = () => document.hasFocus() && !engine.has('tutorial')
+  /** Not counted: nor is what becomes of it. `known`: counted already. */
   function saw(it: object, kind: Kind | undefined, known = false) {
-    if (!kind || cameUp.has(it) || !document.hasFocus()) return
-    cameUp.set(it, { kind, at: performance.now() })
+    if (!kind || !tells(kind, 'shown') || cameUp.has(it) || !counting()) return
+    cameUp.set(it, { kind, at: performance.now(), finding: host.current()?.id })
     if (!known) count({ kind, outcome: 'shown' })
   }
   /** The first outcome counts, of those that can be told of its kind. */
@@ -255,10 +259,10 @@ export function mountCursor(host: CursorHost): CursorApi {
     saw(c, kind, kind === 'names' && c.screen === painted)
     if (cameUp.has(c)) lastPlan = plan
   }
-  /** The person moved on while a guide still led. */
-  function leftGuide() {
+  /** The person moved on while a guide still led; not to the finding it was about (`to`). */
+  function leftGuide(to?: string) {
     const c = engine.current()
-    if (c?.phase === 'hint' && kindOf(c) === 'evidence.away') did(c, 'passed')
+    if (c?.phase === 'hint' && kindOf(c) === 'evidence.away' && (!to || cameUp.get(c)?.finding !== to)) did(c, 'passed')
   }
 
   const evidence = (): AnchorRef | undefined => {
@@ -706,13 +710,19 @@ export function mountCursor(host: CursorHost): CursorApi {
       void explainSelection(answer)
     }
   }
+  /** The last explanation of what is still selected, also once its card is closed: a press on the selection's button closes it first. */
+  let explained: SelectionAnswer | undefined
+  /** A question about the selection: it follows an explanation that had words. */
+  function askedSelection() {
+    if (explained && (explained.streamed || explained.saved)) did(explained, 'followed')
+  }
   question.onclick = () => {
     if (!answer) return
     const sel = answer.event.sel
     const q = quoteOf(sel)
     const r = selectionReview()
     const mark = r && selectionMark(sel, r)
-    did(answer, 'followed')
+    askedSelection()
     closeSelectionAnswer()
     host.ask(q, mark)
   }
@@ -857,6 +867,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
     const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin }
+    explained = a
     if (asked) saw(a, 'drag')
     stale.hidden = !saved || !r || !selectionChanged(r, saved)
     stale.textContent = t('selectionMarks.changed')
@@ -997,6 +1008,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const text = result?.cues.find((c) => c.form === 'label')?.text
     const finalText = text || a.streamed
     if (!finalText) return selectionFallback(a, codeOf(director?.reason)?.startsWith('cli.') ? director?.reason : undefined)
+    a.streamed = finalText
     if (text) showMeaning(text)
     meaning.setAttribute('aria-busy', 'false')
     placeSelection()
@@ -1041,7 +1053,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const f = sel.findingId ? r?.findings.find((x) => x.id === sel.findingId) : undefined
     const near = f ? { finding: f, overlaps: true } : nearestFinding(ctx.findings, sel)
     if (!explain && !again) engine.changeScreen(true)
-    if (!again && inst.occurrences.length > 1 && document.hasFocus()) {
+    if (!again && inst.occurrences.length > 1 && counting()) {
       painted = engine.screen
       count({ kind: 'names', outcome: 'shown' })
     }
@@ -1422,6 +1434,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     else if (e.kind === 'scroll-settled') fast = false
     start?.event(e, startLevel())
     if (e.kind === 'select') {
+      if (explained && selKey(explained.event.sel) !== selKey(e.sel)) explained = undefined
       if (handsFull() || level === 'off') return
       if (answer && selKey(answer.event.sel) === selKey(e.sel)) {
         return
@@ -1453,7 +1466,7 @@ export function mountCursor(host: CursorHost): CursorApi {
         break
       case 'review-opened':
       case 'finding-focused':
-        leftGuide()
+        if (e.kind === 'finding-focused') leftGuide(e.id)
         hideOffer()
         engine.changeScreen()
         signals.resetDwell()
@@ -2163,6 +2176,9 @@ export function mountCursor(host: CursorHost): CursorApi {
       did
     })
   }
+  // Best effort, as the view's place (editor/main.ts).
+  addEventListener('pagehide', () => used.length && void sendUse())
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && used.length && void sendUse())
   addEventListener('pagehide', () => {
     stopBehavior()
     start?.dispose()
@@ -2224,6 +2240,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     user: onUser,
     example: () => (tut.talk[2] && engine.current()?.id === tut.talk[2].id ? t('tut.question') : undefined),
     dropSelection: () => (signals.drop(), clearSelection()),
+    askedSelection,
     selectionQuote: () => {
       const q = quote()
       if (q) hideOffer()
