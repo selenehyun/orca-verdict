@@ -222,7 +222,7 @@ export const ja: Catalog = {
   'history.order.line': "この行を変更",
   'history.order.file': "このファイルを変更",
   'history.still': "この行はここでは変わっていません。",
-  'history.noList': "このファイルのコミットを取得できませんでした。押すと再試行します。({error})",
+  'history.noList': "このファイルのコミットを取得できませんでした。「{name}」を押すと再試行します。({error})",
   'side.base': '変更前',
   'side.head': '変更後',
 

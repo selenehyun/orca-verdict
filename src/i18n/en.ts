@@ -226,7 +226,7 @@ export const en = {
   'history.order.line': "Changed this line",
   'history.order.file': "Changed this file",
   'history.still': "The line did not change here.",
-  'history.noList': "Couldn't get this file's commits. Press it to try again. ({error})",
+  'history.noList': "Couldn't get this file's commits. Press “{name}” to try again. ({error})",
   'side.base': 'Before',
   'side.head': 'After',
 

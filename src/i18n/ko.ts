@@ -222,7 +222,7 @@ export const ko: Catalog = {
   'history.order.line': "이 줄을 바꾼 커밋",
   'history.order.file': "이 파일을 바꾼 커밋",
   'history.still': "이 줄은 여기서 바뀌지 않았어요.",
-  'history.noList': "이 파일의 커밋을 가져오지 못했어요. 누르면 다시 시도해요. ({error})",
+  'history.noList': "이 파일의 커밋을 가져오지 못했어요. “{name}”을 누르면 다시 시도해요. ({error})",
   'side.base': '변경 전',
   'side.head': '변경 후',
 

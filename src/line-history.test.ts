@@ -400,7 +400,7 @@ test('a commit is said to leave a line alone only where its text shows that', as
     await git('commit', '-q', '-am', `${second}, ${last}`)
     return (await git('rev-parse', 'HEAD')).trim()
   }
-  const leaves = async (sha: string, by: string) => stayed([2], (await fileOf(root)(sha, 'src/a.ts', { from: { sha: by, path: 'src/a.ts', lines: [2] } })).lines!, 1)
+  const leaves = async (sha: string, by: string, lines = [2]) => stayed(lines, (await fileOf(root)(sha, 'src/a.ts', { from: { sha: by, path: 'src/a.ts', lines } })).lines!, lines.length)
   try {
     await write('2', '12')
     await git('checkout', '-q', '-b', 'pr')
@@ -412,11 +412,21 @@ test('a commit is said to leave a line alone only where its text shows that', as
     const next = await write('of main again', 'twelve')
     await assert.rejects(git('merge', '-q', 'pr'))
     const merge = await write('by hand', 'twelve')
-    await write('later', 'twelve')
+    const later = await write('later', 'twelve')
+    // Another merge by hand: a line above the chosen ones moves them, one between them is a change of them.
+    await git('checkout', '-q', '-b', 'pr2')
+    await write('later', 'zwölf')
+    await git('checkout', '-q', 'feature')
+    await write('later', 'douze')
+    await assert.rejects(git('merge', '-q', 'pr2'))
+    const between = await write('later\nbetween', '12 by hand')
+    const above = await write('above\nlater\nbetween', '12 by hand')
     assert.equal(await leaves(alone, main), true)
     assert.equal(await leaves(merge, next), false, 'someone wrote the line in the merge')
     assert.equal(await leaves(next, other), false, 'the older commit is of the other branch')
     assert.equal(await leaves(next, main), false)
+    assert.equal(await leaves(between, later, [1, 2, 3]), false, 'a line was put between them')
+    assert.equal(await leaves(above, between, [2, 3, 4]), true, 'they only moved down')
     // Of two lines asked about, the older commit wrote one: it says nothing of the other.
     assert.equal(stayed([2], { old: [2], new: [2] }, 2), false)
   } finally {

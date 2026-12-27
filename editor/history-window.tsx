@@ -189,7 +189,7 @@ async function go(w: Win, row: HistoryRow) {
   if (document.activeElement === document.body || document.activeElement?.closest('.commit-win [inert]')) document.querySelector<HTMLElement>('.commit-win')?.focus()
   put?.()
   const { at, of } = placeOf(w)
-  announce([subjectOf(row), at && t('history.place', { at, of })].filter(Boolean).join(', '))
+  announce([subjectOf(row), at && t('history.place', { at, of }), next.version?.still && t('history.still')].filter(Boolean).join(', '))
   readAhead(w)
 }
 function dropUnwanted(w: Win) {
@@ -350,7 +350,7 @@ function CommitWindow({ w }: { w: Win }) {
     </Btn>
   }
   const known = order === 'file' ? list.answer?.older : o.end && 'older' in o.end && o.end.older
-  const noList = !list.answer && list.error && t('history.noList', { error: list.error })
+  const noList = !list.answer && list.error && t('history.noList', { name: t('history.order.file'), error: list.error })
   return <Window id="commit" className="commit-win" title={version?.after.path ?? row.path} head={
     <div className="hw-moves">
       {move(1, !older && !mayRead(w, 1), known ? t(`history.${known}`) : undefined)}
@@ -361,7 +361,10 @@ function CommitWindow({ w }: { w: Win }) {
     <div className="hw-commit"><Own key={row.author} el={avatarEl(row.author, undefined)} /><CommitHead row={row} /></div>
     <div className="hw-order">
       <Radios className="segmented" label={t('history.order')} values={ORDERS} chosen={() => order} choose={(v) => choose(w, v)} item={(v) => ({ className: 'seg', children: t(`history.order.${v}`), ...(v === 'file' && noList ? { 'aria-describedby': 'hw-said', title: noList } : {}) })} />
-      <span className="gh-hint" id="hw-said" role="status">{noList || (version?.still && t('history.still'))}</span>
+      <div className="gh-hint">
+        <span id="hw-said" role="status">{noList}</span>
+        {!noList && version?.still && <span>{t('history.still')}</span>}
+      </div>
     </div>
     {failed && <p className="gh-hint hw-failed" role="status">{t('history.failed', { error: failed })}</p>}
     <div className="hw-box">

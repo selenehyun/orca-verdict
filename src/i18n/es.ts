@@ -222,7 +222,7 @@ export const es: Catalog = {
   'history.order.line': "Cambian la línea",
   'history.order.file': "Cambian el archivo",
   'history.still': "La línea no cambió aquí.",
-  'history.noList': "No se pudieron obtener los commits de este archivo. Púlsalo para volver a intentarlo. ({error})",
+  'history.noList': "No se pudieron obtener los commits de este archivo. Pulsa «{name}» para volver a intentarlo. ({error})",
   'side.base': 'Antes',
   'side.head': 'Después',
 

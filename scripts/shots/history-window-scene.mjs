@@ -279,7 +279,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
 
   // All commits of the file. The one on screen stays when the order changes, and is not read again.
   const part = (n) => `${win}.querySelectorAll('.hw-order [role=radio]')[${n}]`
-  const said = `${win}.querySelector('.hw-order [role=status]').textContent`
+  const said = `${win}.querySelector('.hw-order .gh-hint').textContent`
   const at5 = async () => {
     await wait(`${subject} === ${JSON.stringify(other.subject)}`)
     await wait(`[...${win}.querySelectorAll('.modified .view-line')].some((x) => x.textContent.replaceAll('\\u00a0', ' ').includes('// Totals are in cents.'))`)
@@ -303,6 +303,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   const on = await ev('(window.__watch = false, __seen)')
   assert.ok(on.every(([, n, , coloured]) => n > 3 && coloured), `no empty picture: ${JSON.stringify(on)}`)
   assert.match(await ev(said), /did not change|바뀌지 않았어요/)
+  assert.deepEqual(await ev(`[[...document.querySelectorAll('[data-kind="message"]')].at(-1)?.textContent.endsWith(${said}), ${win}.querySelector('.hw-order [role=status]').textContent]`), [true, ''], 'spoken with the commit, so for the next such one too')
   assert.deepEqual([await ev(place), await ev(`${win}.querySelector('.gh-badge').textContent.trim()`)], ['2 / 4', '#199'])
   assert.ok(await ev(`(() => { const w = ${win}.getBoundingClientRect(); return [...${win}.querySelectorAll('.hw-order *')].every((x) => x.getBoundingClientRect().right <= w.right) })()`))
   await sleep(300)
@@ -346,6 +347,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await wait(`${win} && ${part(0)}.ariaChecked === 'true' && ${said}.includes('rate limit')`)
   await shows(0)
   assert.equal(await ev(place), '1 / 3')
+  assert.ok(await ev(`${win}.querySelector('.hw-order [role=status]').textContent.includes(${part(1)}.textContent)`), 'names what to press')
   await still()
   await capture('no-file-order')
   // A press tries again: it fails once more, then it is there.
