@@ -5132,7 +5132,8 @@ if (process.argv[5] === 'header') {
   }
   const run = () => ev(`(() => { const b = document.querySelector('.skills-pop .skills-foot .primary'); return b && [b.textContent, b.disabled, b.ariaBusy] })()`)
   await ev(`window.__runs = []; window.__handlers['skills.run'] = ({ names }) => new Promise((ok, no) => { window.__runs.push(names.join()); window.__run = { ok, no } })
-    window.__again = 0; window.__handlers['review.again'] = async () => (window.__again++, { gen: 'g1' })`)
+    window.__again = 0; window.__handlers['review.again'] = async () => (window.__again++, { gen: 'g1' })
+    window.__handlers['agent.attach'] = async ({ start }) => ({ workspace: { id: 'ws1', name: 'sample' }, next: null, ...(start || window.__attached ? (window.__attached = { agent: { agent: 'claude', terminalId: 't1', state: 'done' } }) : {}) })`)
   await press('.skills-btn')
   await until(`document.querySelectorAll('.skills-list input').length > 1 && !document.querySelector('.skills-head .spin')`, 'the skills did not come')
   const none = await run()
