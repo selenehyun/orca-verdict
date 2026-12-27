@@ -200,6 +200,8 @@ function page() {
   const body = (value) => (JSON.stringify(value) ?? '').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '<id>').replace(/("(?:\w*[mM]s|at)":)[\d.]+/g, '$1<time>').replace(/\b1[78]\d{11}(\.\d+)?\b/g, '<time>')
     // Ids from newSend (the page's clock in base 36 starts with mx), and hashes of texts that hold one (textTag).
     .replace(/\bmx[0-9a-z]{6}-[0-9a-z]{4,6}\b/g, '<id>').replace(/("tags":)\[[^\]]*\]/g, '$1<tags>').replace(/("tag":"[0-9a-z]+\.)[0-9a-z]+"/g, '$1<hash>"')
+    // Folders made for one play.
+    .replace(/\b(verdict-(?:play|refresh))-[A-Za-z0-9]{6}(?=\/)/g, '$1-<id>')
   let orca
   Object.defineProperty(globalThis, 'orca', { configurable: true, get: () => orca, set(value) {
     const { plugin, storage, settings, document: doc } = value
@@ -266,6 +268,8 @@ function page() {
       return { focus, current, drawn, restless, said: said.splice(0).map((s) => s.text), sent: taken(), scroll: [...document.querySelectorAll('.diff, .plist')].map((el) => Math.round(el.scrollTop)).join(' ') }
     },
     go() { for (const [a, at] of held) { if (turning.has(a)) a.currentTime = clock - turning.get(a); else a.currentTime = at, a.play() } held = []; free?.() },
+    /** The next press is the second of a double click, so it comes at the time of the first: Monaco takes two within 400 ms for one. */
+    again() { now -= 1000 },
     /** The scene waits. */
     async pass(ms) {
       const done = await mine(), until = clock + ms
@@ -347,6 +351,7 @@ export async function traced(folder, send) {
     // What the scene waited for since the last step.
     // Keys that a scene presses at once share it: else the second would come after all that the first one does.
     else if (!params.autoRepeat && (scripted || FIRST[method]?.includes(params.type))) await (before ??= save(folder, steps, send, 'the wait before ' + step, false).finally(() => (before = undefined)))
+    if (params.type === 'mousePressed' && params.clickCount > 1) await send('Runtime.evaluate', { expression: 'globalThis.__trace?.again()' })
     const result = await send(method, params.awaitPromise ? { ...params, expression: `(globalThis.__trace?.during ?? ((x) => x))((0, eval)(${JSON.stringify(params.expression)}))` } : params)
     if (scripted || INPUT[method]?.includes(params.type)) await save(folder, steps, send, step)
     return result

@@ -158,6 +158,7 @@ test('the page notes a deleted draft, a saved setting and an opened page', async
   page.orca.storage.delete('draft:s:1:one')
   page.orca.settings.set('cursorLevel', 'calm')
   page.orca.shell.openExternal('https://a.test/1')
+  page.orca.shell.openExternal('/tmp/verdict-play-2JFJzp/verdict-refresh-NE3V0z/refresh-worker/a')
   const opened = [], own = { openExternal: (url) => opened.push(url) }
   page.orca.shell = own
   // As a scene does: replace it, then put back what it read.
@@ -167,7 +168,7 @@ test('the page notes a deleted draft, a saved setting and an opened page', async
   assert.deepEqual(opened, ['https://a.test/2'])
   assert.deepEqual(JSON.parse(kept['trace.sent']), [
     { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: '"text"' }, { name: 'storage "draft:s:1:one"', key: 'draft:s:1:one', value: 'deleted' }, 'settings "cursorLevel" "calm"',
-    'open "https://a.test/1"', 'open "https://a.test/2"', 'open "https://a.test/2"'
+    'open "https://a.test/1"', 'open "/tmp/verdict-play-<id>/verdict-refresh-<id>/refresh-worker/a"', 'open "https://a.test/2"', 'open "https://a.test/2"'
   ])
 })
 
@@ -256,6 +257,21 @@ test("a spinner turns by the page's clock, and stands at its start in a record",
   assert.equal(spinner.currentTime, -300)
   page.__trace.go()
   assert.ok(spinner.currentTime >= 1100 && spinner.playState === 'paused')
+})
+
+test('the second press of a double click comes at the time of the first, though each is recorded', async () => {
+  const { page } = await recorded(), folder = mkdtempSync(join(tmpdir(), 'verdict-trace-')), presses = []
+  try {
+    const cdp = await traced(folder, async (method, params) => {
+      if (method === 'Input.dispatchMouseEvent' && params.type === 'mousePressed') presses.push(page.Date.now())
+      if (method === 'Page.captureScreenshot') return { data: dark }
+      if (method === 'Accessibility.getFullAXTree') return { nodes: [{ nodeId: '1', role: { value: 'button' }, name: { value: 'Send' } }] }
+      if (method === 'Runtime.evaluate') return { result: { value: await runInNewContext(params.expression, page) } }
+    })
+    for (const clickCount of [1, 2, 1]) for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, clickCount })
+    assert.deepEqual(presses.map((at) => at - presses[0]), [0, 0, 1000])
+    assert.equal(JSON.parse(readFileSync(join(folder, 'steps.json'))).length, 6)
+  } finally { rmSync(folder, { recursive: true }) }
 })
 
 test('a record waits from its step on, and says when the page did not come to rest', async () => {
