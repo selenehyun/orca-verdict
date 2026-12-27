@@ -1,5 +1,5 @@
 // GitHub PR sync in the review editor: the header's PR line and submit, thread cards on the diff
-// (styled apart from findings), file-level threads in the file header, what the conversation tab shows (conversation.ts),
+// (styled apart from findings), file-level threads in the file header, what the conversation tab shows (conversation.tsx),
 // the comment composer, and the Viewed checkbox. State is this editor
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
