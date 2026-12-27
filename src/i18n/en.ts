@@ -50,6 +50,7 @@ export const en = {
   'sync.changed': "The review file changed on disk.",
   'sync.reload': "Reload from disk",
   'sync.backup': "Your previous tab contents were kept at {path}.",
+  'sync.readOnly': "Orca opened this review as read-only, so this was not saved.",
   'handoff.notThisFile': 'The review file on disk is not the text this tab has open: it changed or moved since ({files}). Save the tab, or wait a moment, then try again',
   'handoff.rebind': 'This tab lost track of its review file (Verdict restarted, or the file moved or was deleted). It is finding it again: try once more',
   'handoff.reopen': 'This tab can no longer find its review file as it had it ({files}). Reopen the review file',

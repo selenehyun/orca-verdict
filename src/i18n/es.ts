@@ -49,6 +49,7 @@ export const es: Catalog = {
   'sync.changed': "La revisión cambió en el disco.",
   'sync.reload': "Volver a cargar desde el disco",
   'sync.backup': "El contenido anterior de la pestaña se guardó en {path}.",
+  'sync.readOnly': "Orca abrió esta revisión en modo de solo lectura, así que esto no se guardó.",
   'handoff.notThisFile': 'El archivo de revisión en disco no es el texto que tiene abierto esta pestaña: cambió o se movió ({files}). Guarda la pestaña o espera un momento y vuelve a intentarlo',
   'handoff.rebind': 'Esta pestaña perdió su archivo de revisión (Verdict se reinició, o el archivo se movió o se borró). Lo está buscando de nuevo: inténtalo otra vez',
   'handoff.reopen': 'Esta pestaña ya no encuentra su archivo de revisión tal como lo tenía ({files}). Vuelve a abrir el archivo de revisión',

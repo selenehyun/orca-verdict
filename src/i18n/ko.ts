@@ -49,6 +49,7 @@ export const ko: Catalog = {
   'sync.changed': "디스크에서 리뷰 파일이 바뀌었어요.",
   'sync.reload': "디스크에서 다시 불러오기",
   'sync.backup': "탭에 있던 내용은 {path}에 보관했어요.",
+  'sync.readOnly': "Orca가 이 리뷰를 읽기 전용으로 열어서 저장하지 않았어요.",
   'handoff.notThisFile': '리뷰 파일이 바뀌었거나 옮겨져 탭의 내용과 달라요({files}). 탭을 저장하거나 잠시 뒤 다시 시도하세요.',
   'handoff.rebind': '이 탭의 리뷰 파일 연결이 끊겼어요. Verdict가 다시 시작됐거나 파일이 옮겨지거나 삭제됐을 수 있어요. 파일을 다시 찾고 있으니 한 번 더 시도하세요.',
   'handoff.reopen': '이 탭이 열었던 리뷰 파일을 더 이상 찾을 수 없어요({files}). 리뷰 파일을 다시 여세요',

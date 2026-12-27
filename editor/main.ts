@@ -101,7 +101,7 @@ export let prefs: Prefs = { overrides: {}, listCollapsed: false, opened: [] }
 let diffMode: DiffMode = 'unified'
 /** By the review's id (a new round is another review; a changed file list is not), as its cost and seen state are. */
 const viewKey = (r: Review) => `view:${ledgerKey(r).slice('cost:'.length)}`
-// Orca allows a plugin 120 frame messages per 10 s across all its editors: J/K held down would spend them here.
+// Orca allows a plugin 600 frame messages per 10 s across all its editors: J/K held down would spend them here.
 // Short, because Orca drops this frame the moment another file tab is shown: a scroll must be in by then.
 let prefsTimer = 0
 /** Paths as tags (loadPrefs), as in `folds`: of 1,000 files with long paths one list alone fills a frame message, and Orca refuses all of it.
@@ -410,6 +410,7 @@ function saveExplanation(entry: SelectionExplanation, source: Review) {
 /** Whether the action was taken: what the person wrote for it is cleared only then. */
 export function act(action: Action): boolean {
   if (!review || !drawn) return false // not on screen yet: the person saw the review before it
+  if (docApi.readOnly) return flash(t('sync.readOnly'), 4000), false // Orca would drop it without a word
   // Nor for findings that went, while the redraw that says so waits for a composed text.
   const on = 'ids' in action ? action.ids : 'id' in action ? [action.id] : []
   if (on.length && !review.findings.some((f) => on.includes(f.id))) return false
@@ -1696,6 +1697,7 @@ export const hub = mountGithub({
   // Another place once a refused tab is bound: its PR and session are looked up again.
   where: () => (refusal ? {} : inWorkspace(review)),
   render: () => render(),
+  refreshing: () => dropFailedChecks(),
   opened: () => loaded,
   ordering: () => readingOrder.ordering(),
   foldViewed,
@@ -2285,7 +2287,7 @@ wireIndicators()
 
 let statusTimer = 0
 let statusSent = ''
-/** Every render lands here: only a changed status is sent (see the 120 messages per 10 s under savePrefs). */
+/** Every render lands here: only a changed status is sent (see the 600 messages per 10 s at prefsTimer). */
 function pushStatus(r: Review) {
   clearTimeout(statusTimer)
   statusTimer = window.setTimeout(() => {

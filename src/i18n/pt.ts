@@ -49,6 +49,7 @@ export const pt: Catalog = {
   'sync.changed': "A revisão mudou no disco.",
   'sync.reload': "Recarregar do disco",
   'sync.backup': "O conteúdo anterior da aba foi guardado em {path}.",
+  'sync.readOnly': "O Orca abriu esta revisão como somente leitura, então isto não foi salvo.",
   'handoff.notThisFile': 'O arquivo de revisão no disco não é o texto aberto nesta aba: ele mudou ou foi movido ({files}). Salve a aba ou aguarde um momento e tente de novo',
   'handoff.rebind': 'Esta aba perdeu o arquivo da revisão (o Verdict reiniciou, ou o arquivo foi movido ou apagado). Ela está procurando de novo: tente mais uma vez',
   'handoff.reopen': 'Esta aba não encontra mais o arquivo da revisão como o tinha ({files}). Abra o arquivo da revisão de novo',

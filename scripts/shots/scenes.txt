@@ -214,6 +214,7 @@
 28 node scripts/shots/real.mjs active sample unified walk-anchor
 7 node scripts/shots/real.mjs active sample split walk-return
 4 node scripts/shots/real.mjs active sample unified walk-first-retry
+3 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified failed-read
 15 GH=remote AGENT=working node scripts/shots/real.mjs normal sandbox-pr1 unified tutorial close
 15 GH=remote AGENT=working THEME=light W=760 node scripts/shots/real.mjs normal sandbox-pr1 unified tutorial close
 13 GH=remote AGENT=working PERSIST=1 node scripts/shots/real.mjs normal sandbox-pr1 unified tutorial full
