@@ -125,8 +125,10 @@ test('records before and after a step, and fails when the page gives nothing', a
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'j' })
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'j' })
     await cdp('Runtime.evaluate', { expression: 'window.__welcomeDone()' })
+    await cdp('Runtime.evaluate', { expression: 'document.querySelector("[data-question=\\"0b6f1c9e-52a1-4c55-9d0e-3f6a7b8c9d01\\"]").click()' })
     await cdp('Runtime.evaluate', { expression: "window.__send('/tmp/verdict-play-8WpMs0/rt-OYXRrf/finish')" })
-    assert.deepEqual(JSON.parse(readFileSync(join(folder, 'steps.json'))).map((s) => s.step), ['the wait before key j', 'key j', 'the wait before script window.__welcomeDone()', 'script window.__welcomeDone()', "the wait before script window.__send('/tmp/verdict-play-<id>/rt-<id>/finish')", "script window.__send('/tmp/verdict-play-<id>/rt-<id>/finish')"])
+    assert.deepEqual(JSON.parse(readFileSync(join(folder, 'steps.json'))).map((s) => s.step), ['the wait before key j', 'key j', 'the wait before script window.__welcomeDone()', 'script window.__welcomeDone()',
+      'the wait before script document.querySelector("[data-question=\\"<id>\\"]").click()', 'script document.querySelector("[data-question=\\"<id>\\"]").click()', "the wait before script window.__send('/tmp/verdict-play-<id>/rt-<id>/finish')", "script window.__send('/tmp/verdict-play-<id>/rt-<id>/finish')"], 'an id made in the play is not in a name')
     state = undefined
     await assert.rejects(cdp('Page.captureScreenshot'), /Not recorded, the state/)
   } finally { rmSync(folder, { recursive: true }) }

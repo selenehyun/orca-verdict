@@ -337,6 +337,9 @@ async function save(folder, steps, send, step, after = true, end = false) {
 /** A scene's wait: the page's clock moves by it, and the real one too, for what is outside the page. */
 export const passing = (send, sleep) => (ms) => Promise.all([sleep(ms), send('Runtime.evaluate', { expression: `globalThis.__trace?.pass(${ms})`, awaitPromise: true })])
 
+/** An id made anew in each play: with it in a step's name, no step of one play is found in another. */
+const NEW_ID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g
+
 /** `send` with a record before and after each step, for real.mjs to use as its own. */
 export async function traced(folder, send) {
   mkdirSync(folder, { recursive: true })
@@ -347,7 +350,7 @@ export async function traced(folder, send) {
     const scripted = method === 'Runtime.evaluate' && SCRIPTED.test(params.expression)
     const step = scripted ? 'script ' + params.expression.trim().replace(/\s+/g, ' ')
       // Folders made for one play (mkdtemp): macOS has them further back than the name is long, Linux has not.
-      .replace(/-[A-Za-z0-9]{6}(?=\/)/g, '-<id>').slice(0, 80) : params.key ? 'key ' + params.key : params.type ?? 'text ' + params.text
+      .replace(/-[A-Za-z0-9]{6}(?=\/)/g, '-<id>').replace(NEW_ID, '<id>').slice(0, 80) : params.key ? 'key ' + params.key : params.type ?? 'text ' + params.text
     if (method === 'Page.captureScreenshot') await save(folder, steps, send, 'capture')
     // What the scene waited for since the last step.
     // Keys that a scene presses at once share it: else the second would come after all that the first one does.
