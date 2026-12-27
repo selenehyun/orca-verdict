@@ -221,6 +221,8 @@ export type HandoffOptions = {
   of?: Named
   /** What it waits for; `terminalId` is the agent's terminal when it waits for the person there. */
   say?: (text: string, wait?: { terminalId: string; agent: string }) => void
+  /** An agent is being opened for the prompt: `run` ends once it is there. */
+  launching?: (run: Promise<Opened>, ws: Ws, agent?: string) => void
   /** This press of Send (Review.sends): whose the mark and the record are. An older tab names none. */
   send?: string
   /** The person sends again a submission whose delivery is unknown (a worker went away mid-way), knowing the agent may have it. */
@@ -335,7 +337,8 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
   return { ...handoff, file }
 }
 
-export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'pollMs' | 'idleWaitMs' | 'say'> & {
+export type Opened = { terminalId: string; agent: string; model?: string; sessionId?: string }
+export type DeliverOptions = Pick<HandoffOptions, 'fixAgent' | 'focused' | 'pollMs' | 'idleWaitMs' | 'say' | 'launching'> & {
   /** The session to reach first (the one that wrote the review). */
   sessionId?: string
   agent?: string
@@ -562,7 +565,7 @@ async function agentToOpen(orca: OrcaWorkerApi, id: string): Promise<{ choice: A
 }
 
 /** Only called once a new session is needed. An uncertain CLI result is never retried as another launch. */
-export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: string, agent?: string | AgentChoice, before?: () => Promise<unknown>) {
+export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: string, agent?: string | AgentChoice, before?: () => Promise<unknown>): Promise<Opened> {
   const { choice, agents } = agent === undefined ? await agentToOpen(orca, workspaceId) : { choice: typeof agent === 'string' ? { id: agent } : agent, agents: undefined }
   const name = agentName(choice, agents)
   const refused = (key: 'agent.choiceUnavailable' | 'agent.modelUnavailable', detail = '') =>
@@ -587,7 +590,7 @@ export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: s
     const delivery = out.prompt as { outcome?: string } | undefined
     if (delivery?.outcome === 'not-delivered') return nothingTyped(new Error(coded('handoff.notTyped')))
     if (outcome?.kind !== 'terminal' || !outcome.handle || delivery?.outcome !== 'handed-to-terminal') throw new Error(coded('agent.launchUnconfirmed', { agent: name }))
-    return { terminalId: outcome.handle, agent: choice.id }
+    return { terminalId: outcome.handle, agent: choice.id, model: choice.model }
   }
   await before?.().catch(nothingTyped)
   const out = await orca.host.call('agent.launch', { workspaceId, agent: choice.id, prompt: typable(prompt) }).catch((e: Error) => {
@@ -641,7 +644,12 @@ export const asksPerson = (a: { terminalId: string | null; agent: string | null 
  *  (2) else that session (or the workspace's newest one) resumed; (3) else a new agent. */
 export async function deliver(orca: OrcaWorkerApi, ws: Ws, prompt: string, o: DeliverOptions): Promise<Sent> {
   const to = await reach(orca, ws, o).catch(nothingTyped)
-  if (!to) return { path: 'launch', ...await launch(orca, ws.id, o.note ? `${prompt}\n\n${o.note}` : prompt, o.fixAgent, o.before) }
+  if (!to) {
+    const run = launch(orca, ws.id, o.note ? `${prompt}\n\n${o.note}` : prompt, o.fixAgent, o.before)
+    o.launching?.(run, ws)
+    const { terminalId, agent } = await run
+    return { path: 'launch', terminalId, agent }
+  }
   await o.before?.().catch(nothingTyped) // reach can wait minutes
   const back = await o.show?.().catch(nothingTyped)
   // A pinned agent can exit while before() saves the request, leaving a shell in the same panel.
@@ -690,7 +698,9 @@ async function reach(orca: OrcaWorkerApi, ws: Ws, o: DeliverOptions): Promise<Se
   const pick = await closedSession(orca, ws.id, o.sessionId)
   if (pick) {
     await canType()
-    const r = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
+    const run = orca.host.call('agent.resume', { workspaceId: ws.id, agent: pick.agent as never, sessionId: pick.sessionId })
+    o.launching?.(run.then(({ terminalId }) => ({ terminalId, agent: pick.agent, sessionId: pick.sessionId })), ws, pick.agent)
+    const r = await run
     // The resumed agent gets the prompt once it is ready (or after 60 s), like a launch prompt, by the live path's rule.
     await waitIdle(orca, ws.id, r.terminalId, poll)
     return { path: 'resume', agent: pick.agent, sessionId: pick.sessionId, terminalId: r.terminalId }
