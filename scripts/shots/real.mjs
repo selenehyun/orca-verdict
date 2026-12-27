@@ -5285,9 +5285,12 @@ if (process.argv[5] === 'left-list') {
   assert.equal(await ev(`document.querySelector('.plist .sub .loc[aria-current="true"]').dataset.anchor`), 'row.sleep-already-aborted')
 
   const row = '[data-anchor="row.post-not-idempotent"]'
+  // Low enough that the list is longer than its box.
+  const page = (height) => cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+  await page(450)
+  await sleep(300)
   await ev(`document.querySelector('.plist').scrollTop = 24`)
   await sleep(200)
-  const top = await ev(`document.querySelector('.plist').scrollTop`)
   const under = '[data-anchor="section.batch"] .row'
   const [hx, hy] = await middle(under)
   await mouse('mouseMoved', hx, hy, 0, 0)
@@ -5296,7 +5299,9 @@ if (process.argv[5] === 'left-list') {
   await redraw('Under the pointer')
   assert.equal(await drawn('Under the pointer'), true)
   assert.deepEqual(await ev(`[document.querySelector('.plist').scrollTop, document.querySelector('${under}').matches(':hover')]`), [place, true], 'a redraw keeps the scroll and the hover')
-  assert.ok(top >= 0)
+  assert.ok(place > 0, 'the list was scrolled')
+  await page(900)
+  await sleep(300)
   const [px, py] = await middle(row)
   await mouse('mousePressed', px, py)
   await redraw('During a press')

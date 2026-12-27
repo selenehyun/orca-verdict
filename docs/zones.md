@@ -43,7 +43,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Header
 
-- **Drawn by:** React, `showHeader` in `header.tsx`, with new elements each time as in the bottom bar. What it shows comes from `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `sentChip` and `statusPill` (`cards.ts`) and `checksPill` (`walk.ts`). Put in as given: the gear with its menu (`cursor.controls`), and the REVIEW.md row of the skills popover, which the box above the file list shares (`draftRow`). The agent picker (shared with the Open PR form) and the merge menu are popovers of their own on the page, drawn by `github.ts` when they open.
+- **Drawn by:** React, `showHeader` in `header.tsx`, with new elements each time as in the bottom bar. What it shows comes from `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `sentChip` and `statusPill` (`cards.ts`) and `checksPill` (`walk.ts`). Put in as given: the gear with its menu (`cursor.controls`). The REVIEW.md row of the skills popover is `DraftRow` of `invite.tsx`, shared with the box above the file list. The agent picker (shared with the Open PR form) and the merge menu are popovers of their own on the page, drawn by `github.ts` when they open.
 - **Keys:** `B` (list), `⌘↵` (finish). In the merge menu and the agent picker the arrows, `Enter` and `Esc`; in View settings `S`, `F`, `M`, `L`, `H`. `Esc` closes any open popover and the focus returns to its button.
 - **Focus:** while GitHub is read again, the focused PR button keeps it, else the PR number gets it.
 - **Kept:** the gear and the View settings menu (React, `cursor/settings.tsx`) are one element, which each draw of the header puts back in its place. Picker, skills and checks popovers stay open over a redraw.
@@ -68,11 +68,11 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** React: `editor/panel/panel.tsx`, with the REVIEW.md box (`editor/invite.tsx`), and the review order's steps, map and file groups (`mountReviewOrder` in `editor/order.tsx`). The panel, the list with its scroll, the handle, the map and its toggle stay; the rows, tabs and boxes in them are made anew at each draw, as in the bottom bar. The lines of the map go by where its boxes are on the page (`drawArrows`).
 - **Keys:** arrows, `Home` and `End` on the tabs and on the resize handle; `Enter` folds a group, or resets the handle; `Tab` from the page goes to the current card.
 - **Focus:** a tab chosen by key keeps it, as does a clicked checkbox. In the files tab `J` and `K` step through files.
-- **Kept:** the list stays attached, so its scroll stays, also when the REVIEW.md box above the files (`invited` in `skills.ts`) comes or goes. The tab the person picked stays (`tabPicked`). Group and folder folds stay while the tab is open; the width is saved.
+- **Kept:** the list stays attached, so its scroll stays, also when the REVIEW.md box above the files (`invited` in `skills.ts`) comes or goes. The tab the person picked stays (`tabPicked`). Same-cause groups and the outside, decided and clean lines stay open while the tab is open; the review order's groups and the width are saved.
 - **Said:** nothing by itself. Rows and file names carry `aria-current`, folds `aria-expanded`.
 - **State:** only its own, and 25 `PanelHost` callbacks. It imports nothing from `main.ts`.
 - **Scenes:** `order`, `order review-md invite`, `list-toggle`, `gh viewed-fold`, `finding-answers`, `changed-behavior`, `left-list`.
-- **No scene:** folder folds.
+- **No scene:** opening the outside line and the clean files line.
 
 ## Conversation
 
@@ -156,7 +156,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Said:** the step through `data-say`, except while the walkthrough is hidden.
 - **State:** `walk`, `walkStop`, `walkEditor`, `live` are read by other files, `walk` all over `main.ts` and `cards.ts`. It reads `review` of `main.ts` throughout.
 - **Scenes:** `walk-question`, `walk-question-local`, `walk-bubble`, `walk-return`, `walk-anchor`, `walk-glide`, `walk-motion`, `walk-decide`, `walk-first-retry`, `walk-pr-import`, `step-selection`, `gh line-answers` (a shortened path).
-- **No scene:** none found.
+- **No scene:** the live tag of a note; a file read again while the editor still scrolls to the step (the scroll stops half way).
 
 ## Cursor
 

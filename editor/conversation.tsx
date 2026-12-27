@@ -7,7 +7,7 @@ import { commentTime, type conversationOf, type GhComment, type GhThread, type P
 import { locale, t, text as textOf } from '../src/i18n'
 import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResolved, picked, placementOf, threadSig, writtenOn } from './github'
 import { commentCard, threadCard, threadStart } from './thread'
-import { Btn, drawIn, elementOf, Own, owned } from './ui'
+import { Btn, drawIn, elementOf, Own } from './ui'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -90,7 +90,7 @@ function Item({ x }: { x: GhThread | GhComment }) {
   const kind = what(`${t('gh.kind.thread')}, ${t(`gh.state.${stateOf(x)}`)}`)
   if (p.kind === 'apart' && !open) {
     const code = writtenOn(x, shownWhole.has(codeKey(x.id)))
-    return <>{threadCard(x, { reason: p.reason, code: code && owned(codeRow(code.lines)), open: button })}{!unnamed(x) && kind}</>
+    return <>{threadCard(x, { reason: p.reason, code: code && <Own el={codeRow(code.lines)} />, open: button })}{!unnamed(x) && kind}</>
   }
   if (!x.comments.length) return open && <div className="gh-hint">{t('gh.wideHere')}</div>
   return <>{threadStart(x, button)}{x.comments.length > 1 && !open && <div className="gh-hint">{t('gh.replies', { n: x.comments.length - 1 })}</div>}{kind}</>
