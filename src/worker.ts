@@ -30,6 +30,7 @@ import { sidebarRequests } from './pr-local'
 import { reviewRecords } from './storage'
 import { startKey } from './cursor/pr-signals'
 import { screenRequests } from './screen-requests'
+import { historyRequests } from './line-history'
 import { symbolRequests } from './symbols'
 
 const STATUS_ITEM = 'review'
@@ -445,6 +446,7 @@ export default function activate(host: OrcaWorkerApi): void {
     return result((await readSnapshot(key, 300_000, read)).value)
   })
 
+  historyRequests(orca, tabWs, life.signal)
   const { sourceOf } = symbolRequests(orca, { tabWs, tabText: async (panel) => (await tabAt(panel, false, reachText)).text }, life.signal)
   screenRequests(orca, sourceOf, life.signal)
 

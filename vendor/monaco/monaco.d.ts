@@ -13,6 +13,7 @@ export declare namespace editor {
     readonly uri: Uri
     setValue(value: string): void
     getValue(): string
+    isDisposed(): boolean
     getLineCount(): number
     getLineMaxColumn(line: number): number
     getLineContent(line: number): string
@@ -27,6 +28,7 @@ export declare namespace editor {
   type IModelDecorationOptions = {
     isWholeLine?: boolean
     className?: string
+    zIndex?: number
     inlineClassName?: string
     glyphMarginClassName?: string
     marginClassName?: string
@@ -65,10 +67,11 @@ export declare namespace editor {
     folding?: boolean
     minimap?: { enabled: boolean }
     scrollBeyondLastLine?: boolean
-    scrollbar?: { vertical?: 'auto' | 'hidden' | 'visible'; horizontal?: 'auto' | 'hidden' | 'visible'; alwaysConsumeMouseWheel?: boolean; handleMouseWheel?: boolean; useShadows?: boolean }
+    scrollbar?: { vertical?: 'auto' | 'hidden' | 'visible'; horizontal?: 'auto' | 'hidden' | 'visible'; alwaysConsumeMouseWheel?: boolean; handleMouseWheel?: boolean; ignoreHorizontalScrollbarInContentHeight?: boolean; useShadows?: boolean }
     overviewRulerLanes?: number
     renderLineHighlight?: 'none' | 'line' | 'gutter' | 'all'
     contextmenu?: boolean
+    hover?: { above?: boolean }
     stickyScroll?: { enabled: boolean }
     occurrencesHighlight?: 'off' | 'singleFile'
     selectionHighlight?: boolean
@@ -157,6 +160,7 @@ export declare namespace editor {
     layout(dimension?: { width: number; height: number }): void
   }
   type IStandaloneDiffEditor = IDisposable & {
+    createViewModel(model: { original: ITextModel; modified: ITextModel }): IDisposable
     setModel(model: { original: ITextModel; modified: ITextModel } | null): void
     getOriginalEditor(): ICodeEditor
     getModifiedEditor(): ICodeEditor
@@ -184,6 +188,7 @@ export declare namespace languages {
   type CancellationToken = { onCancellationRequested(listener: () => void): unknown }
   type Provided<T> = T | undefined | Promise<T | undefined>
   function registerDefinitionProvider(languages: string, provider: { provideDefinition(model: editor.ITextModel, position: { lineNumber: number; column: number }, token: CancellationToken): Provided<Location | Location[]> }): IDisposable
+  function registerHoverProvider(languages: string, provider: { provideHover(model: editor.ITextModel, position: { lineNumber: number; column: number }, token: CancellationToken): Provided<{ range: editor.IRange; contents: { value: string }[] }> }): IDisposable
   function registerReferenceProvider(languages: string, provider: { provideReferences(model: editor.ITextModel): Provided<Location[]> }): IDisposable
   function getLanguages(): { id: string; aliases?: string[]; extensions?: string[] }[]
 }

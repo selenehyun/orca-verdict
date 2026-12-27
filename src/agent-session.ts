@@ -9,7 +9,7 @@ import type { PluginRequestInput, PluginRequestOutput } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
 import { sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
-import { agentModels, agentPicker, agentWaiter, asksPerson, cachedModels, changeWork, closedSession, deliver, inWorkspace, launch, liveAgents, localWorkspaces, modelCatalog, readSnapshot, nothingTyped, OUTSIDE, RESUMABLE, type Target, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
+import { agentModels, agentPicker, agentWaiter, asksPerson, cachedModels, changeWork, closedSession, deliver, inWorkspace, keepEffort, launch, liveAgents, localWorkspaces, modelCatalog, readSnapshot, nothingTyped, OUTSIDE, RESUMABLE, type Target, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun, typable } from './skills'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
@@ -140,10 +140,15 @@ function fitQuestion(text: string, limit: number): string {
 export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSignal) {
   /** The agents Verdict just opened, by terminal, until they report: Orca lists a terminal before its agent, and one whose agent
    *  ended looks the same. `sessionId`: the closed session resumed there. */
-  const opening = new Map<string, { agent: string; sessionId?: string; at: number }>()
+  const opening = new Map<string, { agent: string; ws: string; sessionId?: string; at: number }>()
   const justOpened = (terminalId?: string) => {
     const o = opening.get(terminalId ?? '')
     return o && Date.now() - o.at < STARTING_MS ? o : undefined
+  }
+  /** The agent just opened in `ws`, while its terminal is there. */
+  const openedIn = async (ws: Ws): Promise<SessionAgent | undefined> => {
+    const [terminalId, o] = [...opening].filter(([id, x]) => x.ws === ws.id && justOpened(id)).at(-1) ?? []
+    return terminalId && (await sessionIn(orca, ws.id, terminalId)) !== 'gone' ? { terminalId, agent: o!.agent, state: 'working' } : undefined
   }
   const reported = orca.events.on('agent.status.changed', (e) => void opening.delete(e.terminalId ?? ''))
   signal.addEventListener('abort', () => reported.dispose(), { once: true })
@@ -290,12 +295,14 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
 
   orca.panels.handle('agent.picker', async ({ choice, restore, workspacePath }, { panel }) => catalogRequest('picker', async () => {
     const ws = workspacePath ? await deps.resolveWorkspace(workspacePath) : await deps.tabWs(panel.id)
-    const current = await agentPicker(orca, ws.id, choice ? undefined : restore)
-    if (!choice) return current
+    // The person chose from the lists on screen: they are not read again first, which takes seconds. The launch checks the choice too.
+    const { stale, ...current } = await agentPicker(orca, ws.id, choice ? true : restore)
+    if (!choice) return { ...current, ...(stale ? { stale } : {}) }
     if (!current.agents?.some((a) => a.id === choice.id)) throw new Error(coded('agent.choiceUnavailable', { agent: choice.id }))
     if (choice.model) {
-      const model = (await agentModels(orca, ws.id, choice.id))?.find((m) => m.id === choice.model)
-      if (!model || (choice.effort && !model.efforts.some((e) => e.value === choice.effort))) throw new Error(coded('agent.modelUnavailable', { agent: choice.id, model: choice.model }))
+      const model = (await agentModels(orca, ws.id, choice.id, true))?.find((m) => m.id === choice.model)
+      if (!model || (choice.effort && !model.efforts.some((e) => e.value === choice.effort))) throw new Error(coded('agent.modelUnavailable', { agent: current.agents.find((a) => a.id === choice.id)!.name, model: choice.model }))
+      current.efforts = await keepEffort(orca, choice)
     }
     await orca.settings.set('fixAgent', choice.model ? JSON.stringify({ id: choice.id, model: choice.model, effort: choice.effort }) : choice.id)
     return { ...current, choice }
@@ -309,28 +316,67 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     return { models, ...(stale ? { stale } : {}) }
   }))
 
-  orca.panels.handle('agent.attach', async ({ github, start, pr }, { panel }) => {
+  /** The starts, by PR or workspace: a second press, or the page after a switch of tabs, gets the one on its way. One that failed
+   *  stays with its `error` until a page asked, as the page that pressed may be gone. */
+  const starts = new Map<string, { agent: string; fresh?: true; at: number; run: Promise<PluginRequestOutput<'agent.attach'>>; error?: string }>()
+  const startKey = (github: PrWhere | undefined, home: Ws) => github?.number ? `${github.owner}/${github.repo}#${github.number}`.toLowerCase() : home.id
+  // shortcut: one that never ends is given up after 4 minutes (a page waits 2, a launch 110 s); drop this once every host call has a limit.
+  const START_MS = 240_000
+  const onItsWay = (key: string) => {
+    const now = starts.get(key)
+    return now && now.error === undefined && Date.now() - now.at < START_MS ? now : undefined
+  }
+  /** Once the agent on its way for this review is there, or failed: a prompt goes to that one, not to a second one. */
+  const started = async (github: PrWhere | undefined, home: () => Ws | Promise<Ws>) => {
+    const now = starts.size ? onItsWay(startKey(github, await home())) : undefined
+    if (!now) return
+    let timer: ReturnType<typeof setTimeout>
+    await Promise.race([now.run.catch(() => undefined), new Promise((ok) => (timer = setTimeout(ok, now.at + START_MS - Date.now())))]).finally(() => clearTimeout(timer))
+  }
+  orca.panels.handle('agent.attach', async (ask, { panel }) => {
     const home = await deps.tabWs(panel.id)
-    const to = github && (await agentFor(github, home, await tabReview(panel.id)))
+    const key = startKey(ask.github, home)
+    const now = onItsWay(key)
+    if (now) return ask.start ? now.run : { workspace: { id: home.id, name: home.name }, opening: now.agent }
+    if (!ask.start || ask.join) {
+      const was = starts.get(key)
+      const out = await attach({ ...ask, start: false }, home, panel.id)
+      if (was?.error === undefined || starts.get(key) !== was) return out
+      starts.delete(key)
+      return { ...out, failed: { agent: was.agent, error: was.error, ...(was.fresh ? { fresh: true as const } : {}) } }
+    }
+    const mine: NonNullable<ReturnType<typeof onItsWay>> = { agent: ask.agent ?? '', ...(ask.fresh ? { fresh: true as const } : {}), at: Date.now(), run: attach(ask, home, panel.id) }
+    starts.set(key, mine)
+    return mine.run.then((out) => {
+      if (starts.get(key) === mine) starts.delete(key)
+      return out
+    }, (e: Error) => {
+      mine.error = e.message
+      throw e
+    })
+  })
+  async function attach({ github, start, pr, fresh }: PluginRequestInput<'agent.attach'>, home: Ws, panel: string): Promise<PluginRequestOutput<'agent.attach'>> {
+    const to = github && (await agentFor(github, home, await tabReview(panel)))
     const ws = to?.ws ?? home
-    const live = to ? to.terminalId && { terminalId: to.terminalId, agent: to.agent!, state: to.state! } : await liveAgent(orca, ws)
+    const live = to ? to.terminalId && { terminalId: to.terminalId, agent: to.agent!, state: to.state! } : (await liveAgent(orca, ws)) ?? (await openedIn(ws))
     if (live || !start) {
       if (live && start) await orca.host.call('terminal.focus', { terminalId: live.terminalId })
       if (live) return { workspace: { id: ws.id, name: ws.name }, agent: live }
       const next = to ? { next: to.sessionId ? to.agent : null } : await closedSession(orca, ws.id).then((s) => ({ next: s?.agent ?? null }), (e: unknown) => (orca.log(`agent.attach: no closed sessions read: ${String(e)}`), {}))
       return { workspace: { id: ws.id, name: ws.name }, ...next }
     }
-    if (to?.sessionId) {
+    // Orca does not say which model a closed session used: one chosen by name opens anew.
+    if (to?.sessionId && (!fresh || (!fresh.model && to.agent === fresh.id))) {
       const { terminalId } = await orca.host.call('agent.resume', { workspaceId: ws.id, agent: to.agent as never, sessionId: to.sessionId })
-      opening.set(terminalId, { agent: to.agent!, sessionId: to.sessionId, at: Date.now() })
+      opening.set(terminalId, { agent: to.agent!, ws: ws.id, sessionId: to.sessionId, at: Date.now() })
       if (github) await prAgent(orca, github, { terminalId })
       return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent: to.agent!, state: 'working' }, launched: true }
     }
-    const { terminalId, agent } = await launch(orca, ws.id, [SESSION_PROMPT(pr ?? ws.name), to?.note].filter(Boolean).join('\n\n'))
-    opening.set(terminalId, { agent, at: Date.now() })
+    const { terminalId, agent } = await launch(orca, ws.id, [SESSION_PROMPT(pr ?? ws.name), to?.note].filter(Boolean).join('\n\n'), fresh)
+    opening.set(terminalId, { agent, ws: ws.id, at: Date.now() })
     if (github) await prAgent(orca, github, { terminalId })
     return { workspace: { id: ws.id, name: ws.name }, agent: { terminalId, agent, state: 'working' }, launched: true }
-  })
+  }
 
   async function watchQuestion({ ws, file, read }: Awaited<ReturnType<typeof locate>>, terminalId: string, findingId: string, requestId: string, panel: string) {
     const tag = `agent.ask ${requestId}`
@@ -401,11 +447,13 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     let typing = false
     const holds = (r: Review) => r.findings.some((f) => f.id === findingId && f.explain?.requests.some((q) => q.id === request?.id))
     try {
+      if (!terminalId) await started(github, () => deps.tabWs(panel.id))
       const at = review && findingId ? await locate(panel.id, review, github, terminalId) : undefined
       const home = at?.ws ?? (await deps.tabWs(panel.id))
       const to = at ? at.to : github && (await agentFor(github, home, await tabReview(panel.id), terminalId))
       const ws = to?.ws ?? home
       const skip = await workTerminals(orca)
+      if (!to && !target && !(await liveAgent(orca, ws))) target = (await openedIn(ws))?.terminalId
       if (request && (!at || !/^[\w-]{1,80}$/.test(request.id))) throw new Error(coded('agent.findingGone'))
       if (request) {
         if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
@@ -458,7 +506,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
       typing = true
       const sent = await deliver(orca, ws, text, { ...(to ?? { anyLive: true, skip }), ...(target ? { terminalId: target } : {}), ...(before ? { before } : {}), focused: async () => true, show, idleWaitMs: 0 })
       orca.log(`${tag}: accepted by ${sent.agent} ${sent.terminalId} (${sent.path}${sent.queued ? ', queued' : ''})`)
-      if (sent.path === 'launch') opening.set(sent.terminalId, { agent: sent.agent, at: Date.now() })
+      if (sent.path === 'launch') opening.set(sent.terminalId, { agent: sent.agent, ws: ws.id, at: Date.now() })
       if (github && sent.path === 'launch') await prAgent(orca, github, { terminalId: sent.terminalId })
       if (at && findingId && request)
         void watchQuestion(at, sent.terminalId, findingId, request.id, panel.id).catch((e: unknown) => orca.log(`${tag}: watch failed: ${String(e)}`))
@@ -754,7 +802,12 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     return { ok: true as const }
   })
   /** Whose a PR's review is. Undefined: no PR's review. */
-  const target = async (home: Ws, r: Review, handsOver?: boolean) => (r.github ? agentFor({ owner: r.github.owner, repo: r.github.repo, number: r.github.number }, home, r, undefined, handsOver) : undefined)
+  const target = async (home: Ws, r: Review, handsOver?: boolean) => {
+    if (!r.github) return
+    const { owner, repo, number } = r.github
+    await started({ owner, repo, number }, () => home)
+    return agentFor({ owner, repo, number }, home, r, undefined, handsOver)
+  }
   return { adopt, target }
 }
 

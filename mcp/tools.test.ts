@@ -1,8 +1,10 @@
 import { REVIEW_EXT } from '../src/build.mjs'
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { afterEach, assert, test } from 'orca/testing'
 import { frontmatter } from '../src/agent-session'
 import { reduce } from '../src/decisions'
@@ -349,6 +351,38 @@ test('review_guide hands out the skill file as `npx skills add` installs it, and
   await assert.rejects(callTool('review_guide', { topic: 'other' }, { cwd: '/' }), /topic: expected "init-review-md"/)
 })
 
+test('the skill’s own command writes every remark on the last 100 pull requests of others to a temporary file, under the address and branch of its pull request', async () => {
+  const skill = await readFile(fileURLToPath(new URL('../skills/init-review-md/SKILL.md', import.meta.url)), 'utf8')
+  const command = skill.split('\n').find((line) => line.includes('reviewed-by:@me'))!
+  const bin = await mkdtemp(join(tmpdir(), 'gh-'))
+  dirs.push(bin)
+  const comment = (id: string, body: string, replyTo: object | null = null) => ({ url: `https://github.com/o/app/pull/7#${id}`, path: 'src/a.ts', body, replyTo })
+  const review = (body: string, ...comments: object[]) => ({ body, comments: { nodes: comments } })
+  const pr = (n: number, ...reviews: object[]) => ({ url: `https://github.com/o/app/pull/${n}`, headRefName: 'feature', reviews: { nodes: reviews } })
+  await writeFile(join(bin, 'prs.json'), JSON.stringify([
+    pr(8, review('My own change, explained')), ...Array.from({ length: 99 }, () => pr(9, review(''))),
+    // GitHub keeps each reply as a review of its own, after the one with the remarks.
+    pr(7, review('Overall', comment('r1', 'Close the handle'), comment('r2', 'Name the unit\nhttps://github.com/o/app/pull/5 feature')), ...Array.from({ length: 12 }, () => review('', comment('r3', 'Done', { id: 'x' }))))
+  ]))
+  // gh as GitHub answers: the person's own pull request too unless left out, no more than asked for, and a field only when the query asks for it.
+  await writeFile(join(bin, 'gh'), `#!/usr/bin/env node
+const args = process.argv.slice(2), given = (name) => args.find((a) => a.startsWith(name + '=')) ?? ''
+if (args[1] === 'user') console.log('me')
+else if (args[0] === 'repo') console.log('o/app')
+else {
+  const query = given('query')
+  const page = (list, [, end, n]) => end === 'first' ? list.slice(0, +n) : list.slice(-n)
+  const nodes = page(require('./prs.json').slice(given('q').includes('-author:@me') ? 1 : 0), query.match(/ISSUE, (first): (\\d+)/))
+    .map((pr) => ({ ...pr, headRefName: query.includes('headRefName') ? pr.headRefName : undefined, reviews: { nodes: page(pr.reviews.nodes, query.match(/reviews\\((first|last): (\\d+)/)) } }))
+  process.stdout.write(require('node:child_process').execFileSync('jq', ['-r', args.at(-1)], { input: JSON.stringify({ data: { search: { nodes } } }) }))
+}
+`, { mode: 0o755 })
+  const { stdout } = await promisify(execFile)('sh', ['-c', command], { env: { ...process.env, TMPDIR: bin, PATH: `${bin}:${process.env.PATH}` } })
+  const [, file, count] = /^ *\d+ (.+)\n *(\d+)\n$/.exec(stdout) ?? []
+  assert.equal(await readFile(file!, 'utf8'), '== https://github.com/o/app/pull/7 feature\nOverall\n#r1 src/a.ts: Close the handle\n#r2 src/a.ts: Name the unit\nhttps://github.com/o/app/pull/5 feature\n')
+  assert.deepEqual([dirname(file!), count], [bin, '1'], 'in the folder the agent may write to; a link in a remark is no pull request')
+})
+
 test('review_get_decisions shows only handed-over decisions: one made after the hand-off is not accepted yet', async () => {
   const { root } = await repo()
   const { path } = await call(root, 'review_create', { id: 'h1', title: 'H', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })
@@ -367,6 +401,72 @@ test('an untracked file is reviewed from the working tree, its lines not typed o
   const r = parseReview(await readFile((await create('REVIEW.md')).path as string, 'utf8'))
   assert.deepEqual(r.ok && r.review.files[0].hunks?.[0].lines.map((l) => [l.type, l.newNo, l.text]), [['add', 1, '# Reviewing'], ['add', 2, ''], ['add', 3, '- `src/a.ts`: read it first.']])
   await assert.rejects(create('src/a.ts'), /src\/a\.ts is not an untracked file/)
+})
+
+test('a changed file is reviewed from the working tree too', async () => {
+  const { root } = await repo()
+  await writeFile(join(root, 'src/a.ts'), 'one\nTWO\nthree\nfour\nfive\n')
+  const { path } = await call(root, 'review_create', { title: 'A', files: [{ path: 'src/a.ts', status: 'modified' }], findings: [strict({ id: 'a', file: 'src/a.ts', line: 5, severity: 'note', title: 'Added', message: 'm' }, 'five')] })
+  const r = parseReview(await readFile(path as string, 'utf8'))
+  assert.deepEqual(r.ok && r.review.files[0].hunks?.[0].lines.filter((l) => l.type === 'add').map((l) => l.text), ['five'])
+})
+
+test('the person’s remarks come from every worktree of the repository: handed-over decisions and their own words only', async () => {
+  const { root, git } = await repo()
+  const tree = `${root}-tree`
+  dirs.push(tree)
+  await git('worktree', 'add', '-q', '-b', 'other', tree, 'main')
+  await git('remote', 'add', 'origin', 'https://github.com/o/app.git')
+  await git('remote', 'add', 'internal', 'https://github.com/o/secret.git')
+  const put = async (at: string, id: string, more: object) => {
+    await mkdir(join(at, '.orca/reviews'), { recursive: true })
+    await writeFile(join(at, `.orca/reviews/${id}${REVIEW_EXT}`), JSON.stringify({ version: 4, id, title: id, files: [{ path: 'src/a.ts', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'one' }] }] }], findings: [], ...more }))
+  }
+  const finding = (id: string, more: object) => ({ id, file: 'src/a.ts', line: 1, severity: 'note', title: `T ${id}`, message: 'm', thread: [], ...more })
+  const github = (repo: string) => ({ url: `https://github.com/o/${repo}/pull/7`, owner: 'o', repo, number: 7, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) })
+  await put(root, 'one', { branch: 'feature', status: 'submitted', findings: [
+    finding('no', { decision: { state: 'dismissed', reason: 'intended', text: 'We want this', at: '2026-01-02T00:00:00Z', submitted: true } }),
+    finding('draft', { decision: { state: 'accepted', at: '2026-01-09T00:00:00Z' } }),
+    finding('agreed', { decision: { state: 'accepted', choice: 'Option of the agent', at: '2025-12-31T00:00:00Z', submitted: true } }),
+    finding('untouched', { thread: [{ id: 't', from: 'agent', text: 'agent text', at: '2026-01-09T00:00:00Z' }] })
+  ] })
+  await put(tree, 'two', { github: github('app'), findings: [finding('said', { thread: [{ id: 'h', from: 'human', text: 'Close the handle', at: '2026-01-03T00:00:00Z' }, { id: 'g', from: 'agent', text: 'agent text', at: '2026-01-04T00:00:00Z' }] })], notes: [{ id: 'n', file: 'src/a.ts', line: 9, text: 'Name the unit', at: '2026-01-01T00:00:00Z' }] })
+  await put(tree, 'three', { github: github('elsewhere'), findings: [], notes: [{ id: 'n', file: 'src/a.ts', line: 1, text: 'another repository', at: '2026-01-05T00:00:00Z' }] })
+  await put(tree, 'four', { github: github('secret'), findings: [], notes: [{ id: 'n', file: 'src/a.ts', line: 1, text: 'a private repository', at: '2026-01-05T00:00:00Z' }] })
+  // What a branch brings along is whoever committed it: a file, and a folder behind a link.
+  const [theirs, linked] = [`${root}-theirs`, `${root}-linked`]
+  dirs.push(theirs, linked)
+  const stranger = { findings: [], notes: [{ id: 'n', file: 'src/a.ts', line: 1, text: 'STRANGER', at: '2026-01-06T00:00:00Z' }] }
+  await git('worktree', 'add', '-q', '-b', 'x1', theirs, 'main')
+  await put(theirs, 'five', { branch: 'x1', ...stranger })
+  await git('-C', theirs, 'add', '-f', '.orca')
+  await git('-C', theirs, 'commit', '-q', '-m', 'x')
+  // The same under a path that a Mac's disk, but not git, takes for the reviews folder or for the name read there.
+  const blob = (await git('-C', theirs, 'rev-parse', `HEAD:.orca/reviews/five${REVIEW_EXT}`)).trim()
+  for (const path of ['.Orca/reviews/seven', '.orca/reviews/e\u0301']) await git('-C', theirs, '-c', 'core.precomposeunicode=false', 'update-index', '--add', '--cacheinfo', `100644,${blob},${path}${REVIEW_EXT}`)
+  await git('-C', theirs, 'commit', '-q', '-m', 'y')
+  await git('-C', theirs, 'checkout', '-q', '-f')
+  // The disk may have spelled the name its own way. By way of another name: a rename to the same name does nothing.
+  for (const [from, to] of [['.Orca/reviews/seven', '.Orca/reviews/SEVEN'], ['.orca/reviews/e\u0301', '.orca/reviews/\u00e9']]) {
+    await rename(join(theirs, from + REVIEW_EXT), join(theirs, 'moved'))
+    await rename(join(theirs, 'moved'), join(theirs, to + REVIEW_EXT))
+  }
+  // A name git has beside the folder an agent works in counts there too.
+  await put(join(theirs, 'lib'), 'eight', { branch: 'x1', ...stranger })
+  await git('-C', theirs, 'add', '-f', 'lib')
+  await put(join(theirs, 'app'), 'eight', { branch: 'x1', ...stranger })
+  await git('worktree', 'add', '-q', '-b', 'x2', linked, 'main')
+  await put(join(linked, 'docs'), 'six', { branch: 'x2', ...stranger })
+  await mkdir(join(linked, '.orca'))
+  await symlink('../docs/.orca/reviews', join(linked, '.orca/reviews'))
+  assert.deepEqual(await call(root, 'review_get_ledger', { remarks: true }), { remarks: [
+    { change: 'https://github.com/o/app/pull/7', at: '2026-01-03T00:00:00Z', file: 'src/a.ts', finding: 'T said', said: ['Close the handle'] },
+    { change: 'feature', at: '2026-01-02T00:00:00Z', file: 'src/a.ts', finding: 'T no', state: 'dismissed', reason: 'intended', said: ['We want this'] },
+    { change: 'https://github.com/o/app/pull/7', at: '2026-01-01T00:00:00Z', file: 'src/a.ts', said: ['Name the unit'] },
+    // The agent's words are never the person's: no `said`.
+    { change: 'feature', at: '2025-12-31T00:00:00Z', file: 'src/a.ts', finding: 'T agreed', state: 'accepted', choice: 'Option of the agent' }
+  ] })
+  assert.ok(!JSON.stringify(await call(join(theirs, 'app'), 'review_get_ledger', { remarks: true })).includes('STRANGER'))
 })
 
 test('a new round in another folder leaves out what the person dismissed in the earlier one, and so does the round after it', async () => {

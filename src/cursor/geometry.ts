@@ -252,7 +252,7 @@ export const modEnter = () => (mac() ? 'Meta+Enter' : 'Control+Enter')
  *  drop it on the page). Ours are there only while open; Monaco keeps its closed find box in the page, so only a key in it counts. */
 export const inPopup = (e: KeyboardEvent) => {
   const at = e.target as Element | null
-  if (at?.closest?.('[role="dialog"], [role="menu"], .peekview-widget')) return true
+  if (at?.closest?.('[role="dialog"], [role="menu"], .peekview-widget, .line-history')) return true
   // A text field outside it (reached with Tab) keeps its own keys: typing, Enter, ⌘↵ (Esc still closes the popover).
   if (e.key !== 'Escape' && at?.matches?.('textarea, input') && !at.classList.contains('inputarea')) return false
   return !!document.querySelector(':is([role="dialog"], [role="menu"]):not([hidden], .monaco-editor *)')

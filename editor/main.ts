@@ -31,7 +31,10 @@ import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFo
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { modKey } from '../src/cursor/geometry'
+import { wireHistory } from './line-history'
 import { wireSymbols } from './symbols'
+import { appearDialog } from './appear'
+import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
 import { clearHeader, showHeader } from './header'
@@ -1973,10 +1976,13 @@ function keepSelection() {
 /** A popup drawn again, or taken off the page and put back, is scrolled to where it was. */
 function keepPopupScroll() {
   const pop = document.activeElement?.closest<HTMLElement>('.summary, [role="dialog"]:not([aria-modal], .monaco-editor *), [role="menu"]:not(.monaco-editor *), .ac-ctl')
-  const top = pop?.scrollTop
+    ?? slots.overlay.querySelector<HTMLElement>('.summary, .gh-submit') // also with the focus on none of it, after a press on its text
+  const top = pop?.scrollTop, said = pop?.querySelector('[role="alert"]')?.textContent
   return () => {
-    const now = pop && (pop.isConnected ? pop : document.querySelector(`.${CSS.escape(pop.classList[0])}`))
+    const now = pop && (pop.isConnected ? pop : document.querySelector(pop.matches('.gh-submit') ? '.gh-submit' : `.${CSS.escape(pop.classList[0])}`))
     if (now) now.scrollTop = top!
+    const says = now?.closest('.overlay') && now.querySelector('[role="alert"]')
+    if (says && says.textContent !== said) says.scrollIntoView({ block: 'nearest' }) // why it was not sent, in a low window too
   }
 }
 /** The control the person is on, by names a redraw keeps; `at` is the box that has the focus while the control is gone.
@@ -2142,7 +2148,10 @@ export function render() {
   if (mode.kind === 'finish') dropWindow() // Orca's command opens it over the window, which must not come back still recording
   const over = [mode.kind === 'finish' ? finishDialog(r) : windowDialog(), hub.overlay()].filter((x): x is HTMLElement => !!x)
   // A window (window.tsx) is one element, kept attached: its focus and scroll stay.
+  const dialogs = (of: Iterable<Element>) => Array.from(of, (x) => x.firstElementChild?.className)
+  const shown = dialogs(slots.overlay.children)
   if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)
+  dialogs(over).forEach((x, i) => shown.includes(x) || appearDialog(over[i]!))
   // Monaco needs the visible diff width before swapping models or laying out its zones.
   if (!diffEl.hidden) {
     const settle = keepTopFile(r)
@@ -2545,7 +2554,10 @@ function show(result: ParseResult, same = false) {
       clearBar()
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)
-      return slots.overlay.replaceChildren(hub.openForm(emptyLauncher ? '{}' : text))
+      const form = hub.openForm(emptyLauncher ? '{}' : text), was = slots.overlay.firstElementChild?.className
+      slots.overlay.replaceChildren(form)
+      if (form.matches('.overlay') && form.className !== was) appearDialog(form)
+      return
     }
     return void (waitsForText(error) || error())
   }
@@ -2626,6 +2638,8 @@ function show(result: ParseResult, same = false) {
 }
 
 wireSymbols()
+wireHistory()
+wireTips()
 bindKeys()
 
 // ---- Orca wiring ----
@@ -2829,8 +2843,8 @@ export function showInDiff(file: ReviewFile, ref: CodeRef, line: number): boolea
   showLine(file.path, side === 'LEFT' ? 'old' : 'new', line)
   return true
 }
-/** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment. */
-function showLine(path: string, side: 'old' | 'new', line: number, mark = false) {
+/** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment; `row`: a removed line of a unified view itself, not the line it follows. */
+export function showLine(path: string, side: 'old' | 'new', line: number, mark = false, row = false) {
   hub.closeWide()
   leaveWalk()
   endRestore() // nor may an opening's settling scroll back from there
@@ -2838,7 +2852,7 @@ function showLine(path: string, side: 'old' | 'new', line: number, mark = false)
   openFileSection(path)
   currentLine = { file: path, line }
   render()
-  revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark)
+  revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark, row)
 }
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, then?: () => void) {
   cancelAnswerJump()
@@ -2893,7 +2907,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   }
   requestAnimationFrame(reveal)
 }
-function revealTarget(ref: AnchorRef, mark = false) {
+function revealTarget(ref: AnchorRef, mark = false, row = false) {
   const behavior = scrollBehavior()
   if (ref.kind === 'element') return void document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)?.scrollIntoView({ block: 'center', behavior })
   if (ref.kind !== 'lines') return
@@ -2904,8 +2918,8 @@ function revealTarget(ref: AnchorRef, mark = false) {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const s = sections.get(ref.path)
     if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
-    const old = ref.side === 'old' && s.split && !s.section.classList.contains('deleted')
-    const m = diffModelLine(s, ref)
+    const old = ref.side === 'old' && (s.split || row) && !s.section.classList.contains('deleted')
+    const m = old && row ? s.sides.oldNos.indexOf(ref.line) + 1 : diffModelLine(s, ref)
     if (!m) return
     const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
     scrollDiffTo(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m), scrollBehavior())

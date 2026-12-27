@@ -945,17 +945,17 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   })
 
   const drafts = reviewMdDrafts(orca, { autoOpened, quietly: openQuietly(orca), show: deps.openInEditor })
-  orca.panels.handle('skills.draftReviewMd', async ({ github }, { panel }) => {
+  orca.panels.handle('skills.draftReviewMd', async ({ github, adds }, { panel }) => {
     const project = await reviewMdProject(orca, await deps.tabWs(panel.id), github)
     if (!project) throw new Error(coded('skills.draftNoProject'))
-    return drafts.start(project)
+    return drafts.start(project, adds)
   })
   orca.panels.handle('skills.draft', async ({ github, away }, { panel }) => {
     const ws = await deps.tabWs(panel.id)
     const project = await reviewMdProject(orca, ws, github)
     if (away && !project) throw new Error(coded('skills.draftNoProject'))
     if (away) await drafts.putAway(project!)
-    return drafts.state(project, ws.id)
+    return { ...await drafts.state(project, ws.id), ...(project ? { local: true as const } : {}) }
   })
   orca.panels.handle('skills.draftSeen', async ({ project, open }) => (await drafts.tell(project, open), { ok: true as const }))
 

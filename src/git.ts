@@ -222,7 +222,7 @@ export const isSafeRef = (ref: unknown): ref is string =>
 const C_ESC: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' }
 /** A path as git prints it: C-quoted with octal UTF-8 bytes when it has special characters
  *  (`"b/\\355\\225\\234.ts"`), else bare, with a TAB after it on `---`/`+++` lines when it has a space. */
-function gitPath(s: string, prefix = ''): string {
+export function gitPath(s: string, prefix = ''): string {
   const q = /^"((?:[^"\\]|\\.)*)"/.exec(s)
   const bytes: number[] = []
   for (const [seg, e] of q?.[1].matchAll(/\\([0-7]{3}|.)|[^\\]+/g) ?? []) bytes.push(...(e === undefined ? new TextEncoder().encode(seg) : [/^[0-7]/.test(e) ? parseInt(e, 8) : (C_ESC[e] ?? e).charCodeAt(0)]))
