@@ -496,7 +496,8 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       requestAnimationFrame(() => press.mark.question ? openSelectionAnswer(press.mark) : cursor?.reopenExplanation(press.mark))
     }, true)
     mod.onMouseDown((e) => {
-      if (beforePress(e.event.browserEvent)) return
+      // A send button in a card is left to its click, which makes the press again: a redraw here would take the button, and no click would come.
+      if (!(e.event.browserEvent.target as Element).closest('[data-send]') && beforePress(e.event.browserEvent)) return
       const line = e.target.position?.lineNumber
       if (!line) return
       const no = s.sides.newNos[line - 1]
