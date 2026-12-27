@@ -42,11 +42,20 @@ build() {
     --alias:react=../react/react.js --alias:react-dom=../react/react-dom.js --alias:react/jsx-runtime=../react/jsx-runtime.js '--external:../react/*' --metafile="$2.json" --outfile="$2"
 }
 build entry.js orca-ui.js
-# The parts whose look editor/style.ts has: only the scenes load them, to compare (scripts/shots/real.mjs, controls).
-fetch components/ui/checkbox.tsx
+# The parts whose look editor/style.ts has: only the scenes load them, to compare (scripts/shots/real.mjs, controls and menus).
+fetch components/ui/checkbox.tsx components/ui/switch.tsx components/ui/dropdown-menu.tsx components/settings/form-controls/SettingsSegmentedControl.tsx \
+  components/ui/menu-item.ts components/ui/menu-item-focus-guard.ts components/ui/menu-pointer-highlight.ts components/ui/security-surface.tsx
+cat >> in.css <<'CSS'
+@theme inline { --color-menu-border: var(--orca-menu-border); }
+:root { --orca-menu-border: rgb(0 0 0 / 0.07); }
+.dark { --orca-menu-border: rgb(255 255 255 / 0.09); }
+CSS
 npx tailwindcss -i in.css -o compare.css --minify 2>/dev/null
 cat > compare-entry.js <<'JS'
 export { Checkbox } from '@/components/ui/checkbox'
+export { Switch } from '@/components/ui/switch'
+export { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+export { SettingsSegmentedControl } from '@/components/settings/form-controls/SettingsSegmentedControl'
 export { default as compareCss } from './compare.css'
 JS
 build compare-entry.js compare.js

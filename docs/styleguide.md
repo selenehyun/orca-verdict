@@ -75,8 +75,8 @@ Use these and nothing between them. A variable, where there is one, comes before
 |  | 15px | The title of a finding or a dialog |
 | Radius | 4px | Small things inside a box: key chips, inline code |
 |  | 6px | Boxes and rows |
-|  | 10px | Menus, popovers, dialogs |
-|  | `--btn-radius` | Buttons |
+|  | 10px | Cards that float over the page |
+|  | `--btn-radius` | Buttons, popovers and the rows of a menu |
 |  | `--ctl-radius` | Text fields, tabs and links |
 |  | `--orca-radius` | Code blocks and tables |
 |  | `--chip-radius` | Chips |
@@ -112,7 +112,7 @@ Orca's radius is 10px by default and can change with a theme, so `--ctl-radius` 
 Two levels, no third:
 
 1. A hairline (`--line` or `--orca-border`): almost everything.
-2. A hairline and `var(--shadow)`: only what floats over the page, such as a menu, popover or dialog.
+2. A hairline and a shadow: only what floats over the page. A popover has Orca's `var(--pop-shadow)`, a menu `var(--menu-shadow)`, with the hairlines `var(--floating-border)` and `var(--menu-line)`; anything else `var(--shadow)`.
 
 ## Parts
 
@@ -129,7 +129,7 @@ Two levels, no third:
 | A text field | `TextBox` (`editor/ui.tsx`): `.gh-input` with drafts, keys and sending; one line `.gh-url`; a choice `.gh-pick` | A class without the shared rule at the top of `editor/style.ts` |
 | Text from a person or an agent | `markdown`, or `answerMarkdown` for an answer that names code | `innerHTML` |
 | A code block, a table | The same two functions: `.md-code` with its language and Copy, `.md-table` | A bare `pre` or `table` |
-| A menu | `popover="auto"`, `role="menu"` and `.agent-picker-row` rows, as `.gh-merge-menu` | A dialog |
+| A menu | `popover="auto"`, `role="menu"` and `.agent-picker-row` rows, as `.gh-merge-menu`; `appear` (`editor/appear.ts`) where it opens, as for a popover | A dialog |
 | A dialog | `.overlay` around `.gh-submit`, with `role="dialog"` and `aria-modal` | A dialog for what a menu or an inline box can do |
 | A result that passes | `flash(text, 2000)`: the message line in the bottom bar, spoken too | A dialog |
 | A message to act on | `.gh-banner`, with `.warn` or `.err`; inside a dialog `.warn` | `flash`: it goes away |

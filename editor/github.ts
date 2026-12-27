@@ -13,6 +13,7 @@ import { parseMarkdown, type Block, type Inline, type Picture } from '../src/mar
 import { coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
+import { appear } from './appear'
 import { diskTags, held } from './sync'
 import type { ReactElement } from './ui'
 import { askedCard, behaviorNote, composeBox } from './questions'
@@ -2595,7 +2596,7 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   if (mergeMenu) return mergeMenu.hidePopover()
   const on = desk
   const now = mergeMethod(info)
-  const rows = info.methods.map((x) => btn([h('span', {}, t(`gh.merge.${x}`)), x === now ? h('span', { 'aria-hidden': 'true' }, '✓') : null],
+  const rows = info.methods.map((x) => btn(h('span', {}, t(`gh.merge.${x}`)),
     { class: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': String(x === now), tabindex: '-1' }, () => {
       on.mergeMethod = x
       menu.hidePopover()
@@ -2613,6 +2614,8 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
     toggle?.setAttribute('aria-expanded', 'false')
     if (!document.activeElement || document.activeElement === document.body) toggle?.focus()
   })
+  // The pointer takes the focus along, so one row is lit: the one Enter takes.
+  menu.addEventListener('pointermove', (e) => (e.target as Element).closest('button')?.focus())
   menu.addEventListener('keydown', (e) => {
     e.stopPropagation()
     const i = rows.indexOf(document.activeElement as HTMLButtonElement)
@@ -2625,6 +2628,7 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   mergeMenu = menu
   document.body.append(menu)
   menu.showPopover()
+  appear(menu, 0.98)
   menu.style.left = `${Math.max(8, at.right - menu.offsetWidth)}px`
   button.setAttribute('aria-expanded', 'true')
   rows[Math.max(0, info.methods.indexOf(now!))]!.focus()
@@ -3354,6 +3358,7 @@ function pickAgent(button: HTMLButtonElement) {
   browse(preview)
   button.setAttribute('aria-expanded', 'true')
   panel.showPopover()
+  appear(panel)
   search.focus()
   pickerUpdated = () => {
     if (picker?.agents && !pickerLoading) {
