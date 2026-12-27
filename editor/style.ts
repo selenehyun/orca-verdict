@@ -639,7 +639,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-choice { gap: 8px; max-width: 100%; } .gh-choice-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 32ch; color: var(--orca-muted-foreground); }
 .gh-choices:not([hidden]) { display: grid; gap: 8px; justify-items: start; } .gh-choices p { margin: 0; }
 .gh-apart { margin: 0 16px 8px; }
-/* Its height is all the room the line takes, its margin too (awayRoom). */
+/* Its height is all the room the line takes, its margin too. */
 .gh-away-room { display: flow-root; }
 #gh-away > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
 #gh-away > .fold-toggle b { color: var(--orca-foreground); }

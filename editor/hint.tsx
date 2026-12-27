@@ -22,9 +22,8 @@ let above: ReactNode
 let below: ReactNode
 /** It keeps the last draw's line until this draw's boxes are there to ask (drawAway), so the diff keeps its height. */
 let away: ReactNode
-let awayHost: HTMLElement | null = null
 const draw = () => flushSync(() => (root ??= createRoot(slots.hint)).render(
-  <Fragment key={made}>{above}<div className="gh-away-room" ref={(el) => void (awayHost = el)}>{away}</div>{below}</Fragment>
+  <Fragment key={made}>{above}<div className="gh-away-room">{away}</div>{below}</Fragment>
 ))
 /** With new elements each time (the key), as showBar. `lost`: texts no key opens here; `narrow`: why the list or the split view is folded. */
 export function showHint(r: Review, gh: ReturnType<typeof hub.banners>, lost: LostText[], narrow: string) {
@@ -34,8 +33,6 @@ export function showHint(r: Review, gh: ReturnType<typeof hub.banners>, lost: Lo
   below = <><Banners {...gh} />{lost.map((x, i) => <Lost key={i} {...x} />)}<Tab /><Unsent boxes={unsentBoxes()} />{narrow && <div className="hintbar" data-say="">{narrow}</div>}{delta && <Delta {...delta} />}</>
   draw()
 }
-/** How far the line of unsent texts moves the diff down, in the whole pixels the scroll makes up for. */
-export const awayRoom = (top: number) => Math.round(top) - Math.round(top - (awayHost?.getBoundingClientRect().height ?? 0))
 export function drawAway(later?: Set<string>) {
   const line = awayLine(later)
   away = line && <Away key={++awayMade} {...line} />

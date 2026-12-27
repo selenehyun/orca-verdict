@@ -40,7 +40,7 @@ import { wireTips } from './tip'
 import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
 import { clearHeader, showHeader } from './header'
-import { awayRoom, drawAway, type LostText, showHint } from './hint'
+import { drawAway, type LostText, showHint } from './hint'
 import { againBusy, bindKeys, carryCardHeights, listenHandoff, openFinish, updateQuestionFeedback } from './cards'
 import { questionAnswer } from './finding-card'
 import { finishDialog } from './finish'
@@ -1387,13 +1387,12 @@ const keepScroll = () => (takePlace(Date.now()), savePrefs())
 let lineLate = false
 /** A file's height changed: late lines, a card, a fold. */
 export const fileSizes = new ResizeObserver(() => prefs.scroll && savePrefs())
-/** Where a file starts, or a line of it once its editor is in, below where the diff's top is without the line of unsent texts:
- *  that line can come after the code is put back, and the place saved must be the same with it and without it. */
+/** Where a file starts on screen, or a line of it once its editor is in. Not from the diff's top: what stands above the diff can come
+ *  after the code is put back, and scrolls it along (drawLine). */
 function yOf(file: string, line?: number) {
   const s = sections.get(file)
   if (!s) return
-  const edge = diffEl.getBoundingClientRect().top
-  return placeTop(s, line) - edge + awayRoom(edge)
+  return placeTop(s, line) - diffEl.getBoundingClientRect().top + edgeNow()
 }
 const placeTop = (s: Section, line?: number) => line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
 function placeRead(): Place | undefined {
@@ -1444,7 +1443,7 @@ function readFrom() {
   const looked = s && look()
   const down = () => placeTop(s!, read!.line) - diffEl.getBoundingClientRect().top + diffEl.scrollTop
   const was = s ? down() : 0
-  return { top: edgeNow(), at, grown: () => (s?.section.isConnected && look() === looked && !holdZone && diffEl.scrollTop === at ? Math.round(down() - was) : 0) }
+  return { top: edgeNow(), at, grown: () => (s?.section.isConnected && look() === looked && !holdZone ? Math.round(down() - was) : 0) }
 }
 /** The line of unsent texts above the diff. Returns what keeps the code being read where it is on screen: over that line, and with `from`
  *  over all that changed above it since. */
@@ -1452,7 +1451,7 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
   const { top, at } = from ?? { top: edgeNow(), at: diffEl.scrollTop }
   drawAway(undrawn)
   const moved = edgeNow() - top
-  // From `at`: a diff that got taller has already cut the scroll at its end.
+  // From `at`: a diff that got taller has already cut the scroll at its end, and the browser may have made up for a part.
   // Not while a restore still puts the code back itself.
   return () => {
     if (restore && (!restore.placed || restore.anchor)) return
