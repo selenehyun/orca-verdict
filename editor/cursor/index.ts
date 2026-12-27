@@ -1923,11 +1923,17 @@ export function mountCursor(host: CursorHost): CursorApi {
     draw()
   }
   let saving = 0
+  let unsaved = false
   function setFeature(f: Feature, on: boolean) {
+    unsaved = false
     setOff(new Set(FEATURES.filter((x) => (x === f ? !on : off.has(x)))))
     saving++
     // Read again after the last: one that was not saved goes back to what it is.
-    void orca.settings.set(featureSetting(f), on).catch((e: unknown) => console.warn('cursor switch not saved', e)).finally(() => --saving || void readOff())
+    void orca.settings.set(featureSetting(f), on).catch((e: unknown) => {
+      console.warn('cursor switch not saved', e)
+      unsaved = true
+      host.settingsChanged()
+    }).finally(() => --saving || void readOff())
   }
   /** Orca can refuse the read (its message limit): asked again until it answers. Off is only what says so. */
   async function readOff() {
@@ -2019,7 +2025,7 @@ export function mountCursor(host: CursorHost): CursorApi {
       h('hr'),
       row(t('level.label'), 'guideLevel', levelBtn),
       levels,
-      button(h('span', {}, t('cursorSet.open')), { class: 'ac-row', 'data-anchor': 'cursorSet.open' }, () => (openMenu(false), host.openSettings({ level: () => level, off: () => off, set: setFeature }))),
+      button(h('span', {}, t('cursorSet.open')), { class: 'ac-row', 'data-anchor': 'cursorSet.open' }, () => (openMenu(false), unsaved = false, host.openSettings({ level: () => level, off: () => off, set: setFeature, unsaved: () => unsaved }))),
       row(t('color.title'), undefined, radios({ class: 'ac-swatches', 'aria-label': t('color.title') }, COLORS, (c) => {
         const b = h('button', { type: 'button', title: t(`color.${c}`), 'aria-label': t(`color.${c}`) })
         b.style.background = c === 'accent' ? 'var(--orca-primary, #a78bfa)' : PALETTES[c].fill

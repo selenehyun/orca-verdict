@@ -186,6 +186,29 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   await sleep(300)
   assert.equal(await checked(), 'false,false,true,true,true,false', 'two in a row are both kept')
 
+  // The keyboard is on "drag" still, the pointer shows another: a key brings the picture back.
+  await mouse('mouseMoved', ...await middle(row('next')), 0, 0)
+  await sleep(100)
+  assert.deepEqual([await at(), await showing()], ['cursor.drag', 'next'])
+  await key('Shift', 'ShiftLeft')
+  await sleep(100)
+  assert.equal(await showing(), 'drag', 'the picture is of the row that the keyboard acts on')
+
+  // Orca refuses to save: the switch goes back, and the window says so until the next one is saved.
+  const status = () => ev("document.querySelector('.cur-list [role=status]').textContent")
+  const said = await status()
+  await ev("window.__set = orca.settings.set; orca.settings.set = async () => { throw new Error('refused') }; true")
+  await click(...await middle(row('summary')))
+  await sleep(300)
+  assert.equal(await checked(), 'false,false,true,true,true,false', 'not saved, it is on again')
+  assert.notEqual(await status(), said, 'the window says that it was not saved')
+  await shot('window-not-saved')
+  await ev('orca.settings.set = window.__set; true')
+  await click(...await middle(row('summary')))
+  await click(...await middle(row('summary')))
+  await sleep(300)
+  assert.deepEqual([await status(), await checked()], [said, 'false,false,true,true,true,false'], 'saved, there is nothing to say')
+
   // With the guide off the window says so, and the switches keep their state.
   const note = () => ev("document.querySelector('.cur-list [role=status]').textContent")
   const often = await note()

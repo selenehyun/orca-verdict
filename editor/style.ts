@@ -749,6 +749,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-list { overflow: auto; overscroll-behavior: contain; padding: 0 12px 12px; border-right: 1px solid var(--line); }
 .cur-list h3 { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); }
 .cur-list .gh-hint { margin: 8px 8px 0; }
+.cur-list .bad { color: var(--tone-caution); }
 .cur-list .ac-row { min-height: 38px; }
 .cur-list .ac-row:is(:hover, [data-shown]) { background: var(--ctl-hover); }
 .cur-list .ac-row[data-shown] { box-shadow: inset 2px 0 rgb(var(--agent-line)); }

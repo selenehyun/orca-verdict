@@ -7,7 +7,7 @@ import { useState } from '../vendor/react/react.js'
 import { Preview } from './cursor-preview'
 import { openWindow, Window } from './window'
 
-export type CursorSettings = { level(): Level; off(): ReadonlySet<Feature>; set(f: Feature, on: boolean): void }
+export type CursorSettings = { level(): Level; off(): ReadonlySet<Feature>; set(f: Feature, on: boolean): void; /** The last change was not saved, and is undone. */ unsaved(): boolean }
 
 const GROUPS: ['asked' | 'first', Feature[]][] = [['asked', ['drag', 'names', 'answers']], ['first', ['evidence', 'summary', 'next']]]
 const all = GROUPS.flatMap(([, features]) => features)
@@ -29,14 +29,14 @@ function Features({ settings }: { settings: CursorSettings }) {
               <h3 id={`cur-${group}`}>{t(`cursorSet.${group}`)}</h3>
               {features.map((f) => (
                 <button key={f} type="button" role="switch" className="ac-row" data-key={`cursor.${f}`} data-shown={f === at || undefined} aria-checked={!off.has(f)} aria-describedby={`cur-about-${f}`}
-                  onFocus={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => settings.set(f, off.has(f))}>
+                  onFocus={() => setAt(f)} onKeyDown={() => setAt(f)} onPointerMove={() => setAt(f)} onClick={() => settings.set(f, off.has(f))}>
                   <span>{t(`cursorSet.${f}`)}{AI_FEATURES.includes(f) && <> <span className="gh-badge">{t('cursorSet.ai')}</span></>}</span>
                   <i />
                 </button>
               ))}
             </section>
           ))}
-          <p className="gh-hint" role="status">{t(settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
+          <p className={settings.unsaved() ? 'gh-hint bad' : 'gh-hint'} role="status">{t(settings.unsaved() ? 'cursorSet.notSaved' : settings.level() === 'off' ? 'cursorSet.guideOff' : 'cursorSet.often')}</p>
         </div>
         <div className="cur-show">
           <Preview key={at} of={at} />
