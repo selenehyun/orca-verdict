@@ -306,6 +306,8 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
   for (let i = 1; i <= 10; i++) { await mouse('mouseMoved', x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10, 1, 1); await sleep(16) }
   await mouse('mouseReleased', x2, y2, 1, 0)
 }
+/** Whether a small button takes presses 24px high, whatever draws them. */
+const tall = (selector) => ev(`(() => { const b = document.querySelector(${JSON.stringify(selector)}), r = b.getBoundingClientRect(), mid = (r.top + r.bottom) / 2; return [mid - 11.9, mid + 11.9].every((y) => b.contains(document.elementFromPoint(r.x + r.width / 2, y))) })()`)
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
 // A title is empty while the pointer is there (editor/tip.tsx): its text is the description then, or the name where both are the same.
 const titleOf = (el) => `(${el}.title || (${el}.hasAttribute('title') ? ${el}.ariaDescription || ${el}.ariaLabel : ''))`
@@ -6268,6 +6270,22 @@ if (process.argv[5] === 'controls') {
     for (const x of not) delete orca[x], delete ours[x]
     assert.deepEqual(ours, orca, `${id}${hover ? ' under the pointer' : ''} looks as Orca's`)
   }
+  // A skill chip has the colours of Orca's Toggle, variant chip (not among the parts in vendor/orca-ui): here as that file writes them.
+  await ev(`(() => {
+    const chip = (id, on) => Object.assign(document.createElement('button'), { className: 'skill-chip', ariaPressed: on, textContent: id, id })
+    const colour = (id, value) => Object.assign(document.createElement('i'), { id, style: 'background:' + value })
+    document.querySelector('#looks').prepend(chip('chip-off', 'false'), chip('chip-on', 'true'), colour('chip-hover', 'color-mix(in oklab, var(--orca-foreground) 6%, transparent)'), colour('chip-hover-dark', 'color-mix(in oklab, var(--orca-accent) 50%, transparent)'),
+      colour('chip-pressed', 'color-mix(in oklab, var(--orca-foreground) 12%, transparent)'), colour('chip-pressed-dark', 'var(--orca-accent)'), colour('chip-focus', 'var(--focus)'))
+  })()`)
+  const css = async (id, what = 'backgroundColor') => ev(`getComputedStyle(document.querySelector('#${id}'))['${what}']`)
+  const dark = process.env.THEME === 'light' ? '' : '-dark'
+  for (const over of [false, true]) {
+    if (over) await to('#chip-on')
+    assert.deepEqual([await css('chip-on'), await css('chip-on', 'borderColor')], [await css('chip-pressed' + dark), await css('chip-focus')], "a pressed chip has Orca's fill and the blue border")
+  }
+  await to('#chip-off')
+  assert.equal(await css('chip-off'), await css('chip-hover' + dark), "a chip under the pointer looks as Orca's")
+  assert.deepEqual(await ev(`(() => { const c = getComputedStyle(document.querySelector('[data-anchor="btn.ghPr"]')); return [c.paddingLeft, c.paddingRight] })()`), ['4px', '4px'], "the pull request's number takes no more of the title's room")
   // The tick, as it is drawn.
   const tick = async (who) => {
     const [x, y] = await ev(`(() => { const r = document.querySelector('[data-look="${who}box checked enabled"]').getBoundingClientRect(); return [r.x, r.y] })()`)
@@ -6465,6 +6483,14 @@ if (process.argv[5] === 'menus') {
   assert.notEqual((await styleOf(mark, ['backgroundColor'], '::before'))[0], (await styleOf('.gh-merge-menu', ['backgroundColor']))[0], 'the mark shows in high contrast')
   await cdp('Emulation.setEmulatedMedia', { features: [] })
   await key('Escape', 'Escape')
+  // One with a page of its own and one without: their names start in line.
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), checks: { at: '2026-12-18T10:00:00Z', items: [{ name: 'unit', status: 'pass', url: 'https://example.com/unit' }, { name: 'tsc', status: 'pass' }] } }))`)
+  await sleep(500)
+  await press('.checks')
+  await sleep(300)
+  const starts = await ev(`[...document.querySelectorAll('.checks-pop .ck > :nth-child(2)')].map((x) => { const r = document.createRange(); r.selectNodeContents(x); return [x.tagName, Math.round(r.getBoundingClientRect().left)] })`)
+  assert.deepEqual(starts, [['BUTTON', starts[1][1]], ['SPAN', starts[1][1]]], 'names of checks start in line')
+  await press('.checks')
   // Many checks: the popover stays in the window, under its button and in line with it wherever the header wraps, and scrolls.
   await checks(45)
   for (const [width, chips] of [[320, 0], [900, 0], [1400, 0], [1201, 3], [1400, 5], [1600, 7]]) {
@@ -6733,6 +6759,7 @@ if (process.argv[5] === 'header') {
   assert.deepEqual((await run()).slice(1), [true, 'true'], 'it is on its way')
   await ev(`window.__run.no(new Error('Seeded refusal'))`)
   await until(`document.querySelector('.skills-pop .fail-note')?.textContent.includes('Seeded refusal')`, 'the failure is not told')
+  assert.ok(await tall('.skills-pop .fail-note button'), 'Retry beside it takes presses 24px high')
   await press('.top h1')
   assert.equal(await ev(`!!document.querySelector('.skills-pop')`), false, 'a click elsewhere closes it')
 
@@ -8248,6 +8275,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   await ev(`document.querySelector('.walk [data-question="${first}"] button').focus()`)
   await ev('window.__failWalkQuestion()')
   await until(`document.activeElement.matches('.walk [data-question="${first}"] button:focus-visible') && document.activeElement.textContent === '다시 시도'`, 'retry did not get the failed question’s focus')
+  if (!(await tall(`.walk [data-question="${first}"] .question-progress button`))) throw new Error('Retry takes presses less than 24px high')
   await key('Enter', 'Enter')
   await until('!!window.__lateWalkReply', 'the keyboard retry did not reach the fake agent')
   const retried = `[data-retry-of="${first}"]`
@@ -8255,6 +8283,7 @@ if (['walk-question', 'walk-question-local'].includes(process.argv[5])) {
   const original = await ev(`document.querySelector('.walk ${retried}').dataset.question`)
   const cancel = `.walk [data-question="${original}"] button`
   await until(`document.activeElement.matches(${JSON.stringify(cancel)})`, 'the retried request did not keep keyboard focus')
+  if (!(await tall(cancel))) throw new Error('Cancel takes presses less than 24px high')
   await ev('window.__lateWalkReply()')
   await until(`document.querySelector('.walk [data-question="${first}"] .answer-text')?.textContent.includes('첫 요청에 늦게 도착한 답변입니다.')`, 'retry hid the original late reply')
   await ev('window.__anotherWalkQuestion()')
@@ -18842,8 +18871,8 @@ async function looks(check) {
     }
   })()`)
   check(Object.values(handles).every(Boolean), `the two resize handles take presses 24px wide and leave the rows and buttons alone: ${JSON.stringify(handles)}`)
-  const more = await ev(`(() => { const e = document.querySelector('.card .more, .more-row .link'), r = e.getBoundingClientRect(), mid = (r.top + r.bottom) / 2; return [mid - 11.5, mid + 11.5].every(y => __at(e, r.left + r.width / 2, y)) })()`)
-  check(more, 'a small text button takes presses 24px high')
+  const more = '.card .more, .more-row .link'
+  check(await tall(more) && await ev(`document.querySelector('${more}').offsetHeight >= 24`), 'a small text button is 24px high, and takes presses there')
 
   await weak('the place in a list row', '.panel .row .m > span')
   await weak('a line number', '.host .line-numbers')

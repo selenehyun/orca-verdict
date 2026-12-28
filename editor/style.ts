@@ -198,7 +198,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .link { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--btn-radius); font-size: var(--ctl-font); font-weight: 500; line-height: 16px; color: var(--orca-muted-foreground); transition: color .15s, background-color .15s; }
 .link:hover { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
 /* In a sentence, Orca's inlineText: no box of its own. */
-.link.inline { min-height: 0; padding: 0; text-align: start; }
+.link.inline { justify-content: start; min-height: 0; padding: 0; line-height: inherit; text-align: start; }
 .link.inline:hover { background: none; text-decoration: underline; text-underline-offset: 4px; }
 /* Under text: the words stay in line with it, and the row keeps its height. */
 .link.more, .more-row .link, .answer-earlier > .link, .conv-more, .wide-old > .link { margin-inline-start: -8px; }
@@ -580,6 +580,7 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 /* Too long for the screen, the code gives way first, down to its start; then the reason. */
 .form-code { display: contents; }
 .form-row code { flex: 0 1000 auto; min-width: min(var(--least), var(--form-room) * .45); overflow: hidden; text-overflow: ellipsis; white-space: pre; tab-size: 4; margin-right: 6px; color: inherit; font: var(--form-font); line-height: var(--row); }
+.form-row code.more { margin-top: 2px; }
 .form-row code.more::after { content: ' …'; }
 .form-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .form-row:hover .form-why { text-decoration: underline; }
@@ -844,6 +845,8 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-meta { font-size: 12px; min-height: var(--ctl-h-sm); }
 .gh-avatar { margin-left: -28px; display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; background: var(--orca-muted); color: var(--orca-muted-foreground); font: 600 11px/1 var(--orca-font-sans); }
 .gh-avatar img { display: block; width: 100%; height: 100%; }
+/* The header keeps its width for the title. */
+.gh-pr .link { padding-inline: 4px; }
 /* A place in the code, not an action. */
 .link.gh-where { padding: 0 4px; font-weight: 400; }
 .gh-meta time { color: var(--orca-muted-foreground); }
@@ -1187,8 +1190,9 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .skill-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 /* Orca's Toggle, its variant chip; a pressed one keeps the blue border. */
 .skill-chip { display: inline-flex; align-items: center; gap: 4px; height: var(--ctl-h-sm); padding: 0 8px; border: 1px solid var(--orca-input); border-radius: var(--btn-radius); background: none; color: var(--orca-muted-foreground); font: 500 12px/16px var(--orca-font-sans); cursor: pointer; transition: color .15s, background-color .15s; }
-.skill-chip:hover { background: var(--ghost-hover); color: var(--orca-foreground); }
-.skill-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--orca-foreground) 12%, transparent); border-color: var(--focus); color: var(--orca-foreground); }
+.skill-chip:hover { background: color-mix(in oklab, var(--orca-foreground) 6%, transparent); color: var(--orca-foreground); }
+.skill-chip[aria-pressed="true"] { background: color-mix(in oklab, var(--orca-foreground) 12%, transparent); border-color: var(--focus); color: var(--orca-foreground); }
+html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill-chip[aria-pressed="true"] { background: var(--orca-accent); }
 .skill-chip.done .ic { color: var(--add); } .skill-chip.failed .ic { color: var(--tone-critical, var(--del)); font-weight: 700; }
 .skill-chip.cancelled { text-decoration: line-through; }
 .gh-ask { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--orca-muted); }

@@ -202,6 +202,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     })()`)
     assert.ok(Math.abs(indent - 2 * 7.83) < 1, `two letters in, as the code around: ${indent}`)
     assert.deepEqual(same, [true, true, true])
+    assert.equal(await ev(`getComputedStyle(document.querySelector('.form-row code.more')).marginTop`), '2px', 'the code of several lines stands where it did')
     await capture('code')
     await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
   }
