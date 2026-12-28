@@ -214,12 +214,12 @@ span.verdict { font-weight: 600; }
 .body > .diff, .body > .walk { grid-column: 2; grid-row: 1; }
 .walk { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .walk[hidden], .diff[hidden] { display: none; }
-.narration { padding: 8px 24px; display: grid; gap: 4px; box-shadow: 0 1px 0 var(--orca-border); }
+.narration { padding: 8px 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; overflow: auto; box-shadow: 0 1px 0 var(--orca-border); }
 .narration .claim-line { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.narration:has(.thread) { max-height: 55%; overflow: auto; }
+.narration:has(.thread) { max-height: 55%; }
 .narration .thread { grid-auto-rows: max-content; max-height: 32vh; overflow: auto; margin: 4px 0; overflow-wrap: anywhere; }
 .narration .steps { margin: 4px 0; }
-.narration .nav { display: flex; align-items: center; gap: 8px; }
+.narration .nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .walk-location { position: relative; min-width: 0; }
 .walk-file-chip { position: absolute; left: 0; top: 50%; translate: 0 -50%; width: max-content; max-width: 100%; display: inline-flex; gap: 4px; white-space: nowrap; padding: 2px 6px; border: 1px solid var(--focus); border-radius: var(--ctl-radius); background: var(--orca-accent); color: var(--orca-accent-foreground); font: 12px var(--code-font); }
 .walk-file-chip[hidden] { display: none; }
@@ -227,7 +227,7 @@ span.verdict { font-weight: 600; }
 .walk-location:has(.walk-file-chip:not([hidden])) .where { opacity: 0; }
 .narration .where { font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .narration .spacer { flex: 1; }
-.narration .trail { flex-wrap: wrap; } .narration .trail .where { color: var(--orca-foreground); font-weight: 600; min-width: 0; overflow-wrap: anywhere; } .narration .trail .side { font-size: 11px; color: var(--orca-muted-foreground); }
+.narration .trail .where { color: var(--orca-foreground); font-weight: 600; min-width: 0; overflow-wrap: anywhere; } .narration .trail .side { font-size: 11px; color: var(--orca-muted-foreground); }
 /* Go to definition: the name under the pointer with the modifier held, and the list under its line. */
 ::highlight(symbol-link) { text-decoration: underline; color: var(--focus); }
 html.symbol-link .monaco-editor .view-line, html.symbol-link .monaco-editor .view-line * { cursor: pointer !important; }

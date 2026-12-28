@@ -27,8 +27,8 @@ export async function scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name }
     return ev('window.__at')
   }
   /** What went out since the last look, once the box is gone. */
-  const sent = async () => {
-    await until('the box closes', `!document.querySelector('${box}')`)
+  const sent = async (at = box) => {
+    await until('the box closes', `!document.querySelector('${at}')`)
     await until('the question goes out', 'window.__asks.length > 0')
     await sleep(500)
     return ev('window.__asks.splice(0)')
@@ -95,5 +95,29 @@ export async function scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name }
   await click(...low)
   assert.deepEqual(await sent(), [['more', WORDS]], 'the button in a low card')
   await answered()
+
+  // At a step of the walkthrough, where what is wider than the pane is cut off. Not scrolled to: that would move what a person cannot.
+  await ev('document.activeElement.blur()')
+  await key('e', 'KeyE')
+  await until('the walkthrough', `!!document.querySelector('.walk .nav')?.checkVisibility()`)
+  await key('ArrowRight', 'ArrowRight')
+  await key('?', 'Slash', 8)
+  const step = '.walk .ask-more textarea', stepSend = '.walk .ask-more [data-send$=":ask"]'
+  await until('the question box of the step opens', `document.activeElement.matches('${step}')`)
+  await cdp('Input.insertText', { text: WORDS })
+  await sleep(500)
+  await shot('step')
+  const inView = () => ev(`(() => { const b = document.querySelector('${stepSend}'), r = b.getBoundingClientRect(), n = document.querySelector('.narration').getBoundingClientRect(); return [r.left >= n.left && r.right <= n.right && r.right <= innerWidth, b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))] })()`)
+  assert.deepEqual(await inView(), [true, true], 'the button at a step is on screen')
+  // In a low window the wheel brings it.
+  const width = await ev('innerWidth')
+  await cdp('Emulation.setDeviceMetricsOverride', { width, height: 480, deviceScaleFactor: 1, mobile: false })
+  await sleep(500)
+  const [x, y] = await ev(`(() => { const r = document.querySelector('.narration').getBoundingClientRect(); return [r.x + 8, r.y + 8] })()`)
+  for (let i = 0; i < 10 && !(await inView())[1]; i++) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 120 }); await sleep(150) }
+  await shot('step-low')
+  assert.deepEqual(await inView(), [true, true], 'the button at a step can be reached in a low window')
+  await click(...await ev(`(() => { const r = document.querySelector('${stepSend}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`))
+  assert.deepEqual(await sent(step), [['more', WORDS]], 'the button at a step')
   console.log(`PASS finding-ask ${name}`)
 }

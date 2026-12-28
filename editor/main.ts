@@ -1953,7 +1953,7 @@ addEventListener('pointermove', (e) => { if (pressed && !e.buttons) released() }
 addEventListener('compositionstart', (e) => void (composing = e.target as HTMLElement), true)
 addEventListener('focusin', (e) => { if (composing && composing !== e.target) composed() }, true)
 for (const type of ['compositionend', 'focusout']) addEventListener(type, (e) => { if (e.target === composing) composed() }, true)
-addEventListener('blur', () => { spaceDown = false; composed(); released(); heldKey = '' })
+addEventListener('blur', () => { spaceDown = false; sender = null; composed(); released(); heldKey = '' })
 // Not released() here: the press that brings the focus back begins before this event.
 addEventListener('focus', () => {
   if (composing !== document.activeElement) composed()
