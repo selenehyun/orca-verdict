@@ -7,7 +7,7 @@ import { type Compiled, runtime } from './page-modules'
 /** An address the page asks for: the package it came from, or why it is not there. `why`: the error of a module that `failed`. */
 export type Asked = Omit<PageFile, 'data'> & { address: string; why?: string }
 export type Page = { html: string; asked: Asked[] }
-/** `room`: the most bytes it may have, as base64 like all that is sent. `take`: asked with the length of a large answer before it comes; false: there is no room for it.
+/** `room`: the most bytes it may have, as base64 like all that is sent. `take`: asked with the length of a large answer before it comes; undefined: there is no room for it.
  *  `within`: the file from outside that names the address, and the version of its package that was read. `sites`: the person let what the address
  *  belongs to load, from these. */
 export type Read = {
@@ -15,7 +15,8 @@ export type Read = {
   library(address: string, room: number, take: Take, how: { within?: { address: string; version?: string }; sites?: string[] }): Promise<PageFile>
   compile(text: string): Promise<Compiled>
 }
-export type Take = (size: number) => boolean
+/** Gives what gives the room back, for an answer that then does not come. */
+export type Take = (size: number) => (() => void) | undefined
 /** A file that is put in: where it is, how much of it `bytes` has already for this use, and the sites the person let load for it. */
 type Got = { at: URL; data: string; counted: number; type?: string; sites: string[] }
 
@@ -38,7 +39,11 @@ const URLS = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s"'();]+))\s*\)?
 export async function buildPage(path: string, read: Read, stop: AbortSignal, shown?: string): Promise<Page> {
   const linker = `{ const __name = (f) => f; window[Symbol.for('verdict')] = (${runtime})() }`
   let bytes = sizeOf(linker) + sizeOf(shown ?? '')
-  const take = (size: number) => bytes + size + EACH <= MOST.bytes && !!(bytes += size + EACH)
+  const take: Take = (size) => {
+    if (bytes + size + EACH > MOST.bytes) return
+    bytes += size + EACH
+    return () => void (bytes -= size + EACH)
+  }
   const html = shown === undefined ? await read.file(path, MOST.bytes - bytes, take) : undefined
   if (html && html.data === undefined) throw new Error(`${path}: ${html.not}`)
   const doc = parse(shown ?? await text(html!.data!))

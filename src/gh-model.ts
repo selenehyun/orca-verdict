@@ -647,10 +647,10 @@ export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000,
  *  under a token until its last part is read, or 32 newer ones came (a walkthrough reads many files at once); the editor joins them (editor/pending.ts whole).
  *  `size`: how long the text is. */
 export type Parts = { parts: string; size: number }
-type Owner = { panel: string; still: () => Promise<unknown> }
+type Owner = { panel: string; still: () => Promise<unknown>; lost: () => void }
 const kept = new Map<string, { text: string; owner?: Owner }>()
 let made = 0
-/** `owner`: only this panel may read the rest, until `still` rejects. */
+/** `owner`: only this panel may read the rest, until `still` rejects. `lost`: it did not come whole. */
 export function partsOf<T>(value: T, owner?: Owner): T | Parts {
   // Orca's two limits (jsonSize): a diff of many short lines passes 10,000 values long before 1 MiB.
   const size = jsonSize(value)
@@ -658,7 +658,11 @@ export function partsOf<T>(value: T, owner?: Owner): T | Parts {
   const { text } = size
   const token = `p${++made}-${Date.now()}`
   kept.set(token, { text, owner })
-  if (kept.size > 32) kept.delete(kept.keys().next().value!)
+  if (kept.size > 32) {
+    const [old, { text, owner }] = kept.entries().next().value!
+    kept.delete(old)
+    if (text) owner?.lost()
+  }
   return { parts: token, size: text.length }
 }
 /** The next part for `panel`, where what it is of may still be read. */
@@ -676,11 +680,12 @@ export async function partNow(token: string, offset: number, panel: string) {
 const gone = (token: string) => new Error(`answer ${token} is gone: ask again`)
 /** 300,000 UTF-16 units are at most 900 kB as UTF-8 (JSON text has no raw control characters to escape). */
 export function partOf(token: string, offset: number): { text: string; next?: number } {
-  const text = kept.get(token)?.text
+  const { text, owner } = kept.get(token) ?? {}
   if (text === undefined) throw gone(token)
   let end = Math.min(offset + 300_000, text.length)
   if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end-- // a surrogate pair stays whole
-  if (end >= text.length) kept.delete(token)
+  if (offset >= text.length) (kept.delete(token), owner?.lost()) // the editor gives it up, maybe as the last part did not reach it
+  else if (end >= text.length) owner ? kept.set(token, { text: '', owner }) : kept.delete(token)
   return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }
 

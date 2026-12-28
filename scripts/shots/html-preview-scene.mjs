@@ -142,7 +142,7 @@ const heavy = {
 <script type="module">${'import a '.repeat(10_000)}</script>${Array.from({ length: 8_000 }, (_, i) => `<img src="https://a.example/${i}">`).join('')}<p>Heavy`
 }
 
-/** In the page before anything else: answers for the worker. `__asked` has what they were asked, with the side of a file. */
+/** In the page before anything else: answers for the worker. `__asked` has what they were asked, with the side of a file, and what the person let. */
 function worker(files, libraries, sketch, BASE) {
   Object.assign(window, { __asked: [], __said: [], __parts: [], __ended: 0, __readers: [], __stops: [], __stopped: 0, __most: 0, __gate: undefined })
   let now = 0
@@ -163,7 +163,8 @@ function worker(files, libraries, sketch, BASE) {
     window.__asked.push(`${side} ${path}`)
     window.__readers.push(page)
     await window.__own
-    return files[path].length > 700_000 ? inParts(path, files[path]) : { data: base64(files[path]) }
+    const text = window.__page ?? files[path]
+    return text.length > 700_000 ? inParts(path, text) : { data: base64(text) }
   }
   const inParts = (path, text) => (libraries[path] = { text }, { parts: path, size: JSON.stringify({ data: btoa(text) }).length })
   const side = (ref) => ref.startsWith(BASE) ? 'base' : 'head'
@@ -176,7 +177,7 @@ function worker(files, libraries, sketch, BASE) {
         if (text?.length > 1_000_000) return inParts(path, text)
         return text === undefined ? { not: 'missing' } : { data: base64(text) }
       }),
-      'page.library': ({ address, allow, commits, within }) => answer(`${side(commits.base)} ${address}${within ? ` for ${within.address} ${within.version}` : ''}`, async () => {
+      'page.library': ({ page, address, allow, commits, within }) => address.includes('acme-lost') ? { parts: 'lost', size: 33_545_000 } : answer(`${side(commits.base)} ${address}${within ? ` for ${within.address} ${within.version}` : ''}${allow ? ` let ${allow}` : ''}`, async () => {
         if (within && !address.includes('acme-ui@2.1.0')) return { not: 'sheet' }
         if (libraries[address]) {
           const { text, ...of } = libraries[address]
@@ -187,7 +188,7 @@ function worker(files, libraries, sketch, BASE) {
         if (!address.includes('acme-sketch')) return { name: new URL(address).host, not: 'site', ask: true }
         const of = { name: 'acme-sketch', version: '1.0.0' }
         if (allow && window.__offline) return { ...of, not: 'offline' }
-        if (allow === '1.0.0') allowed.add(address)
+        if (allow === '1.0.0' && !window.__stops.includes(page)) allowed.add(address) // nothing is kept for a page that is closed
         return allowed.has(address) ? { ...of, data: btoa(sketch) } : { ...of, not: 'little', ask: true }
       }),
       'page.stop': async ({ page }) => (window.__stopped++, window.__stops.push(page), {}),
@@ -321,6 +322,22 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await sleep(300)
   await shot('not-loaded')
 
+  // A new commit comes while what the person let is on its way: for its page they let nothing yet, and the row asks again.
+  const commit = (sha) => ev(`{ const doc = JSON.parse(window.__text); doc.github.headSha = '${sha}'; window.__gh.pr.headSha = '${sha}'; window.__replace(JSON.stringify(doc)) }`)
+  const sketches = () => ev(`window.__asked.filter((x) => x.includes('acme-sketch'))`)
+  await ev('window.__asked = []')
+  await gate(true)
+  await press('.page-out li button')
+  await wait('window.__asked.filter((x) => x.includes("acme-sketch")).length === 1')
+  await commit('c'.repeat(40))
+  await wait(`window.__asked.includes('head design/checkout.html') && window.__asked.at(-1) === 'head design/data.js'`) // six files of the new page wait
+  await gate(false)
+  await wait(`window.__asked.filter((x) => x.includes('acme-sketch')).length === 2`)
+  await wait(`document.querySelector('.page-out li button:not(:disabled)')`)
+  await sleep(300)
+  assert.deepEqual(await sketches(), ['base https://unpkg.com/acme-sketch@1.0.0/sketch.js let 1.0.0', 'base https://unpkg.com/acme-sketch@1.0.0/sketch.js'])
+  assert.equal((await rows()).filter(([, ask]) => ask).length, 1)
+
   // The person lets the package load. Without npm the row says so and keeps its button; then the package draws.
   const load = '[data-anchor="page.load:https://unpkg.com/acme-sketch@1.0.0/sketch.js"]'
   await ev('window.__offline = true')
@@ -362,7 +379,6 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     assert.equal(await ev(`${query(frame)}.mine`), 1)
     const count = await ev('window.__said.length')
     // A new commit: the page that shows stays, as it was left, where nothing in it changed. Where its style sheet did, the new page comes.
-    const commit = (sha) => ev(`{ const doc = JSON.parse(window.__text); doc.github.headSha = '${sha}'; window.__gh.pr.headSha = '${sha}'; window.__replace(JSON.stringify(doc)) }`)
     const reads = () => ev(`window.__asked.filter((x) => x === 'head design/order.css').length`)
     await ev(`{ window.__least = Infinity; const watch = () => { window.__least = Math.min(window.__least, ${query(`${at('checkout.html')} .file-preview`)}?.offsetHeight ?? 0); requestAnimationFrame(watch) }; watch() }`)
     const once = await reads()
@@ -428,6 +444,17 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.deepEqual(await wait('window.__said.find((x) => x.reached)?.reached'), [], 'a press opens no window and moves no tab')
   await show('receipt.html', 'code')
 
+  // A library that would fill the page, and whose parts then do not come, takes no room from the file after it.
+  await ev(`window.__parts = []; window.__page = '<!doctype html><script src="https://unpkg.com/acme-lost@1.0.0/lost.js"></script><script src="data.js"></script><p>Lost'`)
+  await gate(true)
+  await show('receipt.html', 'preview')
+  await wait('window.__parts.length === 2')
+  await gate(false)
+  await wait(query(`${at('receipt.html')} iframe`))
+  assert.deepEqual(await rows(), [['https://unpkg.com/acme-lost@1.0.0/lost.js', false]])
+  await show('receipt.html', 'code')
+  await ev('window.__page = undefined')
+
   // Files made to stop the review: style sheets that import each other again and again, endless addresses, comments without an end.
   // Six files are read at once; what is closed meanwhile asks for no more.
   await ev('window.__most = 0; window.__asked = []; window.__stopped = 0')
@@ -437,7 +464,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await show('heavy.html', 'code')
   await gate(false)
   await sleep(400)
-  assert.deepEqual(await ev('[window.__asked.length, window.__stopped]'), [7, 1])
+  assert.deepEqual(await ev('[window.__asked.length, window.__stopped]'), [7, 2], 'the page, and the preview it is of')
   // How long the review stood still meanwhile is only told: it says more of the computer than of the code.
   await ev(`{ window.__stop = 0; let was = performance.now(); setInterval(() => { const now = performance.now(); window.__stop = Math.max(window.__stop, now - was); was = now }, 10) }`)
   await show('heavy.html', 'preview')
