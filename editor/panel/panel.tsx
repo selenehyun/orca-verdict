@@ -69,7 +69,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .fold { display: flex; align-items: center; gap: 8px; margin: 2px 6px; padding: 0 8px 0 0; border-radius: 6px; border: 1px solid var(--line); background: var(--ctl); min-width: 0; }
 .fold-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px 0 8px 12px; text-align: left; }
 .fold-toggle::before { content: '▸'; color: var(--orca-muted-foreground); font-size: 10px; }
-.fold.open .fold-toggle::before { content: '▾'; }
+.fold-toggle[aria-expanded="true"]::before { content: '▾'; }
 .fold-toggle .n { font-weight: 600; white-space: nowrap; }
 .fold-toggle .d { flex: 1; min-width: 0; color: var(--orca-muted-foreground); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .done-line { padding: 6px 16px; font-size: 12px; color: var(--add); }
