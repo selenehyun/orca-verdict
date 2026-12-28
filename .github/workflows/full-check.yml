@@ -96,6 +96,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Reserve time to upload scene failures
+        run: echo "SCENES_DEADLINE=$(( $(date +%s) + 810 ))000" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -114,7 +116,6 @@ jobs:
           sudo dpkg -i ~/font.deb
         timeout-minutes: 5
       - run: time node scripts/shots/scenes.mjs ${{ matrix.shard }}/${{ strategy.job-total }} ${{ inputs.scenes == '' && '--parallel' || '' }}
-        timeout-minutes: 13
       - uses: actions/upload-artifact@v4
         if: always()
         with:

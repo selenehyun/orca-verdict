@@ -55,6 +55,11 @@ test('a solo scene runs alone and the remaining scenes share the workers', async
   assert.deepEqual([...overlaps], [['b', ['b']], ['a', ['a', 'c']], ['c', ['c']], ['d', ['d']]])
 })
 
+test('an expired shard starts neither its solo nor its queued scenes', async () => {
+  const results = await runScenes(parse('9! solo\n8 queued'), 2, () => assert.fail('started after the cutoff'), 0)
+  assert.deepEqual(results, [])
+})
+
 test('an exit failure and a handled timeout keep their own logs and the shard goes on', { skip: elsewhere }, async () => {
   const output = mkdtempSync(join(tmpdir(), 'verdict-scene-results-'))
   try {
@@ -70,6 +75,11 @@ test('an exit failure and a handled timeout keep their own logs and the shard go
     assert.match(log(0), /^expired\n[\s\S]+\(timeout\)\n$/)
     assert.match(log(1), /^broken\n[\s\S]+\(1\)\n$/)
     assert.equal(existsSync(join(output, 'failed', '2')), false)
+    const deadline = Date.now() + 1000
+    const cutoff = await runScenes(scenes.slice(0, 2), 1, (scene, i) => runScene(scene, String(i + 3), output, 10_000, deadline), deadline)
+    assert.deepEqual(cutoff.map((result) => result.ok), [false])
+    assert.match(log(3), /^expired\n[\s\S]+\(shard deadline\)\n$/)
+    assert.equal(existsSync(join(output, 'failed', '4')), false)
   } finally {
     rmSync(output, { recursive: true, force: true })
   }

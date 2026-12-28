@@ -39,18 +39,24 @@ export function split(scenes, shards) {
   return all.map((shard) => shard.scenes)
 }
 
-export async function runScenes(scenes, workers, run) {
+export async function runScenes(scenes, workers, run, deadline = Infinity) {
   const results = []
   const solo = ([, scene]) => workers > 1 && scene.solo
-  for (const [i, scene] of scenes.entries().filter(solo)) results[i] = await run(scene, i)
+  for (const [i, scene] of scenes.entries().filter(solo)) {
+    if (Date.now() >= deadline) break
+    results[i] = await run(scene, i)
+  }
   const queued = scenes.entries().filter((entry) => !solo(entry))
   await Promise.all(Array.from({ length: workers }, async () => {
-    for (const [i, scene] of queued) results[i] = await run(scene, i)
+    for (const [i, scene] of queued) {
+      if (Date.now() >= deadline) break
+      results[i] = await run(scene, i)
+    }
   }))
   return results
 }
 
-export async function runScene({ command }, name, output, timeout = 300_000) {
+export async function runScene({ command }, name, output, timeout = 300_000, deadline = Infinity) {
   const temp = mkdtempSync(join(tmpdir(), 'verdict-scene-'))
   const home = join(temp, 'home')
   const shots = join(output, 'failed', name)
@@ -68,6 +74,13 @@ export async function runScene({ command }, name, output, timeout = 300_000) {
     })
     closeSync(fd)
     let timedOut = false
+    let endedByDeadline = false
+    let force
+    const cutoff = Number.isFinite(deadline) ? setTimeout(() => {
+      endedByDeadline = true
+      child.kill()
+      force = setTimeout(() => child.kill('SIGKILL'), 5000)
+    }, Math.max(0, deadline - Date.now())) : undefined
     const timer = setTimeout(() => {
       timedOut = true
       child.kill()
@@ -77,9 +90,11 @@ export async function runScene({ command }, name, output, timeout = 300_000) {
       child.once('exit', (code, signal) => done(signal ?? (code === 0 ? '' : String(code))))
     })
     clearTimeout(timer)
-    const ok = !timedOut && !reason
+    clearTimeout(cutoff)
+    clearTimeout(force)
+    const ok = !endedByDeadline && !timedOut && !reason
     const line = `${ok ? 'PASS' : 'FAIL'} ${Math.ceil((Date.now() - start) / 1000)} ${command}`
-    appendFileSync(log, `\n${line}${ok ? '' : ` (${timedOut ? 'timeout' : reason})`}\n`)
+    appendFileSync(log, `\n${line}${ok ? '' : ` (${endedByDeadline ? 'shard deadline' : timedOut ? 'timeout' : reason})`}\n`)
     console.log(readFileSync(log, 'utf8'))
     if (ok) rmSync(shots, { recursive: true, force: true })
     return { line, ok }
@@ -105,10 +120,19 @@ if (import.meta.main) {
   const [, shard, shards] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(process.argv[2] ?? '1/1') ?? []
   if (!shard || Number(shard) > Number(shards)) throw new Error('Usage: node scripts/shots/scenes.mjs [shard/shards | plan] [--parallel]')
   const scenes = split(chosen, Number(shards))[shard - 1]
+  const name = (i) => `${shard}-${i + 1}`
+  scenes.forEach(({ command }, i) => console.log(`PLAN ${name(i)} ${command}`))
+  const deadline = Number(process.env.SCENES_DEADLINE ?? Infinity)
+  if (process.env.SCENES_DEADLINE !== undefined && !Number.isSafeInteger(deadline)) throw new Error('Invalid SCENES_DEADLINE')
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) throw new Error('Shard deadline passed during setup')
   const output = join(root, '.shots')
   rmSync(join(output, 'failed'), { recursive: true, force: true })
-  execFileSync('sh', ['scripts/shots/build.sh'], { cwd: root, stdio: 'inherit', env: { ...process.env, SHOTS_DIR: output } })
-  const results = (await runScenes(scenes, process.argv[3] === '--parallel' ? 3 : 1, (scene, i) => runScene(scene, `${shard}-${i + 1}`, output))).filter(Boolean)
+  execFileSync('sh', ['scripts/shots/build.sh'], {
+    cwd: root, stdio: 'inherit', env: { ...process.env, SHOTS_DIR: output },
+    ...(Number.isFinite(remaining) && { timeout: remaining, killSignal: 'SIGKILL' })
+  })
+  const results = (await runScenes(scenes, process.argv[3] === '--parallel' ? 3 : 1, (scene, i) => runScene(scene, name(i), output, undefined, deadline), deadline)).filter(Boolean)
   console.log(results.map((r) => r.line).join('\n'))
   const failed = results.filter((r) => !r.ok)
   console.log(`${results.length - failed.length} of ${scenes.length} scenes passed`)

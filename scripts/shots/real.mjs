@@ -10196,21 +10196,27 @@ if (process.argv[5] === 'gh') {
     /** Where the line is in the frames of a refresh, each place once with its count. A ResizeObserver reports right before the paint. */
     const frames = async (text, top) => {
       await ev(`new Promise((ready) => {
-        window.__tops = []
+        const tops = []
         const probe = document.body.appendChild(document.createElement('div'))
         probe.style.cssText = 'position:fixed;width:1px'
-        new ResizeObserver(() => {
+        const observer = new ResizeObserver(() => {
           const line = ${codeLines}.find((e) => e.textContent === ${JSON.stringify(reading)})
-          __tops.push(line ? Math.round(line.getBoundingClientRect().top) : 'gone')
+          tops.push(line ? Math.round(line.getBoundingClientRect().top) : 'gone')
           ready(true)
-        }).observe(probe)
-        let k = 0
-        const next = () => { probe.style.height = 1 + k % 2 + 'px'; k++ < 90 ? requestAnimationFrame(next) : probe.remove() }
+        })
+        observer.observe(probe)
+        let k = 0, frame
+        const stop = () => { observer.disconnect(); cancelAnimationFrame(frame); probe.remove() }
+        const next = () => { probe.style.height = 1 + k % 2 + 'px'; if (k++ < 90) frame = requestAnimationFrame(next); else stop() }
+        window.readRefreshFrames = () => {
+          stop()
+          return tops.reduce((all, x) => (all.at(-1)?.[0] === x ? all.at(-1)[1]++ : all.push([x, 1]), all), [])
+        }
         next()
       })`)
       await long(text, top)
       await sleep(1900)
-      return ev(`__tops.reduce((all, x) => (all.at(-1)?.[0] === x ? all.at(-1)[1]++ : all.push([x, 1]), all), [])`)
+      return ev('window.readRefreshFrames()')
     }
     const still = await frames('ninth'), added = await frames('tenth', 3)
     console.log(JSON.stringify({ reading, lineHeight, still, added }))
@@ -20892,13 +20898,15 @@ if (process.argv[5] === 'tutorial-once') {
     const label = () => ev(labelText)
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
       const steps = window.__tutorialSteps = []
-      window.__waitTutorialStep = (step, ms) => new Promise((done) => {
+      let deadline
+      window.beginTutorialWait = () => { deadline = performance.now() + 40_000 }
+      window.watchTutorialStep = (step) => new Promise((done) => {
         const check = () => {
           if (/\\d+\\/10/.exec(${labelText})?.[0] === step) finish(true)
         }
         const finish = (found) => { clearTimeout(timer); observer.disconnect(); done(found) }
         const observer = new MutationObserver(check)
-        const timer = setTimeout(() => finish(false), ms)
+        const timer = setTimeout(() => finish(false), Math.max(0, deadline - performance.now()))
         observe(observer)
         check()
       })
@@ -20919,10 +20927,10 @@ if (process.argv[5] === 'tutorial-once') {
       await sleep(1200)
     }
     const toDrag = async (name) => {
-      const deadline = Date.now() + 40_000
+      await ev('window.beginTutorialWait()')
       let missing
       for (const [step, k, code] of [[1, 'z', 'KeyZ'], [2, 'z', 'KeyZ'], [3, 'z', 'KeyZ'], [4, 'a', 'KeyA'], [7]]) {
-        if (!await ev(`window.__waitTutorialStep('${step}/10', ${Math.max(0, deadline - Date.now())})`)) {
+        if (!await ev(`window.watchTutorialStep('${step}/10')`)) {
           missing = step
           break
         }

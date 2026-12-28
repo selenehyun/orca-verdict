@@ -118,7 +118,6 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const enter = () => real('Enter', 13, '\r')
   const down = () => real('ArrowDown', 40)
   const linked = `document.querySelector('.goto-definition-link')?.textContent`
-  const lit = `!!document.querySelector('.symbolHighlight')`
 
   if (process.argv[6] === 'types') {
     // Each editor has a box of its own.
@@ -331,10 +330,16 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
 
   // One definition outside the review: straight there, near the middle, lit for a moment. Back, forward, and Esc to the start.
   const top = await ev(`document.querySelector('.diff').scrollTop`)
-  await ev(`(() => {
+  await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js')
     const frames = window.__symbolLight = []
     new MutationObserver((_, observe) => {
-      const lit = !!document.querySelector('.walk-host .symbolHighlight')
+      const walk = document.querySelector('.walk:not([hidden])')
+      const host = walk?.querySelector('.walk-host')
+      const reader = editor.getEditors().find((e) => host?.contains(e.getDomNode()))
+      const lit = !!(walk?.querySelector('.trail .where')?.textContent.startsWith('src/billing/tax.ts:65') &&
+        reader?.getLineDecorations(65)?.some((d) => d.options.className === 'symbolHighlight' &&
+          reader.getModel().getValueInRange(d.range) === 'taxFor'))
       if (lit !== (frames.at(-1)?.[1] ?? false)) frames.push([Math.round(performance.now()), lit])
       if (frames.length === 2) observe.disconnect()
     }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
@@ -345,8 +350,9 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await capture('reader')
   assert.deepEqual(await list(), listed, 'the file list stays as it was in the reader')
   await onName('taxFor')
-  await wait(`!${lit}`)
-  console.log('Definition highlight', JSON.stringify(await ev('window.__symbolLight')))
+  const highlight = await wait('window.__symbolLight.length === 2 && window.__symbolLight')
+  assert.deepEqual(highlight.map(([, lit]) => lit), [true, false])
+  console.log('Definition highlight', JSON.stringify(highlight))
   const [, y] = await at('export function taxFor', 'taxFor')
   const [from, tall] = await ev(`(({ top, height }) => [top, height])(document.querySelector('.walk-host').getBoundingClientRect())`)
   assert.ok(y > from + tall * 0.25 && y < from + tall * 0.9, `the definition is in view, at ${y} of ${from}+${tall}`)
