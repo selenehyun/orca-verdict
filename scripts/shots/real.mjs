@@ -19547,9 +19547,14 @@ if (process.argv[5] === 'popup') {
   await sleep(800)
   check(await ev(`window.__sent.length === 1 && window.__sent[0].again === true && !!document.querySelector('.summary [data-anchor="handoff.check"]')`), 'asked again with no answer: 확인 still waits, the old record is not this delivery')
   // It arrives, but its dismissals could not be kept for the next review: the open dialog stays and says so.
-  await ev(`window.__pon['handoff.done'].forEach((f) => f({ result: { ...${JSON.stringify(handoff)}, key: ${JSON.stringify(delivering.key)}, file: 'x' }, unrecorded: true }))`)
+  const landed = { ...handoff, at: await ev('new Date().toISOString()'), key: delivering.key }
+  await ev(`window.__pon['handoff.done'].forEach((f) => f({ result: ${JSON.stringify({ ...landed, file: 'x' })}, unrecorded: true }))`)
   await sleep(500)
   check(await ev(`!!document.querySelector('.summary .handoff .warn')?.textContent`), 'decisions not kept for the next review: the finish dialog says so')
+  // The file's own record of that delivery comes in after it.
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...reduce(parseReview(JSON.stringify(mine)).review, { type: 'submit', at: handoff.at }).review, status: 'fixing', handoff: landed }))})`)
+  await sleep(500)
+  check(await ev(`!!document.querySelector('.summary .handoff .warn')?.textContent`), 'and still says so once the file has the record')
   await ev(`window.__pon['handoff.done'].forEach((f) => f({ of: { id: 'another', title: 'Another', findings: [] }, result: { ...${JSON.stringify(handoff)}, key: ${JSON.stringify(delivering.key)}, file: 'x' }, unrecorded: true }))`)
   await sleep(500)
   check(await ev(`!document.querySelector('.summary .handoff .warn') && !document.body.textContent.includes("Verdict couldn't keep your decisions")`), 'decisions of another review not kept: this tab does not say so')
