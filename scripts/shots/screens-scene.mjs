@@ -88,7 +88,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await wait(`!!document.querySelector('${button}') && !!document.querySelector('${ui} .view-line')`)
   await sleep(500)
   await shot('closed')
-  assert.equal(await text(button), '화면 2')
+  assert.equal(await text(button), '이미지 2')
   assert.deepEqual([await ev(`document.querySelectorAll('.screens').length > 0 && !document.querySelector('${box}')`), (await asked()).filter((x) => /snap|chromium/.test(x))], [true, []], 'the pictures of a UI file wait for its button')
 
   // Its box opens above the code at once, in the room its pictures will take.

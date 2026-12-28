@@ -306,7 +306,7 @@ Unsent questions, comments and dismiss notes stay on this computer. When you reo
 
 ### Before and after pictures
 
-A changed PNG, JPEG, GIF or WebP file shows both sides under its header. A new or deleted one has one side and says so. A UI file (`.tsx`, `.jsx`, `.vue`, `.svelte`) whose snapshot pictures changed in the same review has the button **화면 n** (Screens) in its header. It opens the same box above the code, with **‹** and **›** for the next picture. The box stays open, on the same picture and view, when you come back.
+A changed PNG, JPEG, GIF or WebP file shows both sides under its header. A new or deleted one has one side and says so. A UI file (`.tsx`, `.jsx`, `.vue`, `.svelte`) whose snapshot pictures changed in the same review has the button **이미지 n** (Images) in its header. It opens the same box above the code, with **‹** and **›** for the next picture. The box stays open, on the same picture and view, when you come back.
 
 - **나란히** (Side by side) shows both at one scale, also when their sizes differ. **밀어 보기** (Swipe) puts one over the other; drag the line, or move it with `←` and `→`. **바뀐 곳** (Changes) outlines the changed areas on the picture after the change. For PNG and GIF every changed pixel counts; for JPEG and WebP small colour changes are left out, as saving one again changes it everywhere. Of a picture that moves only the first frame is compared. Where nothing was found, the box says which of these was left out.
 - **넓게 보기** (Open wide) shows the box over the code, up to each picture's own size; `Esc` goes back.
