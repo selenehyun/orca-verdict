@@ -20326,7 +20326,7 @@ if (process.argv[5] === 'tutorial-once') {
     }
     return [...seen].join('\n')
   }
-  const guide = /\d+\/\d+$/m, pointer = /톱니바퀴\(보기 설정\)/
+  const guide = /\d+\/\d+$/m, pointer = /커서 안내 빈도는 보기 설정에서/
   // `hand`: a guide started with H is seen too, however it was left, and does not go along into another review.
   if (process.argv[6] === 'hand') {
     const label = () => ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`)
