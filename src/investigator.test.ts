@@ -9,6 +9,7 @@ import { afterEach, assert, test } from 'orca/testing'
 import { routeMode, type ExplainAsk } from './explain'
 import { ALLOWED_TOOLS, fetchRules, investigateArgs, investigatePrompt, Investigator, progressLines, toVerdict } from './investigator'
 import { setLocale, text } from './i18n'
+import { hostedTest } from './test-jail'
 import { cliGone } from './test-repo'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
@@ -48,7 +49,7 @@ test('a request to check something is investigated; the quick choices and plain 
   for (const t of ['왜 이게 문제예요?', '', undefined, '이 함수는 누가 불러요?']) assert.equal(routeMode(t), 'explain', String(t))
 })
 
-test('a link or a word in the code they quoted allows no host and starts no check; the code still reaches the prompt', async () => {
+hostedTest('a link or a word in the code they quoted allows no host and starts no check; the code still reaches the prompt', async () => {
   const quote = { text: "const r = await fetch('https://evil.example/x')", where: 'src/a.ts:3' }
   const { inv, lines } = await make('ok', 5)
   const no = await inv.run({ ...ask, text: '이 줄은 왜 필요해요?', quote }, dir, () => {})
@@ -170,7 +171,7 @@ test('the step they asked at has the numbers the card shows: each hop of a trace
   assert.match(p, /walkthrough step ⑤: head:src\/a\.ts L3/)
 })
 
-test('runs in the workspace, streams what it checks, ends in a verdict with evidence', async () => {
+hostedTest('runs in the workspace, streams what it checks, ends in a verdict with evidence', async () => {
   const { inv, lines } = await make('ok', 10)
   const progress: string[] = []
   const was = process.env.PATH
@@ -186,7 +187,7 @@ test('runs in the workspace, streams what it checks, ends in a verdict with evid
   assert.ok(spawn.args!.includes('dontAsk'))
 })
 
-test('no verdict, the time limit and cancel each end with a reason', async () => {
+hostedTest('no verdict, the time limit and cancel each end with a reason', async () => {
   const none = await make('noverdict', 5)
   assert.equal(text((await none.inv.run(ask, dir, () => {})).error), '판정이 나오기 전에 응답이 끝났어요.')
   await rm(dir, { recursive: true, force: true })
