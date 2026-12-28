@@ -519,6 +519,29 @@ test('a changed file is reviewed from the working tree too', async () => {
   assert.deepEqual(r.ok && r.review.files[0].hunks?.[0].lines.filter((l) => l.type === 'add').map((l) => l.text), ['five'])
 })
 
+test('a new or changed binary file of the working tree is stored as one, for every version that reads reviews', async () => {
+  const { root, git } = await repo()
+  const png = (end: string) => `PNG\0${end}`
+  await writeFile(join(root, 'old.png'), png('A'))
+  await git('add', '.')
+  await git('commit', '-q', '-m', 'old')
+  await writeFile(join(root, 'old.png'), png('B'))
+  await writeFile(join(root, 'new.png'), png('C'))
+  const { path } = await call(root, 'review_create', { title: 'P', files: [{ path: 'new.png', status: 'untracked' }, { path: 'old.png', status: 'modified' }], findings: [] })
+  assert.deepEqual(JSON.parse(await readFile(path as string, 'utf8')).files, [{ path: 'new.png', status: 'untracked', hunks: [], note: 'binary' }, { path: 'old.png', status: 'modified', hunks: [], note: 'binary' }])
+})
+
+test('a binary file that git cannot be asked for alone is still known as one in a diff over 16 MiB', async () => {
+  const { root, git } = await repo()
+  await writeFile(join(root, 'huge.txt'), rows(18_000, 1000))
+  await writeFile(join(root, 'x.png'), 'PNG\0')
+  await git('add', '.')
+  // U+FFFD in a name stands for bytes that are not UTF-8: fileByFile asks for no such path.
+  await git('mv', 'x.png', 'x\ufffd.png')
+  await git('commit', '-q', '-m', 'big')
+  assert.deepEqual((await gitDiff(root, 'main', 'feature')).map((f) => [f.path, f.note]).filter(([path]) => path !== 'src/a.ts'), [['huge.txt', 'missing'], ['x\ufffd.png', 'binary']])
+})
+
 test('the person’s remarks come from every worktree of the repository: handed-over decisions and their own words only', async () => {
   const { root, git } = await repo()
   const tree = `${root}-tree`

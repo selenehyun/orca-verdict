@@ -105,9 +105,11 @@
 9 GH=checkout LOCAL=intent-late PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place github
 12 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place many
 9 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place walk
+25 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place removed
 32 GH=remote THEME=light node scripts/shots/real.mjs normal sandbox-pr1 unified focus-view
 13 PERSIST=1 WRAP=on W=900 node scripts/shots/real.mjs off sample unified list-toggle
 6 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-toggle
+9 node scripts/shots/real.mjs off sample unified opening-press
 15 node scripts/shots/real.mjs off sample unified keys
 20 THEME=dark node scripts/shots/real.mjs off sample unified keys-window
 20 THEME=light W=420 node scripts/shots/real.mjs off sample unified keys-window
@@ -268,6 +270,10 @@
 45 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-draft
 25 GH=remote HOME_WS=1 THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-add
 25 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-add
+15 GH=remote HOME_WS=1 THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-auto
+15 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-auto
+15 GH=remote HOME_WS=1 THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-tell
+15 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-tell
 11 GH=remote LOC=en node scripts/shots/real.mjs quiet sandbox-pr1 unified gh optimistic
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-reopen
 7 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh press-covered
@@ -399,6 +405,10 @@
 5 LOC=en THEME=dark node scripts/shots/real.mjs off moved unified moved
 5 LOC=en THEME=light node scripts/shots/real.mjs off moved split moved
 5 LOC=en THEME=light W=320 node scripts/shots/real.mjs off moved unified moved
+15 LOC=en THEME=dark PERSIST=1 node scripts/shots/real.mjs off sample unified gaps
+15 LOC=en THEME=light WRAP=on PERSIST=1 node scripts/shots/real.mjs off sample split gaps
+10 GH=remote LOC=en THEME=dark PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gaps
+20 LOC=en THEME=dark WRAP=on node scripts/shots/real.mjs off moved unified moved
 8 LOC=en THEME=dark node scripts/shots/real.mjs off formatting unified formatting
 8 LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting
 8 LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting
@@ -409,6 +419,10 @@
 12 PERSIST=1 FORMS='{"hideForms":true}' LOC=en THEME=dark node scripts/shots/real.mjs off formatting unified formatting hide
 12 PERSIST=1 FORMS='{"hideForms":true}' LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting hide
 12 PERSIST=1 FORMS='{"hideForms":true}' LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting hide
+12 PERSIST=1 FORMS='{"hideForms":true}' LOC=en THEME=dark node scripts/shots/real.mjs off formatting unified formatting gaps
+12 PERSIST=1 FORMS='{"hideForms":true}' LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting gaps
+12 PERSIST=1 FORMS='{"foldForms":"code"}' LOC=en THEME=dark node scripts/shots/real.mjs off formatting split formatting gaps
+12 PERSIST=1 FORMS='{"foldForms":"code"}' LOC=en THEME=light node scripts/shots/real.mjs off formatting unified formatting gaps
 4 PERSIST=1 FORMS='{"formKindsOff":["commas"]}' LOC=en THEME=dark node scripts/shots/real.mjs off formatting unified formatting kinds
 4 PERSIST=1 FORMS='{"formKindsOff":["commas","indent"]}' LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting kinds
 8 PERSIST=1 FORMS='{}' LOC=ko THEME=dark node scripts/shots/real.mjs off formatting unified formatting window
@@ -440,3 +454,6 @@
 20 node scripts/shots/real.mjs active sample split
 5 PERSIST=1 THEME=dark node scripts/shots/real.mjs off sample split margin
 5 PERSIST=1 THEME=light node scripts/shots/real.mjs off sample unified margin
+9 THEME=dark W=760 node scripts/shots/real.mjs off sample unified finding-send
+9 THEME=light LOC=ko W=320 node scripts/shots/real.mjs off sample unified finding-send
+9 THEME=light LOC=fr W=320 node scripts/shots/real.mjs off sample unified finding-send

@@ -5,7 +5,7 @@ import type { ComponentProps, ReactNode } from '../../vendor/react/react.js'
 import { createRoot, flushSync } from '../../vendor/react/react-dom.js'
 import { COLORS, type CursorColor, PALETTES } from '../../src/cursor/geometry'
 import { type Level, levelLabel, LEVELS } from '../../src/cursor/screen'
-import { type Action, ACTIONS, ariaKey, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
+import { type Action, ACTIONS, ariaKey, clause, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
 import { appear } from '../appear'
 import { h } from '../diff'
 import type { CursorHost } from './index'
@@ -60,7 +60,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
     const levelTitle = t('level.title', { level: levelLabel(level()) })
     return (
       <>
-        <span className="ac-notice" hidden={why === undefined} title={why === undefined ? '' : t('cursor.rulesOnlyTitle', { reason: why })}>{why === undefined ? '' : t('cursor.rulesOnly')}</span>
+        <span className="ac-notice" hidden={why === undefined} title={why === undefined ? '' : t('cursor.rulesOnlyTitle', { reason: clause(why) })}>{why === undefined ? '' : t('cursor.rulesOnly')}</span>
         <button type="button" className="btn ac-gear" data-anchor="header.settings" aria-haspopup="dialog" aria-expanded={shown} title={t('view.settings')} aria-label={t('view.settings')} onClick={() => open(!shown)}>
           {/* Lucide's settings icon (ISC), the one Orca shows. */}
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>

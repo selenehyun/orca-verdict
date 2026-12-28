@@ -11,6 +11,7 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import type { ReactElement, ReactNode } from '../vendor/react/react.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../vendor/orca-ui/orca-ui.js'
 import { colour, h, lineHeight, type Section, sections } from './diff'
+import { openedFile } from './gaps'
 import { pinnedLines } from './github'
 import { changedPlaces, diffEl, explanationMarks, foldForms, formKindsOff, hideForms, holdDiff, render, review, typography } from './main'
 import { endsIn } from './moved'
@@ -94,14 +95,15 @@ export function holdForms(r: Review) {
 }
 
 const shown = new WeakMap<Section, { of: unknown[]; file: ReviewFile }>()
-/** The file as its editor shows it, with each folded span as one line, the hidden ones as unchanged lines and a line for the title of each moved block: for whatever counts the editor's lines. */
+/** The file as its editor shows it, with opened gaps, each folded span as one line, the hidden ones as unchanged lines and a line for the title of each moved block: for whatever counts the editor's lines. */
 export function shownFile(file: ReviewFile): ReviewFile {
   const s = sections.get(file.path)
-  if (!file.hunks || !s || (!s.forms?.length && !s.hidden?.length && !s.moved?.length)) return file
-  const of = [file.hunks, s.forms, s.hidden, s.moved]
+  if (!file.hunks || !s || (!s.forms?.length && !s.hidden?.length && !s.moved?.length && !s.gaps)) return file
+  const all = openedFile(file, s.gaps)
+  const of = [all.hunks, s.forms, s.hidden, s.moved]
   const had = shown.get(s)
   if (had?.of.every((x, i) => x === of[i])) return had.file
-  const now = addTitles(foldSpans(foldSpans(file, s.forms ?? []), s.hidden ?? [], true), s.moved ?? [])
+  const now = addTitles(foldSpans(foldSpans(all, s.forms ?? []), s.hidden ?? [], true), s.moved ?? [])
   shown.set(s, { of, file: now })
   return now
 }
