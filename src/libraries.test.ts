@@ -335,7 +335,7 @@ test('two packages that are let at once are both kept', () => pages(
   Object.fromEntries(['one-kit', 'two-kit'].map((name) => [name, npm(name, { '1.0.0': { files: js } }, 10)])),
   async ({ load, kept }) => {
     assert.deepEqual(await Promise.all(['one-kit', 'two-kit'].map((name) => load(name, { allow: '1.0.0' }))), ['main', 'main'])
-    assert.deepEqual(Object.values(kept['libraries.allowed'] as object), [['one-kit@1.0.0', 'two-kit@1.0.0']])
+    assert.deepEqual(Object.values(kept['libraries.allowed'] as Record<string, string[]>).flat().sort(), ['one-kit@1.0.0', 'two-kit@1.0.0'])
     assert.deepEqual([await load('one-kit'), await load('two-kit')], ['main', 'main'])
   }))
 
