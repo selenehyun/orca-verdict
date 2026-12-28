@@ -86,6 +86,8 @@ export type Section = {
   /** Its lines that show as one row each (forms.tsx), and what those rows were drawn for. */
   forms?: FormSpan[]
   formRows?: { key: unknown[]; clear(): void }
+  /** What some of those rows are still to be proven for. */
+  unproven?: string
   split: boolean
   /** Monaco has computed this editor's diff once (its height is final until something changes). */
   diffed?: boolean
