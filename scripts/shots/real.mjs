@@ -6003,7 +6003,8 @@ if (process.argv[5] === 'bottom-bar') {
   assert.deepEqual(await cost(), [false, 'cost'], 'Enter on Close gives the focus back to the cost button')
 
   // The tooltip waits 600 ms, comes with no focus that is given back, and does not use up Esc.
-  const tip = () => ev(`document.querySelector('[data-slot="tooltip-content"]')?.getBoundingClientRect().width > 0`)
+  const tipShown = `document.querySelector('[data-slot="tooltip-content"]')?.getBoundingClientRect().width > 0`
+  const tip = () => ev(tipShown)
   const over = () => ev(`(() => { const r = document.querySelector('.cost').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
   await push('Enter', 'Enter', '\r', 13)
   await push('Escape', 'Escape', undefined, 27)
@@ -6015,6 +6016,20 @@ if (process.argv[5] === 'bottom-bar') {
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
   assert.deepEqual(await ev(`['.cost', '[data-slot="tooltip-content"]'].map((x) => getComputedStyle(document.querySelector(x)).border.slice(0, 9))`), ['1px solid', '1px solid'], 'they have an outline in high contrast, where no fill is drawn')
   await cdp('Emulation.setEmulatedMedia', { features: [] })
+  const waitForTip = async (shown) => assert.equal(await ev(`new Promise((done) => {
+    const end = performance.now() + 5000
+    const frame = () => {
+      if ((${tipShown}) === ${shown}) done(true)
+      else if (performance.now() >= end) done(false)
+      else requestAnimationFrame(frame)
+    }
+    frame()
+  })`), true, `the tooltip is ${shown ? 'shown' : 'closed'} after moving the pointer`)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 })
+  await waitForTip(false)
+  const [newX, newY] = await over()
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: newX, y: newY })
+  await waitForTip(true)
   assert.deepEqual(await ev(`(() => {
     const r = document.querySelector('[data-slot="tooltip-content"]').getBoundingClientRect()
     return [r.left >= 0 && r.right <= innerWidth, !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('[data-radix-popper-content-wrapper]')]
