@@ -12,7 +12,7 @@ import { githubRequests } from './gh-worker'
 import type { outside } from './outside'
 import type { PageFile } from './protocol'
 import { libraries, libraryAt, namesOf, type Trust } from './libraries'
-import { partNow, partsOf } from './gh-model'
+import { partNow, partOf, partsOf } from './gh-model'
 import { makeRepo, until } from './test-repo'
 
 const bytes = (s: string) => new TextEncoder().encode(s)
@@ -348,7 +348,7 @@ test('a lock file names what comes from npm, not what has that name elsewhere', 
 })
 
 /** The page's requests, of the reviews of these repositories, and all that was asked of npm. */
-async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void; held: { get?: () => Promise<void>; path?: () => void } }) => Promise<void>) {
+async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void; held: { get?: () => Promise<void>; path?: () => void; ws?: () => void } }) => Promise<void>) {
   const repos = [await makeRepo(), await makeRepo()]
   const asked: string[] = []
   const { fetch } = globalThis
@@ -361,15 +361,17 @@ async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { a
     const show = (more: object) => writeFile(join(repos[now]!.root, `r${REVIEW_EXT}`), JSON.stringify({ title: 'T', files: [{ path: 'src/a.ts' }], findings: [], ...more }))
     for (now = 1; now >= 0; now--) await show({ repo: { base: 'main', head: 'feature' } })
     now = 0
-    const kept: Record<string, unknown> = {}, held: { get?: () => Promise<void>; path?: () => void } = {}
+    const kept: Record<string, unknown> = {}, held: { get?: () => Promise<void>; path?: () => void; ws?: () => void } = {}
     let previews = 0
     const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string; parts?: string }>> = {}
     githubRequests({
       log: () => {}, storage: { get: async (key: string) => { const was = kept[key]; await held.get?.(); return was }, set: async (key: string, value: unknown) => void (kept[key] = value) },
       panels: { handle: (name: string, fn: never) => void (handlers[name] = fn) }
-    } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: repos[now]!.root }), tabPath: async () => (held.path?.(), join(repos[now]!.root, `r${REVIEW_EXT}`)) } as never)
+    } as unknown as OrcaWorkerApi, { tabWs: async () => (held.ws?.(), { path: repos[now]!.root }), tabPath: async () => (held.path?.(), join(repos[now]!.root, `r${REVIEW_EXT}`)) } as never)
+    /** Of a preview of its own, or of one for each `page` that is named. */
     const ask = async (name: string, input: object) => {
-      const { not, data, parts } = await handlers[name]!({ page: `p${++previews}`, preview: `v${previews}`, commits: { base: 'main...feature', head: 'feature' }, room: 1e7, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
+      previews++
+      const { not, data, parts } = await handlers[name]!({ page: `p${previews}`, preview: `of ${(input as { page?: string }).page ?? previews}`, commits: { base: 'main...feature', head: 'feature' }, room: 1e7, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
       return not ?? parts ?? text(data)
     }
     await body({
@@ -460,8 +462,14 @@ test('a preview of a branch keeps the commits it was opened at', () => pages({},
   assert.deepEqual([await read('open'), await read('open', 'main...feature'), await read('new')], ['one\nTWO\nthree\nfour\n', 'one\ntwo\nthree\n', 'later\n'])
   for (let i = 0; i < 60; i++) await read(`another${i}`)
   assert.equal(await read('open'), 'one\nTWO\nthree\nfour\n', 'also once many others came')
-  await ask('page.stop', { page: 'open' })
-  assert.equal(await read('open'), 'later\n', 'until it is closed')
+  await ask('page.stop', { preview: 'open', page: undefined })
+  assert.equal(await read('open'), 'offline', 'until it is closed')
+}))
+
+test('closing a preview ends its pages, also while the commits it is of are looked up, and what comes late for it', () => pages({}, async ({ ask, file, held }) => {
+  const read = (page: string) => file({ preview: 'shut', page, ref: 'feature', path: 'src/a.ts' })
+  held.ws = () => { held.ws = undefined; setImmediate(() => void ask('page.stop', { preview: 'shut', page: undefined })) }
+  assert.deepEqual([await read('one'), await read('two')], ['offline', 'offline'])
 }))
 
 test('once the review shows other commits, a page of the earlier ones gets nothing', () => pages({ kit: npm('kit', { '1.0.0': { files: js } }) }, async ({ file, load, show, asked }) => {
@@ -501,7 +509,17 @@ test('an answer that does not come whole gives its room back', () => pages({ 'la
   await assert.rejects(partNow(third, 0, 'p'), /is gone/)
   const fourth = await take()
   assert.notEqual(fourth, 'large', 'newer answers took its place')
-  await partNow(fourth, 2_000_000, 'p')
+  // The review shows other commits when the next part is asked for.
+  await show({ repo: { base: 'main', head: 'later' } })
+  await assert.rejects(partNow(fourth, 0, 'p'), /gh\.err\.invalid/)
+  await show({ repo: { base: 'main', head: 'feature' } })
+  const fifth = await take()
+  assert.notEqual(fifth, 'large', 'the rest was refused')
+  // 40 others come whole meanwhile: they do not take the place of one that is on its way.
+  const owner = { panel: 'p', end: new AbortController().signal, still: async () => {}, lost: () => {} }
+  for (let i = 0; i < 40; i++) partOf((partsOf('x'.repeat(900_001), owner) as { parts: string }).parts, 900_000)
+  assert.equal((await partNow(fifth, 0, 'p')).next, 300_000)
+  await partNow(fifth, 2_000_000, 'p')
   held.get = async () => { held.get = undefined; await show({ repo: { base: 'main', head: 'later' } }) }
   await assert.rejects(take(), /gh\.err\.invalid/)
   await show({ repo: { base: 'main', head: 'feature' } })
@@ -562,7 +580,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(input
     const old = (await load('large-kit', { github, commits, page: 'old' }))!
     for (let i = 0; i < 51; i++) await ask('page.stop', { page: `newer${i}` })
     await ask('page.stop', { page: 'old' })
-    await assert.rejects(partNow(old, 0, 'p'), /abort/i)
+    await assert.rejects(partNow(old, 0, 'p'), /is gone/)
   } finally {
     if (PATH === undefined) delete process.env.PATH
     else process.env.PATH = PATH

@@ -320,7 +320,8 @@ declare module 'orca' {
      *  it can't be checked, from these hosts alone. `within`: the style sheet from outside that names the address, and the version of its package that
      *  was read. Of npm it gets files of that one only. */
     'page.library': { input: { address: string; github?: { owner: string; repo: string; number: number }; allow?: string; sites?: string[]; within?: { address: string; version?: string } } & PageRead; output: PageFile | Parts }
-    'page.stop': { input: { page: string }; output: Record<string, never> }
+    /** Ends that page of a preview, or without `page` the preview with all that is of it. */
+    'page.stop': { input: { preview: string; page?: string }; output: Record<string, never> }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
