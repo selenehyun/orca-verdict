@@ -146,7 +146,7 @@ export type PanelHost = {
   mode(): string
   render(): void
   /** The PR's comments and threads, when the review is linked to one: how many once it is read, and the list. */
-  conversation?(): { count?: number; el(): HTMLElement } | undefined
+  conversation?(): { status: string; count?: never } | { el(): HTMLElement; count: number } | undefined
   /** GitHub's Viewed files, when linked: then they, not the opened files, count as seen. */
   fileGroups?(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => ReactNode): ReactNode
   /** What the box above the files says, for a repository without a REVIEW.md. */
@@ -257,7 +257,10 @@ function paint(r: Review) {
   let kept: HTMLElement | undefined
   let settle = () => {}
   // The same element each time, its entries too: only what changed is drawn, and the browser keeps the place around it.
-  if (tab === 'conversation' && talk) kept = talk.el()
+  if (tab === 'conversation' && talk) {
+    if ('status' in talk) content = <p className="gh-sub" data-say="">{talk.status}</p>
+    else kept = talk.el()
+  }
   else if (tab === 'files') {
     const was = shownTab === tab ? inviteRoom() : inviteLeft
     const wanted = host!.invite?.()
