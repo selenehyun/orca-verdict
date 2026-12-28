@@ -1,0 +1,87 @@
+{
+  "version": 4,
+  "id": "sample-html-preview",
+  "title": "Discount codes at checkout",
+  "status": "open",
+  "github": {
+    "owner": "fixture",
+    "repo": "orders",
+    "number": 7,
+    "url": "https://github.com/fixture/orders/pull/7",
+    "baseSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "mergeBase": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "files": [
+    {
+      "path": "design/checkout.html",
+      "hunks": [
+        {
+          "header": "@@ -1,1 +1,1 @@",
+          "lines": [
+            {
+              "type": "del",
+              "oldNo": 1,
+              "text": "<title>Checkout</title>"
+            },
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "<title>Checkout with a discount</title>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "design/receipt.html",
+      "status": "added",
+      "hunks": [
+        {
+          "header": "@@ -0,0 +1,1 @@",
+          "lines": [
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "<title>Receipt</title>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "design/heavy.html",
+      "status": "added",
+      "hunks": [
+        {
+          "header": "@@ -0,0 +1,1 @@",
+          "lines": [
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "<p>Heavy"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "design/tries.html",
+      "status": "added",
+      "hunks": [
+        {
+          "header": "@@ -0,0 +1,1 @@",
+          "lines": [
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "<title>Tries</title>"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "findings": [],
+  "notes": []
+}

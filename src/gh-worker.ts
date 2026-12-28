@@ -6,11 +6,12 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { mkdir, lstat, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
-import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView } from './protocol'
+import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView, PageFile } from './protocol'
 import { IDLE, typable } from './skills'
-import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
-import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
+import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, PICTURE_BYTES, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
+import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, type Parts, partsOf, repoOfRemote, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
 import { execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, run, timeLeft } from './git'
+import { base64, libraries, namesOf } from './libraries'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { isPrForm, isRepoSlug, isTreePath, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
@@ -1005,11 +1006,53 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   }
   orca.panels.handle('gh.picture', ({ id, asset }) => pictureOf(`${id} ${asset}`, () => fetchPicture(githubCom(ghExec(undefined, 20_000)), id, asset)))
   orca.panels.handle('file.picture', async ({ github, ref, path }, { panel }) => {
-    if (!isTreePath(path) || typeof ref !== 'string' || (github && (!isRepoSlug(github.owner, github.repo) || !/^[0-9a-f]{40}(?:\.\.\.[0-9a-f]{40})?$/.test(ref)))) throw new Error(coded('gh.err.invalid', { detail: 'expected a commit and a file path' }))
-    const ws = github ? await deps.tabWs(panel.id, false).catch(() => undefined) : await deps.tabWs(panel.id)
-    return pictureOf(JSON.stringify([ws?.path, github?.owner, github?.repo, ref, path]), () => pictureFile({ cwd: ws?.path, ...(github ? { gh: { gh: githubCom(ghExec()), pr: github } } : {}) }, path, ref).catch((e: unknown) => {
+    const from = await commitOf(panel.id, { github, ref, path })
+    return pictureOf(JSON.stringify([from.cwd, github?.owner, github?.repo, ref, path]), () => pictureFile(from, path, ref).catch((e: unknown) => {
       orca.log(`file.picture ${path}: ${(e as Error).message}`)
       return undefined
+    }))
+  })
+  /** Where a file of a commit is read. */
+  async function commitOf(panel: string, { github, ref, path }: { github?: PrRef; ref: string; path: string }) {
+    if (!isTreePath(path) || typeof ref !== 'string' || (github && (!isRepoSlug(github.owner, github.repo) || !/^[0-9a-f]{40}(?:\.\.\.[0-9a-f]{40})?$/.test(ref)))) throw new Error(coded('gh.err.invalid', { detail: 'expected a commit and a file path' }))
+    const ws = github ? await deps.tabWs(panel, false).catch(() => undefined) : await deps.tabWs(panel)
+    return { cwd: ws?.path, ...(github ? { gh: { gh: githubCom(ghExec()), pr: github } } : {}) }
+  }
+
+  orca.panels.handle('page.file', async ({ github, ref, path }, { panel }): Promise<PageFile | Parts> => {
+    const from = await commitOf(panel.id, { github, ref, path })
+    try {
+      const bytes = await bytesAt(from, path, ref, PICTURE_BYTES)
+      return partsOf<PageFile>(bytes ? { data: base64(bytes) } : { not: 'large' })
+    } catch (e) {
+      orca.log(`page.file ${path}: ${(e as Error).message}`)
+      return { not: github && !(e instanceof GhError && e.code === 'notFound') ? 'offline' : 'missing' }
+    }
+  })
+  const library = libraries(join(homedir(), '.verdict', 'libraries'), (text) => orca.log(text))
+  /** The packages the base branch names, by its commit: only that side counts, as the other is the pull request's own word. */
+  const named = new Map<string, Promise<Set<string>>>()
+  const ALLOWED = 'libraries.allowed'
+  orca.panels.handle('page.library', async ({ address, base, allow }, { panel }): Promise<PageFile | Parts> => {
+    const { ref, github } = base
+    const from = await commitOf(panel.id, { github, ref, path: 'package.json' })
+    if (typeof address !== 'string' || address.length > 2000) return { not: 'address' }
+    const remotes = github || !from.cwd ? [] : await remotesOf(from.cwd)
+    const repo = github ? `${github.owner}/${github.repo}`.toLowerCase() : repoOfRemote((remotes.find(([name]) => name === 'origin') ?? remotes[0])?.[1] ?? '') ?? from.cwd!
+    return partsOf(await library(address, async (name) => {
+      const all = (await orca.storage.get(ALLOWED) ?? {}) as Record<string, string[]>
+      const mine = Object.hasOwn(all, repo) ? all[repo]! : []
+      if (mine.includes(name)) return true
+      if (allow) {
+        await orca.storage.set(ALLOWED, { ...all, [repo]: [...mine, name] })
+        return true
+      }
+      const key = JSON.stringify([repo, ref])
+      const names = named.get(key) ?? namesOf((path) => bytesAt(from, path, ref, 16 * 1024 * 1024).then((b) => b && new TextDecoder().decode(b), () => null))
+      named.set(key, names)
+      if (named.size > 20) named.delete(named.keys().next().value!)
+      if (!(await names).size) named.delete(key) // maybe they could not be read just now
+      return (await names).has(name)
     }))
   })
 

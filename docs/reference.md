@@ -51,6 +51,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/format.ts` | The header's project checks (validation, gh rows, the one-word summary) |
 | `editor/panel/` | The left panel in React, with its keys (J/K, Enter, Tab), resize handle and CSS |
 | `src/screens.ts`, `editor/screens.tsx` | [Before and after pictures](#before-and-after-pictures): which snapshot belongs to which UI file and where two pictures differ; the box under a file's header, in React |
+| `editor/page.tsx`, `editor/page-build.ts`, `editor/page-guard.ts`, `src/libraries.ts` | [HTML preview](#html-preview): the row, the list and the frames, in React; the one page made of a file and what it asks for; what the page is kept from; which npm package an address means, its checks and the files kept |
 | `src/screen-maker.ts`, `src/screen-requests.ts`, `editor/make-screens.tsx` | [Pictures made with Storybook](#pictures-made-with-storybook): a run from the two commits to the pictures; what the frame asks about it; the button, the note and the progress |
 | `src/jail.ts` | The sandbox a pull request's code runs in. It ends only the process group it started (`endsGroup` in `src/git.ts`). Its tests start real runs, so they run only in `.github/workflows/jail.yml` |
 | `src/protocol.ts` | The typed editor ↔ worker contract (`PluginRequests`, `PluginPanelEvents`) |
@@ -150,6 +151,7 @@ The UI follows Orca's language (`orca.locale`): English, 한국어, 日本語, �
 - **Approved PR edits**: `change-send:` records keep each approval, so an edit is never sent twice, and `change-desk:` records keep the question cards that hold a proposal, so they are back after a restart. Both are removed after 30 days.
 - **Replies** to your questions, edit proposals and their results stay on this computer, in `~/.verdict/replies/`, for 30 days.
 - **Before and after pictures** made with Storybook stay in `~/.verdict/screens/`, up to 200 MB, until you have not looked at them for 14 days.
+- **Libraries of an HTML preview** stay in `~/.verdict/libraries/` as npm packed them, up to 256 MB; the ones used longest ago go first. The packages you let load are in `orca.storage` under `libraries.allowed`, by repository.
 - **Settings** (`settings:own`): the [settings table](#settings) below.
 - The cursor also keeps in `orca.storage`: `cursor.tutorial` (`done`; `skipped`, saved when the guide first starts and kept if it is left before its last step; `told`, after the one later pointer to View settings), `cursor.tagSeen` and `director.prWarm` (the start order and hunk summaries of the newest 30 review diffs). The reviews folder is fixed at `<workspace>/.orca/reviews/` because the MCP server cannot read plugin settings and its path checks depend on it.
 - `cursor.use` is the [cursor's usage record](#usage-record), one key for the whole computer.
@@ -335,6 +337,24 @@ A changed UI file that has a story, or that a story in the same folder imports, 
 
 Not covered: Windows; Git LFS files (they stay pointers); a Storybook that needs another package of the repository built first. No button shows for a component whose story is in another folder (`stories/`), imports it from the folder itself (`from '.'`), or belongs to the Storybook of another package (`apps/docs` for `packages/ui`). The memory of a process that left the group is not counted.
 
+### HTML preview
+
+In the header of an `.html` or `.htm` file, **미리보기** (Preview) runs the file as a page, in the place of its code. A changed file has **before**, **after** and **side by side**; **넓게 보기** opens the page at full width, where it starts again, and `Esc` goes back. While the keyboard is in the page, `Esc` belongs to the page. Nothing is read or run before you choose **미리보기**, and **코드** ends the page. A new commit leaves the page as you left it unless something in it changed.
+
+Its style sheets, scripts, pictures and fonts come from the same commit. Scripts may come from npm through jsDelivr, unpkg, cdnjs or code.jquery.com. Whatever does not load is listed above the page with the reason.
+
+**Which libraries load.** Verdict takes the package from the npm registry, never from the address in the page. It uses a file only if npm has that exact version, the package has the integrity value npm gives for it, and the file is in it. Nothing gets around these three checks. After them, a library loads by itself when one of these is true:
+
+- The base branch names the package: in `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` or `bun.lock` at the top of the repository, or in `package.json` when there is no lock file. What the pull request adds does not count.
+- You let it load before in this repository, on this computer.
+- It has at least 50,000 downloads a week and the version is at least 7 days old.
+
+Any other library stays out until you press **{이름} 불러오기** (Load {name}). An address without an exact version gets the newest fitting version that is old enough, and the row names every version that ran. Offline, a package checked before still loads. Tailwind 3 is one exception to npm: any address of it on cdn.tailwindcss.com means version 3.4.17, compared with a hash in the code.
+
+**What the page can reach.** It runs in a sandboxed frame without an origin, under a policy that allows no network. It has no storage, windows, forms that send, frames of its own or WebRTC, and cannot read the review, Orca or your files. It can use all of its own process, but the review keeps answering.
+
+**Limits.** 150 files for one page and about 24 MB of them in all; 5 MiB for a file of the commit, 10 MB for a file of a library, 32 MB for a package (128 MB unpacked). ES modules, web fonts from another site, videos, embedded pages and code made from text (`eval`, so also Alpine and Vue templates in the page) do not run.
+
 ### Definitions and usages
 
 This works as in VSCode, with the parts of Monaco that VSCode uses. Hold `⌘` (`Ctrl` on Windows and Linux) and the name under the pointer becomes a link. The link also shows the definition when an earlier search has already loaded the code for it, and never starts a search for that. Resting on a name does start one, [for its type](#type-on-hover). `F12`, `⇧F12` and `⌥F12` act on the name you last clicked. On macOS, `Ctrl`+click stays the context menu.
@@ -515,7 +535,7 @@ In Orca’s tab bar, choose **+ → Open GitHub pull request…** to open the PR
 
 Review comments display Markdown tables, nested lists, read-only checkboxes, strikethrough, and simple collapsible details. Oversized content is shown as source text.
 
-In the file header, **Preview** opens a formatted `.md` or `.markdown` file. Changes are marked in the document, down to words in paragraphs, list items and table cells. A new or deleted file is shown as one document with its status in the file header. Headings, front matter, alerts, footnotes and links within the document work in the preview. Relative pictures are read from the reviewed commit, and external pictures are links. Large Mermaid diagrams stay as code blocks. Changes that are only visible in the source are called out above the document, and oversized documents offer a return to **Code**. Jumping to a finding, comment or line returns that file to **Code**.
+In the file header, **Preview** opens a formatted `.md` or `.markdown` file. Changes are marked in the document, down to words in paragraphs, list items and table cells. A new or deleted file is shown as one document with its status in the file header. Headings, front matter, alerts, footnotes and links within the document work in the preview. Relative pictures are read from the reviewed commit, and external pictures are links. Large Mermaid diagrams stay as code blocks. Changes that are only visible in the source are called out above the document, and oversized documents offer a return to **Code**. Jumping to a finding, comment or line returns that file to **Code**. An `.html` file has [a preview of its own](#html-preview).
 Pictures attached to a comment on GitHub (PNG, JPEG, GIF and WebP, up to 5 MiB) show in place once they come near the screen; pressing one opens it in the browser. Videos, SVG files and pictures from other sites stay links, and so does a picture that cannot be read or, with reduced motion on, one that is animated. Pressing Refresh tries one that could not be read again, unless it can never show. Verdict asks `gh` for the comment's own picture address and reads the picture from GitHub without a token.
 Mermaid flowcharts and sequence diagrams in a comment are drawn once they come near the screen, each source once per theme; **소스 보기** (Show source) shows the code. In the **대화** tab they are as wide as the list, and **넓게 보기** opens the comment with the picture at full width. A diagram is drawn only when each line is a plain statement of these two kinds (nodes, links, subgraphs; participants, messages, notes, blocks) of at most 400 characters, with at most 4,096 characters and 200 statements and links in all; otherwise it stays code. Its colours and links are dropped, and file names in it are plain text, as in the rest of the comment.
 The PR picker accepts a URL, an `owner/repo#123` reference or a PR number for the current repository. Comments stay pending until you submit the review unless you choose to post them immediately.

@@ -298,21 +298,25 @@ export async function fetchPicture(gh: GitHub, id: string, asset: string, get: (
 }
 /** What Verdict shows of a picture at most. */
 export const PICTURE_BYTES = 5 * 1024 * 1024
-/** A picture file at a commit, or at the merge base for `base...head`: from the checkout `cwd` when it has the commit, else from GitHub.
- *  null: it can never show, as pictureIn says. */
-export async function pictureFile(from: { cwd?: string; gh?: { gh: GitHub; pr: PrRef } }, path: string, ref: string): Promise<Picture | null> {
-  const { cwd, gh } = from
-  let bytes = cwd ? await gitBytesAt(cwd, ref, path, PICTURE_BYTES).catch((e) => { if (!gh) throw e }) : undefined
+type From = { cwd?: string; gh?: { gh: GitHub; pr: PrRef } }
+/** A picture file at a commit; null: it can never show, as pictureIn says. */
+export async function pictureFile(from: From, path: string, ref: string): Promise<Picture | null> {
+  const bytes = await bytesAt(from, path, ref, PICTURE_BYTES)
+  return bytes && (await pictureIn(new Response(bytes as Uint8Array<ArrayBuffer>), PICTURE_BYTES) ?? null)
+}
+/** A file at a commit, or at the merge base for `base...head`: from the checkout `cwd` when it has the commit, else from GitHub.
+ *  null: it is no file, or over `most` bytes. */
+export async function bytesAt({ cwd, gh }: From, path: string, ref: string, most: number): Promise<Uint8Array | null> {
+  let bytes = cwd ? await gitBytesAt(cwd, ref, path, most).catch((e) => { if (!gh) throw e }) : undefined
   if (bytes === undefined && gh) {
     const [base, head] = ref.split('...')
     const entry = await gh.gh.rest<{ type?: string; encoding?: string; content?: string; size?: number; sha: string }>(contentsAt(gh.pr, path, head ? await mergeBaseOf(gh.gh, gh.pr, base!, head) : ref), { accept: 'application/vnd.github.object+json' })
-    if (entry.type !== 'file' || (entry.size ?? 0) > PICTURE_BYTES) return null
+    if (entry.type !== 'file' || (entry.size ?? 0) > most) return null
     // GitHub leaves the content of a file over 1 MiB to its blob.
     const { content } = entry.encoding === 'base64' && entry.content ? entry : await gh.gh.rest<{ content: string }>(`repos/${gh.pr.owner}/${gh.pr.repo}/git/blobs/${entry.sha}`)
     bytes = Uint8Array.from(atob(content!), (c) => c.charCodeAt(0))
   }
-  if (!bytes) return null
-  return await pictureIn(new Response(bytes as Uint8Array<ArrayBuffer>), PICTURE_BYTES) ?? null
+  return bytes ?? null
 }
 
 export type PrRef = { owner: string; repo: string; number: number }

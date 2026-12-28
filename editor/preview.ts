@@ -3,6 +3,7 @@ import { t } from '../src/i18n'
 import { sameReview } from '../src/merge'
 import { button, h } from './diff'
 import { drawMarkdownPreview } from './markdown-preview'
+import { drawPage } from './page'
 import { diffText } from './walk'
 
 const picked = new Set<string>()
@@ -13,14 +14,15 @@ export function previewReview(next: Review) {
   source = next
 }
 
-export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path)
+const isPage = (path: string) => /\.html?$/i.test(path)
+export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path) || isPage(path)
 export const previewsFile = (path: string) => picked.has(path)
 export const showFileCode = (path: string) => picked.delete(path)
 export const showFilePreview = (path: string) => picked.add(path)
 
 type Mounted = {
   key: string; el: HTMLElement; cancel: AbortController
-  drawn?: { cancel: AbortController; before?: string; after?: string; path: string }
+  drawn?: { cancel: AbortController; before?: string; after?: string; path: string; /** A page (page.tsx) takes a newer review in itself. */ update?: Awaited<ReturnType<typeof drawPage>> }
 }
 
 /** The format chooses its own body. Only an open preview reads or renders it. */
@@ -61,8 +63,20 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
     void body.read().then(async next => {
       if (signal.aborted) return
       const was = mounted.drawn
+      if (was?.update) { // also when its text is the same: what it loads may not be
+        await was.update(review, next.before, next.after)
+        if (!signal.aborted) el.querySelector('.preview-error')?.remove()
+        return
+      }
       if (was && next.before === was.before && next.after === was.after && next.path === was.path) return
       const stage = h('div')
+      if (isPage(file.path)) {
+        const update = await drawPage(stage, signal, review, file, next.before, next.after)
+        if (signal.aborted) return
+        el.replaceChildren(stage)
+        mounted.drawn = { ...next, cancel, update }
+        return
+      }
       await drawMarkdownPreview(stage, signal, review, file, next.before, next.after)
       if (signal.aborted) return
       was?.cancel.abort()

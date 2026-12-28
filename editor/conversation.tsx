@@ -206,22 +206,22 @@ export function markEntry(id: string | undefined, show = false) {
 // ---- One entry at full width, over the diff: that stays as it is below, only out of reach (main.ts render) ----
 export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
 /** The entry shown there; `go`: pressed just now, so the next draw goes there. */
-let wideAt: { id: string; go?: boolean; /** The id is a file's path. */ screens?: true } | undefined
+let wideAt: { id: string; go?: boolean; /** The id is a file's path, and this draws it. */ screens?: (path: string, wide: true) => HTMLElement | undefined } | undefined
 export const wideId = () => wideAt?.screens ? undefined : wideAt?.id
 /** The entries shown there since it opened, by id, and what the button under a thread's old code (`more`) goes by. Each is drawn again only when
  *  it changed: the places in long lines and what is unfolded stay, also when another entry was shown meanwhile. */
 const wides = new Map<string, Entry & { more?: string }>()
 
-/** The pictures of a file (screens.tsx) at full width, in the same place. */
-export function wideScreens(path: string) {
+/** The pictures of a file (screens.tsx), or the page it is (page.tsx), at full width, in the same place. */
+export function wideScreens(path: string, screens: NonNullable<typeof wideAt>['screens'] = screensEl) {
   closeWide()
-  wideAt = { id: path, screens: true, go: true }
+  wideAt = { id: path, screens, go: true }
 }
 /** True while they are what is open there. */
 export function drawWideScreens(): boolean {
   if (!wideAt?.screens) return false
-  const { id, go } = wideAt
-  const el = screensEl(id, true)
+  const { id, go, screens } = wideAt
+  const el = screens(id, true)
   if (!el) return closeWide(), true
   wideAt.go = false
   fill(wideEl, [el])
