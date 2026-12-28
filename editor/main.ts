@@ -38,7 +38,7 @@ import { drawRest, drawSeen, undrawn } from './diff'
 import { showFileCode } from './preview'
 import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
-import { type LeftHistory, reopenHistory, wireHistory } from './line-history'
+import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
 import { wireSymbols } from './symbols'
 import { appearDialog } from './appear'
@@ -970,6 +970,7 @@ async function recoverBoxes(r: Review) {
  *  begun on it ends (the finding in view, the X picks, undo, a finish, the scroll being put back; the walkthrough, the question being
  *  answered, the seen state and GitHub's checks: leaveReview in editor/walk.ts). The one place for that: `show` and `setReview` call it. */
 function followReview(was: Review, now: Review) {
+  followHistory(now)
   const [from, to] = [reviewKey(was), reviewKey(now)]
   if (sameReview(was, now)) {
     carryCardHeights(was, now)
