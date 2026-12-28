@@ -20,6 +20,7 @@ import { diskTags, held } from './sync'
 import { drawOver, Own, type ReactElement, type ReactNode } from './ui'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
+import { Button } from '../vendor/orca-ui/orca-ui.js'
 import { AgentDisclosure, Effort, LaunchButton, Launcher, PickerLoading, PickerRow, PickerView, WelcomeAgent, WelcomeGitHub, WelcomeKeys } from './launcher'
 import { askedCard, behaviorNote, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
@@ -2735,18 +2736,24 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   if (mergeMenu) return mergeMenu.hidePopover()
   const on = desk
   const now = mergeMethod(info)
-  const rows = info.methods.map((x) => btn(h('span', {}, t(`gh.merge.${x}`)),
-    { class: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': String(x === now), tabindex: '-1' }, () => {
+  const menu = h('div', { class: 'gh-merge-menu', role: 'menu', 'aria-label': t('gh.merge.choose'), popover: 'auto' })
+  drawOver(menu, info.methods.map((x) => jsx(Button, {
+    key: x, type: 'button', variant: 'ghost-muted', size: 'xs',
+    className: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': x === now, tabIndex: -1,
+    onClick(e) {
+      e.stopPropagation()
       on.mergeMethod = x
       menu.hidePopover()
       host.render()
       focusMerge()
-    }))
-  const menu = h('div', { class: 'gh-merge-menu', role: 'menu', 'aria-label': t('gh.merge.choose'), popover: 'auto' }, ...rows)
+    }
+  }, jsx('span', null, t(`gh.merge.${x}`)))))
+  const rows = [...menu.querySelectorAll('button')]
   const at = button.getBoundingClientRect()
   menu.style.top = `${at.bottom + 6}px`
   menu.addEventListener('toggle', () => {
     if (menu.matches(':popover-open')) return
+    drawOver(menu, null)
     menu.remove()
     if (mergeMenu === menu) mergeMenu = undefined
     const toggle = document.querySelector<HTMLElement>('[data-anchor="btn.ghMergeMenu"]')
