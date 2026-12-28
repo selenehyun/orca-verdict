@@ -58,9 +58,9 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** React, `showHint` in `hint.tsx`, with new elements each time. `drawAway` draws the line of unsent texts again after the diff, whose boxes it asks for; until then the last one holds its room. What it shows comes from `skills.notice`, `hub.banners`, `lostBoxes`, `awayLine` and `deltaLine`. The question cards whose file is gone are `askedCard` of `questions.tsx`, the lines of an outside change `HunksDiff` of `finding-card.tsx`. Put in as given: the box of a text a hand-off could not put back, which is one element over all draws, so what is selected in it stays.
 - **Keys:** `N` goes to the next new thing.
 - **Focus:** by the general rule only.
-- **Kept:** a copied or discarded text does not come back. The set of the last PR texts stays open or folded (`awayOpen`).
+- **Kept:** a copied or discarded text does not come back. The set of the last PR texts stays open or folded (`awayOpen`), as does the list of findings left out (`leftOutOpen`).
 - **Said:** a changed file on disk, a refused bind, a moved head, sending (`data-say`); a refused write, and a failed read (`role=alert`). A failure that may pass is read again quietly up to three times first (`TRIES`).
-- **State:** reads `review`, the pressed skill chip (`skills.said`), `refusal`, `choices`, `diskChanged`, `boundFile`, `asideBoxes`, `unsent` (`sync.ts`), `desk`, `error`, `choosing`, `busy`, `outsideOpen`, `seen`. Writes `chosen`, `outsideOpen`, `desk.notice`.
+- **State:** reads `review` (with its `leftOut`), the pressed skill chip (`skills.said`), `refusal`, `choices`, `diskChanged`, `boundFile`, `asideBoxes`, `unsent` (`sync.ts`), `desk`, `error`, `choosing`, `busy`, `outsideOpen`, `seen`. Writes `chosen`, `outsideOpen`, `desk.notice`.
 - **Scenes:** `disk-recovery`, `gh refresh`, `gh finding-answer-refresh`, `gh selection-question`, `decision-autosave`, `gh skill-none`, `gh unsent-line`, `return-read`, `hint-line`.
 - **No scene:** several files for one tab, where the person picks one (only by hand, `HOME_WS=ambiguous`); question cards whose file is gone.
 
