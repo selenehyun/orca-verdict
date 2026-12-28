@@ -1,6 +1,6 @@
 # Glossary
 
-One word per concept in each language; a catalog never uses another word for the same thing. English (`en.ts`) is the source; Korean follows `design/copy-v1.md`. Japanese, Chinese, Spanish, French and Portuguese are machine-drafted: a native speaker should review them before release.
+One word per concept in each language; a catalog never uses another word for the same thing. English (`en.ts`) is the source; Korean follows `design/copy-v1.md`. How to write is in the [style guide](../../docs/styleguide.md#words). Japanese, Chinese, Spanish, French and Portuguese are machine-drafted: a native speaker should review them before release.
 
 Severity names are not here: each review declares its own scale (`scale[].label`, written by the agent in the user's language).
 
@@ -35,13 +35,17 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | the gear menu in the header | View settings | 보기 설정 | 表示設定 | 视图设置 | Ajustes de vista | Paramètres d'affichage | Configurações de visualização |
 | focus view | Focus view | 집중 보기 | 集中表示 | 专注视图 | Vista de enfoque | Vue concentrée | Visão em foco |
 | moved code, at each end | Moved to {place} / Moved from {place} | 이동한 위치: {place} / 원래 위치: {place} | 移動先: {place} / 移動元: {place} | 移至 {place} / 移自 {place} | Movido a {place} / Movido desde {place} | Déplacé vers {place} / Déplacé depuis {place} | Movido para {place} / Movido de {place} |
+| what changed in moved code on the way | {n} removed / {n} added / {n} edited / Unchanged | {n}줄 삭제됨 / {n}줄 추가됨 / {n}줄 수정됨 / 변경 없음 | {n} 行削除 / {n} 行追加 / {n} 行変更 / 変更なし | 删除 {n} 行 / 新增 {n} 行 / 修改 {n} 行 / 无变化 | Eliminadas: {n} / Añadidas: {n} / Editadas: {n} / Sin cambios | Supprimées : {n} / Ajoutées : {n} / Modifiées : {n} / Inchangé | Removidas: {n} / Adicionadas: {n} / Editadas: {n} / Sem alterações |
 | cursor guide level | Off / Minimal / Normal / Detailed | 끔 / 최소 / 보통 / 자세히 | オフ / 最小 / 標準 / 詳しく | 关闭 / 最少 / 标准 / 详细 | Apagada / Mínima / Normal / Detallada | Désactivé / Minimal / Normal / Détaillé | Desligado / Mínimo / Normal / Detalhado |
-| what became of a cue (usage record) | Shown / Followed / Closed / Passed by | 나옴 / 따라감 / 닫음 / 지나침 | 表示 / 利用 / 閉じた / 見送り | 出现 / 跟随 / 关闭 / 略过 | Mostrado / Seguido / Cerrado / Pasado por alto | Affiché / Suivi / Fermé / Ignoré | Exibido / Seguido / Fechado / Ignorado |
+| what became of a cue (usage record) | Shown / Used / Closed / Ignored | 표시 / 사용 / 닫기 / 무시 | 表示 / 利用 / 閉じる / 無視 | 显示 / 使用 / 关闭 / 忽略 | Mostradas / Usadas / Cerradas / Ignoradas | Affichées / Utilisées / Fermées / Ignorées | Exibidas / Usadas / Fechadas / Ignoradas |
+| usage record of the cursor | Usage record | 사용 기록 | 使用記録 | 使用记录 | Registro de uso | Relevé d'utilisation | Registro de uso |
+| the window with the cursor's switches | Cursor features | 커서 기능 | カーソルの機能 | 光标功能 | Funciones del cursor | Fonctions du curseur | Recursos do cursor |
 | evidence (a finding's lines; the cursor's words never name a file or line number, the header and gutter show both) | evidence | 근거 | 根拠 | 依据 | evidencia | lignes concernées | evidência |
 | tutorial | Guide | 사용법 | 使い方 | 使用说明 | Guía | Guide | Guia |
 | agent | Agent | 에이전트 | エージェント | 智能体 | Agente | Agent | Agente |
 | estimated cost | Est. cost | 예상 비용 | 推定費用 | 预估费用 | Costo est. | Coût est. | Custo est. |
 | action sections | To fix / Needs a decision / For reference / Might happen | 수정할 지적 / 판정할 지적 / 참고 / 발생 가능성이 있는 지적 | 直すべきもの / 判断が必要なもの / 参考 / 可能性だけの指摘 | 需要修复 / 需要决定 / 参考 / 仅为可能 | Por corregir / Requiere una decisión / Para tener en cuenta / Solo posible | À corriger / Décision nécessaire / Pour information / Seulement possible | A corrigir / Precisa de decisão / Para referência / Apenas possível |
+| unchanged lines the diff skips, and closing them again | skipped lines / Fold | 건너뛴 줄 / 접기 | 省略された行 / 折りたたむ | 省略的行 / 折叠 | líneas omitidas / Plegar | lignes omises / Replier | linhas omitidas / Recolher |
 | pre-existing (outside the change) | Seen outside the change | 변경 범위 밖 지적 | 変更範囲外で見たもの | 变更范围外看到的 | Visto fuera del cambio | Vu hors du changement | Visto fora da mudança |
 | card parts | Background / What happens / Result / To fix | 배경 / 발생 상황 / 결과 / 수정 방법 | 背景 / 何が起きるか / 結果 / 直すには | 背景 / 发生什么 / 结果 / 如何修复 | Contexto / Qué pasa / Resultado / Para corregirlo | Contexte / Ce qui se passe / Conséquence / Pour corriger | Contexto / O que acontece / Resultado / Para corrigir |
 | basis kinds | Rule / Requirement / Scenario | 규칙 / 요구사항 / 시나리오 | ルール / 要件 / シナリオ | 规则 / 需求 / 场景 | Regla / Requisito / Escenario | Règle / Exigence / Scénario | Regra / Requisito / Cenário |

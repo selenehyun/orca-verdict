@@ -21,6 +21,17 @@ export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 
  *  `note` (a PR opened by URL; `binary` also from git): why a file shows no lines (binary, no patch from GitHub, a pure rename) or that its
  *  diff was rebuilt from the base and head blobs. `previousPath`: a renamed file's old path. */
 export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>>; note?: FileNote; previousPath?: string }
+/** Its lines are not here: listed by ref only, or with none from GitHub (no patch, too big). */
+export const unread = (f: ReviewFile | undefined) => !!f && (!f.hunks || (f.note === 'missing' && !f.hunks.length))
+/** The changed lines of a file as far as they are known. Undefined: they were not read, or GitHub only said that a renamed file has none, which it also
+ *  says of a binary one that changed. `same`: whether both sides of its picture, once read, are the same bytes. */
+export function countsOf(f: ReviewFile, same?: boolean): { plus: number; minus: number } | 'binary' | undefined {
+  if (same) return { plus: 0, minus: 0 }
+  if (f.note === 'binary' || same === false) return 'binary'
+  if (unread(f) || (f.note === 'renamed' && !f.hunks!.length)) return
+  const lines = f.hunks!.flatMap((h) => h.lines)
+  return { plus: lines.filter((l) => l.type === 'add').length, minus: lines.filter((l) => l.type === 'del').length }
+}
 /** A review of a GitHub PR opened by URL (no checkout): the diff is GitHub's at `headSha`. */
 export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; /** The merge base the diff was built on (GitHub's old side). */ mergeBase?: string; baseRef?: string; filesCapped?: number }
 export type DismissReason = 'false-positive' | 'intended' | 'out-of-scope'
@@ -204,6 +215,9 @@ export const uniqueSelectionMarks = (entries: SelectionExplanation[]) =>
   [...new Map(entries.map((entry) => [selectionMarkKey(entry), entry])).values()]
 
 export const SENDS = 10
+/** Text for one line of the screen: no control or formatting characters, at most `max` characters. */
+export const label = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, max) : ''
+export type LeftOut = { title: string; file: string; line: number; from: string }
 export type Review = {
   version: 4
   /** The original filename and decision marks used by the ledger before the review got an ID. */
@@ -237,6 +251,8 @@ export type Review = {
   /** The branch whose ledger keeps its decisions, as the checkout was when the review was made: its head may be `HEAD` or a
    *  commit, and the checkout moves on (ledger-io.ts branchOf); `HEAD`: made on a detached HEAD. Absent: an older file, or review_create could not tell. */
   branch?: string
+  /** Findings review_create left out for a decision that came with the branch, in the file `from` that git has (ledger-io.ts marker). */
+  leftOut?: LeftOut[]
   /** What the review agent and the fix agent reported they spent (MCP `usage`), added up. */
   agentUsage?: { review?: AgentUsage; fix?: AgentUsage }
   /** The checks the fix agent last reported it ran (review_attach_fix `checks`). */
@@ -637,6 +653,8 @@ export function parseReview(text: string): ParseResult {
   const ledgerFrom = isObj(data.ledgerFrom) && typeof data.ledgerFrom.name === 'string' && data.ledgerFrom.name && !data.ledgerFrom.name.includes('/') && isObj(data.ledgerFrom.marks)
     ? { name: data.ledgerFrom.name, marks: Object.fromEntries(Object.entries(data.ledgerFrom.marks).flatMap(([id, marks]) => Array.isArray(marks) ? [[id, marks.filter((mark): mark is string => typeof mark === 'string')]] : [])) }
     : undefined
+  const leftOut = (Array.isArray(data.leftOut) ? data.leftOut.slice(0, 500) : []).flatMap((x): LeftOut[] =>
+    isObj(x) && isRepoPath(x.file) && isLineNo(x.line) && label(x.title, 300) && label(x.from, 300) ? [{ title: label(x.title, 300), file: label(x.file, 1000), line: x.line, from: label(x.from, 300) }] : [])
   const rid = typeof data.id === 'string' && REVIEW_ID_RE.test(data.id) ? data.id : undefined
   if (data.id !== undefined && !rid) err('$.id: letters, digits, "-" and "_" only (max 80)')
   const previous = typeof data.previous === 'string' && data.previous.trim() && !/[\\/\0]/.test(data.previous) ? data.previous : undefined
@@ -706,7 +724,7 @@ export function parseReview(text: string): ParseResult {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}), ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(sends.length ? { sends } : {}), ...(rid ? { id: rid } : {}), ...(ledgerFrom ? { ledgerFrom } : {}), ...(typeof data.branch === 'string' && data.branch.trim() ? { branch: data.branch } : {}), ...(previous ? { previous } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status: status as ReviewStatus, ...(repo ? { repo } : {}), files, findings, notes, ...(selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}), ...(createdBy && Object.keys(createdBy).length ? { createdBy } : {}), ...(handoff ? { handoff } : {}), ...(delivering ? { delivering } : {}), ...(sends.length ? { sends } : {}), ...(rid ? { id: rid } : {}), ...(ledgerFrom ? { ledgerFrom } : {}), ...(typeof data.branch === 'string' && data.branch.trim() ? { branch: data.branch } : {}), ...(previous ? { previous } : {}), ...(leftOut.length ? { leftOut } : {}), ...(scale ? { scale } : {}), ...(agentUsage ? { agentUsage } : {}), ...(checks ? { checks } : {}), ...(github ? { github } : {}), ...(skills && typeof skills !== 'string' ? { skills } : {}), ...(skillRun && typeof skillRun !== 'string' ? { skillRun } : {}) },
     ...(repaired.length ? { repaired } : {})
   }
 }

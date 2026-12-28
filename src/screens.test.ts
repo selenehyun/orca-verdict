@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { ReviewFile } from './format'
-import { changedAreas, isPicture, pastRoom, screensOf, storiesOf } from './screens'
+import { setLocale } from './i18n'
+import { changedAreas, isPicture, pastRoom, screensOf, sizeChange, storiesOf } from './screens'
 
 const code = (path: string): ReviewFile => ({ path, hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] })
 const picture = (path: string): ReviewFile => ({ path, hunks: [], note: 'binary' })
@@ -58,11 +59,13 @@ test('a renamed picture is one to compare: GitHub calls it unchanged also when i
 })
 
 test('pictures past the room are forgotten, never the newest 20: those near the screen would be read again without end', () => {
-  const big = (n: number) => Array.from({ length: n }, () => 7)
+  const big = (n: number) => Array.from({ length: n }, () => ({ img: { src: '7 chars' } }))
   assert.deepEqual(pastRoom(big(20), 64), [])
   assert.deepEqual(pastRoom(big(23), 64), [20, 21, 22])
   assert.deepEqual(pastRoom(big(23), 1000), [])
   assert.deepEqual(pastRoom(big(42), 1000), [40, 41])
+  // With less motion the first frame is kept beside what was read, and can be the longer one.
+  assert.deepEqual(pastRoom(big(21).map((x) => ({ ...x, data: 'gif' })), 200), [20])
 })
 
 test('changed pixels become boxes: near ones one box, far ones their own, cut at the edge', () => {
@@ -77,4 +80,23 @@ test('changed pixels become boxes: near ones one box, far ones their own, cut at
 test('noise all over is a few boxes, not thousands', () => {
   const noisy = areas(2000, 2000, (x, y) => [0, x % 40 === 0 && y % 40 === 0 ? 255 : 0])
   assert.ok(noisy.length >= 1 && noisy.length <= 50, String(noisy.length))
+})
+
+test('the size of a binary file is written as GitHub writes it, in the language of the screen', () => {
+  // Bytes and texts of merged pull requests on GitHub: SkillfulAgents/Gamut 1695, voaneves/brand 5, elastic/kibana 263827, marodriguezd/Zen 55, jenkinsci/unique-id-plugin 28, arnab0403/killobyte 14.
+  const said = (before?: number, after?: number) => sizeChange({ same: false, before, after })
+  assert.equal(said(74448, 78308), '+3.77 KB (110%)')
+  assert.equal(said(2072, 1475), '−597 Bytes (71%)')
+  assert.equal(said(111668, 103100), '−8.37 KB (92%)')
+  assert.equal(said(269793, 483612), '+209 KB (180%)')
+  assert.equal(said(14274, 14435), '+161 Bytes (100%)')
+  assert.equal(said(15086, 15086), '+0 Bytes (100%)')
+  assert.equal(said(undefined, 1174405), '+1.12 MB')
+  assert.equal(said(undefined, 1023), '+1023 Bytes')
+  assert.equal(said(18944, undefined), '−18.5 KB')
+  try {
+    setLocale('fr')
+    assert.equal(said(74448, 78308).replace(/\s/g, ' '), '+3,77 Ko (110 %)')
+    assert.equal(said(0, 1), '+1 octet')
+  } finally { setLocale('en') }
 })

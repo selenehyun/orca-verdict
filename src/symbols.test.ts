@@ -14,6 +14,7 @@ import { shownOf } from './form-spans'
 import { type Hunk, textTag } from './format'
 import { symbolRequests } from './symbols'
 import type { SymbolAnswer, SymbolRows, SymbolWhere } from './protocol'
+import { hostedTest } from './test-jail'
 import { cliGone, makeRepo, usedVerdictHost } from './test-repo'
 import { Cancelled, Finder, take } from './symbols-thread.mjs'
 import * as main from './worker'
@@ -1001,7 +1002,7 @@ const refuseNext = (errno: number) => subscribe('child_process', function made({
 // An abort is how V8 ends a process whose thread needs more memory than Node leaves it at its limit. Without a free file
 // descriptor (24, EMFILE) Node returns a process that never started; without memory (12, ENOMEM) it throws.
 for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file descriptor for the next process', 24], ['aborted with no memory for the next process', 12]] as [string, number?][])
-  test(`a search the thread cannot end, ${how}, ends alone, and the others go on`, async () => {
+  hostedTest(`a search the thread cannot end, ${how}, ends alone, and the others go on`, async () => {
     // TypeScript makes a pattern of a config a regular expression: this one takes minutes.
     const slow = `${'b'.repeat(60)}/x.ts`
     await open({}, { ...FILES, [slow]: 'export const a = 1\n', 'tsconfig.json': JSON.stringify({ include: [`**/${'*b'.repeat(12)}*z/x.ts`] }), 'src/tsconfig.json': FILES['tsconfig.json'].replace('./src/', './') })
@@ -1048,7 +1049,7 @@ test('a process that ends before it says anything is no limit, also when its cha
   }
 })
 
-test('a search that takes all the memory ends alone', async () => {
+hostedTest('a search that takes all the memory ends alone', async () => {
   const huge = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`huge/h${i}.ts`, `export const n = 1\n${'n;'.repeat(700_000)}`]))
   await open({}, { ...FILES, ...huge, 'huge/all.ts': `${Object.keys(huge).map((_, i) => `import './h${i}'\n`).join('')}export const a = { n: 1 }.n\n` })
   const life = new AbortController()

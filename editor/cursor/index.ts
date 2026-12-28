@@ -408,7 +408,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean; /** A question about it has a place of its own. */ asks: boolean }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -813,7 +813,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     card.style.maxHeight = verticalRoom >= 96 ? `min(337px, 55vh, ${verticalRoom}px)` : ''
     const chips = [...document.querySelectorAll('.gh-sel button')].map((chip) => chip.getBoundingClientRect()).filter((r) => r.width).map(toRect)
     // One place to ask: the selection's own button, else the card. A long line's end is past its editor's edge, behind the other side.
-    question.hidden = !!host.walk()?.source || !ask && [...document.querySelectorAll('.gh-sel button:last-child')].some((chip) => {
+    // Code the diff does not have as one piece has no box of its own here: the question would go to the current finding.
+    question.hidden = !!host.walk()?.source || !answer.asks || !ask && [...document.querySelectorAll('.gh-sel button:last-child')].some((chip) => {
       const [r, box] = [chip, chip.closest('.monaco-editor')!].map((el) => el.getBoundingClientRect())
       const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
       return chip.checkVisibility({ visibilityProperty: true }) && x > Math.max(view.x, box.left) && x < Math.min(view.x + view.w, box.right) && y > view.y && y < view.y + view.h
@@ -859,7 +860,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     const stop = host.walk()?.stop
     const r = selectionReview()
     const f = r?.files.find((f) => f.path === sel.path)
-    const mark = !saved && r && selectionMark(sel, r)
+    const own = r && selectionMark(sel, r)
+    const mark = !saved && own
     if (mark) saved = r?.selectionExplanations?.find((x) => selectionMarkKey(x) === selectionMarkKey(mark))
     const old = sel.side === 'old'
     const picked = old ? sel : !sel.side && stop?.ref === 'base' ? stop : undefined
@@ -868,7 +870,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const busy = questions.length || engine.has('tutorial') || (renderer.visible && ((!!shown?.cue && shown.form !== 'idle') || !!host.walk()))
     answerRenderer ??= busy ? (fork ??= new CursorRenderer()) : renderer
     if (card.parentElement !== answerRenderer.el) answerRenderer.el.append(card)
-    const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin }
+    const a: SelectionAnswer = answer = { event: e, id: newId(), head, phase: saved ? 'done' : 'queued', saved, fallback, source: r, origin, asks: !!own || sel.where !== 'code' || !!host.walk() }
     explained = a
     if (asked) saw(a, 'drag')
     stale.hidden = !saved || !r || !selectionChanged(r, saved)
@@ -1391,7 +1393,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** Targets moved (scroll, resize, layout): the cursor stays on its target, without spring lag. */
   function follow() {
     if (questions.length || answer || highlighted.size) return draw()
-    if (!shown || !track()) draw()
+    if (!shown || host.blocked() || !track()) draw() // under a dialog it goes, though its target is still there
   }
 
   /** Keeps the shown cue on its target; false when the target is gone. */

@@ -5,9 +5,9 @@ import { promptReview } from '../src/merge'
 import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type AnswerAgentId, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step, checksOf } from '../src/format'
+import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, label, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type AnswerAgentId, type Finding, type Fix, type FixNote, type Hunk, type LeftOut, type Review, type ReviewFile, type ReviewStatus, type Step, checksOf } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
-import { branchOf, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, importReview, ledgerBranch, ledgerPath, onBranch, ownRemarks, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
+import { branchOf, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, importReview, ledgerBranch, ledgerPath, NO_ADDITIONS, onBranch, ownRemarks, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { fitted, isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { sameReview } from '../src/merge'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
@@ -15,6 +15,7 @@ import { addAgentUsage, agentUsageOf } from '../src/cost'
 import { ASK_ID_RE as ID_RE, SAVE_TRIES, writeOver, changeContextFile, changeProposal, suggestedReply, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { quoted } from '../src/pr-digest'
 import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, SAID_HOW, SAID_MAX, sentFindings, skillsOf } from '../src/skills'
 
 import { coded, codeOf } from '../src/i18n'
@@ -244,7 +245,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   let files = into ? into.files : args.files
   // A new or changed file named without its lines or a repo is read from the working tree, so the agent need not type it out.
   if (!into && !repo && Array.isArray(files))
-    files = await Promise.all(files.map(async (f: unknown) => (isObj(f) && (f.status === 'untracked' || f.status === 'modified') && !f.hunks && !f.content && typeof f.path === 'string' ? { ...f, ...pick((await gitWorkingDiff(root, f.path).catch((e) => (f.status === 'modified' ? { files: [] } : Promise.reject(e)))).files[0] ?? (f.status === 'untracked' ? fail(`files: ${f.path} is not an untracked file here`) : {}), ['hunks']) } : f)))
+    files = await Promise.all(files.map(async (f: unknown) => (isObj(f) && (f.status === 'untracked' || f.status === 'modified') && !f.hunks && !f.content && typeof f.path === 'string' ? { ...f, ...pick((await gitWorkingDiff(root, f.path).catch((e) => (f.status === 'modified' ? { files: [] } : Promise.reject(e)))).files[0] ?? (f.status === 'untracked' ? fail(`files: ${f.path} is not an untracked file here`) : {}), ['note', 'hunks']) } : f)))
   const fromGit = files === undefined
   if (files === undefined) {
     if (!repo) fail('files: give the diff, or repo { base, head } to read it from git')
@@ -493,11 +494,14 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     linked.add(k)
   })
   const findings: Obj[] = []
-  items.forEach(({ raw, f, at }, k) => {
+  const leftOut: LeftOut[] = []
+  items.forEach(({ raw, f, at, probe }, k) => {
     if (raw !== undefined) return void findings.push(raw as Obj)
     const e = decided[k]?.entry
-    if (e && decided[k]!.match === 'same')
-      return void dropped.push({ id: String(f.id), why: `decided before (${e.state === 'chosen' ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ''}`}${e.text ? `: ${e.text}` : ''}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` })
+    if (e && decided[k]!.match === 'same') {
+      if (e.tracked) leftOut.push({ title: label(probe!.title, 300), file: probe!.file, line: probe!.line, from: e.tracked })
+      return void dropped.push({ id: String(f.id), why: `decided before (${e.state === 'chosen' ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ''}`}${e.text ? `: ${e.text}` : ''}) at ${e.commit.slice(0, 7)}; ledger ${e.id}${e.tracked ? `, which came with the branch in the file ${JSON.stringify(label(e.tracked, 300))}: the review tells the person` : ''}` })
+    }
     if (!linked.has(k) && typeof f.id === 'string' && used(f.id)) {
       const id = freeId(f.id, used)
       warnings.push(`${at}: id ${f.id} → ${id}, another finding (in this call or the previous review) has ${f.id}`)
@@ -506,14 +510,14 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
     if (!linked.has(k) && typeof f.id === 'string') taken.add(f.id)
     findings.push({ ...pick(f, FINDING_KEYS), ...(skill ? { skill } : {}), thread: [], ...(isObj(f.revisit) ? { revisit: f.revisit } : {}), ...(isObj(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {}) })
   })
-  if (into) return appendFindings(target!, findings, { warnings, dropped }, into)
+  if (into) return appendFindings(target!, findings, { warnings, dropped, leftOut }, into)
   // Who wrote it, so 에이전트에게 고치게 하기 can hand the fix back to that session. Claude Code gives its
   // MCP servers its session id; other agents may pass createdBy themselves.
   const sid = process.env.CLAUDE_CODE_SESSION_ID
   const createdBy = isObj(args.createdBy) ? pick(args.createdBy, ['agent', 'sessionId']) : sid ? { agent: 'claude', sessionId: sid } : undefined
   const usage = args.usage === undefined ? undefined : agentUsageOf(args.usage)
   if (typeof usage === 'string') fail(usage)
-  const doc = { version: 4, id, ...((previous?.id ?? args.previous) ? { previous: previous?.id ?? args.previous } : {}), ...(branch !== undefined ? { branch } : {}), title, ...(summary ? { summary } : {}), ...head, status: 'open', ...(createdBy ? { createdBy } : {}), ...(usage ? { agentUsage: { review: usage } } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(kept ? { repo: kept } : {}), files, findings, notes: [] }
+  const doc = { version: 4, id, ...((previous?.id ?? args.previous) ? { previous: previous?.id ?? args.previous } : {}), ...(branch !== undefined ? { branch } : {}), title, ...(summary ? { summary } : {}), ...head, status: 'open', ...(createdBy ? { createdBy } : {}), ...(usage ? { agentUsage: { review: usage } } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(kept ? { repo: kept } : {}), leftOut, files, findings, notes: [] }
   const parsed = parseReview(JSON.stringify(doc))
   if (!parsed.ok) return fail(`invalid review:\n${parsed.errors.join('\n')}`)
   // Files too big for one review stay listed without hunks: the editor reads their lines in while there is room.
@@ -530,7 +534,7 @@ const reviewCreate = (args: Obj, ctx: Context) => createReview(args, ctx)
 
 /** Adds checked findings to a review on disk (read again just before, so nothing written meanwhile is lost);
  *  an id the review already has gets a suffix. */
-async function appendFindings({ file, update }: Awaited<ReturnType<typeof locate>>, batch: Obj[], extra: { warnings: string[]; dropped: { id: string; why: string }[] }, checked: Review) {
+async function appendFindings({ file, update }: Awaited<ReturnType<typeof locate>>, batch: Obj[], extra: { warnings: string[]; dropped: { id: string; why: string }[]; leftOut: LeftOut[] }, checked: Review) {
   let findings: Obj[] = []
   let skipped: { id: string; same: string }[] = []
   let renamed: string[] = []
@@ -562,7 +566,8 @@ async function appendFindings({ file, update }: Awaited<ReturnType<typeof locate
     ids.add(id)
     f.id = id
   }
-  const parsed = parseReview(JSON.stringify({ ...r, findings: [...r.findings, ...findings] }))
+  const leftOut = [...new Map([...(r.leftOut ?? []), ...extra.leftOut].map((x) => [JSON.stringify([x.title, x.file, x.line, x.from]), x])).values()]
+  const parsed = parseReview(JSON.stringify({ ...r, leftOut, findings: [...r.findings, ...findings] }))
   return parsed.ok ? parsed.review : `invalid review:\n${parsed.errors.join('\n')}`
   }, { review: checked })
   const warnings = [...extra.warnings, ...renamed]
@@ -644,6 +649,11 @@ async function reviewSkillsReport(args: Obj, ctx: Context) {
 }
 
 async function reviewSkillDone(args: Obj, ctx: Context) {
+  // This skill has no review when it finds nothing: Verdict hears of that from a file beside where one would be (src/pr-local.ts).
+  if (args.name === 'init-review-md' && args.path === undefined && args.id === undefined && args.review === undefined) {
+    if ((args.status ?? 'done') === 'done') await writeFile(join((await reviewsDir(args, ctx, true)).dir, NO_ADDITIONS), '')
+    return { next: null, message: 'Stop here.' }
+  }
   const { file, update } = await locate(args, ctx)
   const name = text(args, 'name', { max: 120 })!
   const status = args.status ?? 'done'
@@ -662,7 +672,7 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
     return out.review
   })
   // A user-only skill: the model cannot invoke it; Verdict types /name into this session itself.
-  if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts /${next} in this session itself. Stop here and do nothing more.` } }
+  if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts the skill ${quoted(next)} in this session itself. Stop here and do nothing more.` } }
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, promptReview(saved), typeof args.workspace === 'string' ? args.workspace : undefined, saved.skillRun?.id) } } : { next: null, message: 'No skill left to run (the rest were cancelled or all finished). Stop here.' }
 }
 
@@ -1181,7 +1191,7 @@ export const GUIDE = `# Verdict: the review loop
 Verdict is a code review inbox in Orca. Use the ${MCP_NAME} MCP server for this review. You write findings on a diff, the person decides on each one in Orca, and you answer their questions and fix what they accepted. The tools that read or change a review take it as id (in <workspace>/.orca/reviews) or path (any ${EXT} inside the workspace); review_reply's id is the question's id instead. workspace defaults to your working directory.
 
 ## 1. Write the review
-- Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again; review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
+- Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again, except an entry with \`tracked\`, which came with the branch: raise it, and the review tells the person it was left out. review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
 - review_create the review. Each finding needs:
   - basis: a guide rule quoted verbatim, a requirement with its id, or a scenario (concrete input or state → wrong result); ref accepts a file path, path:line[-end], a same-repo GitHub blob URL with line anchors, or a text citation;
   - reach (observed / reachable / hypothetical), and the flagged line copied verbatim in quote (checked against the file);
@@ -1340,7 +1350,7 @@ export const TOOLS = [
   {
     name: 'review_get_ledger',
     description:
-      'Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again.',
+      'Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again. An entry with `tracked` came with the branch in that file: raise such a finding all the same, so that the review tells the person it was left out.',
     inputSchema: { type: 'object', properties: { workspace: LOCATE.workspace, branch: { type: 'string', description: 'Default: the workspace\'s current branch.' }, previousWorkspace: PREVIOUS_WORKSPACE, remarks: { type: 'boolean', description: 'true, only when the init-review-md guide asks: instead of the ledger, what the person decided and wrote in every review of this repository on this computer, newest first (change = the PR or branch; finding = the agent\'s title; said = the person\'s own words, absent when they only decided).' } } }
   },
   {
@@ -1468,7 +1478,7 @@ export const TOOLS = [
   {
     name: 'review_skill_done',
     description:
-      'A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). With done, also give verdict and notChecked: the person reads them on the review, not your terminal. The result names the next skill to run with its instruction, or says to stop.',
+      'A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). After init-review-md found nothing to add, give only the name. With done, also give verdict and notChecked: the person reads them on the review, not your terminal. The result names the next skill to run with its instruction, or says to stop.',
     inputSchema: {
       type: 'object',
       properties: { ...LOCATE, name: { type: 'string' }, run: { type: 'string', description: 'The run id given with name; required when one was.' }, status: { enum: ['done', 'failed'] }, reason: { type: 'string', description: 'With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person.' }, verdict: { type: 'string', description: `With done: the skill's conclusion, one or two sentences in the user's language (at most ${SAID_MAX} characters). Anything worth knowing that is not a finding belongs here.` }, notChecked: { type: 'string', description: `With done: what it could not check, one or two sentences in the user's language (at most ${SAID_MAX} characters).` } },

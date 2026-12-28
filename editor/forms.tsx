@@ -10,6 +10,7 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import type { ReactElement, ReactNode } from '../vendor/react/react.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../vendor/orca-ui/orca-ui.js'
 import { colour, h, lineHeight, type Section, sections } from './diff'
+import { openedFile } from './gaps'
 import { pinnedLines } from './github'
 import { changedPlaces, diffEl, explanationMarks, foldForms, holdDiff, render, review, typography } from './main'
 import { tab } from './pending'
@@ -52,14 +53,15 @@ export function foldedSpans(file: ReviewFile): FormSpan[] {
 }
 
 const shown = new WeakMap<Section, { of: unknown[]; file: ReviewFile }>()
-/** The file as its editor shows it, with each folded span as one line and a line for the title of each moved block: for whatever counts the editor's lines. */
+/** The file as its editor shows it, with opened gaps, each folded span as one line and a line for the title of each moved block: for whatever counts the editor's lines. */
 export function shownFile(file: ReviewFile): ReviewFile {
   const s = sections.get(file.path)
-  if (!file.hunks || !s || (!s.forms?.length && !s.moved?.length)) return file
-  const of = [file.hunks, s.forms, s.moved]
+  if (!file.hunks || !s || (!s.forms?.length && !s.moved?.length && !s.gaps)) return file
+  const all = openedFile(file, s.gaps)
+  const of = [all.hunks, s.forms, s.moved]
   const had = shown.get(s)
   if (had?.of.every((x, i) => x === of[i])) return had.file
-  const now = addTitles(foldSpans(file, s.forms ?? []), s.moved ?? [])
+  const now = addTitles(foldSpans(all, s.forms ?? []), s.moved ?? [])
   shown.set(s, { of, file: now })
   return now
 }
@@ -108,7 +110,9 @@ async function prove(path: string) {
   askedOf.add(path)
   for (const x of spans) proofs.set(at.key + x.id, 'asked')
   const asked = spans.slice(0, MOST)
-  const same = await tab('forms.prove', { was: { ...at.was, files: [] }, now: { ...at.now, files: [] }, spans: asked.map((x) => ({ old: x.old, new: x.new })), shown: at.shown }, { timeoutMs: 40_000 }).then((x) => x?.same, () => undefined)
+  // No answer is a no, also when the bind or Orca never ends the call: no row stays at "checking".
+  const late = new Promise<undefined>((ok) => setTimeout(ok, 40_000))
+  const same = await Promise.race([late, tab('forms.prove', { was: { ...at.was, files: [] }, now: { ...at.now, files: [] }, spans: asked.map((x) => ({ old: x.old, new: x.new })), shown: at.shown }, { timeoutMs: 40_000 }).then((x) => x?.same, () => undefined)])
   spans.forEach((x, i) => proofs.set(at.key + x.id, same?.[i] === true))
   // Lines that open above the code being read must not move it.
   if (spans.some((_, i) => same?.[i] !== true)) holdDiff()
@@ -140,8 +144,10 @@ export function showForms() {
     const file = spans.length ? review.files.find((x) => x.path === path) : undefined
     const at = file?.hunks && sidesOf(review, file)
     const sure = spans.map((x) => !!at && proofs.get(at.key + x.id) === true)
-    if (sure.includes(false)) near().observe(s.section)
-    else near().unobserve(s.section)
+    const unproven = sure.includes(false) && at ? at.key : undefined
+    // An observer tells of a section in view once: observed anew when its lines are read elsewhere now (bound late, a new commit).
+    if (s.unproven !== unproven) near().unobserve(s.section)
+    if ((s.unproven = unproven)) near().observe(s.section)
     const key = [s.sides, s.split, foldForms, locale(), typography, sure.join()]
     if (s.formRows?.key.every((x, i) => x === key[i])) continue
     s.formRows?.clear()

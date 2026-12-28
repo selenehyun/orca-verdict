@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CallUsage } from './cost'
 import { setLocale } from './i18n'
+import { hostedTest } from './test-jail'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
 setLocale('ko')
@@ -63,7 +64,7 @@ test('agent usage from MCP: numbers checked, reports added up', () => {
   assert.deepEqual(addAgentUsage({ costUsd: 0.5, outputTokens: 10 }, { costUsd: 0.25, inputTokens: 3 }), { costUsd: 0.75, outputTokens: 10, inputTokens: 3 })
 })
 
-test('the CLI process reports each turn’s usage, the warm-up marked', async () => {
+hostedTest('the CLI process reports each turn’s usage, the warm-up marked', async () => {
   const stub = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url))
   const seen: { cost: number; warm: boolean }[] = []
   const e = new Explainer({ command: [process.execPath, stub, 'ok', '5', join(tmpdir(), `cost-${Date.now()}.jsonl`)], model: 'claude-sonnet-5-5', effort: 'low' })
