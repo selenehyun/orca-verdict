@@ -23,7 +23,7 @@ function Headline({ f, track }: { f: Finding; track?: string }) {
       <span className="dot" aria-hidden="true" />
       {a ? <>
         <span className="track-q">{questionLabel(a)}</span>{' '}
-        {a.answer && <Own el={answerMarkdown(a.answer, a.steps, a.citationsStale || request?.citationsStale ? null : review, questionOrigin(request ?? { text: a.question }, review?.files), `walk-answer:${f.id}:${a.id}`)} />}
+        {a.answer && answerMarkdown(a.answer, a.steps, a.citationsStale || request?.citationsStale ? null : review, questionOrigin(request ?? { text: a.question }, review?.files), `walk-answer:${f.id}:${a.id}`)}
       </> : claimOf(f)?.text ?? f.title}
     </div>
   )
