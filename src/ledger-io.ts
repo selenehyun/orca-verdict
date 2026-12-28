@@ -2,14 +2,17 @@
 import { REVIEW_EXT, LEDGER_PREFIX } from './build.mjs'
 import { createHash } from 'node:crypto'
 import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
-import { SAVE_TRIES, writeOver } from './ask-reply'
-import { compareSaid, decidedAt, handedOver, type Said, SUMMARY_MAX, time, unchanged } from './decisions'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { homedir } from 'node:os'
+import { knownOwn, SAVE_TRIES, writeOver } from './ask-reply'
+import { compareSaid, decidedAt, decidedKey, handedOver, ownMark, type Said, sessionMark, sessionsOf, SUMMARY_MAX, time, unchanged, wordsKey } from './decisions'
 import { DIFF, isSafeRef, lineOf, literal, parseUnifiedDiff, run as git } from './git'
-import { type DismissReason, type Finding, isPrForm, welcomeWorkspace, isRepoPath, type Level, parseReview, readHead, REVIEW_ID_RE, type Review } from './format'
+import { type Came, type DismissReason, type Finding, type Note, notReview, isRepoPath, type Level, parseReview, readHead, REVIEW_ID_RE, type Review } from './format'
 import { repeatsCard } from './cursor/interact'
 
 export const reviewsDirOf = (root: string) => join(root, '.orca', 'reviews')
+/** In the reviews folder: the agent found no remark to add to REVIEW.md (review_skill_done). */
+export const NO_ADDITIONS = 'init-review-md.none'
 
 /** The workspace's real reviews folder, made when missing. A checkout (a fork PR's too) may commit `.orca` or
  *  `reviews` as a link: never write through one. */
@@ -112,6 +115,79 @@ export async function branchOf(root: string, r: Pick<Review, 'branch' | 'repo'>,
   return on.length === 1 ? on[0]!.slice(HEADS.length) : making === 'submit' ? undefined : name
 }
 
+/** A path as a disk that ignores case, or how an accent is written, takes it. */
+const plain = (path: string) => path.normalize('NFKC').toLowerCase()
+/** Tells the files under `dir` (from `root`) that came with the branch from the person's own: the path git has it by, or its own where
+ *  git lists it nowhere (behind a link, in a submodule); undefined for an untracked file, and outside git. */
+export async function cameWithBranch(root: string, dir: string): Promise<(path: string) => string | undefined> {
+  const list = (...args: string[]) => git(root, ['ls-files', '-z', ...args]).then((out) => out.split('\0').filter(Boolean))
+  const [others, tracked] = await Promise.all([list('--others', '--', `:(literal)${dir}`), list('--', `:(icase,literal)${dir}`)]).catch((e: Error) => {
+    if (/not a git repository/i.test(e.message)) return [undefined, []]
+    throw e
+  })
+  if (!others) return () => undefined
+  const own = new Set(others.map(plain))
+  const theirs = new Map(tracked!.map((path) => [plain(path), path]))
+  return (path) => theirs.get(plain(path)) ?? (own.has(plain(path)) ? undefined : path)
+}
+/** A file as git writes it on checkout, from the index. */
+const gitCopy = (root: string, path: string) => git(root, ['cat-file', '--filters', `:./${path}`])
+/** What of the review in `file` came with the branch: what it holds as git has the file, except what was decided, written or started in
+ *  Verdict here (knownOwn), which stays the person's once they add or commit it. Undefined for an untracked file, and where git has no copy to compare with. */
+export type CameWith = { file: string; decision: (f: Finding) => boolean; comment: (e: { id: string; text?: string }, on: Finding | Note) => boolean; count: (r: Review) => Came; /** `r` without the agent sessions it named as it came: no session here is chosen by them. */ unnamed: (r: Review) => Review }
+export async function cameWith(root: string, file: string, home = homedir()): Promise<CameWith | undefined> {
+  const path = relative(root, file).replaceAll(sep, '/')
+  const at = (await cameWithBranch(root, path))(path)
+  const p = at && parseReview(await gitCopy(root, at).catch(() => ''))
+  if (!p || !p.ok) return undefined
+  const was = p.review
+  const own = await knownOwn(home)
+  const human = (f: Finding) => f.thread.filter((e) => e.from === 'human')
+  const decided = new Set(was.findings.flatMap((f) => decidedKey(f) ?? []))
+  const written = new Set([...was.findings.flatMap((f) => [...human(f), ...(f.explain?.requests ?? [])]), ...was.notes].map(wordsKey))
+  const decision = (f: Finding) => { const key = decidedKey(f); return !!key && decided.has(key) && !own(ownMark(key, f)) }
+  const comment: CameWith['comment'] = (e, on) => written.has(wordsKey(e)) && !own(ownMark(wordsKey(e), on))
+  return {
+    file: at,
+    decision,
+    comment,
+    count: (r) => ({ decisions: r.findings.filter(decision).length, comments: r.findings.flatMap((f) => human(f).filter((e) => comment(e, f))).length + r.notes.filter((n) => comment(n, n)).length }),
+    unnamed: (r) => {
+      const [now, then] = [sessionsOf(r), sessionsOf(was)]
+      const theirs = (name: keyof typeof now) => !!now[name] && now[name] === then[name] && !own(sessionMark(r.id, name, now[name]))
+      return { ...r, ...(theirs('createdBy') ? { createdBy: { ...r.createdBy, sessionId: undefined } } : {}), ...(theirs('handoff') ? { handoff: undefined } : {}), ...(theirs('skillRun') ? { skillRun: undefined } : {}) }
+    }
+  }
+}
+/** `r` for choosing its agent (CameWith.unnamed); as it is when git cannot say. */
+export const forAgent = (root: string, file: string, r: Review): Promise<Review> => cameWith(root, file).then((c) => c?.unnamed(r) ?? r, () => r)
+const LEDGER_EXT = '.decisions.json'
+/** Marks the entries whose decision came with the branch (LedgerEntry.tracked): one a ledger or a review file in the reviews folder holds
+ *  as git writes that file on checkout. What the person decided in such a file since is theirs. When git cannot say, `unread` gets why and nothing is marked. */
+async function marker(root: string, unread: string[] = []): Promise<(entries: LedgerEntry[]) => LedgerEntry[]> {
+  const names = await folderNames(reviewsDirOf(root)) // before git is asked: a ledger saved after that is not taken for the branch's
+  const came = await cameWithBranch(root, '.orca/reviews').catch((e: Error) => {
+    unread.push(`git does not say which decisions came with the branch: ${e.message}`)
+    return () => undefined
+  })
+  const key = (e: LedgerEntry) => JSON.stringify([e.findingId, e.state, e.at])
+  const from = new Map<string, string>()
+  await Promise.all(names.filter((name) => name.endsWith(LEDGER_EXT) || name.endsWith(REVIEW_EXT)).map(async (name) => {
+    const path = came(`.orca/reviews/${name}`)
+    if (!path) return
+    const text = await gitCopy(root, path).catch(() => readFile(join(reviewsDirOf(root), name), 'utf8')).catch(() => '')
+    const entries = (): LedgerEntry[] => {
+      if (name.endsWith(LEDGER_EXT)) return (JSON.parse(text) as Ledger).entries.filter((e) => !!e)
+      const p = parseReview(text)
+      return p.ok ? entriesOf(p.review, '') : []
+    }
+    try {
+      for (const e of entries()) from.set(key(e), path)
+    } catch { /* No ledger: nothing is left out by it. */ }
+  }))
+  return (entries) => (from.size ? entries.map((e) => (from.has(key(e)) ? { ...e, tracked: from.get(key(e))! } : e)) : entries)
+}
+
 export const ledgerPath = (root: string, branch: string) => join(reviewsDirOf(root), ledgerName(branch))
 /** Its file, then the one of before names were one-to-one, which `feature/x` and `feature__x` shared: read only when it holds the branch. */
 const ledgerPaths = (root: string, branch: string) => LEDGER_PREFIX ? [ledgerPath(root, branch)] : [ledgerPath(root, branch), join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_')}.decisions.json`)]
@@ -179,7 +255,7 @@ async function migrate(root: string, l: Ledger): Promise<Ledger> {
     copies ??= (await reviewCopies(root)).filter((review) => !review.branch || review.branch === l.branch)
     const ids = new Set(from.entries.map((e) => e.id))
     const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at))
-    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies!, e)), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...(next.migrated ?? []), old] }
+    next = { ...addEntries(next, (await marker(root))(from.entries.filter((e) => !takenBack(copies!, e))), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...(next.migrated ?? []), old] }
   }
   return next
 }
@@ -259,7 +335,6 @@ export async function ownRemarks(root: string, repos: Set<string>) {
     // A file that git has comes from whoever committed it, so only untracked ones are the person's. git never looks behind a link
     // or into a submodule. A disk may take `.Orca`, or an accent written another way, for the same path while git does not: so no name counts that git has anywhere.
     const [others, tracked] = await Promise.all([['--others', '-z', '--', '.orca/reviews'], ['-z', '--', `:(top,icase)*${REVIEW_EXT}`]].map(async (args) => (await git(dir, ['ls-files', ...args])).split('\0').map((path) => basename(path)))).catch(() => [[], []])
-    const plain = (name: string) => name.normalize('NFKC').toLowerCase()
     const theirs = new Set(tracked!.map(plain))
     for (const r of await reviewCopies(dir, new Set(others!.filter((name) => !theirs.has(plain(name)))))) {
       // A PR of another repository may be reviewed from this folder.
@@ -370,7 +445,7 @@ export async function recordDecisions(root: string, review: Review): Promise<{ a
   const branch = await branchOf(root, review)
   if (!branch) throw new Error(`the review does not say which branch it was made on (${review.repo ? `its head is ${review.repo.head}` : 'it names no head'}), and the checkout may be on another by now`)
   const own = await readLedger(root, branch)
-  const entries = await stampEntries(root, branch, entriesOf(review, commitOf(review) ?? ''), own)
+  const entries = await stampEntries(root, branch, (await marker(root))(entriesOf(review, commitOf(review) ?? '')), own)
   return fold(root, branch, entries, settledOf(review), [review])
 }
 
@@ -386,7 +461,7 @@ async function readReviews(dir: string, names: string[], branch: string, warning
     try {
       if (!(await lstat(file)).isFile()) continue
       const raw = await readFile(file, 'utf8')
-      if (isPrForm(raw) || welcomeWorkspace(raw)) continue
+      if (notReview(raw)) continue
       const parsed = parseReview(raw)
       if (!parsed.ok) {
         try {
@@ -415,6 +490,7 @@ export async function syncedLedger(root: string, branch: string, from?: string):
   const own = await readLedger(root, branch)
   const dir = reviewsDirOf(root)
   const unread: string[] = []
+  const mark = await marker(root, unread)
   const { reviews, bad } = await readReviews(dir, await folderNames(dir), branch, unread)
   const entries: LedgerEntry[] = []
   const settled: Settled[] = []
@@ -427,7 +503,7 @@ export async function syncedLedger(root: string, branch: string, from?: string):
   }
   for (const review of reviews) {
     if (review.status === 'open') continue
-    const saved = entriesOf(review, commitOf(review) ?? '')
+    const saved = mark(entriesOf(review, commitOf(review) ?? ''))
     try {
       if (await branchOf(root, review) !== branch) continue
       entries.push(...saved)
@@ -447,7 +523,7 @@ export async function syncedLedger(root: string, branch: string, from?: string):
   }
   const undated = new Set(settled.filter((x) => !dated(x.at) && !entries.some((e) => e.id === x.id)).map((x) => x.id))
   if (l.entries.some((e) => undated.has(e.id))) unread.push('a take-back has no recorded time; its finding stays visible')
-  return { ...l, entries: l.entries.filter((e) => !bad.has(reviewKey(e.id)) && !undated.has(e.id)), ...(unread.length ? { unread: [...new Set(unread)] } : {}) }
+  return { ...l, entries: mark(l.entries.filter((e) => !bad.has(reviewKey(e.id)) && !undated.has(e.id))), ...(unread.length ? { unread: [...new Set(unread)] } : {}) }
 }
 
 /** How far apart two lines may be and still be the same place. */
@@ -548,6 +624,8 @@ export type LedgerEntry = {
   at: string
   /** When undo put this decision back after another one (Finding.undoneAt): it orders the entries, `at` and `commit` stay the decision's. */
   undoneAt?: string
+  /** The file git has that this decision came in, from the workspace: it came with the branch. */
+  tracked?: string
 }
 /** An entry's time for newest wins (decidedAt), and the entry as compareSaid takes it. */
 const since = (e: LedgerEntry) => e.undoneAt ?? e.at

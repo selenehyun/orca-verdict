@@ -57,6 +57,20 @@ jobs:
           BASE_SHA: HEAD
         run: sh -x scripts/check.sh --skip-scenes
 
+  # The one check that needs a Mac: does Chrome take all its processes with it there? Under a minute; not in a run of chosen scenes.
+  chrome:
+    if: inputs.scenes == ''
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test scripts/shots/chrome.test.mjs
+
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

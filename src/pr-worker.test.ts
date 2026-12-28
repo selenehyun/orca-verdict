@@ -17,6 +17,7 @@ import { gitFetch, run } from './git'
 import { historyRequests } from './line-history'
 import { pullSpec } from './pr-local'
 import { GhError, ghPrChecks, prOfHead } from './github'
+import { hostedTest } from './test-jail'
 import { cliGone, ends, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
@@ -279,7 +280,7 @@ test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request, a
       }
     })
   } finally {
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
   }
 })
 
@@ -323,7 +324,7 @@ test('every declared editor request crosses the frame gate', async () => {
   }
 })
 
-test('two editors sharing an Orca panel id keep the self-review question and PR line comment on their own files', async () => {
+hostedTest('two editors sharing an Orca panel id keep the self-review question and PR line comment on their own files', async () => {
   const { root, git } = await makeRepo()
   const { root: selfRoot } = await makeRepo()
   const fixture = parseReview(await readFile(fileURLToPath(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url)), 'utf8'))
@@ -424,7 +425,7 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
       }
     })
   } finally {
-    await Promise.all([root, selfRoot].map((path) => rm(path, { recursive: true, force: true })))
+    await Promise.all([root, selfRoot].map((path) => rm(path, { recursive: true, force: true, maxRetries: 5 })))
   }
 })
 
@@ -511,6 +512,24 @@ test('a file GitHub could not blame is not asked for again by the next line, but
     assert.deepEqual(await ask('history.find', { id: 'h', ...at }), { older: 'noClone', rows: [row] })
     assert.deepEqual(await ask('history.line', at), { row, late: true })
     assert.deepEqual(await ask('history.line', { ...at, line: 9, endLine: 9 }), {}, 'Orca refuses an answer with undefined in it')
+  })
+})
+
+test('a review and the tab of its commit ask GitHub once for the same comments, also when the one that asked first is gone', async () => {
+  const threads = { data: { repository: { pullRequest: { reviewThreads: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } } }
+  await withGh(`if (n > 1) return [1, '', 'asked again']
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
+return api(${JSON.stringify(threads)})`, async () => {
+    const handlers: Record<string, (i: object, at: object) => Promise<object>> = {}
+    historyRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, () => Promise.reject(new Error('no workspace')), new AbortController().signal)
+    const gone = new AbortController()
+    const ask = (id: string, signal = new AbortController().signal) => handlers['history.threads']!({ github: { owner: 'o', repo: 'app' }, number: 7, path: 'src/a.ts' }, { panel: { id }, signal })
+    const first = ask('review', gone.signal)
+    const second = ask('tab')
+    setTimeout(() => gone.abort(new Error('left')), 50)
+    await assert.rejects(first, /left/)
+    assert.deepEqual(await second, { threads: [] })
+    assert.deepEqual(await ask('review'), { threads: [] })
   })
 })
 
@@ -664,7 +683,7 @@ ${prApi('o', sha, base).replace("title: 'T'", 'title: ' + JSON.stringify(title))
   })
 }
 
-test('새로고침 of a checkout review brings the PR head into its clone before the review is pinned to it, and refuses when it cannot', async () => {
+hostedTest('새로고침 of a checkout review brings the PR head into its clone before the review is pinned to it, and refuses when it cannot', async () => {
   const origin = await makeRepo()
   const clone = await mkdtemp(join(tmpdir(), 'clone-'))
   await run(clone, ['clone', '-q', '--no-local', '--single-branch', '-b', 'main', origin.root, '.'])

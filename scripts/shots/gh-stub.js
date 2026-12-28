@@ -4,6 +4,7 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 // ?gh=remote (PR-URL review) | ?gh=checkout ; ?moved=1 makes the PR head move past the review's snapshot.
 const q = new URLSearchParams(location.search)
 const rec = window.__syntaxScenario === 'thread' ? (await import('./syntax.js')).recording
+  : q.get('file') === `markdown-preview${REVIEW_EXT}` ? (await import('./markdown-preview.js')).recording
   : q.get('file') === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).recording
   : await (await fetch('./' + (q.get('rec') ?? 'sandbox-pr1.rec.json'))).json()
 const pr = { ...rec.pr, ...window.__flowRefs }

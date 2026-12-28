@@ -4,6 +4,7 @@
 import '../../editor/main' // first, as in Orca: its files import each other, and run in the order in which the first one asks for them
 import { Bar } from '../../editor/bar'
 import { Merge } from '../../editor/header'
+import { selIcon } from '../../editor/diff'
 import { findingCard } from '../../editor/finding-card'
 import { answerMarkdown, btn, busyBtn, failNote, h, markdown } from '../../editor/github'
 import { finishDialog } from '../../editor/finish'
@@ -101,6 +102,7 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     'The one main action': () => states({ class: 'btn primary' }),
     'Every other action': () => states({ class: 'btn' }),
     Small: () => states({ class: 'btn sm' }),
+    Joined: () => h('span', { class: 'btn-group' }, ...(['comment', 'ask'] as const).map((x) => Object.assign(btn('', { class: 'btn icon' }, nothing), { innerHTML: selIcon(x) }))),
     'In text and comment heads': () => states({ class: 'link' }),
     'Deletes written text': () => [...states({ class: 'btn danger' }), ...states({ class: 'link danger' })],
     'With its key': () => inside(card(findings.Current), '[data-anchor="btn.accept"]'),

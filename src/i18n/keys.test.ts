@@ -124,11 +124,11 @@ test('every action has a setting with its key, in the same order, and every key 
 
 test('texts name the key an action has now, and do without one it has not', () => {
   setLocale('en')
-  const said = () => [t('toast.chosen', { choice: 'x' }), t('selectionMarks.tooltip'), t('tut.3', { step: '1/5' }), t('hint.btn.accept')]
+  const said = () => [t('toast.chosen', { choice: 'x' }), t('selectionMarks.guide'), t('tut.3', { step: '1/5' }), t('hint.btn.accept')]
   setKeys({ keyUndo: '#', keyMarks: '{', keyAccept: 'Shift+G' })
-  assert.deepEqual(said(), ['Chose: x · # to undo', 'Choose how to show explains on code you dragged ({)', '⇧G to accept if it holds, D to dismiss if not. Try one now 1/5', '⇧G · Accept and go to the next finding'])
+  assert.deepEqual(said(), ['Chose: x · # to undo', 'How explanations look on code you dragged is in Editor settings here, too ({).', '⇧G to accept if it holds, D to dismiss if not. Try one now 1/5', '⇧G · Accept and go to the next finding'])
   setKeys({ keyUndo: 'none', keyMarks: 'none', keyAccept: 'none' })
-  assert.deepEqual(said(), ['Chose: x', 'Choose how to show explains on code you dragged', '“Accept” to accept if it holds, D to dismiss if not. Try one now 1/5', 'Accept and go to the next finding'])
+  assert.deepEqual(said(), ['Chose: x', 'How explanations look on code you dragged is in Editor settings here, too.', '“Accept” to accept if it holds, D to dismiss if not. Try one now 1/5', 'Accept and go to the next finding'])
   setKeys({})
 })
 

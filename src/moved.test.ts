@@ -1,8 +1,8 @@
 import { assert, test } from 'orca/testing'
 import type { Hunk, ReviewFile } from './format'
-import { buildSides } from './diff-model'
+import { buildSides, sameShared } from './diff-model'
 import { foldSpans } from './form-spans'
-import { addTitles, findMoves, moveEnds, withoutTitles } from './moved'
+import { addTitles, codeOf, findMoves, moveEnds, partsAt, tally, withoutTitles } from './moved'
 
 /** A hunk from the text of a diff, its first line being line `old` and `now`. */
 function hunk(old: number, now: number, text: string): Hunk {
@@ -205,10 +205,78 @@ test('moved: what moved has its name only when all of it is declared there', () 
   assert.equal(name("  const first = orders.at(0)\n  const last = orders.at(-1)\n  const total = sum(orders)"), undefined, 'variables inside one')
 })
 
-test('moved: both ends tell the same count, and each knows its own lines that changed', () => {
-  const now = block.replace('250', '500').replace('  return base', '  log(base)\n  return base')
-  const ends = moveEnds([file('a.ts', hunk(1, 1, `-gone\n${all('-', `${block}\nconst delays = attempts.map(retryDelay)`)}`)), file('b.ts', hunk(1, 1, `+here\n${all('+', `${now}\nconst delays = attempts.map(retryDelay)`)}`))])
-  assert.deepEqual([...ends.values()].flat().map(({ side, at, changed, count }) => [side, at.path, at.start, changed, count]), [['old', 'a.ts', 2, [3], [2, 7]], ['new', 'b.ts', 2, [3, 5], [2, 7]]])
+/** What a block that went from one file to another says at both ends: [removed, added, edited] and the lines each end has of it. */
+function told(was: string, now: string, path = 'a.ts') {
+  const ends = [...moveEnds([file(path, hunk(1, 1, all('-', was))), file(`b/${path}`, hunk(1, 1, all('+', now)))]).values()].flat()
+  assert.deepEqual(ends.map((end) => end.side), ['old', 'new'])
+  assert.deepEqual(tally(ends[0].steps), tally(ends[1].steps), 'both ends agree')
+  const { removed, added, edited } = tally(ends[0].steps)
+  return [[removed, added, edited], ends[0].changed, ends[1].changed]
+}
+const long = `${block}\nconst delays = attempts.map(retryDelay)\nconst slowest = Math.max(...delays)\nreport('delays', delays, slowest)`
+
+test('moved: what happened on the way, told apart and the same at both ends', () => {
+  const [base, check] = ['  const base = 250 * 2 ** attempt\n', '  if (base > MAX_DELAY) return MAX_DELAY\n']
+  assert.deepEqual(told(long, long), [[0, 0, 0], [], []])
+  assert.deepEqual(told(long, long.replace(check, '')), [[1, 0, 0], [3], []], 'only removed')
+  assert.deepEqual(told(long, long.replace(check, `${check}  log(base)\n  count(base)\n`)), [[0, 2, 0], [], [4, 5]], 'only added')
+  assert.deepEqual(told(long, long.replace('250', '500')), [[0, 0, 1], [2], [2]], 'one for one is an edit')
+  assert.deepEqual(told(long, long.replace(base, '  const base = 500\n  log(base)\n  count(base)\n')), [[0, 2, 1], [2], [2, 3, 4]], 'one for three')
+  assert.deepEqual(told(long.replace(base, `${base}  log(base)\n  count(base)\n`), long.replace('250', '500')), [[2, 0, 1], [2, 3, 4], [2]], 'three for one')
+  assert.deepEqual(told(long, long.replace('250', '500').replace('  return base', '  log(base)\n  return base')), [[0, 1, 1], [2], [2, 4]], 'two spots')
+})
+
+test('moved: an empty line went or came, it was not edited into code', () => {
+  const spaced = long.replace('  if (base', '\n  if (base')
+  assert.deepEqual(told(spaced, long), [[1, 0, 0], [3], []])
+  assert.deepEqual(told(long, spaced), [[0, 1, 0], [], [3]])
+  assert.deepEqual(told(spaced, long.replace('  if (base', '  log(base)\n  if (base')), [[1, 1, 0], [3], [3]])
+  assert.deepEqual(told(spaced.replace('250', '500'), long), [[1, 0, 1], [2, 3], [2]])
+})
+
+test('moved: a brace between two edited lines came along', () => {
+  const was = long.replace('  if (base', '  if (attempt > 9) {\n    log(attempt)\n  }\n  count(base)\n  if (base')
+  const now = was.replace('log(attempt)', 'warn(attempt)').replace('count(base)', 'measure(base)')
+  assert.deepEqual(told(was, now), [[0, 0, 2], [4, 6], [4, 6]])
+})
+
+test('moved: a dropped line stands at the new place where it was, with no number, and what follows the block is not of it', () => {
+  const second = 'function capDelay(delay: number, limit: number) {\n  const capped = Math.min(delay, limit)\n  report({ delay, capped, limit })\n  return capped\n}'
+  const check = '  if (base > MAX_DELAY) return MAX_DELAY'
+  const files = [file('a.ts', hunk(1, 1, all('-', `${block}\n${second}`))), file('b.ts', hunk(0, 1, all('+', `${block.replace(`${check}\n`, '')}\none()\ntwo()\nthree()\nfour()\nfive()\nsix()\n${second}`)))]
+  const ends = moveEnds(files).get('b.ts')!
+  assert.deepEqual(ends.map(({ at, changed, steps }) => [at.start, at.end, changed, tally(steps)]), [[1, 4, [], { removed: 1, added: 0, edited: 0 }], [11, 15, [], { removed: 0, added: 0, edited: 0 }]])
+  const sides = buildSides(addTitles(files[1], ends))
+  assert.equal(sides.original, `@@\n${check}`)
+  assert.deepEqual(sides.oldNos, [undefined, 0])
+  assert.deepEqual(sides.newNos, [undefined, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 11, 12, 13, 14, 15])
+  // Compared up to it, at it and after it.
+  assert.deepEqual(partsAt(sides, ends), [{ old: [2, 2], new: [2, 5], step: false }, { old: [2, 3], new: [5, 5], step: true }, { old: [3, 3], new: [5, 19], step: false }])
+  // Copied across it, it is left out.
+  assert.equal(codeOf(['one', check, 'two', '⇆', 'three'], [4, 0, 5, 0, 6], { startLineNumber: 1, startColumn: 2, endLineNumber: 5, endColumn: 3 }), 'ne\ntwo\nth')
+})
+
+test('moved: the old text of an edited line stands above the new one', () => {
+  const files = [file('a.ts', hunk(1, 1, all('-', long))), file('b.ts', hunk(1, 1, ` top()\n${all('+', long.replace('250', '500').replace('Math.max', 'most'))}`))]
+  const ends = moveEnds(files).get('b.ts')!
+  const sides = buildSides(addTitles(files[1], ends))
+  assert.deepEqual([sides.oldNos, sides.dropped], [[undefined, 1, 0, 0], [{ at: [3, 5], size: 1 }, { at: [4, 10], size: 1 }]])
+  assert.deepEqual(partsAt(sides, ends)[1], { old: [3, 4], new: [5, 6], step: true })
+  assert.deepEqual(sameShared(sides, sides, [2]), [1, 2], 'two dropped lines with one number are no other text of the file')
+})
+
+test('moved: a changed block in the gap of another one has parts of its own, each line in one part', () => {
+  const outer = (gap: string) => `function outer(order, user) {\n  const saved = saveDraft(order, user)\n  report(saved, order.id)\n  const first = firstOf(saved, order)\n  const next = nextOf(first, user)\n  const third = thirdOf(next, first)\n${gap}\n  const left = leaveDesk(order, saved)\n  const more = countMore(left, user)\n  return leavePage(saved, more)\n}`
+  const inner = (limit: number) => `  const alpha = readFirst(order, 1)\n  const beta = readSecond(order, 2)\n  const gamma = compute(alpha, ${limit})\n  const delta = readThird(beta, gamma)`
+  const files = [file('a.ts', hunk(1, 1, `${all('-', outer('  oldWay(saved)'))}\n keep()`)), file('b.ts', hunk(1, 1, ` top()\n-gone(9)\n${all('+', outer(inner(500)))}\n end()`)), file('c.ts', hunk(1, 1, `${all('-', inner(250))}\n keep()`))]
+  const ends = moveEnds(files).get('b.ts')!
+  const sides = buildSides(addTitles(files[1], ends))
+  assert.deepEqual(sides.original.split('\n'), ['@@', 'top()', 'gone(9)', '  oldWay(saved)', '  const gamma = compute(alpha, 250)', 'end()'])
+  assert.deepEqual(sides.newNos, [undefined, 1, 0, 2, 3, 4, 5, 6, 7, 0, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+  assert.deepEqual(partsAt(sides, ends), [
+    { old: [3, 4], new: [3, 10], step: false }, { old: [4, 5], new: [10, 10], step: true }, // above the title of the block in the gap
+    { old: [5, 5], new: [10, 13], step: false }, { old: [5, 6], new: [13, 14], step: true }, { old: [6, 6], new: [14, 19], step: false }
+  ])
 })
 
 test('moved: the title is a line of its side above the block, with no number of the file', () => {
@@ -219,7 +287,7 @@ test('moved: the title is a line of its side above the block, with no number of 
   assert.deepEqual(to.newNos, [undefined, 0, 40, 41, 42, 43, 44])
   assert.equal(withoutTitles(from.original), buildSides(files[0]).original)
   // Lines at its start that show as one row of formatting changes: above the first line that shows.
-  const span = { id: 'x', old: [12, 13] as [number, number], new: [11, 11] as [number, number], text: ['', ''] as [string, string] }
+  const span = { id: 'x', old: [12, 13] as [number, number], new: [11, 11] as [number, number], text: ['', ''] as [string, string], spaced: [], sure: false, table: false }
   const both = file('a.ts', hunk(10, 10, ` one\n-gone\n${all('-', block)}\n+function retryDelay(attempt: number) {\n two`))
   assert.deepEqual(buildSides(addTitles(foldSpans(both, [span]), ends.get('a.ts')!)).oldNos, [undefined, 10, 11, undefined, 0, 14, 15, 16, 17])
 })

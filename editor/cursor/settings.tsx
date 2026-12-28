@@ -5,13 +5,13 @@ import type { ComponentProps, ReactNode } from '../../vendor/react/react.js'
 import { createRoot, flushSync } from '../../vendor/react/react-dom.js'
 import { COLORS, type CursorColor, PALETTES } from '../../src/cursor/geometry'
 import { type Level, levelLabel, LEVELS } from '../../src/cursor/screen'
-import { type Action, ACTIONS, ariaKey, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
+import { type Action, ACTIONS, ariaKey, clause, keyOf, lostKeys, t, unreadKeys } from '../../src/i18n'
 import { appear } from '../appear'
 import { h } from '../diff'
-import { type CursorHost, FORMS, MARKS } from './index'
+import type { CursorHost } from './index'
 
 type Settings = {
-  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'toggleFocus' | 'setForms' | 'toggleNotes' | 'setMarks' | 'openKeys'>
+  host: Pick<CursorHost, 'view' | 'toggleLayout' | 'openKeys' | 'openEditor'>
   level(): Level
   setLevel(next: Level): void
   color(): CursorColor
@@ -55,15 +55,12 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
     setTimeout(() => document.activeElement === document.body && gear().focus())
   }, true)
 
-  const Kbd = ({ a }: { a: Action }) => keyOf(a) && <kbd aria-hidden="true">{keyOf(a)}</kbd>
-  const Row = ({ label, a, help, children }: { label: string; a?: Action; help?: string; children: ReactNode }) => <div className="ac-row"><span>{label}{a && <Kbd a={a} />}{help && <small>{help}</small>}</span>{children}</div>
   function Controls() {
     const why = off()
-    const { focus, notes } = host.view()
     const levelTitle = t('level.title', { level: levelLabel(level()) })
     return (
       <>
-        <span className="ac-notice" hidden={why === undefined} title={why === undefined ? '' : t('cursor.rulesOnlyTitle', { reason: why })}>{why === undefined ? '' : t('cursor.rulesOnly')}</span>
+        <span className="ac-notice" hidden={why === undefined} title={why === undefined ? '' : t('cursor.rulesOnlyTitle', { reason: clause(why) })}>{why === undefined ? '' : t('cursor.rulesOnly')}</span>
         <button type="button" className="btn ac-gear" data-anchor="header.settings" aria-haspopup="dialog" aria-expanded={shown} title={t('view.settings')} aria-label={t('view.settings')} onClick={() => open(!shown)}>
           {/* Lucide's settings icon (ISC), the one Orca shows. */}
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>
@@ -72,18 +69,7 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
           <Row label={t('aria.changes')} a="layout">
             <Radios className="segmented" label={t('aria.changes')} keys={ariaKey('layout')} values={['unified', 'split']} chosen={() => host.view().layout} choose={host.toggleLayout} item={(m) => ({ className: 'seg', children: t(`diff.${m}`) })} />
           </Row>
-          <button type="button" className="ac-row" role="switch" aria-label={t('focus.label')} aria-describedby="ac-focus-help" aria-keyshortcuts={ariaKey('focusView')} aria-checked={focus} onClick={() => host.toggleFocus()}>
-            <span>{t('focus.label')}<Kbd a="focusView" /><small id="ac-focus-help">{t('focus.title')}</small></span><i />
-          </button>
-          <Row label={t('forms.label')} help={t('forms.help')}>
-            <Radios className="segmented" label={t('forms.label')} title={t('forms.help')} values={FORMS} chosen={() => host.view().forms} choose={host.setForms} item={(m) => ({ className: 'seg', 'data-anchor': `settings.forms.${m}`, children: t(`forms.${m}`) })} />
-          </Row>
-          <button type="button" className="ac-row" role="switch" data-anchor="settings.notes" aria-label={t('history.note')} aria-describedby="ac-note-help" aria-checked={notes} onClick={() => host.toggleNotes()}>
-            <span>{t('history.note')}<small id="ac-note-help">{t('history.noteHelp')}</small></span><i />
-          </button>
-          <Row label={t('selectionMarks.title')} a="marks">
-            <Radios className="segmented" label={t('selectionMarks.title')} title={t('selectionMarks.tooltip')} keys={ariaKey('marks')} values={MARKS} chosen={() => host.view().marks} choose={host.setMarks} item={(m) => ({ className: 'seg', children: t(`selectionMarks.${m}`) })} />
-          </Row>
+          <button type="button" className="ac-row" data-anchor="editorSet.open" onClick={() => { open(false); host.openEditor() }}><span>{t('editorSet.open')}</span></button>
           <hr />
           <Row label={t('level.label')} a="guideLevel">
             <button type="button" className="btn" aria-controls="ac-levels" aria-keyshortcuts={ariaKey('guideLevel')} aria-expanded={levelsShown} title={levelTitle} aria-label={levelTitle} onClick={() => { levelsShown = !levelsShown; draw() }}>{levelLabel(level())}</button>
@@ -106,21 +92,28 @@ export function viewSettings({ host, level, setLevel, color, setColor, guide, de
   return { el, draw, place, open, isOpen: () => shown }
 }
 
+export const Kbd = ({ a }: { a: Action }) => keyOf(a) && <kbd aria-hidden="true">{keyOf(a)}</kbd>
+export const Row = ({ label, a, children }: { label: string; a?: Action; children: ReactNode }) => <div className="ac-row"><span>{label}{a && <Kbd a={a} />}</span>{children}</div>
+
 /** One choice of several: Tab reaches the chosen one, the arrows, Home and End move the choice. */
-export function Radios<T extends string>({ className, id, hidden, label, title, keys, values, chosen, choose, item }: {
-  className: string; id?: string; hidden?: boolean; label: string; title?: string; keys?: string
+/** Goes to another choice of the radio group that has the keyboard. A window calls it itself, as no element in it hears a key (window.tsx). */
+export function moveRadio(e: { key: string; target: EventTarget | null; preventDefault(): void }) {
+  const at = e.target as HTMLElement
+  const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0
+  if (at.role !== 'radio' || (!step && e.key !== 'Home' && e.key !== 'End')) return false
+  e.preventDefault()
+  const items = [...at.parentElement!.children] as HTMLElement[]
+  const next = step ? items.at((items.indexOf(at) + step) % items.length)! : items.at(e.key === 'Home' ? 0 : -1)!
+  next.focus()
+  next.click()
+  return true
+}
+export function Radios<T extends string>({ className, id, hidden, label, about, keys, values, chosen, choose, item }: {
+  className: string; id?: string; hidden?: boolean; label: string; /** The id of its description. */ about?: string; keys?: string
   values: readonly T[]; chosen(): T; choose(v: T): void; item(v: T): ComponentProps<'button'>
 }) {
   return (
-    <div role="radiogroup" className={className} id={id} hidden={hidden} title={title} aria-label={label} aria-keyshortcuts={keys} onKeyDown={(e) => {
-      const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0
-      if (!step && e.key !== 'Home' && e.key !== 'End') return
-      e.preventDefault()
-      const items = [...e.currentTarget.children] as HTMLElement[]
-      const next = step ? items.at((items.indexOf(e.target as HTMLElement) + step) % items.length)! : items.at(e.key === 'Home' ? 0 : -1)!
-      next.focus()
-      next.click()
-    }}>
+    <div role="radiogroup" className={className} id={id} hidden={hidden} aria-label={label} aria-describedby={about} aria-keyshortcuts={keys} onKeyDown={moveRadio}>
       {values.map((v) => <button key={v} type="button" {...item(v)} role="radio" aria-checked={v === chosen()} tabIndex={v === chosen() ? 0 : -1} onClick={() => v !== chosen() && choose(v)} />)}
     </div>
   )
