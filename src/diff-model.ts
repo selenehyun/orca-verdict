@@ -235,15 +235,22 @@ export const asMode = (v: unknown): DiffMode | undefined => (v === 'split' || v 
 /** Where the person had scrolled the diff and the list, and when, kept per review: a tab Orca tore down comes
  *  back there. `tall`: the height each open file had, by its index in the review, so a return can hold a file's room before it draws it. */
 export type Scroll = { diff: number; list: number; at: number; read?: Place; tall?: Record<string, number> }
-/** What was being read: a file, or a line of its editor (counted there) when the file starts above the screen, at `y` px on screen. */
-export type Place = { file: string; y: number; line?: number }
+/** What was being read: a file, or a line of its editor (counted there) when the file starts above the screen, at `y` px on screen. `no`: the line's
+ *  own number, as rows above it can be open that a return finds closed. */
+export type Place = { file: string; y: number; line?: number; no?: number }
+/** The model line of a place: the one with its number, or where that does not show the next one that does. */
+export function placeLine({ newNos }: Pick<Sides, 'newNos'>, { line, no }: Pick<Place, 'line' | 'no'>): number | undefined {
+  if (!no || !newNos.length) return line
+  const at = newNos.findIndex((n) => n !== undefined && n >= no)
+  return at < 0 ? newNos.length : at + 1
+}
 const offset = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 /** Storage holds what an older build or another hand wrote: anything but two offsets and a time is no scroll. */
 export function asScroll(v: unknown): Scroll | undefined {
   const s = v && typeof v === 'object' ? (v as Partial<Record<keyof Scroll, unknown>>) : {}
   if (!offset(s.diff) || !offset(s.list) || !offset(s.at)) return
-  const { file, y, line } = (s.read ?? {}) as Partial<Record<keyof Place, unknown>>
-  const read = typeof file === 'string' && Number.isFinite(y) && { file, y: y as number, ...(offset(line) && line >= 1 ? { line } : {}) }
+  const { file, y, line, no } = (s.read ?? {}) as Partial<Record<keyof Place, unknown>>
+  const read = typeof file === 'string' && Number.isFinite(y) && { file, y: y as number, ...(offset(line) && line >= 1 ? { line, ...(offset(no) && no >= 1 ? { no } : {}) } : {}) }
   const tall = s.tall && typeof s.tall === 'object' && Object.values(s.tall).every(offset) ? (s.tall as Record<string, number>) : undefined
   return { diff: s.diff, list: s.list, at: s.at, ...(read ? { read } : {}), ...(tall ? { tall } : {}) }
 }
