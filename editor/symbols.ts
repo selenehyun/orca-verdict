@@ -1,10 +1,11 @@
 // Go to definition and usages from code, in the diff and in the reader: ⌘-click, F12, ⇧F12, ⌥F12, the way back and forward. And
 // the type of a name the pointer rests on. The link, its preview, the hover, the peek and the message at the cursor are Monaco's
-// own, the parts VSCode uses. The meaning comes from the worker (src/symbols.ts): nothing starts its TypeScript service before a
-// click, a key or a pointer that rests on a name.
+// own, the parts VSCode uses. The meaning comes from the worker (src/symbols.ts): nothing here starts its TypeScript service before
+// a click, a key or a pointer that rests on a name; the usages of a changed export are counted by themselves (reach.ts).
 import { type CodeRef, type Review } from '../src/format'
 import { stillness } from '../src/diff-model'
 import { anchorLine } from '../src/gh-model'
+import { PACKAGE_JSON } from '../src/changed-packages.mjs'
 import type { CodeView } from './cursor/anchors'
 import { SPEAKS } from './cursor/renderer'
 import { historyKey, inPopup, modKey } from '../src/cursor/geometry'
@@ -13,7 +14,7 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
-import { cancelAnswerJump, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
+import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
@@ -38,8 +39,8 @@ function isKeyword(text: string, at: number, word: string): boolean {
 const QUIET_MS = 150
 
 /** A name on screen. `path` is the review's (a renamed file's new one). */
-type Spot = { path: string; ref: CodeRef; line: number; col: number; word: string }
-type Listing = {
+export type Spot = { path: string; ref: CodeRef; line: number; col: number; word: string }
+export type Listing = {
   id: string
   want: 'definition' | 'usages'
   spot: Spot
@@ -52,6 +53,8 @@ type Listing = {
   /** The place last chosen. */
   at: number
   progress?: { searched: number; files: number }
+  /** The files outside the review come first, then its own, each kind under a heading. */
+  apart?: true
   unsure: number
   /** None while the search runs. */
   end?: SymbolAnswer | { state: 'language' | 'stopped' } | { state: 'failed'; error: string }
@@ -75,7 +78,7 @@ type PeekWidget = {
   /** The marks on the places of the file in the preview: made when that file comes in, of the rows there are by then. */
   _decorationsManager?: { removeDecorations(): void; _onModelChanged(): void }
   _splitView: { viewItems: { setVisible(visible: boolean): void }[] }
-  _tree: { getInput(): unknown; setInput(input: unknown): Promise<void>; _updateChildren(): Promise<void>; getFocus(): (PeekRef | PeekFile)[]; getDataNode(file: PeekFile): unknown; tree: { toggleCollapsed(node: unknown): boolean } }
+  _tree: { getInput(): unknown; setInput(input: unknown): Promise<void>; _updateChildren(): Promise<void>; getFocus(): (PeekRef | PeekFile)[]; getDataNode(file: PeekFile): unknown; tree: { toggleCollapsed(node: unknown): boolean; view: { view: { virtualDelegate: Wrapped<{ getHeight(file: PeekRef | PeekFile): number }>; renderers: Map<string, Wrapped<FileRenderer>> } } } }
   _dim: { width: number; height: number }
   _getFocusedReference(): PeekRef | undefined
   _doLayoutBody(height: number, width: number): void
@@ -85,6 +88,9 @@ type PeekWidget = {
   setMetaTitle(text: string): void
   onDidClose(listener: () => void): monaco.IDisposable
 }
+/** Each layer of Monaco's tree wraps the one below it under the same name; the list's own keeps its marks for focus and selection before it. */
+type Wrapped<T> = Partial<T> & { delegate?: Wrapped<T>; renderer?: Wrapped<T>; renderers?: Wrapped<T>[] }
+type FileRenderer = { renderElement(node: { element: PeekFile }, index: number, row: { file: { element: HTMLElement } }): void }
 type PeekController = { _model?: PeekModel; _widget?: PeekWidget; openReference(ref: PeekRef): void; _gotoReference(ref: PeekRef): void; closeWidget(focusEditor: boolean): void }
 type Message = { showMessage(text: string, at: { lineNumber: number; column: number }): void; closeMessage(): void; _messageWidget: { value?: { getDomNode(): HTMLElement } } }
 type Models = { createModelReference(uri: monaco.Uri): Promise<{ object: { textEditorModel: monaco.editor.ITextModel }; dispose(): void }> }
@@ -92,6 +98,8 @@ type Models = { createModelReference(uri: monaco.Uri): Promise<{ object: { textE
 let past: Left[] = []
 let future: Left[] = []
 let search: { list: Listing; stop: AbortController } | undefined
+/** The one nobody asked for, whose rows come as the others' do. */
+let counting: Listing | undefined
 /** Presses and keys so far: what was still on its way at the last one does not take the person from where it led. */
 let moves = 0
 let shown: { list: Listing; size: { width: number; height: number }; widget?: PeekWidget; model?: PeekModel; draw(): void; close(): void } | undefined
@@ -105,6 +113,8 @@ const say = (text: string) => void (said.textContent = text)
 const sideOf = (ref: CodeRef) => (ref === 'base' ? 'old' : 'new')
 /** The path git has on that side. */
 const gitPath = (r: Review, { path, ref }: Pick<Spot, 'path' | 'ref'>) => (ref === 'base' ? (r.files.find((f) => f.path === path)?.previousPath ?? path) : path)
+/** Whether a file, as git has it on that side, is one of the review's. */
+export const inReview = (r: Review, ref: CodeRef, path: string) => !!reviewFile(r, { path, ref })
 const reviewFile = (r: Review, { path, ref }: { path: string; ref: CodeRef }) => (ref === 'base' ? r.files.find((f) => f.previousPath === path) : undefined) ?? r.files.find((f) => f.path === path)
 const nameAt = (text: string, offset: number) => [...text.matchAll(WORD)].find((m) => m.index <= offset && offset <= m.index + m[0].length)
 
@@ -266,29 +276,35 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
 
 // ---- resting on a name: its type ----
 // What this uses of Monaco 0.55.1's hover (contrib/hover/browser), which its public API doesn't cover.
+type HoverAnchor = { range: ReturnType<typeof rangeAt> }
+type LoadingMessage = (anchor: HoverAnchor) => (HoverAnchor & { contents: { value: string; supportThemeIcons?: boolean }[] }) | undefined
 type HoverController = {
   isHoverVisible?: boolean
   shouldKeepOpenOnEditorMouseMoveOrLeave: boolean
   hideContentHover(): void
   showContentHover(range: monaco.Range, mode: 1, source: 0, focus: boolean): void
   scrollUp(): void; scrollDown(): void; pageUp(): void; pageDown(): void; goToTop(): void; goToBottom(): void
-  _getOrCreateContentWidget(): { getDomNode(): HTMLElement; _participants: { createLoadingMessage?: unknown }[]; _hoverOperation: { options?: { source: number } } }
+  _getOrCreateContentWidget?(): { getDomNode(): HTMLElement; _participants?: { createLoadingMessage?: LoadingMessage }[]; _hoverOperation?: { options?: { source: number }; _loadingMessageScheduler?: { schedule?(options: unknown, delay: number): void } } }
 }
 type Unknown = Extract<SymbolAnswer, { state: 'unknown' }>
 type NameType = Extract<SymbolAnswer, { state: 'type' }> | (Unknown & { cause: string })
 const KEYBOARD = 2
 /** Monaco's, which is VSCode's. */
 const HOVER_MS = 300
+const TYPE_WAIT_MS = 500
+const TYPE_HINT_MS = 200
+const loadingParts = new WeakMap<object, LoadingMessage>()
 /** What was said of each name of a diff: resting on one again asks nothing. */
 const types = new WeakMap<Review['files'], Map<string, SymbolAnswer>>()
 /** Why types cannot be looked up here, as it was last said: once, as every name would say it again. */
 let saidWhy = ''
 /** The one whose hover may be on screen. */
 let hovered: HoverController | undefined
+let activeType: AbortController | undefined
 function hoverOf(editor: monaco.editor.ICodeEditor) {
   const own = editor.getContribution<HoverController>('editor.contrib.contentHover')
   // Each editor has a box of its own: one at a time.
-  if (own !== hovered) hovered?.hideContentHover()
+  if (own !== hovered) hovered?.hideContentHover?.()
   return (hovered = own)
 }
 /** Its type, or why none can be told; nothing where that is not certain either, and while the agent cursor speaks or a button is held. */
@@ -301,14 +317,15 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
   types.set(source.files, known)
   const key = JSON.stringify([where.ref, spot.path, spot.line, spot.col])
   // Without a clone the files are part of what the worker keeps its reads under.
-  const answer = known.get(key) ?? await tab('symbols.find', { id: newId(), want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 60_000 }).catch((e: unknown) => {
+  const answer = known.get(key) ?? await tab('symbols.find', { id: newId(), want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 75_000 }).catch((e: unknown) => {
+    if ((e as { code?: unknown } | null)?.code === 'timeout') return { state: 'unknown', limit: true, cause: 'limit' } as const
     // A refused tab says why itself.
     const error = textOf(why(e))
     if (!signal.aborted && !refusal && error !== saidWhy) (saidWhy = error), flash(t('symbols.failed', { error }), 8000)
     return undefined
   })
   // What is not known may be the next time: a limit leaves more room, a package is installed, the commit fetched.
-  if (answer?.state === 'type' || answer?.state === 'none') known.set(key, answer)
+  if (!signal.aborted && (answer?.state === 'type' || answer?.state === 'none')) known.set(key, answer)
   return (answer?.state === 'type' || (answer?.state === 'unknown' && answer.cause)) && !signal.aborted && !quiet() ? (answer as NameType) : undefined
 }
 /** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A space parts `!`
@@ -328,38 +345,78 @@ function sideAt(y: number): 'above' | 'below' | undefined {
 }
 /** Monaco asks this once the pointer rests on a name, and for the key that shows the hover at the caret. */
 async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: number; column: number }, token: { onCancellationRequested(listener: () => void): unknown }) {
-  if (removed?.type && removed.editor.getModel() === model && at.lineNumber === removed.line && at.column === 1) return { range: rangeAt(removed.line, 1, 0), contents: contentsOf(removed.type) }
-  const views = [...previewView(), ...codeViews()].filter((v) => v.editor.getModel() === model)
-  const spot = spotIn(views, at.lineNumber, at.column)
-  if (!spot || isKeyword(model.getLineContent(at.lineNumber), spot.col - 1, spot.word)) return
-  const { editor } = views[0]
-  const side = sideAt(editor.getDomNode()!.getBoundingClientRect().top + (editor.getScrolledVisiblePosition(at)?.top ?? 0))
+  const virtual = removed?.editor.getModel() === model && at.lineNumber === removed.line && at.column === 1 ? removed : undefined
+  const views = virtual ? [] : [...previewView(), ...codeViews()].filter((v) => v.editor.getModel() === model)
+  const spot = virtual?.spot ?? spotIn(views, at.lineNumber, at.column)
+  if (!virtual && removed) releaseRemoved(removed)
+  if (!spot || (!virtual && isKeyword(model.getLineContent(at.lineNumber), spot.col - 1, spot.word))) return
+  const editor = virtual?.editor ?? views[0].editor
+  const side = sideAt(virtual?.range.getBoundingClientRect().top ?? (editor.getDomNode()!.getBoundingClientRect().top + (editor.getScrolledVisiblePosition(at)?.top ?? 0)))
   if (!side) return
   editor.updateOptions({ hover: { above: side === 'above' } })
-  const widget = hoverOf(editor)._getOrCreateContentWidget()
-  // "Loading..." would come and go where there is nothing to say.
-  for (const p of widget._participants) p.createLoadingMessage = undefined
-  // A removed line's box was moved to its name.
-  widget.getDomNode().style.translate = ''
-  const keyed = widget._hoverOperation.options?.source === KEYBOARD
-  const stop = new AbortController()
-  token.onCancellationRequested(() => stop.abort())
-  const type = await typeOf(spot, stop.signal)
-  if (!type) return void (keyed && !stop.signal.aborted && say(t('symbols.noType', { name: spot.word })))
+  const widget = hoverOf(editor)?._getOrCreateContentWidget?.()
+  const operation = widget?._hoverOperation
+  const scheduler = operation?._loadingMessageScheduler
+  const keyed = operation?.options?.source === KEYBOARD
+  const range = virtual ? rangeAt(virtual.line, 1, 0) : rangeAt(at.lineNumber, spot.col, spot.word.length)
+  const stop = virtual?.stop ?? new AbortController()
+  if (activeType !== stop) activeType?.abort()
+  activeType = stop
+  token.onCancellationRequested(() => {
+    stop.abort()
+    if (activeType === stop) activeType = undefined
+    if (virtual) releaseRemoved(virtual)
+  })
+  let shownAt: number | undefined
+  let pending = true
+  for (const p of widget?._participants ?? []) {
+    const create = loadingParts.get(p) ?? p.createLoadingMessage?.bind(p)
+    if (!create) continue
+    loadingParts.set(p, create)
+    p.createLoadingMessage = () => {
+      if (!scheduler?.schedule || !pending || stop.signal.aborted || pointer.down || document.querySelector(SPEAKS)) return
+      const part = create({ range })
+      if (!part) return
+      const text = t('symbols.loadingType')
+      part.contents = [{ value: `$(loading) ${text}`, supportThemeIcons: true }]
+      if (shownAt === undefined) say(text)
+      shownAt ??= performance.now()
+      return part
+    }
+  }
+  if (operation?.options) scheduler?.schedule?.(operation.options, TYPE_WAIT_MS)
+  const [type] = await Promise.all([typeOf(spot, stop.signal), virtual && new Promise((go) => setTimeout(go, HOVER_MS / 2))])
+  pending = false
+  const hold = shownAt === undefined ? 0 : TYPE_HINT_MS - (performance.now() - shownAt)
+  if (hold > 0 && !stop.signal.aborted) await new Promise((go) => setTimeout(go, hold))
+  if (activeType === stop) activeType = undefined
+  if (stop.signal.aborted || pointer.down || document.querySelector(SPEAKS)) {
+    if (virtual) releaseRemoved(virtual)
+    return
+  }
+  if (virtual && !type) releaseRemoved(virtual)
+  if (virtual && type) virtual.ready = true
+  if (!type) return void (keyed && say(t('symbols.noType', { name: spot.word })))
   if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs].filter(Boolean).join('. '))
-  return { range: rangeAt(at.lineNumber, spot.col, spot.word.length), contents: contentsOf(type) }
+  return { range, contents: contentsOf(type) }
 }
-/** The name on a removed line of the unified view the pointer rests on. Monaco hears no pointer there: its hover is opened from
- *  here, after the same delay, at the next line, and moved to the name. */
-let removed: { range: Range; editor: monaco.editor.ICodeEditor; line: number; stop: AbortController; timer: number; leaving?: number; type?: NameType } | undefined
-function hideHover() {
-  const was = removed
+/** Monaco does not hear the pointer on a removed line in unified view. Anchor its box at the next model line and move it to the name. */
+type RemovedHover = { spot: Spot; range: Range; editor: monaco.editor.ICodeEditor; line: number; stop: AbortController; timer: number; leaving?: number; ready?: boolean; cleanup: () => void; releaseBox?: () => void }
+let removed: RemovedHover | undefined
+function releaseRemoved(was: RemovedHover) {
+  if (removed !== was) return
   removed = undefined
-  clearTimeout(was?.timer)
-  clearTimeout(was?.leaving)
-  was?.stop.abort()
-  if (was?.type) hoverOf(was.editor).shouldKeepOpenOnEditorMouseMoveOrLeave = false
-  hovered?.hideContentHover()
+  clearTimeout(was.timer)
+  clearTimeout(was.leaving)
+  was.stop.abort()
+  was.cleanup()
+  was.releaseBox?.()
+}
+export function hideTypeHover() {
+  if (removed) releaseRemoved(removed)
+  activeType?.abort()
+  activeType = undefined
+  hovered?.hideContentHover?.()
 }
 function overRemoved(target: Element | null) {
   const { x, y } = pointer
@@ -368,34 +425,39 @@ function overRemoved(target: Element | null) {
     const on = target?.closest('.monaco-resizable-hover') || [...me.range.getClientRects()].some((b) => x >= b.left - 1 && x <= b.right + 1 && y >= b.top && y <= b.bottom)
     if (on) return clearTimeout(me.leaving), void (me.leaving = undefined)
     // Time to reach the box. Monaco heard no move meanwhile: it may rest on another name by then.
-    if (me.type) return void (me.leaving ??= window.setTimeout(() => (hideHover(), movedOn(), overRemoved(document.elementFromPoint(pointer.x, pointer.y))), HOVER_MS))
-    hideHover()
+    if (me.ready) return void (me.leaving ??= window.setTimeout(() => (hideTypeHover(), movedOn(), overRemoved(document.elementFromPoint(pointer.x, pointer.y))), HOVER_MS))
+    hideTypeHover()
   }
   if (pointer.down || !target?.closest('.view-zones .view-line')) return
   const at = spotAt(x, y)
   const editor = at?.removed && sections.get(at.spot.path)?.editor?.getModifiedEditor()
   const line = editor && afterRemoved(at.spot)
   if (!line) return
-  hideHover()
+  hideTypeHover()
   const stop = new AbortController()
-  const me: NonNullable<typeof removed> = removed = { range: at.range, editor, line, stop, timer: window.setTimeout(async () => {
-    // The search has the second half of the delay, as Monaco's own.
-    const [type] = await Promise.all([typeOf(at.spot, stop.signal), new Promise((go) => setTimeout(go, HOVER_MS / 2))])
-    me.type = type
+  const model = editor.onDidChangeModel(() => releaseRemoved(me))
+  const disposal = (editor as typeof editor & { onDidDispose?(listener: () => void): monaco.IDisposable }).onDidDispose?.(() => releaseRemoved(me))
+  const cleanup = () => { model.dispose(); disposal?.dispose() }
+  const me: RemovedHover = removed = { spot: at.spot, range: at.range, editor, line, stop, cleanup, timer: window.setTimeout(() => {
     const side = sideAt(at.range.getBoundingClientRect().top)
-    if (!me.type || !side || removed !== me) return void (me.type = undefined)
+    if (!side) return releaseRemoved(me)
     const hover = hoverOf(editor)
-    const box = hover._getOrCreateContentWidget().getDomNode()
+    if (!hover?.showContentHover) return releaseRemoved(me)
+    const box = hover._getOrCreateContentWidget?.()?.getDomNode()
     hover.shouldKeepOpenOnEditorMouseMoveOrLeave = true
-    box.style.translate = ''
-    box.style.visibility = 'hidden'
-    hover.showContentHover(new monaco.Range(line, 1, line, 1), 1, 0, false)
-    for (const until = performance.now() + 1000; removed === me && !hover.isHoverVisible && performance.now() < until;) await new Promise(requestAnimationFrame)
-    if (removed === me) {
+    const resize = box && new ResizeObserver(() => {
+      if (removed !== me || !hover.isHoverVisible) return
+      box.style.translate = ''
       const [name, now] = [at.range.getBoundingClientRect(), box.getBoundingClientRect()]
       box.style.translate = `${Math.max(8, Math.min(name.left, innerWidth - now.width - 8)) - now.left}px ${(side === 'above' && name.top >= now.height ? name.top - now.height : name.bottom) - now.top}px`
+    })
+    me.releaseBox = () => {
+      resize?.disconnect()
+      hover.shouldKeepOpenOnEditorMouseMoveOrLeave = false
+      if (box) box.style.translate = ''
     }
-    box.style.visibility = ''
+    if (box) resize?.observe(box)
+    hover.showContentHover(new monaco.Range(line, 1, line, 1), 1, 0, false)
   }, HOVER_MS / 2) }
 }
 
@@ -416,7 +478,44 @@ function endSearch() {
   search = undefined
   document.documentElement.classList.remove('symbols-busy')
 }
-async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spot }: { list?: Listing; peek?: boolean; anchor?: Spot } = {}) {
+async function runSearch(l: Listing, signal: AbortSignal, { resume, quiet }: { resume?: number; quiet?: true } = {}): Promise<Listing['end']> {
+  const { source, spot } = l
+  const where = whereFor(source, spot)
+  if (!where) return { state: 'failed', error: t('error.noSource') }
+  const had = l.places.length
+  // By itself the review's files are not looked at first: a limit would leave the others out. For a package they come last.
+  const end = await tab('symbols.find', { id: l.id, want: l.want, where: quiet && !PACKAGE_JSON.test(spot.path) ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
+    .catch((e: unknown) => ({ state: 'failed' as const, error: textOf(why(e)) }))
+  // The answer can overtake the rows, and "nothing found" must not be said of rows on their way.
+  const sent = end.state === 'found' ? end.sent ?? 0 : 0
+  for (const until = performance.now() + 3000; l.places.length - had < sent && !signal.aborted;) {
+    if (performance.now() > until) return { state: 'stopped' }
+    await new Promise((go) => setTimeout(go, 20))
+  }
+  return end
+}
+/** The usages of a name that nobody asked about yet, for `openUsages`: nothing shows. None when a search that somebody asked for came first. */
+export async function countUsages(spot: Spot, signal: AbortSignal): Promise<Listing | undefined> {
+  const source = review!
+  const l: Listing = counting = { id: newId(), want: 'usages', spot, anchor: spot, source, places: [], at: 0, unsure: 0, apart: true }
+  l.end = await runSearch(l, signal, { quiet: true })
+  counting = undefined
+  if (signal.aborted || !l.end || l.end.state === 'cancelled' || l.end.state === 'stopped') return
+  if (l.end.state === 'failed') throw new Error(l.end.error)
+  if (l.end.state === 'found' && l.end.unsure) l.unsure = l.end.unsure
+  const own = (p: SymbolPlace) => Number(inReview(source, spot.ref, p.path))
+  l.places.sort((a, b) => own(a) - own(b))
+  return l
+}
+/** Opens what was counted, under the line of `anchor`. */
+export function openUsages(l: Listing, anchor: Spot) {
+  if (!review || !shows(l.source)) return
+  cancelAnswerJump()
+  endSearch()
+  last = l.spot
+  settle({ ...l, id: newId(), source: review, anchor, places: [...l.places] })
+}
+async function ask(spot: Spot, want: Listing['want'], { list, peek, apart = list?.apart, anchor = spot }: { list?: Listing; peek?: boolean; apart?: true; anchor?: Spot } = {}) {
   const source = review
   if (!source) return
   cancelAnswerJump()
@@ -424,10 +523,11 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spo
   endSearch()
   last = spot
   const resume = list?.end && 'resume' in list.end ? list.end.resume : undefined
-  if (!list) (shown?.close(), (list = { id: newId(), want, spot, anchor, peek, source, places: [], at: 0, unsure: 0 }))
+  if (!list) (shown?.close(), (list = { id: newId(), want, spot, anchor, peek, apart, source, places: [], at: 0, unsure: 0 }))
   const l = list
   l.end = undefined
-  if (!LANGUAGE.test(spot.path)) return (l.end = { state: 'language' }), settle(l)
+  // What was counted may be of a package.json.
+  if (!apart && !LANGUAGE.test(spot.path)) return (l.end = { state: 'language' }), settle(l)
   const stop = new AbortController()
   search = { list: l, stop }
   shown?.draw()
@@ -436,20 +536,7 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spo
     document.documentElement.classList.add('symbols-busy')
     say(l.want === 'usages' ? t('symbols.searchingUsages', { name: spot.word }) : t('symbols.searching'))
   }, QUIET_MS)
-  const run = async (resume?: number): Promise<Listing['end']> => {
-    const where = whereFor(source, spot)
-    if (!where) return { state: 'failed', error: t('error.noSource') }
-    const had = l.places.length
-    const end = await tab('symbols.find', { id: l.id, want: l.want, where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}) }, { signal: stop.signal, timeoutMs: 110_000 })
-      .catch((e: unknown) => ({ state: 'failed' as const, error: textOf(why(e)) }))
-    // The answer can overtake the rows, and "nothing found" must not be said of rows on their way.
-    const sent = end.state === 'found' ? end.sent ?? 0 : 0
-    for (const until = performance.now() + 3000; l.places.length - had < sent && !stop.signal.aborted;) {
-      if (performance.now() > until) return { state: 'stopped' }
-      await new Promise((go) => setTimeout(go, 20))
-    }
-    return end
-  }
+  const run = (resume?: number) => runSearch(l, stop.signal, { resume })
   let end = await run(resume)
   // The name is its definition: its usages are what is left to see.
   if (end?.state === 'found' && l.want === 'definition' && !peek && end.self && !stop.signal.aborted) {
@@ -482,12 +569,12 @@ function settle(l: Listing) {
   say([titleOf(l), noteOf(l) || t('symbols.done')].join('. '))
 }
 function receive({ id, rows, searched, files, unsure }: { id: string; rows: SymbolPlace[]; searched: number; files: number; unsure: number }) {
-  const l = search?.list
-  if (l?.id !== id) return
+  const l = [search?.list, counting].find((x) => x?.id === id)
+  if (!l) return
   l.places.push(...rows)
   l.progress = { searched, files }
   l.unsure = unsure
-  if (l.places.length) open(l)
+  if (l.places.length && l !== counting) open(l)
 }
 
 // ---- the message at the name ----
@@ -528,7 +615,8 @@ function noteOf({ want, end, spot, places, progress, unsure }: Listing): string 
   if (end.state !== 'found') return t('symbols.none', { name })
   if (want === 'definition') return ''
   return [
-    places.length ? '' : t('symbols.noUsages', { name }),
+    // None at all only when everything was looked at.
+    places.length ? '' : t(end.more || end.limit || end.scope || end.elsewhere || unsure ? 'symbols.nonePart' : 'symbols.noUsages', { name }),
     end.more ? t('symbols.more', { done: progress?.searched ?? 0, files: progress?.files ?? 0 }) : end.limit && !end.scope ? t('symbols.memory') : '',
     end.scope ? t(end.limit ? 'symbols.prLimit' : 'symbols.prOnly') : '',
     unsure ? t('symbols.unsure', { n: unsure }) : ''
@@ -567,7 +655,7 @@ function open(l: Listing) {
       const again = l.end?.state === 'found' && l.end.more ? t('symbols.keepSearching') : l.end?.state === 'stopped' || l.end?.state === 'failed' ? t('action.retry') : undefined
       foot.replaceChildren(h('span', {}, noteOf(l)), ...(again ? [button(again, { class: 'btn sm' }, () => {
         const whole = l.end?.state === 'found'
-        void ask(l.spot, l.want, { anchor: l.anchor, ...(whole ? { list: l } : {}) })
+        void ask(l.spot, l.want, { anchor: l.anchor, apart: l.apart, ...(whole ? { list: l } : {}) })
       })] : []))
       foot.hidden = !noteOf(l)
       // Closed meanwhile, the tree gives up what it was drawing.
@@ -582,6 +670,7 @@ function open(l: Listing) {
       if (controller._widget === (me.widget ?? controller._widget)) controller.closeWidget(false)
     }
   }
+  const own = (file: PeekFile) => inReview(l.source, l.spot.ref, placeAt(file.uri)!.path)
   /** Rows are only added, below: one being read or pressed never moves. */
   const add = async (places: SymbolPlace[]) => {
     const { widget, model } = me
@@ -591,7 +680,12 @@ function open(l: Listing) {
     for (const place of places) {
       const { uri, range } = refOf(l, place)
       let file = model.groups.find((g) => g.uri.toString() === uri.toString())
-      if (!file) model.groups.push(file = new File(model, uri))
+      if (!file) {
+        file = new File(model, uri)
+        // A search that goes on finds more outside the review: with their kind.
+        const at = l.apart && !own(file) ? model.groups.findIndex(own) : -1
+        model.groups.splice(at < 0 ? model.groups.length : at, 0, file)
+      }
       const ref = new Ref(false, file, { uri, range }, () => {})
       file.children.push(ref)
       model.references.push(ref)
@@ -655,6 +749,12 @@ function open(l: Listing) {
     widget.focusOnReferenceTree()
     const room = (walk ? walkEditor!.getDomNode()! : diffEl).clientHeight
     widget._relayout(Math.max(8, Math.min(lines, Math.floor(room * 0.7 / (editor.getBottomForLineNumber(line) - editor.getTopForLineNumber(line))))))
+    if (l.apart) {
+      const pr = l.source.github ? 'yes' : 'no'
+      headFiles(widget, (file) => (file === model.groups.find((g) => own(g) === own(file)) ? t(own(file) ? 'reach.inside' : 'reach.outside', { pr }) : undefined))
+      // One file has its heading too, so its row.
+      added = widget._tree.setInput(model)
+    }
     me.draw()
     const chosen = l.places[l.at] ?? l.places[0]
     await added
@@ -663,6 +763,31 @@ function open(l: Listing) {
     await widget.setSelection(model.references.find((r) => same(l, chosen, r)) ?? model.references[0])
     if (shown === me) reveal(widget, editor, line)
   })()
+}
+/** Room for a heading above a file of the list (style.ts .peek-headed). */
+const HEAD_PX = 24
+/** Puts a heading above the files that `of` gives one: a part of that file's row, so the keys step over it, and a screen reader hears it with the file. */
+function headFiles(widget: PeekWidget, of: (file: PeekFile) => string | undefined) {
+  const { virtualDelegate, renderers } = widget._tree.tree.view.view
+  let heights = virtualDelegate
+  while (heights.delegate) heights = heights.delegate
+  let rows = renderers.get('FileReferencesRenderer')!
+  for (let below; (below = rows.renderer ?? rows.renderers?.at(-1));) rows = below
+  const isFile = (x: PeekRef | PeekFile): x is PeekFile => 'children' in x
+  const tall = heights.getHeight!.bind(heights)
+  heights.getHeight = (x) => tall(x) + (isFile(x) && of(x) ? HEAD_PX : 0)
+  const render = rows.renderElement!.bind(rows)
+  rows.renderElement = (node, index, row) => {
+    render(node, index, row)
+    const heading = of(node.element)
+    const line = row.file.element.closest<HTMLElement>('.monaco-tl-row')!
+    line.parentElement!.classList.toggle('peek-headed', !!heading)
+    line.dataset.heading = heading ?? ''
+    if (heading && !Object.hasOwn(node.element, 'ariaMessage')) {
+      const file = node.element
+      Object.defineProperty(file, 'ariaMessage', { get: () => `${heading}: ${Reflect.get(Object.getPrototypeOf(file) as object, 'ariaMessage', file)}` })
+    }
+  }
 }
 const same = (l: Listing, p: SymbolPlace, r: PeekRef) => r.range.startLineNumber === p.line && r.range.startColumn === p.col && r.uri.toString() === uriOf(l.spot.ref, p.path).toString()
 /** Scrolls the page to the peek and its line. Not scrollIntoView: that scrolls Monaco's own boxes too, and its line numbers come apart. */
@@ -679,7 +804,10 @@ function reveal(widget: PeekWidget, editor: monaco.editor.ICodeEditor, line: num
     const bottom = zero + editor.getBottomForLineNumber(line) + widget.domNode.offsetHeight
     const by = Math.round(Math.min(top - view.top - head, Math.max(0, bottom + 8 - view.bottom)))
     if (by && reader) reader.setScrollTop(reader.getScrollTop() + by)
-    else if (by) diffEl.scrollTop += by
+    else if (by) {
+      cancelFarTravel()
+      diffEl.scrollTop += by
+    }
     for (const s of sections.values()) if (!walk) syncScroll(s)
     if (!still(`${top}:${bottom}`, performance.now())) requestAnimationFrame(step)
   }
@@ -841,7 +969,10 @@ function restore(to: Left) {
   shown?.close()
   const settle = () => {
     if (to.walk) walkEditor!.setScrollTop(to.editorTop)
-    else diffEl.scrollTop = to.diffTop
+    else {
+      cancelFarTravel()
+      diffEl.scrollTop = to.diffTop
+    }
   }
   const arrive = () => {
     const { label } = to
@@ -884,7 +1015,10 @@ export function wireSymbols() {
     if (modKey(e) || highlight.size) hover(e)
     overRemoved(e.target as Element)
   }, { passive: true })
-  addEventListener('scroll', (e) => (e.target as Element).closest?.('.monaco-hover') || hideHover(), true)
+  addEventListener('scroll', (e) => (e.target as Element).closest?.('.monaco-hover') || hideTypeHover(), true)
+  addEventListener('pointerout', (e) => { if (!e.relatedTarget) hideTypeHover() })
+  addEventListener('pagehide', hideTypeHover)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hideTypeHover() })
   for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, () => void (pointer.down = false), true)
   // Monaco opens a link by itself, which goes nowhere in Orca's frame.
   for (const type of ['click', 'auxclick'] as const) addEventListener(type, (e) => {
@@ -908,7 +1042,7 @@ export function wireSymbols() {
   const stop = (e: Event) => (e.preventDefault(), e.stopImmediatePropagation())
   addEventListener('pointerdown', (e) => {
     moves++
-    if (!(e.target as Element).closest?.('.monaco-hover')) (pointer.down = true), hideHover()
+    if (!(e.target as Element).closest?.('.monaco-hover')) (pointer.down = true), hideTypeHover()
     // Gone elsewhere before there was anything to see: nothing comes after them.
     if (!shown) endSearch()
     document.documentElement.classList.remove('symbols-caret')
@@ -939,9 +1073,17 @@ export function wireSymbols() {
     const el = e.target as Element
     const inPeek = !!el.closest?.('.peekview-widget')
     if (['Meta', 'Control', 'Shift', 'Alt'].includes(e.key)) return
-    if (hovered?.isHoverVisible && !document.querySelector(SPEAKS) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-      // Esc closes the hover and nothing else.
-      if (e.key === 'Escape') return stop(e), hideHover()
+    const plainHoverKey = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
+    const hoverVisible = hovered?.isHoverVisible && !document.querySelector(SPEAKS)
+    if (plainHoverKey && e.key === 'Escape') {
+      const node = document.elementFromPoint(pointer.x, pointer.y)?.closest('.monaco-editor')
+      const editor = node && [...previewView(), ...codeViews()].find((v) => v.editor.getDomNode() === node)?.editor
+      const pointed = editor && editor.getContribution<HoverController>('editor.contrib.contentHover')
+      if (pointed && pointed !== hovered) pointed.hideContentHover?.()
+      hideTypeHover()
+      if (hoverVisible) return stop(e)
+    }
+    if (hovered && hoverVisible && plainHoverKey) {
       const scroll = el.closest?.('.monaco-hover') ? ({ ArrowUp: 'scrollUp', ArrowDown: 'scrollDown', PageUp: 'pageUp', PageDown: 'pageDown', Home: 'goToTop', End: 'goToBottom' } as const)[e.key] : undefined
       if (scroll) return stop(e), hovered[scroll]()
     }

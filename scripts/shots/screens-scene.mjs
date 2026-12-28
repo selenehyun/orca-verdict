@@ -34,6 +34,8 @@ function pictures(BASE) {
   const rows = (vip) => [['2 items', '$48.00'], ...(vip ? [['VIP discount', '-$4.80', '#1a7f37']] : []), ['Shipping', '$4.00'], ['Total', vip ? '$47.20' : '$52.00']]
   const of = {
     'vip-1-snap.png': (old) => order(rows(!old), 320), 'default-1-snap.png': (old) => old ? order(rows(false), 320) : order(rows(false), 352, '#dbe7ff'), 'default-chromium-linux.png': () => order(rows(false), 320),
+    'grip-icon.png': (old) => draw(16, 16, () => {}, old ? '#8250df' : '#1a7f37'),
+    'grip-banner.png': (old) => draw(1600, 64, () => {}, old ? '#8250df' : '#1a7f37'),
     'empty-cart.png': () => icon('#8250df'), 'old-logo.png': () => icon('#bf3989'), 'poster.png': () => ({ never: true }),
     'badge-old.png': () => icon('#8250df'), 'badge-new.png': () => icon('#1a7f37'), 'seal-old.png': () => icon('#1a7f37'), 'seal-new.png': () => icon('#1a7f37'),
     // Two frames, only the second differs; and a grey anyone can see, within what a JPEG may differ.
@@ -118,6 +120,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       await mouse('mouseReleased', percent)
       await sleep(100)
       from = percent
+      await ev(`${frame}.classList.add('pixel-check'); true`)
       const found = await ev(`(async () => {
         const [now, old, late] = await Promise.all(${JSON.stringify([await picture(), ...alone])}.map(async (src) => {
           const x = new Image(); x.src = src; await x.decode()
@@ -139,6 +142,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
         }
         return sides
       })()`)
+      await ev(`${frame}.classList.remove('pixel-check'); true`)
       if (percent !== 40) await shot(`swipe-${where.startsWith('.wide') ? 'wide-' : ''}${end.split('-')[0]}-${percent}`)
       if (percent === 40) await ev(`${frame}.querySelector('input').style.outline = ''; true`)
       assert.deepEqual([found.left.wrong, found.right.wrong], [0, 0], `${where} ${end} at ${percent} %: ${JSON.stringify(found)}`)
@@ -147,10 +151,88 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     }
   }
 
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${pictures})(${JSON.stringify(BASE)})` })
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__swipeGripScene = ${!!process.env.SWIPE_GRIP}; (${pictures})(${JSON.stringify(BASE)})` })
   await cdp('Page.reload')
   await wait(`!!document.querySelector('${button}') && !!document.querySelector('${ui} .view-line')`)
   await sleep(500)
+  await ev(`document.head.append(Object.assign(document.createElement('style'), { textContent: '.pixel-check :is(.swipe-grip, .swipe-label) { visibility: hidden !important }' })); true`)
+  if (process.env.SWIPE_GRIP) {
+    await press(button)
+    await wait(`document.querySelectorAll('${box} img').length === 2`)
+    await press(`${box} [data-anchor^="screens.next"]`)
+    const inspect = async (where, name) => {
+      const found = `document.querySelector(${JSON.stringify(where + ' .swipe')})`
+      const result = `document.querySelector(${JSON.stringify(where + ' .screens-name > .gh-hint:last-child')})?.textContent`
+      await wait(`!!(${result})${name === 'vip' ? '?.includes(" · ")' : '?.trim()'}`)
+      await press(`${where} [data-anchor^="screens.swipe"]`)
+      await wait(`!!${found}?.querySelector('input')`)
+      await ev(`${found}.scrollIntoView({block:'center', behavior:'instant'}); true`)
+      await wait(`(() => { const box = ${found}.getBoundingClientRect(); return box.top >= document.querySelector('.diff').getBoundingClientRect().top && box.bottom <= document.querySelector('.bar-wrap').getBoundingClientRect().top })()`)
+      const language = process.env.LOC ?? 'ko'
+      const named = name === 'vip' && Number(process.env.W ?? 1400) >= 1400
+      const values = named && language === 'es' ? [0, 4, 50, 87, 88, 96, 100] : [0, 4, 50, 96, 100]
+      for (const value of values) {
+        const actual = await ev(`(async () => {
+          const range = ${found}.querySelector('input');
+          range.value = ${value};
+          range.dispatchEvent(new Event('input', { bubbles: true }));
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const frame = ${found};
+          const grip = frame.querySelector('.swipe-grip');
+          if (!grip) return null;
+          const b = frame.getBoundingClientRect(), h = grip.getBoundingClientRect();
+          const labels = [...frame.querySelectorAll('.swipe-label')];
+          const overlay = frame.querySelector('.swipe-ornament');
+          const line = parseFloat(getComputedStyle(overlay, '::before').left) + 1;
+          const visible = (el) => { const c = getComputedStyle(el); return c.display !== 'none' && Number(c.opacity) > 0 };
+          return {
+            line, frame: [b.width, b.height],
+            grip: visible(grip) ? { x: h.left - b.left, y: h.top - b.top, w: h.width, h: h.height } : null,
+            hidden: overlay.ariaHidden === 'true',
+            visible: labels.map(visible),
+            bounds: labels.map(e => {
+              const { left, right } = e.getBoundingClientRect();
+              return [left - b.left, right - b.left];
+            }),
+            words: labels.map(e => e.textContent),
+            captions: [...frame.closest('figure').querySelectorAll('figcaption > span')].map(e => e.firstChild.textContent.trim())
+          };
+        })()`)
+        assert.ok(actual?.hidden, JSON.stringify(actual))
+        const [width, height] = actual.frame
+        assert.ok(Math.abs(actual.line - width * value / 100) < 1, JSON.stringify(actual))
+        assert.equal(!!actual.grip, width >= 36 && height >= 36)
+        if (actual.grip) {
+          const { x, y, w, h } = actual.grip
+          const at = Math.max(w / 2, Math.min(width - w / 2, actual.line))
+          assert.ok(Math.abs(x + w / 2 - at) < 1 && Math.abs(y + h / 2 - height / 2) < 1, JSON.stringify(actual))
+          assert.ok(x >= -.05 && y >= -.05 && x + w <= width + .05 && y + h <= height + .05, JSON.stringify(actual))
+        }
+        assert.deepEqual(actual.visible, [named && value >= 50, named && value <= 87])
+        const [[beforeLeft, beforeRight], [afterLeft, afterRight]] = actual.bounds
+        if (actual.visible[0]) assert.ok(beforeLeft >= 7.95 && beforeRight <= actual.line - 7.95)
+        if (actual.visible[1]) assert.ok(afterLeft >= actual.line + 7.95 && afterRight <= width - 7.95)
+        assert.deepEqual(actual.words, actual.captions)
+        if (language === 'en' || language === 'ko') assert.deepEqual(actual.words, language === 'en' ? ['Before', 'After'] : ['이전', '이후'])
+        if (named && language === 'es') assert.deepEqual(actual.words, ['Antes', 'Después'])
+        if (named && value === 50) {
+          const chips = [beforeRight - beforeLeft, afterRight - afterLeft]
+          assert.ok(Math.max(...chips) + 16 <= 76, JSON.stringify({ language, chips }))
+          console.log('Swipe label widths:', language, ...chips)
+        }
+        await shot(`grip-${name}-${process.env.LOC ?? 'ko'}-${value}`)
+      }
+    }
+    await inspect(box, 'vip')
+    for (const name of ['icon', 'banner']) {
+      const where = file(`assets/grip-${name}.png`)
+      await ev(`document.querySelector('${where}').scrollIntoView({block:'start', behavior:'instant'}); true`)
+      const body = `${where} .screens`
+      await wait(`document.querySelectorAll('${body} img').length === 2`)
+      await inspect(body, name)
+    }
+    return
+  }
   await shot('closed')
   // A binary file has GitHub's BIN where a text file has its line counts.
   const inHead = (path) => ev(`[...document.querySelectorAll('${file(path)} .file-head :is(.bin, .zero, .plus, .minus)')].filter((x) => x.offsetWidth).map((x) => x.textContent).join(' ')`)
@@ -207,7 +289,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   if (!process.env.W) assert.equal(await top(`${ui} .track`), code, 'another view moves no code') // narrow, both sides stand one over the other
   await tab('screens.split')
   for (let i = 0; i < 10; i++) await key('ArrowLeft', 'ArrowLeft')
-  assert.deepEqual(await ev(`[document.querySelector('${box} input').value, document.querySelector('${box} .swipe').style.getPropertyValue('--split')]`), ['40', '40%'])
+  assert.deepEqual(await ev(`[document.querySelector('${box} input').value, document.querySelector('${box} .swipe').style.getPropertyValue('--split')]`), ['40', '0.4'])
   await shot('swipe')
   await swipes(box, 'vip-1-snap.png')
   await press(`${box} [data-anchor^="screens.previous"]`)

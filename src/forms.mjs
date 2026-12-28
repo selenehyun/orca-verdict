@@ -1,54 +1,11 @@
-// Whether changed lines differ only in form, proven over the two whole files. TypeScript and JavaScript: by TypeScript's own syntax tree, of
-// the lines and of everything they stand in. A few languages where white space means nothing: only when all of both files is the same line by
-// line. A wrong yes hides a real change, so whatever is not proven is a no. Plain JavaScript, as src/symbols-thread.mjs runs it.
+// Whether changed lines of TypeScript or JavaScript differ only in form, proven over the two whole files by TypeScript's own syntax tree, of the
+// lines and of everything they stand in. White space alone needs no proof (src/form-spans.ts). A wrong yes hides a real change, so whatever is
+// not proven is a no. Plain JavaScript, as src/symbols-thread.mjs runs it.
 
 const SCRIPT = /\.[cm]?[jt]sx?$/i
-const COMMENT = String.raw`\/\*[^]*?\*\/|\/\/[^\n]*`
-const LINE_TEXT = String.raw`"(?:\\[^]|[^"\\\n])*"`
-const CHAR = String.raw`'(?:\\.[^'\n]*|[^'\\\n])'`
-/** By extension: the texts and comments of the language, and what this reader cannot follow. */
-const OTHERS = [
-  [/\.jsonc?$/i, `${COMMENT}|${LINE_TEXT}`],
-  [/\.(?:css|scss|less)$/i, String.raw`${COMMENT}|${LINE_TEXT}|'(?:\\[^]|[^'\\\n])*'`],
-  [/\.go$/i, `${COMMENT}|${LINE_TEXT}|\`[^\`]*\`|${CHAR}`],
-  [/\.(?:java|kts?|swift)$/i, `${COMMENT}|${LINE_TEXT}|${CHAR}`, /#"|"""/],
-  [/\.cs$/i, `${COMMENT}|${LINE_TEXT}|${CHAR}`, /@\$?"|"""/],
-  [/\.(?:c|cc|cpp|cxx|h|hh|hpp|m|mm)$/i, `${COMMENT}|${LINE_TEXT}|${CHAR}`, /\b(?:u8|[uUL])?R"/],
-  [/\.rs$/i, String.raw`${COMMENT}|"(?:\\[^]|[^"\\])*"|${CHAR}`, /\b[bc]?r#*"/]
-]
-
-/** The lines that start inside a text or a comment, from 0; nothing when the file cannot be read for sure. */
-function insides(text, [, source, unsure]) {
-  if (unsure?.test(text)) return
-  const inside = new Set()
-  let line = 0
-  let last = 0
-  let sure = true
-  const rest = text.replace(new RegExp(source, 'g'), (found, at) => {
-    for (; last < at; last++) if (text[last] === '\n') line++
-    if (found.startsWith('//') && /\\\r?$/.test(found)) sure = false // C goes on with the comment on the next line
-    for (const c of found) if (c === '\n') inside.add(++line)
-    last = at + found.length
-    return ''
-  })
-  // A quote or a comment's end that is left over: read out of step somewhere.
-  if (sure && !/["`]|\/\*|\*\//.test(rest)) return inside
-}
-
 const linesOf = (text) => text.split('\n')
 /** A line without its indentation. Any other white space, such as a no-break space, is a letter: in CSS it is part of a name. */
 const bare = (line) => line.replace(/^[ \t]+|[ \t\r]+$/g, '')
-
-/** All or nothing: where one line changed otherwise, the others may stand under another condition. */
-function sameLines(language, was, now) {
-  const [a, b] = [insides(was, language), insides(now, language)]
-  const [before, after] = [linesOf(was), linesOf(now)]
-  if (!a || !b || before.length !== after.length) return false
-  // White space at the end of a line is in a text too when the next line starts inside one. A comment at the very start of a line can be
-  // a directive (`//go:generate`), further in it is none.
-  return before.every((line, n) => line === after[n] || (bare(line) === bare(after[n]) && ![a, b].some((x) => x.has(n) || x.has(n + 1)) &&
-    ![line, after[n], before[n - 1]].some((x) => /\\[ \t\r]*$/.test(x)) && ![line, after[n]].some((x) => x.startsWith('//'))))
-}
 
 /** JSX shows a text without the line breaks and the white space around them. */
 const jsxText = (text) => {
@@ -194,8 +151,5 @@ function sameTree(ts, path, was, now, spans) {
 
 /** For each span of lines ({ old: [first, last], new: [first, last] }): the old ones and the new ones differ only in form. `ts`: gives TypeScript. */
 export function sameForm(ts, path, was, now, spans) {
-  if (SCRIPT.test(path)) return sameTree(ts(), path, was, now, spans)
-  const language = OTHERS.find(([ending]) => ending.test(path))
-  const same = !!language && sameLines(language, was, now)
-  return spans.map((x) => same && x.old[0] === x.new[0] && x.old[1] === x.new[1])
+  return SCRIPT.test(path) ? sameTree(ts(), path, was, now, spans) : spans.map(() => false)
 }

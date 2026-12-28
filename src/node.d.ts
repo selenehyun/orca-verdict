@@ -1,5 +1,5 @@
 // Only the Node APIs this plugin's worker, MCP server and tests use: the plugin ships no @types/node.
-declare const Buffer: { from(bytes: Uint8Array): { toString(encoding: 'latin1'): string } }
+declare const Buffer: { from(bytes: Uint8Array): { toString(encoding: 'latin1' | 'base64'): string } }
 declare module 'node:child_process' {
   export function execFile(file: string, args: string[], callback: (error: Error | null, stdout: string, stderr: string) => void): unknown
   export function execFile(
@@ -42,11 +42,12 @@ declare module 'node:child_process' {
   export function fork(file: string, args: string[], options?: { execPath: string; execArgv: string[]; env: Record<string, string>; serialization: 'json'; stdio: string[] }): ChildProcess
 }
 declare module 'node:fs/promises' {
-  type Stats = { mode: number; mtimeMs: number; birthtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+  type Stats = { mode: number; mtimeMs: number; birthtimeMs: number; size: number; dev: number; ino: number; uid: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function readFile(path: string): Promise<Uint8Array>
   export function writeFile(path: string, data: string | Uint8Array, options?: { flag?: string; mode?: number }): Promise<void>
   export function appendFile(path: string, data: string): Promise<void>
+  export function truncate(path: string, size: number): Promise<void>
   export function rename(from: string, to: string): Promise<void>
   export function mkdir(path: string, options?: { recursive?: boolean; mode?: number }): Promise<unknown>
   export function mkdtemp(prefix: string): Promise<string>
@@ -96,7 +97,12 @@ declare module 'node:http' {
     closeAllConnections(): void
   }
 }
+declare module 'node:https' {
+  type Asked = { on(event: 'error', fn: (e: Error) => void): Asked; end(): void }
+  export function request(o: { host: string; port: number | string; path: string; agent: false; signal: AbortSignal; servername?: string; headers: Record<string, string> }, answer: (r: { statusCode?: number; headers: Record<string, string | string[] | undefined> } & AsyncIterable<Uint8Array>) => void): Asked
+}
 declare module 'node:net' {
+  export function isIP(text: string): 0 | 4 | 6
   export type Socket = {
     write(chunk: string | Uint8Array): boolean
     end(chunk?: string): void
@@ -113,16 +119,21 @@ declare module 'node:net' {
 }
 declare module 'node:dns/promises' {
   export function lookup(name: string, o: { order: 'ipv4first' }): Promise<{ address: string; family: number }>
+  export function lookup(name: string, o: { all: true }): Promise<{ address: string; family: number }[]>
 }
 declare module 'node:os' {
   export function tmpdir(): string
   export function homedir(): string
   export function totalmem(): number
-  export function networkInterfaces(): Record<string, { address: string; family: string }[]>
+  export function networkInterfaces(): Record<string, { address: string; family: string; cidr?: string | null }[]>
 }
 declare module 'node:crypto' {
   export function randomUUID(): string
-  export function createHash(algorithm: 'sha256'): { update(data: string): { digest(encoding: 'hex'): string } }
+  export function createHash(algorithm: 'sha256' | 'sha512'): { update(data: string | Uint8Array): { digest(encoding: 'hex' | 'base64'): string } }
+}
+declare module 'node:zlib' {
+  export function gunzip(data: Uint8Array, options: { maxOutputLength: number }, callback: (error: Error | null, out: Uint8Array) => void): void
+  export function gzipSync(data: Uint8Array): Uint8Array
 }
 declare module 'node:readline' {
   export function createInterface(options: { input: unknown }): {
@@ -158,6 +169,7 @@ declare module 'node:v8' {
 declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {
   kill(pid: number, signal?: 'SIGTERM' | 'SIGKILL' | 0): true
+  getuid?(): number
   pid: number
   cwd(): string
   argv: string[]

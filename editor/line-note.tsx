@@ -14,7 +14,7 @@ import { hasHistory, LinesDiff, openHistory, PullChip, repoOf, subjectOf } from 
 import { lineNotes, review } from './main'
 import { whole, why } from './pending'
 import { removedLine } from './symbols'
-import { Btn, drawOver, Own } from './ui'
+import { Btn, drawOver, dropDraw, Own } from './ui'
 import { whereOf } from './walk'
 
 /** How long the caret stays on a line before it is asked about. */
@@ -82,9 +82,11 @@ const nameOf = (row: HistoryRow) => `${row.author}, ${agoTime(row.date)} · ${su
 function show(me: Note, row: HistoryRow) {
   const { place } = me
   me.row = row
-  const text = h('button', { type: 'button', class: 'line-note', 'aria-label': `${t('history.title')}: ${nameOf(row)}`, 'aria-expanded': 'false', 'aria-keyshortcuts': ariaKey('lineHistory') }, nameOf(row))
+  const name = nameOf(row)
   const card = me.card = h('div', { class: 'line-card', popover: 'manual', role: 'group', 'aria-label': t('history.title') })
-  const box = me.box = h('div', { class: 'line-note-box', style: `--row: ${lineHeight()}px` }, text, card)
+  const box = me.box = h('div', { class: 'line-note-box', style: `--row: ${lineHeight()}px` })
+  drawOver(box, <><button type="button" className="line-note" aria-label={`${t('history.title')}: ${name}`} aria-expanded="false" aria-keyshortcuts={ariaKey('lineHistory')}>{name}</button><Own el={card} /></>)
+  const text = box.querySelector('button')!
   let timer: ReturnType<typeof setTimeout> | undefined
   const soon = (go: () => void) => (clearTimeout(timer), (timer = setTimeout(() => note === me && go(), HOVER_MS)))
   text.addEventListener('click', openNoted)
@@ -100,24 +102,29 @@ function show(me: Note, row: HistoryRow) {
   // A label of the agent cursor on this line comes first. It moves by its style alone.
   const cursor = new MutationObserver(yieldNote)
   for (const el of document.querySelectorAll('.ac, .ac-cap, .ac-det')) cursor.observe(el, { attributeFilter: ['style', 'class', 'hidden'] })
-  const off = 'at' in place ? atCaret(place, text, box) : atRemoved(place.row, text, box)
+  const { anchor } = place
+  // The diff may be another by now.
+  const off = 'at' in place ? atLine('line-note', place.ed, place.at, () => place.s.sides[place.view === 'new' ? 'newNos' : 'oldNos'][place.at - 1] === anchor.line, text, box) : void atRemoved(place.row, text, box)
   me.clear = () => {
     clearTimeout(timer)
     removeEventListener('scroll', scrolled, true)
     cursor.disconnect()
     off?.()
     box.remove()
+    dropDraw(card)
+    dropDraw(box)
   }
   yieldNote()
+  requestAnimationFrame(yieldNote) // Monaco gives it its place with the next frame
 }
 
-function atCaret({ s, ed, view, at, anchor }: Extract<Place, { at: number }>, text: HTMLElement, box: HTMLElement) {
+/** Puts `text` in `box` at the end of a line of an editor, for as long as it is `still` that line. Gives what takes it away. */
+export function atLine(id: string, ed: monaco.editor.ICodeEditor, at: number, still: () => boolean, text: HTMLElement, box: HTMLElement) {
   const widget: monaco.editor.IContentWidget = {
-    getId: () => 'line-note', getDomNode: () => box,
+    getId: () => id, getDomNode: () => box,
     getPosition: () => {
       const model = ed.getModel()
-      // The diff may be another by now.
-      if (!model || s.sides[view === 'new' ? 'newNos' : 'oldNos'][at - 1] !== anchor.line) return null
+      if (!model || !still()) return null
       const position = { lineNumber: at, column: model.getLineMaxColumn(at) }
       const left = ed.getScrolledVisiblePosition(position)?.left
       const room = left === undefined ? 0 : ed.getLayoutInfo().contentLeft + ed.getLayoutInfo().contentWidth - left - GAP - 8
@@ -133,7 +140,7 @@ function atCaret({ s, ed, view, at, anchor }: Extract<Place, { at: number }>, te
   }
 }
 /** In the zone Monaco draws them in. It makes a new one with the next diff, and the text goes with the old. */
-function atRemoved(row: HTMLElement, text: HTMLElement, box: HTMLElement) {
+export function atRemoved(row: HTMLElement, text: HTMLElement, box: HTMLElement) {
   const zone = row.parentElement
   if (!zone) return
   const code = document.createRange()
@@ -152,17 +159,21 @@ function atRemoved(row: HTMLElement, text: HTMLElement, box: HTMLElement) {
 
 /** What has the end of a line before this: the agent's words, and the other labels of a line. */
 const FIRST = '.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden]), .changed-behavior-inline, .moved-title'
+/** Then where the export of the line is used (reach.ts), and this last. */
+const REACH = '.reach-note'
 export function yieldNote() {
-  const text = note?.box?.isConnected && (note.box.firstElementChild as HTMLElement)
-  if (!text) return
-  const at = text.getBoundingClientRect()
-  if (!at.height) return
-  const taken = [...document.querySelectorAll(FIRST)].some((el) => {
-    const b = el.getBoundingClientRect()
-    return b.height && b.top < at.bottom - 2 && b.bottom > at.top + 2
-  })
-  if (taken) closeCard(note!)
-  text.style.visibility = taken ? 'hidden' : ''
+  const own = note?.box?.isConnected && (note.box.firstElementChild as HTMLElement)
+  const [first, reach] = [FIRST, REACH].map((x) => [...document.querySelectorAll<HTMLElement>(x)]) // once: a package.json can have many
+  for (const text of [...reach, ...(own ? [own] : [])]) {
+    const at = text.getBoundingClientRect()
+    if (!at.height) continue
+    const taken = (text === own ? [...first, ...reach] : first).some((el) => {
+      const b = el.getBoundingClientRect()
+      return b.height && el.style.visibility !== 'hidden' && b.top < at.bottom - 2 && b.bottom > at.top + 2 && (!el.matches(REACH) || el.closest('.editor') === text.closest('.editor'))
+    })
+    if (taken && text === own) closeCard(note!)
+    text.style.visibility = taken ? 'hidden' : ''
+  }
 }
 
 type Diff = { hunks: Hunk[]; path: string } | { error: string }
