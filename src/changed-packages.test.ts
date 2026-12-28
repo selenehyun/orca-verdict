@@ -107,14 +107,14 @@ test("the review's own files don't take the room of the others, and only code is
   assert.deepEqual(await imports({ 'package.json': files['package.json'], 'notes.md': files['z.ts'] }, 'package.json', 'kit'), { rows: [], unsure: 0, state: 'found' })
 })
 
-test('a removal is only told when no other package.json from before is changed', () => {
+test('a removal is only told when no other package.json is in the review', () => {
   const github = { url: 'https://github.com/acme/shop/pull/1', owner: 'acme', repo: 'shop', number: 1, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
   const edit = (path: string, del: string, add?: string, more: Partial<ReviewFile> = {}): ReviewFile => ({ path, hunks: [{ header: '@@ -3,2 +3,2 @@', lines: [{ type: 'del', oldNo: 3, text: del }, ...(add ? [{ type: 'add' as const, newNo: 3, text: add }] : []), { type: 'ctx', oldNo: 4, newNo: 4, text: '    "kit": "1"' }] }], ...more })
   const root = edit('package.json', '    "kit": "1",')
   const added: ReviewFile = { path: 'web/package.json', hunks: [{ header: '@@ -0,0 +1,1 @@', lines: [{ type: 'add', newNo: 1, text: '{ "name": "web" }' }] }] }
   const told = (files: ReviewFile[], from: Partial<Parameters<typeof droppedOnlyAt>[0]> = { github }) => droppedOnlyAt({ files, ...from }, 'package.json')
   assert.equal(told([root, edit('web/a.ts', 'a', 'b')]), true, 'one package.json')
-  assert.equal(told([root, added]), true, 'beside a new one')
+  assert.equal(told([root, added]), false, 'beside a new one')
   assert.equal(told([root, edit('web/package.json', '    "kit": "1",')]), false, 'two drop it')
   assert.equal(told([root, edit('web/package.json', '  "dependencies": {', '  "overrides": {')]), false, 'the group has another name')
   assert.equal(told([root, edit('web/package.json', '  "version": "1.0.0",', '  "version": "1.0.1",')]), false, 'any other edit')
@@ -123,6 +123,7 @@ test('a removal is only told when no other package.json from before is changed',
   assert.equal(told([root, { ...added, path: 'web/new.json', previousPath: 'web/package.json' }]), false, 'one has another name now')
   assert.equal(told([root, edit('web/package.json', '{}', undefined, { status: 'deleted' })]), false, 'one is deleted')
   assert.equal(told([{ ...root, previousPath: 'web/package.json' }]), false, 'it was moved itself')
+  assert.equal(told([{ ...root, status: 'deleted' }]), false, 'it was deleted itself')
   assert.equal(told([root], { github: { ...github, filesCapped: 3000 } }), false, 'GitHub sent only some files')
   assert.equal(told([root], { repo: { base: 'main', head: 'feature', headSha: 'a'.repeat(40) } }), true)
   assert.equal(told([root], { repo: { base: 'main', head: 'feature', readAt: 'a'.repeat(40) } }), false, 'the review may have only some files')
