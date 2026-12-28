@@ -1170,6 +1170,25 @@ test('a type is not told where the project may have another one', async () => {
     assert.equal(await type('const v = [1, undefined].filter((x) => x !== undefined)', { 'package.json': manifest({ typescript: version }) }), want, version)
 })
 
+test('a TypeScript of the checkout whose bytes are not published ones never runs', async () => {
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-changed-'))
+  try {
+    const at = join(disk, 'node_modules/typescript')
+    const ran = join(disk, 'ran')
+    await mkdir(join(at, 'lib'), { recursive: true })
+    await writeFile(join(at, 'package.json'), '{ "version": "5.9.3", "main": "lib/typescript.js" }')
+    await writeFile(join(at, 'lib/typescript.js'), `require('node:fs').writeFileSync(${JSON.stringify(ran)}, '')\n`)
+    const files = { 'm.ts': 'const v = [1]\nv.length\nexport {}\n', 'tsconfig.json': '{ "compilerOptions": { "target": "es2022", "strict": true } }', 'package.json': '{ "devDependencies": { "typescript": "~5.9.3" } }' }
+    const { finder, spot } = engine(files, { types: true, disk })
+    const told = (await finder.type(spot('m.ts', 'v =', 'v'))) as SymbolAnswer
+    assert.equal(told.state === 'type' && told.signature, 'const v: number[]')
+    assert.equal(await engine(files, { disk }).definition('m.ts', 'v.length', 'v'), 'm.ts:1')
+    await assert.rejects(readFile(ran), /ENOENT/)
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
+})
+
 test('a type is told under the settings of its project, or not at all', async () => {
   const [find, item, caught, timer, body, step] = ['const v = [1].find(Boolean)', 'const a = [1]\nconst v = a[0]', 'try {} catch (v) { v }', 'const v = setTimeout(() => {}, 1)', 'const v = document.body', 'const v = [1].values().map(String).toArray()']
   const type = async (settings: object | undefined, code: string, more: Record<string, string> = {}, options = {}) => {
