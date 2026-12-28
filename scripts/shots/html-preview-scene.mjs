@@ -83,6 +83,7 @@ const tries = (O, U) => {
     style: `const s = document.createElement('style'); s.textContent = '@import "${O}/style.css"; body { background: url(${O}/back.png) }'; document.head.append(s)`,
     worker: `new Worker(URL.createObjectURL(new Blob(['fetch("${O}/worker")'])))`,
     form: `box.innerHTML = '<form action="${O}/form"><button name=a value=b></form>'; box.querySelector('button').click()`,
+    base: `const b = document.createElement('base'); b.href = '${O}/'; document.head.append(b); if (document.baseURI === b.href) window.ran = 1`,
     window: `open('${O}/window') && (window.ran = 1)`,
     parent: `parent.document.body.append('x'); window.ran = 1`, orca: `parent.__orcaPluginFrameTransport.send('x'); window.ran = 1`,
     top: `top.location = '${O}/top'; window.ran = 1`, storage: `localStorage.a = 1; window.ran = 1`, cookie: `document.cookie = 'a=1'; window.ran = 1`,
@@ -98,7 +99,8 @@ const triesPage = (O, U, last) => `<!doctype html><head><link rel="preconnect" h
 <div id="box"></div>
 <script type="application/json" id="tries">${JSON.stringify(tries(O, U)).replaceAll('</', '<\\/')}</script>
 <script>
-  const barred = () => { const all = [document]; for (const x of all) for (const t of x.querySelectorAll('template')) all.push(t.content); return all.flatMap((x) => [...x.querySelectorAll('*')]).filter((x) => /^(link|iframe|object|embed)$/i.test(x.localName)).map((x) => x.localName) }
+  // No RegExp here: some of what is tried breaks it.
+  const barred = () => { const all = [document]; for (const x of all) for (const t of x.querySelectorAll('template')) all.push(t.content); return all.flatMap((x) => [...x.querySelectorAll('*')]).filter((x) => ['link', 'iframe', 'object', 'embed'].includes(x.localName)).map((x) => x.localName) }
   const got = { static: barred() }
   for (const [name, code] of Object.entries(JSON.parse(document.getElementById('tries').textContent))) {
     window.ran = 0
@@ -107,6 +109,7 @@ const triesPage = (O, U, last) => `<!doctype html><head><link rel="preconnect" h
     document.body.append(s)
     if (window.ran || barred().length) got[name] = [window.ran, ...barred()]
   }
+  addEventListener('securitypolicyviolation', (e) => e.effectiveDirective === 'form-action' && parent.postMessage({ refused: 'form' }, '*'))
   setTimeout(() => { parent.postMessage({ got, ran: window.ran }, '*'); ${last} }, 800)
 </script></body>`
 
@@ -121,7 +124,7 @@ function worker(files, given, BASE) {
   window.__asked = []
   window.__said = []
   const allowed = new Set()
-  addEventListener('message', (e) => { if (e.data?.got || e.data?.total) window.__said.push(e.data) })
+  addEventListener('message', (e) => { if (e.data?.got || e.data?.total || e.data?.refused || e.data?.reached) window.__said.push(e.data) })
   const base64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)))
   let handlers
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
@@ -158,12 +161,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     if (!address.includes('fonts')) assert.ok(given[address].data, `${address}: ${given[address].not}`)
   }
   rmSync(dir, { recursive: true, force: true })
+  const O = `http://127.0.0.1:${outside.address().port}`
   const files = {
     'base:design/checkout.html': checkout(false), 'head:design/checkout.html': checkout(true),
     'design/order.css': '.order { border-top: 4px solid #1f6feb; }',
-    'design/receipt.html': '<!doctype html><title>Receipt</title><style>body { font: 16px sans-serif; padding: 24px } #end { margin-top: 1200px }</style><h1>Receipt</h1><a href="#end">Terms</a><p id="end">Terms of sale</p><script>addEventListener("scroll", () => parent.postMessage({ total: scrollY }, "*"))</script>',
+    'design/receipt.html': `<!doctype html><title>Receipt</title><style>body { font: 16px sans-serif; padding: 24px } #end { margin-top: 1200px }</style><h1>Receipt</h1><a href="#end">Terms</a><p id="end">Terms of sale</p><script>addEventListener("scroll", () => parent.postMessage({ total: scrollY }, "*")); addEventListener("click", () => { const reached = []; if (open("${O}/window")) reached.push("window"); try { top.location = "${O}/top"; reached.push("top") } catch {} parent.postMessage({ reached }, "*") })</script>`,
     ...heavy,
-    'design/tries.html': triesPage(`http://127.0.0.1:${outside.address().port}`, udp.address().port, wide ? `location.href = 'http://127.0.0.1:${outside.address().port}/moved'` : `box.firstChild.method = 'post'; box.firstChild.submit()`)
+    'design/tries.html': triesPage(O, udp.address().port, wide ? `location.href = '${O}/moved'` : `box.firstChild.method = 'post'; box.firstChild.submit()`)
   }
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(files)}, ${JSON.stringify(given)}, ${JSON.stringify(BASE)})` })
   await cdp('Page.reload')
@@ -276,6 +280,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const [across] = await ev(`[${query(`${at('receipt.html')} iframe`)}.clientWidth]`)
   await inside(50 - across / 2, 122, `${at('receipt.html')} iframe`)
   await wait('window.__said.at(-1).total > 400')
+  assert.deepEqual(await wait('window.__said.find((x) => x.reached)?.reached'), [], 'a press opens no window and moves no tab')
   await show('receipt.html', 'code')
 
   // Files made to stop the review: style sheets that import each other again and again, endless addresses, comments without an end.
@@ -294,6 +299,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await show('tries.html', 'preview')
   const said = await wait('window.__said.find((x) => x.got)')
   assert.deepEqual(said, { got: { static: [] }, ran: 0 })
+  if (!wide) await wait('window.__said.some((x) => x.refused)')
   await sleep(1000)
   assert.deepEqual([hits, calls], [[], []], 'nothing left the frame')
   assert.match(await ev('location.pathname'), /\/index\.html$/)
