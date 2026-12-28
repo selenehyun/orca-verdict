@@ -280,7 +280,7 @@ function placesOf(node, checker) {
 const TEXT = /\.(css|scss|sass|less|styl|html?|svg|vue|svelte|astro|mdx?|txt|json5?|ya?ml|toml|xml|csv|graphql|gql|glsl|sql)$/i
 
 /** Where the rules of a CSS module name `.word`, the first place in each. None where that is not certain: a name put together (`&-title`,
- *  `.#{$name}`), a string without its end, or a rule for the name in a block that may give none (a mixin, `@if`, a value). */
+ *  `.#{$name}`), a string or a bracket without its end, or a rule for the name in a block that may give none (a mixin, `@if`, a value). */
 function rulesOf(sheet, word, nested) {
   const blank = (x) => x.replace(/[^\n]/g, ' ')
   let open = false
@@ -289,22 +289,28 @@ function rulesOf(sheet, word, nested) {
   const text = sheet.replace(new RegExp(nested ? `${quiet}|//[^\\n\\r]*` : quiet, 'gi'), (x) => {
     if (/^["']/.test(x) && /#\{[^}]*$/.test(x)) open = true // `"#{f("a")}"`: it goes on after the next quote
     return x[0] === '\\' ? '\\_' : blank(x)
-  }).replace(/:(?:global|not|extend)\((?:[^()]|\([^()]*\))*\)/gi, blank)
+  }).replace(/:(?:global|not|extend)\((?:[^()]|\([^()]*\))*\)/gi, (x) => (/(?<![#@])\{/.test(x) ? x : blank(x)))
   if (open || /["'`]|:(?:global|not|extend)\b|[.&][\w-]*[#@]\{|[#@]\{[^{}]*\}[\w-][^;{}]*\{/i.test(text) || !/^-?[_a-zA-Z][\w-]*$/.test(word) || (nested && [...text.matchAll(/&([\w-]+)/g)].some((m) => word.endsWith(m[1])))) return []
   const named = new RegExp(`\\.${word}(?![\\w\\\\-]|[^\\0-\\x7f]|\\s*\\()`)
   const out = []
-  /** For each block that is open, whether its rules are rules of the sheet. */
+  /** What is open: the end of a bracket, and for a block whether its rules are rules of the sheet. */
   const blocks = []
   let from = 0
-  for (const { 0: mark, index } of text.replace(/[#@]\{[^{}]*\}/g, blank).matchAll(/[{};]/g)) {
+  for (const { 0: mark, index } of text.replace(/[#@]\{[^{}]*\}/g, blank).matchAll(/[{}()[\];]/g)) {
+    const inside = typeof blocks.at(-1) === 'string'
+    if (mark === '(' || mark === '[') blocks.push(mark === '(' ? ')' : ']')
+    else if (mark === ')' || mark === ']') {
+      if (blocks.pop() !== mark) return []
+    } else if (inside && mark !== ';') return []
+    if (inside || /[()[\]]/.test(mark)) continue
     const head = text.slice(from, index)
     if (mark === '{') {
       const group = /^\s*@(media|supports|layer|container|starting-style)\b/i.test(head)
       // Not a selector: another at-rule, a value (`--data: {`), a placeholder (`%x`), a mixin of Less (`.m(@a; @b) when (@a)`).
-      const sure = blocks.at(-1) !== false && (group || !/^\s*(?:$|@(?!at-root\b|nest\b)|--|\$)|:(?:\s|$)|%[\w-]|[.#][\w-]+\s*\(|^[^(]*\)|\swhen\b/i.test(head))
+      const sure = blocks.at(-1) !== false && (group || !/^\s*(?:$|@(?!at-root\b|nest\b)|--|\$)|:(?:\s|$)|%[\w-]|[.#][\w-]+\s*\(|\swhen\b/i.test(head))
       const at = group ? -1 : head.search(named)
       if (at >= 0 && !sure) return []
-      if (at >= 0) out.push(from + at + 1)
+      if (at >= 0 && out.push(from + at + 1) > MAX_ROWS) return out
       blocks.push(sure)
     } else if (mark === '}' && !blocks.length) return []
     else if (mark === '}') blocks.pop()

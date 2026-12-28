@@ -885,6 +885,17 @@ test('a stylesheet that cannot be read for certain gives no rule', async () => {
   assert.deepEqual(last.state === 'found' && last.places, [{ path: 'a.module.css', line: 2, col: 2, name: 'card', text: '.card { color: red }' }])
 })
 
+test('a rule counts only when every bracket before it is closed', async () => {
+  for (const [kind, sheet, want] of [
+    ['css', '.card:is(.x, :is(.y)) { top: 0 }\n.a:has(> .card) { top: 0 }\n.card[data-x="("] { top: 0 }\n', '1,2,3'], ['less', '.m(@a; @b) { top: 0 }\n.card { .m(1; 2); }\n', '2'],
+    ['css', '.card:is(.x { color: red }\n', 'unknown'], ['css', '.card[data-x { color: red }\n', 'unknown'], ['css', '.card:is([data-x) { color: red }\n', 'unknown'], ['css', '.card:is(.x)) { color: red }\n', 'unknown'],
+    ['css', '.card:is(.x { color: red }\n.b) { top: 0 }\n', 'unknown'], ['css', '.card:not(.x { color: red }\n.b) { top: 0 }\n', 'unknown'], ['css', '.a { color: rgb(1; }\n.card { top: 0 }\n', 'unknown']
+  ]) {
+    const { definition } = engine({ 'a.js': `import styles from './a.module.${kind}'\nstyles.card\n`, [`a.module.${kind}`]: sheet })
+    assert.equal((await definition('a.js', 'styles.card', 'card')).replaceAll(`a.module.${kind}:`, ''), want, sheet)
+  }
+})
+
 test('an import leads to no file that could not be read or may be no text', async () => {
   const files: Record<string, string> = { 'a.js': "import './gone.css'\nimport './shot.ppm'\nimport './empty.css'\n", 'gone.css': '', 'shot.ppm': 'P6 1 1 255 abc', 'empty.css': '' }
   const { finder, definition } = engine(files)
