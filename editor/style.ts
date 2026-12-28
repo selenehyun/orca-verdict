@@ -282,6 +282,10 @@ body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: 
 /* Who last changed the line, at its end (line-note.tsx), and its card. Where its export is used (reach.ts) looks the same. */
 .line-note, .reach-note { box-sizing: border-box; height: var(--row); margin-left: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-muted-foreground); font: 12px/var(--row) var(--orca-font-sans, sans-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .line-note:is(:hover, :focus-visible, [aria-expanded="true"]), .reach-note:is(:hover, :focus-visible) { color: var(--orca-foreground); }
+.reach-notes { display: flex; gap: 16px; margin-left: 24px; }
+.reach-note { display: flex; min-width: 0; margin-left: 0; white-space: pre; }
+.reach-note > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.reach-note > .reach-what { flex-shrink: 1000; } /* the number stays longest */
 .line-delete > .line-note-box { position: absolute; }
 .line-card { box-sizing: border-box; position: fixed; inset: auto; width: min(430px, calc(100vw - 16px)); max-height: min(360px, calc(100vh - 16px)); margin: 0; padding: 12px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--orca-card); color: var(--orca-foreground); box-shadow: var(--pop-shadow); font: 12px/1.5 var(--orca-font-sans, sans-serif); white-space: normal; cursor: default; }
 .line-card:popover-open { display: grid; justify-items: start; gap: 8px; } .line-card > .lh-what, .line-card > .lh-diff { justify-self: stretch; } .line-card .gh-avatar { margin: 0; } .line-card .gh-hint { margin: 0; } .line-card .lh-diff { min-width: 0; }

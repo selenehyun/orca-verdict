@@ -561,7 +561,7 @@ function noteOf({ want, end, spot, places, progress, unsure }: Listing): string 
   if (want === 'definition') return ''
   return [
     // None at all only when everything was looked at.
-    places.length ? '' : t(end.more || end.limit || end.scope || unsure ? 'symbols.nonePart' : 'symbols.noUsages', { name }),
+    places.length ? '' : t(end.more || end.limit || end.scope || end.elsewhere || unsure ? 'symbols.nonePart' : 'symbols.noUsages', { name }),
     end.more ? t('symbols.more', { done: progress?.searched ?? 0, files: progress?.files ?? 0 }) : end.limit && !end.scope ? t('symbols.memory') : '',
     end.scope ? t(end.limit ? 'symbols.prLimit' : 'symbols.prOnly') : '',
     unsure ? t('symbols.unsure', { n: unsure }) : ''

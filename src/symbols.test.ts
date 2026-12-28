@@ -119,7 +119,7 @@ test('lines of a commit are told apart by what they mean: formatting, a change, 
   assert.deepEqual(await prove('other'), [false, false], 'the file is another one than the review shows')
 })
 
-test('a search nobody asked for ends when somebody asks, and says which exports changed for their users', async () => {
+test('which exports changed for their users is told, and a search nobody asked for finds their usages', async () => {
   const { git } = await open()
   await git('checkout', '-q', '-b', 'dated')
   await writeFile(join(root, 'src/tax.ts'), FILES['src/tax.ts'].replace('region: string', 'region: string, date: Date'))
@@ -129,10 +129,9 @@ test('a search nobody asked for ends when somebody asks, and says which exports 
   assert.deepEqual(changes?.map((x) => [x.word, x.side, x.line, x.what]), [['taxFor', 'new', 2, 'added']])
   const spot = { path: 'src/tax.ts', line: 2, col: 17, word: 'taxFor' }
   const byItself = () => worker!.request('symbols.find', { id: 'quiet', want: 'usages', where: { ref: 'dated' }, spot, quiet: true })
-  const [quiet, asked] = await Promise.all([byItself(), find('usages', 'src/tax.ts', 2, 'taxFor', { where: { ref: 'dated' } })])
-  assert.equal(quiet.state, 'cancelled')
-  assert.equal(asked.answer.state, 'found')
-  assert.deepEqual([(await byItself()).state, asked.rows.includes('src/cart.ts:5')], ['found', true], 'with nobody asking it ends by itself')
+  const from = worker!.posts.length
+  assert.equal((await byItself()).state, 'found')
+  assert.ok(worker!.posts.slice(from).flatMap((p) => (p.payload as SymbolRows).rows).some((r) => `${r.path}:${r.line}` === 'src/cart.ts:5'))
 })
 
 test('pointing at a name gets an answer only from code a search has loaded', async () => {
@@ -254,7 +253,7 @@ function engine(files: Record<string, string>, options: { disk?: string; remote?
   const finder = new Finder({
     more: async () => false,
     tree: async () => paths(), read: async (list: string[]) => list.map((p) => files[p]),
-    grep: async (names: string[], within?: string | string[]) => paths().filter((p) => /\.[cm]?[jt]sx?$/.test(p) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))))
+    grep: async (names: string[], within?: string | string[] | false) => paths().filter((p) => /\.[cm]?[jt]sx?$/.test(p) === (within !== false) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))))
   }, options)
   /** `word` in the first line that holds `text`. */
   const spot = (path: string, text: string, word: string) => {
@@ -370,6 +369,24 @@ test('a default export is found under every name an import can give its file', a
   }
   const { rows, unsure } = await engine(files).usages(['packages/tax-lib/src/index.ts', 'taxFor', 'taxFor'])
   assert.deepEqual([[...new Set(rows.map((r) => r.replace(/:\d+$/, '')))], unsure], [['app/alias.ts', 'app/package.ts', 'app/part.ts', 'app/star.ts', 'packages/tax-lib/own.ts', 'packages/tax-lib/src/near.ts'], 0])
+})
+
+test('a name that stands in a file of a kind that is not searched is not said to have no usages', async () => {
+  const files = { 'tax.ts': 'export function taxFor() {}\n', 'Cart.vue': "<script>import { taxFor } from './tax'</script>" }
+  const end = async (all: Record<string, string>) => {
+    const { finder, spot } = engine(all)
+    return (await take(finder.usages(spot('tax.ts', 'taxFor', 'taxFor')), () => {})).elsewhere
+  }
+  assert.equal(await end({ 'tax.ts': files['tax.ts'], 'Cart.vue': files['Cart.vue'] }), true)
+  assert.equal(await end({ 'tax.ts': files['tax.ts'], 'Cart.vue': '<script></script>' }), undefined)
+  // And from git: only what no search reads.
+  const { git } = await open({}, { 'src/tax.ts': files['tax.ts'], 'src/Cart.vue': files['Cart.vue'] })
+  const found = (await find('usages', 'src/tax.ts', 1, 'taxFor')).answer
+  assert.equal(found.state === 'found' && found.elsewhere, true)
+  await writeFile(join(root, 'src/Cart.vue'), '<script></script>')
+  await git('commit', '-qam', 'none')
+  const none = (await find('usages', 'src/tax.ts', 1, 'taxFor')).answer
+  assert.equal(none.state === 'found' && none.elsewhere, undefined)
 })
 
 test('a file too large to read is counted as one that could not be told', async () => {
@@ -1008,6 +1025,52 @@ test('a larger process that ends before its first word leaves the search to one 
     syncBuiltinESMExports()
   }
 })
+
+for (const hears of [true, false])
+  test(`a search nobody asked for ends as cancelled when somebody asks${hears ? '' : ', also when the process has to end for it: then none starts by itself there again'}`, async () => {
+    await open()
+    const life = new AbortController()
+    let started!: () => void
+    const running = new Promise<void>((ok) => { started = ok })
+    let forks = 0
+    // In place of the process, so the order is certain: it is on the first search until it hears that somebody asked, or for good.
+    const mocked = mock.method(childProcess, 'fork', () => {
+      forks++
+      const on: Record<string, (x: unknown) => void> = {}
+      let first = false
+      return {
+        unref() {},
+        on: (event: string, fn: () => void) => { on[event] = fn },
+        send: (m: { type: string; id: number }) => setTimeout(() => {
+          const answer = (id: number, state: string) => on.message({ type: 'done', id, answer: { state } })
+          if (m.type === 'cancel') return hears && (answer(m.id, 'cancelled'), first = false)
+          if (m.id === 1) (on.message({ type: 'turn', id: 1 }), started())
+          else if (!first) (on.message({ type: 'turn', id: m.id }), answer(m.id, 'found'))
+          first ||= m.id === 1
+        }, 0)
+      }
+    })
+    syncBuiltinESMExports()
+    try {
+      const on: Record<string, (input: object, context: object) => Promise<unknown>> = {}
+      symbolRequests({ log() {}, panels: { post() {}, handle: (name: string, answer: (typeof on)[string]) => { on[name] = answer } } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life.signal)
+      const context = { panel: { id: 'p' }, signal: life.signal }
+      const find = (quiet?: true) => on['symbols.find']({ id: 'x', want: 'usages', where: { ref: 'feature' }, spot: { path: 'src/tax.ts', line: 2, col: 17, word: 'taxFor' }, ...(quiet ? { quiet } : {}) }, context)
+      const quiet = find(true)
+      await running
+      assert.deepEqual(await find(), { state: 'found' })
+      assert.deepEqual(await quiet, { state: 'cancelled' })
+      assert.deepEqual(await find(true), { state: hears ? 'found' : 'gone' })
+      const side = { ref: 'feature', path: 'src/tax.ts' }
+      if (!hears) assert.deepEqual(await on['symbols.changed']({ was: side, now: side }, context), { changes: null })
+      assert.deepEqual(await find(), { state: 'found' }, 'one that is asked for still runs')
+      assert.equal(forks, hears ? 1 : 2)
+    } finally {
+      life.abort()
+      mocked.mock.restore()
+      syncBuiltinESMExports()
+    }
+  })
 
 /** The system refuses the next process with this error number; Node does the rest. */
 const refuseNext = (errno: number) => subscribe('child_process', function made({ process: child }) {

@@ -18,15 +18,17 @@ import { walk, whereOf } from './walk'
 
 /** How long nothing scrolls and nothing is drawn before a file is looked at. */
 const REST_MS = 1000
+/** And before it is looked at again after a failure. */
+const AGAIN_MS = 60_000
 const CODE = /\.[cm]?[jt]sx?$/
 const SETTING = featureSetting('names')
 
-/** A text at the end of a line, and the places it opens. What it says and where they come from is its maker's. */
-type Reach = { side: 'old' | 'new'; line: number; text: string; list: Listing }
+/** What stands at the end of a line: a text for each name, and the places it opens. What it says and where they come from is its maker's. */
+type Reach = { side: 'old' | 'new'; line: number; items: { text: string; list: Listing }[] }
 /** What is known of a file at a head; `changes`: none until they were compared. */
-type Known = { changes?: SymbolChange[]; lists: Map<SymbolChange, { list: Listing; what?: SymbolChange['what'] }>; done?: true }
+type Known = { changes?: SymbolChange[]; lists: Map<SymbolChange, { list: Listing; what?: SymbolChange['what'] }>; done?: true; failed?: number }
 const known = new Map<string, Known>()
-/** The reviews without a clone: only their own files could be searched. */
+/** The reviews where nothing is looked for: without a clone only their own files could be searched, and some code ends the search. */
 const closed = new WeakSet<Review['files']>()
 let on: boolean | undefined
 let busy: { path: string; key: string; stop: AbortController } | undefined
@@ -60,10 +62,11 @@ async function next() {
   for (const path of onScreen()) {
     const file = r.files.find((f) => f.path === path)
     const at = file && sidesOf(r, file)
-    if (!at || known.get(at.key)?.done) continue
+    const had = at && known.get(at.key)
+    if (!at || had?.done || Date.now() - (had?.failed ?? 0) < AGAIN_MS) continue
     const me = busy = { path, key: at.key, stop: new AbortController() }
     const stop = me.stop.signal
-    const mine: Known = known.get(at.key) ?? { lists: new Map() }
+    const mine: Known = had ?? { lists: new Map() }
     known.set(at.key, mine)
     try {
       if (!mine.changes) {
@@ -82,7 +85,7 @@ async function next() {
       if (mine.changes?.every((x) => mine.lists.has(x))) mine.done = true
     } catch {
       // Nobody asked, so nothing is said: the usages say it themselves when they are asked for.
-      if (!stop.aborted) mine.done = true
+      if (!stop.aborted) mine.failed = Date.now()
     }
     busy = undefined
     return seekReach()
@@ -106,17 +109,20 @@ function reachesOf(r: Review, file: ReviewFile): Reach[] {
   for (const [change, { list, what }] of (at && known.get(at.key)?.lists) || []) {
     const n = list.places.filter((p) => !inReview(r, list.spot.ref, p.path)).length
     const place = n ? lineOf(file, change) : undefined
-    if (!place || out.has(`${place.side}${place.line}`)) continue
-    const text = t('reach.at', { change: what ? t(`reach.what.${what}`) : 'none', n, more: list.end?.state === 'found' && (list.end.more || list.end.limit) ? 'yes' : 'no', pr: r.github ? 'yes' : 'no' })
-    out.set(`${place.side}${place.line}`, { ...place, text, list })
+    if (!place) continue
+    const text = t('reach.at', { change: what ? t(`reach.what.${what}`) : 'none', n, more: list.end?.state === 'found' && (list.end.more || list.end.limit || list.unsure) ? 'yes' : 'no', pr: r.github ? 'yes' : 'no' })
+    const id = `${place.side}${place.line}`
+    out.set(id, { ...place, items: [...(out.get(id)?.items ?? []), { text, list }] })
   }
   return [...out.values()]
 }
 
-const drawn = new WeakMap<Section, { key: string; editor: unknown; clear(): void }>()
+/** What a section shows: `key` for all its lines, and the texts of each. */
+type Drawn = { key: string; editor: unknown; lines: Map<string, { texts: HTMLElement; clear?(): void }> }
+const drawn = new WeakMap<Section, Drawn>()
 /** The agent cursor's labels come first. They move by their style alone. */
 const cursor = new MutationObserver(yieldNote)
-/** Draws the texts of the files that have their editor. Cheap when nothing changed. */
+/** Draws the texts of the files that have their editor. One that stays is the same element: the keyboard may be on it. */
 export function drawReach() {
   const r = review
   if (!r) return
@@ -124,13 +130,17 @@ export function drawReach() {
   for (const [path, s] of sections) {
     const file = r.files.find((f) => f.path === path)
     const reaches = file && s.editor && s.models ? reachesOf(r, file) : []
-    const was = drawn.get(s)
+    let was = drawn.get(s)
     if (!reaches.length && !was) continue
     const mine = behaviors.filter((b) => b.path === path)
-    const key = JSON.stringify([reaches.map((x) => [x.side, x.line, x.text]), s.split, s.key, lineHeight(), mine.map((b) => [b.side, b.line])])
-    if (was?.key === key && was.editor === s.editor) continue
-    was?.clear()
-    drawn.delete(s)
+    const key = JSON.stringify([s.split, s.key, lineHeight(), mine.map((b) => [b.side, b.line])])
+    if (was?.key !== key || was.editor !== s.editor) {
+      for (const x of was?.lines.values() ?? []) x.clear?.()
+      drawn.set(s, (was = { key, editor: s.editor, lines: new Map() }))
+    }
+    const { lines } = was
+    const ids = new Set(reaches.map((x) => `${x.side}${x.line}`))
+    for (const [id, x] of lines) if (!ids.has(id)) (x.clear?.(), lines.delete(id))
     if (!reaches.length) continue
     // A changed behavior has the end of its line first.
     const shown = shownFile(file!)
@@ -138,20 +148,40 @@ export function drawReach() {
       const old = side === 'old' && s.split ? oldAnchor(shown, 'LEFT', line) : undefined
       return old ? `old${old}` : `new${anchorLine(shown, side === 'old' ? 'LEFT' : 'RIGHT', line)}`
     }))
-    const off = reaches.map((x) => place(s, x, taken))
-    drawn.set(s, { key, editor: s.editor, clear: () => off.forEach((x) => x?.()) })
+    for (const x of reaches) {
+      const had = lines.get(`${x.side}${x.line}`)
+      if (had) fill(had.texts, x)
+      else {
+        const texts = h('span', { class: 'reach-notes' })
+        fill(texts, x)
+        lines.set(`${x.side}${x.line}`, { texts, clear: place(s, x, taken, texts) })
+      }
+    }
     for (const el of document.querySelectorAll('.ac, .ac-cap, .ac-det')) cursor.observe(el, { attributeFilter: ['style', 'class', 'hidden'] })
   }
   requestAnimationFrame(yieldNote)
 }
-function place(s: Section, { side, line, text, list }: Reach, taken: Set<string>): (() => void) | undefined {
-  const { spot } = list
-  const path = spot.path
-  const ref = side === 'old' ? 'base' : 'head'
-  // At its own line it is the name itself.
-  const anchor = spot.ref === ref && spot.line === line ? spot : { ...spot, ref, line, col: 1 } as const
-  const label = h('button', { type: 'button', class: 'reach-note', 'aria-label': `${spot.word}: ${text}` }, text)
-  label.addEventListener('click', () => openUsages(list, anchor))
+/** A button for each name; with more than one on the line each says its name. What changed is cut before the number is. */
+function fill(texts: HTMLElement, { side, line, items }: Reach) {
+  for (const [i, { text, list }] of items.entries()) {
+    const { spot } = list
+    let label = texts.children[i] as HTMLElement | undefined
+    if (!label) {
+      const ref = side === 'old' ? 'base' : 'head'
+      // At its own line it is the name itself.
+      const anchor = spot.ref === ref && spot.line === line ? spot : { ...spot, ref, line, col: 1 } as const
+      label = h('button', { type: 'button', class: 'reach-note' })
+      label.addEventListener('click', () => openUsages(list, anchor))
+      texts.append(label)
+    }
+    const all = items.length > 1 ? `${spot.word}: ${text}` : text
+    if (label.textContent === all) continue
+    const [from, to] = [all.length - text.length, all.length - text.length + (text.includes(' · ') ? text.lastIndexOf(' · ') + 3 : 0)]
+    label.replaceChildren(h('span', {}, all.slice(0, from)), h('span', { class: 'reach-what' }, all.slice(from, to)), h('span', {}, all.slice(to)))
+    label.title = label.ariaLabel = `${spot.word}: ${text}`
+  }
+}
+function place(s: Section, { side, line }: Reach, taken: Set<string>, label: HTMLElement): (() => void) | undefined {
   const box = h('div', { class: 'line-note-box', style: `--row: ${lineHeight()}px` }, label)
   // Monaco would take a press for one on the code.
   for (const type of ['mousedown', 'pointerdown'] as const) box.addEventListener(type, (e) => e.stopPropagation())

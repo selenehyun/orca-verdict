@@ -393,7 +393,7 @@ export const ja: Catalog = {
   'cursorSet.drag': "ドラッグで説明",
   'cursorSet.drag.about': "コードをドラッグすると、横に説明を表示します。オフでもコメントと質問のボタンは表示されます。",
   'cursorSet.names': "名前の使用箇所と定義",
-  'cursorSet.names.about': "名前をダブルクリックすると使用箇所に色を付け、「ドラッグで説明」がオフなら定義へも案内します。変わった値をクリックすると、変更前と変更後を表示します。 変わった export が PR の外のどこで使われているかも表示します。",
+  'cursorSet.names.about': "名前をダブルクリックすると使用箇所に色を付け、「ドラッグで説明」がオフなら定義へも案内します。変わった値をクリックすると、変更前と変更後を表示します。変わった export が PR の外のどこで使われているかも表示します。",
   'cursorSet.answers': "回答が届いたら表示",
   'cursorSet.answers.about': "質問した行で待ち、回答のカードが画面の外にあるときは吹き出しで開きます。",
   'cursorSet.evidence': "指摘の根拠の行へ案内",

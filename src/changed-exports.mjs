@@ -15,8 +15,13 @@ export function changedExports(ts, [oldPath, was], [newPath, now]) {
   }
   const files = [parse(oldPath, was), parse(newPath, now)]
   if (files.some((f) => f.parseDiagnostics.length)) return []
+  const printed = new Map()
   /** Its text whatever its form. */
-  const print = (n) => (n ? printer.printNode(ts.EmitHint.Unspecified, n, n.getSourceFile()).replace(/\s+/g, ' ').replace(/,(?= ?[\])}>])/g, '').replaceAll("'", '"') : '')
+  const print = (n) => {
+    if (!n) return ''
+    if (!printed.has(n)) printed.set(n, printer.printNode(ts.EmitHint.Unspecified, n, n.getSourceFile()).replace(/\s+/g, ' ').replace(/,(?= ?[\])}>])/g, '').replaceAll("'", '"'))
+    return printed.get(n)
+  }
   const same = (a, b) => print(a) === print(b)
 
   /** Each differs with `a` and `b`, the nodes it is seen at, and `sure`: whether another type is certain. */
@@ -40,7 +45,7 @@ export function changedExports(ts, [oldPath, was], [newPath, now]) {
     if (plain(a) && plain(b)) return surely(a, b)
     if (ts.isArrayTypeNode(a) && ts.isArrayTypeNode(b)) return types(a.elementType, b.elementType)
     if (ts.isTypeLiteralNode(a) && ts.isTypeLiteralNode(b)) return members(a, b)
-    if (ts.isFunctionTypeNode(a) && ts.isFunctionTypeNode(b)) return typed(signature(a, b))
+    if (ts.isFunctionTypeNode(a) && ts.isFunctionTypeNode(b)) return typed(signature(a, b, false))
     return maybe(a, b)
   }
   /** Other parameters of a part are another type of the whole. */
@@ -56,24 +61,29 @@ export function changedExports(ts, [oldPath, was], [newPath, now]) {
     const loose = [...x.keys(), ...y.keys()].some((k) => k.startsWith('['))
     const open = !same({ ...a.heritageClauses }[0], { ...b.heritageClauses }[0]) || a.heritageClauses?.length !== b.heritageClauses?.length
     // What one takes from another may be inherited there.
-    const lone = (m, n) => (loose || a.heritageClauses?.length || b.heritageClauses?.length ? maybe(m, n) : surely(m, n))
+    // A getter that is a property now is still there.
+    const named = [a, b].map((n) => new Set(seen(n).map((m) => m.name && print(m.name))))
+    const lone = (m, n) => (loose || named[m ? 1 : 0].has(print((m ?? n).name)) || a.heritageClauses?.length || b.heritageClauses?.length ? maybe(m, n) : surely(m, n))
     const found = [...new Set([...x.keys(), ...y.keys()])].map((key) => {
       const [m, n] = [x.get(key), y.get(key)]
       if (!m || !n) return key === 'new' ? maybe(m, n) : lone(m, n)
       if (!m.questionToken !== !n.questionToken || (flags(m) ^ flags(n)) & (Readonly | Static | Abstract | Protected)) return surely(m, n)
-      return typed(declared(m, n))
+      return typed(declared(m, n, false))
     })
     return all([open && maybe(a.heritageClauses?.[0] ?? a.name, b.heritageClauses?.[0] ?? b.name), ...found])
   }
 
-  /** A parameter as a call sees it; the pattern of a typed one is the body's own. */
-  const nameOf = (p) => (ts.isIdentifier(p.name) ? p.name.text : typeOf(p) ? undefined : print(p.name))
-  function signature(a, b) {
-    const [p, q] = [a.parameters, b.parameters]
+  /** `names`: whether the parameters' names count. They do for who reads a call, and are no part of a type. */
+  function signature(a, b, names = true) {
+    const isThis = (p) => ts.isIdentifier(p.name) && p.name.text === 'this'
+    const [p, q] = [a, b].map((n) => n.parameters.filter((x) => !isThis(x)))
+    if (print(a.parameters.find(isThis)) !== print(b.parameters.find(isThis))) return maybe(a, b)
+    /** A parameter as a call sees it: `_a` is `a` that the body leaves alone, and the pattern of a typed one is the body's own. */
+    const nameOf = (x) => (!ts.isIdentifier(x.name) ? (typeOf(x) ? undefined : print(x.name)) : names || (ts.isParameterPropertyDeclaration(x, x.parent) && !(flags(x) & Private)) ? x.name.text.replace(/^_+/, '') || undefined : undefined)
     const say = (what) => surely(a, b, what)
     const within = (few, many) => {
       let at = 0
-      for (const x of many) if (at < few.length && (nameOf(few[at]) === undefined || nameOf(x) === undefined || nameOf(few[at]) === nameOf(x))) at++
+      for (const x of many) if (at < few.length && nameOf(x) !== undefined && nameOf(few[at]) === nameOf(x)) at++
       return at === few.length
     }
     if (p.length !== q.length) return say(p.length < q.length && within(p, q) ? 'added' : p.length > q.length && within(q, p) ? 'dropped' : 'params')
@@ -92,19 +102,24 @@ export function changedExports(ts, [oldPath, was], [newPath, now]) {
 
   const LITERAL = new Map([[K.StringLiteral, 's'], [K.NoSubstitutionTemplateLiteral, 's'], [K.TemplateExpression, 's'], [K.NumericLiteral, 'n'], [K.BigIntLiteral, 'i'], [K.TrueKeyword, 'b'], [K.FalseKeyword, 'b'], [K.RegularExpressionLiteral, 'r']])
   const inner = (n) => (n && (ts.isParenthesizedExpression(n) || ts.isSatisfiesExpression(n) || (ts.isAsExpression(n) && ts.isConstTypeReference(n.type))) ? inner(n.expression) : n)
+  /** How many elements of arrays are still compared one with another: past that they count as the same. */
+  let pairs = 20_000
   /** A value without a written type: another one of the same kind is no change. */
   function values(a, b) {
     ;[a, b] = [inner(a), inner(b)]
     if (same(a, b)) return
     if (!a || !b) return maybe(a, b)
-    if (ts.isFunctionLike(a) && ts.isFunctionLike(b)) return typed(signature(a, b))
+    if (ts.isFunctionLike(a) && ts.isFunctionLike(b)) return typed(signature(a, b, false))
     if ((ts.isObjectLiteralExpression(a) && ts.isObjectLiteralExpression(b)) || (ts.isClassExpression(a) && ts.isClassExpression(b))) return members(a, b)
     const [x, y] = [LITERAL.get(a.kind), LITERAL.get(b.kind)]
     if (x && y) return x === y ? undefined : surely(a, b)
     if (ts.isAsExpression(a) && ts.isAsExpression(b)) return types(a.type, b.type)
     if (ts.isArrayLiteralExpression(a) && ts.isArrayLiteralExpression(b)) {
-      const has = (list, one) => list.some((z) => !values(z, one))
-      return a.elements.every((z) => has(b.elements, z)) && b.elements.every((z) => has(a.elements, z)) ? undefined : maybe(a, b)
+      const has = (list) => {
+        const texts = new Set(list.map(print))
+        return (one) => texts.has(print(one)) || list.some((z) => --pairs < 0 || !values(z, one))
+      }
+      return a.elements.every(has(b.elements)) && b.elements.every(has(a.elements)) ? undefined : maybe(a, b)
     }
     const parts = (n) => {
       const out = []
@@ -120,8 +135,8 @@ export function changedExports(ts, [oldPath, was], [newPath, now]) {
   const valueOf = (n) => inner(n.initializer ?? (ts.isPropertyAccessExpression(n) && ts.isBinaryExpression(n.parent) ? n.parent.right : undefined))
   const callable = (n) => (ts.isFunctionLike(n) ? n : !typeOf(n) && valueOf(n) && ts.isFunctionLike(valueOf(n)) ? valueOf(n) : undefined)
   /** Two declarations of one name. */
-  function declared(a, b) {
-    if (callable(a) && callable(b)) return signature(callable(a), callable(b))
+  function declared(a, b, names) {
+    if (callable(a) && callable(b)) return signature(callable(a), callable(b), names)
     if (ts.isTypeAliasDeclaration(a) && ts.isTypeAliasDeclaration(b)) return all([print(a.typeParameters?.[0]) !== print(b.typeParameters?.[0]) && maybe(a, b), types(a.type, b.type)])
     if (ts.isEnumDeclaration(a) && ts.isEnumDeclaration(b)) {
       const of = (n) => n.members.map((m) => print(m.name)).sort().join()
@@ -155,6 +170,23 @@ export function changedExports(ts, [oldPath, was], [newPath, now]) {
     return out
   }
   const [before, after] = files.map(exported)
+  /** Whether the new side may export more than it names: `export *`, or a CommonJS export given as a whole that is no plain object. */
+  const open = (file) => {
+    const all = file.symbol?.exports
+    if (all?.has('__export') || all?.get('export=')?.declarations?.some(ts.isExportAssignment)) return true
+    if (!/\.[cm]?jsx?$/i.test(file.fileName)) return false
+    const plain = (n) => {
+      const { parent } = n
+      if (ts.isPropertyAccessExpression(parent) && parent.expression === n) return true
+      return ts.isBinaryExpression(parent) && parent.left === n && ts.isObjectLiteralExpression(parent.right) && !parent.right.properties.some((x) => ts.isSpreadAssignment(x) || ts.isComputedPropertyName(x.name))
+    }
+    const seek = (n) => {
+      const whole = ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'module' && n.name.text === 'exports'
+      if (whole || (ts.isIdentifier(n) && n.text === 'exports' && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n))) return !plain(n)
+      return ts.forEachChild(n, seek)
+    }
+    return !!seek(file)
+  }
 
   const spot = (d, side) => {
     const file = files[side === 'old' ? 0 : 1]
@@ -173,10 +205,12 @@ export function changedExports(ts, [oldPath, was], [newPath, now]) {
   }
   const out = new Map()
   const gone = []
+  const kept = new Set([...after.values()].flat().map(print))
   for (const [name, a] of before) {
     const b = after.get(name)
     if (!b) {
-      if (![...after.values()].some((x) => a.some((d) => x.some((e) => e.name.text === d.name.text && same(d, e))))) gone.push(a)
+      // One without a name of its own is still there: `export default () => …`.
+      if (!files[1].symbol?.exports.has(name) && !a.some((d) => kept.has(print(d)))) gone.push(a)
       continue
     }
     // Overloads: the last one is only for the body.
@@ -184,15 +218,27 @@ export function changedExports(ts, [oldPath, was], [newPath, now]) {
     const [x, y] = [seen(a), seen(b)]
     const kinds = (list) => list.map((d) => d.kind).join()
     const single = x.length === 1 || !x.every((d) => ts.isFunctionLike(d))
+    // Declarations that merge are one, whichever has the member.
+    const merged = x.length + y.length > 2 && [...x, ...y].every(ts.isInterfaceDeclaration)
+    const parts = (list) => list.flatMap((d) => [...(d.typeParameters ?? []), ...(d.heritageClauses ?? []), ...d.members]).map(print).sort().join()
+    if (merged && parts(x) === parts(y)) continue
     const found = x.length === y.length && kinds(x) === kinds(y) || (x.length === 1 && y.length === 1) ? all(x.map((d, i) => declared(d, y[i]))) : maybe(x[0], y[0])
-    if (found) out.set(b[0], { ...spot(b[0], 'new'), what: single ? found.what : undefined, old: linesOf(found.a), new: linesOf(found.b) })
+    if (found) out.set(b[0], { ...spot(b[0], 'new'), what: single && !merged ? found.what : undefined, old: linesOf(found.a), new: linesOf(found.b) })
   }
   const added = [...after].filter(([name]) => !before.has(name)).map(([, d]) => d)
-  const renamed = (a, b) => a.length === b.length && a.every((d, i) => print(d).replace(new RegExp(`(?<![\\w$])${d.name.text.replaceAll('$', '\\$')}(?![\\w$])`, 'g'), b[i].name.text) === print(b[i]))
+  /** What it says but for its name, where that is enough not to be another one's by chance: a body or members, no `= 3`. */
+  const OWN = 30
+  const nameless = (list) => {
+    const inside = list.flatMap((d) => [callable(d)?.body, ...((ts.isTypeAliasDeclaration(d) ? d.type : d).members ?? [])]).map(print).join('')
+    return inside.length < OWN ? undefined : list.map((d) => print(d).replace(new RegExp(`(?<![\\w$])${d.name.text.replaceAll('$', '\\$')}(?![\\w$])`, 'g'), '\0')).join('\n')
+  }
+  const by = (lists) => Map.groupBy(lists, nameless)
+  const [lost, found] = [by(gone), by(added)]
+  const more = gone.length > 0 && open(files[1])
   for (const a of gone) {
-    const to = added.filter((b) => renamed(a, b))
+    const key = nameless(a)
     const [d] = a
-    out.set(d, { ...spot(d, 'old'), what: to.length === 1 && gone.filter((x) => renamed(x, to[0])).length === 1 ? 'renamed' : 'gone', old: linesOf(d) })
+    out.set(d, { ...spot(d, 'old'), what: more ? undefined : key && lost.get(key).length === 1 && found.get(key)?.length === 1 ? 'renamed' : 'gone', old: linesOf(d) })
   }
   return [...out.values()].map(({ what, old, new: at, ...rest }) => ({ ...rest, ...(what ? { what } : {}), ...(old ? { old } : {}), ...(at ? { new: at } : {}) }))
 }

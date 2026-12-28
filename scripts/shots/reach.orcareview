@@ -21,24 +21,47 @@
    "status": "modified",
    "hunks": [
     {
-     "header": "@@ -4,21 +4,17 @@",
+     "header": "@@ -1,29 +1,20 @@",
      "lines": [
       {
        "type": "ctx",
-       "text": "export interface Rate {",
+       "text": "import type { Region } from './region'",
+       "oldNo": 1,
+       "newNo": 1
+      },
+      {
+       "type": "del",
+       "text": "export { codeOf, nameOf } from './region'",
+       "oldNo": 2
+      },
+      {
+       "type": "ctx",
+       "text": "",
+       "oldNo": 3,
+       "newNo": 2
+      },
+      {
+       "type": "ctx",
+       "text": "/** What a region charges. */",
        "oldNo": 4,
+       "newNo": 3
+      },
+      {
+       "type": "ctx",
+       "text": "export interface Rate {",
+       "oldNo": 5,
        "newNo": 4
       },
       {
        "type": "ctx",
        "text": "  region: Region",
-       "oldNo": 5,
+       "oldNo": 6,
        "newNo": 5
       },
       {
        "type": "ctx",
        "text": "  share: number",
-       "oldNo": 6,
+       "oldNo": 7,
        "newNo": 6
       },
       {
@@ -49,49 +72,49 @@
       {
        "type": "ctx",
        "text": "}",
-       "oldNo": 7,
+       "oldNo": 8,
        "newNo": 8
       },
       {
        "type": "ctx",
        "text": "",
-       "oldNo": 8,
+       "oldNo": 9,
        "newNo": 9
       },
       {
        "type": "del",
        "text": "/** The same for everybody. */",
-       "oldNo": 9
-      },
-      {
-       "type": "del",
-       "text": "export function flatTax(total: number): number {",
        "oldNo": 10
       },
       {
        "type": "del",
-       "text": "  return total * 0.1",
+       "text": "export function flatTax(total: number): number {",
        "oldNo": 11
       },
       {
        "type": "del",
-       "text": "}",
+       "text": "  return total * 0.1",
        "oldNo": 12
       },
       {
        "type": "del",
-       "text": "",
+       "text": "}",
        "oldNo": 13
       },
       {
        "type": "del",
-       "text": "export function taxFor(region: string): number {",
+       "text": "",
        "oldNo": 14
       },
       {
        "type": "del",
-       "text": "  return region === 'north' ? 0.1 : 0.19",
+       "text": "export function taxFor(region: string): number {",
        "oldNo": 15
+      },
+      {
+       "type": "del",
+       "text": "  return region === 'north' ? 0.1 : 0.19",
+       "oldNo": 16
       },
       {
        "type": "add",
@@ -106,25 +129,45 @@
       {
        "type": "ctx",
        "text": "}",
-       "oldNo": 16,
+       "oldNo": 17,
        "newNo": 12
       },
       {
        "type": "ctx",
        "text": "",
-       "oldNo": 17,
+       "oldNo": 18,
        "newNo": 13
       },
       {
        "type": "ctx",
        "text": "export function roundTax(tax: number): number {",
-       "oldNo": 18,
+       "oldNo": 19,
        "newNo": 14
       },
       {
        "type": "del",
        "text": "  return Math.round(tax)",
-       "oldNo": 19
+       "oldNo": 20
+      },
+      {
+       "type": "del",
+       "text": "}",
+       "oldNo": 21
+      },
+      {
+       "type": "del",
+       "text": "",
+       "oldNo": 22
+      },
+      {
+       "type": "del",
+       "text": "export function onlyHere(tax: number): number {",
+       "oldNo": 23
+      },
+      {
+       "type": "del",
+       "text": "  return tax",
+       "oldNo": 24
       },
       {
        "type": "add",
@@ -134,24 +177,24 @@
       {
        "type": "ctx",
        "text": "}",
-       "oldNo": 20,
+       "oldNo": 25,
        "newNo": 16
       },
       {
        "type": "ctx",
        "text": "",
-       "oldNo": 21,
+       "oldNo": 26,
        "newNo": 17
       },
       {
        "type": "del",
-       "text": "export function onlyHere(tax: number): number {",
-       "oldNo": 22
+       "text": "export function feeFor(total: number): number {",
+       "oldNo": 27
       },
       {
        "type": "del",
-       "text": "  return tax",
-       "oldNo": 23
+       "text": "  return total * 0.02",
+       "oldNo": 28
       },
       {
        "type": "add",
@@ -166,7 +209,7 @@
       {
        "type": "ctx",
        "text": "}",
-       "oldNo": 24,
+       "oldNo": 29,
        "newNo": 20
       }
      ]
@@ -178,7 +221,7 @@
    "status": "modified",
    "hunks": [
     {
-     "header": "@@ -1,5 +1,5 @@",
+     "header": "@@ -1,5 +1,9 @@",
      "lines": [
       {
        "type": "ctx",
@@ -213,10 +256,30 @@
        "newNo": 4
       },
       {
+       "type": "add",
+       "text": "}",
+       "newNo": 5
+      },
+      {
+       "type": "add",
+       "text": "",
+       "newNo": 6
+      },
+      {
+       "type": "add",
+       "text": "export function feeFor(total: number, share = 0.03): number {",
+       "newNo": 7
+      },
+      {
+       "type": "add",
+       "text": "  return Math.max(1, total * share)",
+       "newNo": 8
+      },
+      {
        "type": "ctx",
        "text": "}",
        "oldNo": 5,
-       "newNo": 5
+       "newNo": 9
       }
      ]
     }

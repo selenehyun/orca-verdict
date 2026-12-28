@@ -10,7 +10,7 @@ import { base, head } from './reach.js'
 const ts = createRequire(import.meta.url)('../../vendor/typescript/typescript.cjs')
 const finder = (files) => new Finder({
   tree: async () => Object.keys(files), read: async (paths) => paths.map((p) => files[p]),
-  grep: async (names, within) => Object.keys(files).filter((p) => names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(within + '/'))))
+  grep: async (names, within) => Object.keys(files).filter((p) => /\.[cm]?[jt]sx?$/.test(p) === (within !== false) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(within + '/'))))
 })
 export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   const wait = async (expr) => {
@@ -30,7 +30,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
     window.__asked = []
     const look = () => [...document.querySelectorAll('.view-line')].some((x) => x.textContent.includes('taxFor(region:')) ? (window.__drawn = performance.now()) : requestAnimationFrame(look)
     look()
-    window.__hold = true
+    window.__hold = () => true
     window.__handlers['file.read'] = async ({ ref, path }) => ({ text: files[ref[0]][path] })
     const request = orca.plugin.request
     orca.plugin.request = (name, input, options) => {
@@ -41,11 +41,11 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
       return new Promise((done, fail) => {
         options?.signal?.addEventListener('abort', () => (ask.open = false, fail(new Error('aborted'))))
         ask.answer = async ({ answer, rows = [] }) => {
-          while (window.__hold && (input.quiet || name === 'symbols.changed') && ask.open) await new Promise((go) => setTimeout(go, 20))
+          while ((input.quiet || name === 'symbols.changed') && window.__hold?.(input) && ask.open) await new Promise((go) => setTimeout(go, 20))
           if (!ask.open) return
           ask.open = false
           for (const batch of rows) for (const tell of __pon['symbols.live']) tell({ id: input.id, ...batch })
-          done(window.__answer?.(input) ?? answer)
+          try { done(window.__answer?.(input) ?? answer) } catch (e) { fail(e) }
         }
       })
     }
@@ -90,25 +90,33 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   await wait('__asked.length === 2')
   assert.equal(await ev('__asked[1].input.now.path'), 'src/checkout.ts', 'the file being read')
   await ev(`(document.querySelector('.diff').style.maxHeight = '', document.querySelector('.diff').scrollTop = 0, true)`)
-  await ev('window.__hold = false, true')
+  // The keyboard is on the first text while the others come, one after the other.
+  await ev(`window.__hold = (input) => !!input.spot && !['taxFor', 'total'].includes(input.spot.word), true`)
+  await wait(`${texts}.length === 1`)
+  await ev(`window.__first = document.querySelector('.reach-note'), __first.focus(), true`)
+  await ev('window.__hold = undefined, true')
 
   // At the lines of what changed for its users; not where the body alone did, nor where nobody outside uses it, nor for another taxFor.
-  const said = ['export 삭제 · 이 PR 밖 2곳에서 사용', '매개변수 추가 · 이 PR 밖 4곳에서 사용', '타입 변경 · 이 PR 밖 2곳에서 사용']
-  await wait(`${texts}.length === 3`)
+  // What moved to another file is not said to be removed, and a number is not exact when a place could not be told. Two on a line say their names.
+  const said = ['codeOf: export 삭제 · 이 PR 밖 2곳에서 사용', 'nameOf: export 삭제 · 이 PR 밖 2곳에서 사용', '이 PR 밖 2곳 이상에서 사용', 'export 삭제 · 이 PR 밖 2곳에서 사용', '매개변수 추가 · 이 PR 밖 4곳에서 사용', '타입 변경 · 이 PR 밖 2곳에서 사용']
+  await wait(`${texts}.length === 6`)
+  assert.ok(await ev('document.activeElement === __first'), 'the keyboard stays where it was')
   await wait(`__asked.every((x) => !x.open)`)
   await sleep(1300)
   assert.deepEqual((await ev(texts)).sort(), said.sort())
-  assert.deepEqual((await quiet()).sort(), ['Rate', 'flatTax', 'onlyHere', 'taxFor', 'total'].sort(), 'once each, and not the one whose body changed')
+  assert.deepEqual((await quiet()).filter((x) => x !== 'total').sort(), ['Rate', 'codeOf', 'feeFor', 'flatTax', 'nameOf', 'onlyHere', 'taxFor'], 'once each, and not the one whose body changed')
   assert.deepEqual(await places(), before, 'no line changed its height or place')
   /** The code of the line a text is on. */
   const lineOf = (text) => ev(`(() => {
-    const note = [...document.querySelectorAll('.reach-note')].find((x) => x.textContent.includes(${JSON.stringify(text)}))
+    const note = [...document.querySelectorAll('.reach-note')].find((x) => x.textContent.startsWith(${JSON.stringify(text)}))
     const at = note.getBoundingClientRect()
     const row = [...note.closest('.editor').querySelectorAll('.view-line')].filter((x) => { const b = x.getBoundingClientRect(); return b.height && Math.abs(b.top - at.top) < 3 && b.left < at.left })
     return row.map((x) => x.textContent.replaceAll('\\u00a0', ' ').trim())
   })()`)
   assert.ok((await lineOf('매개변수 추가')).includes('export function taxFor(region: string, date: Date): number {'))
   assert.ok((await lineOf('타입 변경')).includes('since: Date'), 'at the member that is new')
+  assert.ok((await lineOf('codeOf')).includes("export { codeOf, nameOf } from './region'"))
+  assert.ok((await lineOf('이 PR 밖')).includes('export function feeFor(total: number): number {'))
   assert.ok((await lineOf('export 삭제')).includes('export function flatTax(total: number): number {'), 'at the removed line')
   assert.deepEqual(await ev(`[...document.querySelectorAll('.reach-note')].map((x) => x.closest('[aria-hidden="true"]')?.className).filter((x) => x !== undefined)`), [], 'open to a screen reader')
   await capture('texts')
@@ -125,7 +133,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   await wait(`!!document.querySelector('.line-note')`)
   await sleep(200)
   assert.equal(await ev(`document.querySelector('.line-note').checkVisibility({ visibilityProperty: true })`), false)
-  assert.equal((await ev(texts)).length, 3)
+  assert.equal((await ev(texts)).length, 6)
 
   // The keyboard gets from the code to the text, and it opens the box: the files outside first, each kind under its heading.
   const peek = '.peekview-widget'
@@ -149,7 +157,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   await still()
 
   // The removed export: its places are those of the base commit. One kind of file has its heading too.
-  await ev(`[...document.querySelectorAll('.reach-note')].find((x) => x.textContent.includes('export 삭제')).click(), true`)
+  await ev(`[...document.querySelectorAll('.reach-note')].find((x) => x.textContent.startsWith('export 삭제')).click(), true`)
   await wait(`${files}.length === 1 && !!document.querySelector('${peek} .monaco-list-row.selected')`)
   assert.deepEqual(await ev(files), ['이 PR에 없는 파일 export.ts 2'])
   await sleep(500)
@@ -160,7 +168,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
 
   // None at all is said only when everything was looked at.
   const spoken = `document.querySelector('.monaco-editor-overlaymessage:not(.fadeOut)')?.innerText.trim()`
-  for (const [answer, words] of [[{ state: 'found' }, "'taxFor'의 사용처가 없어요."], [{ state: 'found', limit: true }, "확인한 범위에서는 'taxFor'의 사용처를 찾지 못했어요."], [{ state: 'found', unsure: 2 }, "확인한 범위에서는 'taxFor'의 사용처를 찾지 못했어요."]]) {
+  for (const [answer, words] of [[{ state: 'found' }, "'taxFor'의 사용처가 없어요."], [{ state: 'found', limit: true }, "확인한 범위에서는 'taxFor'의 사용처를 찾지 못했어요."], [{ state: 'found', unsure: 2 }, "확인한 범위에서는 'taxFor'의 사용처를 찾지 못했어요."], [{ state: 'found', elsewhere: true }, "확인한 범위에서는 'taxFor'의 사용처를 찾지 못했어요."]]) {
     await ev(`window.__plain = orca.plugin.request, orca.plugin.request = async (name, input, options) => (name === 'symbols.find' ? ${JSON.stringify(answer)} : __plain(name, input, options)), true`)
     await press(await ev(`(() => {
       const row = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.checkVisibility() && x.textContent.replaceAll('\\u00a0', ' ').includes('taxFor(region: string, date'))
@@ -176,26 +184,64 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
   }
 
   // Kept for the head: gone and back, nothing is asked again. Off with the usages of a name, and back.
+  const down = async () => { await ev(`document.querySelector('.diff').scrollTop = 1e6, true`); await sleep(1300) }
+  await down()
+  await wait(`__asked.some((x) => x.input.spot?.word === 'total' && !x.open)`)
   const asked = await ev('__asked.length')
-  await ev(`document.querySelector('.diff').scrollTop = 1e6, true`)
-  await sleep(1300)
   await ev(`document.querySelector('.diff').scrollTop = 0, true`)
-  await wait(`${texts}.length === 3`)
+  await sleep(1300)
+  await down()
+  await ev(`document.querySelector('.diff').scrollTop = 0, true`)
+  await wait(`${texts}.length === 6`)
   await sleep(1300)
   assert.equal(await ev('__asked.length'), asked)
   await ev(`orca.settings.set('cursorNames', false), true`)
   await wait(`!document.querySelector('.reach-note')`)
   await ev(`orca.settings.set('cursorNames', true), true`)
-  await wait(`${texts}.length === 3`)
+  await wait(`${texts}.length === 6`)
   assert.equal(await ev('__asked.length'), asked)
 
   // A changed behavior has the end of its line first, and the text is back once it is gone.
   await ev(`window.__handlers['explain.changedBehavior'] = async () => ({ checks: [{ hunk: 'src/tax.ts#0', basis: 'export function taxFor(region: string, date: Date): number {', text: '전에는 날짜를 보지 않았지만 이제 2025년까지는 19%예요.' }] }), orca.settings.set('changedBehavior', true), true`)
   await wait(`!!document.querySelector('.changed-behavior-inline')`)
-  await wait(`${texts}.length === 2`)
+  await wait(`${texts}.length === 5`)
   assert.ok(!(await ev(texts)).some((x) => x.includes('매개변수')))
   await capture('behavior')
   await ev(`orca.settings.set('changedBehavior', false), true`)
-  await wait(`${texts}.length === 3`)
+  await wait(`${texts}.length === 6`)
+
+  // In little room what changed is cut before the number is, and the title has it all.
+  const cut = await ev(`(() => {
+    const note = [...document.querySelectorAll('.reach-note')].find((x) => x.textContent.startsWith('매개변수'))
+    const room = note.parentElement.style.maxWidth
+    note.parentElement.style.maxWidth = '150px'
+    const parts = [...note.children].map((x) => x.scrollWidth > x.clientWidth)
+    note.parentElement.style.maxWidth = room
+    return parts
+  })()`)
+  assert.deepEqual(cut, [false, true, false])
+  assert.equal(await ev(`[...document.querySelectorAll('.reach-note')].find((x) => x.textContent.startsWith('매개변수')).title`), 'taxFor: 매개변수 추가 · 이 PR 밖 4곳에서 사용')
+
+  // Another head: what was on its way for the last one ends. A failure is not the end of it for the session, only for a while.
+  const to = (sha) => ev(`(() => { const r = JSON.parse(__text); r.github.headSha = '${sha}'.repeat(40); __replace(JSON.stringify(r)); return __asked.length })()`)
+  await ev('window.__hold = () => true, true')
+  const first = await to('c')
+  await wait(`__asked.length === ${first + 1}`)
+  assert.equal(await ev('__asked.at(-1).input.now.ref[0]'), 'c')
+  const second = await to('d')
+  await wait(`__asked[${first}].aborted`)
+  await wait(`__asked.length === ${second + 1}`)
+  await ev(`window.__answer = () => { throw new Error('timed out') }, window.__hold = undefined, true`)
+  await wait(`!__asked.at(-1).open`)
+  await sleep(1300)
+  const failed = await ev('__asked.length')
+  await ev(`(() => { const now = Date.now; Date.now = () => now() + 61_000; window.__answer = () => ({ changes: null }); document.querySelector('.diff').dispatchEvent(new Event('scroll')) })(), true`)
+  await wait(`__asked.length === ${failed + 1}`)
+  // Without a clone nothing is looked for: no text, and no more questions.
+  await sleep(1300)
+  await ev(`document.querySelector('.diff').dispatchEvent(new Event('scroll')), true`)
+  await sleep(1300)
+  assert.equal(await ev('__asked.length'), failed + 1)
+  assert.deepEqual(await ev(texts), [])
   console.log(`PASS reach ${name}`)
 }

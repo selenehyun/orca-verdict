@@ -1503,7 +1503,8 @@ export class Finder {
       yield* search(r.sort((a, b) => near(a) - near(b)))
       yield* late()
     }
-    return { state: 'found' }
+    // A component of another kind, or a page: not read, so nobody can say that there is none.
+    return { state: 'found', ...(!rows.size && (await this.io.grep([...names], false)).length ? { elsewhere: true } : {}) }
   }
 
   /** The places in `group` that mean the symbol at `from`; in parts, where a file requires very often. */

@@ -49,7 +49,8 @@ export type Source = {
   tree(signal?: AbortSignal): Promise<string[]>
   /** Null: there is no room to read it. */
   read(paths: string[], signal?: AbortSignal, room?: Room): Promise<(string | null | undefined)[]>
-  grep(names: string[], within: string | string[] | undefined, signal?: AbortSignal, room?: Room): Promise<string[]>
+  /** `within`: false for the files of other kinds than are read. */
+  grep(names: string[], within: string | string[] | false | undefined, signal?: AbortSignal, room?: Room): Promise<string[]>
 }
 type Deps = { tabWs(panel: string, tell?: boolean): Promise<{ path: string }>; tabText(panel: string): Promise<string> }
 
@@ -90,7 +91,7 @@ function fromGit(top: string, sha: string): Source {
     tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', sha], signal)).toString('utf8').split('\0').filter(Boolean),
     read: (paths, signal) => blobs(top, sha, paths, signal),
     grep: async (names, within, signal) => {
-      const files = Array.isArray(within) ? within.map((p) => `:(top,literal)${p}`) : CODE.map((e) => `:(top,glob)${within === undefined ? '' : `${within.replace(/[\\*?[\]]/g, '\\$&')}/`}**/*.${e}`)
+      const files = within === false ? [':(top)', ...CODE.map((e) => `:(top,exclude,glob)**/*.${e}`)] : Array.isArray(within) ? within.map((p) => `:(top,literal)${p}`) : CODE.map((e) => `:(top,glob)${within === undefined ? '' : `${within.replace(/[\\*?[\]]/g, '\\$&')}/`}**/*.${e}`)
       // The name is an argument of its own and a fixed string, never a pattern nor a flag. Exit 1: no file holds it.
       const out = await git(top, ['grep', '-l', '-z', '-I', '-F', '--full-name', ...names.flatMap((n) => ['-e', n]), sha, '--', ...files], signal, undefined, [0, 1])
       return out.toString('utf8').split('\0').filter(Boolean).map((p) => p.slice(sha.length + 1))
@@ -139,7 +140,8 @@ function fromGithub(gh: GitHub, ref: PrRef, sha: string, own: string[], same: ()
       return tree.filter((x) => x.type === 'blob').map((x) => x.path)
     },
     read,
-    grep: async (names, _within, signal, room) => {
+    grep: async (names, within, signal, room) => {
+      if (within === false) return [] // `scope` says already that not everything is searched
       const files = own.filter((p) => CODE.includes(p.slice(p.lastIndexOf('.') + 1)))
       const got = await read(files, signal, room, KEEP_REMOTE_FILES)
       return files.filter((_, i) => names.some((n) => got[i]?.includes(n)))
@@ -200,7 +202,7 @@ async function unsaved(top: string, review: Review, head: string, base: string |
 function over(source: Source, texts: Map<string, string | null>): Source {
   if (!texts.size) return source
   const id = createHash('sha256').update(JSON.stringify([...texts])).digest('hex')
-  const under = (p: string, within: string | string[] | undefined) => within === undefined || (Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))
+  const under = (p: string, within: string | string[] | false | undefined) => within === undefined || (within === false ? !CODE.includes(p.slice(p.lastIndexOf('.') + 1)) : Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))
   return {
     ...source,
     sha: undefined,
@@ -267,6 +269,8 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true, cause: 'limit' })
   /** The checkout the thread has the larger heap for. */
   let wide: string | undefined
+  /** The commits where a search nobody asked for cost the process: none is started by itself there again. */
+  const quit = new Set<string>()
   const own = { busy: () => jobs.size > 0, drop: () => drop() }
   const isLarger = ({ disk, commit }: Source) => wide !== undefined && disk === wide && !larger.ended.has(commit)
   /** Starts over with the larger heap, for the search at work and those that wait. */
@@ -299,8 +303,9 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     const job = jobs.get(turn!)
     jobs.delete(turn!)
     if (!job?.signal.aborted) tooMuch()
+    if (job?.yields) quit.add(job.source.commit)
     end()
-    job?.done(cut(job))
+    job?.done(job.yields?.signal.aborted ? { state: 'cancelled' } : cut(job))
     again()
   }
   const post = ({ message, source, signal }: Job) => {
@@ -363,7 +368,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
         heard()
         const { signal, room } = jobs.get(m.id) ?? {}
         const from = sources.get(m.source)
-        const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'more' ? Promise.resolve(false) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], signal, room).then(sent) : from.grep(m.args[0] as string[], (m.args[1] ?? undefined) as string | undefined, signal, room)
+        const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'more' ? Promise.resolve(false) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], signal, room).then(sent) : from.grep(m.args[0] as string[], (m.args[1] ?? undefined) as string | false | undefined, signal, room)
         const tell = (told: object) => {
           if (w !== thread) return
           owed--
@@ -430,6 +435,8 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
         throw e
       })
     },
+    /** Whether nothing is to be looked for by itself there. */
+    leaves: (source: Source) => quit.has(source.commit),
     /** Whether a search still reads from it. */
     reads: (key: string) => [...jobs.values()].some((j) => j.source.key === key),
     /** What the thread has loaded for a tab's side. */
@@ -534,16 +541,18 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     // The link under the pointer starts nothing and asks GitHub nothing.
     if (loaded && (!ready || ready.scope)) return { state: 'gone' as const }
     const source = loaded ? ready! : await kept(panel.id, where)
+    if (quiet && searches.leaves(source)) return { state: 'gone' as const }
     await searches.ready(source)
     return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,
       source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }), quiet && new AbortController())
   })
-  /** The exports of a file that changed for the code that uses them. Null: without a clone only the review's own files can be searched. */
+  /** The exports of a file that changed for the code that uses them. Null: without a clone only the review's own files can be searched, or a
+   *  search here ended the process. */
   orca.panels.handle('symbols.changed', async ({ was, now }, { panel, signal }) => {
     if (![was, now].every((side) => isTreePath(side?.path))) throw new Error('path must be inside the repository')
     const stop = AbortSignal.any([signal, life])
     const after = await kept(panel.id, now)
-    if (after.scope) return { changes: null }
+    if (after.scope || searches.leaves(after)) return { changes: null }
     const before = await kept(panel.id, was)
     const texts = await Promise.all([before.read([was.path], stop), after.read([now.path], stop)])
     const [a, b] = texts.map(([text]) => text ?? '')
