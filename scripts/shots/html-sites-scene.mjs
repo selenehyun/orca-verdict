@@ -273,6 +273,7 @@ export async function scene(o) {
   // It says so, and can be made again.
   const again = '리뷰가 바뀌었어요. 다시 눌러 주세요.', says = (text) => wait(`document.body.innerText.includes(${JSON.stringify(text)})`)
   const cut = async (trouble, choice, sha, title, other) => {
+    await wait(`!document.body.innerText.includes('${again}')`) // of the case before
     await ev(`window.__trouble = '${trouble}'; window.__ended = false`)
     await choice()
     if (other) await ev(`localStorage.setItem('other', '${JSON.stringify({ loads: [], sites: other, versions: [] })}'); window.__other = true`)
@@ -284,7 +285,6 @@ export async function scene(o) {
   await idle()
   assert.deepEqual([await ev('window.__ended'), await allowed('chat.example')], [true, true])
   assert.ok(await ev(query(at('page.takeBack:chat.example'))))
-  await wait(`!document.body.innerText.includes('${again}')`)
   await cut('held', () => menu('page.load:cdn.example', '불러오고 항상 허용'), 'e', 'Other team')
   await says(again)
   await idle()
@@ -293,7 +293,6 @@ export async function scene(o) {
   const back = async () => {
     await says(again)
     await idle()
-    await wait(`!document.body.innerText.includes('${again}')`)
     await ev('window.__other = false; window.__tell()')
     await wait(query(at('page.takeBack:chat.example')))
     await idle()
@@ -309,7 +308,6 @@ export async function scene(o) {
   await says('허용을 취소했어요: chat.example')
   await idle()
   assert.deepEqual([await allowed('chat.example'), (await waits()).includes('chat.example')], [false, true])
-  await wait(`!document.body.innerText.includes('${again}')`)
   await cut('late', () => menu('page.load:chat.example', '불러오고 항상 허용'), 'c', 'Last team')
   await wait(`window.__said.includes('chat')`)
   await idle()
