@@ -165,6 +165,7 @@ export const zh: Catalog = {
   'page.not.running': "页面在运行时才生成这个地址，因此无法提前加载。",
   'page.not.syntax': "不是有效的 JavaScript 模块。",
   'page.not.plugins': "带 ?plugins 的 Tailwind 不会加载，去掉后即可加载。",
+  'page.not.sheet': "这是外部样式表引用的其他包中的文件。",
   'page.not.version': "npm 上没有这个包或版本。",
   'page.not.missing': "没有这个文件。",
   'page.not.link': "这是链接，不是文件。",

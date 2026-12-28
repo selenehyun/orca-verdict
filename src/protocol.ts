@@ -133,12 +133,12 @@ export type Making =
 export type ScreenProject = { key: string; project: string; files: Record<string, string[]>; making: Making }
 
 /** Why a file of an HTML page was not loaded. From the worker: `address` (not https), `site` (it can't be checked), `local` (of this computer or its
- *  network), `plugins` (of Tailwind),
+ *  network), `plugins` (of Tailwind), `sheet` (a style sheet from outside asks for another package),
  *  `version` or `missing` (npm, the package or the commit has none), `link` (in the commit), `integrity` (not the published file, or not the one
  *  the page names), `large`, `offline` (could not be asked), `new` and `little` (used). From the page (editor/page.tsx): `kind` (a video, a page
  *  in the page), `name` (a module's name that says no address), `running` (one that is made while the page runs), `syntax` (no module), `network`
  *  and `eval`. */
-export type NotLoaded = 'address' | 'site' | 'local' | 'name' | 'running' | 'syntax' | 'plugins' | 'version' | 'missing' | 'link' | 'integrity' | 'large' | 'offline' | 'new' | 'little' | 'kind' | 'network' | 'eval'
+export type NotLoaded = 'address' | 'site' | 'local' | 'name' | 'running' | 'syntax' | 'plugins' | 'sheet' | 'version' | 'missing' | 'link' | 'integrity' | 'large' | 'offline' | 'new' | 'little' | 'kind' | 'network' | 'eval'
 /** A file for an HTML page: its bytes in base64, or why it is `not` loaded. `name` and `version`: the package it is from; `name` alone: its sites. `ask`: the person may let it load.
  *  `at`: where it is, with the version it has. `type`: what its site says it is. */
 export type PageFile = { data?: string; at?: string; type?: string; not?: NotLoaded; name?: string; version?: string; ask?: true }
@@ -290,8 +290,8 @@ declare module 'orca' {
     'page.file': { input: { page: string; ref: string; path: string; github?: { owner: string; repo: string; number: number } }; output: PageFile | Parts }
     /** A library an HTML page asks for by `address` (src/libraries.ts). `base`: the base side, for the packages its lock file names.
      *  `allow`: this version of the package, which the person lets load in this repository from now on. `site`: they let this address load, though
-     *  it can't be checked. */
-    'page.library': { input: { page: string; address: string; base: { ref: string; github?: { owner: string; repo: string; number: number } }; allow?: string; site?: true }; output: PageFile | Parts }
+     *  it can't be checked. `within`: the style sheet from outside that names the address. Of npm it gets no other package than its own. */
+    'page.library': { input: { page: string; address: string; base: { ref: string; github?: { owner: string; repo: string; number: number } }; allow?: string; site?: true; within?: string }; output: PageFile | Parts }
     'page.stop': { input: { page: string }; output: Record<string, never> }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }

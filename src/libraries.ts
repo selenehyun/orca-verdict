@@ -315,10 +315,14 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
   /** One at a time: a package is held whole while its file is looked for. What waits for a closed page is not started. */
   let last: Promise<unknown> = Promise.resolve()
   let waiting = 0
-  async function library(address: string, trust: Trust, stop?: AbortSignal): Promise<PageFile> {
+  async function library(address: string, trust: Trust, stop?: AbortSignal, within?: string): Promise<PageFile> {
     const want = libraryAt(address)
-    if (want === 'trusted') return made(address, stop).catch((e: unknown) => ({ not: e instanceof Not ? e.not : 'offline' }))
     if (typeof want === 'object' && 'not' in want) return want
+    if (within !== undefined) {
+      const own = libraryAt(within)
+      if (typeof want !== 'object' || typeof own !== 'object' || 'not' in own || own.name !== want.name || own.spec !== want.spec) return { not: 'sheet' }
+    }
+    if (want === 'trusted') return made(address, stop).catch((e: unknown) => ({ not: e instanceof Not ? e.not : 'offline' }))
     if (typeof want === 'object' && want.cdn) return read(want, trust, stop) // no package is unpacked
     waiting++
     const next = last.then((): PageFile | Promise<PageFile> => {
@@ -331,9 +335,10 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
     const got = await next
     return want !== 'tailwind' && want.own && (got.not === 'version' || got.not === 'missing') ? { not: 'site' } : got
   }
-  /** `site`: the person let this address load where it can't be checked. */
-  return async (address: string, trust: Trust, stop?: AbortSignal, site?: boolean): Promise<PageFile> => {
-    const got = await library(address, trust, stop)
+  /** `site`: the person let this address load where it can't be checked. `within`: the style sheet from outside that names it. Of npm only its own
+   *  package may come with it. */
+  return async (address: string, trust: Trust, stop?: AbortSignal, { site, within }: { site?: boolean; within?: string } = {}): Promise<PageFile> => {
+    const got = await library(address, trust, stop, within)
     if (got.not !== 'site') return got
     const name = sitesOf(new URL(address).host).join(', ')
     if (!site) return { name, not: 'site', ask: true }

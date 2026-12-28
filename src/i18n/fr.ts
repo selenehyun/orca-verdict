@@ -165,6 +165,7 @@ export const fr: Catalog = {
   'page.not.running': "La page crée cette adresse pendant son exécution : impossible de la charger à l’avance.",
   'page.not.syntax': "Ce n’est pas un module JavaScript valide.",
   'page.not.plugins': "Tailwind avec ?plugins ne se charge pas. Sans, il se charge.",
+  'page.not.sheet': "Une feuille de style externe demande ce fichier d’un autre paquet.",
   'page.not.version': "npm n’a pas ce paquet ou cette version.",
   'page.not.missing': "Ce fichier n’existe pas.",
   'page.not.link': "C’est un lien, pas un fichier.",

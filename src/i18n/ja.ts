@@ -165,6 +165,7 @@ export const ja: Catalog = {
   'page.not.running': "ページが実行中に作るアドレスなので、事前に読み込めません。",
   'page.not.syntax': "正しい JavaScript モジュールではありません。",
   'page.not.plugins': "?plugins 付きの Tailwind は読み込みません。外すと読み込みます。",
+  'page.not.sheet': "外部のスタイルシートが参照している、別のパッケージのファイルです。",
   'page.not.version': "npm にないパッケージかバージョンです。",
   'page.not.missing': "ファイルがありません。",
   'page.not.link': "ファイルではなくリンクです。",

@@ -4,7 +4,7 @@ import { mock } from 'node:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { GhError, GitHub, repoOf, buildRemoteReview, citedFileAt, diffTexts, fetchAvatar, fetchPicture, forgetPosts, listPosts, listThreads, listViewed, mutate, pictureFile, prMeta, type Exec, type Mutation, type Seen } from './github'
+import { GhError, GitHub, repoOf, buildRemoteReview, bytesAt, citedFileAt, diffTexts, fetchAvatar, fetchPicture, forgetPosts, listPosts, listThreads, listViewed, mutate, pictureFile, prMeta, type Exec, type Mutation, type Seen } from './github'
 import { run } from './git'
 import { codeOf } from './i18n'
 import { countsOf, parseReview, serializeReview } from './format'
@@ -213,6 +213,13 @@ test('a slow read of the comments is joined, but never shown once the PR has cha
 const PNG = '\x89PNG\r\n\x1a\n'
 /** A picture's first bytes, then `A` up to `size`. */
 const imageBytes = (start: string, size: number) => Uint8Array.from({ length: size }, (_, i) => i < start.length ? start.charCodeAt(i) : 65)
+
+test('what a closed page still reads ends before its next request', async () => {
+  const closed = new AbortController()
+  const { exec, calls } = fake(() => (closed.abort(), http(200, { data: { repository: { object: { file: { mode: 0o100644, type: 'blob' } } } } })))
+  await assert.rejects(bytesAt({ gh: { gh: new GitHub(exec), pr: { owner: 'o', repo: 'app', number: 3 } } }, 'a.css', 'a'.repeat(40), 1000, true, closed.signal), /abort/i)
+  assert.equal(calls.length, 1)
+})
 
 test('a picture file is read at its commit: from the checkout as bytes, else from GitHub, up to 5 MiB', async () => {
   const pr = { owner: 'o', repo: 'app', number: 3 }, [base, head] = ['b'.repeat(40), 'a'.repeat(40)]

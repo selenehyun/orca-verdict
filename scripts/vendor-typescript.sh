@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuild vendor/typescript: the TypeScript service (src/symbols-thread.mjs) and the declarations of the language itself.
+# Rebuild vendor/typescript: the TypeScript service (src/symbols-thread.mjs, editor/page-modules.ts) and the declarations of the language itself.
 # usage: scripts/vendor-typescript.sh  (needs npm and network)
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)

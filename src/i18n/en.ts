@@ -168,6 +168,7 @@ export const en = {
   'page.not.running': "The page makes this address while it runs, so it can’t be loaded beforehand.",
   'page.not.syntax': "It is not a valid JavaScript module.",
   'page.not.plugins': "Tailwind with ?plugins doesn’t load. Without it, it does.",
+  'page.not.sheet': "An outside style sheet asks for this file of another package.",
   'page.not.version': "npm has no such package or version.",
   'page.not.missing': "There is no such file.",
   'page.not.link': "It is a link, not a file.",
