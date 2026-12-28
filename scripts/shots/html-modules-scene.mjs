@@ -136,9 +136,11 @@ ${module(`import { C } from './rules/method.js'; log('method ' + new C().method(
  *  What they always allow outlives a reload, as the worker's storage does. */
 function worker(files, sites) {
   Object.assign(window, { __asked: [], __said: [], __files: files })
-  const kept = () => JSON.parse(localStorage.getItem('allowed') ?? '{"loads":[],"sites":[],"versions":[]}')
+  // `__other`: the review goes by another list by now.
+  const list = () => window.__other ? 'other' : 'allowed'
+  const kept = () => JSON.parse(localStorage.getItem(list()) ?? '{"loads":[],"sites":[],"versions":[]}')
   window.__tell = (takenBack) => { for (const tell of window.__pon['page.allowedNow']) tell({ takenBack }) }
-  const keep = (now) => localStorage.setItem('allowed', JSON.stringify(now))
+  const keep = (now) => localStorage.setItem(list(), JSON.stringify(now))
   // Only the frame that shows: one that is on its way out may still speak.
   addEventListener('message', (e) => { if (e.data?.said && e.source === document.querySelector('.page-frames iframe')?.contentWindow) window.__said = e.data.said })
   const base64 = (text) => btoa(Array.from(new TextEncoder().encode(text), (x) => String.fromCharCode(x)).join(''))
@@ -161,14 +163,14 @@ function worker(files, sites) {
         if (load.length || always.length || takeBack) {
           const isLate = window.__trouble === 'late'
           if (window.__trouble && !isLate) await new Promise((go) => setTimeout(go, window.__trouble === 'held' ? 2000 : 200)) // long enough that its button loses the focus
-          if (window.__trouble === 'full') return { ...was, repo: true, full: true }
+          if (window.__trouble === 'full') return { ...was, repo: list(), full: true }
           if (window.__trouble && !isLate) throw new Error('storage is full')
           const add = (list, more = []) => [...new Set([...list, ...more])].filter((x) => x !== takeBack)
           keep({ loads: [...new Set([...was.loads, ...load])], sites: add(was.sites, always), versions: add(was.versions) })
           if (always.length || takeBack) window.__tell(takeBack)
           if (isLate) await new Promise((go) => setTimeout(go, 2000))
         }
-        return window.__unknown ? { loads: kept().loads, sites: [], versions: [], repo: false } : { ...kept(), repo: true }
+        return window.__unknown ? { loads: kept().loads, sites: [], versions: [] } : { ...kept(), repo: list() }
       },
       'page.library': async ({ address, allow, sites: let_ = [] }) => {
         const { sites: always, versions } = window.__unknown || window.__unread ? { sites: [], versions: [] } : kept()

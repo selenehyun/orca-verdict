@@ -1233,7 +1233,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const loaded = load.length ? await addLoads(key, load.filter(may), store) : undefined
     const changes = sites.length > 0 || takeBack !== undefined
     if (changes && !repo) throw new Error(coded('gh.err.invalid', { detail: 'the repository is not known yet' }))
-    return { loads: was.loads, sites: was.sites, versions: was.versions, repo: !!repo, ...loaded, ...(changes ? await changeAllowed(repo!, { sites, takeBack }, store) : {}) }
+    return { loads: was.loads, sites: was.sites, versions: was.versions, repo: repo && JSON.stringify(repo), ...loaded, ...(changes ? await changeAllowed(repo!, { sites, takeBack }, store) : {}) }
   })
   orca.panels.handle('page.library', async ({ github, address, allow, within, sites, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (at, stop, take) => {
     if (typeof address !== 'string' || address.length > 2000) return { not: 'address' }

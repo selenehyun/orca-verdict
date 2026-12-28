@@ -272,9 +272,10 @@ export async function scene(o) {
   await idle()
   // It says so, and can be made again.
   const again = '리뷰가 바뀌었어요. 다시 눌러 주세요.', says = (text) => wait(`document.body.innerText.includes(${JSON.stringify(text)})`)
-  const cut = async (trouble, choice, sha, title) => {
+  const cut = async (trouble, choice, sha, title, other) => {
     await ev(`window.__trouble = '${trouble}'; window.__ended = false`)
     await choice()
+    if (other) await ev(`localStorage.setItem('other', '${JSON.stringify({ loads: [], sites: other, versions: [] })}'); window.__other = true`)
     await commit(sha, PAGE.replace('<title>Team', `<title>${title}`))
   }
   const allowed = async (name) => (await kept()).sites.includes(name)
@@ -288,6 +289,21 @@ export async function scene(o) {
   await says(again)
   await idle()
   assert.deepEqual([await allowed('cdn.example'), (await waits()).includes('cdn.example')], [false, true])
+  // The new commit goes by another list: what that one has says nothing of the one the choice was made in.
+  const back = async () => {
+    await says(again)
+    await idle()
+    await wait(`!document.body.innerText.includes('${again}')`)
+    await ev('window.__other = false; window.__tell()')
+    await wait(query(at('page.takeBack:chat.example')))
+    await idle()
+  }
+  await cut('held', () => press(at('page.takeBack:chat.example')), 'b', 'Own team', [])
+  await back()
+  assert.equal(await allowed('chat.example'), true)
+  await cut('held', () => menu('page.load:cdn.example', '불러오고 항상 허용'), 'a', 'Our team', ['cdn.example'])
+  await back()
+  assert.equal(await allowed('cdn.example'), false)
   // It was stored already when the commit came: that is what is said, and what holds.
   await cut('late', () => press(at('page.takeBack:chat.example')), 'd', 'Late team')
   await says('허용을 취소했어요: chat.example')

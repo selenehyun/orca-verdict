@@ -72,7 +72,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       /** The modules of these commits, by their text. */
       compiled: new Map<string, Compiled>(),
       /** What the person lets load, as the worker has it, and whether it could be read. */
-      kept: { loads: [], sites: [], versions: [], repo: false } as PageAllowed, isRead: false,
+      kept: { loads: [], sites: [], versions: [] } as PageAllowed, isRead: false,
       /** The sites and versions of packages by which anything came. */
       by: new Set<string>(),
       /** The button that was pressed to let something load, or to take it back. */
@@ -103,7 +103,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     if (of.stop.aborted) return false // a newer one reads it
     console.warn('choices not read', e)
     of.isRead = false
-    return hold(of, { loads: of.kept.loads, sites: [], versions: [], repo: false }, takenBack)
+    return hold(of, { loads: of.kept.loads, sites: [], versions: [] }, takenBack)
   })
   /** Reads for a page, until `stop`; then the worker drops what still waits. `letNow`: what the person lets load in it. `keep`: gets what was read, by its
    *  key and address. */
@@ -186,13 +186,13 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   }
   /** The page is made again with these, by the rules and within the limits of any other file. */
   async function load(of: Of, files: Asked[], at: string, always?: true) {
-    const back = leave(of, at)
+    const back = leave(of, at), list = of.kept.repo
     let notKept: 'page.failed' | 'page.full' | 'page.notKept' | undefined
     if (always) notKept = await choose(of, { always: [...new Set(files.flatMap(hostsOf))] }).then(({ full }) => full && 'page.full', (e: unknown) => (console.warn('site not allowed', e), 'page.failed' as const))
     if (notKept && !of.stop.aborted) return back({ text: t(notKept), alert: true })
     const mine: Letting = { files, once: !always, came: new Set() }
     if (!of.stop.aborted) await again(of, mine)
-    if (of.stop.aborted) return cut(back, (kept) => files.every((x) => kept.loads.includes(x.address) || isKept(kept, x)))
+    if (of.stop.aborted) return cut(back, (kept) => files.every((x) => kept.loads.includes(x.address) || (!!list && kept.repo === list && isKept(kept, x))))
     // Not loaded: the row says why, and has the button again where another press can help.
     const by = new Map(files.map((x) => [x.address, x]))
     for (const page of pagesOn()) page.asked = page.asked.map((y) => y.not && by.has(y.address) ? { ...by.get(y.address), ...y, ask: y.ask ?? (y.not === 'offline' || undefined) } : y)
@@ -213,7 +213,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   }
   /** The page is made again without what came by it. */
   async function takeBack(of: Of, name: string, at: string) {
-    const back = leave(of, at), done = { text: t('page.tookBack', { name }) }
+    const back = leave(of, at), list = of.kept.repo, done = { text: t('page.tookBack', { name }) }
     try {
       await choose(of, { takeBack: name })
     } catch (e) {
@@ -221,10 +221,11 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       if (!of.stop.aborted) return back({ text: t('page.failed'), alert: true })
     }
     if (!of.stop.aborted) await again(of)
-    if (of.stop.aborted) return cut(back, ({ repo, sites, versions }) => repo && ![...sites, ...versions].includes(name), undefined, done)
+    if (of.stop.aborted) return cut(back, ({ repo, sites, versions }) => !!list && repo === list && ![...sites, ...versions].includes(name), undefined, done)
     back(done)
   }
-  /** A new commit ended a choice on its way. It may be stored by then, so what holds for the new one says whether it counts (`isDone`). */
+  /** A new commit ended a choice on its way. It may be stored by then, so what holds for the new one says whether it counts (`isDone`): only
+   *  in the list the choice was made in, as the new one may go by another. */
   async function cut(back: () => void, isDone: (now: PageAllowed) => boolean, not?: Of['told'], done?: Of['told']) {
     back()
     let of: Of
@@ -251,6 +252,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       if (signal.aborted) return
       of.told = now
       draw()
+      if (of.stop.aborted) return // a newer view: `cut` speaks there
       if (now && !now.alert) announce(now.text)
       if (document.activeElement !== document.body) return
       const left = stops()

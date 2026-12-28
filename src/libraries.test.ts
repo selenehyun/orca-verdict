@@ -348,7 +348,7 @@ test('a lock file names what comes from npm, not what has that name elsewhere', 
 })
 
 /** The page's requests, of the reviews of these repositories, and all that was asked of npm. */
-async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; /** As the page `design/board.html`. */ choose: (change?: object) => Promise<PageAllowed & { full?: true }>; /** What every preview was told. */ told: object[]; loadPr: (input: object) => Promise<unknown>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void; restart: () => void; held: { get?: () => Promise<void>; path?: () => void; ws?: () => unknown; set?: () => void; /** The review the tab shows, in place of its repository's. */ file?: string } }) => Promise<void>) {
+async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; /** As the page `design/board.html`. */ choose: (change?: object) => Promise<Omit<PageAllowed, 'repo'> & { repo: boolean; full?: true }>; /** Which list its answer is of. */ listOf: (change?: object) => Promise<string | undefined>; /** What every preview was told. */ told: object[]; loadPr: (input: object) => Promise<unknown>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void; restart: () => void; held: { get?: () => Promise<void>; path?: () => void; ws?: () => unknown; set?: () => void; /** The review the tab shows, in place of its repository's. */ file?: string } }) => Promise<void>) {
   const repos = [await makeRepo(), await makeRepo()]
   const asked: string[] = []
   const { fetch } = globalThis
@@ -377,9 +377,11 @@ async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { a
       return `${not ?? parts ?? text(data)}${notKept ? ', asks again' : ''}`
     }
     const from = { panel: { id: 'p' }, signal: new AbortController().signal }
+    const allowed = (change: object) => handlers['page.allowed']!({ preview: `choice ${++previews}`, commits: { base: 'main...feature', head: 'feature' }, path: 'design/board.html', ...change }, from) as Promise<object> as Promise<PageAllowed>
     await body({
       told, loadPr: (input) => handlers['gh.load']!(input, from),
-      choose: (change = {}) => handlers['page.allowed']!({ preview: `choice ${++previews}`, commits: { base: 'main...feature', head: 'feature' }, path: 'design/board.html', ...change }, from) as Promise<object> as Promise<PageAllowed>,
+      choose: async (change = {}) => { const got = await allowed(change); return { ...got, repo: !!got.repo } },
+      listOf: async (change = {}) => (await allowed(change)).repo,
       ask, show, asked, kept, held, repos, restart: start, turn: (i) => void (now = i),
       load: (name, more = {}) => ask('page.library', { address: `https://unpkg.com/${name}@1.0.0/lib/a.js`, ...more }),
       file: (input) => ask('page.file', input)
@@ -640,7 +642,7 @@ test('what the person let is not kept once the page is closed, also while it wai
   assert.deepEqual(kept, {})
 }))
 
-test('of a pull request, the repository that counts is the one GitHub says it goes to, also under another name and from a fork’s checkout', () => inDir((bin) => pages({ kit: npm('kit', { '1.0.0': { files: js } }, 10) }, async ({ ask, choose, load, loadPr, show, kept, repos: [one] }) => {
+test('of a pull request, the repository that counts is the one GitHub says it goes to, also under another name and from a fork’s checkout', () => inDir((bin) => pages({ kit: npm('kit', { '1.0.0': { files: js } }, 10) }, async ({ ask, choose, listOf, load, loadPr, show, kept, repos: [one] }) => {
   const [base, head] = ['b', 'a'].map((x) => x.repeat(40))
   const at = join(bin, 'github.json')
   const github = (id: number, repo: string, headRefOid = head) => writeFile(at, JSON.stringify({ id, repo, headRefOid }))
@@ -703,8 +705,11 @@ else process.exitCode = 1
     await one!.git('commit', '-q', '--allow-empty', '-m', 'mine')
     assert.deepEqual((await choose({ preview: 'open' })).sites, ['files.invalid'])
     assert.deepEqual((await choose()).sites, [])
+    const [before, mine] = [await listOf({ preview: 'open' }), await listOf()]
     await one!.git('reset', '-q', '--hard', 'HEAD~')
     assert.deepEqual((await choose()).sites, ['files.invalid'])
+    assert.ok(before && mine && before !== mine, 'the answer says which list it is')
+    assert.equal(await listOf(), before)
     // Known by its name only, it neither uses nor changes what was let for the repository GitHub gave.
     await one!.git('remote', 'set-url', 'origin', 'https://github.com/acme/board.git')
     await one!.git('branch', '-q', 'other', 'feature')

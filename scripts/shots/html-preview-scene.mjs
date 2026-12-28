@@ -192,7 +192,7 @@ function worker(files, libraries, sketch, BASE) {
         if (allow === '1.0.0' && !window.__stops.includes(page) && !allowed.has(address)) (allowed.add(address), window.__pon['page.allowedNow'].forEach((tell) => tell({}))) // nothing is kept for a page that is closed
         return allowed.has(address) ? { ...of, data: btoa(sketch) } : { ...of, not: 'little', ask: true }
       }),
-      'page.allowed': async () => ({ loads: [], sites: [], versions: allowed.size ? ['acme-sketch@1.0.0'] : [], repo: true }),
+      'page.allowed': async () => ({ loads: [], sites: [], versions: allowed.size ? ['acme-sketch@1.0.0'] : [], repo: 'one' }),
       'page.stop': async ({ page }) => (window.__stopped++, window.__stops.push(page), {}),
       'answer.part': async ({ token, offset }) => { // as src/gh-model.ts partOf
         window.__parts.push(offset)
