@@ -26,7 +26,8 @@ const FINE = {
 /** The unguarded tests of a file that name one of ENDS, or a helper of the file that does. */
 function unguarded(source) {
   // A script a test writes has lines in the first column: moved in, so that the test stays one block.
-  const whole = source.replace(/^( *)(?:test|it|hostedTest|jailTest)\([^]*?^\1\}(?:, true)?\)$/gm, (one) => one.replace(/\n(?=\S)(?!\}\)$)/g, '\n '))
+  // Only a jailTest closes with `}, true)`: in another one that is a line of the script.
+  const whole = source.replace(/^( *)(?:(?:test|it|hostedTest)\([^]*?^\1\}|jailTest\([^]*?^\1\}(?:, true)?)\)$/gm, (one) => one.replace(/\n(?=\S)(?!\}\)$)/g, '\n '))
   const blocks = whole.split(/^(?=[^\s})\]])/m).filter((block) => !/^(?:import|\/\/|\/?\*)/.test(block))
   const isTest = (block) => /(?<![.\w])(?:test|it)\(/.test(block)
   const names = new Set()
@@ -45,4 +46,8 @@ test('every test that may end a process runs on GitHub only', () => {
   const files = execFileSync('git', ['ls-files', '*.test.ts', '*.test.tsx', '*.test.mjs'], { encoding: 'utf8' }).trim().split('\n')
   const found = files.filter((file) => file !== 'scripts/hosted.test.mjs').flatMap((file) => unguarded(readFileSync(file, 'utf8')).map((name) => `${file}: ${name}`))
   assert.deepEqual(found.sort(), Object.keys(FINE).sort(), 'Use hostedTest (src/test-jail.ts), or, if it signals nothing on any computer, add it to FINE with the reason. Do not run it here before that.')
+})
+
+test('a line of its script does not end a test for this check', () => {
+  assert.deepEqual(unguarded("test('writes a script', () => {\n  run(`\nlisten(() => {\n}, true)\nprocess.kill(1)\n`)\n})\n"), ['writes a script'])
 })
