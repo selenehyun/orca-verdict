@@ -362,6 +362,13 @@ test('overlapping hunks can repeat a candidate at the same line number', () => {
   assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 2 }), 5)
 })
 
+test('overlapping hunks on both sides use the previous line text by number', () => {
+  const review = (...diff: string[]) => ({ files: parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', ...diff].join('\n')) }) as Review
+  const was = review('@@ -0,0 +1,3 @@', '+start', '+target', '+next', '@@ -0,0 +3,1 @@', '+wrong', '@@ -0,0 +3,3 @@', '+next', '+after', '+last')
+  const fresh = review('@@ -0,0 +1,6 @@', '+start', '+extra', '+more', '+wrong', '+after', '+next', '@@ -0,0 +6,3 @@', '+next', '+after', '+last')
+  assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 2 }), 7)
+})
+
 test('ambiguous neighbouring lines in a large diff keep the old keyboard position', () => {
   const review = (lines: string[]) => ({ files: parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', `@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => '+' + line)].join('\n')) }) as Review
   const lines = Array.from({ length: 8000 }, (_, i) => i % 2 ? 'finish();' : 'step();')

@@ -1298,8 +1298,9 @@ export function carryReturnLine(old: Review, fresh: Review, path: string, { side
     const above = beside === 'above'
     const neighbour = was.byNo.get(no + (above ? -1 : 1))
     if (neighbour !== undefined) {
-      if (!text.trim()) return undefined
-      return (above ? abovePairs : belowPairs).get(text)?.get(neighbour)
+      const lineText = was.byNo.get(no)
+      if (!lineText?.trim()) return undefined
+      return (above ? abovePairs : belowPairs).get(lineText)?.get(neighbour)
     }
     const matches = now.byText.get(text)
     if (matches?.length === 1 && was.byText.get(text)?.length === 1) return matches[0]!.no
