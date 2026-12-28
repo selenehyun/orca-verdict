@@ -64,3 +64,39 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | agent session (the one questions go to) | Open agent | 에이전트 열기 | エージェントを開く | 打开智能体 | Abrir agente | Ouvrir l'agent | Abrir agente |
 
 Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; fr vous; pt você (Brazil).
+
+## Replaced words
+
+`scripts/terms-policy.mjs`, part of `scripts/check-ci.sh`, fails when a word under Not comes back in a Korean or English text or in a title, description or choice of `orca-plugin.json`. A Korean word counts anywhere in a text, an English one from its start. When a word is replaced, add its row in the same PR. A text that rightly has the word gets its key under Still right, with the reason.
+
+| Language | Use | Not | Only in | Still right |
+|---|---|---|---|---|
+| ko | 이미지 | `그림` | | |
+| ko | 이미지 | `화면` | `screens.*`, `make.*` | elsewhere 화면 is what is on the screen |
+| ko | 저장소 | `레포` | | |
+| ko | 고정, 고정 해제 | `꺼내 두`, `꺼내 뒀`, `치우기`, `치웠` | `prs.*` | |
+| ko | 판정 | `판단` | | `cue.unsure`: what a person finds hard, not the decision itself |
+| ko | 줄 히스토리, 히스토리 | `이력` | | |
+| ko | 표시해요 | `보여줘`, `보여 줘`, `보여줄`, `보여 줄`, `보여 드려` | | |
+| ko | 질문하세요 | `물어보세요` | | |
+| ko | 생성 | `엶` | | |
+| ko | 다시 시도하세요, 다시 질문하세요 | `다시 시도해 주세요`, `다시 질문해 주세요` | | |
+| ko | 수정 | `고치기`, `고쳤어요` | | |
+| ko | 삭제 | `없애기` | | |
+| ko | 드래그해서 | `끌어서` | | |
+| ko | 지적 카드 | `지적 박스` | | |
+| ko | 사용처 | `사용하는 코드` | | |
+| ko | 강조해요 | `칠하`, `칠해`, `마킹` | | |
+| ko | 커서 기능 | `커서 상세` | | |
+| ko | 사용 | `따라감` | | |
+| ko | 무시 | `지나침` | | |
+| en | image | `picture` | | |
+| en | Images | `Screens` | `screens.*`, `make.*` | |
+| en | explanation, Explanations | `explains`, `# explain`, `an explain`, `the explain` | | the button and the verb stay Explain; `tut.drag`: the verb, the agent explains it; `explainModel description`: the verb, the model explains a finding |
+| en | Line history | `Code history` | | |
+| en | Suggested change | `Exact edit` | | |
+| en | color | `colour` | | |
+| en | labeled | `labelled` | | |
+| en | Cursor features | `Cursor details` | | |
+| en | Used | `Followed` | `cursorSet.*` | |
+| en | Ignored | `Passed by` | `cursorSet.*` | |
