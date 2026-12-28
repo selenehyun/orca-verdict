@@ -26,17 +26,19 @@ const all = <T extends Element = HTMLElement>(from: ParentNode, what: string): T
   [...from.querySelectorAll<T>(what), ...[...from.querySelectorAll('template')].flatMap((x) => all<T>(x.content, what))]
 const URLS = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s"'();]+))\s*\)?([^;]*);?|url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))\s*\)|\/\*[^]*?(?:\*\/|$)/gi
 
-/** `stop`: the page is closed, or its time is over. */
-export async function buildPage(html: string, path: string, read: Read, stop: AbortSignal): Promise<Page> {
-  const doc = parse(html)
+/** `stop`: the page is closed, or its time is over. `shown`: the text the review itself has for the file, which may not be its commit's. */
+export async function buildPage(path: string, read: Read, stop: AbortSignal, shown?: string): Promise<Page> {
+  let chars = 0
+  const take = (size: number) => chars + size + EACH <= MOST.chars && !!(chars += size + EACH)
+  const html = shown === undefined ? await read.file(path, MOST.chars, take) : undefined
+  if (html && html.data === undefined) throw new Error(`${path}: ${html.not}`)
+  const doc = parse(shown ?? await text(html!.data!))
   const here = COMMIT + path.split('/').map(encodeURIComponent).join('/')
   /** Of each file of a package: the version it is from. */
   const versions = new Map<string, string>()
   /** In the order of the page, whichever comes first. */
   const asked = new Map<string, Asked | undefined>()
   const reads = new Map<string, { file: Promise<PageFile | undefined>; used?: true }>()
-  let chars = 0
-  const take = (size: number) => chars + size + EACH <= MOST.chars && !!(chars += size + EACH)
   let free = MOST.once
   const line: (() => void)[] = []
   /** Waits for a place among those that are read at once. */
@@ -76,12 +78,10 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
         if (stop.aborted) return out(name, 'offline')
         const room = MOST.chars - chars - EACH
         if (room <= 0) return out(name, 'large')
-        let taken = false
-        const once = (size: number) => (taken = take(size))
-        const file = await (own ? read.file(name, room, once) : read.library(name, room, once, within))
+        const file = await (own ? read.file(name, room, take) : read.library(name, room, take, within))
         if (stop.aborted) return out(name, 'offline')
         if (file.data === undefined) return void asked.set(name, { ...file, address: name })
-        return taken || take(file.data.length) ? file : out(name, 'large')
+        return file
       }) }
       reads.set(key, one)
     }
@@ -105,8 +105,6 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     out(nameOf(at), 'integrity')
     return false
   }
-  /** The browser's own decoder, off this thread: a library has millions of characters. */
-  const text = async (base64: string) => (await fetch(`data:text/plain;charset=utf-8;base64,${base64}`)).text()
   async function inline(address: string, base: string): Promise<string> {
     const file = data(address, base)
     const got = await file?.got
@@ -186,6 +184,8 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   }
   throw new Error('the page does not settle')
 }
+/** The browser's own decoder, off this thread: a library has millions of characters. */
+const text = async (base64: string) => (await fetch(`data:text/plain;charset=utf-8;base64,${base64}`)).text()
 const safeStyle = (css: string) => css.replace(/<(?=\/style)/gi, '<\\')
 /** A file of the commit by its path, any other by its address. */
 const nameOf = (at: URL) => at.href.startsWith(COMMIT) ? decode(at.pathname.slice(1)) : at.href

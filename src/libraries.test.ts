@@ -11,7 +11,7 @@ import { REVIEW_EXT } from './build.mjs'
 import { githubRequests } from './gh-worker'
 import { libraries, libraryAt, namesOf, type Trust } from './libraries'
 import { partNow } from './gh-model'
-import { makeRepo } from './test-repo'
+import { makeRepo, until } from './test-repo'
 
 const bytes = (s: string) => new TextEncoder().encode(s)
 type Entry = [name: string, body: string, type?: string]
@@ -283,13 +283,14 @@ async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { a
     for (now = 1; now >= 0; now--) await show({ repo: { base: 'main', head: 'feature' } })
     now = 0
     const kept: Record<string, unknown> = {}, held: { get?: () => Promise<void> } = {}
+    let previews = 0
     const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string; parts?: string }>> = {}
     githubRequests({
       log: () => {}, storage: { get: async (key: string) => { const was = kept[key]; await held.get?.(); return was }, set: async (key: string, value: unknown) => void (kept[key] = value) },
       panels: { handle: (name: string, fn: never) => void (handlers[name] = fn) }
     } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: repos[now]!.root }), tabPath: async () => join(repos[now]!.root, `r${REVIEW_EXT}`) } as never)
     const ask = async (name: string, input: object) => {
-      const { not, data, parts } = await handlers[name]!({ page: `p${now}`, commits: { base: 'main...feature', head: 'feature' }, room: 1e7, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
+      const { not, data, parts } = await handlers[name]!({ page: `p${++previews}`, preview: `v${previews}`, commits: { base: 'main...feature', head: 'feature' }, room: 1e7, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
       return not ?? parts ?? text(data)
     }
     await body({
@@ -348,14 +349,33 @@ test('a page reads the files of the review’s two commits, and no links', () =>
 test('two packages that are let at once are both kept', () => pages(
   Object.fromEntries(['one-kit', 'two-kit'].map((name) => [name, npm(name, { '1.0.0': { files: js } }, 10)])),
   async ({ load, kept, held }) => {
-    // Each that reads what is kept waits for the other to have read it too. In a row the other never comes, so that ends by itself.
-    let reads = 0, both = () => {}
-    const second = new Promise<void>((go) => { both = go })
-    held.get = async () => { if (++reads === 2) both(); await Promise.race([second, new Promise((go) => setTimeout(go, 500))]) }
-    assert.deepEqual(await Promise.all(['one-kit', 'two-kit'].map((name) => load(name, { allow: '1.0.0' }))), ['main', 'main'])
+    // The first has read what is kept, and writes only once the second had its turn: npm was read for it, and for two more after it, one by one.
+    let go = () => {}, reads = 0
+    held.get = () => ++reads === 1 ? new Promise<void>((ok) => { go = ok }) : Promise.resolve()
+    const first = load('one-kit', { allow: '1.0.0' })
+    await until(() => reads === 1, 'the first reads what is kept')
+    const second = load('two-kit', { allow: '1.0.0' })
+    for (let i = 0; i < 2; i++) assert.equal(await load('two-kit'), 'little')
+    go()
+    assert.deepEqual(await Promise.all([first, second]), ['main', 'main'])
     assert.deepEqual(Object.values(kept['libraries.allowed'] as Record<string, string[]>).flat().sort(), ['one-kit@1.0.0', 'two-kit@1.0.0'])
     assert.deepEqual([await load('one-kit'), await load('two-kit')], ['main', 'main'])
   }))
+
+test('what the person let is not kept once the page is closed, also while it waits for its turn', () => pages({ kit: npm('kit', { '1.0.0': { files: js } }, 10) }, async ({ ask, load, kept, held }) => {
+  held.get = async () => { held.get = undefined; await ask('page.stop', { page: 'mine' }) }
+  assert.equal(await load('kit', { page: 'mine', allow: '1.0.0' }), 'offline')
+  assert.deepEqual(kept, {})
+}))
+
+test('a preview of a branch keeps the commits it was opened at', () => pages({}, async ({ file, repos: [one] }) => {
+  const read = (preview: string, ref = 'feature') => file({ preview, ref, path: 'src/a.ts' })
+  assert.equal(await read('open'), 'one\nTWO\nthree\nfour\n')
+  await writeFile(join(one!.root, 'src/a.ts'), 'later\n')
+  await one!.git('commit', '-qam', 'later')
+  await one!.git('branch', '-f', 'main', 'feature')
+  assert.deepEqual([await read('open'), await read('open', 'main...feature'), await read('new')], ['one\nTWO\nthree\nfour\n', 'one\ntwo\nthree\n', 'later\n'])
+}))
 
 test('once the review shows other commits, a page of the earlier ones gets nothing', () => pages({ kit: npm('kit', { '1.0.0': { files: js } }) }, async ({ file, load, show, asked }) => {
   assert.equal(await file({ ref: 'feature', path: 'src/a.ts' }), 'one\nTWO\nthree\nfour\n')
@@ -370,6 +390,10 @@ test('once the review shows other commits, a page of the earlier ones gets nothi
 test('an answer with more than the page still takes is not handed over', () => pages({ kit: npm('kit', { '1.0.0': { files: js } }) }, async ({ file, load }) => {
   assert.deepEqual([await load('kit', { room: 8 }), await load('kit', { room: 7 })], ['main', 'large'])
   assert.deepEqual([await file({ ref: 'feature', path: 'src/a.ts', room: 28 }), await file({ ref: 'feature', path: 'src/a.ts', room: 23 })], ['one\nTWO\nthree\nfour\n', 'large'])
+  // Both begin with room for one, and what the page had before counts too.
+  const both = [1, 2].map(() => file({ page: 'one', ref: 'feature', path: 'src/a.ts', room: 40 }))
+  assert.deepEqual((await Promise.all(both)).sort(), ['large', 'one\nTWO\nthree\nfour\n'])
+  assert.deepEqual([await load('kit', { page: 'one', room: 35 }), await load('kit', { page: 'one', room: 36 })], ['large', 'main'])
 }))
 
 /** Its files are large enough to come in parts. */
@@ -384,7 +408,9 @@ test('of a pull request, a page reads the files of its two commits from GitHub, 
   await writeFile(log, '')
   await writeFile(join(one!.root, 'gh'), `#!${process.execPath}
 const fs = require('fs'), path = process.argv.at(-1), input = path === 'graphql' ? JSON.parse(fs.readFileSync(0, 'utf8')).variables : undefined
-while (fs.existsSync(${JSON.stringify(log)} + '.hold')) fs.writeFileSync(${JSON.stringify(log)} + '.waits', '')
+const hold = ${JSON.stringify(`${log}.hold`)}
+if (fs.existsSync(hold)) fs.writeFileSync(${JSON.stringify(`${log}.waits`)}, '')
+for (let i = 0; i < 1000 && fs.existsSync(hold); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20) // 20 s at most
 fs.appendFileSync(${JSON.stringify(log)}, (input ? 'kind ' + input.path + ' ' + input.at[0] : 'file ' + /contents\\/([^?]*)/.exec(path)[1] + ' ' + path.at(-1)) + '\\n')
 const kinds = { 'a.css': 0o100644, 'link.css': 0o120000 }
 process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(input
@@ -408,7 +434,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(input
     await show(review(head!))
     await writeFile(`${log}.hold`, '')
     const late = read('a.css')
-    while (await access(`${log}.waits`).then(() => false, () => true)) await new Promise((go) => setTimeout(go, 10))
+    await until(() => access(`${log}.waits`).then(() => true, () => false), 'gh waits')
     await show(review(later!))
     await rm(`${log}.hold`)
     await assert.rejects(late, /gh\.err\.invalid/)
@@ -417,10 +443,17 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(input
     await assert.rejects(load('large-kit', { github, commits }), /gh\.err\.invalid/)
     await show(review(head!))
     const parts = (await load('large-kit', { github, commits }))!
-    assert.equal((await partNow(parts, 0)).next, 300_000)
+    await assert.rejects(partNow(parts, 0, 'another panel'), /is gone/)
+    assert.equal((await partNow(parts, 0, 'p')).next, 300_000)
     await show(review(later!))
-    await assert.rejects(partNow(parts, 300_000), /gh\.err\.invalid/)
-    await assert.rejects(partNow(parts, 300_000), /is gone/)
+    await assert.rejects(partNow(parts, 300_000, 'p'), /gh\.err\.invalid/)
+    await assert.rejects(partNow(parts, 300_000, 'p'), /is gone/)
+    // Its page is closed, and 50 newer ones have come since: a part asked for later does not open it again.
+    await show(review(head!))
+    const old = (await load('large-kit', { github, commits, page: 'old' }))!
+    await ask('page.stop', { page: 'old' })
+    for (let i = 0; i < 51; i++) await ask('page.stop', { page: `newer${i}` })
+    await assert.rejects(partNow(old, 0, 'p'), /abort/i)
   } finally {
     process.env.PATH = PATH
   }

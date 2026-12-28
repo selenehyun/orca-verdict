@@ -145,7 +145,7 @@ const heavy = {
 
 /** In the page before anything else: answers for the worker. `__asked` has what they were asked, with the side of a file. */
 function worker(files, libraries, sketch, BASE) {
-  Object.assign(window, { __asked: [], __said: [], __parts: [], __ended: 0, __stopped: 0, __most: 0, __gate: undefined })
+  Object.assign(window, { __asked: [], __said: [], __parts: [], __ended: 0, __readers: [], __stops: [], __stopped: 0, __most: 0, __gate: undefined })
   let now = 0
   const allowed = new Set()
   addEventListener('message', (e) => { if (e.data?.at) window.__at = e.data.at; if (['got', 'total', 'refused', 'reached', 'sketch'].some((x) => e.data?.[x] !== undefined)) window.__said.push(e.data) })
@@ -159,14 +159,22 @@ function worker(files, libraries, sketch, BASE) {
     now--
     return make()
   }
+  /** The text of the page itself: it does not wait with its files, and `__readers` has the page that asked. */
+  const own = async (page, path, side) => {
+    window.__asked.push(`${side} ${path}`)
+    window.__readers.push(page)
+    await window.__own
+    return files[path].length > 700_000 ? inParts(path, files[path]) : { data: base64(files[path]) }
+  }
+  const inParts = (path, text) => (libraries[path] = { text }, { parts: path, size: JSON.stringify({ data: btoa(text) }).length })
   const side = (ref) => ref.startsWith(BASE) ? 'base' : 'head'
   let handlers
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
     handlers = Object.assign(v, {
       'file.read': async ({ path, ref }) => (window.__asked.push(`${side(ref)} ${path}`), { text: files[`${side(ref)}:${path}`] ?? files[path] ?? '' }),
-      'page.file': ({ path, ref }) => answer(`${side(ref)} ${path}`, () => {
+      'page.file': ({ path, ref, page }) => path.endsWith('.html') ? own(page, path, side(ref)) : answer(`${side(ref)} ${path}`, () => {
         const text = path === 'design/order.css' && window.__css || (files[`${side(ref)}:${path}`] ?? files[path])
-        if (text?.length > 1_000_000) return (libraries[path] = { text }, { parts: path, size: JSON.stringify({ data: btoa(text) }).length })
+        if (text?.length > 1_000_000) return inParts(path, text)
         return text === undefined ? { not: 'missing' } : { data: base64(text) }
       }),
       'page.library': ({ address, allow, commits, within }) => answer(`${side(commits.base)} ${address}${within ? ` for ${within.address} ${within.version}` : ''}`, async () => {
@@ -183,7 +191,7 @@ function worker(files, libraries, sketch, BASE) {
         if (allow === '1.0.0') allowed.add(address)
         return allowed.has(address) ? { ...of, data: btoa(sketch) } : { ...of, not: 'little', ask: true }
       }),
-      'page.stop': async () => (window.__stopped++, {}),
+      'page.stop': async ({ page }) => (window.__stopped++, window.__stops.push(page), {}),
       'answer.part': async ({ token, offset }) => { // as src/gh-model.ts partOf
         window.__parts.push(offset)
         await window.__hold
@@ -283,7 +291,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev('window.__asked = []')
   await gate(true)
   await show('checkout.html', 'preview')
-  await wait('window.__asked.length === 8') // its text on both sides, and six files
+  await wait('window.__asked.length === 7') // its text on the side that shows, and six files
   const line = `${at('tries.html')} .view-line`
   await wait(query(line))
   await ev(`${query(line)}.scrollIntoView({ block: 'center' })`)
@@ -303,7 +311,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.equal(await total(), 48)
   const asked = await ev('window.__asked')
   assert.deepEqual(asked.toSorted(), [
-    'base design/checkout.html', 'base https://fonts.googleapis.com/css2?family=Inter', 'base https://unpkg.com/acme-sketch@1.0.0/sketch.js', 'base https://unpkg.com/acme-ui-money@1.4.2/money.js', 'base https://unpkg.com/acme-ui@2.1.0/more.css for https://unpkg.com/acme-ui@2.1.0/ui.css 2.1.0', 'base https://unpkg.com/acme-ui@2.1.0/ui.css', 'base https://unpkg.com/acme-ui@2.1.0/ui.js',
+    'base https://fonts.googleapis.com/css2?family=Inter', 'base https://unpkg.com/acme-sketch@1.0.0/sketch.js', 'base https://unpkg.com/acme-ui-money@1.4.2/money.js', 'base https://unpkg.com/acme-ui@2.1.0/more.css for https://unpkg.com/acme-ui@2.1.0/ui.css 2.1.0', 'base https://unpkg.com/acme-ui@2.1.0/ui.css', 'base https://unpkg.com/acme-ui@2.1.0/ui.js',
     'base https://unpkg.com/acme-other@1.0.0/other.css for https://unpkg.com/acme-ui@2.1.0/ui.css 2.1.0',
     'head design/checkout.html', 'head design/checkout.js', 'head design/data.js', 'head design/old.js', 'head design/order.css'
   ].toSorted(), 'the files of the side that shows are read, and only the addresses in the page are asked for')
@@ -367,6 +375,17 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     await ev(`window.__css = ${JSON.stringify(`${page['order.css']} form { border-top: 8px solid #1a7f37; }`)}`)
     await commit('e'.repeat(40))
     await wait(`!${query(frame)}.mine && window.__said.length > ${count}`)
+    // The next commit comes while the page's own text is still read: that read ends at once, and the page that shows stays meanwhile.
+    await ev(`{ ${query(frame)}.mine = 2; window.__own = new Promise((go) => { window.__give = go }); window.__readers = [] }`)
+    await commit('f'.repeat(40))
+    await wait('window.__readers.length === 1')
+    await commit('9'.repeat(40))
+    await wait('window.__readers.length === 2')
+    assert.deepEqual(await ev(`[window.__stops.includes(window.__readers[0]), window.__stops.includes(window.__readers[1]), ${query(frame)}.mine]`), [true, false, 2])
+    const seen = await reads()
+    await ev('window.__own = undefined; window.__give()')
+    for (let i = 0; i < 100 && await reads() === seen; i++) await sleep(50)
+    assert.equal(await reads(), seen + 1, 'only the newest commit goes on')
     assert.ok(await ev('window.__least') > 400, 'the preview never collapses')
     await sleep(500)
   }
@@ -426,7 +445,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await wait(query(`${at('heavy.html')} iframe`))
   await sleep(300)
   assert.equal(await ev('window.__most'), 6)
-  assert.equal(await ev('window.__asked.length') - 7, 150, 'the files of a page have an end')
+  assert.equal(await ev('window.__asked.length') - 8, 150, // without the seven before, and the page itself
+    'the files of a page have an end')
   assert.ok(await ev(`document.querySelectorAll('.page-out li').length`) <= 450, 'the list has an end')
   assert.ok((await rows()).some(([what]) => what === 'design/big.css'), 'a style sheet over 2 MiB is not searched')
   console.log('longest stop', Math.round(await ev('window.__stop')), 'ms')

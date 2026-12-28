@@ -56,8 +56,8 @@ export type SessionAgent = { terminalId: string; agent: string; state: string }
  *  elsewhere, as a fork's origin pushing to upstream does; its PRs and agents are the fetch URL's). */
 export const fetchRemotes = (out: string) => out.split('\n').map((l) => l.split(/\s+/)).filter((r) => r[1] && r[2] === '(fetch)').map(([name, url]) => [name!, url!])
 /** Every remote of the folder as [name, url] by where it fetches from (a fork checkout has the PR's repo as upstream, not origin). */
-export const remotesOf = (cwd: string) =>
-  new Promise<string[][]>((resolve) => execProgram('git', ['-C', cwd, 'remote', '-v'], {}, (e, out) => resolve(e ? [] : fetchRemotes(String(out)))))
+export const remotesOf = (cwd: string, signal?: AbortSignal) =>
+  new Promise<string[][]>((resolve) => execProgram('git', ['-C', cwd, 'remote', '-v'], { signal }, (e, out) => resolve(e ? [] : fetchRemotes(String(out)))))
 
 /** The checkout known to be a PR's, none when no folder is: `pr-<n>` (src/pr-local.ts names it so when another worktree has the
  *  head branch's name, as a fork's `main` does), then the head branch, then the folder at its head commit. `home` first of equals. */

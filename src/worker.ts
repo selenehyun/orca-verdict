@@ -391,7 +391,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const files = pinned ? (await readSnapshot(`diff:${JSON.stringify([ws.id, ws.path, base, head])}`, 300_000, read)).value : await read()
     return partsOf({ files })
   })
-  orca.panels.handle('answer.part', ({ token, offset }) => partNow(token, offset))
+  orca.panels.handle('answer.part', ({ token, offset }, { panel }) => partNow(token, offset, panel.id))
 
   orca.panels.handle('delta.snap', async (_, { panel }) => ({ snap: await gitSnapshot((await tabWs(panel.id)).path) }))
   orca.panels.handle('delta.changes', async ({ snap, to }, { panel }) => partsOf({ files: capFiles(await gitChangedSince((await tabWs(panel.id)).path, snap, to)) }))

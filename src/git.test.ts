@@ -168,12 +168,16 @@ test('a kept file emptied, or an empty one filled, is not a deleted nor an added
 
 hostedTest('a page that closes ends the git it waits for, at each step', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'closes-'))
+  // Beside the program, not around it: git is never started from a folder of the checkout it works in.
+  const checkout = join(dir, 'checkout'), bin = join(dir, 'bin')
+  await mkdir(checkout)
+  await mkdir(bin)
   const { PATH } = process.env
-  process.env.PATH = `${dir}:${PATH}`
+  process.env.PATH = `${bin}:${PATH}`
   try {
     for (const [i, step] of ['merge-base', 'ls-tree', 'cat-file'].entries()) {
       // Answers what comes before `step`, and there takes far longer than the test.
-      await writeFile(join(dir, 'git'), `#!/bin/sh
+      await writeFile(join(bin, 'git'), `#!/bin/sh
 case "$*" in
   *' ${step} '*) echo $$ > ${dir}/pid${i}; exec sleep 60;;
   *' merge-base '*) echo ${'a'.repeat(40)};;
@@ -181,14 +185,15 @@ case "$*" in
 esac
 `, { mode: 0o755 })
       const closed = new AbortController()
-      const read = gitBytesAt(tmpdir(), 'main...feature', 'a.css', 1000, closed.signal)
+      // Kept as its answer: a read that fails early is told below, once PATH can be put back.
+      const read = gitBytesAt(checkout, 'main...feature', 'a.css', 1000, closed.signal).then(() => 'read', String)
       let pid = 0
       for (let n = 0; n < 500 && !pid; n++) {
         pid = Number(await readFile(join(dir, `pid${i}`), 'utf8').catch(() => ''))
         await new Promise((go) => setTimeout(go, 10))
       }
       closed.abort()
-      await assert.rejects(read, /abort/i)
+      assert.match(await read, /abort/i)
       const runs = () => { try { return process.kill(pid, 0) } catch { return false } } // 0 only asks
       for (let n = 0; n < 500 && runs(); n++) await new Promise((go) => setTimeout(go, 10))
       assert.ok(pid && !runs(), `${step} has ended`)
