@@ -18,15 +18,16 @@ import { summarize } from './cursor/screen'
 import { addUse, asUse, USE_KEY, USE_SETTING, type Used } from './cursor/use'
 import { cliArgs, CliProcess, DEFAULT_MODEL, Director, findCli, isSignedOut, warmParts } from './director'
 import { behaviorCacheKey, behaviorIdentity, BEHAVIOR_SETTING, CHECK_BUDGET_BYTES, fenceFiles, fenceUntrusted, intentText, prChecksPrompt, type PrCheck, type PrWarm, validateChecks, validateWarm } from './pr-digest'
-import { Explainer } from './explainer'
+import { cliProblem, Explainer } from './explainer'
 import { type InvestigateResult, Investigator } from './investigator'
 import { addCall, asLedger, ledgerKey, type CallUsage, type Source, usageOf } from './cost'
 import type { AgentChoice, DirectorStatus, PrWhere, SelectionTrace, SkillsWhere, Uploaded } from './protocol'
 import { answerAgentId, isLineNo, isRepoSlug, isTreePath, parseReview, type Review, textTag } from './format'
-import { AGENT_WAIT_S } from './explain'
+import { AGENT_WAIT_S, type ExplainResult } from './explain'
 import { promptReview, sameReview } from './merge'
 import { updateReview } from '../mcp/tools'
-import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
+import { CodexProcess, migrateModel, resolveAgent, resolveModel, type Agent, type Role } from './agents'
+import { isUsageLimit, usageLimit } from './usage-limit'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale, t } from './i18n'
 import { execProgram, gitHead, isSafeRef, onEnd, outside, smallFileAtTip, spawnCli } from './git'
 import { nearbyDecisions } from './ledger-io'
@@ -929,22 +930,24 @@ const sessions = new Map<string, Session>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
 /** Investigations in flight, by request id. */
-const checks = new Map<string, Investigator>()
-type BehaviorAnswer = { checks?: PrCheck[] }
+const checks = new Map<string, () => void>()
+type BehaviorAnswer = { checks?: PrCheck[]; reason?: string }
 type BehaviorRun = { controller: AbortController; waiting: number; ready: (checkout: string) => void; work: Promise<BehaviorAnswer> }
 const behaviorRuns = new Map<string, BehaviorRun>()
 let reaper: ReturnType<typeof setInterval> | undefined
 
 /** The agent, model, effort and CLI the settings choose for a role. The claude CLI path keeps its old key (directorCliPath); codex has its own. */
-export async function runnerOf(orca: OrcaWorkerApi, role: Role, author?: string, checkout?: string) {
+export async function runnerOf(orca: OrcaWorkerApi, role: Role, author?: string, checkout?: string, options?: { respectLimit?: boolean; substitute?: Agent }) {
   const setting = (key: string) => orca.settings.get(key).catch(() => undefined)
-  const { agent, note } = resolveAgent(await setting('agentRunner'), role, author)
+  const choice = await setting('agentRunner')
+  const { agent, note } = resolveAgent(options?.substitute ?? choice, role, author)
   if (note) orca.log(note)
-  const { model = '', effort } = resolveModel(agent, role, migrateModel(role, await setting(`${role}Model`)), await setting(`${role}Effort`))
+  const { model = '', effort } = resolveModel(agent, role, migrateModel(role, options?.substitute ? undefined : await setting(`${role}Model`)), await setting(`${role}Effort`))
   const path = await setting(agent === 'codex' ? 'codexCliPath' : 'directorCliPath')
   const set = typeof path === 'string' ? path.trim() : ''
-  const cli = await findCli(set, undefined, agent, checkout)
-  return { agent, model, effort, cli, missing: coded('cli.notFound', { agent, where: set || 'PATH, ~/.local/bin, /opt/homebrew/bin' }) }
+  const limit = options?.respectLimit ? usageLimit(agent) : undefined
+  const cli = limit ? null : await findCli(set, undefined, agent, checkout)
+  return { agent, model, effort, cli, missing: limit ?? coded('cli.notFound', { agent, where: set || 'PATH, ~/.local/bin, /opt/homebrew/bin' }) }
 }
 
 /** The agent cursor's director, the on-the-spot explainer and investigator, and the skills list, per review editor. */
@@ -967,11 +970,27 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
   const authors = new Map<string, string | undefined>()
   /** The agent, model, effort and CLI that run one role for this editor (src/agents.ts). Every role needs the review's checkout, confirmed: without
    *  one, or with the CLI inside it, there is no CLI. */
-  const runnerFor = async (panel: string, role: Role, checkout: string | undefined, author = authors.get(panel)) => {
-    const { cli: found, ...runner } = await runnerOf(orca, role, author, checkout)
+  const runnerFor = async (panel: string, role: Role, checkout: string | undefined, author = authors.get(panel), options?: Parameters<typeof runnerOf>[4]) => {
+    const { cli: found, ...runner } = await runnerOf(orca, role, author, checkout, options)
     const cli = found && checkout && outside(found, checkout) ? found : null
     const missing = !checkout ? coded('worker.noWorkspace') : found && !cli ? coded('cli.inCheckout', { cli: found }) : runner.missing
     return { ...runner, cli, missing }
+  }
+  type Runner = Awaited<ReturnType<typeof runnerFor>>
+  const withFallback = async <R extends { error?: string }>(
+    panel: string, role: 'explain' | 'investigate', checkout: string, primaryAgent: Agent, primary: R,
+    call: (run: Runner & { cli: string }) => Promise<R>, cancelled: () => boolean
+  ): Promise<R & { agentId?: Agent; limitNotice?: string }> => {
+    if (!isUsageLimit(primary.error) || cancelled()) return primary
+    const setting = await orca.settings.get('agentRunner').catch(() => undefined)
+    if (setting === 'claude' || setting === 'codex' || cancelled()) return primary
+    const substitute = primaryAgent === 'claude' ? 'codex' : 'claude'
+    const run = await runnerFor(panel, role, checkout, undefined, { respectLimit: true, substitute })
+    if (!run.cli || cancelled()) return primary
+    const result = await call({ ...run, cli: run.cli })
+    const reason = codeOf(result.error)
+    if (reason === 'cli.notFound' || reason === 'cli.signedOut' || isUsageLimit(result.error)) return primary
+    return { ...result, agentId: run.agent, limitNotice: primary.error! }
   }
   const logOrder = (reason: string, ms: number, files: number) => orca.log(`review order: ${reason} ${ms} ms ${files} files`)
   orca.panels.handle('review.orderStatus', async (input) => {
@@ -1159,7 +1178,8 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       .catch((e: unknown) => orca.log(`pr warm-up not saved: ${String(e)}`)))
 
   /** The newest open per panel: an older one still awaiting (its settings, its stored warm-up) neither sets its brief nor starts a process. */
-  const newestOpen = new Map<string, { turn: Session['turn'] }>()
+  type Open = { turn: Session['turn']; locale?: string; reason?: string }
+  const newestOpen = new Map<string, Open>()
   /** Opens can replace a frame. Closes only retire turns within their own frame. */
   const turns = newestTurns()
   const closedTurns = new Map<string, number>()
@@ -1169,13 +1189,13 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     if ((turn && turn[1] <= (closedTurns.get(frameKey(panel.id, turn[0])) ?? -1)) || !turns.take(panel.id, turn)) return { available: false, model: '', effort: '', reason: 'superseded' }
     const source = brief.pr?.url ? 'cursor·pr' : 'cursor'
     const book = costTo(orca, cost, source)
-    const me = { turn }
+    const me: Open = { turn, locale: brief.locale }
     newestOpen.set(panel.id, me)
     authors.set(panel.id, brief.agent)
     // The tab's file's workspace, or no cursor: never the focused one (the bind refused or not settled says so on the tab).
     const home = await deps.tabWs(panel.id)
     const checkout = home.path
-    const run = await runnerFor(panel.id, 'director', checkout)
+    const run = await runnerFor(panel.id, 'director', checkout, undefined, { respectLimit: true })
     const model = run.model || DEFAULT_MODEL
     const effort = run.effort
     const superseded = () => newestOpen.get(panel.id) !== me
@@ -1203,6 +1223,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     const stored = head ? await prWarms().then((m) => m[head] ?? m[warmKey!]) : undefined
     if (superseded()) return gone
     if (!cli) {
+      me.reason = run.missing
       const status = { available: false, model, effort, reason: run.missing, ...(brief.pr ? { prWarm: stored ?? validateWarm(undefined, brief.pr) } : {}) }
       sessions.get(panel.id)?.director.close()
       sessions.delete(panel.id)
@@ -1250,11 +1271,19 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     return s.status
   })
 
-  orca.panels.handle('director.plan', async (input, { panel }) => {
+  orca.panels.handle('director.plan', async (input, { panel, signal }) => {
     const { screen, key, prefetch, turn, cost, selectionId, context, pr } = unpack(input, panel.id, 'director.plan')
     const s = sessions.get(panel.id)
-    if (!s) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'director not open' }
-    if (s.turn?.[0] !== turn?.[0] || s.turn?.[1] !== turn?.[1]) return { cues: [], dropped: [], source: 'fallback' as const, ms: 0, reason: 'superseded' }
+    const open = newestOpen.get(panel.id)
+    const matches = (opened: Session['turn']) => opened?.[0] === turn?.[0] && opened?.[1] === turn?.[1]
+    const currentOpen = open && matches(open.turn)
+    const explicitSelection = !!selectionId && screen.event.kind === 'select'
+    const empty = { cues: [], dropped: [], source: 'fallback' as const, ms: 0 }
+    if (currentOpen && explicitSelection && await orca.settings.get('agentRunner').catch(() => undefined) === 'codex') return codexSelection()
+    const limit = usageLimit('claude')
+    if (limit && (s ? matches(s.turn) : currentOpen)) return explicitSelection ? codexSelection(limit) : { ...empty, reason: limit }
+    if (!s) return { ...empty, reason: currentOpen && open.reason && !isUsageLimit(open.reason) ? open.reason : 'director not open' }
+    if (!matches(s.turn)) return { ...empty, reason: 'superseded' }
     // A reloaded tab took this director over and shows another PR now: what it was told is not about that one. The editor opens a new one.
     if (pr && s.pr && pr.url !== s.pr) {
       s.director.close()
@@ -1269,6 +1298,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       streamed = text
       orca.panels.post('cursor.selectionAnswer', { id: selectionId, text }, { panel: panel.id })
     } } : undefined, pr)
+    if (explicitSelection && isUsageLimit(r.reason) && !streamed) return codexSelection(r.reason)
     if (r.dropped.length) orca.log(`director cues dropped (${key}): ${r.dropped.join('; ')}`)
     if (r.reason && r.source === 'fallback' && r.reason !== 'superseded') orca.log(`director fallback (${key}): ${r.reason}`)
     if (s.trace) {
@@ -1278,6 +1308,42 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     if (r.source === 'fallback' && s.director.unavailable) s.status = { ...s.status, available: false, reason: s.director.unavailable }
     const { raw: _raw, ...out } = r
     return s.director.unavailable ? { ...out, reason: s.director.unavailable } : out
+
+    async function codexSelection(limit?: string) {
+      const gone = () => signal.aborted || newestOpen.get(panel.id) !== open
+      if (gone()) return { ...empty, reason: 'superseded' }
+      const checkout = s?.director.opts.checkout ?? (await deps.tabWs(panel.id).catch(() => null))?.path
+      if (!checkout) return { ...empty, reason: limit ?? coded('worker.noWorkspace') }
+      type Selection = { answer?: string; error?: string }
+      const answerWith = (run: Runner): Promise<Selection> => {
+        if (gone() || run.agent !== 'codex') return Promise.resolve({ error: 'superseded' })
+        if (!run.cli) return Promise.resolve({ error: run.missing })
+        const cli = run.cli
+        const system = `Explain the selection as a whole and how the surrounding code uses it, in one or two short sentences in ${LANGUAGE_NAME[resolveLocale(open?.locale)]}. Use only the supplied code. Do not use tools or commands.`
+        const schema = jsonObject({ answer: jsonString })
+        const user = [summarize(screen, true), context ? `Lines near the selection:\n${context.slice(0, 4000)}` : ''].filter(Boolean).join('\n')
+        const proc = new CodexProcess([cli], { system, schema, model: run.model || undefined, effort: run.effort, checkout })
+        return new Promise<Selection>((done) => {
+          const stop = () => proc.kill()
+          const timer = setTimeout(stop, 20_000)
+          signal.addEventListener('abort', stop, { once: true })
+          proc.send(user, (reply) => {
+            clearTimeout(timer)
+            signal.removeEventListener('abort', stop)
+            if (reply.error) return done({ error: reply.error === 'killed' ? coded('live.timeout', { s: 20 }) : cliProblem(reply.error, cli) })
+            const text = (reply.raw as { answer?: unknown } | undefined)?.answer
+            const answer = typeof text === 'string' ? text.trim().slice(0, 1500) : ''
+            done(answer ? { answer } : { error: coded('live.noAnswer') })
+          }, undefined, undefined, false, costTo(orca, cost, 'cursor'))
+        })
+      }
+      const result = limit
+        ? await withFallback<Selection>(panel.id, 'explain', checkout, 'claude', { error: limit }, answerWith, gone)
+        : { ...await answerWith(await runnerFor(panel.id, 'explain', checkout, undefined, { respectLimit: true })), agentId: 'codex' as const }
+      if (gone()) return { ...empty, reason: 'superseded' }
+      const { error, ...answered } = result
+      return { ...empty, ...answered, ...(error ? { reason: error } : {}) }
+    }
   })
 
   const selectionHistory = new Map<string, Promise<Omit<SelectionTrace, 'decisions'>>>()
@@ -1368,9 +1434,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
   })
 
   /** This editor's explainer for the current settings, or why there is none. */
-  const explainerFor = async (panel: string): Promise<Explainer | string> => {
-    const checkout = (await deps.tabWs(panel)).path
-    const { agent, model, effort, cli, missing } = await runnerFor(panel, 'explain', checkout)
+  const explainerFor = (panel: string, checkout: string, { agent, model, effort, cli, missing }: Runner): Explainer | string => {
     const had = explainers.get(panel)
     const o = had?.explainer.opts
     if (had && o?.agent === agent && o.model === model && o.effort === effort && o.command[0] === cli && o.checkout === checkout) {
@@ -1423,6 +1487,8 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
         const stored = await orca.storage.get(key).catch(() => null)
         if (stopped()) return {}
         if (Array.isArray(stored)) return deps.shares(cost, key), { checks: validateChecks({ checks: stored }, hunks) }
+        const limit = usageLimit('claude')
+        if (limit) return { reason: limit }
         const path = await str('directorCliPath', '')
         if (stopped()) return {}
         const cli = await findCli(path, undefined, 'claude', checkout)
@@ -1434,6 +1500,8 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
           })
         })
         if (stopped() || !login || !await behaviorEnabled() || stopped()) return {}
+        const blocked = usageLimit('claude')
+        if (blocked) return { reason: blocked }
         const prompt = prChecksPrompt(locale, title, hunks, omitted)
         const result = await new Promise<BehaviorAnswer>((done) => {
           const process = new CliProcess([cli], cliArgs('claude-sonnet-5-5', 'low', { title, findings: [] }, prompt), () => {}, { checkout })
@@ -1445,12 +1513,14 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
             active.removeEventListener('abort', stop)
             process.close()
             const items = (r.raw as { checks?: unknown } | null)?.checks
-            if (stopped() || r.error || !Array.isArray(items)) return done({})
+            if (stopped()) return done({})
+            if (isUsageLimit(r.error)) return done({ reason: r.error })
+            if (r.error || !Array.isArray(items)) return done({})
             const checks = validateChecks(r.raw, hunks)
             done(items.length && !checks.length ? {} : { checks })
           }, undefined, undefined, false, costTo(orca, cost, 'explain'))
         })
-        if (stopped() || !result.checks) return {}
+        if (stopped() || !result.checks) return stopped() ? {} : result
         await orca.storage.set(key, result.checks).then(() => deps.shares(cost, key), () => {})
         return stopped() ? {} : result
       }
@@ -1487,7 +1557,8 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
   })
 
   orca.panels.handle('explain.warm', async ({ cost }, { panel }) => {
-    const e = await explainerFor(panel.id)
+    const checkout = (await deps.tabWs(panel.id)).path
+    const e = explainerFor(panel.id, checkout, await runnerFor(panel.id, 'explain', checkout, undefined, { respectLimit: true }))
     if (typeof e === 'string') return { ok: false, reason: e }
     e.warm(costTo(orca, cost, 'explain'))
     return { ok: true }
@@ -1498,23 +1569,33 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     // Not bound (or lost): the tab's refusal, which it shows; never another workspace.
     const ws = await deps.tabWs(panel.id).catch((e: Error) => e)
     if (ws instanceof Error) return { started: false, error: ws.message }
-    const { agent, model, effort, cli, missing } = await runnerFor(panel.id, 'investigate', ws.path)
-    if (!cli) return { started: false, error: missing }
+    const runner = await runnerFor(panel.id, 'investigate', ws.path, undefined, { respectLimit: true })
+    if (!runner.cli && !isUsageLimit(runner.missing)) return { started: false, error: runner.missing }
     if (cancelled.delete(ask.requestId)) return { started: false, error: coded('live.cancelled') }
-    const inv = new Investigator({ command: [cli], agent, model, effort, onUsage: costTo(orca, cost, 'investigate') })
-    checks.set(ask.requestId, inv)
     const to = { panel: panel.id }
-    void inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to)).catch((e: Error): InvestigateResult => ({ evidence: [], ms: 0, error: e.message })).then((result) => {
+    let inv: Investigator | undefined
+    let stopped = false
+    checks.set(ask.requestId, () => {
+      stopped = true
+      inv?.cancel()
+    })
+    const check = async (run: Runner): Promise<InvestigateResult> => {
+      if (!run.cli) return { evidence: [], ms: 0, error: run.missing }
+      inv = new Investigator({ command: [run.cli], agent: run.agent, model: run.model, effort: run.effort, onUsage: costTo(orca, cost, 'investigate') })
+      return inv.run(ask, ws.path, (progress) => orca.panels.post('explain.live', { requestId: ask.requestId, progress }, to))
+    }
+    void check(runner).then((result) => withFallback(panel.id, 'investigate', ws.path, runner.agent, result, check, () => stopped))
+      .catch((e: Error): InvestigateResult => ({ evidence: [], ms: 0, error: e.message })).then((result) => {
       checks.delete(ask.requestId)
-      orca.log(`investigate ${ask.requestId} (${inv.opts.model}, ${ws.name}): ${result.verdict ?? '-'} in ${result.ms} ms${result.error ? `, ${result.error}` : ''}`)
-      orca.panels.post('explain.done', { requestId: ask.requestId, result }, to)
+      orca.log(`investigate ${ask.requestId} (${inv?.opts.model}, ${ws.name}): ${result.verdict ?? '-'} in ${result.ms} ms${result.error ? `, ${result.error}` : ''}`)
+      orca.panels.post('explain.done', { requestId: ask.requestId, result: stopped ? { evidence: [], ms: result.ms, error: coded('live.cancelled') } : result }, to)
     })
     return { started: true, gen: WORKER_GEN }
   })
 
   orca.panels.handle('explain.cancel', async ({ requestId, finding }, { panel }) => {
     const hit = checks.get(requestId)
-    hit?.cancel()
+    hit?.()
     if (!hit) explainers.get(panel.id)?.explainer.cancel(requestId)
     // It may still be getting ready (settings, workspace): it stops before it starts.
     if (!hit) (cancelled.add(requestId), setTimeout(() => cancelled.delete(requestId), 2 * STARTING_MS)) // longer than a question waits for its agent
@@ -1577,14 +1658,27 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     return value
   })
 
-  orca.panels.handle('explain.ask', async (input, { panel }) => {
+  orca.panels.handle('explain.ask', async (input, { panel, signal }) => {
     const { ask, cost } = unpack(input, panel.id, 'explain.ask')
-    const e = await explainerFor(panel.id)
-    if (typeof e === 'string') return { steps: [], dropped: [], ms: 0, error: e, model: '' }
-    if (cancelled.delete(ask.requestId)) return { steps: [], dropped: [], ms: 0, error: coded('live.cancelled'), model: '' }
-    const r = await e.ask(ask, (live) => orca.panels.post('explain.live', { requestId: ask.requestId, ...live }, { panel: panel.id }), costTo(orca, cost, 'explain'))
-    orca.log(`explain ${ask.requestId} (${e.opts.model}, ${ask.choice}): ${r.steps.length} steps, sent ${r.sentMs ?? '-'} ms, first text ${r.firstPieceMs ?? '-'} ms, first step ${r.firstStepMs ?? '-'} ms, all ${r.ms} ms${r.error ? `, ${r.error}` : ''}${r.dropped.length ? `; dropped ${r.dropped.join('; ')}` : ''}`)
-    return { ...r, model: e.opts.model || `${e.opts.agent ?? 'claude'} default` }
+    const checkout = (await deps.tabWs(panel.id)).path
+    const runner = await runnerFor(panel.id, 'explain', checkout, undefined, { respectLimit: true })
+    const refused = (error: string): ExplainResult & { model: string } => ({ steps: [], dropped: [], ms: 0, error, model: '' })
+    const gone = () => signal.aborted || cancelled.has(ask.requestId)
+    if (gone()) return refused(coded('live.cancelled'))
+    const explain = async (run: Runner, fallback = false) => {
+      const e = explainerFor(panel.id, checkout, run)
+      if (typeof e === 'string') return refused(e)
+      const stop = () => e.cancel(ask.requestId)
+      signal.addEventListener('abort', stop, { once: true })
+      const r = await e.ask(ask, (live) => {
+        if (!fallback) orca.panels.post('explain.live', { requestId: ask.requestId, ...live }, { panel: panel.id })
+      }, costTo(orca, cost, 'explain')).finally(() => signal.removeEventListener('abort', stop))
+      orca.log(`explain ${ask.requestId} (${e.opts.model}, ${ask.choice}): ${r.steps.length} steps, sent ${r.sentMs ?? '-'} ms, first text ${r.firstPieceMs ?? '-'} ms, first step ${r.firstStepMs ?? '-'} ms, all ${r.ms} ms${r.error ? `, ${r.error}` : ''}${r.dropped.length ? `; dropped ${r.dropped.join('; ')}` : ''}`)
+      return { ...r, model: e.opts.model || `${e.opts.agent ?? 'claude'} default` }
+    }
+    const result = await explain(runner)
+    return result.answer || result.steps.length ? result :
+      withFallback(panel.id, 'explain', checkout, runner.agent, result, (run) => explain(run, true), gone)
   })
 }
 
@@ -1649,7 +1743,7 @@ export function closeRequests(): void {
   sessions.clear()
   for (const x of explainers.values()) x.explainer.close()
   explainers.clear()
-  for (const c of checks.values()) c.cancel()
+  for (const cancel of checks.values()) cancel()
   checks.clear()
   if (reaper) clearInterval(reaper)
   reaper = undefined

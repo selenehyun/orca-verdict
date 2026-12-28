@@ -74,11 +74,15 @@ async function realDirector() {
 // Selection proof: the seeded review is shown in Chrome, but trace and optional model requests
 // go through the real worker handlers, scoped to a local verdict-sandbox checkout.
 const sandbox = process.env.SELECTION_SANDBOX
+const limitScene = process.argv[5] === 'usage-limit' ? await import('./usage-limit-scene.mjs') : null
+const limitFixture = limitScene?.fixture(process.argv[6])
+const sceneStorage = new Map()
+let checkDone
 const selectionRequests = new Map()
 const orderRetry = process.argv[6] === 'retry'
 const orderModel = process.argv[5] === 'order' && ['retry', 'refined', 'model-pr'].includes(process.argv[6])
 let orderCalls = 0
-if (sandbox || orderModel) {
+if (sandbox || orderModel || limitFixture) {
   if (sandbox) {
     const remote = execFileSync('git', ['-C', sandbox, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim()
     if (!/^(?:git@github\.com:|https:\/\/github\.com\/)selenehyun\/verdict-sandbox(?:\.git)?$/.test(remote)) throw new Error('Selection shots require the verdict-sandbox checkout')
@@ -106,21 +110,28 @@ readline.createInterface({ input: process.stdin }).once('line', () => {
   }
   bundle('src/agent-session.ts')
   const { directorRequests } = await import(join(OUT, 'rd', 'agent-session.mjs'))
-  const storage = new Map()
+  const storage = sceneStorage
   directorRequests({
-    panels: { handle: (name, fn) => selectionRequests.set(name, fn), post: (name, data) => selectionEvents?.(name, data) },
-    settings: { get: async (key) => key.endsWith('CliPath') ? orderCli ?? process.env.SHOT_CLAUDE : undefined, onDidChange: () => ({ dispose() {} }) },
+    panels: { handle: (name, fn) => selectionRequests.set(name, fn), post: (name, data) => {
+      if (limitFixture && name === 'explain.done') checkDone?.(data.result)
+      return selectionEvents?.(name, data)
+    } },
+    settings: { get: async (key) => limitFixture
+      ? ({ directorCliPath: limitFixture.claude, codexCliPath: limitFixture.codex, agentRunner: limitFixture.choice, changedBehavior: true })[key]
+      : key.endsWith('CliPath') ? orderCli ?? process.env.SHOT_CLAUDE : undefined, onDidChange: () => ({ dispose() {} }) },
     storage: { get: async (key) => storage.get(key), set: async (key, value) => { storage.set(key, value); if (key.startsWith('cost:')) selectionEvents?.('storage', { key, value }) } },
     log: (message) => {
       if (/^review order: (?:ok|cli_error) /.test(message)) orderCalls++
       console.log('WORKER', message)
     }
   }, { tabWs: async () => {
+    if (limitFixture) return { path: limitFixture.checkout, name: 'fixture' }
     if (!sandbox && !(orderModel && process.env.GH === 'checkout')) throw new Error('No checkout')
     return { path: sandbox ?? root, name: 'verdict-sandbox' }
   }, shares: () => {} })
 }
 let selectionEvents
+const selectionRequest = (name, input) => selectionRequests.get(name)(input, { panel: { id: 'shot' }, signal: new AbortController().signal })
 // The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
 // (.git, .env, src) stays unserved, and the Host check refuses DNS-rebound pages that resolve to 127.0.0.1.
 const SERVED = [...['scripts/shots', 'vendor', 'examples'].map((d) => join(root, d) + sep), OUT + sep]
@@ -185,8 +196,9 @@ const server = createServer(async (req, res) => {
   }
   const selectionName = req.url?.slice('/selection/'.length)
   const trace = selectionName === 'cursor.selectionTrace'
-  const models = process.env.SELECTION_LIVE && ['director.open', 'director.plan', 'explain.warm', 'explain.ask'].includes(selectionName)
-  if (req.method === 'POST' && req.url.startsWith('/selection/') && ((sandbox && (trace || models)) || (orderModel && ['review.order', 'review.orderStatus'].includes(selectionName)))) {
+  const models = (process.env.SELECTION_LIVE || limitFixture) && (['director.open', 'director.plan', 'explain.warm', 'explain.ask'].includes(selectionName) ||
+    (limitFixture?.mode === 'behavior' && selectionName === 'explain.changedBehavior'))
+  if (req.method === 'POST' && req.url.startsWith('/selection/') && ((sandbox && (trace || models)) || (limitFixture && models) || (orderModel && ['review.order', 'review.orderStatus'].includes(selectionName)))) {
     if (req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
     let input = ''
     for await (const c of req) {
@@ -198,7 +210,7 @@ const server = createServer(async (req, res) => {
     try {
       const payload = JSON.parse(input)
       requestBody(payload)
-      const output = hostAnswer(selectionName, await selectionRequests.get(selectionName)(payload, { panel: { id: 'shot' } }))
+      const output = hostAnswer(selectionName, await selectionRequest(selectionName, payload))
       res.end(JSON.stringify({ output }) + '\n')
     } catch (e) {
       res.end(JSON.stringify({ error: String(e) }) + '\n')
@@ -597,7 +609,14 @@ if (process.argv[5] === 'failed-read') await cdp('Page.addScriptToEvaluateOnNewD
   } })
 }` })
 if (process.argv[5] === 'cursor-off' && process.argv[6] === 'drag') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: turnedOff(AI) })
-await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (limitFixture) await cdp('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Seoul' })
+await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (limitFixture) {
+  const path = join(OUT, `usage-limit-${process.env.LIMIT_BEFORE ? `before-${process.argv[6] ?? 'fallback'}` : process.argv[6] ?? 'fallback'}-${process.env.THEME ?? 'dark'}-${process.env.W ?? '1400'}.png`)
+  await limitScene.scene({ ev, cdp, at, drag, key, sleep, path, fixture: limitFixture,
+    request: selectionRequest, waitForCheck: () => new Promise((resolve) => { checkDone = resolve }), storage: sceneStorage })
+  process.exit(0)
+}
 if (process.argv[5] === 'parts') {
   await (await import('./parts-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, theme: process.env.THEME ?? 'dark', only: process.argv[6] })
   process.exit(0)

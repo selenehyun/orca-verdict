@@ -7,11 +7,13 @@ import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, que
 import { type Answer, DISMISS_REASONS, type ExplainRequest, type Finding, type Hunk, placeRef } from '../src/format'
 import { type Action, ariaKey, type Key, keyOf, t, text as textOf } from '../src/i18n'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
+import { isUsageLimit } from '../src/usage-limit'
 import { keyLabel } from '../src/cursor/geometry'
 import { earlierOpen, openSuggestions, resizeFindingCard, startComment } from './cards'
 import { agentWho, answerMarkdown, answerPlaces, askMark, elapsed } from './github'
 import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
 import { Btn, elementOf, keepScroll, Own, type ReactNode } from './ui'
+import { AnswerAgent } from './agent-limit'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stopKey, stopNow, unreadReply, walk } from './walk'
 
 /** The current finding is the one open card; every other finding is a one-line row. */
@@ -344,11 +346,11 @@ export function StopStrip({ f, stops, at, track, select = (i) => openWalk(f.id, 
 
 /** What a failed or cut short answer offers. */
 const Again = ({ f, l }: { f: Finding; l: Live }) => <>
-  <button type="button" className="btn" onClick={() => retryLive(f, l)}>{t('action.retry')}</button>
+  {!isUsageLimit(l.error) && <button type="button" className="btn" onClick={() => retryLive(f, l)}>{t('action.retry')}</button>}
   <button type="button" className="link" onClick={() => { setLive(undefined); render() }}>{t('action.close')}</button>
 </>
 const LiveError = ({ f, l }: { f: Finding; l: Live }) =>
-  <span className="live-error" role="alert">{t(l.investigate ? 'live.failedCheck' : 'live.failedExplain', { error: textOf(l.error) })}<Again f={f} l={l} /></span>
+  <span className="live-error" role="alert">{isUsageLimit(l.error) ? textOf(l.error) : t(l.investigate ? 'live.failedCheck' : 'live.failedExplain', { error: textOf(l.error) })}<Again f={f} l={l} /></span>
 
 /** A question still being answered, before anything landed: what it is doing now, and 취소. */
 function LiveRow({ l }: { l: Live }) {
@@ -381,6 +383,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
         {`${stepLabel(f, a.stepId)}${head}${stops.length ? ` · ${t('answer.steps', { n: stops.length })}` : ''}`}
         {l?.state === 'thinking' && <span className="more-coming" data-say={t('answer.coming')}><span className="spin" aria-hidden="true" />{` ${t('answer.coming')}`}</span>}
       </div>
+      {a.agentId && <AnswerAgent agent={a.agentId} />}
       {(a.answer || a.verdict) && (
         <div className="answer-text">
           {a.verdict && <><span className={`verdict v-${a.verdict}`}>{verdictLabel(a.verdict)}</span>{' '}</>}

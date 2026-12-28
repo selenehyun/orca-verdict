@@ -1,0 +1,21 @@
+{
+  "version": 3,
+  "id": "quota-sample",
+  "title": "Configure retry delays",
+  "findings": [],
+  "files": [{
+    "path": "retry.ts",
+    "content": { "head": "export type RetryOptions = {\n  retries?: number\n  baseDelayMs?: number\n  signal?: AbortSignal\n  timeout?: number\n}" },
+    "hunks": [{
+      "header": "@@ -0,0 +1,6 @@",
+      "lines": [
+        { "type": "add", "newNo": 1, "text": "export type RetryOptions = {" },
+        { "type": "add", "newNo": 2, "text": "  retries?: number" },
+        { "type": "add", "newNo": 3, "text": "  baseDelayMs?: number" },
+        { "type": "add", "newNo": 4, "text": "  signal?: AbortSignal" },
+        { "type": "add", "newNo": 5, "text": "  timeout?: number" },
+        { "type": "add", "newNo": 6, "text": "}" }
+      ]
+    }]
+  }]
+}

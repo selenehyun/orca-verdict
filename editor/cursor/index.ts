@@ -14,7 +14,7 @@ import { ledgerKey } from '../../src/cost'
 import { findingState, looseHunks, orderFindings, progress } from '../../src/decisions'
 import { type CitationOrigin, citationRevision, claimOf, type Stop } from '../../src/explain'
 import { waitingForAgent } from '../../src/panel-model'
-import { fileStatus, isTreePath, levelOf, selectionMarkKey, textTag, type CodeRef, type ExplainRequest, type Finding, type GithubSource, type Review, type ReviewFile, type SelectionExplanation, type SelectionRange, type Step } from '../../src/format'
+import { fileStatus, isTreePath, levelOf, selectionMarkKey, textTag, type AnswerAgentId, type CodeRef, type ExplainRequest, type Finding, type GithubSource, type Review, type ReviewFile, type SelectionExplanation, type SelectionRange, type Step } from '../../src/format'
 import { diffSource } from '../../src/gh-model'
 import { type Action, actionOf, changedKeys, coded, codeOf, locale, t, text as textOf } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
@@ -22,6 +22,10 @@ import type { DiffMode } from '../../src/diff-model'
 import { drawButtons, h, keyTag, newId, showInZone } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab, store } from '../pending'
+import { isUsageLimit } from '../../src/usage-limit'
+import { AnswerAgent, takeLimitNotice } from '../agent-limit'
+import { drawIn } from '../ui'
+import { createElement } from '../../vendor/react/react.js'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
 import { viewSettings } from './settings'
@@ -37,7 +41,7 @@ export const MARKS = ['off', 'dot', 'highlight'] as const
 export const FORMS = ['off', 'lines', 'code'] as const
 
 export type CursorHost = AnchorHost & {
-  changedBehavior(r: Review, checks: PrCheck[]): void
+  changedBehavior(r: Review, checks: PrCheck[], reason?: string): void
   hideChangedBehavior(): void
   behaviorDiffReady(): boolean
   orderPoint?(): HTMLElement | undefined
@@ -408,7 +412,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean; agentId?: AnswerAgentId }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -671,6 +675,11 @@ export function mountCursor(host: CursorHost): CursorApi {
   card.setAttribute('aria-label', t('select.explanation'))
   const meaning = document.createElement('div')
   meaning.setAttribute('role', 'status')
+  const attribution = document.createElement('div')
+  const showAgent = (agent?: AnswerAgentId, notice?: string) => {
+    attribution.hidden = !agent
+    drawIn(attribution, agent ? createElement(AnswerAgent, { agent, notice }) : null)
+  }
   const stale = document.createElement('small')
   stale.className = 'ac-selection-stale'
   const partial = document.createElement('small')
@@ -686,7 +695,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   retry.type = question.type = 'button'
   actions.append(question, retry)
   details.append(summary, history)
-  card.append(stale, partial, meaning, actions, details)
+  card.append(stale, partial, attribution, meaning, actions, details)
   document.body.append(card)
   details.addEventListener('toggle', () => placeSelection())
   const diagramSize = new ResizeObserver(() => placeSelection())
@@ -881,6 +890,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     details.hidden = !sel.path || !sel.side || !sel.line
     history.textContent = t('select.reading')
     if (saved) {
+      showAgent(saved.agentId)
       showMeaning(saved.text, saved)
       meaning.setAttribute('aria-busy', 'false')
       retry.hidden = !stale.hidden || off.has('drag') // it asks again
@@ -928,7 +938,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const hunk = studied(a.event)
     meaning.textContent = textOf(reason) || finding?.title || (hunk && summaryOf(hunk.key)) || t('select.noAnswer')
     meaning.setAttribute('aria-busy', 'false')
-    retry.hidden = false
+    retry.hidden = isUsageLimit(reason)
     placeSelection()
   }
   function selectionContext(a: SelectionAnswer) {
@@ -977,6 +987,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (answer !== a || a.phase !== 'queued') return
     const waiting = t('select.reading')
     a.streamed = undefined
+    a.agentId = undefined
+    showAgent()
     partial.hidden = true
     meaning.textContent = waiting
     meaning.setAttribute('aria-busy', 'true')
@@ -996,20 +1008,23 @@ export function mountCursor(host: CursorHost): CursorApi {
     const context = selectionContext(a)
     a.id = newId()
     const key = `explain:${a.id}`
-    const result = director?.available ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: 75_000, signal: sending.signal }, undefined, () => {
+    const result = director ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: 75_000, signal: sending.signal }, undefined, () => {
       if (answer !== a) throw new Error('selection changed')
     }).catch(() => null) : null
     if (answer !== a) return
     const reason = result?.reason
-    if (director && gen === opening && (codeOf(reason)?.startsWith('cli.') || reason === 'director not open')) {
+    if (director && gen === opening && !result?.agentId && !isUsageLimit(reason) && (codeOf(reason)?.startsWith('cli.') || reason === 'director not open')) {
       director = { ...director, available: false, reason }
       settings.draw()
     }
     if (gen === opening && reason === 'director not open' && !a.reopened && !a.streamed) return reopen()
     a.phase = 'done'
-    const text = result?.cues.find((c) => c.form === 'label')?.text
+    const text = result?.answer ?? result?.cues.find((c) => c.form === 'label')?.text
     const finalText = text || a.streamed
-    if (!finalText) return selectionFallback(a, codeOf(director?.reason)?.startsWith('cli.') ? director?.reason : undefined)
+    if (!finalText) return selectionFallback(a, codeOf(reason)?.startsWith('cli.') || result?.agentId ? reason : codeOf(director?.reason)?.startsWith('cli.') ? director?.reason : undefined)
+    a.agentId = result?.agentId
+    showAgent(a.agentId, takeLimitNotice(result?.limitNotice))
+    if (cameUp.has(a) && counting()) count({ agentId: a.agentId ?? 'claude' })
     a.streamed = finalText
     if (text) showMeaning(text)
     meaning.setAttribute('aria-busy', 'false')
@@ -1024,7 +1039,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!source || !mark || !explained) return
     const short = explained.replace(/\s+/g, ' ')
     const summary = short.length > 140 ? short.slice(0, 139) + '…' : short
-    host.saveExplanation({ ...mark, id: a.saved?.id ?? a.id, summary, text: explained }, source)
+    host.saveExplanation({ ...mark, id: a.saved?.id ?? a.id, summary, text: explained, ...(a.agentId ? { agentId: a.agentId } : {}) }, source)
   }
   function clearSelection(byPerson = true) {
     closeSelectionAnswer(byPerson)
@@ -1578,8 +1593,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     sent('director.plan', { screen, key, ...(prefetch ? { prefetch } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: prefetch ? 30_000 : 10_000, signal: sending.signal })
 
   async function ask(e: CursorEvent) {
-    if (answer || !director?.available || level === 'off' || !wants(e) || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
-    if (director.prWarm && !prWorthAsking(e)) return
+    if (answer || (!director?.available && !isUsageLimit(director?.reason)) || level === 'off' || !wants(e) || !ASK.has(e.kind) || engine.has('tutorial') || engine.typing) return
+    if (director?.prWarm && !prWorthAsking(e)) return
     const b = engine.budget()
     // A selection's meaning rides on its instant answer's slot (the engine still rate-limits a lone label).
     // A studied hunk's plan takes the warm-up summary's slot in place (the engine still spaces remarks by PR_GAP_MS).
@@ -1599,11 +1614,11 @@ export function mountCursor(host: CursorHost): CursorApi {
     // For a director dropped since: neither its cues nor its failure is about the one there now.
     if (!r || gen !== opening) return
     // The worker closed it after 10 idle minutes: open it again (the next event asks).
-    if (r.reason === 'director not open' && director?.available) {
+    if (r.reason === 'director not open' && (director?.available || isUsageLimit(director?.reason))) {
       return void reopenDirector()
     }
     // The worker's reasons are coded; a `cli.` one means it will not answer again (src/director.ts `unavailable`).
-    if (codeOf(r.reason)?.startsWith('cli.') && director?.available) {
+    if (codeOf(r.reason)?.startsWith('cli.') && !isUsageLimit(r.reason) && director?.available) {
       director = { ...director, available: false, reason: r.reason }
       settings.draw()
     }
@@ -1761,7 +1776,9 @@ export function mountCursor(host: CursorHost): CursorApi {
       if (signal.aborted) return
       const answer = Array.isArray(cached) ? { checks: cached } :
         await sent('explain.changedBehavior', { url, head, title: r.title, locale: locale(), hunks, omitted, cost: host.cost() }, { timeoutMs: 75_000, signal }).catch(() => null)
-      if (!signal.aborted && Array.isArray(answer?.checks)) host.changedBehavior(r, validateChecks(answer, hunks))
+      if (signal.aborted) return
+      if (Array.isArray(answer?.checks)) host.changedBehavior(r, validateChecks(answer, hunks))
+      else if (answer && 'reason' in answer && isUsageLimit(answer.reason)) host.changedBehavior(r, [], answer.reason)
     }))
   }
 

@@ -64,6 +64,10 @@ export function text(s: string | undefined): string {
   const key = codeOf(s)
   if (!key) return s
   const params = paramsOf(s)
+  if (key === 'cli.usageLimitUntil' && typeof params.at === 'number' && Number.isFinite(params.at) && Math.abs(params.at) <= 8.64e15) {
+    const normal = new Date(params.at).toDateString() === new Date().toDateString()
+    params.time = new Intl.DateTimeFormat(current, { ...(normal ? {} : { dateStyle: 'medium' }), timeStyle: 'short' }).format(params.at)
+  }
   // The wrapper's own prefix ("Error: ") is dropped: the message says what happened.
   return t(key, Object.fromEntries(Object.entries(params).map(([k, v]) => [k, typeof v === 'string' ? text(v) : v])))
 }

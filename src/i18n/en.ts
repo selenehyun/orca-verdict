@@ -267,6 +267,8 @@ export const en = {
   'verdict.confirmed': 'True',
   'verdict.refuted': 'Not true',
   'verdict.unknown': "Couldn't tell",
+  'cli.usageLimitUntil': '{agent} has reached its usage limit. Try again at {time}.',
+  'cli.usageLimit': '{agent} has reached its usage limit. Try again later.',
   'live.failedCheck': "Couldn't check it: {error}. The agent has the request too.",
   'live.failedExplain': "Couldn't write the explanation: {error}. The agent has the request too.",
   'live.checkStart': 'Starting the check…',

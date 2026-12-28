@@ -12,6 +12,7 @@ import { ELEMENT_ANCHORS, PLAN_MAX, PLAN_SCHEMA, SELECTION_DIAGRAM_MAX, TEXT_MAX
 import { summarize, type ScreenState } from './cursor/screen'
 import { findPrograms, onEnd, pathOr, spawnCli, starts, usable } from './git'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale } from './i18n'
+import { isUsageLimit, noteUsageLimit, usageLimit } from './usage-limit'
 import { codeLine, cursorIntent, promptPath, PR_SCHEMA, prWarmTurn, systemPromptPr, validateWarm, type PrBrief, type PrIntent, type PrWarm } from './pr-digest'
 
 export type ReviewBrief = {
@@ -301,6 +302,8 @@ export const isMissing = (error: string) =>
 type Turn = {
   t0: number
   partial: string
+  limit?: unknown
+  limitMessage?: string
   firstCueMs?: number
   /** Called with the whole streamed text after each piece (the explainer streams steps from it). */
   onPiece?: (text: string) => void
@@ -312,7 +315,7 @@ type Turn = {
 }
 
 /** One line of the CLI's stream-json output. */
-type StreamMessage = { type?: string; event?: { type?: string; delta?: { type?: string; text?: string; partial_json?: string } }; is_error?: boolean; result?: unknown; subtype?: string; structured_output?: unknown }
+type StreamMessage = { type?: string; event?: { type?: string; delta?: { type?: string; text?: string; partial_json?: string } }; error?: string; is_error?: boolean; result?: unknown; errors?: unknown; subtype?: string; structured_output?: unknown; rate_limit_info?: unknown; message?: { content?: unknown } }
 
 /** One `claude -p` stream-json process; one turn at a time. Shared by the director and the explainer. */
 export class CliProcess {
@@ -341,7 +344,7 @@ export class CliProcess {
       } catch {
         return
       }
-      this.onMessage(msg)
+      if (msg) this.onMessage(msg)
     }
     this.child.stdout.on('data', (d) => {
       this.buf += d.toString()
@@ -385,7 +388,9 @@ export class CliProcess {
   private onMessage(msg: StreamMessage) {
     const t = this.turn
     if (!t) return
-    if (msg.type === 'stream_event') {
+    if (msg.type === 'rate_limit_event' && noteUsageLimit('claude', '', msg.rate_limit_info)) {
+      t.limit = msg.rate_limit_info
+    } else if (msg.type === 'stream_event') {
       const d = msg.event?.delta
       // --json-schema output streams as text or as a structured-output tool's input.
       const piece = d?.type === 'text_delta' ? d.text : d?.type === 'input_json_delta' ? d.partial_json : undefined
@@ -395,14 +400,23 @@ export class CliProcess {
         t.onPiece?.(t.partial)
       }
     } else if (msg.type === 'assistant') {
-      const content = (msg as { message?: { content?: unknown } }).message?.content
-      if (Array.isArray(content)) t.onAssistant?.(content)
+      const content = msg.message?.content
+      if (Array.isArray(content)) {
+        if (msg.error === 'rate_limit') {
+          for (const block of content) {
+            if (block?.type !== 'text' || typeof block.text !== 'string') continue
+            const limit = noteUsageLimit('claude', block.text, t.limit)
+            if (limit) t.limitMessage = limit
+          }
+        }
+        t.onAssistant?.(content)
+      }
     } else if (msg.type === 'result') {
       const u = usageOf(msg as Record<string, unknown>, this.spent)
       const total = (msg as { total_cost_usd?: unknown }).total_cost_usd
       if (typeof total === 'number') this.spent = total
       if (u) t.onUsage?.(u, !!t.warm)
-      if (msg.is_error) this.finish({ error: String(msg.result ?? msg.subtype ?? 'error').slice(0, 300) })
+      if (msg.is_error || msg.subtype?.startsWith('error_')) this.finish({ error: String(msg.result ?? (Array.isArray(msg.errors) ? msg.errors.join('\n') : msg.subtype) ?? 'error') })
       else this.finish({ raw: msg.structured_output ?? safeParse(msg.result) })
     }
   }
@@ -411,7 +425,8 @@ export class CliProcess {
     const t = this.turn
     if (!t) return
     this.turn = null
-    t.done({ ...r, firstCueMs: t.firstCueMs, resultMs: performance.now() - t.t0, partial: completeCues(t.partial) })
+    const error = (r.error && noteUsageLimit('claude', r.error, t.limit)) ?? t.limitMessage ?? r.error?.slice(0, 300)
+    t.done({ ...(error ? { error } : r), firstCueMs: t.firstCueMs, resultMs: performance.now() - t.t0, partial: completeCues(t.partial) })
   }
 
   /** Ends a turn nobody waits for any more (the explainer's deadline): no answer, no tokens after. */
@@ -470,7 +485,7 @@ export class Director {
 
   /** Starts the process and spends one turn on a warm-up, so the first real plan meets a warm cache. */
   start(onUsage?: UsageListener): Promise<void> {
-    if (this.unavailable) return Promise.resolve()
+    if (this.unavailable || usageLimit('claude')) return Promise.resolve()
     const { pr, off } = this.opts.brief
     // PR mode: the long structured warm-up runs beside, so the first plan never queues behind it.
     if (pr && !this.prWarm && warmParts(this.opts.brief).length) this.prReady ??= this.warmPr(pr, onUsage)
@@ -578,6 +593,7 @@ export class Director {
   }
 
   private noteError(error: string) {
+    if (isUsageLimit(error)) return
     if (codeOf(error) === 'cli.inCheckout') return void (this.unavailable = error)
     if (isMissing(error)) this.unavailable = coded('cli.notFound', { agent: 'claude', where: this.opts.command[0] })
     else if (isSignedOut(error)) this.unavailable = coded('cli.signedOut', { agent: 'claude' })
@@ -624,6 +640,8 @@ export class Director {
           resolve(o)
         },
         run: () => {
+          const limit = usageLimit('claude')
+          if (limit) return job.settle({ error: limit, resultMs: 0, partial: [] })
           const proc = this.ensure()
           if (onPiece) timer = setTimeout(expire, deadline)
           const stuck = setTimeout(() => proc.kill(), STUCK_MS)
@@ -635,7 +653,7 @@ export class Director {
             if (r.raw !== undefined && !warmUp) this.remember(key, r.raw)
             job.settle(r)
             // Used up: start the next process now, so its start-up overlaps the person's reading.
-            if (this.proc && this.proc.turns >= this.opts.maxTurns && !this.waiting) this.ensure()
+            if (this.proc && this.proc.turns >= this.opts.maxTurns && !this.waiting && !isUsageLimit(r.error)) this.ensure()
             this.pump()
           }, (piece) => { if (!job.settled) onPiece?.(piece) }, undefined, warmUp, onUsage)
         }

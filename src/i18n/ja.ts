@@ -262,6 +262,8 @@ export const ja: Catalog = {
   'verdict.confirmed': '事実',
   'verdict.refuted': '事実ではない',
   'verdict.unknown': '判定不能',
+  'cli.usageLimitUntil': '{agent} の利用上限に達しました。{time}から再び使えます。',
+  'cli.usageLimit': '{agent} の利用上限に達しました。時間をおいて再試行できます。',
   'live.failedCheck': '確認できませんでした: {error}。エージェントには依頼を残しました。',
   'live.failedExplain': '説明を作れませんでした: {error}。エージェントには依頼を残しました。',
   'live.checkStart': '確認を開始…',

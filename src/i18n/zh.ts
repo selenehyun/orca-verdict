@@ -262,6 +262,8 @@ export const zh: Catalog = {
   'verdict.confirmed': '属实',
   'verdict.refuted': '不属实',
   'verdict.unknown': '无法判断',
+  'cli.usageLimitUntil': '{agent} 已达到使用上限，{time}后可继续使用。',
+  'cli.usageLimit': '{agent} 已达到使用上限，请稍后重试。',
   'live.failedCheck': '无法核实：{error}。已给智能体留下请求。',
   'live.failedExplain': '无法生成讲解：{error}。已给智能体留下请求。',
   'live.checkStart': '开始核实…',

@@ -262,6 +262,8 @@ export const es: Catalog = {
   'verdict.confirmed': 'Cierto',
   'verdict.refuted': 'No es cierto',
   'verdict.unknown': 'No se pudo saber',
+  'cli.usageLimitUntil': '{agent} ha alcanzado su límite de uso. Puedes volver a usarlo a las {time}.',
+  'cli.usageLimit': '{agent} ha alcanzado su límite de uso. Puedes volver a intentarlo más tarde.',
   'live.failedCheck': 'No se pudo comprobar: {error}. El agente también tiene la solicitud.',
   'live.failedExplain': 'No se pudo escribir la explicación: {error}. El agente también tiene la solicitud.',
   'live.checkStart': 'Iniciando la comprobación…',

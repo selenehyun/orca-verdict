@@ -90,6 +90,7 @@ export type Verdict = 'confirmed' | 'refuted' | 'unknown'
  *  tools in the workspace), ending in a verdict with its evidence (a URL, file:line or command output). */
 export type Answer = {
   id: string
+  agentId?: AnswerAgentId
   requestId?: string
   choice: AnswerChoice
   question?: string
@@ -896,6 +897,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     const opt = (k: 'requestId' | 'question' | 'answer' | 'stepId') => (typeof a[k] === 'string' && (a[k] as string).trim() ? { [k]: a[k] as string } : {})
     const next: Answer = {
       id, ...opt('requestId'), choice: a.choice, ...opt('question'), at: a.at, ...opt('answer'), steps: asteps, ...opt('stepId'),
+      ...(answerAgentId(a.agentId) ? { agentId: answerAgentId(a.agentId) } : {}),
       ...(a.citationsStale === true ? { citationsStale: true } : {}),
       ...(a.mode === 'investigate' ? { mode: 'investigate' as const } : {}), ...(a.verdict ? { verdict: a.verdict as Verdict } : {}), ...(evidence.length ? { evidence } : {})
     }

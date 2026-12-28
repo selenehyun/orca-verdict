@@ -262,6 +262,8 @@ export const fr: Catalog = {
   'verdict.confirmed': 'Vrai',
   'verdict.refuted': 'Faux',
   'verdict.unknown': 'Impossible à dire',
+  'cli.usageLimitUntil': '{agent} a atteint sa limite d’utilisation. Vous pourrez le réutiliser à {time}.',
+  'cli.usageLimit': '{agent} a atteint sa limite d’utilisation. Vous pourrez réessayer plus tard.',
   'live.failedCheck': "Impossible de vérifier : {error}. L'agent a aussi la demande.",
   'live.failedExplain': "Impossible d'écrire l'explication : {error}. L'agent a aussi la demande.",
   'live.checkStart': 'Début de la vérification…',

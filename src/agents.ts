@@ -14,6 +14,7 @@ import type { CallUsage } from './cost'
 import { completeCues, type UsageListener } from './director'
 import { onEnd, spawnCli } from './git'
 import { coded } from './i18n'
+import { noteUsageLimit } from './usage-limit'
 export const AGENTS = ['claude', 'codex'] as const
 export type Agent = (typeof AGENTS)[number]
 export type Role = 'director' | 'explain' | 'investigate'
@@ -306,6 +307,7 @@ export class CodexProcess {
     const turn = this.done
     const since = () => performance.now() - t0
     let problem = ''
+    let problemInfo: unknown
     let buf = ''
     let last = ''
     let over = false
@@ -352,7 +354,7 @@ export class CodexProcess {
       }
     })
     const read = (line: string) => {
-      let ev: { type?: string; item?: { type?: string; text?: string; command?: string }; usage?: Record<string, unknown>; error?: { message?: string }; message?: string }
+      let ev: { type?: string; item?: { type?: string; text?: string; command?: string }; usage?: Record<string, unknown>; error?: { message?: string; codexErrorInfo?: unknown }; message?: string; codexErrorInfo?: unknown }
       try {
         ev = JSON.parse(line) ?? {} // `null` is JSON too
       } catch {
@@ -374,8 +376,13 @@ export class CodexProcess {
         const command = ev.item.command
         show(() => onAssistant?.([{ type: 'tool_use', name: 'Bash', input: { command } }]))
       } else if (ev.type === 'turn.completed') end({ raw: parse(last), resultMs: since(), partial: completeCues(last) })
-      else if (ev.type === 'error') problem = String(ev.message ?? '') // not the end: "Reconnecting... 1/5" is one, and the turn goes on
-      else if (ev.type === 'turn.failed') end({ error: String(ev.error?.message ?? (problem || 'codex failed')).slice(0, 300), resultMs: since(), partial: [] })
+      else if (ev.type === 'error') {
+        problem = String(ev.message ?? '') // "Reconnecting... 1/5" may precede a successful turn
+        problemInfo = ev.codexErrorInfo
+      } else if (ev.type === 'turn.failed') {
+        const error = String(ev.error?.message ?? (problem || 'codex failed'))
+        end({ error: noteUsageLimit('codex', error, ev.error?.codexErrorInfo ?? problemInfo) ?? error.slice(0, 300), resultMs: since(), partial: [] })
+      }
     }
     const ended = (code: number | null, error?: string) => {
       const rest = buf
@@ -384,7 +391,8 @@ export class CodexProcess {
       // Each turn is its own process: its normal end after the answer is not a failure.
       if (over || this.done !== turn) return
       this.exit = { code, ...(error ? { error } : {}) }
-      end({ error: error ?? `codex exited ${code}${problem || this.stderr ? `: ${(problem || this.stderr).trim().slice(-300)}` : ''}`, resultMs: since(), partial: [] })
+      const limit = noteUsageLimit('codex', problem || this.stderr, problemInfo)
+      end({ error: limit ?? error ?? `codex exited ${code}${problem || this.stderr ? `: ${(problem || this.stderr).trim().slice(-300)}` : ''}`, resultMs: since(), partial: [] })
     }
     child.on('error', (e: Error) => ended(null, e.message))
     child.stdin.on('error', () => child.kill()) // EPIPE: uncaught it would end the worker; its end says why
