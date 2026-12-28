@@ -10,7 +10,7 @@ import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView } from 
 import { IDLE, typable } from './skills'
 import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
-import { execProgram, gitShow, isSafeRef, run } from './git'
+import { execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, run, timeLeft } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { isPrForm, isRepoSlug, isTreePath, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
@@ -55,7 +55,7 @@ const revParse = (cwd: string, ref: string) =>
     : Promise.resolve(undefined)
 /** The commits a checkout review is about to be pinned to are in its clone, fetched when missing; else it cannot be: its
  *  walkthrough, the agent's checks and the ledger all read the code there at them. */
-async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[]): Promise<void> {
+async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[], until: number): Promise<void> {
   const missing = async () => {
     for (const sha of shas) if (sha && !(await revParse(cwd, sha))) return sha
     return undefined
@@ -74,8 +74,14 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
   }
   let failed: Error | undefined
   for (const remote of new Set((own.length ? own : remotes.filter((r) => r.unknown)).map((r) => r.name))) {
-    await run(cwd, ['fetch', '--quiet', '--no-tags', remote, pullSpec(remote, pr.number)]).catch((e: Error) => (failed ??= e))
-    if (!(left = await missing())) return
+    // Twice at most: the first may join a fetch from before a push, which brings what the server had then.
+    for (let tries = 0; tries < 2; tries++) {
+      const error = await gitFetch(cwd, ['--no-tags', remote, pullSpec(remote, pr.number)], timeLeft(until)).then(() => undefined, (e: Error) => e)
+      if (!(left = await missing())) return
+      if (codeOf(error?.message) === 'gh.fetching') throw error
+      failed ??= error
+      if (error) break
+    }
   }
   if (failed) throw new GhError('network', failed.message)
   const unread = !own.length && remotes.find((r) => r.unread)
@@ -85,10 +91,10 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
 /** Commits on `ref` that no remote-tracking branch, no PR head fetched before (pullSpec) nor the PR head itself has: the local work GitHub cannot show.
  *  The PR head counts too (a fork PR's checkout has no remote-tracking branch); when it is not here yet it is
  *  fetched from the base repo's pull ref. Unknown counts as none (새로고침 then rebuilds from GitHub). */
-async function unpushedOf(cwd: string, ref: string, prHead: string, pr: PrRef): Promise<number> {
+async function unpushedOf(cwd: string, ref: string, prHead: string, pr: PrRef, until: number): Promise<number> {
   if (!isSafeRef(ref)) return 0
   const count = () => run(cwd, ['rev-list', '--count', `${ref}^{commit}`, '--not', '--remotes', '--glob=refs/verdict/pull', prHead]).catch(() => undefined)
-  const n = (await count()) ?? (await ensureCommits(cwd, pr, [prHead]).then(count, () => undefined))
+  const n = (await count()) ?? (await ensureCommits(cwd, pr, [prHead], until).then(count, () => undefined))
   return Number(n) || 0
 }
 
@@ -489,6 +495,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     }
   })
   orca.panels.handle('gh.changeApply', async (input, { panel }) => {
+    const until = Date.now() + FETCH_MS
     const { token, projectId, choice, context } = unpack(input, panel.id, 'gh.changeApply')
     const a = approvals.get(token)
     if (!a || a.panel !== panel.id || cancelling.has(a.question)) throw new Error(coded('ask.changeAgain'))
@@ -514,7 +521,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       }
       let ws = await holds()
       if (!ws) {
-        const { file, workspaceId } = await openPrLocally(orca, a.ref, (a.projectId ??= projectId), (s) => { if (s !== 'open') step(s) }, async (path) => path, autoOpened, undefined, a.checkout)
+        const { file, workspaceId } = await openPrLocally(orca, a.ref, (a.projectId ??= projectId), (s) => { if (s !== 'open') step(s) }, async (path) => path, autoOpened, undefined, a.checkout, until)
         if (workspaceId !== a.checkout.workspaceId) throw new Error(coded('ask.changeAgain')) // somebody else's, made meanwhile: not the one shown
         ws = a.made = await deps.resolveWorkspace(file)
       }
@@ -671,7 +678,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         const key = JSON.stringify([pr.viewer, ref.owner, ref.repo, ref.number, cwd, repo?.head, pinned, choice?.version, ws?.id, github?.headSha])
         const { lists, count } = got
         const localHead = !github && cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
-        const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref) : 0
+        const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref, t0 + FETCH_MS) : 0
         orca.log(`gh.load ${count} threads, ${lists.viewed.length} files in ${Date.now() - t0} ms`)
         return { binding: { ref, cwd, head: repo?.head, pinned, choice }, lists, key, pr, count, unpushed }
       }
@@ -880,6 +887,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
 
   // 새로고침: the PR's review built from GitHub at its current head, for the editor to carry its state into.
   orca.panels.handle('gh.fresh', async (input, { panel }) => {
+    const until = Date.now() + FETCH_MS
     try {
       const { github, checkout, keep, key } = unpack(input, panel.id, 'gh.fresh')
       const ref = { owner: github.owner, repo: github.repo, number: github.number }
@@ -888,7 +896,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       if (checkout) {
         const { path } = await deps.tabWs(panel.id)
         check?.()
-        await ensureCommits(path, ref, [review.github!.headSha, review.github!.mergeBase])
+        await ensureCommits(path, ref, [review.github!.headSha, review.github!.mergeBase], until)
       }
       check?.()
       return partsOf({ review, key })

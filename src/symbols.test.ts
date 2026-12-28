@@ -475,6 +475,73 @@ test('a name whose meaning a package that is not installed can change has no ans
   assert.deepEqual(await engine({ ...types, 'm.ts': own }).usages(['m.ts', 'go() {}', 'go']), { rows: ['m.ts:5'], unsure: 0 })
 })
 
+test('a name declared in the file is found there, whatever package its type is from', async () => {
+  const code = [
+    "import { useToast, type Kind } from 'toast-kit'",
+    "import { lost } from './not-there'",
+    'export function Save({ onDone }: { onDone: Kind }) {',
+    '  const { showToast } = useToast()',
+    '  const { showToast: say, queue: { drop } } = useToast()',
+    '  const [first, ...others] = useToast()',
+    '  const plain = useToast()',
+    '  class Row { constructor(readonly kind: Kind) {} }',
+    '  type Rows<Item extends Kind> = Item[]',
+    '  enum Mode { Fast = plain() }',
+    '  const run = { onError: (err: Kind) => showToast(err(1), { kind: 0 }), showToast }',
+    '  try { say(1), drop(2), first(3), others(4), plain(5), onDone(6), lost(7) } catch (failed) { failed(8) }',
+    '  return new Row(run) as unknown as Rows<Kind> | Mode',
+    '}'
+  ].join('\n')
+  const files = { 'package.json': '{ "dependencies": { "toast-kit": "1" } }', 'save.tsx': code, 'other.ts': "import { Save } from './save'\nexport const showToast = Save\n" }
+  for (const remote of [false, true]) {
+    const { definition, usages } = engine(files, { remote })
+    for (const [at, word, line] of [
+      ['=> showToast(', 'showToast', 4], ['}), showToast }', 'showToast', 4], ['say(1)', 'say', 5], ['drop(2)', 'drop', 5], ['first(3)', 'first', 6], ['others(4)', 'others', 6], ['plain(5)', 'plain', 7],
+      ['onDone(6)', 'onDone', 3], ['err(1)', 'err', 11], ['failed(8)', 'failed', 12], ['as Rows<', 'Rows', 9], ['= Item[]', 'Item', 9], ['| Mode', 'Mode', 10], ['lost(7)', 'lost', 2],
+      // On the declaration itself, too.
+      ['{ showToast }', 'showToast', 4]
+    ] as [string, string, number][]) assert.equal(await definition('save.tsx', at, word), `save.tsx:${line}`, at)
+    assert.equal(await definition('save.tsx', 'new Row(', 'Row'), 'save.tsx:8,save.tsx:8') // the class and its constructor
+    assert.equal(await definition('save.tsx', '= useToast', 'useToast'), 'toast-kit')
+    // Its usages, from a call and from the declaration. Not sure: the key of the package's type on line 5.
+    for (const at of ['=> showToast(', '{ showToast }']) assert.deepEqual(await usages(['save.tsx', at, 'showToast'], ['save.tsx']), { rows: ['save.tsx:11', 'save.tsx:11'], unsure: 1 }, at)
+  }
+  // A global of a file without imports is also what other files declare it as.
+  assert.equal(await engine({ 'globals.d.ts': 'declare var tool: string\n', 'b.ts': "var tool = 'a'\nconsole.log(tool)\n" }).definition('b.ts', '(tool)', 'tool'), 'b.ts:1,globals.d.ts:1')
+})
+
+test('a name declared in the file is not told by its scope where another file or an older rule of scopes could change that', async () => {
+  // The default of a parameter does not see the body's own `var`.
+  const param = { 'm.ts': 'const b = 1\nexport function f(a = b) {\n  var b = 2\n  return a + b\n}\n' }
+  assert.equal(await engine(param).definition('m.ts', 'a = b', 'b'), 'm.ts:1')
+  assert.deepEqual(await engine(param).usages(['m.ts', 'a = b', 'b']), { rows: ['m.ts:2'], unsure: 0 })
+  // Another file adds to what is exported, or to a namespace.
+  const theme = { 'theme.ts': 'export interface Theme { a: 1 }\nexport let t: Theme\n', 'aug.d.ts': "export {}\ndeclare module './theme' { interface Theme { b: 2 } }\n" }
+  assert.equal(await engine(theme).definition('theme.ts', ': Theme', 'Theme'), 'theme.ts:1,aug.d.ts:2')
+  const shop = { 'a.ts': 'namespace Shop {\n const rate = 1\n export namespace Tax { export const now = rate }\n}\n', 'b.d.ts': 'declare namespace Shop.Tax { const rate: 2 }\n' }
+  assert.equal(await engine(shop).definition('a.ts', '= rate', 'rate'), 'b.d.ts:1')
+  // The first search of all is for the usages of a type in a declaration file.
+  assert.deepEqual(await engine({ 'g.d.ts': 'interface Loc { a: 1 }\nexport type P = Loc\nexport {}\n' }).usages(['g.d.ts', '= Loc', 'Loc']), { rows: ['g.d.ts:2'], unsure: 0 })
+})
+
+test('usages of a name declared in the file are told apart with the types that are installed', async () => {
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-installed-'))
+  try {
+    await mkdir(join(disk, 'node_modules/k'), { recursive: true })
+    await writeFile(join(disk, 'node_modules/k/package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+    await writeFile(join(disk, 'node_modules/k/i.d.ts'), 'export interface App { post(a: number): void }\nexport declare const app: App\nexport declare function make(): App\n')
+    const files = {
+      'package.json': '{ "dependencies": { "k": "1" } }',
+      'm.ts': "import { app, make } from 'k'\nexport const post = make()\nfunction run() {\n  const post = make().post\n  post(1)\n  app.post(2)\n}\n",
+      'o.ts': "import { app, make } from 'k'\nimport { post } from './m'\napp.post(1)\nmake().post(2)\npost.post(3)\n"
+    }
+    assert.deepEqual(await engine(files, { disk }).usages(['m.ts', '  post(1)', 'post']), { rows: ['m.ts:5'], unsure: 0 })
+    assert.deepEqual(await engine(files, { disk }).usages(['m.ts', 'export const post', 'post']), { rows: ['o.ts:2', 'o.ts:5'], unsure: 0 })
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
+})
+
 test('what the code states itself has an answer next to a package that is not installed', async () => {
   // Without React's types: every search in such a file looks for what is missing.
   const files = { 'package.json': '{ "dependencies": { "k": "1" } }', 't.ts': 'export interface B { id: number }\n', 'n.ts': 'export const total = 1\n' }
@@ -659,13 +726,33 @@ for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file d
     }
   })
 
-test('a search that takes all the memory ends alone', async () => {
-  const huge = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`huge/h${i}.ts`, `export const n = 1\n${'n;'.repeat(700_000)}`]))
-  await open({}, { ...FILES, ...huge, 'huge/all.ts': `${Object.keys(huge).map((_, i) => `import './h${i}'\n`).join('')}export const a = 1\n` })
+test('a process that ends before it says anything is no limit, also when its channel fails first', async () => {
+  await open()
   const life = new AbortController()
   const search = await handler(life.signal)
   try {
-    const [first, waiting] = await Promise.all([search('huge/all.ts', 9, 14, 'a'), search('src/cart.ts', 6, 33, 'apply')])
+    subscribe('child_process', function made({ process: child }) {
+      queueMicrotask(() => {
+        if (!child.spawnargs.some((a) => a.endsWith('symbols-process.mjs'))) return
+        unsubscribe('child_process', made)
+        const ended = child as unknown as { emit(event: string, ...told: unknown[]): void }
+        ended.emit('error', new Error('channel closed'))
+        ended.emit('exit', 3, null)
+      })
+    })
+    await assert.rejects(search('src/cart.ts', 6, 33, 'apply'), /symbols process ended: 3/)
+  } finally {
+    life.abort()
+  }
+})
+
+test('a search that takes all the memory ends alone', async () => {
+  const huge = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`huge/h${i}.ts`, `export const n = 1\n${'n;'.repeat(700_000)}`]))
+  await open({}, { ...FILES, ...huge, 'huge/all.ts': `${Object.keys(huge).map((_, i) => `import './h${i}'\n`).join('')}export const a = { n: 1 }.n\n` })
+  const life = new AbortController()
+  const search = await handler(life.signal)
+  try {
+    const [first, waiting] = await Promise.all([search('huge/all.ts', 9, 27, 'n'), search('src/cart.ts', 6, 33, 'apply')])
     assert.deepEqual(first, { state: 'unknown', limit: true })
     assert.deepEqual(waiting.places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
   } finally {
@@ -775,6 +862,8 @@ test('a type is not told where the project may have another one', async () => {
   const k = { 'node_modules/k/package.json': '{ "version": "1.2.0", "types": "old.d.ts", "exports": { "types": "./new.d.ts" } }', 'node_modules/k/old.d.ts': 'export declare const k: "old"\n', 'node_modules/k/new.d.ts': 'export declare const k: "new"\n' }
   for (const [range, module, want] of [['^1.0.0', 'nodenext', '"new"'], ['^2.0.0', 'nodenext', 'unknown'], ['catalog:', 'nodenext', '"new"'], ['^1.0.0', 'commonjs', '"old"']])
     assert.equal(await type(clone, { 'tsconfig.json': config({ module }), 'package.json': manifest({ k: range }, { type: 'module' }) }, { installed: k }), want, `${range} ${module}`)
+  // The project's own `module` counts next to a config that is not here.
+  assert.equal(await type(clone, { 'tsconfig.json': '{ "extends": "@tsconfig/gone/tsconfig.json", "compilerOptions": { "module": "commonjs" } }', 'package.json': manifest({ k: '^1.0.0' }) }, { installed: k }), '"old"')
 
   // A config that a tool writes and git ignores, in a workspace without installed packages.
   assert.equal(await type('const v = [1].find(Boolean)', { 'tsconfig.json': '{ "extends": "./.tool/tsconfig.json" }' }, { installed: { '.tool/tsconfig.json': '{ "compilerOptions": { "strict": false, "target": "es2022" } }' } }), 'number')
@@ -816,6 +905,7 @@ test('a type is told under the settings of its project, or not at all', async ()
   }
   const typescript = (version: string) => ({ 'package.json': JSON.stringify({ devDependencies: { typescript: version } }) })
   const node = { 'package.json': '{ "devDependencies": { "@types/node": "20" } }' }
+  const unread = { ...typescript('^6.0.3'), 'tsconfig.json': '{ "extends": "@tsconfig/node22/tsconfig.json" }' }
   for (const [settings, code, want, more] of [
     [{ strict: false }, find, 'number'],
     [{ strict: false, strictNullChecks: true }, find, 'number | undefined'],
@@ -836,8 +926,18 @@ test('a type is told under the settings of its project, or not at all', async ()
     [{ strict: true, target: 'es2024' }, step, 'unknown', typescript('~6.0.2')],
     // 5 takes a newer one with this `module`.
     [{ strict: true, target: undefined, module: 'nodenext' }, 'const v = [1].toSorted()', 'number[]', typescript('~5.9.3')],
-    // Settings that cannot be read.
-    [undefined, item, 'unknown', { 'tsconfig.json': '{ "extends": "@tsconfig/node22/tsconfig.json" }' }],
+    // Settings that cannot be read: only what is so with any of them.
+    [undefined, "const v = 'a'.length", 'number', unread],
+    [undefined, item, 'unknown', unread],
+    [undefined, "const v = [1][0] ?? 'x'", 'unknown', unread], // a number when strict alone, which is neither of the two ways
+    [undefined, find, 'unknown', unread],
+    [undefined, body, 'unknown', unread],
+    [undefined, timer, 'unknown', unread],
+    // Nor what no year has yet, or only one that TypeScript 5 doesn't know.
+    [undefined, 'const v = Temporal.Now.instant()', 'unknown', unread],
+    [undefined, "const v = new Map<string, number>().getOrInsert('a', 1)", 'unknown', unread],
+    [undefined, step, 'unknown', unread],
+    [undefined, "const v = 'a'.isWellFormed()", 'boolean', unread],
     [{ strict: true, lib: ['es2099'] }, item, 'unknown'],
     // The DOM, where the project has it.
     [{ strict: true }, body, 'HTMLElement'],
@@ -848,6 +948,10 @@ test('a type is told under the settings of its project, or not at all', async ()
     [{ strict: true, types: ['node'] }, body, 'HTMLElement', node],
     [{ strict: true, types: ['@cloudflare/workers-types'] }, body, 'unknown']
   ] as [object | undefined, string, string, Record<string, string>?][]) assert.equal(await type(settings, code, more), want, JSON.stringify([settings, code, more]))
+
+  // Without React's types nothing says what a tag takes, also where the project adds one of its own, and what the attribute is given says nothing of it.
+  const { finder, spot } = engine({ 'm.tsx': "import { useState } from 'react'\ndeclare const on: boolean\nexport const v = () => <input checked={on} />\n", 'tags.d.ts': 'declare namespace JSX { interface IntrinsicElements { "my-tag": {} } }\n', 'package.json': '{ "dependencies": { "react": "19" } }', 'tsconfig.json': '{ "compilerOptions": { "strict": true, "jsx": "react-jsx" } }' }, { types: true })
+  assert.equal(((await finder.type(spot('m.tsx', 'checked=', 'checked'))) as SymbolAnswer).state, 'unknown')
 
   // A global that code of the project declares, not imported here.
   const global = { 'types.d.ts': 'interface Registry { a: 1 }\n', 'reg.ts': "export {}\ndeclare global { interface Registry { b: 2 } }\n" }
@@ -867,6 +971,8 @@ test('a type is told under the settings of its project, or not at all', async ()
     const extended = { ...node, 'tsconfig.json': '{ "extends": "@tsconfig/loose/tsconfig.json" }' }
     assert.equal(await type(undefined, find, extended, { disk }), 'number')
     assert.equal(await type(undefined, timer, extended, { disk }), 'NodeJS.Timeout')
+    // One that is not there may leave Node's types out.
+    assert.equal(await type(undefined, timer, { ...extended, 'tsconfig.json': '{ "extends": "@tsconfig/gone/tsconfig.json" }' }, { disk }), 'unknown')
   } finally {
     await rm(disk, { recursive: true, force: true })
   }

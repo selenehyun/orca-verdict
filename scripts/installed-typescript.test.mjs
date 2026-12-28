@@ -34,6 +34,9 @@ test("a project's own TypeScript tells its types, and only with the bytes npm ha
     const part = { 'p/package.json': JSON.stringify({ devDependencies: { typescript: asked } }), 'p/tsconfig.json': JSON.stringify({ compilerOptions: options }), 'p/m.ts': CODE }
     assert.deepEqual(await ask('~5.4.5', { path: 'p/m.ts', line: 1, col: 7, word: 'v' }, part), { told: want, log: [] }, asked)
   }
+  // A config that is not here: this one has no declarations of ES2024 yet.
+  const unread = { 'q/package.json': '{}', 'q/tsconfig.json': '{ "extends": "@tsconfig/node22/tsconfig.json" }', 'q/m.ts': "const v = ['a'].toSorted().length\nexport {}\n" }
+  assert.equal((await ask('~5.4.5', { path: 'q/m.ts', line: 1, col: 7, word: 'v' }, unread)).told, 'const v: number')
   // One byte of the program, then of a declaration, is another one: Verdict's own does not tell what 5.4 would.
   for (const name of ['typescript.js', 'lib.es5.d.ts']) {
     const at = join(disk, 'node_modules/typescript/lib', name)

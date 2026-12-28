@@ -21,6 +21,8 @@ if (!process.versions.bun) {
     mkdirSync(join(repo, 'src'), { recursive: true })
     writeFileSync(join(repo, 'src/tax.ts'), '/** Tax of a region. */\nexport function taxFor(region: string) {\n  return region.length\n}\n')
     writeFileSync(join(repo, 'src/cart.ts'), "import { taxFor } from './tax'\nimport { gone } from './gone'\nexport const total = taxFor('north')\nexport const lost = gone\n")
+    // What is called has its type from a package that is not there. The name is declared right here.
+    writeFileSync(join(repo, 'src/save.tsx'), "import { useToast } from 'toast-kit'\nexport function Save() {\n  const { showToast } = useToast()\n  return { onError: (err: Error) => showToast(err.message) }\n}\n")
     const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args])
     git('init', '-q'), git('add', '.'), git('commit', '-qm', 'shop')
     // A Node that ends before it hears anything.
@@ -28,10 +30,20 @@ if (!process.versions.bun) {
     const broken = join(dir, 'broken/node')
     writeFileSync(broken, `#!/bin/sh\n[ "$1" = -p ] && echo '24.0.0 ${broken}' || exit 3\n`)
     chmodSync(broken, 0o755)
-    // And, before the real one, a Node too old for the engine.
+    // And, before the real ones, a Node too old for the engine, and a gh that knows one file.
     mkdirSync(join(dir, 'old'))
     writeFileSync(join(dir, 'old/node'), `#!/bin/sh\n[ "$1" = -p ] && echo '16.13.0 ${dir}/old/node' || exit 4\n`)
     chmodSync(join(dir, 'old/node'), 0o755)
+    writeFileSync(join(dir, 'old/gh'), `#!/bin/sh
+printf 'HTTP/2.0 200 OK\\nX-A: 1\\n\\n'
+case "$*" in
+  *git/commits/*) echo '{"tree":{"sha":"t"}}' ;;
+  *git/trees/*) echo '{"tree":[{"path":"vat.ts","type":"blob"}]}' ;;
+  *contents/vat.ts*) echo 'export const vat = 1' ;;
+  *) exit 1 ;;
+esac
+`)
+    chmodSync(join(dir, 'old/gh'), 0o755)
     // First of all, one of the reviewed checkout, which must never run.
     mkdirSync(join(repo, 'bin'))
     writeFileSync(join(repo, 'bin/node'), `#!/bin/sh\necho ran > '${dir}/planted'\nexec '${process.execPath}' "$@"\n`)
@@ -44,24 +56,39 @@ if (!process.versions.bun) {
 } else {
   const [repo, broken] = process.argv.slice(3)
   const { symbolRequests } = await import('../src/symbols.ts')
-  const mount = () => {
+  const mount = (tabWs = async () => ({ path: repo })) => {
     const [log, rows, life] = [[], [], new AbortController()]
     let ask
-    symbolRequests({ log: (x) => log.push(x), panels: { post: (_, x) => rows.push(...x.rows), handle: (name, answer) => name === 'symbols.find' && (ask = answer) } }, { tabWs: async () => ({ path: repo }), tabText: async () => '' }, life.signal)
-    const find = (want, path, line, col, word) => within(20_000, `${want} of ${word}`, ask({ id: want, want, where: { ref: 'HEAD' }, spot: { path, line, col, word } }, { panel: { id: 'p' }, signal: life.signal }))
+    symbolRequests({ log: (x) => log.push(x), panels: { post: (_, x) => rows.push(...x.rows), handle: (name, answer) => name === 'symbols.find' && (ask = answer) } }, { tabWs, tabText: async () => '' }, life.signal)
+    const find = (want, path, line, col, word, where = { ref: 'HEAD' }, tab = 'p') => within(20_000, `${want} of ${word}`, ask({ id: want, want, where, spot: { path, line, col, word } }, { panel: { id: tab }, signal: life.signal }))
     return { find, log, rows, end: () => life.abort() }
   }
   const { find, log, rows, end } = mount()
   assert.deepEqual(await find('type', 'src/cart.ts', 3, 22, 'taxFor'), { state: 'type', signature: '(alias) taxFor(region: string): number\nimport taxFor', docs: 'Tax of a region.' })
   assert.deepEqual((await find('definition', 'src/cart.ts', 3, 22, 'taxFor')).places.map((p) => `${p.path}:${p.line}`), ['src/tax.ts:2'])
+  assert.deepEqual((await find('definition', 'src/save.tsx', 4, 37, 'showToast')).places?.map((p) => `${p.path}:${p.line}`), ['src/save.tsx:3'])
   assert.equal((await find('usages', 'src/tax.ts', 2, 17, 'taxFor')).state, 'found')
   assert.deepEqual(rows.map((p) => `${p.path}:${p.line}`), ['src/cart.ts:1', 'src/cart.ts:3'])
   assert.equal((await find('type', 'src/cart.ts', 4, 21, 'gone')).state, 'unknown')
   assert.deepEqual(log, [])
   end()
 
-  // A process that ends at once: the search ends with it, and says so.
+  // A PR whose commit is only on GitHub, opened in a tab without a checkout and in one with it, in either order: that checkout's node is left out all the same.
   const path = process.env.PATH
+  const both = () => mount(async (tab) => { if (tab === 'bare') throw new Error('no workspace'); return { path: repo } })
+  let pr = both()
+  const vat = (want, tab) => pr.find(want, 'vat.ts', 1, 14, 'vat', { ref: 'a'.repeat(40), github: { owner: 'o', repo: 'r', number: 1 }, files: ['vat.ts'] }, tab)
+  process.env.PATH = path.slice(path.indexOf(':') + 1)
+  assert.equal((await vat('type', 'bare')).signature, 'const vat: 1')
+  process.env.PATH = path
+  assert.equal((await vat('definition', 'p')).state, 'found')
+  pr.end()
+  pr = both()
+  assert.equal((await vat('type', 'p')).signature, 'const vat: 1')
+  assert.equal((await vat('definition', 'bare')).state, 'found')
+  pr.end()
+
+  // A process that ends at once: the search ends with it, and says so.
   process.env.PATH = `${broken}:${path}`
   const other = mount()
   await assert.rejects(other.find('type', 'src/cart.ts', 3, 22, 'taxFor'), /symbols process ended: 3/)
