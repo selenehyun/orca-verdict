@@ -7,7 +7,7 @@
 
 **The whole review, on one screen.**
 
-Review GitHub pull requests in [Orca](https://www.onorca.dev) with everything you need on one screen: the diff, who changed a line and why, types and usages, before and after pictures, and the conversation. An agent can help along the way.
+Review GitHub pull requests in [Orca](https://www.onorca.dev) with everything you need on one screen: the diff, who changed a line and why, types and usages, before and after images, and the conversation. Ask an agent when you want help.
 
 ## Get started
 
@@ -26,8 +26,6 @@ Open **Verdict** in Orca's right sidebar and pick a pull request, or press **⌘
 ### 3. Comment and submit
 
 Drag to select code, then click **Comment** beside the selection. Mark a file **Viewed** to fold it away. **Submit review** sends your pending comments on their own, or with an approval or a request for changes. Verdict only posts or merges when you tell it to.
-
-Do you want to judge what an agent found in your own branch instead? See [Judge an agent's review](#judge-an-agents-review).
 
 On first use, Verdict opens a tab where you can open a GitHub pull request or ask an agent to review your changes. Reopen it with **Verdict: get started**.
 
@@ -94,13 +92,13 @@ You can also ask for an edit in a PR question card: when the agent proposes one,
 
 The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). **Cursor features…** in View settings shows each thing it does with a short animation and [a switch to turn it off](docs/reference.md#six-switches); all are on by default. It also shows how often each came up in the last 30 days and what you did with it: only these [counts and times](docs/reference.md#usage-record) are kept, on this computer, until you turn that off.
 
-**Changed behavior** is on by default: after a GitHub PR’s review opens, its Findings tab lists up to three AI-suggested changes in behavior. Open one to read it beside the code, or move through the entries with J/K. Press **Ask** on an open one to ask the agent about that change; the answer appears under the same line, across both columns in split view. It uses your own Claude login and tokens for each PR and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict.
+To check how a PR changes behavior, open the **Findings** tab. Read up to three agent suggestions beside the code, move through them with `J` and `K`, or press **Ask** to ask about one. Answers appear under the same line, across both columns in split view. **Changed behavior** is on by default, uses your Claude login and tokens for each PR, and can miss important changes. Turn it off in Settings → Plugins → Verdict.
 
 ## Judge an agent's review
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/how-it-works-light.png">
-  <img src="assets/readme/how-it-works-dark.png" alt="The agent finds an issue, you decide, the agent sends a fix, and you confirm it or ask for another">
+  <img src="assets/readme/how-it-works-dark.png" alt="You decide which findings to accept, then confirm the fix or ask for another">
 </picture>
 
 After installing Verdict, open a **new agent terminal** in your local Git workspace. Paste the prompt below, then click **Review** in the status bar when the agent says the review is ready.
@@ -110,6 +108,8 @@ Review this branch with the verdict MCP tools and tell me when the review is rea
 ```
 
 Select a finding in the agent’s review.
+
+The finding opens below the affected lines. Press `E` for **Step-by-step** to follow the finding through the code. You can also open an existing `.orcareview` file, including [the sample](examples/sample-en.orcareview) if you have this repository checked out.
 
 | Key | Action |
 | --- | --- |
@@ -122,8 +122,6 @@ Select a finding in the agent’s review.
 A grey outline shows the box you are on. From a thread, a note or a comment opened wide, the first `A`, `D` or number that picks an option only goes back to the finding; press it again to decide.
 
 Choose **Hand to agent** in the summary. The agent fixes accepted findings and reports back in the same review.
-
-The finding opens below the affected lines. Press `E` for a walkthrough that follows the finding through the code. You can also open an existing `.orcareview` file, including [the sample](examples/sample-en.orcareview) if you have this repository checked out.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="assets/readme/ask-still-light.png">
