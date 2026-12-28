@@ -10566,6 +10566,27 @@ if (process.argv[5] === 'gh') {
       oldPortals.push(await ev("!!window.__oldDiagram.querySelector('pre, svg')"))
     }
     if (!process.env.TRACE) assert.deepEqual(oldPortals, [false, false, false], 'a replaced zone, removed file or final no-diff file stops owning its diagram')
+    await ev(`(() => {
+      const doc = JSON.parse(window.__text)
+      const file = 'src/empty-patch.ts'
+      doc.files.push({ path: file, hunks: [] })
+      doc.findings.push({ id: 'empty-patch', file, line: 1, kind: 'pre-existing', severity: 'blocking',
+        title: 'An existing finding', message: 'Review the earlier behavior.',
+        thread: [{ id: 'long-answer', from: 'agent', at: '2026-12-18T12:00:00Z', text: 'The earlier behavior is explained here.\\n\\n'.repeat(100) }] })
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    const fallback = '#card-empty-patch .card-body'
+    await wait(`!!document.querySelector('#card-empty-patch')`)
+    await ev(`document.querySelector('button#card-empty-patch')?.click()`)
+    await wait(`document.querySelector('${fallback}')?.textContent.includes('The earlier behavior is explained here.')`)
+    await ev(`window.__fallbackBody = document.querySelector('${fallback}'); window.__fallbackBody.scrollTop = 150`)
+    const beforeFallback = await ev('window.__fallbackBody.scrollTop')
+    assert.ok(beforeFallback > 0)
+    const beforeDraw = await ev('window.__verdict.renders')
+    await ev(`document.querySelector('.tab[aria-selected="false"]').click()`)
+    await wait(`window.__verdict.renders > ${beforeDraw}`)
+    assert.deepEqual(await ev(`[document.querySelector('${fallback}') === window.__fallbackBody, document.querySelector('${fallback}')?.scrollTop]`),
+      [true, beforeFallback], 'an unrelated redraw preserves the empty-patch answer and its reading place')
     console.log('PASS diagrams', mode)
     process.exit(0)
   }

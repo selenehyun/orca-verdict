@@ -2,7 +2,7 @@
 // The history of the selected lines, under them as the usages are (symbols.ts): one timeline, each commit with its diff of these lines
 // and its PR's review comments on them. src/line-history.ts reads them. One is open at a time, in an element that stays over redraws,
 // as high from the start as it will be: what arrives moves no code.
-import { noLineDiff, type Hunk, type Review, type ReviewFile } from '../src/format'
+import type { Hunk, Review, ReviewFile } from '../src/format'
 import { agoTime, anchorLine, around, changeBlocks, changedWords, type GhThread, historyLines, type LineAnchor, oldAnchor, threadOn } from '../src/gh-model'
 import { t, text as textOf } from '../src/i18n'
 import { selectionHead } from '../src/cursor/interact'
@@ -78,10 +78,10 @@ const placed = () => waiting ? undefined : open
 /** The selected lines belong to one review and head, even while layout detaches their box. */
 export function followHistory(next: Review) {
   if (!open) return
-  const { path, head, source, anchor, stop } = open
+  const { path, head, source, stop } = open
   if (sameReview(source, next) && selectionHead(next) === head) {
     const file = next.files.find((f) => f.path === path)
-    if (file && !noLineDiff(file) && !(file.note === 'emptied' && anchor.side === 'RIGHT')) return
+    if (file && (file.hunks?.length || (file.note !== 'binary' && file.note !== 'renamed'))) return
     keepHistory()
   }
   open = undefined

@@ -451,6 +451,22 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await key('t', 'KeyT')
     await wait(`__asked.filter((x) => x.number === 301).length > ${before}`)
   }
+  // A listed file with a missing patch keeps the same history while the checkout read is pending.
+  await ev(`(() => {
+    const old = JSON.parse(window.__text)
+    const file = old.files.find(f => f.path === ${JSON.stringify(path)})
+    window.__waitingHistory = document.querySelector('.line-history')
+    window.__handlers['review.refreshDiff'] = () => new Promise(done => {
+      window.__givePatch = () => done({ files: old.files })
+    })
+    window.__replace(JSON.stringify({ ...old, files: old.files.map(f => f === file ? { ...f, note: 'missing', hunks: undefined } : f) }))
+  })()`)
+  await wait('!!window.__givePatch')
+  assert.ok(await ev('window.__waitingHistory.childElementCount > 0'), 'missing patch keeps the open history while it is read')
+  await ev('window.__givePatch()')
+  await wait(`document.querySelector('.file[aria-label="${path}"] .host:not([hidden]) .view-line')`)
+  assert.equal(await ev('document.querySelector(".line-history") === window.__waitingHistory'), true, 'reading the patch back keeps the same history')
+
   // Removing the file at the same review and head leaves no code editor to check its old history.
   await real('Escape', 27)
   await closed()
