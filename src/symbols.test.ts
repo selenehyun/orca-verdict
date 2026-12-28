@@ -868,8 +868,21 @@ test('what is installed as resolutions, overrides or a dependency next to a peer
     assert.equal(await type('1.0.0', { dependencies }, { 'pnpm-workspace.yaml': "packages:\n  - a\noverrides:\n  'kit': 1.0.0\n" }), 'const v: 1')
     assert.equal(await type('2.0.0', { devDependencies: dependencies, peerDependencies: { kit: '^1' } }), 'const v: 1')
     assert.equal(await type('abc', { dependencies }), 'const v: 1')
+    // No version is said: what is installed counts.
+    for (const kit of ['npm:kit-fork@3.0.0', '$kit', 'workspace:*']) assert.equal(await type('1.0.0', { dependencies, overrides: { kit } }), 'const v: 1', kit)
+    // The override was raised as well, and nothing is installed since; or it is for another package.
+    for (const more of [{ overrides: { kit: '2.0.0' } }, { overrides: { kit: { '.': '2.0.0', x: '1.0.0' } } }, { resolutions: { '@a/kit': '1.0.0' } }, { overrides: { kit: { x: '1.0.0' } } }])
+      assert.equal(await type('1.0.0', { dependencies, ...more }), 'unknown', JSON.stringify(more))
+    assert.equal(await type('1.0.0', { dependencies }, { 'pnpm-workspace.yaml': "overrides:\n  kit: '2.0.0' # raised\n" }), 'unknown')
+    for (const at of ['@a/x/kit', '**/kit']) assert.equal(await type('1.0.0', { dependencies, resolutions: { [at]: '1.0.0' } }), 'const v: 1', at)
     // Another version than asked for, by nothing that says so.
     assert.equal(await type('1.0.0', { dependencies, resolutions: { 'kit-more': '1.0.0' } }), 'unknown')
+    // An install that ends while the first look loads is one after it.
+    const { finder, spot } = engine({ 'package.json': JSON.stringify({ dependencies }), 'a.ts': 'const v = 1\n' }, { types: true, disk })
+    const { grep } = finder.io
+    Object.assign(finder.io, { grep: async (...at: unknown[]) => (await writeFile(join(disk, 'node_modules/.package-lock.json'), '{}'), grep(...at)) })
+    await finder.type(spot('a.ts', 'v = ', 'v'))
+    assert.notEqual(finder.stamp, finder.installed())
   } finally {
     await rm(disk, { recursive: true, force: true })
   }
