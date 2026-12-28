@@ -5926,7 +5926,8 @@ if (process.argv[5] === 'controls') {
       const id = ['box', checked ? 'checked' : 'unchecked', disabled ? 'disabled' : 'enabled'].join(' ')
       pair(id, e(Checkbox, { key: 'o' + id, 'data-look': 'o' + id, checked, disabled }), e('input', { key: 'v' + id, 'data-look': 'v' + id, type: 'checkbox', checked, disabled, readOnly: true }))
     }
-    // Joined: two icons, and a button with its menu arrow. Each button of a group is a pair of its own.
+    // Joined: icons, and a button with its menu arrow. Each button of a group is a pair of its own.
+    // Orca's filled ones are in no ButtonGroup, which would take their line away: these are the classes it writes on them.
     const arrow = (key) => e('svg', { key, width: 14, height: 14, className: 'size-3.5' })
     for (const [group, variant, size, ours, parts] of [
       ['icons', 'outline-strong', 'icon-toolbar', 'btn icon', [arrow, arrow, arrow]], ['small icons', 'outline-strong', 'icon-xs', 'btn sm icon', [arrow, arrow, arrow]],
@@ -5934,7 +5935,8 @@ if (process.argv[5] === 'controls') {
     ]) {
       const ids = parts.map((part, i) => [part === arrow ? 'icon' : 'text', 'of the group', group, i + 1].join(' '))
       pairs.push(...ids)
-      rows.push(e(ButtonGroup, { key: 'o' + group }, parts.map((part, i) => e(Button, { key: i, 'data-look': 'o' + ids[i], variant, size: part === arrow && size === 'toolbar' ? 'icon-toolbar' : size }, part === arrow ? arrow() : part))),
+      const filled = variant === 'default'
+      rows.push(e(filled ? 'div' : ButtonGroup, { key: 'o' + group, ...(filled && { style: { display: 'flex' } }) }, parts.map((part, i) => e(Button, { key: i, 'data-look': 'o' + ids[i], variant, size: part === arrow && size === 'toolbar' ? 'icon-toolbar' : size, className: !filled ? undefined : i ? 'rounded-l-none border-l border-primary-foreground/20' : 'rounded-r-none' }, part === arrow ? arrow() : part))),
         e('div', { key: 'v' + group, className: 'btn-group' }, parts.map((part, i) => e('button', { key: i, 'data-look': 'v' + ids[i], type: 'button', className: ours + (part === arrow && size === 'toolbar' ? ' icon' : '') }, part === arrow ? arrow() : part))))
     }
     createRoot(box).render(rows)

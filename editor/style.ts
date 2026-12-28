@@ -700,6 +700,8 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 /* Orca's ButtonGroup: joined buttons share one line. An error or a note may follow them. */
 .btn-group { display: inline-flex; }
 .btn-group > .btn:not(:first-of-type) { border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start-width: 0; }
+/* A filled button has no border to share: its line is that of Orca's filled split buttons. */
+.btn-group > .btn.primary:not(:first-of-type) { border-color: color-mix(in oklab, var(--orca-primary-foreground) 20%, transparent); border-inline-start-width: 1px; border-inline-start-style: solid; }
 .btn-group > .btn:not(:last-of-type) { border-start-end-radius: 0; border-end-end-radius: 0; }
 .btn-group > .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
 .btn-group > .btn:focus-visible { z-index: 2; }

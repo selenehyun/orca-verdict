@@ -96,17 +96,17 @@ Use these and nothing between them. A variable, where there is one, comes before
 
 `scripts/style-policy.mjs`, part of `scripts/check-ci.sh`, fails when a branch adds a raw colour, a text size or radius that is not a step, or an inline `style` that sets one of these. When a value has to stay, say why on its line: `/* style-ok: <reason> */`.
 
-It also fails when a branch adds a control that is not one of the [parts](#parts): a button whose own tag has none of their classes, an icon written as text (`×`, `▾`), a native `select`, a range or a separator. When none of the parts fits, such as for a mark between two lines of code, say why on its line: `/* own-control: <reason> */`.
+It also fails when a branch adds a control that is not one of the [parts](#parts): a button whose own tag names only other classes, on the same line; an icon written as text (`×`, `▾`); a native `select` without `.gh-pick`, a range or a separator. When none of the parts fits, such as for a mark between two lines of code, say why on its line, in JSX inside the tag: `/* own-control: <reason> */`.
 
 These stay outside the steps for a reason:
 
 - **Code** in the diff and in a finding's rows is `var(--code-size)` in `var(--code-font)`, from the person's editor settings.
 - **The welcome page's** headings (17px, and 23px to 35px) and **the list's count** (26px) are the only big text.
 - **A finding's claim** (14px) is the one sentence the person decides on.
-- **Marks drawn as text** (`●`, `▸`, `+`, `•`) take the size at which they look right.
+- **Marks drawn as text** (`●`, `+`, `•`) take the size at which they look right.
 - **Dialogs** have Orca's own radius (`.gh-submit`, `.summary`). A `.gh-submit` title is 14px; in the one that opens a PR (`.gh-open`) it is 16px.
 - **The one-line field** `.gh-url` is 34px high: on the welcome page and in the dialog that opens a PR, it is what people came for.
-- **Joined buttons** (`.btn-group`), such as a button and its menu arrow, are round on their outer sides only.
+- **Joined buttons** (`.btn-group`), such as a button and its menu arrow, are round on their outer sides only, with one line between them: their border, or in filled ones 20% of the text's colour.
 
 Orca's radius is 10px by default and can change with a theme, so `--ctl-radius` is not the same as 6px. The seeded shots use 6px.
 
@@ -124,7 +124,7 @@ Two levels, no third:
 | You want | Use | Not |
 | --- | --- | --- |
 | A button | `.btn`, small `.btn.sm`; the one main action `.btn.primary`. [Buttons](#buttons) | A styled `div`, a second filled button |
-| Buttons that belong together, a button and its menu arrow | `.btn-group` around `.btn`s, with `.icon` on each that is only an icon | A pill, a line between them |
+| Buttons that belong together, a button and its menu arrow | `.btn-group` around `.btn`s, with `.icon` on each that is only an icon | A pill, a line of your own between them |
 | A button that waits | `busyBtn`, and `failNote` beside it for why it failed | A button that stays pressable |
 | A chip | `.gh-badge` with `.ok`, `.warn` or `.pending`; a PR's state `.gh-state` | A new pill |
 | A question and its answer | `.msg.human` and `.msg.agent`, the name first in `.who` or from `agentWho` | A card inside a card |

@@ -51,6 +51,8 @@ fetch $parts
 {
   sed -e 's#@tailwind utilities;#@tailwind utilities source(none);#' -e '/@source/d' in.css
   for file in $parts; do echo "@source \"./src/$file\";"; done
+  # A filled split button, which Orca writes where it draws one (HostedReviewStateActions.tsx).
+  echo '@source inline("rounded-r-none rounded-l-none border-l border-primary-foreground/20");'
   cat <<'CSS'
 @theme inline { --color-menu-border: var(--orca-menu-border); }
 :root { --orca-menu-border: rgb(0 0 0 / 0.07); }

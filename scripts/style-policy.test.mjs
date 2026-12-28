@@ -62,7 +62,8 @@ test('a control that is not the guide\'s fails, by the class of its own tag', ()
     ['<Btn className="btn">{t("more")}{" ▾"}</Btn>', 'icon ▾'],
     [".a::before { content: '▸'; }", 'icon ▸'],
     ["  t('size', `${w} × ${h}`)"],
-    ['<select className="gh-pick">', 'control select'],
+    ['<select className="gh-pick">'],
+    ['<select value={size}>', 'control select'],
     ["  h('input', { type: 'range', min: '0' })", 'control range'],
     ['<input type="checkbox" />'],
     ['<div className="resize" role="separator" tabIndex={0} />', 'control separator'],
@@ -110,7 +111,7 @@ test('only what the branch adds fails, with the line, the step and the section',
 
   // A control says its own word.
   commit({ 'editor/style.ts': `${old}.a { gap: 8px; }\n.b { gap: 4px; }\n`, 'editor/new.tsx': '<button className="gap-btn">\n' })
-  assert.equal(policy(base).stderr, 'editor/new.tsx:1: .gap-btn is a button of its own. Use .btn, .icon-btn or .link. See docs/styleguide.md#buttons.\nIf it has to stay, say why on the line: /* own-control: <reason> */\n')
+  assert.equal(policy(base).stderr, 'editor/new.tsx:1: .gap-btn is a button of its own. Use .btn, .icon-btn or .link. See docs/styleguide.md#buttons.\nIf it has to stay, say why on the line (in JSX, inside the tag): /* own-control: <reason> */\n')
 
   // Once main has it, a branch that merged main is not asked about it, also from the older base.
   git('update-ref', 'refs/remotes/origin/main', 'HEAD')

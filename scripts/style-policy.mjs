@@ -63,11 +63,10 @@ function ownControls(line) {
     const tag = ownTag(line.slice(index))
     const name = start[0] === '<' ? start.slice(1) : start === 'h(' ? /^h\(\s*['"](\w+)/.exec(tag)?.[1] : 'button'
     const native = name === 'select' ? 'select' : name === 'input' && /\btype['"]?\s*[=:]\s*\{?['"]range/.test(tag) ? 'range' : /\brole['"]?\s*[=:]\s*\{?['"]separator/.test(tag) ? 'separator' : ''
+    const classes = /\bclass(?:Name)?['"]?\s*[=:]\s*\{?[^"'`{},]*["'`]([^"'`]*)/.exec(tag)?.[1].trim().split(/\s+|\$\{/)
+    if (native === 'select' && classes?.includes('gh-pick')) continue
     if (native) out.push([`control ${native}`, `A ${native} of its own does not look like Orca's. Use a part of the guide.`, 'parts'])
-    else if (/^(?:button|Btn|BusyBtn|KeyButton|summary)$/.test(name)) {
-      const classes = /\bclass(?:Name)?['"]?\s*[=:]\s*\{?[^"'`{},]*["'`]([^"'`]*)/.exec(tag)?.[1].trim().split(/\s+|\$\{/)
-      if (classes?.[0] && !classes.some((x) => BUTTONS.has(x))) out.push([`control .${classes[0]}`, `.${classes[0]} is a button of its own. Use .btn, .icon-btn or .link.`, 'buttons'])
-    }
+    else if (/^(?:button|Btn|BusyBtn|KeyButton|summary)$/.test(name) && classes?.[0] && !classes.some((x) => BUTTONS.has(x))) out.push([`control .${classes[0]}`, `.${classes[0]} is a button of its own. Use .btn, .icon-btn or .link.`, 'buttons'])
   }
   return out
 }
@@ -176,7 +175,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const all = added(from, head)
   for (const x of all) console.error(`${x.path}:${x.line}: ${x.say}`)
   if (all.length) {
-    for (const mark of new Set(all.map((x) => x.mark))) console.error(`If it has to stay, say why on the line: /* ${mark}: <reason> */`)
+    for (const mark of new Set(all.map((x) => x.mark))) console.error(`If it has to stay, say why on the line${mark === 'own-control' ? ' (in JSX, inside the tag)' : ''}: /* ${mark}: <reason> */`)
     process.exitCode = 1
   }
 }
