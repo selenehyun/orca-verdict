@@ -4,11 +4,11 @@ import type { KeyboardEvent, ReactNode } from '../vendor/react/react.js'
 import { createRoot, flushSync } from '../vendor/react/react-dom.js'
 import { finishSummary, needsDecision, orderFindings } from '../src/decisions'
 import type { Review, ReviewFile } from '../src/format'
-import { unread } from '../src/gh-model'
 import { clause, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { again, blocked, checkHandoff, finish, lastHere, nextUncheckedFile, presses, sendLabel, sendUnknownAgain, unknownNow, unsure } from './cards'
 import { FailNote } from './controls'
 import { h } from './diff'
+import { Counts } from './panel/panel'
 import { cancel, current, currentLine, flash, focusFinding, lineCounts, prefs, RETRY_IN_WORKSPACE, showFile } from './main'
 import { focusTerminal } from './pending'
 import { BusyBtn } from './ui'
@@ -95,14 +95,12 @@ function UncheckedFiles({ r, paths, jump }: { r: Review; paths: string[]; jump(p
             <h3 className="dir" title={folder}>{folder}</h3>
             {group.map((file) => {
               const { path } = file
-              const counts = unread(file) || file.note === 'binary' ? undefined : lineCounts(file)
               return (
                 <div key={path} className="frow">
                   <button type="button" className="fname" title={path} data-anchor={`finish.file:${path}`} onClick={() => jump(path)}>
                     <span className="t">{path.slice(path.lastIndexOf('/') + 1)}</span>
                     <span className="sp" />
-                    {counts && <span className="plus">{`+${counts.plus}`}</span>}
-                    {counts && <span className="minus">{`−${counts.minus}`}</span>}
+                    <Counts of={lineCounts(file)} />
                     <span className="file-open" aria-hidden="true">↗</span>
                   </button>
                 </div>

@@ -456,7 +456,11 @@ export function AskMore({ atStep = false }: { atStep?: boolean }) {
           setDraft(same ? '' : input.value)
           grow(input)
         }} />
-      <div className="hint" id="ask-keys"><Own el={askMark(draft)} />{keyLabel(t('ask.keys'))}</div>
+      <div className="gh-row">
+        <div className="hint" id="ask-keys"><Own el={askMark(draft)} />{keyLabel(t('ask.keys'))}</div>
+        <span className="spacer" />
+        <Btn className="btn primary sm" data-send={`${boxKey()}:ask`} onClick={() => sendMore()}>{t('agent.ask')}<kbd>{keyLabel('⌘↵')}</kbd></Btn>
+      </div>
       <div className="choices">{CHOICES.map((c, i) => <KeyButton key={c.choice} k={String(i + 1)} data-send={`${boxKey()}:${c.choice}`} onClick={() => sendMore(c.choice)}>{choiceLabel(c.choice)}</KeyButton>)}</div>
     </div>
   )

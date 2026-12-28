@@ -7,6 +7,7 @@ import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { githubCom } from './github'
 import { askRequests, changesOf } from './pr-ask'
 import { applied } from './pr-filters'
+import { hostedTest } from './test-jail'
 
 const filters: PrFilter[] = [
   { id: 'requested', group: 'show', on: true, kept: true, name: 'Review requested', description: 'Waiting for you', terms: [{ field: 'review-requested', values: ['@me'] }] },
@@ -96,7 +97,7 @@ test('a login GitHub does not know changes nothing: leaving that author out woul
   }
 })
 
-test("the person's agent is started without tools, gets the filters and the request only, and its failure is told", async () => {
+hostedTest("the person's agent is started without tools, gets the filters and the request only, and its failure is told", async () => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'verdict-ask-')))
   const cli = join(dir, 'claude')
   const log = join(dir, 'log')
@@ -130,7 +131,7 @@ if (args[0] === '--version') console.log('codex-cli 0.145.0')
 else if (args[0] === 'mcp') console.log('[]')
 else for (const event of [{ type: 'thread.started' }, { type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify({ changes: [{ do: 'delete', id: 'own-1' }], refusal: '' }) } }, { type: 'turn.completed' }]) console.log(JSON.stringify(event))`
 
-test('without a Claude CLI `auto` asks Codex, and an agent the person chose is never replaced', async () => {
+hostedTest('without a Claude CLI `auto` asks Codex, and an agent the person chose is never replaced', async () => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'verdict-ask-')))
   const codexCliPath = join(dir, 'codex')
   await writeFile(codexCliPath, `#!${process.execPath}\n${CODEX}`)
@@ -169,7 +170,7 @@ test('without a Claude CLI `auto` asks Codex, and an agent the person chose is n
   }
 })
 
-test('the agent is stopped after a minute, and when the sidebar that asked is closed', async () => {
+hostedTest('the agent is stopped after a minute, and when the sidebar that asked is closed', async () => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'verdict-ask-')))
   const cli = join(dir, 'claude')
   await writeFile(cli, `#!${process.execPath}
