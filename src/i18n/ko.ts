@@ -841,7 +841,7 @@ export const ko: Catalog = {
   'make.failed.scripts': "패키지의 설치 스크립트 없이는 빌드가 실패했어요. 실행하면 스크립트까지 써서 시도해요.",
   'make.failed.build': "Storybook을 빌드하지 못했어요.",
   'make.failed.refused': "빌드가 샌드박스에서 허용하지 않는 일을 하려고 했어요. 네트워크나 작업 폴더 밖의 파일 등이에요.",
-  'make.failed.output': "명령은 끝났지만 결과 폴더에 빌드된 Storybook이 없어요(index.json이 없음, Storybook 7 이상이 만들어요). 폴더나 명령을 고치세요.",
+  'make.failed.output': "명령은 끝났지만 결과 폴더에 빌드된 Storybook이 없어요(index.json이 없음, Storybook 7 이상이 만들어요). 폴더나 명령을 수정하세요.",
   'make.failed.stories': "Storybook을 빌드했지만 이 스토리가 없어요.",
   'make.failed.time': "20분이 넘어 종료했어요.",
   'make.failed.memory': "메모리를 {gb} GB 넘게 써서 종료했어요.",
