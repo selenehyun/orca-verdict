@@ -94,9 +94,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   // Its box opens above the code at once, in the room its pictures will take.
   await ev('window.__held = new Promise((go) => { window.__letGo = go }); true')
   await press(button)
-  await wait(`document.querySelector('${box}').innerText.includes('그림을 읽는 중')`)
+  await wait(`document.querySelector('${box}').innerText.includes('이미지를 읽는 중')`)
   // Another redraw does not make the line blink.
-  await ev(`window.__blinks = 0; (function look() { if (!document.querySelector('${box}')?.innerText.includes('그림을 읽는 중')) window.__blinks++; window.__look = requestAnimationFrame(look) })(); true`)
+  await ev(`window.__blinks = 0; (function look() { if (!document.querySelector('${box}')?.innerText.includes('이미지를 읽는 중')) window.__blinks++; window.__look = requestAnimationFrame(look) })(); true`)
   for (let i = 0; i < 2; i++) await ev(`document.querySelector('${file('src/ui/Receipt.tsx')} [data-anchor^="screens:"]').click(); true`), await sleep(60)
   await sleep(400)
   assert.equal(await ev('cancelAnimationFrame(window.__look), window.__blinks'), 0)
@@ -180,12 +180,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const added = 'src/ui/Receipt.spec.tsx-snapshots/default-chromium-linux.png'
   await go(added)
   await wait(`document.querySelectorAll('${file(added)} img').length === 1`)
-  assert.match(await text(`${file(added)} .screens`), /새 그림이라 이전 그림이 없어요/)
+  assert.match(await text(`${file(added)} .screens`), /새 이미지라 이전 이미지가 없어요/)
   assert.equal(await ev(`document.querySelector('${file(added)} [role="radio"]')`), null)
   await go('assets/old-logo.png')
-  assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 그림이라 이후 그림이 없어요/)
+  assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 이미지라 이후 이미지가 없어요/)
   await go('assets/poster.png')
-  await wait(`document.querySelector('${file('assets/poster.png')} .screens').innerText.includes('여기에 표시할 수 없는 그림')`)
+  await wait(`document.querySelector('${file('assets/poster.png')} .screens').innerText.includes('여기에 표시할 수 없는 이미지')`)
   // What the comparison left out is said: never "no difference" for one it could not see.
   for (const [path, said] of [['assets/spinner.gif', '첫 장면만 비교했고 같아요'], ['assets/photo.jpg', '작은 색 차이를 빼면 같아요']]) {
     await go(path)

@@ -2416,7 +2416,7 @@ if (process.argv[5] === 'order') {
       process.exit(0)
     }
     // Stored rules: there from the start, the cursor off and no agent asked.
-    assert.deepEqual(await steps(), ['먼저 볼 것', '핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것'])
+    assert.deepEqual(await steps(), ['먼저 볼 것', '핵심 로직', '사용처', '테스트', '훑어봐도 되는 것'])
     assert.deepEqual(await ev('({ ask: __rulesAsked.ask, base: __rulesAsked.base ?? null, pr: !!__rulesAsked.github })'), { ask: false, base: process.env.GH ? null : 'main', pr: !!process.env.GH })
     assert.deepEqual([(await diffOrder())[0], (await diffOrder()).slice(-3)], [domain, [...routes, 'yarn.lock']])
     await open(-1)
@@ -2489,7 +2489,7 @@ if (process.argv[5] === 'order') {
     await size(900)
     // Rules that come late, `at` the state a reader is in. The files to read first (`first`) go to the front unless being read, and what is read stays put.
     const url = await ev('location.href')
-    const all = ['먼저 볼 것', '핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것']
+    const all = ['먼저 볼 것', '핵심 로직', '사용처', '테스트', '훑어봐도 되는 것']
     const group = "document.querySelector('[data-order-group=\"step:-1\"] > button')"
     const late = async (height, first, reader, rest = true) => {
       await cdp('Page.navigate', { url: `${site}/wire.mjs` }) // the page saves as it leaves: cleared after it
@@ -2519,7 +2519,7 @@ if (process.argv[5] === 'order') {
     }
     // Next unchecked file goes to a file to read first that came in above the one being read, then on from there.
     await late(900, domain, readSecond)
-    for (const step of [/먼저 볼 것.*order\.ts/, /사용하는 코드.*OrderList\.tsx/]) {
+    for (const step of [/먼저 볼 것.*order\.ts/, /사용처.*OrderList\.tsx/]) {
       await press('[data-anchor="bar.nextUnchecked"]')
       await sleep(900)
       assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), step, 'next unchecked file')
@@ -3264,7 +3264,7 @@ if (process.argv[5] === 'explanation-toggle-copy') {
   const { writeFileSync } = await import('node:fs')
   const en = process.env.LOC === 'en'
   const labels = en ? ['Dots', 'Highlight', 'Off'] : ['점', '형광펜', '끔']
-  const title = en ? 'Choose how to show explains on code you dragged (M)' : '드래그해서 받은 설명을 코드에 어떻게 표시할지 (M)'
+  const title = en ? 'Choose how to show explanations on code you dragged (M)' : '드래그해서 받은 설명을 코드에 어떻게 표시할지 (M)'
   for (const label of labels) {
     const actual = await ev(`(() => {
       const group = document.querySelector('[role="radiogroup"][aria-keyshortcuts="M"]')
@@ -6538,9 +6538,9 @@ if (process.argv[5] === 'finish-command') {
   await bind('other', 0, 'third')
   const ambiguous = await launch(['reopened', 'other'])
   assert.deepEqual([one.dialogs, two.dialogs, ambiguous.dialogs], [[1], [1, 0], [0, 0]])
-  assert.equal(empty.notice, '열린 리뷰가 없습니다')
+  assert.equal(empty.notice, '열린 리뷰가 없어요')
   assert.match(empty.tooltip, /Verdict: open latest review/)
-  assert.match(empty.result, /^열린 리뷰가 없습니다/)
+  assert.match(empty.result, /^열린 리뷰가 없어요/)
   assert.match(ambiguous.notice, /리뷰 탭/)
   console.log('PASS finish-command')
   process.exit(0)
@@ -17895,7 +17895,7 @@ if (process.argv[5] === 'keys-window') {
   await ev(`orca.settings.set = async () => { throw new Error('refused') }`)
   await tap(chip('layout'))
   await press('z', 'KeyZ')
-  assert.deepEqual(await row('layout'), ['S', false, '키를 저장하지 못했어요. 다시 시도해 주세요.'])
+  assert.deepEqual(await row('layout'), ['S', false, '키를 저장하지 못했어요. 다시 시도하세요.'])
   assert.equal(await ev(`document.querySelector('.ac-menu [aria-keyshortcuts]').getAttribute('aria-keyshortcuts')`), 'S', 'the key in force')
   await shot('failed')
   // T is refused after Y took its place: Y is saved, and the row does not say otherwise.
@@ -18545,6 +18545,11 @@ if (process.argv[5] === 'popup') {
   await ask('이 테스트를 다시 실행해서 확인해줘')
   await sleep(500)
   check((await liveError()).includes('다시 시작돼서'), 'a restart that came before the start answer ends the check too')
+  // A reason with its own full stop goes into a sentence that ends it.
+  await ev(`window.__handlers['explain.investigate'] = async () => ({ started: false, error: '\\u2063i18n:cli.signedOut{"agent":"claude"}' })`)
+  await ask('이 테스트를 한 번 더 실행해서 확인해줘')
+  await sleep(500)
+  check((await liveError()).includes('로그인하지 않았어요. 에이전트에게는'), `one full stop after the reason: ${await liveError()}`)
   // Keys: a dismiss ends when J moves to a file without findings (1 then dismisses nothing); a number while a fix waits for
   // its verdict changes no choice; Tab goes to the card only from the page, not from a control.
   const ids = () => ev(`(window.__doc?.review ?? window.__doc).findings.map((f) => f.id + ':' + (f.decision?.state ?? '') + (f.decision?.choice ?? '')).join()`)

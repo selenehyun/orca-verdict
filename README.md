@@ -109,7 +109,7 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
 
 **Skip what a formatter did.** Changed lines that differ only in white space, line breaks, quotes and the like fold into one row in the diff's colours that says what changed, such as **−1 +4 Only line breaks, commas, semicolons changed**. Press it to see them. Verdict folds only [what it can prove](docs/reference.md#formatting-changes), and never a line with a finding, comment, note, explanation or changed behavior. **Fold formatting changes** in View settings shows the first line of the code in place of the line counts, or turns it off.
 
-**Compare pictures before and after.** A picture the change adds, replaces or deletes (PNG, JPEG, GIF, WebP) shows under its file header. When the change also updates snapshot pictures of a component (Playwright, Vitest, Jest or Storybook), the component’s file header has a **Screens** button that opens them above the code. Look at both side by side, swipe between them, or outline what changed; **Open wide** gives them the full width. When a changed component has a Storybook story, **Make before/after pictures** builds the project's Storybook on both commits and takes the pictures. That runs the pull request's code on your computer in a sandbox (macOS, or Linux with bubblewrap), so it asks first; a setting makes it automatic for pull requests opened from GitHub, except those from a fork. [What that code can reach and leave behind](docs/reference.md#pictures-made-with-storybook). [How a picture is matched to a file](docs/reference.md#before-and-after-pictures).
+**Compare images before and after.** An image the change adds, replaces or deletes (PNG, JPEG, GIF, WebP) shows under its file header. When the change also updates snapshot images of a component (Playwright, Vitest, Jest or Storybook), the component’s file header has a **Screens** button that opens them above the code. Look at both side by side, swipe between them, or outline what changed; **Open wide** gives them the full width. When a changed component has a Storybook story, **Make before/after images** builds the project's Storybook on both commits and takes the images. That runs the pull request's code on your computer in a sandbox (macOS, or Linux with bubblewrap), so it asks first; a setting makes it automatic for pull requests opened from GitHub, except those from a fork. [What that code can reach and leave behind](docs/reference.md#pictures-made-with-storybook). [How an image is matched to a file](docs/reference.md#before-and-after-pictures).
 
 **See how a line came to be.** Click a line, and faint text at its end says who last changed it, when and why; point at it for what they did. For the whole history, select code in the diff and press the clock icon, or press `T` on the clicked line. The commits that changed those lines open under them as one timeline, newest first. Each shows what it did to these lines, its pull request, and behind a button what reviewers said about them there. Double-click a commit, or press `Enter` on it, for the whole file before and after it, and go on from there to the older and newer ones: those that changed the line, or all that changed the file. For changed lines, this is the history of the code they replace. See [where the history ends](docs/reference.md#line-history).
 
@@ -122,7 +122,7 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
   <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
 </picture>
 
-The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). **Cursor details…** in View settings shows each thing it does with a short animation and [a switch to turn it off](docs/reference.md#six-switches); all are on by default. It also shows how often each came up in the last 30 days and what you did with it: only these [counts and times](docs/reference.md#usage-record) are kept, on this computer, until you turn that off. The gear at the right end of the review header opens **View settings**: Unified or Split, Focus view, Fold formatting changes, Explains, how often the cursor guides, its colour, and the guide. **Change shortcuts…** there lets you [change the review's keys](docs/reference.md#changing-keys): press an action's key, then the new one. **Changed behavior** is on by default: after a GitHub PR’s review opens, its Findings tab lists up to three AI-suggested changes in behavior. Open one to read it beside the code, or move through the entries with J/K. Press **Ask** on an open one to ask the agent about that change; the answer appears under the same line, across both columns in split view. It uses your own Claude login and tokens for each PR and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict.
+The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). **Cursor details…** in View settings shows each thing it does with a short animation and [a switch to turn it off](docs/reference.md#six-switches); all are on by default. It also shows how often each came up in the last 30 days and what you did with it: only these [counts and times](docs/reference.md#usage-record) are kept, on this computer, until you turn that off. The gear at the right end of the review header opens **View settings**: Unified or Split, Focus view, Fold formatting changes, Explanations, how often the cursor guides, its color, and the guide. **Change shortcuts…** there lets you [change the review's keys](docs/reference.md#changing-keys): press an action's key, then the new one. **Changed behavior** is on by default: after a GitHub PR’s review opens, its Findings tab lists up to three AI-suggested changes in behavior. Open one to read it beside the code, or move through the entries with J/K. Press **Ask** on an open one to ask the agent about that change; the answer appears under the same line, across both columns in split view. It uses your own Claude login and tokens for each PR and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict.
 
 ## Draft a REVIEW.md
 
@@ -179,8 +179,8 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Setting | Default | Values |
 | --- | --- | --- |
 | Default diff layout | `unified` | `unified`, `split` |
-| Before/after pictures | `press` | `press`, `automatic` |
-| Agent cursor: how often it steps in | `active` | `off`, `quiet`, `normal`, `active` |
+| Before/after images | `press` | `press`, `automatic` |
+| Agent cursor: guidance level | `active` | `off`, `quiet`, `normal`, `active` |
 | Agent cursor: explain a selection | on | on, off |
 | Agent cursor: usages and definition of a name | on | on, off |
 | Agent cursor: show answers as they come | on | on, off |
@@ -189,7 +189,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Agent cursor: where to look next | on | on, off |
 | Changed behavior | on | on, off |
 | Agent cursor: keep a usage record | on | on, off |
-| Agent cursor: colour | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` |
+| Agent cursor: color | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` |
 | Agent for the plugin's own calls | `auto` | `auto`, `claude`, `codex` |
 | Agent cursor: director model | `recommended` | text |
 | Agent cursor: director effort | `low` | `low`, `medium`, `high` |
@@ -221,7 +221,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Key: Step-by-step | `E` | text |
 | Key: Ask | `?` | text |
 | Key: Line history | `T` | text |
-| Key: Explains | `M` | text |
+| Key: Explanations | `M` | text |
 | Key: Show the guide again | `H` | text |
 | Key: Cursor guide | `L` | text |
 | Key: Viewed | `V` | text |

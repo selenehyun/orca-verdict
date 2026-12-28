@@ -193,6 +193,6 @@ test('a new question cancels the one still running', async () => {
   // Really in flight: the question reached the CLI (past the warm-up) before the next one comes.
   await until(async () => (await lines()).some((l) => l.user?.startsWith('EXPLAIN REQUEST')), 'the first question is sent')
   const two = e.ask({ ...ask, requestId: 'req-second' }, () => {})
-  assert.equal(text((await one).error), '새 질문으로 중단')
+  assert.equal(text((await one).error), '새 질문이 있어 중단했어요')
   assert.ok((await two).answer)
 })
