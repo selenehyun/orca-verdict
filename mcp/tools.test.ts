@@ -1,6 +1,6 @@
 import { REVIEW_EXT } from '../src/build.mjs'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,7 +10,7 @@ import { frontmatter } from '../src/agent-session'
 import { reduce } from '../src/decisions'
 import { parseReview, serializeReview } from '../src/format'
 import { diffAt } from '../src/gh-model'
-import { gitDiff } from '../src/git'
+import { gitChangedSince, gitDiff, gitSnapshot } from '../src/git'
 import { makeRepo, strict } from '../src/test-repo'
 import { callTool, TOOLS } from './tools'
 
@@ -35,6 +35,112 @@ const FINDINGS = [
   strict({ id: 'caps', file: 'src/a.ts', line: 2, severity: 'warning', title: 'Why caps?', shortTitle: '왜 대문자?', message: 'TWO is shouting.', suggestion: '-TWO\n+two', decision: { state: 'accepted', at: 'x' } }, 'TWO'),
   strict({ id: 'four', file: 'src/a.ts', line: 4, severity: 'nit', title: 'New line', message: 'Needed?' }, 'four')
 ]
+
+/** `lines` lines of `length` letters. */
+const rows = (lines: number, length: number) => `${'x'.repeat(length)}\n`.repeat(lines)
+test('a file too big for a review, or for one read of git, is listed without its lines; the rest of the change is reviewed', async () => {
+  for (const [lines, held] of [[9_000, { path: 'data.json', status: 'added' }], [18_000, { path: 'data.json', status: 'added', hunks: [], note: 'missing' }]] as const) {
+    const { root, git } = await repo()
+    await writeFile(join(root, 'data.json'), rows(lines, 1000))
+    await git('add', '.')
+    await git('commit', '-q', '-m', 'data')
+    const created = await call(root, 'review_create', { id: 'big', title: 'Big', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })
+    assert.match(String(created.warnings), /does not hold the lines of 1 file\(s\): data\.json/)
+    const r = parseReview(await readFile(created.path as string, 'utf8'))
+    assert.ok(r.ok)
+    assert.deepEqual(r.review.files[0], held)
+    assert.deepEqual([r.review.files[1]!.path, r.review.files[1]!.hunks!.length, r.review.findings.length], ['src/a.ts', 1, 2])
+  }
+})
+test('a diff over 16 MiB is read file by file, the smallest first; since the last look, each has its lines or its size', async () => {
+  const { root, git } = await repo()
+  await git('switch', '-q', 'main')
+  await writeFile(join(root, 'old name.txt'), rows(300, 10))
+  await git('add', '.')
+  await git('commit', '-q', '-m', 'more')
+  const before = (await git('rev-parse', 'HEAD')).trim()
+  await git('mv', 'old name.txt', 'new name.txt')
+  await writeFile(join(root, 'new name.txt'), `${rows(300, 10)}y\n`)
+  await writeFile(join(root, 'src/a.ts'), 'one\nthree\n')
+  for (const [name, lines] of [['a.txt', 8_000], ['b.txt', 7_000], ['c.txt', 6_000], ['huge.txt', 18_000]] as const) await writeFile(join(root, name), rows(lines, 1000))
+  await git('add', '.')
+  await git('commit', '-q', '-m', 'big')
+  const said = (files: Awaited<ReturnType<typeof gitDiff>>) => files.map((f) => [f.path, f.previousPath, f.status, f.note, f.hunks!.reduce((n, h) => n + h.lines.length, 0)])
+  assert.deepEqual(said(await gitDiff(root, before, 'main')), [
+    ['a.txt', undefined, 'added', 'missing', 0],
+    ['b.txt', undefined, 'added', undefined, 7_000],
+    ['c.txt', undefined, 'added', undefined, 6_000],
+    ['huge.txt', undefined, 'added', 'missing', 0],
+    ['new name.txt', 'old name.txt', undefined, undefined, 4],
+    ['src/a.ts', undefined, undefined, undefined, 3]
+  ])
+  const since = await gitChangedSince(root, before)
+  assert.deepEqual(since.map((f) => [f.path, f.previousPath, f.hunks![0]!.lines.length]), [['a.txt', undefined, 8_000], ['b.txt', undefined, 7_000], ['c.txt', undefined, 6_000], ['huge.txt', undefined, 0], ['new name.txt', 'old name.txt', 1], ['src/a.ts', undefined, 1]])
+  assert.equal(since[3]!.hunks![0]!.header, `@@ -1,0 +1,18000 @@ ${(await git('rev-parse', 'HEAD:huge.txt')).slice(0, 12)}`)
+})
+test('past 16 MiB one large file of a single line goes without it, and neither the code nor a small edit of a large file does', async () => {
+  const { root, git } = await repo()
+  await git('switch', '-q', 'main')
+  await writeFile(join(root, 'lock.txt'), rows(9_000, 1000))
+  await git('add', '.')
+  await git('commit', '-q', '-m', 'lock')
+  await git('switch', '-q', 'feature')
+  await git('merge', '-q', 'main')
+  await writeFile(join(root, 'lock.txt'), `${rows(9_000, 1000)}y\n`)
+  await writeFile(join(root, 'bundle.js'), rows(1, 16 * 1024 * 1024 - 100_000))
+  await writeFile(join(root, 'src/b.ts'), rows(200, 1000))
+  await git('add', '.')
+  await git('commit', '-q', '-m', 'dist')
+  const created = await call(root, 'review_create', { id: 'dist', title: 'Dist', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })
+  assert.match(String(created.warnings), /does not hold the lines of 1 file\(s\): bundle\.js/)
+  const r = parseReview(await readFile(created.path as string, 'utf8'))
+  assert.ok(r.ok)
+  assert.deepEqual(r.review.files.map((f) => [f.path, f.hunks!.length]), [['bundle.js', 0], ['lock.txt', 1], ['src/a.ts', 1], ['src/b.ts', 1]])
+})
+test('a finding, and a fix, in a file too large to read here are told so', async () => {
+  const { root, git } = await repo()
+  await writeFile(join(root, 'data.json'), 'row\n')
+  await git('add', '.')
+  await git('commit', '-q', '-m', 'small')
+  const big = strict({ id: 'row', file: 'data.json', line: 1, severity: 'warning', title: 'Bad row', message: 'm' }, 'row')
+  const create = (id: string) => call(root, 'review_create', { id, title: 'Data', repo: { base: 'main', head: 'feature' }, findings: [big] })
+  const { path } = await create('small')
+  await judge(path as string, ['row'])
+  await writeFile(join(root, 'data.json'), `row\n${rows(18_000, 1000)}`)
+  await git('commit', '-q', '-am', 'large')
+  await assert.rejects(call(root, 'review_attach_fix', { path, read: now(), commit: 'HEAD', fixes: [{ findingId: 'row', changes: [{ line: 1, findingId: 'row' }] }] }), /the change to data\.json for row in \w+ is too large to read here/)
+  await assert.rejects(create('large'), /findings\[0\] \(row\)\.file: the diff of data\.json is too large/)
+  const item = (file: string, line: number) => ({ file, line, summary: `Bad ${file}`, failure_scenario: 'x', severity: 'important', verdict: 'CONFIRMED' })
+  const imported = await call(root, 'review_import', { id: 'imported', title: 'Import', repo: { base: 'main', head: 'feature' }, data: [item('data.json', 1), item('src/a.ts', 2)] })
+  assert.equal(imported.findings, 1)
+  assert.match((imported.dropped as { why: string }[])[0]!.why, /^the diff of data\.json is too large/)
+})
+test('the working tree is kept as a commit while another git holds the index', async () => {
+  const { root, git } = await repo()
+  await writeFile(join(root, 'src/a.ts'), 'changed\n')
+  await writeFile(join(root, '.git/index.lock'), '')
+  const snap = await gitSnapshot(root)
+  await rm(join(root, '.git/index.lock'))
+  assert.equal(await git('show', `${snap}:src/a.ts`), 'changed\n')
+  assert.equal(await git('status', '--porcelain'), ' M src/a.ts\n')
+})
+test('a snapshot holds an edit of the same length made in the second of the last git add', async () => {
+  const { root, git } = await repo()
+  const [file, second] = [join(root, 'src/a.ts'), new Date('2026-12-17T10:00:00Z')]
+  await git('config', 'core.trustctime', 'false')
+  await writeFile(file, 'aaa\n')
+  await utimes(file, second, second)
+  await git('add', '.')
+  await writeFile(file, 'bbb\n')
+  for (const path of [file, join(root, '.git/index')]) await utimes(path, second, second)
+  assert.equal(await git('show', `${await gitSnapshot(root)}:src/a.ts`), 'bbb\n')
+})
+test('an argument sent as null is one left out', async () => {
+  const { root } = await repo()
+  const { path } = await call(root, 'review_create', { id: 'r1', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: FINDINGS, previous: null, summary: null })
+  assert.equal((await call(root, 'review_get_ledger', { branch: null })).branch, 'feature')
+  assert.equal((await call(root, 'review_get_decisions', { path, review: null })).status, 'open')
+})
 
 test('the whole loop: create from git, human decides, read back, answer, attach fix', async () => {
   const { root, git } = await repo()
@@ -338,6 +444,8 @@ test('review_guide returns the full guide, and it names every other tool', async
   for (const t of TOOLS) if (t.name !== 'review_guide') assert.match(guide, new RegExp(`\\b${t.name}\\b`), t.name)
   const terminal = guide.split('\n').find((line) => line.startsWith('- A finding question sent to your terminal')) ?? ''
   assert.match(terminal, /"trace"[^.]*review_add_explain_steps[^.]*requestId in answers/)
+  const decided = guide.split('\n').find((line) => line.startsWith('- Call review_get_ledger first')) ?? ''
+  assert.match(decided, /except[^.]*`tracked`[^.]*raise/)
   assert.deepEqual(await callTool('review_guide', { topic: null }, { cwd: '/' }), { guide })
 })
 
@@ -491,6 +599,55 @@ test('a new round in another folder leaves out what the person dismissed in the 
   const ledger = await call(tree, 'review_get_ledger', {})
   await rm(ledger.path as string)
   assert.deepEqual(((await call(tree, 'review_get_ledger', { previousWorkspace: root })).entries as { id: string }[]).map((e) => e.id), ['d1/caps'])
+})
+
+test('a finding left out for a decision that came with the branch is told in the review, and one for the person’s own decision is not', async () => {
+  const { root, git } = await repo()
+  const create = async (id: string, more: object = {}) => {
+    const out = (await call(root, 'review_create', { ...(more as { into?: string }).into ? {} : { id, title: 'D', repo: { base: 'main', head: 'feature' } }, findings: [FINDINGS[0]], ...more })) as { path: string }
+    const r = parseReview(await readFile(out.path, 'utf8'))
+    if (!r.ok) throw new Error(r.errors.join())
+    return { path: out.path, review: r.review }
+  }
+  const { path, review } = await create('d1')
+  await writeFile(path, serializeReview(reduce(reduce(review, { type: 'dismiss', ids: ['caps'], reason: 'false-positive', at: now() }).review, { type: 'submit', at: now() }).review))
+  const own = (await create('d2')).review
+  assert.deepEqual([own.findings, own.leftOut], [[], undefined])
+  const ledger = (await call(root, 'review_get_ledger', {})).path as string
+  const told = (from: string) => [{ title: 'Why caps?', file: 'src/a.ts', line: 2, from }]
+  const names = { review: `.orca/reviews/d1${REVIEW_EXT}`, ledger: ledger.slice(root.length + 1) }
+  // Only the review came: its decision goes into the person's own ledger, which goes on telling where it came from.
+  await rm(ledger)
+  await git('add', '-f', names.review)
+  await git('commit', '-q', '-m', 'the review')
+  const next = await create('d3')
+  assert.deepEqual([next.review.findings, next.review.leftOut], [[], told(names.review)])
+  await git('rm', '-q', '-f', names.review)
+  assert.deepEqual((await create('d4')).review.leftOut, told(names.review))
+  // The ledger came: also told by the ledger itself, and once in a review the findings are added to twice.
+  await git('add', '-f', names.ledger)
+  await git('commit', '-q', '-m', 'the ledger')
+  assert.deepEqual(((await call(root, 'review_get_ledger', {})).entries as { tracked?: string }[]).map((e) => e.tracked), [names.ledger])
+  const { path: into } = await create('d5', { findings: [] })
+  await create('', { into })
+  assert.deepEqual((await create('', { into })).review.leftOut, told(names.ledger))
+  assert.deepEqual((await create('', { into, findings: [{ ...FINDINGS[0], title: 'Why  caps?' }] })).review.leftOut, told(names.ledger))
+  // Git changes the ledger on checkout (here `ident` fills in the id): it is still the one that came.
+  const [{ tracked: _, ...entry }] = JSON.parse(await readFile(ledger, 'utf8')).entries
+  const write = (more: object) => writeFile(ledger, JSON.stringify({ schema: 'orca-review-decisions/1', branch: 'feature', entries: [{ ...entry, ...more }] }))
+  await write({ findingId: '$Id$' })
+  await writeFile(join(root, '.gitattributes'), '*.json ident\n')
+  await git('add', '-f', names.ledger, '.gitattributes')
+  await git('commit', '-q', '-m', 'the ledger again')
+  await rm(ledger)
+  await git('checkout', '-q', '--', names.ledger)
+  const { findingId } = JSON.parse(await readFile(ledger, 'utf8')).entries[0]
+  assert.match(findingId, /^\$Id: [0-9a-f]+ \$$/)
+  assert.deepEqual((await create('d6')).review.leftOut, told(names.ledger))
+  // The person decides again in that file: theirs, though git has the file.
+  await write({ findingId, at: '2030-01-01T00:00:00.000Z' })
+  const again = (await create('d7')).review
+  assert.deepEqual([again.findings, again.leftOut], [[], undefined])
 })
 
 test('a new round in another folder follows the earlier one, and a fix is not read from another repository', async () => {

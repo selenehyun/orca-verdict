@@ -8,17 +8,17 @@ import type { JsonValue } from 'orca/host'
 import { type Named, nameOf, sameReview } from './merge'
 import { createHash, randomUUID } from 'node:crypto'
 import { access, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitFileAt, gitHead, gitSnapshot, run as git, workspacePath as pathInWorkspace } from './git'
-import { type CitedFile, ghChecks, isRepoPath, isRepoSlug, isTreePath, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
+import { type CitedFile, ghChecks, isRepoPath, isRepoSlug, isTreePath, label, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
 import { AGAIN_NOTE, AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
 import { FRAME_KEY } from './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
-import { entriesOf, excludeReviews, importId, realReviewsDir, recordDecisions, reportId } from './ledger-io'
+import { cameWithBranch, entriesOf, excludeReviews, importId, realReviewsDir, recordDecisions, reportId } from './ledger-io'
 import { callTool, readReport, updateReview } from '../mcp/tools'
 import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, type PrRef, viewerNow } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput, sweepChanges } from './gh-worker'
@@ -109,11 +109,14 @@ export function deactivate(): void {
   life = new AbortController()
 }
 
+/** The targets with a self-review. A name an agent or the person could not be given as one short line is left out, as reviewFiles does. */
+const plainName = (n: string) => label(n, 200) === n
+const selfTargets = async (dir: string) => (await readdir(dir).catch(() => [] as string[])).filter((n) => !n.endsWith('_prev') && plainName(n))
 /** The newest `_workspace/code-review/<target>/10_report.json` (a self-review harness's report), skipping `<target>_prev`. */
 export async function latestSelfReport(root: string): Promise<{ file: string; t: number } | undefined> {
   const dir = join(root, '_workspace', 'code-review')
   const found = await Promise.all(
-    (await readdir(dir).catch(() => [] as string[])).filter((n) => !n.endsWith('_prev')).map(async (n) => {
+    (await selfTargets(dir)).map(async (n) => {
       const file = join(dir, n, '10_report.json')
       const t = (await stat(file).catch(() => undefined))?.mtimeMs
       return t === undefined ? undefined : { file, t }
@@ -126,9 +129,9 @@ export async function latestSelfReport(root: string): Promise<{ file: string; t:
 export async function latestSelfMarkdown(root: string): Promise<{ dir: string; target: string; files: string[]; t: number } | undefined> {
   const dir = join(root, '_workspace', 'code-review')
   const found = await Promise.all(
-    (await readdir(dir).catch(() => [] as string[])).filter((n) => !n.endsWith('_prev')).map(async (target) => {
+    (await selfTargets(dir)).map(async (target) => {
       const names = await readdir(join(dir, target)).catch(() => [] as string[])
-      const files = names.filter((n) => /^\d\d_.*\.md$/.test(n)).sort()
+      const files = names.filter((n) => /^\d\d_.*\.md$/.test(n) && plainName(n)).sort().slice(0, 50)
       if (!files.length || names.includes('10_report.json')) return undefined
       const t = Math.max(...(await Promise.all(files.map((n) => stat(join(dir, target, n)).then((x) => x.mtimeMs, () => 0)))))
       return { dir: join(dir, target), target, files, t }
@@ -307,7 +310,8 @@ export default function activate(host: OrcaWorkerApi): void {
       if (!home || home.id !== ws?.id) return { ok: true as const }
       drafts.visited(home.id)
     }
-    painted = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: STATUS_PREFIX + text, tone, tooltip: STATUS_PREFIX + (tooltip ?? text), visible: true })
+    const note = selfNotes.get(provenOf(panel.id)?.file ?? '')
+    painted = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: STATUS_PREFIX + text, tone, tooltip: (STATUS_PREFIX + (note ? `${note} ` : '') + (tooltip ?? text)).slice(0, 256), visible: true })
     // Its editor stops reporting (closed, hidden, worker reloaded): the item goes back to a running agent job, or its plain self.
     if (expiry) clearTimeout(expiry)
     expiry = setTimeout(() => ((painted = undefined), void paint().catch(notPainted)), STATUS_TTL_MS)
@@ -844,6 +848,17 @@ export default function activate(host: OrcaWorkerApi): void {
     ).finally(() => (jobs.delete(key), busies.delete(key)))
   }
 
+  /** By review file: what the item says of the self-review it was made from, when that came with the branch. */
+  const selfNotes = new Map<string, string>()
+  /** That note for a review made from the self-review in `dir`, '' when none of its files are git's. */
+  const selfNote = async (ws: Workspace, dir: string, names: string[], rel: string) => {
+    const at = relative(ws.path, dir)
+    const came = await cameWithBranch(ws.path, at).catch((e: Error) => (orca.log(`self-review: ${e.message}`), () => undefined))
+    if (!names.some((n) => came(`${at.replaceAll(sep, '/')}/${n}`))) return ''
+    const note = t('statusbar.selfTracked', { target: basename(dir) })
+    selfNotes.set(join(ws.path, rel), note)
+    return note
+  }
   type SelfMarkdown = NonNullable<Awaited<ReturnType<typeof latestSelfMarkdown>>>
   const markdownId = async (ws: Workspace, md: SelfMarkdown) => {
     const files = await Promise.all(md.files.map(async (name) => ({ name, text: await readFile(join(md.dir, name), 'utf8') })))
@@ -852,7 +867,8 @@ export default function activate(host: OrcaWorkerApi): void {
   /** Hands a Markdown-only self-review to an agent in `ws` (once per `id`: its target, text and head) and opens the review it creates. */
   async function convert(ws: Workspace, md: SelfMarkdown, id: string): Promise<string> {
     const rel = join(REVIEWS, `${id}${REVIEW_EXT}`)
-    const busy = () => notice(t('statusbar.converting'), t('statusbar.convertingHow', { target: md.target }), 'bot', 'neutral')
+    const note = await selfNote(ws, md.dir, md.files, rel)
+    const busy = () => notice(t('statusbar.converting'), [note, t('statusbar.convertingHow', { target: md.target })].filter(Boolean).join(' '), 'bot', 'neutral')
     if (jobs.has(jobOf(ws, id))) return busy()
     if (await exists(join(ws.path, rel))) {
       await openInEditor(orca, ws, rel)
@@ -993,6 +1009,7 @@ export default function activate(host: OrcaWorkerApi): void {
       const which = `${report.file}:${report.t}`
       const got = await importReport(ws, report.file).catch((e: Error) => e)
       if (!(got instanceof Error)) {
+        await selfNote(ws, dirname(report.file), [basename(report.file)], got.rel)
         await openInEditor(orca, ws, got.rel)
         return `${got.have ? 'Opened' : 'Imported and opened'} ${got.rel}`
       }

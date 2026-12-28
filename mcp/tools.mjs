@@ -56,6 +56,7 @@ var en = {
   "sync.changed": "The review file changed on disk.",
   "sync.reload": "Reload from disk",
   "sync.backup": "Your previous tab contents were kept at {path}.",
+  "sync.readOnly": "Orca opened this review as read-only, so this was not saved.",
   "handoff.notThisFile": "The review file on disk is not the text this tab has open: it changed or moved since ({files}). Save the tab, or wait a moment, then try again",
   "handoff.rebind": "This tab lost track of its review file (Verdict restarted, or the file moved or was deleted). It is finding it again: try once more",
   "handoff.reopen": "This tab can no longer find its review file as it had it ({files}). Reopen the review file",
@@ -188,6 +189,7 @@ var en = {
   "symbols.noPreview": "This file couldn't be read.",
   "symbols.language": "{file}: this language isn't supported yet. Definitions and usages work in TypeScript and JavaScript.",
   "symbols.failed": "Couldn't search: {error}",
+  "symbols.noNode": "Node.js 22 or later was not found on PATH.",
   "symbols.stopped": "Search stopped.",
   "symbols.back": "Back",
   "symbols.leave": "Back to the line you were on",
@@ -317,6 +319,7 @@ var en = {
   "statusbar.noWorkspaceHow": "Verdict opens the focused workspace's reviews. Choose a workspace in the sidebar, then click again.",
   "statusbar.converting": "Agent is moving the review into Verdict",
   "statusbar.convertingHow": "The {target} self-review went to an agent. The review opens here once it exists.",
+  "statusbar.selfTracked": "The self-review {target} came with the branch.",
   "statusbar.failed": "Couldn't open a review",
   "statusbar.importFailed": "Couldn't import the self-review",
   "statusbar.importFailedHow": "Click again to open the newest review instead. {error}",
@@ -659,6 +662,7 @@ var en = {
   "head.whatItDoes": "What this change does",
   "head.verdict": "Verdict",
   "head.notChecked": "Not checked",
+  "head.leftOut": "{n, plural, one {# finding} other {# findings}} left out: already decided in {file}, which came with the branch",
   "head.aria": "Review summary",
   // GitHub PR sync (src/github.ts errors cross from the worker as coded text)
   "welcome.title": "What would you like to review first?",
@@ -690,6 +694,8 @@ var en = {
   "gh.err.notFound": "Not found on GitHub, or gh's account can't see it: {detail}",
   "gh.err.rateLimited": "GitHub's rate limit is used up. Try again after {at}.",
   "gh.err.network": "Couldn't reach GitHub: {detail}",
+  "gh.late": "{command} did not finish in time, so it was stopped. Check your connection and try again.",
+  "gh.fetching": "Git is still fetching. It goes on in the background: try again in a few minutes.",
   "gh.err.invalid": "GitHub refused the request: {detail}",
   "gh.err.graphql": "GitHub error: {detail}",
   "gh.err.stale": "The PR has new commits (head {detail}). Refresh before you write; your text is kept.",
@@ -1312,6 +1318,7 @@ var es = {
   "sync.changed": "La revisi\xF3n cambi\xF3 en el disco.",
   "sync.reload": "Volver a cargar desde el disco",
   "sync.backup": "El contenido anterior de la pesta\xF1a se guard\xF3 en {path}.",
+  "sync.readOnly": "Orca abri\xF3 esta revisi\xF3n en modo de solo lectura, as\xED que esto no se guard\xF3.",
   "handoff.notThisFile": "El archivo de revisi\xF3n en disco no es el texto que tiene abierto esta pesta\xF1a: cambi\xF3 o se movi\xF3 ({files}). Guarda la pesta\xF1a o espera un momento y vuelve a intentarlo",
   "handoff.rebind": "Esta pesta\xF1a perdi\xF3 su archivo de revisi\xF3n (Verdict se reinici\xF3, o el archivo se movi\xF3 o se borr\xF3). Lo est\xE1 buscando de nuevo: int\xE9ntalo otra vez",
   "handoff.reopen": "Esta pesta\xF1a ya no encuentra su archivo de revisi\xF3n tal como lo ten\xEDa ({files}). Vuelve a abrir el archivo de revisi\xF3n",
@@ -1441,6 +1448,7 @@ var es = {
   "symbols.noPreview": "No se pudo leer este archivo.",
   "symbols.language": "{file}: este lenguaje a\xFAn no es compatible. Las definiciones y los usos funcionan en TypeScript y JavaScript.",
   "symbols.failed": "No se pudo buscar: {error}",
+  "symbols.noNode": "No se encontr\xF3 Node.js 22 o posterior en PATH.",
   "symbols.stopped": "B\xFAsqueda detenida.",
   "symbols.back": "Atr\xE1s",
   "symbols.leave": "Volver a la l\xEDnea donde estabas",
@@ -1568,6 +1576,7 @@ var es = {
   "statusbar.noWorkspaceHow": "Verdict abre las revisiones del espacio de trabajo enfocado. Elige uno en la barra lateral y vuelve a pulsar.",
   "statusbar.converting": "El agente est\xE1 pasando la revisi\xF3n a Verdict",
   "statusbar.convertingHow": "La autorrevisi\xF3n de {target} pas\xF3 a un agente. La revisi\xF3n se abrir\xE1 aqu\xED cuando exista.",
+  "statusbar.selfTracked": "La autorrevisi\xF3n de {target} ven\xEDa con la rama.",
   "statusbar.failed": "No se pudo abrir una revisi\xF3n",
   "statusbar.importFailed": "No se pudo importar la autorrevisi\xF3n",
   "statusbar.importFailedHow": "Haz clic de nuevo para abrir la revisi\xF3n m\xE1s reciente. {error}",
@@ -1906,6 +1915,7 @@ var es = {
   "head.whatItDoes": "Qu\xE9 hace este cambio",
   "head.verdict": "Veredicto",
   "head.notChecked": "Sin comprobar",
+  "head.leftOut": "{n, plural, one {# hallazgo omitido: ya decidido} other {# hallazgos omitidos: ya decididos}} en {file}, que ven\xEDa con la rama",
   "head.aria": "Resumen de la revisi\xF3n",
   "welcome.title": "\xBFQu\xE9 quieres revisar primero?",
   "welcome.desc": "Abre un PR de GitHub o pide a un agente que revise tus cambios.",
@@ -1936,6 +1946,8 @@ var es = {
   "gh.err.notFound": "No est\xE1 en GitHub, o la cuenta de gh no puede verlo: {detail}",
   "gh.err.rateLimited": "Se agot\xF3 el l\xEDmite de peticiones de GitHub. Vuelve a intentarlo despu\xE9s de las {at}.",
   "gh.err.network": "No se pudo conectar con GitHub: {detail}",
+  "gh.late": "{command} no termin\xF3 a tiempo y se detuvo. Comprueba tu conexi\xF3n e int\xE9ntalo de nuevo.",
+  "gh.fetching": "Git todav\xEDa est\xE1 descargando datos y sigue en segundo plano. Int\xE9ntalo de nuevo en unos minutos.",
   "gh.err.invalid": "GitHub rechaz\xF3 la petici\xF3n: {detail}",
   "gh.err.graphql": "Error de GitHub: {detail}",
   "gh.err.stale": "El PR tiene commits nuevos (head {detail}). Actualiza antes de escribir; tu texto se conserva.",
@@ -2558,6 +2570,7 @@ var fr = {
   "sync.changed": "La revue a chang\xE9 sur le disque.",
   "sync.reload": "Recharger depuis le disque",
   "sync.backup": "Le contenu pr\xE9c\xE9dent de l\u2019onglet a \xE9t\xE9 conserv\xE9 dans {path}.",
+  "sync.readOnly": "Orca a ouvert cette revue en lecture seule : rien n\u2019a \xE9t\xE9 enregistr\xE9.",
   "handoff.notThisFile": "Le fichier de revue sur le disque n'est pas le texte ouvert dans cet onglet : il a chang\xE9 ou a \xE9t\xE9 d\xE9plac\xE9 ({files}). Enregistrez l'onglet ou attendez un instant, puis r\xE9essayez",
   "handoff.rebind": "Cet onglet a perdu son fichier de revue (Verdict a red\xE9marr\xE9, ou le fichier a \xE9t\xE9 d\xE9plac\xE9 ou supprim\xE9). Il le recherche : r\xE9essayez",
   "handoff.reopen": "Cet onglet ne retrouve plus son fichier de revue tel qu'il l'avait ({files}). Rouvrez le fichier de revue",
@@ -2687,6 +2700,7 @@ var fr = {
   "symbols.noPreview": "Impossible de lire ce fichier.",
   "symbols.language": "{file} : ce langage n\u2019est pas encore pris en charge. Les d\xE9finitions et utilisations fonctionnent en TypeScript et JavaScript.",
   "symbols.failed": "Recherche impossible : {error}",
+  "symbols.noNode": "Node.js 22 ou version ult\xE9rieure est introuvable dans le PATH.",
   "symbols.stopped": "Recherche arr\xEAt\xE9e.",
   "symbols.back": "Retour",
   "symbols.leave": "Revenir \xE0 la ligne consult\xE9e",
@@ -2814,6 +2828,7 @@ var fr = {
   "statusbar.noWorkspaceHow": "Verdict ouvre les revues de l'espace de travail actif. Choisissez-en un dans la barre lat\xE9rale, puis cliquez \xE0 nouveau.",
   "statusbar.converting": "L'agent transf\xE8re la revue dans Verdict",
   "statusbar.convertingHow": "L'auto-revue {target} a \xE9t\xE9 confi\xE9e \xE0 un agent. La revue s'ouvrira ici d\xE8s qu'elle existera.",
+  "statusbar.selfTracked": "L'auto-revue {target} est arriv\xE9e avec la branche.",
   "statusbar.failed": "Impossible d'ouvrir une revue",
   "statusbar.importFailed": "Impossible d'importer l'auto-revue",
   "statusbar.importFailedHow": "Cliquez \xE0 nouveau pour ouvrir la revue la plus r\xE9cente. {error}",
@@ -3152,6 +3167,7 @@ var fr = {
   "head.whatItDoes": "Ce que fait ce changement",
   "head.verdict": "Verdict",
   "head.notChecked": "Non v\xE9rifi\xE9",
+  "head.leftOut": "{n, plural, one {# remarque \xE9cart\xE9e : d\xE9j\xE0 tranch\xE9e} other {# remarques \xE9cart\xE9es : d\xE9j\xE0 tranch\xE9es}} dans {file}, arriv\xE9 avec la branche",
   "head.aria": "R\xE9sum\xE9 de la revue",
   "welcome.title": "Que souhaitez-vous examiner en premier ?",
   "welcome.desc": "Ouvrez une PR GitHub ou demandez \xE0 un agent de relire vos modifications.",
@@ -3182,6 +3198,8 @@ var fr = {
   "gh.err.notFound": "Introuvable sur GitHub, ou invisible pour le compte gh : {detail}",
   "gh.err.rateLimited": "La limite de requ\xEAtes GitHub est atteinte. R\xE9essayez apr\xE8s {at}.",
   "gh.err.network": "Impossible de joindre GitHub : {detail}",
+  "gh.late": "{command} n'a pas abouti \xE0 temps et a \xE9t\xE9 arr\xEAt\xE9. V\xE9rifiez votre connexion, puis r\xE9essayez.",
+  "gh.fetching": "Git r\xE9cup\xE8re encore des donn\xE9es et continue en arri\xE8re-plan. R\xE9essayez dans quelques minutes.",
   "gh.err.invalid": "GitHub a refus\xE9 la requ\xEAte : {detail}",
   "gh.err.graphql": "Erreur GitHub : {detail}",
   "gh.err.stale": "La PR a de nouveaux commits (head {detail}). Actualisez avant d'\xE9crire ; votre texte est conserv\xE9.",
@@ -3804,6 +3822,7 @@ var ja = {
   "sync.changed": "\u30C7\u30A3\u30B9\u30AF\u4E0A\u306E\u30EC\u30D3\u30E5\u30FC\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002",
   "sync.reload": "\u30C7\u30A3\u30B9\u30AF\u304B\u3089\u518D\u8AAD\u307F\u8FBC\u307F",
   "sync.backup": "\u30BF\u30D6\u306E\u4EE5\u524D\u306E\u5185\u5BB9\u3092 {path} \u306B\u4FDD\u5B58\u3057\u307E\u3057\u305F\u3002",
+  "sync.readOnly": "Orca \u304C\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u8AAD\u307F\u53D6\u308A\u5C02\u7528\u3067\u958B\u3044\u3066\u3044\u308B\u305F\u3081\u3001\u4FDD\u5B58\u3055\u308C\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
   "handoff.notThisFile": "\u30C7\u30A3\u30B9\u30AF\u4E0A\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u304C\u3053\u306E\u30BF\u30D6\u3067\u958B\u3044\u3066\u3044\u308B\u5185\u5BB9\u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002\u5909\u66F4\u307E\u305F\u306F\u79FB\u52D5\u3055\u308C\u3066\u3044\u307E\u3059\uFF08{files}\uFF09\u3002\u30BF\u30D6\u3092\u4FDD\u5B58\u3059\u308B\u304B\u3001\u5C11\u3057\u5F85\u3063\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044",
   "handoff.rebind": "\u3053\u306E\u30BF\u30D6\u306F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u898B\u5931\u3044\u307E\u3057\u305F(Verdict \u306E\u518D\u8D77\u52D5\u3001\u307E\u305F\u306F\u30D5\u30A1\u30A4\u30EB\u306E\u79FB\u52D5\u30FB\u524A\u9664)\u3002\u63A2\u3057\u76F4\u3057\u3066\u3044\u308B\u306E\u3067\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044",
   "handoff.reopen": "\u3053\u306E\u30BF\u30D6\u306F\u958B\u3044\u3066\u3044\u305F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u898B\u3064\u3051\u3089\u308C\u306A\u304F\u306A\u308A\u307E\u3057\u305F({files})\u3002\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u304D\u76F4\u3057\u3066\u304F\u3060\u3055\u3044",
@@ -3933,6 +3952,7 @@ var ja = {
   "symbols.noPreview": "\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
   "symbols.language": "{file}: \u3053\u306E\u8A00\u8A9E\u306B\u306F\u307E\u3060\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u5B9A\u7FA9\u3068\u4F7F\u7528\u7B87\u6240\u306F TypeScript \u3068 JavaScript \u3067\u4F7F\u3048\u307E\u3059\u3002",
   "symbols.failed": "\u691C\u7D22\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F: {error}",
+  "symbols.noNode": "PATH \u306B Node.js 22 \u4EE5\u964D\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002",
   "symbols.stopped": "\u691C\u7D22\u3092\u6B62\u3081\u307E\u3057\u305F\u3002",
   "symbols.back": "\u623B\u308B",
   "symbols.leave": "\u898B\u3066\u3044\u305F\u884C\u306B\u623B\u308B",
@@ -4060,6 +4080,7 @@ var ja = {
   "statusbar.noWorkspaceHow": "Verdict \u306F\u8868\u793A\u4E2D\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u304D\u307E\u3059\u3002\u30B5\u30A4\u30C9\u30D0\u30FC\u3067\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u9078\u3093\u3067\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "statusbar.converting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u30EC\u30D3\u30E5\u30FC\u3092 Verdict \u306B\u79FB\u3057\u3066\u3044\u307E\u3059",
   "statusbar.convertingHow": "{target} \u306E\u30BB\u30EB\u30D5\u30EC\u30D3\u30E5\u30FC\u3092\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u307E\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u304C\u3067\u304D\u305F\u3089\u3053\u3053\u3067\u958B\u304D\u307E\u3059\u3002",
+  "statusbar.selfTracked": "{target} \u306E\u30BB\u30EB\u30D5\u30EC\u30D3\u30E5\u30FC\u306F\u30D6\u30E9\u30F3\u30C1\u306B\u542B\u307E\u308C\u3066\u3044\u305F\u3082\u306E\u3067\u3059\u3002",
   "statusbar.failed": "\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F",
   "statusbar.importFailed": "\u30BB\u30EB\u30D5\u30EC\u30D3\u30E5\u30FC\u3092\u53D6\u308A\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F",
   "statusbar.importFailedHow": "\u3082\u3046\u4E00\u5EA6\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068\u3001\u4EE3\u308F\u308A\u306B\u6700\u65B0\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u304D\u307E\u3059\u3002{error}",
@@ -4398,6 +4419,7 @@ var ja = {
   "head.whatItDoes": "\u3053\u306E\u5909\u66F4\u304C\u3059\u308B\u3053\u3068",
   "head.verdict": "\u5224\u5B9A",
   "head.notChecked": "\u78BA\u8A8D\u3067\u304D\u306A\u304B\u3063\u305F\u3053\u3068",
+  "head.leftOut": "\u6307\u6458 {n} \u4EF6\u3092\u7701\u304D\u307E\u3057\u305F\u3002\u5224\u65AD\u306F\u30D6\u30E9\u30F3\u30C1\u306B\u542B\u307E\u308C\u3066\u3044\u305F {file} \u306E\u3082\u306E\u3067\u3059",
   "head.aria": "\u30EC\u30D3\u30E5\u30FC\u306E\u8981\u7D04",
   "welcome.title": "\u4F55\u304B\u3089\u30EC\u30D3\u30E5\u30FC\u3057\u307E\u3059\u304B\uFF1F",
   "welcome.desc": "GitHub \u306E PR \u3092\u958B\u304F\u304B\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u5909\u66F4\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u4F9D\u983C\u3057\u307E\u3059\u3002",
@@ -4428,6 +4450,8 @@ var ja = {
   "gh.err.notFound": "GitHub \u306B\u898B\u3064\u304B\u3089\u306A\u3044\u304B\u3001gh \u306E\u30A2\u30AB\u30A6\u30F3\u30C8\u304B\u3089\u898B\u3048\u307E\u305B\u3093: {detail}",
   "gh.err.rateLimited": "GitHub \u306E\u30EC\u30FC\u30C8\u5236\u9650\u306B\u9054\u3057\u307E\u3057\u305F\u3002{at} \u4EE5\u964D\u306B\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "gh.err.network": "GitHub \u306B\u63A5\u7D9A\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F: {detail}",
+  "gh.late": "{command} \u304C\u6642\u9593\u5185\u306B\u7D42\u308F\u3089\u306A\u304B\u3063\u305F\u305F\u3081\u505C\u6B62\u3057\u307E\u3057\u305F\u3002\u63A5\u7D9A\u3092\u78BA\u8A8D\u3057\u3066\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "gh.fetching": "Git \u304C\u307E\u3060\u30C7\u30FC\u30BF\u3092\u53D6\u5F97\u3057\u3066\u3044\u307E\u3059\u3002\u30D0\u30C3\u30AF\u30B0\u30E9\u30A6\u30F3\u30C9\u3067\u7D9A\u304F\u306E\u3067\u3001\u6570\u5206\u5F8C\u306B\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "gh.err.invalid": "GitHub \u304C\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u62D2\u5426\u3057\u307E\u3057\u305F: {detail}",
   "gh.err.graphql": "GitHub \u30A8\u30E9\u30FC: {detail}",
   "gh.err.stale": "PR \u306B\u65B0\u3057\u3044\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059 (head {detail})\u3002\u66F8\u304D\u8FBC\u3080\u524D\u306B\u66F4\u65B0\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u5165\u529B\u3057\u305F\u6587\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
@@ -5050,6 +5074,7 @@ var ko = {
   "sync.changed": "\uB514\uC2A4\uD06C\uC5D0\uC11C \uB9AC\uBDF0 \uD30C\uC77C\uC774 \uBC14\uB00C\uC5C8\uC5B4\uC694.",
   "sync.reload": "\uB514\uC2A4\uD06C\uC5D0\uC11C \uB2E4\uC2DC \uBD88\uB7EC\uC624\uAE30",
   "sync.backup": "\uD0ED\uC5D0 \uC788\uB358 \uB0B4\uC6A9\uC740 {path}\uC5D0 \uBCF4\uAD00\uD588\uC5B4\uC694.",
+  "sync.readOnly": "Orca\uAC00 \uC774 \uB9AC\uBDF0\uB97C \uC77D\uAE30 \uC804\uC6A9\uC73C\uB85C \uC5F4\uC5B4\uC11C \uC800\uC7A5\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694.",
   "handoff.notThisFile": "\uB9AC\uBDF0 \uD30C\uC77C\uC774 \uBC14\uB00C\uC5C8\uAC70\uB098 \uC62E\uACA8\uC838 \uD0ED\uC758 \uB0B4\uC6A9\uACFC \uB2EC\uB77C\uC694({files}). \uD0ED\uC744 \uC800\uC7A5\uD558\uAC70\uB098 \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "handoff.rebind": "\uC774 \uD0ED\uC758 \uB9AC\uBDF0 \uD30C\uC77C \uC5F0\uACB0\uC774 \uB04A\uACBC\uC5B4\uC694. Verdict\uAC00 \uB2E4\uC2DC \uC2DC\uC791\uB410\uAC70\uB098 \uD30C\uC77C\uC774 \uC62E\uACA8\uC9C0\uAC70\uB098 \uC0AD\uC81C\uB410\uC744 \uC218 \uC788\uC5B4\uC694. \uD30C\uC77C\uC744 \uB2E4\uC2DC \uCC3E\uACE0 \uC788\uC73C\uB2C8 \uD55C \uBC88 \uB354 \uC2DC\uB3C4\uD558\uC138\uC694.",
   "handoff.reopen": "\uC774 \uD0ED\uC774 \uC5F4\uC5C8\uB358 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB354 \uC774\uC0C1 \uCC3E\uC744 \uC218 \uC5C6\uC5B4\uC694({files}). \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB2E4\uC2DC \uC5EC\uC138\uC694",
@@ -5179,6 +5204,7 @@ var ko = {
   "symbols.noPreview": "\uD30C\uC77C\uC744 \uC77D\uC744 \uC218 \uC5C6\uC5B4\uC694.",
   "symbols.language": "{file}: \uC544\uC9C1 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uC5B8\uC5B4\uC608\uC694. \uC815\uC758\uC640 \uC0AC\uC6A9\uCC98\uB294 TypeScript\uC640 JavaScript\uC5D0\uC11C \uCC3E\uC744 \uC218 \uC788\uC5B4\uC694.",
   "symbols.failed": "\uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694: {error}",
+  "symbols.noNode": "PATH\uC5D0\uC11C Node.js 22 \uC774\uC0C1\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694.",
   "symbols.stopped": "\uAC80\uC0C9\uC744 \uBA48\uCDC4\uC5B4\uC694.",
   "symbols.back": "\uB4A4\uB85C",
   "symbols.leave": "\uBCF4\uB358 \uC904\uB85C \uB3CC\uC544\uAC00\uAE30",
@@ -5306,6 +5332,7 @@ var ko = {
   "statusbar.noWorkspaceHow": "Verdict\uB294 \uC9C0\uAE08 \uBCF4\uACE0 \uC788\uB294 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC758 \uB9AC\uBDF0\uB97C \uC5F4\uC5B4\uC694. \uC0AC\uC774\uB4DC\uBC14\uC5D0\uC11C \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uACE0\uB978 \uB4A4 \uB2E4\uC2DC \uB204\uB974\uC138\uC694.",
   "statusbar.converting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB9AC\uBDF0\uB97C Verdict\uB85C \uC62E\uAE30\uB294 \uC911",
   "statusbar.convertingHow": "{target} \uC140\uD504 \uB9AC\uBDF0\uB97C \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uB118\uACBC\uC5B4\uC694. \uB9AC\uBDF0\uAC00 \uB9CC\uB4E4\uC5B4\uC9C0\uBA74 \uBC14\uB85C \uC5F4\uB824\uC694.",
+  "statusbar.selfTracked": "{target} \uC140\uD504 \uB9AC\uBDF0\uB294 \uBE0C\uB79C\uCE58\uC5D0 \uB4E4\uC5B4 \uC788\uB358 \uAC70\uC608\uC694.",
   "statusbar.failed": "\uB9AC\uBDF0\uB97C \uC5F4\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "statusbar.importFailed": "\uC140\uD504 \uB9AC\uBDF0\uB97C \uAC00\uC838\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "statusbar.importFailedHow": "\uB2E4\uC2DC \uB204\uB974\uBA74 \uB300\uC2E0 \uAC00\uC7A5 \uCD5C\uADFC \uB9AC\uBDF0\uB97C \uC5F4\uC5B4\uC694. {error}",
@@ -5644,6 +5671,7 @@ var ko = {
   "head.whatItDoes": "\uBCC0\uACBD \uB0B4\uC6A9 \uC694\uC57D",
   "head.verdict": "\uD310\uC815",
   "head.notChecked": "\uD655\uC778\uD558\uC9C0 \uBABB\uD55C \uD56D\uBAA9",
+  "head.leftOut": "\uC9C0\uC801 {n}\uAC1C\uB97C \uBE90\uC5B4\uC694. \uBE0C\uB79C\uCE58\uC5D0 \uB4E4\uC5B4 \uC788\uB358 {file}\uC5D0 \uC774\uBBF8 \uD310\uC815\uC774 \uC788\uC5B4\uC694",
   "head.aria": "\uB9AC\uBDF0 \uC694\uC57D",
   "welcome.title": "\uBB34\uC5C7\uBD80\uD130 \uB9AC\uBDF0\uD560\uAE4C\uC694?",
   "welcome.desc": "GitHub PR\uC744 \uC5F4\uAC70\uB098 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uBCC0\uACBD \uC0AC\uD56D\uC758 \uB9AC\uBDF0\uB97C \uB9E1\uAE30\uC138\uC694.",
@@ -5674,6 +5702,8 @@ var ko = {
   "gh.err.notFound": "GitHub\uC5D0 \uC5C6\uAC70\uB098 gh \uACC4\uC815\uC774 \uBCFC \uC218 \uC5C6\uC5B4\uC694: {detail}",
   "gh.err.rateLimited": "GitHub \uC694\uCCAD \uD55C\uB3C4\uB97C \uB2E4 \uC37C\uC5B4\uC694. {at} \uC774\uD6C4\uC5D0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "gh.err.network": "GitHub\uC5D0 \uC5F0\uACB0\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694: {detail}",
+  "gh.late": "{command} \uBA85\uB839\uC774 \uC81C\uC2DC\uAC04\uC5D0 \uB05D\uB098\uC9C0 \uC54A\uC544 \uBA48\uCDC4\uC5B4\uC694. \uB124\uD2B8\uC6CC\uD06C \uC5F0\uACB0\uC744 \uD655\uC778\uD558\uACE0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
+  "gh.fetching": "Git\uC774 \uC544\uC9C1 \uB370\uC774\uD130\uB97C \uBC1B\uACE0 \uC788\uC5B4\uC694. \uB4A4\uC5D0\uC11C \uACC4\uC18D \uBC1B\uC73C\uB2C8 \uBA87 \uBD84 \uB4A4\uC5D0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "gh.err.invalid": "GitHub\uAC00 \uC694\uCCAD\uC744 \uAC70\uBD80\uD588\uC5B4\uC694: {detail}",
   "gh.err.graphql": "GitHub \uC624\uB958: {detail}",
   "gh.err.stale": "PR\uC5D0 \uC0C8 \uCEE4\uBC0B({detail})\uC774 \uC788\uC5B4\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC73C\uB2C8 \uC0C8\uB85C\uACE0\uCE68\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
@@ -6296,6 +6326,7 @@ var pt = {
   "sync.changed": "A revis\xE3o mudou no disco.",
   "sync.reload": "Recarregar do disco",
   "sync.backup": "O conte\xFAdo anterior da aba foi guardado em {path}.",
+  "sync.readOnly": "O Orca abriu esta revis\xE3o como somente leitura, ent\xE3o isto n\xE3o foi salvo.",
   "handoff.notThisFile": "O arquivo de revis\xE3o no disco n\xE3o \xE9 o texto aberto nesta aba: ele mudou ou foi movido ({files}). Salve a aba ou aguarde um momento e tente de novo",
   "handoff.rebind": "Esta aba perdeu o arquivo da revis\xE3o (o Verdict reiniciou, ou o arquivo foi movido ou apagado). Ela est\xE1 procurando de novo: tente mais uma vez",
   "handoff.reopen": "Esta aba n\xE3o encontra mais o arquivo da revis\xE3o como o tinha ({files}). Abra o arquivo da revis\xE3o de novo",
@@ -6425,6 +6456,7 @@ var pt = {
   "symbols.noPreview": "N\xE3o foi poss\xEDvel ler este arquivo.",
   "symbols.language": "{file}: esta linguagem ainda n\xE3o \xE9 compat\xEDvel. Defini\xE7\xF5es e usos funcionam em TypeScript e JavaScript.",
   "symbols.failed": "N\xE3o foi poss\xEDvel buscar: {error}",
+  "symbols.noNode": "O Node.js 22 ou posterior n\xE3o foi encontrado no PATH.",
   "symbols.stopped": "Busca interrompida.",
   "symbols.back": "Voltar",
   "symbols.leave": "Voltar \xE0 linha em que voc\xEA estava",
@@ -6552,6 +6584,7 @@ var pt = {
   "statusbar.noWorkspaceHow": "O Verdict abre as revis\xF5es do espa\xE7o de trabalho em foco. Escolha um na barra lateral e clique de novo.",
   "statusbar.converting": "O agente est\xE1 levando a revis\xE3o para o Verdict",
   "statusbar.convertingHow": "A autorrevis\xE3o de {target} foi para um agente. A revis\xE3o abre aqui assim que existir.",
+  "statusbar.selfTracked": "A autorrevis\xE3o de {target} veio com o branch.",
   "statusbar.failed": "N\xE3o foi poss\xEDvel abrir uma revis\xE3o",
   "statusbar.importFailed": "N\xE3o foi poss\xEDvel importar a autorrevis\xE3o",
   "statusbar.importFailedHow": "Clique de novo para abrir a revis\xE3o mais recente. {error}",
@@ -6890,6 +6923,7 @@ var pt = {
   "head.whatItDoes": "O que esta mudan\xE7a faz",
   "head.verdict": "Veredito",
   "head.notChecked": "N\xE3o verificado",
+  "head.leftOut": "{n, plural, one {# apontamento omitido: j\xE1 decidido} other {# apontamentos omitidos: j\xE1 decididos}} em {file}, que veio com o branch",
   "head.aria": "Resumo da revis\xE3o",
   "welcome.title": "O que voc\xEA quer revisar primeiro?",
   "welcome.desc": "Abra um PR do GitHub ou pe\xE7a a um agente para revisar suas altera\xE7\xF5es.",
@@ -6920,6 +6954,8 @@ var pt = {
   "gh.err.notFound": "N\xE3o est\xE1 no GitHub, ou a conta do gh n\xE3o consegue v\xEA-lo: {detail}",
   "gh.err.rateLimited": "O limite de requisi\xE7\xF5es do GitHub acabou. Tente de novo depois das {at}.",
   "gh.err.network": "N\xE3o foi poss\xEDvel acessar o GitHub: {detail}",
+  "gh.late": "{command} n\xE3o terminou a tempo e foi interrompido. Verifique sua conex\xE3o e tente de novo.",
+  "gh.fetching": "O Git ainda est\xE1 baixando dados e continua em segundo plano. Tente de novo em alguns minutos.",
   "gh.err.invalid": "O GitHub recusou a requisi\xE7\xE3o: {detail}",
   "gh.err.graphql": "Erro do GitHub: {detail}",
   "gh.err.stale": "O PR tem commits novos (head {detail}). Atualize antes de escrever; seu texto foi mantido.",
@@ -7542,6 +7578,7 @@ var zh = {
   "sync.changed": "\u78C1\u76D8\u4E0A\u7684\u8BC4\u5BA1\u5DF2\u66F4\u6539\u3002",
   "sync.reload": "\u4ECE\u78C1\u76D8\u91CD\u65B0\u52A0\u8F7D",
   "sync.backup": "\u6807\u7B7E\u9875\u5148\u524D\u7684\u5185\u5BB9\u5DF2\u4FDD\u5B58\u5728 {path}\u3002",
+  "sync.readOnly": "Orca \u4EE5\u53EA\u8BFB\u65B9\u5F0F\u6253\u5F00\u4E86\u6B64\u8BC4\u5BA1\uFF0C\u56E0\u6B64\u672A\u4FDD\u5B58\u3002",
   "handoff.notThisFile": "\u78C1\u76D8\u4E0A\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E0E\u6B64\u6807\u7B7E\u9875\u6253\u5F00\u7684\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF1A\u5B83\u5DF2\u66F4\u6539\u6216\u79FB\u52A8\uFF08{files}\uFF09\u3002\u8BF7\u4FDD\u5B58\u6807\u7B7E\u9875\u6216\u7A0D\u5019\uFF0C\u7136\u540E\u91CD\u8BD5",
   "handoff.rebind": "\u6B64\u6807\u7B7E\u9875\u627E\u4E0D\u5230\u5B83\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E86(Verdict \u5DF2\u91CD\u542F,\u6216\u6587\u4EF6\u88AB\u79FB\u52A8\u6216\u5220\u9664)\u3002\u6B63\u5728\u91CD\u65B0\u67E5\u627E,\u8BF7\u518D\u8BD5\u4E00\u6B21",
   "handoff.reopen": "\u6B64\u6807\u7B7E\u9875\u518D\u4E5F\u627E\u4E0D\u5230\u5B83\u6253\u5F00\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E86({files})\u3002\u8BF7\u91CD\u65B0\u6253\u5F00\u8BC4\u5BA1\u6587\u4EF6",
@@ -7671,6 +7708,7 @@ var zh = {
   "symbols.noPreview": "\u65E0\u6CD5\u8BFB\u53D6\u6B64\u6587\u4EF6\u3002",
   "symbols.language": "{file}\uFF1A\u5C1A\u4E0D\u652F\u6301\u6B64\u8BED\u8A00\u3002\u5B9A\u4E49\u548C\u4F7F\u7528\u4F4D\u7F6E\u9002\u7528\u4E8E TypeScript \u548C JavaScript\u3002",
   "symbols.failed": "\u65E0\u6CD5\u641C\u7D22\uFF1A{error}",
+  "symbols.noNode": "\u5728 PATH \u4E2D\u627E\u4E0D\u5230 Node.js 22 \u6216\u66F4\u9AD8\u7248\u672C\u3002",
   "symbols.stopped": "\u641C\u7D22\u5DF2\u505C\u6B62\u3002",
   "symbols.back": "\u8FD4\u56DE",
   "symbols.leave": "\u56DE\u5230\u4E4B\u524D\u67E5\u770B\u7684\u884C",
@@ -7798,6 +7836,7 @@ var zh = {
   "statusbar.noWorkspaceHow": "Verdict \u4F1A\u6253\u5F00\u5F53\u524D\u5DE5\u4F5C\u533A\u7684\u8BC4\u5BA1\u3002\u8BF7\u5728\u4FA7\u8FB9\u680F\u9009\u62E9\u5DE5\u4F5C\u533A\u540E\u518D\u70B9\u4E00\u6B21\u3002",
   "statusbar.converting": "\u667A\u80FD\u4F53\u6B63\u5728\u628A\u8BC4\u5BA1\u79FB\u5230 Verdict",
   "statusbar.convertingHow": "\u5DF2\u628A {target} \u7684\u81EA\u6211\u8BC4\u5BA1\u4EA4\u7ED9\u667A\u80FD\u4F53\u3002\u8BC4\u5BA1\u751F\u6210\u540E\u4F1A\u5728\u8FD9\u91CC\u6253\u5F00\u3002",
+  "statusbar.selfTracked": "{target} \u7684\u81EA\u6211\u8BC4\u5BA1\u662F\u5206\u652F\u81EA\u5E26\u7684\u3002",
   "statusbar.failed": "\u65E0\u6CD5\u6253\u5F00\u8BC4\u5BA1",
   "statusbar.importFailed": "\u65E0\u6CD5\u5BFC\u5165\u81EA\u6211\u8BC4\u5BA1",
   "statusbar.importFailedHow": "\u518D\u6B21\u70B9\u51FB\u5C06\u6539\u4E3A\u6253\u5F00\u6700\u65B0\u7684\u8BC4\u5BA1\u3002{error}",
@@ -8136,6 +8175,7 @@ var zh = {
   "head.whatItDoes": "\u6B64\u53D8\u66F4\u505A\u4E86\u4EC0\u4E48",
   "head.verdict": "\u7ED3\u8BBA",
   "head.notChecked": "\u672A\u80FD\u6838\u5B9E",
+  "head.leftOut": "\u5DF2\u7565\u53BB {n} \u6761\u610F\u89C1\uFF1A\u5176\u5224\u65AD\u6765\u81EA\u5206\u652F\u81EA\u5E26\u7684 {file}",
   "head.aria": "\u8BC4\u5BA1\u6458\u8981",
   "welcome.title": "\u60F3\u5148\u5BA1\u67E5\u4EC0\u4E48\uFF1F",
   "welcome.desc": "\u6253\u5F00 GitHub PR\uFF0C\u6216\u8BF7\u4EE3\u7406\u5BA1\u67E5\u4F60\u7684\u6539\u52A8\u3002",
@@ -8166,6 +8206,8 @@ var zh = {
   "gh.err.notFound": "\u5728 GitHub \u4E0A\u627E\u4E0D\u5230\uFF0C\u6216 gh \u8D26\u53F7\u65E0\u6743\u67E5\u770B: {detail}",
   "gh.err.rateLimited": "GitHub \u901F\u7387\u9650\u5236\u5DF2\u7528\u5B8C\u3002\u8BF7\u5728 {at} \u4E4B\u540E\u91CD\u8BD5\u3002",
   "gh.err.network": "\u65E0\u6CD5\u8FDE\u63A5 GitHub: {detail}",
+  "gh.late": "{command} \u672A\u80FD\u53CA\u65F6\u5B8C\u6210\uFF0C\u5DF2\u505C\u6B62\u3002\u8BF7\u68C0\u67E5\u7F51\u7EDC\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002",
+  "gh.fetching": "Git \u4ECD\u5728\u83B7\u53D6\u6570\u636E\uFF0C\u5E76\u4F1A\u5728\u540E\u53F0\u7EE7\u7EED\u3002\u8BF7\u51E0\u5206\u949F\u540E\u91CD\u8BD5\u3002",
   "gh.err.invalid": "GitHub \u62D2\u7EDD\u4E86\u8BF7\u6C42: {detail}",
   "gh.err.graphql": "GitHub \u9519\u8BEF: {detail}",
   "gh.err.stale": "PR \u6709\u65B0\u63D0\u4EA4 (head {detail})\u3002\u5199\u5165\u524D\u8BF7\u5148\u5237\u65B0\uFF1B\u4F60\u5199\u7684\u5185\u5BB9\u4F1A\u4FDD\u7559\u3002",
@@ -9032,9 +9074,9 @@ function liftLiveSteps(f) {
   const requests = f.explain?.requests ?? [];
   const lifted = [...groups].map(([key, group]) => {
     const q = requests.find((r) => r.id.startsWith(key));
-    const label = CHOICES.map((c) => ({ choice: c.choice, label: LEGACY_CHOICE_TEXT[c.choice] })).find((c) => q?.text?.startsWith(c.label));
-    const choice = label?.choice ?? (q?.kind === "trace" ? "path" : "more");
-    const question = (label ? q.text.slice(label.label.length).replace(/^:\s*/, "") : q?.kind === "question" ? q.text : "") || void 0;
+    const label2 = CHOICES.map((c) => ({ choice: c.choice, label: LEGACY_CHOICE_TEXT[c.choice] })).find((c) => q?.text?.startsWith(c.label));
+    const choice = label2?.choice ?? (q?.kind === "trace" ? "path" : "more");
+    const question = (label2 ? q.text.slice(label2.label.length).replace(/^:\s*/, "") : q?.kind === "question" ? q.text : "") || void 0;
     const answer = group.filter((s) => s.kind === "claim").map((s) => s.kind === "claim" ? s.text : "").join(" ") || void 0;
     return {
       id: `answer-${q?.id ?? key}`,
@@ -9138,6 +9180,7 @@ var readHead = (r) => r?.headSha ?? r?.readAt;
 var selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code, question, id }) => question ? JSON.stringify([id]) : JSON.stringify([path, side, line, endLine, col, endCol, head, code]);
 var uniqueSelectionMarks = (entries) => [...new Map(entries.map((entry) => [selectionMarkKey(entry), entry])).values()];
 var SENDS = 10;
+var label = (value, max) => typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim().slice(0, max) : "";
 var FORMAT_VERSION = 4;
 var DISMISS_REASONS = ["false-positive", "intended", "out-of-scope"];
 var STATUSES2 = ["open", "submitted", "fixing", "done"];
@@ -9489,12 +9532,13 @@ function parseReview(text2) {
         if (typeof l.rank !== "number" || !Number.isFinite(l.rank)) return err(`${lat}.rank: expected a number (lower = more important)`);
         if (!oneOf(TONES, l.tone)) return err(`${lat}.tone: expected one of ${TONES.join(", ")}`);
         if (l.batch !== void 0 && typeof l.batch !== "boolean") return err(`${lat}.batch: expected a boolean`);
-        const label = typeof l.label === "string" && l.label.trim() ? l.label.slice(0, 40) : l.id;
-        scale.push({ id: l.id, label, rank: l.rank, tone: l.tone, ...l.batch ? { batch: true } : {} });
+        const label2 = typeof l.label === "string" && l.label.trim() ? l.label.slice(0, 40) : l.id;
+        scale.push({ id: l.id, label: label2, rank: l.rank, tone: l.tone, ...l.batch ? { batch: true } : {} });
       });
     }
   }
   const ledgerFrom = isObj2(data.ledgerFrom) && typeof data.ledgerFrom.name === "string" && data.ledgerFrom.name && !data.ledgerFrom.name.includes("/") && isObj2(data.ledgerFrom.marks) ? { name: data.ledgerFrom.name, marks: Object.fromEntries(Object.entries(data.ledgerFrom.marks).flatMap(([id, marks]) => Array.isArray(marks) ? [[id, marks.filter((mark) => typeof mark === "string")]] : [])) } : void 0;
+  const leftOut = (Array.isArray(data.leftOut) ? data.leftOut.slice(0, 500) : []).flatMap((x) => isObj2(x) && isRepoPath(x.file) && isLineNo(x.line) && label(x.title, 300) && label(x.from, 300) ? [{ title: label(x.title, 300), file: label(x.file, 1e3), line: x.line, from: label(x.from, 300) }] : []);
   const rid = typeof data.id === "string" && REVIEW_ID_RE.test(data.id) ? data.id : void 0;
   if (data.id !== void 0 && !rid) err('$.id: letters, digits, "-" and "_" only (max 80)');
   const previous = typeof data.previous === "string" && data.previous.trim() && !/[\\/\0]/.test(data.previous) ? data.previous : void 0;
@@ -9559,7 +9603,7 @@ function parseReview(text2) {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...sends.length ? { sends } : {}, ...rid ? { id: rid } : {}, ...ledgerFrom ? { ledgerFrom } : {}, ...typeof data.branch === "string" && data.branch.trim() ? { branch: data.branch } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...sends.length ? { sends } : {}, ...rid ? { id: rid } : {}, ...ledgerFrom ? { ledgerFrom } : {}, ...typeof data.branch === "string" && data.branch.trim() ? { branch: data.branch } : {}, ...previous ? { previous } : {}, ...leftOut.length ? { leftOut } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
     ...repaired.length ? { repaired } : {}
   };
 }
@@ -10006,7 +10050,21 @@ function changedFiles(before, after) {
     return !a || !b || diffKey([a]) !== diffKey([b]) || !!a.status && !!b.status && a.status !== b.status;
   });
 }
+var codesOf = (f) => [...f?.explain?.steps ?? [], ...(f?.explain?.answers ?? []).flatMap((a) => a.steps)].flatMap((s) => s.kind === "code" ? [s] : s.kind === "trace" ? s.hops : []);
+var usedPaths = (r) => [...r.notes.map((n) => n.file), ...r.findings.flatMap((f) => [f.file, ...(f.edits ?? []).map((e) => e.path), ...codesOf(f).map((p) => p.path)])];
 var FIT_BYTES = MAX_REVIEW_BYTES - 1024 * 1024;
+function fitted(review, boxes = []) {
+  const bytes2 = (r) => new TextEncoder().encode(serializeReview(r)).length;
+  const bare2 = review.files.map((f) => f.hunks?.length ? bothSides({ ...f, hunks: [], note: "missing" }) : f);
+  const lines2 = review.files.map((f, i) => f === bare2[i] ? 0 : bytes2({ files: [f] }) - bytes2({ files: [bare2[i]] }));
+  const least = bytes2({ ...review, files: bare2 });
+  const used = /* @__PURE__ */ new Set([...boxes, ...usedPaths(review)]);
+  const isUsed = (i) => used.has(review.files[i].path) || used.has(review.files[i].previousPath ?? "");
+  let size = least;
+  const kept2 = new Set([...lines2.keys()].sort((a, b) => Number(isUsed(b)) - Number(isUsed(a)) || lines2[a] - lines2[b]).filter((i) => size + lines2[i] <= (isUsed(i) ? MAX_REVIEW_BYTES : FIT_BYTES) && (size += lines2[i], true)));
+  if (least > MAX_REVIEW_BYTES || [...lines2.keys()].some((i) => lines2[i] > 0 && isUsed(i) && !kept2.has(i))) return void 0;
+  return { ...review, files: review.files.map((f, i) => kept2.has(i) ? f : bare2[i]) };
+}
 
 // src/merge.ts
 var spotOf = (f) => Array.isArray(f) ? f : [textTag(JSON.stringify([f.id, f.file, f.title])), textTag(JSON.stringify([f.id, f.file, f.message]))];
@@ -10019,13 +10077,13 @@ var promptReview = ({ id, github }) => id && github ? `${id}@${encodeURIComponen
 
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat as lstat4, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat as lstat4, readdir as readdir3, readFile as readFile4, realpath as realpath2, rm as rm3, stat as stat4, writeFile as writeFile3 } from "node:fs/promises";
 import { basename as basename3, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/ledger-io.ts
 import { REVIEW_EXT as REVIEW_EXT9, LEDGER_PREFIX } from "../src/build.mjs";
 import { createHash } from "node:crypto";
-import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath } from "node:fs/promises";
+import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile3, realpath } from "node:fs/promises";
 import { basename as basename2, dirname as dirname3, join as join3, resolve } from "node:path";
 
 // src/ask-reply.ts
@@ -10100,8 +10158,8 @@ async function writeReply(home, id, reply) {
 // src/git.ts
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { lstat as lstat2 } from "node:fs/promises";
-import { homedir } from "node:os";
+import { lstat as lstat2, mkdtemp, readFile as readFile2, rm as rm2, stat as stat2, utimes, writeFile as writeFile2 } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { dirname as dirname2, isAbsolute, join as join2, resolve as fullPath, sep } from "node:path";
 var WIN = process.platform === "win32";
 var isFullPath = (dir) => WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith("/");
@@ -10304,21 +10362,25 @@ async function gitFileAt(cwd, ref, path, resolveSuffix = false) {
     if (!matches.length) throw new Error(coded("cited.none", { path }));
     return { path, text: "", matches };
   }
-  if (isDir) throw new Error(coded("git.notFile", { path }));
+  if (isDir || listed?.startsWith("160000 commit ")) throw new Error(coded("git.notFile", { path }));
   throw new Error(listed === "" ? coded("git.noPath", { path, ref }) : `git cat-file failed: ${error.message}`);
 }
 function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
-  return run(cwd, [...DIFF, "-U3", `${base}...${head}`, "--"]).then(parseUnifiedDiff);
+  const span = [`${base}...${head}`];
+  return run(cwd, [...DIFF, "-U3", ...span, "--"]).then(parseUnifiedDiff, (e) => tooMuch(e) ? fileByFile(cwd, "-U3", span, ({ path, previousPath, status }) => ({ path, ...previousPath ? { previousPath } : {}, ...status ? { status } : {}, hunks: [], note: "missing" }), MOST) : Promise.reject(e));
 }
 var DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
+var MOST = 16 * 1024 * 1024;
+var tooMuch = (e) => /maxBuffer/.test(e.message);
 var run = (cwd, args, ok = [0]) => new Promise(
-  (resolve3, reject) => execProgram("git", ["-C", cwd, "-c", "diff.relative=false", ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+  (resolve3, reject) => execProgram("git", ["-C", cwd, "-c", "diff.relative=false", ...args], { maxBuffer: MOST }, (error, stdout) => {
     const code = error?.code;
     if (error && (typeof code !== "number" || !ok.includes(code))) reject(new Error(`git ${args[0]} failed: ${error.message}`));
     else resolve3(stdout);
   })
 );
+var FETCH_MOST_MS = 30 * 6e4;
 var literal2 = (path) => `:(top,literal)${path}`;
 var gitTop = (cwd) => run(cwd, ["rev-parse", "--show-toplevel"]).then((x) => x.replace(/\r?\n$/, ""), () => cwd);
 var gitPrefix = (cwd) => run(cwd, ["rev-parse", "--show-prefix"]).then((x) => x.replace(/\r?\n$/, ""), () => "");
@@ -10342,11 +10404,61 @@ async function gitWorkingDiff(cwd, path) {
   return { base, files: parseUnifiedDiff(out).map((f) => f.path.startsWith("./") ? { ...f, path: f.path.slice(2) } : f) };
 }
 async function gitSnapshot(cwd) {
-  const stash = (await run(cwd, ["stash", "create"])).trim();
-  return stash || (await run(cwd, ["rev-parse", "HEAD"])).trim();
+  const dir = await mkdtemp(join2(tmpdir(), "verdict-index-"));
+  try {
+    const index = join2(dir, "index");
+    const copy = async () => {
+      const from = fullPath(cwd, lineOf(await run(cwd, ["rev-parse", "--git-path", "index"])));
+      const time2 = new Date((await stat2(from)).mtimeMs);
+      await writeFile2(index, await readFile2(from));
+      await utimes(index, time2, time2);
+      return { ...process.env, GIT_INDEX_FILE: index };
+    };
+    const own2 = await copy().catch(() => void 0);
+    const stash = await new Promise((ok, no) => execProgram("git", ["-C", cwd, "stash", "create"], { env: own2 }, (e, out) => e ? no(new Error(`git stash failed: ${e.message}`)) : ok(String(out).trim())));
+    return stash || (await run(cwd, ["rev-parse", "HEAD"])).trim();
+  } finally {
+    await rm2(dir, { recursive: true, force: true });
+  }
 }
 var lineOf = (out) => out.replace(/\r?\n$/, "");
 var gitHead = (cwd) => run(cwd, ["rev-parse", "HEAD"]).then((x) => x.trim(), () => "");
+async function fileByFile(cwd, context, span, cut2, most = Infinity) {
+  const out = (await run(cwd, [...DIFF, "--raw", "--no-abbrev", "--numstat", "-z", ...span, "--"])).split("\0");
+  const raw = [];
+  let i = 0;
+  for (let m; m = /^:\d+ \d+ (\w+) (\w+) (\w)/.exec(out[i]); i += /[RC]/.test(m[3]) ? 3 : 2) raw.push({ old: m[1], blob: m[2], kind: m[3] });
+  const sizes = (await new Promise((ok, no) => execProgram("git", ["-C", cwd, "cat-file", "--batch-check=%(objectsize)"], { maxBuffer: MOST }, (e, text2) => e ? no(e) : ok(String(text2)), raw.map((r) => `${r.old}
+${r.blob}
+`).join("")))).split("\n").map((x) => Number(x) || 0);
+  const all = [];
+  for (; i < out.length - 1; i++) {
+    const [adds, dels, ...name] = out[i].split("	");
+    const [path, previousPath] = name.join("	") ? [name.join("	")] : [out[i + 2], out[i + 1]];
+    if (previousPath !== void 0) i += 2;
+    const n = all.length;
+    const { blob, kind } = raw[n];
+    all.push({ path, ...previousPath !== void 0 ? { previousPath } : {}, ...kind === "A" ? { status: "added" } : kind === "D" ? { status: "deleted" } : {}, adds: Number(adds) || 0, dels: Number(dels) || 0, blob, size: sizes[2 * n] + sizes[2 * n + 1] });
+  }
+  const read = ({ path, previousPath }) => {
+    const paths = [...previousPath !== void 0 ? [previousPath] : [], path];
+    return paths.some((p) => p.includes("\uFFFD")) ? void 0 : run(cwd, [...DIFF, context, ...span, "--", ...paths.map(literal2)]).catch((e) => tooMuch(e) ? void 0 : Promise.reject(e));
+  };
+  const files = /* @__PURE__ */ new Map();
+  const order = [...all].sort((a, b) => a.size - b.size);
+  let left = most;
+  for (let n = 0; n < order.length; n += 6) {
+    const some = order.slice(n, n + 6);
+    const texts = await Promise.all(some.map(read));
+    for (const [k, f] of some.entries()) {
+      const text2 = texts[k] !== void 0 && texts[k].length <= left ? texts[k] : void 0;
+      left -= text2?.length ?? 0;
+      const mine = text2 === void 0 ? [] : parseUnifiedDiff(text2).filter((x) => x.path === f.path && (x.previousPath ?? x.path) === (f.previousPath ?? f.path));
+      files.set(f, mine.length ? mine : [await cut2(f)]);
+    }
+  }
+  return all.flatMap((f) => files.get(f));
+}
 
 // src/cursor/screen.ts
 var P = PRIORITY.tutorial;
@@ -10363,15 +10475,15 @@ function commonRun(a, b) {
   }
   return best;
 }
-function repeatsCard(label, card) {
-  const a = norm(label);
+function repeatsCard(label2, card) {
+  const a = norm(label2);
   const pool = card.map(norm).filter(Boolean);
   if (!a || !pool.length) return false;
   if (Math.max(...pool.map((b) => commonRun(a, b))) >= Math.max(8, a.length * 0.5)) return true;
   const known2 = new Set(pool.join(" ").split(" "));
   const words = a.split(" ");
   const last = words.length - 1;
-  const hits = words.filter((w, i) => known2.has(w) || i === last && /…$/.test(label.trim()) && [...known2].some((k) => k.startsWith(w))).length;
+  const hits = words.filter((w, i) => known2.has(w) || i === last && /…$/.test(label2.trim()) && [...known2].some((k) => k.startsWith(w))).length;
   return hits / words.length >= 0.7;
 }
 
@@ -10402,7 +10514,7 @@ async function addExclude(root) {
   if (!out || prefix === void 0) return;
   if (await run(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/"]).then(() => true, () => false)) return;
   const file = resolve(root, out);
-  const text2 = await readFile2(file, "utf8").catch(() => "");
+  const text2 = await readFile3(file, "utf8").catch(() => "");
   await mkdir2(dirname3(file), { recursive: true });
   const own2 = prefix.replace(/[\\*?[\]]/g, "\\$&").replace(/^[#!]/, "\\$&");
   await appendFile(file, `${text2 && !text2.endsWith("\n") ? "\n" : ""}${own2}.orca/reviews/
@@ -10452,13 +10564,50 @@ async function branchOf(root, r, making) {
   const on = sha ? lines(await run(root, ["for-each-ref", "--format=%(refname)", `--contains=${sha}`, HEADS])) : [];
   return on.length === 1 ? on[0].slice(HEADS.length) : making === "submit" ? void 0 : name;
 }
+var plain = (path) => path.normalize("NFKC").toLowerCase();
+async function cameWithBranch(root, dir) {
+  const list = (...args) => run(root, ["ls-files", "-z", ...args]).then((out) => out.split("\0").filter(Boolean));
+  const [others, tracked] = await Promise.all([list("--others", "--", `:(literal)${dir}`), list("--", `:(icase,literal)${dir}`)]).catch((e) => {
+    if (/not a git repository/i.test(e.message)) return [void 0, []];
+    throw e;
+  });
+  if (!others) return () => void 0;
+  const own2 = new Set(others.map(plain));
+  const theirs = new Map(tracked.map((path) => [plain(path), path]));
+  return (path) => theirs.get(plain(path)) ?? (own2.has(plain(path)) ? void 0 : path);
+}
+var LEDGER_EXT = ".decisions.json";
+async function marker(root, unread = []) {
+  const names = await folderNames(reviewsDirOf(root));
+  const came = await cameWithBranch(root, ".orca/reviews").catch((e) => {
+    unread.push(`git does not say which decisions came with the branch: ${e.message}`);
+    return () => void 0;
+  });
+  const key = (e) => JSON.stringify([e.findingId, e.state, e.at]);
+  const from = /* @__PURE__ */ new Map();
+  await Promise.all(names.filter((name) => name.endsWith(LEDGER_EXT) || name.endsWith(REVIEW_EXT9)).map(async (name) => {
+    const path = came(`.orca/reviews/${name}`);
+    if (!path) return;
+    const text2 = await run(root, ["cat-file", "--filters", `:./${path}`]).catch(() => readFile3(join3(reviewsDirOf(root), name), "utf8")).catch(() => "");
+    const entries = () => {
+      if (name.endsWith(LEDGER_EXT)) return JSON.parse(text2).entries.filter((e) => !!e);
+      const p = parseReview(text2);
+      return p.ok ? entriesOf(p.review, "") : [];
+    };
+    try {
+      for (const e of entries()) from.set(key(e), path);
+    } catch {
+    }
+  }));
+  return (entries) => from.size ? entries.map((e) => from.has(key(e)) ? { ...e, tracked: from.get(key(e)) } : e) : entries;
+}
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 var ledgerPaths = (root, branch) => LEDGER_PREFIX ? [ledgerPath(root, branch)] : [ledgerPath(root, branch), join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)];
 var readLedger = (root, branch) => updateLedger(root, branch, (l) => migrate(root, l));
 async function updateLedger(root, branch, change) {
   const file = ledgerPath(root, branch);
   for (let tries = 0; tries < SAVE_TRIES; tries++) {
-    const raw = await readFile2(file, "utf8").catch(() => void 0);
+    const raw = await readFile3(file, "utf8").catch(() => void 0);
     const l = await storedLedger(root, branch);
     const next = await change(l);
     if (next === l) return l;
@@ -10481,7 +10630,7 @@ var unreadable = (file, why) => new Error(`the decision ledger ${file} cannot be
 async function ledgerFile(file, history = false) {
   const raw = await lstat3(file).then((st) => {
     if (!st.isFile()) throw new Error("expected a regular file");
-    return readFile2(file, "utf8");
+    return readFile3(file, "utf8");
   }).catch((e) => {
     if (e.code === "ENOENT" || e.code === "ENAMETOOLONG") return void 0;
     throw unreadable(file, e.message);
@@ -10508,7 +10657,7 @@ async function migrate(root, l) {
     copies ??= (await reviewCopies(root)).filter((review) => !review.branch || review.branch === l.branch);
     const ids = new Set(from.entries.map((e) => e.id));
     const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at));
-    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies, e)), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...next.migrated ?? [], old] };
+    next = { ...addEntries(next, (await marker(root))(from.entries.filter((e) => !takenBack(copies, e))), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...next.migrated ?? [], old] };
   }
   return next;
 }
@@ -10520,7 +10669,7 @@ function takenBack(copies, e) {
 async function reviewCopies(root, own2) {
   const dir = reviewsDirOf(root);
   const read = (await readdir2(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT9) && (!own2 || own2.has(entry.name))).map(async ({ name }) => {
-    const p = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
+    const p = parseReview(await readFile3(join3(dir, name), "utf8").catch(() => ""));
     return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -REVIEW_EXT9.length) }] : [];
   });
   return (await Promise.all(read)).flat();
@@ -10530,7 +10679,6 @@ async function ownRemarks(root, repos) {
   const found = /* @__PURE__ */ new Map();
   for (const dir of /* @__PURE__ */ new Set([root, ...trees])) {
     const [others, tracked] = await Promise.all([["--others", "-z", "--", ".orca/reviews"], ["-z", "--", `:(top,icase)*${REVIEW_EXT9}`]].map(async (args) => (await run(dir, ["ls-files", ...args])).split("\0").map((path) => basename2(path)))).catch(() => [[], []]);
-    const plain = (name) => name.normalize("NFKC").toLowerCase();
     const theirs = new Set(tracked.map(plain));
     for (const r of await reviewCopies(dir, new Set(others.filter((name) => !theirs.has(plain(name)))))) {
       if (r.github && !repos.has(`${r.github.owner}/${r.github.repo}`.toLowerCase())) continue;
@@ -10628,7 +10776,7 @@ async function recordDecisions(root, review) {
   const branch = await branchOf(root, review);
   if (!branch) throw new Error(`the review does not say which branch it was made on (${review.repo ? `its head is ${review.repo.head}` : "it names no head"}), and the checkout may be on another by now`);
   const own2 = await readLedger(root, branch);
-  const entries = await stampEntries(root, branch, entriesOf(review, commitOf(review) ?? ""), own2);
+  const entries = await stampEntries(root, branch, (await marker(root))(entriesOf(review, commitOf(review) ?? "")), own2);
   return fold(root, branch, entries, settledOf(review), [review]);
 }
 var reviewKey = (id) => id.split("/", 1)[0];
@@ -10641,7 +10789,7 @@ async function readReviews(dir, names, branch, warnings) {
     let id;
     try {
       if (!(await lstat3(file)).isFile()) continue;
-      const raw = await readFile2(file, "utf8");
+      const raw = await readFile3(file, "utf8");
       if (notReview(raw)) continue;
       const parsed2 = parseReview(raw);
       if (!parsed2.ok) {
@@ -10667,6 +10815,7 @@ async function syncedLedger(root, branch, from) {
   const own2 = await readLedger(root, branch);
   const dir = reviewsDirOf(root);
   const unread = [];
+  const mark = await marker(root, unread);
   const { reviews, bad } = await readReviews(dir, await folderNames(dir), branch, unread);
   const entries = [];
   const settled = [];
@@ -10679,7 +10828,7 @@ async function syncedLedger(root, branch, from) {
   }
   for (const review of reviews) {
     if (review.status === "open") continue;
-    const saved = entriesOf(review, commitOf(review) ?? "");
+    const saved = mark(entriesOf(review, commitOf(review) ?? ""));
     try {
       if (await branchOf(root, review) !== branch) continue;
       entries.push(...saved);
@@ -10699,7 +10848,7 @@ async function syncedLedger(root, branch, from) {
   }
   const undated = new Set(settled.filter((x) => !dated(x.at) && !entries.some((e) => e.id === x.id)).map((x) => x.id));
   if (l.entries.some((e) => undated.has(e.id))) unread.push("a take-back has no recorded time; its finding stays visible");
-  return { ...l, entries: l.entries.filter((e) => !bad.has(reviewKey(e.id)) && !undated.has(e.id)), ...unread.length ? { unread: [...new Set(unread)] } : {} };
+  return { ...l, entries: mark(l.entries.filter((e) => !bad.has(reviewKey(e.id)) && !undated.has(e.id))), ...unread.length ? { unread: [...new Set(unread)] } : {} };
 }
 var NEAR = 3;
 var NEIGHBOUR = 10;
@@ -10989,7 +11138,7 @@ async function workspaceRoot(args, ctx) {
   const ws = args.workspace ?? ctx.cwd;
   if (typeof ws !== "string" || !isAbsolute2(ws)) fail("workspace: expected an absolute path");
   const root = await realpath2(ws).catch(() => fail(`workspace: ${ws} does not exist`));
-  if (!(await stat3(root)).isDirectory()) fail("workspace: not a directory");
+  if (!(await stat4(root)).isDirectory()) fail("workspace: not a directory");
   return root;
 }
 async function reviewsDir(args, ctx, create) {
@@ -11039,7 +11188,7 @@ async function locateFile(args, ctx) {
 }
 var bytes = (text2) => new TextEncoder().encode(text2).length;
 var readRaw = async (file) => {
-  const raw = await readFile3(file, "utf8");
+  const raw = await readFile4(file, "utf8");
   return bytes(raw) > MAX_REVIEW_BYTES ? fail("review file is too large") : raw;
 };
 var parsed = (raw) => {
@@ -11057,9 +11206,9 @@ ${check.errors.join("\n")}`);
   return text2;
 };
 async function save(file, review) {
-  await writeFile2(file, written(review), { flag: "wx", mode: 384 }).catch(async (e) => {
+  await writeFile3(file, written(review), { flag: "wx", mode: 384 }).catch(async (e) => {
     if (e.code === "EEXIST") return fail(`${basename3(file)} already exists`);
-    if (e.syscall !== "open") await rm2(file, { force: true }).catch(() => void 0);
+    if (e.syscall !== "open") await rm3(file, { force: true }).catch(() => void 0);
     fail(`${basename3(file)} could not be written: ${e.message}`);
   });
 }
@@ -11087,7 +11236,7 @@ async function linesOf(top, repo, files, path, side) {
     const text2 = await gitShow(top, ref, at2).catch(() => void 0);
     if (text2 !== void 0) return whole(text2, `${at2} at ${side === "head" ? repo.head : `${repo.base}...${repo.head}`}`);
     if (side === "head" && isRepoPath(path)) {
-      const wt = await readFile3(join4(top, path), "utf8").catch(() => void 0);
+      const wt = await readFile4(join4(top, path), "utf8").catch(() => void 0);
       if (wt !== void 0) return whole(wt, `${path} (working tree)`);
     }
   }
@@ -11166,7 +11315,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
   const refs = repo ? [repo.headSha ?? repo.head, repo.mergeBase ?? repo.base] : ["HEAD"];
   const [top, prefix, named2] = await Promise.all([gitTop(root), gitPrefix(root), topPaths(root, refs)]);
   const texts = /* @__PURE__ */ new Map();
-  const textsOf = (path) => texts.get(path) ?? texts.set(path, Promise.all([readFile3(join4(top, path), "utf8"), ...refs.map((ref) => gitShow(top, ref, path))].map((p) => p.catch(() => ""))).then((l) => l.filter(Boolean))).get(path);
+  const textsOf = (path) => texts.get(path) ?? texts.set(path, Promise.all([readFile4(join4(top, path), "utf8"), ...refs.map((ref) => gitShow(top, ref, path))].map((p) => p.catch(() => ""))).then((l) => l.filter(Boolean))).get(path);
   const fromTop = async (path, quotes) => {
     const at3 = await named2(path);
     if (at3 !== path || !prefix || path.startsWith(prefix) || !isRepoPath(path)) return at3;
@@ -11192,11 +11341,13 @@ ${shaped.errors.join("\n")}`);
   }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === "deleted").map((f) => f.path));
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : void 0]));
+  const without = new Set(reviewFiles.filter((f) => f.note === "missing" && !f.hunks?.length).map((f) => f.path));
+  const unread = (path) => without.has(path) ? `the diff of ${String(path)} is too large or was not sent, so the review does not hold its lines and no finding can be on one; tell the person about it in your answer` : void 0;
   const pathOf = async (p, quotes = []) => given.get(p) ?? (shown.has(p) ? p : fromTop(p, quotes));
   const basisPath = async (path, quotes = []) => {
     if (!isRepoPath(path) || path.includes("://")) return;
     const at3 = await pathOf(path, quotes);
-    if (shown.has(at3) || await stat3(join4(top, at3)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at3)) return at3;
+    if (shown.has(at3) || await stat4(join4(top, at3)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at3)) return at3;
   };
   const errors = [];
   const dropped = [];
@@ -11225,7 +11376,7 @@ ${shaped.errors.join("\n")}`);
     return repoOfRemote(fetch.get(baseRemote ?? "") ?? fetch.get("origin") ?? (fetch.size === 1 ? [...fetch.values()][0] : "") ?? "");
   })();
   const guides = /* @__PURE__ */ new Map();
-  const guideText = (path) => guides.get(path) ?? guides.set(path, readFile3(join4(top, path), "utf8").catch(() => void 0)).get(path);
+  const guideText = (path) => guides.get(path) ?? guides.set(path, readFile4(join4(top, path), "utf8").catch(() => void 0)).get(path);
   const items = [];
   for (const [i, raw] of args.findings.entries()) {
     if (!isObj4(raw)) {
@@ -11251,7 +11402,7 @@ ${shaped.errors.join("\n")}`);
       const whole = places.find((l) => fits2(l, l.endLine));
       const hit = whole ?? places.map(({ endLine: _e, ...l }) => l).find((l) => fits2(l));
       if (!hit) {
-        dropped.push({ id: String(f.id), why: `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(", ")})` });
+        dropped.push({ id: String(f.id), why: places.map((l) => unread(l.path)).find(Boolean) ?? `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(", ")})` });
         continue;
       }
       Object.assign(f, { file: hit.path, line: hit.line }, hit.endLine !== void 0 ? { endLine: hit.endLine } : {});
@@ -11327,8 +11478,10 @@ ${shaped.errors.join("\n")}`);
     if (typeof f.title === "string" && typeof f.message === "string" && typeof f.id === "string")
       warnings.push(...softWarnings({ id: f.id, title: f.title, message: f.message, ...typeof f.background === "string" ? { background: f.background } : {}, ...typeof f.consequence === "string" ? { consequence: f.consequence } : {}, ...typeof f.category === "string" ? { category: f.category } : {} }));
     const lines2 = file2 ? shown.get(file2) : void 0;
+    const why = f.kind === "pre-existing" ? void 0 : unread(file2);
+    if (opts.strict && why) bad(`file: ${why}`);
     if (!opts.strict && f.kind !== "pre-existing" && file2 && Number.isInteger(f.line) && (!shown.has(file2) || lines2 && !lines2.has(f.line))) {
-      dropped.push({ id: String(f.id), why: `${file2}:${String(f.line)} is not a line the diff shows` });
+      dropped.push({ id: String(f.id), why: why ?? `${file2}:${String(f.line)} is not a line the diff shows` });
       continue;
     }
     const probe = file2 && typeof f.title === "string" ? { file: file2, line: f.line, title: f.title, ...typeof f.shortTitle === "string" ? { shortTitle: f.shortTitle } : {}, ...typeof f.quote === "string" ? { quote: f.quote } : {} } : void 0;
@@ -11373,11 +11526,14 @@ ${errors.join("\n")}`);
     linked.add(k);
   });
   const findings = [];
-  items.forEach(({ raw, f, at: at3 }, k) => {
+  const leftOut = [];
+  items.forEach(({ raw, f, at: at3, probe }, k) => {
     if (raw !== void 0) return void findings.push(raw);
     const e = decided[k]?.entry;
-    if (e && decided[k].match === "same")
-      return void dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
+    if (e && decided[k].match === "same") {
+      if (e.tracked) leftOut.push({ title: label(probe.title, 300), file: probe.file, line: probe.line, from: e.tracked });
+      return void dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}${e.tracked ? `, which came with the branch in the file ${JSON.stringify(label(e.tracked, 300))}: the review tells the person` : ""}` });
+    }
     if (!linked.has(k) && typeof f.id === "string" && used(f.id)) {
       const id2 = freeId(f.id, used);
       warnings.push(`${at3}: id ${f.id} \u2192 ${id2}, another finding (in this call or the previous review) has ${f.id}`);
@@ -11386,17 +11542,21 @@ ${errors.join("\n")}`);
     if (!linked.has(k) && typeof f.id === "string") taken.add(f.id);
     findings.push({ ...pick(f, FINDING_KEYS), ...skill ? { skill } : {}, thread: [], ...isObj4(f.revisit) ? { revisit: f.revisit } : {}, ...isObj4(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {} });
   });
-  if (into) return appendFindings(target, findings, { warnings, dropped }, into);
+  if (into) return appendFindings(target, findings, { warnings, dropped, leftOut }, into);
   const sid = process.env.CLAUDE_CODE_SESSION_ID;
   const createdBy = isObj4(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
-  const doc = { version: 4, id, ...previous?.id ?? args.previous ? { previous: previous?.id ?? args.previous } : {}, ...branch !== void 0 ? { branch } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...kept2 ? { repo: kept2 } : {}, files, findings, notes: [] };
+  const doc = { version: 4, id, ...previous?.id ?? args.previous ? { previous: previous?.id ?? args.previous } : {}, ...branch !== void 0 ? { branch } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...kept2 ? { repo: kept2 } : {}, leftOut, files, findings, notes: [] };
   const parsed2 = parseReview(JSON.stringify(doc));
   if (!parsed2.ok) return fail(`invalid review:
 ${parsed2.errors.join("\n")}`);
+  const room = fromGit && bytes(serializeReview(parsed2.review)) > MAX_REVIEW_BYTES ? fitted(parsed2.review) : void 0;
+  const review = room ? { ...parsed2.review, files: parsed2.review.files.map(({ hunks, ...f }, i) => room.files[i] === parsed2.review.files[i] ? { ...f, hunks } : f) } : parsed2.review;
+  const bare2 = fromGit ? review.files.filter((f) => !f.hunks || f.note === "missing").map((f) => f.path) : [];
+  if (bare2.length) warnings.push(`the diff is too large for one review (8 MiB), so it does not hold the lines of ${bare2.length} file(s): ${bare2.slice(0, 20).join(", ")}${bare2.length > 20 ? ", \u2026" : ""}`);
   const file = join4(dir, `${id}${EXT}`);
-  await save(file, parsed2.review);
+  await save(file, review);
   const revisits = parsed2.review.findings.filter((f) => f.revisit).map((f) => f.id);
   return { id, path: file, files: parsed2.review.files.length, findings: parsed2.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { ...branch !== void 0 ? { branch } : {}, entries: ledger.entries.length } };
 }
@@ -11429,7 +11589,8 @@ async function appendFindings({ file, update }, batch, extra, checked) {
       ids.add(id);
       f.id = id;
     }
-    const parsed2 = parseReview(JSON.stringify({ ...r, findings: [...r.findings, ...findings] }));
+    const leftOut = [...new Map([...r.leftOut ?? [], ...extra.leftOut].map((x) => [JSON.stringify([x.title, x.file, x.line, x.from]), x])).values()];
+    const parsed2 = parseReview(JSON.stringify({ ...r, leftOut, findings: [...r.findings, ...findings] }));
     return parsed2.ok ? parsed2.review : `invalid review:
 ${parsed2.errors.join("\n")}`;
   }, { review: checked });
@@ -11513,7 +11674,7 @@ async function reviewSkillDone(args, ctx) {
 }
 async function previousRound(root, dir, id, { head, branch }, { previous, previousPath, previousWorkspace, workspace }, ctx, warnings) {
   const read = async (file) => {
-    const p = parseReview(await readFile3(file, "utf8").catch(() => ""));
+    const p = parseReview(await readFile4(file, "utf8").catch(() => ""));
     return p.ok ? { ...p.review, id: p.review.id ?? basename3(file).slice(0, -EXT.length) } : void 0;
   };
   const isPrevious = (r) => !!r && (previous === void 0 || r.id === previous);
@@ -11542,8 +11703,8 @@ async function readReport(args, ctx) {
   if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
   const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
   if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
-  if ((await stat3(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
-  const text2 = await readFile3(real, "utf8");
+  if ((await stat4(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
+  const text2 = await readFile4(real, "utf8");
   try {
     return { text: text2, data: JSON.parse(text2) };
   } catch (e) {
@@ -11592,7 +11753,7 @@ async function reviewGetDecisions(args, ctx) {
   if (changeId !== void 0) {
     const path = changeContextFile(homedir2(), changeId);
     if (!path) return fail("changeId: expected the ID Verdict provided");
-    return { changeRequest: await readFile3(path, "utf8").catch(() => fail("Change request context is unavailable")) };
+    return { changeRequest: await readFile4(path, "utf8").catch(() => fail("Change request context is unavailable")) };
   }
   const { file, id, root, review: r } = await locate(args, ctx);
   const read = newestSent(r) ?? "0";
@@ -11739,6 +11900,7 @@ async function reviewAttachFix(args, ctx) {
     } else if (hunks === void 0) {
       commitDiff ??= await commitFiles(root, commit);
       const got = fixedFile(commitDiff, path);
+      if (got?.note === "missing") fail(`fixes[]: the change to ${f.file} for ${f.id} in ${commit} is too large to read here; pass the hunks that fix it`);
       [hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === "deleted"];
     }
     if (gone && fx.deleted !== true) fail(`fixes[]: ${f.file} reads as deleted for ${f.id}; if you deleted it on purpose pass deleted: true, if you moved it pass hunks with path (the file it is in now)`);
@@ -11945,7 +12107,7 @@ var GUIDE = `# Verdict: the review loop
 Verdict is a code review inbox in Orca. Use the ${MCP_NAME7} MCP server for this review. You write findings on a diff, the person decides on each one in Orca, and you answer their questions and fix what they accepted. The tools that read or change a review take it as id (in <workspace>/.orca/reviews) or path (any ${EXT} inside the workspace); review_reply's id is the question's id instead. workspace defaults to your working directory.
 
 ## 1. Write the review
-- Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again; review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
+- Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again, except an entry with \`tracked\`, which came with the branch: raise it, and the review tells the person it was left out. review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
 - review_create the review. Each finding needs:
   - basis: a guide rule quoted verbatim, a requirement with its id, or a scenario (concrete input or state \u2192 wrong result); ref accepts a file path, path:line[-end], a same-repo GitHub blob URL with line anchors, or a text citation;
   - reach (observed / reachable / hypothetical), and the flagged line copied verbatim in quote (checked against the file);
@@ -12091,7 +12253,7 @@ var TOOLS = [
   },
   {
     name: "review_get_ledger",
-    description: "Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again.",
+    description: "Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again. An entry with `tracked` came with the branch in that file: raise such a finding all the same, so that the review tells the person it was left out.",
     inputSchema: { type: "object", properties: { workspace: LOCATE.workspace, branch: { type: "string", description: "Default: the workspace's current branch." }, previousWorkspace: PREVIOUS_WORKSPACE, remarks: { type: "boolean", description: "true, only when the init-review-md guide asks: instead of the ledger, what the person decided and wrote in every review of this repository on this computer, newest first (change = the PR or branch; finding = the agent's title; said = the person's own words, absent when they only decided)." } } }
   },
   {
@@ -12222,9 +12384,9 @@ var TOOLS = [
 ];
 var HANDLERS = {
   review_guide: async ({ topic }) => {
-    if (topic == null) return { guide: GUIDE };
+    if (topic === void 0) return { guide: GUIDE };
     if (topic !== "init-review-md") throw new ToolError(`topic: expected "init-review-md" or nothing, got ${JSON.stringify(topic)}`);
-    return { guide: await readFile3(fileURLToPath(new URL("../skills/init-review-md/SKILL.md", import.meta.url)), "utf8") };
+    return { guide: await readFile4(fileURLToPath(new URL("../skills/init-review-md/SKILL.md", import.meta.url)), "utf8") };
   },
   review_create: reviewCreate,
   review_get_ledger: reviewGetLedger,
@@ -12241,7 +12403,7 @@ var HANDLERS = {
 async function callTool(name, args, ctx) {
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`);
   if (args !== void 0 && !isObj4(args)) fail("arguments: expected an object");
-  const input = args ?? {};
+  const input = Object.fromEntries(Object.entries(args ?? {}).filter(([, value]) => value !== null));
   if (name !== "review_create" && name !== "review_import" || typeof input.into !== "string") return handler(input, ctx);
   const skill = input.skill;
   const { review, update } = await locate({ ...pick(input, ["workspace", "review"]), path: input.into }, ctx);

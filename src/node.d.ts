@@ -7,7 +7,7 @@ declare module 'node:child_process' {
     args: string[],
     options: { maxBuffer?: number; cwd?: string; timeout?: number; env?: Record<string, string | undefined>; signal?: AbortSignal; encoding?: 'buffer' },
     callback: (error: Error | null, stdout: string, stderr: string) => void
-  ): { stdin: { end(chunk?: string): void; on(event: 'error', fn: (error: Error) => void): void } | null; stdout: { on(event: 'data', fn: (chunk: string) => void): void } | null }
+  ): { stdin: { end(chunk?: string): void; on(event: 'error', fn: (error: Error) => void): void } | null; stdout: { on(event: 'data', fn: (chunk: string) => void): void } | null; stderr: { on(event: 'data', fn: (chunk: string) => void): void } | null }
   export function spawn(
     command: string,
     args: string[],
@@ -27,7 +27,7 @@ declare module 'node:child_process' {
   export type ChildProcess = {
     spawnargs: string[]
     pid?: number
-    channel?: { unref(): void }
+    channel?: { unref?(): void }
     /** None when it could not start. */
     send?(message: unknown): boolean
     kill(signal: 'SIGKILL' | 'SIGABRT'): boolean
@@ -36,7 +36,7 @@ declare module 'node:child_process' {
     on(event: 'error', fn: (error: Error) => void): void
     on(event: 'exit', fn: (code: number | null, signal: string | null) => void): void
   }
-  export function fork(file: string, args: string[], options?: { execArgv: string[]; env: Record<string, string>; serialization: 'advanced'; stdio: string[] }): ChildProcess
+  export function fork(file: string, args: string[], options?: { execPath: string; execArgv: string[]; env: Record<string, string>; serialization: 'json'; stdio: string[] }): ChildProcess
 }
 declare module 'node:fs/promises' {
   type Stats = { mode: number; mtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
@@ -148,6 +148,7 @@ declare var process: {
   cwd(): string
   argv: string[]
   execPath: string
+  versions: { bun?: string }
   execArgv: string[]
   platform: string
   env: Record<string, string | undefined>
