@@ -11,6 +11,7 @@ import { stillness } from '../src/diff-model'
 import { memo } from '../vendor/react/react.js'
 import { h, newId, paintRows, showInZone } from './diff'
 import { shownFile } from './forms'
+import { openedFile } from './gaps'
 import { announce, avatarEl, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
 import { codeViews, keepHistory, prefersSplit, render, review, shows } from './main'
@@ -84,7 +85,7 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void, 
   if (!source || !file || !hasHistory(path)) return
   open?.stop.abort()
   if (!left) keepHistory()
-  const of = historyLines(file, anchor.side, anchor.startLine ?? anchor.line, anchor.line)
+  const of = historyLines(openedFile(file), anchor.side, anchor.startLine ?? anchor.line, anchor.line)
   const el = h('div', { class: 'line-history', role: 'group', 'aria-label': t('history.title') })
   el.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.isComposing) return
@@ -136,10 +137,13 @@ function show(o: Open) {
     showInZone(o.el)
   })
 }
-/** The box as it was left for a commit's tab, before the review is drawn again (main.ts). False: these lines are another version's. */
+/** The box as it was left for a commit's tab, before the review is drawn again (main.ts). False: these lines are another version's, or not on the page. */
 export function reopenHistory(left: LeftHistory): boolean {
   if (!review || selectionHead(review) !== left.head) return false
-  const { path, anchor: { side, line } } = left
+  const { path, anchor: { side, line, startLine = line } } = left
+  const file = review.files.find((f) => f.path === path)
+  // Skipped lines that were opened (gaps.ts) are closed again: the box would have no place, and ask about other lines.
+  if (file?.hunks && ![startLine, line].every((n) => anchorLine(file, side, n))) return false
   openHistory(path, left.anchor, () => {
     const view = codeViews().find((x) => x.path === path && x.side === (side === 'LEFT' ? 'old' : 'new'))
     const at = view?.toModel(line)

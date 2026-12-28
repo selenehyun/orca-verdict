@@ -4,7 +4,7 @@ import { pictureOf, type ScreensState } from './screens'
 import { type CodeRef, countsOf, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace, isCommitTab } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
-import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
+import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, placeLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorAnchor, FORMS, MARKS, type PrCheck, type CursorApi, mountCursor } from './cursor/index'
@@ -1493,21 +1493,26 @@ let lineLate = false
 export const fileSizes = new ResizeObserver(() => prefs.scroll && savePrefs())
 /** Where a file starts on screen, or a line of it once its editor is in. Not from the diff's top: what stands above the diff can come
  *  after the code is put back, and scrolls it along (drawLine). */
-function yOf(file: string, line?: number) {
+function yOf({ file, line, no }: Omit<Place, 'y'>) {
   const s = sections.get(file)
   if (!s) return
-  return placeTop(s, line) - diffEl.getBoundingClientRect().top + edgeNow()
+  return placeTop(s, placeLine(s.sides, { line, no })) - diffEl.getBoundingClientRect().top + edgeNow()
 }
 const placeTop = (s: Section, line?: number) => line && s.editor && !s.host.hidden ? s.track.getBoundingClientRect().top + s.editor.getModifiedEditor().getTopForLineNumber(line) : s.section.getBoundingClientRect().top
 function placeRead(): Place | undefined {
   const file = diffEl.scrollTop > 0 && readingOrder.reading()?.getAttribute('aria-label') // the top of the page stays the top
   const s = file && sections.get(file)
   if (!s) return
-  if (s.section.getBoundingClientRect().top >= diffEl.getBoundingClientRect().top || !s.editor || s.host.hidden) return { file, y: yOf(file)! }
+  if (s.section.getBoundingClientRect().top >= diffEl.getBoundingClientRect().top || !s.editor || s.host.hidden) return { file, y: yOf({ file })! }
   syncScroll(s)
   // The line before the first whole one: above a card at the top, so the card stays too.
-  const line = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
-  return { file, y: yOf(file, line)!, line }
+  let first = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
+  // At the end of a file its editor scrolls no further, and starts above the screen. Among opened lines that line can be hidden on the return; elsewhere it stays the place.
+  while (s.gaps?.opened.size && first < s.sides.newNos.length && placeTop(s, first + 1) < diffEl.getBoundingClientRect().top) first++
+  // A row without a number of its own gives way to the next line.
+  const line = s.sides.newNos.findIndex((n, i) => n && i >= first - 1) + 1 || first
+  const no = s.sides.newNos[line - 1]
+  return { file, y: yOf({ file, line, no })!, line, ...(no ? { no } : {}) }
 }
 diffEl.addEventListener('scroll', () => ((lineLate = false), undrawn.size && drawSeen(), keepScroll()), { passive: true })
 slots.list.addEventListener('scroll', keepScroll, { capture: true, passive: true })
@@ -1516,7 +1521,7 @@ export function putBack(at: ScrollRestore | undefined = restore) {
   const anchor = at.anchor?.()
   if (anchor) anchor.scroller.scrollTop = anchor.top
   else if (!at.placed) {
-    const now = at.read && yOf(at.read.file, at.read.line)
+    const now = at.read && yOf(at.read)
     const top = now === undefined ? at.diff : Math.max(0, diffEl.scrollTop + now - at.read!.y)
     if (now !== undefined) roomBelow(top)
     diffEl.scrollTop = top
