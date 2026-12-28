@@ -81,7 +81,7 @@
 7 node scripts/shots/real.mjs off sample unified answer-recovery
 5 node scripts/shots/real.mjs off sample unified disk-recovery
 6 node scripts/shots/real.mjs off sample unified review-frames
-7 node scripts/shots/real.mjs off sample unified finish-command
+7 HOME=$SCENE_HOME node scripts/shots/real.mjs off sample unified finish-command
 16 node scripts/shots/real.mjs off sample unified finding-answers
 8 node scripts/shots/real.mjs off sample unified plus-under-card
 8 node scripts/shots/real.mjs off sample split plus-under-card
@@ -127,13 +127,13 @@
 60! GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing comment,fileComment,reply
 30 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified box-scroll
 7 node scripts/shots/real.mjs off sample unified box-scroll
-1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
-7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
-7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
+1 HOME=$SCENE_HOME node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
+7 HOME=$SCENE_HOME GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
+7 HOME=$SCENE_HOME GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 6 GH=checkout HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1 unified file-heads
 8 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview
-7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
-7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
+7 HOME=$SCENE_HOME GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
+7 HOME=$SCENE_HOME GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 5 GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
 6 GH=remote PICKER_PR=fail W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
 5 GH=remote PICKER_PR=slow SELECTION_REDUCED=1 W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
