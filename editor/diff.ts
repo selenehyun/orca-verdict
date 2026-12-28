@@ -1204,11 +1204,10 @@ export function markTitle(r: Review, x: SelectionExplanation) {
 }
 /** What a dot of one explanation does; `at`: the dot. */
 export const pressMark = (x: SelectionExplanation, at: HTMLElement) => x.question ? openSelectionAnswer(x) : cursor?.reopenExplanation(x, at)
-/** The findings of a line that has an explanation too, as a button. It looks like the current one; each press goes to the next. */
+/** The findings of a line that has an explanation too, as one button that looks as Monaco draws them without it: with the classes of all. A press opens the first, as there. */
 function findingDot(found: { f: Finding; cls: string; label: string }[]) {
-  const at = found.findIndex(({ f }) => f.id === currentId)
   const title = [...new Set(found.flatMap(({ f, label }) => [`${lvl(f).label}: ${f.title}`, label]))].join(' · ')
-  const b = button([], { class: found[Math.max(at, 0)].cls, title, 'aria-label': title }, () => { if (!beforePress()) focusFinding(found[(at + 1) % found.length].f.id, false) })
+  const b = button([], { class: found.map((x) => x.cls).join(' '), title, 'aria-label': title }, () => focusFinding(found[0].f.id, false))
   b.addEventListener('mousedown', (e) => e.stopPropagation())
   return b
 }

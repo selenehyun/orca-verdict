@@ -121,18 +121,21 @@ export async function scene({ ev, cdp, click, mouse, key, sleep, OUT, logs, mode
   await click(dots[1].x, dots[1].y)
   await wait(`document.querySelector('.ac-selection:not(.ac-question)')?.checkVisibility({ visibilityProperty: true })`)
   await key('Escape', 'Escape')
-  // Two findings there: each press goes to the next one.
+  // A second finding there, with an answer nobody read: the one dot shows that too, and a press opens the first, also when it is open.
   await ev(`(() => {
-    const review = JSON.parse(window.__ackBuffer())
-    review.findings.push({ ...review.findings[0], id: 'lid', title: 'Has it a lid?' })
+    const review = JSON.parse(window.__ackBuffer()), at = new Date().toISOString()
+    review.findings.push({ ...review.findings[0], id: 'lid', title: 'Has it a lid?', thread: [{ id: 'yes', from: 'agent', requestId: 'lid', at, text: 'It has.' }],
+      explain: { steps: [], requests: [{ id: 'lid', kind: 'question', agent: true, at, answeredAt: at, text: 'A lid?' }] } })
     window.__replace(JSON.stringify(review))
   })()`)
-  for (const id of ['lid', 'barrel']) {
+  for (const time of ['first', 'second']) {
     await wait(`document.querySelector('.with-finding > .gm')?.ariaLabel.includes('Has it a lid?') && document.querySelector('.with-finding').offsetHeight`)
     await starts()
+    assert.ok(await ev(`document.querySelector('.with-finding > .gm').matches('.question-new')`), `${time} press: the dot shows the new answer`)
     const [x, y] = await ev(`(() => { const box = document.querySelector('.with-finding > .gm').getBoundingClientRect(); return [box.left + 4, box.top + box.height / 2] })()`)
     await click(x, y)
-    await wait(`document.querySelector('#card-${id} .card-body')`)
+    await wait(`document.querySelector('#card-barrel .card-body')`)
+    assert.equal(await ev(`!!document.querySelector('#card-lid .card-body')`), false, `${time} press: the first finding`)
   }
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log(`PASS margin ${name}`)
