@@ -194,7 +194,7 @@ Two parts that people see one after the other are one design: the same icons, ke
 ### Words
 
 - Say only what is known. While something runs, say what runs; "sent", "found" and "deleted" need a result.
-- Every text goes through `t()` and all languages in `src/i18n/`. Write each language as its own readers would, not word for word.
+- Every text goes through `t()` and all languages in `src/i18n/`. Write each language as its own readers would, not word for word. `scripts/terms-policy.mjs`, part of `scripts/check-ci.sh`, fails when a word the [glossary](../src/i18n/GLOSSARY.md#replaced-words) replaced comes back.
 
 How to write, with a pair from Verdict for each. The rules are drawn from VS Code's [setting descriptions](https://github.com/microsoft/vscode/wiki/Setting-Descriptions) and Korean strings, GitHub's [content guide](https://primer.style/foundations/content) and Orca's own texts; Korean also has the principles of `design/copy-v1.md`.
 
