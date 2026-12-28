@@ -110,7 +110,7 @@ function reachesOf(r: Review, file: ReviewFile): Reach[] {
   const at = on && sidesOf(r, file)
   const out = new Map<string, Reach>()
   for (const [change, { list, what }] of (at && known.get(at.key)?.lists) || []) {
-    if (what === 'unlisted' && !droppedOnlyAt(r, file.path, change.word)) continue
+    if (what === 'unlisted' && !droppedOnlyAt(r, file.path)) continue
     const n = list.places.filter((p) => !inReview(r, list.spot.ref, p.path)).length
     const place = n ? lineOf(file, change) : undefined
     if (!place) continue

@@ -83,11 +83,11 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   assert.equal(await ev(`${files}.length`), 4)
   await close()
 
-  // Another package.json drops the package too: whose import it was isn't clear, so nothing is said of it.
+  // Another package.json is changed too, here in the name of a group: whose import it was isn't clear, so nothing is said of it.
   await ev(`(() => {
     window.__answer = undefined
     const r = JSON.parse(__text); r.github.headSha = 'd'.repeat(40)
-    r.files.push({ path: 'packages/mail/package.json', hunks: [{ header: '@@ -1,2 +1,1 @@', lines: [{ type: 'ctx', oldNo: 1, newNo: 1, text: '{ "name": "mail" }' }, { type: 'del', oldNo: 2, text: '"slugs": "^1.4.0"' }] }] })
+    r.files.push({ path: 'packages/mail/package.json', hunks: [{ header: '@@ -3,2 +3,2 @@', lines: [{ type: 'del', oldNo: 3, text: '  "dependencies": {' }, { type: 'add', newNo: 3, text: '  "overrides": {' }, { type: 'ctx', oldNo: 4, newNo: 4, text: '    "slugs": "^1.4.0"' }] }] })
     __replace(JSON.stringify(r))
   })(), true`)
   await wait(`__asked.some((x) => x.input.spot?.word === 'slugs' && x.input.where.ref[0] === 'd' && !x.open)`)
