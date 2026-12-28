@@ -963,6 +963,19 @@ export class Finder {
     if (!/\.[cm]?jsx?$/.test(node.getSourceFile().fileName)) return false
     const checker = this.svc.getProgram().getTypeChecker()
     const seen = new Set()
+    const outside = new Map()
+    /** What other files can see of a file, and so add to. */
+    const seenOutside = (file) => {
+      const own = () => (ts.isExternalModule(file) || file.commonJsModuleIndicator ? checker.getExportsOfModule(file.symbol) : [...(file.locals?.values() ?? [])])
+      if (!outside.has(file)) outside.set(file, new Set(own().flatMap((x) => (x.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(x) : x).declarations ?? [])))
+      return outside.get(file)
+    }
+    /** Whether a package that is missing may give it another form or another member: `declare module './lib' { function a(): string }`. */
+    const grows = (n, symbol) => !(symbol.flags & (ts.SymbolFlags.BlockScopedVariable | ts.SymbolFlags.TypeAlias)) && (symbol.declarations ?? []).some((d) => {
+      if (d.name === n) return false // it says what itself is
+      const all = seenOutside(d.getSourceFile())
+      return all.has(d) || (!!d.parent && (ts.isClassLike(d.parent) || ts.isInterfaceDeclaration(d.parent)) && all.has(d.parent))
+    })
     const known = (d) => {
       const file = d.getSourceFile()
       // What is missing may add to TypeScript's own declarations.
@@ -971,12 +984,15 @@ export class Finder {
       if (seen.has(top)) return true
       seen.add(top)
       // shortcut: 300 declarations of one name; more stay unknown.
-      return seen.size <= 300 && (ts.isSourceFile(d) || walk(top)) && (!ts.isClassElement(top) || (top.parent.heritageClauses ?? []).every(walk))
+      return seen.size <= 300 && (ts.isSourceFile(d) ? (d.symbol?.exports?.get('export=')?.declarations ?? []).every(known) : walk(top)) && (!ts.isClassElement(top) || (top.parent.heritageClauses ?? []).every(walk))
     }
     const walk = (n) => {
-      if (ts.isStringLiteralLike(n)) return !n.getSourceFile().imports.includes(n) || !!this.resolve(n.text, n.getSourceFile().fileName)
+      // What a file exports as a whole has no name to ask.
+      if (ts.isStringLiteralLike(n)) return !n.getSourceFile().imports.includes(n) || (!!this.resolve(n.text, n.getSourceFile().fileName) && (checker.getSymbolAtLocation(n)?.declarations ?? []).every(known))
       if (ts.isJsxOpeningLikeElement(n) || ts.isJsxFragment(n)) if (this.tagless(n.getSourceFile())) return false
       if (ts.isJSDocLinkLike(n)) return true
+      // Its result is written, and nothing around it gives its parameters a type.
+      if (ts.isFunctionDeclaration(n) && ts.getJSDocReturnType(n)) return ![...(n.jsDoc ?? []), ...n.parameters].some((x) => !walk(x))
       if (!ts.isIdentifier(n)) return (n.jsDoc ?? []).every(walk) && !ts.forEachChild(n, (x) => !walk(x))
       const { parent } = n
       if ((ts.isJSDocTag(parent) && parent.tagName === n) || (ts.isJSDocParameterTag(parent) && parent.name === n)) return true
@@ -984,7 +1000,7 @@ export class Finder {
       if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol)
       // A member of an `any`: what that is of is asked too.
       if (!symbol) return (ts.isPropertyAccessExpression(parent) && parent.name === n) || /^(require|module|exports)$/.test(n.text)
-      return !checker.isUnknownSymbol(symbol) && (symbol.declarations ?? []).every(known)
+      return !checker.isUnknownSymbol(symbol) && !grows(n, symbol) && (symbol.declarations ?? []).every(known)
     }
     return walk(node)
   }

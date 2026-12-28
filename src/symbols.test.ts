@@ -684,7 +684,7 @@ test('JavaScript that nobody wrote a type for has a hover, but not where somethi
     'package.json': '{ "dependencies": { "gone": "1", "react": "18" } }',
     'a.js': [
       "import Base, { part } from 'gone'", "const fs = require('fs')",
-      'export function plain(a) { return [a] }', 'const next = (a) => plain(a)',
+      'function plain(a) { return [a] }', 'const next = (a) => plain(a)',
       'const far = (a) => part(a)', 'const further = (a) => far(a)', 'const read = (a) => fs.read(a)', 'const node = (a) => process.cwd(a)',
       'class Own { run(a) { return this.mine(a) } mine(a) { return a } }', 'class Sub extends Base { go(a) { return this.base(a) } }',
       "part('x', (event) => event)", ''
@@ -731,6 +731,33 @@ test('JavaScript has no hover where a missing import has the name of a global, o
   const files = { 'tsconfig.json': '{ "compilerOptions": { "allowJs": true, "strict": true, "types": ["node"] }, "include": ["*.js"] }', 'package.json': '{ "devDependencies": { "@types/node": "24" } }', 'a.js': 'export const choose = (x) => [x].slice()\nexport const own = (x) => [x]\n' }
   assert.equal(await told(files, 'choose =', 'choose'), 'unknown') // a package may give Array another `slice`
   assert.equal(await told(files, 'own =', 'own'), 'const own: (x: any) => any[]')
+})
+
+test('JavaScript has no hover where missing global types may add a form or a member to what the repository itself declares', async () => {
+  const config = { 'tsconfig.json': '{ "compilerOptions": { "allowJs": true, "strict": true, "types": ["extra"] }, "include": ["*"] }', 'package.json': '{ "devDependencies": { "@types/extra": "1" } }' }
+  const lib = 'export function choose(x: any): number\nexport function choose(x: any): any { return x }\nexport class Till { take(x: any): number { return 1 } }\nexport const one = (x: any) => 1\n'
+  for (const [files, text, word, said] of [
+    // Such a package holds `declare module './lib' { export function choose(x: any): string }`.
+    [{ 'lib.ts': lib, 'a.js': "import { choose } from './lib'\nexport const pick = (x) => choose(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'lib.ts': lib, 'a.js': "import * as lib from './lib'\nexport const pick = (x) => lib.choose(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'lib.ts': lib, 'a.js': "const { choose } = require('./lib')\nconst pick = (x) => choose(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'lib.ts': lib, 'a.js': "import { Till } from './lib'\nexport const pick = (x) => new Till().take(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'all.d.ts': 'declare function choose(x: any): number\n', 'a.js': 'export const pick = (x) => choose(x)\n' }, 'pick =', 'pick', 'unknown'],
+    [{ 'a.js': 'export function choose(x) { return [x] }\nexport const pick = (x) => choose(x)\n' }, 'pick =', 'pick', 'unknown'],
+    [{ 'a.js': 'export class Till { take(x) { return [x] } pick(x) { return this.take(x) } }\n' }, 'pick(x)', 'pick', 'unknown'],
+    // Through a file that passes the whole of another one on.
+    [{ 'lib.js': 'module.exports = make\nfunction make(x) { return [x].slice() }\n', 'mid.js': "module.exports = require('./lib')\n", 'a.js': "const make = require('./mid')\nconst pick = (x) => make(x)\n" }, 'pick =', 'pick', 'unknown'],
+    // Nothing can be added to these.
+    [{ 'lib.ts': lib, 'a.js': "import { one } from './lib'\nexport const pick = (x) => one(x)\n" }, 'pick =', 'pick', 'const pick: (x: any) => number'],
+    [{ 'a.js': 'function choose(x) { return [x] }\nexport const pick = (x) => choose(x)\n' }, 'pick =', 'pick', 'const pick: (x: any) => any[]'],
+    [{ 'a.js': 'export function pick(x) { return [x] }\n' }, 'pick(x)', 'pick', 'function pick(x: any): any[]'],
+    [{ 'a.js': '/** @returns {number} */\nexport function pick(x) { return Math.abs(x) }\n' }, 'pick(x)', 'pick', 'function pick(x: any): number'],
+    [{ 'a.js': '/** @returns {number} */\nexport function pick(x, y = [x].slice()) { return Math.abs(x) }\n' }, 'pick(x', 'pick', 'unknown']
+  ] as [Record<string, string>, string, string, string][]) {
+    const { finder, spot } = engine({ ...config, ...files }, { types: true })
+    const a = (await finder.type(spot('a.js', text, word))) as SymbolAnswer
+    assert.equal(a.state === 'type' ? a.signature : a.state, said, files['a.js'])
+  }
 })
 
 test('only a plain export and a plain require make a usage sure, everything else is counted as not checked', async () => {
