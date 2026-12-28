@@ -2079,9 +2079,20 @@ if (process.argv[5] === 'order') {
       assert.deepEqual([await shown(), await ev("!!document.querySelector('.draft-ready')")], [false, true], 'the notice says it')
       const line = await ev("document.querySelector('.draft-ready').getBoundingClientRect().height")
       assert.ok(Math.abs(await top() - was - line) <= 1, 'its room stays under the pointer')
+      // The line pushed that room under the pointer: another draw is no reason to close it.
+      was = await top()
+      await said({ draft: { ...kept, kind: 'ready', terminalId: 't-other' }, notice: { project: 'p' } })
+      assert.deepEqual([await ev(`document.querySelector('${box}')?.matches(':hover')`), await top()], [true, was], 'and over the next draw')
       await away()
       assert.ok(await top() < was)
       await said({})
+      // The pointer rests on the box itself, as after a press in it: no empty place above the files.
+      await over(box)
+      await said({ draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } })
+      await shot('invite-gone')
+      assert.deepEqual([await ev(`document.querySelector('${box}')`), await ev("document.querySelector('.plist').matches(':hover')")], [null, true], 'the files are at the top at once')
+      await away(); await said({})
+      assert.deepEqual(await text(), none)
       // Further down, the rows stay where they are: as it comes and goes, over a reload and in another tab of the list.
       await size(420); await sleep(300)
       await ev("document.querySelectorAll('.plist .review-order-disclosure[aria-expanded=false]').forEach((_, i) => document.querySelectorAll('.plist .review-order-disclosure')[i + 1].click())")
