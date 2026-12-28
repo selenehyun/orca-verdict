@@ -7,7 +7,7 @@ export const hasMermaidFence = (text: string) => /^\s*(?:```+|~~~+)\s*mermaid[ \
 export const FORMS = ['pointer', 'label', 'ring', 'spotlight', 'highlight', 'scroll-hint', 'idle'] as const
 export type Form = (typeof FORMS)[number]
 
-/** How a cue ends besides its duration. `input` = any click or key; `decision` = A/D (or Q/C). */
+/** How a cue ends besides its duration. `input` = any click or key; `decision` = accept or dismiss. */
 export const UNTILS = ['time', 'click', 'key', 'input', 'scroll', 'decision'] as const
 export type Until = (typeof UNTILS)[number]
 

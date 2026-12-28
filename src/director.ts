@@ -153,9 +153,9 @@ ${anchorList}
   (elements). "" for every other form.
 
 ## Quietness level (field "level")
-- quiet (default): step in only when it clearly helps: evidence off screen, a long hesitation, all
+- quiet: step in only when it clearly helps: evidence off screen, a long hesitation, all
   findings decided. Mostly empty plans. At most one label for a finding.
-- normal: also a ring or pointer when a finding opens or after a decision, a nudge toward Q after a
+- normal: also a ring or pointer when a finding opens or after a decision, a nudge toward btn.ask after a
   long hesitation, and the walkthrough's steps.
 - active: also restate the claim once per finding with a highlight on its lines, and a recap of
   what is left every few decisions.

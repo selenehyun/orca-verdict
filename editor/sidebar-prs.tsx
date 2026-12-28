@@ -398,7 +398,7 @@ export function setup(ctx: PanelContext) {
 }
 
 /** The saved filters, or once after the update to them what the tab, the two checkboxes and the setting said before.
- *  shortcut: reads what 0.10.0 saved, remove with `OldChoices` in 0.13.0. */
+ *  shortcut: reads what 0.10.0 saved, remove with `OldChoices` once nobody updates straight from 0.10.0. */
 async function loadFilters() {
   const saved = await storage.get('prs.filters')
   if (saved !== null) return saved
