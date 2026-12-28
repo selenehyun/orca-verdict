@@ -32,7 +32,7 @@ export function TooltipContent(props: { style?: Record<string, string>; portalCo
 export const orcaCss: string
 
 export function Select(props: { value?: string; onValueChange(value: string): void; children: ReactNode }): ReactNode
-export function SelectContent(props: { position?: 'popper'; children: ReactNode }): ReactNode
+export function SelectContent(props: { position?: 'popper'; className?: string; children: ReactNode }): ReactNode
 export function SelectItem(props: { value: string; children: ReactNode }): ReactNode
 export function SelectTrigger(props: ComponentProps<'button'> & { size?: 'xs' }): ReactNode
 export function SelectValue(): ReactNode

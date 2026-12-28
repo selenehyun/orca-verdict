@@ -117,7 +117,7 @@ Two levels, no third:
 
 ## Parts
 
-`h`, `button` and `btn` build elements: `btn` (in `editor/github.ts`) also stops the click there, for controls inside a pressable card. A zone that uses [Orca's components](reference.md#orcas-components) takes `Button`, `Input`, `Popover` and `ShortcutKeyCombo` from there instead: so far the bottom bar.
+`h`, `button` and `btn` build elements. `btn` (in `editor/github.ts`) also stops the click there, for controls inside a pressable card. The bottom bar, Open Pull Request, Get Started and the shared agent picker use [Orca's components](reference.md#orcas-components), including `Button`, `Input`, `Popover`, `ShortcutKeyCombo`, `Dialog`, `Select` and `Slider`.
 
 | You want | Use | Not |
 | --- | --- | --- |

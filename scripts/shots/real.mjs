@@ -488,6 +488,12 @@ if (process.argv[5] === 'pr-launcher') {
       const { data } = await cdp('Page.captureScreenshot')
       writeFileSync(join(OUT, `${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
     }
+    assert.equal(await ev(`(() => {
+      const { left, right } = document.querySelector('.gh-open').getBoundingClientRect()
+      return left >= 15 && innerWidth - right >= 15
+    })()`), true, 'the dialog keeps gutters at every width')
+    await capture('pr')
+    const slider = '.agent-picker-effort :is(input[type=range], [role=slider])'
     const checkFocus = async (selector, highlight = false) => {
       assert.deepEqual(await ev(`(() => {
         const el = document.activeElement
@@ -573,6 +579,7 @@ if (process.argv[5] === 'pr-launcher') {
       await wait("document.activeElement?.matches('[role=option]')")
       await sleep(220)
       await checkFocus('[role=option]', true)
+      await capture('project-list')
       await key('ArrowDown', 'ArrowDown')
       await wait("document.activeElement?.matches('[role=option]:last-child')")
       await checkFocus('[role=option]:last-child', true)
@@ -591,39 +598,53 @@ if (process.argv[5] === 'pr-launcher') {
     } else await key('ArrowDown', 'ArrowDown')
     await ev("document.querySelector('.gh-actions button:last-child').click()")
     await wait("window.__localProject === 'two'")
-    const firstPaint = (selector) => cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
-      const observer = new MutationObserver(() => {
-        if (!document.querySelector(${JSON.stringify(selector)})) return;
-        observer.disconnect();
-        requestAnimationFrame(() => { window.__launcherPaint = performance.now() });
-      });
-      observer.observe(document, { subtree: true, childList: true });
-    }` })
-    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__prWorkerReady = true' })
-    const shots = []
-    for (const [name, selector, page] of [
-      ['pr', '.gh-open', () => navigate(launcher, 'launcher')],
-      ['welcome', '.welcome', () => cdp('Page.navigate', { url: `${site}/index.html?theme=${theme}&locale=en&file=get-started${REVIEW_EXT}` })]
-    ]) {
-      const { identifier } = await firstPaint(selector)
-      const nav = []
-      for (const cold of [true, false, false, false]) {
-        await cdp('Network.setCacheDisabled', { cacheDisabled: cold })
-        await page()
-        await wait('Number.isFinite(window.__launcherPaint)')
-        nav.push(await ev('window.__launcherPaint'))
-      }
-      await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
-      shots.push([name, nav])
-      if (name === 'pr') {
-        await sleep(220)
-        assert.equal(await ev(`(() => {
-          const { left, right } = document.querySelector('.gh-open').getBoundingClientRect()
-          return left >= 15 && innerWidth - right >= 15
-        })()`), true, 'the dialog keeps gutters at every width')
-        await capture(name)
-      }
+    if (Number(process.env.W) === 320) {
+      const longName = 'Sample Project With A Long Name For A Worktree'
+      await ev("document.querySelector('.gh-url').focus()")
+      await key('Escape', 'Escape')
+      await cdp('Input.insertText', { text: url })
+      await wait('window.__launcherReads.length === 4')
+      await ev(`window.__launcherReads[3].done(${JSON.stringify({ ...info, projects: [{ id: 'one', name: longName }, { id: 'two', name: 'Second' }] })})`)
+      await key('Tab', 'Tab')
+      await wait("document.activeElement?.matches('.gh-pick')")
+      await sleep(150)
+      await capture('project-long')
+      await key(' ', 'Space')
+      await wait("document.activeElement?.matches('[role=option]')")
+      await sleep(220)
+      await capture('project-list-long')
+      assert.deepEqual(await ev(`['.gh-open .gh-pick', '.gh-project-list', '[role=option]'].map((selector) => {
+        const el = document.querySelector(selector)
+        const r = el.getBoundingClientRect()
+        return r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth
+      })`), [true, true, true], 'the project name fits in the trigger and the open list at 320px')
+      await key('Escape', 'Escape')
     }
+    const seedPicker = `(() => {
+      const model = { id: 'sample', label: 'Sample', efforts: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }] }
+      window.__handlers['agent.models'] = () => ({ models: [model] })
+      window.__handlers['agent.picker'] = ({ choice }) => {
+        if (choice) window.__launcherChoice = choice
+        return { agents: [{ id: 'claude', name: 'Claude', default: true }], choice: choice ?? { id: 'claude', model: model.id } }
+      }
+    })()`
+    await ev(seedPicker)
+    const sample = readFileSync(join(here, 'sample' + REVIEW_EXT), 'utf8')
+    await wait("!!document.querySelector('.gh-open')")
+    await ev(`window.__replace(${JSON.stringify(sample)})`)
+    await wait("!!document.querySelector('.agent-picker-toggle:not(:disabled)')")
+    const toggle = await ev(`(() => {
+      const r = document.querySelector('.agent-picker-toggle').getBoundingClientRect()
+      return [r.x + r.width / 2, r.y + r.height / 2]
+    })()`)
+    await click(...toggle)
+    await wait(`!!document.querySelector('${slider}')`)
+    await wait("document.activeElement?.matches('.agent-picker input[type=search]')")
+    await sleep(220)
+    await capture('picker-header')
+    await checkPicker()
+
+    await cdp('Page.navigate', { url: `${site}/index.html?theme=${theme}&locale=en&file=get-started${REVIEW_EXT}` })
     await wait('typeof window.__checkWelcome === "function"')
     await ev('window.__welcomeReady(); window.__checkWelcome()')
     await wait("!document.querySelector('#welcome-agent-recheck')?.hidden")
@@ -643,17 +664,8 @@ if (process.argv[5] === 'pr-launcher') {
     }
     await ev("document.querySelector('.welcome .gh-url').focus()")
     await key('Escape', 'Escape')
-    const seedPicker = `(() => {
-      const model = { id: 'sample', label: 'Sample', efforts: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }] }
-      window.__handlers['agent.models'] = () => ({ models: [model] })
-      window.__handlers['agent.picker'] = ({ choice }) => {
-        if (choice) window.__launcherChoice = choice
-        return { agents: [{ id: 'claude', name: 'Claude', default: true }], choice: choice ?? { id: 'claude', model: model.id } }
-      }
-    })()`
     await ev(seedPicker)
     await ev("document.querySelector('.welcome .agent-picker-toggle').click()")
-    const slider = '.agent-picker-effort :is(input[type=range], [role=slider])'
     await wait(`!!document.querySelector('${slider}')`)
     await wait("document.activeElement?.matches('.agent-picker input[type=search]')")
     await sleep(200)
@@ -683,24 +695,6 @@ if (process.argv[5] === 'pr-launcher') {
     await wait("document.activeElement?.matches('.agent-picker-row')")
     await key('Escape', 'Escape')
     await wait("document.activeElement?.matches('.agent-picker-toggle') && !document.querySelector('.agent-picker:popover-open')")
-    const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', {
-      configurable: true,
-      set(handlers) {
-        Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
-        void ${seedPicker}
-      }
-    })` })
-    await cdp('Page.navigate', { url: `${site}/index.html?theme=${theme}&locale=en&file=sample${REVIEW_EXT}` })
-    await wait("!!document.querySelector('.agent-picker-toggle')")
-    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
-    await ev("document.querySelector('.agent-picker-toggle').focus()")
-    await key('Enter', 'Enter')
-    await wait(`!!document.querySelector('${slider}')`)
-    await wait("document.activeElement?.matches('.agent-picker input[type=search]')")
-    await sleep(220)
-    await capture('picker-header')
-    await checkPicker()
-    console.log('Opening ms (cache disabled, then three warm navigations):', JSON.stringify(shots))
     console.log('PASS pr-launcher input')
     process.exit(0)
   }

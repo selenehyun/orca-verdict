@@ -1025,7 +1025,9 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .gh-actions { justify-content: flex-end; }
 .gh-pick-row:not([hidden]) { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .gh-pick { flex: 1; width: auto; height: 34px; }
-.gh-open .gh-pick { height: var(--ctl-h); }
+.gh-open .gh-pick { height: auto; min-width: 0; min-height: var(--ctl-h); padding-block: 2px; text-align: start; }
+.gh-open .gh-pick > [data-slot=select-value], .gh-project-list [data-slot=select-item] > span:last-child { display: block; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.gh-project-list[data-slot=select-content] { max-width: var(--radix-select-content-available-width); }
 .gh-open .gh-pick[data-slot=select-trigger] > svg { color: var(--orca-foreground); opacity: 1; }
 .gh-open [role=alert] { color: var(--orca-destructive); }
 .gh-open h1 { margin: 0; font-size: 16px; }

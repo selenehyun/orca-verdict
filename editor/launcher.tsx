@@ -69,7 +69,7 @@ export function Launcher({ container, welcome, field, preview, note, projects, r
           const next = projects.items[at + (e.key === 'ArrowDown' ? 1 : -1)]
           if (next) projects.choose(next.id)
         }}><SelectValue /></SelectTrigger>
-        <SelectContent position="popper">
+        <SelectContent position="popper" className="gh-project-list">
           {projects.items.map(({ id, name }) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
         </SelectContent>
       </Select>
