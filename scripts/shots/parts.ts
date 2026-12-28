@@ -135,14 +135,14 @@ const PARTS: Record<string, Record<string, () => Drawn | Promise<Drawn>>> = {
     Written: () => reply('written', 'The new label reads well.')
   },
   'code-block': {
-    'Known language': () => markdown("```ts\nexport const label = (name: string) => name.trim() || 'Untitled' // a widget's own name\n```"),
-    'No language': () => markdown('```\nwidgets: 28 checked, 0 failed\n```'),
-    'A line wider than the box': () => markdown(`\`\`\`ts\nconst labels = [${Array.from({ length: 20 }, (_, i) => `'Example ${i}'`).join(', ')}]\n\`\`\``),
-    'In an answer': () => answerMarkdown('The width is set once:\n\n```ts\nconst widget2 = "Example 2"; // src/widget-00.tsx:2\n```')
+    'Known language': () => drawn(markdown("```ts\nexport const label = (name: string) => name.trim() || 'Untitled' // a widget's own name\n```")),
+    'No language': () => drawn(markdown('```\nwidgets: 28 checked, 0 failed\n```')),
+    'A line wider than the box': () => drawn(markdown(`\`\`\`ts\nconst labels = [${Array.from({ length: 20 }, (_, i) => `'Example ${i}'`).join(', ')}]\n\`\`\``)),
+    'In an answer': () => drawn(answerMarkdown('The width is set once:\n\n```ts\nconst widget2 = "Example 2"; // src/widget-00.tsx:2\n```'))
   },
   table: {
-    Fits: () => markdown('| Widget | Before | After |\n| --- | ---: | ---: |\n| `label` | 12.4 kB | 12.1 kB |\n| `list` | 8.0 kB | 8.0 kB |'),
-    'Wider than the box': () => markdown(`| ${Array.from({ length: 14 }, (_, i) => `Column ${i + 1}`).join(' | ')} |\n|${' --- |'.repeat(14)}\n|${' 12.4 kB |'.repeat(14)}`)
+    Fits: () => drawn(markdown('| Widget | Before | After |\n| --- | ---: | ---: |\n| `label` | 12.4 kB | 12.1 kB |\n| `list` | 8.0 kB | 8.0 kB |')),
+    'Wider than the box': () => drawn(markdown(`| ${Array.from({ length: 14 }, (_, i) => `Column ${i + 1}`).join(' | ')} |\n|${' --- |'.repeat(14)}\n|${' 12.4 kB |'.repeat(14)}`))
   },
   'message-line': {
     'Nothing to say': () => (flash(''), bar()),
