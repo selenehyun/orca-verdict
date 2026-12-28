@@ -1,7 +1,9 @@
 import { REVIEW_EXT } from './build.mjs'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { reduce, submissionKey } from './decisions'
+import { reduce, roundState, submissionKey } from './decisions'
 import { parseReview, serializeReview, type Review } from './format'
 import {
   bulkIds,
@@ -136,16 +138,57 @@ test('shortTitle: shown in the list when present, title otherwise; old files sti
   assert.ok(!bad.ok && bad.errors.includes('findings[0].shortTitle: expected a string'))
 })
 
-test('a comment or draft question stays mine until a handoff includes the question', () => {
+function reopenOld(r: Review, key: string): Review {
+  const dir = mkdtempSync(join(tmpdir(), 'verdict-old-review-'))
+  const file = join(dir, `old${REVIEW_EXT}`)
+  try {
+    writeFileSync(file, serializeReview({ ...r, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key } }))
+    const read = parseReview(readFileSync(file, 'utf8'))
+    if (!read.ok) throw new Error(read.errors.join('\n'))
+    return read.review
+  } finally {
+    unlinkSync(file)
+    rmdirSync(dir)
+  }
+}
+
+test('an old delivered question waits in the header, row and count and is excluded from bulk decisions', () => {
   const r = load(`sample-30${REVIEW_EXT}`)
-  const f = r.findings.find((x) => !x.decision && !x.fix && !x.thread.length && !x.explain?.requests.length)!
-  const human = { id: 'c', from: 'human' as const, text: 'Why?', at }
-  const review = { ...r, findings: [{ ...f, thread: [human] }] }
-  assert.equal(panelTurns(review)(review.findings[0]), 'todo')
-  const sent = delivered(review)
-  assert.equal(panelTurns(sent)(sent.findings[0]), 'agent', 'a legacy question may omit the handoff flag')
-  const note = delivered({ ...review, findings: [{ ...f, thread: [{ ...human, handoff: false }] }] })
+  const f = r.findings.find((x) => x.id === 'i2')!
+  const human = { id: 'q', from: 'human' as const, text: 'Why?', at }
+  const draft: Review = { ...r, status: 'submitted', findings: [{ ...f, thread: [human] }] }
+  assert.equal(panelTurns(draft)(draft.findings[0]), 'todo')
+  for (const version of ['v4', 'v3', 'v5', 'v6']) {
+    const sent = reopenOld(draft, `${version};i2:open:ask@q`)
+    const turn = panelTurns(sent)
+    const model = panelModel(sent, turn)
+    assert.deepEqual({
+      header: roundState(sent),
+      row: turn(sent.findings[0]),
+      waiting: model.counts.agent,
+      bulk: bulkIds(model.batch.find((s) => s.sev === 'info')!, turn)
+    }, { header: { changed: 0, now: 'working' }, row: 'agent', waiting: 1, bulk: [] }, version)
+  }
+  const note = delivered({ ...draft, findings: [{ ...f, thread: [{ ...human, handoff: false }] }] })
   assert.equal(panelTurns(note)(note.findings[0]), 'todo')
+})
+
+test('old completed findings still finish with their stored status and fix', () => {
+  const r = load(`sample-30${REVIEW_EXT}`)
+  const f = r.findings.find((x) => x.id === 'i2')!
+  const findings: Review['findings'] = [{
+    ...f, thread: [], decision: { state: 'accepted', at, submitted: true }, fix: { hunks: [], noChange: 'Already right.' }
+  }]
+  for (const key of ['i2:accepted', 'v2;i2:accepted', 'v3;i2:accepted', 'v4;i2:accepted', 'v5;i2:accepted', 'v6;i2:accepted']) {
+    for (const status of ['done', 'fixing'] as const) {
+      assert.deepEqual(roundState(reopenOld({ ...r, status, findings }, key)), { changed: 0, now: 'done' }, `${key}, ${status}`)
+    }
+  }
+  const replied: Review['findings'] = [{ ...findings[0], thread: [
+    { id: 'q', from: 'human', at, text: 'Why?' },
+    { id: 'a', from: 'agent', at: '2026-12-17T11:00:00Z', text: 'Already right.' }
+  ] }]
+  assert.deepEqual(roundState(reopenOld({ ...r, status: 'submitted', findings: replied }, 'v4;i2:accepted:ask@q')), { changed: 0, now: 'done' })
 })
 
 test('focus and J/K follow the rows as drawn: by action in a v4 review, from a decided finding, and only among the rows shown', () => {

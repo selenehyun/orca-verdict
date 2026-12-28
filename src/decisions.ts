@@ -458,12 +458,19 @@ type LastHandoff = Pick<Handoff, 'at' | 'key' | 'send'>
 /** The delivered key keeps the decisions and questions of this send even while the person drafts the next one. */
 export function workOwed(r: Review, last: LastHandoff) {
   const timed = !!last.send || !!newestSent(r) || r.findings.some((f) => !!f.fix?.read)
-  if (!timed) {
-    const fixes = unfixed(r).length
-    return { fixes, questions: [], count: fixes, legacy: true }
-  }
   const entries = new Map(sentEntries(r.findings, last.key))
   const { val: encode } = codecOf(last.key)
+  const questions = r.findings.flatMap((f) => {
+    const id = entries.get(f.id)?.match(ASK_MARK)?.[1]
+    if (id === undefined) return []
+    const index = sentQuestionIndex(f, id, encode)
+    if (index < 0) return []
+    return commentAnswered(f.thread, index) ? [] : [f.thread[index]]
+  })
+  if (!timed) {
+    const fixes = unfixed(r).length
+    return { fixes, questions, count: fixes + questions.length, legacy: true }
+  }
   const fixes = r.findings.filter((f) => {
     const sent = entries.get(f.id)?.match(ENTRY)
     if (sent?.[1] !== 'accepted') return false
@@ -474,13 +481,6 @@ export function workOwed(r: Review, last: LastHandoff) {
       state: 'accepted', at: last.at, choice: sent[2]?.slice(1), sentAt: at !== undefined && at <= last.at ? at : undefined
     })
   }).length
-  const questions = r.findings.flatMap((f) => {
-    const id = entries.get(f.id)?.match(ASK_MARK)?.[1]
-    if (id === undefined) return []
-    const index = sentQuestionIndex(f, id, encode)
-    if (index < 0) return []
-    return commentAnswered(f.thread, index) ? [] : [f.thread[index]]
-  })
   return { fixes, questions, count: fixes + questions.length }
 }
 /** The agent may have stopped part way: nothing new to send, answers still owed, and it had two minutes. Whether it is
