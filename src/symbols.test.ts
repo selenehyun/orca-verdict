@@ -775,6 +775,8 @@ test('a type is not told where the project may have another one', async () => {
   const k = { 'node_modules/k/package.json': '{ "version": "1.2.0", "types": "old.d.ts", "exports": { "types": "./new.d.ts" } }', 'node_modules/k/old.d.ts': 'export declare const k: "old"\n', 'node_modules/k/new.d.ts': 'export declare const k: "new"\n' }
   for (const [range, module, want] of [['^1.0.0', 'nodenext', '"new"'], ['^2.0.0', 'nodenext', 'unknown'], ['catalog:', 'nodenext', '"new"'], ['^1.0.0', 'commonjs', '"old"']])
     assert.equal(await type(clone, { 'tsconfig.json': config({ module }), 'package.json': manifest({ k: range }, { type: 'module' }) }, { installed: k }), want, `${range} ${module}`)
+  // The project's own `module` counts next to a config that is not here.
+  assert.equal(await type(clone, { 'tsconfig.json': '{ "extends": "@tsconfig/gone/tsconfig.json", "compilerOptions": { "module": "commonjs" } }', 'package.json': manifest({ k: '^1.0.0' }) }, { installed: k }), '"old"')
 
   // A config that a tool writes and git ignores, in a workspace without installed packages.
   assert.equal(await type('const v = [1].find(Boolean)', { 'tsconfig.json': '{ "extends": "./.tool/tsconfig.json" }' }, { installed: { '.tool/tsconfig.json': '{ "compilerOptions": { "strict": false, "target": "es2022" } }' } }), 'number')
@@ -815,6 +817,7 @@ test('a type is told under the settings of its project, or not at all', async ()
     // Settings that cannot be read: only what is so with any of them.
     [undefined, "const v = 'a'.length", 'number', unread],
     [undefined, item, 'unknown', unread],
+    [undefined, "const v = [1][0] ?? 'x'", 'unknown', unread], // a number when strict alone, which is neither of the two ways
     [undefined, find, 'unknown', unread],
     [undefined, body, 'unknown', unread],
     [undefined, timer, 'unknown', unread],
@@ -851,6 +854,8 @@ test('a type is told under the settings of its project, or not at all', async ()
     const extended = { ...node, 'tsconfig.json': '{ "extends": "@tsconfig/loose/tsconfig.json" }' }
     assert.equal(await type(undefined, find, extended, { disk }), 'number')
     assert.equal(await type(undefined, timer, extended, { disk }), 'NodeJS.Timeout')
+    // One that is not there may leave Node's types out.
+    assert.equal(await type(undefined, timer, { ...extended, 'tsconfig.json': '{ "extends": "@tsconfig/gone/tsconfig.json" }' }, { disk }), 'unknown')
   } finally {
     await rm(disk, { recursive: true, force: true })
   }

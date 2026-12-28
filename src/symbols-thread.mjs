@@ -344,10 +344,12 @@ export class Finder {
     const every = !set.types || set.types.includes('*')
     const wanted = [...(set.types ?? []).filter((n) => n !== '*'), ...(every ? [...this.dependencies].filter((n) => n.startsWith('@types/')).map((n) => n.slice(7)) : [])]
     const absent = wanted.filter((n) => this.untyped(n, from, set))
-    // Packages bring Node's types along, which only the installed ones tell.
-    if (every && !this.libs && (this.dependencies.size || this.partial)) absent.push('node')
+    // Packages bring Node's types along, which only the installed ones tell. A config that is not here may leave them out.
+    if (every && (unread || !this.libs) && (this.dependencies.size || this.partial)) absent.push('node')
     // Without it TypeScript 5 goes by `module`, 6 as a bundler does.
-    const kind = options.moduleResolution ?? (major && !six && !guess ? ts.getEmitModuleResolutionKind(options) : undefined)
+    // shortcut: with a config that is not here, as a bundler does unless the project's own `module` decides it; matters where a package has other types for each way.
+    const decides = !guess || (unread && (options.module === ts.ModuleKind.CommonJS || options.module >= ts.ModuleKind.Node16))
+    const kind = options.moduleResolution ?? (major && !six && decides ? ts.getEmitModuleResolutionKind(options) : undefined)
     const reset = this.dependencies.has(RESET) && !ts.resolveModuleName(RESET, from, { moduleResolution: ts.ModuleResolutionKind.Bundler }, this.fs).resolvedModule
     return { set, kind, sure: sure && !old && !reset, both, absent, unread }
   }
@@ -593,14 +595,14 @@ export class Finder {
   /** What `look` finds, and what TypeScript asked for on the way and did not get: `unread` files of the repository (an answer is
    *  only trusted without any), `apart` when an import leads to nothing that can be read here. A checker keeps what it once
    *  found missing without asking again, so each look has its own. `stand`: a file in place of an import that leads to nothing;
-   *  `loose`: with the strict settings off. */
-  asking(look, stand, files = [], loose = false) {
+   *  `other`: settings to look with instead of the program's. */
+  asking(look, stand, files = [], other) {
     const program = this.svc.getProgram()
     const unread = new Set()
     const met = { unread, apart: false, lost: false }
     const checker = ts.createTypeChecker({
       ...program,
-      ...(loose ? { getCompilerOptions: () => ({ ...program.getCompilerOptions(), ...LOOSE }) } : {}),
+      ...(other ? { getCompilerOptions: () => ({ ...program.getCompilerOptions(), ...other }) } : {}),
       // Ahead of the others: of two values with one name the first counts.
       ...(stand ? { getSourceFiles: () => [...files, ...program.getSourceFiles().filter((f) => !this.gone?.dom || !DOM.test(f.fileName))] } : {}),
       getSourceFile: (f) => {
@@ -664,7 +666,9 @@ export class Finder {
       const [module, assigned] = [`${[...(passed ? all : lost)].filter(word).map((n) => `${type(n)}export declare const ${n}: $Any\n`).join('')}export default $Default\n`, 'export = $Default\n']
         .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, any + rest, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
       const jsx = tagless ? 'declare namespace JSX { interface IntrinsicElements { [tag: string]: $Any } interface IntrinsicAttributes { key: $Any } interface IntrinsicClassAttributes<T> { ref: $Any } }\n' : ''
-      return this.asking(look, (name) => (required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', any + jsx + strays, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])], this.both && i === 1)
+      return this.asking(look, (name) => (required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', any + jsx + strays, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
+        // Strict without the one for indexes is a third way: `list[0] ?? 'x'` has another type there than in both others.
+        this.both && i === 1 ? LOOSE : this.unread ? { noUncheckedIndexedAccess: false } : undefined)
     })
   }
 

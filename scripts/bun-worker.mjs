@@ -70,14 +70,19 @@ esac
   assert.deepEqual(log, [])
   end()
 
-  // A PR whose commit is only on GitHub, opened first in a tab without a checkout: in one with it, that checkout's node is left out all the same.
+  // A PR whose commit is only on GitHub, opened in a tab without a checkout and in one with it, in either order: that checkout's node is left out all the same.
   const path = process.env.PATH
-  const pr = mount(async (tab) => { if (tab === 'bare') throw new Error('no workspace'); return { path: repo } })
+  const both = () => mount(async (tab) => { if (tab === 'bare') throw new Error('no workspace'); return { path: repo } })
+  let pr = both()
   const vat = (want, tab) => pr.find(want, 'vat.ts', 1, 14, 'vat', { ref: 'a'.repeat(40), github: { owner: 'o', repo: 'r', number: 1 }, files: ['vat.ts'] }, tab)
   process.env.PATH = path.slice(path.indexOf(':') + 1)
   assert.equal((await vat('type', 'bare')).signature, 'const vat: 1')
   process.env.PATH = path
   assert.equal((await vat('definition', 'p')).state, 'found')
+  pr.end()
+  pr = both()
+  assert.equal((await vat('type', 'p')).signature, 'const vat: 1')
+  assert.equal((await vat('definition', 'bare')).state, 'found')
   pr.end()
 
   // A process that ends at once: the search ends with it, and says so.
