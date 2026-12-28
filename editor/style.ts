@@ -427,6 +427,12 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .swipe > div { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--split)) 0 0); }
 .swipe > div + div { clip-path: inset(0 0 0 var(--split)); }
 .swipe::after { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--split) - 1px); width: 2px; background: var(--focus); box-shadow: 0 0 0 1px var(--orca-background); pointer-events: none; }
+.swipe-grip, .swipe-labels { position: absolute; pointer-events: none; z-index: 1; }
+.swipe-grip { display: grid; place-items: center; top: 50%; left: clamp(14px, var(--split), calc(100% - 14px)); transform: translate(-50%, -50%); box-sizing: border-box; width: var(--ctl-h); height: var(--ctl-h); border: 1px solid var(--ctl-line); border-radius: 50%; background: var(--surface); color: var(--orca-foreground); }
+.swipe-labels { inset: 8px 0 auto; display: grid; grid-template-columns: var(--split) minmax(0, 1fr); }
+.swipe-label-side { position: relative; min-width: 0; }
+.swipe-label { position: absolute; top: 0; left: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--chip-radius); background: var(--surface); color: var(--orca-foreground); font-size: var(--chip-font); white-space: nowrap; }
+.swipe-label-side:first-child .swipe-label { left: auto; right: 8px; }
 .swipe input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: none; cursor: ew-resize; }
 .swipe input:focus-visible { outline-offset: -2px; }
 .swipe input::-webkit-slider-thumb { appearance: none; width: 1px; height: 100%; }

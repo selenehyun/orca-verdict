@@ -118,6 +118,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       await mouse('mouseReleased', percent)
       await sleep(100)
       from = percent
+      await ev(`${frame}.classList.add('pixel-check'); true`)
       const found = await ev(`(async () => {
         const [now, old, late] = await Promise.all(${JSON.stringify([await picture(), ...alone])}.map(async (src) => {
           const x = new Image(); x.src = src; await x.decode()
@@ -139,6 +140,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
         }
         return sides
       })()`)
+      await ev(`${frame}.classList.remove('pixel-check'); true`)
       if (percent !== 40) await shot(`swipe-${where.startsWith('.wide') ? 'wide-' : ''}${end.split('-')[0]}-${percent}`)
       if (percent === 40) await ev(`${frame}.querySelector('input').style.outline = ''; true`)
       assert.deepEqual([found.left.wrong, found.right.wrong], [0, 0], `${where} ${end} at ${percent} %: ${JSON.stringify(found)}`)
@@ -151,6 +153,42 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await cdp('Page.reload')
   await wait(`!!document.querySelector('${button}') && !!document.querySelector('${ui} .view-line')`)
   await sleep(500)
+  await ev(`document.head.append(Object.assign(document.createElement('style'), { textContent: '.pixel-check :is(.swipe-grip, .swipe-labels) { visibility: hidden !important } .pixel-check .swipe-label { visibility: hidden !important }' })); true`)
+  if (process.env.SWIPE_GRIP) {
+    await press(button)
+    await wait(`document.querySelectorAll('${box} img').length === 2`)
+    await press(`${box} [data-anchor^="screens.next"]`)
+    await press(`${box} [data-anchor^="screens.swipe"]`)
+    await wait(`document.querySelector('${box} .swipe input') !== null`)
+    for (const value of [0, 4, 50, 96, 100]) {
+      const found = await ev(`(async () => {
+        const frame = document.querySelector('${box} .swipe');
+        const range = frame.querySelector('input');
+        range.value = ${value};
+        range.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const g = frame.querySelector('.swipe-grip');
+        if (!g) return null;
+        const b = frame.getBoundingClientRect(), h = g.getBoundingClientRect();
+        const labels = [...frame.querySelectorAll('.swipe-label')];
+        return {
+          value: frame.style.getPropertyValue('--split'),
+          inside: h.left >= b.left - .05 && h.right <= b.right + .05,
+          hidden: [...frame.querySelectorAll('.swipe-grip,.swipe-labels')].every(e => e.ariaHidden === 'true'),
+          visible: labels.map(e => getComputedStyle(e).visibility === 'visible'),
+          words: labels.map(e => e.textContent)
+        };
+      })()`)
+      if (process.env.SWIPE_GRIP !== 'before') {
+        assert.ok(found?.inside && found.hidden, JSON.stringify(found))
+        assert.equal(found.value, value + '%')
+        assert.deepEqual(found.visible, [value >= 50, value <= 50])
+        assert.ok(found.words.every(Boolean))
+      }
+      await shot(`grip-${process.env.LOC ?? 'ko'}-${value}`)
+    }
+    return
+  }
   await shot('closed')
   // A binary file has GitHub's BIN where a text file has its line counts.
   const inHead = (path) => ev(`[...document.querySelectorAll('${file(path)} .file-head :is(.bin, .zero, .plus, .minus)')].filter((x) => x.offsetWidth).map((x) => x.textContent).join(' ')`)
