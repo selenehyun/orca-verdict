@@ -1972,6 +1972,9 @@ function endComposing() {
 /** Keys that only look or move. Pressed before a review is on screen they are kept until it is; any other could decide or send something in one the person has not seen. */
 const LOOKS: KeyAction[] = ['nextFinding', 'previousFinding', 'nextFile', 'previousFile', 'list', 'layout', 'fileLayout', 'focusView']
 const looks: KeyboardEvent[] = []
+/** Any other press was made then: said with the first drawing, as nothing shows before. */
+let missed = false
+const forgetPresses = () => ((looks.length = 0), (missed = false))
 // A press on the old DOM redraws first. Only a send to the same box can be replayed on the new DOM.
 const pressContext = () => JSON.stringify([currentId, hub.pressContext()])
 export function beforePress(event?: Event, replay?: (same: boolean, text?: string) => boolean, box?: HTMLTextAreaElement) {
@@ -1992,7 +1995,8 @@ export function beforePress(event?: Event, replay?: (same: boolean, text?: strin
   pressed = spaceDown = false
   drawWaiting()
   if (replay?.(!documentPending && !!before && !!review && sameReview(before, review) && context === pressContext(), text)) return true
-  flash(t(opening ? 'toast.opening' : 'toast.pressAgain'), 4000)
+  if (opening) missed = true
+  else flash(t('toast.pressAgain'), 4000)
   return true
 }
 const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
@@ -2531,7 +2535,10 @@ async function open(r: Review, another = false) {
     if (no !== opens || !review) return
     documentPending = false
     drawOpen(another)
-    for (const e of looks.splice(0)) document.body.dispatchEvent(new KeyboardEvent('keydown', e))
+    if (missed) flash(t('toast.opening'), 4000)
+    const kept = looks.splice(0)
+    forgetPresses()
+    for (const e of kept) document.body.dispatchEvent(new KeyboardEvent('keydown', e))
   }
   if (no === opens && !waitsForText(ready)) ready()
 }
@@ -2626,7 +2633,6 @@ function show(result: ParseResult, same = false) {
     drawn = loaded = false
     const no = ++opens // a first draw on its way shows nothing
     documentPending = true
-    looks.length = 0
     const { text, errors } = result
     const error = async () => {
       let emptyLauncher = false
@@ -2639,12 +2645,14 @@ function show(result: ParseResult, same = false) {
         } catch (e) {
           if (no !== opens) return
           documentPending = false
+          forgetPresses()
           shownReview = undefined
           return renderError([textOf(why(e))], () => show(docApi.value))
         }
       }
       if (no !== opens) return
       documentPending = false
+      forgetPresses()
       shownReview = undefined
       if (!emptyLauncher && !welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
       clearHeader()

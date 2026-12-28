@@ -1,11 +1,21 @@
 // A press while the review still opens: a key that only moves is done once the review is there, and one that decides is not, and says why.
 import assert from 'node:assert/strict'
 
-/** Before the page: with `hold` in the session's storage, the opening waits for `__openNow`. */
+/** Before the page: with `hold` in the session's storage, the opening waits for `__openNow`. With `empty` the file has no text yet
+ *  (`__text` is the real one), and the question whether it is a PR's form waits for `__noForm`. */
 export const holding = `Object.defineProperty(window, 'orca', { configurable: true, set(orca) {
   const { get } = orca.storage
   orca.storage.get = async (k) => { if (k.startsWith('cost:') && sessionStorage.getItem('hold')) await new Promise((done) => (window.__openNow = done)); return get(k) }
+  if (sessionStorage.getItem('empty')) {
+    const session = orca.document.session.bind(orca.document)
+    let first = true
+    orca.document.session = (o) => session({ ...o, decode: (c) => { if (!first) return o.decode(c); first = false; window.__text = c.text; return o.decode({ ...c, text: '' }) } })
+  }
   Object.defineProperty(window, 'orca', { value: orca, writable: true, configurable: true })
+} })
+Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
+  Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
+  if (sessionStorage.getItem('empty')) handlers['gh.isPrLauncher'] = () => new Promise((done) => (window.__noForm = () => done(false)))
 } })`
 
 export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
@@ -35,14 +45,26 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs }) {
   await sleep(500)
   assert.equal(await ev(current), second, 'once')
 
-  await opening(() => key('a', 'KeyA'))
-  // The page is empty until then, so it is said with the first drawing.
+  // The page is empty until then, so it is said with the first drawing, however late that comes.
+  await opening(async () => { await key('a', 'KeyA'); await sleep(4300) })
   await until('the true reason', `(${said}).includes('리뷰를 여는 중이었어요')`)
   writeFileSync(`${OUT}/opening-press.png`, Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   await sleep(500)
   assert.equal(await ev(decided), '2/7', 'A decided nothing')
   await key('a', 'KeyA')
   await until('A decides now', `${decided} === '3/7'`)
+  // A press while the page finds out that there is no review is not one for the review that comes later.
+  await ev("sessionStorage.removeItem('hold'), sessionStorage.setItem('empty', '1'), window.__left = true")
+  await cdp('Page.reload')
+  await until('asks for a form', '!window.__left && window.__noForm')
+  const before = await ev(`document.body.innerText`)
+  await key('j', 'KeyJ')
+  await ev('window.__noForm()')
+  await until('says there is no review', `document.body.innerText !== ${JSON.stringify(before)}`)
+  await ev('window.__replace(window.__text)')
+  await until('the review came', current)
+  await sleep(700)
+  assert.equal(await ev(current), first, 'nothing was pressed in this review')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [])
   console.log('PASS opening-press')
 }
