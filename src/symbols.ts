@@ -46,6 +46,7 @@ export type Source = {
   /** The tab's checkout, also where the commit is read from GitHub: no program of it is run. */
   top?: string
   scope?: 'pr'
+  /** Every path of it; one that is no file of its own (a link, a submodule) ends in `/`. */
   tree(signal?: AbortSignal): Promise<string[]>
   /** Null: there is no room to read it. */
   read(paths: string[], signal?: AbortSignal, room?: Room): Promise<(string | null | undefined)[]>
@@ -87,7 +88,7 @@ function fromGit(top: string, sha: string): Source {
     commit: JSON.stringify([top, sha]),
     sha,
     disk: top,
-    tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', sha], signal)).toString('utf8').split('\0').filter(Boolean),
+    tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--full-tree', sha], signal)).toString('utf8').split('\0').filter(Boolean).map((x) => x.slice(x.indexOf('\t') + 1) + (x.startsWith('100') ? '' : '/')),
     read: (paths, signal) => blobs(top, sha, paths, signal),
     grep: async (names, within, signal) => {
       const files = Array.isArray(within) ? within.map((p) => `:(top,literal)${p}`) : CODE.map((e) => `:(top,glob)${within === undefined ? '' : `${within.replace(/[\\*?[\]]/g, '\\$&')}/`}**/*.${e}`)
@@ -134,9 +135,9 @@ function fromGithub(gh: GitHub, ref: PrRef, sha: string, own: string[], same: ()
       const repo = `repos/${ref.owner}/${ref.repo}/git`
       const commit = await gh.rest<{ tree: { sha: string } }>(`${repo}/commits/${sha}`)
       // shortcut: a tree GitHub cuts (over 100,000 files) leaves some imports unresolved; read it folder by folder then.
-      const { tree } = await gh.rest<{ tree: { path: string; type: string }[] }>(`${repo}/trees/${encodeURIComponent(commit.tree.sha)}?recursive=1`)
+      const { tree } = await gh.rest<{ tree: { path: string; type: string; mode?: string }[] }>(`${repo}/trees/${encodeURIComponent(commit.tree.sha)}?recursive=1`)
       await same()
-      return tree.filter((x) => x.type === 'blob').map((x) => x.path)
+      return tree.filter((x) => x.type === 'blob').map((x) => (x.mode === '120000' ? `${x.path}/` : x.path))
     },
     read,
     grep: async (names, _within, signal, room) => {
@@ -205,7 +206,7 @@ function over(source: Source, texts: Map<string, string | null>): Source {
     ...source,
     sha: undefined,
     key: `${source.key} ${id}`,
-    tree: async (signal) => [...new Set([...(await source.tree(signal)), ...texts.keys()])].filter((p) => texts.get(p) !== null),
+    tree: async (signal) => [...new Set([...(await source.tree(signal)), ...texts.keys()])].filter((p) => texts.get(p.replace(/\/$/, '')) !== null),
     read: async (paths, signal) => {
       const rest = paths.filter((p) => !texts.has(p))
       const got = new Map((await source.read(rest, signal)).map((t, i) => [rest[i], t]))
@@ -351,9 +352,10 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     let spoke = false
     w.unref()
     w.channel?.unref?.() // Bun has none
-    w.on('message', (m: { type: 'turn'; id: number } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep' | 'more'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: Answer; error?: string }) => {
+    w.on('message', (m: { type: 'turn'; id: number } | { type: 'log'; text: string } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep' | 'more'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: Answer; error?: string }) => {
       spoke = true
       if (w !== thread) return
+      if (m.type === 'log') return orca.log(`symbols: ${m.text}`)
       if (m.type === 'turn') return (turn = m.id), heard()
       if (m.type === 'ask') {
         if (m.what === 'more' && widen(jobs.get(m.id), m.args[0])) return

@@ -173,9 +173,8 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     // Unread, or read without an answer from the agent: the order stays, and the next open asks again.
     if (at !== key) return
     const can = read?.draftable ? 'new' : read?.text ? 'add' : undefined
-    // Only the box in the list and an open menu show it.
-    const shows = [draftable, can].includes('new') || !!document.querySelector('.skills-pop')
-    if (draftable !== can) (draftable = can), shows && host.draw()
+    // The header also shows a search while its menu is closed.
+    if (draftable !== can) (draftable = can), host.draw()
     if (!read || !files) return
     const same = () => (order.review ?? '') === read.hash
     const early = fresh && !touched && (drawnAt === undefined || performance.now() - drawnAt < SETTLE_MS)
