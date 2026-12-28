@@ -101,7 +101,7 @@ export let prefs: Prefs = { overrides: {}, listCollapsed: false, opened: [] }
 let diffMode: DiffMode = 'unified'
 /** By the review's id (a new round is another review; a changed file list is not), as its cost and seen state are. */
 const viewKey = (r: Review) => `view:${ledgerKey(r).slice('cost:'.length)}`
-// Orca allows a plugin 120 frame messages per 10 s across all its editors: J/K held down would spend them here.
+// Orca allows a plugin 600 frame messages per 10 s across all its editors: J/K held down would spend them here.
 // Short, because Orca drops this frame the moment another file tab is shown: a scroll must be in by then.
 let prefsTimer = 0
 /** Paths as tags (loadPrefs), as in `folds`: of 1,000 files with long paths one list alone fills a frame message, and Orca refuses all of it.
@@ -407,9 +407,12 @@ function saveExplanation(entry: SelectionExplanation, source: Review) {
   setReview(next)
   return true
 }
+/** Whether the document is read-only, and says so: Orca would drop a change to it without a word. */
+export const notKept = () => docApi.readOnly && (flash(t('sync.readOnly'), 4000), true)
 /** Whether the action was taken: what the person wrote for it is cleared only then. */
 export function act(action: Action): boolean {
   if (!review || !drawn) return false // not on screen yet: the person saw the review before it
+  if (notKept()) return false
   // Nor for findings that went, while the redraw that says so waits for a composed text.
   const on = 'ids' in action ? action.ids : 'id' in action ? [action.id] : []
   if (on.length && !review.findings.some((f) => on.includes(f.id))) return false
@@ -694,7 +697,7 @@ function cardOnScreen(f: Finding) {
 export function undo() {
   if (!review || !drawn) return
   const last = undoStack.at(-1)
-  if (!last) return
+  if (!last || notKept()) return
   // Open a hidden finding before undoing its decision.
   const ids = last.type === 'restore' ? last.entries.map((x) => x.id) : [last.id]
   const findings = ids.flatMap((id) => review!.findings.filter((f) => f.id === id))
@@ -1696,6 +1699,7 @@ export const hub = mountGithub({
   // Another place once a refused tab is bound: its PR and session are looked up again.
   where: () => (refusal ? {} : inWorkspace(review)),
   render: () => render(),
+  refreshing: () => dropFailedChecks(),
   opened: () => loaded,
   ordering: () => readingOrder.ordering(),
   foldViewed,
@@ -1767,7 +1771,8 @@ export const hub = mountGithub({
   },
   ask: (id, quote, text) => {
     const f = review?.findings.find((finding) => finding.id === id)
-    if (!f) return false
+    if (!f) return flash(t('agent.findingGone')), false
+    if (notKept()) return false
     if (currentId !== id) focusFinding(id)
     const stop = stopNow()
     void askLive(f, 'more', text, stop?.stepId, quote, stop)
@@ -2103,8 +2108,8 @@ addEventListener('focusin', (e) => {
 }, true)
 /** Before a redraw. Nothing has the focus though its control is there: the person left it. */
 function leftFocus() {
-  // The bar's elements stay: a button pressed there with the mouse gives the focus up here, as one that is drawn away does.
-  if (lastOn?.pointer && lastOn.el === document.activeElement && lastOn.el.matches('.bar button')) return lastOn.el.blur()
+  // The bar's elements stay, and those of a file's head: a button pressed there with the mouse gives the focus up here, as one that is drawn away does.
+  if (lastOn?.pointer && lastOn.el === document.activeElement && lastOn.el.matches('.bar button, .file-head button')) return lastOn.el.blur()
   if (lastOn && document.activeElement === document.body && (lastOn.at ?? lastOn.el).checkVisibility() && usable(lastOn.at ?? lastOn.el)) lastOn = undefined
 }
 function sameControl({ el, own, boxes }: Held) {
@@ -2285,7 +2290,7 @@ wireIndicators()
 
 let statusTimer = 0
 let statusSent = ''
-/** Every render lands here: only a changed status is sent (see the 120 messages per 10 s under savePrefs). */
+/** Every render lands here: only a changed status is sent (see the 600 messages per 10 s at prefsTimer). */
 function pushStatus(r: Review) {
   clearTimeout(statusTimer)
   statusTimer = window.setTimeout(() => {

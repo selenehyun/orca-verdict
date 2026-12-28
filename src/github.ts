@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { coded } from './i18n'
 import { DIFF, execProgram, gitBytesAt, isSafeRef, lineOf as printed, parseUnifiedDiff, run } from './git'
 import { bothSides, type CitedFile, type Review, type ReviewFile } from './format'
+import { PICTURE } from './screens'
 import { diffDiffers, fitted, parsePrUrl, samePr, remoteAt, repoOfRemote, type DiffAt, type DiffSide, type GhComment, type GhErrorCode, type GhThread, type LineAnchor, MERGE_METHODS, type MergeInfo, type MergeMethod, type PostsFailed, type PrChoice, type PrMeta, type Saved, type ViewedState } from './gh-model'
 
 export type ExecResult = { code: number; stdout: string; stderr: string; missing?: boolean }
@@ -982,35 +983,29 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef, keep: string[] =
   const { items, more } = list
   if (!items.length) throw new GhError('invalid', 'the pull request changes no files')
   const contents = (path: string, sha: string) => fileAt(gh, ref, path, sha)
-  let rebuilt = 0
   const files: ReviewFile[] = []
-  for (const f of items) {
+  const rebuilds: (() => Promise<void>)[] = []
+  items.forEach((f, i) => {
     const status = f.status === 'added' ? 'added' : f.status === 'removed' ? 'deleted' : undefined
     const base = { path: f.filename, ...(status ? { status } : {}), ...(f.previous_filename ? { previousPath: f.previous_filename } : {}) } as ReviewFile
-    if (f.patch) {
-      files.push({ ...base, hunks: patchHunks(f.patch) })
-      continue
-    }
-    // GitHub gives a binary file no patch and 0 changes: only its blobs tell it from a pure rename.
-    if (f.status === 'renamed' && f.changes === 0) {
-      files.push({ ...base, hunks: [], note: 'renamed' })
-      continue
-    }
-    if (rebuilt >= REBUILD_MAX || (!mergeBase && status !== 'added')) {
-      files.push({ ...base, hunks: [], note: 'missing' })
-      continue
-    }
-    rebuilt++
-    try {
-      const [a, b] = await Promise.all([status === 'added' ? '' : contents(f.previous_filename ?? f.filename, mergeBase!), status === 'deleted' ? '' : contents(f.filename, pull.head.sha)])
-      if (a.includes('\0') || b.includes('\0')) files.push({ ...base, hunks: [], note: 'binary' })
-      else if (a.length > REBUILD_BYTES || b.length > REBUILD_BYTES) files.push({ ...base, hunks: [], note: 'missing' })
-      else files.push({ ...base, hunks: await diffTexts(a, b), note: 'rebuilt' })
-    } catch (e) {
-      if (stopsAll(e)) throw e
-      files.push({ ...base, hunks: [], note: 'missing' })
-    }
-  }
+    if (f.patch) return void (files[i] = { ...base, hunks: patchHunks(f.patch) })
+    // GitHub gives a binary file no patch and 0 changes: only its blobs tell it from a pure rename, or its name when it is a picture's.
+    if (f.status === 'renamed' && f.changes === 0) return void (files[i] = { ...base, hunks: [], note: 'renamed' })
+    if (f.changes === 0 && PICTURE.test(f.filename)) return void (files[i] = { ...base, hunks: [], note: 'binary' })
+    files[i] = { ...base, hunks: [], note: 'missing' }
+    if (rebuilds.length >= REBUILD_MAX || (!mergeBase && status !== 'added')) return
+    rebuilds.push(async () => {
+      try {
+        const [a, b] = await Promise.all([status === 'added' ? '' : contents(f.previous_filename ?? f.filename, mergeBase!), status === 'deleted' ? '' : contents(f.filename, pull.head.sha)])
+        if (a.includes('\0') || b.includes('\0')) files[i] = { ...base, hunks: [], note: 'binary' }
+        else if (a.length <= REBUILD_BYTES && b.length <= REBUILD_BYTES) files[i] = { ...base, hunks: await diffTexts(a, b), note: 'rebuilt' }
+      } catch (e) {
+        if (stopsAll(e)) throw e
+      }
+    })
+  })
+  // Six at a time, as gh.lines reads.
+  for (let i = 0; i < rebuilds.length; i += 6) await Promise.all(rebuilds.slice(i, i + 6).map((rebuild) => rebuild()))
   const url = parsePrUrl(pull.html_url)
   const named = url && samePr(url, ref) ? url : ref
   // One that fits no file even so is refused where it is written (mcp/tools.ts save).

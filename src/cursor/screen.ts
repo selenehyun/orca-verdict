@@ -3,7 +3,7 @@
 
 import { type Key, keyOf, t } from '../i18n'
 import { PRIORITY, type AnchorRef, type Cue, type ElementAnchor, type Feature } from './cue'
-import { codeLine, codeLines, promptPath, quoted } from '../pr-digest'
+import { codeLine, fitCode, promptPath, quoted } from '../pr-digest'
 import { MAX_EXPLAIN_SELECTION, repeatsCard, selectionExcerpt, selKey, type Selected } from './interact'
 
 export const LEVELS = ['off', 'quiet', 'normal', 'active'] as const
@@ -62,8 +62,8 @@ export type ScreenState = {
   /** Code lines in view, as real file line numbers. */
   visible: { path: string; side: 'old' | 'new'; from: number; to: number }[]
   /** PR mode: the hunk being studied (a selection's, else the one at the middle of the code view), with its
-   *  lines (`+`/`-`/` ` markers, at most HUNK_LINES) so a remark's basis can be checked against it. */
-  hunk?: { key: string; path: string; header: string; index: number; diff?: string }
+   *  lines (`+`/`-`/` ` markers, at most HUNK_LINES; `more`: how many it has beyond them) so a remark's basis can be checked against it. */
+  hunk?: { key: string; path: string; header: string; index: number; diff?: string; more?: number }
   /** Where the pointer rests now (anchor id or `L42`), if it does. */
   rested?: string
   /** The last 5 things the person did, oldest first. */
@@ -136,7 +136,7 @@ export function summarize(s: ScreenState, explicit = false): string {
     f ? `claim: ${line(f.claim, 200)}` : '',
     `visible: ${s.visible.length ? s.visible.map((v) => `${promptPath(v.path)}${v.side === 'old' ? ' (old)' : ''} ${range(v.from, v.to)}`).join('; ') : 'no code lines'}`,
     s.hunk ? `hunk in view: ${promptPath(s.hunk.path)} ${codeLine(s.hunk.header)} (#${s.hunk.index + 1})` : '',
-    s.hunk?.diff ? `hunk lines:\n${codeLines(s.hunk.diff)}` : '',
+    s.hunk?.diff ? `hunk lines:\n${fitCode(s.hunk.diff.split('\n').map(codeLine), 12_000, 300)}${s.hunk.more ? `\n[cut: ${s.hunk.more} more lines]` : ''}` : '',
     s.rested ? `pointer rests on: ${promptPath(s.rested)}` : '',
     s.walk ? `walkthrough: step ${s.walk.at + 1}/${s.walk.total} at ${promptPath(s.walk.path)}${s.walk.side === 'old' ? ' (old)' : ''} ${range(s.walk.line, s.walk.endLine)}: "${line(s.walk.note, 160)}"` : '',
     s.tutorial ? `tutorial: step ${s.tutorial.step}/${s.tutorial.total}` : '',

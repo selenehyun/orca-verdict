@@ -91,8 +91,6 @@ let diffReads = 0
 let selectionTimedOut = false
 // ?persist=1: storage outlives a reload, as orca.storage outlives an editor tab Orca tore down (scene tabswitch).
 const mem = (q.get('persist') && JSON.parse(sessionStorage.getItem('mem') ?? 'null')) || { 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, focusMode: false }
-// ?skillsCache=1: the list the last open reported for this workspace (shown at once, then refreshed).
-if (q.get('skillsCache')) mem['skills:/ws/sample'] = { claude: { at: '2026-12-17T10:00:00Z', list: [{ name: 'code-review', description: '변경한 코드에서 잘못된 동작을 찾아요.' }, { name: 'simplify', description: '코드를 재사용하거나 단순화할 방법을 제안해요.' }] } }
 if (!q.has('order')) mem['verdict.reviewOrder.guide'] = true
 const settings = { cursorColor: q.get('color') ?? 'purple', cursorLevel: q.get('level') ?? 'normal', defaultDiffMode: q.get('mode') ?? 'unified', directorTrace: true, changedBehavior: false }
 const behaviorScenario = q.get('behavior')
@@ -173,14 +171,12 @@ const handlers = {
     const sel = e.sel
     if (sel.where !== 'code' && !selectionId) return { cues: [], dropped: [], source: 'director', ms: 1300 }
     const lines = { kind: 'lines', path: sel.path, side: sel.side, line: sel.line, endLine: sel.endLine }
-    // ?pr=1: a PR-mode risk remark with its detail (Tab), as validatePlan would pass it.
     if (selectionId && q.get('director') === 'timeout' && !selectionTimedOut) {
       selectionTimedOut = true
       return { cues: [], dropped: [], source: 'fallback', reason: 'timeout', ms: 1300 }
     }
     if (selectionId && q.get('answerBox')) return { cues: [{ form: 'label', text: '```mermaid\nflowchart LR\n A["other.ts:3"] --> B[Return]\n```' }], dropped: [], source: 'director', ms: 1300 }
     if (selectionId) return { cues: [{ form: 'label', text: '수량을 0 이상으로 제한해요. 음수 수량으로 장바구니 소계가 줄지 않도록 한 거예요.' }], dropped: [], source: 'director', ms: 1300 }
-    if (q.get('pr')) return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: '⚠ 경계값 · TEN 할인 후 금액을 0 이상으로 유지해요', durationMs: 6000, priority: 40, kind: 'risk', hunk: `${sel.path}#0`, detail: { basis: "+  if (code === 'TEN') return Math.max(0, total - 10)", reason: 'VIP 분기(total * 0.8)에는 같은 하한을 적용하지 않아요. 이 PR에 그 경로를 다루는 테스트 변경도 없어요.' } }], dropped: [], source: 'director', ms: 1300 }
     return { cues: [{ id: 'director:sel:0', form: 'label', target: lines, text: q.get('say') ?? '이 값이 지적 8의 근거예요', durationMs: 4000, priority: 40 }], dropped: [], source: 'director', ms: 1300 }
   },
   'cursor.trace': async ({ entries }) => (window.__log.push(...entries), null),
@@ -422,7 +418,7 @@ globalThis.orca = {
     // Scene review-md return: a review that is left while it still loads.
     if (k.startsWith('cost:') && sessionStorage.getItem('hold-cost')) await new Promise(() => {})
     return mem[k] ?? null
-  }, set: async (k, v) => void ((mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
+  }, set: async (k, v) => void (requestBody({ key: k, value: v }), (mem[k] = v), q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), delete: async (k) => void (delete mem[k], q.get('persist') && sessionStorage.setItem('mem', JSON.stringify(mem))), keys: async () => Object.keys(mem), onDidChange: (fn) => (stored.push(fn), disposable) },
   settings: {
     get: async (k) => {
       if (k === undefined && window.__refuseSettings) throw Object.assign(new Error('rate limited'), { code: 'rate_limited', retryAfterMs: 200 })

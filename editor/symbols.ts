@@ -13,7 +13,7 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
-import { cancelAnswerJump, codeViews, diffEl, flash, hub, mode, review, showInDiff, showLine, shows } from './main'
+import { cancelAnswerJump, codeViews, diffEl, flash, hub, mode, refusal, review, showInDiff, showLine, shows } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
@@ -71,6 +71,8 @@ type PeekWidget = {
   _uriLabel: { getUriLabel(uri: monaco.Uri & { path: string }): string }
   _revealedReference?: PeekRef
   _preview: monaco.editor.ICodeEditor
+  /** The marks on the places of the file in the preview: made when that file comes in, of the rows there are by then. */
+  _decorationsManager?: { removeDecorations(): void; _onModelChanged(): void }
   _splitView: { viewItems: { setVisible(visible: boolean): void }[] }
   _tree: { getInput(): unknown; setInput(input: unknown): Promise<void>; _updateChildren(): Promise<void>; getFocus(): (PeekRef | PeekFile)[]; getDataNode(file: PeekFile): unknown; tree: { toggleCollapsed(node: unknown): boolean } }
   _dim: { width: number; height: number }
@@ -277,6 +279,8 @@ const KEYBOARD = 2
 const HOVER_MS = 300
 /** What was said of each name of a diff: resting on one again asks nothing. */
 const types = new WeakMap<Review['files'], Map<string, SymbolAnswer>>()
+/** Why types cannot be looked up here, as it was last said: once, as every name would say it again. */
+let saidWhy = ''
 /** The one whose hover may be on screen. */
 let hovered: HoverController | undefined
 function hoverOf(editor: monaco.editor.ICodeEditor) {
@@ -295,7 +299,12 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
   types.set(source.files, known)
   const key = JSON.stringify([where.ref, spot.path, spot.line, spot.col])
   // Without a clone the files are part of what the worker keeps its reads under.
-  const answer = known.get(key) ?? await tab('symbols.find', { id: newId(), want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 60_000 }).catch(() => undefined)
+  const answer = known.get(key) ?? await tab('symbols.find', { id: newId(), want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 60_000 }).catch((e: unknown) => {
+    // A refused tab says why itself.
+    const error = textOf(why(e))
+    if (!signal.aborted && !refusal && error !== saidWhy) (saidWhy = error), flash(t('symbols.failed', { error }), 8000)
+    return undefined
+  })
   // A limit may leave more room the next time.
   if (answer && (answer.state === 'type' || answer.state === 'none' || (answer.state === 'unknown' && !answer.limit))) known.set(key, answer)
   return answer?.state === 'type' && !signal.aborted && !quiet() ? answer : undefined
@@ -581,6 +590,8 @@ function open(l: Listing) {
       file.children.push(ref)
       model.references.push(ref)
     }
+    widget._decorationsManager?.removeDecorations()
+    widget._decorationsManager?._onModelChanged()
     if (widget._tree.getInput() === model || model.groups.length === 1) return widget._tree._updateChildren()
     // The first other file: from one file's rows to a tree of files, where the row shown until now is folded away.
     const at = widget._getFocusedReference()

@@ -6,7 +6,7 @@ import { CodexProcess, type Agent } from './agents'
 import { CliProcess, completeCues, isMissing, isSignedOut, type UsageListener } from './director'
 import { repeatOf, type ExplainAsk, type ExplainChoice, type ExplainResult } from './explain'
 import { parseExplain, type Step } from './format'
-import { codeLine, intentText, PATH_NOTE, promptPath, realPath } from './pr-digest'
+import { codeLine, fitCode, intentText, PATH_NOTE, promptPath, realPath } from './pr-digest'
 import { withQuote } from './cursor/interact'
 import { codeOf, coded, LANGUAGE_NAME, resolveLocale } from './i18n'
 
@@ -16,6 +16,8 @@ export const FIRST_STEP_MS = 15_000
 /** The whole answer; steps that streamed before it are kept. */
 export const TOTAL_MS = 45_000
 export const MAX_STEPS = 4
+/** The code of one question, in characters. Long lines are cut before lines at the end, and the finding's own file comes first. */
+const CODE_MAX = 120_000
 
 const ASKS: Record<ExplainChoice, string> = {
   why: 'Why is this a problem at all? Show the code that makes it wrong and what goes wrong for a user.',
@@ -39,7 +41,7 @@ Rules:
 - Answer only the question. Do not re-walk the chain. To use a place the chain already shows, refer to it by its number in the answer or a note ("②에서 본 chromatic.yml:192"), do not make a step for it. A step must add a place, or a point about a place, that the chain does not cover. Steps at a place already shown are dropped unless their note is clearly new.
 - Use only the files shown in the request, at the ref shown ("base" = before the change, "head" = after). Line numbers are the numbers printed at the start of each line there.
 - ${PATH_NOTE}
-- "snippet" is the exact text of lines line..endLine, copied character for character, indentation included, without the line numbers. Every snippet is checked against the file; a wrong one is shown to the person as unverified. Keep ranges short: 1 to 6 lines.
+- "snippet" is the exact text of lines line..endLine, copied character for character, indentation included, without the line numbers. Every snippet is checked against the file; a wrong one is shown to the person as unverified. Keep ranges short: 1 to 6 lines. A line that ends in "[cut: … more characters in this line]" is not whole: give "" as the snippet of a range with one.
 - "answer" and "note": short, in the person's language (the request names the language), plain words, no markdown. Do not judge whether the finding is right beyond what the code shows.
 - The person is waiting with the screen open: start writing at once, with little or no deliberation. Write the answer first; work out the steps while you write them. Nothing outside the JSON.`
 
@@ -127,10 +129,10 @@ export function explainPrompt(a: ExplainAsk): string {
     return s.kind === 'claim' ? `${num[0]} claim: ${s.text}` : s.kind === 'code' ? `${num[0]} code ${placeText(s)}` : s.hops.map((h, i) => `${num[i]} trace hop ${placeText(h)}`).join('\n')
   })
   const earlier = (a.earlier ?? []).map((s) => (s.kind === 'code' ? `- code ${placeText(s)}` : s.kind === 'trace' ? `- trace ${s.hops.map(placeText).join(' → ')}` : '')).filter(Boolean)
-  const files = a.files.map((w) => {
+  const files = a.files.flatMap((w) => {
     const lines = w.text.split('\n')
     const width = String(w.from + lines.length - 1).length
-    return `=== ${w.ref}:${promptPath(w.path)} (lines ${w.from}-${w.from + lines.length - 1}) ===\n${lines.map((l, i) => `${String(w.from + i).padStart(width)}| ${codeLine(l)}`).join('\n')}`
+    return ['', `=== ${w.ref}:${promptPath(w.path)} (lines ${w.from}-${w.from + lines.length - 1}) ===`, ...lines.map((l, i) => `${String(w.from + i).padStart(width)}| ${codeLine(l)}`)]
   })
   return [
     `EXPLAIN REQUEST ${a.requestId}`,
@@ -141,7 +143,7 @@ export function explainPrompt(a: ExplainAsk): string {
     a.text?.trim() ? `In their words: "${a.text.trim()}"` : '',
     quotedCode(a),
     intentText(a.pr),
-    `Code:\n${files.join('\n\n')}`,
+    `Code:\n${fitCode(files.slice(1), CODE_MAX, 1000, 200)}`,
     `Write "answer" and every "note" in ${LANGUAGE_NAME[resolveLocale(a.locale)]}.`
   ]
     .filter(Boolean)

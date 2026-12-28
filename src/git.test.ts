@@ -102,9 +102,11 @@ test('git show tells a file that is not at the ref from one git could not read; 
     await writeFile(join(root, '\\odd.ts'), 'odd\n')
     await writeFile(join(root, 'big.txt'), 'x'.repeat(9 * 1024 * 1024))
     await git('add', '-A')
+    await git('update-index', '--add', '--cacheinfo', `160000,${(await git('rev-parse', 'HEAD')).trim()},vendor/lib`) // a submodule
     await git('commit', '-qm', 'odd names')
     assert.equal(await gitShow(root, 'HEAD', '\\odd.ts'), 'odd\n')
     await assert.rejects(gitShow(root, 'HEAD', 'nope.ts'), /git\.noPath/)
+    await assert.rejects(gitShow(root, 'HEAD', 'vendor/lib'), /git\.notFile/)
     await assert.rejects(gitShow(root, 'HEAD', 'big.txt'), /git cat-file failed: .*maxBuffer/)
     await assert.rejects(gitShow(root, 'HEAD', '\\..\\x'), /inside the repository/)
   } finally {
