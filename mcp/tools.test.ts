@@ -599,6 +599,38 @@ test('a new round in another folder leaves out what the person dismissed in the 
   assert.deepEqual(((await call(tree, 'review_get_ledger', { previousWorkspace: root })).entries as { id: string }[]).map((e) => e.id), ['d1/caps'])
 })
 
+test('a finding left out for a decision that came with the branch is told in the review, and one for the person’s own decision is not', async () => {
+  const { root, git } = await repo()
+  const create = async (id: string, more: object = {}) => {
+    const out = (await call(root, 'review_create', { ...(more as { into?: string }).into ? {} : { id, title: 'D', repo: { base: 'main', head: 'feature' } }, findings: [FINDINGS[0]], ...more })) as { path: string }
+    const r = parseReview(await readFile(out.path, 'utf8'))
+    if (!r.ok) throw new Error(r.errors.join())
+    return { path: out.path, review: r.review }
+  }
+  const { path, review } = await create('d1')
+  await writeFile(path, serializeReview(reduce(reduce(review, { type: 'dismiss', ids: ['caps'], reason: 'false-positive', at: now() }).review, { type: 'submit', at: now() }).review))
+  const own = (await create('d2')).review
+  assert.deepEqual([own.findings, own.leftOut], [[], undefined])
+  const ledger = (await call(root, 'review_get_ledger', {})).path as string
+  const told = (from: string) => [{ title: 'Why caps?', file: 'src/a.ts', line: 2, from }]
+  const names = { review: `.orca/reviews/d1${REVIEW_EXT}`, ledger: ledger.slice(root.length + 1) }
+  // Only the review came: its decision goes into the person's own ledger, which goes on telling where it came from.
+  await rm(ledger)
+  await git('add', '-f', names.review)
+  await git('commit', '-q', '-m', 'the review')
+  const next = await create('d3')
+  assert.deepEqual([next.review.findings, next.review.leftOut], [[], told(names.review)])
+  await git('rm', '-q', '-f', names.review)
+  assert.deepEqual((await create('d4')).review.leftOut, told(names.review))
+  // The ledger came: also told by the ledger itself, and once in a review the findings are added to twice.
+  await git('add', '-f', names.ledger)
+  await git('commit', '-q', '-m', 'the ledger')
+  assert.deepEqual(((await call(root, 'review_get_ledger', {})).entries as { tracked?: string }[]).map((e) => e.tracked), [names.ledger])
+  const { path: into } = await create('d5', { findings: [] })
+  await create('', { into })
+  assert.deepEqual((await create('', { into })).review.leftOut, told(names.ledger))
+})
+
 test('a new round in another folder follows the earlier one, and a fix is not read from another repository', async () => {
   const { root, git } = await repo()
   const [other, clone] = [(await repo()).root, `${root}-clone`]

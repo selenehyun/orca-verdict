@@ -69,6 +69,9 @@
 14 HOME_WS=1 node scripts/shots/real.mjs off sample unified header
 13 node scripts/shots/real.mjs off sample unified hint-line news
 8 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified hint-line pr
+5 node scripts/shots/real.mjs off sample unified hint-line left-out
+5 THEME=light LOC=en node scripts/shots/real.mjs off sample unified hint-line left-out
+5 W=320 node scripts/shots/real.mjs off sample unified hint-line left-out
 8 node scripts/shots/real.mjs off sample unified settling
 7 node scripts/shots/real.mjs off sample unified answer-recovery
 5 node scripts/shots/real.mjs off sample unified disk-recovery

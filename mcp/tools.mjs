@@ -315,6 +315,7 @@ var en = {
   "statusbar.noWorkspaceHow": "Verdict opens the focused workspace's reviews. Choose a workspace in the sidebar, then click again.",
   "statusbar.converting": "Agent is moving the review into Verdict",
   "statusbar.convertingHow": "The {target} self-review went to an agent. The review opens here once it exists.",
+  "statusbar.selfTracked": "The self-review {target} came with the branch.",
   "statusbar.failed": "Couldn't open a review",
   "statusbar.importFailed": "Couldn't import the self-review",
   "statusbar.importFailedHow": "Click again to open the newest review instead. {error}",
@@ -657,6 +658,7 @@ var en = {
   "head.whatItDoes": "What this change does",
   "head.verdict": "Verdict",
   "head.notChecked": "Not checked",
+  "head.leftOut": "{n, plural, one {# finding} other {# findings}} left out: the decision came with the branch in {file}",
   "head.aria": "Review summary",
   // GitHub PR sync (src/github.ts errors cross from the worker as coded text)
   "welcome.title": "What would you like to review first?",
@@ -1564,6 +1566,7 @@ var es = {
   "statusbar.noWorkspaceHow": "Verdict abre las revisiones del espacio de trabajo enfocado. Elige uno en la barra lateral y vuelve a pulsar.",
   "statusbar.converting": "El agente est\xE1 pasando la revisi\xF3n a Verdict",
   "statusbar.convertingHow": "La autorrevisi\xF3n de {target} pas\xF3 a un agente. La revisi\xF3n se abrir\xE1 aqu\xED cuando exista.",
+  "statusbar.selfTracked": "La autorrevisi\xF3n de {target} ven\xEDa con la rama.",
   "statusbar.failed": "No se pudo abrir una revisi\xF3n",
   "statusbar.importFailed": "No se pudo importar la autorrevisi\xF3n",
   "statusbar.importFailedHow": "Haz clic de nuevo para abrir la revisi\xF3n m\xE1s reciente. {error}",
@@ -1902,6 +1905,7 @@ var es = {
   "head.whatItDoes": "Qu\xE9 hace este cambio",
   "head.verdict": "Veredicto",
   "head.notChecked": "Sin comprobar",
+  "head.leftOut": "{n, plural, one {# hallazgo omitido} other {# hallazgos omitidos}}: la decisi\xF3n ven\xEDa con la rama en {file}",
   "head.aria": "Resumen de la revisi\xF3n",
   "welcome.title": "\xBFQu\xE9 quieres revisar primero?",
   "welcome.desc": "Abre un PR de GitHub o pide a un agente que revise tus cambios.",
@@ -2808,6 +2812,7 @@ var fr = {
   "statusbar.noWorkspaceHow": "Verdict ouvre les revues de l'espace de travail actif. Choisissez-en un dans la barre lat\xE9rale, puis cliquez \xE0 nouveau.",
   "statusbar.converting": "L'agent transf\xE8re la revue dans Verdict",
   "statusbar.convertingHow": "L'auto-revue {target} a \xE9t\xE9 confi\xE9e \xE0 un agent. La revue s'ouvrira ici d\xE8s qu'elle existera.",
+  "statusbar.selfTracked": "L'auto-revue {target} est arriv\xE9e avec la branche.",
   "statusbar.failed": "Impossible d'ouvrir une revue",
   "statusbar.importFailed": "Impossible d'importer l'auto-revue",
   "statusbar.importFailedHow": "Cliquez \xE0 nouveau pour ouvrir la revue la plus r\xE9cente. {error}",
@@ -3146,6 +3151,7 @@ var fr = {
   "head.whatItDoes": "Ce que fait ce changement",
   "head.verdict": "Verdict",
   "head.notChecked": "Non v\xE9rifi\xE9",
+  "head.leftOut": "{n, plural, one {# remarque \xE9cart\xE9e} other {# remarques \xE9cart\xE9es}} : la d\xE9cision est arriv\xE9e avec la branche dans {file}",
   "head.aria": "R\xE9sum\xE9 de la revue",
   "welcome.title": "Que souhaitez-vous examiner en premier ?",
   "welcome.desc": "Ouvrez une PR GitHub ou demandez \xE0 un agent de relire vos modifications.",
@@ -4052,6 +4058,7 @@ var ja = {
   "statusbar.noWorkspaceHow": "Verdict \u306F\u8868\u793A\u4E2D\u306E\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u304D\u307E\u3059\u3002\u30B5\u30A4\u30C9\u30D0\u30FC\u3067\u30EF\u30FC\u30AF\u30B9\u30DA\u30FC\u30B9\u3092\u9078\u3093\u3067\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "statusbar.converting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u30EC\u30D3\u30E5\u30FC\u3092 Verdict \u306B\u79FB\u3057\u3066\u3044\u307E\u3059",
   "statusbar.convertingHow": "{target} \u306E\u30BB\u30EB\u30D5\u30EC\u30D3\u30E5\u30FC\u3092\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u307E\u3057\u305F\u3002\u30EC\u30D3\u30E5\u30FC\u304C\u3067\u304D\u305F\u3089\u3053\u3053\u3067\u958B\u304D\u307E\u3059\u3002",
+  "statusbar.selfTracked": "{target} \u306E\u30BB\u30EB\u30D5\u30EC\u30D3\u30E5\u30FC\u306F\u30D6\u30E9\u30F3\u30C1\u306B\u542B\u307E\u308C\u3066\u3044\u305F\u3082\u306E\u3067\u3059\u3002",
   "statusbar.failed": "\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u3051\u307E\u305B\u3093\u3067\u3057\u305F",
   "statusbar.importFailed": "\u30BB\u30EB\u30D5\u30EC\u30D3\u30E5\u30FC\u3092\u53D6\u308A\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F",
   "statusbar.importFailedHow": "\u3082\u3046\u4E00\u5EA6\u30AF\u30EA\u30C3\u30AF\u3059\u308B\u3068\u3001\u4EE3\u308F\u308A\u306B\u6700\u65B0\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u958B\u304D\u307E\u3059\u3002{error}",
@@ -4390,6 +4397,7 @@ var ja = {
   "head.whatItDoes": "\u3053\u306E\u5909\u66F4\u304C\u3059\u308B\u3053\u3068",
   "head.verdict": "\u5224\u5B9A",
   "head.notChecked": "\u78BA\u8A8D\u3067\u304D\u306A\u304B\u3063\u305F\u3053\u3068",
+  "head.leftOut": "\u6307\u6458 {n} \u4EF6\u3092\u7701\u304D\u307E\u3057\u305F\u3002\u5224\u65AD\u306F\u30D6\u30E9\u30F3\u30C1\u306B\u542B\u307E\u308C\u3066\u3044\u305F {file} \u306E\u3082\u306E\u3067\u3059",
   "head.aria": "\u30EC\u30D3\u30E5\u30FC\u306E\u8981\u7D04",
   "welcome.title": "\u4F55\u304B\u3089\u30EC\u30D3\u30E5\u30FC\u3057\u307E\u3059\u304B\uFF1F",
   "welcome.desc": "GitHub \u306E PR \u3092\u958B\u304F\u304B\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u5909\u66F4\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u4F9D\u983C\u3057\u307E\u3059\u3002",
@@ -5296,6 +5304,7 @@ var ko = {
   "statusbar.noWorkspaceHow": "Verdict\uB294 \uC9C0\uAE08 \uBCF4\uACE0 \uC788\uB294 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uC758 \uB9AC\uBDF0\uB97C \uC5F4\uC5B4\uC694. \uC0AC\uC774\uB4DC\uBC14\uC5D0\uC11C \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uACE0\uB978 \uB4A4 \uB2E4\uC2DC \uB204\uB974\uC138\uC694.",
   "statusbar.converting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB9AC\uBDF0\uB97C Verdict\uB85C \uC62E\uAE30\uB294 \uC911",
   "statusbar.convertingHow": "{target} \uC140\uD504 \uB9AC\uBDF0\uB97C \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uB118\uACBC\uC5B4\uC694. \uB9AC\uBDF0\uAC00 \uB9CC\uB4E4\uC5B4\uC9C0\uBA74 \uBC14\uB85C \uC5F4\uB824\uC694.",
+  "statusbar.selfTracked": "{target} \uC140\uD504 \uB9AC\uBDF0\uB294 \uBE0C\uB79C\uCE58\uC5D0 \uB4E4\uC5B4 \uC788\uB358 \uAC70\uC608\uC694.",
   "statusbar.failed": "\uB9AC\uBDF0\uB97C \uC5F4\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "statusbar.importFailed": "\uC140\uD504 \uB9AC\uBDF0\uB97C \uAC00\uC838\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694",
   "statusbar.importFailedHow": "\uB2E4\uC2DC \uB204\uB974\uBA74 \uB300\uC2E0 \uAC00\uC7A5 \uCD5C\uADFC \uB9AC\uBDF0\uB97C \uC5F4\uC5B4\uC694. {error}",
@@ -5634,6 +5643,7 @@ var ko = {
   "head.whatItDoes": "\uBCC0\uACBD \uB0B4\uC6A9 \uC694\uC57D",
   "head.verdict": "\uD310\uC815",
   "head.notChecked": "\uD655\uC778\uD558\uC9C0 \uBABB\uD55C \uD56D\uBAA9",
+  "head.leftOut": "\uC9C0\uC801 {n}\uAC1C\uB97C \uBE90\uC5B4\uC694. \uBE0C\uB79C\uCE58\uC5D0 \uB4E4\uC5B4 \uC788\uB358 {file}\uC5D0 \uC774\uBBF8 \uD310\uC815\uC774 \uC788\uC5B4\uC694",
   "head.aria": "\uB9AC\uBDF0 \uC694\uC57D",
   "welcome.title": "\uBB34\uC5C7\uBD80\uD130 \uB9AC\uBDF0\uD560\uAE4C\uC694?",
   "welcome.desc": "GitHub PR\uC744 \uC5F4\uAC70\uB098 \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uBCC0\uACBD \uC0AC\uD56D\uC758 \uB9AC\uBDF0\uB97C \uB9E1\uAE30\uC138\uC694.",
@@ -6540,6 +6550,7 @@ var pt = {
   "statusbar.noWorkspaceHow": "O Verdict abre as revis\xF5es do espa\xE7o de trabalho em foco. Escolha um na barra lateral e clique de novo.",
   "statusbar.converting": "O agente est\xE1 levando a revis\xE3o para o Verdict",
   "statusbar.convertingHow": "A autorrevis\xE3o de {target} foi para um agente. A revis\xE3o abre aqui assim que existir.",
+  "statusbar.selfTracked": "A autorrevis\xE3o de {target} veio com o branch.",
   "statusbar.failed": "N\xE3o foi poss\xEDvel abrir uma revis\xE3o",
   "statusbar.importFailed": "N\xE3o foi poss\xEDvel importar a autorrevis\xE3o",
   "statusbar.importFailedHow": "Clique de novo para abrir a revis\xE3o mais recente. {error}",
@@ -6878,6 +6889,7 @@ var pt = {
   "head.whatItDoes": "O que esta mudan\xE7a faz",
   "head.verdict": "Veredito",
   "head.notChecked": "N\xE3o verificado",
+  "head.leftOut": "{n, plural, one {# apontamento omitido} other {# apontamentos omitidos}}: a decis\xE3o veio com o branch em {file}",
   "head.aria": "Resumo da revis\xE3o",
   "welcome.title": "O que voc\xEA quer revisar primeiro?",
   "welcome.desc": "Abra um PR do GitHub ou pe\xE7a a um agente para revisar suas altera\xE7\xF5es.",
@@ -7784,6 +7796,7 @@ var zh = {
   "statusbar.noWorkspaceHow": "Verdict \u4F1A\u6253\u5F00\u5F53\u524D\u5DE5\u4F5C\u533A\u7684\u8BC4\u5BA1\u3002\u8BF7\u5728\u4FA7\u8FB9\u680F\u9009\u62E9\u5DE5\u4F5C\u533A\u540E\u518D\u70B9\u4E00\u6B21\u3002",
   "statusbar.converting": "\u667A\u80FD\u4F53\u6B63\u5728\u628A\u8BC4\u5BA1\u79FB\u5230 Verdict",
   "statusbar.convertingHow": "\u5DF2\u628A {target} \u7684\u81EA\u6211\u8BC4\u5BA1\u4EA4\u7ED9\u667A\u80FD\u4F53\u3002\u8BC4\u5BA1\u751F\u6210\u540E\u4F1A\u5728\u8FD9\u91CC\u6253\u5F00\u3002",
+  "statusbar.selfTracked": "{target} \u7684\u81EA\u6211\u8BC4\u5BA1\u662F\u5206\u652F\u81EA\u5E26\u7684\u3002",
   "statusbar.failed": "\u65E0\u6CD5\u6253\u5F00\u8BC4\u5BA1",
   "statusbar.importFailed": "\u65E0\u6CD5\u5BFC\u5165\u81EA\u6211\u8BC4\u5BA1",
   "statusbar.importFailedHow": "\u518D\u6B21\u70B9\u51FB\u5C06\u6539\u4E3A\u6253\u5F00\u6700\u65B0\u7684\u8BC4\u5BA1\u3002{error}",
@@ -8122,6 +8135,7 @@ var zh = {
   "head.whatItDoes": "\u6B64\u53D8\u66F4\u505A\u4E86\u4EC0\u4E48",
   "head.verdict": "\u7ED3\u8BBA",
   "head.notChecked": "\u672A\u80FD\u6838\u5B9E",
+  "head.leftOut": "\u5DF2\u7565\u53BB {n} \u6761\u610F\u89C1\uFF1A\u5176\u5224\u65AD\u6765\u81EA\u5206\u652F\u81EA\u5E26\u7684 {file}",
   "head.aria": "\u8BC4\u5BA1\u6458\u8981",
   "welcome.title": "\u60F3\u5148\u5BA1\u67E5\u4EC0\u4E48\uFF1F",
   "welcome.desc": "\u6253\u5F00 GitHub PR\uFF0C\u6216\u8BF7\u4EE3\u7406\u5BA1\u67E5\u4F60\u7684\u6539\u52A8\u3002",
@@ -9018,9 +9032,9 @@ function liftLiveSteps(f) {
   const requests = f.explain?.requests ?? [];
   const lifted = [...groups].map(([key, group]) => {
     const q = requests.find((r) => r.id.startsWith(key));
-    const label = CHOICES.map((c) => ({ choice: c.choice, label: LEGACY_CHOICE_TEXT[c.choice] })).find((c) => q?.text?.startsWith(c.label));
-    const choice = label?.choice ?? (q?.kind === "trace" ? "path" : "more");
-    const question = (label ? q.text.slice(label.label.length).replace(/^:\s*/, "") : q?.kind === "question" ? q.text : "") || void 0;
+    const label2 = CHOICES.map((c) => ({ choice: c.choice, label: LEGACY_CHOICE_TEXT[c.choice] })).find((c) => q?.text?.startsWith(c.label));
+    const choice = label2?.choice ?? (q?.kind === "trace" ? "path" : "more");
+    const question = (label2 ? q.text.slice(label2.label.length).replace(/^:\s*/, "") : q?.kind === "question" ? q.text : "") || void 0;
     const answer = group.filter((s) => s.kind === "claim").map((s) => s.kind === "claim" ? s.text : "").join(" ") || void 0;
     return {
       id: `answer-${q?.id ?? key}`,
@@ -9124,6 +9138,7 @@ var readHead = (r) => r?.headSha ?? r?.readAt;
 var selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code, question, id }) => question ? JSON.stringify([id]) : JSON.stringify([path, side, line, endLine, col, endCol, head, code]);
 var uniqueSelectionMarks = (entries) => [...new Map(entries.map((entry) => [selectionMarkKey(entry), entry])).values()];
 var SENDS = 10;
+var label = (value, max) => typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim().slice(0, max) : "";
 var FORMAT_VERSION = 4;
 var DISMISS_REASONS = ["false-positive", "intended", "out-of-scope"];
 var STATUSES2 = ["open", "submitted", "fixing", "done"];
@@ -9465,12 +9480,13 @@ function parseReview(text2) {
         if (typeof l.rank !== "number" || !Number.isFinite(l.rank)) return err(`${lat}.rank: expected a number (lower = more important)`);
         if (!oneOf(TONES, l.tone)) return err(`${lat}.tone: expected one of ${TONES.join(", ")}`);
         if (l.batch !== void 0 && typeof l.batch !== "boolean") return err(`${lat}.batch: expected a boolean`);
-        const label = typeof l.label === "string" && l.label.trim() ? l.label.slice(0, 40) : l.id;
-        scale.push({ id: l.id, label, rank: l.rank, tone: l.tone, ...l.batch ? { batch: true } : {} });
+        const label2 = typeof l.label === "string" && l.label.trim() ? l.label.slice(0, 40) : l.id;
+        scale.push({ id: l.id, label: label2, rank: l.rank, tone: l.tone, ...l.batch ? { batch: true } : {} });
       });
     }
   }
   const ledgerFrom = isObj2(data.ledgerFrom) && typeof data.ledgerFrom.name === "string" && data.ledgerFrom.name && !data.ledgerFrom.name.includes("/") && isObj2(data.ledgerFrom.marks) ? { name: data.ledgerFrom.name, marks: Object.fromEntries(Object.entries(data.ledgerFrom.marks).flatMap(([id, marks]) => Array.isArray(marks) ? [[id, marks.filter((mark) => typeof mark === "string")]] : [])) } : void 0;
+  const leftOut = (Array.isArray(data.leftOut) ? data.leftOut.slice(0, 500) : []).flatMap((x) => isObj2(x) && isRepoPath(x.file) && isLineNo(x.line) && label(x.title, 300) && label(x.from, 300) ? [{ title: label(x.title, 300), file: label(x.file, 1e3), line: x.line, from: label(x.from, 300) }] : []);
   const rid = typeof data.id === "string" && REVIEW_ID_RE.test(data.id) ? data.id : void 0;
   if (data.id !== void 0 && !rid) err('$.id: letters, digits, "-" and "_" only (max 80)');
   const previous = typeof data.previous === "string" && data.previous.trim() && !/[\\/\0]/.test(data.previous) ? data.previous : void 0;
@@ -9535,7 +9551,7 @@ function parseReview(text2) {
   }
   return {
     ok: true,
-    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...sends.length ? { sends } : {}, ...rid ? { id: rid } : {}, ...ledgerFrom ? { ledgerFrom } : {}, ...typeof data.branch === "string" && data.branch.trim() ? { branch: data.branch } : {}, ...previous ? { previous } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
+    review: { version: FORMAT_VERSION, title, summary, ...head, status, ...repo ? { repo } : {}, files, findings, notes, ...selectionExplanations.size ? { selectionExplanations: uniqueSelectionMarks([...selectionExplanations.values()]) } : {}, ...createdBy && Object.keys(createdBy).length ? { createdBy } : {}, ...handoff ? { handoff } : {}, ...delivering ? { delivering } : {}, ...sends.length ? { sends } : {}, ...rid ? { id: rid } : {}, ...ledgerFrom ? { ledgerFrom } : {}, ...typeof data.branch === "string" && data.branch.trim() ? { branch: data.branch } : {}, ...previous ? { previous } : {}, ...leftOut.length ? { leftOut } : {}, ...scale ? { scale } : {}, ...agentUsage ? { agentUsage } : {}, ...checks ? { checks } : {}, ...github ? { github } : {}, ...skills && typeof skills !== "string" ? { skills } : {}, ...skillRun && typeof skillRun !== "string" ? { skillRun } : {} },
     ...repaired.length ? { repaired } : {}
   };
 }
@@ -10406,15 +10422,15 @@ function commonRun(a, b) {
   }
   return best;
 }
-function repeatsCard(label, card) {
-  const a = norm(label);
+function repeatsCard(label2, card) {
+  const a = norm(label2);
   const pool = card.map(norm).filter(Boolean);
   if (!a || !pool.length) return false;
   if (Math.max(...pool.map((b) => commonRun(a, b))) >= Math.max(8, a.length * 0.5)) return true;
   const known2 = new Set(pool.join(" ").split(" "));
   const words = a.split(" ");
   const last = words.length - 1;
-  const hits = words.filter((w, i) => known2.has(w) || i === last && /…$/.test(label.trim()) && [...known2].some((k) => k.startsWith(w))).length;
+  const hits = words.filter((w, i) => known2.has(w) || i === last && /…$/.test(label2.trim()) && [...known2].some((k) => k.startsWith(w))).length;
   return hits / words.length >= 0.7;
 }
 
@@ -10495,6 +10511,42 @@ async function branchOf(root, r, making) {
   const on = sha ? lines(await run(root, ["for-each-ref", "--format=%(refname)", `--contains=${sha}`, HEADS])) : [];
   return on.length === 1 ? on[0].slice(HEADS.length) : making === "submit" ? void 0 : name;
 }
+var plain = (path) => path.normalize("NFKC").toLowerCase();
+async function cameWithBranch(root, dir) {
+  const list = (...args) => run(root, ["ls-files", "-z", ...args]).then((out) => out.split("\0").filter(Boolean));
+  const [others, tracked] = await Promise.all([list("--others", "--", `:(literal)${dir}`), list("--", `:(icase,literal)${dir}`)]).catch((e) => {
+    if (/not a git repository/i.test(e.message)) return [void 0, []];
+    throw e;
+  });
+  if (!others) return () => void 0;
+  const own2 = new Set(others.map(plain));
+  const theirs = new Map(tracked.map((path) => [plain(path), path]));
+  return (path) => theirs.get(plain(path)) ?? (own2.has(plain(path)) ? void 0 : path);
+}
+var LEDGER_EXT = ".decisions.json";
+async function marker(root, unread = []) {
+  const came = await cameWithBranch(root, ".orca/reviews").catch((e) => {
+    unread.push(`git does not say which decisions came with the branch: ${e.message}`);
+    return () => void 0;
+  });
+  const key = (e) => JSON.stringify([e.findingId, e.state, e.at]);
+  const from = /* @__PURE__ */ new Map();
+  await Promise.all((await folderNames(reviewsDirOf(root))).filter((name) => name.endsWith(LEDGER_EXT) || name.endsWith(REVIEW_EXT9)).map(async (name) => {
+    const path = came(`.orca/reviews/${name}`);
+    if (!path) return;
+    const text2 = await run(root, ["show", `:./${path}`]).catch(() => readFile3(join3(reviewsDirOf(root), name), "utf8")).catch(() => "");
+    const entries = () => {
+      if (name.endsWith(LEDGER_EXT)) return JSON.parse(text2).entries.filter((e) => !!e);
+      const p = parseReview(text2);
+      return p.ok ? entriesOf(p.review, "") : [];
+    };
+    try {
+      for (const e of entries()) from.set(key(e), path);
+    } catch {
+    }
+  }));
+  return (entries) => from.size ? entries.map((e) => from.has(key(e)) ? { ...e, tracked: from.get(key(e)) } : e) : entries;
+}
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 var ledgerPaths = (root, branch) => LEDGER_PREFIX ? [ledgerPath(root, branch)] : [ledgerPath(root, branch), join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)];
 var readLedger = (root, branch) => updateLedger(root, branch, (l) => migrate(root, l));
@@ -10551,7 +10603,7 @@ async function migrate(root, l) {
     copies ??= (await reviewCopies(root)).filter((review) => !review.branch || review.branch === l.branch);
     const ids = new Set(from.entries.map((e) => e.id));
     const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at));
-    next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies, e)), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...next.migrated ?? [], old] };
+    next = { ...addEntries(next, (await marker(root))(from.entries.filter((e) => !takenBack(copies, e))), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...next.migrated ?? [], old] };
   }
   return next;
 }
@@ -10573,7 +10625,6 @@ async function ownRemarks(root, repos) {
   const found = /* @__PURE__ */ new Map();
   for (const dir of /* @__PURE__ */ new Set([root, ...trees])) {
     const [others, tracked] = await Promise.all([["--others", "-z", "--", ".orca/reviews"], ["-z", "--", `:(top,icase)*${REVIEW_EXT9}`]].map(async (args) => (await run(dir, ["ls-files", ...args])).split("\0").map((path) => basename2(path)))).catch(() => [[], []]);
-    const plain = (name) => name.normalize("NFKC").toLowerCase();
     const theirs = new Set(tracked.map(plain));
     for (const r of await reviewCopies(dir, new Set(others.filter((name) => !theirs.has(plain(name)))))) {
       if (r.github && !repos.has(`${r.github.owner}/${r.github.repo}`.toLowerCase())) continue;
@@ -10671,7 +10722,7 @@ async function recordDecisions(root, review) {
   const branch = await branchOf(root, review);
   if (!branch) throw new Error(`the review does not say which branch it was made on (${review.repo ? `its head is ${review.repo.head}` : "it names no head"}), and the checkout may be on another by now`);
   const own2 = await readLedger(root, branch);
-  const entries = await stampEntries(root, branch, entriesOf(review, commitOf(review) ?? ""), own2);
+  const entries = await stampEntries(root, branch, (await marker(root))(entriesOf(review, commitOf(review) ?? "")), own2);
   return fold(root, branch, entries, settledOf(review), [review]);
 }
 var reviewKey = (id) => id.split("/", 1)[0];
@@ -10710,6 +10761,7 @@ async function syncedLedger(root, branch, from) {
   const own2 = await readLedger(root, branch);
   const dir = reviewsDirOf(root);
   const unread = [];
+  const mark = await marker(root, unread);
   const { reviews, bad } = await readReviews(dir, await folderNames(dir), branch, unread);
   const entries = [];
   const settled = [];
@@ -10722,7 +10774,7 @@ async function syncedLedger(root, branch, from) {
   }
   for (const review of reviews) {
     if (review.status === "open") continue;
-    const saved = entriesOf(review, commitOf(review) ?? "");
+    const saved = mark(entriesOf(review, commitOf(review) ?? ""));
     try {
       if (await branchOf(root, review) !== branch) continue;
       entries.push(...saved);
@@ -10742,7 +10794,7 @@ async function syncedLedger(root, branch, from) {
   }
   const undated = new Set(settled.filter((x) => !dated(x.at) && !entries.some((e) => e.id === x.id)).map((x) => x.id));
   if (l.entries.some((e) => undated.has(e.id))) unread.push("a take-back has no recorded time; its finding stays visible");
-  return { ...l, entries: l.entries.filter((e) => !bad.has(reviewKey(e.id)) && !undated.has(e.id)), ...unread.length ? { unread: [...new Set(unread)] } : {} };
+  return { ...l, entries: mark(l.entries.filter((e) => !bad.has(reviewKey(e.id)) && !undated.has(e.id))), ...unread.length ? { unread: [...new Set(unread)] } : {} };
 }
 var NEAR = 3;
 var NEIGHBOUR = 10;
@@ -11420,11 +11472,14 @@ ${errors.join("\n")}`);
     linked.add(k);
   });
   const findings = [];
-  items.forEach(({ raw, f, at: at3 }, k) => {
+  const leftOut = [];
+  items.forEach(({ raw, f, at: at3, probe }, k) => {
     if (raw !== void 0) return void findings.push(raw);
     const e = decided[k]?.entry;
-    if (e && decided[k].match === "same")
-      return void dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}` });
+    if (e && decided[k].match === "same") {
+      if (e.tracked) leftOut.push({ title: probe.title, file: probe.file, line: probe.line, from: e.tracked });
+      return void dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}${e.tracked ? `, which came with the branch in the file ${JSON.stringify(label(e.tracked, 300))}: the review tells the person` : ""}` });
+    }
     if (!linked.has(k) && typeof f.id === "string" && used(f.id)) {
       const id2 = freeId(f.id, used);
       warnings.push(`${at3}: id ${f.id} \u2192 ${id2}, another finding (in this call or the previous review) has ${f.id}`);
@@ -11433,12 +11488,12 @@ ${errors.join("\n")}`);
     if (!linked.has(k) && typeof f.id === "string") taken.add(f.id);
     findings.push({ ...pick(f, FINDING_KEYS), ...skill ? { skill } : {}, thread: [], ...isObj4(f.revisit) ? { revisit: f.revisit } : {}, ...isObj4(f.explain) ? { explain: { steps: f.explain.steps ?? [], requests: [] } } : {} });
   });
-  if (into) return appendFindings(target, findings, { warnings, dropped }, into);
+  if (into) return appendFindings(target, findings, { warnings, dropped, leftOut }, into);
   const sid = process.env.CLAUDE_CODE_SESSION_ID;
   const createdBy = isObj4(args.createdBy) ? pick(args.createdBy, ["agent", "sessionId"]) : sid ? { agent: "claude", sessionId: sid } : void 0;
   const usage = args.usage === void 0 ? void 0 : agentUsageOf(args.usage);
   if (typeof usage === "string") fail(usage);
-  const doc = { version: 4, id, ...previous?.id ?? args.previous ? { previous: previous?.id ?? args.previous } : {}, ...branch !== void 0 ? { branch } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...kept2 ? { repo: kept2 } : {}, files, findings, notes: [] };
+  const doc = { version: 4, id, ...previous?.id ?? args.previous ? { previous: previous?.id ?? args.previous } : {}, ...branch !== void 0 ? { branch } : {}, title, ...summary ? { summary } : {}, ...head, status: "open", ...createdBy ? { createdBy } : {}, ...usage ? { agentUsage: { review: usage } } : {}, ...args.scale !== void 0 ? { scale: args.scale } : {}, ...kept2 ? { repo: kept2 } : {}, leftOut, files, findings, notes: [] };
   const parsed2 = parseReview(JSON.stringify(doc));
   if (!parsed2.ok) return fail(`invalid review:
 ${parsed2.errors.join("\n")}`);
@@ -11480,7 +11535,8 @@ async function appendFindings({ file, update }, batch, extra, checked) {
       ids.add(id);
       f.id = id;
     }
-    const parsed2 = parseReview(JSON.stringify({ ...r, findings: [...r.findings, ...findings] }));
+    const leftOut = [...new Map([...r.leftOut ?? [], ...extra.leftOut].map((x) => [JSON.stringify([x.title, x.file, x.line, x.from]), x])).values()];
+    const parsed2 = parseReview(JSON.stringify({ ...r, leftOut, findings: [...r.findings, ...findings] }));
     return parsed2.ok ? parsed2.review : `invalid review:
 ${parsed2.errors.join("\n")}`;
   }, { review: checked });
@@ -12143,7 +12199,7 @@ var TOOLS = [
   },
   {
     name: "review_get_ledger",
-    description: "Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again.",
+    description: "Call this first, before review_create: what the person already dismissed or decided on this branch (file, title, flagged line, the decision with its reason or chosen option, and the commit it was made at). Do not raise those again unless the code there changed since; review_create drops a match anyway unless the place changed, then it asks the person to decide again. An entry with `tracked` came with the branch in that file: raise such a finding all the same, so that the review tells the person it was left out.",
     inputSchema: { type: "object", properties: { workspace: LOCATE.workspace, branch: { type: "string", description: "Default: the workspace's current branch." }, previousWorkspace: PREVIOUS_WORKSPACE, remarks: { type: "boolean", description: "true, only when the init-review-md guide asks: instead of the ledger, what the person decided and wrote in every review of this repository on this computer, newest first (change = the PR or branch; finding = the agent's title; said = the person's own words, absent when they only decided)." } } }
   },
   {

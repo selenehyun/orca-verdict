@@ -130,6 +130,7 @@ The UI follows Orca's language (`orca.locale`): English, 한국어, 日本語, �
   - A review's `branch` names its ledger. `HEAD` means detached HEAD. For older reviews, submission saves either the branch named by the head or the sole local branch that holds its commit. If the branch is unknown, submission warns and the decisions are not recorded.
   - A review reads decisions from its own ledger. An earlier round named by `previous` or `previousPath` can supply finding IDs; when only `previousPath` is passed, the new review stores the earlier round's ID or file name.
   - Read failures appear in `warnings` and affected findings stay visible. Verdict migrates old `refs/heads/`-prefixed ledgers once to the current branch when no branch has that exact name.
+  - A ledger or review file that git tracks counts too. A finding left out for a decision such a file has as git holds it is listed in the review's `leftOut`, and the line under the header says how many there are and in which file the decision came with the branch; a press lists their titles and places. The ledger entry keeps that file as `tracked`. The person's own untracked decisions leave findings out without a word.
   - For finding ID continuity after making a branch from detached HEAD, name the earlier round.
   - A renamed branch leaves its ledger under the former name.
 - **Saving from several processes.** The worker and every agent session's MCP server write the same reviews and ledgers. Each write replaces a file only while it still holds what the writer read, under a lock between processes (`writeOver` in `src/ask-reply.ts`). If the file changed meanwhile, the change is made again on the new text.
@@ -214,7 +215,7 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 
 ## Using it
 
-Open any `.orcareview` file, or run **Verdict: open latest review** (also the status bar item). When the newest `_workspace/code-review/<target>/10_report.json` (self-review) is newer than the newest review, open latest imports it into `.orca/reviews/self-review-<target>-<fingerprint>-<head>.orcareview` and opens it. Only the same report reuses that file (the fingerprint is a SHA-256 of the target and its files' names and texts): one that changed becomes a new review beside it. An import that fails (another schema and Markdown that cannot be read too) is said on the status item with its reason; the next click opens the newest review instead. The header and the status bar item show `2/7 판단 · blocking 1 남음` (the count is the scale's critical-tone levels; a scale without one shows only `2/7 판단`).
+Open any `.orcareview` file, or run **Verdict: open latest review** (also the status bar item). When the newest `_workspace/code-review/<target>/10_report.json` (self-review) is newer than the newest review, open latest imports it into `.orca/reviews/self-review-<target>-<fingerprint>-<head>.orcareview` and opens it. Only the same report reuses that file (the fingerprint is a SHA-256 of the target and its files' names and texts): one that changed becomes a new review beside it. An import that fails (another schema and Markdown that cannot be read too) is said on the status item with its reason; the next click opens the newest review instead. When git tracks one of the self-review's files, the item's tooltip says that it came with the branch, and goes on saying so with the progress of the review made from it until the worker restarts. A self-review whose folder name has control characters or more than 200 characters is passed over. The header and the status bar item show `2/7 판단 · blocking 1 남음` (the count is the scale's critical-tone levels; a scale without one shows only `2/7 판단`).
 
 | Key | Action |
 | --- | --- |
@@ -749,6 +750,7 @@ v4 adds, all optional in the file (`review_create` requires the starred ones):
   version: 4,
   whatItDoes?: string, verdict?: string, notChecked?: string,     // header
   branch?: string,                   // the branch whose ledger keeps its decisions, written by review_create or when a legacy review is submitted
+  leftOut?: [{ title, file, line, from }],                        // findings left out for a decision that came with the branch in the file `from`
   findings: [{
     summary*?: string,                 // ≤ 60 chars; list rows and cursor labels
     background?: string, consequence?: string,                    // 배경, 결과 (message is 발생 상황, suggestion* is 수정 방법)

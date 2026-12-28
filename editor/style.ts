@@ -683,8 +683,11 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-apart { margin: 0 16px 8px; }
 /* Its height is all the room the line takes, its margin too. */
 .gh-away-room { display: flow-root; }
-#gh-away > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
-#gh-away > .fold-toggle b { color: var(--orca-foreground); }
+#gh-away > .fold-toggle, .left-out > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
+#gh-away > .fold-toggle b, .left-out > .fold-toggle b { color: var(--orca-foreground); }
+.left-out { overflow-wrap: anywhere; }
+.left-out b { min-width: 0; }
+.left-out ul { margin: 0; padding: 0 0 4px 32px; font-size: 12px; line-height: 1.5; }
 .gh-apart-list { max-height: 50vh; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .gh-apart-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .gh-snip { position: relative; margin: 8px 0; }
