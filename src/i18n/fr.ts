@@ -105,6 +105,7 @@ export const fr: Catalog = {
   'forms.shape': "Ligne repliée",
   'forms.which.fold': "Mise en forme à replier",
   'forms.which.hide': "Mise en forme à masquer",
+  'forms.indentNote': "Dans des langages comme Python et YAML, l’indentation peut changer ce que fait le code.",
   'forms.lines': "Décompte",
   'forms.code': "Première ligne",
   'forms.row': "{n, plural, one {# ligne} other {# lignes}} avec seulement des changements de mise en forme",

@@ -105,6 +105,7 @@ export const ko: Catalog = {
   'forms.shape': "접은 줄 모양",
   'forms.which.fold': "접을 서식",
   'forms.which.hide': "숨길 서식",
+  'forms.indentNote': "Python, YAML 같은 언어에서는 들여쓰기에 따라 동작이 달라질 수 있어요.",
   'forms.lines': "줄 수",
   'forms.code': "코드 첫 줄",
   'forms.row': "서식만 바뀐 {n}줄",

@@ -105,6 +105,7 @@ export const ja: Catalog = {
   'forms.shape': "折りたたんだ行",
   'forms.which.fold': "折りたたむ書式",
   'forms.which.hide': "隠す書式",
+  'forms.indentNote': "Python や YAML などの言語では、インデントで動作が変わることがあります。",
   'forms.lines': "行数",
   'forms.code': "コードの 1 行目",
   'forms.row': "書式だけが変わった {n} 行",

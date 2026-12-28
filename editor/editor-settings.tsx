@@ -141,7 +141,7 @@ function Settings({ host }: { host: Host }) {
               {mode !== 'off' && <div role="group" aria-labelledby="ed-kinds">
                 <small id="ed-kinds">{t(`forms.which.${mode}`)}</small>
                 <div className="ed-kinds">
-                  {KINDS.map((kind) => <label key={kind}><input type="checkbox" data-key={`form.${kind}`} checked={!view.kindsOff.has(kind)} onChange={(e) => setKind(kind, e.target.checked)} /><span>{t(`forms.kind.${kind}`)}</span>{SIGNS[kind] && <code aria-hidden="true">{SIGNS[kind]}</code>}</label>)}
+                  {KINDS.map((kind) => <label key={kind}><input type="checkbox" data-key={`form.${kind}`} aria-describedby={kind === 'indent' ? 'ed-indent' : undefined} checked={!view.kindsOff.has(kind)} onChange={(e) => setKind(kind, e.target.checked)} /><span>{t(`forms.kind.${kind}`)}</span>{SIGNS[kind] && <code aria-hidden="true">{SIGNS[kind]}</code>}{kind === 'indent' && <small id="ed-indent">{t('forms.indentNote')}</small>}</label>)}
                 </div>
               </div>}
             </>)}

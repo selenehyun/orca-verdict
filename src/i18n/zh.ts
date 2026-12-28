@@ -105,6 +105,7 @@ export const zh: Catalog = {
   'forms.shape': "折叠行样式",
   'forms.which.fold': "要折叠的格式",
   'forms.which.hide': "要隐藏的格式",
+  'forms.indentNote': "在 Python、YAML 等语言中，缩进可能会改变代码的行为。",
   'forms.lines': "行数",
   'forms.code': "代码首行",
   'forms.row': "{n} 行仅有格式更改",

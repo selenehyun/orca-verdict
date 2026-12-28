@@ -108,6 +108,7 @@ export const en = {
   'forms.shape': "Folded line",
   'forms.which.fold': "Formatting to fold",
   'forms.which.hide': "Formatting to hide",
+  'forms.indentNote': "Indentation can change what the code does in languages such as Python and YAML.",
   'forms.lines': "Line counts",
   'forms.code': "First line of code",
   'forms.row': "{n, plural, one {# line} other {# lines}} with only formatting changes",

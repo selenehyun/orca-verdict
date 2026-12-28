@@ -105,6 +105,7 @@ export const es: Catalog = {
   'forms.shape': "Línea plegada",
   'forms.which.fold': "Formato que se pliega",
   'forms.which.hide': "Formato que se oculta",
+  'forms.indentNote': "En lenguajes como Python y YAML, la sangría puede cambiar lo que hace el código.",
   'forms.lines': "Recuento",
   'forms.code': "Primera línea",
   'forms.row': "{n, plural, one {# línea} other {# líneas}} solo con cambios de formato",

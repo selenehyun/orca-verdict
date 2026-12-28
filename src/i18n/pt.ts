@@ -105,6 +105,7 @@ export const pt: Catalog = {
   'forms.shape': "Linha recolhida",
   'forms.which.fold': "Formatação a recolher",
   'forms.which.hide': "Formatação a ocultar",
+  'forms.indentNote': "Em linguagens como Python e YAML, a indentação pode mudar o que o código faz.",
   'forms.lines': "Contagem",
   'forms.code': "Primeira linha",
   'forms.row': "{n, plural, one {# linha} other {# linhas}} só com mudanças de formatação",
