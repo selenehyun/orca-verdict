@@ -1,0 +1,61 @@
+import { assert, test } from 'orca/testing'
+import ts from '../vendor/typescript/typescript.cjs'
+import { changedPackages } from './changed-packages.mjs'
+import { Finder, take } from './symbols-thread.mjs'
+
+const json = (x: object) => JSON.stringify(x, null, 2)
+/** `side:line name what` of each package that changed. */
+const of = (was: string, now: string) => changedPackages(ts, ['package.json', was], ['package.json', now]).map((x: { side: string; line: number; word: string; what: string }) => `${x.side}:${x.line} ${x.word} ${x.what}`)
+
+test('a package in another version or no longer asked for is a change, at its line', () => {
+  const was = json({ name: 'shop', dependencies: { 'date-kit': '^3.6.0', '@acme/ui': '1.0.0', old: '1' }, devDependencies: { tool: '1' }, scripts: { 'date-kit': 'a' } })
+  assert.deepEqual(of(was, json({ name: 'shop', dependencies: { 'date-kit': '^4.0.0', '@acme/ui': '1.0.1', fresh: '1' }, devDependencies: { tool: '1' }, scripts: { 'date-kit': 'b' } })), ['new:4 date-kit version', 'new:5 @acme/ui version', 'old:6 old unlisted'])
+  assert.deepEqual(of(was, was.replaceAll('  ', '\t')), [], 'another layout')
+  assert.deepEqual(of(json({ dependencies: { a: '1' } }), json({ devDependencies: { a: '1' } })), [], 'another list with the same version')
+  assert.deepEqual(of(json({ dependencies: { a: '1' } }), json({ devDependencies: { a: '2' } })), ['new:3 a version'])
+  assert.deepEqual(of(json({ peerDependencies: { a: '1' }, devDependencies: { a: '1' } }), json({ peerDependencies: { a: '1' }, devDependencies: { a: '2' } })), ['new:6 a version'], 'each list by itself')
+  assert.deepEqual(of(json({ peerDependencies: { a: '1' }, devDependencies: { a: '2' } }), json({ peerDependencies: { a: '2' }, devDependencies: { a: '2' } })), ['new:3 a version'], 'as the other list had it')
+  assert.deepEqual(of(json({ peerDependencies: { a: '1' }, dependencies: { a: '2' } }), json({ peerDependencies: { a: '1' }, devDependencies: { a: '2' } })), [], 'one of two went to another list')
+  assert.deepEqual(of(was, ''), ['old:4 date-kit unlisted', 'old:5 @acme/ui unlisted', 'old:6 old unlisted', 'old:9 tool unlisted'], 'the file is gone')
+  assert.deepEqual(of(was, '{ "dependencies": {'), [], 'a file that cannot be read says nothing')
+})
+
+/** `path:line what is written` of each import found, and how many places could not be told. */
+async function imports(files: Record<string, string>, path: string, word: string) {
+  const finder = new Finder({
+    more: async () => false, tree: async () => Object.keys(files), read: async (list: string[]) => list.map((p) => files[p]),
+    grep: async (names: string[]) => Object.keys(files).filter((p) => /\.[cm]?[jt]sx?$/.test(p) && names.some((n) => files[p].includes(n)))
+  })
+  const rows: string[] = []
+  const end = await take(finder.usages({ path, line: 1, col: 1, word }), (x: { rows: { path: string; line: number; name: string }[] }) => rows.push(...x.rows.map((r) => `${r.path}:${r.line} ${r.name}`)))
+  return { rows: rows.sort(), unsure: end.unsure ?? 0, state: end.state }
+}
+
+test('an import of a package is one of it or of a path below it, in every form, and nothing that is only spelled so', async () => {
+  const found = await imports({
+    'package.json': json({ dependencies: { 'date-kit': '4' } }),
+    'a.ts': ["import { format } from 'date-kit'", "import type { Day } from 'date-kit'", 'export * from "date-kit/parse"', "const late = () => import('date-kit')", "type T = import('date-kit').T", "import old = require('date-kit')", "import 'date-kit/style.css'"].join('\n'),
+    'b.cjs': "const kit = require('date-kit')\n/** @type {import('date-kit').Day} */\nlet day",
+    'c.ts': ["import x from 'date-kit-extra'", "import y from './date-kit'", "import z from '@acme/date-kit'", "// import a from 'date-kit'", "const text = 'date-kit'", 'const code = `import b from "date-kit"`', "load('date-kit')", "/** @type {import('date-kit').Day} */", "declare module 'date-kit' {}"].join('\n')
+  }, 'package.json', 'date-kit')
+  assert.deepEqual(found, { rows: ['a.ts:1 date-kit', 'a.ts:2 date-kit', 'a.ts:3 date-kit/parse', 'a.ts:4 date-kit', 'a.ts:5 date-kit', 'a.ts:6 date-kit', 'a.ts:7 date-kit/style.css', 'b.cjs:1 date-kit', 'b.cjs:2 date-kit'], unsure: 0, state: 'found' })
+})
+
+test('each file goes with the nearest package.json that names the package', async () => {
+  const use = "import '@acme/kit'\n"
+  const files = {
+    'package.json': json({ workspaces: ['apps/*'], dependencies: { '@acme/kit': '1' } }), 'scripts/run.ts': use,
+    'apps/web/package.json': json({ name: 'web', dependencies: { '@acme/kit': '2' } }), 'apps/web/src/main.ts': use,
+    'apps/api/package.json': json({ name: 'api' }), 'apps/api/main.ts': use
+  }
+  assert.deepEqual((await imports(files, 'package.json', '@acme/kit')).rows, ['apps/api/main.ts:1 @acme/kit', 'scripts/run.ts:1 @acme/kit'])
+  assert.deepEqual((await imports(files, 'apps/web/package.json', '@acme/kit')).rows, ['apps/web/src/main.ts:1 @acme/kit'])
+  // No longer named there, and still imported.
+  assert.deepEqual((await imports(files, 'apps/api/package.json', '@acme/kit')).rows, ['apps/api/main.ts:1 @acme/kit'])
+})
+
+test('what may be another module, or could not be read, is counted as one that could not be told', async () => {
+  const manifest = { 'package.json': json({ dependencies: { events: '3', kit: '1' } }) }
+  assert.deepEqual(await imports({ ...manifest, 'a.ts': "import 'events'\nimport 'events/'\n" }, 'package.json', 'events'), { rows: ['a.ts:2 events/'], unsure: 1, state: 'found' })
+  assert.deepEqual(await imports({ ...manifest, 'a.ts': `import 'kit'\n${'// pad pad pad\n'.repeat(110_000)}`, 'b.ts': "import 'kit'" }, 'package.json', 'kit'), { rows: ['b.ts:1 kit'], unsure: 1, state: 'found' })
+})

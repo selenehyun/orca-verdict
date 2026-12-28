@@ -4,6 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { changedExports } from '../../src/changed-exports.mjs'
+import { changedPackages } from '../../src/changed-packages.mjs'
 import { Finder, take } from '../../src/symbols-thread.mjs'
 import { base, head } from './reach.js'
 
@@ -12,17 +13,8 @@ const finder = (files) => new Finder({
   tree: async () => Object.keys(files), read: async (paths) => paths.map((p) => files[p]),
   grep: async (names, within) => Object.keys(files).filter((p) => /\.[cm]?[jt]sx?$/.test(p) === (within !== false) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(within + '/'))))
 })
-export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
-  const wait = async (expr) => {
-    for (let i = 0; i < 100; i++) {
-      const result = await ev(expr)
-      if (result) return result
-      await sleep(50)
-    }
-    await capture('timeout')
-    throw new Error(`Timed out: ${expr}\nasked: ${await ev(`__asked.map((x) => (x.input.want ?? 'changed') + ' ' + (x.input.spot?.word ?? x.input.now.path)).join()`)}\n${await ev('document.body.innerText.slice(0, 1500)')}\n${logs.join('\n')}`)
-  }
-  const capture = async (stage) => writeFileSync(join(OUT, `reach-${name}-${stage}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+/** Also for packages-scene.mjs. */
+export async function answering({ ev, sleep, wait, logs, head, base }) {
   // The page asks; the engine here answers one after the other, as the worker does. `__hold`: answers wait.
   await wait('!!window.__handlers')
   await ev(`(() => {
@@ -31,7 +23,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
     const look = () => [...document.querySelectorAll('.view-line')].some((x) => x.textContent.includes('taxFor(region:')) ? (window.__drawn = performance.now()) : requestAnimationFrame(look)
     look()
     window.__hold = () => true
-    window.__handlers['file.read'] = async ({ ref, path }) => ({ text: files[ref[0]][path] })
+    window.__handlers['file.read'] = async ({ ref, path }) => ({ text: (files[ref[0]] ?? files.a)[path] })
     const request = orca.plugin.request
     orca.plugin.request = (name, input, options) => {
       if (name !== 'symbols.find' && name !== 'symbols.changed') return request(name, input, options)
@@ -59,13 +51,29 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
       const n = answered++
       const { was, now, where, want, spot } = ask.input
       const rows = []
-      const answer = ask.name === 'symbols.changed' ? { changes: changedExports(ts, [was.path, base[was.path]], [now.path, head[now.path]]) }
-        : want === 'usages' ? await take(engine[where.ref[0]].usages(spot, where.files), (x) => rows.push(x)) : await engine[where.ref[0]].definition(spot)
+      const at = engine[where?.ref[0]] ?? engine.a // a later head
+      const compare = now?.path.endsWith('package.json') ? changedPackages : changedExports
+      const answer = ask.name === 'symbols.changed' ? { changes: compare(ts, [was.path, base[was.path]], [now.path, head[now.path]]) }
+        : ask.input.resume ? { state: 'found' }
+        : want === 'usages' ? await take(at.usages(spot, where.files), (x) => rows.push(x)) : await at.definition(spot)
       if (rows.length) answer.sent = rows.flatMap((x) => x.rows).length
       await ev(`__asked[${n}].answer(${JSON.stringify({ answer, rows })}), true`)
     }
   })()
   void serve.catch((e) => logs.push(`engine: ${e.stack}`))
+}
+export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
+  const wait = async (expr) => {
+    for (let i = 0; i < 100; i++) {
+      const result = await ev(expr)
+      if (result) return result
+      await sleep(50)
+    }
+    await capture('timeout')
+    throw new Error(`Timed out: ${expr}\nasked: ${await ev(`__asked.map((x) => (x.input.want ?? 'changed') + ' ' + (x.input.spot?.word ?? x.input.now.path)).join()`)}\n${await ev('document.body.innerText.slice(0, 1500)')}\n${logs.join('\n')}`)
+  }
+  const capture = async (stage) => writeFileSync(join(OUT, `reach-${name}-${stage}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+  await answering({ ev, sleep, wait, logs, head, base })
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
 
   const split = mode === 'split'

@@ -13,6 +13,7 @@ import { getHeapStatistics, setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { changedExports } from './changed-exports.mjs'
+import { changedPackages, importsOf, PACKAGE_JSON } from './changed-packages.mjs'
 import { sameForm } from './forms.mjs'
 import { installed } from './installed-typescript.mjs'
 
@@ -1308,8 +1309,7 @@ export class Finder {
     }
   }
 
-  place(fileName, start, length) {
-    const file = fileName === this.alone?.file.fileName ? this.alone.file : this.svc.getProgram().getSourceFile(fileName)
+  place(fileName, start, length, file = fileName === this.alone?.file.fileName ? this.alone.file : this.svc.getProgram().getSourceFile(fileName)) {
     const { line, character } = file.getLineAndCharacterOfPosition(start)
     const [from, to] = [file.getPositionOfLineAndCharacter(line, 0), file.getLineEndOfPosition(start)]
     return { path: fileName.slice(ROOT.length), line: line + 1, col: character + 1, name: file.text.slice(start, start + length), text: file.text.slice(from, to).trim().slice(0, 200) }
@@ -1412,6 +1412,7 @@ export class Finder {
   /** Confirmed usages, a batch of files at a time: `first` (the review's files), the definition's folder, then the repository.
    *  Yields { rows, searched, files, unsure }; the caller stops taking when it has enough and may go on later. */
   async *usages(spot, first = []) {
+    if (PACKAGE_JSON.test(spot.path)) return yield* this.imported(spot)
     const pos = await this.at(spot)
     if (pos === undefined) return this.nowhere(spot)
     let met = await this.places(spot.path, pos, true)
@@ -1505,6 +1506,43 @@ export class Finder {
     }
     // A component of another kind, or a page: not read, so nobody can say that there is none.
     return { state: 'found', ...(!rows.size && (await this.io.grep([...names], false)).length ? { elsewhere: true } : {}) }
+  }
+
+  /** Where the code imports the package `word` that the package.json at `path` names, or named. Each file goes with the nearest package.json
+   *  above it that names the package, as Node finds an installed one: the root's is also for the workspaces that don't name it. */
+  async *imported({ path, word }) {
+    await this.open()
+    this.compile(path)
+    const own = posix.dirname(path)
+    /** Undefined where a package.json between them was not read. */
+    const mine = (p) => {
+      for (let d = posix.dirname(p); ; d = posix.dirname(d)) {
+        if (d === own) return true
+        const at = posix.join(d, 'package.json')
+        if (d === '.' || Object.hasOwn(this.ranges.get(posix.join('/r', d)) ?? {}, word)) return false
+        if (this.tree.has(at) && !this.texts.has(at)) return
+      }
+    }
+    const files = (await this.io.grep(["'", '"', '`'].flatMap((q) => [q + word + q, `${q}${word}/`]))).filter((p) => !p.includes('node_modules/') && mine(p) !== false)
+    let unsure = 0
+    for (let i = 0; i < files.length; i += BATCH) {
+      this.check()
+      const group = files.slice(i, i + BATCH)
+      const texts = await this.io.read(group)
+      const rows = group.flatMap((p, k) => {
+        if (texts[k]?.length > MAX_TEXT) unsure++
+        if (!texts[k] || texts[k].length > MAX_TEXT) return []
+        const { file, found } = importsOf(ts, ROOT + p, texts[k], word)
+        const places = found.map((x) => this.place(file.fileName, x.start, x.length, file))
+        // `events` may be Node's own, `events/` is the package.
+        const sure = mine(p) ? places.filter((x) => x.name !== word || !builtinModules.includes(word)) : []
+        unsure += places.length - sure.length
+        return sure
+      })
+      yield { rows, searched: i + group.length, files: files.length, unsure }
+      await new Promise((ok) => setImmediate(ok))
+    }
+    return { state: 'found' }
   }
 
   /** The places in `group` that mean the symbol at `from`; in parts, where a file requires very often. */
@@ -1823,7 +1861,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
   const compare = ({ type, id, path, was, now, spans }) => {
     parentPort.postMessage({ type: 'turn', id })
     if (cancelled.has(id)) throw new Cancelled()
-    return type === 'changed' ? { state: 'changed', changes: changedExports(OWN.ts, was, now) } : { state: 'forms', same: sameForm(() => OWN.ts, path, was, now, spans) }
+    return type === 'changed' ? { state: 'changed', changes: (PACKAGE_JSON.test(now[0]) ? changedPackages : changedExports)(OWN.ts, was, now) } : { state: 'forms', same: sameForm(() => OWN.ts, path, was, now, spans) }
   }
   const find = async ({ id, source, disk, remote, larger, want, spot, first, resume, loaded }) => {
     running = id

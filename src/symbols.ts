@@ -9,6 +9,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { showsThese } from './form-spans'
 import { fileStatus, isRepoSlug, isTreePath, parseReview, type Hunk, type Review } from './format'
 import { partsOf } from './gh-model'
+import { PACKAGE_JSON } from './changed-packages.mjs'
 import { execProgram, findPrograms, gitTop, isSafeRef, pathOr, run, usable } from './git'
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
 import { coded } from './i18n'
@@ -520,7 +521,8 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     for (const key of [...sources.keys()].slice(0, -4)) if (!searches.reads(key) && !hovers.reads(key)) sources.delete(key)
     return had ?? source
   }
-  const validSpot = (s: SymbolSpot) => isTreePath(s?.path) && [s.line, s.col].every((n) => Number.isSafeInteger(n) && n > 0) && typeof s.word === 'string' && /^#?[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]{0,199}$/u.test(s.word)
+  /** A name of the code, or of a package in a package.json. */
+  const validSpot = (s: SymbolSpot) => isTreePath(s?.path) && [s.line, s.col].every((n) => Number.isSafeInteger(n) && n > 0) && typeof s.word === 'string' && (PACKAGE_JSON.test(s.path) ? /^(@[\w.~-]+\/)?[\w.~-]{1,214}$/ : /^#?[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]{0,199}$/u).test(s.word)
 
   orca.panels.handle('symbols.find', async ({ id, want, where, spot, resume, loaded, quiet }, { panel, signal }) => {
     if (!validSpot(spot)) throw new Error('expected a name at a line and column of a file')

@@ -697,6 +697,10 @@ if (process.argv[5] === 'reach') {
   await (await import('./reach-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode].join('-') })
   process.exit(0)
 }
+if (process.argv[5] === 'packages') {
+  await (await import('./packages-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'history-window') {
   const W = Number(process.env.W ?? 1400)
   await (await import('./history-window-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, narrow: W < 600, name: [process.env.THEME ?? 'dark', mode, W].join('-') })

@@ -461,7 +461,7 @@ export function openUsages(l: Listing, anchor: Spot) {
   last = l.spot
   settle({ ...l, id: newId(), source: review, anchor, places: [...l.places] })
 }
-async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spot }: { list?: Listing; peek?: boolean; anchor?: Spot } = {}) {
+async function ask(spot: Spot, want: Listing['want'], { list, peek, apart = list?.apart, anchor = spot }: { list?: Listing; peek?: boolean; apart?: true; anchor?: Spot } = {}) {
   const source = review
   if (!source) return
   cancelAnswerJump()
@@ -469,10 +469,11 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spo
   endSearch()
   last = spot
   const resume = list?.end && 'resume' in list.end ? list.end.resume : undefined
-  if (!list) (shown?.close(), (list = { id: newId(), want, spot, anchor, peek, source, places: [], at: 0, unsure: 0 }))
+  if (!list) (shown?.close(), (list = { id: newId(), want, spot, anchor, peek, apart, source, places: [], at: 0, unsure: 0 }))
   const l = list
   l.end = undefined
-  if (!LANGUAGE.test(spot.path)) return (l.end = { state: 'language' }), settle(l)
+  // What was counted may be of a package.json.
+  if (!apart && !LANGUAGE.test(spot.path)) return (l.end = { state: 'language' }), settle(l)
   const stop = new AbortController()
   search = { list: l, stop }
   shown?.draw()
@@ -600,7 +601,7 @@ function open(l: Listing) {
       const again = l.end?.state === 'found' && l.end.more ? t('symbols.keepSearching') : l.end?.state === 'stopped' || l.end?.state === 'failed' ? t('action.retry') : undefined
       foot.replaceChildren(h('span', {}, noteOf(l)), ...(again ? [button(again, { class: 'btn sm' }, () => {
         const whole = l.end?.state === 'found'
-        void ask(l.spot, l.want, { anchor: l.anchor, ...(whole ? { list: l } : {}) })
+        void ask(l.spot, l.want, { anchor: l.anchor, apart: l.apart, ...(whole ? { list: l } : {}) })
       })] : []))
       foot.hidden = !noteOf(l)
       // Closed meanwhile, the tree gives up what it was drawing.

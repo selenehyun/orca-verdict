@@ -73,9 +73,9 @@ export type SymbolWhere = { ref: string; github?: Pick<GithubSource, 'owner' | '
 /** A name where the person sees it, 1-based. */
 export type SymbolSpot = { path: string; line: number; col: number; word: string }
 export type SymbolPlace = { path: string; line: number; col: number; /** What is written there. */ name: string; /** The line, trimmed. */ text: string }
-/** An export that is another one now for the code that uses it (src/changed-exports.mjs). The spot is on the `side` where its name stands: the old one when it is gone. `old`, `new`: the first
+/** An export that is another one now for the code that uses it (src/changed-exports.mjs), or a package of a package.json (src/changed-packages.mjs). The spot is on the `side` where its name stands: the old one when it is gone. `old`, `new`: the first
  *  and last line of what differs. `what`: only where the syntax proves it. */
-export type SymbolChange = Omit<SymbolSpot, 'path'> & { side: 'old' | 'new'; what?: 'renamed' | 'gone' | 'added' | 'dropped' | 'params' | 'type'; old?: [number, number]; new?: [number, number] }
+export type SymbolChange = Omit<SymbolSpot, 'path'> & { side: 'old' | 'new'; what?: 'renamed' | 'gone' | 'added' | 'dropped' | 'params' | 'type' | 'version' | 'unlisted'; old?: [number, number]; new?: [number, number] }
 export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number; /** Places with that name whose meaning could not be told. */ unsure: number }
 /** `found`: the definitions (`self`: the name asked about is one), or the end of a usages search, `more` when a limit stopped it
  *  and it can go on. `library`: defined in that package. `unknown`: no certain answer. `none`: no name there. `gone`: a stopped

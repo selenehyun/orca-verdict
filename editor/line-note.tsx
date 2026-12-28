@@ -158,10 +158,11 @@ const FIRST = '.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.
 const REACH = '.reach-note'
 export function yieldNote() {
   const own = note?.box?.isConnected && (note.box.firstElementChild as HTMLElement)
-  for (const text of [...document.querySelectorAll<HTMLElement>(REACH), ...(own ? [own] : [])]) {
+  const [first, reach] = [FIRST, REACH].map((x) => [...document.querySelectorAll<HTMLElement>(x)]) // once: a package.json can have many
+  for (const text of [...reach, ...(own ? [own] : [])]) {
     const at = text.getBoundingClientRect()
     if (!at.height) continue
-    const taken = [...document.querySelectorAll<HTMLElement>(text === own ? `${FIRST}, ${REACH}` : FIRST)].some((el) => {
+    const taken = (text === own ? [...first, ...reach] : first).some((el) => {
       const b = el.getBoundingClientRect()
       return b.height && el.style.visibility !== 'hidden' && b.top < at.bottom - 2 && b.bottom > at.top + 2 && (!el.matches(REACH) || el.closest('.editor') === text.closest('.editor'))
     })
