@@ -7,6 +7,7 @@ import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { desk, focusKey, refused, startReason, waitsFor, wireBox } from './github'
 
 const roots = new WeakMap<Element, Root>()
+const outerRoots = new WeakMap<Element, HTMLElement>()
 let made = 0
 let thrown: { error: unknown } | undefined
 /** Draws `node` in `box`, an element that stays, at once. Each call makes new elements, as `replaceChildren` did: what gives back the
@@ -29,6 +30,12 @@ export function drawOver(box: Element, node: ReactNode) {
 export function dropDraw(box: Element) {
   roots.get(box)?.unmount()
   roots.delete(box)
+  const outer = outerRoots.get(box)
+  if (outer) {
+    outerRoots.delete(box)
+    outer.append(box) // React removes the element from the container that created it.
+    dropDraw(outer)
+  }
 }
 
 /** The other way round: an element of its own, to keep and to put anywhere. React hears a press only inside the box it draws in, so that box
@@ -40,6 +47,7 @@ export function elementOf({ type, props }: ReactElement<any>): HTMLElement {
   drawIn(box, createElement(type, outer))
   const el = box.firstElementChild as HTMLElement
   drawIn(el, children)
+  outerRoots.set(el, box)
   return el
 }
 

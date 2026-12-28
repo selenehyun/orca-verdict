@@ -10488,6 +10488,37 @@ if (process.argv[5] === 'gh') {
     await shot(`diagrams-thread-${tag}`)
     await press(`${card} .answer-diagram > button`, '소스 보기')
     assert.equal(await ev(`document.querySelector('${card} .answer-diagram pre').checkVisibility()`), true)
+    // Make the wide figure the first reader, so the import is pending when it is discarded.
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const observe = IntersectionObserver.prototype.observe
+      const figures = new Map()
+      IntersectionObserver.prototype.observe = function (el) {
+        if (el.matches('figure.answer-diagram')) figures.set(el, this)
+        else observe.call(this, el)
+      }
+      window.__watchDiagram = el => observe.call(figures.get(el), el)
+    }` })
+    await hold()
+    await cdp('Page.reload')
+    await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
+    await conversation()
+    const listFigure = `${item('flow')} .answer-diagram`
+    await wait(`!!document.querySelector('${listFigure}')`)
+    await ev(`document.querySelector('[data-anchor="convwide.flow"]').click()`)
+    await wait(`!!document.querySelector('.wide .answer-diagram')`)
+    await ev(`window.__closedFigure = document.querySelector('.wide .answer-diagram'); window.__watchDiagram(window.__closedFigure)`)
+    await Promise.race([held, sleep(10_000).then(() => { throw new Error('The wide diagram did not request Mermaid') })])
+    await press('[data-anchor="wide.close"]')
+    // The list redraws when wide closes. Keep this latest list entry across a tab switch.
+    await ev(`window.__keptFigure = document.querySelector('${listFigure}'); document.querySelector('[data-anchor="tab.files"]').click()`)
+    await wait('!window.__keptFigure.isConnected')
+    await letGo()
+    await conversation()
+    assert.equal(await ev(`window.__keptFigure === document.querySelector('${listFigure}')`), true, 'the hidden list keeps its entry')
+    await ev("document.querySelector('.plist').scrollTop = 0; window.__watchDiagram(window.__keptFigure)")
+    await wait(has(item('flow')))
+    if (!process.env.TRACE) assert.equal(await ev("!!window.__closedFigure.querySelector('svg')"), false, 'the closed wide entry receives no late diagram')
+
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
     console.log('PASS diagrams', mode)
     process.exit(0)

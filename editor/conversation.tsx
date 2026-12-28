@@ -8,16 +8,27 @@ import { locale, t, text as textOf } from '../src/i18n'
 import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResolved, picked, placementOf, threadSig, writtenOn } from './github'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
-import { Btn, drawIn, elementOf, Own, type ReactNode } from './ui'
+import { Btn, drawIn, dropDraw, elementOf, Own, type ReactNode } from './ui'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
 const RESOLVED = 'resolved'
 type Draw = { busy: boolean; retry(): void; draw(): void; /** The PR's author: a comment of theirs says so. */ by?: string }
-type Entry = { el: HTMLElement; sig: string }
+type Entry = { el: HTMLElement; sig?: string }
 const entries = new Map<string, Entry>()
 /** The next draw makes every entry again: unsent texts and opened comments were just put back, and no entry's signature tells. */
-export const redrawEntries = () => entries.clear()
+export const redrawEntries = () => { for (const entry of entries.values()) entry.sig = undefined }
+
+function dropEntry({ el }: Entry) {
+  const old = el.querySelector('.wide-old')
+  if (old) dropDraw(old)
+  dropDraw(el)
+  el.remove()
+}
+export function clearEntries() {
+  for (const entry of entries.values()) dropEntry(entry)
+  entries.clear()
+}
 let root: HTMLElement | undefined
 let draw = () => {}
 
@@ -41,9 +52,16 @@ export function Cut({ c, words }: { c: GhComment; words: ReactNode }) {
   const watch = (box: HTMLElement | null) => {
     if (!box) return
     cuts.observe(box)
-    cuts.observe(box.firstElementChild!) // a picture that arrives makes only the text taller
+    const text = box.firstElementChild!
+    cuts.observe(text) // a picture that arrives makes only the text taller
     // Tab went on to a link in the part that is cut off.
-    box.addEventListener('focusin', () => box.scrollTop && (box.scrollTop = 0, show(box, true)))
+    const entered = () => { if (box.scrollTop) { box.scrollTop = 0; show(box, true) } }
+    box.addEventListener('focusin', entered)
+    return () => {
+      cuts.unobserve(box)
+      cuts.unobserve(text)
+      box.removeEventListener('focusin', entered)
+    }
   }
   return <>
     <div className={`conv-cut${c.bot ? ' bot' : ''}${isOpen ? ' open' : ''}`} ref={watch}>{words}</div>
@@ -97,7 +115,7 @@ function item(x: GhThread | GhComment): HTMLElement {
   return el
 }
 
-/** Puts `next` in `box`, moving no element that is there already: a moved one loses its focus and scroll. */
+/** Puts `next` in `box`, moving no element that is there already: a moved one loses its focus and scroll. The caches own disposal. */
 function fill(box: HTMLElement, next: HTMLElement[]) {
   const keep = new Set(next)
   for (const el of [...box.children]) if (!keep.has(el as HTMLElement)) el.remove()
@@ -116,6 +134,7 @@ function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
     return old.el
   }
   const el = item(x)
+  if (old) dropEntry(old)
   entries.set(x.id, { el, sig })
   return el
 }
@@ -163,7 +182,10 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
   done!.setAttribute('aria-label', t('gh.state.resolved'))
   const shown = showDone ? rows.resolved : []
   const live = new Set([...rows.open, ...shown].map((x) => x.id))
-  for (const id of entries.keys()) if (!live.has(id)) entries.delete(id)
+  for (const [id, entry] of entries) if (!live.has(id)) {
+    dropEntry(entry)
+    entries.delete(id)
+  }
   fill(open!, rows.open.map((x) => entry(x, o)))
   const label = `${t('gh.state.resolved')} ${rows.resolved.length}`
   const toggle = fold!.querySelector('button')
@@ -234,8 +256,9 @@ export function closeWide(back = false) {
   wideAt = undefined
   wideEl.hidden = true
   delete wideEl.dataset.now
-  wideEl.replaceChildren()
+  for (const entry of wides.values()) dropEntry(entry)
   wides.clear()
+  wideEl.replaceChildren()
   markEntry(picked)
   if (!inside) return
   if (screens) focusAnchor(`screens.wide:${id}`, `screens:${id}`) // after the draw, which gives the code back
@@ -266,6 +289,7 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
     const el = elementOf(isThread
       ? threadCard(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: <div className="wide-old" />, close })
       : commentCard(x, true, { twice: true, wide: true, end: close }))
+    if (kept) dropEntry(kept)
     wides.set(id, kept = { el, sig })
   }
   fill(wideEl, [kept.el])

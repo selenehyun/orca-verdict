@@ -27,7 +27,7 @@ import { askedCard, behaviorNote, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
-import { closeWide, CodeRow, conversationEl, drawWide, drawWideScreens, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
+import { clearEntries, closeWide, CodeRow, conversationEl, drawWide, drawWideScreens, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
 import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, whole, why, store } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
@@ -1570,6 +1570,7 @@ const savedPlaces = new Map<Review, Map<string, Review>>()
 function adopted(was: Review, next: Review) {
   const same = sameReview(was, next)
   if (!same) {
+    clearEntries()
     provisional = false
     source = ''
     viewedWrites.clear()
