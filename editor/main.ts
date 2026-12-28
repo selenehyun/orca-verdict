@@ -1620,7 +1620,7 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
 for (const type of ['keydown', 'click'] as const) addEventListener(type, () => drawRest(true), { capture: true, passive: true })
 
 /** Makes room to scroll to `top` near the end of the diff as well. */
-function roomBelow(top: number) {
+export function roomBelow(top: number) {
   // A diff shorter than the pane gives the pane's height as its own, but not with this much below it.
   if (diffEl.scrollHeight <= diffEl.clientHeight) diffEl.style.paddingBottom = `${top + diffEl.clientHeight}px`
   const pad = Number.parseFloat(diffEl.style.paddingBottom) || 48
