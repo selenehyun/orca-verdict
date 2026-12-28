@@ -21,6 +21,8 @@ if (!process.versions.bun) {
     mkdirSync(join(repo, 'src'), { recursive: true })
     writeFileSync(join(repo, 'src/tax.ts'), '/** Tax of a region. */\nexport function taxFor(region: string) {\n  return region.length\n}\n')
     writeFileSync(join(repo, 'src/cart.ts'), "import { taxFor } from './tax'\nimport { gone } from './gone'\nexport const total = taxFor('north')\nexport const lost = gone\n")
+    // What is called has its type from a package that is not there. The name is declared right here.
+    writeFileSync(join(repo, 'src/save.tsx'), "import { useToast } from 'toast-kit'\nexport function Save() {\n  const { showToast } = useToast()\n  return { onError: (err: Error) => showToast(err.message) }\n}\n")
     const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args])
     git('init', '-q'), git('add', '.'), git('commit', '-qm', 'shop')
     // A Node that ends before it hears anything.
@@ -54,6 +56,7 @@ if (!process.versions.bun) {
   const { find, log, rows, end } = mount()
   assert.deepEqual(await find('type', 'src/cart.ts', 3, 22, 'taxFor'), { state: 'type', signature: '(alias) taxFor(region: string): number\nimport taxFor', docs: 'Tax of a region.' })
   assert.deepEqual((await find('definition', 'src/cart.ts', 3, 22, 'taxFor')).places.map((p) => `${p.path}:${p.line}`), ['src/tax.ts:2'])
+  assert.deepEqual((await find('definition', 'src/save.tsx', 4, 37, 'showToast')).places?.map((p) => `${p.path}:${p.line}`), ['src/save.tsx:3'])
   assert.equal((await find('usages', 'src/tax.ts', 2, 17, 'taxFor')).state, 'found')
   assert.deepEqual(rows.map((p) => `${p.path}:${p.line}`), ['src/cart.ts:1', 'src/cart.ts:3'])
   assert.equal((await find('type', 'src/cart.ts', 4, 21, 'gone')).state, 'unknown')

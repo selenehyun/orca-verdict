@@ -1,12 +1,15 @@
 // "로컬 워크트리로 열기" with a fake host and a fake git/gh: the commands run, in order, per case.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, test } from 'orca/testing'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mock } from 'node:test'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { codeOf } from './i18n'
+import { codeOf, paramsOf } from './i18n'
 import { holdAutoOpen, openPrLocally, prInfo, run, type Run } from './pr-local'
-import { makeRepo } from './test-repo'
+import { hostedTest } from './test-jail'
+import { ends, makeRepo, until } from './test-repo'
 
 const ref = { owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }
 const meta = (cross = false, canModify = false, state = 'OPEN') => JSON.stringify({ title: 'Verdict sync test', headRefName: 'fix/x', isCrossRepository: cross, maintainerCanModify: canModify, state })
@@ -192,6 +195,109 @@ test('retry worktree preparation from fetch, creation, checkout or open failures
     await assert.rejects(open(), new RegExp(`${failure} interrupted`))
     assert.deepEqual(await open(), { file: '/w/new', workspaceId: 'ws-new', created: true })
     assert.equal(f.calls.filter(({ method }) => method === 'workspace.create').length, failure === 'create' ? 2 : 1)
+  }
+})
+
+test('presses that wait for one fetch: one worktree for a PR, also after one that failed, and a branch of its own for another PR from the same branch', async () => {
+  const f = fake({ createFails: true })
+  const taken: string[] = []
+  let arrive!: () => void
+  const fetched = new Promise<void>((done) => (arrive = done))
+  let waiting = 0
+  const exec: Run = async (bin, args, cwd) => {
+    if (args[0] === 'fetch') return waiting++, fetched.then(() => '')
+    if (args[0] === 'worktree') return taken.map((b) => `branch refs/heads/${b}\n`).join('')
+    if (args[1] === 'checkout') taken.push(args[args.indexOf('--branch') + 1 || args.length] ?? 'fix/x')
+    return f.exec(bin, args, cwd)
+  }
+  const press = (number: number) => openPrLocally(f.orca, { ...ref, number }, undefined, () => {}, async (path) => path, new Set(), exec)
+  const presses = [press(1), press(1), press(1), press(2)]
+  await until(() => waiting === 4, 'all of them fetch')
+  arrive()
+  assert.deepEqual((await Promise.allSettled(presses)).map((x) => x.status === 'fulfilled' && x.value.created), [false, true, false, true])
+  assert.equal(f.calls.filter((c) => c.method === 'workspace.create').length, 3)
+  assert.deepEqual(taken, ['fix/x', 'pr-2'])
+})
+
+test('a server that does not answer within the time of the press: the person is told, and no worktree is made', async () => {
+  const server = createServer(() => {})
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready))
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/o/r.git`
+  const repo = await makeRepo()
+  const f = fake()
+  const now = Date.now
+  const exec: Run = (bin, args, cwd, timeout) => {
+    if (args[1] === 'view') Date.now = () => now() + 99_700 // GitHub took most of the time
+    return args[0] === 'fetch' ? run('git', ['fetch', '--no-tags', url, 'main'], repo.root, timeout) : f.exec(bin, args, cwd)
+  }
+  try {
+    const e = await ends(openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), exec)).catch((x: Error) => x) as Error
+    assert.equal(codeOf(e.message), 'gh.fetching')
+    assert.ok(!f.calls.some((c) => c.method === 'workspace.create'))
+  } finally {
+    Date.now = now
+    server.closeAllConnections()
+    server.close()
+    await rm(repo.root, { recursive: true, force: true })
+  }
+})
+
+test('a fetch still bringing data when the time of the press is over goes on, and the next press gets its commits', async () => {
+  const [from, to] = [await makeRepo(), await makeRepo()]
+  const served = join(to.root, 'served')
+  // Talks for longer than the time of a press and the longest silence, both a thirtieth here, before it sends the commits.
+  const slow = `--upload-pack=echo >> '${served}'; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do echo busy >&2; sleep 0.3; done; git-upload-pack`
+  const press = () => ends(run('git', ['fetch', '--no-tags', slow, from.root, 'feature:refs/verdict/slow'], to.root))
+  const real = setTimeout
+  globalThis.setTimeout = ((f: () => void, ms?: number) => real(f, (ms ?? 0) / 30)) as typeof setTimeout
+  try {
+    await from.git('commit', '-q', '--allow-empty', '-m', 'only there')
+    assert.equal(codeOf((await press().catch((e: Error) => e) as Error).message), 'gh.fetching')
+    await press()
+    assert.equal(await readFile(served, 'utf8'), '\n', 'one fetch for both presses')
+    assert.equal(await to.git('rev-parse', 'refs/verdict/slow'), await from.git('rev-parse', 'feature'))
+  } finally {
+    globalThis.setTimeout = real
+    for (const { root } of [from, to]) await rm(root, { recursive: true, force: true })
+  }
+})
+
+hostedTest('a fetch whose server says nothing for 90 seconds is ended, and the next press starts a new one', async () => {
+  let asked = 0
+  const server = createServer(() => void asked++)
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready))
+  const { root } = await makeRepo()
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/o/r.git`
+  try {
+    for (const nth of [1, 2]) {
+      mock.timers.enable({ apis: ['setTimeout'] })
+      const press = run('git', ['fetch', '--no-tags', url, 'main'], root)
+      await until(() => asked === nth, 'git asked the server')
+      mock.timers.tick(90_000)
+      const e = await ends(press).catch((x: Error) => x) as Error
+      mock.timers.reset()
+      assert.deepEqual([codeOf(e.message), paramsOf(e.message)], ['gh.late', { command: 'git fetch' }])
+    }
+  } finally {
+    mock.timers.reset()
+    server.closeAllConnections()
+    server.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('after a force-push the old local branch is left alone; one behind the PR, or with commits of the person on top, is used', async () => {
+  for (const [local, cross, branch] of [['main', false, ''], ['feature', false, ''], ['mine', false, ''], ['old', false, ' --branch pr-1'], ['main', true, ''], ['mine', true, ' --branch pr-1'], ['old', true, ' --branch pr-1']] as const) {
+    const { root, git } = await makeRepo()
+    await git('branch', 'old')
+    await git('commit', '-q', '--amend', '-m', 'rebased')
+    await git('switch', '-q', '-c', 'mine')
+    await git('commit', '-q', '--allow-empty', '-m', 'mine')
+    const f = fake({ cross, branches: { 'fix/x': cross ? 'refs/pull/1/head' : 'refs/heads/fix/x' } })
+    const exec: Run = (bin, args, cwd) => (args[0] === 'merge-base' ? git(...args.map((a) => (a === 'refs/heads/fix/x' ? local : a === 'a'.repeat(40) ? 'feature' : a))) : f.exec(bin, args, cwd))
+    await openPrLocally(f.orca, ref, undefined, () => {}, async () => 'x', new Set(), exec)
+    assert.ok(f.cmds.includes(`/w/new$ gh pr checkout 1 --repo selenehyun/verdict-sandbox${branch}`), `${local} ${cross}`)
+    await rm(root, { recursive: true, force: true })
   }
 })
 

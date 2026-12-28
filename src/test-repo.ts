@@ -38,6 +38,12 @@ export const strict = <T extends { title: string; shortTitle?: string; suggestio
 // The real timer, kept before a test fakes the clock (node:test mock.timers replaces the global).
 const realTimeout = setTimeout
 
+/** `work`, or an error when it has not ended in 20 s of the real clock: for work that would wait for ever if it broke. */
+export const ends = <T>(work: Promise<T>) => {
+  let timer: ReturnType<typeof setTimeout>
+  return Promise.race([work, new Promise<never>((_, no) => (timer = realTimeout(() => no(new Error('it never ended')), 20_000)))]).finally(() => clearTimeout(timer))
+}
+
 /** Waits for `ok()` to hold, polling every 10 ms on the real clock: never a fixed sleep, so a loaded
  *  machine only makes it slower. Throws `what` if it never holds (a hang guard, not a time limit: 30 s is
  *  far past any real wait here). */

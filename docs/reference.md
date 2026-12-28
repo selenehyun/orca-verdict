@@ -338,7 +338,7 @@ Not covered: Windows; Git LFS files (they stay pointers); a Storybook that needs
 
 This works as in VSCode, with the parts of Monaco that VSCode uses. Hold `⌘` (`Ctrl` on Windows and Linux) and the name under the pointer becomes a link. The link also shows the definition when an earlier search has already loaded the code for it, and never starts a search for that. Resting on a name does start one, [for its type](#type-on-hover). `F12`, `⇧F12` and `⌥F12` act on the name you last clicked. On macOS, `Ctrl`+click stays the context menu.
 
-- One definition: Verdict goes to it, in the diff when its line is shown there, else in the whole file at the reviewed commit. Several (overloads, merged declarations) open in the peek. None: a message at the name says why, until the next key.
+- One definition: Verdict goes to it, in the diff when its line is shown there, else in the whole file at the reviewed commit. Several (overloads, merged declarations) open in the peek. A name the file itself declares is found there by its scope alone, also when its type comes from a package that isn't installed. When it can't be told what an import leads to, its import line is the answer. None: a message at the name says why, until the next key.
 - `↗ 파일 열기` or `O` in that window opens the file in Orca's editor, at its top. The window shows the reviewed commit and the editor the file on disk, so Verdict compares the two first. When they differ it says so and opens the file only when you press again. When the file isn't on disk it says that. When the window could not read the file there is nothing to compare: it says so, and opens the file when you press again.
 - The peek opens under the line: code on the left, places by file on the right. `↑` / `↓` choose, `Enter` or a double click goes there, `Esc` closes it and cancels the search. Drag its lower edge to resize it. In a narrow window only the list shows.
 - Usages come in the order they are confirmed: this review's files first, then the nearest folders.
@@ -1002,7 +1002,7 @@ Verdict Dev uses the key `local.verdict-dev` and can run next to an installed Ve
 
 ## Releasing
 
-Before bumping the version or creating the tag, run `node scripts/flow.mjs` once on this computer. It calls the live model using this computer's Codex login and spends its tokens. Continue only if it passes.
+Before bumping the version or creating the tag, run `node scripts/flow.mjs` once on this computer. It calls the live model using this computer's Codex login and spends its tokens, and it ends the CLIs it starts by their process group, so run it at no other time. Continue only if it passes.
 
 If it fails, read the failing step and log lines. For a product or tool connection problem, stop the release and fix the cause. If the logs show that the model simply skipped an expected tool call (such as `review_add_explain_steps`), retry once. If the retry fails or the cause is unclear, stop the release and notify the owner.
 
