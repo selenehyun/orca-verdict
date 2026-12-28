@@ -4,11 +4,11 @@
 // line of the old side's text, which the diff puts where it was (keepMoves). Monaco draws the removed lines of a unified view itself, without
 // our decorations: those rows are marked in place.
 import type { Hunk, Review } from '../src/format'
-import { codeOf, type End, type MoveEnd, moveEnds, partsAt, type Step, tally, withoutTitles } from '../src/moved'
+import { codeOf, type End, type MoveEnd, moveEnds, type Part, partsAt, type Step, tally, withoutTitles } from '../src/moved'
 import { locale, t } from '../src/i18n'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { h, lineHeight, type Section, sections } from './diff'
-import { diffEl, holdDiff, typography } from './main'
+import { diffEl, holdDiff, markLine, typography } from './main'
 import { jumpToMoved } from './symbols'
 import { type CSSProperties, Fragment } from '../vendor/react/react.js'
 import { drawIn } from './ui'
@@ -29,7 +29,7 @@ const same = (end: End, no: number | undefined) => !!no && no >= end.at.start &&
 /** By the file's old side, as model lines: those of moves inside one file, which Monaco may not take for lines that stayed, and the parts to
  *  compare one by one, for the dropped lines. */
 type Kept = { sides: Pick<Section['sides'], 'oldNos' | 'newNos'>; old: Set<number>; new: Set<number> }
-const stays = new WeakMap<monaco.editor.ITextModel, () => (Kept & { parts: ReturnType<typeof partsAt> }) | undefined>()
+const stays = new WeakMap<monaco.editor.ITextModel, () => (Kept & { parts: Part[] }) | undefined>()
 type LineRange = { startLineNumber: number; endLineNumberExclusive: number }
 type Span = { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }
 type Change = { original: LineRange; modified: LineRange; innerChanges?: { originalRange: Span; modifiedRange: Span }[] }
@@ -49,7 +49,7 @@ export function keepMoves(s: Section, path: string) {
     const mine = s.moved?.filter((e) => e.other.path === path)
     if (!mine?.length && !s.sides.dropped.length) return
     const of = (side: 'old' | 'new', nos: (number | undefined)[]) => new Set(nos.flatMap((no, i) => (mine!.some((e) => e.side === side && same(e, no)) ? [i + 1] : [])))
-    return { sides: s.sides, old: of('old', s.sides.oldNos), new: of('new', s.sides.newNos), parts: partsAt(s.sides, s.moved!) }
+    return { sides: s.sides, old: of('old', s.sides.oldNos), new: of('new', s.sides.newNos), parts: s.sides.dropped.length ? partsAt(s.sides, s.moved!) : [] }
   })
   if (kept) return
   kept = true
@@ -92,21 +92,27 @@ export function keepMoves(s: Section, path: string) {
     provider.computeDiff = async (original, modified, options, token) => {
       const moved = stays.get(original)?.()
       const [was, now] = [original.getLinesContent(), modified.getLinesContent()]
-      if (!moved || moved.parts.length < 2 || was.length !== moved.sides.oldNos.length || now.length !== moved.sides.newNos.length) return compare(original, modified, options, token, moved)
+      if (!moved?.parts.length || was.length !== moved.sides.oldNos.length || now.length !== moved.sides.newNos.length) return compare(original, modified, options, token, moved)
+      // Without its parts a dropped line can stand higher up. Without a diff no removed line shows at all.
+      return inParts(original, modified, was, now, options, token, moved).catch((e: unknown) => {
+        console.warn('moved code not compared in parts', e)
+        classes = undefined
+        return compare(original, modified, options, token, moved)
+      })
+    }
+    const inParts = async (original: monaco.editor.ITextModel, modified: monaco.editor.ITextModel, was: string[], now: string[], options: unknown, token: unknown, moved: Kept & { parts: Part[] }): Promise<Changes> => {
       const { Lines, Inner, Change } = await (classes ??= texts([['a'], ['b']], (a, b) => compute(a, b, { ignoreTrimWhitespace: false, maxComputationTimeMs: 0, computeMoves: false }, NEVER)).then(({ changes: [change] }) => ({
         Lines: change.original.constructor as Classes['Lines'], Change: change.constructor as Classes['Change'], Inner: change.innerChanges![0].constructor as Classes['Inner']
       })))
       let quitEarly = false
       const all = await Promise.all(moved.parts.map(async ({ old: [o, oldEnd], new: [n, newEnd], step }): Promise<Change[]> => {
+        if (o === oldEnd || n === newEnd) return [new Change(new Lines(o, oldEnd), new Lines(n, newEnd))]
         const [gone, came] = [was.slice(o - 1, oldEnd - 1), now.slice(n - 1, newEnd - 1)]
-        // Most parts are lines of one side only, after the hunk's header.
-        let top = 0
-        while (!step && top < gone.length && gone[top] === came[top]) top++
-        if (top === gone.length || !came.length) return gone.length > top || came.length > top ? [new Change(new Lines(o + top, oldEnd), new Lines(n + top, newEnd))] : []
-        const shift = (lines: Set<number>, by: number) => new Set([...lines].map((line) => line - by + 1))
-        const within = (lines: Set<number>, [from, end]: number[]) => new Set([...lines].filter((line) => line >= from && line < end))
-        const part = { sides: { oldNos: moved.sides.oldNos.slice(o - 1, oldEnd - 1), newNos: moved.sides.newNos.slice(n - 1, newEnd - 1) }, old: shift(within(moved.old, [o, oldEnd]), o), new: shift(within(moved.new, [n, newEnd]), n) }
+        const within = (lines: Set<number>, from: number, end: number) => new Set([...lines].filter((line) => line >= from && line < end).map((line) => line - from + 1))
+        const part = { sides: { oldNos: moved.sides.oldNos.slice(o - 1, oldEnd - 1), newNos: moved.sides.newNos.slice(n - 1, newEnd - 1) }, old: within(moved.old, o, oldEnd), new: within(moved.new, n, newEnd) }
         const found = await texts([gone, came], (a, b) => compare(a, b, options, token, part))
+        // Monaco says this too of a comparison it did not make. It leaves out white space at a line's ends.
+        if (!found.changes.length && (gone.length !== came.length || gone.some((x, i) => x.trim() !== came[i].trim()))) throw new Error('no answer')
         quitEarly ||= found.quitEarly
         const down = (x: Span, by: number) => new monaco.Range(x.startLineNumber + by - 1, x.startColumn, x.endLineNumber + by - 1, x.endColumn) as monaco.Range & Span
         const inner = (change: Change) => change.innerChanges?.map((x) => new Inner(down(x.originalRange, o), down(x.modifiedRange, n)))
@@ -114,7 +120,10 @@ export function keepMoves(s: Section, path: string) {
         const lines = (x: LineRange, by: number) => new Lines(x.startLineNumber + by - 1, x.endLineNumberExclusive + by - 1)
         return found.changes.map((x) => new Change(lines(x.original, o), lines(x.modified, n), inner(x)))
       }))
-      return { identical: false, quitEarly, changes: all.flat(), moves: [] }
+      const changes = all.flat()
+      // Monaco finds an overlap only later, where nothing can catch it.
+      if (changes.some((x, i) => i && (['original', 'modified'] as const).some((side) => x[side].startLineNumber < changes[i - 1][side].endLineNumberExclusive))) throw new Error('overlapping parts')
+      return { identical: false, quitEarly, changes, moves: [] }
     }
     return provider
   } })
@@ -162,7 +171,12 @@ function goToChange({ side, at, other, steps }: End) {
   const step = steps[next]
   const here = side === 'new' || step.old.length > 0
   const [end, on] = here ? [at, side] : [other, 'new' as const]
-  jumpToMoved(end.path, on, on === 'old' ? step.old[0].no : step.above, changesId(on, end), { mark: on === 'old' || step.new.length > 0 })
+  jumpToMoved(end.path, on, on === 'old' ? step.old[0].no : step.above, changesId(on, end), ({ s, m, old }) => {
+    const gone = on === 'new' && !step.new.length ? s.sides.dropped.filter((x) => x.at[1] <= m).at(-1) : undefined
+    const [from, size] = gone ? [gone.at[0], gone.size] : [m, 1]
+    if ((gone || old) && !s.split) light({ rows: { s, from, end: from + size } })
+    else markLine(gone || old ? s.editor!.getOriginalEditor() : s.editor!.getModifiedEditor(), from, size)
+  })
 }
 /** What stands above a block. For the keyboard and a screen reader the place is one stop, and what changed on the way another, only where something
  *  did; the button at the end does the same as the place for the pointer. The numbers are those of this end. */
@@ -199,13 +213,19 @@ export const focusedLabel = () => {
   return on ? on.dataset.anchor ?? on.closest('.moved-title')!.querySelector<HTMLElement>('.moved-place')!.dataset.anchor : undefined
 }
 
-/** The block a jump leads to, lit for a moment, title and lines: as the line another jump shows (main.ts). */
-let lit: { id: string; timer: number } | undefined
-export function lightMove(label: string) {
-  clearTimeout(lit?.timer)
-  lit = { id: label.replace(/\.changes$/, ''), timer: window.setTimeout(() => ((lit = undefined), drawLit()), 3000) }
+/** What a jump leads to, lit for a moment as the line another jump shows (main.ts): a block, title and lines, or removed lines of a Unified view, by model line. */
+type Lit = { id?: string; rows?: { s: Section; from: number; end: number } }
+let lit: Lit | undefined
+let litTimer = 0
+function light(next?: Lit) {
+  const was = lit
+  lit = next
+  clearTimeout(litTimer)
+  if (next) litTimer = window.setTimeout(light, 3000)
   drawLit()
+  for (const x of [was, next]) x?.rows?.s.moves?.paint()
 }
+export const lightMove = (label: string) => light({ id: label.replace(/\.changes$/, '') })
 const drawLit = () => { for (const x of document.querySelectorAll<HTMLElement>('.moved-place')) x.closest('.moved-title')!.classList.toggle('shown-line', x.dataset.anchor === lit?.id) }
 
 let observer: IntersectionObserver | undefined
@@ -224,7 +244,7 @@ export function showMoves() {
   for (const [i, s] of wait.entries()) {
     if (!boxes[i].height || boxes[i].bottom < screen.top - screen.height || boxes[i].top > screen.bottom + screen.height) { near().observe(s.section); continue }
     near().unobserve(s.section)
-    s.moves = { key: [s.moved, s.sides, s.split, locale(), typography], clear: draw(s, s.moved!) }
+    s.moves = { key: [s.moved, s.sides, s.split, locale(), typography], ...draw(s, s.moved!) }
   }
   if (lit) drawLit()
   if (focused && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
@@ -295,19 +315,20 @@ function draw(s: Section, ends: End[]) {
   const repaint = () => s.sides === sides && (rows = markGone(s, gone) ?? rows, place())
   repaint()
   const heard = [mod.onDidChangeViewZones(repaint), orig.onDidChangeViewZones(place), s.editor!.onDidUpdateDiff(repaint), mod.onDidLayoutChange(place), mod.onDidContentSizeChange(place), mod.onDidScrollChange(scroll)]
-  return () => {
+  return { paint: repaint, clear: () => {
     for (const x of heard) x.dispose()
     for (const mark of marks) mark.clear()
     layer.remove()
     markGone(s, new Set())
-  }
+  } }
 }
 
 /** Monaco makes one zone for each change with removed lines, in their order, with a row for each line, or more where it wraps. It makes them anew now and then.
  *  Gives the number of rows of each line. */
 function markGone(s: Section, lines: Set<number>) {
-  if (s.split) return
-  const zones = [...s.editor!.getModifiedEditor().getDomNode()!.querySelectorAll<HTMLElement>('.view-zones > .line-delete')]
+  const box = s.editor!.getModifiedEditor().getDomNode()
+  if (s.split || !box) return // no box: the file is gone, with its light still on
+  const zones = [...box.querySelectorAll<HTMLElement>('.view-zones > .line-delete')]
   const changes = (s.editor!.getLineChanges() ?? []).filter((c) => c.originalEndLineNumber)
   if (zones.length !== changes.length) return // a newer diff is on its way, and with it new zones
   const count = new Map<number, number>()
@@ -323,6 +344,7 @@ function markGone(s: Section, lines: Set<number>) {
         rest -= solid(rows[row]?.textContent ?? '').length
         rows[row]?.classList.toggle('moved-line', lines.has(n))
         rows[row]?.classList.toggle('moved-sign', s.sides.oldNos[n - 1] === 0)
+        rows[row]?.classList.toggle('shown-line', lit?.rows?.s === s && n >= lit.rows.from && n < lit.rows.end)
         row++
       } while (rest > 0 && row < rows.length)
       count.set(n, row - start)

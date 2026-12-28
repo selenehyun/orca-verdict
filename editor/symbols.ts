@@ -13,7 +13,7 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
-import { cancelAnswerJump, codeViews, diffEl, flash, glideTo, hub, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
+import { cancelAnswerJump, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
@@ -787,16 +787,16 @@ async function go(place: SymbolPlace, from: Listing, keep = false) {
   onceWalkShown(() => focusName(spot, landed))
   openTrail({ path: spot.path, ref, line: spot.line }, shownReview, { back: () => travel(past, future), leave })
 }
-/** To the other end of moved code (moved.tsx), whose label is `label`, or with `change` to a line that changed on its way (`mark`: the line itself,
- *  else it is the one below a dropped one). The keyboard goes to the label, and the way back is the same. */
-export function jumpToMoved(path: string, side: 'old' | 'new', line: number, label: string, change?: { mark: boolean }) {
+/** To the other end of moved code (moved.tsx), whose label is `label`, or with `change` to a line that changed on its way, which `change` lights.
+ *  The keyboard goes to the label, and the way back is the same. */
+export function jumpToMoved(path: string, side: 'old' | 'new', line: number, label: string, change?: (at: LineAt) => void) {
   if (!review) return
   past.push(here(undefined))
   future = []
   cancelAnswerJump()
   endSearch()
   shown?.close()
-  travelToLine(path, side, line, !!change?.mark, () => change || lightMove(label))
+  travelToLine(path, side, line, change ?? (() => lightMove(label)))
   say(t('symbols.went', { place: `${path}:${line}` }))
   if (focusedLabel() !== label) focusLabel(label)
 }

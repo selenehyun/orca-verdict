@@ -82,7 +82,7 @@ export type Section = {
   marks?: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IGlyphMarginWidget }[]
   /** The moved code it shows (moved.tsx), and what that was drawn for. */
   moved?: End[]
-  moves?: { key: unknown[]; clear(): void }
+  moves?: { key: unknown[]; paint(): void; clear(): void }
   /** Its lines that show as one row each (forms.tsx), and what those rows were drawn for. */
   forms?: FormSpan[]
   formRows?: { key: unknown[]; clear(): void }

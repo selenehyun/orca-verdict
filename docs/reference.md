@@ -373,7 +373,7 @@ Press what changed to go to the first such spot, and again for the next one. It 
 
 **View new place**, **View old place** and the back and forward keys show the way: the page moves the last part, down or up, to the other end, and the whole block is lit there for 3 seconds. From far away it leaves out the code between. A key, a press or the wheel stops it. With reduced motion there is no movement, only the light.
 
-At the new place, each line that was dropped on the way, and the old text of an edited one, shows as a removed line where it was. It has no line number, as it is no line of this file: copied code, comments and questions leave it out, and a selection may go across it. In Split it stands on the old side, beside the filler or the line that took its place. The old place keeps its red lines and shows nothing twice.
+At the new place, each line that was dropped on the way, and the old text of an edited one, shows as a removed line where it was. It has no line number, as it is no line of this file: copied code, comments and questions leave it out, and a selection may go across it. Only **Copy deleted line** in the menu beside it copies it. In Split it stands on the old side, beside the filler or the line that took its place. The old place keeps its red lines and shows nothing twice.
 
 Press **View new place**, **View old place** or the place itself to go to the other end, or `Tab` to the place and press `Enter`; `⌃-` (`Alt+←` on Windows and Linux) comes back. In a narrow window only the place is there to press, cut in its middle.
 

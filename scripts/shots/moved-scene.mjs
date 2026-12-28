@@ -243,6 +243,78 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
     await cdp('Emulation.setEmulatedMedia', { features: [] })
   }
 
+  /** What a file with dropped lines must never show: no diff at all, or a change that did not happen. And the light on a removed line. */
+  const inParts = async () => {
+    const outer = (gap) => ['function outer(order, user) {', '  const saved = saveDraft(order, user)', '  report(saved, order.id)', '  const first = firstOf(saved, order)', '  const next = nextOf(first, user)', '  const third = thirdOf(next, first)', ...gap, '  const left = leaveDesk(order, saved)', '  const more = countMore(left, user)', '  return leavePage(saved, more)', '}']
+    const inner = (limit) => ['  const alpha = readFirst(order, 1)', '  const beta = readSecond(order, 2)', `  const gamma = compute(alpha, ${limit})`, '  const delta = readThird(beta, gamma)']
+    const second = ['function second(order, user) {', '  const kept = keepDraft(order, user)', '  tell(kept, order.id)', '  const rest = restOf(kept, user)', '  return closePage(kept, rest)', '}']
+    const file = (path, parts) => {
+      let [old, now] = [1, 1]
+      const lines = parts.flatMap(([type, texts]) => texts.map((text) => ({ type, ...(type === 'add' ? {} : { oldNo: old++ }), ...(type === 'del' ? {} : { newNo: now++ }), text })))
+      return { path, status: 'modified', hunks: [{ header: `@@ -1,${old - 1} +1,${now - 1} @@`, lines }] }
+    }
+    const put = async (files) => {
+      await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...JSON.parse(await ev('window.__text')), findings: [], files }))})`)
+      await wait(`document.querySelector('.file[aria-label="${files[0].path}"] .moved-title')`)
+      await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    }
+    /** The removed and the new rows of a file, without those that moved. */
+    const changed = (path) => ev(`(() => {
+      const file = document.querySelector('.file[aria-label="${path}"]'), text = (x) => x.textContent.replaceAll('\\u00a0', ' ').trim()
+      const gone = [...file.querySelectorAll('${split ? '.editor.original .view-line' : '.view-zones > .line-delete > .view-line'}')].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+      return [${split} ? gone.map(text).filter((x) => !x.startsWith('@@')) : gone.map(text), [...file.querySelectorAll('.editor.modified .line-insert')].length]
+    })()`)
+    const lost = ['top()', 'gone(9)', 'oldWay(saved)', 'const gamma = compute(alpha, 250)', 'end()']
+    const nested = (name) => [file(`src/${name}/b.ts`, [['ctx', ['top()']], ['del', ['gone(9)']], ['add', outer(inner(500))], ['ctx', ['end()']]]), file(`src/${name}/a.ts`, [['del', outer(['  oldWay(saved)'])], ['ctx', ['keep()']]]), file(`src/${name}/c.ts`, [['del', inner(250)], ['ctx', ['keep()']]])]
+    const shows = async (path, texts) => {
+      const want = JSON.stringify(split ? texts : texts.filter((x) => !['top()', 'end()', ''].includes(x)))
+      for (let i = 0; i < 60; i++) {
+        const [gone, came] = await changed(path)
+        if (came && JSON.stringify(gone) === want) break
+        await sleep(100)
+      }
+      assert.equal(JSON.stringify((await changed(path))[0]), want, `the removed lines of ${path}`)
+      assert.ok((await changed(path))[1] > 0, `the new lines of ${path}`)
+    }
+    await put(nested('gap'))
+    await shows('src/gap/b.ts', lost)
+    await capture('in-gap')
+    // Monaco fails once in the worker: the plain comparison is shown, and the next file has its parts again.
+    await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => { window.__fails = 0; window.__failing = editor.onDidCreateModel((m) => { if (m.getValue() === 'gone(9)') { __fails++; m.dispose() } }) })`)
+    await put(nested('failed'))
+    await wait('window.__fails')
+    await sleep(1200)
+    await capture('failed')
+    const plain = (await changed('src/failed/b.ts'))[0]
+    assert.deepEqual([...plain].filter((x) => !['top()', 'end()'].includes(x)).sort(), ['const gamma = compute(alpha, 250)', 'gone(9)', 'oldWay(saved)'], 'a comparison in parts that fails leaves no line out')
+    await ev('window.__failing.dispose()')
+    await put(nested('again'))
+    await shows('src/again/b.ts', lost)
+    // An empty line that stayed, at the end of the file and between two blocks.
+    const from = (name) => file(`src/${name}/a.ts`, [['del', outer(['  oldWay(saved)'])], ['ctx', ['keep()']], ['del', second], ['ctx', ['last()']]])
+    await put([file('src/end/b.ts', [['ctx', ['top()']], ['add', outer([])], ['ctx', ['']]]), from('end')])
+    await shows('src/end/b.ts', ['top()', 'oldWay(saved)', ''])
+    assert.equal(await ev(`document.querySelectorAll('.file[aria-label="src/end/b.ts"] .line-insert').length`), 11, 'the empty last line is not new')
+    await put([file('src/between/b.ts', [['ctx', ['top()']], ['add', outer([])], ['ctx', ['']], ['add', second], ['ctx', ['end()']]]), from('between')])
+    await shows('src/between/b.ts', ['top()', 'oldWay(saved)', '', 'end()'])
+    // The light on the line a press leads to: over the row itself, not only its number.
+    for (const [side, path, line] of [['new', 'src/between/b.ts', 2], ['old', 'src/between/a.ts', 1]]) {
+      await ev(`document.querySelector('[data-anchor="moved.${side}.${path}:${line}.changes"]').click(); true`)
+      const row = await wait(`(() => { const x = [...document.querySelectorAll('.file[aria-label="${path}"] .shown-line')].find((x) => !x.matches('.moved-title')); if (!x) return
+        const [b, e] = [x, x.closest('.editor')].map((x) => x.getBoundingClientRect()), left = Math.max(b.left, e.left), right = Math.min(b.right, e.right)
+        const text = [...document.querySelectorAll('.file[aria-label="${path}"] .view-line')].find((x) => x.textContent.includes('oldWay') && x.checkVisibility()).getBoundingClientRect()
+        return { width: right - left, off: Math.abs(b.top - text.top) } })()`)
+      assert.ok(row.width > (wide ? 300 : 100) && row.off < 2, `${side}: the dropped line is lit: ${JSON.stringify(row)}`)
+      await sleep(700)
+      await capture(`lit-${side}`)
+      if (side === 'new') await wait(`!document.querySelector('.shown-line')`)
+    }
+    // Its file leaves the review with the light on: nothing breaks when that goes out (the errors of the page are read at the end).
+    await put(nested('gone'))
+    await sleep(3000)
+    assert.deepEqual(logs.filter((x) => x.startsWith('EXC')), [], 'the light of a file that is gone')
+  }
+
   await wait(`(() => { const tab = document.querySelector('[data-anchor="tab.files"]'); tab?.click(); return tab })()`) // every file open
   await sleep(700)
   await ev(`document.querySelector('main.diff').scrollTop = 0`)
@@ -360,6 +432,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
 
   await dropped()
   await travelled()
+  await inParts()
 
   // Two blocks between the same two files, one with a long name, at lines of four digits.
   const blocks = [['formatShippingAddressForLabel', ['const country = parts.country.toUpperCase()', "const street = [parts.street, parts.number].join(' ')", 'return [parts.name, street, country]']],

@@ -300,10 +300,11 @@ export function glideTo(place: () => number | undefined, arriving: () => void) {
   diffEl.style.overflowAnchor = 'none' // it would correct for a growth on the way a second time
   for (const type of ['keydown', 'pointerdown', 'wheel']) {
     // The wheel can still be running out from before the press.
-    addEventListener(type, () => (type !== 'wheel' || begun !== undefined) && end(), { capture: true, passive: true, signal: taken.signal })
+    addEventListener(type, () => (type !== 'wheel' || begun !== undefined || performance.now() - pressed > 300) && end(), { capture: true, passive: true, signal: taken.signal })
   }
   const still = stillness(80, 3000)
-  const until = performance.now() + 5000
+  const pressed = performance.now()
+  const until = pressed + 5000
   let begun: number | undefined
   let left = 0
   const step = () => {
@@ -2992,17 +2993,14 @@ export function showLine(path: string, side: 'old' | 'new', line: number, mark =
   revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark, row)
 }
 /** The same for a removed line of a unified view too, with the way there to see (glideTo). */
-export function travelToLine(path: string, side: 'old' | 'new', line: number, mark: boolean, arriving?: () => void) {
+export function travelToLine(path: string, side: 'old' | 'new', line: number, arriving: (at: LineAt) => void) {
   const ref = { kind: 'lines' as const, path, side, line, endLine: line }
   openLine(path, side, line)
   ensureTarget(ref)
   glideTo(() => {
     const at = lineAt(ref, true)
     return at?.s.diffed && !at.s.stale ? scrollFor(at.s, at.top()) : undefined
-  }, () => {
-    if (mark) markLine(lineAt(ref, true)!)
-    arriving?.()
-  })
+  }, () => arriving(lineAt(ref, true)!))
 }
 function openLine(path: string, side: 'old' | 'new', line: number) {
   hub.closeWide()
@@ -3014,17 +3012,18 @@ function openLine(path: string, side: 'old' | 'new', line: number) {
   currentLine = { file: path, line }
   render()
 }
-/** Where a line is in the editor that shows it. `row`: a removed line of a unified view itself, not the line it follows. */
+export type LineAt = NonNullable<ReturnType<typeof lineAt>>
+/** Where a line is in the editor that shows it, `old` when that is the old side's. `row`: a removed line of a unified view itself, not the line it follows. */
 function lineAt(ref: Extract<AnchorRef, { kind: 'lines' }>, row: boolean) {
   const s = sections.get(ref.path)
   if (!s?.editor || s.host.hidden) return
   const old = ref.side === 'old' && (s.split || row) && !s.section.classList.contains('deleted')
   const m = old && row ? s.sides.oldNos.indexOf(ref.line) + 1 : diffModelLine(s, ref)
   const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
-  return m ? { s, ed, m, top: () => s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m) } : undefined
+  return m ? { s, ed, m, old, top: () => s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m) } : undefined
 }
-function markLine({ ed, m }: NonNullable<ReturnType<typeof lineAt>>) {
-  const line = ed.createDecorationsCollection([{ range: { startLineNumber: m, startColumn: 1, endLineNumber: m, endColumn: 1 }, options: { isWholeLine: true, className: 'shown-line' } }])
+export function markLine(ed: monaco.editor.ICodeEditor, m: number, size = 1) {
+  const line = ed.createDecorationsCollection([{ range: { startLineNumber: m, startColumn: 1, endLineNumber: m + size - 1, endColumn: 1 }, options: { isWholeLine: true, className: 'shown-line' } }])
   setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
 }
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, then?: () => void) {
@@ -3101,7 +3100,7 @@ function revealTarget(ref: AnchorRef, mark = false, row = false) {
     const at = lineAt(ref, row)
     if (!at) return
     scrollDiffTo(s, at.top(), scrollBehavior())
-    if (mark) markLine(at)
+    if (mark) markLine(at.ed, at.m)
   }))
 }
 const writing = () => (mode.kind !== 'none' && mode.kind !== 'finish') || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]')

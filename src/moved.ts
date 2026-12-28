@@ -5,7 +5,8 @@ import type { Hunk, ReviewFile } from './format'
 
 /** `start` to `end` are the file's own line numbers: of the old side where the block left, of the new side where it is now. `name`: what moved, when all of it has one. */
 export type MoveEnd = { path: string; start: number; end: number; name?: string }
-/** `same`: [old, new] line numbers of the lines that are the same but for one indentation of the whole block. The others in it changed on the way. */
+/** `same`: [old, new] line numbers of the lines it was found by, the same but for one indentation of the whole block. `steps`: what changed on the way; lines in
+ *  neither are too common to be found by, such as a brace. */
 export type Move = { from: MoveEnd; to: MoveEnd; same: [number, number][]; steps: Step[] }
 type Changed = { no: number; text: string }
 /** One spot of a block that changed on the way: the lines that went and those that came. `above`: the line of the new side right below the ones that went. */
@@ -270,17 +271,21 @@ export function codeOf(lines: string[], nos: (number | undefined)[], sel: Span) 
 export function addTitles(file: ReviewFile, ends: End[]): ReviewFile {
   if (!ends.length || !file.hunks) return file
   const left = new Set(ends)
-  const dropped = new Set(ends.flatMap(({ side, at, steps }) => (side === 'new' ? steps.filter((step) => step.old.length).map((step) => ({ ...step, end: at.end })) : [])))
+  const dropped = new Set(ends.flatMap(({ side, at, steps }) => (side === 'new' ? steps.filter((step) => step.old.length).map((step) => ({ ...step, at })) : [])))
   return { ...file, hunks: file.hunks.map((hunk) => ({ ...hunk, lines: hunk.lines.flatMap((line): Hunk['lines'] => {
     if (line.type === 'ctx' || (!left.size && !dropped.size)) return [line]
     const [side, no] = line.type === 'del' ? ['old', line.oldNo!] as const : ['new', line.newNo!] as const
     const starts = [...left].filter((end) => end.side === side && no >= end.at.start && no <= end.at.end)
     for (const end of starts) left.delete(end)
-    const gone = side === 'new' ? [...dropped].filter((step) => no >= step.above && no <= step.end) : []
+    const gone = side === 'new' ? [...dropped].filter((step) => no >= step.above && no <= step.at.end) : []
     for (const step of gone) dropped.delete(step)
+    // Those of the block around it come before the title of a block that starts here.
+    const [own, around] = [true, false].map((mine) => gone.filter((step) => starts.some((end) => end.at === step.at) === mine)
+      .flatMap((step) => step.old.map(({ text }) => ({ type: 'del' as const, oldNo: 0, text }))))
     return [
+      ...around,
       ...starts.map(() => (side === 'old' ? { type: 'del' as const, oldNo: 0, text: TITLE.old } : { type: 'add' as const, newNo: 0, text: TITLE.new })),
-      ...gone.flatMap((step) => step.old.map(({ text }) => ({ type: 'del' as const, oldNo: 0, text }))),
+      ...own,
       line
     ]
   }) })) }
@@ -289,16 +294,27 @@ export function addTitles(file: ReviewFile, ends: End[]): ReviewFile {
 /** Model lines, `end` not included. */
 type Lines = [from: number, end: number]
 export type Part = { old: Lines; new: Lines; step: boolean }
-/** The parts of the two texts to compare one by one, so that each dropped line stays where it was: a diff of the whole would put it above all the
- *  new lines around it. `step`: dropped lines and what came in their place, which is one change. */
-export function partsAt(sides: Pick<Sides, 'dropped' | 'oldNos' | 'newNos'>, ends: End[]): Part[] {
-  const came = new Map(ends.flatMap(({ side, steps }) => (side === 'new' ? steps.map((step) => [step.above, step.new.length] as const) : [])))
+/** The parts of the two texts that differ, to compare one by one, so that each dropped line stays where it was: a diff of the whole would put it
+ *  above all the new lines around it. Never over a line that stayed. `step`: dropped lines and what came right in their place, which is one change. */
+export function partsAt(sides: Pick<Sides, 'dropped' | 'pairs' | 'oldNos' | 'newNos'>, ends: End[]): Part[] {
+  const came = new Map(ends.flatMap(({ side, steps }) => (side === 'new' ? steps.map((step) => [step.above, new Set(step.new.map(({ no }) => no))] as const) : [])))
   const parts: Part[] = []
   let [old, now] = [1, 1]
-  for (const { at: [o, n], size } of sides.dropped) {
-    const more = came.get(sides.newNos[n - 1]!) ?? 0
-    parts.push({ old: [old, o], new: [now, n], step: false }, { old: [o, o + size], new: [n, n + more], step: true })
-    ;[old, now] = [o + size, n + more]
+  const upTo = (o: number, n: number, step = false) => {
+    if (o > old || n > now) parts.push({ old: [old, o], new: [now, n], step })
+    ;[old, now] = [o, n]
   }
-  return [...parts, { old: [old, sides.oldNos.length + 1], new: [now, sides.newNos.length + 1], step: false }]
+  for (const { at: [o, n], size } of [...sides.pairs.map((at) => ({ at, size: 0 })), ...sides.dropped].sort((a, b) => a.at[0] - b.at[0])) {
+    upTo(o, n)
+    if (!size) [old, now] = [o + 1, n + 1]
+    else {
+      // As far as they show: one can be in a row of formatting changes, or in another block, whose title and dropped lines are parts of their own.
+      const nos = came.get(sides.newNos[n - 1]!)
+      let end = n
+      while (nos?.has(sides.newNos[end - 1]!)) end++
+      upTo(o + size, end, true)
+    }
+  }
+  upTo(sides.oldNos.length + 1, sides.newNos.length + 1)
+  return parts
 }

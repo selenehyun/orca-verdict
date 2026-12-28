@@ -251,7 +251,7 @@ test('moved: a dropped line stands at the new place where it was, with no number
   assert.deepEqual(sides.oldNos, [undefined, 0])
   assert.deepEqual(sides.newNos, [undefined, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 11, 12, 13, 14, 15])
   // Compared up to it, at it and after it.
-  assert.deepEqual(partsAt(sides, ends), [{ old: [1, 2], new: [1, 5], step: false }, { old: [2, 3], new: [5, 5], step: true }, { old: [3, 3], new: [5, 19], step: false }])
+  assert.deepEqual(partsAt(sides, ends), [{ old: [2, 2], new: [2, 5], step: false }, { old: [2, 3], new: [5, 5], step: true }, { old: [3, 3], new: [5, 19], step: false }])
   // Copied across it, it is left out.
   assert.equal(codeOf(['one', check, 'two', '⇆', 'three'], [4, 0, 5, 0, 6], { startLineNumber: 1, startColumn: 2, endLineNumber: 5, endColumn: 3 }), 'ne\ntwo\nth')
 })
@@ -263,6 +263,20 @@ test('moved: the old text of an edited line stands above the new one', () => {
   assert.deepEqual([sides.oldNos, sides.dropped], [[undefined, 1, 0, 0], [{ at: [3, 5], size: 1 }, { at: [4, 10], size: 1 }]])
   assert.deepEqual(partsAt(sides, ends)[1], { old: [3, 4], new: [5, 6], step: true })
   assert.deepEqual(sameShared(sides, sides, [2]), [1, 2], 'two dropped lines with one number are no other text of the file')
+})
+
+test('moved: a changed block in the gap of another one has parts of its own, each line in one part', () => {
+  const outer = (gap: string) => `function outer(order, user) {\n  const saved = saveDraft(order, user)\n  report(saved, order.id)\n  const first = firstOf(saved, order)\n  const next = nextOf(first, user)\n  const third = thirdOf(next, first)\n${gap}\n  const left = leaveDesk(order, saved)\n  const more = countMore(left, user)\n  return leavePage(saved, more)\n}`
+  const inner = (limit: number) => `  const alpha = readFirst(order, 1)\n  const beta = readSecond(order, 2)\n  const gamma = compute(alpha, ${limit})\n  const delta = readThird(beta, gamma)`
+  const files = [file('a.ts', hunk(1, 1, `${all('-', outer('  oldWay(saved)'))}\n keep()`)), file('b.ts', hunk(1, 1, ` top()\n-gone(9)\n${all('+', outer(inner(500)))}\n end()`)), file('c.ts', hunk(1, 1, `${all('-', inner(250))}\n keep()`))]
+  const ends = moveEnds(files).get('b.ts')!
+  const sides = buildSides(addTitles(files[1], ends))
+  assert.deepEqual(sides.original.split('\n'), ['@@', 'top()', 'gone(9)', '  oldWay(saved)', '  const gamma = compute(alpha, 250)', 'end()'])
+  assert.deepEqual(sides.newNos, [undefined, 1, 0, 2, 3, 4, 5, 6, 7, 0, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+  assert.deepEqual(partsAt(sides, ends), [
+    { old: [3, 4], new: [3, 10], step: false }, { old: [4, 5], new: [10, 10], step: true }, // above the title of the block in the gap
+    { old: [5, 5], new: [10, 13], step: false }, { old: [5, 6], new: [13, 14], step: true }, { old: [6, 6], new: [14, 19], step: false }
+  ])
 })
 
 test('moved: the title is a line of its side above the block, with no number of the file', () => {
