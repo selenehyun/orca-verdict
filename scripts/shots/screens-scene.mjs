@@ -122,7 +122,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
           g.drawImage(x, 0, 0)
           return g.getImageData(0, 0, x.width, x.height)
         }))
-        const near = (a, b, i) => [0, 1, 2].every((c) => Math.abs(a.data[i + c] - b.data[i + c]) <= 2)
+        // Without a GPU, Chrome draws a scaled picture up to 4 steps of 255 off under a clip; the two pictures differ by 15 and more.
+        const near = (a, b, i) => [0, 1, 2].every((c) => Math.abs(a.data[i + c] - b.data[i + c]) <= 8)
         const line = now.width * ${percent / 100}, beside = 3 * now.width / ${width}
         const sides = { left: { wrong: 0, differ: 0 }, right: { wrong: 0, differ: 0 } }
         for (let i = 0; i < now.data.length; i += 4) {
