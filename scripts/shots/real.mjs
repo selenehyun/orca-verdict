@@ -2175,6 +2175,22 @@ if (process.argv[5] === 'order') {
       await sleep(360)
       const position = await ev(`document.querySelector('${clip}').scrollTop`)
       assert.ok(position > 0)
+      // The map gets so short that it scrolls no more, then longer again: once drawn again before its scroll is told, once after.
+      for (const first of [true, false]) {
+        const other = `(() => { const diff = document.querySelector('.diff'); diff.scrollTop = diff.scrollTop ? 0 : diff.scrollHeight / 2 })()`
+        const short = await ev(`(() => {
+          const map = document.querySelector('${clip}')
+          ${first ? `;${other}` : ''}
+          map.style.maxHeight = 'none'
+          return map.scrollTop
+        })()`)
+        assert.equal(short, 0)
+        await sleep(200)
+        await ev(`document.querySelector('${clip}').style.maxHeight = ''`)
+        await ev(other)
+        await sleep(200)
+        assert.equal(await ev(`document.querySelector('${clip}').scrollTop`), position, `the longer map is back at its place, drawn ${first ? 'before' : 'after'} its scroll is told`)
+      }
       const url = await ev('location.href')
       await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
       Object.defineProperty(window, 'orca', { configurable: true, set(api) {
