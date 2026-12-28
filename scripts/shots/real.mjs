@@ -491,6 +491,21 @@ if (process.argv[5] === 'pr-launcher') {
     writeFileSync(join(OUT, `${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
   }
   await capture('review-invalid')
+  const repaired = readFileSync(join(here, 'sample' + REVIEW_EXT), 'utf8')
+  await ev(`(() => {
+    const alert = document.querySelector('.error[role=alert]')
+    const peek = window.__handlers['agent.peek']
+    window.__handlers['agent.peek'] = async (input) => {
+      window.__alertWhileReading = alert.isConnected && alert.checkVisibility()
+      await new Promise(resolve => { window.__releaseReview = resolve })
+      return peek?.(input)
+    }
+    window.__replace(${JSON.stringify(repaired)})
+  })()`)
+  await wait('!!window.__releaseReview')
+  assert.equal(await ev('window.__alertWhileReading'), true, 'the error stays visible while the first worker answer is pending')
+  await ev('window.__releaseReview()')
+  await wait("!!document.querySelector('.diff .file') && !document.querySelector('.error[role=alert]')")
   await navigate(launcher, 'launcher')
   await wait("document.querySelector('.error')?.textContent.includes('Worker unavailable') && !!document.querySelector('.error button')")
   await capture('review-retry')

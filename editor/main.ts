@@ -2370,6 +2370,7 @@ export function render() {
   // A window (window.tsx) is one element, kept attached: its focus and scroll stay.
   const dialogs = (of: Iterable<Element>) => Array.from(of, (x) => x.firstElementChild?.className)
   const shown = dialogs(slots.overlay.children)
+  closeReviewLoadError()
   if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)
   dialogs(over).forEach((x, i) => shown.includes(x) || appearDialog(over[i]!))
   // Monaco needs the visible diff width before swapping models or laying out its zones.
@@ -2803,7 +2804,6 @@ function show(result: ParseResult, same = false) {
     return void (waitsForText(error) || error())
   }
   closeOpenForm()
-  closeReviewLoadError()
   for (let i = later.length - 1; i >= 0; i--) {
     const x = later[i]
     if (x.unknown && sameReview(x.of, result.review) && result.review.findings.some((f) =>
