@@ -149,6 +149,13 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await beside(point, 'the fetch failure')
       await sleep(250)
       await capture('fetch-unavailable')
+      await away()
+      await ev(`__handlers['symbols.find'] = async () => ({ state: 'unknown', limit: true, cause: 'fetchLimit' })`)
+      const capped = await rest('coupon.apply(cart.total)', 'apply')
+      await wait(`${shown}.includes('Orca에서 이 저장소의 로컬 복제본을 여세요')`)
+      await beside(capped, 'the local clone suggestion')
+      await sleep(250)
+      await capture('fetch-limit')
       return console.log(`PASS type fetch ${name}`)
     }
     if (lifecycle) {

@@ -100,7 +100,7 @@ export type SymbolAnswer =
   | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; scope?: 'pr'; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
   | { state: 'library'; name: string }
   /** `cause`: why, where that is certain. */
-  | { state: 'unknown'; limit?: true; cause?: 'packages' | 'remote' | 'limit' | 'fetch' }
+  | { state: 'unknown'; limit?: true; cause?: 'packages' | 'remote' | 'limit' | 'fetch' | 'fetchLimit' }
   | { state: 'none' | 'gone' | 'cancelled' }
   /** What a hover shows: the signature as TypeScript writes it, and its JSDoc as Markdown. It is text of the reviewed code. */
   | { state: 'type'; signature: string; docs: string }

@@ -196,6 +196,7 @@ export const pt: Catalog = {
   'symbols.unknownWhy': "Não foi possível determinar onde {name} é definido: {why}.",
   'symbols.typeWhy': "Tipo desconhecido: {why}.",
   'symbols.why.packages': "um pacote necessário não está instalado",
+  'symbols.why.fetchLimit': 'o download atingiu seu limite. Abra um clone local deste repositório no Orca para ler o commit',
   'symbols.why.fetch': 'não foi possível baixar o commit em revisão do GitHub',
   'symbols.why.remote': "este código foi lido do GitHub, não de um clone local, então só alguns arquivos foram lidos",
   'symbols.why.limit': "o limite de arquivos, memória ou tempo foi atingido",
