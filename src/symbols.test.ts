@@ -809,7 +809,8 @@ test('a type something missing decides is not told, and one the code states is',
 })
 
 test('why a type or a definition is not known is said only where that is certain', async () => {
-  const disk = await mkdtemp(join(tmpdir(), 'verdict-why-'))
+  const above = await mkdtemp(join(tmpdir(), 'verdict-why-'))
+  const disk = join(above, 'repo')
   const put = async (path: string, text: string) => (await mkdir(dirname(join(disk, path)), { recursive: true }), writeFile(join(disk, path), text))
   const files = {
     'package.json': '{ "dependencies": { "toast-kit": "^2.0.0", "plain-js": "1", "big-kit": "1" }, "devDependencies": { "@types/node": "20" } }',
@@ -818,9 +819,9 @@ test('why a type or a definition is not known is said only where that is certain
       'const { showToast } = useToast()', 'const a = plain()', 'const b = gone()', 'const c = other()', 'const d = join()', 'const e = nowhere()', 'const f = (x: any) => x.y', 'const g = [useToast(), gone()]', 'showToast.later()', 'const h = big', 'export {}'
     ].join('\n')
   }
-  const why = async (at: string, word: string, options: { remote?: boolean } = {}) => {
-    const { finder, spot } = engine(files, { types: true, disk, ...options })
-    const a = (await finder.type(spot('save.ts', at, word))) as SymbolAnswer
+  const why = async (at: string, word: string, path = 'save.ts') => {
+    const { finder, spot } = engine({ ...files, 'web/save.ts': files['save.ts'] }, { types: true, disk })
+    const a = (await finder.type(spot(path, at, word))) as SymbolAnswer
     return a.state === 'unknown' ? a.cause : a.state
   }
   try {
@@ -836,14 +837,24 @@ test('why a type or a definition is not known is said only where that is certain
       // Installing would still leave the other half open.
       ['g = ', 'g', undefined]
     ] as const) assert.equal(await why(at, word), want, at)
-    // Yarn's own loader has them where nothing here looks.
-    await put('.pnp.cjs', '')
-    assert.equal(await why('{ showToast }', 'showToast'), undefined)
+    // It may be there, where nothing here looks: Yarn's own loader, also in a folder of the repository, a folder above, a link.
+    for (const path of ['.pnp.cjs', '.pnp.js', 'web/.pnp.cjs', '../node_modules/toast-kit/package.json', 'web/node_modules/toast-kit/package.json']) {
+      await put(path, '{}')
+      assert.equal(await why('{ showToast }', 'showToast', 'web/save.ts'), undefined, path)
+      await rm(join(disk, path.replace('/package.json', '')), { recursive: true })
+    }
+    assert.equal(await why('{ showToast }', 'showToast', 'web/save.ts'), 'packages')
+    // Installed since: the same engine does not say it again.
+    const same = engine(files, { types: true, disk })
+    const toast = async () => ((await same.finder.type(same.spot('save.ts', '{ showToast }', 'showToast'))) as { cause?: string }).cause
+    assert.equal(await toast(), 'packages')
+    await put('node_modules/toast-kit/package.json', '{ "version": "2.0.0", "types": "i.d.ts" }')
+    assert.equal(await toast(), undefined)
     const { finder, spot } = engine(files)
     assert.deepEqual(await finder.definition(spot('save.ts', '.later', 'later')), { state: 'unknown', cause: 'packages' })
     assert.deepEqual(await finder.definition(spot('save.ts', 'x.y', 'y')), { state: 'unknown' })
   } finally {
-    await rm(disk, { recursive: true, force: true })
+    await rm(above, { recursive: true, force: true })
   }
 })
 

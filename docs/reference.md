@@ -452,8 +452,8 @@ The answer is a certain one or none, as for a definition. Verdict works the type
 
 In place of a type the box says why in one line, only where that is certain; otherwise nothing shows. Go to definition gives the same reason:
 
-- **A package it needs isn't installed:** `package.json` asks for it, it isn't in the checkout in that version, and the answer changes with what stands in its place. In a project with Yarn's Plug'n'Play, which keeps packages elsewhere, nothing is said.
-- **There's no local clone, so only some files were read from GitHub:** what is missing is a package, or a file past the limits below.
+- **A package it needs isn't installed in the version `package.json` asks for:** the answer changes with what stands in its place. Nothing is said where the package may be somewhere Verdict doesn't read: with Yarn's Plug'n'Play, in a `node_modules` above the checkout, or as a link without a version.
+- **The PR's commit isn't in a local clone, so only some files were read from GitHub:** what is missing is a package, or a file past the limits below.
 - **The limit on files, memory or time was reached.**
 
 A type is told under the project's own compiler options and global types:

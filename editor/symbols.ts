@@ -306,8 +306,8 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
     if (!signal.aborted && !refusal && error !== saidWhy) (saidWhy = error), flash(t('symbols.failed', { error }), 8000)
     return undefined
   })
-  // A limit may leave more room the next time.
-  if (answer && (answer.state === 'type' || answer.state === 'none' || (answer.state === 'unknown' && !answer.limit))) known.set(key, answer)
+  // A limit may leave more room the next time, and a cause can be done away with: the package installed, the commit fetched.
+  if (answer && (answer.state === 'type' || answer.state === 'none' || (answer.state === 'unknown' && !answer.limit && !answer.cause))) known.set(key, answer)
   return (answer?.state === 'type' || (answer?.state === 'unknown' && answer.cause)) && !signal.aborted && !quiet() ? (answer as NameType) : undefined
 }
 /** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A space parts `!`

@@ -271,7 +271,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     }
     // A type nobody can tell says why in one line, and nothing where that is not certain. F12 gives the same reason.
     await ev(`window.__handlers['symbols.find'] = async ({ want, spot }) => ({ state: 'unknown', ...(want === 'definition' || spot.word === 'cart' ? { cause: 'packages' } : { Cart: { cause: 'remote' }, apply: { limit: true, cause: 'limit' } }[spot.word]) }), true`)
-    for (const [cause, text, word, said] of [['packages', 'checkout(cart: Cart', 'cart', '필요한 패키지가 설치되어 있지 않음'], ['remote', 'checkout(cart: Cart', 'Cart', '로컬 클론이 없어 GitHub에서 파일 일부만 읽음'], ['limit', 'coupon.apply(cart.total)', 'apply', '파일, 메모리 또는 시간 한도에 도달함']]) {
+    for (const [cause, text, word, said] of [['packages', 'checkout(cart: Cart', 'cart', '필요한 패키지가 package.json이 요구하는 버전으로 설치되어 있지 않음'], ['remote', 'checkout(cart: Cart', 'Cart', '이 PR의 커밋이 로컬 클론에 없어 GitHub에서 파일 일부만 읽음'], ['limit', 'coupon.apply(cart.total)', 'apply', '파일, 메모리 또는 시간 한도에 도달함']]) {
       const name = await rest(text, word)
       await wait(`${shown}.trim() === '타입을 알 수 없어요: ${said}'`)
       await sleep(300)
@@ -279,6 +279,11 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await capture(`types-why-${cause}`)
       await away()
     }
+    // The package was installed since: what the box said is not kept.
+    await ev(`(() => { const find = __handlers['symbols.find']; __handlers['symbols.find'] = async (x) => (x.want === 'type' && x.spot.word === 'cart' ? { state: 'type', signature: 'const cart: Cart', docs: '' } : find(x)) })(), true`)
+    await rest('checkout(cart: Cart', 'cart')
+    await wait(`${shown}.trim() === 'const cart: Cart'`)
+    await away()
     await rest('taxFor(cart.region)', 'region')
     await sleep(900)
     assert.equal(await ev(shown), '')
@@ -286,7 +291,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await click(...await at('coupon.apply(cart.total)', 'apply'))
       await onName('apply')
       await key('F12', 'F12')
-      await wait(`document.querySelector('.monaco-editor-overlaymessage')?.innerText.trim() === 'apply의 정의를 알 수 없어요: 필요한 패키지가 설치되어 있지 않음'`)
+      await wait(`document.querySelector('.monaco-editor-overlaymessage')?.innerText.trim() === 'apply의 정의를 알 수 없어요: 필요한 패키지가 package.json이 요구하는 버전으로 설치되어 있지 않음'`)
       await capture('definition-why')
       await key('Escape', 'Escape')
     }
