@@ -77,8 +77,13 @@ export const historySig = (path: string) => (placed()?.path === path ? open!.id 
 const placed = () => waiting ? undefined : open
 /** The selected lines belong to one review and head, even while layout detaches their box. */
 export function followHistory(next: Review) {
-  if (!open || (sameReview(open.source, next) && selectionHead(next) === open.head)) return
-  const { stop } = open
+  if (!open) return
+  const { path, head, source, stop } = open
+  if (sameReview(source, next) && selectionHead(next) === head) {
+    const file = next.files.find((f) => f.path === path)
+    if (file && (file.hunks?.length || (file.note !== 'binary' && file.note !== 'renamed'))) return
+    keepHistory()
+  }
   open = undefined
   waiting = false
   stop.abort()

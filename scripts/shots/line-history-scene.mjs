@@ -451,7 +451,23 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await key('t', 'KeyT')
     await wait(`__asked.filter((x) => x.number === 301).length > ${before}`)
   }
-  // Replacing the review with a binary file leaves no code editor to check its old history.
+  // A listed file with a missing patch keeps the same history while the checkout read is pending.
+  await ev(`(() => {
+    const old = JSON.parse(window.__text)
+    const file = old.files.find(f => f.path === ${JSON.stringify(path)})
+    window.__waitingHistory = document.querySelector('.line-history')
+    window.__handlers['review.refreshDiff'] = () => new Promise(done => {
+      window.__givePatch = () => done({ files: old.files })
+    })
+    window.__replace(JSON.stringify({ ...old, files: old.files.map(f => f === file ? { ...f, note: 'missing', hunks: undefined } : f) }))
+  })()`)
+  await wait('!!window.__givePatch')
+  assert.ok(await ev('window.__waitingHistory.childElementCount > 0'), 'missing patch keeps the open history while it is read')
+  await ev('window.__givePatch()')
+  await wait(`document.querySelector('.file[aria-label="${path}"] .host:not([hidden]) .view-line')`)
+  assert.equal(await ev('document.querySelector(".line-history") === window.__waitingHistory'), true, 'reading the patch back keeps the same history')
+
+  // Removing the file at the same review and head leaves no code editor to check its old history.
   await real('Escape', 27)
   await closed()
   await ev(`(() => {
@@ -463,27 +479,32 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     }
     window.__handlers['history.patch'] = () => new Promise(resolve => { window.__replyToOldPatch = resolve })
   })()`)
+  // Split keeps the original review-switch case. Unified also checks same-head file removal.
+  const another = name.includes('-split-')
   await key('t', 'KeyT')
   await count(2)
   await wait(`!!${deletion}`)
   await real('End', 35)
   await wait('!!window.__replyToOldPatch')
   await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
-    const colour = editor.colorize
+    const colour = window.__originalColour ??= editor.colorize
     window.__oldColourCalls = 0
     editor.colorize = (text, ...args) => {
       if (text.includes('export function checkout(cart: Cart)')) window.__oldColourCalls++
       return colour(text, ...args)
     }
     const old = JSON.parse(window.__text)
-    window.__replace(JSON.stringify({ ...old, id: 'binary-review', title: 'Binary review', findings: [], notes: [],
-      files: [{ path: 'sample.bin', note: 'binary' }] }))
+    window.__retiredHistory = document.querySelector('.line-history')
+    window.__replace(JSON.stringify(${another}
+      ? { ...old, id: 'binary-review', title: 'Binary review', findings: [], notes: [], files: [{ path: 'sample.bin', note: 'binary' }] }
+      : { ...old, findings: [], notes: [], files: old.files.filter(f => f.path !== ${JSON.stringify(path)}) }))
   })`)
-  await wait(`!!document.querySelector('.file[aria-label="sample.bin"]')`)
+  await wait(`!document.querySelector('.file[aria-label="${path}"]')`)
   await closed()
-  assert.equal(await ev('window.__patchSignal.aborted'), true, 'replacing the review aborts the pending history patch')
+  assert.equal(await ev('window.__patchSignal.aborted'), true, another ? 'replacing the review aborts the pending history patch' : 'removing the file at the same head aborts the pending history patch')
   await ev(`window.__replyToOldPatch(${JSON.stringify(patch)}); window.__on.theme.forEach(tell => tell())`)
   await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+  assert.equal(await ev('window.__retiredHistory.childElementCount'), 0, 'the removed file releases its history root')
   assert.equal(await ev('window.__oldColourCalls'), 0, 'the replaced history stops receiving colour callbacks')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log(`PASS line-history ${name}`)

@@ -42,7 +42,7 @@ declare module 'node:child_process' {
   export function fork(file: string, args: string[], options?: { execPath: string; execArgv: string[]; env: Record<string, string>; serialization: 'json'; stdio: string[] }): ChildProcess
 }
 declare module 'node:fs/promises' {
-  type Stats = { mode: number; mtimeMs: number; birthtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+  type Stats = { mode: number; mtimeMs: number; birthtimeMs: number; size: number; dev: number; ino: number; uid: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function readFile(path: string): Promise<Uint8Array>
   export function writeFile(path: string, data: string | Uint8Array, options?: { flag?: string; mode?: number }): Promise<void>
@@ -169,6 +169,7 @@ declare module 'node:v8' {
 declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {
   kill(pid: number, signal?: 'SIGTERM' | 'SIGKILL' | 0): true
+  getuid?(): number
   pid: number
   cwd(): string
   argv: string[]
