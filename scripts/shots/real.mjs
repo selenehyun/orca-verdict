@@ -2166,6 +2166,15 @@ if (process.argv[5] === 'order') {
     }
     if (mode === 'map-restore') {
       await cdp('Emulation.setDeviceMetricsOverride', { width: viewport, height: 480, deviceScaleFactor: 1, mobile: false })
+      // The diff reaches another file in the same moment, which draws the map again before its own scroll is told.
+      const both = await ev(`(() => {
+        const map = document.querySelector('${clip}')
+        document.querySelector('.diff').scrollTop = 0
+        return map.scrollTop = 30, map.scrollTop
+      })()`)
+      await sleep(360)
+      assert.ok(both > 0)
+      assert.equal(await ev(`document.querySelector('${clip}').scrollTop`), both, 'the map stays where the person scrolled it')
       await ev(`document.querySelector('${clip}').scrollTop = 65`)
       await sleep(360)
       const position = await ev(`document.querySelector('${clip}').scrollTop`)
@@ -12178,6 +12187,13 @@ if (process.argv[5] === 'gh') {
       assert.ok(again, 'the sidebar row can be clicked after opening the thread')
       await click(...again)
       if (scenario === 'interrupt-wheel') {
+        // Split, the closed thread is laid out in two steps, and the first moves the code 306 px down for a moment. The wheel comes after the
+        // second, while the thread is still held: between them the scroll would be measured from a place that does not last.
+        assert.ok(await ev(`new Promise((done) => {
+          const diff = document.querySelector('.diff'), until = performance.now() + 5000
+          const look = () => diff.scrollHeight - diff.clientHeight < ${before.max} ? done(true) : performance.now() > until ? done(false) : requestAnimationFrame(look)
+          look()
+        })`), 'the thread closes')
         await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 650, y: 400, deltaY: -500, deltaX: 0 })
         const after = await settled()
         assert.ok(after.stable && after.top < before.top - 450, `wheel cancels restore: ${JSON.stringify({ before, after })}`)

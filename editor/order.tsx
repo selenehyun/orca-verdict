@@ -240,6 +240,8 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   let pendingScroll: string | undefined
   let lastCurrent: string | undefined
   let visibleFile: string | undefined
+  /** The open map's scroll as last drawn or stored: another one is the person's, whose event is still to come. */
+  let mapTop: number | undefined
   const storeMap = (next: boolean) => host.storeMap(next, open ? clip.current!.scrollTop : host.map()?.scroll ?? 0)
 
   function endGuide() {
@@ -376,7 +378,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
           <button ref={toggle} type="button" className="btn sm" data-order-focus="toggle" aria-controls="review-order-map" aria-expanded={open} onClick={() => changeMap(!open)}>{open ? t('order.collapse') : t('order.expand')}</button>
         </div>
         <div className={`review-order-map${animate ? ' animate' : ''}${open ? ' open' : ''}`} id="review-order-map" inert={!open}>
-          <div ref={clip} className="review-order-clip" onScroll={() => { if (open && clip.current!.scrollTop !== host.map()?.scroll) storeMap(true) }}>
+          <div ref={clip} className="review-order-clip" onScroll={() => { if (open && (mapTop = clip.current!.scrollTop) !== host.map()?.scroll) storeMap(true) }}>
             <div ref={graph} className="review-order-grid review-order-graph" onPointerOver={() => { pointerPreview = true; arrowsSoon() }} onPointerOut={arrowsSoon} onFocus={(e) => {
               if (e.target.matches(':focus-visible')) pointerPreview = false
               arrowsSoon()
@@ -394,6 +396,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   }
 
   function draw() {
+    if (open && mapTop !== undefined && clip.current!.scrollTop !== mapTop) storeMap(true)
     const focused = document.activeElement instanceof HTMLElement && slot.contains(document.activeElement) ? document.activeElement.dataset.orderFocus : undefined
     const current = currentPath()
     if (lastCurrent !== current) visibleFile = undefined
@@ -491,10 +494,12 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       </Fragment>
     )
     show(false)
+    mapTop = undefined
     if (open) {
       const mapScroll = host.map()?.scroll ?? 0
       drawArrows()
       if (clip.current!.scrollTop !== mapScroll) clip.current!.scrollTop = mapScroll
+      mapTop = clip.current!.scrollTop
     }
     if (tip) {
       guidePoint = (offer ? toggle.current : mapBoxes.get(path))!
@@ -543,6 +548,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         files = undefined
         open = host.map()?.open === true
         animate = false
+        mapTop = undefined
         visibleFile = undefined
         guide = undefined
       }
