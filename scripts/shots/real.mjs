@@ -5953,7 +5953,7 @@ if (process.argv[5] === 'bottom-bar') {
     assert.equal(await ev(`document.querySelector('.top h1').title`), summary, 'drawn again')
   }
 
-  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__ackBuffer()), agentUsage: { review: { model: 'fixture-model', costUsd: 0 } } }))`)
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__ackBuffer()), agentUsage: { review: { model: 'fixture-model', costUsd: 1 } } }))`)
   await sleep(400)
   // First, as a message may lie over the button on a narrow screen.
   const cost = () => ev(`[!!document.querySelector('.cost-pop'), document.activeElement.matches('.cost') ? 'cost' : document.activeElement.localName]`)
@@ -13001,7 +13001,7 @@ if (process.argv[5] === 'gh') {
     if (process.env.SELECTION_LIVE) {
       await key('Enter', 'Enter', MOD)
       await until("window.__log.some(e => e.name === 'explain.live' && (e.data.answer || e.data.step))", 30_000)
-      await until("!document.querySelector('[data-anchor=\"bar.cost\"] button').innerText.includes('$0.000')", 2000)
+      await until("!!document.querySelector('[data-anchor=\"bar.cost\"] button')", 2000)
       await shot('selection-answer')
     }
   }

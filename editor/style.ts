@@ -338,14 +338,14 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 .top .review-numbers { flex: none; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .review-numbers > span + span::before { content: ' · '; white-space: pre; }
 @container (max-width: 350px) {
-  .review-numbers .blocking { display: none; }
+  .review-numbers:has(> .waiting) > .blocking { display: none; }
   .review-numbers .blocking:first-child + .waiting::before { content: none; }
 }
 @media (max-width: 600px) {
   .top-title { flex-basis: calc(100% - var(--ctl-h) - 12px); }
 }
 @container (max-width: 280px) {
-  .review-numbers .decided { display: none; }
+  .review-numbers:has(> .waiting) > .decided { display: none; }
   .review-numbers > .waiting::before { content: none; }
 }
 .top .progress b { color: var(--orca-foreground); }

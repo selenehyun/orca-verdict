@@ -67,7 +67,7 @@ hostedTest('codex runner: one `codex exec --json` per turn, prompt on stdin, the
   assert.equal(r.error, undefined)
   assert.ok(raw.args.includes('--output-schema') && raw.args.includes('read-only'))
   assert.match(raw.prompt, /^SYSTEM\n\n---\n\nthe question/)
-  assert.deepEqual((usage[0] as { models: { input: number; output: number; cacheRead: number; costUsd?: number }[] }).models.map((m) => [m.input, m.output, m.cacheRead, m.costUsd]), [[200, 20, 800, undefined]])
+  assert.deepEqual((usage[0] as { models: { input: number; output: number; cacheRead: number; costUsd: number }[] }).models.map((m) => [m.input, m.output, m.cacheRead, m.costUsd]), [[200, 20, 800, 0]])
   assert.ok(progress.some((c) => (c as { name?: string }).name === 'Bash'), 'commands show as progress')
   // The system cleaned the temp folder while the worker ran: the next turn writes the schema again.
   const schema = raw.args[raw.args.indexOf('--output-schema') + 1]

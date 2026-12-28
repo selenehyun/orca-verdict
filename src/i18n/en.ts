@@ -519,7 +519,7 @@ export const en = {
   'panel.widthAria': 'List width',
   'panel.widthTitle': 'Drag to resize',
   'panel.openFiles': 'Open the Files tab. {status}',
-  'panel.seenFiles': '{seen, plural, =0 {Seen files} other {Seen files #/{total}}}',
+  'panel.seenFiles': 'Seen files {seen}/{total}',
 
   'row.places': 'Same cause, {n} places · {files}',
   'row.verify': '◐ Check the fix',

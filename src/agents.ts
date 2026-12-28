@@ -210,7 +210,7 @@ export function codexUsage(ev: { usage?: Record<string, unknown> }, model: strin
   if (!u) return undefined
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
   const cached = n(u.cached_input_tokens)
-  return { models: [{ model, input: Math.max(0, n(u.input_tokens) - cached), output: n(u.output_tokens), cacheRead: cached, cacheCreation: n(u.cache_write_input_tokens) }], ms }
+  return { models: [{ model, costUsd: 0, input: Math.max(0, n(u.input_tokens) - cached), output: n(u.output_tokens), cacheRead: cached, cacheCreation: n(u.cache_write_input_tokens) }], ms }
 }
 
 export class CodexProcess {

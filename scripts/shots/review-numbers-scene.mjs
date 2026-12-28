@@ -129,7 +129,10 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await view(Object.fromEntries(tracked.map((path) => [path, 'UNVIEWED'])))
   await wait(`!document.querySelector('${coverage}')`)
   assert.deepEqual(await boxes('.pfoot'), foot)
-  await ev("document.querySelector('#tab-files').focus()")
+  await click('#tab-findings')
+  await ev("document.querySelector('#tab-findings').focus()")
+  await key('ArrowRight', 'ArrowRight')
+  assert.ok(await ev("document.activeElement.id === 'tab-files' && document.activeElement.ariaSelected === 'true'"), 'Files opens from Findings with the arrow key')
   for (let i = 0; i < 30; i++) {
     await key('Tab', 'Tab')
     assert.ok(await ev(`!document.activeElement.matches('${coverage}')`))
@@ -152,13 +155,20 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   const handoff = { at: '2026-12-18T09:00:00Z', path: 'live', agent: 'claude', terminalId: 'fixture', workspace: 'fixture', key: 'v6;' }
   const resend = { handoff, ...cost({ costUsd: 0 }) }
   await replace([open, accepted], resend)
-  await wait(`!!document.querySelector('${action}') && !!document.querySelector('.bar .cost')`)
-  assert.match(await label('.bar .cost'), /\$0\.000/, 'an explicit zero is still shown')
+  await wait(`!!document.querySelector('${action}')`)
+  assert.ok(await noCost(), 'a zero estimate stays hidden')
   assert.match(await label(action), isKo ? /다시 보내기/ : /Resend/)
   await ev('document.activeElement.blur()')
   await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
   await wait("innerWidth === 320")
-  const sentIdle = await label(number)
+  const decidedOne = isKo ? '판정 1/2' : '1/2 decided'
+  const blockingOne = isKo ? 'blocking 1개 남음' : 'blocking 1 left'
+  const shownCount = (kind) => ev(`(() => {
+    const e = document.querySelector('${number} .${kind}');
+    return e?.checkVisibility() ? e.innerText : '';
+  })()`)
+  assert.equal(await shownCount('decided'), decidedOne)
+  assert.equal(await shownCount('blocking'), blockingOne)
   const footerAt = await boxes('.bar .send')
   const headerAt = await boxes('.top button')
   const waitingText = `document.querySelector('${number}')?.innerText.includes(${JSON.stringify(waiter)})`
@@ -175,9 +185,16 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
 
   const answered = { ...waiting, explain: { ...waiting.explain, requests: waiting.explain.requests.map((q) => ({ ...q, answeredAt: new Date().toISOString() })) } }
   await replace([answered, accepted], resend)
-  await wait(`document.querySelector('${number}')?.innerText === ${JSON.stringify(sentIdle)}`)
+  await wait(`!document.querySelector('${number} .waiting')`)
+  assert.equal(await shownCount('decided'), decidedOne)
+  assert.equal(await shownCount('blocking'), blockingOne)
   assert.deepEqual(await boxes('.top button'), headerAt, 'buttons stay in place once the answer arrives')
   assert.deepEqual(await boxes('.bar .send'), footerAt)
+
+  await replace([open])
+  assert.equal(await shownCount('blocking'), blockingOne, 'a lone blocking count fits at 320px')
+  await replace([{ ...open, decision: accepted.decision }, accepted])
+  assert.equal(await shownCount('decided'), isKo ? '판정 2/2' : '2/2 decided', 'the completed count fits at 320px')
 
   await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
   const decided = [{ ...waiting, decision: accepted.decision }, accepted]

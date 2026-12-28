@@ -510,7 +510,7 @@ export const pt: Catalog = {
   'panel.widthAria': 'Largura da lista',
   'panel.widthTitle': 'Arraste para ajustar a largura',
   'panel.openFiles': 'Abrir a aba Arquivos. {status}',
-  'panel.seenFiles': '{seen, plural, =0 {Arquivos vistos} other {Arquivos vistos #/{total}}}',
+  'panel.seenFiles': 'Arquivos vistos {seen}/{total}',
 
   'row.places': 'Mesma causa, {n} lugares · {files}',
   'row.verify': '◐ Confira a correção',

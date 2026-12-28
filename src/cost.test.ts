@@ -26,7 +26,7 @@ const REAL = {
 test('a turn’s usage is this turn’s, not the process’s running total', () => {
   assert.deepEqual(usageOf(REAL), { models: [{ model: 'claude-haiku-5-5', costUsd: 0.0001188, input: 2, output: 6, cacheRead: 3540, cacheCreation: 401 }], ms: 709 })
   const { model_usage_since_last_result: _, ...older } = REAL
-  assert.equal(usageOf(older, 0.00066089)!.models[0].costUsd?.toFixed(7), '0.0001188', 'without the per-turn field: the total’s growth')
+  assert.equal(usageOf(older, 0.00066089)!.models[0].costUsd.toFixed(7), '0.0001188', 'without the per-turn field: the total’s growth')
   assert.equal(usageOf({ type: 'result', is_error: true, result: 'boom' }), undefined)
 })
 
@@ -64,27 +64,9 @@ test('agent usage from MCP: numbers checked, reports added up', () => {
   assert.deepEqual(addAgentUsage({ costUsd: 0.5, outputTokens: 10 }, { costUsd: 0.25, inputTokens: 3 }), { costUsd: 0.75, outputTokens: 10, inputTokens: 3 })
 })
 
-test('missing prices stay unknown and a recorded zero stays zero', () => {
-  const calls = usageOf({ usage: { output_tokens: 2 } })!
-  const l = addCall(emptyLedger(), 'explain', calls)
-  const reports = { review: { model: 'fixture-model' }, fix: { costUsd: 0 } }
-  assert.deepEqual(breakdown(l, reports).rows.map((row) => row.costUsd), [undefined, undefined, 0])
-  assert.equal(usageOf({ total_cost_usd: 0 })?.models[0].costUsd, 0)
-  const tokens = { outputTokens: 2 }
-  for (const [per, expected] of [
-    [{ example: tokens }, [['example', 0.5]]],
-    [{ example: tokens, other: tokens }, [['example', undefined], ['other', undefined], [undefined, 0.5]]],
-    [{ example: { ...tokens, costUSD: 0 }, other: tokens }, [['example', 0], ['other', undefined]]]
-  ] as const) {
-    const call = usageOf({ total_cost_usd: 0.75, model_usage_since_last_result: per }, 0.25)!
-    const { rows } = breakdown(addCall(emptyLedger(), 'explain', call))
-    assert.deepEqual(rows.map((row) => [row.model, row.costUsd]), expected)
-  }
-})
-
 hostedTest('the CLI process reports each turn’s usage, the warm-up marked', async () => {
   const stub = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url))
-  const seen: { cost: number | undefined; warm: boolean }[] = []
+  const seen: { cost: number; warm: boolean }[] = []
   const e = new Explainer({ command: [process.execPath, stub, 'ok', '5', join(tmpdir(), `cost-${Date.now()}.jsonl`)], model: 'claude-sonnet-5-5', effort: 'low' })
   const ask = { requestId: 'r-cost', choice: 'why' as const, finding: { id: 'f', title: 't', severity: 'nit', file: 'src/api/client.ts', line: 8, message: 'm', claim: 'c' }, steps: [], files: [] }
   await e.ask(ask, () => {}, (u, warm) => seen.push({ cost: u.models[0].costUsd, warm }))

@@ -510,7 +510,7 @@ export const fr: Catalog = {
   'panel.widthAria': 'Largeur de la liste',
   'panel.widthTitle': 'Faites glisser pour redimensionner',
   'panel.openFiles': 'Ouvrir l’onglet Fichiers. {status}',
-  'panel.seenFiles': '{seen, plural, =0 {Fichiers vus} other {Fichiers vus #/{total}}}',
+  'panel.seenFiles': 'Fichiers vus {seen}/{total}',
 
   'row.places': 'Même cause, {n} endroits · {files}',
   'row.verify': '◐ Vérifier la correction',

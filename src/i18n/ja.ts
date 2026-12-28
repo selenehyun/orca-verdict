@@ -510,7 +510,7 @@ export const ja: Catalog = {
   'panel.widthAria': '一覧の幅',
   'panel.widthTitle': 'ドラッグして幅を調整',
   'panel.openFiles': 'ファイルタブを開く。{status}',
-  'panel.seenFiles': '{seen, plural, =0 {確認したファイル} other {確認したファイル #/{total}}}',
+  'panel.seenFiles': '確認したファイル {seen}/{total}',
 
   'row.places': '同じ原因 {n} か所 · {files}',
   'row.verify': '◐ 修正の確認が必要',
