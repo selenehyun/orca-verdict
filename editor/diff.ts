@@ -1814,7 +1814,7 @@ export function applyTheme() {
   })
   monaco.editor.setTheme('orca')
   for (const code of document.querySelectorAll<HTMLElement>('code[data-lang]')) void colour(code) // the same class is another colour now
-  for (const rows of document.querySelectorAll<HTMLElement>('.rows[data-lang]')) void colourRows(rows)
+  for (const redraw of rowColours) redraw()
 }
 
 // HTML inside and out: Monaco has no grammar of its own for them.
@@ -1823,12 +1823,10 @@ const langOf = (tag: string) => {
   const name = tag.toLowerCase()
   return name ? monaco.languages.getLanguages().find((l) => [l.id, ...(l.aliases ?? [])].some((x) => x.toLowerCase() === name) || l.extensions?.includes(`.${name}`)) : undefined
 }
-/** `colourRows` for a file's name. */
-export function paintRows(rows: HTMLElement, path: string) {
-  const lang = langOf(path.slice(path.lastIndexOf('.') + 1))
-  if (!lang) return
-  rows.dataset.lang = lang.id
-  void colourRows(rows)
+const rowColours = new Set<() => void>()
+export function onRowColours(redraw: () => void) {
+  rowColours.add(redraw)
+  return () => { rowColours.delete(redraw) }
 }
 export function paint(code: HTMLElement, tag: string): string {
   const lang = langOf(tag)
@@ -1838,6 +1836,7 @@ export function paint(code: HTMLElement, tag: string): string {
   return lang.aliases?.[0] ?? lang.id
 }
 type Runs = { of: string; n: number }[]
+export type RowColours = (Runs | undefined)[]
 /** Of Monaco's HTML only each stretch's length and class are read. */
 const runsOf = async (text: string, lang: string): Promise<Runs> => {
   const html = await monaco.editor.colorize(text, lang, { tabSize: 1 }).catch(() => '')
@@ -1849,20 +1848,26 @@ export async function colour(code: HTMLElement) {
   putRuns(code, await runsOf(code.textContent!, code.dataset.lang!))
 }
 /** The rows of a hunk, a side at a time: what a line is can be told by the ones before it, as in a comment over several lines. */
-export async function colourRows(rows: HTMLElement) {
-  const all = [...rows.children].map((row) => ({ row, code: row.querySelector<HTMLElement>('.code')! }))
+export async function rowRuns(all: readonly { type: string; text: string }[], path: string, publish: (colours: RowColours) => boolean) {
+  const lang = langOf(path.slice(path.lastIndexOf('.') + 1))?.id
+  if (!lang) return
   for (const other of ['add', 'del']) {
-    const side = all.filter(({ row }) => !row.classList.contains(other))
+    const side = all.map((row, index) => ({ row, index })).filter(({ row }) => row.type !== other)
     // shortcut: a hunk that begins inside a comment is known by the `*` of its line alone, other text over several lines is not. Needs the file's text.
-    const inside = rows.dataset.lang !== 'markdown' && /^\s*\*(\s|\/|$)/.test(side[0]?.code.textContent ?? '')
+    const inside = lang !== 'markdown' && /^\s*\*(\s|\/|$)/.test(side[0]?.row.text ?? '')
     const lines: Runs[] = [[]]
     // A carriage return would be one break with the line feed after it.
-    for (const run of await runsOf([...(inside ? ['/*'] : []), ...side.map((x) => x.code.textContent!.replaceAll('\r', ' '))].join('\n'), rows.dataset.lang!)) {
+    for (const run of await runsOf([...(inside ? ['/*'] : []), ...side.map(({ row }) => row.text.replaceAll('\r', ' '))].join('\n'), lang)) {
       lines.at(-1)!.push(run)
-      if (!run.of) lines.push([]) // a break
+      if (!run.of) lines.push([])
     }
     if (inside) lines.shift()
-    side.forEach(({ row, code }, i) => (other === 'del' || row.classList.contains('del')) && putRuns(code, lines[i] ?? []))
+    const result: RowColours = []
+    side.forEach(({ row, index }, i) => {
+      const runs = lines[i]
+      if ((other === 'del' || row.type === 'del') && runs?.reduce((sum, x) => sum + x.n, 0) === row.text.length + 1) result[index] = runs
+    })
+    if (!publish(result)) return
   }
 }
 /** The text on screen stays the very same, with its links. */
