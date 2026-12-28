@@ -62,8 +62,27 @@ export type SelectionTrace = {
 }
 
 /** A REVIEW.md draft in its worktree: being written (`asks`: that agent waits for the person; `starting`: it has not reported yet), there, or the agent
- *  stopped without the file. */
-export type ReviewMdDraft = { kind: 'writing' | 'ready' | 'stopped'; project: string; terminalId?: string; asks?: string; starting?: true }
+ *  stopped without the file. `none`: it found nothing to add. */
+export type ReviewMdDraft = { kind: 'writing' | 'ready' | 'stopped' | 'none'; project: string; terminalId?: string; asks?: string; starting?: true }
+/** The looks for repeated remarks in one repository (src/review-md-looks.ts). */
+export type ReviewMdLook = {
+  /** What happens after ten more reviews: the agent looks by itself, or the person is only told. */
+  mode: 'auto' | 'tell'
+  /** The last look (none: never), how it ended, how many suggestions it made, and how many pull requests were looked through. */
+  at?: number; result?: 'running' | 'found' | 'none' | 'stopped'; found?: number; read?: number
+  /** Why it stopped, as a coded message, when it did before an agent worked. */
+  why?: string
+  /** Pull requests of other people reviewed since; missing: not counted yet. */
+  reviewed?: number
+  /** The person is offered a look. */
+  due?: true
+  /** The first look that started by itself here: the person is told once. */
+  started?: true
+  /** No agent to look with. */
+  noAgent?: true
+  /** The worktree made for the last look, which stays. */
+  left?: string
+}
 
 /** The director as the editor sees it: whether plans can come, and from what. */
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
@@ -80,7 +99,8 @@ export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number;
 export type SymbolAnswer =
   | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; scope?: 'pr'; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
   | { state: 'library'; name: string }
-  | { state: 'unknown'; limit?: true; scope?: 'pr' }
+  /** `cause`: why, where that is certain. */
+  | { state: 'unknown'; limit?: true; cause?: 'packages' | 'remote' | 'limit' }
   | { state: 'none' | 'gone' | 'cancelled' }
   /** What a hover shows: the signature as TypeScript writes it, and its JSDoc as Markdown. It is text of the reviewed code. */
   | { state: 'type'; signature: string; docs: string }
@@ -295,10 +315,13 @@ declare module 'orca' {
     /** Before a session reports: one claude -p in the review's workspace lists the review skills it can invoke. */
     'skills.list': { input: { locale: string; cost?: string; force?: true }; output: { list: Skill[]; agent: string } }
     /** Opens the chosen agent on a REVIEW.md draft in a new worktree of the repository, in the background. `workspace`: its name. */
-    'skills.draftReviewMd': { input: { github?: Pick<GithubSource, 'owner' | 'repo'>; /** Only additions to the REVIEW.md that is there, from the person's own reviews. */ adds?: true }; output: { workspace: string; /** A draft was there already: nothing was started. */ ready?: true } }
+    'skills.draftReviewMd': { input: { github?: Pick<GithubSource, 'owner' | 'repo'>; /** Only additions to the REVIEW.md that is there, from the person's own reviews. */ adds?: true }; output: { workspace?: string; /** A draft was there already: nothing was started. */ ready?: true; /** Too few remarks for a repeated one: no agent and no worktree. */ none?: true } }
     /** The REVIEW.md draft of the review's repository, and `notice`: a finished one the person was not told of (`name`: of that other project).
-     *  `away`: the file list no longer suggests one in this repository; as input, puts that away first. `local`: Orca has a project of it here. */
-    'skills.draft': { input: { github?: Pick<GithubSource, 'owner' | 'repo'>; away?: true }; output: { draft?: ReviewMdDraft; notice?: { project: string; name?: string }; away?: true; local?: true } }
+     *  `away`: the file list no longer suggests one in this repository; as input, puts that away first. `local`: Orca has a project of it here. `found`: how many additions are suggested.
+     *  `look`: how the looks for repeated remarks stand; as input, for a repository with a REVIEW.md: the person's choice (`mode`), the line over
+     *  the review put away (`later`), the reviews to be counted (`count`), or one the person just handed over (`reviewed`; `pr`: of that pull
+     *  request of someone else), after which a look may start. */
+    'skills.draft': { input: { github?: Pick<GithubSource, 'owner' | 'repo'>; away?: true; look?: { mode?: ReviewMdLook['mode']; later?: true; count?: true; reviewed?: true; pr?: string } }; output: { draft?: ReviewMdDraft; notice?: { project: string; name?: string; found?: number }; away?: true; local?: true; look?: ReviewMdLook } }
     /** The person was told of the project's draft; `open` takes them there. */
     'skills.draftSeen': { input: { project: string; open?: true }; output: { ok: true } }
     /** Cancels run `run` ('' for one written before runs had ids) in the editor's bound file (`bound`) only: its queued skills are

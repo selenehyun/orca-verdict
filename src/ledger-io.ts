@@ -10,6 +10,8 @@ import { type DismissReason, type Finding, notReview, isRepoPath, type Level, pa
 import { repeatsCard } from './cursor/interact'
 
 export const reviewsDirOf = (root: string) => join(root, '.orca', 'reviews')
+/** In the reviews folder: the agent found no remark to add to REVIEW.md (review_skill_done). */
+export const NO_ADDITIONS = 'init-review-md.none'
 
 /** The workspace's real reviews folder, made when missing. A checkout (a fork PR's too) may commit `.orca` or
  *  `reviews` as a link: never write through one. */

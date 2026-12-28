@@ -113,8 +113,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
     let handlers, orca
     Object.defineProperty(window, '__handlers', { configurable: true, get: () => handlers, set: (v) => { handlers = Object.assign(v, mine) } })
     Object.defineProperty(window, 'orca', { configurable: true, get: () => orca, set: (v) => {
-      v.document.getViewState = () => JSON.parse(sessionStorage.view ?? 'null')
-      v.document.setViewState = (x) => { sessionStorage.view = JSON.stringify(x) }
+      const slot = 'view:' + new URLSearchParams(location.search).get('file') // as Orca, one for each tab
+      v.document.getViewState = () => JSON.parse(sessionStorage.getItem(slot))
+      v.document.setViewState = (x) => { sessionStorage.setItem(slot, JSON.stringify(x)) }
       orca = v
     } })
     new Function(sessionStorage.setup ?? '')()
@@ -149,7 +150,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
       if (b.width && row.contains(document.elementFromPoint(b.x + 30, y))) return [b.x + 30, y]
     }
   })()`)
-  await load(reviewUrl)
+  // Last scrolled two hours before a commit is opened: the review still counts as left at that press.
+  await load(reviewUrl, 'window.__now = Date.now; Date.now = () => __now() - 2 * 3600_000')
   if (narrow) await wait(`(() => { const list = document.querySelector('header .icon-btn[aria-expanded]'); if (list?.ariaExpanded === 'true') list.click(); return list?.ariaExpanded === 'false' })()`)
   // The page may still be taking its places: a press that lands before that puts the caret nowhere.
   for (let i = 0; i < 20 && !(await ev(`!!document.activeElement?.closest('.monaco-editor')`)); i++) {
@@ -159,6 +161,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   await key('t', 'KeyT')
   await wait(`document.querySelectorAll('${box} .lh-diff .row').length === 8 && ${chosen} === '${sha(1)}'`)
   await sleep(400)
+  await ev(`(document.querySelector('.diff').scrollTop += 20, 0)`)
+  await wait(`JSON.parse(sessionStorage.getItem('view:' + new URLSearchParams(location.search).get('file')))?.scroll?.at < __now() - 3600_000`)
   assert.deepEqual(await ev('__files'), [], 'nothing of a whole file is read before it is asked for')
   await capture('box')
 
@@ -196,6 +200,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name,
   const left = await ev(where)
   await capture('box-before')
   await ask(1)
+  await ev('(Date.now = __now, 0)')
   await ev(`(window.__openTab = async () => { setTimeout(() => { sessionStorage.setup = ''; location.href = ${JSON.stringify(tabUrl)} }) }, addEventListener('dblclick', () => { sessionStorage.pressed = Date.now() }, true))`)
   await twice(...await middle(`${commit(1)}.querySelector('b')`))
   const drawn = `(() => {
