@@ -41,6 +41,7 @@ if (mode === 'screens') {
     // As buildRemoteReview makes them of GitHub's list: renamed, also when it changed, and a file with no patch.
     { ...picture('assets/badge-new.png'), note: 'renamed', previousPath: 'assets/badge-old.png' }, { ...picture('assets/seal-new.png'), note: 'renamed', previousPath: 'assets/seal-old.png' },
     { path: 'data/prices.csv', hunks: [], note: 'missing' })
+  if (window.__swipeGripScene) files.push(picture('assets/grip-icon.png'), picture('assets/grip-banner.png'))
 }
 // LOCAL=make-screens (make-screens-scene.mjs): UI files that have stories and no snapshots.
 if (mode === 'make-screens') {

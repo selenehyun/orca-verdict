@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, codeLink, commentTime, conversationOf, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkTail, hunkView, joinThreads, jsonSize, lineNow, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, replyRequest, repoOfRemote, threadLines, threadState, unsentComments, withSaved, type GhComment, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, carryReturnLine, codeLink, commentTime, conversationOf, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkTail, hunkView, joinThreads, jsonSize, lineNow, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, replyRequest, repoOfRemote, threadLines, threadState, unsentComments, withSaved, type GhComment, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 import { locale, setLocale } from './i18n'
@@ -339,6 +339,42 @@ test('a refresh moves a box or question card with its lines, on either side; lin
   const at = (r: Review) => carryAnchor(on(was, 'a'), on(r, 'b'), 'a.ts', { line: 11, side: 'LEFT' })
   assert.equal(at(based), undefined) // same text, other neighbours
   assert.deepEqual(at(review('@@ -10,6 +10,7 @@', ' x', '-two', ' one', '-two', '+TWO', '+new', ' three')), { line: 13, side: 'LEFT' })
+})
+
+test('the keyboard follows the last visible line after a deletion and a shift', () => {
+  const review = (hunk: string, ...lines: string[]) => ({ files: parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', hunk, ...lines].join('\n')) }) as Review
+  const was = review('@@ -1,0 +1,2 @@', '+removed', '+last')
+  const fresh = review('@@ -1,0 +1,3 @@', '+first', '+second', '+last')
+  assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 1 }), 3)
+})
+
+test('the keyboard follows a repeated line when its neighbour identifies it', () => {
+  const review = (...lines: string[]) => ({ files: parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', `@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => '+' + line)].join('\n')) }) as Review
+  const was = review('start', 'target', 'next', 'witness', 'next', 'different')
+  const fresh = review('start', 'extra', 'more', 'next', 'witness', 'next', 'different')
+  assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 2 }), 4)
+})
+
+test('overlapping hunks can repeat a candidate at the same line number', () => {
+  const review = (...diff: string[]) => ({ files: parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', ...diff].join('\n')) }) as Review
+  const was = review('@@ -0,0 +1,5 @@', '+start', '+target', '+next', '+after', '+last')
+  const fresh = review('@@ -0,0 +1,4 @@', '+start', '+extra', '+more', '+wrong', '@@ -0,0 +4,1 @@', '+next', '@@ -0,0 +4,3 @@', '+next', '+after', '+last')
+  assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 2 }), 5)
+})
+
+test('overlapping hunks on both sides use the previous line text by number', () => {
+  const review = (...diff: string[]) => ({ files: parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', ...diff].join('\n')) }) as Review
+  const was = review('@@ -0,0 +1,3 @@', '+start', '+target', '+next', '@@ -0,0 +3,1 @@', '+wrong', '@@ -0,0 +3,3 @@', '+next', '+after', '+last')
+  const fresh = review('@@ -0,0 +1,6 @@', '+start', '+extra', '+more', '+wrong', '+after', '+next', '@@ -0,0 +6,3 @@', '+next', '+after', '+last')
+  assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 2 }), 7)
+})
+
+test('ambiguous neighbouring lines in a large diff keep the old keyboard position', () => {
+  const review = (lines: string[]) => ({ files: parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', `@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => '+' + line)].join('\n')) }) as Review
+  const lines = Array.from({ length: 8000 }, (_, i) => i % 2 ? 'finish();' : 'step();')
+  const was = review(lines)
+  const fresh = review(['extra();', 'more();', ...lines.slice(0, 3999), ...lines.slice(4000)])
+  assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 4000 }), 4000)
 })
 
 test('a draft edit verifies the known replacement range', () => {

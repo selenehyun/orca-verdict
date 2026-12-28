@@ -42,7 +42,7 @@ export function buildSides(file: ReviewFile): Sides {
       if (l.type !== 'add') {
         orig.push(l.text)
         s.oldNos.push(l.oldNo)
-        if (l.oldNo === 0 && l.text !== TITLE.old) {
+        if (l.type === 'del' && l.oldNo === 0 && l.text !== TITLE.old) { // a line hidden as formatting has the number 0 too
           const last = s.dropped.at(-1)
           if (last && last.at[1] === mod.length + 1) last.size++
           else s.dropped.push({ at: [orig.length, mod.length + 1], size: 1 })

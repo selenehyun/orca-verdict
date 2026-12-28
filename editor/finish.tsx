@@ -4,7 +4,7 @@ import type { KeyboardEvent, ReactNode } from '../vendor/react/react.js'
 import { createRoot, flushSync } from '../vendor/react/react-dom.js'
 import { finishSummary, needsDecision, orderFindings } from '../src/decisions'
 import type { Review, ReviewFile } from '../src/format'
-import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
+import { clause, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { again, blocked, checkHandoff, finish, lastHere, nextUncheckedFile, presses, sendLabel, sendUnknownAgain, unknownNow, unsure } from './cards'
 import { FailNote } from './controls'
 import { h } from './diff'
@@ -151,7 +151,7 @@ function Handoff({ r }: { r: Review }) {
         <FailNote p={presses} of="check" retry={() => void checkHandoff()} />
       </div>
     )
-  if (last?.error) return <Alert>{t('handoff.failed', { error: textOf(last.error).replace(/[.。．]\s*$/, '') || 'none' })}</Alert>
+  if (last?.error) return <Alert>{t('handoff.failed', { error: clause(last.error) || 'none' })}</Alert>
   // The agent waits for an answer in its terminal: the way there sits next to the wait.
   if (last?.text) return <p className="hint" data-say={textOf(last.text)}><span className="spin" aria-hidden="true" />{textOf(last.text)}{last.terminalId && <ShowTerminal id={last.terminalId} />}</p>
   return null

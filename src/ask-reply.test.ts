@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { callTool } from '../mcp/tools'
 import * as main from './worker'
-import { recordSession, repliesDir, sessionHasReply, sessionsDir, sweep, takeReplies, tracesDir, writeOver } from './ask-reply'
+import { ownDir, recordSession, rememberOwn, repliesDir, sessionHasReply, sessionsDir, sweep, takeReplies, tracesDir, writeOver } from './ask-reply'
 
 test('review_reply routes each answer to its question id; taking one leaves the others', async () => {
   const home = await mkdtemp(join(tmpdir(), 'verdict-reply-'))
@@ -209,6 +209,12 @@ test('old traces are swept by their own name only, and not through a link', asyn
     await rename(join(home, 'repo'), dir)
     assert.equal(await sweep(home), 1)
     assert.deepEqual((await readdir(dir)).sort(), ['director-plan.json', 'notes.md'])
+    // What was decided here is kept for a year.
+    await rememberOwn(home, ['old', 'newer'])
+    const [old, newer] = await readdir(ownDir(home))
+    for (const [n, days] of [[old, 366], [newer, 300]] as const) await utimes(join(ownDir(home), n!), new Date(Date.now() - days * 24 * 3600_000), new Date(Date.now() - days * 24 * 3600_000))
+    assert.equal(await sweep(home), 1)
+    assert.deepEqual(await readdir(ownDir(home)), [newer])
   } finally {
     await rm(home, { recursive: true, force: true })
   }
