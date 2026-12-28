@@ -39,7 +39,7 @@ declare module 'node:child_process' {
   export function fork(file: string, args: string[], options?: { execPath: string; execArgv: string[]; env: Record<string, string>; serialization: 'json'; stdio: string[] }): ChildProcess
 }
 declare module 'node:fs/promises' {
-  type Stats = { mode: number; mtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+  type Stats = { mode: number; mtimeMs: number; birthtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function readFile(path: string): Promise<Uint8Array>
   export function writeFile(path: string, data: string | Uint8Array, options?: { flag?: string; mode?: number }): Promise<void>
@@ -144,7 +144,17 @@ declare module 'node:diagnostics_channel' {
 }
 declare module 'node:test' {
   export function test(name: string, options: { skip?: string | false }, fn: () => unknown): Promise<void>
-  export const mock: { timers: { enable(o: { apis: ('setTimeout' | 'Date')[] }): void; tick(ms: number): void; reset(): void } }
+  export const mock: {
+    timers: { enable(o: { apis: ('setTimeout' | 'Date')[] }): void; tick(ms: number): void; reset(): void }
+    method(of: object, name: string, instead: (...args: never[]) => unknown): { mock: { restore(): void } }
+  }
+}
+declare module 'node:module' {
+  export function syncBuiltinESMExports(): void
+}
+declare module 'node:v8' {
+  const v8: { getHeapStatistics(): { used_heap_size: number; heap_size_limit: number } }
+  export default v8
 }
 declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {
