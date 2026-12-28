@@ -3,6 +3,8 @@ import { isTreePath, type Review, type ReviewFile } from '../src/format'
 import { MarkdownPreviewLimit, markdownRelative, parseMarkdown, type Block } from '../src/markdown'
 import { diffMarkdownBlocks } from '../src/markdown-diff'
 import { button, h } from './diff'
+import { createElement as jsx, Fragment } from '../vendor/react/react.js'
+import { drawOver, dropDraw, type ReactNode } from './ui'
 import { t } from '../src/i18n'
 import { decoded, lessMotion, markdownLink, markdownView, pictureNear } from './github'
 import { whole } from './pending'
@@ -37,7 +39,7 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
   const images = new Map<string, Promise<HTMLImageElement | null>>()
   let imageReads = Promise.resolve<HTMLImageElement | null>(null)
   let imageRoom = 32 * 1024 * 1024
-  const { box, node } = markdownView(undefined, true, undefined, undefined, (part, children, old) => {
+  const node = markdownView({ link: (part, children, old) => {
     const side = old || deleted ? 'base' : 'head'
     const from = side === 'base' ? file.previousPath ?? file.path : file.path
     const target = part.relative && markdownRelative(part.href, from)
@@ -49,44 +51,52 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
     const href = part.relative
       ? target && gh && ref && !ref.includes('...') && `https://github.com/${encodeURIComponent(gh.owner)}/${encodeURIComponent(gh.repo)}/blob/${ref}/${encodePath(target.path)}${target.hash ? '#' + encodeURIComponent(target.hash) : ''}`
       : part.href
-    const a = href ? markdownLink(href, part.title, children) : h('span', {}, ...children)
-    if (!where || !ref || !picture || !isTreePath(picture.path)) return [a]
-    a.dataset.previewPicture = ''
-    const alt = a.textContent ?? ''
-    pictureNear(a, signal, () => {
-      const key = JSON.stringify([ref, picture.path])
-      if (!images.has(key)) {
-        imageReads = imageReads.then(async () => {
-          if (signal.aborted || imageRoom <= 0) return null
-          const github = gh ? { owner: gh.owner, repo: gh.repo, number: gh.number } : where.github
-          const { data, moves } = await whole('file.picture', { ref, path: picture.path, ...(github ? { github } : {}) }, { signal })
-          if (!data || signal.aborted || (moves && lessMotion()) || data.length > imageRoom) return null
-          imageRoom -= data.length
-          return decoded(data)
-        }).catch(() => null)
-        images.set(key, imageReads)
-      }
-      void images.get(key)!.then(img => {
-        if (!img && !signal.aborted) a.replaceChildren(...children)
-        if (img && !signal.aborted) {
-          const copy = img.cloneNode() as HTMLImageElement
-          copy.alt = alt
-          a.replaceChildren(copy)
+    const render = (anchor?: (el: HTMLAnchorElement | null) => void) => href ? markdownLink(href, part.title, children, anchor) : jsx('span', { ref: anchor }, ...children)
+    if (!where || !ref || !picture || !isTreePath(picture.path)) return [render()]
+    return [render((a) => {
+      if (!a) return
+      a.dataset.previewPicture = ''
+      const alt = a.textContent ?? ''
+      const fallback = [...a.childNodes]
+      pictureNear(a, signal, () => {
+        const key = JSON.stringify([ref, picture.path])
+        if (!images.has(key)) {
+          imageReads = imageReads.then(async () => {
+            if (signal.aborted || imageRoom <= 0) return null
+            const github = gh ? { owner: gh.owner, repo: gh.repo, number: gh.number } : where.github
+            const { data, moves } = await whole('file.picture', { ref, path: picture.path, ...(github ? { github } : {}) }, { signal })
+            if (!data || signal.aborted || (moves && lessMotion()) || data.length > imageRoom) return null
+            imageRoom -= data.length
+            return decoded(data)
+          }).catch(() => null)
+          images.set(key, imageReads)
         }
+        void images.get(key)!.then(img => {
+          if (signal.aborted) return
+          if (!img && a.querySelector('img')) a.replaceChildren(...fallback)
+          if (img) {
+            const copy = img.cloneNode() as HTMLImageElement
+            copy.alt = alt
+            a.replaceChildren(copy)
+          }
+        })
       })
-    })
-    return [a]
-  })
-  box.classList.add('md-preview')
+    })]
+  } })
+  const box = h('div', { class: 'md md-preview' })
   el.append(box)
+  signal.addEventListener('abort', () => dropDraw(box), { once: true })
   // Keep long lists of blocks from taking a frame's whole budget to construct and insert.
   let start = performance.now()
+  const children: ReactNode[] = []
   for (const block of blocks) {
-    box.append(node(block))
+    children.push(node(block))
     if (performance.now() - start > 8) {
+      drawOver(box, jsx(Fragment, null, ...children))
       await pause()
       if (signal.aborted) return
       start = performance.now()
     }
   }
+  drawOver(box, jsx(Fragment, null, ...children))
 }

@@ -1760,23 +1760,16 @@ export function applyTheme() {
   for (const rows of document.querySelectorAll<HTMLElement>('.rows[data-lang]')) void colourRows(rows)
 }
 
-const langOf = (tag: string) => {
+export const syntaxLanguage = (tag: string) => {
   const name = tag.toLowerCase()
   return name ? monaco.languages.getLanguages().find((l) => [l.id, ...(l.aliases ?? [])].some((x) => x.toLowerCase() === name) || l.extensions?.includes(`.${name}`)) : undefined
 }
 /** `colourRows` for a file's name. */
 export function paintRows(rows: HTMLElement, path: string) {
-  const lang = langOf(path.slice(path.lastIndexOf('.') + 1))
+  const lang = syntaxLanguage(path.slice(path.lastIndexOf('.') + 1))
   if (!lang) return
   rows.dataset.lang = lang.id
   void colourRows(rows)
-}
-export function paint(code: HTMLElement, tag: string): string {
-  const lang = langOf(tag)
-  if (!lang) return tag
-  code.dataset.lang = lang.id
-  void colour(code)
-  return lang.aliases?.[0] ?? lang.id
 }
 type Runs = { of: string; n: number }[]
 /** Of Monaco's HTML only each stretch's length and class are read. */

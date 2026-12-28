@@ -8,7 +8,7 @@ import { locale, t, text as textOf } from '../src/i18n'
 import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResolved, picked, placementOf, threadSig, writtenOn } from './github'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
-import { Btn, drawIn, elementOf, Own } from './ui'
+import { Btn, drawIn, elementOf, Own, type ReactNode } from './ui'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
@@ -29,7 +29,7 @@ const cuts = new ResizeObserver((seen) => {
   }
 })
 /** A comment in the list (`words`, its markdown), and the button for the rest of it. Opened in place: nothing is drawn for it. */
-export function Cut({ c, words }: { c: GhComment; words: HTMLElement }) {
+export function Cut({ c, words }: { c: GhComment; words: ReactNode }) {
   const isOpen = shownWhole.has(c.id)
   const show = (box: HTMLElement, on: boolean) => {
     const button = box.nextElementSibling!
@@ -41,30 +41,20 @@ export function Cut({ c, words }: { c: GhComment; words: HTMLElement }) {
   const watch = (box: HTMLElement | null) => {
     if (!box) return
     cuts.observe(box)
-    cuts.observe(words) // a picture that arrives makes only the text taller
+    cuts.observe(box.firstElementChild!) // a picture that arrives makes only the text taller
     // Tab went on to a link in the part that is cut off.
     box.addEventListener('focusin', () => box.scrollTop && (box.scrollTop = 0, show(box, true)))
   }
   return <>
-    <div className={`conv-cut${c.bot ? ' bot' : ''}${isOpen ? ' open' : ''}`} ref={watch}><Own el={words} /></div>
+    <div className={`conv-cut${c.bot ? ' bot' : ''}${isOpen ? ' open' : ''}`} ref={watch}>{words}</div>
     <Btn className="link conv-more" aria-expanded={isOpen} onClick={(e) => show(e.currentTarget.previousElementSibling as HTMLElement, !shownWhole.has(c.id))}>{t(isOpen ? 'gh.fold' : 'card.more')}</Btn>
   </>
 }
 
 const codeKey = (id: string) => `code:${id}`
 /** A part with code, as one row that says how long it is: the entry's own button opens it. */
-function codeRow(lines: number): HTMLElement {
-  const icon = h('span', { class: 'ic', 'aria-hidden': 'true' })
-  icon.innerHTML = '<svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="m5 4.5-3.5 3.5L5 11.5m6-7L14.5 8 11 11.5"/></svg>'
-  return h('div', { class: 'conv-code' }, icon, t('gh.codeLines', { n: lines }))
-}
-/** The code blocks of a comment, each as a row: done to its markdown before that is drawn. A diagram is a picture as wide as the list; its source is read at full width. */
-export function foldCode(said: HTMLElement) {
-  said.querySelectorAll('.answer-diagram > button').forEach((toggle) => toggle.remove())
-  said.querySelectorAll('pre').forEach((pre) => {
-    const lines = pre.querySelector('code')!.textContent!.replace(/\n$/, '').split('\n').length
-    pre.parentElement!.replaceWith(codeRow(lines))
-  })
+export function CodeRow({ lines }: { lines: number }) {
+  return <div className="conv-code"><span className="ic" aria-hidden="true"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" d="m5 4.5-3.5 3.5L5 11.5m6-7L14.5 8 11 11.5" /></svg></span>{t('gh.codeLines', { n: lines })}</div>
 }
 
 /** What an entry is called where its own words are not on screen. */
@@ -91,7 +81,7 @@ function Item({ x }: { x: GhThread | GhComment }) {
   const kind = what(`${t('gh.kind.thread')}, ${t(`gh.state.${stateOf(x)}`)}`)
   if (p.kind === 'apart' && !open) {
     const code = writtenOn(x, shownWhole.has(codeKey(x.id)))
-    return <>{threadCard(x, { reason: p.reason, code: code && <Own el={codeRow(code.lines)} />, open: button })}{!unnamed(x) && kind}</>
+    return <>{threadCard(x, { reason: p.reason, code: code && <CodeRow lines={code.lines} />, open: button })}{!unnamed(x) && kind}</>
   }
   if (!x.comments.length) return open && <div className="gh-hint">{t('gh.wideHere')}</div>
   return <>{threadStart(x, button)}{x.comments.length > 1 && !open && <div className="gh-hint">{t('gh.replies', { n: x.comments.length - 1 })}</div>}{kind}</>

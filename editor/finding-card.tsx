@@ -179,7 +179,7 @@ ${step.hops[0].note}`
     : step?.kind === 'claim' ? step.text : step?.note
   const body = (answer || summary) && (
     <div className="answer-text">
-      {answer && <Own el={answerMarkdown(answer, steps, source, origin, `finding-question:${f.id}:${q.id}`)} />}
+      {answer && answerMarkdown(answer, steps, source, origin, `finding-question:${f.id}:${q.id}`)}
       {summary && (!answer || step?.kind === 'trace') && <div>{summary}</div>}
     </div>
   )
@@ -200,7 +200,7 @@ function FindingThread({ f, at, liveRequest, walkThread }: { f: Finding; at?: st
   const message = (m: Finding['thread'][number]) => (
     <div key={`msg:${m.id}`} className={`msg ${m.from}`}>
       {m.from === 'human' ? <span className="who">{t(m.handoff === false ? 'who.me' : 'who.meHanded')}</span> : <Own el={agentWho(m.agentId)} />}
-      {m.from === 'agent' ? <Own el={answerMarkdown(m.text, [], m.citationsStale ? null : review, undefined, `finding-message:${f.id}:${m.id}`)} /> : m.text}
+      {m.from === 'agent' ? answerMarkdown(m.text, [], m.citationsStale ? null : review, undefined, `finding-message:${f.id}:${m.id}`) : m.text}
     </div>
   )
   const response = (q: ExplainRequest) => {
@@ -388,7 +388,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
       {(a.answer || a.verdict) && (
         <div className="answer-text">
           {a.verdict && <><span className={`verdict v-${a.verdict}`}>{verdictLabel(a.verdict)}</span>{' '}</>}
-          {a.answer && <Own el={answerMarkdown(a.answer, a.steps, source, origin, `finding-answer:${f.id}:${a.id}`)} />}
+          {a.answer && answerMarkdown(a.answer, a.steps, source, origin, `finding-answer:${f.id}:${a.id}`)}
         </div>
       )}
       {!!a.evidence?.length && (
