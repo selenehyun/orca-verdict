@@ -651,6 +651,7 @@ export const ko: Catalog = {
   'head.whatItDoes': "변경 내용 요약",
   'head.verdict': "판정",
   'head.notChecked': "확인하지 못한 항목",
+  'head.came': "브랜치에 들어 있던 리뷰예요. {decisions, plural, =0 {} other {판정 #개}}{both, select, yes {, } other {}}{comments, plural, =0 {} other {댓글 #개}}가 이미 있었어요.",
   'head.leftOut': "지적 {n}개를 뺐어요. 브랜치에 들어 있던 {file}에 이미 판정이 있어요",
   'head.aria': "리뷰 요약",
   'welcome.title': "무엇부터 리뷰할까요?",

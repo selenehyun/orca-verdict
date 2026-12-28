@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promise
 import { join } from 'node:path'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
 import { usedVerdictHost as mockHost, makeRepo, tagsOf } from './test-repo'
-import { parseReview } from './format'
+import { parseReview, serializeReview } from './format'
 import * as main from './worker'
 
 let worker: TestWorker | undefined
@@ -101,6 +101,40 @@ test('a review imported from a report that came with the branch says so on the i
     await worker.request('review.bind', tab)
     await worker.request('review.status', { text: '1/2', tone: 'neutral', review: tab })
     assert.equal((host.callsOf('statusBar.update').at(-1) as { tooltip: string }).tooltip, said)
+    await worker.deactivate()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('an open review that came with the branch says how many decisions and comments came in it; a bare list of findings, an untracked file and what is decided here since say nothing', async () => {
+  const at = '2026-12-20T10:00:00.000Z'
+  const finding = { id: 'a', file: 'src/a.ts', line: 2, severity: 'note', title: 'Two', message: 'm', thread: [] as object[] }
+  const decided = { ...finding, decision: { state: 'dismissed', reason: 'intended', at }, thread: [{ id: 'c1', from: 'human', text: 'Why?', at }] }
+  for (const [tracked, git_, disk, came] of [
+    [true, decided, decided, { decisions: 1, comments: 1 }],
+    [true, finding, finding, undefined],
+    [false, decided, decided, undefined],
+    [true, finding, decided, undefined],
+    [true, decided, { ...decided, decision: { ...decided.decision, at: '2026-12-21T10:00:00.000Z' } }, { decisions: 0, comments: 1 }]
+  ] as const) {
+    const { root, git } = await makeRepo()
+    cleanup = root
+    const file = join(root, '.orca', 'reviews', `r1${REVIEW_EXT}`)
+    await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
+    const write = async (f: object) => {
+      const r = parseReview(JSON.stringify({ version: 4, id: 'r1', title: 'R', repo: { base: 'main', head: 'feature' }, files: [{ path: 'src/a.ts' }], findings: [f], notes: [] }))
+      if (!r.ok) throw new Error(r.errors.join())
+      await writeFile(file, serializeReview(r.review))
+    }
+    await write(git_)
+    if (tracked) await git('add', '-f', file)
+    await write(disk)
+    const host = hostFor(root)
+    worker = await mountWorker(main, { host })
+    const tab = { id: 'r1', title: 'R', findingIds: ['a'], tags: await tagsOf(file) }
+    assert.deepEqual(((await worker.request('review.bind', tab)) as { came?: object }).came, came)
+    await worker.request('review.status', { text: '1/2', tone: 'neutral', locale: 'en', review: tab })
+    assert.equal((host.callsOf('statusBar.update').at(-1) as { tooltip: string }).tooltip, !came ? '1/2' : `This review came with the branch: ${came.decisions ? '1 decision and 1 comment' : '1 comment'} in it. 1/2`)
     await worker.deactivate()
     await rm(root, { recursive: true, force: true })
   }

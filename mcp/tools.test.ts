@@ -650,6 +650,32 @@ test('a finding left out for a decision that came with the branch is told in the
   assert.deepEqual([again.findings, again.leftOut], [[], undefined])
 })
 
+test('a decision or comment in a review that came with the branch names the file; one made here since, or in an untracked review, does not', async () => {
+  const { root, git } = await repo()
+  const { path } = (await call(root, 'review_create', { id: 'd1', title: 'D', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })) as { path: string }
+  const read = async () => {
+    const r = parseReview(await readFile(path, 'utf8'))
+    if (!r.ok) throw new Error(r.errors.join())
+    return r.review
+  }
+  const get = async () => {
+    const r = (await call(root, 'review_get_decisions', { id: 'd1' })) as { findings: { id: string; decision?: { state: string; tracked?: string }; thread?: { tracked?: string }[] }[]; comments: { text: string; tracked?: string }[]; pendingQuestions: { tracked?: string }[] }
+    const f = r.findings.find((x) => x.id === 'caps')!
+    return [f.decision?.state, f.decision?.tracked, f.thread?.map((e) => e.tracked), r.comments.map((c) => [c.text, c.tracked]), r.pendingQuestions.map((q) => q.tracked)]
+  }
+  const decided = reduce(reduce(await read(), { type: 'dismiss', ids: ['caps'], reason: 'false-positive', at: now() }).review, { type: 'submit', at: now() }).review
+  await writeFile(path, serializeReview({ ...decided, findings: decided.findings.map((f) => (f.id === 'caps' ? { ...f, thread: [{ id: 'c1', from: 'human', text: 'Why?', at: now() }] } : f)) }))
+  assert.deepEqual(await get(), ['dismissed', undefined, [undefined], [['Why?', undefined]], [undefined]])
+  const file = `.orca/reviews/d1${REVIEW_EXT}`
+  await git('add', '-f', file)
+  await git('commit', '-q', '-m', 'the review')
+  assert.deepEqual(await get(), ['dismissed', file, [file], [['Why?', file]], [file]])
+  // Decided and written here since.
+  const r = await read()
+  await writeFile(path, serializeReview({ ...r, findings: r.findings.map((f) => (f.id === 'caps' ? { ...f, decision: { ...f.decision!, at: '2030-01-01T00:00:00.000Z' }, thread: [{ ...f.thread[0], text: 'Why not?' }] } : f)) }))
+  assert.deepEqual(await get(), ['dismissed', undefined, [undefined], [['Why not?', undefined]], [undefined]])
+})
+
 test('a new round in another folder follows the earlier one, and a fix is not read from another repository', async () => {
   const { root, git } = await repo()
   const [other, clone] = [(await repo()).root, `${root}-clone`]

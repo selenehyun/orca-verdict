@@ -2,7 +2,7 @@
 import { REVIEW_EXT, LEDGER_PREFIX } from './build.mjs'
 import { createHash } from 'node:crypto'
 import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { SAVE_TRIES, writeOver } from './ask-reply'
 import { compareSaid, decidedAt, handedOver, type Said, SUMMARY_MAX, time, unchanged } from './decisions'
 import { DIFF, isSafeRef, lineOf, literal, parseUnifiedDiff, run as git } from './git'
@@ -127,6 +127,35 @@ export async function cameWithBranch(root: string, dir: string): Promise<(path: 
   const theirs = new Map(tracked!.map((path) => [plain(path), path]))
   return (path) => theirs.get(plain(path)) ?? (own.has(plain(path)) ? undefined : path)
 }
+/** A file as git writes it on checkout, from the index. */
+const gitCopy = (root: string, path: string) => git(root, ['cat-file', '--filters', `:./${path}`])
+/** What of the review in `file` came with the branch: what it holds as git has the file. What the person decided or wrote in it since
+ *  is theirs. Undefined for an untracked file, and where git has no copy to compare with. */
+export type CameWith = { file: string; decision: (f: Finding) => boolean; comment: (id: string, text: string) => boolean; count: (r: Review) => { decisions: number; comments: number }; /** `r` without the agent sessions it named as it came: no session here is chosen by them. */ unnamed: (r: Review) => Review }
+export async function cameWith(root: string, file: string): Promise<CameWith | undefined> {
+  const path = relative(root, file).replaceAll(sep, '/')
+  const at = (await cameWithBranch(root, path))(path)
+  const p = at && parseReview(await gitCopy(root, at).catch(() => ''))
+  if (!p || !p.ok) return undefined
+  const was = p.review
+  const key = ({ id, decision: d }: Finding) => d && JSON.stringify([id, d.state, d.at, d.reason, d.text, d.choice])
+  const said = (r: Review) => [...r.findings.flatMap((f) => f.thread.filter((e) => e.from === 'human')), ...r.notes].map((e) => JSON.stringify([e.id, e.text]))
+  const decided = new Set(was.findings.flatMap((f) => key(f) ?? []))
+  const written = new Set(said(was))
+  return {
+    file: at,
+    decision: (f) => decided.has(key(f) ?? ''),
+    comment: (id, text) => written.has(JSON.stringify([id, text])),
+    count: (r) => ({ decisions: r.findings.filter((f) => decided.has(key(f) ?? '')).length, comments: said(r).filter((x) => written.has(x)).length }),
+    unnamed: ({ createdBy: by, handoff, ...r }) => ({
+      ...r,
+      ...(by ? { createdBy: by.sessionId === was.createdBy?.sessionId ? { ...by, sessionId: undefined } : by } : {}),
+      ...(handoff && handoff.key + handoff.at !== (was.handoff && was.handoff.key + was.handoff.at) ? { handoff } : {})
+    })
+  }
+}
+/** `r` for choosing its agent (CameWith.unnamed); as it is when git cannot say. */
+export const forAgent = (root: string, file: string, r: Review): Promise<Review> => cameWith(root, file).then((c) => c?.unnamed(r) ?? r, () => r)
 const LEDGER_EXT = '.decisions.json'
 /** Marks the entries whose decision came with the branch (LedgerEntry.tracked): one a ledger or a review file in the reviews folder holds
  *  as git writes that file on checkout. What the person decided in such a file since is theirs. When git cannot say, `unread` gets why and nothing is marked. */
@@ -141,7 +170,7 @@ async function marker(root: string, unread: string[] = []): Promise<(entries: Le
   await Promise.all(names.filter((name) => name.endsWith(LEDGER_EXT) || name.endsWith(REVIEW_EXT)).map(async (name) => {
     const path = came(`.orca/reviews/${name}`)
     if (!path) return
-    const text = await git(root, ['cat-file', '--filters', `:./${path}`]).catch(() => readFile(join(reviewsDirOf(root), name), 'utf8')).catch(() => '')
+    const text = await gitCopy(root, path).catch(() => readFile(join(reviewsDirOf(root), name), 'utf8')).catch(() => '')
     const entries = (): LedgerEntry[] => {
       if (name.endsWith(LEDGER_EXT)) return (JSON.parse(text) as Ledger).entries.filter((e) => !!e)
       const p = parseReview(text)

@@ -1,7 +1,7 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
 import type { ScreensState } from './screens'
-import { type CodeRef, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
+import { type Came, type CodeRef, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -210,6 +210,8 @@ let home: string | undefined
 let boundGen: string | undefined
 /** The file the tab was last bound to, kept until a bind succeeds: a rebind binds that file or none (never a search). */
 export let boundFile: string | undefined
+/** What of the bound file came with the branch, for the hint line. */
+export let came: Came | undefined
 export const keptFile = () => bound && boundFile && home ? JSON.stringify([home, boundFile]) : undefined
 /** The bind in flight: every caller waits for this one; a rebind asked meanwhile runs once after it. */
 export let binding: Promise<void> | undefined
@@ -2393,7 +2395,7 @@ const BIND_MAX_MS = 60_000
 /** This frame and its binds so far: the worker tells a late bind from the newest by them (a reloaded frame is another one). */
 const frame = newId()
 let binds = 0
-type Bound = { workspacePath?: string; gen?: string; file?: string; diskTag?: string; draftReview?: Review } | { refused: string; choices?: Candidate[] }
+type Bound = { workspacePath?: string; gen?: string; file?: string; came?: Came; diskTag?: string; draftReview?: Review } | { refused: string; choices?: Candidate[] }
 function bindHome(r: Review, again = false): Promise<void> {
   if (binding) return (rebindAfter ||= again), binding
   if (!again && bound) return Promise.resolve()
@@ -2425,6 +2427,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
     home = x.workspacePath
     boundGen = x.gen
     boundFile = x.file ?? boundFile
+    came = x.came
     if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
     if (review && x.draftReview && reviewKey(review) === reviewKey(x.draftReview) && draftScope(review)) {
       for (const box of [{ mode, draft }, ...asideBoxes]) {

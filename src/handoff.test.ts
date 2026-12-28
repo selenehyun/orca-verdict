@@ -2,9 +2,11 @@
 import { REVIEW_EXT } from './build.mjs'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { mock } from 'node:test'
+import { promisify } from 'node:util'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { afterEach, assert, hostError, mountWorker, test, type MockHost, type TestWorker } from 'orca/testing'
 import { callTool, updateReview } from '../mcp/tools'
@@ -502,6 +504,22 @@ test('(1) a blocked session: its status change wakes the wait at once, not the 3
   const r = await job
   assert.equal(r.path, 'live')
   assert.equal(host.callsOf('agents.list').length, 3)
+})
+
+test('a review that came with the branch goes to the newest session here, not to the one it names', async () => {
+  const { file, ws, root } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-author' } })
+  await promisify(execFile)('git', ['-C', root, 'add', '-f', file])
+  const host = mockHost({
+    capabilities: CAPS,
+    results: {
+      'agents.list': () => ({ agents: [{ terminalId: 't-new', title: null, agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-newer' }].filter(() => host.callsOf('agent.resume').length) }),
+      'agent.listSessions': { sessions: [session('s-newer'), session('s-author')], truncated: false },
+      'agent.resume': { terminalId: 't-new', started: true },
+      'terminal.sendText': { accepted: true }
+    }
+  })
+  await handOff(await orcaOn(host), ws, file, opts)
+  assert.deepEqual(host.callsOf('agent.resume'), [{ workspaceId: 'ws-1', agent: 'claude', sessionId: 's-newer' }])
 })
 
 test('(2) no live terminal: the session that wrote it is resumed, then given the prompt', async () => {

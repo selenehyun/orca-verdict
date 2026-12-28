@@ -13,12 +13,12 @@ import { constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { gitChangedSince, gitDiff, gitFileAt, gitHead, gitSnapshot, run as git, workspacePath as pathInWorkspace } from './git'
-import { type CitedFile, ghChecks, isRepoPath, isRepoSlug, isTreePath, label, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
+import { type Came, cameText, type CitedFile, ghChecks, isRepoPath, isRepoSlug, isTreePath, label, parseReview, REVIEW_ID_RE, serializeReview, type Review, type ReviewFile, textTag } from './format'
 import { AGAIN_NOTE, AGAIN_PROMPT, agentWaiter, CONVERT_PROMPT, deliver, type DeliverOptions, findReviewFile, handOff, holdsReview, inWorkspace, isInside, launch, newestReviewFile, cachedSnapshot, readSnapshot, stillHolds, tailOf, unpack, uploadPart, WORKER_GEN, writeSubmitted } from './handoff'
 import { ASKS } from './skills'
 import { FRAME_KEY } from './protocol'
 import { codeOf, coded, locale, setLocale, t, text as textOf } from './i18n'
-import { cameWithBranch, entriesOf, excludeReviews, importId, realReviewsDir, recordDecisions, reportId } from './ledger-io'
+import { cameWith, cameWithBranch, entriesOf, excludeReviews, forAgent, importId, realReviewsDir, recordDecisions, reportId } from './ledger-io'
 import { callTool, readReport, updateReview } from '../mcp/tools'
 import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, type PrRef, viewerNow } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput, sweepChanges } from './gh-worker'
@@ -295,6 +295,8 @@ export default function activate(host: OrcaWorkerApi): void {
   const release = (terminalId?: string) => {
     if (terminalId && calls.delete(terminalId)) void paint().catch(notPainted)
   }
+  /** By review file, as it was when a tab bound it: the decisions and comments in it that came with the branch. */
+  const cameCounts = new Map<string, Came>()
   orca.panels.handle('review.status', async (input, { panel }) => {
     const { text, tone, tooltip, locale, review } = unpack(input, panel.id, 'review.status')
     if (locale) setLocale(locale)
@@ -309,7 +311,9 @@ export default function activate(host: OrcaWorkerApi): void {
       if (!home || home.id !== ws?.id) return { ok: true as const }
       drafts.visited(home.id)
     }
-    const note = selfNotes.get(provenOf(panel.id)?.file ?? '')
+    const shown = provenOf(panel.id)?.file ?? ''
+    const came = cameCounts.get(shown)
+    const note = [selfNotes.get(shown), came && cameText(came)].filter(Boolean).join(' ')
     painted = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: STATUS_PREFIX + text, tone, tooltip: (STATUS_PREFIX + (note ? `${note} ` : '') + (tooltip ?? text)).slice(0, 256), visible: true })
     // Its editor stops reporting (closed, hidden, worker reloaded): the item goes back to a running agent job, or its plain self.
     if (expiry) clearTimeout(expiry)
@@ -575,18 +579,26 @@ export default function activate(host: OrcaWorkerApi): void {
       const r = parseReview(text)
       return r.ok && r.review.id === id
     }
-    const bind = async (file: string, real: string, ws: Workspace, tag: string) => {
+    const bind = async (file: string, real: string, ws: Workspace, tag: string, text: string) => {
       if (bindTurns.late(panel.id, turn)) throw new Error(coded('handoff.rebind'))
       setBound(panel.id, file, real, { review: id ?? title, tag, workspace: ws.path })
       void adopt(file) // a skill run nobody drives any more ends here
       const gitAt = performance.now()
-      if (relative(ws.path, file).startsWith(REVIEWS)) await excludeReviews(ws.path, (m) => orca.log(m))
+      const [came] = await Promise.all([
+        cameWith(ws.path, file).catch((e: Error) => void orca.log(`review.bind: git does not say what came with the branch: ${e.message}`)),
+        relative(ws.path, file).startsWith(REVIEWS) ? excludeReviews(ws.path, (m) => orca.log(m)) : undefined
+      ])
+      const p = came && parseReview(text)
+      const count = p?.ok ? came!.count(p.review) : undefined
+      const held = count && count.decisions + count.comments ? count : undefined
+      if (held) cameCounts.set(file, held)
+      else cameCounts.delete(file)
       orca.log(`review.bind bound ${Math.round(performance.now() - began)} ms (git ${Math.round(performance.now() - gitAt)} ms)`)
-      return { workspacePath: ws.path, gen: WORKER_GEN, file, ...(tags?.includes(tag) ? {} : { diskTag: tag }) }
+      return { workspacePath: ws.path, gen: WORKER_GEN, file, ...(held ? { came: held } : {}), ...(tags?.includes(tag) ? {} : { diskTag: tag }) }
     }
     const bindText = (file: string, at: Awaited<ReturnType<typeof reachText>>) => {
       const tag = textTag(at.text)
-      const done = bind(file, at.real, at.ws, tag)
+      const done = bind(file, at.real, at.ws, tag, at.text)
       void done.then(() => noteOpen(file, at.ws, at.text), () => {})
       return done
     }
@@ -897,8 +909,9 @@ export default function activate(host: OrcaWorkerApi): void {
     // Told to the agent by its id: one without gets it first.
     if (!prev.id) prev = await updateReview(file, (now) => (sameReview(prev, now) ? now : coded('handoff.otherReview')))
     const previous = prev.id!
+    const named = await forAgent(home.path, file, prev)
     // A PR's review: by the PR's agent, in its checkout.
-    const { ws, ...pr } = (await target(home, prev, file)) ?? { ws: home }
+    const { ws, ...pr } = (await target(home, named, file)) ?? { ws: home }
     // Same base name, the new head: self-review-pr-2042-0118077b9695 → self-review-pr-2042-81dbea94f…, -2, -3 on the same head.
     // A file name (or an older id) may hold what review_create refuses in an id (ASK_ID_RE): replaced, and left out as `previous`.
     const stem = name.replace(/-r\d+$/, '').replace(/-[0-9a-f]{12}$/, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 60) || 'review'
@@ -909,7 +922,7 @@ export default function activate(host: OrcaWorkerApi): void {
     for (let n = 2; id === name || id === previous || (await exists(out())) || jobs.has(jobOf(ws, id)); n++) id = `${stem}-${head || 'r'}-${n}`
     // A second press that came while this one read git: one round. No await from here until the job is set.
     if (joins()) return reviewingNotice()
-    const by = prev.createdBy
+    const by = named.createdBy
     const panels = new Set(panel ? [panel] : [])
     again.set(file, panels) // until its own job ends: the id is free, so no other round writes there
     void keepChosen(orca, file, out())

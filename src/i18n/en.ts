@@ -661,6 +661,7 @@ export const en = {
   'head.whatItDoes': "What this change does",
   'head.verdict': "Verdict",
   'head.notChecked': "Not checked",
+  'head.came': "This review came with the branch: {decisions, plural, =0 {} one {# decision} other {# decisions}}{both, select, yes { and } other {}}{comments, plural, =0 {} one {# comment} other {# comments}} in it.",
   'head.leftOut': "{n, plural, one {# finding} other {# findings}} left out: already decided in {file}, which came with the branch",
   'head.aria': "Review summary",
 

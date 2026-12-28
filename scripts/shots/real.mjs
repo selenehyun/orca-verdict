@@ -6196,6 +6196,7 @@ if (process.argv[5] === 'menus') {
 }
 // The hint line. news: N through what is new since the last look, and a change outside every finding. pr (GH=remote): the capped
 // file list, and choosing one of several PRs. left-out: the findings a decision that came with the branch left out.
+// came: how many decisions and comments of the review itself came with the branch.
 if (process.argv[5] === 'hint-line') {
   const assert = (await import('node:assert/strict')).default
   const until = async (test, what) => {
@@ -6230,6 +6231,24 @@ if (process.argv[5] === 'hint-line') {
     await press('.delta .link')
     await until(`!document.querySelector('.delta')`, 'Clear leaves the line')
     console.log('PASS N through the new things')
+  } else if (process.argv[6] === 'came') {
+    const theme = process.env.THEME ?? 'dark'
+    const line = () => ev(`document.querySelector('.hintbar.came')?.innerText ?? null`)
+    const bind = async (came) => {
+      await ev(`{ const file = '/ws/.orca/reviews/feature__retry${REVIEW_EXT}'; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws', file, ...${JSON.stringify(came)} }); window.__pon['review.rebind'].forEach((f) => f()) }`)
+      await sleep(500)
+    }
+    await bind({})
+    assert.equal(await line(), null, 'nothing came, nothing said')
+    await bind({ came: { decisions: 3, comments: 1 } })
+    assert.match(await line(), /3.*1/, 'how many decisions and comments')
+    assert.equal(await ev(`document.querySelector('.hintbar.came').getBoundingClientRect().right > innerWidth + 1`), false, 'it fits the window')
+    writeFileSync(join(OUT, `came-${theme}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    await bind({ came: { decisions: 0, comments: 1 } })
+    assert.match(await line(), /^[^0-9]*1[^0-9]*$/, 'no number for what did not come')
+    await bind({})
+    assert.equal(await line(), null, 'gone with the next file')
+    console.log('PASS what came with the branch in the review')
   } else if (process.argv[6] === 'left-out') {
     const theme = process.env.THEME ?? 'dark'
     const shot = async (name) => writeFileSync(join(OUT, `left-out-${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))

@@ -3,14 +3,14 @@
 // unsent texts comes after the diff, whose boxes it asks for (drawAway).
 import { Fragment, type ReactNode } from '../vendor/react/react.js'
 import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
-import type { Review } from '../src/format'
+import { cameText, type Review } from '../src/format'
 import type { PrChoice } from '../src/gh-model'
 import { ariaKey, codeOf, type Key, keyOf, t, text as textOf } from '../src/i18n'
 import { failed, FailNote, StateChip } from './controls'
 import { h } from './diff'
 import { HunksDiff } from './finding-card'
 import { awayLine } from './github'
-import { bindTo, binding, boundFile, choices, diskChanged, type hub, rebind, refusal, reload, reloadDisk, render, skills, slots } from './main'
+import { bindTo, binding, boundFile, came, choices, diskChanged, type hub, rebind, refusal, reload, reloadDisk, render, skills, slots } from './main'
 import { discardUnsent, submitting, unsent } from './sync'
 import { Btn, BusyBtn } from './ui'
 import { deltaLine, stepDelta } from './walk'
@@ -29,7 +29,7 @@ const draw = () => flushSync(() => (root ??= createRoot(slots.hint)).render(
 export function showHint(r: Review, gh: ReturnType<typeof hub.banners>, lost: LostText[], narrow: string) {
   made++
   const delta = deltaLine()
-  above = <><Brief r={r} /><LeftOut all={r.leftOut ?? []} /><DraftReady /><Unread {...gh} /></>
+  above = <><Brief r={r} />{came && <div className="hintbar came">{cameText(came)}</div>}<LeftOut all={r.leftOut ?? []} /><DraftReady /><Unread {...gh} /></>
   below = <><Banners {...gh} />{lost.map((x, i) => <Lost key={i} {...x} />)}<Tab /><Unsent boxes={unsentBoxes()} />{narrow && <div className="hintbar" data-say="">{narrow}</div>}{delta && <Delta {...delta} />}</>
   draw()
 }

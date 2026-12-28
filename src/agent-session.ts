@@ -29,7 +29,7 @@ import { updateReview } from '../mcp/tools'
 import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale, t } from './i18n'
 import { execProgram, gitHead, isSafeRef, onEnd, outside, smallFileAtTip, spawnCli } from './git'
-import { nearbyDecisions } from './ledger-io'
+import { forAgent, nearbyDecisions } from './ledger-io'
 import { reduce } from './decisions'
 import { type ReviewRule, reviewRules, RULE_TARGETS } from './panel-model'
 import { GhError, ghExec, githubCom, prOfHead, smallFileAt } from './github'
@@ -266,8 +266,9 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
   }
   /** The review the tab is bound to, for what it says of its agents. */
   const tabReview = async (panel: string) => {
-    const p = parseReview(await readFile((await deps.tabPath?.(panel)) ?? '', 'utf8').catch(() => ''))
-    return p.ok ? p.review : undefined
+    const file = (await deps.tabPath?.(panel)) ?? ''
+    const p = parseReview(await readFile(file, 'utf8').catch(() => ''))
+    return p.ok ? forAgent(dirname(file), file, p.review) : undefined
   }
   /** The review's file, for a prompt to the agent in `ws`: the one the tab is bound to, and only that one. `read`: the review in
    *  it as the tab shows it, with the id every prompt names it by (given by a write when it has none), for the check right before
@@ -277,7 +278,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
     const at = await deps.tabFile(panel, review.tags)
     const r = parseReview(at.text)
     if (!r.ok) throw new Error(coded('handoff.unreadable'))
-    const to = github && (await agentFor(github, at.ws, r.review, chosen))
+    const to = github && (await agentFor(github, at.ws, await forAgent(at.ws.path, at.file, r.review), chosen))
     const ws = to?.ws ?? at.ws
     const { id } = r.review.id ? r.review : await deps.sessionWrite(at.file, (now) => (sameReview(r.review, now) ? now : coded('handoff.otherReview')))
     return { ws, to, file: at.file, text: at.text, workspace: at.ws.path !== ws.path ? at.ws.path : undefined, read: { ...r.review, id } }

@@ -3,6 +3,7 @@
 import { MCP_NAME } from './build.mjs'
 import { type AgentUsage, agentUsageOf } from './cost'
 import { liftLiveSteps } from './explain'
+import { t } from './i18n'
 import { parseSkillList, parseSkillRun, type SkillList, type SkillRun } from './skills'
 
 export type LineType = 'add' | 'del' | 'ctx'
@@ -206,6 +207,9 @@ export const uniqueSelectionMarks = (entries: SelectionExplanation[]) =>
 export const SENDS = 10
 /** Text for one line of the screen: no control or formatting characters, at most `max` characters. */
 export const label = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, max) : ''
+/** How many decisions and comments of a review came with the branch, in its file. */
+export type Came = { decisions: number; comments: number }
+export const cameText = (c: Came) => t('head.came', { ...c, both: c.decisions && c.comments ? 'yes' : 'no' })
 export type LeftOut = { title: string; file: string; line: number; from: string }
 export type Review = {
   version: 4
