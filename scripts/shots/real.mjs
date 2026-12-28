@@ -706,6 +706,10 @@ if (process.argv[5] === 'file-heads') {
   await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
   process.exit(0)
 }
+if (process.argv[5] === 'markdown-preview') {
+  await (await import('./markdown-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'opening-press') {
   await (await import('./opening-press-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
   process.exit(0)

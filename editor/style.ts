@@ -399,7 +399,40 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .counts.sized { min-width: calc(12ch + 12px); } .file-head .counts.both { min-width: calc(20ch + 12px); }
 @container (width < 704px) { .file-head .counts.picture { min-width: 3ch; } .file-head .counts .size { display: none; } }
 @container (width >= 718px) { .screens-size { display: none; } }
-.file-head .btn, .file-head .gh-viewed, .file-head .gh-badge { font-family: var(--orca-font-sans); }
+.file-head .btn, .file-head .gh-viewed, .file-head .gh-badge, .file-view { font-family: var(--orca-font-sans); }
+.file-view .seg { min-height: 24px; font-weight: 500; }
+.file-preview { min-width: 0; min-height: 64px; border: 1px solid var(--line); border-radius: var(--orca-radius); }
+.preview-status { margin: 16px; color: var(--orca-muted-foreground); }
+.md-preview { padding: clamp(12px, 4vw, 36px); font: 13px/1.6 var(--orca-font-sans); overflow-wrap: anywhere; }
+.md-preview :is(h1, h2, h3, h4, h5, h6) { margin: 20px 0 12px; line-height: 1.25; scroll-margin-top: 72px; }
+.md-preview h1 { font-size: 24px; } /* style-ok: a rendered document title has the scale of GitHub's Markdown headings. */
+.md-preview h2 { font-size: 20px; } /* style-ok: section titles in a rendered document sit between its title and a UI title. */
+.md-preview h3 { font-size: 15px; }
+.md-preview :is(h1, h2) { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.md-preview img { display: block; max-width: 100%; max-height: 360px; object-fit: contain; }
+.md-preview [data-md-change] { --md-edge: linear-gradient(var(--del) 50%, var(--add) 50%); }
+.md-preview :is([data-md-change="added"], [data-md-word="added"]) { --md-change: var(--add); --md-edge: linear-gradient(var(--add), var(--add)); }
+.md-preview :is([data-md-change="removed"], [data-md-word="removed"]) { --md-change: var(--del); --md-edge: linear-gradient(var(--del), var(--del)); }
+.md-preview :is(div, p, li, aside, h1, h2, h3, h4, h5, h6, blockquote)[data-md-change] {
+  margin-block: 8px; padding-inline-start: 8px; background: var(--md-edge) left / 2px 100% no-repeat;
+}
+.md-preview tr[data-md-change] > :first-child { background: var(--md-edge) left / 2px 100% no-repeat; }
+.md-preview [data-md-word] { background-color: color-mix(in srgb, var(--md-change) 22%, transparent); }
+.md-preview ins[data-md-word] { text-decoration: none; }
+.md-preview :is(p, th, td, h1, h2, h3, h4, h5, h6) > [data-md-word] { padding-inline: 2px; border-radius: 4px; }
+.md-preview [data-md-word] + [data-md-word] { margin-inline-start: 2px; }
+.md-preview div[data-md-change] > [data-md-word], .md-preview li[data-md-change] > [data-md-word] { display: block; }
+.md-preview del[data-md-word] { text-decoration: line-through; }
+.md-preview div[data-md-change] > del[data-md-word] { text-decoration: none; }
+.md-preview div[data-md-change] > del[data-md-word] :is(p, li, pre, td, th, h1, h2, h3, h4, h5, h6) { text-decoration: line-through; }
+.md-preview [data-md-change] > [data-md-word] > .md-code { background-color: color-mix(in srgb, var(--md-change) 10%, var(--orca-background)); }
+.md-preview .md-alert { --alert: var(--tone-info); margin: 12px 0; padding: 4px 12px; border-inline-start: 3px solid var(--alert); }
+.md-preview .md-alert[data-alert="tip"] { --alert: var(--add); }
+.md-preview .md-alert[data-alert="warning"] { --alert: var(--tone-caution); }
+.md-preview .md-alert[data-alert="caution"] { --alert: var(--del); }
+.md-preview .md-alert-title { color: var(--alert); font-weight: 600; }
+.md-preview .md-footnotes { margin-top: 16px; border-top: 1px solid var(--line); }
+.md-preview .md-front-matter { background: var(--orca-muted); }
 /* Before and after pictures. Each picture has a room of one height, whatever its size and before it is there. */
 .screens { --screens-h: 300px; container-type: inline-size; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); }
 .screens-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }

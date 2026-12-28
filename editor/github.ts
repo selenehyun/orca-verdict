@@ -11,7 +11,7 @@ import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, di
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
-import { parseMarkdown, type Block, type Inline, type Picture } from '../src/markdown'
+import { markdownRelative, parseMarkdown, type Block, type Inline, type MarkdownMark, type Picture } from '../src/markdown'
 import { coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
@@ -60,7 +60,7 @@ export type HubHost = {
   picked(): void
   /** Opens a file's section (once threads load, files with threads open). `go`: the person goes there, so a folded one opens too
    *  and a walkthrough closes (not `inPlace`). */
-  openFiles(paths: string[], go?: true | 'inPlace'): void
+  openFiles(paths: string[], go?: true | 'inPlace', line?: boolean): void
   /** The diff has a section for this file, also one outside the change (a finding or a note is on it). */
   hasSection(path: string): boolean
   /** The person went to this box (`data-now`): the outline is its. */
@@ -230,6 +230,11 @@ const nearPicture = new WeakMap<Element, () => void>()
 const pictureSeen = new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) if (isIntersecting) (pictureSeen.unobserve(target), nearPicture.get(target)?.())
 }, { rootMargin: '400px', scrollMargin: '400px' })
+export function pictureNear(el: HTMLElement, signal: AbortSignal, read: () => void) {
+  nearPicture.set(el, read)
+  pictureSeen.observe(el)
+  signal.addEventListener('abort', () => pictureSeen.unobserve(el), { once: true })
+}
 /** Draws what changes the height of `el` in a comment; the text being read stays where it is. */
 function drawLate(el: HTMLElement, draw: () => void) {
   const card = el.closest('.zone-inner')
@@ -266,7 +271,19 @@ function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id
   if (!pictures.has(asset) && !failedLately(asset)) pictureSeen.observe(a)
 }
 /** `said`: the GitHub comment the text is of, whose pictures show in place. */
-function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, said?: string): (Node | string)[] {
+type DocumentLinks = {
+  link(part: Extract<Inline, { t: 'link' }>, children: (Node | string)[], old: boolean): (Node | string)[]
+  footnote(id: string): HTMLElement
+}
+function changeMark(mark?: MarkdownMark) {
+  return mark && mark !== 'edited' ? h('span', { class: 'symbols-said' }, t(`preview.${mark}`), ' ') : null
+}
+function changed(mark: MarkdownMark | undefined, children: (Node | string)[], label = true) {
+  return !mark || mark === 'edited' ? children : [
+    h(mark === 'added' ? 'ins' : 'del', { 'data-md-word': mark }, label ? changeMark(mark) : null, ...children),
+  ]
+}
+function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, said?: string, doc?: DocumentLinks, old = false): (Node | string)[] {
   return parts.flatMap((p): (Node | string)[] => {
     if (p.t === 'br') return [h('br')]
     if ('text' in p) {
@@ -275,16 +292,25 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, 
       const contents = jump ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
       return p.t === 'code' ? [h('code', {}, ...contents)] : contents
     }
-    if (p.t !== 'link') return [h(p.t === 'b' ? 'strong' : p.t === 'i' ? 'em' : 'del', {}, ...inlineNodes(p.children, jump, paths, said))]
-    const href = p.href
-    const a = h('a', { href, title: p.title ?? href, rel: 'noreferrer' }, ...inlineNodes(p.children))
-    a.addEventListener('click', (e) => {
-      e.preventDefault()
-      void placeOfLink(href).then(async (to) => to ? host.showCode(to.path, to) : void (await orca.shell?.openExternal(href))).catch(() => null)
-    })
+    if (p.t === 'footnote') return doc ? [doc.footnote(p.id)] : []
+    if (p.t !== 'link') {
+      const contents = inlineNodes(p.children, jump, paths, said, doc, old || p.t === 'removed')
+      if (p.t === 'added' || p.t === 'removed') return changed(p.t, contents)
+      return [h(p.t === 'b' ? 'strong' : p.t === 'i' ? 'em' : p.t, {}, ...contents)]
+    }
+    if (doc) return doc.link(p, inlineNodes(p.children), old)
+    const a = markdownLink(p.href, p.title, inlineNodes(p.children))
     if (p.picture && said) showPicture(a, p.picture, said)
     return [a]
   })
+}
+export function markdownLink(href: string, title: string | undefined, children: (Node | string)[]) {
+  const a = h('a', { href, title: title ?? href, rel: 'noreferrer' }, ...children)
+  a.addEventListener('click', (e) => {
+    e.preventDefault()
+    void placeOfLink(href).then(async (to) => to ? host.showCode(to.path, to) : void (await orca.shell?.openExternal(href))).catch(() => null)
+  })
+  return a
 }
 /** The line of the diff on screen a GitHub link names: only at the very commit the diff shows, where its line numbers hold. */
 async function placeOfLink(href: string) {
@@ -299,30 +325,83 @@ async function placeOfLink(href: string) {
   }
   return file && anchorLine(file, link.side, link.line) ? { path: file.path, side: link.side, line: link.line } : undefined
 }
-export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
+type DocumentLink = Omit<DocumentLinks, 'footnote'>['link']
+export function markdownView(jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string, link?: DocumentLink) {
   let [detailIndex, codeIndex] = [0, 0]
   const scope = desk.scope
   const said = /^comment:(.+)$/s.exec(cardId ?? '')?.[1]
-  function render(b: Block): HTMLElement {
+  const box = h('div', { class: 'md' })
+  const prefix = link ? `document-${nextId++}-` : ''
+  const headings = new Set<string>()
+  const notes = new Map<string, number>()
+  const seenNotes = new Set<string>()
+  const noteNumber = (id: string) => {
+    if (!notes.has(id)) notes.set(id, notes.size + 1)
+    return notes.get(id)!
+  }
+  const go = (target: string, ...children: (Node | string)[]) => {
+    const a = h('a', { href: '#' + encodeURIComponent(target) }, ...children)
+    a.addEventListener('click', (event) => {
+      event.preventDefault()
+      const el = box.querySelector<HTMLElement>(`#${CSS.escape(target)}`)
+      el?.focus({ preventScroll: true })
+      el?.scrollIntoView({ block: 'start' })
+    })
+    return a
+  }
+  const doc: DocumentLinks | undefined = link ? {
+    link: (part, children, old) => part.relative && part.href.startsWith('#') && !part.image
+      ? [go(prefix + (markdownRelative(part.href, 'file.md')?.hash ?? ''), ...children)]
+      : link(part, children, old),
+    footnote: (id) => {
+      const number = noteNumber(id)
+      const first = !seenNotes.has(id)
+      seenNotes.add(id)
+      return h('sup', { id: first ? `${prefix}ref:${number}` : undefined, tabindex: first ? '-1' : undefined },
+        go(`${prefix}note:${number}`, String(number)))
+    },
+  } : undefined
+  function render(b: Block, old = false): HTMLElement {
+    const el = block(b, old || b.mark === 'removed')
+    if (!b.mark) return el
+    if (b.mark === 'edited') { el.dataset.mdChange = b.mark; return el }
+    return h('div', { 'data-md-change': b.mark }, ...changed(b.mark, [el]))
+  }
+  function block(b: Block, old: boolean): HTMLElement {
+    const inline = (nodes: Inline[]) => inlineNodes(nodes, jump, paths, said, doc, old)
+    const sub = (nested: Block) => render(nested, old)
     const mermaid = b.kind === 'code' && b.lang.toLowerCase() === 'mermaid'
-    if (mermaid && diagrams) return renderDiagram(b.text, jump, paths)
+    if (mermaid && diagrams && !doc) return renderDiagram(b.text, jump, paths)
     if (b.kind === 'code') {
       const code = h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))
       const key = cardId && `${cardId}.${codeIndex++}`
       const el = h('div', { class: 'md-code' },
         h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': key && `copy.${key}` }, () => copyText(b.text))),
         h('pre', {}, code))
-      return mermaid && said ? renderDiagram(b.text, undefined, undefined, { key: key!, code: el }) : el
+      return mermaid && (said || doc) && (!doc || diagramSource(b.text, true))
+        ? renderDiagram(b.text, undefined, undefined, { key: key ?? `${prefix}${codeIndex++}`, code: el }) : el
     }
     if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
+    if (b.kind === 'frontMatter') return h('pre', { class: 'md-front-matter' }, h('code', {}, b.text))
+    if (b.kind === 'alert') return h('aside', { class: 'md-alert', 'data-alert': b.alert },
+      h('p', { class: 'md-alert-title' }, t(`preview.alert.${b.alert}`)), ...b.blocks.map(sub))
+    if (b.kind === 'footnotes') return h('section', { class: 'md-footnotes', 'aria-label': t('preview.footnotes') },
+      h('ol', {}, ...b.items.map(({ id, blocks, mark }) => {
+        const number = noteNumber(id)
+        const back = go(`${prefix}ref:${number}`, '↩')
+        back.setAttribute('aria-label', t('preview.footnoteBack'))
+        return h('li', { id: `${prefix}note:${number}`, tabindex: '-1', value: number.toString(), 'data-md-change': mark },
+          ...changed(mark, blocks.map(child => render(child, old || mark === 'removed'))), back)
+      })))
     if (b.kind === 'hr') return h('hr')
     if (b.kind === 'list') return h(b.ordered ? 'ol' : 'ul', { start: b.start?.toString() }, ...b.items.map(it => {
-      const content = it.blocks.map(render)
-      if (it.checked === undefined) return h('li', {}, ...content)
+      const content = it.blocks.map(child => render(child, old || it.mark === 'removed'))
+      const attrs = { 'data-md-change': it.mark }
+      if (it.checked === undefined) return h('li', attrs, ...changed(it.mark, content))
       const label = content.find(el => el.tagName === 'P' && el.textContent?.trim())
       if (label) label.id = `md-task-${nextId++}`
-      return h('li', { class: 'md-task' },
-        h('input', { type: 'checkbox', disabled: true, checked: it.checked, 'aria-labelledby': label?.id }), ...content)
+      return h('li', { ...attrs, class: 'md-task' },
+        h('input', { type: 'checkbox', disabled: true, checked: it.checked, 'aria-labelledby': label?.id }), ...changed(it.mark, content))
     }))
     if (b.kind === 'details') {
       const key = cardId && `${scope}:${cardId}:${detailIndex++}`
@@ -331,7 +410,7 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
       if (key && saved && saved.content !== content) openMarkdownDetails.delete(key)
       let open = saved?.content === content ? saved.open : b.open
       const el = h('details', { open },
-        b.summary ? h('summary', {}, ...inlineNodes(b.summary, jump, paths, said)) : null, ...b.blocks.map(render))
+        b.summary ? h('summary', {}, ...inline(b.summary)) : null, ...b.blocks.map(sub))
       if (key) el.addEventListener('toggle', () => {
         if (!el.isConnected || open === el.open) return
         open = el.open
@@ -345,17 +424,32 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
       return el
     }
     if (b.kind === 'table') {
-      const row = (cells: Inline[][], tag: 'th' | 'td') => h('tr', {}, ...cells.map((cell, col) =>
-        h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined }, ...inlineNodes(cell, jump, paths, said))))
+      const row = (cells: Inline[][], tag: 'th' | 'td', mark?: MarkdownMark) => h('tr', { 'data-md-change': mark }, ...cells.map((cell, col) =>
+        h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined },
+          ...changed(mark, inlineNodes(cell, jump, paths, said, doc, old || mark === 'removed'), col === 0))))
       return h('div', { class: 'md-table' }, h('table', {},
-        h('thead', {}, row(b.header, 'th')),
-        b.rows.length ? h('tbody', {}, ...b.rows.map(cells => row(cells, 'td'))) : null))
+        h('thead', {}, row(b.header, 'th', b.rowMarks?.[0])),
+        b.rows.length ? h('tbody', {}, ...b.rows.map((cells, i) => row(cells, 'td', b.rowMarks?.[i + 1]))) : null))
     }
-    if (b.kind === 'quote') return h('blockquote', {}, ...b.blocks.map(render))
-    return h(b.kind === 'h' ? 'h4' : 'p', {}, ...inlineNodes(b.inline, jump, paths, said))
+    if (b.kind === 'quote') return h('blockquote', {}, ...b.blocks.map(sub))
+    const el = h(b.kind === 'h' ? doc ? `h${b.depth as 1 | 2 | 3 | 4 | 5 | 6}` : 'h4' : 'p', {}, ...inline(b.inline))
+    if (doc && b.kind === 'h' && !old) {
+      const title = el.cloneNode(true) as HTMLElement
+      for (const gone of title.querySelectorAll('[data-md-word="removed"], .symbols-said')) gone.remove()
+      const slug = title.textContent!.trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}_ -]/gu, '').replaceAll(' ', '-')
+      let id = slug
+      for (let n = 1; headings.has(id); n++) id = `${slug}-${n}`
+      headings.add(id)
+      el.id = prefix + id
+      el.tabIndex = -1
+    }
+    return el
   }
-  const box = h('div', { class: 'md' })
-  for (const b of parseMarkdown(src)) box.append(render(b))
+  return { box, node: render }
+}
+export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
+  const { box, node } = markdownView(jump, diagrams, paths, cardId)
+  for (const b of parseMarkdown(src)) box.append(node(b))
   return box
 }
 export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin) {
@@ -2239,7 +2333,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
     if (was && was !== key) desk.drafts.delete(was) // moved, not copied: one text is posted once
   }
   focusKey = key
-  host.openFiles([path], 'inPlace')
+  host.openFiles([path], 'inPlace', !!anchor)
   host.render()
   // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
   setTimeout(() => {

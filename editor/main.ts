@@ -32,6 +32,7 @@ import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFo
 import { foldAgain, openForm, rowsIn, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
+import { showFileCode } from './preview'
 import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
 import { type LeftHistory, reopenHistory, wireHistory } from './line-history'
@@ -586,6 +587,7 @@ export function focusFinding(id: string | undefined, scroll = true) {
   pickedBehavior = undefined
   const f = current()
   if (f) {
+    showFileCode(f.file)
     if (fixPending(f)) openForFix(f)
     else unfold(f.file)
     currentLine = { file: f.file, line: f.endLine ?? f.line }
@@ -1825,9 +1827,10 @@ export const hub = mountGithub({
     if (!still()) loadDiff(true) // a read of its own for the review shown now, which had to wait for this one
   },
   picked: () => { if (drawn) void refreshChecks('restore') }, // of the PR before
-  openFiles: (paths, go) => {
+  openFiles: (paths, go, line) => {
     if (go === true) (leaveWalk(), hub.closeWide())
     for (const p of paths) if (hasSection(p)) {
+      if (go === true || line) showFileCode(p)
       if (go) unfold(p)
       expanded.add(p)
     }
@@ -1855,7 +1858,10 @@ export const hub = mountGithub({
   follow: openAnswerWalk,
   jump: jumpToAnswerRef,
   showCode: (path, at) => {
-    if (!at) return showFile(path, true)
+    if (!at) {
+      showFileCode(path)
+      return showFile(path, true)
+    }
     cancelAnswerJump()
     const file = review?.files.find((f) => f.path === path)
     showLine(path, at.side === 'LEFT' ? 'old' : 'new', at.line, !!file && !inDeletedZone(file, at.side, at.line))
@@ -3092,6 +3098,7 @@ export function travelToLine(path: string, side: 'old' | 'new', line: number, ar
   }, () => arriving(lineAt(ref, true)!))
 }
 function openLine(path: string, side: 'old' | 'new', line: number) {
+  showFileCode(path)
   hub.closeWide()
   leaveWalk()
   endRestore() // nor may an opening's settling scroll back from there
@@ -3180,7 +3187,8 @@ function revealTarget(ref: AnchorRef, mark = false, row = false) {
   if (ref.kind !== 'lines') return
   if (walk && walkEditor) return walkEditor.revealLinesInCenter(ref.line, ref.endLine, behavior === 'smooth' ? 0 : 1)
   const hidden = openForm(ref.path, ref.side, ref.line, ref.endLine)
-  if (unfold(ref.path) || hidden) render() // the person asked to go there
+  const wasPreview = showFileCode(ref.path)
+  if (unfold(ref.path) || hidden || wasPreview) render() // the person asked to go there
   ensureTarget(ref)
   // A frame later: a file just opened has its editor, unfolded lines have their height.
   requestAnimationFrame(() => requestAnimationFrame(() => {
