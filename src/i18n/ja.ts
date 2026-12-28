@@ -177,6 +177,7 @@ export const ja: Catalog = {
   'page.allowed': "常に許可",
   'page.takeBack': "許可を取り消す",
   'page.takeBackOf': "{name} の許可を取り消す",
+  'page.nowAllowed': "常に許可しました: {name}",
   'page.tookBack': "許可を取り消しました: {name}",
   'page.failed': "選択を保存できなかったため、何も変わっていません。もう一度お試しください。",
   'page.full': "常に許可する項目のリストがいっぱいのため、何も変わっていません。先にほかの許可を取り消してください。",

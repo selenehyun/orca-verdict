@@ -180,6 +180,7 @@ export const en = {
   'page.allowed': "Always allowed",
   'page.takeBack': "Stop allowing",
   'page.takeBackOf': "Stop allowing {name}",
+  'page.nowAllowed': "Now always allowed: {name}",
   'page.tookBack': "No longer allowed: {name}",
   'page.failed': "Couldn’t save the choice, so nothing changed. Try again.",
   'page.full': "The list of what is always allowed is full, so nothing changed. Stop allowing something first.",

@@ -174,6 +174,7 @@ function worker(files, sites) {
         return window.__unknown ? { loads: kept().loads, sites: [], versions: [] } : { ...kept(), repo: list() }
       },
       'page.library': async ({ address, allow, sites: let_ = [] }) => {
+        if (window.__hold) await (window.__holding = window.__hold) // a page that is being made waits here
         const { sites: always, versions } = window.__unknown || window.__unread ? { sites: [], versions: [] } : kept()
         const lets = (to) => let_.includes(new URL(to).host) || always.includes(new URL(to).host)
         window.__asked.push(`${address}${allow ? ` ${allow}` : ''}${lets(address) ? ' of its site' : ''}`)

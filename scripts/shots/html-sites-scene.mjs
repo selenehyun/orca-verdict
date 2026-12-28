@@ -276,7 +276,7 @@ export async function scene(o) {
     await wait(`!document.body.innerText.includes('${again}')`) // of the case before
     await ev(`window.__trouble = '${trouble}'; window.__ended = false`)
     await choice()
-    if (other) await ev(`localStorage.setItem('other', '${JSON.stringify({ loads: [], sites: other, versions: [] })}'); window.__other = true`)
+    if (other) await ev(`localStorage.setItem('other', '${JSON.stringify({ loads: other.length ? Object.keys(SITES).filter((x) => x.startsWith('https://cdn.example/')) : [], sites: other, versions: [] })}'); window.__other = true`)
     await commit(sha, PAGE.replace('<title>Team', `<title>${title}`))
   }
   const allowed = async (name) => (await kept()).sites.includes(name)
@@ -289,7 +289,7 @@ export async function scene(o) {
   await says(again)
   await idle()
   assert.deepEqual([await allowed('cdn.example'), (await waits()).includes('cdn.example')], [false, true])
-  // The new commit goes by another list: what that one has says nothing of the one the choice was made in.
+  // The new commit goes by another list: what that one has says nothing of the one the choice was made in. Nor does a file that was let once.
   const back = async () => {
     await says(again)
     await idle()
@@ -312,6 +312,25 @@ export async function scene(o) {
   await wait(`window.__said.includes('chat')`)
   await idle()
   assert.equal(await ev(`document.body.innerText.includes('${again}')`), false)
+  // The answer came that it is stored, and only the page is still being made when the commit comes: that is said, whatever the new list has.
+  await ev(`{ const { request } = orca.plugin; orca.plugin.request = (name, input, o) => (name === 'page.stop' && !input.page && window.__go?.(), request(name, input, o)) }`)
+  const stored = async (choice, sha, title, other, text) => {
+    await ev('window.__holding = undefined; window.__hold = new Promise((go) => { window.__go = () => { window.__hold = window.__go = undefined; go() } }); 0')
+    await cut('', async () => {
+      await choice()
+      await wait('!!window.__holding')
+    }, sha, title, other)
+    await says(text)
+    await idle()
+    assert.equal(await ev(`document.body.innerText.includes('${again}')`), false)
+    await ev('window.__other = false; window.__tell()')
+    await wait(query(at('page.takeBack:chat.example')))
+    await idle()
+  }
+  await stored(() => menu('page.load:cdn.example', '불러오고 항상 허용'), '1', 'Allowed team', [], '항상 허용했어요: cdn.example')
+  assert.equal(await allowed('cdn.example'), true)
+  await stored(() => press(at('page.takeBack:cdn.example')), '2', 'Taken team', ['cdn.example'], '허용을 취소했어요: cdn.example')
+  assert.equal(await allowed('cdn.example'), false)
 
   // This preview never read that the site is allowed, though its page has a file by it. Taken back in another tab, the file leaves it.
   await cdp('Page.reload')

@@ -177,6 +177,7 @@ export const pt: Catalog = {
   'page.allowed': "Sempre permitido",
   'page.takeBack': "Deixar de permitir",
   'page.takeBackOf': "Deixar de permitir {name}",
+  'page.nowAllowed': "Agora sempre permitido: {name}",
   'page.tookBack': "Não é mais permitido: {name}",
   'page.failed': "Não foi possível salvar a escolha, então nada mudou. Tente de novo.",
   'page.full': "A lista do que é sempre permitido está cheia, então nada mudou. Deixe de permitir algo primeiro.",

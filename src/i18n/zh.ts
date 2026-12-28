@@ -177,6 +177,7 @@ export const zh: Catalog = {
   'page.allowed': "始终允许",
   'page.takeBack': "取消允许",
   'page.takeBackOf': "取消允许 {name}",
+  'page.nowAllowed': "已始终允许：{name}",
   'page.tookBack': "已取消允许：{name}",
   'page.failed': "无法保存选择，因此没有任何更改。请重试。",
   'page.full': "始终允许的列表已满，因此没有任何更改。请先取消允许其他项目。",

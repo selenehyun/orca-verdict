@@ -177,6 +177,7 @@ export const fr: Catalog = {
   'page.allowed': "Toujours autorisé",
   'page.takeBack': "Ne plus autoriser",
   'page.takeBackOf': "Ne plus autoriser {name}",
+  'page.nowAllowed': "Désormais toujours autorisé : {name}",
   'page.tookBack': "N’est plus autorisé : {name}",
   'page.failed': "Impossible d’enregistrer le choix : rien n’a changé. Réessayez.",
   'page.full': "La liste de ce qui est toujours autorisé est pleine : rien n’a changé. Retirez d’abord une autorisation.",

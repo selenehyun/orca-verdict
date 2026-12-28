@@ -186,13 +186,16 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   }
   /** The page is made again with these, by the rules and within the limits of any other file. */
   async function load(of: Of, files: Asked[], at: string, always?: true) {
-    const back = leave(of, at), list = of.kept.repo
+    const back = leave(of, at), list = of.kept.repo, hosts = always ? [...new Set(files.flatMap(hostsOf))] : []
     let notKept: 'page.failed' | 'page.full' | 'page.notKept' | undefined
-    if (always) notKept = await choose(of, { always: [...new Set(files.flatMap(hostsOf))] }).then(({ full }) => full && 'page.full', (e: unknown) => (console.warn('site not allowed', e), 'page.failed' as const))
+    if (always) notKept = await choose(of, { always: hosts }).then(({ full }) => full && 'page.full', (e: unknown) => (console.warn('site not allowed', e), 'page.failed' as const))
     if (notKept && !of.stop.aborted) return back({ text: t(notKept), alert: true })
     const mine: Letting = { files, once: !always, came: new Set() }
     if (!of.stop.aborted) await again(of, mine)
-    if (of.stop.aborted) return cut(back, (kept) => files.every((x) => kept.loads.includes(x.address) || (!!list && kept.repo === list && isKept(kept, x))))
+    if (of.stop.aborted) {
+      if (always) return cut(back, !notKept || (({ repo, sites }) => !!list && repo === list && hosts.every((x) => sites.includes(x))), undefined, { text: t('page.nowAllowed', { name: hosts.join(', ') }) })
+      return cut(back, (kept) => files.every((x) => kept.loads.includes(x.address) || (!!list && kept.repo === list && isKept(kept, x))))
+    }
     // Not loaded: the row says why, and has the button again where another press can help.
     const by = new Map(files.map((x) => [x.address, x]))
     for (const page of pagesOn()) page.asked = page.asked.map((y) => y.not && by.has(y.address) ? { ...by.get(y.address), ...y, ask: y.ask ?? (y.not === 'offline' || undefined) } : y)
@@ -214,25 +217,27 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   /** The page is made again without what came by it. */
   async function takeBack(of: Of, name: string, at: string) {
     const back = leave(of, at), list = of.kept.repo, done = { text: t('page.tookBack', { name }) }
+    let isStored = false
     try {
       await choose(of, { takeBack: name })
+      isStored = true
     } catch (e) {
       console.warn('choice not taken back', e)
       if (!of.stop.aborted) return back({ text: t('page.failed'), alert: true })
     }
     if (!of.stop.aborted) await again(of)
-    if (of.stop.aborted) return cut(back, ({ repo, sites, versions }) => !!list && repo === list && ![...sites, ...versions].includes(name), undefined, done)
+    if (of.stop.aborted) return cut(back, isStored || (({ repo, sites, versions }) => !!list && repo === list && ![...sites, ...versions].includes(name)), undefined, done)
     back(done)
   }
-  /** A new commit ended a choice on its way. It may be stored by then, so what holds for the new one says whether it counts (`isDone`): only
-   *  in the list the choice was made in, as the new one may go by another. */
-  async function cut(back: () => void, isDone: (now: PageAllowed) => boolean, not?: Of['told'], done?: Of['told']) {
+  /** A new commit came during a choice. `isDone`: the answer came that it is stored. Without an answer it may be too, so what holds for the new one says
+   *  whether it counts: only in the list the choice was made in, as the new one may go by another. */
+  async function cut(back: () => void, isDone: true | ((now: PageAllowed) => boolean), not?: Of['told'], done?: Of['told']) {
     back()
     let of: Of
     do await ((of = commits), ready)
     while (of !== commits)
     if (signal.aborted) return
-    const now = of.isRead && isDone(of.kept) ? done : not ?? late()
+    const now = isDone === true || (of.isRead && isDone(of.kept)) ? done : not ?? late()
     if (!now) return
     of.told = now
     draw()
