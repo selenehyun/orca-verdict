@@ -1976,7 +1976,7 @@ addEventListener('pointermove', (e) => { if (pressed && !e.buttons) released() }
 addEventListener('compositionstart', (e) => void (composing = e.target as HTMLElement), true)
 addEventListener('focusin', (e) => { if (composing && composing !== e.target) composed() }, true)
 for (const type of ['compositionend', 'focusout']) addEventListener(type, (e) => { if (e.target === composing) composed() }, true)
-addEventListener('blur', () => { spaceDown = false; composed(); released(); heldKey = '' })
+addEventListener('blur', () => { spaceDown = false; sender = null; composed(); released(); heldKey = '' })
 // Not released() here: the press that brings the focus back begins before this event.
 addEventListener('focus', () => {
   if (composing !== document.activeElement) composed()
@@ -2018,8 +2018,15 @@ export function beforePress(event?: Event, replay?: (same: boolean, text?: strin
 const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
 /** The comment an edit box replaces, as its Save names it. */
 const editOf = (box: Element) => box.closest('.gh-edit')?.querySelector<HTMLElement>('[data-send]')?.dataset.send
+/** The send button of the last click. */
+let sender: HTMLElement | null = null
+// The rest of a double click on a send button that its first click took away: not for what moved up to that place, such as Accept.
+for (const type of ['mousedown', 'click', 'dblclick'] as const) addEventListener(type, (e) => {
+  if (e.detail > 1 && sender && !sender.isConnected) e.preventDefault(), e.stopImmediatePropagation()
+}, true)
 addEventListener('click', (e) => {
   const button = (e.target as Element).closest<HTMLElement>('[data-send]')
+  sender = button
   const key = button?.dataset.send
   const box = button && sendBox(button)
   beforePress(e, key && box ? (same, text) => {

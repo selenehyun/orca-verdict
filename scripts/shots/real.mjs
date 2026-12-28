@@ -673,6 +673,10 @@ if (process.argv[5] === 'failed-read') {
   await (await import('./failed-read-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: process.env.THEME ?? 'dark' })
   process.exit(0)
 }
+if (process.argv[5] === 'finding-send') {
+  await (await import('./finding-send-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.LOC ?? 'ko', process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'margin') {
   await (await import('./margin-scene.mjs')).scene({ ev, cdp, click, mouse, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode].join('-') })
   process.exit(0)
