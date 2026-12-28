@@ -1,6 +1,7 @@
 // The place one was reading (node scripts/shots/real.mjs off sample unified reading-place <what>), on invented code:
 //   github  GitHub's lines above the code and its button on a card come late: the code stays where it is on screen
 //   many    1,000 files with long paths: what was folded and where the code was are there on a return
+//   removed Orca removes the frame right after a scroll: the place is there on a return, for each split pane its own
 //   walk    the file of a walkthrough's step is read again while the code glides to it: it still arrives
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -149,6 +150,89 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, what }) {
     assert.equal(await lineAt(line), y, 'the code is where it was')
     const kept = await ev(`(() => { const mem = JSON.parse(sessionStorage.getItem('mem')); return mem[Object.keys(mem).find((x) => x.startsWith('view:'))].opened.length })()`)
     assert.equal(kept, 1000, 'every file opened counts as opened')
+  }
+
+  if (what === 'removed') {
+    // Orca's view state, as its frame shell and host do it (Orca PR 43144): JSON text, kept as soon as it is set, refused over
+    // 16,384 characters or with a number JSON has not, one per tab and pane, there before the first document of the next frame.
+    // Only the wait of a burst over 20 a second is left out: Orca commits the newest one before the frame goes.
+    // `__cut`: the page gets no word that it goes. A listener from before the page's own.
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+      for (const type of ['pagehide', 'visibilitychange']) addEventListener(type, (e) => window.__cut && e.stopImmediatePropagation(), { capture: true })
+      window.__seen = []
+      const look = () => {
+        const diff = document.querySelector('.diff')
+        const x = diff && diff.style.opacity !== '0' && [...diff.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ') === sessionStorage.getItem('look'))
+        if (x) window.__seen.push(Math.round(x.getBoundingClientRect().top))
+        requestAnimationFrame(look)
+      }
+      requestAnimationFrame(look)
+      if (sessionStorage.getItem('title')) sessionStorage.setItem('review-document', JSON.stringify({ ...JSON.parse(sessionStorage.getItem('review-document')), title: sessionStorage.getItem('title') }))
+      Object.defineProperty(window, 'orca', { configurable: true, set(v) {
+        Object.defineProperty(window, 'orca', { value: v, writable: true })
+        if (sessionStorage.getItem('old-orca')) return
+        const slot = 'view-state:' + (sessionStorage.getItem('pane') ?? 'left')
+        let view = JSON.parse(sessionStorage.getItem(slot) ?? 'null')
+        v.document.getViewState = () => view
+        v.document.setViewState = (state) => {
+          const json = state == null ? 'null' : JSON.stringify(state, (_, x) => { if (typeof x === 'number' && !isFinite(x)) throw new TypeError('view state must be JSON'); return x })
+          if (json.length > Number(sessionStorage.getItem('limit') ?? 16_384)) throw new RangeError('view state is too long')
+          view = JSON.parse(json)
+          sessionStorage.setItem(slot, json)
+        }
+      } })` })
+    /** Orca removes the frame in the scroll's own frame, or `later` ms after it, and the tab opens again with `next` set. */
+    const remove = async (px, { later = 0, look = '', next = {} } = {}) => {
+      await ev(`(async () => {
+        document.querySelector('.diff').scrollTop += ${px}
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+        await new Promise((done) => setTimeout(done, ${later}))
+        window.__left = window.__cut = true
+        sessionStorage.setItem('look', ${JSON.stringify(look)})
+        for (const [k, v] of Object.entries(${JSON.stringify(next)})) v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v)
+      })()`)
+      await cdp('Page.reload')
+      await wait(`!window.__left && !!document.querySelector('.diff .editor.modified .view-line')`)
+      await sleep(1500)
+    }
+    const line = (n) => `export const step${n} = ${n}`
+    await remove(0, { later: 500 }) // from here on with the host above
+    await scrollBy(900)
+    const y = await lineAt(line(60))
+    assert.ok(y > 100 && y < 800, `the line is on screen: ${y}`)
+    await sleep(500)
+    await remove(100, { look: line(60) })
+    assert.equal(await lineAt(line(60)), y - 100, 'the last scroll before the frame went is kept')
+    assert.deepEqual(await ev('[...new Set(window.__seen)]'), [y - 100], 'the code shows once, in place')
+    await shot('returned')
+
+    // A second pane of the same file: it opens at the stored place, and its later scrolls are the newest in storage.
+    await remove(0, { later: 500, next: { pane: 'right' } })
+    assert.equal(await lineAt(line(60)), y - 100, 'a new pane opens at the stored place')
+    await scrollBy(600)
+    const right = await lineAt(line(90))
+    assert.ok(right > 100 && right < 800, `the line is on screen: ${right}`)
+    await remove(0, { later: 500, next: { pane: 'left' } })
+    assert.equal(await lineAt(line(60)), y - 100, 'the left pane has its own place')
+    await remove(0, { later: 500, next: { pane: 'right' } })
+    assert.equal(await lineAt(line(90)), right, 'and the right one its own')
+
+    // Another review in this tab does not take this one's place, and this one has it again after that.
+    await remove(0, { later: 500, next: { title: 'Another review' } })
+    assert.equal(await lineAt(line(90)), undefined, 'another review opens at its own place')
+    await remove(0, { later: 500, next: { title: null } })
+    assert.equal(await lineAt(line(90)), right, 'the first review has its place again')
+
+    // A place Orca refuses: the stored one counts, not the last one Orca took.
+    await ev(`sessionStorage.setItem('limit', '10')`)
+    await remove(-100, { later: 500 })
+    assert.equal(await lineAt(line(90)), right + 100, 'a refused view leaves the stored place')
+
+    // An Orca from before it has the methods.
+    await remove(0, { later: 500, next: { 'old-orca': '1' } })
+    assert.equal(await ev(`'setViewState' in orca.document`), false)
+    await remove(-100, { later: 500 })
+    assert.equal(await lineAt(line(90)), right + 200, 'an older Orca has the stored place')
   }
 
   if (what === 'walk') {
