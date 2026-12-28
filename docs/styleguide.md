@@ -77,7 +77,7 @@ Use these and nothing between them. A variable, where there is one, comes before
 | Radius | 4px | Small things inside a box: key chips, inline code |
 |  | 6px | Boxes and rows |
 |  | 10px | Cards that float over the page |
-|  | `--btn-radius` | Buttons, text fields, popovers and the rows of a menu |
+|  | `--btn-radius` | Buttons, text fields, popovers and the rows of a menu or of the left list |
 |  | `--ctl-radius` | Tabs and links |
 |  | `--orca-radius` | Code blocks and tables |
 |  | `--chip-radius` | Chips |
@@ -96,15 +96,17 @@ Use these and nothing between them. A variable, where there is one, comes before
 
 `scripts/style-policy.mjs`, part of `scripts/check-ci.sh`, fails when a branch adds a raw colour, a text size or radius that is not a step, or an inline `style` that sets one of these. When a value has to stay, say why on its line: `/* style-ok: <reason> */`.
 
+It also fails when a branch adds a control that is not one of the [parts](#parts): a button whose own tag names only other classes, on the same line; an icon written as text (`×`, `▾`); a native `select` without `.gh-pick`, a range or a separator. When none of the parts fits, such as for a mark between two lines of code, say why on its line, in JSX inside the tag: `/* own-control: <reason> */`.
+
 These stay outside the steps for a reason:
 
 - **Code** in the diff and in a finding's rows is `var(--code-size)` in `var(--code-font)`, from the person's editor settings.
 - **The welcome page's** headings (17px, and 23px to 35px) and **the list's count** (26px) are the only big text.
 - **A finding's claim** (14px) is the one sentence the person decides on.
-- **Marks drawn as text** (`●`, `▸`, `+`, `•`) take the size at which they look right.
+- **Marks drawn as text** (`●`, `+`, `•`) take the size at which they look right.
 - **Dialogs** have Orca's own radius (`.gh-submit`, `.summary`). A `.gh-submit` title is 14px; in the one that opens a PR (`.gh-open`) it is 16px.
-- **The one-line field** `.gh-url` is 34px high: on the welcome page and in the dialog that opens a PR, it is what people came for.
-- **A joined pair**, such as a button and its menu arrow, is round on its outer side only.
+- **The address field** `.gh-url` on Get Started and in the dialog that opens a PR uses Orca's 36px input.
+- **Joined buttons** (`.btn-group`), such as a button and its menu arrow, are round on their outer sides only, with one line between them: their border, or in filled ones 20% of the text's colour.
 
 Orca's radius is 10px by default and can change with a theme, so `--ctl-radius` is not the same as 6px. The seeded shots use 6px.
 
@@ -117,11 +119,12 @@ Two levels, no third:
 
 ## Parts
 
-`h`, `button` and `btn` build elements: `btn` (in `editor/github.ts`) also stops the click there, for controls inside a pressable card. A zone that uses [Orca's components](reference.md#orcas-components) takes `Button`, `Input`, `Popover` and `ShortcutKeyCombo` from there instead: so far the bottom bar.
+`h`, `button` and `btn` build elements. `btn` (in `editor/github.ts`) also stops the click there, for controls inside a pressable card. The bottom bar, Open Pull Request, Get Started and the shared agent picker use [Orca's components](reference.md#orcas-components), including `Button`, `Input`, `Popover`, `ShortcutKeyCombo`, `Dialog`, `Select` and `Slider`.
 
 | You want | Use | Not |
 | --- | --- | --- |
 | A button | `.btn`, small `.btn.sm`; the one main action `.btn.primary`. [Buttons](#buttons) | A styled `div`, a second filled button |
+| Buttons that belong together, a button and its menu arrow | `.btn-group` around `.btn`s, with `.icon` on each that is only an icon | A pill, a line of your own between them |
 | A button that waits | `busyBtn`, and `failNote` beside it for why it failed | A button that stays pressable |
 | A chip | `.gh-badge` with `.ok`, `.warn` or `.pending`; a PR's state `.gh-state` | A new pill |
 | A question and its answer | `.msg.human` and `.msg.agent`, the name first in `.who` or from `agentWho` | A card inside a card |
@@ -130,7 +133,7 @@ Two levels, no third:
 | A text field | `TextBox` (`editor/ui.tsx`): `.gh-input` with drafts, keys and sending; one line `.gh-url`; a choice `.gh-pick` | A class without the shared rule at the top of `editor/style.ts` |
 | Text from a person or an agent | `markdown`, or `answerMarkdown` for an answer that names code | `innerHTML` |
 | A code block, a table | The same two functions: `.md-code` with its language and Copy, `.md-table` | A bare `pre` or `table` |
-| A menu | `popover="auto"`, `role="menu"` and `.agent-picker-row` rows, as `.gh-merge-menu`; `appear` (`editor/appear.ts`) where it opens, as for a popover | A dialog |
+| A menu | `popover="auto"`, `role="menu"` and Orca `Button` rows with `.agent-picker-row`, as in `.gh-merge-menu`; `appear` (`editor/appear.ts`) where it opens | A dialog |
 | A dialog | `.overlay` around `.gh-submit`, with `role="dialog"` and `aria-modal` | A dialog for what a menu or an inline box can do |
 | A result that passes | `flash(text, 2000)`: the message line in the bottom bar, spoken too | A dialog |
 | A message to act on | `.gh-banner`, with `.warn` or `.err`; inside a dialog `.warn` | `flash`: it goes away |
@@ -147,7 +150,7 @@ The looks are those of Orca's `Button`: `outline-strong`, and `default` for `.pr
 - `.btn.primary`: the single affirmative action. A screen or dialog has one.
 - `.btn`: every other action. All have the same weight.
 - `.link`: actions inside text and in the head of a comment (Ask, Edit, Fold).
-- `.icon-btn`: an icon alone, always with a [tooltip](#tooltips).
+- `.icon-btn`: an icon alone, always with a [tooltip](#tooltips). Inside a `.btn-group` it is `.btn.icon`, with a tooltip too.
 - `.danger` on `.btn` or `.link`: delete and discard of written text.
 - **The way back stays quiet.** Cancel, Close and Dismiss lose nothing, so they are a `.link`, or a plain `.btn` beside another one: no colour, no fill. `Esc` does the same.
 
@@ -157,7 +160,7 @@ A tooltip (`title`, with the same words in `aria-label`) names a control that ha
 
 ### Icons
 
-- Octicons (MIT) or the marks already used nearby (`↻`, `×`, `▾`), as inline SVG with `fill: currentColor`. No icon library.
+- Octicons (MIT) or the SVG already used nearby, inline and with `currentColor`. No icon library, and no new icon written as text (`↻`, `×`, `▾`).
 - 16px, or 14px beside 12px text. The colour comes from the text around it.
 - `aria-hidden="true"` when words stand beside it.
 
@@ -194,9 +197,24 @@ Two parts that people see one after the other are one design: the same icons, ke
 ### Words
 
 - Say only what is known. While something runs, say what runs; "sent", "found" and "deleted" need a result.
-- Short and specific, in sentence case. No "please", "simply" or "just".
-- An error names what failed and one thing to do.
-- Every text goes through `t()` and all languages in `src/i18n/`; use the terms of its [glossary](../src/i18n/GLOSSARY.md).
+- Every text goes through `t()` and all languages in `src/i18n/`. Write each language as its own readers would, not word for word. `scripts/terms-policy.mjs`, part of `scripts/check-ci.sh`, fails when a word the [glossary](../src/i18n/GLOSSARY.md#replaced-words) replaced comes back.
+
+How to write, with a pair from Verdict for each. The rules are drawn from VS Code's [setting descriptions](https://github.com/microsoft/vscode/wiki/Setting-Descriptions) and Korean strings, GitHub's [content guide](https://primer.style/foundations/content) and Orca's own texts; Korean also has the principles of `design/copy-v1.md`.
+
+| | Rule | Do | Don't |
+| --- | --- | --- | --- |
+| 1 | A setting's name is a noun for what it controls | Selection explanations · 선택한 코드 설명 | Explain what you select · 드래그하면 설명 |
+| 2 | Its description says the effect in one sentence, then the exception. It never repeats the name | …옆에 설명을 표시해요. 꺼도 선택 영역 옆의 버튼은 그대로 표시돼요. | 얼마나 자주 나올지는 … 정해요. |
+| 3 | A button starts with its action and names what it acts on. Without that it has a verb alone | Submit review · 리뷰 제출 | OK · 확인 |
+| 4 | A count has a noun as its label, and the labels of a row are of one kind | 표시 · 사용 · 닫기 · 무시 | 나옴 · 따라감 · 닫음 · 지나침 |
+| 5 | A number in a sentence has its unit | 나머지 3회는 … · 평균 3.2초 | 나머지 3은 … |
+| 6 | One word per concept, from the [glossary](../src/i18n/GLOSSARY.md). A new concept gets its row there first | 강조 for every highlight | 칠해요, 마킹해요, 강조해요 |
+| 7 | A text that sends people to another control uses that control's name as it is on the screen | 보기 설정의 ‘커서 안내’ | 톱니바퀴에 있는 옵션 |
+| 8 | Say what the software does, in the present. A person's act comes first only when it starts it | 이름을 더블클릭하면 사용처를 강조하고 … | 이름을 누르면 칠해 드려요 |
+| 9 | Leave out filler: "please" (in English), "simply", "just", an apology, an exclamation mark | Try again. | Sorry, please just try again! |
+| 10 | An error names what failed, what state things are in, and one thing to do | Couldn’t save the setting, so it was switched back. Try again. | Something went wrong. |
+| 11 | English is in sentence case. Labels, titles and buttons have no full stop, descriptions have one | Cursor features | Cursor Features. |
+| 12 | Korean sentences end in -요. Labels end in a noun, never in -음/-함/-됨 | 저장하지 않아요. · 사용 기록 | 저장하지 않습니다. · 기록 남김 |
 
 ### Motion
 

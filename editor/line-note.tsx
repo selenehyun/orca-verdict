@@ -8,6 +8,7 @@ import { ariaKey, keyOf, locale, t, text as textOf } from '../src/i18n'
 import type { HistoryRow } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { h, lineHeight, type Section } from './diff'
+import { openedFile } from './gaps'
 import { avatarEl } from './github'
 import { hasHistory, LinesDiff, openHistory, PullChip, repoOf, subjectOf } from './line-history'
 import { lineNotes, review } from './main'
@@ -38,7 +39,7 @@ export function noteLine(place: Place | undefined, back: () => void = () => {}) 
   const source = review
   const file = source?.files.find((f) => f.path === place?.path)
   if (!lineNotes || !place || !source || !file || !hasHistory(file.path)) return
-  const { ref, line, endLine } = historyLines(file, place.anchor.side, place.anchor.line, place.anchor.line)
+  const { ref, line, endLine } = historyLines(openedFile(file), place.anchor.side, place.anchor.line, place.anchor.line)
   const { where } = whereOf(ref, file.path, source)
   if (ref === 'head' || !where) return // new here: it has no past
   const me: Note = note = { place, stop: new AbortController(), back }

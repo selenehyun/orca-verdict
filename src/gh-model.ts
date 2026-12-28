@@ -1,7 +1,7 @@
 /** GitHub PR sync as the editor sees it: the shapes the worker sends, where a thread sits on the diff,
  *  and what a selection anchors to. Pure (no Node): the editor, the worker and the tests share it.
  *  Anchors are GitHub's line/side (real blob line numbers), never the deprecated diff `position`. */
-import { type AgentChecks, bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, type Hunk, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step } from './format'
+import { type AgentChecks, bothSides, type CodePlace, type DiffLine, fileStatus, type Finding, type Hunk, isRepoPath, isRepoSlug, MAX_REVIEW_BYTES, readHead, type Review, type ReviewFile, serializeReview, type Step, unread } from './format'
 import { REVIEW_EXT } from './build.mjs'
 import { PACKAGE_JSON } from './changed-packages.mjs'
 import { needsDecision } from './decisions'
@@ -266,6 +266,8 @@ export function anchorLine(file: ReviewFile, side: DiffSide, line: number): numb
   }
   return undefined
 }
+/** Whether the file shows both ends of these lines. */
+export const showsAnchor = (file: ReviewFile, { side, line, startLine }: LineAnchor) => !!anchorLine(file, side, line) && !!anchorLine(file, side, startLine ?? line)
 
 type Row = { type: 'ctx' | 'add' | 'del' | 'note'; oldNo?: number; newNo?: number }
 const onSide = (l: Row, side: DiffSide, no: number) => (side === 'RIGHT' ? (l.type === 'ctx' || l.type === 'add') && l.newNo === no : (l.type === 'ctx' || l.type === 'del') && l.oldNo === no)
@@ -975,8 +977,6 @@ export type Versions = { from: { sha: string; path: string }; to: { sha: string;
 export type Maps = Record<string, ReviewFile>
 /** `shown`: each file's lines in both diffs, read once per refresh (a big file's take long). */
 type Carry = { old: Review; fresh: Review; shown: (path: string) => Sides; moved: Set<string>; rebased: boolean; maps: Maps; asks: Record<string, Versions> }
-/** Its lines are not here: listed by ref only, or with none from GitHub (no patch, too big). */
-export const unread = (f: ReviewFile | undefined) => !!f && (!f.hunks || (f.note === 'missing' && !f.hunks.length))
 /** The commit a review's code is read at. */
 const headOf = (r: Review) => readHead(r.repo) ?? r.github?.headSha
 const baseOf = (r: Review) => r.repo?.mergeBase ?? r.github?.mergeBase
