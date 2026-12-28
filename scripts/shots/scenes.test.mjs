@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { choose, jobs, parse, split } from './scenes.mjs'
 
@@ -12,12 +12,23 @@ test('every scene is in exactly one shard, for any number of shards', () => {
   }
 })
 
-test('every listed scene is one the harness knows: a wrong name would play nothing and pass', () => {
+// Scenes that check nothing: shots.sh, inputs.sh, align.sh and waits.sh take pictures with them, parts.sh and flow.mjs run their
+// own, and tabswitch prints a log. A scene that checks something goes in scenes.txt instead.
+const BY_HAND = ['gh files', 'gh apart', 'gh comment', 'gh submit', 'gh resolve', 'gh finding', 'gh dialog', 'gh filecomment', 'gh ask', 'gh inputs', 'gh align', 'gh waits', 'gh diff', 'gh norepo', 'gh handoff', 'parts', 'flow', 'tabswitch']
+
+test('scenes.txt runs every scene of the harness but those by hand, and names no other', () => {
   const at = new URL('./', import.meta.url)
-  const code = readdirSync(at).filter((file) => /^real\.mjs$|-scene\.mjs$/.test(file)).map((file) => readFileSync(new URL(file, at), 'utf8')).join('\n')
-  const names = parse(readFileSync(new URL('scenes.txt', at), 'utf8')).flatMap(({ command }) => command.match(/real\.mjs \S+ \S+ \S+ (?:gh )?(\S+)/)?.[1] ?? [])
-  assert.ok(names.length > 100)
-  assert.deepEqual(names.filter((name) => !code.includes(`'${name}'`)), [])
+  const code = readFileSync(new URL('real.mjs', at), 'utf8')
+  const names = (value) => [
+    ...code.matchAll(new RegExp(`${value} === '([\\w-]+)'`, 'g')),
+    ...[...code.matchAll(new RegExp(`\\[([^\\]\\n]+)\\]\\.includes\\(${value}\\)`, 'g'))].flatMap(([, list]) => [...list.matchAll(/'([\w-]+)'/g)])
+  ].map(([, name]) => name)
+  const known = new Set([...names('process\\.argv\\[5\\]').filter((name) => name !== 'gh'), ...names('\\bscene').map((name) => `gh ${name}`)])
+  // Scenes behind `gh` in files of their own.
+  for (const name of ['screens', 'make-screens']) if (names('process\\.argv\\[6\\]').includes(name)) known.add(`gh ${name}`)
+  const listed = parse(readFileSync(new URL('scenes.txt', at), 'utf8')).flatMap(({ command }) => command.match(/real\.mjs \S+ \S+ \S+ ((?:gh )?\S+)/)?.[1] ?? [])
+  assert.deepEqual([...known].filter((name) => !listed.includes(name) && !BY_HAND.includes(name)), [], 'in real.mjs, but in neither list')
+  assert.deepEqual([...listed, ...BY_HAND].filter((name) => !known.has(name)), [], 'in a list, but not in real.mjs')
 })
 
 test('shards are balanced by the measured seconds', () => {

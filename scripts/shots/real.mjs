@@ -13352,7 +13352,6 @@ if (process.argv[5] === 'gh') {
     console.log('PASS file-ask', gh ? 'comment and ask' : 'ask')
     process.exit(0)
   }
-  // Ask in place (gh asked): select, 질문, the card waits (spinner, elapsed); the stubbed review_reply answers it
   if (scene === 'selection-question') {
     const assert = (await import('node:assert/strict')).default
     const until = async (condition) => {
@@ -13420,8 +13419,8 @@ if (process.argv[5] === 'gh') {
     process.exit(0)
   }
 
-  // by the id in the prompt; a second question gets no answer and, a minute later, the hint with 세션에서 보기.
-  if (['asked', 'line-answers', 'change-approval', 'ask-redraw', 'ask-left'].includes(scene)) {
+  // Ask in place: select, 질문, the card waits; the stubbed review_reply answers it by the id in the prompt.
+  if (['line-answers', 'change-approval', 'ask-redraw', 'ask-left'].includes(scene)) {
     const test = process.env.ANSWER_TEST
     const self = scene === 'line-answers' && process.env.ANSWER_SELF
     const card = self ? '.ac-question:not([hidden])' : '.gh-asked'
@@ -14094,14 +14093,6 @@ if (process.argv[5] === 'gh') {
       }
       process.exit(0)
     }
-    console.log('ASKED loading', JSON.stringify(await cards())); await sleep(1500); await shot('asked-loading')
-    const id = await ev(`/review_reply \\{ id: "([^"]+)"/.exec(window.__asked.at(-1))[1]`)
-    await ask('return Math.max(0, total', 'return Math.max(0, total', 'clamp 위치가 맞나요?')
-    console.log('ASKED two', JSON.stringify(await cards())); await show('이 세 줄'); await shot('asked-two')
-    await ev(`window.__replies = { ${JSON.stringify(id)}: 'VIP 할인이 **끝에서 한 번만** 적용되도록 바뀌었어요.\\n\\n- \`cart.ts:14\` 에서 \`Math.max(0, total)\` 로 clamp\\n- 이전에는 HALF 다음에 VIP가 또 곱해졌어요' }`)
-    await sleep(1600); console.log('ASKED answered', JSON.stringify(await cards())); await show('이 세 줄'); await shot('asked-answered')
-    await ev(`(() => { const n = Date.now; Date.now = () => n() + 61000 })()`); await sleep(1600)
-    console.log('ASKED late', JSON.stringify(await cards())); await show('clamp'); await shot('asked-late')
   }
   // The reply an answer suggests, in the thread's own reply box: shown, replaced, taken, hidden, kept and gone.
   if (scene === 'reply-suggestion') {
@@ -15298,7 +15289,6 @@ if (process.argv[5] === 'gh') {
     await press('.gh-submit label, .gh-submit .gh-radio', '승인'); await press('.gh-submit button.primary'); await sleep(900)
     await shot('submit-refused')
   }
-  if (scene === 'moved') await shot('head-moved')
   if (scene === 'agent') {
     const assert = (await import('node:assert/strict')).default
     await press('header button.agent-chip'); await sleep(600)
@@ -20446,9 +20436,8 @@ console.log(JSON.stringify({ level, all, results, logs: logs.filter((l) => !/^\[
 if (process.env.SHOT) { const s = await cdp('Page.captureScreenshot'); (await import('node:fs')).writeFileSync(process.env.SHOT, Buffer.from(s.data, 'base64')) }
 ws.close()
 chrome.kill()
-// The proof: each real gesture reached the cursor as a settled selection of its own kind.
+// The proof: each real gesture reached the cursor as a settled selection of its own kind. Copying what is already explained is no new one.
 const hows = all.filter((l) => / instant:/.test(l)).map((l) => / instant:(\w+):/.exec(l)[1])
-const want = mode === 'split' ? ['drag', 'copy', 'drag', 'double', 'drag'] : ['drag', 'copy', 'double', 'drag']
-const missing = want.filter((h, i) => hows.filter((x) => x === h).length < want.slice(0, i + 1).filter((x) => x === h).length)
-if (missing.length) { console.error('FAIL: no select event for', missing, 'got', hows); process.exit(1) }
-console.log('PASS: real drag, copy, double-click and card drag each produced a select event:', hows.join(', '))
+const want = mode === 'split' ? ['drag', 'drag', 'double', 'drag'] : ['drag', 'double', 'drag']
+if (hows.join() !== want.join()) { console.error('FAIL: select events', hows, 'instead of', want); process.exit(1) }
+console.log('PASS: real drag, double-click and card drag each produced one select event:', hows.join(', '))

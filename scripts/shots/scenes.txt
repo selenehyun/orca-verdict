@@ -213,6 +213,7 @@
 10 node scripts/shots/real.mjs active sample unified walk-glide
 28 node scripts/shots/real.mjs active sample unified walk-anchor
 7 node scripts/shots/real.mjs active sample split walk-return
+4 node scripts/shots/real.mjs quiet sample unified walk-first
 4 node scripts/shots/real.mjs active sample unified walk-first-retry
 15 GH=remote AGENT=working node scripts/shots/real.mjs normal sandbox-pr1 unified tutorial close
 15 GH=remote AGENT=working THEME=light W=760 node scripts/shots/real.mjs normal sandbox-pr1 unified tutorial close
@@ -414,8 +415,10 @@
 6 GH=remote AVATARS=fail node scripts/shots/real.mjs quiet sandbox-pr1 unified gh avatar-retry
 7 node scripts/shots/real.mjs quiet sample unified gh skill-import
 19 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-corners
-20 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
-20 GH=remote SELECTION_BUSY=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
-20 GH=remote SELECTION_REDUCED=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
-35 GH=remote SELECTION_SLOW=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
+12 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
+10 GH=remote SELECTION_BUSY=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
+12 GH=remote SELECTION_REDUCED=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
+28 GH=remote SELECTION_SLOW=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
 22 GH=remote DIRECTOR=timeout node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
+20 node scripts/shots/real.mjs active sample unified
+20 node scripts/shots/real.mjs active sample split
