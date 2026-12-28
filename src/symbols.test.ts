@@ -720,6 +720,19 @@ test('JavaScript has no hover where an installed package leads to one that is mi
   }
 })
 
+test('JavaScript has no hover where a missing import has the name of a global, or missing global types may add to the library', async () => {
+  const told = async (files: Record<string, string>, text: string, word: string) => {
+    const { finder, spot } = engine(files, { types: true })
+    const a = (await finder.type(spot('a.js', text, word))) as SymbolAnswer
+    return a.state === 'type' ? a.signature : a.state
+  }
+  for (const name of ['module', 'require', 'exports'])
+    assert.equal(await told({ 'package.json': '{ "dependencies": { "gone": "1" } }', 'a.js': `import { value as ${name} } from 'gone'\nconst add = (a) => a + ${name}\n` }, 'add =', 'add'), 'unknown', name) // a string, if `value` is one
+  const files = { 'tsconfig.json': '{ "compilerOptions": { "allowJs": true, "strict": true, "types": ["node"] }, "include": ["*.js"] }', 'package.json': '{ "devDependencies": { "@types/node": "24" } }', 'a.js': 'export const choose = (x) => [x].slice()\nexport const own = (x) => [x]\n' }
+  assert.equal(await told(files, 'choose =', 'choose'), 'unknown') // a package may give Array another `slice`
+  assert.equal(await told(files, 'own =', 'own'), 'const own: (x: any) => any[]')
+})
+
 test('only a plain export and a plain require make a usage sure, everything else is counted as not checked', async () => {
   const lib = 'function tax() {}\n'
   const plain = "const { tax } = require('./lib')\ntax()\n"

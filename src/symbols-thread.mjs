@@ -950,7 +950,8 @@ export class Finder {
     const seen = new Set()
     const known = (d) => {
       const file = d.getSourceFile()
-      if (!file.fileName.startsWith(ROOT)) return !file.fileName.startsWith('/apart')
+      // What is missing may add to TypeScript's own declarations.
+      if (!file.fileName.startsWith(ROOT)) return false
       const top = ts.isSourceFile(d) ? d : ts.findAncestor(d, (n) => ts.isStatement(n) || ts.isClassElement(n)) ?? d
       if (seen.has(top)) return true
       seen.add(top)
@@ -963,11 +964,11 @@ export class Finder {
       if (ts.isJSDocLinkLike(n)) return true
       if (!ts.isIdentifier(n)) return (n.jsDoc ?? []).every(walk) && !ts.forEachChild(n, (x) => !walk(x))
       const { parent } = n
-      if (/^(require|module|exports|undefined|arguments)$/.test(n.text) || (ts.isJSDocTag(parent) && parent.tagName === n) || (ts.isJSDocParameterTag(parent) && parent.name === n)) return true
+      if ((ts.isJSDocTag(parent) && parent.tagName === n) || (ts.isJSDocParameterTag(parent) && parent.name === n)) return true
       let symbol = ts.isShorthandPropertyAssignment(parent) ? checker.getShorthandAssignmentValueSymbol(parent) : checker.getSymbolAtLocation(n)
       if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol)
       // A member of an `any`: what that is of is asked too.
-      if (!symbol) return ts.isPropertyAccessExpression(parent) && parent.name === n
+      if (!symbol) return (ts.isPropertyAccessExpression(parent) && parent.name === n) || /^(require|module|exports)$/.test(n.text)
       return !checker.isUnknownSymbol(symbol) && (symbol.declarations ?? []).every(known)
     }
     return walk(node)
