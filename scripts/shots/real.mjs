@@ -552,6 +552,7 @@ if (process.argv[5] === 'formatting') await cdp('Page.addScriptToEvaluateOnNewDo
   handlers['forms.prove'] = (input) => new Promise((done) => __asked.push({ input, done }))
   if (${process.argv[6] === 'again'}) handlers['review.bind'] = () => new Promise((done) => (window.__bind = done))
 } })` })
+if (process.argv[5] === 'opening-press') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./opening-press-scene.mjs')).holding })
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
 // A review of 300 files, 25 of them open with a finding, the first one far down. The page's clock goes on by its frames and by each time the
 // diff is asked for its width, as each can lay out every file. One read takes longer than an opening settles, as on a slow computer.
@@ -679,6 +680,10 @@ if (process.argv[5] === 'margin') {
 }
 if (process.argv[5] === 'file-heads') {
   await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
+  process.exit(0)
+}
+if (process.argv[5] === 'opening-press') {
+  await (await import('./opening-press-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'moved') {

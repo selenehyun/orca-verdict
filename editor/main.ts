@@ -21,7 +21,7 @@ import { openCursorSettings } from './cursor-settings'
 import { drawWindow, dropWindow, windowDialog, windowOpen } from './window'
 import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { css, reviewOrderCss } from './style'
-import { actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
+import { type Action as KeyAction, actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
 import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAnchor } from '../src/gh-model'
@@ -1899,7 +1899,7 @@ let pressedSend = false
 let spaceDown = false
 /** What waits came during a press, not a composition: the click is for the button on screen and goes through. */
 let forPress = false
-let documentPending = false
+let documentPending = true // until the first review is drawn
 let shownReview: Review | undefined
 let shownPressContext = ''
 let heldKey = ''
@@ -1974,6 +1974,12 @@ function endComposing() {
     composing = undefined
   }
 }
+/** Keys that only look or move. Pressed before a review is on screen they are kept until it is; any other could decide or send something in one the person has not seen. */
+const LOOKS: KeyAction[] = ['nextFinding', 'previousFinding', 'nextFile', 'previousFile', 'list', 'layout', 'fileLayout', 'focusView']
+const looks: KeyboardEvent[] = []
+/** Any other press was made then: said with the first drawing, as nothing shows before. */
+let missed = false
+const forgetPresses = () => ((looks.length = 0), (missed = false))
 // A press on the old DOM redraws first. Only a send to the same box can be replayed on the new DOM.
 const pressContext = () => JSON.stringify([currentId, hub.pressContext()])
 export function beforePress(event?: Event, replay?: (same: boolean, text?: string) => boolean, box?: HTMLTextAreaElement) {
@@ -1983,13 +1989,19 @@ export function beforePress(event?: Event, replay?: (same: boolean, text?: strin
   event?.preventDefault()
   event?.stopImmediatePropagation()
   if (event instanceof KeyboardEvent) heldKey = event.code
+  const opening = documentPending && !shownReview
+  if (opening && event instanceof KeyboardEvent && LOOKS.includes(actionOf(event)!)) {
+    if (!event.repeat) looks.push(event)
+    return true
+  }
   endComposing()
   const text = box?.value
   if (event?.target instanceof Element && !event.target.matches(BOX)) typed = undefined
   pressed = spaceDown = false
+  if (opening) missed = true // before the drawing, which may be the first one
   drawWaiting()
   if (replay?.(!documentPending && !!before && !!review && sameReview(before, review) && context === pressContext(), text)) return true
-  flash(t('toast.pressAgain'), 4000)
+  if (!opening) flash(t('toast.pressAgain'), 4000)
   return true
 }
 const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
@@ -2528,6 +2540,10 @@ async function open(r: Review, another = false) {
     if (no !== opens || !review) return
     documentPending = false
     drawOpen(another)
+    if (missed) flash(t('toast.opening'), 4000)
+    const kept = looks.splice(0)
+    forgetPresses()
+    for (const e of kept) document.body.dispatchEvent(new KeyboardEvent('keydown', e))
   }
   if (no === opens && !waitsForText(ready)) ready()
 }
@@ -2634,12 +2650,14 @@ function show(result: ParseResult, same = false) {
         } catch (e) {
           if (no !== opens) return
           documentPending = false
+          forgetPresses()
           shownReview = undefined
           return renderError([textOf(why(e))], () => show(docApi.value))
         }
       }
       if (no !== opens) return
       documentPending = false
+      forgetPresses()
       shownReview = undefined
       if (!emptyLauncher && !welcomeWorkspace(text) && !isPrForm(text)) return renderError(errors)
       clearHeader()

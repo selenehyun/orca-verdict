@@ -6,6 +6,7 @@ export const zh: Catalog = {
   'toast.accepted': '{n, plural, =1 {已接受} other {已接受 # 条}} · 按 {key.undo} 撤销',
   'toast.dismissed': '{n, plural, =1 {已驳回} other {已驳回 # 条}}（{reason}） · 按 {key.undo} 撤销',
   'toast.pressAgain': '审查已更改。请再按一次。',
+  'toast.opening': "审查还在打开。请再按一次。",
   'toast.backToFinding': '已回到该问题。{again, select, true {请再按一次。} other {}}',
   'toast.undone': '已撤销',
   'toast.undoStale': '未撤销：此后已重新决定，或智能体已答复',
