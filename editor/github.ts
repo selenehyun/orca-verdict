@@ -2742,7 +2742,7 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   if (mergeMenu) return mergeMenu.hidePopover()
   const on = desk
   const now = mergeMethod(info)
-  const menu = h('div', { class: 'gh-merge-menu', role: 'menu', 'aria-label': t('gh.merge.choose'), popover: 'auto' })
+  const menu = mergeMenu = h('div', {})
   drawOver(menu, info.methods.map((x) => jsx(Button, {
     key: x, type: 'button', variant: 'ghost-muted', size: 'xs',
     className: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': x === now, tabIndex: -1,
@@ -2754,15 +2754,23 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
       focusMerge()
     }
   }, jsx('span', null, t(`gh.merge.${x}`)))))
+  dropDown(button, t('gh.merge.choose'), menu, Math.max(0, info.methods.indexOf(now!)), () => {
+    drawOver(menu, null)
+    if (mergeMenu === menu) mergeMenu = undefined
+  })
+}
+/** Shows `menu`, which has its rows, as Orca's DropdownMenu under `button`, which has a `data-anchor`: whatever draws it again meanwhile, it gets the
+ *  focus back. `first`: the row that has it first. */
+export function dropDown(button: HTMLButtonElement, label: string, menu: HTMLElement, first: number, closed: () => void) {
+  Object.assign(menu, { className: 'gh-merge-menu', role: 'menu', ariaLabel: label, popover: 'auto' })
   const rows = [...menu.querySelectorAll('button')]
-  const at = button.getBoundingClientRect()
+  const at = button.getBoundingClientRect(), { anchor } = button.dataset
   menu.style.top = `${at.bottom + 6}px`
   menu.addEventListener('toggle', () => {
     if (menu.matches(':popover-open')) return
-    drawOver(menu, null)
     menu.remove()
-    if (mergeMenu === menu) mergeMenu = undefined
-    const toggle = document.querySelector<HTMLElement>('[data-anchor="btn.ghMergeMenu"]')
+    closed()
+    const toggle = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor!)}"]`)
     toggle?.setAttribute('aria-expanded', 'false')
     if (!document.activeElement || document.activeElement === document.body) toggle?.focus()
   })
@@ -2777,13 +2785,12 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
     else return
     e.preventDefault()
   })
-  mergeMenu = menu
   document.body.append(menu)
   menu.showPopover()
   appear(menu, 0.98)
   menu.style.left = `${Math.max(8, at.right - menu.offsetWidth)}px`
   button.setAttribute('aria-expanded', 'true')
-  rows[Math.max(0, info.methods.indexOf(now!))]!.focus()
+  rows[first]!.focus()
 }
 /** The header's PR line (header.tsx): number, state, review decision, pending count and submit. */
 function header() {

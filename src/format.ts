@@ -194,6 +194,17 @@ export type Note = { id: string; file: string; line: number; text: string; at: s
 export type ReviewStatus = 'open' | 'submitted' | 'fixing' | 'done'
 /** The commit to read the review's code at, when it was kept (an older review: only the branch name). */
 export const readHead = (r?: Repo) => r?.headSha ?? r?.readAt
+/** The two sides of a review, as git or GitHub is asked for them: `...` is a merge base. Undefined: the review has only the text in it. */
+export function sidesOf({ repo, github }: Pick<Review, 'repo' | 'github'>): { base: string; head: string; github?: { owner: string; repo: string; number: number } } | undefined {
+  // The checkout diff's base side is read at the merge base and its head at the recorded commit.
+  if (repo) {
+    const head = readHead(repo) ?? repo.head
+    return { base: `${repo.mergeBase ?? repo.base}...${head}`, head }
+  }
+  if (!github) return
+  const { owner, repo: name, number, headSha, baseSha, mergeBase } = github
+  return { base: mergeBase ?? `${baseSha}...${headSha}`, head: headSha, github: { owner, repo: name, number } }
+}
 export type Repo = { workspacePath?: string; base: string; head: string; /** The commit whose diff the review shows, exactly: the branch moves on, the diff does not. */ headSha?: string; /** Instead of `headSha` when the agent's own files are not that diff (uncommitted lines, some files only): the commit `head` named then. Code is read there (readHead); GitHub writes do not go by it (gh-model.ts diffAt). */ readAt?: string; /** The merge base of `base` and `head` then (the diff's old side): once base merges head, a merge base read now is head itself. */ mergeBase?: string }
 /** The agent session that wrote the review (review_create fills it when it can tell), so the fix goes back to it. */
 export type CreatedBy = { agent?: string; sessionId?: string }
