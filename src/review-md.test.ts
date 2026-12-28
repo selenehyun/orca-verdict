@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { run } from './git'
 import { forgetSnapshots } from './handoff'
 import { paramsOf, text } from './i18n'
@@ -520,7 +521,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data
 const quiet = () => new Promise((ok) => setTimeout(ok, 300))
 
 test('a look keeps its confirmed steps, original start and unread suggestion in the repository', async () => {
-  const { ask, asked, at, bin, host, current, added, agent, restart, seen, stored } = await onGitHub(others(12))
+  const { ask, asked, at, bin, host, current, added, agent, restart, seen, stored, draft } = await onGitHub(others(12))
   const slow = join(bin, 'slow')
   await writeFile(slow, '')
   let opening: ReturnType<typeof stored> | undefined
@@ -547,9 +548,20 @@ test('a look keeps its confirmed steps, original start and unread suggestion in 
   assert.equal((await ask()).draft?.asks, 'codex')
   agent('working')
   await added()
+  const reviewFile = join(draft, '.orca', 'reviews', `draft${REVIEW_EXT}`)
+  const written = new Date(start + 122_000)
+  await utimes(reviewFile, written, written)
   hours(1)
-  const ready = (await ask()).look
-  assert.deepEqual([ready.phase, ready.result, ready.elapsed, ready.found, ready.read, ready.unread], [undefined, 'found', undefined, 1, 12, true])
+  const answer = await ask()
+  const ready = answer.look
+  assert.equal(ready.elapsed, 122_000)
+  const fixture = JSON.parse(await readFile(fileURLToPath(new URL('../scripts/shots/review-md-progress-ready.json', import.meta.url)), 'utf8'))
+  assert.deepEqual({
+    ...answer,
+    look: { ...ready, at: fixture.look.at },
+    draft: { ...answer.draft, project: 'p' },
+    notice: { ...answer.notice, project: 'p' }
+  }, fixture)
   await restart()
   assert.equal((await ask({ seen: start - 1 })).look.unread, true, 'an older menu cannot clear this suggestion')
   assert.equal((await ask({ seen: start })).look.unread, undefined)

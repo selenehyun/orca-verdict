@@ -356,12 +356,15 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     const result = resumed ? 'running' : mine ? ({ ready: 'found', none: 'none', stopped: 'stopped', writing: undefined } as const)[state?.kind ?? 'stopped'] : now.result === 'running' ? 'stopped' as const : undefined
     if (result && result !== 'running' && mine && ws && !found?.unlisted) await dropRemarks(ws.path).catch(failed)
     if (!result || result === now.result) return
-    const n = result === 'found' ? await foundIn(ws!, file!) : undefined
+    const [n, writtenAt] = result === 'found' ? await Promise.all([
+      foundIn(ws!, file!).catch(failed),
+      lstat(join(ws!.path, file!)).then((stat) => stat.mtimeMs, () => undefined)
+    ]) : []
     await looks.change(keyOf(p), (l) => {
       if (l.at !== now.at || l.result === result || (l.result !== now.result && l.result !== 'stopped')) return {}
       const at = l.at ?? d?.at
-      // A result read from disk has no reliable end time, especially after a restart.
-      return { at, result, why: undefined, found: n, phase: result === 'running' ? 'search' : undefined, elapsed: undefined, unread: n ? true : undefined, ...(result === 'found' || result === 'none' ? { done: at } : {}) }
+      const took = n !== undefined && writtenAt !== undefined && at !== undefined && writtenAt >= at ? writtenAt - at : undefined
+      return { at, result, why: undefined, found: n, phase: result === 'running' ? 'search' : undefined, elapsed: took, unread: n ? true : undefined, ...(result === 'found' || result === 'none' ? { done: at } : {}) }
     })
   }
   /** A worktree is Verdict's only as long as nothing in it shows a person: the one that was made, on its branch and commit, with no terminal but

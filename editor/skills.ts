@@ -69,6 +69,7 @@ export function mountSkills(next: SkillsHost) {
     if ((known?.draft?.kind === 'writing' || known?.look?.result === 'running') && draftVisible()) void lookDraft()
   }
   setInterval(refreshDraft, 15_000)
+  addEventListener('resize', () => { if (open) readSuggestion() })
   document.addEventListener('visibilitychange', () => {
     if (draftVisible()) {
       if (open) readSuggestion()
@@ -379,7 +380,7 @@ function lookState(look: ReviewMdLook | undefined, running: boolean, ready: bool
   }
 }
 function lookProgress(look?: ReviewMdLook, draft?: ReviewMdDraft) {
-  if (look?.at === undefined || look.result !== 'running' || !look.phase || (look.phase === 'search' && draft?.asks)) return
+  if (look?.at === undefined || look.result !== 'running' || !look.phase || draft?.asks) return
   const { at, phase, read } = look
   const current = phase === 'collect' ? 0 : phase === 'open' ? 1 : 2
   const steps = [
