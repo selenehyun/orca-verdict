@@ -1,6 +1,6 @@
 // The frames to look at, from the film's own times.
 import { readFileSync, writeFileSync } from 'node:fs'
-const window = {}; new Function('window', readFileSync('../film/marks.js', 'utf8') + readFileSync('../film/scenes.js', 'utf8'))(window)
+const window = {}; new Function('window', readFileSync('../film/marks.js', 'utf8') + ';' + readFileSync('../film/scenes.js', 'utf8'))(window)
 const F = window.FILM, n = (t) => Math.round(t * 60), pick = (ts) => ts.map((t) => `eq(n\\,${n(t)})`).join('+')
 // A transition lasts from the first to the last thing that moves around a change of the title.
 const titles = [...F.titles.slice(1).map((x) => x[0]), F.end[0]]
