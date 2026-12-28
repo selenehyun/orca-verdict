@@ -1,6 +1,6 @@
 # Every scene of scripts/check.sh, one command per line, after its measured seconds.
 # scenes.mjs runs them all, or one shard of them in CI. A new scene goes here, with the seconds that scenes.mjs prints for it.
-# $SCENE_HOME is an empty folder of that run.
+# $SCENE_HOME is an empty folder of that run. Add ! after the seconds for a scene that must run alone. Add @ for a private HOME.
 3 GH=remote HOME_WS=1 PERSIST=1 THEME=dark node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior reopen
 3 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=en node scripts/shots/real.mjs normal sandbox-pr1-finding unified changed-behavior
 3 GH=remote HOME_WS=1 PERSIST=1 W=760 node scripts/shots/real.mjs normal sandbox-pr1 unified changed-behavior
@@ -82,7 +82,7 @@
 7 node scripts/shots/real.mjs off sample unified answer-recovery
 5 node scripts/shots/real.mjs off sample unified disk-recovery
 6 node scripts/shots/real.mjs off sample unified review-frames
-7 node scripts/shots/real.mjs off sample unified finish-command
+7@ node scripts/shots/real.mjs off sample unified finish-command
 16 node scripts/shots/real.mjs off sample unified finding-answers
 8 node scripts/shots/real.mjs off sample unified plus-under-card
 8 node scripts/shots/real.mjs off sample split plus-under-card
@@ -113,28 +113,34 @@
 9 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place walk
 25 PERSIST=1 node scripts/shots/real.mjs off sample unified reading-place removed
 32 GH=remote THEME=light node scripts/shots/real.mjs normal sandbox-pr1 unified focus-view
-13 PERSIST=1 WRAP=on W=900 node scripts/shots/real.mjs off sample unified list-toggle
+13! PERSIST=1 WRAP=on W=900 node scripts/shots/real.mjs off sample unified list-toggle
 6 PERSIST=1 WRAP=on W=1200 node scripts/shots/real.mjs off sample split list-toggle
 9 node scripts/shots/real.mjs off sample unified opening-press
 15 node scripts/shots/real.mjs off sample unified keys
 20 THEME=dark node scripts/shots/real.mjs off sample unified keys-window
 20 THEME=light W=420 node scripts/shots/real.mjs off sample unified keys-window
-29 GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
-15 PERSIST=1 node scripts/shots/real.mjs quiet sample unified tabswitch-first
+29! GH=remote HOME_WS=1 DIRECTOR=off PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified tabswitch-cache
+15! PERSIST=1 node scripts/shots/real.mjs quiet sample unified tabswitch-first
 36 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once
 8 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified reopened
 53 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified return-read
-60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing question,fileQuestion,threadQuestion,findingQuestion,edit,submit
-60 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing comment,fileComment,reply
+60! GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing question,fileQuestion,threadQuestion,findingQuestion,edit,submit
+60! GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified sent-composing comment,fileComment,reply
 30 GH=remote HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1-finding unified box-scroll
 7 node scripts/shots/real.mjs off sample unified box-scroll
-1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
-7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
-7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
+1@ node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
+7@ GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
+7@ GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 6 GH=checkout HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1 unified file-heads
 8 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview
-7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
-7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
+15 GH=remote REC=html-preview.rec.json node scripts/shots/real.mjs off html-preview unified html-preview
+12 GH=remote REC=html-preview.rec.json THEME=light W=320 node scripts/shots/real.mjs off html-preview unified html-preview
+6 GH=remote REC=html-modules.rec.json node scripts/shots/real.mjs off html-modules unified html-modules
+6 GH=remote REC=html-modules.rec.json THEME=light W=320 node scripts/shots/real.mjs off html-modules unified html-modules
+9 GH=remote REC=html-modules.rec.json node scripts/shots/real.mjs off html-modules unified html-sites
+9 GH=remote REC=html-modules.rec.json THEME=light W=320 node scripts/shots/real.mjs off html-modules unified html-sites
+7@ GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
+7@ GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 5 GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
 6 GH=remote PICKER_PR=fail W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
 5 GH=remote PICKER_PR=slow SELECTION_REDUCED=1 W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
@@ -218,14 +224,14 @@
 9 GH=remote MOVED=1 LOCAL=intent node scripts/shots/real.mjs quiet sandbox-pr1 unified pr-intent
 29 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
 9 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group
-15 node scripts/shots/real.mjs active sample unified focus j
-16 node scripts/shots/real.mjs active sample unified focus row
+15! node scripts/shots/real.mjs active sample unified focus j
+16! node scripts/shots/real.mjs active sample unified focus row
 26 node scripts/shots/real.mjs active sample unified remark-keys
 16 node scripts/shots/real.mjs active sample unified remark-keys finish
 16 node scripts/shots/real.mjs active sample unified remark-keys bare
 26 node scripts/shots/real.mjs active sample unified remark-keys code
-12 node scripts/shots/real.mjs active sample unified walk-motion
-10 node scripts/shots/real.mjs active sample unified walk-glide
+12! node scripts/shots/real.mjs active sample unified walk-motion
+10! node scripts/shots/real.mjs active sample unified walk-glide
 28 node scripts/shots/real.mjs active sample unified walk-anchor
 7 node scripts/shots/real.mjs active sample split walk-return
 4 node scripts/shots/real.mjs quiet sample unified walk-first
@@ -239,7 +245,7 @@
 110 AGENT=working node scripts/shots/real.mjs normal sample unified tutorial edges returned-box,put-aside,quick-choice,whole-file,walkthrough
 85 AGENT=working node scripts/shots/real.mjs normal sample unified tutorial edges answer,off,own-words-send,own-words-cancel
 110 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once steps
-45 PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once hand
+45! PERSIST=1 node scripts/shots/real.mjs normal sample unified tutorial-once hand
 87 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding unified gh finding-ghost
 11 GH=remote node scripts/shots/real.mjs off sandbox-pr1-finding split gh finding-answer-refresh
 7 GH=remote W=650 node scripts/shots/real.mjs off sandbox-pr1-finding split gh narrow-deleted-citation
@@ -444,9 +450,9 @@
 7 node scripts/shots/real.mjs off sample unified direction
 10 node scripts/shots/real.mjs quiet sample unified finding-ask
 20 node scripts/shots/real.mjs off sample unified legacy-submission
-11 node scripts/shots/real.mjs active sample unified caption
-19 node scripts/shots/real.mjs active sample unified restart
-20 node scripts/shots/real.mjs active sample unified restart drag
+11! node scripts/shots/real.mjs active sample unified caption
+19! node scripts/shots/real.mjs active sample unified restart
+20! node scripts/shots/real.mjs active sample unified restart drag
 9 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh plus
 9 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 split gh plus old
 12 GH=remote node scripts/shots/real.mjs quiet sandbox-pr1 unified gh agent
@@ -470,5 +476,5 @@
 9 THEME=dark W=760 node scripts/shots/real.mjs off sample unified finding-send
 9 THEME=light LOC=ko W=320 node scripts/shots/real.mjs off sample unified finding-send
 9 THEME=light LOC=fr W=320 node scripts/shots/real.mjs off sample unified finding-send
-5 THEME=light node scripts/shots/real.mjs quiet sample unified first-background
-5 THEME=dark node scripts/shots/real.mjs quiet sample unified first-background
+5! THEME=light node scripts/shots/real.mjs quiet sample unified first-background
+5! THEME=dark node scripts/shots/real.mjs quiet sample unified first-background
