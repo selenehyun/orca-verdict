@@ -443,6 +443,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   async function kept(panel: string, where: SymbolWhere) {
     const source = await sourceOf(panel, where)
     const had = sources.get(source.key)
+    if (had) had.top = source.top // another tab may have read it without a checkout
     sources.delete(source.key)
     sources.set(source.key, had ?? source)
     // The thread keeps two sides loaded; a search still running holds its own.

@@ -797,6 +797,7 @@ test('a type is told under the settings of its project, or not at all', async ()
   }
   const typescript = (version: string) => ({ 'package.json': JSON.stringify({ devDependencies: { typescript: version } }) })
   const node = { 'package.json': '{ "devDependencies": { "@types/node": "20" } }' }
+  const unread = { ...typescript('^6.0.3'), 'tsconfig.json': '{ "extends": "@tsconfig/node22/tsconfig.json" }' }
   for (const [settings, code, want, more] of [
     [{ strict: false }, find, 'number'],
     [{ strict: false, strictNullChecks: true }, find, 'number | undefined'],
@@ -811,8 +812,12 @@ test('a type is told under the settings of its project, or not at all', async ()
     [{}, item, 'number'],
     [undefined, find, 'unknown'],
     [undefined, item, 'number'],
-    // Settings that cannot be read.
-    [undefined, item, 'unknown', { 'tsconfig.json': '{ "extends": "@tsconfig/node22/tsconfig.json" }' }],
+    // Settings that cannot be read: only what is so with any of them.
+    [undefined, "const v = 'a'.length", 'number', unread],
+    [undefined, item, 'unknown', unread],
+    [undefined, find, 'unknown', unread],
+    [undefined, body, 'unknown', unread],
+    [undefined, timer, 'unknown', unread],
     [{ strict: true, lib: ['es2099'] }, item, 'unknown'],
     // The DOM, where the project has it.
     [{ strict: true }, body, 'HTMLElement'],
@@ -823,6 +828,10 @@ test('a type is told under the settings of its project, or not at all', async ()
     [{ strict: true, types: ['node'] }, body, 'HTMLElement', node],
     [{ strict: true, types: ['@cloudflare/workers-types'] }, body, 'unknown']
   ] as [object | undefined, string, string, Record<string, string>?][]) assert.equal(await type(settings, code, more), want, JSON.stringify([settings, code, more]))
+
+  // Without React's types nothing says what a tag takes, also where the project adds one of its own, and what the attribute is given says nothing of it.
+  const { finder, spot } = engine({ 'm.tsx': "import { useState } from 'react'\ndeclare const on: boolean\nexport const v = () => <input checked={on} />\n", 'tags.d.ts': 'declare namespace JSX { interface IntrinsicElements { "my-tag": {} } }\n', 'package.json': '{ "dependencies": { "react": "19" } }', 'tsconfig.json': '{ "compilerOptions": { "strict": true, "jsx": "react-jsx" } }' }, { types: true })
+  assert.equal(((await finder.type(spot('m.tsx', 'checked=', 'checked'))) as SymbolAnswer).state, 'unknown')
 
   // A global that code of the project declares, not imported here.
   const global = { 'types.d.ts': 'interface Registry { a: 1 }\n', 'reg.ts': "export {}\ndeclare global { interface Registry { b: 2 } }\n" }
