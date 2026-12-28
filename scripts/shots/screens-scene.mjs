@@ -96,7 +96,11 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   // A binary file has GitHub's BIN where a text file has its line counts.
   const inHead = (path) => ev(`[...document.querySelectorAll('${file(path)} .file-head :is(.bin, .zero, .plus, .minus)')].filter((x) => x.offsetWidth).map((x) => x.textContent).join(' ')`)
   /** In a narrow row the size is in the picture's box. */
-  const isSized = async (path, size) => assert.deepEqual([await inHead(path), await ev(`[...document.querySelectorAll('${file(path)} .screens-size')].filter((x) => x.offsetWidth).map((x) => x.textContent).join()`)], process.env.W ? ['BIN', size] : [`BIN ${size}`, ''])
+  const isSized = async (path, size) => {
+    assert.deepEqual([await inHead(path), await ev(`[...document.querySelectorAll('${file(path)} .screens-size')].filter((x) => x.offsetWidth).map((x) => x.textContent).join()`)], process.env.W ? ['BIN', size] : [`BIN ${size}`, ''])
+    // Exact widths: a part of a pixel too little already cuts the text, and scrollWidth rounds it away.
+    assert.equal(await ev(`[...document.querySelectorAll('${file(path)} .screens-size')].some((x) => { const text = document.createRange(); text.selectNodeContents(x); return text.getBoundingClientRect().width > x.getBoundingClientRect().width + .02 })`), false, 'the size is not cut')
+  }
   const headTall = (path) => ev(`document.querySelector('${file(path)} .file-head').offsetHeight`)
   assert.equal(await inHead('src/ui/OrderSummary.tsx'), '+61 −0')
   assert.equal(await inHead('assets/poster.png'), 'BIN', 'no size where it is not known')

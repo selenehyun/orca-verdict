@@ -396,6 +396,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-name { flex: 1 1 200px; min-width: 0; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
 .screens-name > b { overflow: hidden; text-overflow: ellipsis; }
 .screens-name > .gh-hint { flex: 0 .01 auto; overflow: hidden; text-overflow: ellipsis; }
+/* Beside a size, which is shown whole, the name and the note share what is left. */
+@container (width < 718px) { .screens-name > .screens-size { flex: none; } .screens-size + .gh-hint { flex-shrink: 1; } }
 .screens-step { display: inline-flex; gap: 4px; }
 .screens-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .screens-pair.alone { grid-template-columns: minmax(0, 1fr); }
