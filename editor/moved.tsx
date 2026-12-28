@@ -9,7 +9,7 @@ import { locale, t } from '../src/i18n'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { h, lineHeight, type Section, sections } from './diff'
 import { diffEl, holdDiff, typography } from './main'
-import { jumpToChange, jumpToMoved } from './symbols'
+import { jumpToMoved } from './symbols'
 import { type CSSProperties, Fragment } from '../vendor/react/react.js'
 import { drawIn } from './ui'
 
@@ -37,6 +37,8 @@ type Changes = { identical: boolean; quitEarly: boolean; changes: Change[]; move
 /** Monaco's own classes, which its public API does not have. */
 type Classes = { Lines: new (from: number, end: number) => LineRange; Inner: new (original: Span, modified: Span) => { originalRange: Span; modifiedRange: Span }; Change: new (original: LineRange, modified: LineRange, inner?: Change['innerChanges']) => Change }
 let classes: Promise<Classes> | undefined
+/** Kept for every file, they must not end with the one that asked first. */
+const NEVER = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) }
 type DiffProvider = { computeDiff(original: monaco.editor.ITextModel, modified: monaco.editor.ITextModel, options: unknown, token: unknown): Promise<Changes> }
 let kept = false
 /** Our texts leave out the code between the hunks, so Monaco takes a block that moved past it for unchanged, and the lines around it for new. Where
@@ -91,7 +93,7 @@ export function keepMoves(s: Section, path: string) {
       const moved = stays.get(original)?.()
       const [was, now] = [original.getLinesContent(), modified.getLinesContent()]
       if (!moved || moved.parts.length < 2 || was.length !== moved.sides.oldNos.length || now.length !== moved.sides.newNos.length) return compare(original, modified, options, token, moved)
-      const { Lines, Inner, Change } = await (classes ??= texts([['a'], ['b']], (a, b) => compute(a, b, { ignoreTrimWhitespace: false, maxComputationTimeMs: 0, computeMoves: false }, token)).then(({ changes: [change] }) => ({
+      const { Lines, Inner, Change } = await (classes ??= texts([['a'], ['b']], (a, b) => compute(a, b, { ignoreTrimWhitespace: false, maxComputationTimeMs: 0, computeMoves: false }, NEVER)).then(({ changes: [change] }) => ({
         Lines: change.original.constructor as Classes['Lines'], Change: change.constructor as Classes['Change'], Inner: change.innerChanges![0].constructor as Classes['Inner']
       })))
       let quitEarly = false
@@ -160,7 +162,7 @@ function goToChange({ side, at, other, steps }: End) {
   const step = steps[next]
   const here = side === 'new' || step.old.length > 0
   const [end, on] = here ? [at, side] : [other, 'new' as const]
-  jumpToChange(end.path, on, on === 'old' ? step.old[0].no : step.above, changesId(on, end), on === 'old' || step.new.length > 0)
+  jumpToMoved(end.path, on, on === 'old' ? step.old[0].no : step.above, changesId(on, end), { mark: on === 'old' || step.new.length > 0 })
 }
 /** What stands above a block. For the keyboard and a screen reader the place is one stop, and what changed on the way another, only where something
  *  did; the button at the end does the same as the place for the pointer. The numbers are those of this end. */
@@ -197,6 +199,15 @@ export const focusedLabel = () => {
   return on ? on.dataset.anchor ?? on.closest('.moved-title')!.querySelector<HTMLElement>('.moved-place')!.dataset.anchor : undefined
 }
 
+/** The block a jump leads to, lit for a moment, title and lines: as the line another jump shows (main.ts). */
+let lit: { id: string; timer: number } | undefined
+export function lightMove(label: string) {
+  clearTimeout(lit?.timer)
+  lit = { id: label.replace(/\.changes$/, ''), timer: window.setTimeout(() => ((lit = undefined), drawLit()), 3000) }
+  drawLit()
+}
+const drawLit = () => { for (const x of document.querySelectorAll<HTMLElement>('.moved-place')) x.closest('.moved-title')!.classList.toggle('shown-line', x.dataset.anchor === lit?.id) }
+
 let observer: IntersectionObserver | undefined
 /** Made at its first use: main.ts, which has `diffEl`, runs after this file. */
 const near = () => observer ??= new IntersectionObserver((seen) => seen.some((x) => x.isIntersecting) && showMoves(), { root: diffEl, rootMargin: '100% 0px' })
@@ -215,6 +226,7 @@ export function showMoves() {
     near().unobserve(s.section)
     s.moves = { key: [s.moved, s.sides, s.split, locale(), typography], clear: draw(s, s.moved!) }
   }
+  if (lit) drawLit()
   if (focused && document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
 }
 
@@ -264,6 +276,7 @@ function draw(s: Section, ends: End[]) {
       x.top = top
       x.title.style.top = x.bar.style.top = x.beside.style.top = `${top}px`
       x.bar.style.height = x.beside.style.height = `${bottom - top}px`
+      x.title.style.setProperty('--block', `${bottom - top}px`)
       // One element for a block: its lines changed on the way and the cards in it are the gaps.
       if (s.split) continue
       const paint = (name: string, all: number[][]) => {

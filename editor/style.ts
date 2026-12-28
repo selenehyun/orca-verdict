@@ -426,6 +426,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-beside { background: linear-gradient(var(--kept, transparent, transparent)); } .moved-beside.old { left: 0; width: calc(var(--old-w) + var(--new-x)); background: linear-gradient(var(--kept, transparent, transparent)) right / var(--new-x) 100% no-repeat, linear-gradient(var(--more, transparent, transparent)) left / var(--old-w) 100% no-repeat; } .moved-beside.new { width: var(--old-w); }
 .moved-bar { width: 4px; background: var(--moved); }
 .moved-title { container-type: inline-size; display: flex; align-items: center; gap: 8px; right: 0; box-sizing: border-box; height: var(--row); padding: 0 4px 0 12px; color: var(--orca-foreground); background: color-mix(in srgb, var(--moved) var(--moved-title), var(--orca-background)); font: 12px/var(--row) var(--orca-font-sans); white-space: nowrap; outline: 1px solid transparent; outline-offset: -1px; /* shows in high contrast */ }
+.moved-title.shown-line::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--block); background: color-mix(in srgb, var(--focus) 28%, transparent); }
 .moved-title > * { flex: none; }
 .moved-title svg { display: block; pointer-events: none; }
 /* What gives way, in turn: the folder of the place, the words, the name. The place keeps its line and its file, or the end of the row says nothing. */

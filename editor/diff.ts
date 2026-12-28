@@ -1024,9 +1024,13 @@ function roomIn(s: Section, head: boolean) {
 }
 
 export function scrollDiffTo(s: Section, target: number, behavior: ScrollBehavior, cardHeight?: number) {
+  diffEl.scrollTo({ top: scrollFor(s, target, cardHeight), behavior })
+}
+/** The page's scroll that shows what is at `target` on screen in a good place. */
+export function scrollFor(s: Section, target: number, cardHeight?: number) {
   const { top, height } = roomIn(s, cardHeight !== undefined)
   const margin = Math.max(0, Math.min(height / 3, height - (cardHeight ?? 0)))
-  diffEl.scrollTo({ top: Math.max(0, diffEl.scrollTop + target - top - margin), behavior })
+  return Math.max(0, diffEl.scrollTop + target - top - margin)
 }
 
 const zoneOf = new WeakMap<Element, { editor: monaco.editor.ICodeEditor; line: number; node: HTMLElement; preceding?: () => number }>()

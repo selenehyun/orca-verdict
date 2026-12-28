@@ -31,6 +31,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
   })()`
   /** The colours a person sees on a line of code: at the bar, beside the numbers (twice, as Unified has two columns) and at the line's end. \`text\`: a part of it. */
   const line = async (path, text, side) => {
+    await wait(`!document.querySelector('.shown-line')`) // it lies over the colours for a moment after a jump
     const at = await ev(`(() => {
       const file = [...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === '${path}')
       const seen = [...file.querySelectorAll('.view-line')].filter((x) => x.checkVisibility() && x.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)}) && !!x.closest('.line-delete, .editor.original') === ${side === 'old'})
@@ -164,6 +165,84 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
     await wait(`${words('old', from, 20)} === document.activeElement`)
   }
 
+  /** The way to the other end is seen: a short last part from the side the place lies on, then a mark there for a moment. It went over the whole file
+   *  in the same time, or was there at once, and nothing told where it had stopped. */
+  const travelled = async () => {
+    const block = (name) => [`export function ${name}(order, user) {`, '  const saved = saveDraft(order, user)', '  report(saved, order.id)', `  track('${name}', saved.id)`, '  return leavePage(saved, user)', '}']
+    const plain = (n) => Array.from({ length: n }, (_, i) => ['ctx', `export const value${i} = readValue(${i})`])
+    const as = (type, texts) => texts.map((text) => [type, text])
+    const file = (path, parts) => {
+      let [old, now] = [1, 1]
+      const lines = parts.map(([type, text]) => ({ type, ...(type === 'add' ? {} : { oldNo: old++ }), ...(type === 'del' ? {} : { newNo: now++ }), text }))
+      return { path, status: 'modified', hunks: [{ header: `@@ -1,${old - 1} +1,${now - 1} @@`, lines }] }
+    }
+    const [one, two] = ['src/far/one.ts', 'src/far/two.ts']
+    const files = [file(one, [...plain(60), ...as('del', [...block('nearHome'), '', ...block('farAway')]), ...plain(500), ...as('add', block('nearHome')), ...plain(60)]),
+      file(two, [...plain(300), ...as('add', block('farAway')), ...plain(60)])]
+    await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...JSON.parse(await ev('window.__text')), findings: [], files }))})`)
+    const at = (side, path, line) => `document.querySelector('[data-anchor="moved.${side}.${path}:${line}"]')`
+    const D = `document.querySelector('main.diff')`
+    await wait(`${D}.scrollTop = 1200, ${at('old', one, 61)}`)
+    await sleep(700)
+    /** Where the page stood at each frame of what `act` does, till it rests with the keyboard at `to`. `onWay`: run once it has begun its last part. */
+    const way = async (act, to, onWay = '') => {
+      await ev(`(() => { const d = ${D}, at = window.__way = [d.scrollTop], id = window.__wayId = (window.__wayId ?? 0) + 1
+        const step = () => { if (id !== window.__wayId) return; if (d.scrollTop !== at.at(-1)) { at.push(d.scrollTop); if (at.length === 3) { ${onWay} } } requestAnimationFrame(step) }
+        requestAnimationFrame(step) })()`)
+      await act()
+      if (to) await wait(`${to} === document.activeElement`)
+      await sleep(900)
+      return ev('window.__way')
+    }
+    const height = await ev(`${D}.clientHeight`)
+    /** From `from` the page comes near in one step and goes the rest one way, never past the place and back. */
+    const seen = ([from, ...rest], down, what) => {
+      const end = rest.at(-1)
+      assert.ok(rest.length >= 3, `${what}: the way is seen: ${rest}`)
+      assert.ok(down ? end > from : end < from, `${what}: ${from} to ${end}`)
+      assert.ok(rest.every((x, i) => !i || (down ? x > rest[i - 1] : x < rest[i - 1])), `${what}: one way to the end: ${rest}`)
+      assert.ok(Math.abs(end - rest[0]) > 60 && Math.abs(end - rest[0]) <= height, `${what}: only the last part: ${from}, ${rest}`)
+    }
+    /** The marks on the page, how far the one on the title reaches, and whether the title is on screen. */
+    const lit = (label) => ev(`(() => { const all = [...document.querySelectorAll('.shown-line')], row = ${label}.closest('.moved-title'), b = row.getBoundingClientRect(), d = ${D}.getBoundingClientRect(); return [all.length, all[0] === row && getComputedStyle(row, '::after').height, b.top > d.top && b.bottom < d.bottom] })()`)
+    const [home, away, second, other] = [at('old', one, 61), at('new', one, 561), at('old', one, 68), at('new', two, 301)]
+    const mark = [1, `${await ev(`${home}.closest('.moved-title').offsetHeight`) * 7}px`, true]
+    const enter = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) }) }
+    const back = () => (process.platform === 'darwin' ? key('-', 'Minus', 2) : key('ArrowLeft', 'ArrowLeft', 1))
+    const start = async (label) => {
+      await wait(`${label} || (${D}.scrollTop = 1200, false)`)
+      // Not scrollIntoView: it scrolls the editor's own box too.
+      await ev(`${D}.scrollTop += ${label}.getBoundingClientRect().top - innerHeight / 2; true`)
+      await sleep(500)
+      await ev(`${label}.focus({ preventScroll: true }); true`)
+      return ev(`${D}.scrollTop`)
+    }
+    const from = await start(home)
+    seen(await way(enter, away), true, 'down in one file')
+    await capture('travelled')
+    assert.deepEqual(await lit(away), mark, 'the new place is marked')
+    const returned = await way(back, home)
+    seen(returned, false, 'back up')
+    assert.equal(returned.at(-1), from, 'back at the same place')
+    assert.deepEqual(await lit(home), mark, 'and so is the place it goes back to')
+    await wait(`!document.querySelector('.shown-line')`)
+    await start(second)
+    seen(await way(enter, other), true, 'down to another file')
+    assert.deepEqual(await lit(other), mark, 'in another file too')
+    seen(await way(enter, second), false, 'up to another file')
+    // Whoever takes the wheel or a key on the way has the page.
+    for (const event of [`new WheelEvent('wheel', { bubbles: true })`, `new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })`]) {
+      await start(home)
+      const taken = await way(enter, undefined, `window.__at = d.scrollTop; d.dispatchEvent(${event})`)
+      assert.equal(taken.at(-1), await ev('__at'), `${event} ends it at once: ${taken}`)
+    }
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await start(home)
+    assert.equal((await way(enter, away)).length, 2, 'with reduced motion it is there in one step')
+    assert.deepEqual(await lit(away), mark, 'and marked')
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+  }
+
   await wait(`(() => { const tab = document.querySelector('[data-anchor="tab.files"]'); tab?.click(); return tab })()`) // every file open
   await sleep(700)
   await ev(`document.querySelector('main.diff').scrollTop = 0`)
@@ -190,7 +269,11 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
 
   // There and back, by pointer and by key. The row itself is no button.
   const top = await ev(`document.querySelector('main.diff').scrollTop`)
-  const focused = (side, place) => wait(`(() => { const x = ${title(side, place)}; return x?.focused && x })()`)
+  const focused = async (side, place) => {
+    await wait(`${title(side, place)}?.focused`)
+    await sleep(700) // the last of the way there
+    return wait(title(side, place))
+  }
   await click(out.x, out.y)
   const there = await focused('new', rates)
   assert.deepEqual([there.text, there.inside], [words('Moved from another file', 'shippingCost', 'src/checkout/total.ts:10', '1 edited', 'View old place', '~1'), true])
@@ -276,6 +359,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, mode, name, logs 
     ['+3−12', '+13−0', '+9−9', '+0−8', '+12−0'], 'the counts stay')
 
   await dropped()
+  await travelled()
 
   // Two blocks between the same two files, one with a long name, at lines of four digits.
   const blocks = [['formatShippingAddressForLabel', ['const country = parts.country.toUpperCase()', "const street = [parts.street, parts.number].join(' ')", 'return [parts.name, street, country]']],
