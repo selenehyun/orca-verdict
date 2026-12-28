@@ -40,6 +40,7 @@ function pictures(BASE) {
     'photo.jpg': (old) => { const c = Object.assign(document.createElement('canvas'), { width: 96, height: 96 }), g = c.getContext('2d'); g.fillStyle = old ? '#f6f6f7' : '#e4e4e7'; g.fillRect(0, 0, 96, 96); return { data: c.toDataURL('image/jpeg', 1) } }
   }
   window.__asked = []
+  window.__sizes = { 'default-chromium-linux.png head': 250880, 'old-logo.png base': 18944, 'empty-cart.png base': 4096, 'empty-cart.png head': 7956 }
   window.__broken = JSON.parse(sessionStorage.getItem('broken') ?? '[]')
   let handlers
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
@@ -47,7 +48,10 @@ function pictures(BASE) {
       window.__asked.push([path.split('/').at(-1), ref.startsWith(BASE) ? 'base' : 'head'].join(' '))
       await window.__held
       if (window.__broken.some((end) => path.endsWith(end))) return {}
-      return Object.entries(of).find(([end]) => path.endsWith(end))[1](ref.startsWith(BASE))
+      const answer = Object.entries(of).find(([end]) => path.endsWith(end))[1](ref.startsWith(BASE))
+      // Bytes after a picture's end, which are not drawn, give it a known size.
+      const size = window.__sizes[`${path.split('/').at(-1)} ${ref.startsWith(BASE) ? 'base' : 'head'}`]
+      return size ? { data: `data:image/png;base64,${btoa(atob(answer.data.split(',')[1]).padEnd(size, '\0'))}` } : answer
     } })
   } })
 }
@@ -88,6 +92,12 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await wait(`!!document.querySelector('${button}') && !!document.querySelector('${ui} .view-line')`)
   await sleep(500)
   await shot('closed')
+  // A binary file has GitHub's BIN where a text file has its line counts.
+  const inHead = (path) => ev(`[...document.querySelectorAll('${file(path)} .file-head :is(.bin, .plus, .minus)')].map((x) => x.textContent).join(' ')`)
+  const headTall = (path) => ev(`document.querySelector('${file(path)} .file-head').offsetHeight`)
+  assert.equal(await inHead('src/ui/OrderSummary.tsx'), '+61 −0')
+  assert.equal(await inHead('assets/poster.png'), 'BIN', 'no size where it is not known')
+  assert.equal(await ev(`document.querySelector('${file('assets/poster.png')} .file-head .bin').ariaLabel`), '바이너리 파일')
   assert.equal(await text(button), '화면 2')
   assert.deepEqual([await ev(`document.querySelectorAll('.screens').length > 0 && !document.querySelector('${box}')`), (await asked()).filter((x) => /snap|chromium/.test(x))], [true, []], 'the pictures of a UI file wait for its button')
 
@@ -181,9 +191,14 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await go(added)
   await wait(`document.querySelectorAll('${file(added)} img').length === 1`)
   assert.match(await text(`${file(added)} .screens`), /새 그림이라 이전 그림이 없어요/)
+  assert.equal(await inHead(added), 'BIN +245 KB')
+  await shot('added')
   assert.equal(await ev(`document.querySelector('${file(added)} [role="radio"]')`), null)
   await go('assets/old-logo.png')
   assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 그림이라 이후 그림이 없어요/)
+  await wait(`document.querySelectorAll('${file('assets/old-logo.png')} img').length === 1`)
+  assert.equal(await inHead('assets/old-logo.png'), 'BIN −18.5 KB')
+  await shot('deleted')
   await go('assets/poster.png')
   await wait(`document.querySelector('${file('assets/poster.png')} .screens').innerText.includes('여기에 표시할 수 없는 그림')`)
   // What the comparison left out is said: never "no difference" for one it could not see.
@@ -211,9 +226,17 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await go('assets/empty-cart.png')
   const own = `${file('assets/empty-cart.png')} .screens`
   await wait(`!!document.querySelector('${own} [role="alert"] button')`)
+  const tall = await headTall('assets/empty-cart.png')
   await ev('window.__broken = []; true')
   await press(`${own} [role="alert"] button`)
   await wait(`document.querySelectorAll('${own} img').length === 2 && document.querySelector('${own}').ariaLabel.includes('눈에 보이는 차이가 없어요')`)
+  assert.equal(await inHead('assets/empty-cart.png'), 'BIN +3.77 KB (190%)')
+  assert.equal(await headTall('assets/empty-cart.png'), tall, 'the size makes the header no taller')
+  // In the files list too, in a folded group of a folded step.
+  for (const name of ['훑어봐도 되는 것', 'assets/']) await ev(`(() => { const b = [...document.querySelectorAll('.review-order-disclosure')].find((x) => x.textContent.includes(${JSON.stringify(name)})); if (b.ariaExpanded === 'false') b.click() })()`)
+  await wait(`!!document.querySelector('[data-anchor="file.assets/old-logo.png"]')`)
+  assert.equal(await ev(`[...document.querySelectorAll('[data-anchor="file.assets/old-logo.png"] :is(.bin, .plus, .minus)')].map((x) => x.textContent).join(' ')`), 'BIN')
+  await shot('changed')
   assert.deepEqual(await ev(`[...document.querySelectorAll('.screens')].filter((x) => x.scrollWidth > x.clientWidth).length`), 0, 'nothing runs out sideways')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC') || l.includes('not compared')), [])
 }

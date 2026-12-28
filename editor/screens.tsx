@@ -3,7 +3,7 @@
 // its header (src/screens.ts). Both sides are read when the box comes near the screen; its height is fixed, so what arrives moves nothing.
 import { fileStatus, type Review } from '../src/format'
 import { t } from '../src/i18n'
-import { type Area, changedAreas, isPicture, pastRoom, type Screen, screensOf } from '../src/screens'
+import { type Area, changedAreas, isPicture, pastRoom, type Screen, screensOf, sizeChange } from '../src/screens'
 import type { CSSProperties } from '../vendor/react/react.js'
 import { closeWide, wideScreens } from './conversation'
 import { Radios } from './cursor/settings'
@@ -37,6 +37,15 @@ export const screensShown = (r: Review, path: string) => isOwn(r, path) || (!!pr
 
 /** Both sides by where they are read, the last used 40. */
 const pictures = new Map<string, Got>()
+/** The bytes of each picture read, kept when it is forgotten. */
+const bytes = new Map<string, number>()
+/** By how much a picture file grew or shrank, once the sides it has were read for its box: no read of its own. '' until then, undefined for a file with no box. */
+export function pictureSize(r: Review, path: string) {
+  if (!isOwn(r, path)) return
+  const keys = keysOf(r, path)
+  const [before, after] = keys.map((key) => (key ? bytes.get(key) : undefined))
+  return keys.every((key) => !key || bytes.has(key)) ? sizeChange(before, after) : ''
+}
 /** What changed between two of them. */
 const compared = new Map<string, { areas: Area[]; /** What the comparison left out. */ not?: 'frames' | 'colours' | 'both' } | 'comparing' | 'failed'>()
 /** Where the line of Swipe is, in per cent, by file. */
@@ -79,6 +88,7 @@ async function read(key: string) {
   pictures.set(key, { state: 'reading', since: Date.now() })
   setTimeout(() => { if (pictures.get(key)?.state === 'reading') drawSoon() }, LATE_MS)
   const { data, moves, never }: { data?: string; moves?: true; never?: true } = await (made ? whole('screens.picture', { key: made, name }, LONG) : whole('file.picture', { ref, path, ...(github ? { github } : {}) }, LONG)).catch(() => ({}))
+  if (data) bytes.set(key, (data.length - data.indexOf(',') - 1) * 3 / 4 - /=*$/.exec(data)![0].length)
   let img = data ? await decoded(data) : null
   if (img && moves && lessMotion()) { // its first frame
     const still = h('canvas', { width: String(img.naturalWidth), height: String(img.naturalHeight) })

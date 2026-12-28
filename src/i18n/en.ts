@@ -133,6 +133,7 @@ export const en = {
   'file.added': 'New file',
   'file.untracked': 'New file · not tracked by Git',
   'file.deleted': 'Deleted file',
+  'file.binary': 'Binary file',
   'file.open': '↗ Open file',
   'file.openAria': 'Open file: {path}',
   'file.differs': 'On disk, {path} is another version than the one shown here. Press again to open it anyway.',

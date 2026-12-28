@@ -381,6 +381,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* BIN and the size of a picture, which comes once the picture is read: its room is there from the start, so that it wraps nothing. */
+.file-head .bin-size { display: inline-flex; justify-content: flex-end; gap: 8px; min-width: calc(12ch + 12px); } .file-head .bin-size.both { min-width: calc(20ch + 12px); }
 .file-head .btn, .file-head .gh-viewed, .file-head .gh-badge { font-family: var(--orca-font-sans); }
 /* Before and after pictures. Each picture has a room of one height, whatever its size and before it is there. */
 .screens { --screens-h: 300px; container-type: inline-size; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); }

@@ -130,6 +130,7 @@ export const ko: Catalog = {
   'file.added': '새 파일',
   'file.untracked': '새 파일 · Git 추적 전',
   'file.deleted': '삭제된 파일',
+  'file.binary': '바이너리 파일',
   'file.open': '↗ 파일 열기',
   'file.openAria': '파일 열기: {path}',
   'file.differs': '디스크에 있는 {path} 파일은 여기 보이는 버전과 달라요. 그래도 열려면 한 번 더 누르세요.',

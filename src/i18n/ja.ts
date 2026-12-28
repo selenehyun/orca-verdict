@@ -130,6 +130,7 @@ export const ja: Catalog = {
   'file.added': '新規ファイル',
   'file.untracked': '新規ファイル · Git 未追跡',
   'file.deleted': '削除されたファイル',
+  'file.binary': 'バイナリファイル',
   'file.open': '↗ ファイルを開く',
   'file.openAria': 'ファイルを開く: {path}',
   'file.differs': 'ディスク上の {path} は、ここに表示されている版と異なります。それでも開くには、もう一度押してください。',

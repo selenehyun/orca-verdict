@@ -6,6 +6,17 @@ export const PICTURE = /\.(?:png|jpe?g|gif|webp)$/i
 /** A picture the frame can show that git or GitHub gave no lines for. (A Git LFS pointer has lines: those are shown.) GitHub calls a renamed one unchanged also when it is not. */
 export const isPicture = (f: ReviewFile) => PICTURE.test(f.path) && !f.hunks?.length && (f.note === 'binary' || f.note === 'missing' || (f.note === 'renamed' && !!f.previousPath))
 
+const sized = (bytes: number) => {
+  if (bytes < 1024) return `${bytes} ${bytes === 1 ? 'Byte' : 'Bytes'}`
+  const mega = bytes >= 1024 ** 2
+  return `${Number((bytes / (mega ? 1024 ** 2 : 1024)).toPrecision(3))} ${mega ? 'MB' : 'KB'}`
+}
+/** What a binary file grew or shrank by, as GitHub writes it: `+3.77 KB (110%)`, the new size of the old one to two digits. A side it does not have is undefined. */
+export function sizeChange(before: number | undefined, after: number | undefined): string {
+  const grown = (after ?? 0) - (before ?? 0)
+  return `${grown < 0 ? '−' : '+'}${sized(Math.abs(grown))}${before && after !== undefined ? ` (${Number((after / before * 100).toPrecision(2))}%)` : ''}`
+}
+
 /** Which of the pictures read, the newest first, to forget by their lengths: past 40, or past the room for them. The newest 20 stay: one near the
  *  screen that went would be read again, and push out the next. */
 export const pastRoom = (lengths: number[], room: number) => lengths.flatMap((length, i) => ((room -= length) < 0 && i >= 20) || i >= 40 ? [i] : [])

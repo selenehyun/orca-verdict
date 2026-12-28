@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { ReviewFile } from './format'
-import { changedAreas, isPicture, pastRoom, screensOf, storiesOf } from './screens'
+import { changedAreas, isPicture, pastRoom, screensOf, sizeChange, storiesOf } from './screens'
 
 const code = (path: string): ReviewFile => ({ path, hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] })
 const picture = (path: string): ReviewFile => ({ path, hunks: [], note: 'binary' })
@@ -77,4 +77,17 @@ test('changed pixels become boxes: near ones one box, far ones their own, cut at
 test('noise all over is a few boxes, not thousands', () => {
   const noisy = areas(2000, 2000, (x, y) => [0, x % 40 === 0 && y % 40 === 0 ? 255 : 0])
   assert.ok(noisy.length >= 1 && noisy.length <= 50, String(noisy.length))
+})
+
+test('the size of a binary file is written as GitHub writes it', () => {
+  // Bytes and texts of merged pull requests on GitHub: SkillfulAgents/Gamut 1695, voaneves/brand 5, elastic/kibana 263827, marodriguezd/Zen 55, jenkinsci/unique-id-plugin 28, arnab0403/killobyte 14.
+  assert.equal(sizeChange(74448, 78308), '+3.77 KB (110%)')
+  assert.equal(sizeChange(2072, 1475), '−597 Bytes (71%)')
+  assert.equal(sizeChange(111668, 103100), '−8.37 KB (92%)')
+  assert.equal(sizeChange(269793, 483612), '+209 KB (180%)')
+  assert.equal(sizeChange(14274, 14435), '+161 Bytes (100%)')
+  assert.equal(sizeChange(undefined, 1023), '+1023 Bytes')
+  assert.equal(sizeChange(15086, 15086), '+0 Bytes (100%)')
+  assert.equal(sizeChange(undefined, 1174405), '+1.12 MB')
+  assert.equal(sizeChange(18944, undefined), '−18.5 KB')
 })

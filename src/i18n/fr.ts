@@ -130,6 +130,7 @@ export const fr: Catalog = {
   'file.added': 'Nouveau fichier',
   'file.untracked': 'Nouveau fichier · non suivi par Git',
   'file.deleted': 'Fichier supprimé',
+  'file.binary': 'Fichier binaire',
   'file.open': '↗ Ouvrir le fichier',
   'file.openAria': 'Ouvrir le fichier : {path}',
   'file.differs': 'Sur le disque, {path} est une autre version que celle affichée ici. Appuyez encore pour l’ouvrir quand même.',

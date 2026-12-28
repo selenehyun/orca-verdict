@@ -130,6 +130,7 @@ export const zh: Catalog = {
   'file.added': '新文件',
   'file.untracked': '新文件 · 未被 Git 跟踪',
   'file.deleted': '已删除的文件',
+  'file.binary': '二进制文件',
   'file.open': '↗ 打开文件',
   'file.openAria': '打开文件：{path}',
   'file.differs': '磁盘上的 {path} 与此处显示的版本不同。再按一次仍可打开。',
