@@ -82,6 +82,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/window.tsx` | The frame of a window over the review: overlay, title, close button, `Esc`, and the review's keys off while it is open, in React |
 | `editor/keys.tsx` | The window that [changes the keys](#changing-keys), in React |
 | `editor/cursor-settings.tsx` | The window with [a switch for each thing the cursor does](#six-switches), in React; `editor/cursor-scenes.tsx` draws its pictures and `editor/cursor-preview.tsx` moves them |
+| `editor/editor-settings.tsx` | The window with [how the code shows](#editor-settings), in React: formatting changes by kind, focus view, who last changed a line and explains, with sample code |
 | `editor/style.ts` | The editor's CSS |
 | `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
 | `editor/moved.tsx` | [Moved code](#moved-code) on the diff: the blue lines, the bar beside them and the title above each end |
@@ -231,7 +232,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `S` | Unified / split for the whole review (also in View settings) |
 | `⇧S` | Override just the current file (key only) |
 | `B` | Fold / open the list on the left (also `≡` in the header) |
-| `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note and rows of [formatting changes](#formatting-changes) stay shown (off by default; also in View settings) |
+| `F` | Focus view on/off: dims other hunks and folds unchanged stretches with Monaco's hidden regions; lines with a finding or note and rows of [formatting changes](#formatting-changes) stay shown (off by default; also in Editor settings) |
 | `O` | Open the current file in Orca's editor (also each file's `↗ 파일 열기`, and the one in the window a definition opens) |
 | `E` | Follow the explanation: the diff becomes the whole file of each step, its lines lit and its note under them. `Space` / `→` next, `←` back, `Esc` back to the diff; "이해됐어요" at the last step |
 | `⌘`+click or `F12` on a name (`Ctrl`+click on Windows and Linux) | Go to its [definition](#definitions-and-usages); on the definition itself, peek at its usages |
@@ -240,7 +241,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `⌃-` / `⌃⇧-` (`Alt+←` / `Alt+→` on Windows and Linux) | After a jump: back / forward one step. In the file a jump opened, `Esc` returns to the line where the first jump started |
 | `?` | 묻기: a text box that grows to a few lines (⌘↵ sends, ↵ is a new line, ↵ in an empty box = more detail, as the hint under it says), "이 지적에 대해 묻거나 확인을 맡기세요" in the card, "이 단계에 대해 …" in the walkthrough (the answer attaches to the step on screen), with chips 1 왜 문제인지 · 2 어떤 경로로 터지는지 · 3 어떻게 고치는지. Explained or checked on the spot (below) |
 | `T` on selected code or a clicked line | The [line history](#line-history): the commits that changed these lines, under them |
-| `M` | Cycle Explains through dots (default), highlight and off (also in View settings) |
+| `M` | Cycle Explains through dots (default), highlight and off (also in Editor settings) |
 | `H` | Replay the agent cursor tutorial (also in View settings) |
 | `L` | Cycle how often the agent cursor steps in: Off, Minimal (`quiet`), Normal, Detailed (`active`) (also in View settings, with the cursor's colour) |
 | `⌘↵` | Finish: summary, then **에이전트에게 전달** (marks every decision `submitted`, status `submitted`). It is the main button also with files left unopened; while a finding is undecided, the main button jumps to that finding. `⌘↵` or `Enter` presses the main button, and a held key does not |
@@ -268,7 +269,7 @@ Each action also has a `Key: …` setting under Settings → Plugins → Verdict
 - **Not changeable:** `Esc`, `Tab`, `Enter`, `Space`, the arrows, `1`–`9`, `⌘↵`, `⇧⌘↵`, and the keys for [definitions and usages](#definitions-and-usages): `F12`, `⇧F12`, `⌥F12`, `F4`, `⇧F4`, and on macOS `⌃-` and `⌃⇧-`.
 - Keys that Orca uses itself, such as `Cmd+B` and `Cmd+P`, never reach the review.
 
-**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, [Fold formatting changes](#formatting-changes), [Who last changed a line](#line-history), Explains, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
+**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, **Editor settings…**, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
 
 **Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**. It opens nothing while the dialog that submits to GitHub or merges is open.
 
@@ -383,13 +384,16 @@ A false "moved" would hide a real change, so Verdict leaves out what it isn't su
 
 Line counts, **Viewed**, comments, findings and line numbers are those of the plain diff. Only the hunks are compared, so code copied from unchanged lines is not a move.
 
+### Editor settings
+
+**Editor settings…** (`에디터 설정…`) in View settings opens a window with how the code shows: [formatting changes](#formatting-changes) as is, folded or hidden, the look of a folded line and each kind of formatting; and Focus view, [Who last changed a line](#line-history) and Explains. Sample code beside them follows each choice. A choice applies and is saved at once, and `F` and `M` work in the window.
+
 ### Formatting changes
 
-Changed lines that differ only in form fold into one row that still looks like a change: the diff's colours, a sign, red and green at the left edge, and the numbers of its lines. It says what changed in them, such as **Only line breaks, commas, semicolons changed**. **Fold formatting changes** in View settings chooses what stands before that:
+Changed lines that differ only in form fold into one row that still looks like a change: the diff's colours, a sign, red and green at the left edge, and the numbers of its lines. It says what changed in them, such as **Only line breaks, commas, semicolons changed**. **Formatting changes** in [Editor settings](#editor-settings) shows them **As is**, **Fold**s them (the default) or **Hide**s them. For a fold, **Folded line** chooses what stands before that:
 
 - **Line counts** (the default): how many lines went and came, `−1 +4`.
 - **First line of code**: the first of the new lines as it is in the file, and in Split the first of the old ones on the old side.
-- **Off**: every line shows.
 
 The row names indentation, spaces, line breaks, commas, semicolons, quotes and parentheses, up to three of them and then **other formatting**. Its tooltip, by hover or `Tab`, names them all and says why the lines are folded. When what changed can't be told for sure, such as another kind of line end, the row says **4 lines with only formatting changes**.
 
@@ -407,7 +411,7 @@ The hunks tell which lines may fold, so the row is there from the first draw. It
 
 Line counts, **Viewed** and line numbers are those of the plain diff.
 
-**By kind.** Each of the seven kinds can be off. Lines fold or hide only when what changed in them can be told and every kind of it is on; with one kind off they are a normal change from the first draw. All are on by default. With indentation or spaces off, lines that only moved sideways also get the colours of a change, which the code view leaves out by itself. Kinds are told for a whole block: a line break and a trailing comma changed in one statement are one block.
+**By kind.** Each of the seven kinds has a checkbox in Editor settings. Lines fold or hide only when what changed in them can be told and every kind of it is on; with one kind off they are a normal change from the first draw. All are on by default. With indentation or spaces off, lines that only moved sideways also get the colours of a change, which the code view leaves out by itself. Kinds are told for a whole block: a line break and a trailing comma changed in one statement are one block.
 
 **Hidden.** Instead of a row, the new lines stand as unchanged ones, as with GitHub's **Hide whitespace**: no colours, no old lines, and not in the line counts on screen.
 
@@ -420,7 +424,7 @@ Line counts, **Viewed** and line numbers are those of the plain diff.
 
 Select code in the diff and press the history icon at the end of the selection, or press `T` with the caret on a line. A box opens under the line, as the usages do: one timeline, newest first. Each commit has its subject, author, age (the exact date as its tooltip) and hash, which a press copies, its pull request, which opens on GitHub, and its diff of these lines with the changed words marked, or none where less than half of a line stayed. The review comments its pull request has on them wait behind one button with their number. `↑` / `↓` go from commit to commit, `Home` / `End` to the first and the last, and `Esc` closes the box and cancels what is still being read.
 
-Click a line, or move the caret to one, and faint text at its end says who last changed it: author, age, subject and pull request. Point at it, or `Tab` to it from the code, for a card with what that commit did to the line; press it, or `T`, for the whole history. `Esc` closes the card. **Who last changed a line** in View settings turns the text off.
+Click a line, or move the caret to one, and faint text at its end says who last changed it: author, age, subject and pull request. Point at it, or `Tab` to it from the code, for a card with what that commit did to the line; press it, or `T`, for the whole history. `Esc` closes the card. **Who last changed a line** in Editor settings turns the text off.
 
 - **When the text shows:** once the caret has rested for 250 ms and the answer is there, on one line at a time. Pointing at code shows nothing. A changed line says who last changed the code before this change; a new line, or one whose last change can't be read, says nothing. In the unified view a press on a deleted line shows it there too.
 - **What goes first:** the agent cursor's label, a **Changed behavior** note, the title of moved code and the buttons of a selection. Where the line leaves less than 72 px, as in a narrow window, there is no text; with less room than it needs it is cut.

@@ -221,7 +221,7 @@ function kindsOf(span: FormSpan) {
 }
 const list = (names: string[]) => names.reduce((all, next) => t('forms.list', { list: all, next }))
 /** Up to three kinds are named in a row, the rest is `more`; a tooltip names `all`. */
-function why(of: FormKind[], all = false) {
+export function why(of: FormKind[], all = false) {
   const names = of.map((x) => t(`forms.kind.${x}`))
   return t('forms.only', { what: list(all || names.length < 4 ? names : [...names.slice(0, 3), t('forms.kind.more')]) })
 }
@@ -246,6 +246,16 @@ function first(s: Section, span: FormSpan, side: 'old' | 'new') {
   void colour(code)
   return code
 }
+
+/** What a row says: what changed and how many lines, or the first line of `code`. Without `del` only the new ones (Split). */
+export const RowText = ({ del, plus, text, code }: { del?: number; plus: number; text: string; code?: ReactNode }) => <>
+  {code}
+  {/* Lucide's unfold-vertical icon (ISC). */}
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3 3-3-3M15 5l-3-3-3 3" /></svg>
+  {!code && del !== undefined && <b className="minus">{`−${del}`}</b>}
+  {!code && <b className="plus">{`+${plus}`}</b>}
+  <span className="form-why">{text}</span>
+</>
 
 /** Orca's tooltip, in place of `title`. */
 function Tip({ text, children }: { text: string | false; children: ReactNode }) {
@@ -284,12 +294,7 @@ function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[]) {
     const start = (side: 'old' | 'new') => <span className="form-code" ref={(el) => { el?.append(first(s, span, side)) }} />
     // `aria-describedby`: the open tooltip would take the place of the description. Orca's tooltip takes 20 ms of an opening with 300 files, so a row has it once it is proven.
     add(editor, id, line, <button type="button" className="form-row" data-anchor={id} aria-expanded={false} aria-label={code ? undefined : `${counts}. ${text}`} aria-description={code ? `${counts}. ${about}` : about} aria-describedby={undefined} title={sure[i] ? undefined : tip} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => open(path, span, e.detail === 0)}>
-      {code && start('new')}
-      {/* Lucide's unfold-vertical icon (ISC). */}
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3 3-3-3M15 5l-3-3-3 3" /></svg>
-      {!code && !s.split && minus}
-      {!code && <b className="plus">{`+${plus}`}</b>}
-      <span className="form-why">{code && of ? t('forms.many', { n: plus, why: text }) : text}</span>
+      <RowText del={s.split ? undefined : del} plus={plus} text={code && of ? t('forms.many', { n: plus, why: text }) : text} code={code && start('new')} />
     </button>, sure[i] ? tip : undefined)
     if (!s.split) return
     // The old side's half of the row, for the pointer: the button beside it has the name and the keyboard.

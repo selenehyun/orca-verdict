@@ -936,6 +936,24 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-list .ac-row[data-shown] { box-shadow: inset 2px 0 rgb(var(--agent-line)); }
 .cur-list .gh-badge { margin-left: 0; white-space: nowrap; }
 .cur-show { overflow: auto; padding: 16px; }
+.ed-part { border-radius: 6px; }
+.ed-part[data-shown] { background: var(--ctl-hover); box-shadow: inset 2px 0 rgb(var(--agent-line)); }
+.ed-part .ac-row:hover { background: none; }
+.ed-part small { display: block; margin: 4px 8px 0; font-size: 11px; color: var(--orca-muted-foreground); }
+.ed-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 8px 6px; }
+.ed-kinds label { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 28px; cursor: pointer; }
+.ed-kinds span::first-letter { text-transform: uppercase; }
+.ed-kinds span { display: inline-block; }
+.ed-kinds code { color: var(--orca-muted-foreground); font: 12px var(--code-font); }
+/* As high whatever is chosen: no choice moves the controls. */
+.keys-win:has(.ed-set) { height: min(620px, calc(100dvh - 32px)); }
+.ed-set { grid-template-rows: minmax(0, 1fr); flex: 1; }
+.ed-stage .rows { font: 12px/20px var(--code-font); }
+.ed-stage .row { position: relative; min-height: 20px; }
+.ed-stage .dim { opacity: .45; }
+.ed-stage .line-note { height: auto; }
+.ed-stage .selection-mark-point { position: absolute; top: 6px; left: 5px; height: 9px; color: var(--orca-primary); }
+.ed-stage .ed-fold { max-width: none; height: 20px; margin: 0; padding: 0 4px; border-radius: 0; cursor: default; box-shadow: none; background: linear-gradient(90deg, color-mix(in srgb, var(--del) var(--tint), transparent), color-mix(in srgb, var(--add) var(--tint), transparent) 45%); }
 .cur-stage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--orca-background); color: var(--orca-foreground); }
 .cur-agent { stroke: rgba(255,255,255,.92); stroke-width: 1.3; filter: drop-shadow(0 1px 3px rgba(0,0,0,.35)); } /* style-ok: the agent cursor's own border and shadow (cursor/renderer.ts) */
 .cur-start { fill: var(--orca-popover); stroke: rgb(var(--agent-line)); stroke-width: 1.3; }
@@ -949,6 +967,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
   .cur-set { grid-template: none / minmax(0, 1fr); overflow: auto; overscroll-behavior: contain; }
   .cur-show { order: -1; overflow: visible; padding-bottom: 8px; }
   .cur-stage { max-height: 34dvh; }
+  .ed-stage { height: 34dvh; overflow: auto; }
   .cur-list { grid-row: auto; overflow: visible; border-right: 0; border-top: 1px solid var(--line); }
 }
 .gh-merge p { margin: 0; overflow-wrap: anywhere; } #gh-merge-facts { display: flex; flex-direction: column; gap: 8px; }
