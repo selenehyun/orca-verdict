@@ -531,10 +531,8 @@ function drag(e: Press<HTMLElement>) {
   const startX = e.clientX
   const startW = panel.current!.getBoundingClientRect().width
   document.body.classList.add('list-sized') // a width dragged here wins over the narrow-editor cap
-  const move = (ev: PointerEvent) => {
-    setWidth(startW + ev.clientX - startX)
-    host?.render()
-  }
+  // Only the width: main.ts draws when the diff's new width asks for it (diffResize), and a draw per move is slow in a large review.
+  const move = (ev: PointerEvent) => void setWidth(startW + ev.clientX - startX)
   const up = () => {
     handle.removeEventListener('pointermove', move)
     handle.removeEventListener('pointerup', up)

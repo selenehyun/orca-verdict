@@ -87,6 +87,15 @@ test('PR events: own plan keys, one line each, and the studied hunk in the summa
   assert.ok(!summarize(base).includes('hunk in view'))
 })
 
+test('a hunk with very long lines, or more lines than are shown, is cut with a word about it', () => {
+  const turn = (diff: string, more?: number) => summarize({ event: { kind: 'idle', seconds: 45, since: 'open' }, level: 'active', visible: [], recent: [], progress: { decided: 0, total: 0, blockingLeft: 0 }, anchors: [], hunk: { key: 'h', path: 'a.json', header: '@@ -1 +1 @@', index: 0, diff, more } })
+  assert.ok(turn(`+${'x'.repeat(600_000)}\n+end`).includes(`+${'x'.repeat(299)} [cut: 599701 more characters in this line]\n+end\n`))
+  const wide = turn(Array(80).fill(`+${'x'.repeat(1500)}`).join('\n'), 20)
+  assert.ok(wide.length < 12_500, `${wide.length}`)
+  assert.match(wide, /\n\[cut: \d+ more lines\]\n\[cut: 20 more lines\]\n/)
+  assert.ok(!turn('+short', 0).includes('[cut'))
+})
+
 test('a studied hunk: its lines with markers (capped), and where a remark on it sits', () => {
   const lines = [
     { type: 'ctx' as const, oldNo: 1, newNo: 1, text: 'a' },
