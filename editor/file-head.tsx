@@ -12,14 +12,27 @@ import { foldFile, hub, lineCounts, openFileSection, openInOrca, render } from '
 import { Counts } from './panel/panel'
 import { pictureOf, screensEl, ScreensButton } from './screens'
 import { Own, type ReactElement } from './ui'
+import { Radios } from './cursor/settings'
+
+export type FileView = 'code' | 'preview'
+type FileViewChoice = { view: FileView; choose(view: FileView): void }
+const FILE_VIEWS = ['code', 'preview'] as const
+
+function FileViewSwitch({ path, view, choose }: FileViewChoice & { path: string }) {
+  return <Radios className="segmented file-view" label={t('file.view')} values={FILE_VIEWS}
+    chosen={() => view} choose={choose} item={(value) => ({
+      className: 'seg', children: t(`file.view.${value}`), ...{ 'data-anchor': `file-view:${value}:${path}` },
+    })} />
+}
 
 /** Drawn over the last one (drawOver): new elements for every file at each draw made the browser lay out the whole page again. The key gives
  *  new ones where a press means something else than before: a click that comes with a draw then still does what it was pressed for.
  *  `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
-export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[]) {
+export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice) {
   const { path, previousPath, note } = file
   const status = fileStatus(file)
-  const hidden = away ? undefined : hiddenLines(file)
+  // A preview shows no lines, so none are hidden there.
+  const hidden = away || preview?.view === 'preview' ? undefined : hiddenLines(file)
   const only = !away && onlyForm(r, file)
   const picture = pictureOf(r, file)
   const size = typeof picture === 'object' && !picture.same && sizeChange(picture)
@@ -37,10 +50,11 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
     {hidden ? <button type="button" className="btn forms-turn" data-anchor={`forms.turn.${path}`} title={[whyOnly(file, hidden.of), t(hidden.plus ? 'forms.show' : 'forms.hide')].filter(Boolean).join('. ')} onClick={() => turnHidden(file)}>{t(!hidden.plus ? 'forms.shown' : only ? 'forms.fileHidden' : 'forms.hidden', { n: hidden.all })}</button>
       : only && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
     {!away && <><span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={counts === 'form' ? { plus: 0, minus: 0 } : counts} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
-    <span className="gh-pair">
+    {preview && <FileViewSwitch path={path} {...preview} />}
+    <span className="gh-pair btn-group">
       {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
         const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
-        return <button key={x} type="button" className="btn sm" aria-label={name} title={name} data-anchor={`${x}-file:${path}`} onClick={() => hub.compose(path, undefined, undefined, undefined, x === 'ask' ? x : undefined)} dangerouslySetInnerHTML={{ __html: selIcon(x) }} />
+        return <button key={x} type="button" className="btn icon" aria-label={name} title={name} data-anchor={`${x}-file:${path}`} onClick={() => hub.compose(path, undefined, undefined, undefined, x === 'ask' ? x : undefined)} dangerouslySetInnerHTML={{ __html: selIcon(x) }} />
       })}
     </span>
     <button type="button" className="btn" aria-label={t('file.openAria', { path })} aria-keyshortcuts={ariaKey('openFile')} onClick={() => openInOrca(path)}>{t('file.open')}{keyOf('openFile') && <kbd>{keyOf('openFile')}</kbd>}</button>

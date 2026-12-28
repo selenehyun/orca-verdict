@@ -64,11 +64,16 @@
 26 THEME=light GH=remote LOCAL=merge node scripts/shots/real.mjs off thread-scroll unified menus
 3 node scripts/shots/real.mjs off sample unified pr-launcher
 3 THEME=light node scripts/shots/real.mjs off sample unified pr-launcher
+9 node scripts/shots/real.mjs off sample unified pr-launcher input
+9 W=320 node scripts/shots/real.mjs off sample unified pr-launcher input
 8 NOHUNKS=fail node scripts/shots/real.mjs off sample unified file-keys
 8 node scripts/shots/real.mjs off sample unified left-list
 14 HOME_WS=1 node scripts/shots/real.mjs off sample unified header
 13 node scripts/shots/real.mjs off sample unified hint-line news
 8 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified hint-line pr
+5 node scripts/shots/real.mjs off sample unified hint-line came
+5 THEME=light LOC=en node scripts/shots/real.mjs off sample unified hint-line came
+5 W=320 node scripts/shots/real.mjs off sample unified hint-line came
 5 node scripts/shots/real.mjs off sample unified hint-line left-out
 5 THEME=light LOC=en node scripts/shots/real.mjs off sample unified hint-line left-out
 5 W=320 node scripts/shots/real.mjs off sample unified hint-line left-out
@@ -126,6 +131,7 @@
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 6 GH=checkout HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1 unified file-heads
+8 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview
 7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 5 GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
@@ -430,6 +436,8 @@
 14 PERSIST=1 GH=remote LOCAL=screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh screens
 14 PERSIST=1 GH=remote LOCAL=make-screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh make-screens
 14 PERSIST=1 GH=remote LOCAL=make-screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh make-screens
+8 PERSIST=1 GH=remote LOCAL=make-screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh make-setup
+8 PERSIST=1 GH=remote LOCAL=make-screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh make-setup
 7 node scripts/shots/real.mjs off sample unified direction
 10 node scripts/shots/real.mjs quiet sample unified finding-ask
 20 node scripts/shots/real.mjs off sample unified legacy-submission
@@ -452,6 +460,12 @@
 20 node scripts/shots/real.mjs active sample split
 5 PERSIST=1 THEME=dark node scripts/shots/real.mjs off sample split margin
 5 PERSIST=1 THEME=light node scripts/shots/real.mjs off sample unified margin
+7 TZ=Asia/Seoul node scripts/shots/real.mjs quiet usage-limit unified usage-limit
+7 TZ=Asia/Seoul THEME=light W=320 node scripts/shots/real.mjs quiet usage-limit unified usage-limit
+4 TZ=Asia/Seoul THEME=light W=320 node scripts/shots/real.mjs quiet usage-limit unified usage-limit missing
+4 TZ=Asia/Seoul GH=remote HOME_WS=1 PERSIST=1 node scripts/shots/real.mjs normal sandbox-pr1-finding unified usage-limit behavior
 9 THEME=dark W=760 node scripts/shots/real.mjs off sample unified finding-send
 9 THEME=light LOC=ko W=320 node scripts/shots/real.mjs off sample unified finding-send
 9 THEME=light LOC=fr W=320 node scripts/shots/real.mjs off sample unified finding-send
+5 THEME=light node scripts/shots/real.mjs quiet sample unified first-background
+5 THEME=dark node scripts/shots/real.mjs quiet sample unified first-background

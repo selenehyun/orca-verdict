@@ -14,6 +14,7 @@ import type { CallUsage } from './cost'
 import { completeCues, type UsageListener } from './director'
 import { onEnd, spawnCli } from './git'
 import { coded } from './i18n'
+import { noteUsageLimit } from './usage-limit'
 export const AGENTS = ['claude', 'codex'] as const
 export type Agent = (typeof AGENTS)[number]
 export type Role = 'director' | 'explain' | 'investigate'
@@ -145,14 +146,16 @@ const CLOSED = ['apps', 'plugins', 'hooks', 'multi_agent', 'multi_agent_v2', 'im
 
 /** The first codex where all of this holds: before 0.145 `agents.enabled` is a config error, and before 0.134 a `profile` in
  *  the config wins over `-c` for features and web search. */
-const CODEX_MIN = '0.145.0'
+const CODEX_MIN = 145
+// First version verified to leave commands and file tools out of a folderless turn.
+const CODEX_TOOLLESS_MIN = 180
 /** The version `codex --version` printed, past what a wrapper may print before it. */
 const versionIn = (out: string) => /^codex-cli (\S+)/m.exec(out)?.[1] ?? ''
 /** At least CODEX_MIN (its own pre-releases are older). */
-function isNewEnough(version: string): boolean {
+function isNewEnough(version: string, minimum: number): boolean {
   const v = /^(\d+)\.(\d+)\.(\d+)(-)?/.exec(version)
   const [major, minor, patch] = v ? v.slice(1, 4).map(Number) : [0, 0, 0]
-  return major > 0 || minor > 145 || (minor === 145 && (patch > 0 || !v?.[4]))
+  return major > 0 || minor > minimum || (minor === minimum && (patch > 0 || !v?.[4]))
 }
 /** The CLIs found new enough, so each is asked once per folder (a version manager's shim picks by folder). An older one is
  *  asked again: the person may update it. */
@@ -191,6 +194,7 @@ export function codexArgs(o: Pick<CodexOptions, 'model' | 'effort' | 'cwd'>, sch
     '-c', `model_reasoning_effort="${o.effort}"`,
     ...distrust(cwd),
     ...CLOSED,
+    ...(o.cwd ? [] : ['-c', 'features.shell_tool=false', '-c', 'features.view_image=false', '-c', 'features.apply_patch_freeform=false', '-c', 'features.js_repl=false', '-c', 'features.code_mode=false']),
     '-c', `web_search="${o.cwd ? 'cached' : 'disabled'}"`,
     '-c', `mcp_servers={${servers.map((n) => `${tomlKey(n)}={enabled=false}`).join(',')}}`,
     '--output-schema', schemaPath,
@@ -264,7 +268,8 @@ export class CodexProcess {
     this.ask(['--version'], (code, out) => {
       const version = versionIn(out)
       if (code !== 0 || !version) return refuse(`codex --version: ${code === null ? 'no answer' : `exit ${code}${code === 0 ? ', no version' : ''}`}`)
-      if (!isNewEnough(version)) return refuse(coded('cli.codexOld', { min: CODEX_MIN, version: version.slice(0, 40) }))
+      const minimum = this.o.cwd ? CODEX_MIN : CODEX_TOOLLESS_MIN
+      if (!isNewEnough(version, minimum)) return refuse(coded('cli.codexOld', { min: `0.${minimum}.0`, version: version.slice(0, 40) }))
       newEnough.add(key)
       then()
     }, refuse)
@@ -306,6 +311,7 @@ export class CodexProcess {
     const turn = this.done
     const since = () => performance.now() - t0
     let problem = ''
+    let problemInfo: unknown
     let buf = ''
     let last = ''
     let over = false
@@ -352,7 +358,7 @@ export class CodexProcess {
       }
     })
     const read = (line: string) => {
-      let ev: { type?: string; item?: { type?: string; text?: string; command?: string }; usage?: Record<string, unknown>; error?: { message?: string }; message?: string }
+      let ev: { type?: string; item?: { type?: string; text?: string; command?: string }; usage?: Record<string, unknown>; error?: { message?: string; codexErrorInfo?: unknown }; message?: string; codexErrorInfo?: unknown }
       try {
         ev = JSON.parse(line) ?? {} // `null` is JSON too
       } catch {
@@ -374,8 +380,13 @@ export class CodexProcess {
         const command = ev.item.command
         show(() => onAssistant?.([{ type: 'tool_use', name: 'Bash', input: { command } }]))
       } else if (ev.type === 'turn.completed') end({ raw: parse(last), resultMs: since(), partial: completeCues(last) })
-      else if (ev.type === 'error') problem = String(ev.message ?? '') // not the end: "Reconnecting... 1/5" is one, and the turn goes on
-      else if (ev.type === 'turn.failed') end({ error: String(ev.error?.message ?? (problem || 'codex failed')).slice(0, 300), resultMs: since(), partial: [] })
+      else if (ev.type === 'error') {
+        problem = String(ev.message ?? '') // "Reconnecting... 1/5" may precede a successful turn
+        problemInfo = ev.codexErrorInfo
+      } else if (ev.type === 'turn.failed') {
+        const error = String(ev.error?.message ?? (problem || 'codex failed'))
+        end({ error: noteUsageLimit('codex', error, ev.error?.codexErrorInfo ?? problemInfo) ?? error.slice(0, 300), resultMs: since(), partial: [] })
+      }
     }
     const ended = (code: number | null, error?: string) => {
       const rest = buf
@@ -384,7 +395,8 @@ export class CodexProcess {
       // Each turn is its own process: its normal end after the answer is not a failure.
       if (over || this.done !== turn) return
       this.exit = { code, ...(error ? { error } : {}) }
-      end({ error: error ?? `codex exited ${code}${problem || this.stderr ? `: ${(problem || this.stderr).trim().slice(-300)}` : ''}`, resultMs: since(), partial: [] })
+      const limit = noteUsageLimit('codex', problem || this.stderr, problemInfo)
+      end({ error: limit ?? error ?? `codex exited ${code}${problem || this.stderr ? `: ${(problem || this.stderr).trim().slice(-300)}` : ''}`, resultMs: since(), partial: [] })
     }
     child.on('error', (e: Error) => ended(null, e.message))
     child.stdin.on('error', () => child.kill()) // EPIPE: uncaught it would end the worker; its end says why
