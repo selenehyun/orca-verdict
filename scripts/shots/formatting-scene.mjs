@@ -1,7 +1,7 @@
 // Changes of form only on the real screen (node scripts/shots/real.mjs off formatting unified|split formatting), answered by the real
-// comparison (src/forms.mjs): invented code in the review `formatting`, with a reformatted call, a body indented for a new `if`, which shows, one with another
+// comparison (src/forms.mjs): invented code in the review `formatting`, with a reformatted call, a body indented for a new `if`, which stands beside it and shows, one with another
 // indentation beside a real change, the same line under a changed condition and under an unchanged one, a file with nothing but formatting and a
-// note on it, a query whose white space is text, and YAML.
+// note on it, a query whose white space is text, and YAML. White space alone folds in all of them, without a proof.
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -54,7 +54,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.equal((await box(body)).top, before.top, 'the code stood still')
   assert.match(await code('src/send.ts'), /RETRIES = 5/, 'a real change shows')
   assert.match(await code('src/send.ts'), /if \(!invoice\.paid\)/)
-  assert.match(await code('src/send.ts'), /daysLate/, 'so do lines that stand under a condition now')
+  assert.match(await code('src/send.ts'), /daysLate/, 'so do lines beside a new condition')
   assert.match(await code('src/send.ts'), /'planned'/, 'and the three lines beside a real change')
   assert.doesNotMatch(await code('src/send.ts'), /dueDate|currency/)
   // Told without colours too: the name, the numbers, the signs.
@@ -73,30 +73,30 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   // Focus view folds the unchanged lines around the rows and never a row.
   const focusView = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, ...(type === 'keyDown' ? { text: 'f' } : {}) }); await sleep(900) }
   const height = async (px) => { await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: px, deviceScaleFactor: 1, mobile: false }); await sleep(300) }
-  await height(1600) // room for all three rows, also at 320 px
+  await height(1600) // room for all four rows, also at 320 px
   await focusView()
   assert.ok(await ev(`document.querySelectorAll('section.file .editor.modified .diff-hidden-lines').length > 0`), 'unchanged lines are folded')
-  assert.deepEqual((await rows('src/send.ts')).map(([, whole]) => whole), [true, true, true])
+  assert.deepEqual((await rows('src/send.ts')).map(([, whole]) => whole), [true, true, true, true])
   await capture('focus')
   await focusView()
   await height(900)
   await ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').scrollIntoView({ block: 'end', behavior: 'instant' })`)
   await wait(`document.querySelector('${twin}')?.textContent.endsWith('Only indentation changed')`)
-  assert.equal(await ev(`!!document.querySelector('[data-anchor="form.src/send.ts:42"]')`), false, 'the same line under a changed condition shows')
+  assert.equal(await ev(`!!document.querySelector('[data-anchor="form.src/send.ts:42"]')`), true, 'the same line under a changed condition too')
   await capture('twins')
-  // A file is asked about once it is near the screen.
+  // A file is asked about once it is near the screen, and never for white space alone.
   await ev(`document.querySelector('main.diff').scrollTop = 1e6`)
-  await wait('__asked.length === 3')
+  await wait('__asked.length === 2')
   await answer()
   await sleep(500)
-  assert.deepEqual(paths.sort(), ['src/labels.ts', 'src/query.ts', 'src/send.ts'], 'only files with such lines, once')
+  assert.deepEqual(paths.sort(), ['src/labels.ts', 'src/send.ts'], 'only files with such lines, once')
   await ev(`document.querySelector('main.diff').scrollTop = 0`)
   await sleep(300)
   assert.deepEqual(await rows('src/labels.ts'), [[`${split ? '' : '−1'}+5Only line breaks, commas, semicolons, other formatting changed`, true]], 'lines with a note never fold')
   assert.match(await code('src/labels.ts'), /return labels\[state\];/)
-  assert.deepEqual(await rows('src/query.ts'), [], 'white space inside a text is a change')
-  assert.deepEqual(await rows('config/mail.yaml'), [], 'so it is in YAML')
-  assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => x.querySelector('.file-status')?.textContent ?? '')`), ['', 'Only formatting changes', '', ''])
+  assert.deepEqual(await rows('src/query.ts'), [[`${split ? '' : '−2'}+2Only indentation changed`, true]], 'white space inside a text folds')
+  assert.deepEqual(await rows('config/mail.yaml'), [[`${split ? '' : '−1'}+1Only indentation changed`, true]], 'so it does in YAML')
+  assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => x.querySelector('.file-status')?.textContent ?? '')`), ['', ...Array(3).fill('Only formatting changes')])
   assert.equal(await ev(`document.querySelector('.file-head .file-status').title`), 'Only line breaks, commas, semicolons, quotes changed')
   const counts = files.map((f) => ['add', 'del'].map((type) => f.hunks.flatMap((h) => h.lines).filter((l) => l.type === type).length))
   assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => [Number(x.querySelector('.plus').textContent.slice(1)), Number(x.querySelector('.minus').textContent.slice(1))])`), counts, 'the counts stay')
@@ -145,7 +145,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
     await sleep(700)
     assert.deepEqual((await rows('src/send.ts')).slice(0, 2), [['  const body = render(invoice, {4 lines · Only line breaks, commas, semicolons changed', true], ['  const due = dueDate(invoice)3 lines · Only indentation changed', true]])
-    assert.equal(await ev(`document.querySelector('${body}').getAttribute('aria-description')`), 'Removed lines: 3, added lines: 3. Folded because the code does the same. Press to open.')
+    assert.equal(await ev(`document.querySelector('${body}').getAttribute('aria-description')`), 'Removed lines: 3, added lines: 3. Folded because only spaces and tabs changed. Press to open.')
     if (split) assert.deepEqual(await ev(`[...document.querySelectorAll('.editor.original .form-row')].slice(0, 2).map((x) => x.textContent)`), ['  const body = render(invoice, { currency: invoice.currency, locale: invoice.locale })', '    const due = dueDate(invoice)'])
     const [indent, ...same] = await ev(`(() => {
       const row = document.querySelector('${body}'), word = [...row.querySelectorAll('code [class^="mtk"]')].find((x) => x.textContent.includes('const'))

@@ -111,7 +111,7 @@ export const zh: Catalog = {
   'forms.counts': "删除 {del} 行，新增 {add} 行",
   'forms.list': "{list}、{next}",
   'forms.tip': "代码的作用不变，因此已折叠。点按即可展开。",
-  'forms.tipSpaces': "仅行首或行尾的空格和制表符有变化，因此已折叠。点按即可展开。",
+  'forms.tipSpaces': "仅空格和制表符有变化，因此已折叠。点按即可展开。",
   'forms.kind.indent': "缩进",
   'forms.kind.spaces': "空格",
   'forms.kind.breaks': "换行",

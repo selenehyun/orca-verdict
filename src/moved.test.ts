@@ -219,7 +219,7 @@ test('moved: the title is a line of its side above the block, with no number of 
   assert.deepEqual(to.newNos, [undefined, 0, 40, 41, 42, 43, 44])
   assert.equal(withoutTitles(from.original), buildSides(files[0]).original)
   // Lines at its start that show as one row of formatting changes: above the first line that shows.
-  const span = { id: 'x', old: [12, 13] as [number, number], new: [11, 11] as [number, number], text: ['', ''] as [string, string] }
+  const span = { id: 'x', old: [12, 13] as [number, number], new: [11, 11] as [number, number], text: ['', ''] as [string, string], spaced: [], sure: false, table: false }
   const both = file('a.ts', hunk(10, 10, ` one\n-gone\n${all('-', block)}\n+function retryDelay(attempt: number) {\n two`))
   assert.deepEqual(buildSides(addTitles(foldSpans(both, [span]), ends.get('a.ts')!)).oldNos, [undefined, 10, 11, undefined, 0, 14, 15, 16, 17])
 })

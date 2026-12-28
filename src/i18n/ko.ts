@@ -111,7 +111,7 @@ export const ko: Catalog = {
   'forms.counts': "지운 줄 {del}개, 더한 줄 {add}개",
   'forms.list': "{list}, {next}",
   'forms.tip': "코드가 하는 일은 같아서 접었어요. 누르면 펼쳐져요.",
-  'forms.tipSpaces': "줄 앞뒤의 공백과 탭만 바뀌어서 접었어요. 누르면 펼쳐져요.",
+  'forms.tipSpaces': "공백과 탭만 바뀌어서 접었어요. 누르면 펼쳐져요.",
   'forms.kind.indent': "들여쓰기",
   'forms.kind.spaces': "공백",
   'forms.kind.breaks': "줄바꿈",

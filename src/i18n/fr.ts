@@ -111,7 +111,7 @@ export const fr: Catalog = {
   'forms.counts': "Lignes supprimées : {del}, lignes ajoutées : {add}",
   'forms.list': "{list}, {next}",
   'forms.tip': "Replié car le code fait la même chose. Cliquez pour ouvrir.",
-  'forms.tipSpaces': "Replié car seuls des espaces et des tabulations en début ou en fin de ligne ont changé. Cliquez pour ouvrir.",
+  'forms.tipSpaces': "Replié car seuls des espaces et des tabulations ont changé. Cliquez pour ouvrir.",
   'forms.kind.indent': "indentation",
   'forms.kind.spaces': "espaces",
   'forms.kind.breaks': "sauts de ligne",

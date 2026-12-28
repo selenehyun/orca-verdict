@@ -111,7 +111,7 @@ export const ja: Catalog = {
   'forms.counts': "削除 {del} 行、追加 {add} 行",
   'forms.list': "{list}、{next}",
   'forms.tip': "コードの動作は同じなので折りたたみました。押すと開きます。",
-  'forms.tipSpaces': "行頭と行末の空白とタブだけが変わったので折りたたみました。押すと開きます。",
+  'forms.tipSpaces': "空白とタブだけが変わったので折りたたみました。押すと開きます。",
   'forms.kind.indent': "インデント",
   'forms.kind.spaces': "空白",
   'forms.kind.breaks': "改行",

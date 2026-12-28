@@ -114,7 +114,7 @@ export const en = {
   'forms.counts': "Removed lines: {del}, added lines: {add}",
   'forms.list': "{list}, {next}",
   'forms.tip': "Folded because the code does the same. Press to open.",
-  'forms.tipSpaces': "Folded because only spaces and tabs at the start or end of lines changed. Press to open.",
+  'forms.tipSpaces': "Folded because only spaces and tabs changed. Press to open.",
   'forms.kind.indent': "indentation",
   'forms.kind.spaces': "spaces",
   'forms.kind.breaks': "line breaks",

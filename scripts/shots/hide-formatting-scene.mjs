@@ -1,5 +1,6 @@
 // Formatting changes hidden, or folded by kind, on the real screen (PERSIST=1 FORMS='<stored settings>' real.mjs off formatting unified|split
 // formatting hide|kinds): the code and the answers of formatting-scene.mjs. The stored settings come back after a reload.
+// `real.mjs off white-space unified|split formatting space`: a realigned Markdown table, a Python block that went into a `with`, and a YAML line.
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -43,8 +44,41 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   const counts = (path) => ev(`[...${section(path)}.querySelector('.file-head').querySelectorAll('.plus, .minus')].map((x) => x.textContent)`)
   const turn = (path) => `document.querySelector('[data-anchor="forms.turn.${path}"]')`
   const listed = (path) => ev(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.plus, .minus, .form)')].map((x) => x.textContent)`)
-  // With indentation off too, nothing is left that may fold.
-  if (!process.env.FORMS.includes('indent')) await wait('window.__asked?.length')
+  if (kind === 'space') {
+    // White space alone needs no proof, in any language: the rows are there at once, and nothing is asked.
+    const [hide, indent] = [process.env.FORMS.includes('hideForms'), !process.env.FORMS.includes('indent')]
+    await seen('retry_statuses')
+    const rows = await ev(`[...document.querySelectorAll('button.form-row')].map((x) => [x.dataset.anchor, x.querySelector('.form-why').textContent])`)
+    const table = [['form.docs/settings.md:3', 'Only spaces changed'], ['form.docs/settings.md:8', 'Only spaces changed']]
+    // With indentation off the Python block is a change like any other, and the rest still folds.
+    assert.deepEqual(rows, hide ? [] : [...table, ...(indent ? [['form.jobs/clean_up.py:7', 'Only indentation changed']] : []), ['form.config/jobs.yaml:3', 'Only spaces changed']])
+    assert.equal(await ev('(window.__asked ?? []).length'), 0)
+    // Of the table one row changed.
+    assert.equal((await seen('retry_statuses')).changed, true)
+    assert.deepEqual(await counts('docs/settings.md'), hide ? ['+1'] : ['+7', '−6'])
+    if (hide) {
+      for (const text of ['What it does', 'timeout', 'Jobs taken at once', 'store.delete(job.id)', 'schedule:']) assert.equal((await seen(text)).changed, false, text)
+      assert.equal((await seen('with store.lock()')).changed, true)
+      assert.deepEqual(await counts('jobs/clean_up.py'), ['+1'])
+      assert.equal(await ev(`${turn('config/jobs.yaml')}.textContent`), 'Only formatting changes · 2 lines hidden')
+      if (split) for (const text of ['timeout', 'Jobs taken at once', 'store.delete(job.id)']) assert.equal((await seen(text, 'original')).top, (await seen(text)).top, text)
+    } else {
+      // The lines beside the new `with` stay open, as they explain it.
+      assert.equal((await seen('for job in store.finished')).changed, true)
+      assert.equal(!!(await line('store.compact()')), !indent)
+      if (!indent) assert.equal((await seen('store.compact()')).changed, true)
+    }
+    await capture(hide ? 'hidden' : indent ? 'folded' : 'indent-off')
+    // A finding on such a line keeps it a change.
+    await ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'f1', file: 'config/jobs.yaml', line: 3, severity: 'warning', title: 'Too early', message: 'Seeded.', thread: [] }); window.__replace(JSON.stringify(r)) })()`)
+    await wait(`!document.querySelector('[data-anchor="form.config/jobs.yaml:3"]') && !${turn('config/jobs.yaml')}`)
+    await sleep(500)
+    assert.equal((await seen('schedule:')).changed, true)
+    console.log(`PASS formatting space ${name}`)
+    process.exit(0)
+  }
+  // With commas off, nothing is left that needs a proof.
+  if (kind === 'hide') await wait('window.__asked?.length')
   else await seen('currency: invoice.currency,')
   await sleep(700)
 
@@ -55,7 +89,6 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     const call = () => ev(`!!document.querySelector('[data-anchor="form.src/send.ts:8"]')`)
     assert.equal(await call(), false)
     const before = await seen('export function schedule')
-    await answer()
     if (indent) await wait(`document.querySelector('[data-anchor="form.src/send.ts:28"] .form-why')?.textContent === 'Only indentation changed'`)
     await sleep(500)
     if (!indent) {
@@ -72,10 +105,10 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     process.exit(0)
   }
 
-  // Not proven yet: a normal change.
+  // Not proven yet: a normal change. White space alone is hidden already.
   assert.equal((await seen('currency: invoice.currency,')).changed, true)
-  assert.equal(await ev(`!!${turn('src/send.ts')}`), false)
-  assert.deepEqual(await counts('src/send.ts'), ['+22', '−17'])
+  assert.equal(await ev(`${turn('src/send.ts')}.textContent`), '26 formatting lines hidden')
+  assert.deepEqual(await counts('src/send.ts'), ['+9', '−4'])
   // Read below the first of them: its old line goes above the screen's top, and the code stays.
   const scrollTo = async (text, to = 90) => {
     for (let i = 0; i < 40; i++) {
@@ -90,7 +123,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   await scrollTo('daysLate(', 300) // below the headers at 320 px too
   const read = await seen('daysLate(')
   await answer()
-  await wait(`${turn('src/send.ts')}?.textContent === '13 formatting lines hidden'`)
+  await wait(`${turn('src/send.ts')}?.textContent === '31 formatting lines hidden'`)
   await sleep(700)
   assert.ok(Math.abs((await seen('daysLate(')).top - read.top) <= 1, 'the code being read stood still when the proof came')
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
@@ -101,8 +134,8 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   const hidden = async (is) => {
     assert.equal((await seen('currency: invoice.currency,')).changed, !is)
     assert.equal(await gone('render(invoice, { currency'), !is)
-    assert.deepEqual(await counts('src/send.ts'), is ? ['+14', '−12'] : ['+22', '−17'])
-    assert.deepEqual(await listed('src/send.ts'), is ? ['+14', '−12'] : ['+22', '−17'])
+    assert.deepEqual(await counts('src/send.ts'), is ? ['+5', '−3'] : ['+22', '−17'])
+    assert.deepEqual(await listed('src/send.ts'), is ? ['+5', '−3'] : ['+22', '−17'])
   }
   await hidden(true)
   assert.equal((await seen('RETRIES = 5')).changed, true)
@@ -134,7 +167,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   const top = await ev(head)
   await ev(`${turn('src/send.ts')}.focus()`)
   await press('Enter', 'Enter', 13, '\r')
-  await wait(`${turn('src/send.ts')}?.textContent === '13 formatting lines shown'`)
+  await wait(`${turn('src/send.ts')}?.textContent === '31 formatting lines shown'`)
   await sleep(500)
   await hidden(false)
   assert.equal(await ev(head), top)
@@ -144,20 +177,20 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   assert.deepEqual(...await ev('__of'), 'the same question')
   await capture('shown')
   await ev(`${turn('src/send.ts')}.click()`)
-  await wait(`${turn('src/send.ts')}?.textContent === '13 formatting lines hidden'`)
+  await wait(`${turn('src/send.ts')}?.textContent === '31 formatting lines hidden'`)
   await sleep(500)
   await hidden(true)
 
   // A finding on one of them: that block is a normal change, the others stay hidden.
   const edit = (change) => ev(`(() => { const r = JSON.parse(window.__text); (${change})(r); window.__replace(JSON.stringify(r)) })()`)
   await edit(`(r) => r.findings.push({ id: 'f1', file: 'src/send.ts', line: 10, severity: 'warning', title: 'Wrong locale', message: 'Seeded.', thread: [] })`)
-  await wait(`${turn('src/send.ts')}?.textContent === '8 formatting lines hidden'`)
+  await wait(`${turn('src/send.ts')}?.textContent === '26 formatting lines hidden'`)
   await sleep(700)
   assert.equal((await seen('currency: invoice.currency,')).changed, true)
   assert.equal(await gone('render(invoice, { currency'), true)
   await capture('finding')
   await edit('(r) => (r.findings = [])')
-  await wait(`${turn('src/send.ts')}?.textContent === '13 formatting lines hidden'`)
+  await wait(`${turn('src/send.ts')}?.textContent === '31 formatting lines hidden'`)
   await sleep(700)
 
   // A question on a hidden line is asked about the line itself, which stays in its place and is a change from then on.
@@ -177,8 +210,8 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   // The old side of Split: a selection gets the file's own lines, never the new ones that stood for them.
   if (split) {
     await edit('(r) => (r.findings = [])')
-    for (let i = 0; i < 2 && !(await ev(`${turn('src/send.ts')}?.textContent === '13 formatting lines hidden'`)); i++) { await ev(`${turn('src/send.ts')}.click()`); await sleep(600) }
-    await wait(`${turn('src/send.ts')}?.textContent === '13 formatting lines hidden'`)
+    for (let i = 0; i < 2 && !(await ev(`${turn('src/send.ts')}?.textContent === '31 formatting lines hidden'`)); i++) { await ev(`${turn('src/send.ts')}.click()`); await sleep(600) }
+    await wait(`${turn('src/send.ts')}?.textContent === '31 formatting lines hidden'`)
     await ev(`document.querySelector('main.diff').scrollTop = 0`)
     await sleep(500)
     const [from, to] = [await seen('currency: invoice.currency,', 'original'), await seen('locale: invoice.locale,', 'original')]

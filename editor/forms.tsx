@@ -1,9 +1,9 @@
 /** @jsxImportSource ../vendor/react */
 // Changed lines that differ only in form, as one row of the diff. The hunks tell which lines may (src/form-spans.ts), so the row is there from the
-// first draw and no code moves later; once the file is near the screen the worker proves it over the whole files (src/forms.mjs). What is not
-// proven opens again. The row is a line of the text itself: everything that counts lines works on the file as folded here (shownFile).
+// first draw and no code moves later. White space alone is sure from the hunks; for the rest the worker proves it over the whole files once the
+// file is near the screen (src/forms.mjs), and what is not proven opens again. The row is a line of the text itself: everything that counts lines works on the file as folded here (shownFile).
 // Hidden (`hideForms`), the new lines stand there as unchanged ones instead, only once they are proven.
-import { allForm, foldSpans, type FormKind, formKinds, type FormSpan, formSpans, SCRIPT, shownOf } from '../src/form-spans'
+import { allForm, foldSpans, type FormKind, type FormSpan, formSpans, shownOf, spacedParts, spanKinds } from '../src/form-spans'
 import type { Review, ReviewFile } from '../src/format'
 import { locale, t } from '../src/i18n'
 import { addTitles } from '../src/moved'
@@ -26,8 +26,6 @@ export const foldAgain = () => (opened.clear(), shownAll.clear())
 /** What the worker said about lines of one diff of a file (sidesOf): the same text at another place, or in another state of the file, is
  *  asked about by itself. */
 const proofs = new Map<string, boolean | 'asked'>()
-/** Files with lines the worker was asked about: no head looks through the lines of the others at an opening. */
-const askedOf = new Set<string>()
 const idOf = (path: string, span: FormSpan) => `${path}\0${span.id}`
 /** Where both sides are read, and what the review shows of them; nothing for a review with neither a repository nor a PR. */
 function sidesOf(r: Review, file: ReviewFile) {
@@ -46,10 +44,8 @@ const PLAIN: Look = { rows: [], hidden: [], able: [], wait: false }
 export function formLook(file: ReviewFile): Look {
   const r = review
   if ((foldForms === 'off' && !hideForms) || !r || !file.hunks) return PLAIN
-  // What changed in them is read only when it decides: today's rows wait for their proof.
-  const all = formSpans(file).filter((x) => (!hideForms && !formKindsOff.size) || kindsOf(x)?.every((kind) => !formKindsOff.has(kind)))
-  const at = all.length ? sidesOf(r, file) : undefined
-  if (!at) return PLAIN
+  const all = formSpans(file, hideForms)
+  if (!all.length) return PLAIN
   // Nothing anybody said something about is hidden.
   const pins: { side: 'old' | 'new'; from: number; to?: number }[] = [
     ...r.findings.filter((f) => f.file === file.path).map((f) => ({ side: 'new' as const, from: f.line, to: f.endLine })),
@@ -59,16 +55,25 @@ export function formLook(file: ReviewFile): Look {
     ...(hideForms ? endsIn(file.path).map((x) => ({ side: x.side, from: x.at.start, to: x.at.end })) : []),
     ...pinnedLines(file.path)
   ]
-  const free = all.filter((x) => proofs.get(at.key + x.id) !== false && !pins.some((p) => touches(x, p.side, p.from, p.to)))
+  const at = all.some((x) => !x.sure) && sidesOf(r, file)
+  let wait = false
+  const free = all.flatMap((x) => {
+    const proof = x.sure || (!!at && proofs.get(at.key + x.id))
+    // What changed in them is read only when it decides: a row waits for its proof.
+    if (proof !== false && ((!hideForms && !formKindsOff.size) || kindsOf(x)?.every((kind) => !formKindsOff.has(kind)))) {
+      if (!hideForms || proof === true) return [x]
+      wait = true
+    }
+    return spacedParts(x, formKindsOff, hideForms)
+  }).filter((x) => !pins.some((p) => touches(x, p.side, p.from, p.to)))
   const closed = (x: FormSpan) => !opened.has(idOf(file.path, x))
   if (!hideForms) return { ...PLAIN, rows: free.filter(closed) }
-  const able = free.filter((x) => proofs.get(at.key + x.id) === true)
-  return { rows: [], hidden: shownAll.has(file.path) ? [] : able.filter(closed), able, wait: able.length < free.length }
+  return { rows: [], hidden: shownAll.has(file.path) ? [] : free.filter(closed), able: free, wait }
 }
 const sum = (spans: FormSpan[], side: 'old' | 'new') => spans.reduce((n, x) => n + x[side][1] - x[side][0] + 1, 0)
 /** How many changed lines of a file show as unchanged ones (`all`: old and new; would, while the person looks at them); nothing while none can. */
 export function hiddenLines(file: ReviewFile) {
-  if (!hideForms || !askedOf.has(file.path)) return
+  if (!hideForms) return
   const { hidden, able } = formLook(file)
   if (able.length) return { minus: sum(hidden, 'old'), plus: sum(hidden, 'new'), all: (['old', 'new'] as const).reduce((n, side) => n + sum(hidden.length ? hidden : able, side), 0) }
 }
@@ -154,10 +159,10 @@ export function openRows(s: Section, path: string, view: 'old' | 'new', from: nu
 
 /** Every changed line of the file is one of form only, as far as it is proven: said in its head. */
 export function onlyForm(r: Review, file: ReviewFile): boolean {
-  if ((foldForms === 'off' && !hideForms) || !file.hunks || !askedOf.has(file.path)) return false
-  const spans = formSpans(file)
-  const at = spans.length ? sidesOf(r, file) : undefined
-  return !!at && spans.every((x) => proofs.get(at.key + x.id) === true) && allForm(file, spans)
+  if ((foldForms === 'off' && !hideForms) || !file.hunks) return false
+  const spans = formSpans(file, hideForms)
+  const at = spans.some((x) => !x.sure) && sidesOf(r, file)
+  return spans.every((x) => x.sure || (at && proofs.get(at.key + x.id) === true)) && allForm(file, spans)
 }
 
 /** Orca refuses a message over 64 KiB. */
@@ -165,9 +170,8 @@ const MOST = 400
 async function prove(path: string) {
   const file = review?.files.find((f) => f.path === path)
   const at = file?.hunks && sidesOf(review!, file)
-  const spans = at ? formSpans(file).filter((x) => !proofs.has(at.key + x.id)) : []
+  const spans = at ? formSpans(file, hideForms).filter((x) => !x.sure && !proofs.has(at.key + x.id)) : []
   if (!at || !spans.length || (foldForms === 'off' && !hideForms)) return
-  askedOf.add(path)
   for (const x of spans) proofs.set(at.key + x.id, 'asked')
   const asked = spans.slice(0, MOST)
   const same = await tab('forms.prove', { was: { ...at.was, files: [] }, now: { ...at.now, files: [] }, spans: asked.map((x) => ({ old: x.old, new: x.new })), shown: at.shown }, { timeoutMs: 40_000 }).then((x) => x?.same, () => undefined)
@@ -202,7 +206,7 @@ export function showForms() {
     if (!spans.length && !s.formRows) continue
     const file = spans.length ? review.files.find((x) => x.path === path) : undefined
     const at = file?.hunks && sidesOf(review, file)
-    const sure = spans.map((x) => !!at && proofs.get(at.key + x.id) === true)
+    const sure = spans.map((x) => x.sure || (!!at && proofs.get(at.key + x.id) === true))
     if (sure.includes(false)) near().observe(s.section)
     else if (!hideForms) near().unobserve(s.section)
     const key = [s.sides, s.split, foldForms, locale(), typography, sure.join()]
@@ -215,7 +219,7 @@ export function showForms() {
 /** What of the form changed in these lines. Nothing: it cannot be told for sure. */
 const kinds = new WeakMap<FormSpan, { kinds: FormKind[] | undefined }>()
 function kindsOf(span: FormSpan) {
-  const had = kinds.get(span) ?? { kinds: formKinds(...span.text) }
+  const had = kinds.get(span) ?? { kinds: spanKinds(span) }
   kinds.set(span, had)
   return had.kinds
 }
@@ -227,7 +231,7 @@ function why(of: FormKind[], all = false) {
 }
 /** The same for a whole file, for its head. */
 export function whyOnly(file: ReviewFile) {
-  const of = formSpans(file).map(kindsOf)
+  const of = formSpans(file, hideForms).map(kindsOf)
   return of.includes(undefined) ? undefined : why([...new Set(of.flatMap((x) => x!))], true)
 }
 
@@ -275,7 +279,7 @@ function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[]) {
     const plain = t(sure[i] ? 'forms.row' : 'forms.checking', { n: plus })
     const code = foldForms === 'code'
     const text = of ? why(of) : plain
-    const does = t(!sure[i] ? 'forms.open' : SCRIPT.test(path) ? 'forms.tip' : 'forms.tipSpaces')
+    const does = t(!sure[i] ? 'forms.open' : span.sure ? 'forms.tipSpaces' : 'forms.tip')
     const tip = `${of ? why(of, true) : plain}${sure[i] ? '.' : ''} ${does}`
     const counts = t('forms.counts', { del, add: plus })
     // The name says the reason already, unless it is cut to three kinds.

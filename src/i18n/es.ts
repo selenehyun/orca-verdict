@@ -111,7 +111,7 @@ export const es: Catalog = {
   'forms.counts': "Líneas eliminadas: {del}, líneas añadidas: {add}",
   'forms.list': "{list}, {next}",
   'forms.tip': "Plegado porque el código hace lo mismo. Pulsa para abrirlo.",
-  'forms.tipSpaces': "Plegado porque solo cambian espacios y tabulaciones al principio o al final de las líneas. Pulsa para abrirlo.",
+  'forms.tipSpaces': "Plegado porque solo cambian espacios y tabulaciones. Pulsa para abrirlo.",
   'forms.kind.indent': "sangría",
   'forms.kind.spaces': "espacios",
   'forms.kind.breaks': "saltos de línea",
