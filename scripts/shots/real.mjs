@@ -11525,6 +11525,16 @@ if (process.argv[5] === 'gh') {
       const shown = `document.querySelectorAll('.wide :is(pre, .gh-snip .editor.modified .view-line)').length`
       const was = await ev(shown)
       await ev(`(() => {
+        const load = window.__handlers['gh.load']
+        window.__handlers['gh.load'] = async (input) => {
+          const got = await load(input)
+          if (input.github?.headSha === '${sha}') {
+            window.__handlers['gh.load'] = load
+            // The header shows this URL only after the new head's conversation is applied.
+            got.pr.url += '#loaded-${sha}'
+          }
+          return got
+        }
         window.__gh.pr.headSha = '${sha}'
         window.__handlers['gh.fresh'] = async () => {
           const next = structuredClone(window.__doc.review)
@@ -11535,7 +11545,8 @@ if (process.argv[5] === 'gh') {
       })()`)
       await ev(`document.querySelector('.gh-pr button:last-child').click()`)
       await wait(`window.__doc.review.github.headSha === '${sha}' && window.__doc.review.files[1].hunks[0].lines[0].text === '// Pushed ${sha[0]}' && !document.querySelector('.gh-pr [aria-busy="true"]')`)
-      await wait(`${shown} === ${was}`)
+      await wait(`document.querySelector('[data-anchor="btn.ghPr"]')?.title.endsWith('#loaded-${sha}')`)
+      await wait(`document.querySelector('.wide').hidden || ${shown} === ${was}`)
       assert.deepEqual([await open(), await ev(shown), await focused(), await ev(`document.querySelector('.diff').inert`)], [true, was, 'wide', true], `a new commit leaves ${id} open`)
     }
     // Signed out: what it showed cannot be read, so the code is in front again.
