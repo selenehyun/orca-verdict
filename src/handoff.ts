@@ -10,6 +10,7 @@ import { type Handoff, type HandoffResult, isPrForm, welcomeWorkspace, parseRevi
 import { coded, codeOf } from './i18n'
 import { execProgram } from './git'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, Grows, InstalledAgent, Uploaded } from './protocol'
+import { QUOTED, quoted } from './pr-digest'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview, type Named, promptReview, sameFinding, sameReview } from './merge'
 import { canAskAgain, handedOver, needsDecision, newSend, resend, stillToSend, submissionKey } from './decisions'
@@ -21,8 +22,8 @@ import { ToolError, updateReview } from '../mcp/tools'
 /** `at`: the review's workspace and the agent's own checkout, when they are not the same one. */
 export const FIX_PROMPT = (file: string, id?: string, at?: { workspace: string; checkout: string }) =>
   [
-    `The human finished judging the code review ${file}.`,
-    `Call the ${MCP_NAME} MCP tool review_get_decisions with { path${id ? `, review: "${id}"` : ''}${at ? `, workspace: "${at.workspace}"` : ''} } for that file. ${id ? `Pass the same path${at ? ', workspace' : ''} and review to every other Verdict tool you call for it. ` : ''}${at ? `The review is in another folder than the code: make the fixes in your own checkout, ${at.checkout}, and pass checkout: "${at.checkout}" to review_attach_fix. ` : ''}If one says the file holds another review now, stop and tell the human.`,
+    `The human finished judging the code review ${quoted(file)}. ${QUOTED}`,
+    `Call the ${MCP_NAME} MCP tool review_get_decisions with { path${id ? `, review: "${id}"` : ''}${at ? `, workspace: ${quoted(at.workspace)}` : ''} } for that file. ${id ? `Pass the same path${at ? ', workspace' : ''} and review to every other Verdict tool you call for it. ` : ''}${at ? `The review is in another folder than the code: make the fixes in your own checkout, ${quoted(at.checkout)}, and pass checkout: ${quoted(at.checkout)} to review_attach_fix. ` : ''}If one says the file holds another review now, stop and tell the human.`,
     'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones, unless their suggestion says what dismissing them changes. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
     'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
     'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass read: the read value review_get_decisions returned. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
@@ -32,7 +33,7 @@ export const FIX_PROMPT = (file: string, id?: string, at?: { workspace: string; 
 /** The prompt that turns a Markdown-only self-review (no 10_report.json) into a review: the agent reads it, not us. */
 export const CONVERT_PROMPT = (dir: string, files: string[], id: string) =>
   [
-    `A self-review of this branch is in ${dir} (${files.join(', ')}); it has no 10_report.json, so Verdict cannot import it.`,
+    `A self-review of this branch is in the folder ${quoted(dir)}, files ${files.map(quoted).join(', ')}; it has no 10_report.json, so Verdict cannot import it. ${QUOTED}`,
     `Turn it into a Verdict review with the ${MCP_NAME} MCP tool review_create, id "${id}".`,
     '06_verified_findings.md is the verified findings; 07/08 cross reviews are unverified (confidence lower, agreedBy names who raised them); use the decisions and requirements files, if present, for background.',
     'Give each finding its v4 fields: basis, reach, quote (the flagged line verbatim), kind, confidence, agreedBy, written as consequence title / background / message / consequence / suggestion.',
@@ -43,15 +44,15 @@ export const CONVERT_PROMPT = (dir: string, files: string[], id: string) =>
 /** `workspace`: the earlier round's, when the agent is in another folder. */
 export const AGAIN_PROMPT = (file: string, id: string, previous: string | undefined, workspace?: string) =>
   [
-    `The human judged the code review ${file} and the fixes are in. Review this branch again, as it is now (HEAD and the working tree), as a new round.`,
-    `Call the ${MCP_NAME} MCP tool review_get_ledger first${workspace ? ` with previousWorkspace "${workspace}"` : ''}: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.`,
-    `Then call review_create with id "${id}"${previous ? ` and previous "${previous}" (the earlier round)` : ''}, previousPath "${file}",${workspace ? ` previousWorkspace "${workspace}" (that file is in another folder than the code),` : ''} with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
+    `The human judged the code review ${quoted(file)} and the fixes are in. ${QUOTED} Review this branch again, as it is now (HEAD and the working tree), as a new round.`,
+    `Call the ${MCP_NAME} MCP tool review_get_ledger first${workspace ? ` with previousWorkspace ${quoted(workspace)}` : ''}: the decisions the person already made on this branch carry over, and review_create drops findings they already dismissed or decided unless their place changed.`,
+    `Then call review_create with id "${id}"${previous ? ` and previous "${previous}" (the earlier round)` : ''}, previousPath ${quoted(file)},${workspace ? ` previousWorkspace ${quoted(workspace)} (that file is in another folder than the code),` : ''} with the same v4 fields as before (basis, reach, quote, kind, confidence, agreedBy).`,
     'Do not change code, commit or post anything: Verdict opens the new round by itself once it exists.'
   ].join(' ')
 
 /** For a next round's new agent in a folder not known to be the PR's: the code as it is now, not the commit of the earlier round. */
 export const AGAIN_NOTE = (folder: string, pr: string) =>
-  `This folder, ${folder}, may not be on the PR's branch. If it is not, fetch the current head of ${pr} and review the code there, not HEAD and the working tree here. Do not switch this folder's branch or change its files.`
+  `This folder, ${quoted(folder)}, may not be on the PR's branch. If it is not, fetch the current head of ${pr} and review the code there, not HEAD and the working tree here. Do not switch this folder's branch or change its files.`
 
 /** Folders a review file is not looked for in: dependencies, build output, VCS. */
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'coverage', '.next'])
@@ -398,12 +399,16 @@ const FILE_TOOLS = new Set(['grok', 'cursor', 'droid', 'antigravity'])
 const workspaceSelector = (id: string) => /^(identity|folder):/.test(id) ? id : `id:${id}`
 const agentName = (choice: AgentChoice, agents?: InstalledAgent[]) => agents?.find((a) => a.id === choice.id)?.name ?? (choice.id === 'claude' ? 'Claude' : choice.id)
 
-function orcaAgent(command: string, workspaceId: string, args: string[], timeout: number): Promise<Record<string, unknown>> {
+const orcaAgent = (command: string, workspaceId: string, args: string[], timeout: number) =>
+  orcaCli(['agent', command, '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json', ...args], timeout)
+/** Orca refuses it while the worktree has changes that are not committed, and keeps its branch. */
+export const removeWorktree = (workspaceId: string) => orcaCli(['worktree', 'rm', '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json'], 60_000)
+
+function orcaCli(flags: string[], timeout: number): Promise<Record<string, unknown>> {
   const resources = (process as typeof process & { resourcesPath?: string }).resourcesPath
   const bundled = resources ?? (process.platform === 'darwin' ? '/Applications/Orca.app/Contents/Resources' : undefined)
   const name = process.platform === 'linux' ? 'orca-ide' : process.platform === 'win32' ? 'orca.exe' : 'orca'
   const cli = process.env.ORCA_CLI_COMMAND || (bundled && join(bundled, 'bin', process.platform === 'win32' ? name : 'orca'))
-  const flags = ['agent', command, '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json', ...args]
   return new Promise((resolve, reject) => {
     const run = (program: string) => execProgram(program, flags, { timeout, maxBuffer: 256 * 1024 }, (error, out) => {
       if (program !== name && (error as { code?: string } | null)?.code === 'ENOENT') return run(name)

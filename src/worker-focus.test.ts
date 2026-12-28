@@ -200,6 +200,36 @@ test('a Markdown-only self-review goes to the agent once, shows progress, and op
   assert.deepEqual(worker.refusals, [])
 })
 
+test('a self-review that came with the branch is said so on the item; one whose folder has no plain name is passed over', async () => {
+  const { root, git, bot } = await setup()
+  const dir = join(root, '_workspace', 'code-review', 'pr-7')
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, '06_verified_findings.md'), '# x\n')
+  const sent: { text: string }[] = []
+  const host = hostOn(root, bot, { ctx: inRepo }, {
+    'agents.list': { agents: [{ terminalId: 't-1', title: 'claude', agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-1' }] },
+    'terminal.sendText': (p: { text: string }) => (sent.push(p), { accepted: true })
+  })
+  worker = await mountWorker(main, { host })
+  const tip = () => (host.callsOf('statusBar.update').at(-1) as { tooltip: string }).tooltip
+  await worker.command('review.openLatest')
+  assert.ok(!tip().includes('브랜치에 들어 있던'), tip())
+  await until(() => sent.length === 1, 'the prompt reaches the agent')
+  const theirs = join(root, '_workspace', 'code-review', 'pr-8')
+  await mkdir(theirs)
+  await writeFile(join(theirs, '06_verified_findings.md'), '# y\n')
+  await git('add', '_workspace/code-review/pr-8')
+  for (const name of ['pr\n9', 'x'.repeat(201)]) {
+    await mkdir(join(root, '_workspace', 'code-review', name))
+    await writeFile(join(root, '_workspace', 'code-review', name, '06_verified_findings.md'), '# z\n')
+  }
+  const soon = new Date(Date.now() + 5000)
+  await utimes(join(theirs, '06_verified_findings.md'), soon, soon)
+  for (const name of ['pr\n9', 'x'.repeat(201)]) await utimes(join(root, '_workspace', 'code-review', name, '06_verified_findings.md'), new Date(+soon + 5000), new Date(+soon + 5000))
+  await worker.command('review.openLatest')
+  assert.match(tip(), /pr-8 셀프 리뷰는 브랜치에 들어 있던 거예요\./)
+})
+
 test('a review editor in another (hidden) workspace never wins over the focused workspace’s Markdown self-review', async () => {
   const { root, bot: other } = await setup()
   // B: a mounted review editor (a restored tab) keeps reporting its status.

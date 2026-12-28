@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "verdict",
   "name": "Verdict",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "description": "Review GitHub pull requests and decide which findings an agent should fix, right on the diff in Orca.",
   "author": { "name": "selenehyun", "url": "https://github.com/selenehyun" },
   "repository": "https://github.com/selenehyun/orca-verdict",
@@ -108,43 +108,43 @@
       },
       {
         "key": "cursorDrag",
-        "title": "Agent cursor: explain a selection",
-        "description": "Drag over code and an explanation opens beside it. Off: the comment and ask buttons still show. Uses AI.",
+        "title": "Agent cursor: selection explanations",
+        "description": "Shows an explanation beside the code you drag over. When this is off, the buttons beside the selection still appear. Uses AI.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "cursorNames",
-        "title": "Agent cursor: usages and definition of a name",
-        "description": "Double-click a name to mark where it is used; with 'explain a selection' off, it also points to the definition. Click a changed value to see it before and after.",
+        "title": "Agent cursor: usages and definition",
+        "description": "Double-click a name to highlight its usages, or click a changed value to see it before and after. Points to the definition only when selection explanations are off.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "cursorAnswers",
-        "title": "Agent cursor: show answers as they come",
-        "description": "Waits at the line you asked about and opens an answer that comes off screen. Off: the answer stays unread in its card.",
+        "title": "Agent cursor: answer bubbles",
+        "description": "Shows a waiting indicator at the line you asked about, then opens the answer in a bubble if its card is off screen. When this is off, the answer stays unread in its card.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "cursorEvidence",
-        "title": "Agent cursor: lines a finding is about",
-        "description": "Marks a finding's lines and leads to them when they are off screen.",
+        "title": "Agent cursor: evidence location",
+        "description": "Highlights the lines a finding is about, and shows which way to go when they are off screen.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "cursorSummary",
-        "title": "Agent cursor: one-line summary of a change",
-        "description": "Says in one line what a change does while you look at it. Uses AI.",
+        "title": "Agent cursor: change summaries",
+        "description": "Summarizes a change in one line when you pause on it. Also points out risks and missing tests. Uses AI.",
         "type": "boolean",
         "default": true
       },
       {
         "key": "cursorNext",
-        "title": "Agent cursor: where to look next",
-        "description": "Suggests where to start and where to go after a decision. Uses AI.",
+        "title": "Agent cursor: next location",
+        "description": "Suggests where to start the review and where to go after each decision. Uses AI.",
         "type": "boolean",
         "default": true
       },
@@ -157,8 +157,8 @@
       },
       {
         "key": "cursorUse",
-        "title": "Agent cursor: keep a usage record",
-        "description": "Counts how often each kind of cue comes up, is followed, closed or passed by, and how long following took. Kept on this computer for 30 days, without code, file names or text. Off: the record is deleted too.",
+        "title": "Agent cursor: usage record",
+        "description": "Counts how often each kind of cue is shown, used, closed or ignored, and how long it took to use it. Stored only on this computer, for 30 days, without code, file names or text. Turning this off deletes the record.",
         "type": "boolean",
         "default": true
       },
