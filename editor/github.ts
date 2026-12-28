@@ -572,6 +572,8 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
         }
       }
     }
+    // Inside the code Monaco hears this too, and fails on an SVG element; the names go by click and Enter.
+    graphic.addEventListener('mouseup', (event) => event.stopPropagation())
     image.replaceChildren(graphic)
     error.hidden = true
     toggle.hidden = false
