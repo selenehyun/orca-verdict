@@ -107,6 +107,8 @@ export function diffText(ref: CodeRef, path: string, source: Review) {
  *  the agent moved (same id), or a file read elsewhere now (other commit, old path, embedded text), is checked again. A read
  *  that ends after its source changed stores nothing (each completion takes the key again and compares). */
 export const checks = new Map<string, Check | 'pending'>()
+/** What a check that is made again said before: shown until the new one is in, or its card would shrink for a moment and move the code below it. */
+const lastFailed = new Map<string, Check>()
 // Cleared when the workspace or commits change, so old keys do not pile up.
 let checksFor = ''
 function missingFile(found: FileText) {
@@ -147,7 +149,11 @@ const checkKey = (f: Finding, s: Stop) => JSON.stringify([sourceKey(s.ref, s.pat
 const unseen = (found: FileText) => codeOf(found.error) === 'gh.err.notFound'
 /** A read that failed says why: that is no word on whether the file exists. */
 const verifyStop = (s: Stop, found: FileText): Check => found.error !== undefined && (!missingFile(found) || unseen(found)) ? { ok: false, reason: found.error } : verifyPlace(found.preferred ? { path: found.path ?? s.path, ref: found.ref ?? s.ref, line: s.line } : { ...s, ...s.verification }, found.text)
-export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(checkKey(f, s)))
+export const checkOf = (f: Finding, s: Stop) => {
+  if (s.kind === 'claim') return
+  const key = checkKey(f, s), check = checks.get(key)
+  return check && check !== 'pending' ? check : lastFailed.get(key) ?? check
+}
 const stopsOf = (f: Finding) => [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()
 /** A step or hop by its answer, its id and what it says where: written again by the agent, it is another one (its line may move with the diff).
  *  Indistinguishable stops have no key: the question belongs on the card. */
@@ -168,8 +174,8 @@ export function questionStop(f: Finding, s: Stop | undefined, track?: string) {
 }
 /** Whether the finding still has that step, in its own chain or an answer's. */
 export const hasStop = (f: Finding, key: string) => [undefined, ...answersOf(f).map((a) => a.id)].some((track) => walkStops(f, track).some((s) => stopKey(f, s, track) === key))
-/** A card's step checks as they stand, for its redraw key (editor/diff.ts sectionSig). */
-export const checksOf = (f: Finding) => stopsOf(f).map((s) => checkOf(f, s))
+/** A card's step checks as they stand, for its redraw key (editor/diff.ts sectionSig): without what a dropped one said, as the redraw makes it again. */
+export const checksOf = (f: Finding) => stopsOf(f).map((s) => checks.get(checkKey(f, s)))
 /** One redraw for a burst of checks landing together (a card's stops resolve in the same few ms on open). */
 let soonFrame = 0
 function renderSoon() {
@@ -178,7 +184,7 @@ function renderSoon() {
 }
 export function checkStops(f: Finding) {
   const src = JSON.stringify([inWorkspace(review), review?.repo, review?.github])
-  if (src !== checksFor) ((checksFor = src), checks.clear())
+  if (src !== checksFor) ((checksFor = src), checks.clear(), lastFailed.clear())
   for (const s of stopsOf(f)) {
     const key = checkKey(f, s)
     if (s.kind === 'claim' || checks.has(key)) continue
@@ -1272,7 +1278,7 @@ async function renewSeen(r: Review) {
 let changesAt = 0
 /** Checks that failed, perhaps only because the file could not be read then: made again. */
 export function dropFailedChecks() {
-  for (const [k, c] of checks) if (c !== 'pending' && !c.ok) checks.delete(k)
+  for (const [k, c] of checks) if (c !== 'pending' && !c.ok) (lastFailed.set(k, c), checks.delete(k))
 }
 let changesTimer = 0
 const CHANGES_GAP_MS = 1500

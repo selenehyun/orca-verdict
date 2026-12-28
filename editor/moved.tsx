@@ -176,7 +176,7 @@ function draw(s: Section, ends: End[]) {
   const { sides } = s
   const place = () => {
     if (s.sides !== sides || !orig.getModel() || !mod.getModel()) return // another text is on its way in, and with it another draw
-    layer.style.setProperty('--old-w', `${orig.getLayoutInfo().width}px`)
+    layer.style.setProperty('--old-w', orig.getContainerDomNode().style.width) // as wide as Monaco made it: the editor in it is never under 5px
     layer.style.setProperty('--new-x', `${mod.getLayoutInfo().contentLeft}px`)
     for (const x of parts) {
       const at = (n: number) => [x.ed.getTopForLineNumber(n), x.ed.getBottomForLineNumber(n)]

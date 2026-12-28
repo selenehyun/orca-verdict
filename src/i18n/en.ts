@@ -324,6 +324,7 @@ export const en = {
   'statusbar.noWorkspaceHow': "Verdict opens the focused workspace's reviews. Choose a workspace in the sidebar, then click again.",
   'statusbar.converting': "Agent is moving the review into Verdict",
   'statusbar.convertingHow': "The {target} self-review went to an agent. The review opens here once it exists.",
+  'statusbar.selfTracked': "The self-review {target} came with the branch.",
   'statusbar.failed': "Couldn't open a review",
   'statusbar.importFailed': "Couldn't import the self-review",
   'statusbar.importFailedHow': 'Click again to open the newest review instead. {error}',
@@ -681,6 +682,7 @@ export const en = {
   'head.whatItDoes': "What this change does",
   'head.verdict': "Verdict",
   'head.notChecked': "Not checked",
+  'head.leftOut': "{n, plural, one {# finding} other {# findings}} left out: already decided in {file}, which came with the branch",
   'head.aria': "Review summary",
 
   // GitHub PR sync (src/github.ts errors cross from the worker as coded text)
