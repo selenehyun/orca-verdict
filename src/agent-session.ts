@@ -1744,7 +1744,8 @@ export async function scanSkills(workspace: string, agent: string, env: Record<s
     found.push(...(await readSkills(join(config, 'skills'))))
     found.push(...(await pluginSkills(config, workspace)))
   }
-  // Typing /name is Claude Code's way to run a skill only a person may start; codex has none of that.
+  // Typing /name is Claude Code's way to run a skill only a person may start; codex has none of that. A name with a space is
+  // left out there: what is typed after the first word can be read as text for the command.
   const uniq = found.filter((s, i) => found.findIndex((x) => x.name === s.name) === i)
-  return agent === 'codex' ? uniq.map(({ name, description }) => ({ name, description })) : uniq
+  return agent === 'codex' ? uniq.map(({ name, description }) => ({ name, description })) : uniq.filter((s) => !s.userOnly || !/\s/.test(s.name))
 }
