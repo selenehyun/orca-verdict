@@ -2068,6 +2068,13 @@ if (process.argv[5] === 'order') {
       await away()
       assert.ok(await top() < was)
       await said({})
+      // The pointer rests on the box itself, as after a press in it: no empty place above the files.
+      await over(box)
+      await said({ draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } })
+      await shot('invite-gone')
+      assert.deepEqual([await ev(`document.querySelector('${box}')`), await ev("document.querySelector('.plist').matches(':hover')")], [null, true], 'the files are at the top at once')
+      await away(); await said({})
+      assert.deepEqual(await text(), none)
       // Further down, the rows stay where they are: as it comes and goes, over a reload and in another tab of the list.
       await size(420); await sleep(300)
       await ev("document.querySelectorAll('.plist .review-order-disclosure[aria-expanded=false]').forEach((_, i) => document.querySelectorAll('.plist .review-order-disclosure')[i + 1].click())")
