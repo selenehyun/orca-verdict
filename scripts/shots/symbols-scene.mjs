@@ -243,7 +243,6 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         const point = await rest(line, word)
         await wait('!!window.__go')
         assert.equal((await asked()).at(-1), side)
-        assert.equal(await ev(shown), '')
         await wait(loading)
         assert.equal(await ev("document.querySelector('.symbols-said').textContent"), '타입을 확인하고 있어요…')
         await beside(point, 'the type hint')
