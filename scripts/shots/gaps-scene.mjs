@@ -44,7 +44,7 @@ export const all = [${steps.join(', ')}]
 export const last = 'close'
 `.split('\n')
 const limits = Array.from({ length: 34 }, (_, i) => `Limit ${i + 1}: ${(i + 1) * 100} orders an hour`)
-const edits = { 'src/checkout.ts': { 12: ['  const total = sumOf(cart.items, currency)'], 22: ['  const paid = await pay(order, total + tax)', '  return paid'], 82: ["  throw new Error('close failed')"] }, 'docs/limits.txt': Object.fromEntries([2, 11, 20, 29].map((no) => [no, [`Limit ${no}: ${no * 125} orders an hour`]])), 'docs/notes.txt': { 2: ['Note two'], 20: ['Note twenty'] } }
+const edits = { 'src/checkout.ts': { 12: ['  const total = sumOf(cart.items, currency)'], 22: ['  const paid = await pay(order, total + tax)', '  return paid'], 82: ["  throw new Error('close failed')"] }, 'docs/limits.txt': Object.fromEntries([2, 11, 20, 29].map((no) => [no, [`Limit ${no}: ${no * 125} orders an hour`]])), 'docs/notes.txt': { 2: ['Note two'], 20: ['Note twenty'], 36: ['Note thirty-six'] } }
 
 /** The new text and the hunks of some lines replaced, with three lines around each as they are. */
 function change(path, base) {
@@ -67,7 +67,7 @@ function change(path, base) {
   }
   return { file: { path, status: 'modified', hunks }, base: base.join('\n'), head: head.join('\n') }
 }
-const files = [change('src/checkout.ts', checkout), change('docs/limits.txt', limits), change('docs/notes.txt', Array.from({ length: 24 }, (_, i) => `Note ${i + 1}`))]
+const files = [change('src/checkout.ts', checkout), change('docs/limits.txt', limits), change('docs/notes.txt', Array.from({ length: 40 }, (_, i) => `Note ${i + 1}`))]
 
 /** The review the page opens with, and what the worker reads of its files. */
 export function seed(github) {
@@ -114,7 +114,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     const on = ${section(path)}.querySelector('.editor.${side}')
     const top = (x) => Math.round(x.getBoundingClientRect().top)
     const nos = new Map([...on.querySelectorAll('.margin .line-numbers')].map((x) => [top(x), x.textContent]))
-    return [...on.querySelectorAll('.lines-content > .view-lines > .view-line')].sort((a, b) => top(a) - top(b)).map((x) => [nos.get(top(x)) ?? '', x.textContent.replaceAll('\\u00a0', ' ')]).filter(([no, text]) => no || /^(@@|Fold|Can't)/.test(text)) // without the rest of a wrapped line
+    return [...on.querySelectorAll('.lines-content > .view-lines > .view-line')].sort((a, b) => top(a) - top(b)).map((x) => [nos.get(top(x)) ?? '', x.textContent.replaceAll('\\u00a0', ' ')]).filter(([no, text]) => no || /^(@@|Fold|Lines not)/.test(text)) // without the rest of a wrapped line
   })()`)
   const numbers = async (path, side) => (await lines(path, side)).map(([no]) => Number(no))
   const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
@@ -178,15 +178,15 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
 
   const shut = [0, ...range(9, 15), 0, ...range(19, 26), 0, ...range(80, 86)]
   // Closed: the row is as it was, and nothing was read for it.
-  assert.equal(await ev(`${section(plain)}.querySelectorAll('.gap-btn').length`), 1, 'drawn a screen ahead')
+  assert.equal(await ev(`${section(plain)}.querySelectorAll('.gap-btn').length`), 2, 'drawn a screen ahead')
   assert.equal(await readsOf(plain), 0, 'nothing is read for the buttons')
   await ev(`window.__failRead = 'git merge-base failed: Command failed: git merge-base ${'b'.repeat(40)} ${'a'.repeat(40)}\\nfatal: Not a valid commit name ${'b'.repeat(40)}'`)
   await tall(2600)
   await sleep(700)
-  assert.deepEqual(await buttons(file, 0), ['Show 8 hidden lines'])
-  assert.deepEqual(await buttons(file, 1), ['Show 3 hidden lines'])
-  assert.deepEqual(await buttons(file, 2), ['Show the first 20 hidden lines', 'Show the last 20 hidden lines', 'Show 53 hidden lines'])
-  assert.deepEqual(await buttons(plain, 1), ['Show 11 hidden lines'])
+  assert.deepEqual(await buttons(file, 0), ['Show 8 skipped lines'])
+  assert.deepEqual(await buttons(file, 1), ['Show 3 skipped lines'])
+  assert.deepEqual(await buttons(file, 2), ['Show the first 20 skipped lines', 'Show the last 20 skipped lines', 'Show 53 skipped lines'])
+  assert.deepEqual(await buttons(plain, 1), ['Show 11 skipped lines'])
   assert.deepEqual(await numbers(file), shut)
   const reads = await readsOf(file)
   assert.equal(reads, 2, 'each side once, for its colours')
@@ -195,7 +195,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   // Focus view folds most rows away, and their buttons with them. They come back with the hidden lines.
   const astray = () => ev(`[...document.querySelectorAll('.gap-btn')].filter((b) => b.getBoundingClientRect().width).filter((b) => {
     const y = b.getBoundingClientRect().top + b.offsetHeight / 2
-    return ![...b.closest('.editor').querySelectorAll('.view-line')].some((x) => /^(@@|Fold|Can't)/.test(x.textContent) && Math.abs(x.getBoundingClientRect().top + 10 - y) < 8)
+    return ![...b.closest('.editor').querySelectorAll('.view-line')].some((x) => /^(@@|Fold|Lines not)/.test(x.textContent) && Math.abs(x.getBoundingClientRect().top + 10 - y) < 8)
   }).map((b) => b.dataset.anchor)`)
   assert.deepEqual(await astray(), [])
   await key('f', 'KeyF')
@@ -210,11 +210,11 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await click(x, y)
     await sleep(500)
   }
-  assert.deepEqual(await buttons(file, 1), ['Show 3 hidden lines'])
+  assert.deepEqual(await buttons(file, 1), ['Show 3 skipped lines'])
   assert.deepEqual(await astray(), [], 'nor once hidden lines are shown')
   await key('f', 'KeyF')
   await sleep(900)
-  assert.deepEqual(await buttons(file, 2), ['Show the first 20 hidden lines', 'Show the last 20 hidden lines', 'Show 53 hidden lines'])
+  assert.deepEqual(await buttons(file, 2), ['Show the first 20 skipped lines', 'Show the last 20 skipped lines', 'Show 53 skipped lines'])
 
   // One gap opens under its row, with the numbers of both sides, and closes again. The text read for the colours is used.
   await press(file, 1, 'all')
@@ -232,7 +232,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   const open = [0, ...range(9, 15), 0, ...range(19, 46), 0, ...range(60, 86)]
   assert.deepEqual(await numbers(file), open)
   if (split) assert.deepEqual(await numbers(file, 'original'), [0, ...range(9, 15), 0, ...range(19, 45), 0, ...range(59, 85)])
-  assert.deepEqual(await buttons(file, 2), ['Show 13 hidden lines'])
+  assert.deepEqual(await buttons(file, 2), ['Show 13 skipped lines'])
   assert.equal(await readsOf(file), reads, 'a version is read once')
   await capture('steps')
 
@@ -276,28 +276,36 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   await tall(2600)
   await sleep(500)
   await press(plain, 1, 'all')
-  const closed = [0, ...range(1, 5), 0, ...range(17, 23)]
+  const closed = [0, ...range(1, 5), 0, ...range(17, 23), 0, ...range(33, 39)]
   assert.deepEqual(await numbers(plain), closed)
-  assert.match(await rowOf(plain, "Can't"), /^Can't show these lines: the commit is not/) // the rest can be on a wrapped line
-  assert.match(await ev(`(({ title, ariaDescription }) => title || ariaDescription)(document.querySelector('[data-anchor="gap.${plain}.1.all"]'))`), /^Show 11 hidden lines\nCan't show these lines: the commit is not on this computer\ngit merge-base failed: .*\nfatal: Not a valid commit name b+$/)
+  assert.match(await rowOf(plain, 'Lines not shown'), /^Lines not shown: commit not found here\. /) // the rest can be on a wrapped line
+  assert.match(await ev(`(({ title, ariaDescription }) => title || ariaDescription)(document.querySelector('[data-anchor="gap.${plain}.1.all"]'))`), /^Show 11 skipped lines\nLines not shown: commit not found here\. Run git fetch\.\ngit merge-base failed: .*\nfatal: Not a valid commit name b+$/)
   await capture('failed')
   await ev(`window.__failRead = undefined; window.__kept = __texts['${plain}']; __texts['${plain}'] = __kept.map((x) => 'One more\\n' + x)`)
   await press(plain, 1, 'all')
-  assert.match(await rowOf(plain, "Can't"), /another version/)
+  assert.match(await rowOf(plain, 'Lines not shown'), /another file version/)
   assert.deepEqual(await numbers(plain), closed)
 
   // By keyboard: Tab reaches the button, Enter opens, and the first opened line has the focus. A later commit closes everything.
   await ev(`${section(plain)}.querySelector('.file-head button:last-of-type').focus()`)
   for (let i = 0; i < 12 && !(await ev(`!!document.activeElement.closest('.gap-btn')`)); i++) { await tab(); await sleep(60) }
-  assert.equal(await ev('document.activeElement.ariaLabel'), 'Show 11 hidden lines')
-  await ev(`(() => { __texts['${plain}'] = __kept; const r = JSON.parse(window.__text); r.repo.headSha = r.repo.head = 'c'.repeat(40); r.repo.base = r.repo.mergeBase = 'd'.repeat(40); window.__replace(JSON.stringify(r)) })()`)
+  assert.equal(await ev('document.activeElement.ariaLabel'), 'Show 11 skipped lines')
+  await ev(`(() => { __texts['${plain}'] = __kept; window.__failRead = 'Orca is busy'; const r = JSON.parse(window.__text); r.repo.headSha = r.repo.head = 'c'.repeat(40); r.repo.base = r.repo.mergeBase = 'd'.repeat(40); window.__replace(JSON.stringify(r)) })()`)
   await sleep(900)
   assert.deepEqual(await numbers(file), shut, 'a new commit closes the gaps')
+  // A file that can't be read says so once, at both of its gaps. Once it is read for one of them, neither says so.
+  const cannot = async () => (await lines(plain)).filter(([, x]) => x.startsWith('Lines not shown')).length
+  await press(plain, 2, 'all')
+  await press(plain, 1, 'all')
+  assert.equal(await cannot(), 2)
+  assert.deepEqual(await ev(`[...document.querySelectorAll('.question-status > *')].map((x) => x.textContent).filter((x) => x.includes('not shown'))`), ["Lines not shown: Couldn't read the file. Try again."])
+  await ev(`window.__failRead = undefined`)
   await ev(`document.querySelector('[data-anchor="gap.${plain}.1.all"]').focus()`)
   await enter()
   await wait(`${section(plain)}.querySelector('.view-lines').textContent.includes('Note\\u00a010')`)
   await sleep(500)
-  assert.deepEqual(await numbers(plain), [0, ...range(1, 5), 0, ...range(6, 23)])
+  assert.deepEqual(await numbers(plain), [0, ...range(1, 5), 0, ...range(6, 23), 0, ...range(33, 39)])
+  assert.equal(await cannot(), 0, 'the other gap no longer says that the file could not be read')
   assert.equal(await ev(`!!document.activeElement.closest('.editor.modified') && !document.activeElement.closest('.gap-btn')`), true)
 
   // Orca drops the frame when another file tab is shown. Back, the gaps are closed, and the line that was read is where it was; one that is hidden now gives way to the next.

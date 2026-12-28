@@ -39,7 +39,7 @@ export function openedFile(file: ReviewFile, look = lookOf(file)): ReviewFile {
   const now = openGaps(file, look.text ?? [], look.side, look.opened, (k, { size }) => {
     const { top, bottom } = look.opened.get(k) ?? { top: 0, bottom: 0 }
     const error = look.failed.get(k)
-    return error !== undefined ? `${failure(error)} · ${file.hunks![k].header}` : top + bottom >= size ? t('gap.fold', { n: size }) : undefined
+    return error !== undefined ? `${failure(error)} ${file.hunks![k].header}` : top + bottom >= size ? t('gap.fold', { n: size }) : undefined
   })
   drawnBy.set(look, { hunks: file.hunks, locale: locale(), file: now })
   return now

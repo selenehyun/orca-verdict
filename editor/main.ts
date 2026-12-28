@@ -1426,8 +1426,8 @@ function placeRead(): Place | undefined {
   syncScroll(s)
   // The line before the first whole one: above a card at the top, so the card stays too.
   let first = Math.max(1, (s.editor.getModifiedEditor().getVisibleRanges()[0]?.startLineNumber ?? 1) - 1)
-  // At the end of a file its editor scrolls no further, and starts above the screen.
-  while (first < s.sides.newNos.length && placeTop(s, first + 1) < diffEl.getBoundingClientRect().top) first++
+  // At the end of a file its editor scrolls no further, and starts above the screen. Among opened lines that line can be hidden on the return; elsewhere it stays the place.
+  while (s.gaps?.opened.size && first < s.sides.newNos.length && placeTop(s, first + 1) < diffEl.getBoundingClientRect().top) first++
   // A row without a number of its own gives way to the next line.
   const line = s.sides.newNos.findIndex((n, i) => n && i >= first - 1) + 1 || first
   const no = s.sides.newNos[line - 1]

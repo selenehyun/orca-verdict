@@ -4,7 +4,7 @@ import type { Hunk, ReviewFile } from './format'
 import { fits, gapsOf, openGaps, plainReason } from './gaps'
 import { gitFileAt } from './git'
 import { GhError } from './github'
-import { t } from './i18n'
+import { coded } from './i18n'
 
 /** Hunks of ' ', '-' and '+' lines, each after its header. */
 function hunks(...all: [header: string, ...lines: string[]][]): Hunk[] {
@@ -72,13 +72,18 @@ test('a text of another version does not fit', () => {
   assert.equal(fits(text.slice(0, 40), file.hunks!, 'oldNo'), false, 'too short')
 })
 
-test('a file that could not be read says why without the words of git', async () => {
+test('a file that could not be read says why and what to do, without the words of git', async () => {
   const gone = 'a'.repeat(40)
   const said = (ref: string, path: string) => gitFileAt(process.cwd(), ref, path).then(() => '', (e: Error) => plainReason(e.message))
-  assert.equal(await said(`${gone}...HEAD`, 'README.md'), t('gap.noCommit'))
-  assert.equal(await said(gone, 'README.md'), t('gap.noCommit'))
-  assert.equal(await said(gone, 'not/on/disk.ts'), t('gap.noCommit'))
-  assert.equal(plainReason('git cat-file failed: stdout maxBuffer length exceeded'), t('gap.large'))
-  assert.equal(plainReason(new GhError('network', 'error connecting to api.github.com').message), "Couldn't reach GitHub")
-  assert.equal(plainReason('git merge-base failed: fatal: detected dubious ownership'), "Couldn't read the file")
+  const fetchIt = 'commit not found here. Run git fetch.'
+  assert.equal(await said(`${gone}...HEAD`, 'README.md'), fetchIt)
+  assert.equal(await said(gone, 'README.md'), fetchIt)
+  assert.equal(await said(gone, 'not/on/disk.ts'), fetchIt)
+  assert.equal(await said('HEAD', 'not/on/disk.ts'), 'another file version. Open the file.')
+  assert.equal(plainReason('git cat-file failed: stdout maxBuffer length exceeded'), 'file too large. Open the file.')
+  assert.equal(plainReason(coded('error.noSource')), 'file not in the review. Open the file.')
+  assert.equal(plainReason(new GhError('notFound', 'HTTP 404').message), 'gh has no access. Run gh auth status.')
+  assert.equal(plainReason(new GhError('network', 'error connecting to api.github.com').message), "Couldn't reach GitHub. Try again.")
+  assert.equal(plainReason(new GhError('auth', '').message), "gh isn't signed in to GitHub. Run gh auth login in a terminal, then refresh.", 'says what to do as it is')
+  assert.equal(plainReason('git merge-base failed: fatal: detected dubious ownership'), "Couldn't read the file. Try again.")
 })

@@ -42,7 +42,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | agent | Agent | 에이전트 | エージェント | 智能体 | Agente | Agent | Agente |
 | estimated cost | Est. cost | 예상 비용 | 推定費用 | 预估费用 | Costo est. | Coût est. | Custo est. |
 | action sections | To fix / Needs a decision / For reference / Might happen | 수정할 지적 / 판정할 지적 / 참고 / 발생 가능성이 있는 지적 | 直すべきもの / 判断が必要なもの / 参考 / 可能性だけの指摘 | 需要修复 / 需要决定 / 参考 / 仅为可能 | Por corregir / Requiere una decisión / Para tener en cuenta / Solo posible | À corriger / Décision nécessaire / Pour information / Seulement possible | A corrigir / Precisa de decisão / Para referência / Apenas possível |
-| unchanged lines the diff skips, and closing them again | hidden lines / Fold | 숨은 줄 / 접기 | 隠れた行 / 折りたたむ | 隐藏的行 / 折叠 | líneas ocultas / Plegar | lignes masquées / Replier | linhas ocultas / Recolher |
+| unchanged lines the diff skips, and closing them again | skipped lines / Fold | 건너뛴 줄 / 접기 | 省略された行 / 折りたたむ | 省略的行 / 折叠 | líneas omitidas / Plegar | lignes omises / Replier | linhas omitidas / Recolher |
 | pre-existing (outside the change) | Seen outside the change | 변경 범위 밖 지적 | 変更範囲外で見たもの | 变更范围外看到的 | Visto fuera del cambio | Vu hors du changement | Visto fora da mudança |
 | card parts | Background / What happens / Result / To fix | 배경 / 발생 상황 / 결과 / 수정 방법 | 背景 / 何が起きるか / 結果 / 直すには | 背景 / 发生什么 / 结果 / 如何修复 | Contexto / Qué pasa / Resultado / Para corregirlo | Contexte / Ce qui se passe / Conséquence / Pour corriger | Contexto / O que acontece / Resultado / Para corrigir |
 | basis kinds | Rule / Requirement / Scenario | 규칙 / 요구사항 / 시나리오 | ルール / 要件 / シナリオ | 规则 / 需求 / 场景 | Regla / Requisito / Escenario | Règle / Exigence / Scénario | Regra / Requisito / Cenário |
