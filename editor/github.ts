@@ -3882,7 +3882,7 @@ function openForm(text: string): HTMLElement {
       candidates: whichPrs(options),
       choose: (pr) => void go('remote', `${pr.owner}/${pr.repo}#${pr.number}`),
       remote: button(t(welcome ? 'welcome.open' : 'gh.local.remote'), { primary: enterDoes() === 'remote', disabled: !ghReady() || busy || !parsePrInput(value()), onClick: () => void go('remote') }),
-      local: button(t('gh.local.open'), { primary: enterDoes() === 'local', disabled: busy || !localOk(), onClick: () => void go('local') }),
+      local: button(t('gh.local.open'), { primary: enterDoes() === 'local', disabled: busy || !localOk(), title: info && !localOk() ? t('gh.local.noProject', { repo: `${info.github.owner}/${info.github.repo}` }) : undefined, onClick: () => void go('local') }),
       github: welcome && jsx(WelcomeGitHub, { checking: checkingGithub, error: githubError, retry: () => void checkGithub() }),
       agent: welcome && agentCard(),
       keys: welcome && jsx(WelcomeKeys, { keys: [[keyOf('accept'), t('action.accept')], [keyOf('dismiss'), t('action.dismiss')], [keyOf('comment'), t('keys.comment')], [keyOf('ask'), t('agent.ask')], [keyLabel('⌘↵'), t('finish')]] }),

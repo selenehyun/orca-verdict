@@ -556,6 +556,8 @@ if (process.argv[5] === 'pr-launcher') {
       await key('Tab', 'Tab', 8)
       await checkFocus('.agent-picker-rows .agent-picker-row')
     }
+    /** What a screen reader hears on the button besides its name. */
+    const localSays = async () => (await cdp('Accessibility.getFullAXTree')).nodes.find((n) => !n.ignored && n.role?.value === 'button' && n.name?.value === 'Open as local worktree').description?.value ?? ''
     await ev(`(() => {
       window.__launcherReads = []
       window.__handlers['gh.prInfo'] = ({ url }) => new Promise((done) => window.__launcherReads.push({ url, done }))
@@ -571,6 +573,7 @@ if (process.argv[5] === 'pr-launcher') {
     await wait("document.querySelector('.gh-preview')?.textContent.includes('Seeded PR')")
     await ev(`window.__launcherReads[0].done(${JSON.stringify({ ...info, title: 'Older PR' })})`)
     assert.deepEqual(await ev(`(() => { const input = document.activeElement; return [input.value, input.selectionStart, document.querySelector('.gh-preview').textContent] })()`), [url, url.length, 'sample/test#42 · Seeded PR · feature/login'])
+    assert.equal(await localSays(), "No Orca project has sample/test as a remote, so it can't open as a local worktree. You can view it without checkout.", 'the button says why it is unavailable')
     await key('Tab', 'Tab')
     await wait("document.activeElement?.matches('.gh-actions button:not(:disabled)')")
     await ev("document.querySelector('.gh-url').focus()")
@@ -583,6 +586,7 @@ if (process.argv[5] === 'pr-launcher') {
     await wait('window.__launcherReads.length === 3')
     await ev(`window.__launcherReads[2].done(${JSON.stringify({ ...info, projects: [{ id: 'one', name: 'First' }, { id: 'two', name: 'Second' }] })})`)
     await wait("!document.querySelector('.gh-pick-row')?.hidden")
+    assert.equal(await localSays(), '', 'nothing to explain once a project matches')
     await key('Tab', 'Tab')
     await wait("document.activeElement?.matches('.gh-pick')")
     await sleep(150)
