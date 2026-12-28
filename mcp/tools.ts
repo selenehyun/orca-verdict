@@ -284,6 +284,9 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === 'deleted').map((f) => f.path))
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : undefined]))
+  /** Why no finding can be on a line of `path`, for a file the review lists without its lines. */
+  const without = new Set(reviewFiles.filter((f) => f.note === 'missing' && !f.hunks?.length).map((f) => f.path))
+  const unread = (path: unknown) => (without.has(path as string) ? `the diff of ${String(path)} is too large or was not sent, so the review does not hold its lines and no finding can be on one; tell the person about it in your answer` : undefined)
   /** A path a finding, its locations or its edits name, by one rule: the files' own path, a path the diff shows, else from the top. */
   const pathOf = async (p: string, quotes: { line: number; quote: string }[] = []) => given.get(p) ?? (shown.has(p) ? p : fromTop(p, quotes))
   const basisPath = async (path: string, quotes: { line: number; quote: string }[] = []) => {
@@ -355,7 +358,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
       // No place fits as given: the first whose line does, without its range end (a bad end loses the range, not the item).
       const hit: Obj | undefined = whole ?? places.map(({ endLine: _e, ...l }) => l).find((l) => fits(l))
       if (!hit) {
-        dropped.push({ id: String(f.id), why: `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(', ')})` })
+        dropped.push({ id: String(f.id), why: places.map((l) => unread(l.path)).find(Boolean) ?? `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(', ')})` })
         continue
       }
       Object.assign(f, { file: hit.path, line: hit.line }, hit.endLine !== undefined ? { endLine: hit.endLine } : {})
@@ -435,8 +438,10 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
       warnings.push(...softWarnings({ id: f.id, title: f.title, message: f.message, ...(typeof f.background === 'string' ? { background: f.background } : {}), ...(typeof f.consequence === 'string' ? { consequence: f.consequence } : {}), ...(typeof f.category === 'string' ? { category: f.category } : {}) }))
     // An import may point outside the diff; such a finding is dropped (pre-existing ones may stay outside).
     const lines = file ? shown.get(file) : undefined
+    const why = f.kind === 'pre-existing' ? undefined : unread(file)
+    if (opts.strict && why) bad(`file: ${why}`)
     if (!opts.strict && f.kind !== 'pre-existing' && file && Number.isInteger(f.line) && (!shown.has(file) || (lines && !lines.has(f.line as number)))) {
-      dropped.push({ id: String(f.id), why: `${file}:${String(f.line)} is not a line the diff shows` })
+      dropped.push({ id: String(f.id), why: why ?? `${file}:${String(f.line)} is not a line the diff shows` })
       continue
     }
     // Decided before on this branch: dropped when clearly the same finding on unchanged code, else shown with that decision.
@@ -934,6 +939,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
       // No hunks given: take the commit's own diff of the finding's file.
       commitDiff ??= await commitFiles(root, commit)
       const got = fixedFile(commitDiff, path)
+      if (got?.note === 'missing') fail(`fixes[]: the change to ${f.file} for ${f.id} in ${commit} is too large to read here; pass the hunks that fix it`)
       ;[hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === 'deleted']
     }
     // A deletion read from git is the fix only when the call says so: a file moved where git cannot see (not added yet) reads as one too.

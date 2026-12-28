@@ -75,7 +75,9 @@ test('an answer can suggest a GitHub reply; one that is not plain short text nev
     assert.equal((await read('q-markdown'))!.githubReply, 'Two things:\n\n- **Round** it\n- Keep <b>`VIP`</b>\n\n```suggestion\n  if (vip) return Math.round(total * 0.8)\n```')
     await send('q-none', '')
     assert.equal('githubReply' in (await read('q-none'))!, false)
-    for (const bad of [['x'], null, 'x'.repeat(1001), 'a\u0007b', 'a\u202eb', 'a\u200bb', 'a\u{e0041}b', 'a\u200eb', 'a\u00adb', 'a\u3164b', 'a\u{e0100}b', 'Done' + '\u200d'.repeat(900), 'Done' + '\ufe0f\u200d\u200c'.repeat(300)])
+    await send('q-null', null) // some clients send null for an argument left out
+    assert.equal('githubReply' in (await read('q-null'))!, false)
+    for (const bad of [['x'], 'x'.repeat(1001), 'a\u0007b', 'a\u202eb', 'a\u200bb', 'a\u{e0041}b', 'a\u200eb', 'a\u00adb', 'a\u3164b', 'a\u{e0100}b', 'Done' + '\u200d'.repeat(900), 'Done' + '\ufe0f\u200d\u200c'.repeat(300)])
       await assert.rejects(send('q-bad', bad), /githubReply/)
     // Written by something else than the tool: the answer still comes, without the reply.
     await writeFile(join(repliesDir(home), 'q-file.json'), JSON.stringify({ text: 'Yes.', at: '', githubReply: 'a\u202eb' }))

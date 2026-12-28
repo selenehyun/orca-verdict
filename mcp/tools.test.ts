@@ -1,6 +1,6 @@
 import { REVIEW_EXT } from '../src/build.mjs'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -52,7 +52,7 @@ test('a file too big for a review, or for one read of git, is listed without its
     assert.deepEqual([r.review.files[1]!.path, r.review.files[1]!.hunks!.length, r.review.findings.length], ['src/a.ts', 1, 2])
   }
 })
-test('a diff over 16 MiB is read file by file, the ones with the fewest lines first; since the last look, each has its lines or its size', async () => {
+test('a diff over 16 MiB is read file by file, the smallest first; since the last look, each has its lines or its size', async () => {
   const { root, git } = await repo()
   await git('switch', '-q', 'main')
   await writeFile(join(root, 'old name.txt'), rows(300, 10))
@@ -78,6 +78,43 @@ test('a diff over 16 MiB is read file by file, the ones with the fewest lines fi
   assert.deepEqual(since.map((f) => [f.path, f.previousPath, f.hunks![0]!.lines.length]), [['a.txt', undefined, 8_000], ['b.txt', undefined, 7_000], ['c.txt', undefined, 6_000], ['huge.txt', undefined, 0], ['new name.txt', 'old name.txt', 1], ['src/a.ts', undefined, 1]])
   assert.equal(since[3]!.hunks![0]!.header, `@@ -1,0 +1,18000 @@ ${(await git('rev-parse', 'HEAD:huge.txt')).slice(0, 12)}`)
 })
+test('past 16 MiB one large file of a single line goes without it, and neither the code nor a small edit of a large file does', async () => {
+  const { root, git } = await repo()
+  await git('switch', '-q', 'main')
+  await writeFile(join(root, 'lock.txt'), rows(9_000, 1000))
+  await git('add', '.')
+  await git('commit', '-q', '-m', 'lock')
+  await git('switch', '-q', 'feature')
+  await git('merge', '-q', 'main')
+  await writeFile(join(root, 'lock.txt'), `${rows(9_000, 1000)}y\n`)
+  await writeFile(join(root, 'bundle.js'), rows(1, 16 * 1024 * 1024 - 100_000))
+  await writeFile(join(root, 'src/b.ts'), rows(200, 1000))
+  await git('add', '.')
+  await git('commit', '-q', '-m', 'dist')
+  const created = await call(root, 'review_create', { id: 'dist', title: 'Dist', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })
+  assert.match(String(created.warnings), /does not hold the lines of 1 file\(s\): bundle\.js/)
+  const r = parseReview(await readFile(created.path as string, 'utf8'))
+  assert.ok(r.ok)
+  assert.deepEqual(r.review.files.map((f) => [f.path, f.hunks!.length]), [['bundle.js', 0], ['lock.txt', 1], ['src/a.ts', 1], ['src/b.ts', 1]])
+})
+test('a finding, and a fix, in a file too large to read here are told so', async () => {
+  const { root, git } = await repo()
+  await writeFile(join(root, 'data.json'), 'row\n')
+  await git('add', '.')
+  await git('commit', '-q', '-m', 'small')
+  const big = strict({ id: 'row', file: 'data.json', line: 1, severity: 'warning', title: 'Bad row', message: 'm' }, 'row')
+  const create = (id: string) => call(root, 'review_create', { id, title: 'Data', repo: { base: 'main', head: 'feature' }, findings: [big] })
+  const { path } = await create('small')
+  await judge(path as string, ['row'])
+  await writeFile(join(root, 'data.json'), `row\n${rows(18_000, 1000)}`)
+  await git('commit', '-q', '-am', 'large')
+  await assert.rejects(call(root, 'review_attach_fix', { path, read: now(), commit: 'HEAD', fixes: [{ findingId: 'row', changes: [{ line: 1, findingId: 'row' }] }] }), /the change to data\.json for row in \w+ is too large to read here/)
+  await assert.rejects(create('large'), /findings\[0\] \(row\)\.file: the diff of data\.json is too large/)
+  const item = (file: string, line: number) => ({ file, line, summary: `Bad ${file}`, failure_scenario: 'x', severity: 'important', verdict: 'CONFIRMED' })
+  const imported = await call(root, 'review_import', { id: 'imported', title: 'Import', repo: { base: 'main', head: 'feature' }, data: [item('data.json', 1), item('src/a.ts', 2)] })
+  assert.equal(imported.findings, 1)
+  assert.match((imported.dropped as { why: string }[])[0]!.why, /^the diff of data\.json is too large/)
+})
 test('the working tree is kept as a commit while another git holds the index', async () => {
   const { root, git } = await repo()
   await writeFile(join(root, 'src/a.ts'), 'changed\n')
@@ -86,6 +123,17 @@ test('the working tree is kept as a commit while another git holds the index', a
   await rm(join(root, '.git/index.lock'))
   assert.equal(await git('show', `${snap}:src/a.ts`), 'changed\n')
   assert.equal(await git('status', '--porcelain'), ' M src/a.ts\n')
+})
+test('a snapshot holds an edit of the same length made in the second of the last git add', async () => {
+  const { root, git } = await repo()
+  const [file, second] = [join(root, 'src/a.ts'), new Date('2026-12-17T10:00:00Z')]
+  await git('config', 'core.trustctime', 'false')
+  await writeFile(file, 'aaa\n')
+  await utimes(file, second, second)
+  await git('add', '.')
+  await writeFile(file, 'bbb\n')
+  for (const path of [file, join(root, '.git/index')]) await utimes(path, second, second)
+  assert.equal(await git('show', `${await gitSnapshot(root)}:src/a.ts`), 'bbb\n')
 })
 test('an argument sent as null is one left out', async () => {
   const { root } = await repo()

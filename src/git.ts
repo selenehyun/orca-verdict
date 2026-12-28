@@ -1,7 +1,7 @@
 /** `git diff base...head` → review files. Node only: used by the worker and the MCP server, never the editor. */
 import { execFile, spawn } from 'node:child_process'
 import { accessSync, constants, realpathSync, statSync } from 'node:fs'
-import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve as fullPath, sep } from 'node:path'
 import { bothSides, type CitedFile, isRepoPath, isTreePath, type DiffLine, type Hunk, type ReviewFile } from './format'
@@ -365,7 +365,7 @@ export async function smallFileAtTip(cwd: string, refs: string[], path: string, 
 }
 
 /** The branch's own changes: from the merge base, so commits that landed on base since are not shown as reverted. Past run's 16 MiB
- *  the files with the most lines are `missing` theirs, always the same ones for the same commits. */
+ *  the largest files are `missing` their lines, always the same ones for the same commits. */
 export function gitDiff(cwd: string, base: string, head: string): Promise<ReviewFile[]> {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error('base and head must be plain git refs'))
   const span = [`${base}...${head}`]
@@ -439,7 +439,15 @@ export async function gitSnapshot(cwd: string): Promise<string> {
   try {
     // On a copy of the index: git locks the one it reads, and an agent's `git add` or commit at that moment would fail.
     const index = join(dir, 'index')
-    const own = await run(cwd, ['rev-parse', '--git-path', 'index']).then((x) => readFile(fullPath(cwd, lineOf(x)))).then((data) => writeFile(index, data)).then(() => ({ ...process.env, GIT_INDEX_FILE: index }), () => undefined)
+    const copy = async () => {
+      const from = fullPath(cwd, lineOf(await run(cwd, ['rev-parse', '--git-path', 'index'])))
+      // With its time: git reads a file again only when it is as new as the index, so a newer copy would hide an edit of the same second and length.
+      const time = new Date((await stat(from)).mtimeMs)
+      await writeFile(index, await readFile(from))
+      await utimes(index, time, time)
+      return { ...process.env, GIT_INDEX_FILE: index }
+    }
+    const own = await copy().catch(() => undefined)
     const stash = await new Promise<string>((ok, no) => execProgram('git', ['-C', cwd, 'stash', 'create'], { env: own }, (e, out) => (e ? no(new Error(`git stash failed: ${e.message}`)) : ok(String(out).trim()))))
     return stash || (await run(cwd, ['rev-parse', 'HEAD'])).trim()
   } finally {
@@ -452,40 +460,43 @@ export async function gitSnapshot(cwd: string): Promise<string> {
 export const lineOf = (out: string) => out.replace(/\r?\n$/, '')
 export const gitHead = (cwd: string) => run(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => '')
 
-type Cut = { path: string; previousPath?: string; status?: 'added' | 'deleted'; adds: number; dels: number; blob: string }
-/** The files of `git diff <span>`, each read alone, six at a time and those with the fewest lines first: for a diff over run's 16 MiB. A file too
- *  large alone, one whose path cannot be asked for again (bytes that are not UTF-8 read as U+FFFD), and all from the first that
- *  does not fit in `most` with those before it, are what `cut` makes of them. */
+type Cut = { path: string; previousPath?: string; status?: 'added' | 'deleted'; adds: number; dels: number; blob: string; size: number }
+/** The files of `git diff <span>`, each read alone, six at a time and the smallest first: for a diff over run's 16 MiB. A file too
+ *  large alone, one whose path cannot be asked for again (bytes that are not UTF-8 read as U+FFFD), and one that
+ *  does not fit in `most` with those kept before it, are what `cut` makes of them. */
 async function fileByFile(cwd: string, context: '-U0' | '-U3', span: string[], cut: (f: Cut) => ReviewFile | Promise<ReviewFile>, most = Infinity): Promise<ReviewFile[]> {
   // --raw -z: `:mode mode old new M\0path\0` per file (a rename or copy: two paths); then, in the same order,
   // --numstat -z: `adds\tdels\tpath\0`, or `adds\tdels\t\0old\0new\0` for a rename; `-` counts for a binary file.
   const out = (await run(cwd, [...DIFF, '--raw', '--no-abbrev', '--numstat', '-z', ...span, '--'])).split('\0')
-  const raw: { blob: string; kind: string }[] = []
+  const raw: { old: string; blob: string; kind: string }[] = []
   let i = 0
-  for (let m; (m = /^:\d+ \d+ \w+ (\w+) (\w)/.exec(out[i]!)); i += /[RC]/.test(m[2]!) ? 3 : 2) raw.push({ blob: m[1]!, kind: m[2]! })
+  for (let m; (m = /^:\d+ \d+ (\w+) (\w+) (\w)/.exec(out[i]!)); i += /[RC]/.test(m[3]!) ? 3 : 2) raw.push({ old: m[1]!, blob: m[2]!, kind: m[3]! })
+  // By bytes, not lines: a bundle of megabytes may be one line. An id that names no blob here (none on that side, a submodule) counts 0.
+  const sizes = (await new Promise<string>((ok, no) => execProgram('git', ['-C', cwd, 'cat-file', '--batch-check=%(objectsize)'], { maxBuffer: MOST }, (e, text) => (e ? no(e) : ok(String(text))), raw.map((r) => `${r.old}\n${r.blob}\n`).join('')))).split('\n').map((x) => Number(x) || 0)
   const all: Cut[] = []
   for (; i < out.length - 1; i++) {
     const [adds, dels, ...name] = out[i]!.split('\t')
     const [path, previousPath] = name.join('\t') ? [name.join('\t')] : [out[i + 2]!, out[i + 1]!]
     if (previousPath !== undefined) i += 2
-    const { blob, kind } = raw[all.length]!
-    all.push({ path, ...(previousPath !== undefined ? { previousPath } : {}), ...(kind === 'A' ? { status: 'added' as const } : kind === 'D' ? { status: 'deleted' as const } : {}), adds: Number(adds) || 0, dels: Number(dels) || 0, blob })
+    const n = all.length
+    const { blob, kind } = raw[n]!
+    all.push({ path, ...(previousPath !== undefined ? { previousPath } : {}), ...(kind === 'A' ? { status: 'added' as const } : kind === 'D' ? { status: 'deleted' as const } : {}), adds: Number(adds) || 0, dels: Number(dels) || 0, blob, size: sizes[2 * n]! + sizes[2 * n + 1]! })
   }
   const read = ({ path, previousPath }: Cut) => {
     const paths = [...(previousPath !== undefined ? [previousPath] : []), path]
     return paths.some((p) => p.includes('\ufffd')) ? undefined : run(cwd, [...DIFF, context, ...span, '--', ...paths.map(literal)]).catch((e: Error) => (tooMuch(e) ? undefined : Promise.reject(e)))
   }
   const files = new Map<Cut, ReviewFile[]>()
-  const order = [...all].sort((a, b) => a.adds + a.dels - b.adds - b.dels)
+  const order = [...all].sort((a, b) => a.size - b.size)
   let left = most
   for (let n = 0; n < order.length; n += 6) {
     const some = order.slice(n, n + 6)
-    const texts = await Promise.all(some.map((f) => (left < 0 ? undefined : read(f))))
+    const texts = await Promise.all(some.map(read))
     for (const [k, f] of some.entries()) {
-      const text = left < 0 ? undefined : texts[k]
-      if (text !== undefined) left -= text.length
+      const text = texts[k] !== undefined && texts[k].length <= left ? texts[k] : undefined
+      left -= text?.length ?? 0
       // A literal pathspec also matches what is below it (`config` turned into `config/default.json`): that is its own record.
-      const mine = text === undefined || left < 0 ? [] : parseUnifiedDiff(text).filter((x) => x.path === f.path && (x.previousPath ?? x.path) === (f.previousPath ?? f.path))
+      const mine = text === undefined ? [] : parseUnifiedDiff(text).filter((x) => x.path === f.path && (x.previousPath ?? x.path) === (f.previousPath ?? f.path))
       files.set(f, mine.length ? mine : [await cut(f)])
     }
   }

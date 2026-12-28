@@ -10030,7 +10030,7 @@ var promptReview = ({ id, github }) => id && github ? `${id}@${encodeURIComponen
 
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat as lstat4, readdir as readdir3, readFile as readFile4, realpath as realpath2, rm as rm3, stat as stat3, writeFile as writeFile3 } from "node:fs/promises";
+import { lstat as lstat4, readdir as readdir3, readFile as readFile4, realpath as realpath2, rm as rm3, stat as stat4, writeFile as writeFile3 } from "node:fs/promises";
 import { basename as basename3, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/ledger-io.ts
@@ -10076,7 +10076,7 @@ async function writeReply(home, id, reply) {
 // src/git.ts
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { lstat as lstat2, mkdtemp, readFile as readFile2, rm as rm2, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat as lstat2, mkdtemp, readFile as readFile2, rm as rm2, stat as stat2, utimes, writeFile as writeFile2 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname as dirname2, isAbsolute, join as join2, resolve as fullPath, sep } from "node:path";
 var WIN = process.platform === "win32";
@@ -10324,7 +10324,14 @@ async function gitSnapshot(cwd) {
   const dir = await mkdtemp(join2(tmpdir(), "verdict-index-"));
   try {
     const index = join2(dir, "index");
-    const own2 = await run(cwd, ["rev-parse", "--git-path", "index"]).then((x) => readFile2(fullPath(cwd, lineOf(x)))).then((data) => writeFile2(index, data)).then(() => ({ ...process.env, GIT_INDEX_FILE: index }), () => void 0);
+    const copy = async () => {
+      const from = fullPath(cwd, lineOf(await run(cwd, ["rev-parse", "--git-path", "index"])));
+      const time2 = new Date((await stat2(from)).mtimeMs);
+      await writeFile2(index, await readFile2(from));
+      await utimes(index, time2, time2);
+      return { ...process.env, GIT_INDEX_FILE: index };
+    };
+    const own2 = await copy().catch(() => void 0);
     const stash = await new Promise((ok, no) => execProgram("git", ["-C", cwd, "stash", "create"], { env: own2 }, (e, out) => e ? no(new Error(`git stash failed: ${e.message}`)) : ok(String(out).trim())));
     return stash || (await run(cwd, ["rev-parse", "HEAD"])).trim();
   } finally {
@@ -10337,29 +10344,33 @@ async function fileByFile(cwd, context, span, cut2, most = Infinity) {
   const out = (await run(cwd, [...DIFF, "--raw", "--no-abbrev", "--numstat", "-z", ...span, "--"])).split("\0");
   const raw = [];
   let i = 0;
-  for (let m; m = /^:\d+ \d+ \w+ (\w+) (\w)/.exec(out[i]); i += /[RC]/.test(m[2]) ? 3 : 2) raw.push({ blob: m[1], kind: m[2] });
+  for (let m; m = /^:\d+ \d+ (\w+) (\w+) (\w)/.exec(out[i]); i += /[RC]/.test(m[3]) ? 3 : 2) raw.push({ old: m[1], blob: m[2], kind: m[3] });
+  const sizes = (await new Promise((ok, no) => execProgram("git", ["-C", cwd, "cat-file", "--batch-check=%(objectsize)"], { maxBuffer: MOST }, (e, text2) => e ? no(e) : ok(String(text2)), raw.map((r) => `${r.old}
+${r.blob}
+`).join("")))).split("\n").map((x) => Number(x) || 0);
   const all = [];
   for (; i < out.length - 1; i++) {
     const [adds, dels, ...name] = out[i].split("	");
     const [path, previousPath] = name.join("	") ? [name.join("	")] : [out[i + 2], out[i + 1]];
     if (previousPath !== void 0) i += 2;
-    const { blob, kind } = raw[all.length];
-    all.push({ path, ...previousPath !== void 0 ? { previousPath } : {}, ...kind === "A" ? { status: "added" } : kind === "D" ? { status: "deleted" } : {}, adds: Number(adds) || 0, dels: Number(dels) || 0, blob });
+    const n = all.length;
+    const { blob, kind } = raw[n];
+    all.push({ path, ...previousPath !== void 0 ? { previousPath } : {}, ...kind === "A" ? { status: "added" } : kind === "D" ? { status: "deleted" } : {}, adds: Number(adds) || 0, dels: Number(dels) || 0, blob, size: sizes[2 * n] + sizes[2 * n + 1] });
   }
   const read = ({ path, previousPath }) => {
     const paths = [...previousPath !== void 0 ? [previousPath] : [], path];
     return paths.some((p) => p.includes("\uFFFD")) ? void 0 : run(cwd, [...DIFF, context, ...span, "--", ...paths.map(literal2)]).catch((e) => tooMuch(e) ? void 0 : Promise.reject(e));
   };
   const files = /* @__PURE__ */ new Map();
-  const order = [...all].sort((a, b) => a.adds + a.dels - b.adds - b.dels);
+  const order = [...all].sort((a, b) => a.size - b.size);
   let left = most;
   for (let n = 0; n < order.length; n += 6) {
     const some = order.slice(n, n + 6);
-    const texts = await Promise.all(some.map((f) => left < 0 ? void 0 : read(f)));
+    const texts = await Promise.all(some.map(read));
     for (const [k, f] of some.entries()) {
-      const text2 = left < 0 ? void 0 : texts[k];
-      if (text2 !== void 0) left -= text2.length;
-      const mine = text2 === void 0 || left < 0 ? [] : parseUnifiedDiff(text2).filter((x) => x.path === f.path && (x.previousPath ?? x.path) === (f.previousPath ?? f.path));
+      const text2 = texts[k] !== void 0 && texts[k].length <= left ? texts[k] : void 0;
+      left -= text2?.length ?? 0;
+      const mine = text2 === void 0 ? [] : parseUnifiedDiff(text2).filter((x) => x.path === f.path && (x.previousPath ?? x.path) === (f.previousPath ?? f.path));
       files.set(f, mine.length ? mine : [await cut2(f)]);
     }
   }
@@ -10990,7 +11001,7 @@ async function workspaceRoot(args, ctx) {
   const ws = args.workspace ?? ctx.cwd;
   if (typeof ws !== "string" || !isAbsolute2(ws)) fail("workspace: expected an absolute path");
   const root = await realpath2(ws).catch(() => fail(`workspace: ${ws} does not exist`));
-  if (!(await stat3(root)).isDirectory()) fail("workspace: not a directory");
+  if (!(await stat4(root)).isDirectory()) fail("workspace: not a directory");
   return root;
 }
 async function reviewsDir(args, ctx, create) {
@@ -11194,11 +11205,13 @@ ${shaped.errors.join("\n")}`);
   }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === "deleted").map((f) => f.path));
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : void 0]));
+  const without = new Set(reviewFiles.filter((f) => f.note === "missing" && !f.hunks?.length).map((f) => f.path));
+  const unread = (path) => without.has(path) ? `the diff of ${String(path)} is too large or was not sent, so the review does not hold its lines and no finding can be on one; tell the person about it in your answer` : void 0;
   const pathOf = async (p, quotes = []) => given.get(p) ?? (shown.has(p) ? p : fromTop(p, quotes));
   const basisPath = async (path, quotes = []) => {
     if (!isRepoPath(path) || path.includes("://")) return;
     const at3 = await pathOf(path, quotes);
-    if (shown.has(at3) || await stat3(join4(top, at3)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at3)) return at3;
+    if (shown.has(at3) || await stat4(join4(top, at3)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at3)) return at3;
   };
   const errors = [];
   const dropped = [];
@@ -11253,7 +11266,7 @@ ${shaped.errors.join("\n")}`);
       const whole = places.find((l) => fits2(l, l.endLine));
       const hit = whole ?? places.map(({ endLine: _e, ...l }) => l).find((l) => fits2(l));
       if (!hit) {
-        dropped.push({ id: String(f.id), why: `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(", ")})` });
+        dropped.push({ id: String(f.id), why: places.map((l) => unread(l.path)).find(Boolean) ?? `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(", ")})` });
         continue;
       }
       Object.assign(f, { file: hit.path, line: hit.line }, hit.endLine !== void 0 ? { endLine: hit.endLine } : {});
@@ -11329,8 +11342,10 @@ ${shaped.errors.join("\n")}`);
     if (typeof f.title === "string" && typeof f.message === "string" && typeof f.id === "string")
       warnings.push(...softWarnings({ id: f.id, title: f.title, message: f.message, ...typeof f.background === "string" ? { background: f.background } : {}, ...typeof f.consequence === "string" ? { consequence: f.consequence } : {}, ...typeof f.category === "string" ? { category: f.category } : {} }));
     const lines2 = file2 ? shown.get(file2) : void 0;
+    const why = f.kind === "pre-existing" ? void 0 : unread(file2);
+    if (opts.strict && why) bad(`file: ${why}`);
     if (!opts.strict && f.kind !== "pre-existing" && file2 && Number.isInteger(f.line) && (!shown.has(file2) || lines2 && !lines2.has(f.line))) {
-      dropped.push({ id: String(f.id), why: `${file2}:${String(f.line)} is not a line the diff shows` });
+      dropped.push({ id: String(f.id), why: why ?? `${file2}:${String(f.line)} is not a line the diff shows` });
       continue;
     }
     const probe = file2 && typeof f.title === "string" ? { file: file2, line: f.line, title: f.title, ...typeof f.shortTitle === "string" ? { shortTitle: f.shortTitle } : {}, ...typeof f.quote === "string" ? { quote: f.quote } : {} } : void 0;
@@ -11548,7 +11563,7 @@ async function readReport(args, ctx) {
   if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
   const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
   if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
-  if ((await stat3(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
+  if ((await stat4(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
   const text2 = await readFile4(real, "utf8");
   try {
     return { text: text2, data: JSON.parse(text2) };
@@ -11745,6 +11760,7 @@ async function reviewAttachFix(args, ctx) {
     } else if (hunks === void 0) {
       commitDiff ??= await commitFiles(root, commit);
       const got = fixedFile(commitDiff, path);
+      if (got?.note === "missing") fail(`fixes[]: the change to ${f.file} for ${f.id} in ${commit} is too large to read here; pass the hunks that fix it`);
       [hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === "deleted"];
     }
     if (gone && fx.deleted !== true) fail(`fixes[]: ${f.file} reads as deleted for ${f.id}; if you deleted it on purpose pass deleted: true, if you moved it pass hunks with path (the file it is in now)`);
