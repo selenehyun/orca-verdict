@@ -570,6 +570,7 @@ if (process.argv[5] === 'large-open') {
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { if (this.classList.contains('diff')) now += 2000; return get.call(this) } })
   }` })
 }
+if (process.argv[5] === 'margin') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./margin-scene.mjs')).seed())})` })
 if (process.argv[5] === 'reading-place') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
@@ -669,6 +670,10 @@ if (process.argv[5] === 'reading-place') {
 }
 if (process.argv[5] === 'failed-read') {
   await (await import('./failed-read-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: process.env.THEME ?? 'dark' })
+  process.exit(0)
+}
+if (process.argv[5] === 'margin') {
+  await (await import('./margin-scene.mjs')).scene({ ev, cdp, click, mouse, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode].join('-') })
   process.exit(0)
 }
 if (process.argv[5] === 'file-heads') {

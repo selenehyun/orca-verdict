@@ -36,7 +36,7 @@ export const css = String.raw`
 .selection-mark-dot.changed { color: var(--orca-muted-foreground); }
 .selection-mark-dot.changed .selection-mark-point { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
 .selection-mark-dot.in-file { padding: 0 4px; font-size: .85em; }
-.selection-mark-dot:focus-visible, .host .monaco-editor .selection-mark-dot:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+.selection-mark-dot:focus-visible, .host .monaco-editor :is(.selection-mark-dot, .with-finding > .gm):focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
 .selection-mark-ink { cursor: pointer; background: color-mix(in srgb, var(--orca-primary) 16%, transparent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--orca-primary) 58%, transparent); text-underline-offset: 2px; }
 .selection-mark-ink.changed { text-decoration-style: dashed; }
 .ac-selection-stale { color: var(--orca-muted-foreground); }
@@ -142,6 +142,18 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .host .question-band { box-shadow: inset 3px 0 rgb(var(--agent-line)); }
 .host .gm.question-new::before { width: auto; height: auto; margin: 0; transform: translate(-50%, -50%); color: rgb(var(--agent-line)); background: none; box-shadow: none; line-height: 1; }
 .host .gm.question-new::before { content: '•'; font-size: 20px; }
+/* With an explanation on its line: both in the one lane, the dot of the explanation over the edge of this one. */
+.selection-mark-gutter.with-finding { container-type: size; }
+.with-finding > * { position: absolute; top: 0; } /* Monaco makes the box around them a block */
+.with-finding > .gm { left: 0; width: 45%; height: 100%; padding: 0; border: 0; background: none; }
+.with-finding > :not(.gm) { right: 0; width: 55%; }
+.with-finding .selection-mark-point { height: min(11px, 55cqw); }
+.with-finding .selection-mark-dot:not(.changed) > .selection-mark-point { box-shadow: 0 0 0 1px var(--orca-background); }
+.with-finding .changed > .selection-mark-point { background: var(--orca-background); }
+.with-finding .selection-mark-points .selection-mark-point { --point-size: min(7px, 100cqw, 100cqh); }
+.host .with-finding > .gm::before { left: calc(min(8px, 40cqw) / 2 + 2.5px); margin: 0; transform: translate(-50%, -50%); }
+.host .with-finding > .gm:not(.question-new)::before { width: min(8px, 40cqw); height: min(8px, 40cqw); }
+.host .with-finding > .gm.current:not(.question-new)::before { box-shadow: 0 0 0 1px var(--orca-background), 0 0 0 2.5px var(--sev); }
 .gm.tone-critical { --sev: var(--tone-critical); } .gm.tone-caution { --sev: var(--tone-caution); } .gm.tone-minor { --sev: var(--tone-minor); } .gm.tone-info { --sev: var(--tone-info); } .gm.tone-neutral { --sev: var(--tone-neutral); }
 /* Above Monaco's .view-lines, which otherwise covers view zones: real clicks and text selection in a card went to the code layer. */
 /* Off macOS, Monaco lets no text inside the editor be selected; a card's can be. */

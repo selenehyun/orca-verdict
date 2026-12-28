@@ -429,3 +429,5 @@
 22 GH=remote DIRECTOR=timeout node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection
 20 node scripts/shots/real.mjs active sample unified
 20 node scripts/shots/real.mjs active sample split
+5 PERSIST=1 THEME=dark node scripts/shots/real.mjs off sample split margin
+5 PERSIST=1 THEME=light node scripts/shots/real.mjs off sample unified margin
