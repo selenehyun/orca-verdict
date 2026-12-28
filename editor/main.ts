@@ -1993,10 +1993,10 @@ export function beforePress(event?: Event, replay?: (same: boolean, text?: strin
   const text = box?.value
   if (event?.target instanceof Element && !event.target.matches(BOX)) typed = undefined
   pressed = spaceDown = false
+  if (opening) missed = true // before the drawing, which may be the first one
   drawWaiting()
   if (replay?.(!documentPending && !!before && !!review && sameReview(before, review) && context === pressContext(), text)) return true
-  if (opening) missed = true
-  else flash(t('toast.pressAgain'), 4000)
+  if (!opening) flash(t('toast.pressAgain'), 4000)
   return true
 }
 const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
