@@ -1,6 +1,6 @@
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
-import { fileStatus, unread, type Finding, type Hunk, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
+import { fileStatus, noLineDiff, type Finding, type Hunk, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
@@ -238,7 +238,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     drawIn(s.loose, collapsed || showPreview ? null
       : note ? [!pictures && noLines(note), ...cards()]
       : !file.hunks ? [noLines(), ...cards()] : null)
-    if ((away || (note && !unread(file))) && s.cardZones.length) {
+    if ((away || noLineDiff(file)) && s.cardZones.length) {
       dropCardZones(s)
       s.sig = undefined
     }

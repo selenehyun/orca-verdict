@@ -10521,7 +10521,7 @@ if (process.argv[5] === 'gh') {
 
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
     const oldPortals = []
-    for (const removeFile of [false, true]) {
+    for (const outcome of ['redraw', 'remove', 'binary']) {
       await hold()
       await cdp('Page.reload')
       const row = '[data-anchor="ghrow.seed-thread"]'
@@ -10531,20 +10531,29 @@ if (process.argv[5] === 'gh') {
       await wait(`!!document.querySelector('${figure} pre')?.getClientRects().length`)
       await ev(`window.__oldDiagram = document.querySelector('${figure}'); window.__watchDiagram(window.__oldDiagram)`)
       await Promise.race([held, sleep(10_000).then(() => { throw new Error('The diff diagram did not request Mermaid') })])
-      if (removeFile) {
+      if (outcome !== 'redraw') {
         await ev(`(() => {
           const path = window.__oldDiagram.closest('.file').getAttribute('aria-label')
           const doc = JSON.parse(window.__text)
-          for (const key of ['files', 'notes', 'findings']) doc[key] = doc[key].filter(x => (key === 'files' ? x.path : x.file) !== path)
+          if (${JSON.stringify(outcome)} === 'binary') {
+            const file = doc.files.find(f => f.path === path)
+            doc.repo ??= { base: doc.github.baseSha, head: doc.github.headSha }
+            delete file.hunks
+            file.note = 'binary'
+            window.__oldFile = window.__oldDiagram.closest('.file')
+            window.__handlers['review.refreshDiff'] = () => new Promise(() => {})
+          } else doc.files = doc.files.filter(f => f.path !== path)
+          for (const key of ['notes', 'findings']) doc[key] = doc[key].filter(x => x.file !== path)
           window.__replace(JSON.stringify(doc))
         })()`)
       } else {
         await ev(`window.__gh.threads().find(x => x.id === 'seed-thread').comments[0].body += '\\n\\nA changed comment.'; document.querySelector('.gh-pr button:last-child').click()`)
         await wait(`document.querySelector('${card}')?.textContent.includes('A changed comment.')`)
       }
-      await wait('!window.__oldDiagram.isConnected')
+      if (outcome === 'binary') await wait("window.__oldFile.querySelector('.host').hidden")
+      else await wait('!window.__oldDiagram.isConnected')
       await letGo()
-      if (!removeFile) {
+      if (outcome === 'redraw') {
         await ev(`window.__currentDiagram = document.querySelector('${figure}'); window.__currentDiagram.scrollIntoView({ block: 'center' }); window.__watchDiagram(window.__currentDiagram)`)
         await wait(has(card))
         await press(`${card} .answer-diagram > button`, '소스 보기')
@@ -10556,7 +10565,7 @@ if (process.argv[5] === 'gh') {
       }
       oldPortals.push(await ev("!!window.__oldDiagram.querySelector('pre, svg')"))
     }
-    if (!process.env.TRACE) assert.deepEqual(oldPortals, [false, false], 'neither the replaced zone nor the removed file owns a diagram')
+    if (!process.env.TRACE) assert.deepEqual(oldPortals, [false, false, false], 'a replaced zone, removed file or final no-diff file stops owning its diagram')
     console.log('PASS diagrams', mode)
     process.exit(0)
   }

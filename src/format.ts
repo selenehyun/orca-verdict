@@ -24,6 +24,8 @@ export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 
 export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>>; note?: FileNote; previousPath?: string }
 /** Its lines are not here: listed by ref only, or with none from GitHub (no patch, too big). */
 export const unread = (f: ReviewFile | undefined) => !!f && (!f.hunks || (f.note === 'missing' && !f.hunks.length))
+/** There is no line diff to own cards: an explicit outcome or an empty patch. A ref-only entry still awaits its patch. */
+export const noLineDiff = (f: ReviewFile) => !f.hunks?.length && (f.hunks !== undefined || f.note !== undefined)
 /** The changed lines of a file as far as they are known. Undefined: they were not read, or GitHub only said that a renamed file has none, which it also
  *  says of a binary one that changed. `same`: whether both sides of its picture, once read, are the same bytes. */
 export function countsOf(f: ReviewFile, same?: boolean): { plus: number; minus: number } | 'binary' | undefined {
