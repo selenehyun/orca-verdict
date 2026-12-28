@@ -181,11 +181,17 @@ export class Finder {
     this.dependencies = new Set()
     /** What each folder's package.json asks of its packages. */
     this.ranges = new Map()
+    /** What `resolutions` and `overrides` install in another version than a range says, as they write it: `k`, `a/k`, `a>k@^1`. */
+    this.overridden = []
+    const keys = (x) => (x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => [k, ...keys(v)]) : [])
     const names = new Map()
     for (const dir of dirs) {
       const json = manifest(dir)
       if (typeof json.name === 'string' && dir !== '.') names.set(dir, json.name)
-      for (const key of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) for (const [name, range] of Object.entries(json[key] ?? {})) {
+      const block = /^overrides:[^\S\n]*\n((?:[^\S\n]+.*\n?)*)/m.exec(this.texts.get(posix.join(dir, 'pnpm-workspace.yaml')) ?? '')?.[1] ?? ''
+      this.overridden.push(...keys(json.resolutions), ...keys(json.overrides), ...keys(json.pnpm?.overrides), ...[...block.matchAll(/^\s*(['"]?)(.+?)\1:\s/gm)].map((m) => m[2]))
+      // Peers first: what is installed here is what the others say.
+      for (const key of ['peerDependencies', 'dependencies', 'devDependencies', 'optionalDependencies']) for (const [name, range] of Object.entries(json[key] ?? {})) {
         this.dependencies.add(name)
         const at = posix.join('/r', dir)
         this.ranges.set(at, { ...this.ranges.get(at), [name]: String(range) })
@@ -257,11 +263,19 @@ export class Finder {
       },
       onUnRecoverableConfigFileDiagnostic() {}
     }
+    this.stamp = this.installed()
     this.ready = true
   }
 
   typing(f) {
     return [...this.typings].some((d) => f === d || f.startsWith(`${d}/`))
+  }
+
+  /** Changes when a package manager has finished an install: each writes its own file at the end. */
+  installed() {
+    const files = ['.yarn-state.yml', '.yarn-integrity', '.package-lock.json', '.modules.yaml']
+    const stat = (dir, f) => statSync(join(this.folder, dir.slice(ROOT.length), 'node_modules', f), { throwIfNoEntry: false })
+    return this.folder ? ['/r', ...this.ranges.keys()].map((dir) => [stat(dir, '')?.ino, ...files.map((f) => stat(dir, f)?.mtimeMs)]).join() : ''
   }
 
   /** The real file behind an installed declaration file or manifest, never one outside the workspace. */
@@ -290,10 +304,12 @@ export class Finder {
   }
 
   otherVersion(dir, name) {
+    const overrides = new RegExp(`(^|[/>\\s])${escape(name)}(@|$)`)
+    if (this.overridden.some((x) => overrides.test(x))) return false
     const own = this.ranges.get(dir)?.[name]
     // One that lies higher may be there for any folder below. `catalog:`, a tag or a link says no version.
     const asked = (own ? [own] : [...this.ranges.values()].map((x) => x[name]).filter(Boolean)).map((x) => ts.VersionRange.tryParse(x))
-    const version = asked.length && asked.every(Boolean) ? this.versionAt(`${dir}/node_modules/${name}`) : undefined
+    const version = asked.length && asked.every(Boolean) ? ts.Version.tryParse(String(this.versionAt(`${dir}/node_modules/${name}`))) : undefined
     return !!version && !asked.some((x) => x.test(version))
   }
 
@@ -846,20 +862,19 @@ export class Finder {
     return this.dependencies.has(name) || this.dependencies.has(`@types/${name}`) ? name : undefined
   }
 
-  /** Whether the commit asks for the package an import names, or for its types, and it is not installed in that version. Not where
-   *  something else may give it: Yarn's own loader, a folder above the checkout, or a linked one that says no version. */
+  /** Whether the commit asks for the package an import names, or for its types, and it is nowhere here, in no version: which one is
+   *  right only the package manager knows. Not said where Yarn's own loader may have it, or not every package.json was read. */
   uninstalled(spec, from) {
     const name = spec.startsWith('node:') || builtinModules.includes(packageOf(spec)) ? '@types/node' : packageOf(spec)
-    if (/^[./#]/.test(spec) || [...this.packages.keys()].some((x) => x.endsWith(`/node_modules/${name}`))) return false // of this repository itself
-    const inside = []
+    if (/^[./#]/.test(spec) || [...this.packages.keys()].some((x) => x.endsWith(`/node_modules/${name}`)) || (this.folder && this.partial)) return false // of this repository itself
+    const inside = [...this.ranges.keys()]
     for (let dir = posix.dirname(from); dir.startsWith('/r'); dir = posix.dirname(dir)) inside.push(dir)
     const above = []
     if (this.folder) for (let dir = this.folder; dir !== dirname(dir);) above.push((dir = dirname(dir)))
     const at = (dir) => join(this.folder, dir.slice(ROOT.length))
-    if (this.folder && [...inside.map(at), ...above].some((dir) => ['.pnp.cjs', '.pnp.js'].some((f) => existsSync(join(dir, f))))) return false
-    const there = (n) => !!this.folder && (above.some((dir) => existsSync(join(dir, 'node_modules', n)))
-      || inside.some((dir) => existsSync(join(at(dir), 'node_modules', n)) && !(this.types && this.otherVersion(dir, n)))) // read again: it may have been installed since
-    return [name, `@types/${name}`].some((n) => this.dependencies.has(n) && !there(n))
+    const dirs = this.folder ? [...new Set([...inside.map(at), ...above])] : []
+    if (dirs.some((dir) => ['.pnp.cjs', '.pnp.js'].some((f) => existsSync(join(dir, f))))) return false
+    return [name, `@types/${name}`].some((n) => this.dependencies.has(n) && !dirs.some((dir) => existsSync(join(dir, 'node_modules', n))))
   }
 
   /** Reads until nothing TypeScript asks for to tell what the name means is missing. */
@@ -1331,6 +1346,8 @@ if (!isMainThread && workerData?.verdictSymbols) {
   }
   const finderOf = (source, disk, remote, types) => {
     let f = finders.get(source)
+    // What it read of node_modules is what was there before an install.
+    if (f?.ready && f.stamp !== f.installed()) f = letGo(source)
     if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]) }, { disk, remote, types })
     f.others = () => [...finders].forEach(([key, other]) => other !== f && letGo(key))
     finders.delete(source)

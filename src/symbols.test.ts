@@ -814,6 +814,7 @@ test('why a type or a definition is not known is said only where that is certain
   const put = async (path: string, text: string) => (await mkdir(dirname(join(disk, path)), { recursive: true }), writeFile(join(disk, path), text))
   const files = {
     'package.json': '{ "dependencies": { "toast-kit": "^2.0.0", "plain-js": "1", "big-kit": "1" }, "devDependencies": { "@types/node": "20" } }',
+    'app/package.json': '{ "dependencies": { "toast-kit": "^2.0.0" } }',
     'save.ts': [
       "import { useToast } from 'toast-kit'", "import { plain } from 'plain-js'", "import { gone } from './not-there'", "import { other } from 'not-asked-for'", "import { join } from 'node:path'", "import { big } from 'big-kit'",
       'const { showToast } = useToast()', 'const a = plain()', 'const b = gone()', 'const c = other()', 'const d = join()', 'const e = nowhere()', 'const f = (x: any) => x.y', 'const g = [useToast(), gone()]', 'showToast.later()', 'const h = big', 'export {}'
@@ -826,8 +827,6 @@ test('why a type or a definition is not known is said only where that is certain
   }
   try {
     await put('node_modules/plain-js/package.json', '{ "version": "1.0.0" }') // there, and has no types
-    await put('node_modules/toast-kit/package.json', '{ "version": "1.0.0", "types": "i.d.ts" }') // not the version asked for
-    await put('node_modules/toast-kit/i.d.ts', 'export declare function useToast(): { showToast(): void }\n')
     await put('node_modules/big-kit/package.json', '{ "version": "1.0.0", "types": "i.d.ts" }')
     await put('node_modules/big-kit/i.d.ts', `export declare const big: 1\n${'//'.padEnd(12_000_000)}\n`)
     for (const [at, word, want] of [
@@ -837,25 +836,54 @@ test('why a type or a definition is not known is said only where that is certain
       // Installing would still leave the other half open.
       ['g = ', 'g', undefined]
     ] as const) assert.equal(await why(at, word), want, at)
-    // It may be there, where nothing here looks: Yarn's own loader, also in a folder of the repository, a folder above, a link.
-    for (const path of ['.pnp.cjs', '.pnp.js', 'web/.pnp.cjs', '../node_modules/toast-kit/package.json', 'web/node_modules/toast-kit/package.json']) {
-      await put(path, '{}')
+    // It may be there: by Yarn's own loader, also in a folder of the repository; above the checkout; for another app; in another version.
+    for (const path of ['.pnp.cjs', '.pnp.js', 'web/.pnp.cjs', '../node_modules/toast-kit/package.json', 'web/node_modules/toast-kit/package.json', 'app/node_modules/toast-kit/package.json', 'node_modules/toast-kit/package.json']) {
+      await put(path, '{ "version": "1.0.0" }')
       assert.equal(await why('{ showToast }', 'showToast', 'web/save.ts'), undefined, path)
       await rm(join(disk, path.replace('/package.json', '')), { recursive: true })
     }
     assert.equal(await why('{ showToast }', 'showToast', 'web/save.ts'), 'packages')
-    // Installed since: the same engine does not say it again.
-    const same = engine(files, { types: true, disk })
-    const toast = async () => ((await same.finder.type(same.spot('save.ts', '{ showToast }', 'showToast'))) as { cause?: string }).cause
-    assert.equal(await toast(), 'packages')
-    await put('node_modules/toast-kit/package.json', '{ "version": "2.0.0", "types": "i.d.ts" }')
-    assert.equal(await toast(), undefined)
     const { finder, spot } = engine(files)
     assert.deepEqual(await finder.definition(spot('save.ts', '.later', 'later')), { state: 'unknown', cause: 'packages' })
     assert.deepEqual(await finder.definition(spot('save.ts', 'x.y', 'y')), { state: 'unknown' })
   } finally {
     await rm(above, { recursive: true, force: true })
   }
+})
+
+test('what is installed as resolutions, overrides or a dependency next to a peer range ask is read', async () => {
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-asked-'))
+  try {
+    await mkdir(join(disk, 'node_modules/kit'), { recursive: true })
+    await writeFile(join(disk, 'node_modules/kit/i.d.ts'), 'export declare const kit: 1\n')
+    const type = async (version: string, manifest: object, more: Record<string, string> = {}) => {
+      await writeFile(join(disk, 'node_modules/kit/package.json'), JSON.stringify({ version, types: 'i.d.ts' }))
+      const { finder, spot } = engine({ 'package.json': JSON.stringify(manifest), 'a.ts': "import { kit } from 'kit'\nconst v = kit\n", ...more }, { types: true, disk })
+      const a = (await finder.type(spot('a.ts', 'v = ', 'v'))) as SymbolAnswer
+      return a.state === 'type' ? a.signature : a.state
+    }
+    const dependencies = { kit: '^2' }
+    for (const more of [{ resolutions: { kit: '1.0.0' } }, { resolutions: { 'x/kit': '1.0.0' } }, { overrides: { kit: '1.0.0' } }, { overrides: { x: { kit: '1.0.0' } } }, { pnpm: { overrides: { 'x>kit@^2': '1.0.0' } } }])
+      assert.equal(await type('1.0.0', { dependencies, ...more }), 'const v: 1', JSON.stringify(more))
+    assert.equal(await type('1.0.0', { dependencies }, { 'pnpm-workspace.yaml': "packages:\n  - a\noverrides:\n  'kit': 1.0.0\n" }), 'const v: 1')
+    assert.equal(await type('2.0.0', { devDependencies: dependencies, peerDependencies: { kit: '^1' } }), 'const v: 1')
+    assert.equal(await type('abc', { dependencies }), 'const v: 1')
+    // Another version than asked for, by nothing that says so.
+    assert.equal(await type('1.0.0', { dependencies, resolutions: { 'kit-more': '1.0.0' } }), 'unknown')
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
+})
+
+test('a package installed while the search process runs is read by the next hover', async () => {
+  await open()
+  const type = async () => (await find('type', 'src/cart.ts', 11, 'post')).answer
+  assert.deepEqual(await type(), { state: 'unknown', cause: 'packages' })
+  await mkdir(join(root, 'node_modules/ledger-kit'), { recursive: true })
+  await writeFile(join(root, 'node_modules/ledger-kit/package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+  await writeFile(join(root, 'node_modules/ledger-kit/i.d.ts'), 'export declare function post(sum: number): void\n')
+  await writeFile(join(root, 'node_modules/.package-lock.json'), '{}')
+  assert.equal((await type() as { signature?: string }).signature, '(alias) post(sum: number): void\nimport post')
 })
 
 test('a type is not told where the project may have another one', async () => {
