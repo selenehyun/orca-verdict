@@ -303,6 +303,7 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 let jumpedAt = -Infinity
 let jumpedFrom = 0
 export const scrollBehavior = (): ScrollBehavior => {
+  cancelFarTravel()
   if (reduceMotion.matches) return 'auto'
   jumpedAt = performance.now()
   jumpedFrom = diffEl.scrollTop
@@ -312,7 +313,8 @@ export const scrollBehavior = (): ScrollBehavior => {
 let travelling: (() => void) | undefined
 let finishFarTravel: (() => boolean) | undefined
 let resumeFarTravel: (() => void) | undefined
-export const cancelFarTravel = () => { if (finishFarTravel) travelling?.() }
+export const farTravelActive = () => !!finishFarTravel
+const cancelFarTravel = () => { if (farTravelActive()) travelling?.() }
 const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
 const TRAVEL_MS = 420
 /** Takes the page to `place` so that a person sees which way it goes: from afar only the last part of the way is travelled. It starts once the
@@ -331,21 +333,6 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
   }
   travelling = end
   diffEl.style.overflowAnchor = 'none' // it would correct for a growth on the way a second time
-  for (const type of ['keydown', 'pointerdown', 'wheel']) {
-    // The wheel can still be running out from before the press.
-    addEventListener(type, (e) => {
-      if (far) {
-        // A list toggle that goes through finishes at toggleList, before it takes a reading place.
-        const listButton = e.target instanceof Element && e.target.closest('[data-anchor="header.list"]')
-        if (type === 'pointerdown' && listButton) return
-        if (e instanceof KeyboardEvent && (actionOf(e) === 'list' || (listButton && ['Enter', ' '].includes(e.key)))) {
-          setTimeout(() => { if (!taken.signal.aborted) end() })
-          return
-        }
-        end()
-      } else if (type !== 'wheel' || begun !== undefined || performance.now() - pressed > 300) end()
-    }, { capture: true, passive: true, signal: taken.signal })
-  }
   const still = stillness(80, 3000)
   const pressed = performance.now()
   const until = pressed + 5000
@@ -363,12 +350,22 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
     const want = place()
     if (want !== undefined) return Math.max(0, Math.min(want, diffEl.scrollHeight - diffEl.clientHeight))
   }
-  if (far) finishFarTravel = () => {
+  const finish = () => {
     const to = target()
     hidden = true
     if (to === undefined) return false
+    if (far) settleUntil = 0
     land(to)
     return true
+  }
+  if (far) finishFarTravel = finish
+  for (const type of ['keydown', 'pointerdown', 'wheel'] as const) {
+    addEventListener(type, (e) => {
+      // A wheel can still be running out from before the press.
+      if (e.type === 'wheel' && begun === undefined && performance.now() - pressed <= 300) return
+      if (scrollsDiff(e) || (e.type === 'pointerdown' && diffEl.contains(e.target as Node))) end()
+      else if (e.type === 'keydown') finish()
+    }, { capture: true, passive: true, signal: taken.signal })
   }
   const step = () => {
     if (taken.signal.aborted) return
@@ -399,16 +396,16 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
   requestAnimationFrame(step)
 }
 /** A regular jump keeps its existing behavior within one diff pane or with reduced motion. */
-export function glideFar(place: () => number | undefined, mark: () => void, done?: () => void) {
+export function glideFar(place: () => number | undefined, mark?: () => void, done?: () => void, estimate = place) {
   if (walk || diffEl.hidden || reduceMotion.matches) return false
-  const want = place()
+  const want = estimate()
   if (want === undefined) return false
   const top = Math.max(0, Math.min(want, diffEl.scrollHeight - diffEl.clientHeight))
   if (Math.abs(top - diffEl.scrollTop) <= diffEl.clientHeight) return false
   const source = review
   const head = source?.github?.headSha ?? readHead(source?.repo)
   jumpedAt = -Infinity
-  glideTo(() => review && source && sameReview(source, review) && (review.github?.headSha ?? readHead(review.repo)) === head ? place() : undefined, mark, done, true)
+  glideTo(() => review && source && sameReview(source, review) && (review.github?.headSha ?? readHead(review.repo)) === head ? place() : undefined, () => mark?.(), done, true)
   return true
 }
 export function markPlace(el: Element) {
@@ -610,7 +607,7 @@ export let holdZone: ((was: number) => void) | undefined
 export const cancelAnswerJump = () => {
   answerJump++
   holdZone = undefined
-  diffEl.style.overflowAnchor = ''
+  if (!travelling) diffEl.style.overflowAnchor = ''
 }
 export function focusFinding(id: string | undefined, scroll = true, far = false) {
   if (!id || !review) return
@@ -1285,8 +1282,7 @@ export function toggleList() {
   const buttons = (x: HTMLElement) => [...x.querySelectorAll<HTMLElement>('button, a, summary')]
   const at = box ? buttons(box).indexOf(was as HTMLElement) : -1
   const open = listState().collapsed
-  if (!open && finishFarTravel?.()) settleUntil = 0
-  else cancelFarTravel()
+  finishFarTravel?.()
   if (!tiny()) prefs.listCollapsed = !open
   listForced = false
   listForced = open && listState().auto // only where the narrow window would fold it again at once
@@ -1711,14 +1707,15 @@ function keepTopFile(r: Review) {
   }
 }
 
+function fileScrollTop(section: HTMLElement) {
+  if (!section.isConnected) return
+  const padding = parseFloat(getComputedStyle(diffEl).scrollPaddingTop) || 0
+  return diffEl.scrollTop + section.getBoundingClientRect().top - diffEl.getBoundingClientRect().top - padding
+}
 function scrollFile(path: string, far: boolean) {
   const s = sections.get(path)
   if (!s) return
-  if (far && glideFar(() => {
-    if (!s.section.isConnected) return
-    const padding = parseFloat(getComputedStyle(diffEl).scrollPaddingTop) || 0
-    return diffEl.scrollTop + s.section.getBoundingClientRect().top - diffEl.getBoundingClientRect().top - padding
-  }, () => markPlace(s.head))) return
+  if (far && glideFar(() => fileScrollTop(s.section), () => markPlace(s.head))) return
   s.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
 }
 function scrollMapFile(path: string) {
@@ -3236,16 +3233,20 @@ function revealTarget(ref: AnchorRef, mark = false, row = false, far = false) {
   // A frame later: a file just opened has its editor, unfolded lines have their height.
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const s = sections.get(ref.path)
-    if (!s?.editor || s.host.hidden) return scrollFile(ref.path, far)
+    if (!s) return
+    const place = (estimate: boolean) => {
+      const latest = lineAt(ref, row)
+      if (!estimate && (!s.diffed || s.stale)) return
+      return latest ? scrollFor(latest.s, latest.top()) : fileScrollTop(s.section)
+    }
+    if (far && glideFar(() => place(false), () => {
+      const latest = lineAt(ref, row)
+      const file = review?.files.find((f) => f.path === ref.path)
+      if (latest && file && !inDeletedZone(file, ref.side === 'old' ? 'LEFT' : 'RIGHT', ref.line)) markLine(latest.ed, latest.m)
+    }, undefined, () => place(true))) return
+    if (!s.editor || s.host.hidden) return scrollFile(ref.path, false)
     const at = lineAt(ref, row)
     if (!at) return
-    if (far && glideFar(() => {
-      const latest = lineAt(ref, row)
-      return latest?.s.diffed && !latest.s.stale ? scrollFor(latest.s, latest.top()) : undefined
-    }, () => {
-      const latest = lineAt(ref, row)
-      if (latest) markLine(latest.ed, latest.m)
-    })) return
     scrollDiffTo(s, at.top(), scrollBehavior())
     if (mark) markLine(at.ed, at.m)
   }))

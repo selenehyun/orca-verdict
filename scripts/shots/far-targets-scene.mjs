@@ -14,6 +14,22 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     assert.fail(condition)
   }
   const press = (where) => ev(`document.querySelector(${JSON.stringify(where)}).click(); true`)
+  const pressGlide = async (where) => {
+    const landed = await ev(`new Promise(done => {
+      const pane = ${diff};
+      document.querySelector(${JSON.stringify(where)}).click();
+      let began = false;
+      const until = performance.now() + 5000;
+      const observe = () => {
+        if (pane.style.overflowAnchor === 'none') began = true;
+        else if (began) return done(true);
+        if (performance.now() >= until) return done(false);
+        requestAnimationFrame(observe);
+      };
+      observe();
+    })`)
+    assert.ok(landed, where)
+  }
   const top = () => ev(`${diff}.scrollTop`)
   const start = async (y) => {
     const actual = await ev(`(() => { const pane = ${diff}; pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); return pane.scrollTop = ${y} })()`)
@@ -26,6 +42,33 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   }
   await wait(`document.querySelector('${row(0)}')?.ariaCurrent === 'true' && !!document.querySelector('#card-move-0')`)
   await sleep(1700)
+  if (!baseline) {
+    const first = '[data-anchor="row.first-far"]'
+    await start(0)
+    await shot('first-start')
+    const trace = await ev(`(async () => {
+      const pane = ${diff};
+      const scroll = pane.scrollTo;
+      const corrections = [];
+      pane.scrollTo = function(options) {
+        if (options.behavior === 'auto') corrections.push(new Error().stack);
+        return scroll.call(this, options);
+      };
+      try {
+        document.querySelector('${first}').click();
+        const began = pane.style.overflowAnchor === 'none';
+        while (pane.style.overflowAnchor === 'none') await new Promise(requestAnimationFrame);
+        return { began, corrections, top: pane.scrollTop, marked: !!document.querySelector('.file[aria-label="src/widget-12.tsx"] .shown-line') };
+      } finally {
+        delete pane.scrollTo;
+      }
+    })()`)
+    assert.ok(trace.began && trace.marked && !trace.corrections.length && trace.top > 1200, JSON.stringify(trace))
+    await shot('first-landed')
+    await press(row(0))
+    await wait(`document.querySelector('${row(0)}')?.ariaCurrent === 'true' && ${diff}.style.overflowAnchor === ''`)
+    await wait(`!document.querySelector('.shown-line')`)
+  }
   await press(row(0))
   await sleep(650)
   const end = await top()
@@ -48,10 +91,8 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
       }, { capture:true, once:true });
       return true;
     })()`)
-    await press(row(0))
-    if (!baseline && kind === 'far') {
-      await wait(`${diff}.style.overflowAnchor === 'none'`)
-    }
+    if (!baseline && kind === 'far') await pressGlide(row(0))
+    else await press(row(0))
     await sleep(1600)
     const frames = await ev('window.__far')
     const landing = frames.find(([, y]) => Math.abs(y - end) <= 2)
@@ -70,9 +111,17 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
 
   await sleep(1700)
   await start(0)
-  await press(row(0))
-  await wait(`${diff}.style.overflowAnchor === 'none' && ${diff}.scrollTop > 0`)
-  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 820, y: 340, deltaX: 0, deltaY: -160 })
+  await ev(`new Promise((done) => {
+    const pane = ${diff};
+    document.querySelector('${row(0)}').click();
+    const observe = () => {
+      if (pane.style.overflowAnchor !== 'none') return done(false);
+      if (!pane.scrollTop) return requestAnimationFrame(observe);
+      pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -160 }));
+      done(true);
+    };
+    requestAnimationFrame(observe);
+  })`).then(hit => assert.ok(hit, 'the wheel reaches an active glide'))
   await wait(`${diff}.style.overflowAnchor === ''`)
   await sleep(500)
   assert.ok(await top() < end - 80, 'the wheel ends the glide before it lands')
@@ -87,8 +136,7 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await wait(`!document.body.classList.contains('list-collapsed')`)
 
   await start(0)
-  await press(row(0))
-  await ev(`document.documentElement.style.display = 'none'; true`)
+  await ev(`document.querySelector('${row(0)}').click(); document.documentElement.style.display = 'none'; true`)
   await ev(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`)
   assert.equal(await ev(`${diff}.style.overflowAnchor`), 'none')
   await ev(`document.documentElement.style.display = ''; true`)
@@ -115,10 +163,16 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await press('#tab-conversation')
   await wait(`!!document.querySelector('${linkedLine}')`)
   await start(0)
-  await press(linkedLine)
-  await wait(`${diff}.style.overflowAnchor === 'none'`)
-  await wait(`${diff}.style.overflowAnchor === '' && !!document.querySelector('.file[aria-label="src/widget-24.tsx"] .shown-line')`)
+  await pressGlide(linkedLine)
+  await wait(`!!document.querySelector('.file[aria-label="src/widget-24.tsx"] .shown-line')`)
   await shot('line-landed')
+
+  await wait(`!document.querySelector('.shown-line')`)
+  await start(0)
+  await pressGlide('#list-panel a[href$="L157"]')
+  assert.ok(await top() > 1200, 'the removed line still has a destination')
+  assert.equal(await ev("!!document.querySelector('.shown-line')"), false, 'a removed row in Unified must not mark its anchor')
+  await shot('deleted-landed')
 
   await press('#tab-files')
   const fileRow = '[data-anchor="file.src/widget-01.tsx"] .fname'
@@ -126,9 +180,8 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     await press('.review-order-disclosure[aria-expanded="false"]')
   }
   await wait(`!!document.querySelector('${fileRow}')`)
-  await press(fileRow)
-  await wait(`${diff}.style.overflowAnchor === 'none'`)
-  await wait(`${diff}.style.overflowAnchor === '' && document.querySelector('.file[aria-label="src/widget-01.tsx"] .file-head').getAnimations().length > 0`)
+  await pressGlide(fileRow)
+  assert.ok(await ev(`document.querySelector('.file[aria-label="src/widget-01.tsx"] .file-head').getAnimations().length > 0`))
   await shot('file-landed')
   console.log('PASS far-targets')
 }

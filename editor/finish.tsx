@@ -39,7 +39,7 @@ function Finish({ r }: { r: Review }) {
           {first && (
             <div className="summary-row">
               {`${t('summary.undecided')} ${s.undecided}`}
-              <button type="button" className="btn primary" data-autofocus="" data-anchor="finish.finding" onClick={() => { cancel(); focusFinding(first.id) }}>{t('summary.undecidedJump')}</button>
+              <button type="button" className="btn primary" data-autofocus="" data-anchor="finish.finding" onClick={() => { cancel(); focusFinding(first.id, true, true) }}>{t('summary.undecidedJump')}</button>
             </div>
           )}
           {nextFile && (

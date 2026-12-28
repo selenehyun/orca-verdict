@@ -17664,16 +17664,22 @@ if (process.argv[5] === 'list-toggle') {
     await sleep(1700)
     const far = `[...document.querySelectorAll('.file')].at(-1)`
     const left = `(${far}.getBoundingClientRect().top - document.querySelector('main.diff').getBoundingClientRect().top)`
-    if (from) await ev(`document.querySelector('main.diff').scrollTop = ${from}`)
-    await ev(`[...document.querySelectorAll('.frow .fname')].find((e) => e.textContent.includes('far6')).click()`)
-    let remaining
-    for (let i = 0; i < 35; i++) {
-      remaining = await ev(left)
-      if (remaining < 900) break
-      await sleep(10)
-    }
-    assert.ok(remaining > 150 && remaining < 900, `B arrives during the glide: ${remaining} px left`)
-    await b()
+    await ev(`new Promise((done) => {
+      const pane = document.querySelector('main.diff');
+      if (${from}) pane.scrollTop = ${from};
+      const start = pane.scrollTop;
+      [...document.querySelectorAll('.frow .fname')].find((e) => e.textContent.includes('far6')).click();
+      const until = performance.now() + 5000;
+      const observe = () => {
+        if (pane.style.overflowAnchor === 'none' && pane.scrollTop > start && ${left} > 100) {
+          document.body.dispatchEvent(new KeyboardEvent('keydown', {key:'b', code:'KeyB', bubbles:true}));
+          return done(true);
+        }
+        if (performance.now() >= until) return done(false);
+        requestAnimationFrame(observe);
+      };
+      requestAnimationFrame(observe);
+    })`).then(hit => assert.ok(hit, 'B reaches the moving file before it lands'))
     assert.ok(Math.abs(await ev(left)) < 100, 'the far file is reached when its list is folded')
     await b()
   }
