@@ -127,12 +127,13 @@ test('files whose tabs were not shown for a month go, but never one Verdict did 
   await writeFile(join(dir, 'locked', old), text(locked))
   await chmod(join(dir, 'locked'), 0o500)
   await open()
-  await until(async () => !(await tabFiles()).includes(old), 'the old file goes', 5000)
+  const listed = () => Object.values(host.data().storage['commit-tabs'] as Record<string, { file: string }>).map((x) => x.file.split('/').at(-1)).sort()
+  await until(() => !listed().includes(taken), 'the clean-up ends', 5000) // its list is saved last
   await worker!.deactivate()
   worker = undefined
   await chmod(join(dir, 'locked'), 0o700)
   assert.deepEqual(await tabFiles(), [`a.ts (line 2, commits)${REVIEW_EXT}`, brought, 'locked', recent, taken])
-  assert.deepEqual(Object.values(host.data().storage['commit-tabs'] as Record<string, { file: string }>).map((x) => x.file.split('/').at(-1)).sort(), [`a.ts (line 2, commits)${REVIEW_EXT}`, old, recent])
+  assert.deepEqual(listed(), [`a.ts (line 2, commits)${REVIEW_EXT}`, old, recent])
 })
 
 test('a file of a commit tab may hold only what a request may', () => {
