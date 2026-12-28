@@ -15,7 +15,7 @@ import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { isPrForm, isRepoSlug, isTreePath, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
 import { changeContextFile, changeProposal, takeReplies, writeAtomic, type ChangeProposal } from './ask-reply'
-import { codeOf, coded, t } from './i18n'
+import { codeOf, coded, t, text as textOf } from './i18n'
 import { prAgent, remotesOf } from './agent-session'
 import { cachedSnapshot, CHANGE_SENT, changeWork, forgetSnapshots, launch, readSnapshot, rememberSnapshot, sessionIn, STARTING_MS, unpack } from './handoff'
 import { holdAutoOpen, openPrLocally, prInfo, pullSpec, reviewMdDrafts, reviewMdProject, type LocalCheckout, type PrInfo } from './pr-local'
@@ -188,8 +188,8 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
       })).catch((e: Error) => {
         orca.log(`${ref.owner}/${ref.repo}#${ref.number} not refreshed: ${e.message}`)
         // GitHub's own failures have a code, and the tab's read shows them. One of the file (a full disk) it cannot see.
-        if (codeOf(e.message)) return
-        return orca.host.call('notifications.show', { title: t('gh.cachedReadFailed'), body: `${ref.owner}/${ref.repo}#${ref.number} · ${e.message}` })
+        if (codeOf(e.message) && codeOf(e.message) !== 'save.busy') return
+        return orca.host.call('notifications.show', { title: t('gh.cachedReadFailed'), body: `${ref.owner}/${ref.repo}#${ref.number} · ${textOf(e.message)}` })
       }).catch((e: Error) => orca.log(`notification not shown: ${e.message}`)).finally(() => refreshing.delete(slot))
     }
     return kept.rel
@@ -222,7 +222,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
     let raced = false
     if (!st && newer()) break // written while this name was looked up
     if (!st) {
-      const err = await saveReview(file, fresh, true).then(() => undefined, (e: unknown) => e ?? new Error('save failed'))
+      const err = await saveReview(file, fresh).then(() => undefined, (e: unknown) => e ?? new Error('save failed'))
       if (!err) wrote = true
       // Another open of this PR made it meanwhile: that file is refreshed below like any earlier one.
       else if (!(st = await statOf())) throw err
@@ -317,7 +317,7 @@ export async function openPrForm(orca: OrcaWorkerApi, openInEditor: Deps['openIn
       await writeAtomic(file, form)
       return true
     }
-    return writeFile(file, form, { flag: 'wx' }).then(() => true, (e: { code?: string }) => e.code === 'EEXIST' ? false : Promise.reject(e))
+    return writeFile(file, form, { flag: 'wx', mode: 0o600 }).then(() => true, (e: { code?: string }) => e.code === 'EEXIST' ? false : Promise.reject(e))
   }
   const stem = welcome ? "Verdict Get Started" : "open-pull-request"
   let name = welcome ? stem + REVIEW_EXT : PR_FORM
@@ -525,7 +525,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       if (text.context) {
         const file = changeContextFile(homedir(), workId)!
         await mkdir(dirname(file), { recursive: true, mode: 0o700 })
-        await writeAtomic(file, text.context, 0o600)
+        await writeAtomic(file, text.context)
       }
       const delivery: ChangeDelivery = { state: 'sending', workId, workspaceId: to.id, workspace: to.name, ...(a.made ? { created: true as const } : {}), agent: choice.id, since: Date.now(), ...(a.plan.push ? { push: a.plan.push } : {}), branch: a.plan.branch }
       const launched = await launch(orca, to.id, text.prompt, choice, async () => {

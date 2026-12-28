@@ -71,6 +71,8 @@ type PeekWidget = {
   _uriLabel: { getUriLabel(uri: monaco.Uri & { path: string }): string }
   _revealedReference?: PeekRef
   _preview: monaco.editor.ICodeEditor
+  /** The marks on the places of the file in the preview: made when that file comes in, of the rows there are by then. */
+  _decorationsManager?: { removeDecorations(): void; _onModelChanged(): void }
   _splitView: { viewItems: { setVisible(visible: boolean): void }[] }
   _tree: { getInput(): unknown; setInput(input: unknown): Promise<void>; _updateChildren(): Promise<void>; getFocus(): (PeekRef | PeekFile)[]; getDataNode(file: PeekFile): unknown; tree: { toggleCollapsed(node: unknown): boolean } }
   _dim: { width: number; height: number }
@@ -581,6 +583,8 @@ function open(l: Listing) {
       file.children.push(ref)
       model.references.push(ref)
     }
+    widget._decorationsManager?.removeDecorations()
+    widget._decorationsManager?._onModelChanged()
     if (widget._tree.getInput() === model || model.groups.length === 1) return widget._tree._updateChildren()
     // The first other file: from one file's rows to a tree of files, where the row shown until now is folded away.
     const at = widget._getFocusedReference()

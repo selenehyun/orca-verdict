@@ -14,7 +14,6 @@ var en = {
   "toast.dismissed": "{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) \xB7 {key.undo} to undo",
   "toast.pressAgain": "The review changed. Press again.",
   "toast.backToFinding": "Back to the finding.{again, select, true { Press again.} other {}}",
-  "toast.otherReview": "Another review took this file. Your unsaved changes to the review before it were not carried over.",
   "toast.undone": "Undone",
   "toast.undoStale": "Nothing undone: it was decided again or the agent answered since",
   "error.openFile": "Can't open the file: {error}",
@@ -28,6 +27,7 @@ var en = {
   "error.host.timeout": "Verdict's worker didn't answer in time. It may still finish; if nothing changes, try again.",
   "error.host.consent": "Verdict is off or this version isn't approved yet. Approve it under Settings \u2192 Plugins, then try again.",
   "error.noSource": "The review has neither repository info nor file contents",
+  "save.busy": "This change wasn't saved: other programs are saving the same review right now. Wait a few seconds, then try again.",
   "error.cantShow": "Can't show this review file",
   "error.fixInSource": "Fix it in the source view and it shows again right away.",
   // Handing the fix to an agent
@@ -537,9 +537,6 @@ var en = {
   "cue.filesAway": "{arrow} {n, plural, one {# file} other {# files}} {edge, select, top {above} other {below}}",
   "cue.linesAway": "{arrow} {n, plural, one {# line} other {# lines}}",
   "cue.jump": "Enter to go there",
-  "cue.retryFixed": "The retry count is fixed here",
-  "cue.twoLines": "These two lines are the evidence",
-  "cue.askC": "Not sure? Press {key.comment} to ask",
   "cue.uses": "{n, plural, one {# use} other {# uses}} in this diff",
   "cue.useOne": "One of {n} uses in this diff",
   "cue.flagged": "Finding is about this range",
@@ -917,7 +914,6 @@ var en = {
   "gh.dismissed": "Changed since viewed",
   "gh.dismissedTitle": "You marked this viewed, then it changed: look again.",
   "gh.toPr": "As PR comment",
-  "gh.toPrTitle": "Opens a GitHub comment with this finding's text for you to edit; it goes into your pending review only when you add it.",
   "gh.suggestion": "Suggested change",
   "gh.submitTitle": "Submit review",
   "gh.submitPending": "{n, plural, one {# pending comment is} other {# pending comments are}} published with it.",
@@ -1146,7 +1142,6 @@ var en = {
   "agent.sentCard": "Sent to {agent}. Its answer comes into this finding's thread.",
   "agent.sentTerminal": "Sent to {agent}. It answers in its terminal: press the agent button to read it.",
   "ask.waitingReply": "Waiting for a reply",
-  "ask.waiting": "The agent is answering\u2026 ",
   "ask.late": `No answer here yet. If its session has no ${MCP_NAME} MCP tools, the answer is in its terminal.`,
   "ask.lateRestart": "No answer here yet. This session may have started before Verdict had the tool that answers here (review_reply): its answer is then in the terminal, and a restarted session answers here.",
   "ask.aboutThread": "Question about this thread",
@@ -1273,7 +1268,6 @@ var es = {
   "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 {key.undo} para deshacer",
   "toast.pressAgain": "La revisi\xF3n cambi\xF3. Pulsa de nuevo.",
   "toast.backToFinding": "De vuelta al hallazgo.{again, select, true { Pulsa de nuevo.} other {}}",
-  "toast.otherReview": "Otra revisi\xF3n ocup\xF3 este archivo. Los cambios sin guardar de la revisi\xF3n anterior no se trasladaron.",
   "toast.undone": "Deshecho",
   "toast.undoStale": "No se deshizo nada: se volvi\xF3 a decidir o el agente respondi\xF3 despu\xE9s",
   "error.openFile": "No se puede abrir el archivo: {error}",
@@ -1287,6 +1281,7 @@ var es = {
   "error.host.timeout": "El worker de Verdict no respondi\xF3 a tiempo. Puede que a\xFAn termine; si nada cambia, int\xE9ntalo de nuevo.",
   "error.host.consent": "Verdict est\xE1 desactivado o esta versi\xF3n a\xFAn no est\xE1 aprobada. Apru\xE9bala en Ajustes \u2192 Plugins y vuelve a intentarlo.",
   "error.noSource": "La revisi\xF3n no tiene ni datos del repositorio ni contenido de archivos",
+  "save.busy": "Este cambio no se guard\xF3: otros programas est\xE1n guardando la misma revisi\xF3n en este momento. Espera unos segundos y vuelve a intentarlo.",
   "error.cantShow": "No se puede mostrar este archivo de revisi\xF3n",
   "error.fixInSource": "Corr\xEDgelo en la vista de c\xF3digo fuente y se volver\xE1 a mostrar al instante.",
   "handoff.sending": "Entregando al agente",
@@ -1786,9 +1781,6 @@ var es = {
   "cue.filesAway": "{arrow} {n, plural, one {# archivo} other {# archivos}} {edge, select, top {arriba} other {abajo}}",
   "cue.linesAway": "{arrow} {n, plural, one {# l\xEDnea} other {# l\xEDneas}}",
   "cue.jump": "Enter para ir",
-  "cue.retryFixed": "Aqu\xED se fija el n\xFAmero de reintentos",
-  "cue.twoLines": "Estas dos l\xEDneas son la evidencia",
-  "cue.askC": "\xBFNo est\xE1s seguro? Pulsa {key.comment} para preguntar",
   "cue.uses": "{n, plural, one {# uso} other {# usos}} en este diff",
   "cue.useOne": "Uno de {n} usos en este diff",
   "cue.flagged": "El hallazgo trata de este rango",
@@ -2165,7 +2157,6 @@ var es = {
   "gh.dismissed": "Cambi\xF3 tras verlo",
   "gh.dismissedTitle": "Lo marcaste como visto y luego cambi\xF3: vuelve a mirarlo.",
   "gh.toPr": "Como comentario del PR",
-  "gh.toPrTitle": "Abre un comentario de GitHub con el texto de esta observaci\xF3n para que lo edites; solo entra en tu revisi\xF3n pendiente cuando lo a\xF1ades.",
   "gh.suggestion": "Cambio sugerido",
   "gh.submitTitle": "Enviar revisi\xF3n",
   "gh.submitPending": "{n, plural, one {Se publica # comentario pendiente} other {Se publican # comentarios pendientes}} con ella.",
@@ -2394,7 +2385,6 @@ var es = {
   "agent.sentCard": "Enviado a {agent}. Su respuesta llega al hilo de esta observaci\xF3n.",
   "agent.sentTerminal": "Enviado a {agent}. Responde en su terminal: pulsa el bot\xF3n del agente para leerla.",
   "ask.waitingReply": "Esperando una respuesta",
-  "ask.waiting": "El agente est\xE1 respondiendo\u2026 ",
   "ask.late": "A\xFAn no lleg\xF3 la respuesta aqu\xED. Si su sesi\xF3n no tiene las herramientas MCP de Verdict, la respuesta est\xE1 en su terminal.",
   "ask.lateRestart": "A\xFAn no lleg\xF3 la respuesta aqu\xED. Puede que esta sesi\xF3n empezara antes de que Verdict tuviera la herramienta que responde aqu\xED (review_reply): entonces la respuesta est\xE1 en su terminal, y una sesi\xF3n reiniciada responde aqu\xED.",
   "ask.aboutThread": "Pregunta sobre este hilo",
@@ -2521,7 +2511,6 @@ var fr = {
   "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason}) \xB7 {key.undo} pour annuler",
   "toast.pressAgain": "La revue a chang\xE9. Appuyez \xE0 nouveau.",
   "toast.backToFinding": "Retour au constat.{again, select, true { Appuyez \xE0 nouveau.} other {}}",
-  "toast.otherReview": "Une autre revue a pris ce fichier. Vos modifications non enregistr\xE9es de la revue pr\xE9c\xE9dente n'ont pas \xE9t\xE9 reprises.",
   "toast.undone": "Annul\xE9",
   "toast.undoStale": "Rien d'annul\xE9 : une nouvelle d\xE9cision ou une r\xE9ponse de l'agent est arriv\xE9e depuis",
   "error.openFile": "Impossible d'ouvrir le fichier : {error}",
@@ -2535,6 +2524,7 @@ var fr = {
   "error.host.timeout": "Le worker de Verdict n'a pas r\xE9pondu \xE0 temps. Il peut encore aboutir ; si rien ne change, r\xE9essayez.",
   "error.host.consent": "Verdict est d\xE9sactiv\xE9 ou cette version n'est pas encore approuv\xE9e. Approuvez-la dans R\xE9glages \u2192 Plugins, puis r\xE9essayez.",
   "error.noSource": "La revue n'a ni informations de d\xE9p\xF4t ni contenu de fichiers",
+  "save.busy": "Cette modification n'a pas \xE9t\xE9 enregistr\xE9e : d'autres programmes enregistrent la m\xEAme revue en ce moment. Attendez quelques secondes, puis r\xE9essayez.",
   "error.cantShow": "Impossible d'afficher ce fichier de revue",
   "error.fixInSource": "Corrigez-le dans la vue source et il s'affiche de nouveau aussit\xF4t.",
   "handoff.sending": "Transmission \xE0 l'agent",
@@ -3034,9 +3024,6 @@ var fr = {
   "cue.filesAway": "{arrow} {n, plural, one {# fichier} other {# fichiers}} {edge, select, top {plus haut} other {plus bas}}",
   "cue.linesAway": "{arrow} {n, plural, one {# ligne} other {# lignes}}",
   "cue.jump": "Entr\xE9e pour y aller",
-  "cue.retryFixed": "Le nombre de tentatives est fix\xE9 ici",
-  "cue.twoLines": "Ces deux lignes sont les \xE9l\xE9ments",
-  "cue.askC": "Pas s\xFBr ? Appuyez sur {key.comment} pour demander",
   "cue.uses": "{n, plural, one {# utilisation} other {# utilisations}} dans ce diff",
   "cue.useOne": "Une des {n} utilisations dans ce diff",
   "cue.flagged": "La remarque porte sur ces lignes",
@@ -3413,7 +3400,6 @@ var fr = {
   "gh.dismissed": "Modifi\xE9 depuis",
   "gh.dismissedTitle": "Vous l'aviez marqu\xE9 comme vu, puis il a chang\xE9 : regardez \xE0 nouveau.",
   "gh.toPr": "En commentaire de PR",
-  "gh.toPrTitle": "Ouvre un commentaire GitHub avec le texte de cette remarque, \xE0 modifier ; il n'entre dans votre revue en attente que si vous l'ajoutez.",
   "gh.suggestion": "Modification sugg\xE9r\xE9e",
   "gh.submitTitle": "Envoyer la revue",
   "gh.submitPending": "{n, plural, one {# commentaire en attente est publi\xE9} other {# commentaires en attente sont publi\xE9s}} avec elle.",
@@ -3642,7 +3628,6 @@ var fr = {
   "agent.sentCard": "Envoy\xE9 \xE0 {agent}. Sa r\xE9ponse arrive dans le fil de cette remarque.",
   "agent.sentTerminal": "Envoy\xE9 \xE0 {agent}. Il r\xE9pond dans son terminal : appuyez sur le bouton de l'agent pour la lire.",
   "ask.waitingReply": "En attente d\u2019une r\xE9ponse",
-  "ask.waiting": "L'agent r\xE9pond\u2026 ",
   "ask.late": "Pas encore de r\xE9ponse ici. Si sa session n'a pas les outils MCP de Verdict, la r\xE9ponse est dans son terminal.",
   "ask.lateRestart": "Pas encore de r\xE9ponse ici. Cette session a peut-\xEAtre d\xE9marr\xE9 avant que Verdict ait l'outil qui r\xE9pond ici (review_reply) : la r\xE9ponse est alors dans son terminal, et une session red\xE9marr\xE9e r\xE9pond ici.",
   "ask.aboutThread": "Question sur ce fil",
@@ -3769,7 +3754,6 @@ var ja = {
   "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09 \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
   "toast.pressAgain": "\u30EC\u30D3\u30E5\u30FC\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "toast.backToFinding": "\u6307\u6458\u306B\u623B\u308A\u307E\u3057\u305F\u3002{again, select, true {\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002} other {}}",
-  "toast.otherReview": "\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u5225\u306E\u30EC\u30D3\u30E5\u30FC\u304C\u5165\u308A\u307E\u3057\u305F\u3002\u524D\u306E\u30EC\u30D3\u30E5\u30FC\u306E\u672A\u4FDD\u5B58\u306E\u5909\u66F4\u306F\u5F15\u304D\u7D99\u3044\u3067\u3044\u307E\u305B\u3093\u3002",
   "toast.undone": "\u5143\u306B\u623B\u3057\u307E\u3057\u305F",
   "toast.undoStale": "\u5143\u306B\u623B\u3057\u307E\u305B\u3093\u3067\u3057\u305F: \u305D\u306E\u5F8C\u306B\u518D\u5224\u65AD\u3055\u308C\u305F\u304B\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u56DE\u7B54\u3057\u307E\u3057\u305F",
   "error.openFile": "\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u3051\u307E\u305B\u3093: {error}",
@@ -3783,6 +3767,7 @@ var ja = {
   "error.host.timeout": "Verdict \u306E\u30EF\u30FC\u30AB\u30FC\u304C\u6642\u9593\u5185\u306B\u5FDC\u7B54\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u307E\u3060\u5B8C\u4E86\u3059\u308B\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\u3002\u5909\u5316\u304C\u306A\u3051\u308C\u3070\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "error.host.consent": "Verdict \u304C\u30AA\u30D5\u304B\u3001\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u304C\u307E\u3060\u627F\u8A8D\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002\u8A2D\u5B9A \u2192 \u30D7\u30E9\u30B0\u30A4\u30F3\u3067\u627F\u8A8D\u3057\u3066\u304B\u3089\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "error.noSource": "\u30EC\u30D3\u30E5\u30FC\u306B\u30EA\u30DD\u30B8\u30C8\u30EA\u60C5\u5831\u3082\u30D5\u30A1\u30A4\u30EB\u5185\u5BB9\u3082\u3042\u308A\u307E\u305B\u3093",
+  "save.busy": "\u307B\u304B\u306E\u30D7\u30ED\u30B0\u30E9\u30E0\u304C\u540C\u3058\u30EC\u30D3\u30E5\u30FC\u3092\u4FDD\u5B58\u3057\u3066\u3044\u308B\u305F\u3081\u3001\u3053\u306E\u5909\u66F4\u306F\u4FDD\u5B58\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002\u6570\u79D2\u5F85\u3063\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002",
   "error.cantShow": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u8868\u793A\u3067\u304D\u307E\u305B\u3093",
   "error.fixInSource": "\u30BD\u30FC\u30B9\u8868\u793A\u3067\u4FEE\u6B63\u3059\u308B\u3068\u3001\u3059\u3050\u306B\u518D\u8868\u793A\u3055\u308C\u307E\u3059\u3002",
   "handoff.sending": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u3066\u3044\u307E\u3059",
@@ -4282,9 +4267,6 @@ var ja = {
   "cue.filesAway": "{arrow} {n} \u30D5\u30A1\u30A4\u30EB{edge, select, top {\u4E0A} other {\u4E0B}}",
   "cue.linesAway": "{arrow} {n} \u884C",
   "cue.jump": "Enter \u3067\u79FB\u52D5",
-  "cue.retryFixed": "\u3053\u3053\u3067\u518D\u8A66\u884C\u306E\u56DE\u6570\u304C\u56FA\u5B9A\u3055\u308C\u307E\u3059",
-  "cue.twoLines": "\u3053\u306E 2 \u884C\u304C\u6839\u62E0\u3067\u3059",
-  "cue.askC": "\u308F\u304B\u3089\u306A\u3051\u308C\u3070 {key.comment} \u3067\u805E\u3044\u3066\u304F\u3060\u3055\u3044",
   "cue.uses": "\u4F7F\u7528\u7B87\u6240 {n} \u4EF6",
   "cue.useOne": "\u4F7F\u7528\u7B87\u6240 {n} \u4EF6\u306E\u3046\u3061\u306E1\u3064",
   "cue.flagged": "\u3053\u306E\u7BC4\u56F2\u304C\u6307\u6458\u306E\u5BFE\u8C61",
@@ -4661,7 +4643,6 @@ var ja = {
   "gh.dismissed": "\u78BA\u8A8D\u5F8C\u306B\u5909\u66F4\u3042\u308A",
   "gh.dismissedTitle": "\u78BA\u8A8D\u6E08\u307F\u306B\u3057\u305F\u5F8C\u3067\u5909\u66F4\u3055\u308C\u307E\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u898B\u3066\u304F\u3060\u3055\u3044\u3002",
   "gh.toPr": "PR \u30B3\u30E1\u30F3\u30C8\u306B\u3059\u308B",
-  "gh.toPrTitle": "\u3053\u306E\u6307\u6458\u306E\u6587\u3067 GitHub \u30B3\u30E1\u30F3\u30C8\u3092\u958B\u304D\u307E\u3059\u3002\u7DE8\u96C6\u3057\u3066\u8FFD\u52A0\u3057\u305F\u3068\u304D\u3060\u3051\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u5165\u308A\u307E\u3059\u3002",
   "gh.suggestion": "\u63D0\u6848\u3055\u308C\u305F\u5909\u66F4",
   "gh.submitTitle": "\u30EC\u30D3\u30E5\u30FC\u3092\u9001\u4FE1",
   "gh.submitPending": "\u4FDD\u7559\u4E2D\u306E\u30B3\u30E1\u30F3\u30C8 {n} \u4EF6\u3082\u4E00\u7DD2\u306B\u6295\u7A3F\u3055\u308C\u307E\u3059\u3002",
@@ -4890,7 +4871,6 @@ var ja = {
   "agent.sentCard": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u3053\u306E\u6307\u6458\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u5C4A\u304D\u307E\u3059\u3002",
   "agent.sentTerminal": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u5C4A\u304D\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30DC\u30BF\u30F3\u3092\u62BC\u3057\u3066\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
   "ask.waitingReply": "\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u307E\u3059",
-  "ask.waiting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u56DE\u7B54\u4E2D\u2026 ",
   "ask.late": `\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306B ${MCP_NAME2} MCP \u30C4\u30FC\u30EB\u304C\u306A\u3044\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u307E\u3059\u3002`,
   "ask.lateRestart": "\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306F\u3053\u3053\u306B\u56DE\u7B54\u3059\u308B Verdict \u30C4\u30FC\u30EB (review_reply) \u304C\u3067\u304D\u308B\u524D\u306B\u59CB\u307E\u3063\u305F\u306E\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002\u305D\u306E\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u3001\u30BB\u30C3\u30B7\u30E7\u30F3\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u6B21\u304B\u3089\u3053\u3053\u306B\u5C4A\u304D\u307E\u3059\u3002",
   "ask.aboutThread": "\u3053\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u3064\u3044\u3066\u306E\u8CEA\u554F",
@@ -5017,7 +4997,6 @@ var ko = {
   "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason}) \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
   "toast.pressAgain": "\uB9AC\uBDF0\uAC00 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uB2E4\uC2DC \uB20C\uB7EC \uC8FC\uC138\uC694.",
   "toast.backToFinding": "\uC9C0\uC801\uC73C\uB85C \uB3CC\uC544\uC654\uC5B4\uC694.{again, select, true { \uD55C \uBC88 \uB354 \uB204\uB974\uC138\uC694.} other {}}",
-  "toast.otherReview": "\uC774 \uD30C\uC77C\uC5D0 \uB2E4\uB978 \uB9AC\uBDF0\uAC00 \uB4E4\uC5B4\uC654\uC5B4\uC694. \uC774\uC804 \uB9AC\uBDF0\uC5D0\uC11C \uC800\uC7A5\uD558\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC740 \uC62E\uAE30\uC9C0 \uC54A\uC558\uC5B4\uC694.",
   "toast.undone": "\uB418\uB3CC\uB838\uC5B4\uC694",
   "toast.undoStale": "\uADF8\uC0AC\uC774 \uD310\uC815\uC774 \uBC14\uB00C\uC5C8\uAC70\uB098 \uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uBCC0\uD574\uC11C \uB418\uB3CC\uB9B4 \uC218 \uC5C6\uC5B4\uC694.",
   "error.openFile": "\uD30C\uC77C\uC744 \uC5F4 \uC218 \uC5C6\uC5B4\uC694: {error}",
@@ -5031,6 +5010,7 @@ var ko = {
   "error.host.timeout": "Verdict \uC6CC\uCEE4\uC758 \uC751\uB2F5\uC774 \uB2A6\uC5B4\uC9C0\uACE0 \uC788\uC5B4\uC694. \uC7A0\uC2DC \uAE30\uB2E4\uB9B0 \uB4A4 \uACC4\uC18D \uC751\uB2F5\uC774 \uC5C6\uC73C\uBA74 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "error.host.consent": "Verdict\uAC00 \uAEBC\uC838 \uC788\uAC70\uB098 \uC774 \uBC84\uC804\uC774 \uC544\uC9C1 \uC2B9\uC778\uB418\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC124\uC815 \u2192 \uD50C\uB7EC\uADF8\uC778\uC5D0\uC11C \uC2B9\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "error.noSource": "\uB9AC\uBDF0\uC5D0 \uC800\uC7A5\uC18C \uC815\uBCF4\uC640 \uD30C\uC77C \uB0B4\uC6A9\uC774 \uBAA8\uB450 \uC5C6\uC5B4\uC694",
+  "save.busy": "\uB2E4\uB978 \uD504\uB85C\uADF8\uB7A8\uC774 \uAC19\uC740 \uB9AC\uBDF0\uB97C \uC800\uC7A5\uD558\uACE0 \uC788\uC5B4\uC11C \uC774\uBC88 \uBCC0\uACBD\uC740 \uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694. \uBA87 \uCD08 \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.",
   "error.cantShow": "\uC774 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uD45C\uC2DC\uD560 \uC218 \uC5C6\uC5B4\uC694",
   "error.fixInSource": "\uC18C\uC2A4 \uBCF4\uAE30\uC5D0\uC11C \uACE0\uCE58\uBA74 \uBC14\uB85C \uB2E4\uC2DC \uD45C\uC2DC\uB3FC\uC694.",
   "handoff.sending": "\uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC804\uB2EC\uD558\uB294 \uC911",
@@ -5530,9 +5510,6 @@ var ko = {
   "cue.filesAway": "{arrow} \uD30C\uC77C {n}\uAC1C {edge, select, top {\uC704} other {\uC544\uB798}}",
   "cue.linesAway": "{arrow} {n}\uC904",
   "cue.jump": "Enter\uB85C \uC774\uB3D9",
-  "cue.retryFixed": "\uC5EC\uAE30\uC11C \uC7AC\uC2DC\uB3C4 \uD69F\uC218\uAC00 \uACE0\uC815\uB3FC\uC694",
-  "cue.twoLines": "\uC774 \uB450 \uC904\uC774 \uADFC\uAC70\uC608\uC694",
-  "cue.askC": "{key.comment}\uB97C \uB20C\uB7EC \uC9C8\uBB38\uD574 \uBCF4\uC138\uC694.",
   "cue.uses": "\uC0AC\uC6A9\uCC98 {n}\uACF3",
   "cue.useOne": "\uC0AC\uC6A9\uCC98 {n}\uACF3 \uC911 \uD558\uB098",
   "cue.flagged": "\uC774 \uBC94\uC704\uAC00 \uC9C0\uC801\uC758 \uB300\uC0C1\uC774\uC5D0\uC694.",
@@ -5909,7 +5886,6 @@ var ko = {
   "gh.dismissed": "\uD655\uC778 \uD6C4 \uBCC0\uACBD\uB428",
   "gh.dismissedTitle": "\uD655\uC778\uD55C \uB4A4 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uB2E4\uC2DC \uBCF4\uC138\uC694.",
   "gh.toPr": "PR \uB313\uAE00 \uC791\uC131",
-  "gh.toPrTitle": "\uC9C0\uC801\uC744 \uBC14\uD0D5\uC73C\uB85C GitHub \uB313\uAE00 \uCD08\uC548\uC744 \uC5F4\uC5B4\uC694. \u2018\uB9AC\uBDF0 \uC2DC\uC791\u2019\uC774\uB098 \u2018\uB9AC\uBDF0 \uB313\uAE00 \uCD94\uAC00\u2019\uB97C \uB204\uB974\uBA74 \uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC5D0 \uB4E4\uC5B4\uAC00\uC694.",
   "gh.suggestion": "\uC81C\uC548\uB41C \uBCC0\uACBD",
   "gh.submitTitle": "\uB9AC\uBDF0 \uC81C\uCD9C",
   "gh.submitPending": "\uBCF4\uB958 \uC911 \uB313\uAE00 {n}\uAC1C\uAC00 \uD568\uAED8 \uAC8C\uC2DC\uB3FC\uC694.",
@@ -6138,7 +6114,6 @@ var ko = {
   "agent.sentCard": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC5B4\uC694. \uB2F5\uC740 \uC774 \uC9C0\uC801\uC758 \uC2A4\uB808\uB4DC\uB85C \uC640\uC694.",
   "agent.sentTerminal": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC5B4\uC694. \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC640\uC694. \uC5D0\uC774\uC804\uD2B8 \uBC84\uD2BC\uC744 \uB20C\uB7EC \uBCF4\uC138\uC694.",
   "ask.waitingReply": "\uB2F5\uBCC0 \uB300\uAE30 \uC911",
-  "ask.waiting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD558\uB294 \uC911\u2026 ",
   "ask.late": `\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC138\uC158\uC5D0 ${MCP_NAME3} MCP \uB3C4\uAD6C\uAC00 \uC5C6\uC73C\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uC5B4\uC694.`,
   "ask.lateRestart": "\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC774 \uC138\uC158\uC740 \uC5EC\uAE30\uB85C \uB2F5\uD558\uB294 Verdict \uB3C4\uAD6C(review_reply)\uAC00 \uC0DD\uAE30\uAE30 \uC804\uC5D0 \uC2DC\uC791\uB410\uC744 \uC218 \uC788\uC5B4\uC694. \uADF8\uB807\uB2E4\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uACE0, \uC138\uC158\uC744 \uB2E4\uC2DC \uC2DC\uC791\uD558\uBA74 \uB2E4\uC74C\uBD80\uD130 \uC5EC\uAE30\uB85C \uC640\uC694.",
   "ask.aboutThread": "\uC774 \uC2A4\uB808\uB4DC\uC5D0 \uB300\uD55C \uC9C8\uBB38",
@@ -6265,7 +6240,6 @@ var pt = {
   "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 {key.undo} para desfazer",
   "toast.pressAgain": "A revis\xE3o mudou. Pressione novamente.",
   "toast.backToFinding": "De volta ao apontamento.{again, select, true { Pressione novamente.} other {}}",
-  "toast.otherReview": "Outra revis\xE3o ocupou este arquivo. As altera\xE7\xF5es n\xE3o salvas da revis\xE3o anterior n\xE3o foram levadas.",
   "toast.undone": "Desfeito",
   "toast.undoStale": "Nada desfeito: foi decidido de novo ou o agente respondeu depois",
   "error.openFile": "N\xE3o foi poss\xEDvel abrir o arquivo: {error}",
@@ -6279,6 +6253,7 @@ var pt = {
   "error.host.timeout": "O worker do Verdict n\xE3o respondeu a tempo. Ele ainda pode terminar; se nada mudar, tente de novo.",
   "error.host.consent": "O Verdict est\xE1 desativado ou esta vers\xE3o ainda n\xE3o foi aprovada. Aprove em Configura\xE7\xF5es \u2192 Plugins e tente de novo.",
   "error.noSource": "A revis\xE3o n\xE3o tem dados do reposit\xF3rio nem conte\xFAdo de arquivos",
+  "save.busy": "Esta altera\xE7\xE3o n\xE3o foi salva: outros programas est\xE3o salvando a mesma revis\xE3o agora. Aguarde alguns segundos e tente de novo.",
   "error.cantShow": "N\xE3o foi poss\xEDvel mostrar este arquivo de revis\xE3o",
   "error.fixInSource": "Corrija na visualiza\xE7\xE3o do c\xF3digo-fonte e ele aparece de novo na hora.",
   "handoff.sending": "Entregando ao agente",
@@ -6778,9 +6753,6 @@ var pt = {
   "cue.filesAway": "{arrow} {n, plural, one {# arquivo} other {# arquivos}} {edge, select, top {acima} other {abaixo}}",
   "cue.linesAway": "{arrow} {n, plural, one {# linha} other {# linhas}}",
   "cue.jump": "Enter para ir at\xE9 l\xE1",
-  "cue.retryFixed": "O n\xFAmero de tentativas \xE9 fixado aqui",
-  "cue.twoLines": "Estas duas linhas s\xE3o a evid\xEAncia",
-  "cue.askC": "Na d\xFAvida? Pressione {key.comment} para perguntar",
   "cue.uses": "{n, plural, one {# uso} other {# usos}} neste diff",
   "cue.useOne": "Um de {n} usos neste diff",
   "cue.flagged": "O apontamento \xE9 sobre este trecho",
@@ -7157,7 +7129,6 @@ var pt = {
   "gh.dismissed": "Mudou desde ent\xE3o",
   "gh.dismissedTitle": "Voc\xEA marcou como visto e depois ele mudou: olhe de novo.",
   "gh.toPr": "Como coment\xE1rio do PR",
-  "gh.toPrTitle": "Abre um coment\xE1rio do GitHub com o texto deste apontamento para voc\xEA editar; s\xF3 entra na revis\xE3o pendente quando voc\xEA o adiciona.",
   "gh.suggestion": "Altera\xE7\xE3o sugerida",
   "gh.submitTitle": "Enviar revis\xE3o",
   "gh.submitPending": "{n, plural, one {# coment\xE1rio pendente \xE9 publicado} other {# coment\xE1rios pendentes s\xE3o publicados}} junto.",
@@ -7386,7 +7357,6 @@ var pt = {
   "agent.sentCard": "Enviado para {agent}. A resposta chega na thread deste apontamento.",
   "agent.sentTerminal": "Enviado para {agent}. A resposta sai no terminal dele: pressione o bot\xE3o do agente para ler.",
   "ask.waitingReply": "Aguardando resposta",
-  "ask.waiting": "O agente est\xE1 respondendo\u2026 ",
   "ask.late": "Ainda n\xE3o chegou resposta aqui. Se a sess\xE3o n\xE3o tiver as ferramentas MCP do Verdict, a resposta est\xE1 no terminal dela.",
   "ask.lateRestart": "Ainda n\xE3o chegou resposta aqui. Esta sess\xE3o pode ter come\xE7ado antes de o Verdict ter a ferramenta que responde aqui (review_reply): ent\xE3o a resposta est\xE1 no terminal, e uma sess\xE3o reiniciada responde aqui.",
   "ask.aboutThread": "Pergunta sobre esta thread",
@@ -7513,7 +7483,6 @@ var zh = {
   "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09 \xB7 \u6309 {key.undo} \u64A4\u9500",
   "toast.pressAgain": "\u5BA1\u67E5\u5DF2\u66F4\u6539\u3002\u8BF7\u518D\u6309\u4E00\u6B21\u3002",
   "toast.backToFinding": "\u5DF2\u56DE\u5230\u8BE5\u95EE\u9898\u3002{again, select, true {\u8BF7\u518D\u6309\u4E00\u6B21\u3002} other {}}",
-  "toast.otherReview": "\u6B64\u6587\u4EF6\u5DF2\u6362\u6210\u53E6\u4E00\u4EFD\u8BC4\u5BA1\u3002\u4E4B\u524D\u90A3\u4EFD\u8BC4\u5BA1\u4E2D\u672A\u4FDD\u5B58\u7684\u66F4\u6539\u6CA1\u6709\u5E26\u8FC7\u6765\u3002",
   "toast.undone": "\u5DF2\u64A4\u9500",
   "toast.undoStale": "\u672A\u64A4\u9500\uFF1A\u6B64\u540E\u5DF2\u91CD\u65B0\u51B3\u5B9A\uFF0C\u6216\u667A\u80FD\u4F53\u5DF2\u7B54\u590D",
   "error.openFile": "\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\uFF1A{error}",
@@ -7527,6 +7496,7 @@ var zh = {
   "error.host.timeout": "Verdict \u7684 worker \u6CA1\u6709\u53CA\u65F6\u54CD\u5E94\u3002\u5B83\u53EF\u80FD\u4ECD\u4F1A\u5B8C\u6210\uFF1B\u5982\u679C\u6CA1\u6709\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "error.host.consent": "Verdict \u5DF2\u5173\u95ED\uFF0C\u6216\u6B64\u7248\u672C\u5C1A\u672A\u6279\u51C6\u3002\u8BF7\u5728 \u8BBE\u7F6E \u2192 \u63D2\u4EF6 \u4E2D\u6279\u51C6\u540E\u91CD\u8BD5\u3002",
   "error.noSource": "\u8BC4\u5BA1\u4E2D\u65E2\u6CA1\u6709\u4ED3\u5E93\u4FE1\u606F\uFF0C\u4E5F\u6CA1\u6709\u6587\u4EF6\u5185\u5BB9",
+  "save.busy": "\u5176\u4ED6\u7A0B\u5E8F\u6B63\u5728\u4FDD\u5B58\u540C\u4E00\u8BC4\u5BA1\uFF0C\u56E0\u6B64\u8FD9\u6B21\u66F4\u6539\u672A\u4FDD\u5B58\u3002\u8BF7\u7B49\u5F85\u51E0\u79D2\u540E\u91CD\u8BD5\u3002",
   "error.cantShow": "\u65E0\u6CD5\u663E\u793A\u6B64\u8BC4\u5BA1\u6587\u4EF6",
   "error.fixInSource": "\u5728\u6E90\u7801\u89C6\u56FE\u4E2D\u4FEE\u6B63\u540E\u4F1A\u7ACB\u5373\u91CD\u65B0\u663E\u793A\u3002",
   "handoff.sending": "\u6B63\u5728\u4EA4\u7ED9\u667A\u80FD\u4F53",
@@ -8026,9 +7996,6 @@ var zh = {
   "cue.filesAway": "{arrow} {edge, select, top {\u4E0A\u65B9} other {\u4E0B\u65B9}} {n} \u4E2A\u6587\u4EF6",
   "cue.linesAway": "{arrow} {n} \u884C",
   "cue.jump": "\u6309 Enter \u8DF3\u8F6C",
-  "cue.retryFixed": "\u91CD\u8BD5\u6B21\u6570\u5728\u8FD9\u91CC\u88AB\u56FA\u5B9A",
-  "cue.twoLines": "\u8FD9\u4E24\u884C\u5C31\u662F\u4F9D\u636E",
-  "cue.askC": "\u4E0D\u660E\u767D\u7684\u8BDD\uFF0C\u6309 {key.comment} \u63D0\u95EE",
   "cue.uses": "{n} \u5904\u4F7F\u7528",
   "cue.useOne": "{n} \u5904\u4F7F\u7528\u4E4B\u4E00",
   "cue.flagged": "\u8FD9\u6BB5\u662F\u6307\u51FA\u95EE\u9898\u7684\u8303\u56F4",
@@ -8405,7 +8372,6 @@ var zh = {
   "gh.dismissed": "\u67E5\u770B\u540E\u6709\u6539\u52A8",
   "gh.dismissedTitle": "\u4F60\u6807\u8BB0\u4E3A\u5DF2\u67E5\u770B\u540E\u5B83\u53C8\u6539\u52A8\u4E86\uFF1A\u8BF7\u518D\u770B\u4E00\u904D\u3002",
   "gh.toPr": "\u8F6C\u4E3A PR \u8BC4\u8BBA",
-  "gh.toPrTitle": "\u7528\u6B64\u610F\u89C1\u7684\u6587\u5B57\u6253\u5F00 GitHub \u8BC4\u8BBA\u4F9B\u4F60\u7F16\u8F91\uFF1B\u53EA\u6709\u4F60\u6DFB\u52A0\u540E\u624D\u4F1A\u8FDB\u5165\u5F85\u63D0\u4EA4\u7684\u8BC4\u5BA1\u3002",
   "gh.suggestion": "\u5EFA\u8BAE\u7684\u4FEE\u6539",
   "gh.submitTitle": "\u63D0\u4EA4\u8BC4\u5BA1",
   "gh.submitPending": "{n} \u6761\u5F85\u63D0\u4EA4\u8BC4\u8BBA\u5C06\u4E00\u8D77\u53D1\u5E03\u3002",
@@ -8634,7 +8600,6 @@ var zh = {
   "agent.sentCard": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u56DE\u7B54\u4F1A\u51FA\u73B0\u5728\u6B64\u610F\u89C1\u7684\u8BA8\u8BBA\u4E2D\u3002",
   "agent.sentTerminal": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u5B83\u5728\u7EC8\u7AEF\u4E2D\u56DE\u7B54\uFF1A\u70B9\u51FB\u667A\u80FD\u4F53\u6309\u94AE\u67E5\u770B\u3002",
   "ask.waitingReply": "\u6B63\u5728\u7B49\u5F85\u56DE\u590D",
-  "ask.waiting": "\u4EE3\u7406\u6B63\u5728\u56DE\u7B54\u2026 ",
   "ask.late": `\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u5982\u679C\u4F1A\u8BDD\u6CA1\u6709 ${MCP_NAME4} MCP \u5DE5\u5177\uFF0C\u56DE\u7B54\u5728\u5B83\u7684\u7EC8\u7AEF\u91CC\u3002`,
   "ask.lateRestart": "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u6B64\u4F1A\u8BDD\u53EF\u80FD\u5728 Verdict \u6709\u5728\u6B64\u4F5C\u7B54\u7684\u5DE5\u5177 (review_reply) \u4E4B\u524D\u542F\u52A8\uFF1A\u90A3\u6837\u56DE\u7B54\u5728\u7EC8\u7AEF\u91CC\uFF0C\u91CD\u542F\u4F1A\u8BDD\u540E\u56DE\u7B54\u4F1A\u663E\u793A\u5728\u8FD9\u91CC\u3002",
   "ask.aboutThread": "\u5173\u4E8E\u6B64\u8BA8\u8BBA\u7684\u63D0\u95EE",
@@ -10034,7 +9999,7 @@ import { basename as basename2, dirname as dirname3, join as join3, resolve } fr
 
 // src/ask-reply.ts
 import { DATA_DIR } from "../src/build.mjs";
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 function changeProposal(value) {
@@ -10052,12 +10017,47 @@ function suggestedReply(value) {
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var changeContextFile = (home, id) => /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : void 0;
 var repliesDir = (home) => join(home, DATA_DIR, "replies");
-async function writeAtomic(file, text2, mode) {
+async function writeAtomic(file, text2) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
-  await writeFile(tmp, text2, { flag: "wx", ...mode === void 0 ? {} : { mode } }).then(() => rename(tmp, file)).catch(async (e) => {
+  await writeFile(tmp, text2, { flag: "wx", mode: 384 }).then(() => rename(tmp, file)).catch(async (e) => {
     await rm(tmp, { force: true });
     throw e;
   });
+}
+var LOCK_STALE_MS = 2e3;
+var LOCK_WAIT_MS = 5e3;
+var SAVE_TRIES = 20;
+var TAKEN = /* @__PURE__ */ new Set(["ENOTEMPTY", "EEXIST", "EPERM", "EACCES", "EBUSY"]);
+async function writeOver(file, was, text2) {
+  const own2 = randomUUID();
+  const lock = join(dirname(file), `.${basename(file)}.lock`);
+  const made = join(dirname(file), `.${basename(file)}.${own2}.tmp`);
+  try {
+    await mkdir(made, { mode: 448 });
+    await writeFile(join(made, own2), text2, { flag: "wx", mode: 384 });
+    if (!await takeLock(made, lock)) return "held";
+    const now = await readFile(file, "utf8").catch((e) => e.code === "ENOENT" ? void 0 : Promise.reject(e));
+    if (now !== was) return "moved";
+    return await rename(join(lock, own2), file).then(() => "saved", (e) => e.code === "ENOENT" ? "moved" : Promise.reject(e));
+  } finally {
+    await rm(made, { recursive: true, force: true }).catch(() => void 0);
+    await rm(join(lock, own2), { force: true }).catch(() => void 0);
+    await rmdir(lock).catch(() => void 0);
+  }
+}
+async function takeLock(made, lock) {
+  let holder;
+  let since2 = performance.now();
+  for (const end = since2 + LOCK_WAIT_MS; ; ) {
+    if (await rename(made, lock).then(() => true, (e) => TAKEN.has(e.code ?? "") ? false : Promise.reject(e))) return true;
+    const now = performance.now();
+    if (now > end) return false;
+    const [name] = await lstat(lock).then((s) => s.isDirectory() ? readdir(lock) : []).catch(() => []);
+    if (!name) await rmdir(lock).catch(() => void 0);
+    else if (name !== holder) holder = name, since2 = now;
+    else if (now - since2 > LOCK_STALE_MS) await rm(join(lock, name), { force: true }).catch(() => void 0);
+    await new Promise((r) => setTimeout(r, 5 + Math.random() * 20));
+  }
 }
 async function writeReply(home, id, reply) {
   if (!ASK_ID_RE.test(id)) throw new Error('id: letters, digits, "-" and "_" only (max 80)');
@@ -10423,14 +10423,28 @@ async function branchOf(root, r, making) {
 }
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 var ledgerPaths = (root, branch) => LEDGER_PREFIX ? [ledgerPath(root, branch)] : [ledgerPath(root, branch), join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)];
-async function readLedger(root, branch) {
+var readLedger = (root, branch) => updateLedger(root, branch, (l) => migrate(root, l));
+async function updateLedger(root, branch, change) {
+  const file = ledgerPath(root, branch);
+  for (let tries = 0; tries < SAVE_TRIES; tries++) {
+    const raw = await readFile2(file, "utf8").catch(() => void 0);
+    const l = await storedLedger(root, branch);
+    const next = await change(l);
+    if (next === l) return l;
+    const end = await writeOver(join3(await realReviewsDir(root), ledgerName(branch)), raw, JSON.stringify(next, null, 2) + "\n");
+    if (end === "saved") return next;
+    if (end === "held") break;
+  }
+  throw new Error(`nothing was saved to the decision ledger ${file}: other programs are saving it at the same time; try again in a few seconds`);
+}
+async function storedLedger(root, branch) {
   const own2 = ledgerPath(root, branch);
   for (const file of ledgerPaths(root, branch)) {
     const l = await ledgerFile(file);
-    if (l?.branch === branch) return migrate(root, l);
+    if (l?.branch === branch) return l;
     if (l && file === own2) throw unreadable(file, `it is not the ledger of ${branch}`);
   }
-  return migrate(root, emptyLedger(branch));
+  return emptyLedger(branch);
 }
 var unreadable = (file, why) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`);
 async function ledgerFile(file, history = false) {
@@ -10465,7 +10479,6 @@ async function migrate(root, l) {
     const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at));
     next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies, e)), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...next.migrated ?? [], old] };
   }
-  if (next !== l) await writeAtomic(join3(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + "\n");
   return next;
 }
 function takenBack(copies, e) {
@@ -10536,13 +10549,17 @@ async function fold(root, branch, entries, settled, aliases = []) {
   if (!next.added && ledger === original) return { ledger, added: 0 };
   const known2 = new Map(ledger.entries.map((e) => [e.id, e]));
   const fresh = next.ledger.entries.filter((e) => known2.get(e.id) !== e);
-  const dir = await realReviewsDir(root);
+  await realReviewsDir(root);
   await excludeReviews(root);
-  const latest = await readLedger(root, branch);
-  const keyed = await rekey(root, latest, aliases);
-  const out = addEntries(keyed, fresh, settled, dates);
-  if (out.added || keyed !== latest) await writeAtomic(join3(dir, ledgerName(branch)), JSON.stringify(out.ledger, null, 2) + "\n");
-  return out;
+  let added = 0;
+  const saved = await updateLedger(root, branch, async (l) => {
+    const latest = await migrate(root, l);
+    const keyed = await rekey(root, latest, aliases);
+    const out = addEntries(keyed, fresh, settled, dates);
+    added = out.added;
+    return added || keyed !== latest ? out.ledger : latest;
+  });
+  return { ledger: saved, added };
 }
 async function stampEntries(root, branch, entries, saved) {
   const known2 = new Map(saved.entries.map((e) => [e.id, e]));
@@ -10968,7 +10985,7 @@ async function locate(args, ctx) {
   return {
     ...at2,
     review,
-    update: (change, read) => updateReview(at2.file, (r) => change(check(r)), read ?? { review })
+    update: (change, read) => updateReview(at2.file, (r) => change(check(r)), read ?? { review }).catch((e) => codeOf(e.message) === "save.busy" ? fail("nothing was saved: other programs are saving this review at the same time. Wait a few seconds, call review_get_decisions and send again what still holds") : Promise.reject(e))
   };
 }
 async function locateFile(args, ctx) {
@@ -11000,21 +11017,20 @@ var parsed = (raw) => {
 ${p.errors.join("\n")}`);
 };
 var load = async (file) => parsed(await readRaw(file));
-async function save(file, review, exclusive = false) {
+var written = (review) => {
   const text2 = serializeReview(review);
   const check = parseReview(text2);
   if (!check.ok) fail(`refusing to write an invalid review:
 ${check.errors.join("\n")}`);
   if (bytes(text2) > MAX_REVIEW_BYTES) fail("review is too large to write (8 MiB at most)");
-  if (exclusive) {
-    await writeFile2(file, text2, { flag: "wx" }).catch(async (e) => {
-      if (e.code === "EEXIST") return fail(`${basename3(file)} already exists`);
-      if (e.syscall !== "open") await rm2(file, { force: true }).catch(() => void 0);
-      fail(`${basename3(file)} could not be written: ${e.message}`);
-    });
-    return;
-  }
-  await writeAtomic(file, text2);
+  return text2;
+};
+async function save(file, review) {
+  await writeFile2(file, written(review), { flag: "wx", mode: 384 }).catch(async (e) => {
+    if (e.code === "EEXIST") return fail(`${basename3(file)} already exists`);
+    if (e.syscall !== "open") await rm2(file, { force: true }).catch(() => void 0);
+    fail(`${basename3(file)} could not be written: ${e.message}`);
+  });
 }
 var pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== void 0).map((k) => [k, o[k]]));
 var linesIn = (text2, from) => {
@@ -11349,7 +11365,7 @@ ${errors.join("\n")}`);
   if (!parsed2.ok) return fail(`invalid review:
 ${parsed2.errors.join("\n")}`);
   const file = join4(dir, `${id}${EXT}`);
-  await save(file, parsed2.review, true);
+  await save(file, parsed2.review);
   const revisits = parsed2.review.findings.filter((f) => f.revisit).map((f) => f.id);
   return { id, path: file, files: parsed2.review.files.length, findings: parsed2.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { ...branch !== void 0 ? { branch } : {}, entries: ledger.entries.length } };
 }
@@ -11402,10 +11418,10 @@ function movedOn({ review: was, findings = [], refuse }, now) {
   return lost.length ? refuse ?? `the review changed since this call read it: finding ${lost.join(", ")}; nothing was written: call review_get_decisions and send again what still holds` : void 0;
 }
 var writing = /* @__PURE__ */ new Map();
-function updateReview(file, change, read, written) {
+function updateReview(file, change, read, saved) {
   const fresh = newReviewId();
   const run2 = async () => {
-    for (let tries = 0; ; tries++) {
+    for (let tries = 0; tries < SAVE_TRIES; tries++) {
       const raw = await readRaw(file);
       const was = parsed(raw);
       const changed = (read && movedOn(read, was)) ?? await change(was);
@@ -11422,11 +11438,11 @@ function updateReview(file, change, read, written) {
         ledgerFrom = { name, marks: Object.fromEntries(marks) };
       }
       const next = { ...changed, id, ...ledgerFrom ? { ledgerFrom } : {} };
-      if (tries < 5 && await readRaw(file) !== raw) continue;
-      await save(file, next);
-      written?.(raw, next);
-      return next;
+      const end = await writeOver(file, raw, written(next));
+      if (end === "saved") return saved?.(raw, next), next;
+      if (end === "held") break;
     }
+    throw new Error(coded("save.busy"));
   };
   const done = (writing.get(file) ?? Promise.resolve()).then(run2, run2);
   const tail = done.catch(() => void 0);

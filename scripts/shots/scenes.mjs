@@ -81,8 +81,7 @@ if (import.meta.main) {
   if (!shard || Number(shard) > Number(shards)) throw new Error('Usage: node scripts/shots/scenes.mjs [shard/shards | plan]')
   const scenes = split(chosen, Number(shards))[shard - 1]
   rmSync(join(root, '.shots/failed'), { recursive: true, force: true })
-  // External imports must resolve from the browser's /.shots/ URL.
-  execFileSync('sh', ['scripts/shots/build.sh', '--external:./vendor/monaco/monaco.js'], { cwd: root, stdio: 'inherit', env: { ...process.env, SHOTS_DIR: '.shots' } })
+  execFileSync('sh', ['scripts/shots/build.sh'], { cwd: root, stdio: 'inherit', env: { ...process.env, SHOTS_DIR: '.shots' } })
   const results = scenes.map((scene, i) => run(scene, `${shard}-${i + 1}`))
   console.log(results.map((r) => r.line).join('\n'))
   const failed = results.filter((r) => !r.ok)

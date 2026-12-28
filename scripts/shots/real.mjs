@@ -671,6 +671,10 @@ if (process.argv[5] === 'failed-read') {
   await (await import('./failed-read-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: process.env.THEME ?? 'dark' })
   process.exit(0)
 }
+if (process.argv[5] === 'file-heads') {
+  await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
+  process.exit(0)
+}
 if (process.argv[5] === 'moved') {
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
@@ -5090,7 +5094,7 @@ if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
   console.log(JSON.stringify({ patch, ...(retry ? { failed } : {}), full, reads }))
   process.exit(!patch?.first || !patch.visible || !patch.code || !patch.free || (retry && !failed) || !full || reads !== (retry ? 2 : 1) || logs.some(l => l.startsWith('EXC')) ? 1 : 0)
 }
-// sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
+// sh scripts/shots/build.sh
 // The quote in a remark's detail: Tab reaches it, and a click, Enter and Space each light up its line and leave the detail open.
 // node scripts/shots/real.mjs active sample unified remark-keys [finish|bare|code]
 if (process.argv[5] === 'remark-keys') {
@@ -5289,7 +5293,7 @@ if (process.argv[5] === 'walk-motion') {
   }
   process.exit(0)
 }
-// With the external-Monaco build: SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample unified walk-glide
+// SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample unified walk-glide
 if (process.argv[5] === 'walk-glide') {
   const { writeFileSync } = await import('node:fs')
   const shot = async (name) => writeFileSync(join(OUT, 'walk-glide-' + name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
@@ -5353,7 +5357,7 @@ if (process.argv[5] === 'walk-glide') {
   // Seen on its way in 3 frames, in fewer only when fewer than 21 were drawn in all.
   process.exit(logs.some(l => l.startsWith('EXC')) || results.some(r => r.maxStep > 34 || r.intermediate < Math.min(3, Math.ceil(r.frames / 10)) || r.hidden || r.anchorError > 5 || !r.scrolled) ? 1 : 0)
 }
-// Use the external-Monaco build above: SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample split walk-return
+// SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample split walk-return
 // node scripts/shots/real.mjs active sample split walk-return
 if (process.argv[5] === 'walk-return') {
   const { writeFileSync } = await import('node:fs')

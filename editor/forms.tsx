@@ -114,8 +114,9 @@ async function prove(path: string) {
   if (spans.some((_, i) => same?.[i] !== true)) holdDiff()
   render()
 }
-/** A screen before the file comes into view. */
-const near = new IntersectionObserver((entries) => {
+let observer: IntersectionObserver | undefined
+/** A screen before the file comes into view. Made at its first use: main.ts, which has `diffEl`, runs after this file. */
+const near = () => observer ??= new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) if (isIntersecting) void prove(target.getAttribute('aria-label')!)
 }, { root: diffEl, rootMargin: '100% 0px' })
 
@@ -139,8 +140,8 @@ export function showForms() {
     const file = spans.length ? review.files.find((x) => x.path === path) : undefined
     const at = file?.hunks && sidesOf(review, file)
     const sure = spans.map((x) => !!at && proofs.get(at.key + x.id) === true)
-    if (sure.includes(false)) near.observe(s.section)
-    else near.unobserve(s.section)
+    if (sure.includes(false)) near().observe(s.section)
+    else near().unobserve(s.section)
     const key = [s.sides, s.split, foldForms, locale(), typography, sure.join()]
     if (s.formRows?.key.every((x, i) => x === key[i])) continue
     s.formRows?.clear()
