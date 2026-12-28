@@ -11,6 +11,7 @@ import { cliProblem, explainArgs, explainPrompt, Explainer, STEPS_SCHEMA, toStep
 import { investigatePrompt } from './investigator'
 import type { Step } from './format'
 import { setLocale, text } from './i18n'
+import { hostedTest } from './test-jail'
 import { cliGone, until } from './test-repo'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
@@ -109,7 +110,7 @@ test('steps are checked against the format and marked live', () => {
   assert.match(toStep({ kind: 'picture' }, 's5') as string, /kind/)
 })
 
-test('the answer and its steps stream one by one; claims, bad kinds and repeats are dropped', async () => {
+hostedTest('the answer and its steps stream one by one; claims, bad kinds and repeats are dropped', async () => {
   const { e, lines } = await make('ok', 40)
   e.warm()
   const got: { answer?: string; step?: Step }[] = []
@@ -141,7 +142,7 @@ test('the answer and its steps stream one by one; claims, bad kinds and repeats 
   assert.deepEqual(turns.slice(0, 3).map((t) => t.slice(0, 15)), ['warm-up turn, n', 'EXPLAIN REQUEST', 'warm-up turn, n'], 'warm-up, the question, then the next process warms')
 })
 
-test('a step at a place the chain already shows is dropped (and logged); the earlier answers count too', async () => {
+hostedTest('a step at a place the chain already shows is dropped (and logged); the earlier answers count too', async () => {
   const { e } = await make('ok', 10)
   const chain: Step = { id: 'c2', kind: 'code', path: 'src/api/client.ts', ref: 'head', line: 8, note: 'ok가 아닌 응답을 그대로 돌려줘요.' }
   const r = await e.ask({ ...ask, steps: [...ask.steps, chain] }, () => {})
@@ -152,7 +153,7 @@ test('a step at a place the chain already shows is dropped (and logged); the ear
   assert.deepEqual(r2.steps.map((s) => s.kind), ['trace'])
 })
 
-test('the deadline keeps the steps that streamed and says it plainly', async () => {
+hostedTest('the deadline keeps the steps that streamed and says it plainly', async () => {
   const { e } = await make('slow', 50, { totalMs: 300 })
   // A fake clock: the deadline passes once the answer streamed (the next pieces are 10 delays away).
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -167,7 +168,7 @@ test('the deadline keeps the steps that streamed and says it plainly', async () 
   assert.match(text(r.error), /^\d+초 안에 답변을 끝내지 못했어요\.$/)
 })
 
-test('no step in time is a timeout', async () => {
+hostedTest('no step in time is a timeout', async () => {
   const { e } = await make('ok', 500, { firstStepMs: 100 })
   mock.timers.enable({ apis: ['setTimeout'] })
   const asked = e.ask(ask, () => {})
@@ -177,7 +178,7 @@ test('no step in time is a timeout', async () => {
   assert.match(text(r.error), /^응답 시간 초과/)
 })
 
-test('a missing CLI or a signed-out one is named', async () => {
+hostedTest('a missing CLI or a signed-out one is named', async () => {
   assert.match(cliProblem('claude exited 1: model not found: opuss', '/bin/claude'), /cli\.error/)
   const missing = new Explainer({ command: ['/no/such/claude'], model: 'm', effort: 'low' })
   explainers.push(missing)
@@ -187,7 +188,7 @@ test('a missing CLI or a signed-out one is named', async () => {
   assert.equal(text((await e.ask(ask, () => {})).error), 'claude CLI에 로그인하지 않았어요.')
 })
 
-test('a new question cancels the one still running', async () => {
+hostedTest('a new question cancels the one still running', async () => {
   const { e, lines } = await make('slow', 80)
   const one = e.ask(ask, () => {})
   // Really in flight: the question reached the CLI (past the warm-up) before the next one comes.

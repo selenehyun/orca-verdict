@@ -34,6 +34,7 @@ test('scan: project, user and installed plugin skills; user-only marked; project
   const config = join(root, 'profile')
   await skill(join(ws, '.claude', 'skills'), 'self-review', 'name: self-review\ndescription: Review the branch before a PR\ndisable-model-invocation: true')
   await skill(join(ws, '.claude', 'skills'), 'deploy', 'description: Ship it')
+  await skill(join(config, 'skills'), 'two-words', 'name: review all\ndescription: review\ndisable-model-invocation: true') // Claude Code allows the space
   await skill(join(config, 'skills'), 'self-review', 'description: a user copy (the project one wins)')
   await skill(join(home, '.claude', 'skills'), 'code-audit', 'description: audit') // not read: CLAUDE_CONFIG_DIR names the profile
   await skill(join(root, 'cache', 'off', 'skills'), 'off-review', 'description: review')
@@ -52,6 +53,7 @@ test('scan: project, user and installed plugin skills; user-only marked; project
   const got = await scanSkills(ws, 'claude', { CLAUDE_CONFIG_DIR: config }, home)
   assert.deepEqual(got, [
     { name: 'self-review', description: 'Review the branch before a PR', userOnly: true },
+    { name: 'review all', description: 'review', userOnly: true },
     { name: 'ponytail:ponytail-review', description: 'Quality review of a change' },
     { name: 'here:here-review', description: 'review' }
   ])

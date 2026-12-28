@@ -10,7 +10,7 @@ import { heightScope } from '../src/storage'
 import { dropSubmission, holdSubmission, revertToDisk, storeSubmission, submissionAway, submitOnto } from './sync'
 import { onFrame, ofTab, pendingActions, sent, waits, whole, why, store } from './pending'
 import { announce, answerAgentName, elapsed, LONG } from './github'
-import { accept, act, backToFinding, showUnseen, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusFinding, hub, inBox, keyMode, listTab, mode, openInOrca, openMode, render, review, selected, send, setMode, setReview, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo } from './main'
+import { accept, act, backToFinding, showUnseen, keptFile, cancel, choose, clearSelected, closeBehavior, current, currentId, currentLine, cursor, dismiss, docApi, endRestore, draft, drawn, flash, focusFinding, hub, inBox, keyMode, listTab, mode, openInOrca, openMode, render, review, selected, send, setMode, setReview, stepFile, submissionBack, stepFinding, targets, toggleFileSplit, toggleFocus, toggleLayout, toggleList, undo, skills } from './main'
 import { codeSel, fileFolded, filesShown, filesToReadFirst, lineComment, lineHistory, now, selHere } from './diff'
 import { closeHistory } from './line-history'
 import { leaveCard } from './line-note'
@@ -207,6 +207,7 @@ function handoffEnded(done: { of?: Named; result?: HandoffResult; error?: string
     handoff = undefined
     if (done.error) flash(textOf(done.error), 12_000)
   } else handoff = done
+  if (handoff?.result) skills.reviewed()
   // Sent: the dialog closes; the header says who has it. Decisions not kept for the next review: it stays and says so (finish.tsx).
   if (done.unrecorded && handoff && !(handoff.result && mode.kind === 'finish')) flash(t('handoff.unrecorded'), 12_000)
   else if (done.result && !done.unrecorded && mode.kind === 'finish') setMode({ kind: 'none' })

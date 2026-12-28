@@ -31,6 +31,53 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   const box = (sel) => ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: b.left + Math.min(40, b.width / 2), y: b.top + b.height / 2, top: b.top } })()`)
   const call = '[data-anchor="form.src/send.ts:8"]', body = '[data-anchor="form.src/send.ts:28"]', twin = '[data-anchor="form.src/send.ts:46"]'
 
+  // The same lines are asked about again when they are to be read elsewhere, though the file stays on screen; what gets no answer opens.
+  if (process.argv[6] === 'again') {
+    const why = `document.querySelector('${call} .form-why')?.textContent`
+    const checking = () => wait(`${why}?.startsWith('Checking 4 changed lines')`)
+    let done = 0
+    const answered = async () => {
+      for (let i = 0; i < 80 && (await ev(why)) !== 'Only line breaks, commas, semicolons changed'; i++) {
+        for (const { now, spans } of (await ev('__asked.map((x) => x.input)')).slice(done)) {
+          const { content } = files.find((f) => f.path === now.path)
+          await ev(`__asked[${done++}].done(${JSON.stringify({ same: sameForm(() => ts, now.path, content.base, content.head, spans) })})`)
+        }
+        await sleep(100)
+      }
+      assert.equal(await ev(why), 'Only line breaks, commas, semicolons changed')
+    }
+    /** Changes the review, in one of the lines around the rows too when `line`. */
+    const commit = (sha, line = false) => ev(`(() => {
+      const r = JSON.parse(window.__text)
+      r.repo.head = r.repo.headSha = '${sha}'.repeat(40)
+      if (${line}) r.files[0].hunks[0].lines[0].text += ' '
+      window.__replace(JSON.stringify(r))
+    })()`)
+    const asked = async (n) => { await wait(`__asked.length > ${n}`); await sleep(300) }
+    // Orca tells where the tab's file is only once the review shows.
+    await checking()
+    await sleep(700)
+    await ev(`__bind({ file: '/ws/sample/.orca/reviews/formatting${REVIEW_EXT}', workspacePath: '/ws/sample' })`)
+    await answered()
+    // Another commit, then other lines, each while the question before it has no answer yet.
+    for (const [first, sha, line] of [['c', 'd', false], ['f', 'f', true]]) {
+      const before = await ev('__asked.length')
+      await commit(first)
+      await asked(before)
+      await commit(sha, line)
+      await answered()
+    }
+    // The worker says nothing: the lines show.
+    await ev(`{ const later = window.setTimeout; window.setTimeout = (f, ms, ...a) => later(f, ms === 40_000 ? 1500 : ms, ...a) }`)
+    await commit('e')
+    await checking()
+    await wait(`!document.querySelector('.form-row')`)
+    assert.match(await code('src/send.ts'), /currency: invoice\.currency,/)
+    assert.deepEqual(logs.filter((x) => x.startsWith('EXC')), [])
+    console.log(`PASS formatting again ${name}`)
+    process.exit(0)
+  }
+
   const split = name.includes('split')
   const look = process.env.LOOK ?? 'lines'
   // There from the first draw, before anything is proven, so that nothing moves later.
