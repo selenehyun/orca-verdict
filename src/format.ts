@@ -382,6 +382,19 @@ export function isPrForm(text: string): boolean {
   }
 }
 
+/** What a file says it is when it opens a commit of the line history in a tab (src/history-tab.ts). */
+export const COMMIT_TAB = 'line-history'
+export function isCommitTab(text: string): boolean {
+  try {
+    const o: unknown = JSON.parse(text)
+    return isObj(o) && o.verdict === COMMIT_TAB && isObj(o.row) // a review's own `verdict` is free text
+  } catch {
+    return false
+  }
+}
+/** A file of Verdict's own with the extension of a review: whoever looks for reviews passes it over. */
+export const notReview = (text: string): boolean => isPrForm(text) || !!welcomeWorkspace(text) || isCommitTab(text)
+
 /** Parses v1 (no `version`), v2, v3 or v4 text into a v4 review. A v1 file loads as status `open` with no decisions. */
 export function parseReview(text: string): ParseResult {
   let data: unknown
