@@ -82,7 +82,7 @@ export function seed(github, late) {
   { // Monaco compares in a worker: while __held is a list, its answers wait there for the scene to call them
     const own = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage'), send = Worker.prototype.postMessage, asked = new Set()
     Worker.prototype.postMessage = function (x, ...more) { if (x.method === '$computeDiff' || x.args?.[0] === '$computeDiff') asked.add(x.req); return send.call(this, x, ...more) }
-    Object.defineProperty(Worker.prototype, 'onmessage', { ...own, set(f) { own.set.call(this, (e) => (window.__held && asked.has(e.data.seq) ? void __held.push(() => f(e)) : f(e))) } })
+    Object.defineProperty(Worker.prototype, 'onmessage', { ...own, set(f) { own.set.call(this, (e) => (asked.delete(e.data.seq) && window.__held ? void __held.push(() => f(e)) : f(e))) } })
   }
   sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify(review))})
   window.__texts = ${JSON.stringify(Object.fromEntries(shown.map((x) => [x.file.path, [x.base, x.head]])))}
@@ -400,6 +400,53 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     assert.deepEqual(await open(1, plain), [0, 4])
     await pull(plain, 1, 'bottom', -2)
     assert.deepEqual(await open(1, plain), [0, 6], 'the next drag')
+
+    // What the lines look like changes while an edge is held in front of a line that wraps. With word wrap switched, the drag ends and its lines stay.
+    const wrap = (on) => ev(`window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: 20, fontLigatures: false, wordWrap: '${on}' }))`)
+    const dragging = () => ev(`document.querySelectorAll('.gap-edge.dragging').length`)
+    const home = async (path, k) => { for (const which of ['top', 'bottom']) { await ev(`document.querySelector('[data-anchor="gap.${path}.${k}.${which}"]').focus()`); await type('Home') } }
+    await wrap('on')
+    await home(plain, 1)
+    await press(plain, 1)
+    const wrapped = await ev(`(() => { const y = (no) => [...${section(plain)}.querySelectorAll('.editor.modified .margin .line-numbers')].find((x) => x.textContent === no).getBoundingClientRect().top; return y('10') - y('9') })()`)
+    assert.ok(wrapped >= 2 * row, `the ninth note wraps: ${wrapped}`)
+    await press(plain, 1)
+    const before = await pull(plain, 1, 'top', 3 + 0.375 * wrapped / row, { hold: true })
+    assert.deepEqual(await open(1, plain), [3, 0], 'nearer without the high line')
+    await wrap('off')
+    await sleep(300)
+    assert.equal(await dragging(), 0, 'word wrap ends the drag')
+    await move(before[0], before[1] + 3 * row, true)
+    await sleep(100)
+    await letGo(before)
+    assert.deepEqual(await open(1, plain), [3, 0], 'its lines stay open')
+    // With another width the edge goes on to the pointer, as that line is no longer high.
+    await wrap('on')
+    await sleep(500)
+    await home(plain, 1)
+    const wide = await pull(plain, 1, 'top', 3 + 0.375 * wrapped / row, { hold: true })
+    assert.deepEqual(await open(1, plain), [3, 0])
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 3800, height: 3000, deviceScaleFactor: 1, mobile: false })
+    await sleep(600)
+    assert.equal(await dragging(), 1)
+    assert.ok((await open(1, plain))[0] > 3, `a wide window: ${await open(1, plain)}`)
+    await tall(3000)
+    await letGo(wide)
+    await wrap('off')
+    await sleep(500)
+    // Focus view folds the held row away.
+    const hiding = await pull(file, 1, 'top', 1, { hold: true })
+    assert.deepEqual(await open(1), [1, 0])
+    await key('f', 'KeyF')
+    await sleep(400)
+    assert.equal(await dragging(), 0, 'Focus view ends the drag')
+    assert.equal(await ev(`document.querySelector('[data-anchor="gap.${file}.1.top"]').checkVisibility()`), false, 'its row is folded away')
+    await move(hiding[0], hiding[1] + 3 * row, true)
+    await sleep(100)
+    await letGo(hiding)
+    await key('f', 'KeyF')
+    await sleep(900)
+    assert.deepEqual(await open(1), [1, 0], 'its line stays open')
 
     // Held until its comparison is in and then let go, the text stays the same: Monaco compares nothing, so nothing may wait for it. While the
     // code on screen is not settled, a press on a gap would hold the page where it is, for ten seconds.

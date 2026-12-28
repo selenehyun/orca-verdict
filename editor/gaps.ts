@@ -191,22 +191,26 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   const held = e.target as HTMLElement
   const [top, page] = [diffEl.firstElementChild as HTMLElement, diffEl.style.paddingBottom]
   let shown = review
+  const view = () => [typography, focusMode, s.split]
+  const was = view()
   held.setPointerCapture(e.pointerId) // keeps the cursor of the edge too
   bar.classList.add('dragging')
   const row = lineHeight()
   let [n, pointer, moved, frame] = [on.from, e.clientY, false, 0]
   /** The next line, where it is higher than a row and stays closed as the edge is nearer without it. */
-  let next: { n: number; height: number } | undefined
+  let next: { n: number; height: number; width: number } | undefined
   /** Where the edge is on screen with the first `m` of the open lines. */
   const edgeOf = (m: number) => yOf(s, s.sides.headers[k]! + (way > 0 ? m - n : n - m + 1))
   const grip = pointer - edgeOf(n)
   const settle = () => {
+    if (!here()) return leave()
     if (!moved) return
-    const view = roomIn(s, true)
-    const goal = Math.max(view.top, Math.min(view.top + view.height, pointer - grip))
+    const { top, height } = roomIn(s, true)
+    const goal = Math.max(top, Math.min(top + height, pointer - grip))
+    const width = s.host.clientWidth
     const short = way * (goal - edgeOf(n))
     // Enough lines, as each is a row at least; then those of them that fit.
-    if (n < most && short > (next?.n === n ? next.height : row) / 2 && !on.show((n = on.fits(n + Math.ceil(short / row))), true)) return end()
+    if (n < most && short > (next?.n === n && next.width === width ? next.height : row) / 2 && !on.show((n = on.fits(n + Math.ceil(short / row))), true)) return end()
     let [fit, over] = [0, n]
     while (fit < over) {
       const mid = (fit + over + 1) >> 1
@@ -216,7 +220,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     if (fit < n) {
       const [gone, height] = [way * (goal - edgeOf(fit)), Math.abs(edgeOf(fit + 1) - edgeOf(fit))]
       if (gone > height / 2) fit++
-      else next = { n: fit, height }
+      else next = { n: fit, height, width }
     }
     if (fit !== n && !on.show((n = fit), true)) end()
   }
@@ -229,17 +233,16 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     if (opens ? n === most : !n || (out < 0 ? !diffEl.scrollTop : diffEl.scrollTop + diffEl.clientHeight >= diffEl.scrollHeight - 1)) return
     scrollBy(s, Math.sign(out) * Math.ceil(Math.min(row / 2, Math.abs(out) / 8)))
   }
-  /** Still the same row of the same version: the page can be drawn anew under the pointer. */
+  /** Still the same row of the same version in the same view: the page can be drawn anew, or look otherwise, under the pointer. */
   const here = () => {
-    if (!bar.isConnected || sections.get(path) !== s) return false
+    if (!bar.checkVisibility() || sections.get(path) !== s || view().some((x, i) => x !== was[i])) return false
     const file = shown !== review && fileOf(path)
     if (file && file.hunks && versionOf(file) === at) shown = review
     return shown === review
   }
   const tick = () => {
-    if (!here()) return end()
     frame = requestAnimationFrame(tick)
-    along()
+    if (here()) along()
     settle()
   }
   const stop = new AbortController()
@@ -252,6 +255,11 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     top.style.marginTop = ''
     diffEl.style.paddingBottom = page
     dragged = undefined
+  }
+  /** Without a release: the lines that are open stay. */
+  const leave = () => {
+    end()
+    on.show(n)
   }
   dragged = { path, room: 0, settle: () => ((next = undefined), settle()), end }
   frame = requestAnimationFrame(tick)
@@ -266,10 +274,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     end()
     on.show(moved ? n : on.fits(on.from + STEP))
   })
-  listen('lostpointercapture', () => {
-    end()
-    on.show(n)
-  })
+  listen('lostpointercapture', leave)
 }
 /** The same by keyboard: the arrows move the edge a line, Page Up and Down 20, Home and End show none or all of the lines. */
 function slide(e: KeyboardEvent, path: string, k: number, edge: Edge) {
