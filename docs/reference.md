@@ -48,6 +48,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/diff-model.ts` | A file's hunks as Monaco's two texts, real line numbers per model line, where each card's view zone goes; the unified/split toggle state (review-wide mode, per-file overrides) |
 | `src/moved.ts` | [Moved code](#moved-code): finds the blocks that were cut in one place and pasted in another, over the hunks of every file |
 | `src/form-spans.ts`, `src/forms.mjs` | [Formatting changes](#formatting-changes): the first tells from the hunks which changed lines may differ only in form and folds them in the text, the second proves it over the two whole files, in the search thread |
+| `src/gaps.ts` | [Skipped lines](#skipped-lines): how many each `@@` row stands for, the file with some of them open, and whether a text fits the hunks |
 | `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판정 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
 | `src/format.ts` | The header's project checks (validation, gh rows, the one-word summary) |
 | `editor/panel/` | The left panel in React, with its keys (J/K, Enter, Tab), resize handle and CSS |
@@ -87,6 +88,7 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `editor/conversation.tsx` | The **대화** tab: a PR's comments, review summaries and threads in one list, each entry drawn again only when it changed, and the one entry open over the diff at full width (`wideEl`), in React |
 | `editor/moved.tsx` | [Moved code](#moved-code) on the diff: the blue lines, the bar beside them and the title above each end |
 | `editor/forms.tsx` | [Formatting changes](#formatting-changes) on the diff: which rows are folded, their proof and their opening |
+| `editor/gaps.ts` | [Skipped lines](#skipped-lines) on the diff: the buttons, the read on a press, and what is open |
 | `editor/symbols.ts` | [Definitions and usages](#definitions-and-usages) and the [type on hover](#type-on-hover) in the editor: the jump, the way back and forward, and what feeds Monaco's own link, hover, peek and message |
 | `src/symbols.ts`, `src/symbols-process.mjs`, `src/symbols-thread.mjs` | The search. The worker reads the reviewed commit (git, GitHub or the review's snapshot) and starts a process that holds the thread, so a search that runs out of memory can't end the worker. Hovers have a second one. The thread runs the TypeScript service over those texts, held in memory |
 | `editor/line-history.tsx`, `editor/history-window.tsx`, `editor/line-note.tsx`, `src/line-history.ts` | The [line history](#line-history): the box under the lines, the window with a commit's whole file, the text at the end of the clicked line with its card, in React, and what the worker reads for it from git or GitHub |
@@ -418,6 +420,21 @@ A wrong fold would hide a real change, so each one is proven over the two whole 
 The hunks tell which lines may fold, so the row is there from the first draw. It says **Checking 12 changed lines for more than formatting…** until the search thread has read both files, which it does once a file is near the screen. What it can't prove, or has no answer for after 40 seconds, opens, and the code you are reading stays where it is. The three lines on each side of a real change stay open, as they explain it, and a part of a larger change folds only from 3 lines up. Added, deleted and renamed files don't fold, nor does a review with neither a repository nor a PR.
 
 Line counts, **Viewed** and line numbers are those of the plain diff.
+
+### Skipped lines
+
+An `@@` row stands for the unchanged lines between two hunks, or before the first one. The buttons in its line-number column (on the old side in Split) open them, by click or by `Tab` and `Enter`:
+
+- **20 lines or fewer:** one button opens them all.
+- **More:** 20 lines on from the hunk above, 20 lines back from the hunk below, or all. Before the first hunk there is nothing above to go on from, so the first of the three is missing.
+
+Opened lines are slightly shaded and have their real numbers on both sides. When all of them are open they stand under their row, which then reads **Fold 5 lines** and closes them again. They close when a new commit comes in or you go to another file tab; back in the review, the line you were reading is where it was, or the next line that shows.
+
+- **Nothing is read before a press.** The number of lines comes from the `@@` rows. A press takes the file from what the colours of the code already read, else it reads one side of it, once per version. The text is not saved in the review.
+- **Only the right version shows.** The file must have the same lines as every hunk. If it doesn't, or it can't be read, the row says why and what to do, and stays; a press tries again. The tooltip of its button has the original message.
+- **They are not part of the change.** Line counts, **Viewed**, the hand-over and what changed since your last look are those of the plain diff.
+- **Comments:** GitHub takes them only on lines of its own diff, so the comment button is missing on opened lines, and the `+` beside one says so and opens a question to your agent. A selection from the diff into opened lines counts as one of them. An explanation of opened lines is not saved, and a question about them leaves no dot. Folded under a question, the question moves to the file's header.
+- The lines after the last hunk don't open: how many there are is not known before the file is read.
 
 ### Line history
 
