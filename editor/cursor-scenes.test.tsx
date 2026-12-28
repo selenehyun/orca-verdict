@@ -3,17 +3,17 @@ import { LOCALES, setLocale } from '../src/i18n'
 import { SCENES } from './cursor-scenes'
 
 type Box = { x: number; y: number; w: number; h: number }
-type Part = { name: string; props: any; dx: number; dy: number }
+type Part = { name: string; props: any; dx: number; dy: number; o: number }
 const num = Number
 
-/** Everything a picture draws at `t`, with how far its groups moved it. */
-function parts(node: any, dx = 0, dy = 0): Part[] {
-  if (Array.isArray(node)) return node.flatMap((n) => parts(n, dx, dy))
+/** Everything a picture draws at `t`, with how far its groups moved it and how much they let it show. */
+function parts(node: any, dx = 0, dy = 0, o = 1): Part[] {
+  if (Array.isArray(node)) return node.flatMap((n) => parts(n, dx, dy, o))
   if (!node || typeof node !== 'object') return []
   const [, x = 0, y = 0] = /translate\((\S+) (\S+)\)/.exec(node.props.transform ?? '') ?? []
-  const here = { name: typeof node.type === 'function' ? node.type.name : String(node.type), props: node.props, dx, dy }
-  if (typeof node.type === 'function') return [here, ...parts(node.type(node.props), dx, dy)]
-  return [here, ...parts(node.props.children, dx + num(x), dy + num(y))]
+  const here = { name: typeof node.type === 'function' ? node.type.name : String(node.type), props: node.props, dx, dy, o }
+  if (typeof node.type === 'function') return [here, ...parts(node.type(node.props), dx, dy, o)]
+  return [here, ...parts(node.props.children, dx + num(x), dy + num(y), o * num(node.props.opacity ?? 1))]
 }
 const draw = (of: keyof typeof SCENES, t: number) => parts(SCENES[of].draw(t))
 const rects = (all: Part[]): Box[] => all.filter((p) => p.name === 'rect').map(({ props: r, dx, dy }) => ({ x: num(r.x) + dx, y: num(r.y) + dy, w: num(r.width), h: num(r.height) }))
@@ -105,6 +105,20 @@ test('a round ends as it began: the pointer does not jump', () => {
     for (const t of TIMES) {
       const now = pointer(draw(of, t))
       assert.ok(Math.hypot(now.x - last.x, now.y - last.y) < 16, `${of} ${t}: ${JSON.stringify([last, now])}`)
+      last = now
+    }
+  }
+})
+
+test('the code is there through the whole round, and at its end it is back where it began', () => {
+  for (const of of Object.keys(SCENES) as (keyof typeof SCENES)[]) {
+    const code = (t: number) => draw(of, t).filter((p) => p.name === 'rect' && num(p.props.height) === 8)
+    let last = code(1)
+    for (const t of TIMES) {
+      const now = code(t)
+      const seen = now.filter((p) => p.o === 1 && num(p.props.opacity) >= 0.2 && num(p.props.y) + p.dy >= 0 && num(p.props.y) + p.dy <= 172)
+      assert.ok(seen.length >= 12, `${of} ${t}: ${seen.length} words of code`)
+      now.forEach((p, i) => assert.ok(Math.abs(p.dy - last[i]!.dy) < 16, `${of} ${t}: the code jumps from ${last[i]!.dy} to ${p.dy}`))
       last = now
     }
   }

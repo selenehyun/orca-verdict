@@ -32,6 +32,9 @@ function along(t: number, ...stops: [number, number, number][]): At {
 }
 /** What a round adds goes before the next one starts. */
 const stay = (t: number) => 1 - ease(t, 0.94, 0.98)
+/** For code that scrolls: what the round added goes, then the code scrolls back. It never leaves the picture. */
+const until = (t: number) => 1 - ease(t, 0.86, 0.89)
+const scrolled = (t: number, by: number, a: number, b: number) => -by * (ease(t, a, b) - ease(t, 0.89, 0.99))
 
 /** Its indent, then its words. */
 const LINES = [[40, 24, 44], [56, 38, 76], [56, 90, 28], [56, 36, 44, 40], [40, 30], [40, 74, 46], [56, 44, 60], [56, 84], [56, 40, 66], [40, 24], [40, 28, 52], [56, 70, 30], [56, 38, 52, 30], [40, 64, 50], [56, 72, 30], [40, 20]]
@@ -214,7 +217,7 @@ export const SCENES: Record<Feature, Scene> = {
     still: 0.85,
     draw(t) {
       const lines: [number, number] = [13, 14]
-      const dy = -126 * ease(t, 0.48, 0.64)
+      const dy = scrolled(t, 126, 0.48, 0.64)
       const text = `${say('cue.linesAway', { arrow: '↓', n: 4 })} · ${say('cue.evidence')}`
       const jump = say('cue.jump')
       const w = labelWidth(text, jump)
@@ -223,14 +226,12 @@ export const SCENES: Record<Feature, Scene> = {
       const sweep = ease(t, 0.68, 0.8)
       return (
         <>
-          <g opacity={ease(t, 0, 0.04) * stay(t)}>
-            <g transform={`translate(0 ${dy})`}>
-              <Fill rows={whole(...lines).map((r) => ({ ...r, x1: mix(GUTTER, W, sweep) }))} fill={AGENT} o={0.3} />
-              <Code />
-              <Fill rows={whole(...lines).map((r) => ({ ...r, x1: GUTTER + 3 }))} fill="var(--tone-critical)" o={0.9} />
-            </g>
-            <g opacity={1 - ease(t, 0.44, 0.48)}><Label t={t} at={at} text={text} aside={jump} start={0.1} /></g>
+          <g transform={`translate(0 ${dy})`}>
+            <Fill rows={whole(...lines).map((r) => ({ ...r, x1: mix(GUTTER, W, sweep) }))} fill={AGENT} o={0.3 * until(t)} />
+            <Code />
+            <Fill rows={whole(...lines).map((r) => ({ ...r, x1: GUTTER + 3 }))} fill="var(--tone-critical)" o={0.9} />
           </g>
+          <g opacity={1 - ease(t, 0.44, 0.48)}><Label t={t} at={at} text={text} aside={jump} start={0.1} /></g>
           <Pointer t={t} at={along(t, [0, 262, 60], [0.24, 262, 60], [0.37, ...press], [0.46, ...press], [0.6, 262, 60])} clicks={[0.4]} />
         </>
       )
@@ -239,13 +240,13 @@ export const SCENES: Record<Feature, Scene> = {
   summary: {
     still: 0.85,
     draw(t) {
-      const dy = -90 * ease(t, 0.06, 0.22)
+      const dy = scrolled(t, 90, 0.06, 0.22)
       return (
         <>
-          <g opacity={ease(t, 0, 0.04) * stay(t)} transform={`translate(0 ${dy})`}>
+          <g transform={`translate(0 ${dy})`}>
             <Fill rows={whole(7, 9)} fill="var(--add)" o={0.18} />
             <Code />
-            <Label t={t} at={[endOf(9) + 12, top(9) - 2]} text={say('cursorSet.sample')} start={0.5} />
+            <g opacity={until(t)}><Label t={t} at={[endOf(9) + 12, top(9) - 2]} text={say('cursorSet.sample')} start={0.5} /></g>
           </g>
           <Pointer t={t} at={[262, 60]} clicks={[]} />
         </>
@@ -257,7 +258,7 @@ export const SCENES: Record<Feature, Scene> = {
     draw(t) {
       const NAME = 62
       const file = 10
-      const dy = -186 * ease(t, 0.62, 0.76)
+      const dy = scrolled(t, 186, 0.62, 0.76)
       const title = say('start.title')
       const w = Math.max(150, widthOf(title) + 24)
       const at: At = [W - 10 - w, 10 - 6 * (1 - ease(t, 0.1, 0.15))]
@@ -266,13 +267,11 @@ export const SCENES: Record<Feature, Scene> = {
       const [x, y] = along(t, [0, 236, 150], [0.34, 236, 150], [0.48, ...press], [0.6, ...press], [0.72, 236, 150])
       return (
         <>
-          <g opacity={ease(t, 0, 0.04) * stay(t)}>
-            <g transform={`translate(0 ${dy})`}>
-              <Code />
-              <Bar at={[0, top(file) - 1]} w={W} h={20} o={1} r={0} fill="var(--orca-background)" />
-              <Bar at={[0, top(file) - 1]} w={W} h={20} o={0.08} r={0} />
-              <Bar at={[12, top(file) + 5]} w={NAME} />
-            </g>
+          <g transform={`translate(0 ${dy})`}>
+            <Code />
+            <Bar at={[0, top(file) - 1]} w={W} h={20} o={1} r={0} fill="var(--orca-background)" />
+            <Bar at={[0, top(file) - 1]} w={W} h={20} o={0.08} r={0} />
+            <Bar at={[12, top(file) + 5]} w={NAME} />
           </g>
           {t < 0.62 && (
             <g opacity={ease(t, 0.1, 0.15) * (1 - ease(t, 0.58, 0.61))}>
