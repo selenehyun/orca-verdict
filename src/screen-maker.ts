@@ -398,14 +398,13 @@ export type Order = {
   scripts: boolean
   /** Checkouts of this repository on this computer: installed packages are taken from one with the same lockfile. */
   checkouts: string[]
-  /** A review can live in a workspace that does not have the commits. */
-  workspace?: string
+  avoid?: string[]
   signal: AbortSignal
   say(step: Extract<Making, { state: 'running' }>): void
 }
 /** Throws a MakeError, or what `signal` was aborted with. */
 export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> {
-  const avoid = o.workspace ? [...new Set([...o.checkouts, o.workspace])] : o.checkouts
+  const avoid = o.avoid ?? o.checkouts
   if (!browser(avoid)) throw new MakeError('browser')
   await mkdir(join(dir, 'made'), { recursive: true, mode: 0o700 })
   await tidy(dir, avoid)

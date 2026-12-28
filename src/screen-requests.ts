@@ -117,7 +117,7 @@ export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, wh
       const workspace = p.head.top ?? p.old.top
       const avoid = workspace ? [...new Set([...checkouts, workspace])] : checkouts
       const from = (s: Source) => (s.disk ? fromCheckout(s.disk, s.sha!, avoid) : fromGithub(`${github!.owner}/${github!.repo}`, s.sha!, avoid))
-      const order = { key, project: p.project, build: { command: build.command, output: build.output }, stories: [...new Set(Object.values(p.files).flat())], scripts: !auto, checkouts, workspace, signal: AbortSignal.any([stop.signal, life]), say }
+      const order = { key, project: p.project, build: { command: build.command, output: build.output }, stories: [...new Set(Object.values(p.files).flat())], scripts: !auto, checkouts, avoid, signal: AbortSignal.any([stop.signal, life]), say }
       return make({ ...order, head: { files: p.tree, write: from(p.head) }, base: { files: await p.old.tree(), write: from(p.old) } })
     })().then((screens) => {
       if (runs.get(key) === mine) runs.delete(key) // they are on the disk

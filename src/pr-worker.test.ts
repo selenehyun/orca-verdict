@@ -81,9 +81,9 @@ test('file.read uses GitHub for a pinned PR without a bound checkout', async () 
 })
 
 test('attached pictures are read four at a time, a failed read frees its place, and the last used 16 MiB are kept', async () => {
-  const handlers: Record<string, (i: { id: string; asset: string }) => Promise<object>> = {}
-  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, {} as never)
-  const read = (n: number) => handlers['gh.picture']!({ id: `c${n}`, asset: `${n}`.repeat(8) + '-1111-4111-8111-111111111111' })
+  const handlers: Record<string, (i: { id: string; asset: string }, at: object) => Promise<object>> = {}
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { tabWs: async () => { throw new Error('no workspace') } } as never)
+  const read = (n: number) => handlers['gh.picture']!({ id: `c${n}`, asset: `${n}`.repeat(8) + '-1111-4111-8111-111111111111' }, { panel: { id: 'tab' } })
   const png = new Uint8Array(5 * 1024 * 1024)
   png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
   const answers: (() => void)[] = []
@@ -435,6 +435,79 @@ test('an Enterprise Managed User PR (owner with _) opens: its review file is wri
     assert.equal(read.ok && read.review.github?.owner, 'jdoe_acme')
   })
   await rm(root, { recursive: true, force: true })
+})
+
+test('an account change while opening a pull request leaves no kept account', async () => {
+  const { root } = await makeRepo()
+  const checked = join(root, 'account-checked')
+  const ready = join(root, 'workspace-ready')
+  const storage = new Map<string, unknown>()
+  try {
+    await withGh(`if (args[0] === 'config') {
+  const user = fs.existsSync(${JSON.stringify(ready)}) ? 'bob' : 'alice'
+  fs.writeFileSync(${JSON.stringify(checked)}, '')
+  return [0, user]
+}
+${prApi('o', '1'.repeat(40), '2'.repeat(40))}`, async () => {
+      const orca = {
+        log: () => {},
+        storage: { get: async (key: string) => storage.get(key), set: async (key: string, value: unknown) => void storage.set(key, value) }
+      } as unknown as OrcaWorkerApi
+      const rel = await openPullRequest(orca, {
+        resolveWorkspace: async () => {
+          // Leave the workspace pending while the initial account is available.
+          await until(() => readFile(checked).then(() => true, () => false), 'account read before workspace', 3000).catch(() => {})
+          await writeFile(ready, '')
+          return { id: 'w', name: 'review', path: root }
+        },
+        openInEditor: async () => {},
+        tabWs: async () => assert.fail('no tab')
+      }, { owner: 'o', repo: 'app', number: 3 }, root)
+      assert.equal(parseReview(await readFile(join(root, rel), 'utf8')).ok, true)
+      assert.equal(await readFile(checked, 'utf8'), '')
+      assert.deepEqual(storage.get('prs.kept'), {})
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('refresh reads the pull request with and without a checkout', async () => {
+  if (process.platform === 'win32') return
+  const { root } = await makeRepo()
+  try {
+    const [head, base] = await Promise.all([sha(root, 'HEAD'), sha(root, 'main')])
+    const bin = join(root, 'bin')
+    await mkdir(bin)
+    await writeFile(join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    const handlers: Record<string, (input: object, context: object) => Promise<{ review: { title: string } }>> = {}
+    const posted: string[] = []
+    let bound = false
+    const orca = {
+      log: () => {},
+      panels: { handle: (name: string, fn: never) => void (handlers[name] = fn), post: (name: string) => void posted.push(name) }
+    } as unknown as OrcaWorkerApi
+    githubRequests(orca, {
+      resolveWorkspace: async () => assert.fail('no focused workspace'),
+      openInEditor: async () => {},
+      tabWs: async (_panel, tell = true) => {
+        if (bound) return { id: 'w', name: 'review', path: root }
+        if (tell) orca.panels.post('review.rebind', {})
+        throw new Error('no workspace')
+      }
+    })
+    await withGh(prApi('o', head, base), async () => {
+      const github = { owner: 'o', repo: 'app', number: 3 }
+      const refresh = (checkout?: true) => handlers['gh.fresh']!({ github, checkout }, { panel: { id: 'tab' } })
+      assert.equal((await refresh()).review.title, '#3 T')
+      assert.deepEqual(posted, [])
+      bound = true
+      process.env.PATH = `${bin}:${process.env.PATH}`
+      assert.equal((await refresh(true)).review.title, '#3 T')
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 const historyAt = (path?: string) => {

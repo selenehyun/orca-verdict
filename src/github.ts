@@ -27,9 +27,9 @@ const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/b
 /** Runs `gh` (on PATH, then where Homebrew puts it). A list excludes checkouts without changing the working folder. */
 export function ghExec(at?: string | (string | undefined)[], timeout = 60_000, beforeWrite?: () => void, signal?: AbortSignal): Exec {
   const cwd = typeof at === 'string' ? at : undefined
+  const avoid = Array.isArray(at) ? at.filter((path) => path !== undefined) : undefined
   const once = (bin: string, args: string[], stdin: string | undefined, write: boolean | undefined) =>
     new Promise<ExecResult & { failed?: string }>((resolve, reject) => {
-      const avoid = Array.isArray(at) ? at.filter((path) => path !== undefined) : undefined
       execProgram(bin, args, { cwd, avoid, maxBuffer: 64 * 1024 * 1024, timeout, signal, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
         if (error instanceof GhError) return reject(error)
         const code = (error as { code?: unknown } | null)?.code

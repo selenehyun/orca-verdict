@@ -164,8 +164,8 @@ const refreshing = new Set<string>()
 
 /** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. `as`: pressed in the sidebar
  *  by that account; the review kept for it opens at once and GitHub is read behind it. */
-export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string, as?: { account: string; verify: () => Promise<void> }): Promise<string> {
-  const ws = await deps.resolveWorkspace(workspacePath)
+export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath: string, as?: { account: string; verify: () => Promise<void> }): Promise<string> {
+  const [ws, account] = await Promise.all([deps.resolveWorkspace(workspacePath), githubAccount(ghExec([workspacePath]))])
   // Opens of one PR in one folder (a URL, a local worktree, the auto-open) overlap: a build started earlier that lands after a later
   // one was written is older GitHub, so the later one's file is opened instead of being refreshed back.
   const slot = `${ws.path}\0${`${ref.owner}/${ref.repo}`.toLowerCase()}#${ref.number}`
@@ -178,9 +178,6 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
     await as?.verify()
     return building
   }
-  const opening = as ? undefined : build()
-  opening?.catch(() => {})
-  const account = await githubAccount(ghExec([ws.path]))
   const kept = as && account === as.account ? await keptReview(orca, ws, slot, ref, account) : undefined
   if (kept) {
     await deps.openInEditor(ws, kept.rel)
@@ -204,7 +201,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
     }
     return kept.rel
   }
-  const review = await (opening ?? build())
+  const review = await build()
   // gh switched to another account meanwhile: whose review this is, is not known.
   const same = account && (await githubAccount(exec)) === account
   const dir = await realReviewsDir(ws.path)
@@ -896,7 +893,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const { github, checkout, keep, key } = unpack(input, panel.id, 'gh.fresh')
       const ref = { owner: github.owner, repo: github.repo, number: github.number }
       const check = refreshChoice(key, ref)
-      const ws = await deps.tabWs(panel.id, checkout).catch((e: unknown) => { if (checkout) throw e })
+      const ws = await deps.tabWs(panel.id, !!checkout).catch((e: unknown) => { if (checkout) throw e })
       const review = await buildRemoteReview(new GitHub(ghExec([ws?.path])), ref, keep, ws?.path)
       if (checkout) {
         const { path } = ws!
@@ -915,7 +912,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   orca.panels.handle('gh.lines', async (input, { panel }) => {
     const { github, checkout, asks, key } = unpack(input, panel.id, 'gh.lines')
     const check = refreshChoice(key, github)
-    const ws = await deps.tabWs(panel.id, checkout).catch((e: unknown) => { if (checkout) throw e })
+    const ws = await deps.tabWs(panel.id, !!checkout).catch((e: unknown) => { if (checkout) throw e })
     const gh = new GitHub(ghExec([ws?.path]))
     const cwd = checkout && ws?.path
     const read = ({ sha, path }: Versions['from']) => {
