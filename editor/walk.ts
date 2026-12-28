@@ -2,7 +2,7 @@
 // 마지막으로 본 이후.
 import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, sidesOf, agentItems, checkSummary, type ProjectCheck, textTag } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, citationRef, type CitationRead, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
-import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
+import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newMarks, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
 import { diffSource } from '../src/gh-model'
 import type { InvestigateResult } from '../src/investigator'
@@ -16,6 +16,7 @@ import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, c
 import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
 import { drawIn } from './ui'
+import type { AnswerOrigin } from '../src/protocol'
 
 import { sameReview } from '../src/merge'
 import { LONG } from './github'
@@ -90,9 +91,11 @@ function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Re
 }
 /** Reuse the same pinned source and in-flight reads as the walkthrough. */
 export function diffText(ref: CodeRef, path: string, source: Review) {
+  const load = () => fileText(ref, path, false, source)
   return {
     key: JSON.stringify([sourceKey(ref, path, source), citationRef(source, ref)]),
-    read: () => fileText(ref, path, false, source).then((file) => file.text)
+    load,
+    read: () => load().then((file) => file.text)
   }
 }
 
@@ -603,11 +606,11 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     return
   }
   const asked = live
-  const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, cost }, { timeoutMs: 60_000 }, undefined, () => checkQuestion(asked))
+  const r: AnswerOrigin & { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, cost }, { timeoutMs: 60_000 }, undefined, () => checkQuestion(asked))
     .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
   // What a lost event did not bring still lands, once.
-  if (r.answer) addLive(requestId, { answer: r.answer })
-  for (const step of r.steps) addLive(requestId, { step })
+  if (r.answer) addLive(requestId, { answer: r.answer, agentId: r.agentId, limitNotice: r.limitNotice })
+  for (const step of r.steps) addLive(requestId, { step, agentId: r.agentId, limitNotice: r.limitNotice })
   await liveChain
   if (live?.requestId !== requestId) return void replaced.delete(requestId)
   cursor?.thinking(false)
@@ -662,15 +665,16 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
       record(l)
       return render()
     }
-    const answer: Answer = { ...newAnswer(l), ...staleCitations(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
+    const answer: Answer = { ...newAnswer(l), ...staleCitations(l), answer: r.answer, verdict: r.verdict, ...(r.agentId ? { agentId: r.agentId } : {}), ...(r.limitNotice ? { limitNotice: r.limitNotice } : {}), ...(r.evidence.length ? { evidence: r.evidence } : {}) }
     const request = { ...l.request, answeredLive: now() }
     if (shown) live = undefined // before setReview, which draws
-    setReview({
+    const next = {
       ...review!,
       findings: review!.findings.map((x) =>
         x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
       )
-    })
+    }
+    setReview(next, newMarks(review!, next))
   })
 }
 export function cancelAgentQuestion(id: string, requestId: string) {
@@ -700,7 +704,7 @@ export function listenExplain() {
 /** One streamed piece of the answer (its sentence or a step): code checked against the real files,
  *  saved into the answer's own track, and on the first step the walkthrough starts on that track.
  *  In arrival order. `from`: its question, for a piece that waited for its review (intoReview). */
-export function addLive(requestId: string, piece: { answer?: string; step?: Step }, from?: Live) {
+export function addLive(requestId: string, piece: { answer?: string; step?: Step; agentId?: Answer['agentId']; limitNotice?: string }, from?: Live) {
   liveChain = liveChain.then(async () => {
     const asked = () => (live?.requestId === requestId ? live : (replaced.get(requestId) ?? from))
     const to = asked()
@@ -749,13 +753,14 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     const update = (x: Finding): Finding => {
       const answers = answersOf(x)
       const cur = answers.find((a) => a.id === l.answerId) ?? newAnswer(l)
-      const next = { ...cur, ...prose, steps: step ? [...cur.steps, step] : cur.steps }
+      const next = { ...cur, ...prose, ...(piece.agentId ? { agentId: piece.agentId } : {}), ...(piece.limitNotice ? { limitNotice: piece.limitNotice } : {}), steps: step ? [...cur.steps, step] : cur.steps }
       // The person got an answer: the finding stays theirs (the agent still sees the request).
       const request = { ...l.request, answeredLive: now() }
       const requests = x.explain?.requests.some((q) => q.id === requestId) ? x.explain.requests.map((q) => (q.id === requestId ? { ...q, answeredLive: request.answeredLive } : q)) : [...(x.explain?.requests ?? []), request]
       return { ...x, explain: { steps: x.explain?.steps ?? [], requests, answers: answers.some((a) => a.id === l.answerId) ? answers.map((a) => (a.id === l.answerId ? next : a)) : [...answers, next] } }
     }
-    setReview({ ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) })
+    const next = { ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) }
+    setReview(next, newMarks(review, next))
     // Content is arriving: it is the answer now, so the cursor's busy label goes.
     if (shown && first) cursor?.thinking(false)
     // Only when the person is still on that card and not already walking: never move them.

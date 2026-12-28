@@ -1,30 +1,30 @@
-// Makes an HTML file of a commit into one page that needs nothing from outside: its styles, scripts, modules and pictures are put into it. The page is
+// Makes an HTML file of a commit into one page that needs nothing from outside: its styles, scripts, modules and images are put into it. The page is
 // read with the browser's own parser, which runs and loads nothing; what each address means is the worker's to say (src/libraries.ts).
 import type { NotLoaded, PageFile } from '../src/protocol'
 import { BARRED, HEAD } from './page-guard'
-import { type Compiled, runtime, type Table } from './page-modules'
+import { type Compiled, runtime } from './page-modules'
 
-export const KINDS = ['picture', 'style', 'font', 'script', 'module', 'video', 'sound'] as const
+export const KINDS = ['image', 'style', 'font', 'script', 'module', 'video', 'sound'] as const
 export type Kind = (typeof KINDS)[number]
 /** An address the page asks for: the package it came from, or why it is not there. `why`: the error of a module that `failed`. */
 export type Asked = Omit<PageFile, 'data'> & { address: string; kind?: Kind; why?: string }
 export type Page = { html: string; asked: Asked[] }
-/** `room`: the most characters it may have. `take`: asked with the length of a large answer before it comes; false: there is no room for it.
+/** `room`: the most bytes it may have, as base64 like all that is sent. `take`: asked with the length of a large answer before it comes; false: there is no room for it.
  *  `within`: the file from outside that names the address, and the version of its package that was read. `sites`: the person let what the address
  *  belongs to load, from these. */
 export type Read = {
   file(path: string, room: number, take: Take): Promise<PageFile>
   library(address: string, room: number, take: Take, how: { within?: { address: string; version?: string }; sites?: string[] }): Promise<PageFile>
-  compile(at: string, text: string): Promise<Compiled>
+  compile(text: string): Promise<Compiled>
 }
 export type Take = (size: number) => boolean
-/** A file that is put in: where it is, and the sites the person let load for it. */
-type Got = { at: URL; data: string; type?: string; sites: string[] }
+/** A file that is put in: where it is, how much of it `bytes` has already for this use, and the sites the person let load for it. */
+type Got = { at: URL; data: string; counted: number; type?: string; sites: string[] }
 
-/** Of one page: how many addresses are read, how many of them at once, how many the list of what is out has, how many characters of files
- *  (24 MiB) go into it, and how many one style sheet or module has, as each is read through. A file counts before it comes and each further time it is put in,
- *  with something for its work: style sheets that import each other twice, or one picture named a thousand times, end there. */
-const MOST = { asked: 150, once: 6, rows: 300, chars: 32 * 1024 * 1024, sheet: 2 * 1024 * 1024, module: 5 * 1024 * 1024 }
+/** Of one page: how many addresses are read, how many of them at once, how many the list of what is out has, how many bytes it has in the end
+ *  (24 MiB of files), and how many one style sheet or module, as each is read through. A file counts before it comes and each further time it is put in,
+ *  with something for its work (a module is put in once, however many import it): style sheets that import each other twice, or one image named a thousand times, end there. */
+const MOST = { asked: 150, once: 6, rows: 300, bytes: 32 * 1024 * 1024, sheet: 2 * 1024 * 1024, module: 5 * 1024 * 1024 }
 const EACH = 4096
 /** Where the files of the commit are, for the addresses that name one: no real host. */
 const COMMIT = 'https://commit.invalid/'
@@ -37,9 +37,14 @@ const all = <T extends Element = HTMLElement>(from: ParentNode, what: string): T
   [...from.querySelectorAll<T>(what), ...[...from.querySelectorAll('template')].flatMap((x) => all<T>(x.content, what))]
 const URLS = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s"'();]+))\s*\)?([^;]*);?|url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))\s*\)|\/\*[^]*?(?:\*\/|$)/gi
 
-/** `stop`: the page is closed, or its time is over. */
-export async function buildPage(html: string, path: string, read: Read, stop: AbortSignal): Promise<Page> {
-  const doc = parse(html)
+/** `stop`: the page is closed, or its time is over. `shown`: the text the review itself has for the file, which may not be its commit's. */
+export async function buildPage(path: string, read: Read, stop: AbortSignal, shown?: string): Promise<Page> {
+  const linker = `{ const __name = (f) => f; window[Symbol.for('verdict')] = (${runtime})() }`
+  let bytes = sizeOf(linker) + sizeOf(shown ?? '')
+  const take = (size: number) => bytes + size + EACH <= MOST.bytes && !!(bytes += size + EACH)
+  const html = shown === undefined ? await read.file(path, MOST.bytes - bytes, take) : undefined
+  if (html && html.data === undefined) throw new Error(`${path}: ${html.not}`)
+  const doc = parse(shown ?? await text(html!.data!))
   const here = COMMIT + path.split('/').map(encodeURIComponent).join('/')
   /** Of each file of a package, by where it is: the version it is from. */
   const versions = new Map<string, string>()
@@ -47,8 +52,6 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   const asked = new Map<string, Asked | undefined>()
   const kinds = new Map<string, Kind>()
   const reads = new Map<string, { file: Promise<PageFile | undefined>; used?: true }>()
-  let chars = 0
-  const take = (size: number) => chars + size + EACH <= MOST.chars && !!(chars += size + EACH)
   let free = MOST.once
   const line: (() => void)[] = []
   /** Waits for a place among those that are read at once. */
@@ -69,7 +72,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   }
 
   /** The file at `address`, named in a file at `base`, which came from `sites`. Undefined: it is not loaded, and `asked` says why. */
-  function data(address: string, base: string, kind: Kind, sites: string[] = []): Promise<Got | undefined> | undefined {
+  function data(address: string, base: string, kind: Kind, sites: string[] = [], isModule = false): Promise<Got | undefined> | undefined {
     if (!address.trim() || /^\s*(?:#|(?:data|blob|about|javascript):)/i.test(address)) return
     if (!URL.canParse(address, base)) return out(address, 'address')
     const at = new URL(address, base)
@@ -88,17 +91,15 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
       if (!asked.has(name)) asked.set(name, undefined)
       one = { file: inTurn(async () => {
         if (stop.aborted) return out(name, 'offline')
-        const room = MOST.chars - chars - EACH
+        const room = MOST.bytes - bytes - EACH
         if (room <= 0) return out(name, 'large')
-        let taken = false
-        const once = (size: number) => (taken = take(size))
-        const file = await (own ? read.file(name, room, once) : read.library(name, room, once, how))
+        const file = await (own ? read.file(name, room, take) : read.library(name, room, take, how))
         if (stop.aborted) return out(name, 'offline')
         // Sent on to a site that waits for the person: the row is that site's.
         if (file.at && file.not && !asked.get(name)) asked.delete(name)
         if (file.at) kinds.set(file.at, kind)
         if (file.data === undefined) return void asked.set(file.at ?? name, { ...file, address: file.at ?? name })
-        return taken || take(file.data.length) ? file : out(name, 'large')
+        return file
       }) }
       reads.set(key, one)
     }
@@ -107,10 +108,11 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
       const { data, at: moved, type, ...from } = file
       const there = moved ? new URL(moved) : at
       if (from.version) versions.set(there.href, from.version)
-      if (one.used && !take(data!.length)) return out(name, 'large')
+      const counted = one.used ? 0 : data!.length
+      if (!counted && !isModule && !take(data!.length)) return out(name, 'large')
       one.used = true
       if (from.name && !asked.get(name)?.not) asked.set(name, { ...from, address: name }) // what one of two lacks stays in the list
-      return { at: there, data: data!, type, sites: from.name && !from.version ? from.name.split(', ') : [] }
+      return { at: there, data: data!, counted, type, sites: from.name && !from.version ? from.name.split(', ') : [] }
     })
   }
   /** Whether a file is the one its element names by `integrity`, where it names one: the strongest kind counts, as in a browser. */
@@ -123,8 +125,6 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     out(nameOf(at), 'integrity')
     return false
   }
-  /** The browser's own decoder, off this thread: a library has millions of characters. */
-  const text = async (base64: string) => (await fetch(`data:text/plain;charset=utf-8;base64,${base64}`)).text()
   async function inline(address: string, base: string, kind: Kind, sites?: string[]): Promise<string> {
     const got = await data(address, base, kind, sites)
     if (!got) return ''
@@ -133,7 +133,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   }
   /** `within`: the style sheets it is imported from. */
   async function css(source: string, base: string, sites?: string[], within: string[] = []): Promise<string> {
-    if (source.length > MOST.sheet) return out(within.length ? nameOf(new URL(base)) : '<style>', 'large') ?? ''
+    if (sizeOf(source) > MOST.sheet) return out(within.length ? nameOf(new URL(base)) : '<style>', 'large') ?? ''
     const parts = await Promise.all([...source.matchAll(URLS)].map(async (m) => {
       const from = m[1] ?? m[2] ?? m[3]
       const address = m[5] ?? m[6] ?? m[7]
@@ -144,7 +144,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
         return m[4]!.trim() ? `@media ${m[4]!.trim()} {${sheet}}` : sheet
       }
       if (address === undefined || /^(?:data:|#)/i.test(address)) return m[0]
-      return `url("${await inline(address, base, /\.(?:woff2?|ttf|otf|eot)(?:[?#]|$)/i.test(address) ? 'font' : 'picture', sites)}")`
+      return `url("${await inline(address, base, /\.(?:woff2?|ttf|otf|eot)(?:[?#]|$)/i.test(address) ? 'font' : 'image', sites)}")`
     }))
     let i = 0
     return source.replace(URLS, () => parts[i++]!)
@@ -156,34 +156,36 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     if (doc.contains(el)) readMap(map, el.textContent!, here) // one in a template says nothing
     el.remove()
   }
-  /** Each module once, by where it is, however it is named: its text for the page. `#json`: read as JSON; `#1`: a script without an address. */
+  /** The script of each module that is in the page, by its type and where it is, also by what stands after `#`: that makes two of one file. */
   const modules = new Map<string, string | undefined>()
-  const table: Table = {}
-  async function module(at: string, source: string, sites: string[]): Promise<void> {
-    if (modules.has(at)) return
-    modules.set(at, undefined)
-    const own = nameOf(new URL(at))
-    if (source.length > MOST.module) return out(own, 'large')
-    const made = await (at.endsWith('#json') ? ofJson(at, source) : read.compile(at, source).catch(() => undefined))
-    if (!made) return out(own, 'offline')
-    const { code, names, json, running, ...says } = made
-    if (code === undefined) return out(own, 'syntax')
-    if (!take(code.length + JSON.stringify(says).length)) return out(own, 'large')
-    if (running) out(`${own}: import(…)`, 'running')
-    modules.set(at, code)
-    const means: Record<string, string> = Object.create(null)
-    table[at] = { ...says, means }
-    await Promise.all(names.map(async (name) => {
-      const address = resolve(map, name, at.split('#')[0]!)
-      if (address === undefined) return out(name, 'name')
-      const got = await data(address, here, 'module', sites)
+  /** `size`: its bytes; `counted`: those that `bytes` has already. */
+  async function module(id: string, url: string, name: string, source: string, { size, counted, sites }: { size: number; counted: number; sites: string[] }): Promise<void> {
+    if (modules.has(id)) return
+    modules.set(id, undefined)
+    if (size > MOST.module) return out(name, 'large')
+    const made = await (id.startsWith('json ') ? ofJson(source) : read.compile(source).catch(() => undefined))
+    if (!made) return out(name, 'offline')
+    const { code, names, running, ...says } = made
+    if (code === undefined) return out(name, 'syntax')
+    if (running) out(`${name}: import(…)`, 'running')
+    const means: Record<string, string> = {}
+    await Promise.all(names.map(async (key) => {
+      const [type, of] = [key.slice(0, key.indexOf(' ')), key.slice(key.indexOf(' ') + 1)]
+      const address = resolve(map, of, url)
+      if (address === undefined) return out(of, 'name')
+      const got = await data(address, here, 'module', sites, true)
       if (!got) return
-      const isJson = json.includes(name)
-      if (!isJson && (got.type ? /\bjson$/.test(got.type) : /\.json$/i.test(got.at.pathname))) return out(nameOf(got.at), 'json')
-      const to = means[name] = `${got.at.href}${isJson ? '#json' : ''}`
-      await module(to, await text(got.data), got.sites)
+      if (type === 'js' && (got.type ? /\bjson$/.test(got.type) : /\.json$/i.test(got.at.pathname))) return out(nameOf(got.at), 'json')
+      await fromFile(means[key] = idOf(type, got, address), got, address)
     }))
+    const script = safeScript(`window[Symbol.for('verdict')].register(${JSON.stringify(id)}, ${JSON.stringify({ ...says, url, means })}, ${code})\n//# sourceURL=${url.replace(/\s/g, '')}`)
+    if (!take(sizeOf(script) - counted)) return out(name, 'large')
+    modules.set(id, script)
   }
+  const whereIs = ({ at }: Got, address: string) => at.href + new URL(address, here).hash
+  const idOf = (type: string, got: Got, address: string) => `${type} ${whereIs(got, address)}`
+  const fromFile = async (id: string, got: Got, address: string) => modules.has(id) ? undefined
+    : module(id, whereIs(got, address), nameOf(got.at), await text(got.data), { size: atob(got.data.slice(-4)).length + (got.data.length / 4 - 1) * 3, counted: got.counted, sites: got.sites })
 
   for (const el of all(doc, 'iframe[src], object[data], embed[src]')) out(el.getAttribute('src') ?? el.getAttribute('data')!, 'kind')
   const sheets = all<HTMLLinkElement>(doc, 'link[rel~="stylesheet" i][href]').map(async (el) => {
@@ -201,7 +203,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     const first = el.getAttribute('srcset')?.trim().split(/[\s,]/)[0]
     el.removeAttribute('srcset') // one size is enough
     const address = name ? el.getAttribute(name)! : first
-    if (address && !/^\s*data:/i.test(address)) el.setAttribute(name ?? 'src', await inline(address, here, 'picture'))
+    if (address && !/^\s*data:/i.test(address)) el.setAttribute(name ?? 'src', await inline(address, here, 'image'))
   })
   const plays = all(doc, 'video, audio').map(async (el) => {
     const { localName } = el
@@ -219,25 +221,25 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     const isModule = /^module$/i.test(el.type.trim())
     if (src === null && !isModule) return
     if (/^\s*data:/i.test(src ?? '')) out(src!, 'address')
-    const got = src === null ? { at: new URL(`${here}#${i}`), data: '', sites: [] } : el.noModule ? undefined : await data(src, here, isModule ? 'module' : 'script')
-    if (!got || (src !== null && !(await right(el, got)))) return el.remove()
+    const got = src === null || el.noModule ? undefined : await data(src, here, isModule ? 'module' : 'script', [], isModule)
+    if (src !== null && !(got && await right(el, got))) return el.remove()
     if (doc.contains(el) && (isModule || el.defer || el.async)) late.add(el) // one in a template runs where the page puts it
-    const code = src === null ? el.textContent! : await text(got.data)
     for (const name of ['src', 'integrity', 'crossorigin', 'defer', 'async', ...(isModule ? ['type'] : [])]) el.removeAttribute(name)
-    if (!isModule) return void (el.textContent = safeScript(code))
-    await module(got.at.href, code, got.sites)
-    const name = nameOf(got.at)
-    el.textContent = safeScript(`window[Symbol.for('verdict')].start(${JSON.stringify(got.at.href)}, ${JSON.stringify(src === null ? `${name}: <script> ${i + 1}` : name)})`)
+    if (!isModule) return void (el.textContent = safeScript(await text(got!.data)))
+    const id = got ? idOf('js', got, src!) : `page ${i}`, name = got ? nameOf(got.at) : `${path}: <script> ${i + 1}`
+    if (got) await fromFile(id, got, src!)
+    else await module(id, here, name, el.textContent!, { size: sizeOf(el.textContent!), counted: sizeOf(el.textContent!), sites: [] })
+    el.textContent = safeScript(`window[Symbol.for('verdict')].start(${JSON.stringify(id)}, ${JSON.stringify(name)})`)
   })
   await Promise.all([...sheets, ...styles, ...inlines, ...images, ...plays, ...scripts])
   const add = (code: string) => {
     const el = doc.createElement('script')
-    el.textContent = safeScript(code)
+    el.textContent = code
     doc.body.append(el)
   }
-  if (modules.size) add(`{ const __name = (f) => f; window[Symbol.for('verdict')] = (${runtime})(JSON.parse(${JSON.stringify(JSON.stringify(table))})) }`)
+  if (modules.size) add(safeScript(linker))
   // One script each, so one that the browser can't read takes no other with it.
-  for (const [at, code] of modules) if (code !== undefined) add(`{ const { System, __rest } = window[Symbol.for('verdict')]\n${code}\n}\n//# sourceURL=${at.replace(/\s/g, '')}`)
+  for (const script of modules.values()) if (script !== undefined) add(script)
   doc.body.append(...inOrder.filter((x) => late.has(x)))
 
   // Written out and read again, some HTML becomes other elements than it was: what may not be there is looked for until none is.
@@ -246,6 +248,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   for (let i = 0; i < 5; i++) {
     for (const el of all(now, gone)) el.remove()
     const made = `<!doctype html>${HEAD}${now.documentElement.outerHTML}`
+    if (sizeOf(made) > MOST.bytes) throw new Error('the page is too large')
     now = parse(made)
     const [own, ...rest] = all(now, 'meta[http-equiv]') // Verdict's two are the first
     if (own && rest.length === 1 && !all(now, gone.replace(', meta[http-equiv]', '')).length) return { html: made, asked: [...asked.values()].filter((x) => x !== undefined).map((x) => ({ ...x, kind: kinds.get(x.address) })) }
@@ -254,18 +257,21 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   }
   throw new Error('the page does not settle')
 }
+/** The browser's own decoder, off this thread: a library has millions of characters. */
+const text = async (base64: string) => (await fetch(`data:text/plain;charset=utf-8;base64,${base64}`)).text()
+const sizeOf = (text: string) => new Blob([text]).size
 const safeStyle = (css: string) => css.replace(/<(?=\/style)/gi, '<\\')
 const safeScript = (code: string) => code.replace(/<(?=\/script)/gi, '<\\').replaceAll('<!--', '<\\!--')
 
-/** The JSON at `at` as a module. */
-function ofJson(at: string, source: string): Compiled {
-  const said = { names: [], json: [], takes: [], own: [['default', true] as [string, boolean]], on: [], stars: [] }
+/** JSON as a module. */
+function ofJson(source: string): Compiled {
+  const said: Compiled = { names: [], needs: [], takes: [], own: [['default', 'value']], on: [], stars: [] }
   try {
     JSON.parse(source)
   } catch {
     return said
   }
-  return { ...said, code: `System.register(${JSON.stringify(at)}, [], (give) => ({ setters: [], execute() { give('default', JSON.parse(${JSON.stringify(source)})) } }))` }
+  return { ...said, code: `function* (it) { const value = JSON.parse(${JSON.stringify(source)}); it.give({ value }); yield }` }
 }
 
 /** null: the name is there, and means nothing. */

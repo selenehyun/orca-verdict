@@ -34,8 +34,8 @@ export const bindSettles = (bind: Promise<string | undefined>) => void (bindGate
  *  what names its PR itself (a read; or how a write already sent ended). */
 function needsFile(name: string, input: unknown): boolean {
   const x = input as { github?: unknown; checkout?: unknown; again?: unknown; where?: { github?: unknown }; was?: { github?: unknown } }
-  if (['review.bind', 'review.reload', 'review.status', 'review.order', 'review.rules', 'director.plan', 'director.close', 'cursor.trace', 'cursor.use', 'gh.picture', 'screens.stop', 'screens.picture', 'storage.free'].includes(name)) return false
-  if (name === 'symbols.find' || name === 'symbols.text' || name === 'screens.find' || name === 'screens.make') return !x.where?.github
+  if (['review.bind', 'review.reload', 'review.own', 'review.status', 'review.order', 'review.rules', 'director.plan', 'director.close', 'cursor.trace', 'cursor.use', 'gh.picture', 'screens.stop', 'screens.picture', 'screens.build', 'screens.stopSearch', 'storage.free'].includes(name)) return false
+  if (name === 'symbols.find' || name === 'symbols.text' || name === 'screens.find' || name === 'screens.make' || name === 'screens.search') return !x.where?.github
   if (name === 'forms.prove') return !x.was?.github
   return name === 'gh.load' || name === 'file.read' || name === 'file.picture' || name === 'page.file' || name === 'page.library' || name === 'page.allowed' || name.startsWith('history.') ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
 }

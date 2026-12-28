@@ -3,6 +3,7 @@
 import { MCP_NAME } from './build.mjs'
 import { type AgentUsage, agentUsageOf } from './cost'
 import { liftLiveSteps } from './explain'
+import { coded, codeOf, paramsOf, t } from './i18n'
 import { parseSkillList, parseSkillRun, type SkillList, type SkillRun } from './skills'
 
 export type LineType = 'add' | 'del' | 'ctx'
@@ -51,6 +52,18 @@ export type Decision = {
  *  finding waits on the agent until it replies. */
 export const answerAgentId = (id: unknown) => id === 'claude' || id === 'codex' ? id : undefined
 export type AnswerAgentId = NonNullable<ReturnType<typeof answerAgentId>>
+
+function savedLimitNotice(raw: unknown) {
+  if (typeof raw !== 'string') return
+  const key = codeOf(raw)
+  if (key !== 'cli.usageLimit' && key !== 'cli.usageLimitUntil') return
+  const params = paramsOf(raw)
+  if (params?.agent !== 'Claude' && params?.agent !== 'Codex') return
+  const { agent, at } = params
+  if (key === 'cli.usageLimitUntil' && typeof at === 'number' && Number.isFinite(at) && at > 0 && at <= 8.64e15)
+    return coded(key, { agent, at })
+  return coded('cli.usageLimit', { agent })
+}
 export type ThreadEntry = { id: string; from: 'human' | 'agent'; text: string; at: string; handoff?: boolean; requestId?: string; citationsStale?: true; agentId?: AnswerAgentId }
 /** A fix the agent attached: a commit, or (no `commit`) the working tree's diff against `base` (HEAD's sha), not committed yet. */
 export type Fix = {
@@ -101,6 +114,8 @@ export type Verdict = 'confirmed' | 'refuted' | 'unknown'
  *  tools in the workspace), ending in a verdict with its evidence (a URL, file:line or command output). */
 export type Answer = {
   id: string
+  agentId?: AnswerAgentId
+  limitNotice?: string
   requestId?: string
   choice: AnswerChoice
   question?: string
@@ -212,12 +227,13 @@ export type SelectionExplanation = {
   text: string
   question?: string
   agentId?: AnswerAgentId
+  limitNotice?: string
   unread?: true
   steps?: Step[]
   diffTag?: string
 }
 
-export type SelectionRange = Omit<SelectionExplanation, 'id' | 'summary' | 'text' | 'question' | 'unread' | 'steps' | 'diffTag' | 'agentId'>
+export type SelectionRange = Omit<SelectionExplanation, 'id' | 'summary' | 'text' | 'question' | 'unread' | 'steps' | 'diffTag' | 'agentId' | 'limitNotice'>
 
 export const selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code, question, id }: SelectionRange & { question?: string; id?: string }) =>
   question ? JSON.stringify([id]) : JSON.stringify([path, side, line, endLine, col, endCol, head, code])
@@ -228,6 +244,9 @@ export const uniqueSelectionMarks = (entries: SelectionExplanation[]) =>
 export const SENDS = 10
 /** Text for one line of the screen: no control or formatting characters, at most `max` characters. */
 export const label = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, max) : ''
+/** How many decisions and comments of a review came with the branch, in its file. */
+export type Came = { decisions: number; comments: number }
+export const cameText = (c: Came) => t('head.came', { ...c, both: c.decisions && c.comments ? 'yes' : 'no' })
 export type LeftOut = { title: string; file: string; line: number; from: string }
 export type Review = {
   version: 4
@@ -392,6 +411,19 @@ export function isPrForm(text: string): boolean {
     return false
   }
 }
+
+/** What a file says it is when it opens a commit of the line history in a tab (src/history-tab.ts). */
+export const COMMIT_TAB = 'line-history'
+export function isCommitTab(text: string): boolean {
+  try {
+    const o: unknown = JSON.parse(text)
+    return isObj(o) && o.verdict === COMMIT_TAB && isObj(o.row) // a review's own `verdict` is free text
+  } catch {
+    return false
+  }
+}
+/** A file of Verdict's own with the extension of a review: whoever looks for reviews passes it over. */
+export const notReview = (text: string): boolean => isPrForm(text) || !!welcomeWorkspace(text) || isCommitTab(text)
 
 /** Parses v1 (no `version`), v2, v3 or v4 text into a v4 review. A v1 file loads as status `open` with no decisions. */
 export function parseReview(text: string): ParseResult {
@@ -633,8 +665,9 @@ export function parseReview(text: string): ParseResult {
       continue
     }
     const agentId = answerAgentId(entry.agentId)
+    const limitNotice = savedLimitNotice(entry.limitNotice)
     const parsedSteps = steps === undefined ? undefined : parseExplain({ steps }, '$.selectionExplanations', err)?.steps
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, ...(typeof baseRevision === 'string' && baseRevision ? { baseRevision } : {}), code, summary, text, ...(typeof question === 'string' && question ? { question, ...(agentId ? { agentId } : {}), ...(unread === true ? { unread } : {}), ...(parsedSteps?.length ? { steps: parsedSteps } : {}), ...(typeof diffTag === 'string' ? { diffTag } : {}) } : {}) })
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, ...(typeof baseRevision === 'string' && baseRevision ? { baseRevision } : {}), code, summary, text, ...(agentId ? { agentId } : {}), ...(limitNotice ? { limitNotice } : {}), ...(typeof question === 'string' && question ? { question, ...(unread === true ? { unread } : {}), ...(parsedSteps?.length ? { steps: parsedSteps } : {}), ...(typeof diffTag === 'string' ? { diffTag } : {}) } : {}) })
   }
 
   const opt = (o: Obj, k: string) => (typeof o[k] === 'string' && (o[k] as string).trim() ? { [k]: o[k] as string } : {})
@@ -916,8 +949,11 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e): e is Obj => isObj(e) && typeof e.text === 'string' && !!e.text.trim()).map((e) => ({ text: e.text as string, ...(typeof e.url === 'string' && /^https?:\/\//.test(e.url) ? { url: e.url } : {}) })) : []
     const asteps = a.steps === undefined ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), [])
     const opt = (k: 'requestId' | 'question' | 'answer' | 'stepId') => (typeof a[k] === 'string' && (a[k] as string).trim() ? { [k]: a[k] as string } : {})
+    const limitNotice = savedLimitNotice(a.limitNotice)
     const next: Answer = {
       id, ...opt('requestId'), choice: a.choice, ...opt('question'), at: a.at, ...opt('answer'), steps: asteps, ...opt('stepId'),
+      ...(answerAgentId(a.agentId) ? { agentId: answerAgentId(a.agentId) } : {}),
+      ...(limitNotice ? { limitNotice } : {}),
       ...(a.citationsStale === true ? { citationsStale: true } : {}),
       ...(a.mode === 'investigate' ? { mode: 'investigate' as const } : {}), ...(a.verdict ? { verdict: a.verdict as Verdict } : {}), ...(evidence.length ? { evidence } : {})
     }
