@@ -339,7 +339,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     else assert.ok(await now(80) < was && await now(80) >= was - below, `line 80 is where the first line on screen was: ${await now(80)} ${was}`)
   }
 
-  // Back from a commit's tab, the history of a line in the diff is open again. That of an opened line is not: its line is folded, and the number would mean another one.
+  // Back from a commit's tab, the history of a line in the diff is open again. That of an opened line is not: its line is folded, and it would be asked about as a new line of this change.
   // After the reloads above: they put the first review back, and a history of the later commit would stay closed for that reason.
   const historyOf = () => ev(`JSON.parse(sessionStorage.historyOf ?? '[]')`)
   for (const [text, skipped, asked] of [['const paid = await pay', false, 22], ["post('/reserve'", true, 28]]) {
