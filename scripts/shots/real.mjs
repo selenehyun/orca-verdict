@@ -441,6 +441,10 @@ const lowWindow = async (selector, then = '', width = 900) => {
   await sleep(300)
   return ev(`(() => { const d = document.querySelector('${selector}'), b = [...d.querySelectorAll('button:not(:disabled)')].at(-1); b.focus(); ${then}; return [document.querySelector('${selector}'), document.activeElement].map((x) => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }) })()`)
 }
+if (process.argv[5] === 'first-background') {
+  await (await import('./first-background-scene.mjs')).scene({ root, OUT, site, ws, cdp, ev, sleep })
+  process.exit(0)
+}
 if (process.argv[5] === 'pr-launcher') {
   const assert = (await import('node:assert/strict')).default
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
