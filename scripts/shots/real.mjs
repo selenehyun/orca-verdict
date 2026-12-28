@@ -486,13 +486,40 @@ if (process.argv[5] === 'pr-launcher') {
   await navigate(review, 'review')
   await wait("!!document.querySelector('.error[role=alert]')")
   assert.equal(await ev("!!document.querySelector('.gh-url')"), false)
+  const capture = async (name) => {
+    const { data } = await cdp('Page.captureScreenshot')
+    writeFileSync(join(OUT, `${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+  }
+  await capture('review-invalid')
+  const repaired = readFileSync(join(here, 'sample' + REVIEW_EXT), 'utf8')
+  await ev(`(() => {
+    const alert = document.querySelector('.error[role=alert]')
+    const peek = window.__handlers['agent.peek']
+    window.__handlers['agent.peek'] = async (input) => {
+      window.__alertWhileReading = alert.isConnected && alert.checkVisibility()
+      await new Promise(resolve => { window.__releaseReview = resolve })
+      return peek?.(input)
+    }
+    window.__replace(${JSON.stringify(repaired)})
+  })()`)
+  await wait('!!window.__releaseReview')
+  assert.equal(await ev('window.__alertWhileReading'), true, 'the error stays visible while the first worker answer is pending')
+  await ev('window.__releaseReview()')
+  await wait("!!document.querySelector('.diff .file') && !document.querySelector('.error[role=alert]')")
   await navigate(launcher, 'launcher')
   await wait("document.querySelector('.error')?.textContent.includes('Worker unavailable') && !!document.querySelector('.error button')")
-  await ev('window.__prWorkerReady = true')
-  const point = await ev("(() => { const r = document.querySelector('.error button').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")
-  await ev(`new MutationObserver((_, o) => { if (!document.querySelector('.gh-open')) return; o.disconnect(); setTimeout(() => { window.__how = ['.overlay', '.gh-open'].map(${HOW}) }) }).observe(document.body, { childList: true, subtree: true })`)
+  await capture('review-retry')
+  const retry = '.error button'
+  await ev(`window.__firstRetry = document.querySelector('${retry}')`)
+  const point = await ev(`(() => { const r = document.querySelector('${retry}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
   await click(...point)
+  await wait(`document.querySelector('${retry}') !== window.__firstRetry && !!document.querySelector('${retry}') && document.querySelector('.error').textContent.includes('Worker unavailable')`)
+  await ev('window.__prWorkerReady = true')
+  await ev(`new MutationObserver((_, o) => { if (!document.querySelector('.gh-open')) return; o.disconnect(); window.__how = ['.overlay', '.gh-open'].map(${HOW}) }).observe(document.body, { childList: true, subtree: true })`)
+  await ev(`document.querySelector('${retry}').focus()`)
+  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
   await wait("document.activeElement?.matches('.gh-url')")
+  assert.equal(await ev("document.querySelectorAll('.error[role=alert]').length"), 0, 'the successful retry clears the error')
   if (!process.env.TRACE) assert.deepEqual(await ev('window.__how'), DIALOG_IN, 'how the dialog comes in')
   await sleep(300)
   assert.equal(await ev("!!document.querySelector('.question-status[role=status]:not([aria-hidden=true])') && !document.querySelector('.question-status').closest('[aria-hidden=true], [inert]')"), true, 'the shared status stays exposed while the launcher is open')
@@ -501,10 +528,6 @@ if (process.argv[5] === 'pr-launcher') {
   writeFileSync(join(OUT, `pr-launcher-${theme}.png`), Buffer.from(data, 'base64'))
   const url = 'https://github.com/sample/test/pull/42'
   if (process.argv[6] === 'input') {
-    const capture = async (name) => {
-      const { data } = await cdp('Page.captureScreenshot')
-      writeFileSync(join(OUT, `${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
-    }
     assert.equal(await ev(`(() => {
       const { left, right } = document.querySelector('.gh-open').getBoundingClientRect()
       return left >= 15 && innerWidth - right >= 15
@@ -834,8 +857,50 @@ if (process.argv[5] === 'failed-read') await cdp('Page.addScriptToEvaluateOnNewD
   } })
 }` })
 if (process.argv[5] === 'cursor-off' && process.argv[6] === 'drag') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: turnedOff(AI) })
+if (process.argv[5] === 'pr-read-state') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+  Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
+    Object.defineProperty(window, '__handlers', { value: handlers })
+    Object.defineProperty(handlers, 'gh.load', {
+      get: () => () => new Promise((_, reject) => { window.__failPr = reject }),
+      set() {}
+    })
+  } })
+` })
 if (limitFixture) await cdp('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Seoul' })
-await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.argv[5] === 'pr-read-state' ? 'en' : process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'pr-read-state') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expression) => {
+    for (let i = 0; i < 200; i++) {
+      if (await ev(expression)) return
+      await sleep(30)
+    }
+    assert.fail(expression)
+  }
+  const tab = '[data-anchor="tab.conversation"]'
+  const status = '#list-panel .gh-sub[data-say]'
+  await until(`!!window.__failPr && !!document.querySelector('${tab}')`)
+  await ev(`document.querySelector('${tab}').click()`)
+  const checkStatus = async (text) => {
+    await until(`document.querySelector('${status}')?.textContent === ${JSON.stringify(text)}`)
+    assert.deepEqual(await ev(`[...document.querySelectorAll('${status}')].map(x => [x.dataset.say, x.textContent])`), [['', text]])
+    await until(`document.querySelector('.question-status [data-kind="drawn"]')?.textContent?.split(' · ').includes(${JSON.stringify(text)})`)
+    assert.equal(await ev(`document.querySelector('.question-status [data-kind="drawn"]').textContent.split(' · ').includes('true')`), false)
+  }
+  await checkStatus('GitHub: loading the PR…')
+  const shot = async (name) => {
+    const { data } = await cdp('Page.captureScreenshot')
+    writeFileSync(join(OUT, `${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+  }
+  if (await ev("document.body.classList.contains('list-collapsed')")) await key('b', 'KeyB')
+  await until(`document.querySelector('${status}').checkVisibility()`)
+  await shot('pr-reading')
+  await ev("window.__failPr(new Error('\\u2063i18n:gh.err.auth'))")
+  await checkStatus('GitHub: not connected')
+  await shot('pr-read-failed')
+  console.log('PASS pr-read-state')
+  process.exit(0)
+}
 if (limitFixture) {
   const path = join(OUT, `usage-limit-${process.env.LIMIT_BEFORE ? `before-${process.argv[6] ?? 'fallback'}` : process.argv[6] ?? 'fallback'}-${process.env.THEME ?? 'dark'}-${process.env.W ?? '1400'}.png`)
   await limitScene.scene({ ev, cdp, at, drag, key, sleep, path, fixture: limitFixture,

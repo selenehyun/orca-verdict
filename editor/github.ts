@@ -2843,8 +2843,8 @@ function banners() {
 }
 
 /** The conversation tab: its count once the PR is read, and its list. None for a review without a PR. */
-function conversation(): { count?: number; el(): HTMLElement } | undefined {
-  if (!active()) return remote() ? { el: () => h('p', { class: 'gh-sub', 'data-say': true }, t(status === 'error' ? 'gh.failed' : 'gh.loading')) } : undefined
+function conversation(): { status: string; count?: never } | { el(): HTMLElement; count: number } | undefined {
+  if (!active()) return remote() ? { status: t(status === 'error' ? 'gh.failed' : 'gh.loading') } : undefined
   const rows = conversationOf(threads, posts)
   return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author }) }
 }
