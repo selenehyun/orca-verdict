@@ -381,6 +381,13 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The size of a picture comes once it is read: until then its room is kept, so that the row does not wrap for it. A narrow row leaves it to the
+   picture's box: both widths are the same file's, without its padding here and its border there. */
+.file-head { container-type: inline-size; } .file-head .counts { display: contents; }
+.file-head .counts.picture { display: inline-flex; justify-content: flex-end; gap: 8px; min-width: 3ch; }
+.file-head .counts.sized { min-width: calc(12ch + 12px); } .file-head .counts.both { min-width: calc(20ch + 12px); }
+@container (width < 704px) { .file-head .counts.picture { min-width: 3ch; } .file-head .counts .size { display: none; } }
+@container (width >= 718px) { .screens-size { display: none; } }
 .file-head .btn, .file-head .gh-viewed, .file-head .gh-badge { font-family: var(--orca-font-sans); }
 /* Before and after pictures. Each picture has a room of one height, whatever its size and before it is there. */
 .screens { --screens-h: 300px; container-type: inline-size; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); }
@@ -389,6 +396,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-name { flex: 1 1 200px; min-width: 0; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
 .screens-name > b { overflow: hidden; text-overflow: ellipsis; }
 .screens-name > .gh-hint { flex: 0 .01 auto; overflow: hidden; text-overflow: ellipsis; }
+/* Beside a size, which is shown whole, the name and the note share what is left. */
+@container (width < 718px) { .screens-name > .screens-size { flex: none; } .screens-size + .gh-hint { flex-shrink: 1; } }
 .screens-step { display: inline-flex; gap: 4px; }
 .screens-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .screens-pair.alone { grid-template-columns: minmax(0, 1fr); }
@@ -648,7 +657,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .summary-files .fname { padding: 0 8px; border-radius: var(--ctl-radius); }
 .summary-files .fname:is(:hover, :focus-visible) { background: var(--orca-accent); }
 .summary-files .fname:focus-visible { outline-offset: -2px; }
-.summary .summary-files .fname :is(.plus, .minus, .file-open) { color: var(--orca-muted-foreground); }
+.summary .summary-files .fname :is(.plus, .minus, .bin, .zero, .file-open) { color: var(--orca-muted-foreground); }
 .summary-files .file-open { width: 12px; flex: none; visibility: hidden; }
 .summary-files .fname:is(:hover, :focus-visible) .file-open { visibility: visible; }
 .summary .warn { background: var(--orca-card); margin: 8px 0 0; }
