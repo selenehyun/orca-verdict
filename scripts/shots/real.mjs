@@ -583,6 +583,16 @@ if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnN
     orca = v
   } })
   window.Worker = class extends Worker { constructor(url, o) { super(url, o); window.__asked.push('diff worker') } }` })
+// The failed-read scene: the open document, so that it can turn read-only, and what listens for a cost that changed.
+if (process.argv[5] === 'failed-read') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+  let orca
+  Object.defineProperty(window, 'orca', { configurable: true, get: () => orca, set: (v) => {
+    const { session } = v.document
+    v.document.session = async (...a) => (window.__session = await session.call(v.document, ...a))
+    v.storage.onDidChange = (fn) => ((window.__costChanged = fn), { dispose() {} })
+    orca = v
+  } })
+}` })
 if (process.argv[5] === 'cursor-off' && process.argv[6] === 'drag') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: turnedOff(AI) })
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
 if (process.argv[5] === 'parts') {
@@ -655,6 +665,10 @@ if (process.argv[5] === 'large-open') {
 }
 if (process.argv[5] === 'reading-place') {
   await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, what: process.argv[6] })
+  process.exit(0)
+}
+if (process.argv[5] === 'failed-read') {
+  await (await import('./failed-read-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: process.env.THEME ?? 'dark' })
   process.exit(0)
 }
 if (process.argv[5] === 'file-heads') {

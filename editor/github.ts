@@ -48,6 +48,8 @@ export type HubHost = {
   viewedRefused(path: string, viewed: boolean): void
   afterText(draw: () => void): void
   flash(text: string): void
+  /** The person pressed 새로고침. */
+  refreshing(): void
   /** 새로고침 swapped the review onto the PR head's diff in place; `changed`: files whose diff changed. */
   replace(next: Review, changed: string[], previouslyViewed: string[]): void
   /** Reads in the lines an outside write came without, so its places move onto them; rejects when they cannot be. Nothing is put
@@ -1280,6 +1282,7 @@ function logRestore(request: 'gh.peek' | 'agent.peek' | 'gh.fresh', error: unkno
 export const freshen = () => {
   const at = r()
   if (!at) return
+  host.refreshing()
   retryPictures()
   // The press is about this review of this PR: shown another meanwhile (another round of the PR too), it ends with nothing read in or swapped.
   const pr = loadHere()?.pr

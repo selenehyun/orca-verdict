@@ -49,6 +49,7 @@ export const fr: Catalog = {
   'sync.changed': "La revue a changé sur le disque.",
   'sync.reload': "Recharger depuis le disque",
   'sync.backup': "Le contenu précédent de l’onglet a été conservé dans {path}.",
+  'sync.readOnly': "Orca a ouvert cette revue en lecture seule : rien n’a été enregistré.",
   'handoff.notThisFile': "Le fichier de revue sur le disque n'est pas le texte ouvert dans cet onglet : il a changé ou a été déplacé ({files}). Enregistrez l'onglet ou attendez un instant, puis réessayez",
   'handoff.rebind': 'Cet onglet a perdu son fichier de revue (Verdict a redémarré, ou le fichier a été déplacé ou supprimé). Il le recherche : réessayez',
   'handoff.reopen': "Cet onglet ne retrouve plus son fichier de revue tel qu'il l'avait ({files}). Rouvrez le fichier de revue",
