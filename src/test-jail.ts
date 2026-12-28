@@ -1,14 +1,16 @@
 // Test helper (not loaded by Orca): what starts a real run of a pull request's code, or touches how one is ended, runs only on
 // a machine GitHub made for the job (.github/workflows/jail.yml). A mistake here could end programs that are not ours.
 import { execFile, spawn } from 'node:child_process'
-import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { assert } from 'orca/testing'
+import { assert, test as plain } from 'orca/testing'
 import { elsewhere, hosted } from './hosted.mjs'
+
+/** Its types leave out what it takes from node:test. */
+const test = plain as unknown as (name: string, options: { skip: string | false }, body: () => unknown) => void
 
 const E = process.env
 export const MAC = process.platform === 'darwin'
@@ -21,6 +23,8 @@ export const BROKEN = E.JAIL_BROKEN ?? ''
 const sh = async (file: string, ...args: string[]) => (await promisify(execFile)(file, args)).stdout as string
 /** A process by its number and when it began; '' when it is gone. The system's `ps`, whatever is first on PATH. */
 const look = (pid: number) => sh('/bin/ps', '-o', 'pid=,lstart=', '-p', String(pid)).then((x) => x.trim(), () => '')
+/** Node, for what runs in the jail: Verdict itself may run in Bun. */
+export const NODE = async () => realpath((await sh('node', '-p', 'process.execPath')).trim())
 export const lines = async (mark: string) => (await sh('/bin/ps', '-axo', 'command=')).split('\n').filter((l) => l.trim() === `/bin/sleep ${mark}`).length
 
 /** Programs that are not ours: one in the group of this test, one in its own, one whose parent is number 1, and all that runs

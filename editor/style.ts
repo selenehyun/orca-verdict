@@ -40,6 +40,7 @@ export const css = String.raw`
 .selection-mark-ink { cursor: pointer; background: color-mix(in srgb, var(--orca-primary) 16%, transparent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--orca-primary) 58%, transparent); text-underline-offset: 2px; }
 .selection-mark-ink.changed { text-decoration-style: dashed; }
 .ac-selection-stale { color: var(--orca-muted-foreground); }
+.ac-selection-stale:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
 
 :root {
   --tone-critical: var(--orca-destructive); --tone-caution: #b45309; --tone-minor: var(--orca-muted-foreground); --tone-info: #2563eb; --tone-neutral: color-mix(in srgb, var(--orca-foreground) 55%, transparent);
@@ -398,12 +399,45 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .counts.sized { min-width: calc(12ch + 12px); } .file-head .counts.both { min-width: calc(20ch + 12px); }
 @container (width < 704px) { .file-head .counts.picture { min-width: 3ch; } .file-head .counts .size { display: none; } }
 @container (width >= 718px) { .screens-size { display: none; } }
-.file-head .btn, .file-head .gh-viewed, .file-head .gh-badge { font-family: var(--orca-font-sans); }
+.file-head .btn, .file-head .gh-viewed, .file-head .gh-badge, .file-view { font-family: var(--orca-font-sans); }
+.file-view .seg { min-height: 24px; font-weight: 500; }
+.file-preview { min-width: 0; min-height: 64px; border: 1px solid var(--line); border-radius: var(--orca-radius); }
+.preview-status { margin: 16px; color: var(--orca-muted-foreground); }
+.md-preview { padding: clamp(12px, 4vw, 36px); font: 13px/1.6 var(--orca-font-sans); overflow-wrap: anywhere; }
+.md-preview :is(h1, h2, h3, h4, h5, h6) { margin: 20px 0 12px; line-height: 1.25; scroll-margin-top: 72px; }
+.md-preview h1 { font-size: 24px; } /* style-ok: a rendered document title has the scale of GitHub's Markdown headings. */
+.md-preview h2 { font-size: 20px; } /* style-ok: section titles in a rendered document sit between its title and a UI title. */
+.md-preview h3 { font-size: 15px; }
+.md-preview :is(h1, h2) { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.md-preview img { display: block; max-width: 100%; max-height: 360px; object-fit: contain; }
+.md-preview [data-md-change] { --md-edge: linear-gradient(var(--del) 50%, var(--add) 50%); }
+.md-preview :is([data-md-change="added"], [data-md-word="added"]) { --md-change: var(--add); --md-edge: linear-gradient(var(--add), var(--add)); }
+.md-preview :is([data-md-change="removed"], [data-md-word="removed"]) { --md-change: var(--del); --md-edge: linear-gradient(var(--del), var(--del)); }
+.md-preview :is(div, p, li, aside, h1, h2, h3, h4, h5, h6, blockquote)[data-md-change] {
+  margin-block: 8px; padding-inline-start: 8px; background: var(--md-edge) left / 2px 100% no-repeat;
+}
+.md-preview tr[data-md-change] > :first-child { background: var(--md-edge) left / 2px 100% no-repeat; }
+.md-preview [data-md-word] { background-color: color-mix(in srgb, var(--md-change) 22%, transparent); }
+.md-preview ins[data-md-word] { text-decoration: none; }
+.md-preview :is(p, th, td, h1, h2, h3, h4, h5, h6) > [data-md-word] { padding-inline: 2px; border-radius: 4px; }
+.md-preview [data-md-word] + [data-md-word] { margin-inline-start: 2px; }
+.md-preview div[data-md-change] > [data-md-word], .md-preview li[data-md-change] > [data-md-word] { display: block; }
+.md-preview del[data-md-word] { text-decoration: line-through; }
+.md-preview div[data-md-change] > del[data-md-word] { text-decoration: none; }
+.md-preview div[data-md-change] > del[data-md-word] :is(p, li, pre, td, th, h1, h2, h3, h4, h5, h6) { text-decoration: line-through; }
+.md-preview [data-md-change] > [data-md-word] > .md-code { background-color: color-mix(in srgb, var(--md-change) 10%, var(--orca-background)); }
+.md-preview .md-alert { --alert: var(--tone-info); margin: 12px 0; padding: 4px 12px; border-inline-start: 3px solid var(--alert); }
+.md-preview .md-alert[data-alert="tip"] { --alert: var(--add); }
+.md-preview .md-alert[data-alert="warning"] { --alert: var(--tone-caution); }
+.md-preview .md-alert[data-alert="caution"] { --alert: var(--del); }
+.md-preview .md-alert-title { color: var(--alert); font-weight: 600; }
+.md-preview .md-footnotes { margin-top: 16px; border-top: 1px solid var(--line); }
+.md-preview .md-front-matter { background: var(--orca-muted); }
 /* Before and after pictures. Each picture has a room of one height, whatever its size and before it is there. */
 .screens { --screens-h: 300px; container-type: inline-size; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); }
 .screens-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 /* One line each: what arrives late makes nothing taller. */
-.screens-name { flex: 1 1 200px; min-width: 0; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
+.screens-name { line-height: 20px; flex: 1 1 200px; min-width: 0; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
 .screens-name > b { overflow: hidden; text-overflow: ellipsis; }
 .screens-name > .gh-hint { flex: 0 .01 auto; overflow: hidden; text-overflow: ellipsis; }
 /* Beside a size, which is shown whole, the name and the note share what is left. */
@@ -416,8 +450,24 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens figcaption { display: flex; justify-content: space-between; gap: 8px; height: 20px; overflow: hidden; white-space: nowrap; margin-bottom: 4px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
 .screens-shot { display: grid; place-items: center; height: var(--screens-h); border-radius: 4px; background: var(--well); overflow: hidden; }
 .screens-shot > p { margin: 0; padding: 12px; text-align: center; }
-.screens-make { box-sizing: border-box; height: calc(var(--screens-h) + 44px); padding: 12px; overflow: auto; }
+/* A press on Stop never lands on the button that runs, which can come in that very moment: Stop alone is always at the right end of
+   the first row. The buttons of the other states are one block: all in that row, the run first of them, or all below it. */
+.screens-box .screens-name { line-height: var(--ctl-h); }
+.screens-box .screens-name:has(+ .btn) { flex-basis: 0; }
+.screens-do { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+/* One height for every state: how many rows the buttons take moves no code. */
+.screens-box { display: flex; flex-direction: column; height: calc(var(--screens-h) + 85px); }
+.screens-make { flex: 1; box-sizing: border-box; min-height: 0; padding: 12px; overflow: auto; }
 .screens-make p { max-width: 72ch; margin: 0 0 8px; }
+/* How the Storybook is built: what is allowed to run is shown whole. */
+.screens-build { max-width: 760px; margin: 4px 0 12px; border: 1px solid var(--line); border-radius: 6px; }
+.screens-build > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 8px; padding: 6px 12px; }
+.screens-build > div + div { border-top: 1px solid var(--line); }
+.screens-build dt { color: var(--orca-muted-foreground); }
+.screens-build dd { margin: 0; font-family: var(--code-font); font-size: var(--ctl-font); line-height: 20px; overflow-wrap: anywhere; }
+.screens-make label { display: block; max-width: 760px; margin: 0 0 12px; }
+.screens-make label > span { display: block; margin-bottom: 4px; font-size: var(--ctl-font); }
+.screens-make .gh-url { height: var(--ctl-h); font-family: var(--code-font); font-size: var(--ctl-font); }
 /* Reversed, it opens at its end: the error is there. */
 .screens-make > pre { display: flex; flex-direction: column-reverse; max-height: 160px; overflow: auto; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--orca-radius); background: var(--well); font: 11px/1.5 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .screens-frame { background: repeating-conic-gradient(#fff 0 25%, #d0d0d4 0 50%) 0 0 / 16px 16px; /* style-ok: under the clear parts of a picture, the same in both themes, as GitHub has it */ position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
@@ -433,7 +483,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .wide .screens { margin: 16px 0 0; }
 .wide .screens-shot { height: auto; min-height: 200px; }
 .wide .screens-frame { width: min(100%, var(--w)); }
-@container (max-width: 560px) { .screens-make { height: 448px; } .screens-pair { grid-template-columns: minmax(0, 1fr); } .screens-pair .screens-shot { height: 180px; } .screens-pair .screens-frame { width: min(100%, var(--w), calc(180px * var(--ratio))); } .wide .screens-pair .screens-shot { height: auto; } .wide .screens-pair .screens-frame { width: min(100%, var(--w)); } }
+@container (max-width: 560px) { .screens-box { height: 513px; } .screens-build > div { grid-template-columns: minmax(0, 1fr); gap: 0; } .screens-pair { grid-template-columns: minmax(0, 1fr); } .screens-pair .screens-shot { height: 180px; } .screens-pair .screens-frame { width: min(100%, var(--w), calc(180px * var(--ratio))); } .wide .screens-pair .screens-shot { height: auto; } .wide .screens-pair .screens-frame { width: min(100%, var(--w)); } }
 /* New and deleted files: one full-width editor and a label; a deleted file's lines are its old lines, so
    they read as removed (Monaco draws them as inserted: the colours swap and the + goes). */
 .file-status { border: 1px solid currentColor; }
@@ -929,11 +979,11 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .keys-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 24px; border-top: 1px solid var(--line); }
 .keys-foot .gh-hint { flex: 1 1 200px; }
 @media (max-width: 520px) { .keys-head, .keys-list, .keys-foot { padding-inline: 16px; } }
-/* A commit of the line history as a diff of the whole file (editor/history-window.tsx). */
-.commit-win { width: calc(100vw - 2 * clamp(8px, 4vw, 60px)); height: calc(100dvh - 2 * clamp(8px, 4vw, 48px)); outline: none; }
-.commit-win .keys-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
-.commit-win h2 { flex: 1; min-width: 0; font: 600 13px/18px var(--code-font); overflow-wrap: anywhere; }
-.commit-win .keys-head .icon-btn { position: static; }
+/* A commit of the line history as a diff of the whole file in a tab of its own (editor/commit-tab.tsx). */
+.commit-tab { position: fixed; inset: 0; display: flex; flex-direction: column; outline: none; background: var(--orca-background); color: var(--orca-foreground); }
+.hw-head { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.hw-head h1 { flex: 1; min-width: 0; margin: 0; font: 600 13px/18px var(--code-font); overflow-wrap: anywhere; }
+.commit-tab [hidden] { display: none; }
 .hw-moves { display: flex; align-items: center; gap: 8px; }
 .hw-at { position: relative; min-width: 9ch; text-align: center; font-size: var(--ctl-font); font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); }
 .hw-at .spin { position: absolute; left: -2px; top: calc(50% - 4px); animation: spin 1s linear infinite, hw-late 0s .2s both; } /* a fast answer shows none */
@@ -941,19 +991,19 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .hw-commit { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 8px; padding: 8px 16px; } .hw-commit .gh-avatar { margin: 2px 0 0; }
 .hw-order { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 16px 8px; } .hw-order .seg { padding-block: 4px; } .hw-order .gh-hint { min-height: 18px; }
 .hw-failed { margin: 0; padding: 0 16px 8px; }
-.commit-win > .hw-box { container-type: inline-size; position: relative; flex: 1 1 0; display: flex; flex-direction: column; min-height: 160px; margin: 0 16px 16px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--orca-background); }
+.commit-tab > .hw-box { container-type: inline-size; position: relative; flex: 1 1 0; display: flex; flex-direction: column; min-height: 160px; margin: 0 16px 16px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--orca-background); }
 .hw-sides { display: flex; flex-wrap: wrap; gap: 2px 16px; min-height: 28px; box-sizing: border-box; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: var(--ctl-font); line-height: 20px; }
 .hw-sides > div { min-width: 0; overflow-wrap: anywhere; } .hw-sides b { font-weight: 500; } .hw-sides code { font: 11px var(--code-font); } .hw-sides span { margin-left: 8px; color: var(--orca-muted-foreground); }
 /* Monaco's sides: the marks of all changes at the right are 30px. */
 @container (width > 720px) { .hw-sides.split { display: grid; grid-template-columns: calc((100% - 30px) / 2) minmax(0, 1fr); gap: 0; padding: 0; } .hw-sides.split > div { padding: 4px 12px; } .hw-sides.split > div + div { border-left: 1px solid var(--line); } }
 .hw-area { position: relative; flex: 1; min-height: 0; } .hw-code { height: 100%; }
-.commit-win .hw-code .monaco-editor .cursors-layer { display: block; }
+.commit-tab .hw-code .monaco-editor .cursors-layer { display: block; }
 /* Monaco marks the first word of a new text, though that is off. */
-.commit-win .monaco-editor .wordHighlightText { background: none; border: 0; }
+.commit-tab .monaco-editor .wordHighlightText { background: none; border: 0; }
 .hw-code .hw-line { box-sizing: border-box; border-left: 3px solid var(--focus); }
 :is(.hw-code.born .original, .hw-code.gone .modified) :is(.line-delete, .line-insert, .line-numbers) { background: none; color: transparent; }
 .hw-none { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 16px; background: var(--orca-background); }
-@media (max-width: 520px) { .hw-name { display: none; } .hw-at { min-width: 7ch; } .commit-win > .hw-box { margin: 0 8px 8px; } .hw-commit, .hw-order { padding-inline: 8px; } .hw-order .gh-hint { flex-basis: 100%; } }
+@media (max-width: 520px) { .hw-name { display: none; } .hw-at { min-width: 7ch; } .commit-tab > .hw-box { margin: 0 8px 8px; } .hw-head, .hw-commit, .hw-order { padding-inline: 8px; } .hw-order .gh-hint { flex-basis: 100%; } }
 /* The cursor's settings window (editor/cursor-settings.tsx): the list, and the picture of one of them. */
 .keys-win:has(.cur-set) { width: min(760px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - 32px); }
 .cur-set { flex-shrink: 1; display: grid; grid-template: minmax(0, 1fr) auto / 318px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }

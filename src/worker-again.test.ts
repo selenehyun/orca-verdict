@@ -18,7 +18,7 @@ let cleanup: string | undefined
 afterEach(async () => {
   await worker?.deactivate()
   worker = undefined
-  if (cleanup) await rm(cleanup, { recursive: true, force: true })
+  if (cleanup) await rm(cleanup, { recursive: true, force: true, maxRetries: 5 })
 })
 // Run inside a Claude Code session or not, reviews here record no session of their own.
 delete process.env.CLAUDE_CODE_SESSION_ID
@@ -87,7 +87,7 @@ test('a finished round: the status item asks the same session for the next round
   await worker.emit('agent.status.changed', { workspaceId: 'ws-1', workspaceListId: 'ws-1', paneKey: 'p', terminalId: 't-review', state: 'done', receivedAt: Date.now() })
   await until(() => (host.callsOf('editor.open').at(-1) as { path?: string } | undefined)?.path === rel, 'the next round opens on the status event', 5_000)
   assert.deepEqual(host.callsOf('editor.open').at(-1), { workspaceId: 'ws-1', path: rel })
-  assert.deepEqual(host.callsOf('notifications.show'), [{ title: '에이전트가 새 리뷰를 작성했어요.', body: 'X · feature' }])
+  assert.deepEqual(host.callsOf('notifications.show'), [{ title: '에이전트가 새 리뷰를 작성했어요', body: 'X · feature' }])
   assert.equal(sent.length, 1)
   assert.deepEqual(worker.refusals, [])
 })

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { parseMarkdown, safeHref } from './markdown'
+import { MarkdownPreviewLimit, markdownRelative, parseMarkdown, safeHref } from './markdown'
 
 const table = '| A |\n| --- |\n| item |'
 const image = '<img alt="Before | After" src="https://example.com/shot.png" />'
@@ -295,4 +295,95 @@ test('mixed content, deep lists and long token runs keep source words once', () 
   const overflow = parseMarkdown(long)
   assert.equal(overflow.at(-1)?.kind, 'literal')
   assert.deepEqual(visible(overflow).match(/Word\d{4}/g), long.match(/Word\d{4}/g))
+})
+test('documents render headings, metadata, alerts, footnotes and harmless inline tags', () => {
+  const doc = parseMarkdown([
+    '---', 'title: Shipping', '---', '', '## Pack', '',
+    '> [!NOTE]', '> Bring **a label**.', '', 'Press <kbd>Enter</kbd><br>H<sub>2</sub>O and m<sup>2</sup>.[^label]',
+    '', '[^label]: Printable label.',
+  ].join('\n'), true)
+  assert.deepEqual(doc.map(b => b.kind), ['frontMatter', 'h', 'alert', 'p', 'footnotes'])
+  assert.ok(doc[1].kind === 'h' && doc[1].depth === 2)
+  assert.ok(doc[2].kind === 'alert' && doc[2].blocks[0].kind === 'p')
+  assert.deepEqual(doc[2].blocks[0].inline, [
+    { t: 'text', text: 'Bring ' }, { t: 'b', children: [{ t: 'text', text: 'a label' }] }, { t: 'text', text: '.' },
+  ])
+  assert.ok(doc[3].kind === 'p')
+  assert.deepEqual(doc[3].inline.map(p => p.t), ['text', 'kbd', 'br', 'text', 'sub', 'text', 'sup', 'text', 'footnote'])
+  assert.ok(doc[4].kind === 'footnotes')
+  assert.deepEqual(doc[4].items[0].blocks, [{ kind: 'p', inline: [{ t: 'text', text: 'Printable label.' }] }])
+})
+
+test('document URLs resolve inside the repository and executable markup stays text', () => {
+  assert.deepEqual(markdownRelative('../assets/box%20icon.png', 'guides/pack.md'), { path: 'assets/box icon.png', hash: '' })
+  assert.deepEqual(markdownRelative('#포장', 'guides/pack.md'), { path: 'guides/pack.md', hash: '포장' })
+  for (const href of ['javascript:void(0)', 'data:image/png,contents', '//example.com/a.png', '..%2fsecret']) {
+    assert.equal(markdownRelative(href, 'guides/pack.md'), undefined, href)
+  }
+  const doc = parseMarkdown([
+    '<script>sample()</script>', '', '<style>p {color:red}</style>', '', '<iframe src="https://example.com"></iframe>', '',
+    '[link](javascript:void(0)) ![picture](data:image/png,contents)', '',
+    '<img src="https://example.com/box.png" onerror="sample()" alt="Box">',
+  ].join('\n'), true)
+  assert.deepEqual(doc.slice(0, 3).map(b => b.kind), ['literal', 'literal', 'literal'])
+  assert.ok(doc[3].kind === 'p' && doc[3].inline.every(p => p.t === 'text'))
+  assert.ok(doc[4].kind === 'p')
+  assert.deepEqual(doc[4].inline, [{
+    t: 'link', href: 'https://example.com/box.png', title: undefined, children: [{ t: 'text', text: 'Box' }], image: true,
+  }])
+})
+
+test('documents keep linked and relative HTML picture addresses', () => {
+  const [linked, tag] = parseMarkdown('[![Label](./old.png)](https://example.com)\n\n<img src="./logo.png" onerror="sample()" alt="Logo">', true)
+  assert.ok(linked.kind === 'p' && tag.kind === 'p')
+  const [badge] = linked.inline, [logo] = tag.inline
+  assert.ok(badge.t === 'link' && logo.t === 'link')
+  assert.equal(badge.href, 'https://example.com/')
+  assert.equal(badge.imageSource, './old.png')
+  assert.equal(logo.href, './logo.png')
+  assert.equal(logo.relative, true)
+})
+
+test('an indented second footnote paragraph stays with its first paragraph', () => {
+  const result = parseMarkdown('A label.[^label]\n\n[^label]: Print it.\n\n    Keep a copy.', true)
+  assert.deepEqual(result.map(block => block.kind), ['p', 'footnotes'])
+  const notes = result[1]
+  assert.ok(notes.kind === 'footnotes')
+  assert.deepEqual(notes.items[0].blocks, [
+    { kind: 'p', inline: [{ t: 'text', text: 'Print it.' }] },
+    { kind: 'p', inline: [{ t: 'text', text: 'Keep a copy.' }] },
+  ])
+})
+
+test('nested definitions resolve and unused definitions remain visible as source', () => {
+  const [p, , notes, unused] = parseMarkdown('Read this.[^list]\n\n- Item\n\n  [^list]: A nested note.\n\n[^unused]: Keep this source.', true)
+  assert.ok(p.kind === 'p' && unused.kind === 'literal' && notes.kind === 'footnotes')
+  assert.equal(p.inline.at(-1)?.t, 'footnote')
+  assert.equal(unused.text.trim(), '[^unused]: Keep this source.')
+  assert.equal(notes.items[0].id, 'list')
+})
+
+test('document preview parses a full manual made of ordinary short paragraphs', () => {
+  const manual = Array.from({ length: 2500 }, (_, i) => `## Section ${i + 1}\n\nKeep a copy of the shipping receipt with the printed return label.`).join('\n\n')
+  const blocks = parseMarkdown(manual, true)
+  assert.equal(blocks.length, 5000)
+  assert.deepEqual(blocks.at(-1), {
+    kind: 'p', inline: [{ t: 'text', text: 'Keep a copy of the shipping receipt with the printed return label.' }],
+  })
+})
+
+test('a long illustrated guide renders its final section', () => {
+  const text = Array.from({ length: 1050 }, (_, n) => [
+    `## Step ${n + 1}`, '',
+    'Keep **one** [printed copy](./labels.md) beside the `label` and tick each item.', '',
+    '- Check the address', '- File the receipt', '- Mark the box',
+  ].join('\n')).join('\n\n')
+  const result = parseMarkdown(text, true)
+  assert.equal(result.length, 3150)
+  assert.equal(result.at(-1)?.kind, 'list')
+})
+
+test('a document over the rendering budget reports the limit', () => {
+  const section = '# Supplies\n\n**A** *B* `C` [D](a)\n\n'
+  assert.throws(() => parseMarkdown(section.repeat(5500), true), error => error instanceof MarkdownPreviewLimit)
 })

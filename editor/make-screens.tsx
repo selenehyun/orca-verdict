@@ -1,15 +1,15 @@
 /** @jsxImportSource ../vendor/react */
-// Pictures a review does not have, made with the project's Storybook (src/screen-maker.ts): which files can have some, the note before a
-// run, how far it is, and its end. The box and the button they stand in are those of screens.tsx.
+// Pictures a review does not have, made with the project's Storybook (src/screen-maker.ts): which files can have some, how the Storybook is
+// built (src/screen-setup.ts), the note before a run, how far it is, and its end. The box and the button they stand in are those of screens.tsx.
 import { fileStatus, type Review, type ReviewFile } from '../src/format'
-import { t } from '../src/i18n'
+import { t, text as textOf } from '../src/i18n'
 import { sameReview } from '../src/merge'
-import type { MadeScreen, Making, ScreenProject, SymbolWhere } from '../src/protocol'
+import type { MadeScreen, Making, ScreenBuild, ScreenProject, ScreenSetup, SymbolWhere } from '../src/protocol'
 import type { Screen } from '../src/screens'
 import { sections } from './diff'
 import { announce, LONG } from './github'
-import { diffEl, keepScreens, render, review } from './main'
-import { onFrame, tab } from './pending'
+import { diffEl, flash, keepScreens, render, review } from './main'
+import { focusTerminal, onFrame, tab, why } from './pending'
 import { Btn } from './ui'
 import { whereOf } from './walk'
 
@@ -18,6 +18,8 @@ let found: Found | undefined
 let asked = ''
 /** The file whose run the person started last: how far it is is said. */
 let pressed = ''
+/** What the person types about a Storybook's build, by its id, until it is kept. `refused`: they pressed Save on it. */
+const typing = new Map<string, ScreenBuild & { refused?: true }>()
 export const projectOf = (path: string) => found?.projects.find((p) => path in p.files)
 
 /** The pictures of a Storybook, by key: they stay while another run goes on, and when it ends without any. */
@@ -85,13 +87,14 @@ export function lookForStories(r: Review, files: ReviewFile[]) {
 const stop = (p: ScreenProject) => void tab('screens.stop', { key: p.key }).catch((e: unknown) => console.warn('not stopped', e))
 /** The setting that runs without a press; the worker looks at it again, and at whose pull request it is. */
 async function automatic() {
-  const next = found?.lacks ? undefined : found?.projects.find((p) => p.making.state === 'none')
+  const next = found?.lacks ? undefined : found?.projects.find((p) => p.making.state === 'none' && p.setup.build?.ran)
   if (next && (await orca.settings.get('screenPictures').catch(() => null)) === 'automatic') await start(next)
 }
 /** `path`: the file whose button was pressed. A run takes so many stories, those of the first file first. */
 async function start(p: ScreenProject, path?: string) {
   const { ask } = found!
-  const got = await tab('screens.make', { ...ask, key: p.key, ...(path ? { paths: [path, ...ask.paths.filter((x) => x !== path)] } : { auto: true as const }) }, LONG).catch((e: Error): { making: Making } => ({ making: { state: 'failed', why: 'other', out: e.message } }))
+  const { command, output } = p.setup.build!
+  const got = await tab('screens.make', { ...ask, key: p.key, build: { command, output }, ...(path ? { paths: [path, ...ask.paths.filter((x) => x !== path)] } : { auto: true as const }) }, LONG).catch((e: Error): { making: Making } => ({ making: { state: 'failed', why: 'other', out: e.message } }))
   // How far a run is comes as events, which may be ahead of this answer.
   if (got.making.state !== 'running' || p.making.state === 'none') live({ key: p.key, making: got.making })
 }
@@ -114,6 +117,21 @@ function live({ key, making }: { key: string; making: Making }) {
   if (ended && making.state !== 'stopped') void automatic()
 }
 onFrame('screens.live', live)
+const focusOn = (name: string, path: string) => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`screens.${name}:${path}`)}"]`)?.focus({ preventScroll: true })
+/** What is known of a build, wherever it was changed: by the person, by an agent's answer, in another tab. */
+function known(setup: ScreenSetup) {
+  const all = found?.projects.filter((p) => p.setup.id === setup.id) ?? []
+  if (!all.length) return
+  const said = (s: ScreenSetup) => s.finding ? t('make.setup.finding') : s.failed ? t(`make.setup.failed.${s.failed.why}`) : s.found ? t('make.setup.found') : s.build ? t('make.setup.runs') : ''
+  const was = said(all[0]!.setup)
+  const [, name, at] = /^screens\.(\w+):(.*)$/s.exec(document.activeElement?.getAttribute('data-anchor') ?? '') ?? []
+  for (const p of all) p.setup = setup
+  if (pressed && all.some((p) => pressed in p.files) && said(setup) !== was) announce(said(setup))
+  still()
+  // Its button went: on to what comes next, and never to the one that runs, which a second press of the same key would press.
+  if (name && at && all.some((p) => at in p.files) && !document.querySelector(`[data-anchor="${CSS.escape(`screens.${name}:${at}`)}"]`)) focusOn(setup.finding ? 'stopSearch' : setup.build ? 'edit' : 'search', at)
+}
+onFrame('screens.setup', known)
 // A new worker knows no run of the old one.
 onFrame('worker.started', () => {
   asked = ''
@@ -125,16 +143,26 @@ function stateText(m: Making, path: string): string {
   const side = 'side' in m && m.side ? `${t(`screens.${m.side}`)}: ` : ''
   if (m.state === 'running') return `${side}${t(`make.step.${m.step}`)}${m.of ? ` ${m.done} / ${m.of}` : ''}`
   if (m.state === 'made') return madeOf(path) ? '' : t('make.none')
-  return m.state === 'failed' ? `${side}${t(`make.failed.${m.why}`)}` : m.state === 'stopped' ? t('make.stopped') : ''
+  return m.state === 'failed' ? `${side}${t(`make.failed.${m.why}`, { gb: m.gb ?? 4 })}` : m.state === 'stopped' ? t('make.stopped') : ''
 }
+
+const Build = ({ build }: { build: ScreenBuild }) => <dl className="screens-build">
+  <div><dt>{t('make.setup.command')}</dt><dd>{build.command}</dd></div>
+  <div><dt>{t('make.setup.output')}</dt><dd>{build.output}</dd></div>
+</dl>
 
 /** In the box, until there are pictures. */
 export function MakeScreens({ path }: { path: string }) {
   const p = projectOf(path)!
   const { lacks, mac } = found!
   const note = `make.note:${encodeURIComponent(path)}`
-  const m = p.making
+  const { id, build, found: other, finding, failed } = p.setup
+  // What was wrong with another build than the one kept now says nothing about this one.
+  const old = p.making.state === 'failed' ? p.making.build : undefined
+  const m: Making = old && (old.command !== build?.command || old.output !== build.output) ? { state: 'none' } : p.making
   const running = m.state === 'running'
+  const typed = running || finding ? undefined : typing.get(id)
+  const at = (name: string) => ({ 'data-anchor': `screens.${name}:${path}` })
   const run = () => {
     pressed = path
     p.making = { state: 'running', step: 'files' }
@@ -142,24 +170,85 @@ export function MakeScreens({ path }: { path: string }) {
     announce(stateText(p.making, path))
     void start(p, path)
   }
-  return <>
+  /** What the worker answers it also tells every tab. */
+  const send = (asked: Promise<ScreenSetup & { refused?: true }>, done?: (s: ScreenSetup & { refused?: true }) => void) => {
+    pressed = path
+    asked.then((s) => (done?.(s), known(s)), (e: unknown) => flash(textOf(why(e))))
+  }
+  const search = () => {
+    typing.delete(id)
+    send(tab('screens.search', { id, project: p.project, where: found!.ask.where }))
+  }
+  const save = (as: ScreenBuild) => send(tab('screens.build', { id, build: { command: as.command, output: as.output } }), (s) => {
+    if (s.refused) return void typing.set(id, { ...as, refused: true })
+    typing.delete(id)
+    announce(t('make.setup.saved'))
+  })
+  const edit = () => {
+    typing.set(id, { command: build?.command ?? '', output: build?.output ?? '' })
+    render()
+    focusOn('command', path)
+  }
+  const field = (name: 'command' | 'output') => <label>
+    <span>{t(`make.setup.${name}`)}</span>
+    <input type="text" className="gh-url" {...at(name)} data-box={`screens.${name}:${id}`} spellCheck={false} autoComplete="off" aria-describedby={name === 'output' ? `${note}.hint` : undefined} aria-invalid={typed!.refused} defaultValue={typed![name]}
+      onInput={(e) => { typing.get(id)![name] = e.currentTarget.value }} onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) (e.preventDefault(), save(typing.get(id)!))
+      }} />
+  </label>
+  const back = <Btn className="btn" {...at('cancel')} onClick={() => {
+    if (typed) {
+      typing.delete(id)
+      render()
+      return focusOn(build ? 'edit' : 'type', path)
+    }
+    keepScreens(path, { open: false })
+    render()
+    document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`screens:${path}`)}"]`)?.focus({ preventScroll: true })
+  }}>{t(typed || (m.state === 'none' && !failed && !lacks) ? 'action.cancel' : 'action.close')}</Btn>
+  return <div className="screens-box">
     <div className="screens-head">
       <span className="screens-name"><b>{path.slice(path.lastIndexOf('/') + 1)}</b></span>
-      {!lacks && <Btn className={running ? 'btn' : 'btn primary'} data-anchor={`screens.make:${path}`} aria-describedby={running ? undefined : note} onClick={running ? () => stop(p) : run}>{t(running ? 'make.stop' : m.state === 'none' ? 'make.run' : 'action.retry')}</Btn>}
-      {!running && <Btn className="btn" data-anchor={`screens.cancel:${path}`} onClick={() => {
-        keepScreens(path, { open: false })
-        render()
-        document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`screens:${path}`)}"]`)?.focus({ preventScroll: true })
-      }}>{t(m.state === 'none' && !lacks ? 'action.cancel' : 'action.close')}</Btn>}
+      {lacks ? back : running ? <Btn className="btn" {...at('make')} onClick={() => stop(p)}>{t('make.stop')}</Btn> : finding ? <Btn className="btn" {...at('stopSearch')} onClick={() => send(tab('screens.stopSearch', { id }))}>{t('make.stop')}</Btn> : <span className="screens-do">{typed ? <>
+        <Btn className="btn primary" {...at('save')} onClick={() => save(typed)}>{t('make.setup.save')}</Btn>
+        <Btn className="btn" {...at('search')} onClick={search}>{t(build ? 'make.setup.again' : 'make.setup.find')}</Btn>
+        {back}
+      </> : build ? <>
+        <Btn className="btn primary" {...at('make')} aria-describedby={note} onClick={run}>{t(m.state === 'none' ? 'make.run' : 'action.retry')}</Btn>
+        <Btn className="btn" {...at('edit')} onClick={edit}>{t('make.setup.edit')}</Btn>
+        {back}
+      </> : <>
+        <Btn className="btn primary" {...at('search')} aria-describedby={note} onClick={search}>{t('make.setup.find')}</Btn>
+        <Btn className="btn" {...at('type')} onClick={edit}>{t('make.setup.type')}</Btn>
+        {back}
+      </>}</span>}
     </div>
     <div className="screens-make">
       {lacks ? <p>{t(`make.lacks.${lacks}`)}</p> : running ? <>
         <p><b>{stateText(m, path)}</b></p><p className="gh-hint">{t('make.meanwhile')}</p>
+      </> : finding ? <>
+        <p><span className="spin" aria-hidden="true" />{' '}<b>{t('make.setup.finding')}</b></p><p className="gh-hint">{t('make.setup.wait')}</p>
+        {finding.terminalId && <p><Btn className="btn" {...at('agent')} onClick={() => focusTerminal(finding.terminalId!, flash)}>{t('make.setup.see')}</Btn></p>}
+      </> : typed ? <>
+        {field('command')}
+        {field('output')}
+        {typed.refused && <p role="alert">{t('make.setup.refused')}</p>}
+        <p id={`${note}.hint`} className="gh-hint">{t('make.setup.outputHint')}</p>
       </> : <>
         {m.state !== 'none' && <p role={m.state === 'failed' ? 'alert' : undefined}><b>{stateText(m, path)}</b></p>}
         {m.state === 'failed' && m.out && (m.why === 'browser' ? <p>{m.out}</p> : <pre tabIndex={0} aria-label={t('make.output')}>{m.out}</pre>)}
-        <div id={note}><p>{t('make.note')}</p><p>{t(mac ? 'make.reach.mac' : 'make.reach.linux')}</p></div>
+        {failed && <div role="alert"><p><b>{t(`make.setup.failed.${failed.why}`)}</b></p>{failed.out && <p>{textOf(failed.out)}</p>}</div>}
+        {build ? <div id={note}>
+          <p><b>{t('make.setup.runs')}</b></p>
+          <Build build={build} />
+          {other && <><p>{t('make.setup.found')}</p><Build build={other} /><p><Btn className="btn sm" {...at('use')} onClick={() => save(other)}>{t('make.setup.use')}</Btn></p></>}
+          <p>{t('make.note')}</p><p>{t(mac ? 'make.reach.mac' : 'make.reach.linux')}</p>
+        </div> : <div id={note}>
+          {!failed && <p><b>{t('make.setup.unknown')}</b></p>}
+          <p>{t('make.setup.how')}</p><p className="gh-hint">{t('make.setup.once')}</p>
+        </div>}
       </>}
     </div>
-  </>
+  </div>
 }
