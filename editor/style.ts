@@ -761,7 +761,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .btn.sm { height: var(--ctl-h-sm); gap: 4px; padding: 0 8px; }
 /* A button that is only an icon: a square. */
 .btn.icon { width: var(--ctl-h); padding: 0; }
-.btn.icon.sm { width: var(--ctl-h-sm); }
+.btn.icon.sm { width: var(--ctl-h-sm); } .gh-asked > .gh-th-head .btn.icon { width: var(--ctl-h); }
 :is(.btn.icon, .skills-btn) svg { display: block; }
 /* Orca's ButtonGroup: joined buttons share one line. An error or a note may follow them. */
 .btn-group { display: inline-flex; }

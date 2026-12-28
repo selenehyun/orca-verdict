@@ -67,7 +67,7 @@ function LeftOut({ all }: { all: NonNullable<Review['leftOut']> }) {
 function Narrow({ say }: { say: 'narrow.folded' | 'narrow.split' }) {
   const button = t(say === 'narrow.folded' ? 'list.expand' : 'list.collapse')
   const [before, after] = t(say, { button: '\n' }).split('\n')
-  return <div className="hintbar" data-say={t(say, { button })}>{before}<span className="narrow-icon" role="img" aria-label={button}><Icon name="list" size={14} /></span>{after}</div>
+  return <div className="hintbar" data-say={t(say, { button: t('narrow.button', { name: button }) })}>{before}<span className="narrow-icon" role="img" aria-label={button}><Icon name="list" size={14} /></span>{after}</div>
 }
 
 /** The one line about REVIEW.md (skills.ts notice), until the person presses its button or puts it away. */

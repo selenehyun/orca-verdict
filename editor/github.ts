@@ -414,7 +414,7 @@ export function markdownView(jump?: Jump, diagrams = false, paths?: ReadonlySet<
       if (key && saved && saved.content !== content) openMarkdownDetails.delete(key)
       let open = saved?.content === content ? saved.open : b.open
       const el = h('details', { open },
-        b.summary ? h('summary', {}, foldArrow(), ...inline(b.summary)) : null, ...b.blocks.map(sub))
+        h('summary', {}, foldArrow(), ...(b.summary ? inline(b.summary) : [t('preview.details')])), ...b.blocks.map(sub))
       if (key) el.addEventListener('toggle', () => {
         if (!el.isConnected || open === el.open) return
         open = el.open
