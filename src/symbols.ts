@@ -585,7 +585,8 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const stop = AbortSignal.any([signal, life])
     let pending: Promise<Source | 'limit' | 'fetch' | undefined> | undefined
     const follow = (result: NonNullable<typeof pending>) => { pending = result }
-    const explicit = !loaded && (want === 'type' || want === 'definition')
+    // Only what somebody asked for fetches a commit.
+    const explicit = !loaded && !quiet && (want === 'type' || want === 'definition')
     if (explicit) {
       retry?.abort()
       retry = new AbortController()
@@ -601,7 +602,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         const room = source.scope ? { left: most } : undefined
         return hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
       }
-      const source = await kept(panel.id, where, follow)
+      const source = await kept(panel.id, where, explicit ? follow : undefined)
       return afterFetch(read(source), pending, waiting, read)
     }
     const ready = searches.loaded(commit)

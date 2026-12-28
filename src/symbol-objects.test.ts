@@ -1,6 +1,6 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert } from 'orca/testing'
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DATA_DIR } from './build.mjs'
@@ -36,7 +36,9 @@ async function prove({ cloned = false, held = false, partial = false, present = 
     await mkdir(bin)
     await git(seed, 'init', '-q')
     await writeFile(join(seed, 'total.ts'), 'export const total = 7\n')
-    await git(seed, 'add', 'total.ts')
+    await writeFile(join(seed, 'look.ts'), "import './card.css'\n")
+    await symlink('total.ts', join(seed, 'card.css'))
+    await git(seed, 'add', '.')
     await git(seed, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'seed')
     if (cloned) {
       if (partial) {
@@ -110,7 +112,7 @@ if (url >= 0 && ${held}) {
       assert.equal(calls.length, 2)
       return
     }
-    type Find = (input: { want: string; id: string; where: SymbolWhere; spot: SymbolSpot; loaded?: true }, context: { panel: { id: string }; signal: AbortSignal }) => Promise<SymbolAnswer>
+    type Find = (input: { want: string; id: string; where: SymbolWhere; spot: SymbolSpot; loaded?: true; quiet?: true }, context: { panel: { id: string }; signal: AbortSignal }) => Promise<SymbolAnswer>
     let find!: Find
     const host = { log() {}, panels: { post() {}, handle(name: string, fn: Find) { if (name === 'symbols.find') find = fn } } }
     symbolRequests(host as unknown as OrcaWorkerApi, { tabWs: async () => { if (cloned) return { path: clone }; throw new Error('no checkout') }, tabText: async () => '' }, stop.signal)
@@ -118,7 +120,8 @@ if (url >= 0 && ${held}) {
     const input = { id: 'hover', where: { ref, github: { owner: 'demo', repo: 'shop', number: 3 } }, spot: { path: 'total.ts', line: 1, col: 14, word: 'total' } }
     const open = await find({ ...input, want: 'definition', loaded: true }, context)
     assert.deepEqual(open, { state: 'gone' })
-    assert.deepEqual(await readFile(activity, 'utf8').catch(() => ''), '')
+    for (const want of ['type', 'definition', 'usages']) await find({ ...input, want, quiet: true }, context).catch(() => undefined)
+    assert.deepEqual(await readFile(activity, 'utf8').catch(() => ''), '', 'what nobody asked for fetches nothing')
     if (held) {
       const moved = new AbortController()
       const first = find({ ...input, want: 'type' }, { ...context, signal: moved.signal }).catch(() => undefined)
@@ -134,6 +137,8 @@ if (url >= 0 && ${held}) {
       assert.equal(await readFile(activity, 'utf8').catch(() => ''), '', 'the reader already has the commit')
       return
     }
+    // A link, whose text is only a path.
+    assert.deepEqual(await find({ ...input, want: 'definition', spot: { path: 'look.ts', line: 1, col: 11, word: 'card' } }, context), { state: 'unknown' })
     const calls = (await readFile(activity, 'utf8')).trim().split('\n').map((line) => JSON.parse(line))
     assert.equal(calls.length, 1)
     const [[path, refs, alternate]] = calls
