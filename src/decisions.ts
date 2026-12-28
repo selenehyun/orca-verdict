@@ -338,6 +338,9 @@ const sentEntries = (findings: Finding[], sent: string): Entry[] | undefined => 
   const list = structured(sent) ? body.split(',').filter(Boolean).map((x) => split(x)).map(([id, rest]): Entry => [unesc(id), rest]) : olderEntries(findings, body)
   return list?.map(([id, rest]) => [id, rest.replace(/:reopened@(.*?)(?=:note@|:ask@|$)/, (mark, at: string) => ((fixAt.get(id) ?? at) === at ? mark : ''))])
 }
+const ASK_MARK = /:ask@([^:]*)$/
+const sentQuestionIndex = (f: Finding, id: string, encode: Codec['val']): number =>
+  f.thread.findIndex((e) => e.from === 'human' && e.handoff !== false && encode(e.id) === id)
 const split = (x: string): Entry => (x.includes(':') ? [x.slice(0, x.indexOf(':')), x.slice(x.indexOf(':') + 1)] : [x, ''])
 /** What one entry's rest may be: a state, then the choice, reason, reopened fix (its time holds `:`), note and question. */
 const ENTRY = /^(open|accepted|dismissed)(=[^:]*)?(:why@[^:]*)?(:reopened@.*?)?(:note@[^:]*)?(:ask@[^:]*)?$/
@@ -425,7 +428,14 @@ function compareSubmission(next: Review, sent: string | undefined): { key: strin
   // (ask again, a finished round), and a press sends it all.
   if (!entries) return { key, changed: Math.max(1, new Set(ours.map((x) => x[0])).size) }
   if (key === KEY_V && !hasNewNotes(next)) return { key, changed: 0 }
-  const was = entries.filter((x) => !outside.has(x[0]))
+  const findings = new Map(next.findings.map((f) => [f.id, f]))
+  const encode = codecOf(sent).val
+  const was = entries.flatMap(([id, rest]): Entry[] => {
+    if (outside.has(id)) return []
+    const f = findings.get(id)
+    const kept = rest.replace(ASK_MARK, (mark, q: string) => f && sentQuestionIndex(f, q, encode) >= 0 ? mark : '')
+    return kept === 'open' && kept !== rest ? [] : [[id, kept]]
+  })
   const pair = (x: Entry) => JSON.stringify(x)
   const [nowSet, wasSet] = [new Set(ours.map(pair)), new Set(was.map(pair))]
   const differ = ours.filter((x) => !wasSet.has(pair(x))).concat(was.filter((x) => !nowSet.has(pair(x))))
@@ -465,9 +475,9 @@ export function workOwed(r: Review, last: LastHandoff) {
     })
   }).length
   const questions = r.findings.flatMap((f) => {
-    const id = entries.get(f.id)?.match(/:ask@([^:]*)$/)?.[1]
+    const id = entries.get(f.id)?.match(ASK_MARK)?.[1]
     if (id === undefined) return []
-    const index = f.thread.findIndex((e) => e.from === 'human' && e.handoff !== false && encode(e.id) === id)
+    const index = sentQuestionIndex(f, id, encode)
     if (index < 0) return []
     return commentAnswered(f.thread, index) ? [] : [f.thread[index]]
   })

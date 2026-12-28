@@ -209,6 +209,30 @@ test('withdrawing the last delivered question leaves a finished round and nothin
   assert.equal(stillToSend(withdrawn, key), undefined)
 })
 
+for (const decision of ['dismiss', 'accept'] as const) {
+  test(`withdrawing a question preserves the completed ${decision} decision`, () => {
+    const draft = reduce(withoutQuestions(load()), decision === 'dismiss'
+      ? { type: 'dismiss', ids: ['b1'], reason: 'intended', at }
+      : { type: 'accept', ids: ['b1'], at }).review
+    const send = (r: Review, when: string): Review => {
+      const sent = reduce(r, { type: 'submit', at: when }).review
+      return { ...sent, handoff: { at: when, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(sent), send: when } }
+    }
+    const sent = send(draft, at)
+    const done = decision === 'accept'
+      ? withFinding(sent, 'b1', (f) => ({ ...f, fix: { hunks: [], at: later, read: at, noChange: 'Already right.' } }))
+      : sent
+    const asked = send(reduce(done, { type: 'ask', id: 'b1', entryId: 'q', text: 'Why?', at: later, handoff: true }).review, later)
+    const withdrawn = withFinding(asked, 'b1', (f) => ({ ...f, thread: [] }))
+    assert.deepEqual(roundState(withdrawn), { changed: 0, now: 'done' })
+    assert.equal(roundDone(withdrawn), true)
+    assert.equal(stillToSend(withdrawn, asked.handoff!.key), undefined)
+    const changed = reduce(withdrawn, { type: 'dismiss', ids: ['b1'], reason: 'out-of-scope', at: '2026-12-17T12:00:00Z' }).review
+    assert.deepEqual(roundState(changed), { changed: 1, now: undefined })
+    assert.equal(roundDone(changed), false)
+  })
+}
+
 test('after a restart a question still owed can go through the same retry path as a fix', () => {
   const asked = reduce(load(), { type: 'ask', id: 'b1', entryId: 'q', text: 'Why?', at, handoff: true }).review
   const sent = reduce(asked, { type: 'submit', at }).review

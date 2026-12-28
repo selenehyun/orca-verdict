@@ -6467,8 +6467,14 @@ if (process.argv[5] === 'header') {
   const answered = { ...asked, findings: asked.findings.map((f) => f.id === id ? { ...f, thread: [...f.thread, { id: 'a-header', from: 'agent', at: '2026-12-21T09:40:00Z', text: 'The caller already checks it.' }] } : f) }
   await both(answered, done, request)
   const empty = { ...clean, notes: [], findings: clean.findings.map(({ decision, fix, ...f }) => f) }
-  const onlyQuestion = send(reduce(empty, { type: 'ask', id, entryId: 'q-only', text: question, at: late.at, handoff: true }).review, late.at)
+  const questionDraft = reduce(empty, { type: 'ask', id, entryId: 'q-only', text: question, at: late.at, handoff: true }).review
+  await show(questionDraft)
+  await press('[data-anchor="tab.findings"]')
+  const waiting = () => ev(`!!document.querySelector('[data-anchor="row.${id}"] .badge.waiting')`)
+  assert.equal(await waiting(), false, 'a draft question is not waiting for the agent')
+  const onlyQuestion = send(questionDraft, late.at)
   await both(onlyQuestion, working, null)
+  assert.equal(await waiting(), true, 'the delivered question is waiting for the agent')
   await both({ ...onlyQuestion, findings: onlyQuestion.findings.map((f) => ({ ...f, thread: [] })) }, done, request)
   await cdp('Target.closeTarget', { targetId })
 
