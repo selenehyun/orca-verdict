@@ -595,8 +595,8 @@ export class Finder {
   /** What `look` finds, and what TypeScript asked for on the way and did not get: `unread` files of the repository (an answer is
    *  only trusted without any), `apart` when an import leads to nothing that can be read here. A checker keeps what it once
    *  found missing without asking again, so each look has its own. `stand`: a file in place of an import that leads to nothing;
-   *  `other`: settings to look with instead of the program's. */
-  asking(look, stand, files = [], other) {
+   *  `other`: settings to look with instead of the program's. `some`: what `stand` leaves out stays missing. */
+  asking(look, stand, files = [], other, some = false) {
     const program = this.svc.getProgram()
     const unread = new Set()
     const met = { unread, apart: false, lost: false }
@@ -616,24 +616,26 @@ export class Finder {
         const found = program.getResolvedModule(...at)
         if (found?.resolvedModule) return found
         met.apart = true
-        return stand ? { resolvedModule: { resolvedFileName: stand(at[1]).fileName, extension: '.d.ts', isExternalLibraryImport: false } } : found
+        const file = stand?.(at[1], at[0])
+        return file ? { resolvedModule: { resolvedFileName: file.fileName, extension: '.d.ts', isExternalLibraryImport: false } } : found
       }
     })
     program.getTypeChecker = () => checker
     // What TypeScript could not work out prints as `any` and stays that through calls, members and unions: here it has another name.
-    if (stand && this.types) checker.getTypeAtLocation(undefined).aliasSymbol = files[0].locals.get('$Any')
+    if (stand && this.types && !some) checker.getTypeAtLocation(undefined).aliasSymbol = files[0].locals.get('$Any')
     met.apart = met.lost = false // what only starting asked for, as the packages whose types the repository adds to
     return Object.assign(met, look())
   }
 
   /** `look` again, twice, with something in place of what no import here leads to: a type that can be called, extended and compared
    *  with, has every one of `names`, and narrows what it is given. What is found each time does not depend on what is missing.
-   *  `path`: in place of globals nothing declares, too, as that file sees them. */
-  otherwise(names, look, path) {
+   *  `path`: in place of globals nothing declares, too, as that file sees them. `only`: in place of these imports alone. */
+  otherwise(names, look, path, only) {
     const program = this.svc.getProgram()
     const [lost, all, inside, required] = [new Set(), new Set(), new Set(), new Set()]
     let passed = false
-    const tagless = this.tagless()
+    const tagless = !only && this.tagless()
+    if (only) this.gone = undefined
     const strays = path ? this.strays(path) : ''
     for (const file of program.getSourceFiles()) {
       if (!file.fileName.startsWith(ROOT)) continue
@@ -666,9 +668,9 @@ export class Finder {
       const [module, assigned] = [`${[...(passed ? all : lost)].filter(word).map((n) => `${type(n)}export declare const ${n}: $Any\n`).join('')}export default $Default\n`, 'export = $Default\n']
         .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, any + rest, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
       const jsx = tagless ? 'declare namespace JSX { interface IntrinsicElements { [tag: string]: $Any } interface IntrinsicAttributes { key: $Any } interface IntrinsicClassAttributes<T> { ref: $Any } }\n' : ''
-      return this.asking(look, (name) => (required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', any + jsx + strays, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
+      return this.asking(look, (name, from) => (only && !only(name, from.fileName) ? undefined : required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', any + jsx + strays, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
         // Strict without the one for indexes is a third way: `list[0] ?? 'x'` has another type there than in both others.
-        this.both && i === 1 ? LOOSE : this.unread ? { noUncheckedIndexedAccess: false } : undefined)
+        only ? undefined : this.both && i === 1 ? LOOSE : this.unread ? { noUncheckedIndexedAccess: false } : undefined, !!only)
     })
   }
 
@@ -842,6 +844,18 @@ export class Finder {
     return this.dependencies.has(name) || this.dependencies.has(`@types/${name}`) ? name : undefined
   }
 
+  /** Whether the commit asks for the package an import names, or for its types, and it is not installed here in that version. */
+  uninstalled(spec, from) {
+    const name = spec.startsWith('node:') || builtinModules.includes(packageOf(spec)) ? '@types/node' : packageOf(spec)
+    // Of this repository itself, or installed where only Yarn's own loader finds it.
+    if (/^[./#]/.test(spec) || [...this.packages.keys()].some((x) => x.endsWith(`/node_modules/${name}`)) || (this.folder && existsSync(join(this.folder, '.pnp.cjs')))) return false
+    const here = (n) => {
+      for (let dir = posix.dirname(from); dir.startsWith('/r'); dir = posix.dirname(dir)) if (this.versionAt(`${dir}/node_modules/${n}`) && !this.stale(`${dir}/node_modules/${n}/`)) return true
+      return false
+    }
+    return [name, `@types/${name}`].some((n) => this.dependencies.has(n) && !here(n))
+  }
+
   /** Reads until nothing TypeScript asks for to tell what the name means is missing. */
   async settle(path, pos) {
     const from = [path, ...this.ambient]
@@ -926,7 +940,10 @@ export class Finder {
         // What a tag takes is not here: only the attribute itself says something, the type of what it is given.
         const given = () => ts.isJsxAttribute(node.parent) && met.defs.some((d) => d.fileName === ROOT + path && d.textSpan.start === node.getStart(file))
         const vague = () => (met.apart || this.absent.length > 0) && (/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) || given() || guessed())
-        return open || (this.types ? met.lost || vague() || moves() : met.apart && moves()) ? { state: 'unknown' } : { state: 'found', defs: met.defs, info: met.info }
+        if (!open && !(this.types ? met.lost || vague() || moves() : met.apart && moves())) return { state: 'found', defs: met.defs, info: met.info }
+        // Why, only where it is certain: a declaration there was no room for, or a package whose own types would change the answer.
+        if (this.types && met.lost && this.libFull) return { state: 'unknown', cause: 'limit' }
+        return { state: 'unknown', ...(this.otherwise([node.text], look, undefined, (spec, from) => this.uninstalled(spec, from)).some((x) => places(x) !== places(met)) ? { cause: 'packages' } : {}) }
       }
     }
   }
@@ -1019,8 +1036,9 @@ export class Finder {
   async type(spot) {
     const pos = await this.at(spot)
     if (pos !== undefined && !(await this.project(spot.path)).sure) return { state: 'unknown', ...(this.spent ? { limit: true } : {}) }
-    const { state, limit, info } = pos === undefined ? this.nowhere(spot) : await this.settle(spot.path, pos)
-    if (!info) return { state: state === 'none' ? 'none' : 'unknown', ...(limit ? { limit } : {}) }
+    const { state, limit, cause, name, info } = pos === undefined ? this.nowhere(spot) : await this.settle(spot.path, pos)
+    const why = cause ?? (state === 'library' && this.uninstalled(name, ROOT + spot.path) ? 'packages' : undefined)
+    if (!info) return { state: state === 'none' ? 'none' : 'unknown', ...(limit ? { limit } : {}), ...(why ? { cause: why } : {}) }
     // A link as its text: what it names is somewhere else in the code.
     const text = (parts) => ts.displayPartsToString(parts).replace(/\{@link(?:code|plain)?\s+([^\s|}]+)[\s|]*([^}]*)\}/g, (_, to, said) => (/^https?:/.test(to) ? `[${said || to}](${to})` : said || `\`${to}\``))
     // As VSCode writes them (its typescript-language-features, textRendering.ts).

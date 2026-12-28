@@ -273,7 +273,8 @@ type HoverController = {
   scrollUp(): void; scrollDown(): void; pageUp(): void; pageDown(): void; goToTop(): void; goToBottom(): void
   _getOrCreateContentWidget(): { getDomNode(): HTMLElement; _participants: { createLoadingMessage?: unknown }[]; _hoverOperation: { options?: { source: number } } }
 }
-type NameType = Extract<SymbolAnswer, { state: 'type' }>
+type Unknown = Extract<SymbolAnswer, { state: 'unknown' }>
+type NameType = Extract<SymbolAnswer, { state: 'type' }> | (Unknown & { cause: string })
 const KEYBOARD = 2
 /** Monaco's, which is VSCode's. */
 const HOVER_MS = 300
@@ -289,7 +290,7 @@ function hoverOf(editor: monaco.editor.ICodeEditor) {
   if (own !== hovered) hovered?.hideContentHover()
   return (hovered = own)
 }
-/** Its type, or nothing: also while the agent cursor speaks or a button is held. */
+/** Its type, or why none can be told; nothing where that is not certain either, and while the agent cursor speaks or a button is held. */
 async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undefined> {
   const source = review
   const quiet = () => pointer.down || !!document.querySelector(SPEAKS)
@@ -307,14 +308,18 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
   })
   // A limit may leave more room the next time.
   if (answer && (answer.state === 'type' || answer.state === 'none' || (answer.state === 'unknown' && !answer.limit))) known.set(key, answer)
-  return answer?.state === 'type' && !signal.aborted && !quiet() ? answer : undefined
+  return (answer?.state === 'type' || (answer?.state === 'unknown' && answer.cause)) && !signal.aborted && !quiet() ? (answer as NameType) : undefined
 }
 /** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A space parts `!`
  *  from `[`, as a backslash may be escaped itself, and nothing in the signature is long enough to end its block. */
-function contentsOf({ signature, docs }: NameType) {
+function contentsOf(type: NameType) {
+  if (type.state === 'unknown') return [{ value: whyType(type) }]
+  const { signature, docs } = type
   const fence = '~'.repeat(Math.max(3, ...[...signature.matchAll(/~+/g)].map((m) => m[0].length + 1)))
   return [`${fence}typescript\n${signature}\n${fence}`, docs.replaceAll('![', '! [')].filter(Boolean).map((value) => ({ value }))
 }
+const reason = (cause: NonNullable<Unknown['cause']>) => t(`symbols.why.${cause}`)
+const whyType = ({ cause }: Unknown) => t('symbols.typeWhy', { why: reason(cause!) })
 /** Where the box of a name at `y` leaves the buttons of a selection in sight; between two of them, nowhere. */
 function sideAt(y: number): 'above' | 'below' | undefined {
   const near = [...document.querySelectorAll('.gh-sel, .ac-ask')].map((x) => x.getBoundingClientRect()).filter((b) => b.height && Math.abs(b.top - y) < 260)
@@ -340,7 +345,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   token.onCancellationRequested(() => stop.abort())
   const type = await typeOf(spot, stop.signal)
   if (!type) return void (keyed && !stop.signal.aborted && say(t('symbols.noType', { name: spot.word })))
-  if (keyed) say([type.signature, type.docs].filter(Boolean).join('. '))
+  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs].filter(Boolean).join('. '))
   return { range: rangeAt(at.lineNumber, spot.col, spot.word.length), contents: contentsOf(type) }
 }
 /** The name on a removed line of the unified view the pointer rests on. Monaco hears no pointer there: its hover is opened from
@@ -518,7 +523,7 @@ function noteOf({ want, end, spot, places, progress, unsure }: Listing): string 
   if (end.state === 'failed') return t('symbols.failed', { error: end.error })
   if (end.state === 'stopped') return t('symbols.stopped')
   if (end.state === 'library') return t('symbols.library', { name, library: end.name })
-  if (end.state === 'unknown') return t(!end.limit ? 'symbols.unknown' : end.scope ? 'symbols.unknownPr' : 'symbols.unknownLimit', { name })
+  if (end.state === 'unknown') return end.cause ? t('symbols.unknownWhy', { name, why: reason(end.cause) }) : t('symbols.unknown', { name })
   if (end.state !== 'found') return t('symbols.none', { name })
   if (want === 'definition') return ''
   return [

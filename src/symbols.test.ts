@@ -140,7 +140,7 @@ test('a hover gets a type and its comment, from a process of its own that a sear
     assert.deepEqual((await find('definition', 'src/cart.ts', 5, 'taxFor', { loaded: true })).answer, { state: 'gone' })
     await find('definition', 'src/cart.ts', 5, 'taxFor')
     assert.ok(pids.length > hovers)
-    assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'unknown' })
+    assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'unknown', cause: 'packages' })
   } finally {
     unsubscribe('child_process', started)
   }
@@ -717,8 +717,8 @@ for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file d
       if (errno) refuseNext(errno)
       if (how === 'cancelled') stop.abort()
       else engine.kill('SIGABRT')
-      assert.deepEqual(await stuck, { state: 'unknown', limit: true })
-      if (errno) assert.deepEqual(await waiting, { state: 'unknown', limit: true })
+      assert.deepEqual(await stuck, { state: 'unknown', limit: true, cause: 'limit' })
+      if (errno) assert.deepEqual(await waiting, { state: 'unknown', limit: true, cause: 'limit' })
       const { places } = await (errno ? search('src/cart.ts', 6, 33, 'apply') : waiting)
       assert.deepEqual(places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
     } finally {
@@ -733,7 +733,7 @@ test('a search that takes all the memory ends alone', async () => {
   const search = await handler(life.signal)
   try {
     const [first, waiting] = await Promise.all([search('huge/all.ts', 9, 27, 'n'), search('src/cart.ts', 6, 33, 'apply')])
-    assert.deepEqual(first, { state: 'unknown', limit: true })
+    assert.deepEqual(first, { state: 'unknown', limit: true, cause: 'limit' })
     assert.deepEqual(waiting.places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
   } finally {
     life.abort()
@@ -786,6 +786,45 @@ test('a type something missing decides is not told, and one the code states is',
     ['const v = () => [1].sum()', 'v =', 'v', 'unknown'],
     ['const v = document.title', 'v =', 'v', 'const v: string']
   ]) assert.equal(await type(code, at, word), want, code)
+})
+
+test('why a type or a definition is not known is said only where that is certain', async () => {
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-why-'))
+  const put = async (path: string, text: string) => (await mkdir(dirname(join(disk, path)), { recursive: true }), writeFile(join(disk, path), text))
+  const files = {
+    'package.json': '{ "dependencies": { "toast-kit": "^2.0.0", "plain-js": "1", "big-kit": "1" }, "devDependencies": { "@types/node": "20" } }',
+    'save.ts': [
+      "import { useToast } from 'toast-kit'", "import { plain } from 'plain-js'", "import { gone } from './not-there'", "import { other } from 'not-asked-for'", "import { join } from 'node:path'", "import { big } from 'big-kit'",
+      'const { showToast } = useToast()', 'const a = plain()', 'const b = gone()', 'const c = other()', 'const d = join()', 'const e = nowhere()', 'const f = (x: any) => x.y', 'const g = [useToast(), gone()]', 'showToast.later()', 'const h = big', 'export {}'
+    ].join('\n')
+  }
+  const why = async (at: string, word: string, options: { remote?: boolean } = {}) => {
+    const { finder, spot } = engine(files, { types: true, disk, ...options })
+    const a = (await finder.type(spot('save.ts', at, word))) as SymbolAnswer
+    return a.state === 'unknown' ? a.cause : a.state
+  }
+  try {
+    await put('node_modules/plain-js/package.json', '{ "version": "1.0.0" }') // there, and has no types
+    await put('node_modules/toast-kit/package.json', '{ "version": "1.0.0", "types": "i.d.ts" }') // not the version asked for
+    await put('node_modules/toast-kit/i.d.ts', 'export declare function useToast(): { showToast(): void }\n')
+    await put('node_modules/big-kit/package.json', '{ "version": "1.0.0", "types": "i.d.ts" }')
+    await put('node_modules/big-kit/i.d.ts', `export declare const big: 1\n${'//'.padEnd(12_000_000)}\n`)
+    for (const [at, word, want] of [
+      ['{ showToast }', 'showToast', 'packages'], ['= useToast', 'useToast', 'packages'], ['d = ', 'd', 'packages'], ['h = ', 'h', 'limit'],
+      // Installed without types, no file, no package of the project, a global nothing declares: something else than an install is missing.
+      ['a = ', 'a', undefined], ['b = ', 'b', undefined], ['c = ', 'c', undefined], ['e = ', 'e', undefined],
+      // Installing would still leave the other half open.
+      ['g = ', 'g', undefined]
+    ] as const) assert.equal(await why(at, word), want, at)
+    // Yarn's own loader has them where nothing here looks.
+    await put('.pnp.cjs', '')
+    assert.equal(await why('{ showToast }', 'showToast'), undefined)
+    const { finder, spot } = engine(files)
+    assert.deepEqual(await finder.definition(spot('save.ts', '.later', 'later')), { state: 'unknown', cause: 'packages' })
+    assert.deepEqual(await finder.definition(spot('save.ts', 'x.y', 'y')), { state: 'unknown' })
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
 })
 
 test('a type is not told where the project may have another one', async () => {

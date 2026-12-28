@@ -253,7 +253,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     if (turn === undefined && !owed && jobs.size) watch = setTimeout(() => (orca.log('symbols process: no answer'), fail('symbols process: no answer')), SILENT_MS)
     if (job) watch = setTimeout(stuck, job.signal.aborted && !hovers ? STOP_MS : SILENT_MS)
   }
-  const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true })
+  const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true, cause: 'limit' })
   const end = () => {
     const gone = thread
     thread = turn = undefined
@@ -336,7 +336,11 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
       heard()
       const { answer } = m
       if (answer?.state === 'found') job.done({ ...answer, ...(job.rows ? { sent: job.rows } : {}), ...(job.source.scope ? { scope: job.source.scope } : {}), ...(job.room?.out && !answer.places ? { limit: true } : {}) })
-      else if (answer) job.done(answer.state === 'unknown' && job.source.scope ? { ...answer, scope: job.source.scope } : answer)
+      else if (answer?.state === 'unknown') {
+        // Without a clone no package can be read either, and `out` is GitHub's limit, not ours.
+        const cause = answer.limit ? (job.room?.out ? 'remote' : 'limit') : answer.cause === 'packages' && job.source.scope ? 'remote' : answer.cause
+        job.done({ ...answer, ...(cause ? { cause } : {}) })
+      } else if (answer) job.done(answer)
       else job.fail(new Error(m.error))
       rest()
     })
@@ -460,7 +464,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       const at = JSON.stringify([where?.ref, where?.github])
       const left = HOVER_REMOTE_TOTAL - (hovered.get(at) ?? 0)
       // Before the commit is looked for and the account checked: those are requests too.
-      if (left <= 0) return { state: 'unknown', limit: true, scope: 'pr' } as SymbolAnswer
+      if (left <= 0) return { state: 'unknown', limit: true, cause: 'remote' } as SymbolAnswer
       const source = await kept(panel.id, where)
       await hovers.ready(source)
       const most = Math.min(HOVER_REMOTE_FILES, left)
