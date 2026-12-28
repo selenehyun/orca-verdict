@@ -25,6 +25,12 @@ export function drawOver(box: Element, node: ReactNode) {
   if (failed) throw failed.error
 }
 
+/** A slot is leaving the page. */
+export function dropDraw(box: Element) {
+  roots.get(box)?.unmount()
+  roots.delete(box)
+}
+
 /** The other way round: an element of its own, to keep and to put anywhere. React hears a press only inside the box it draws in, so that box
  *  is the part's own outer element, whose own `on…` are never heard. Components are called to have it: none with hooks. */
 export function elementOf({ type, props }: ReactElement<any>): HTMLElement {
