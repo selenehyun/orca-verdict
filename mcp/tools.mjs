@@ -11634,7 +11634,7 @@ async function reviewSkillDone(args, ctx) {
     typed = !!out.nextTyped;
     return out.review;
   });
-  if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts /${next} in this session itself. Stop here and do nothing more.` } };
+  if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts the skill ${quoted(next)} in this session itself. Stop here and do nothing more.` } };
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, promptReview(saved), typeof args.workspace === "string" ? args.workspace : void 0, saved.skillRun?.id) } } : { next: null, message: "No skill left to run (the rest were cancelled or all finished). Stop here." };
 }
 async function previousRound(root, dir, id, { head, branch }, { previous, previousPath, previousWorkspace, workspace }, ctx, warnings) {

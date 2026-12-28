@@ -132,7 +132,7 @@ test('MCP: when the next skill is user-only, review_skill_done tells the agent t
   const file = (await call(root, 'review_create', { id: 'r2', title: 'Caps', repo: { base: 'main', head: 'feature' }, findings: [CAPS] })).path as string
   await updateReview(file, (r) => startRun(r, 'term-1', ['code-review', 'self-review'], ['self-review'], 'run1'))
   const done = await call(root, 'review_skill_done', { path: file, name: 'code-review', run: 'run1' })
-  assert.deepEqual(done.next, { name: 'self-review', typed: true, instruction: 'Verdict starts /self-review in this session itself. Stop here and do nothing more.' })
+  assert.deepEqual(done.next, { name: 'self-review', typed: true, instruction: 'Verdict starts the skill "self-review" in this session itself. Stop here and do nothing more.' })
   assert.equal((await read(file)).skillRun!.items[1].typed, true, 'typed survives the file format')
 })
 
