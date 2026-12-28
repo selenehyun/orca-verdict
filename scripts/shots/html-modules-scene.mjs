@@ -21,7 +21,8 @@ export const chart = (rows) => h('div', { className: 'chart' }, rows.map(([name,
   [FONTS]: { name: 'fonts.googleapis.com, fonts.gstatic.com', not: 'site', type: 'text/css', text: `@font-face { font-family: 'Acme Mono'; src: url(${FONT}) format('woff2') }` },
   [FONT]: { name: 'fonts.gstatic.com', not: 'site', type: 'font/woff2', base64: readFileSync(new URL('../../design/marketing/fonts/VerdictMono-Medium.woff2', import.meta.url), 'base64') },
   [LOGO]: { name: 'pictures.example', not: 'site', at: MOVED, type: 'image/svg+xml', text: `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><rect width="28" height="28" rx="8" fill="#1f6feb"/><path d="M8 14l4 4 8-9" fill="none" stroke="#fff" stroke-width="3"/></svg>` },
-  [INSIDE]: { not: 'local' }
+  [INSIDE]: { not: 'local' },
+  ...Object.fromEntries(['one.example', 'two.example'].map((name) => [`https://${name}/a.svg`, { name, not: 'site', type: 'image/svg+xml', text: '<svg xmlns="http://www.w3.org/2000/svg"/>' }]))
 }
 const FILES = {
   'design/board.html': `<!doctype html>
@@ -259,6 +260,22 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
   assert.ok((await ev('window.__asked')).includes(`${FONT} of its site`))
   assert.equal((await rows()).filter(([, , ask]) => ask).length, 0)
 
+  // The file has come and its choice is being stored when a new commit comes: nothing is said for the old page, and the new one's buttons get no focus.
+  const parsed = `<script>window.said = []; window.log = (what) => { said.push(what); parent.postMessage({ said }, '*') }; log('parsed')</script>`
+  const picture = (title, host) => `<title>${title}</title>${parsed}<img src="https://${host}/a.svg">`
+  await commit('c', picture('Stored late', 'one.example'))
+  await ev(`{ const { set } = orca.storage; orca.storage.set = async (key, value) => { if (key === 'pages.sites') await new Promise((go) => { window.__store = () => (orca.storage.set = set, go()) }); return set(key, value) } }`)
+  await press('[data-anchor="page.load:https://one.example/a.svg"]')
+  await wait('!!window.__store')
+  await commit('b', picture('Next', 'two.example'))
+  await wait(query('[data-anchor="page.load:https://two.example/a.svg"]'))
+  const heard = `window.__heard = []; new MutationObserver((all) => all.forEach((x) => x.addedNodes.forEach((y) => window.__heard.push(y.textContent)))).observe(document.body, { childList: true, subtree: true })`
+  await ev(`${heard}; window.__store(); 0`)
+  await sleep(500)
+  assert.equal(await ev('document.activeElement === document.body'), true)
+  assert.deepEqual(await ev(`window.__heard.filter((x) => x.includes('불러온') || x.includes('불러왔'))`), [])
+  assert.ok((await ev(`orca.storage.get('pages.sites').then((x) => JSON.stringify(x))`)).includes('https://one.example/a.svg'), 'the choice is stored')
+
   // What a browser does with modules, one rule each. The order is a browser's own.
   await commit('e', RULES)
   await wait(`window.__said.some((x) => x.startsWith('method')) && document.querySelectorAll('.page-out li').length >= 8`)
@@ -278,7 +295,6 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
   })
 
   // The limits of one page: 150 files, and 32 MB with what a module of JSON becomes in the page. A module of 5 MB is one by its bytes.
-  const parsed = `<script>window.said = []; window.log = (what) => { said.push(what); parent.postMessage({ said }, '*') }; log('parsed')</script>`
   await commit('f', `<title>Many</title>${Array.from({ length: 151 }, (_, i) => `<img src="p/${i + 1}.png">`).join('')}${parsed}`)
   assert.equal(await ev('new Set(window.__asked).size'), 151, 'the page itself, and 150 files')
   assert.deepEqual((await rows()).filter(([, address]) => /\/1(?:49|5\d)\.png/.test(address)).map(([, address]) => address), ['design/p/149.png', 'design/p/150.png', 'design/p/151.png'].map((x) => x.replace('design/p/151', 'p/151')))

@@ -159,6 +159,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     draw()
     const row = pagesOn().flatMap((page) => page.asked).find((y) => y.address === x.address && y.not)
     if (!x.version && mine.came && !row) await letSite(x.address)
+    if (of.stop.aborted) return // the view is of another commit by now, whose page has what was let
     announce(row ? reason(row) : !mine.came ? t('preview.failed') : t('page.loaded', { list: usedBy(pagesOn()).join(', ') }))
     if (document.activeElement === document.body) {
       const left = el.querySelectorAll<HTMLElement>('.page-out .btn')
