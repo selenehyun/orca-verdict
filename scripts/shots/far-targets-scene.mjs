@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+export async function scene({ ev, cdp, key, sleep, OUT }) {
+  const baseline = process.env.FAR_BASELINE
+  const row = (n) => `[data-anchor="row.move-${n}"]`
+  const diff = "document.querySelector('.diff')"
+  const wait = async (condition) => {
+    for (let i = 0; i < 120; i++) {
+      if (await ev(condition)) return
+      await sleep(40)
+    }
+    assert.fail(condition)
+  }
+  const press = (where) => ev(`document.querySelector(${JSON.stringify(where)}).click(); true`)
+  const top = () => ev(`${diff}.scrollTop`)
+  const start = async (y) => {
+    const actual = await ev(`(() => { const pane = ${diff}; pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); return pane.scrollTop = ${y} })()`)
+    await sleep(220)
+    assert.equal(await top(), actual)
+  }
+  const shot = async (stage) => {
+    const { data } = await cdp('Page.captureScreenshot')
+    writeFileSync(join(OUT, `far-${process.env.THEME ?? 'dark'}-${process.env.LOC ?? 'ko'}-${stage}.png`), Buffer.from(data, 'base64'))
+  }
+  await wait(`document.querySelector('${row(0)}')?.ariaCurrent === 'true' && !!document.querySelector('#card-move-0')`)
+  await sleep(1700)
+  await press(row(0))
+  await sleep(650)
+  const end = await top()
+  assert.ok(end > 1200, end)
+  const travel = async (kind, from) => {
+    await start(from)
+    await shot(kind + '-start')
+    await ev(`(() => {
+      const pane = ${diff};
+      const row = document.querySelector('${row(0)}');
+      window.__far = [];
+      row.addEventListener('click', () => {
+        const since = performance.now();
+        const capture = () => {
+          const time = performance.now() - since;
+          window.__far.push([time, pane.scrollTop, !!pane.querySelector('.shown-line')]);
+          if (time < 1550) requestAnimationFrame(capture);
+        };
+        requestAnimationFrame(capture);
+      }, { capture:true, once:true });
+      return true;
+    })()`)
+    await press(row(0))
+    if (!baseline && kind === 'far') {
+      await wait(`${diff}.style.overflowAnchor === 'none'`)
+    }
+    await sleep(1600)
+    const frames = await ev('window.__far')
+    const landing = frames.find(([, y]) => Math.abs(y - end) <= 2)
+    assert.ok(landing, JSON.stringify(frames.slice(-6)))
+    assert.equal(frames.some(([, , marked]) => marked), !baseline && kind === 'far')
+    if (!baseline && kind === 'far') {
+      const moved = frames.find(([, y]) => Math.abs(y - from) > 2)
+      assert.ok(Math.abs(moved[1] - end) < await ev(`${diff}.clientHeight`), JSON.stringify(moved))
+    }
+    console.log(kind, JSON.stringify({ from, end, ms: Math.round(landing[0]) }))
+    await shot(kind + '-landed')
+  }
+  await travel('near', end - 160)
+  await travel('far', 0)
+  if (baseline) return
+
+  await sleep(1700)
+  await start(0)
+  await press(row(0))
+  await wait(`${diff}.style.overflowAnchor === 'none' && ${diff}.scrollTop > 0`)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 820, y: 340, deltaX: 0, deltaY: -160 })
+  await wait(`${diff}.style.overflowAnchor === ''`)
+  await sleep(500)
+  assert.ok(await top() < end - 80, 'the wheel ends the glide before it lands')
+
+  await start(0)
+  await press(row(0))
+  await wait(`${diff}.style.overflowAnchor === 'none'`)
+  await key('b', 'KeyB')
+  await wait(`document.body.classList.contains('list-collapsed') && ${diff}.style.overflowAnchor === ''`)
+  await wait(`document.querySelector('#card-move-0')?.getBoundingClientRect().top < ${diff}.getBoundingClientRect().bottom`)
+  await key('b', 'KeyB')
+  await wait(`!document.body.classList.contains('list-collapsed')`)
+
+  await start(0)
+  await press(row(0))
+  await ev(`document.documentElement.style.display = 'none'; true`)
+  await ev(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`)
+  assert.equal(await ev(`${diff}.style.overflowAnchor`), 'none')
+  await ev(`document.documentElement.style.display = ''; true`)
+  await wait(`${diff}.style.overflowAnchor === '' && Math.abs(${diff}.scrollTop - ${end}) <= 2`)
+
+  await start(0)
+  await press(row(0))
+  await wait(`${diff}.style.overflowAnchor === 'none'`)
+  for (let i = 0; i < 3; i++) await key('j', 'KeyJ')
+  await wait(`document.querySelector('${row(3)}')?.ariaCurrent === 'true'`)
+  assert.equal(await ev(`${diff}.style.overflowAnchor`), '')
+  await sleep(600)
+
+  // Reduced motion uses the same direct scroll branch as before.
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  await start(0)
+  await press(row(0))
+  await wait(`${diff}.scrollTop > 1200`)
+  assert.equal(await ev(`${diff}.style.overflowAnchor`), '')
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
+  await sleep(500)
+
+  const linkedLine = '#list-panel a[href$="#L175"]'
+  await press('#tab-conversation')
+  await wait(`!!document.querySelector('${linkedLine}')`)
+  await start(0)
+  await press(linkedLine)
+  await wait(`${diff}.style.overflowAnchor === 'none'`)
+  await wait(`${diff}.style.overflowAnchor === '' && !!document.querySelector('.file[aria-label="src/widget-24.tsx"] .shown-line')`)
+  await shot('line-landed')
+
+  await press('#tab-files')
+  const fileRow = '[data-anchor="file.src/widget-01.tsx"] .fname'
+  for (let i = 0; i < 10 && !await ev(`!!document.querySelector('${fileRow}')`); i++) {
+    await press('.review-order-disclosure[aria-expanded="false"]')
+  }
+  await wait(`!!document.querySelector('${fileRow}')`)
+  await press(fileRow)
+  await wait(`${diff}.style.overflowAnchor === 'none'`)
+  await wait(`${diff}.style.overflowAnchor === '' && document.querySelector('.file[aria-label="src/widget-01.tsx"] .file-head').getAnimations().length > 0`)
+  await shot('file-landed')
+  console.log('PASS far-targets')
+}

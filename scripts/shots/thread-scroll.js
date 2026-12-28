@@ -55,6 +55,10 @@ const findings = seed.finding || ['undrawn', 'slow-diff', 'walk'].includes(mode)
   id: 'seed', file: path(0), line: 2, severity: 'blocking', title: 'Check the seeded widget', message: 'Review the first file.', thread: [],
   explain: { steps: [{ id: 'seed-line', kind: 'code', ref: 'head', path: path(0), line: 2, note: 'Read this widget.' }] }
 }] : []
+if (mode === 'far-targets') findings.push(...[120, 124, 128, 132].map((line, i) => ({
+  id: 'move-' + i, file: path(0), line, severity: 'blocking',
+  title: 'Check widget ' + line, message: 'Review the displayed label.', thread: []
+})))
 if (mode === 'stacked') findings.push({
   id: 'stacked', file: path(24), line: 184, endLine: 185, severity: 'blocking', title: 'Check the widget footer',
   message: 'Review the footer. '.repeat(60), thread: []
@@ -77,6 +81,10 @@ export const recording = {
       id: `seed-comment-${i}`, author: i % 2 ? 'contributor' : 'reviewer', body, state: 'SUBMITTED', createdAt: '2026-01-01T00:00:00Z'
     }))
   }]
+}
+if (mode === 'far-targets') {
+  recording.threads[0].isResolved = false
+  recording.threads[0].comments[0].body = `[Compare the widget](https://github.com/fixture/widgets/blob/${github.headSha}/${path(24)}#L175)`
 }
 if (mode === 'markdown') {
   files.splice(1)

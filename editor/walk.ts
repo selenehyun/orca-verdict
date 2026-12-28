@@ -12,8 +12,8 @@ import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
-import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
+import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, markPlace, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
+import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, scrollFor, sections, syncScroll } from './diff'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
 import { drawIn } from './ui'
 
@@ -1084,7 +1084,8 @@ export function focusCurrent(): boolean {
   return document.activeElement === card()
 }
 
-export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), card = false) {
+export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), card = false, far = false) {
+  if (behavior === 'auto') cancelFarTravel() // The height correction already lands at the finding.
   const f = current()
   const s = f && sections.get(f.file)
   if (!f || !s) return
@@ -1092,6 +1093,11 @@ export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), car
   if (!s.editor || s.host.hidden) {
     const box = s.loose.querySelector(`#card-${CSS.escape(f.id)}`)
     if (box) {
+      if (far && !card && glideFar(() => {
+        if (!box.isConnected) return
+        const { top, height } = box.getBoundingClientRect()
+        return scrollFor(s, top, height)
+      }, () => markPlace(box))) return
       const { top, height } = box.getBoundingClientRect()
       scrollFrom(top, height)
     }
@@ -1103,6 +1109,9 @@ export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), car
   const offset = card
     ? ed.getBottomForLineNumber(after)
     : ed.getTopForLineNumber(after)
+  if (far && !card && glideFar(() => s.diffed && !s.stale && s.editor?.getModifiedEditor() === ed && !s.host.hidden
+    ? scrollFor(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(after))
+    : undefined, () => markLine(ed, after))) return
   scrollFrom(s.track.getBoundingClientRect().top + offset)
   if (card) {
     syncScroll(s)

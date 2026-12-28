@@ -700,6 +700,10 @@ if (process.argv[5] === 'gaps') {
 if (process.argv[5] === 'formatting') {
   await (await import('./formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
+if (process.argv[5] === 'far-targets') {
+  await (await import('./far-targets-scene.mjs')).scene({ ev, cdp, key, sleep, OUT })
+  process.exit(0)
+}
 if (process.argv[6] === 'screens') {
   await (await import('./screens-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
@@ -17645,8 +17649,7 @@ if (process.argv[5] === 'list-toggle') {
       assert.deepEqual(now, held, `B ${to} the list near line ${n} of a long file`)
     }
   }
-  // A jump to a far file takes about 1.5 s: B in its last part lets it get there, also when the page moved right before
-  // the click (that scroll's end comes during the jump). B after its end holds the top line again.
+  // Folding the list during a far glide finishes at its target, even when the previous scroll just ended.
   await ev(`(() => { const r = JSON.parse(window.__text), file = r.files[0]
     const lines = Array.from({ length: 400 }, (_, i) => ({ type: 'add', newNo: i + 1, text: 'const value' + i + ' = ' + i }))
     window.__replace(JSON.stringify({ ...r, files: [1, 2, 3, 4, 5, 6].map((n) => ({ ...file, path: 'src/far' + n + '.ts', hunks: [{ ...file.hunks[0], lines }] })), findings: [], notes: [] })) })()`)
@@ -17659,17 +17662,19 @@ if (process.argv[5] === 'list-toggle') {
   for (const from of [0, 300]) {
     await ev(`document.querySelector('main.diff').scrollTop = 0`)
     await sleep(1700)
-    const [left, end] = await ev(`new Promise((done) => {
-      const d = document.querySelector('main.diff'), far = [...document.querySelectorAll('.file')].at(-1)
-      const y = () => Math.round(far.getBoundingClientRect().top - d.getBoundingClientRect().top)
-      let left
-      if (${from}) d.scrollTop = ${from}
-      ;[...document.querySelectorAll('.frow .fname')].find((e) => e.textContent.includes('far6')).click()
-      setTimeout(() => { left = y(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true })) }, 1150)
-      setTimeout(() => done([left, y()]), 2600)
-    })`)
-    assert.ok(left > 100, `the jump still goes when B comes: ${left} px left`)
-    assert.ok(Math.abs(end) < 100, `B 1.15 s into a jump from ${from}: the far file is at ${end}, with ${left} px left at B`)
+    const far = `[...document.querySelectorAll('.file')].at(-1)`
+    const left = `(${far}.getBoundingClientRect().top - document.querySelector('main.diff').getBoundingClientRect().top)`
+    if (from) await ev(`document.querySelector('main.diff').scrollTop = ${from}`)
+    await ev(`[...document.querySelectorAll('.frow .fname')].find((e) => e.textContent.includes('far6')).click()`)
+    let remaining
+    for (let i = 0; i < 35; i++) {
+      remaining = await ev(left)
+      if (remaining < 900) break
+      await sleep(10)
+    }
+    assert.ok(remaining > 150 && remaining < 900, `B arrives during the glide: ${remaining} px left`)
+    await b()
+    assert.ok(Math.abs(await ev(left)) < 100, 'the far file is reached when its list is folded')
     await b()
   }
   // In a file whose lines wrap, where the code moves without the hold.
@@ -17684,15 +17689,21 @@ if (process.argv[5] === 'list-toggle') {
   await sleep(1800)
   await ev(`document.querySelector('main.diff').scrollTop -= 1500`)
   await sleep(300)
-  const took = await ev(`new Promise((done) => {
-    const start = performance.now()
-    document.querySelector('main.diff').addEventListener('scrollend', () => done(Math.round(performance.now() - start)), { once: true })
-    ${row}.click()
+  await ev(`new Promise(done => {
+    const pane = document.querySelector('main.diff');
+    ${row}.click();
+    if (pane.style.overflowAnchor !== 'none') return pane.addEventListener('scrollend', done, { once: true });
+    const observer = new MutationObserver(() => {
+      if (pane.style.overflowAnchor === 'none') return;
+      observer.disconnect();
+      requestAnimationFrame(done);
+    });
+    observer.observe(pane, { attributes: true, attributeFilter: ['style'] });
   })`)
   const [[at200, there]] = await ev(lines)
   await b()
   const after = (await ev(lines)).find(([t]) => t === at200)?.[1]
-  assert.ok(Math.abs(after - there) <= 1, `B right after a jump of ${took} ms ended: ${at200} was at ${there}, now ${after}`)
+  assert.ok(Math.abs(after - there) <= 1, `B after the glide ended: ${at200} was at ${there}, now ${after}`)
   // B while the file's lines are still read, as for a review an agent wrote: the opening goes on to its
   // finding.
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `

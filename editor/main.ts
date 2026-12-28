@@ -146,8 +146,13 @@ const flushPrefs = () => {
   writePrefs()
 }
 // Best effort: a frame being torn down may not get the write out, hence the short wait above too.
-addEventListener('pagehide', () => prefsTimer && flushPrefs())
-document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && prefsTimer && flushPrefs())
+function saveOnHide() {
+  if (finishFarTravel?.() || prefsTimer) flushPrefs()
+}
+addEventListener('pagehide', saveOnHide)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveOnHide()
+})
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
@@ -305,37 +310,77 @@ export const scrollBehavior = (): ScrollBehavior => {
 }
 /** Ends the travel that is under way. */
 let travelling: (() => void) | undefined
+let finishFarTravel: (() => boolean) | undefined
+let resumeFarTravel: (() => void) | undefined
+export const cancelFarTravel = () => { if (finishFarTravel) travelling?.() }
 const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
 const TRAVEL_MS = 420
 /** Takes the page to `place` so that a person sees which way it goes: from afar only the last part of the way is travelled. It starts once the
  *  place holds still, as a file just opened has not its heights yet, so nothing is put right after it. A key, a press or the wheel takes over
  *  at once. `arriving`: the page is near, or there with reduced motion. */
-export function glideTo(place: () => number | undefined, arriving: () => void) {
+export function glideTo(place: () => number | undefined, arriving: () => void, done?: () => void, far = false) {
   travelling?.()
-  endRestore()
+  if (!far || restore) endRestore()
   const taken = new AbortController()
   const end = () => {
     taken.abort()
     travelling = undefined
+    finishFarTravel = undefined
+    resumeFarTravel = undefined
     diffEl.style.overflowAnchor = ''
   }
   travelling = end
   diffEl.style.overflowAnchor = 'none' // it would correct for a growth on the way a second time
   for (const type of ['keydown', 'pointerdown', 'wheel']) {
     // The wheel can still be running out from before the press.
-    addEventListener(type, () => (type !== 'wheel' || begun !== undefined || performance.now() - pressed > 300) && end(), { capture: true, passive: true, signal: taken.signal })
+    addEventListener(type, (e) => {
+      if (far) {
+        // A list toggle that goes through finishes at toggleList, before it takes a reading place.
+        const listButton = e.target instanceof Element && e.target.closest('[data-anchor="header.list"]')
+        if (type === 'pointerdown' && listButton) return
+        if (e instanceof KeyboardEvent && (actionOf(e) === 'list' || (listButton && ['Enter', ' '].includes(e.key)))) {
+          setTimeout(() => { if (!taken.signal.aborted) end() })
+          return
+        }
+        end()
+      } else if (type !== 'wheel' || begun !== undefined || performance.now() - pressed > 300) end()
+    }, { capture: true, passive: true, signal: taken.signal })
   }
   const still = stillness(80, 3000)
   const pressed = performance.now()
   const until = pressed + 5000
   let begun: number | undefined
   let left = 0
+  let hidden = false
+  const land = (to: number) => {
+    if (begun === undefined) arriving()
+    diffEl.scrollTop = to
+    end()
+    done?.()
+  }
+  const target = () => {
+    if (walk || diffEl.hidden || (far && !diffEl.clientHeight)) return
+    const want = place()
+    if (want !== undefined) return Math.max(0, Math.min(want, diffEl.scrollHeight - diffEl.clientHeight))
+  }
+  if (far) finishFarTravel = () => {
+    const to = target()
+    hidden = true
+    if (to === undefined) return false
+    land(to)
+    return true
+  }
   const step = () => {
     if (taken.signal.aborted) return
+    if (far && !diffEl.clientHeight) {
+      hidden = true
+      resumeFarTravel = step
+      return
+    }
     const now = performance.now()
-    const want = walk || diffEl.hidden ? undefined : place()
-    if (want === undefined) return now < until && !walk ? void requestAnimationFrame(step) : end()
-    const to = Math.max(0, Math.min(want, diffEl.scrollHeight - diffEl.clientHeight))
+    const to = target()
+    if (to === undefined) return now < until && !walk ? void requestAnimationFrame(step) : end()
+    if (hidden) return land(to)
     if (begun === undefined) {
       if (!still(String(Math.round(to)), now)) return void requestAnimationFrame(step)
       begun = now
@@ -346,9 +391,29 @@ export function glideTo(place: () => number | undefined, arriving: () => void) {
     const part = left ? Math.min(1, (now - begun) / TRAVEL_MS) : 1
     diffEl.scrollTop = to - left * (1 - part) ** 3
     if (part < 1) requestAnimationFrame(step)
-    else end()
+    else {
+      end()
+      done?.()
+    }
   }
   requestAnimationFrame(step)
+}
+/** A regular jump keeps its existing behavior within one diff pane or with reduced motion. */
+export function glideFar(place: () => number | undefined, mark: () => void, done?: () => void) {
+  if (walk || diffEl.hidden || reduceMotion.matches) return false
+  const want = place()
+  if (want === undefined) return false
+  const top = Math.max(0, Math.min(want, diffEl.scrollHeight - diffEl.clientHeight))
+  if (Math.abs(top - diffEl.scrollTop) <= diffEl.clientHeight) return false
+  const source = review
+  const head = source?.github?.headSha ?? readHead(source?.repo)
+  jumpedAt = -Infinity
+  glideTo(() => review && source && sameReview(source, review) && (review.github?.headSha ?? readHead(review.repo)) === head ? place() : undefined, mark, done, true)
+  return true
+}
+export function markPlace(el: Element) {
+  const backgroundColor = 'color-mix(in srgb, var(--focus) 28%, var(--surface))'
+  el.animate([{ backgroundColor }, { backgroundColor }], 3000)
 }
 export function toggleFocus(say = false) {
   focusMode = !focusMode
@@ -547,7 +612,7 @@ export const cancelAnswerJump = () => {
   holdZone = undefined
   diffEl.style.overflowAnchor = ''
 }
-export function focusFinding(id: string | undefined, scroll = true) {
+export function focusFinding(id: string | undefined, scroll = true, far = false) {
   if (!id || !review) return
   cancelAnswerJump()
   hub.closeWide()
@@ -574,7 +639,7 @@ export function focusFinding(id: string | undefined, scroll = true) {
   if (scroll) {
     if (restore) endRestore()
     settleUntil = performance.now() + 400 // the new card's height lands a frame or two later
-    scrollToCurrent()
+    scrollToCurrent(undefined, false, far)
   }
   cursor?.signal({ kind: 'finding-focused', id })
 }
@@ -674,19 +739,19 @@ export function stepFile(delta: number) {
   const files = filesShown(review).map((f) => f.path)
   const chosen = currentLine?.file ?? current()?.file
   // Files to read first can land above the screen while nothing is chosen: they come next.
-  if (delta > 0 && !chosen && !diffEl.hidden && !inView(files[0])) return showFile(files[0])
+  if (delta > 0 && !chosen && !diffEl.hidden && !inView(files[0])) return showFile(files[0], false, undefined, false)
   const cur = chosen ?? files[0]
-  showFile(files[(files.indexOf(cur) + delta + files.length) % files.length])
+  showFile(files[(files.indexOf(cur) + delta + files.length) % files.length], false, undefined, false)
 }
 /** A file's first finding, or the file itself (opened) when it has none. */
-export function showFile(path: string, header = false, place?: Behavior) {
+export function showFile(path: string, header = false, place?: Behavior, far = true) {
   if (!review) return
   cancelAnswerJump()
   hub.closeWide()
   const first = header ? undefined : orderFindings(review).filter((f) => f.file === path && !f.decision).sort((a, b) => a.line - b.line)[0]
   unfold(path)
   openFileSection(path)
-  if (first) return focusFinding(first.id)
+  if (first) return focusFinding(first.id, true, far)
   if (mode.kind === 'dismiss') putAside() // its reason buttons were on a card this file does not show
   leaveWalk() // it covers the file
   onFile = true
@@ -700,7 +765,7 @@ export function showFile(path: string, header = false, place?: Behavior) {
   render()
   if (place) return
   if (header) scrollMapFile(path)
-  else sections.get(path)?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
+  else scrollFile(path, far)
 }
 /** Decides and says so (`said`), then moves on to the next undecided row of the list as it was drawn. False: not taken, nothing changed. */
 function decide(action: Action, said: string | (() => string)): boolean {
@@ -1220,6 +1285,8 @@ export function toggleList() {
   const buttons = (x: HTMLElement) => [...x.querySelectorAll<HTMLElement>('button, a, summary')]
   const at = box ? buttons(box).indexOf(was as HTMLElement) : -1
   const open = listState().collapsed
+  if (!open && finishFarTravel?.()) settleUntil = 0
+  else cancelFarTravel()
   if (!tiny()) prefs.listCollapsed = !open
   listForced = false
   listForced = open && listState().auto // only where the narrow window would fold it again at once
@@ -1644,6 +1711,16 @@ function keepTopFile(r: Review) {
   }
 }
 
+function scrollFile(path: string, far: boolean) {
+  const s = sections.get(path)
+  if (!s) return
+  if (far && glideFar(() => {
+    if (!s.section.isConnected) return
+    const padding = parseFloat(getComputedStyle(diffEl).scrollPaddingTop) || 0
+    return diffEl.scrollTop + s.section.getBoundingClientRect().top - diffEl.getBoundingClientRect().top - padding
+  }, () => markPlace(s.head))) return
+  s.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
+}
 function scrollMapFile(path: string) {
   const section = sections.get(path)?.section
   if (!section) return
@@ -1656,10 +1733,17 @@ function scrollMapFile(path: string) {
   }
   const target = anchor()
   if (!target) return
+  const done = () => {
+    if (anchor()) restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), anchor })
+  }
+  if (glideFar(() => anchor()?.top, () => markPlace(sections.get(path)!.head), done)) {
+    mapArrival = undefined
+    return
+  }
   const finish = () => {
     if (mapArrival !== finish) return
     mapArrival = undefined
-    if (anchor()) restoreScroll({ diff: diffEl.scrollTop, list: listPlace(), at: Date.now(), anchor })
+    done()
   }
   mapArrival = finish
   diffEl.scrollTo({ top: target.top, behavior: scrollBehavior() })
@@ -1721,7 +1805,7 @@ const panel = mountPanel({
   currentId: () => currentId,
   selected: () => selected,
   setSelected: (ids) => (leaveWalk(), (selected = ids), render()), // a batch button: on all it names
-  focus: (id) => focusFinding(id),
+  focus: (id) => focusFinding(id, true, true),
   focusCurrent,
   behavior: behaviors,
   focusBehavior,
@@ -2939,6 +3023,11 @@ const diffResize = new ResizeObserver(() => {
       hub.resume()
     }
     wasHidden = false
+    if (diffEl.clientHeight && resumeFarTravel) {
+      const resume = resumeFarTravel
+      resumeFarTravel = undefined
+      resume()
+    }
   })
 })
 diffResize.observe(document.body)
@@ -3041,7 +3130,7 @@ export function showInDiff(file: ReviewFile, ref: CodeRef, line: number): boolea
 /** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment; `row`: a removed line of a unified view itself, not the line it follows. */
 export function showLine(path: string, side: 'old' | 'new', line: number, mark = false, row = false) {
   openLine(path, side, line)
-  revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark, row)
+  revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark, row, true)
 }
 /** The same for a removed line of a unified view too, with the way there to see (glideTo). */
 export function travelToLine(path: string, side: 'old' | 'new', line: number, arriving: (at: LineAt) => void) {
@@ -3130,7 +3219,7 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   }
   requestAnimationFrame(reveal)
 }
-function revealTarget(ref: AnchorRef, mark = false, row = false) {
+function revealTarget(ref: AnchorRef, mark = false, row = false, far = false) {
   const behavior = scrollBehavior()
   if (ref.kind === 'element') {
     const el = document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)
@@ -3147,9 +3236,16 @@ function revealTarget(ref: AnchorRef, mark = false, row = false) {
   // A frame later: a file just opened has its editor, unfolded lines have their height.
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const s = sections.get(ref.path)
-    if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
+    if (!s?.editor || s.host.hidden) return scrollFile(ref.path, far)
     const at = lineAt(ref, row)
     if (!at) return
+    if (far && glideFar(() => {
+      const latest = lineAt(ref, row)
+      return latest?.s.diffed && !latest.s.stale ? scrollFor(latest.s, latest.top()) : undefined
+    }, () => {
+      const latest = lineAt(ref, row)
+      if (latest) markLine(latest.ed, latest.m)
+    })) return
     scrollDiffTo(s, at.top(), scrollBehavior())
     if (mark) markLine(at.ed, at.m)
   }))

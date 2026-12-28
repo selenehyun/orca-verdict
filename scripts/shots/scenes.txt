@@ -446,3 +446,4 @@
 9 THEME=dark W=760 node scripts/shots/real.mjs off sample unified finding-send
 9 THEME=light LOC=ko W=320 node scripts/shots/real.mjs off sample unified finding-send
 9 THEME=light LOC=fr W=320 node scripts/shots/real.mjs off sample unified finding-send
+12 GH=remote LOCAL=far-targets node scripts/shots/real.mjs off thread-scroll unified far-targets
