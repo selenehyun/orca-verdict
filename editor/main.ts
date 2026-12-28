@@ -42,7 +42,7 @@ import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
 import { clearHeader, showHeader } from './header'
 import { drawAway, type LostText, showHint } from './hint'
-import { againBusy, bindKeys, carryCardHeights, listenHandoff, openFinish, offersAgain, updateQuestionFeedback } from './cards'
+import { againBusy, bindKeys, carryCardHeights, lastHandoff, listenHandoff, openFinish, offersAgain, updateQuestionFeedback } from './cards'
 import { questionAnswer } from './finding-card'
 import { finishDialog } from './finish'
 
@@ -279,7 +279,7 @@ export function setCurrentLine(next: { file: string; line: number }) {
   if (fileChanged) queueMicrotask(() => {
     if (!review || !drawn || walk || currentLine?.file !== next.file) return
     readingOrder.redraw()
-    if (listTab() === 'files') panel.render(review)
+    if (listTab() === 'files') panel.render(review, lastHandoff(review))
     drawBar()
     cursor?.refresh()
   })
@@ -2320,7 +2320,7 @@ export function render() {
   if (orderDiff?.files !== r.files) orderDiff = { files: r.files, fingerprint: textTag(JSON.stringify(r.files)) }
   const orderMode = cursor?.orderMode() ?? 'loading'
   readingOrder.update(r, JSON.stringify([viewKey(r), head, base, orderDiff.fingerprint, locale()]), orderMode, bound || !!r.github, orderMode === 'enabled' && keyMode() === 'none', costKey)
-  panel.render(r)
+  panel.render(r, lastHandoff(r))
   hub.drawWide()
   sweepSnips()
   // Covered, not hidden: its place, folds and texts stay, and nothing in it takes the keyboard.

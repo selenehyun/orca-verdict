@@ -10,7 +10,6 @@ import { type countsOf, type Finding, type Review, levelOf } from '../../src/for
 import { inPopup } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
 import { store } from '../pending'
-import { lastHandoff } from '../cards'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
@@ -236,9 +235,9 @@ function after(id: string | undefined): Finding[] {
 // ---- drawing ----
 
 /** Only the rows follow a skill chip's filter; counts and coverage stay the review's. */
-function paint(r: Review) {
+function paint(r: Review, handoff = r.handoff) {
   const rows = host!.filtered(r)
-  const turn = panelTurns(r, lastHandoff(r))
+  const turn = panelTurns(r, handoff)
   const m = panelModel(r, turn)
   const talk = host!.conversation?.()
   const tab = host!.tab()
