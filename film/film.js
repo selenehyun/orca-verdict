@@ -35,7 +35,7 @@
   function shared(a, b) {
     const key = a + '>' + b; if (joins.has(key)) return joins.get(key)
     const at = new Map(M[b].rows), out = [[0, 0]]
-    if (a[0] === 's' && b[0] === 't') out.push([a, b].map((x) => M[x].rows[0][1] - 51)) // the row of the map, which the skills' row pushes down
+    if (M[a].rows[0][1] !== M[b].rows[0][1]) out.push([a, b].map((x) => M[x].rows[0][1] - 51)) // the row of the map, which a new row above pushes down
     for (const [k, y] of M[a].rows) if (at.has(k) && at.get(k) >= out.at(-1)[1] && y >= out.at(-1)[0]) out.push([y, at.get(k)])
     const kept = out.filter((x, i) => !i || i === out.length - 1 || out[i + 1][0] - x[0] !== out[i + 1][1] - x[1] || x[0] - out[i - 1][0] !== x[1] - out[i - 1][1])
     joins.set(key, kept); return kept
@@ -96,27 +96,35 @@
     set($('#was-blue'), wasBlue, 1 - out, -14 * out); set($('#now-blue'), blue, into, 16 * (1 - into)); css($('#was-blue'), { left: x0 + 'px' }); css($('#now-blue'), { left: x + 'px' })
   }
   const widths = new Map([['', 0]])
-  function agent(t) {
-    const A = F.agent, into = part(t, A.in), out = part(t, A.out), tab = part(t, A.tab)
-    css($('#agent'), { transform: `translateX(${mix(mix(730, 0, into), 730, out)}px)`, visibility: into > 0 && out < 1 ? 'visible' : 'hidden' })
-    const lines = document.querySelectorAll('#agent p'); lines.forEach((e, i) => css(e, { opacity: ease((t - (A.lines[i] ?? 0) + .0) / .3), visibility: t >= (A.lines[i] ?? 0) ? 'visible' : 'hidden' }))
+  /** A visit of the agent's tab: it stands beside the review, then goes behind it. */
+  function visit(A, t) {
+    const e = $(A.el), into = part(t, A.in), out = part(t, A.out), done = A.done ? part(t, [A.done, .25]) : 0
+    css(e, { transform: `translateX(${mix(mix(730, 0, into), 730, out)}px)`, visibility: into > 0 && out < 1 ? 'visible' : 'hidden' })
     // The waiting line stands below the last one that has come, and glides down as the next one comes.
-    const end = lines[lines.length - 1], tops = [...lines].map((e) => e.offsetTop); let y = tops[1]
-    A.lines.forEach((at, i) => { if (i) y = mix(y, tops[i + 1], part(t, [at - .1, .3])) }); css(end, { opacity: 1, visibility: 'visible', transform: `translateY(${y - tops.at(-1)}px)` })
-    const dots = 1 + Math.floor(t * 2) % 3; $('#wait').textContent = 'Reviewing' + '.'.repeat(dots)
+    const lines = document.querySelectorAll(A.el + ' p'), wait = lines[lines.length - 1], tops = [...lines].map((x) => x.offsetTop); let y = tops[1]
+    lines.forEach((x, i) => css(x, { opacity: ease((t - (A.lines[i] ?? 0)) / .3), visibility: t >= (A.lines[i] ?? 0) ? 'visible' : 'hidden' }))
+    A.lines.forEach((at, i) => { if (i) y = mix(y, tops[i + 1], part(t, [at - .1, .3])) })
+    css(wait, { opacity: 1 - done, visibility: 'visible', transform: `translateY(${y - tops.at(-1)}px)` }); wait.textContent = A.wait + '.'.repeat(1 + Math.floor(t * 2) % 3)
+    css($(A.el + ' .working'), { opacity: 1 - done }); css($(A.el + ' .done'), { opacity: done })
+  }
+  /** What goes on and off again: [on, off, on…], each .4 s. */
+  const toggled = (t, at) => at.reduce((x, from, i) => x + (i % 2 ? -1 : 1) * part(t, [from, .4]), 0)
+  function agent(t) {
+    F.agent.visits.forEach((A) => visit(A, t))
+    const tab = toggled(t, F.agent.tab), done = toggled(t, F.agent.done)
     css($('#behind'), { opacity: tab, transform: `translateX(${26 * (1 - tab)}px)` })
-    const done = part(t, [A.done, .4]) - part(t, [A.again, .3]); css($('#working'), { opacity: 1 - done }); css($('#done'), { opacity: done })
+    css($('#behind .working'), { opacity: 1 - done }); css($('#behind .done'), { opacity: done })
   }
   function draw(t) {
     t = Math.max(0, Math.min(F.length, t)); const v = camera(t); code(t, v)
-    const bar = part(t, F.bar), dialog = part(t, F.dialog), away = ease((t - F.agent.again) / .3)
+    const away = ease((t - F.sent) / .3), bar = part(t, F.bar) * (1 - away), dialog = part(t, F.dialog)
     if (bar) { const h = Math.round(M.bar.h * FULL); c.drawImage(img.get(M.bar), 0, Math.round(VH - h * bar)) }
     if (dialog) { const k = dialog * (1 - away), i = img.get(M.dialog); c.globalAlpha = .62 * k; c.fillStyle = '#000'; c.fillRect(0, 0, VW, VH); c.globalAlpha = k; const w = i.width, h = i.height; c.drawImage(i, Math.round(VW / 2 - w / 2), Math.round(VH / 2 - h / 2 + 18 * (1 - dialog))); c.globalAlpha = 1 }
     titles(t); agent(t)
     const p = pointer(t), end = part(t, F.end), size = 1 - .1 * p.down
     css($('#ptr'), { transform: `translate(${p.x - 6}px, ${p.y - 6}px) scale(${size})` })
     css($('#ring'), { opacity: p.ring ? .65 * (1 - p.ring) : 0, transform: `translate(${p.x}px, ${p.y}px) scale(${.45 + .75 * p.ring})` })
-    css($('#later'), { opacity: part(t, [F.later[0], .4]) - part(t, [F.later[1], .3]) })
+    css($('#later'), { opacity: toggled(t, F.later) })
     css($('#stage'), { opacity: 1 - end, transform: `translateY(${70 * end}px)` }); css($('#title'), { opacity: 1 - clamp(end * 1.6) }); css($('#brand'), { opacity: 1 - clamp(end * 1.6) })
     const show = ease((t - F.end[0] - .5) / .55); css($('#end'), { opacity: show, transform: `translateY(${30 * (1 - show)}px)`, visibility: show ? 'visible' : 'hidden' })
   }
