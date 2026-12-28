@@ -1280,22 +1280,26 @@ export function carryReturnLine(old: Review, fresh: Review, path: string, { side
   if ((left || !(old.repo?.readAt || fresh.repo?.readAt)) && sameCode(old, fresh, path, left ? 'base' : 'head')) return line
   const was = shownLines(shown ?? old.files.find((f) => f.path === path), left)
   const now = shownLines(fresh.files.find((f) => f.path === path), left)
-  const pairs = new Map<string, number | undefined>()
-  for (const [no, text] of now.byNo) {
-    const below = now.byNo.get(no + 1)
-    if (below === undefined) continue
-    const key = JSON.stringify([text, below])
-    pairs.set(key, pairs.has(key) ? undefined : no)
+  const pairsOf = (step: -1 | 1) => {
+    const pairs = new Map<string, Map<string, number | undefined>>()
+    // Count appearances in overlapping hunks as follow does, even at the same line number.
+    for (const { no, text } of now.list) {
+      const neighbour = now.byNo.get(no + step)
+      if (neighbour === undefined || now.byNo.get(no) !== text) continue
+      let at = pairs.get(text)
+      if (!at) pairs.set(text, (at = new Map()))
+      at.set(neighbour, at.has(neighbour) ? undefined : no)
+    }
+    return pairs
   }
+  const abovePairs = pairsOf(-1), belowPairs = pairsOf(1)
   // shortcut: only the displayed diff can place a lost line here, use a commit-to-commit diff if invisible changes need to be followed.
   const nearby = (no: number, text: string, beside: 'above' | 'below') => {
     const above = beside === 'above'
     const neighbour = was.byNo.get(no + (above ? -1 : 1))
     if (neighbour !== undefined) {
       if (!text.trim()) return undefined
-      const at = pairs.get(JSON.stringify(above ? [neighbour, text] : [text, neighbour]))
-      if (at !== undefined) return above ? at + 1 : at
-      return undefined
+      return (above ? abovePairs : belowPairs).get(text)?.get(neighbour)
     }
     const matches = now.byText.get(text)
     if (matches?.length === 1 && was.byText.get(text)?.length === 1) return matches[0]!.no
