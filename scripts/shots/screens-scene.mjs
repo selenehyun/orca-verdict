@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const BASE = 'b'.repeat(40)
-/** Runs in the page before anything else: answers file.picture. `__asked`: what was read; `__held`: a promise the answers wait for; `__broken`: the paths that fail. */
+/** Runs in the page before anything else: answers file.picture. `__asked`: what was read; `__held`: a promise the answers wait for; `__broken`: the paths that fail, or one side of one. */
 function pictures(BASE) {
   const draw = (w, h, paint, ground = '#f6f6f7') => {
     const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d')
@@ -35,20 +35,25 @@ function pictures(BASE) {
   const of = {
     'vip-1-snap.png': (old) => order(rows(!old), 320), 'default-1-snap.png': (old) => old ? order(rows(false), 320) : order(rows(false), 352, '#dbe7ff'), 'default-chromium-linux.png': () => order(rows(false), 320),
     'empty-cart.png': () => icon('#8250df'), 'old-logo.png': () => icon('#bf3989'), 'poster.png': () => ({ never: true }),
+    'badge-old.png': () => icon('#8250df'), 'badge-new.png': () => icon('#1a7f37'), 'seal-old.png': () => icon('#1a7f37'), 'seal-new.png': () => icon('#1a7f37'),
     // Two frames, only the second differs; and a grey anyone can see, within what a JPEG may differ.
     'spinner.gif': (old) => ({ data: `data:image/gif;base64,R0lGODlhKAAoAPAAAP///wAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAMgAAACwAAAAAKAAoAAACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQAh+QQAMgAAACwAAAAAKAAoA${old ? 'AACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQA7' : 'ID/AAAAAAACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQA7'}`, moves: true }),
     'photo.jpg': (old) => { const c = Object.assign(document.createElement('canvas'), { width: 96, height: 96 }), g = c.getContext('2d'); g.fillStyle = old ? '#f6f6f7' : '#e4e4e7'; g.fillRect(0, 0, 96, 96); return { data: c.toDataURL('image/jpeg', 1) } }
   }
   window.__picture = (end, old) => of[end](old).data
   window.__asked = []
+  window.__sizes = { 'default-chromium-linux.png head': 250880, 'old-logo.png base': 18944, 'empty-cart.png base': 4096, 'empty-cart.png head': 7956, 'badge-old.png base': 3000, 'badge-new.png head': 3000 }
   window.__broken = JSON.parse(sessionStorage.getItem('broken') ?? '[]')
   let handlers
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
     handlers = Object.assign(v, { 'file.picture': async ({ path, ref }) => {
       window.__asked.push([path.split('/').at(-1), ref.startsWith(BASE) ? 'base' : 'head'].join(' '))
       await window.__held
-      if (window.__broken.some((end) => path.endsWith(end))) return {}
-      return Object.entries(of).find(([end]) => path.endsWith(end))[1](ref.startsWith(BASE))
+      if (window.__broken.some((x) => `${path} ${ref.startsWith(BASE) ? 'base' : 'head'}`.includes(x))) return {}
+      const answer = Object.entries(of).find(([end]) => path.endsWith(end))[1](ref.startsWith(BASE))
+      // Bytes after a picture's end, which are not drawn, give it a known size.
+      const size = window.__sizes[`${path.split('/').at(-1)} ${ref.startsWith(BASE) ? 'base' : 'head'}`]
+      return size ? { data: `data:image/png;base64,${btoa(atob(answer.data.split(',')[1]).padEnd(size, '\0'))}` } : answer
     } })
   } })
 }
@@ -147,6 +152,22 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await wait(`!!document.querySelector('${button}') && !!document.querySelector('${ui} .view-line')`)
   await sleep(500)
   await shot('closed')
+  // A binary file has GitHub's BIN where a text file has its line counts.
+  const inHead = (path) => ev(`[...document.querySelectorAll('${file(path)} .file-head :is(.bin, .zero, .plus, .minus)')].filter((x) => x.offsetWidth).map((x) => x.textContent).join(' ')`)
+  /** In a narrow row the size is in the picture's box. */
+  const isSized = async (path, size) => {
+    assert.deepEqual([await inHead(path), await ev(`[...document.querySelectorAll('${file(path)} .screens-size')].filter((x) => x.offsetWidth).map((x) => x.textContent).join()`)], process.env.W ? ['BIN', size] : [`BIN ${size}`, ''])
+    // Exact widths: a part of a pixel too little already cuts the text, and scrollWidth rounds it away.
+    assert.equal(await ev(`[...document.querySelectorAll('${file(path)} .screens-size')].some((x) => { const text = document.createRange(); text.selectNodeContents(x); return text.getBoundingClientRect().width > x.getBoundingClientRect().width + .02 })`), false, 'the size is not cut')
+  }
+  const headTall = (path) => ev(`document.querySelector('${file(path)} .file-head').offsetHeight`)
+  assert.equal(await inHead('src/ui/OrderSummary.tsx'), '+61 −0')
+  assert.equal(await inHead('assets/poster.png'), 'BIN', 'no size where it is not known')
+  assert.equal(await ev(`document.querySelector('${file('assets/poster.png')} .file-head .bin').ariaLabel`), '바이너리 파일')
+  // What GitHub's list can't tell says no counts.
+  for (const path of ['data/prices.csv', 'assets/badge-new.png', 'assets/seal-new.png']) assert.equal(await inHead(path), '', path)
+  const unsized = await headTall('assets/poster.png')
+  const unknown = await headTall('assets/badge-new.png')
   assert.equal(await text(button), '화면 2')
   assert.deepEqual([await ev(`document.querySelectorAll('.screens').length > 0 && !document.querySelector('${box}')`), (await asked()).filter((x) => /snap|chromium/.test(x))], [true, []], 'the pictures of a UI file wait for its button')
 
@@ -248,17 +269,36 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await go(added)
   await wait(`document.querySelectorAll('${file(added)} img').length === 1`)
   assert.match(await text(`${file(added)} .screens`), /새 그림이라 이전 그림이 없어요/)
+  await isSized(added, '+245 KB')
+  await shot('added')
   assert.equal(await ev(`document.querySelector('${file(added)} [role="radio"]')`), null)
   await go('assets/old-logo.png')
   assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 그림이라 이후 그림이 없어요/)
+  await wait(`document.querySelectorAll('${file('assets/old-logo.png')} img').length === 1`)
+  await isSized('assets/old-logo.png', '−18.5 KB')
+  await shot('deleted')
   await go('assets/poster.png')
   await wait(`document.querySelector('${file('assets/poster.png')} .screens').innerText.includes('여기에 표시할 수 없는 그림')`)
+  // A size that never comes leaves no room: BIN stands right before what follows it, in as many lines as a text file has.
+  assert.deepEqual([await inHead('assets/poster.png'), await headTall('assets/poster.png')], ['BIN', unsized])
+  const emptyRoom = (path) => ev(`document.querySelector('${file(path)} .counts').getBoundingClientRect().width - document.querySelector('${file(path)} .bin').getBoundingClientRect().width`)
+  assert.ok(await emptyRoom('assets/poster.png') < 4, 'no empty room')
+  if (process.env.W) assert.equal(unsized, 80)
+  await shot('never')
   // What the comparison left out is said: never "no difference" for one it could not see.
   for (const [path, said] of [['assets/spinner.gif', '첫 장면만 비교했고 같아요'], ['assets/photo.jpg', '작은 색 차이를 빼면 같아요']]) {
     await go(path)
     await wait(`document.querySelector('${file(path)} .screens').ariaLabel.endsWith(${JSON.stringify(said)})`)
     assert.ok((await text(`${file(path)} .screens-name`)).endsWith(said))
   }
+  // Renamed: its two pictures tell whether it changed too, also at the same length.
+  await go('assets/badge-new.png')
+  await wait(`document.querySelectorAll('${file('assets/badge-new.png')} img').length === 2 && !!document.querySelector('${file('assets/badge-new.png')} .file-head .bin')`)
+  await isSized('assets/badge-new.png', '+0바이트 (100%)')
+  assert.equal(await headTall('assets/badge-new.png'), unknown)
+  await go('assets/seal-new.png')
+  await wait(`!!document.querySelector('${file('assets/seal-new.png')} .file-head .zero')`)
+  assert.equal(await inHead('assets/seal-new.png'), '0')
   // A clear part of a picture stands on the same ground in both themes.
   assert.match(await ev(`getComputedStyle(document.querySelector('${file('assets/photo.jpg')} .screens-frame')).backgroundImage`), /conic-gradient/)
   await go('assets/poster.png')
@@ -268,19 +308,73 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   // Back after a reload: the same place, and the box is open as it was left.
   const poster = await top(file('assets/poster.png'))
   await sleep(500) // the place is saved 300 ms after a change
-  await ev(`sessionStorage.setItem('broken', '["empty-cart.png"]')`)
+  await ev(`sessionStorage.setItem('broken', '["empty-cart.png","poster.png head"]')`)
   await cdp('Page.reload')
   await wait(`Math.abs((document.querySelector('${file('assets/poster.png')}')?.getBoundingClientRect().top ?? 9999) - ${poster}) <= 1`)
   await sleep(1600) // an opening holds its place for 1.5 s
+  // One side can never be shown, the other failed this time: Retry can't bring the size either.
+  await wait(`!!document.querySelector('${file('assets/poster.png')} .screens [role="alert"] button')`)
+  assert.match(await text(`${file('assets/poster.png')} .screens`), /여기에 표시할 수 없는 그림/)
+  assert.ok(await emptyRoom('assets/poster.png') < 4, 'no empty room beside a side that failed')
   await ev(`document.querySelector('.diff').scrollTop = 0; true`)
   await wait(`document.querySelectorAll('${box} img').length === 1`)
   assert.equal(await ev(`document.querySelector('${box} [aria-checked="true"]').innerText`), '바뀐 곳', 'as it was left')
   await go('assets/empty-cart.png')
   const own = `${file('assets/empty-cart.png')} .screens`
   await wait(`!!document.querySelector('${own} [role="alert"] button')`)
+  const tall = await headTall('assets/empty-cart.png')
   await ev('window.__broken = []; true')
   await press(`${own} [role="alert"] button`)
   await wait(`document.querySelectorAll('${own} img').length === 2 && document.querySelector('${own}').ariaLabel.includes('눈에 보이는 차이가 없어요')`)
+  await isSized('assets/empty-cart.png', '+3.77 KB (190%)')
+  assert.equal(await headTall('assets/empty-cart.png'), tall, 'the size makes the header no taller')
+  // In the files list too, in a folded group of a folded step.
+  for (const name of ['훑어봐도 되는 것', 'assets/']) await ev(`(() => { const b = [...document.querySelectorAll('.review-order-disclosure')].find((x) => x.textContent.includes(${JSON.stringify(name)})); if (b.ariaExpanded === 'false') b.click() })()`)
+  await wait(`!!document.querySelector('[data-anchor="file.assets/old-logo.png"]')`)
+  const inList = (path) => ev(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.bin, .zero, .plus, .minus)')].map((x) => x.textContent).join(' ')`)
+  assert.equal(await inList('assets/old-logo.png'), 'BIN')
+  await shot('changed')
+  // Gone to from the list, from above and from below: the size shows whole, under a title row of four lines too.
+  const renamed = 'assets/badge-new.png'
+  for (const from of ['0', '1e6']) {
+    await ev(`document.querySelector('.diff').scrollTop = ${from}; true`)
+    await sleep(200)
+    await ev(`document.querySelector('[data-anchor="file.${renamed}"] .fname').click(); true`)
+    await wait(`!!document.querySelector('${file(renamed)} .file-head .bin')`)
+    await sleep(1600) // a far jump
+    await isSized(renamed, '+0바이트 (100%)')
+    const covered = await ev(`(() => { const el = [...document.querySelectorAll('${file(renamed)} :is(.size, .screens-size)')].find((x) => x.offsetWidth), r = el.getBoundingClientRect(); return [[r.left + 1, r.top + 1], [r.right - 1, r.top + 1], [r.left + 1, r.bottom - 1], [r.right - 1, r.bottom - 1]].map((at) => document.elementFromPoint(...at)).filter((x) => x !== el).map((x) => x?.className ?? 'off screen') })()`)
+    assert.deepEqual(covered, [], `nothing covers the size, from ${from}`)
+  }
+  await shot('renamed')
+  // A new head comes while the one before is still read, and is read sooner; its row is folded, so nothing reads it again.
+  const push = (sha) => ev(`(() => { const r = JSON.parse(window.__text); r.github.headSha = ${JSON.stringify(sha)}.repeat(40); window.__replace(JSON.stringify(r)) })(); true`)
+  const reads = async () => (await asked()).filter((x) => x.startsWith('badge-')).length
+  const had = await reads()
+  await ev('window.__held = new Promise((go) => { window.__letGo = go }); true')
+  await push('c')
+  await wait(`window.__asked.filter((x) => x.startsWith('badge-')).length === ${had + 2}`)
+  await ev('window.__held = undefined; true')
+  await push('d')
+  await wait(`!!document.querySelector('${file(renamed)} .file-head .bin')`)
+  await press(`${file(renamed)} .file-head .name`)
+  const newer = [await inHead(renamed), await inList(renamed)]
+  assert.deepEqual(newer, [process.env.W ? 'BIN' : 'BIN +0바이트 (100%)', 'BIN'])
+  await ev('window.__letGo(); true')
+  await sleep(400)
+  assert.deepEqual([await inHead(renamed), await inList(renamed)], newer, 'the read of an older head changes nothing')
+  // Back to the head before, whose pictures are kept: the row is right from its first frame, folded and open, and nothing is read again.
+  const all = await reads()
+  const back = async (sha, row) => {
+    await ev(`window.__blanks = 0; (function look() { if (!document.querySelector('${file(renamed)} .file-head .bin')) window.__blanks++; window.__look = requestAnimationFrame(look) })(); true`)
+    await push(sha)
+    await sleep(400)
+    assert.deepEqual([await ev('cancelAnimationFrame(window.__look), window.__blanks'), await inHead(renamed), await inList(renamed), await reads()], [0, ...newer, all], `${row}, back to a head already read`)
+  }
+  await back('c', 'folded')
+  await press(`${file(renamed)} .file-head .name`)
+  await wait(`document.querySelectorAll('${file(renamed)} img').length === 2`)
+  await back('d', 'open')
   assert.deepEqual(await ev(`[...document.querySelectorAll('.screens')].filter((x) => x.scrollWidth > x.clientWidth).length`), 0, 'nothing runs out sideways')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC') || l.includes('not compared')), [])
 }

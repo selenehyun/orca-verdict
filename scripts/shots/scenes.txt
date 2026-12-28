@@ -270,6 +270,10 @@
 45 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-draft
 25 GH=remote HOME_WS=1 THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-add
 25 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-add
+15 GH=remote HOME_WS=1 THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-auto
+15 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-auto
+15 GH=remote HOME_WS=1 THEME=dark PREFIX=dark- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-tell
+15 GH=remote HOME_WS=1 THEME=light W=320 PREFIX=light-320- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-tell
 11 GH=remote LOC=en node scripts/shots/real.mjs quiet sandbox-pr1 unified gh optimistic
 13 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh thread-reopen
 7 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified gh press-covered

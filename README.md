@@ -138,7 +138,12 @@ The **agent cursor** can suggest where to start and summarize the diff. Select c
   npx skills add selenehyun/orca-verdict --skill init-review-md
   ```
 
-If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree. **Review skills** then ends with **Suggest additions from my reviews**: your agent looks for remarks you made in at least three separate PRs, in your reviews of other people’s PRs on GitHub or in Verdict in this repository’s worktrees, and writes each as a sentence in a new worktree. You accept or dismiss each one beside its evidence, and only what you accept stays in the file. With too little to go on, it suggests nothing. Both buttons use your agent’s tokens, and nothing starts until you press one. [How it works](docs/reference.md#reviewmd).
+If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree. **Review skills** then ends with **Suggested sentences for REVIEW.md**: your agent looks for the same remark in at least three PRs, in your reviews of other people’s PRs on GitHub or in Verdict in this repository’s worktrees, and writes each as a sentence in a new worktree. You accept or dismiss each one beside its evidence, and only what you accept stays in the file. The row says when it last looked and what came of it, also when nothing repeats.
+
+- **It searches by itself, and that uses your agent’s tokens:** by default after you reviewed 10 more PRs of other people in that repository, once you submit or finish a review, and at most once a day. You hear of it over the review when there is a suggestion, and once when the first automatic search starts.
+- **To be asked first,** choose **Notify only** in that row. The line then offers **Find repeated remarks**, and nothing runs until you press it.
+
+Drafting a new `REVIEW.md` never starts by itself. [How it works](docs/reference.md#reviewmd).
 
 ## Commands
 
