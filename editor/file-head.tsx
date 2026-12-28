@@ -10,11 +10,23 @@ import { canComment, headMatches, refused, snapshotHead, startReason, viewed, vi
 import { foldFile, hub, lineCounts, openFileSection, openInOrca, render } from './main'
 import { screensEl, ScreensButton } from './screens'
 import { Own, type ReactElement } from './ui'
+import { Radios } from './cursor/settings'
+
+export type FileView = 'code' | 'preview'
+type FileViewChoice = { view: FileView; choose(view: FileView): void }
+const FILE_VIEWS = ['code', 'preview'] as const
+
+function FileViewSwitch({ path, view, choose }: FileViewChoice & { path: string }) {
+  return <Radios className="segmented file-view" label={t('file.view')} values={FILE_VIEWS}
+    chosen={() => view} choose={choose} item={(value) => ({
+      className: 'seg', children: t(`file.view.${value}`), ...{ 'data-anchor': `file-view:${value}:${path}` },
+    })} />
+}
 
 /** Drawn over the last one (drawOver): new elements for every file at each draw made the browser lay out the whole page again. The key gives
  *  new ones where a press means something else than before: a click that comes with a draw then still does what it was pressed for.
  *  `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
-export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[]) {
+export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice) {
   const { path, previousPath, note } = file
   const status = fileStatus(file)
   const { plus, minus } = lineCounts(file)
@@ -30,6 +42,7 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
     {note === 'rebuilt' && <span className="file-status" title={t('file.note.rebuiltTitle')}>{t('file.note.rebuilt')}</span>}
     {!away && onlyForm(r, file) && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
     {!away && <><span className="plus">{`+${plus}`}</span><span className="minus">{`−${minus}`}</span><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
+    {preview && <FileViewSwitch path={path} {...preview} />}
     <span className="gh-pair">
       {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
         const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')
