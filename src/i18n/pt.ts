@@ -134,6 +134,8 @@ export const pt: Catalog = {
   'file.view': 'Visualização do arquivo',
   'file.view.code': 'Código',
   'file.view.preview': 'Prévia',
+  'preview.sourceOnly': 'Esta alteração só aparece na visualização de código.',
+  'preview.tooLong': 'O documento é longo demais para a prévia.',
   'preview.loading': 'Carregando prévia…',
   'preview.failed': 'Não foi possível carregar a prévia.',
   'preview.added': 'Texto adicionado',

@@ -9,7 +9,7 @@ const picked = new Set<string>()
 let source: Review | undefined
 
 export function previewReview(next: Review) {
-  if (source && !sameReview(source, next)) picked.clear()
+  if (source && source !== next && !sameReview(source, next)) picked.clear()
   source = next
 }
 
@@ -18,7 +18,10 @@ export const previewsFile = (path: string) => picked.has(path)
 export const showFileCode = (path: string) => picked.delete(path)
 export const showFilePreview = (path: string) => picked.add(path)
 
-type Mounted = { key: string; el: HTMLElement; cancel: AbortController }
+type Mounted = {
+  key: string; el: HTMLElement; cancel: AbortController
+  drawn?: { cancel: AbortController; before?: string; after?: string; path: string }
+}
 
 /** The format chooses its own body. Only an open preview reads or renders it. */
 function previewBody(review: Review, file: ReviewFile) {
@@ -27,39 +30,53 @@ function previewBody(review: Review, file: ReviewFile) {
   const after = status !== 'deleted' ? diffText('head', file.path, review) : undefined
   return {
     key: JSON.stringify([before?.key, after?.key, status]),
-    async draw(el: HTMLElement, signal: AbortSignal) {
+    async read() {
       const [old, next] = await Promise.all([before?.read(), after?.read()])
-      if (signal.aborted) return
       if (before && old === undefined || after && next === undefined) throw new Error()
-      await drawMarkdownPreview(el, signal, review, file, old, next)
+      return { before: old, after: next, path: file.previousPath ?? file.path }
     },
   }
 }
 
 export function removePreview(on?: Mounted) {
   on?.cancel.abort()
+  on?.drawn?.cancel.abort()
   on?.el.remove()
 }
 
 export function mountPreview(on: Mounted | undefined, beside: HTMLElement, review: Review, file: ReviewFile): Mounted {
   const body = previewBody(review, file)
   if (on?.key === body.key) return on
-  removePreview(on)
-  const cancel = new AbortController()
-  const { signal } = cancel
-  const el = h('div', { class: 'file-preview' })
-  beside.before(el)
+  if (on && on.cancel !== on.drawn?.cancel) on.cancel.abort()
+  const el = on?.el ?? h('div', { class: 'file-preview' })
+  if (!on) beside.before(el)
+  const mounted: Mounted = { key: body.key, el, cancel: new AbortController(), drawn: on?.drawn }
   function load() {
-    el.replaceChildren()
+    if (!mounted.drawn) el.replaceChildren()
+    const cancel = mounted.cancel
+    const { signal } = cancel
     const timer = window.setTimeout(() => {
       if (!signal.aborted && !el.hasChildNodes()) el.append(h('p', { class: 'preview-status', role: 'status' }, t('preview.loading')))
     }, 400)
-    void body.draw(el, signal).catch(() => {
+    void body.read().then(async next => {
       if (signal.aborted) return
-      el.replaceChildren(h('p', { class: 'preview-status', role: 'alert' },
-        t('preview.failed'), ' ', button(t('action.retry'), { class: 'link' }, load)))
+      const was = mounted.drawn
+      if (was && next.before === was.before && next.after === was.after && next.path === was.path) return
+      const stage = h('div')
+      await drawMarkdownPreview(stage, signal, review, file, next.before, next.after)
+      if (signal.aborted) return
+      was?.cancel.abort()
+      el.replaceChildren(...stage.childNodes)
+      mounted.drawn = { ...next, cancel }
+    }).catch(() => {
+      if (signal.aborted) return
+      el.querySelector('.preview-error')?.remove()
+      const error = h('p', { class: 'preview-status preview-error', role: 'alert' },
+        t('preview.failed'), ' ', button(t('action.retry'), { class: 'link' }, load))
+      if (mounted.drawn) el.prepend(error)
+      else el.replaceChildren(error)
     }).finally(() => clearTimeout(timer))
   }
   load()
-  return { key: body.key, el, cancel }
+  return mounted
 }

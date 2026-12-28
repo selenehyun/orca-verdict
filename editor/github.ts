@@ -354,8 +354,8 @@ export function markdownView(jump?: Jump, diagrams = false, paths?: ReadonlySet<
       const number = noteNumber(id)
       const first = !seenNotes.has(id)
       seenNotes.add(id)
-      return h('sup', { id: first ? `${prefix}ref-${number}` : undefined, tabindex: first ? '-1' : undefined },
-        go(`${prefix}note-${number}`, String(number)))
+      return h('sup', { id: first ? `${prefix}ref:${number}` : undefined, tabindex: first ? '-1' : undefined },
+        go(`${prefix}note:${number}`, String(number)))
     },
   } : undefined
   function render(b: Block, old = false): HTMLElement {
@@ -368,14 +368,15 @@ export function markdownView(jump?: Jump, diagrams = false, paths?: ReadonlySet<
     const inline = (nodes: Inline[]) => inlineNodes(nodes, jump, paths, said, doc, old)
     const sub = (nested: Block) => render(nested, old)
     const mermaid = b.kind === 'code' && b.lang.toLowerCase() === 'mermaid'
-    if (mermaid && diagrams) return renderDiagram(b.text, jump, paths)
+    if (mermaid && diagrams && !doc) return renderDiagram(b.text, jump, paths)
     if (b.kind === 'code') {
       const code = h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))
       const key = cardId && `${cardId}.${codeIndex++}`
       const el = h('div', { class: 'md-code' },
         h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': key && `copy.${key}` }, () => copyText(b.text))),
         h('pre', {}, code))
-      return mermaid && said ? renderDiagram(b.text, undefined, undefined, { key: key!, code: el }) : el
+      return mermaid && (said || doc) && (!doc || diagramSource(b.text, true))
+        ? renderDiagram(b.text, undefined, undefined, { key: key ?? `${prefix}${codeIndex++}`, code: el }) : el
     }
     if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
     if (b.kind === 'frontMatter') return h('pre', { class: 'md-front-matter' }, h('code', {}, b.text))
@@ -384,9 +385,9 @@ export function markdownView(jump?: Jump, diagrams = false, paths?: ReadonlySet<
     if (b.kind === 'footnotes') return h('section', { class: 'md-footnotes', 'aria-label': t('preview.footnotes') },
       h('ol', {}, ...b.items.map(({ id, blocks, mark }) => {
         const number = noteNumber(id)
-        const back = go(`${prefix}ref-${number}`, '↩')
+        const back = go(`${prefix}ref:${number}`, '↩')
         back.setAttribute('aria-label', t('preview.footnoteBack'))
-        return h('li', { id: `${prefix}note-${number}`, tabindex: '-1', value: number.toString(), 'data-md-change': mark },
+        return h('li', { id: `${prefix}note:${number}`, tabindex: '-1', value: number.toString(), 'data-md-change': mark },
           ...changed(mark, blocks.map(child => render(child, old || mark === 'removed'))), back)
       })))
     if (b.kind === 'hr') return h('hr')

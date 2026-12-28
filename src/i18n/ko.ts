@@ -134,6 +134,8 @@ export const ko: Catalog = {
   'file.view': '파일 보기',
   'file.view.code': '코드',
   'file.view.preview': '미리보기',
+  'preview.sourceOnly': '이 변경은 코드 보기에서만 볼 수 있어요.',
+  'preview.tooLong': '문서가 너무 길어 미리볼 수 없어요.',
   'preview.loading': '미리보기 불러오는 중…',
   'preview.failed': '미리보기를 불러오지 못했어요.',
   'preview.added': '추가된 내용',

@@ -9,7 +9,7 @@ export type Inline =
   | { t: 'text' | 'code' | 'br'; text: string; file?: { path: string; line: number; label: string } }
   | { t: 'b' | 'i' | 'del' | 'kbd' | 'sub' | 'sup'; children: Inline[] }
   | { t: MarkdownChange; children: Inline[] }
-  | { t: 'link'; href: string; title?: string; children: Inline[]; picture?: Picture; relative?: true; image?: true }
+  | { t: 'link'; href: string; title?: string; children: Inline[]; picture?: Picture; relative?: true; image?: true; imageSource?: string }
   | { t: 'footnote'; id: string; children: Inline[] }
 /** A picture attached on GitHub, with the size its comment gives it. */
 export type Picture = { asset: string; width?: number; height?: number }
@@ -78,11 +78,11 @@ function attached(src: string, img = ''): Picture | undefined {
   return asset ? { asset, ...(width ? { width } : {}), ...(height ? { height } : {}) } : undefined
 }
 /** The tag as Markdown's image token, or as its link when an <a> goes elsewhere. Without a safe address it stays text. */
-function pictureToken(raw: string, wrappers: string, img: string): Token | undefined {
+function pictureToken(raw: string, wrappers: string, img: string, document = false): (Token & { imageSource?: string }) | undefined {
   const src = attribute(img, 'src')
-  if (!src || !safeHref(decode(src))) return
+  if (!src || !(safeHref(decode(src)) || document && markdownRelative(decode(src), 'file.md'))) return
   const link = attribute(/<a(?=\s)[^]*/i.exec(wrappers)?.[0] ?? '', 'href')
-  return { type: 'image', raw, href: link && safeHref(decode(link)) ? link : src, text: attribute(img, 'alt')?.trim() || 'image', picture: attached(decode(src), img) }
+  return { type: 'image', raw, href: link && safeHref(decode(link)) ? link : src, text: attribute(img, 'alt')?.trim() || 'image', picture: attached(decode(src), img), ...(document ? { imageSource: decode(src) } : {}) }
 }
 
 const noteRef = /^\[\^([^\]\s]{1,128})\]/
@@ -96,7 +96,7 @@ const shared: Extension[] = [{
   tokenizer(source) {
     const { state } = this.lexer
     const match = state.inRawBlock ? null : pictureStart.exec(source)
-    const token = match ? pictureToken(match[0], match[1], match[2]) : undefined
+    const token = match ? pictureToken(match[0], match[1], match[2], this.lexer instanceof ReviewLexer && this.lexer.document) : undefined
     // Marked does not see the </a> taken here.
     if (token && /<\/a\s*>/i.test(token.raw)) state.inLink = false
     return token
@@ -134,18 +134,18 @@ const markdown = /* @__PURE__ */ new Marked({ extensions: shared })
 const documentExtensions: Extension[] = [{
   name: 'footnoteDefinition',
   level: 'block',
-  start(source) { return /(?:^|\n) {0,3}\[\^[^\]\s]{1,128}\]:/m.exec(source)?.index },
+  start(source) {
+    // Bound the scan even for one paragraph with many prospective block starts.
+    const paragraph = source.slice(0, 4096).split(/\n[ \t]*\n/, 1)[0]
+    return /(?:^|\n) {0,3}\[\^[^\]\s]{1,128}\]:/.exec(paragraph)?.index
+  },
   tokenizer(source) {
-    const match = /^ {0,3}\[\^([^\]\s]{1,128})\]:[ \t]*([^\n]*)(?:\n|$)((?: {4}[^\n]*(?:\n|$))*)/.exec(source)
+    const match = /^ {0,3}\[\^([^\]\s]{1,128})\]:[ \t]*([^\n]*)(?:\n|$)((?:(?:[ \t]*\n)* {4}[^\n]*(?:\n|$))*)/.exec(source)
     if (match) return { type: 'footnoteDefinition', raw: match[0], href: match[1], tokens: this.lexer.blockTokens(match[2] + '\n' + match[3].replace(/^ {4}/gm, '')) }
   }
 }, {
   name: 'documentInline',
   level: 'inline',
-  start(source) {
-    const index = source.search(/\[\^|<(?:kbd>|sub>|sup>|br[\s/>])/i)
-    return index < 0 ? undefined : index
-  },
   tokenizer(source) {
     if (this.lexer.state.inRawBlock) return
     const note = noteRef.exec(source)
@@ -178,7 +178,7 @@ function hasVisibleText(parts: Inline[]): boolean {
 
 class ReviewLexer extends Lexer {
   private inlineCost = 0
-  constructor(document: boolean) { super({ ...(document ? (documentMarkdown ??= new Marked({ extensions: [...shared, ...documentExtensions] })) : markdown).defaults }) }
+  constructor(readonly document: boolean) { super({ ...(document ? (documentMarkdown ??= new Marked({ extensions: [...shared, ...documentExtensions] })) : markdown).defaults }) }
 
   override inlineTokens(source: string, tokens: Token[] = []): Token[] {
     // Marked scans emphasis delimiters within an inline run; fenced code never enters this path.
@@ -208,9 +208,11 @@ export function markdownRelative(href: string, from: string): { path: string; ha
   } catch { return undefined }
 }
 
+export const MARKDOWN_DOCUMENT_LIMIT = 224 * 1024
+
 export function parseMarkdown(src: string, document = false): Block[] {
   // Leave room for a full GitHub comment even when its characters use two UTF-16 units.
-  if (src.length > 98_304 && (src.length > 131_072 || [...src].length > 98_304)) return [literal(src)]
+  if (document ? src.length > MARKDOWN_DOCUMENT_LIMIT : src.length > 98_304 && (src.length > 131_072 || [...src].length > 98_304)) return [literal(src)]
   const frontMatter = document ? /^(?:\uFEFF)?---[ \t]*\r?\n((?=[\w-]+[ \t]*:)[^]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(src) : null
   const body = frontMatter ? src.slice(frontMatter[0].length) : src
   const lines = body.split(/\r\n?|\n/)
@@ -221,7 +223,16 @@ export function parseMarkdown(src: string, document = false): Block[] {
   let tokens: Token[]
   // A failed lexer must still leave the answer readable.
   try { tokens = new ReviewLexer(document).lex(body) } catch { return [literal(src)] }
-  const definitions = new Map(tokens.filter(token => token.type === 'footnoteDefinition').map(token => [token.href!, token]))
+  const definitions = new Map<string, Token>()
+  function collect(parts: Token[], depth = 0) {
+    if (depth >= maxDepth) return
+    for (const token of parts) {
+      if (token.type === 'footnoteDefinition' && token.href) definitions.set(token.href, token)
+      if (token.tokens) collect(token.tokens, depth + 1)
+      if (token.items) collect(token.items, depth + 1)
+    }
+  }
+  if (document) collect(tokens)
   const notes = new Set<string>()
 
   // Leave room for text in 10,000 cells as well as the surrounding comment.
@@ -262,6 +273,8 @@ export function parseMarkdown(src: string, document = false): Block[] {
             children: hasVisibleText(children) ? children : [{ t: 'text', text: href ?? rawHref }],
             ...(relative ? { relative: true } : {}),
             ...(document && type === 'image' ? { image: true } : {}),
+            ...(document && image && (type === 'link' || ('imageSource' in image && image.imageSource !== rawHref))
+              ? { imageSource: (image as Token & { imageSource?: string }).imageSource ?? decode(image.href ?? '') } : {}),
             ...(picture ? { picture } : {})
           })
         } else {
@@ -270,7 +283,10 @@ export function parseMarkdown(src: string, document = false): Block[] {
         }
       } else if (type === 'codespan') out.push({ t: 'code', text })
       else if (type === 'br') out.push({ t: 'br', text: '\n' })
-      else if (type !== 'checkbox') out.push({ t: 'text', text: type === 'text' ? decode(text) : text })
+      else if (type !== 'checkbox') {
+        const plain = type === 'text' ? decode(text) : text
+        out.push({ t: 'text', text: document && type === 'text' ? plain.replace(/ *\n */g, ' ') : plain })
+      }
     }
     return out
   }
@@ -322,7 +338,7 @@ export function parseMarkdown(src: string, document = false): Block[] {
             const tail = col === header.length - 1 ? tails[i] : ''
             // A `|` in a picture's alt text split its tag into cells.
             const match = tail ? pictureStart.exec((t.text ?? '') + tail) : null
-            const image = match ? pictureToken(match[0], match[1], match[2]) : undefined
+            const image = match ? pictureToken(match[0], match[1], match[2], document) : undefined
             const content = inlines(image ? [image] : t.tokens)
             const rest = image ? ((t.text ?? '') + tail).slice(image.raw.length) : tail
             if (rest) content.push({ t: 'text', text: rest })
@@ -346,7 +362,7 @@ export function parseMarkdown(src: string, document = false): Block[] {
         }
         let at = 0
         for (const match of token.raw.matchAll(pictureInHtml)) {
-          const image = match[3] ? pictureToken(match[0], match[2], match[3]) : undefined
+          const image = match[3] ? pictureToken(match[0], match[2], match[3], document) : undefined
           if (!image) continue
           const before = token.raw.slice(at, match.index).trim()
           if (before) out.push(literal(before))
@@ -383,5 +399,6 @@ export function parseMarkdown(src: string, document = false): Block[] {
     }
     result.push({ kind: 'footnotes', items })
   }
+  for (const [id, token] of definitions) if (!notes.has(id)) result.push(literal(token.raw))
   return result
 }

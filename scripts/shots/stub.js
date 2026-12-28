@@ -252,6 +252,7 @@ const handlers = {
   'file.read': async ({ ref, path }) => {
     if (markdown) {
       ;(window.__markdownReads ??= []).push({ ref, path })
+      await window.__markdownHold
       return { text: markdown.read({ ref, path }) }
     }
     if (!syntax) return { text: '' }

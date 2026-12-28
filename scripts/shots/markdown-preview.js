@@ -24,8 +24,8 @@ const delivery = [
   '> [!NOTE]', '> Tracking starts after pickup.',
 ].join('\n')
 const length = 5000
-const labels = (after) => Array.from({ length: length / 2 }, (_, i) => i === length / 2 - 1 ? 'Last label.'
-  : `Label ${after && (i === 0 || i === 2400) ? 'batch' : 'number'} ${i + 1}.`).join('\n\n') + '\n\n'
+const labels = (after, all = false) => Array.from({ length: length / 2 }, (_, i) =>
+  `Label ${after && (all || i === 0 || i === 2400) ? 'batch' : 'number'} ${i + 1}. Keep a copy of the shipping receipt and a printed return label.`).join('\n\n') + '\n\n'
 const patch = (before, after, snippet = Infinity) => {
   const a = before?.split('\n').slice(0, snippet) ?? []
   const b = after?.split('\n').slice(0, snippet) ?? []
@@ -53,6 +53,7 @@ export const review = {
     { path, hunks: [{ header: '@@ -1,18 +1,19 @@', lines: packingLines }] },
     { path: next, status: 'added', hunks: patch(undefined, delivery) },
     { path: long, hunks: patch(labels(false), labels(true), 1) },
+    { path: 'docs/spacing.md', hunks: patch('Keep the label.', 'Keep the label.', 1) },
   ],
   findings: [{ id: 'label-location', file: path, line: 3, severity: 'minor', title: 'Confirm the label location', message: 'Check the new instructions.' }],
   notes: [],
@@ -72,12 +73,18 @@ export const recording = {
 export function read({ ref, path: name }) {
   if (name === path) return packing(ref !== base) + (ref === head || ref === base ? '' : [
     '', '', '[Inside the guide](#packing-guide) and [Checklist](./checklist.md).', '',
-    '![Label](./label.png) ![External picture](https://example.com/label.png)', '',
+    '<img src="./label.png" alt="Label">', '', '![External picture](https://example.com/label.png)', '',
+    '## Note 1', '', 'About the label.[^label]', '', '[^label]: Save one copy.', '', '    Check its number.', '',
+    '```mermaid', 'flowchart LR', `A[${'Packing label '.repeat(300)}] --> B`, '```', '',
     '<script>sample()</script>', '', '<iframe src="https://example.com"></iframe>', '',
     '[Unsafe](javascript:void(0)) ![Unsafe picture](data:image/png,contents)', '',
     '<img src="https://example.com/box.png" onerror="sample()" alt="Box">',
   ].join('\n'))
   if (name === next) return delivery
-  if (name === long) return labels(ref !== base)
+  if (name === long) {
+    if (ref === 'f'.repeat(40)) return labels(true, true).repeat(2)
+    return labels(ref !== base, ref === 'e'.repeat(40))
+  }
+  if (name === 'docs/spacing.md') return ref === base ? 'Keep the label.\n' : 'Keep the label.'
   return ''
 }

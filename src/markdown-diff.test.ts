@@ -63,3 +63,17 @@ test('an edited footnote keeps one destination when new paragraphs are added bef
   assert.ok(first.kind === 'p')
   assert.deepEqual(edits(first.inline), [['removed', 'Small'], ['added', 'Large']])
 })
+
+test('an unrelated insertion does not split the changed sentence into a word salad', () => {
+  const result = diff('The box ships on Monday to the shop.', 'Every order has a unique identifier.\n\nThe box ships on Friday to the shop.')
+  assert.deepEqual(result.map(block => [block.kind, block.mark]), [['p', 'added'], ['p', 'edited']])
+  const p = result[1]
+  assert.ok(p.kind === 'p')
+  assert.deepEqual(edits(p.inline), [['removed', 'Monday'], ['added', 'Friday']])
+  assert.deepEqual(diff('The box ships on Monday.', 'Every rider has a bicycle.').map(block => block.mark), ['removed', 'added'])
+})
+
+test('rewrapping a paragraph leaves its visible words unchanged', () => {
+  const [p] = diff('The quick brown\nfox jumps.', 'The quick brown fox\njumps.')
+  assert.deepEqual(p, { kind: 'p', inline: [{ t: 'text', text: 'The quick brown fox jumps.' }] })
+})

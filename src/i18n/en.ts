@@ -137,6 +137,8 @@ export const en = {
   'file.view': 'File view',
   'file.view.code': 'Code',
   'file.view.preview': 'Preview',
+  'preview.sourceOnly': 'This change is visible only in Code.',
+  'preview.tooLong': 'This document is too long to preview.',
   'preview.loading': 'Loading preview…',
   'preview.failed': 'Couldn’t load the preview.',
   'preview.added': 'Added text',

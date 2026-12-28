@@ -38,24 +38,26 @@ function* anchors(a: string[], b: string[]): Generator<Pair> {
 }
 
 /** Pair changed neighbours between equal ones. Unpairable replacements keep both versions. */
-function align<T, U>(a: T[], b: T[], edit: (a: T, b: T) => U | undefined, show: (item: T, mark?: MarkdownChange) => U): U[] {
-  const out: U[] = []
+function* align<T, U>(a: T[], b: T[], edit: (a: T, b: T) => U | undefined, show: (item: T, mark?: MarkdownChange) => U): Generator<U> {
   let i = 0, j = 0
   const equal = anchors(a.map(x => JSON.stringify(x)), b.map(x => JSON.stringify(x)))
   for (const [nextA, nextB] of [...equal, [a.length, b.length] as Pair]) {
     while (i < nextA && j < nextB) {
       const changed = edit(a[i], b[j])
-      if (changed !== undefined) out.push(changed)
-      else if (nextA - i !== nextB - j) break
-      else out.push(show(a[i], 'removed'), show(b[j], 'added'))
+      if (changed !== undefined) yield changed
+      else if (nextA - i !== nextB - j) {
+        if (nextB - j > nextA - i && edit(a[i], b[j + 1]) !== undefined) { yield show(b[j++], 'added'); continue }
+        if (nextA - i > nextB - j && edit(a[i + 1], b[j]) !== undefined) { yield show(a[i++], 'removed'); continue }
+        break
+      }
+      else { yield show(a[i], 'removed'); yield show(b[j], 'added') }
       i++; j++
     }
-    while (i < nextA) out.push(show(a[i++], 'removed'))
-    while (j < nextB) out.push(show(b[j++], 'added'))
-    if (j < b.length) out.push(show(b[j++]))
+    while (i < nextA) yield show(a[i++], 'removed')
+    while (j < nextB) yield show(b[j++], 'added')
+    if (j < b.length) yield show(b[j++])
     i++
   }
-  return out
 }
 
 let words: Intl.Segmenter | undefined
@@ -91,11 +93,26 @@ function mixed(marked: { mark?: MarkdownMark }[], before: number, after: number)
   return paired * 2 >= Math.max(before, after) && (paired > 0 || before === 0 || after === 0)
 }
 
-function sharesWord(a: Inline[], b: Inline[]) {
-  const terms = (parts: Inline[]): string[] => atoms(parts).flatMap(part =>
+function terms(parts: Inline[]): string[] {
+  return atoms(parts).flatMap(part =>
     'children' in part ? terms(part.children) : /[\p{L}\p{N}]/u.test(part.text) ? [part.text] : [])
+}
+
+function sharesWord(a: Inline[], b: Inline[]) {
   const old = new Set(terms(a))
   return terms(b).some(word => old.has(word))
+}
+
+function similarParagraph(a: Inline[], b: Inline[]) {
+  const old = terms(a), next = terms(b)
+  const counts = new Map<string, number>()
+  for (const word of old) counts.set(word, (counts.get(word) ?? 0) + 1)
+  let same = 0
+  for (const word of next) {
+    const count = counts.get(word) ?? 0
+    if (count) { same++; counts.set(word, count - 1) }
+  }
+  return same > 0 && same * 2 >= Math.max(old.length, next.length)
 }
 
 function itemDiff(before: ListItem, after: ListItem): ListItem | undefined {
@@ -107,23 +124,24 @@ function itemDiff(before: ListItem, after: ListItem): ListItem | undefined {
 
 function blockDiff(a: Block, b: Block): Block | undefined {
   if (b.kind === 'p' && a.kind === 'p' || b.kind === 'h' && a.kind === 'h' && a.depth === b.depth) {
+    if (b.kind === 'p' && !similarParagraph(a.inline, b.inline)) return
     return { ...b, inline: inlineDiff(a.inline, b.inline), mark: 'edited' }
   }
   if ((b.kind === 'quote' && a.kind === 'quote') || (b.kind === 'alert' && a.kind === 'alert' && a.alert === b.alert)) {
     return { ...b, blocks: diffMarkdown(a.blocks, b.blocks), mark: 'edited' }
   }
   if (b.kind === 'list' && a.kind === 'list' && a.ordered === b.ordered && a.start === b.start) {
-    const items = align(a.items, b.items, itemDiff, (item, mark) => mark ? { ...item, mark } : item)
+    const items = [...align(a.items, b.items, itemDiff, (item, mark) => mark ? { ...item, mark } : item)]
     if (mixed(items, a.items.length, b.items.length)) return { ...b, items }
   }
   if (b.kind === 'table' && a.kind === 'table' && JSON.stringify(a.align) === JSON.stringify(b.align)) {
     const cells = (prev: Inline[][], next: Inline[][]) => next.map((cell, i) =>
       JSON.stringify(prev[i]) === JSON.stringify(cell) ? cell : inlineDiff(prev[i], cell))
     const sameHeader = JSON.stringify(a.header) === JSON.stringify(b.header)
-    const rows = align(a.rows, b.rows, (prev, next) =>
+    const rows = [...align(a.rows, b.rows, (prev, next) =>
       (sameHeader && a.rows.length === 1 && b.rows.length === 1 || prev.some((cell, i) =>
         JSON.stringify(cell) === JSON.stringify(next[i]) || sharesWord(cell, next[i]))) ? { cells: cells(prev, next), mark: 'edited' as const } : undefined,
-    (cells, mark): { cells: Inline[][]; mark?: MarkdownMark } => ({ cells, mark }))
+    (cells, mark): { cells: Inline[][]; mark?: MarkdownMark } => ({ cells, mark }))]
     if (mixed(rows, a.rows.length, b.rows.length) || (!a.rows.length || !b.rows.length) && sameHeader) {
       const header = cells(a.header, b.header)
       return { ...b, header, rows: rows.map(row => row.cells), rowMarks: [sameHeader ? undefined : 'edited', ...rows.map(row => row.mark)] }
@@ -132,10 +150,14 @@ function blockDiff(a: Block, b: Block): Block | undefined {
 }
 
 export function diffMarkdown(before: Block[], after: Block[]): Block[] {
+  return [...diffMarkdownBlocks(before, after)]
+}
+
+export function* diffMarkdownBlocks(before: Block[], after: Block[]): Generator<Block> {
   const oldNotes = before.at(-1), newNotes = after.at(-1)
   const a = oldNotes?.kind === 'footnotes' ? before.slice(0, -1) : before
   const b = newNotes?.kind === 'footnotes' ? after.slice(0, -1) : after
-  const out = align(a, b, blockDiff, (block, mark) => mark ? { ...block, mark } : block)
+  yield* align(a, b, blockDiff, (block, mark) => mark ? { ...block, mark } : block)
   if (oldNotes?.kind === 'footnotes' || newNotes?.kind === 'footnotes') {
     const previous = new Map((oldNotes?.kind === 'footnotes' ? oldNotes.items : []).map(item => [item.id, item.blocks]))
     const items: FootnoteItem[] = []
@@ -145,7 +167,6 @@ export function diffMarkdown(before: Block[], after: Block[]): Block[] {
       previous.delete(item.id)
     }
     for (const [id, blocks] of previous) items.push({ id, blocks, mark: 'removed' })
-    out.push({ kind: 'footnotes', items })
+    yield { kind: 'footnotes', items }
   }
-  return out
 }

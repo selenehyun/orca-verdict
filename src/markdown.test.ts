@@ -332,3 +332,42 @@ test('document URLs resolve inside the repository and executable markup stays te
     t: 'link', href: 'https://example.com/box.png', title: undefined, children: [{ t: 'text', text: 'Box' }], image: true,
   }])
 })
+
+test('documents keep linked and relative HTML picture addresses', () => {
+  const [linked, tag] = parseMarkdown('[![Label](./old.png)](https://example.com)\n\n<img src="./logo.png" onerror="sample()" alt="Logo">', true)
+  assert.ok(linked.kind === 'p' && tag.kind === 'p')
+  const [badge] = linked.inline, [logo] = tag.inline
+  assert.ok(badge.t === 'link' && logo.t === 'link')
+  assert.equal(badge.href, 'https://example.com/')
+  assert.equal(badge.imageSource, './old.png')
+  assert.equal(logo.href, './logo.png')
+  assert.equal(logo.relative, true)
+})
+
+test('an indented second footnote paragraph stays with its first paragraph', () => {
+  const result = parseMarkdown('A label.[^label]\n\n[^label]: Print it.\n\n    Keep a copy.', true)
+  assert.deepEqual(result.map(block => block.kind), ['p', 'footnotes'])
+  const notes = result[1]
+  assert.ok(notes.kind === 'footnotes')
+  assert.deepEqual(notes.items[0].blocks, [
+    { kind: 'p', inline: [{ t: 'text', text: 'Print it.' }] },
+    { kind: 'p', inline: [{ t: 'text', text: 'Keep a copy.' }] },
+  ])
+})
+
+test('nested definitions resolve and unused definitions remain visible as source', () => {
+  const [p, , notes, unused] = parseMarkdown('Read this.[^list]\n\n- Item\n\n  [^list]: A nested note.\n\n[^unused]: Keep this source.', true)
+  assert.ok(p.kind === 'p' && unused.kind === 'literal' && notes.kind === 'footnotes')
+  assert.equal(p.inline.at(-1)?.t, 'footnote')
+  assert.equal(unused.text.trim(), '[^unused]: Keep this source.')
+  assert.equal(notes.items[0].id, 'list')
+})
+
+test('document preview parses a full manual made of ordinary short paragraphs', () => {
+  const manual = Array.from({ length: 2500 }, (_, i) => `## Section ${i + 1}\n\nKeep a copy of the shipping receipt with the printed return label.`).join('\n\n')
+  const blocks = parseMarkdown(manual, true)
+  assert.equal(blocks.length, 5000)
+  assert.deepEqual(blocks.at(-1), {
+    kind: 'p', inline: [{ t: 'text', text: 'Keep a copy of the shipping receipt with the printed return label.' }],
+  })
+})
