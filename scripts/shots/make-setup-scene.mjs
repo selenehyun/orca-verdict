@@ -103,7 +103,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   const before = [await places('stopSearch'), await places('agent')]
   await tell({ build: turbo })
   await has(`명령 ${turbo.command} 결과 폴더 ${turbo.output}`)
-  assert.deepEqual([await buttons(), await focused()], [['실행하고 만들기', '빌드 방법 고치기', '취소'], 'screens.edit'])
+  assert.deepEqual([await buttons(), await focused()], [['실행하고 만들기', '빌드 방법 수정', '취소'], 'screens.edit'])
   // A press meant for a button of the search that lands as the answer comes does not run it.
   const run = await places('make')
   for (const [i, was] of before.entries()) assert.deepEqual(was.filter(([, l, t, r, b], n) => l < run[n][3] && r > run[n][1] && t < run[n][4] && b > run[n][2]).map(([w]) => w), [], `the run comes to lie where ${['Stop', 'the agent'][i]} was, at these widths`)
@@ -142,12 +142,12 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   await ev(`window.__say({ state: 'failed', why: 'output', side: 'after', out: 'Tasks: 2 successful, 2 total', build: ${JSON.stringify(turbo)} }); true`)
   await has('이후: 명령은 끝났지만 결과 폴더에 빌드된 Storybook이 없어요')
   await has('Tasks: 2 successful')
-  assert.deepEqual(await buttons(), ['다시 시도', '빌드 방법 고치기', '닫기'])
+  assert.deepEqual(await buttons(), ['다시 시도', '빌드 방법 수정', '닫기'])
   await shot('no-output')
   // Corrected: what was wrong with the one before is not said of this one.
   await tell({ build: { ...turbo, output: 'apps/web/out' } })
   await has('결과 폴더 apps/web/out')
-  assert.deepEqual([await buttons(), await ev(`document.querySelector('${box}').innerText.includes('Tasks: 2 successful')`)], [['실행하고 만들기', '빌드 방법 고치기', '취소'], false])
+  assert.deepEqual([await buttons(), await ev(`document.querySelector('${box}').innerText.includes('Tasks: 2 successful')`)], [['실행하고 만들기', '빌드 방법 수정', '취소'], false])
   await ev(`window.__say({ state: 'failed', why: 'memory', gb: 8, out: '' }); true`)
   await has('메모리를 8 GB 넘게')
   await ev(`window.__say({ state: 'none' }); true`)
