@@ -842,6 +842,8 @@ test('a type is not told where the project may have another one', async () => {
   const k = { 'node_modules/k/package.json': '{ "version": "1.2.0", "types": "old.d.ts", "exports": { "types": "./new.d.ts" } }', 'node_modules/k/old.d.ts': 'export declare const k: "old"\n', 'node_modules/k/new.d.ts': 'export declare const k: "new"\n' }
   for (const [range, module, want] of [['^1.0.0', 'nodenext', '"new"'], ['^2.0.0', 'nodenext', 'unknown'], ['catalog:', 'nodenext', '"new"'], ['^1.0.0', 'commonjs', '"old"']])
     assert.equal(await type(clone, { 'tsconfig.json': config({ module }), 'package.json': manifest({ k: range }, { type: 'module' }) }, { installed: k }), want, `${range} ${module}`)
+  // The project's own `module` counts next to a config that is not here.
+  assert.equal(await type(clone, { 'tsconfig.json': '{ "extends": "@tsconfig/gone/tsconfig.json", "compilerOptions": { "module": "commonjs" } }', 'package.json': manifest({ k: '^1.0.0' }) }, { installed: k }), '"old"')
 
   // A config that a tool writes and git ignores, in a workspace without installed packages.
   assert.equal(await type('const v = [1].find(Boolean)', { 'tsconfig.json': '{ "extends": "./.tool/tsconfig.json" }' }, { installed: { '.tool/tsconfig.json': '{ "compilerOptions": { "strict": false, "target": "es2022" } }' } }), 'number')
@@ -864,6 +866,7 @@ test('a type is told under the settings of its project, or not at all', async ()
   }
   const typescript = (version: string) => ({ 'package.json': JSON.stringify({ devDependencies: { typescript: version } }) })
   const node = { 'package.json': '{ "devDependencies": { "@types/node": "20" } }' }
+  const unread = { ...typescript('^6.0.3'), 'tsconfig.json': '{ "extends": "@tsconfig/node22/tsconfig.json" }' }
   for (const [settings, code, want, more] of [
     [{ strict: false }, find, 'number'],
     [{ strict: false, strictNullChecks: true }, find, 'number | undefined'],
@@ -878,8 +881,13 @@ test('a type is told under the settings of its project, or not at all', async ()
     [{}, item, 'number'],
     [undefined, find, 'unknown'],
     [undefined, item, 'number'],
-    // Settings that cannot be read.
-    [undefined, item, 'unknown', { 'tsconfig.json': '{ "extends": "@tsconfig/node22/tsconfig.json" }' }],
+    // Settings that cannot be read: only what is so with any of them.
+    [undefined, "const v = 'a'.length", 'number', unread],
+    [undefined, item, 'unknown', unread],
+    [undefined, "const v = [1][0] ?? 'x'", 'unknown', unread], // a number when strict alone, which is neither of the two ways
+    [undefined, find, 'unknown', unread],
+    [undefined, body, 'unknown', unread],
+    [undefined, timer, 'unknown', unread],
     [{ strict: true, lib: ['es2099'] }, item, 'unknown'],
     // The DOM, where the project has it.
     [{ strict: true }, body, 'HTMLElement'],
@@ -890,6 +898,10 @@ test('a type is told under the settings of its project, or not at all', async ()
     [{ strict: true, types: ['node'] }, body, 'HTMLElement', node],
     [{ strict: true, types: ['@cloudflare/workers-types'] }, body, 'unknown']
   ] as [object | undefined, string, string, Record<string, string>?][]) assert.equal(await type(settings, code, more), want, JSON.stringify([settings, code, more]))
+
+  // Without React's types nothing says what a tag takes, also where the project adds one of its own, and what the attribute is given says nothing of it.
+  const { finder, spot } = engine({ 'm.tsx': "import { useState } from 'react'\ndeclare const on: boolean\nexport const v = () => <input checked={on} />\n", 'tags.d.ts': 'declare namespace JSX { interface IntrinsicElements { "my-tag": {} } }\n', 'package.json': '{ "dependencies": { "react": "19" } }', 'tsconfig.json': '{ "compilerOptions": { "strict": true, "jsx": "react-jsx" } }' }, { types: true })
+  assert.equal(((await finder.type(spot('m.tsx', 'checked=', 'checked'))) as SymbolAnswer).state, 'unknown')
 
   // A global that code of the project declares, not imported here.
   const global = { 'types.d.ts': 'interface Registry { a: 1 }\n', 'reg.ts': "export {}\ndeclare global { interface Registry { b: 2 } }\n" }
@@ -909,6 +921,8 @@ test('a type is told under the settings of its project, or not at all', async ()
     const extended = { ...node, 'tsconfig.json': '{ "extends": "@tsconfig/loose/tsconfig.json" }' }
     assert.equal(await type(undefined, find, extended, { disk }), 'number')
     assert.equal(await type(undefined, timer, extended, { disk }), 'NodeJS.Timeout')
+    // One that is not there may leave Node's types out.
+    assert.equal(await type(undefined, timer, { ...extended, 'tsconfig.json': '{ "extends": "@tsconfig/gone/tsconfig.json" }' }, { disk }), 'unknown')
   } finally {
     await rm(disk, { recursive: true, force: true })
   }
