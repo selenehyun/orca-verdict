@@ -93,6 +93,7 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
   life.addEventListener('abort', () => { void Promise.allSettled(running.values()).then(() => Promise.all([...stores.values()].map(({ path }) => remove(path)))) }, { once: true })
 
   return async (slug: string, sha: string, top: string | undefined, account: string | undefined, signal: AbortSignal, verify: () => Promise<void>) => {
+    if (!/^[a-f0-9]{40}$/.test(sha)) return
     const key = JSON.stringify([slug, sha, top, account])
     const had = stores.get(key)
     if (had && await stat(had.path).then(() => true, () => false)) {
@@ -133,6 +134,7 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
         const store = { path, alternate, disk: clone ? top : undefined }
         if (!await fetchPack(store, slug, sha, account, signal) || await bytes(join(path, 'objects')) > PACK_BYTES) return
         // Git only promotes a complete pack. The store is reusable only once the requested commit and its tree are readable.
+        if (await git(path, ['cat-file', '-t', sha], alternate) !== 'commit') return
         const tree = await git(path, ['rev-parse', '--verify', `${sha}^{tree}`], alternate)
         if (!/^[a-f0-9]{40}$/.test(tree) || signal.aborted) return
         await verify()
