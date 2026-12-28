@@ -1,5 +1,6 @@
 import { REVIEW_EXT } from './build.mjs'
-import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
@@ -139,16 +140,14 @@ test('shortTitle: shown in the list when present, title otherwise; old files sti
 })
 
 function reopenOld(r: Review, key: string): Review {
-  const dir = mkdtempSync(join(tmpdir(), 'verdict-old-review-'))
-  const file = join(dir, `old${REVIEW_EXT}`)
+  const file = join(tmpdir(), `verdict-old-review-${randomUUID()}${REVIEW_EXT}`)
   try {
     writeFileSync(file, serializeReview({ ...r, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key } }))
     const read = parseReview(readFileSync(file, 'utf8'))
     if (!read.ok) throw new Error(read.errors.join('\n'))
     return read.review
   } finally {
-    unlinkSync(file)
-    rmdirSync(dir)
+    rmSync(file, { force: true })
   }
 }
 
