@@ -22,7 +22,7 @@ import { cameWith, cameWithBranch, entriesOf, excludeReviews, forAgent, importId
 import { callTool, readReport, updateReview } from '../mcp/tools'
 import { citedFileAt, GhError, ghExec, ghPrChecks, GitHub, githubAccount, githubCom, mergeBaseOf, type PrRef, viewerNow } from './github'
 import { autoOpened, branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest, openQuietly, resolvePrInput, sweepChanges } from './gh-worker'
-import { partOf, partsOf } from './gh-model'
+import { partNow, partsOf } from './gh-model'
 import { closeRequests, directorRequests, keepChosen, newestTurns, sessionRequests } from './agent-session'
 import { marksOf, newsSince, resend, roundDone, type Marks } from './decisions'
 import { askRequests } from './pr-ask'
@@ -257,7 +257,10 @@ export default function activate(host: OrcaWorkerApi): void {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')
     const ws = await tabWs(panel.id)
     const inside = await pathInWorkspace(ws.path, path)
-    if (!inside) throw new Error(coded('error.outsideWorkspace', { path, workspace: ws.name }))
+    // A link may lead out of it. What is not there is told below, or by Orca.
+    const [top, real] = await Promise.all([ws.path, join(ws.path, inside ?? '')].map((x) => realpath(x).catch(() => undefined)))
+    const way = top && real && relative(top, real)
+    if (!inside || (way && (way.split(/[\\/]/)[0] === '..' || isAbsolute(way)))) throw new Error(coded('error.outsideWorkspace', { path, workspace: ws.name }))
     if (shown !== undefined) {
       // The checkout may be on another commit, or this may be a workspace without the reviewed code at all.
       const text = await readFile(join(ws.path, inside), 'utf8').catch((e: { code?: string }) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? undefined : Promise.reject(e)))
@@ -398,7 +401,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const files = pinned ? (await readSnapshot(`diff:${JSON.stringify([ws.id, ws.path, base, head])}`, 300_000, read)).value : await read()
     return partsOf({ files })
   })
-  orca.panels.handle('answer.part', ({ token, offset }) => partOf(token, offset))
+  orca.panels.handle('answer.part', ({ token, offset }, { panel }) => partNow(token, offset, panel.id))
 
   orca.panels.handle('delta.snap', async (_, { panel }) => ({ snap: await gitSnapshot((await tabWs(panel.id)).path) }))
   orca.panels.handle('delta.changes', async ({ snap, to }, { panel }) => partsOf({ files: capFiles(await gitChangedSince((await tabWs(panel.id)).path, snap, to)) }))

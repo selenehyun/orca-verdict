@@ -8,7 +8,7 @@ import { excludeReviews, NO_ADDITIONS, ownRemarks, realReviewsDir } from './ledg
 import type { ReviewMdLook } from './protocol'
 
 /** The last look in one repository. `at`: its start; `done`: the start of the last one that came to a result. */
-export type Look = Pick<ReviewMdLook, 'at' | 'result' | 'why' | 'found' | 'read' | 'reviewed' | 'noAgent' | 'started' | 'due'> & {
+export type Look = Omit<ReviewMdLook, 'mode' | 'left'> & {
   done?: number
   /** When `reviewed` was last counted, and when the person put the offer away. */
   counted?: number

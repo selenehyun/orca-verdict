@@ -27,7 +27,7 @@ test('an explicit scale sets order, labels, tone and the batch group', () => {
   const m = panelModel(r)
   assert.deepEqual(m.first.map((s) => s.level.label), ['꼭', '권장'])
   assert.deepEqual(m.batch.map((s) => s.sev), ['could'])
-  assert.deepEqual(m.batch.flatMap(bulkIds), ['c'])
+  assert.deepEqual(m.batch.flatMap((section) => bulkIds(section)), ['c'])
   assert.equal(progress(r).text, '판정 0/3 · 꼭 1개 남음')
 })
 

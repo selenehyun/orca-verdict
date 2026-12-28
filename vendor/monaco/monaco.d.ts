@@ -14,6 +14,7 @@ export declare namespace editor {
     readonly tokenization: { forceTokenization(line: number): void }
     setValue(value: string): void
     getValue(): string
+    getVersionId(): number
     getLinesContent(): string[]
     isDisposed(): boolean
     applyEdits(edits: { range: Range; text: string }[]): void
@@ -130,7 +131,7 @@ export declare namespace editor {
     setHiddenAreas(ranges: Range[]): void
     getContentHeight(): number
     getOption(id: typeof EditorOption.fontInfo): { fontWeight: string; fontSize: number; fontFamily: string }
-    getLayoutInfo(): { width: number; height: number; decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number; contentWidth: number; verticalScrollbarWidth: number }
+    getLayoutInfo(): { width: number; height: number; decorationsLeft: number; contentLeft: number; glyphMarginLeft: number; glyphMarginWidth: number; contentWidth: number; viewportColumn: number; verticalScrollbarWidth: number }
     getContribution<T>(id: string): T
     trigger(source: string, handlerId: string, payload: unknown): void
     getTopForLineNumber(line: number): number
@@ -197,6 +198,7 @@ export declare namespace editor {
 }
 
 export declare namespace languages {
+  function register(language: { id: string; extensions?: string[] }): void
   type Location = { uri: Uri; range: editor.IRange }
   type CancellationToken = { onCancellationRequested(listener: () => void): unknown }
   type Provided<T> = T | undefined | Promise<T | undefined>

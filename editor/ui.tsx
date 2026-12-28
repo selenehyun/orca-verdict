@@ -7,6 +7,7 @@ import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { desk, focusKey, refused, startReason, waitsFor, wireBox } from './github'
 
 const roots = new WeakMap<Element, Root>()
+const outerRoots = new WeakMap<Element, HTMLElement>()
 let made = 0
 let thrown: { error: unknown } | undefined
 /** Draws `node` in `box`, an element that stays, at once. Each call makes new elements, as `replaceChildren` did: what gives back the
@@ -25,6 +26,18 @@ export function drawOver(box: Element, node: ReactNode) {
   if (failed) throw failed.error
 }
 
+/** A slot is leaving the page. */
+export function dropDraw(box: Element) {
+  roots.get(box)?.unmount()
+  roots.delete(box)
+  const outer = outerRoots.get(box)
+  if (outer) {
+    outerRoots.delete(box)
+    outer.append(box) // React removes the element from the container that created it.
+    dropDraw(outer)
+  }
+}
+
 /** The other way round: an element of its own, to keep and to put anywhere. React hears a press only inside the box it draws in, so that box
  *  is the part's own outer element, whose own `on…` are never heard. Components are called to have it: none with hooks. */
 export function elementOf({ type, props }: ReactElement<any>): HTMLElement {
@@ -34,14 +47,21 @@ export function elementOf({ type, props }: ReactElement<any>): HTMLElement {
   drawIn(box, createElement(type, outer))
   const el = box.firstElementChild as HTMLElement
   drawIn(el, children)
+  outerRoots.set(el, box)
   return el
 }
 
 /** An element made without React, in its place in a component: markdown, a picture, a part that has not moved. Nothing is around it. */
-export function Own({ el }: { el: Node }) {
+export function Own({ el, onRemove }: { el: Node; onRemove?(): void }) {
   return <i hidden ref={(at) => {
+    const parent = at!.parentNode!
     at!.replaceWith(el)
-    return () => (el as ChildNode).replaceWith(at!) // React takes away what it put there
+    return () => {
+      onRemove?.()
+      // A new Monaco zone can already own the history element. React still removes its old placeholder.
+      if (el.parentNode === parent) (el as ChildNode).replaceWith(at!)
+      else parent.appendChild(at!)
+    }
   }} />
 }
 
