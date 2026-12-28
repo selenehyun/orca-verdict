@@ -15,13 +15,8 @@ export async function scene({ root, OUT, site, ws, cdp, ev, sleep }) {
       background: rgb(1, 255, 1); z-index: 9999;
     }
   </style>`
-  const hold = process.env.MEASURE ? '' : 'await new Promise(go => window.openReview = go)'
   const page = frame.replace('<script type="module" src="./main.ts"></script>', `<script type="module">
-    requestAnimationFrame(function firstCode() {
-      if (document.querySelector('.diff .view-line')) window.firstCode = performance.now()
-      else requestAnimationFrame(firstCode)
-    })
-    ${hold}
+    await new Promise(go => window.openReview = go)
     await import('/scripts/shots/stub.js')
   </script>`)
   assert.notEqual(frame, page, 'the scene must boot the real editor entry through the stub')
@@ -50,14 +45,12 @@ export async function scene({ root, OUT, site, ws, cdp, ev, sleep }) {
   ws.addEventListener('message', onFrame)
   await cdp('Page.startScreencast', { format: 'png', everyNthFrame: 1 })
   await cdp('Page.navigate', { url: new URL(`/.shots/first-background.html?theme=${theme}&level=quiet`, site).href })
-  if (hold) {
-    await wait('!!window.openReview')
-    const { data } = await cdp('Page.captureScreenshot')
-    const epoch = await ev('performance.timeOrigin + performance.now()')
-    frames.push([epoch / 1000, data])
-    await ev('window.openReview()')
-  }
-  const code = await wait('window.firstCode')
+  await wait('!!window.openReview')
+  const { data } = await cdp('Page.captureScreenshot')
+  const epoch = await ev('performance.timeOrigin + performance.now()')
+  frames.push([epoch / 1000, data])
+  await ev('window.openReview()')
+  await wait("!!document.querySelector('header.top')")
   const origin = await ev('performance.timeOrigin')
   await cdp('Page.stopScreencast')
   ws.removeEventListener('message', onFrame)
@@ -79,13 +72,11 @@ export async function scene({ root, OUT, site, ws, cdp, ev, sleep }) {
   })()`)
   const preContent = samples.filter(Boolean)
   for (const [i, [timestamp, data]] of frames.entries()) {
-    if (process.env.MEASURE || samples[i]) {
+    if (samples[i]) {
       writeFileSync(join(OUT, `first-background-${theme}-${i}-${Math.round(timestamp * 1000 - origin)}ms.png`), Buffer.from(data, 'base64'))
     }
   }
-  console.log('first background', JSON.stringify({ theme, preContent, codeMs: Math.round(code) }))
-  if (hold) {
-    assert.ok(preContent.length, 'captured at least one frame before the review')
-    assert.ok(preContent.every(rgb => rgb.every(channel => channel === color)), `${theme} pre-content colors: ${JSON.stringify(preContent)}`)
-  }
+  console.log('first background', JSON.stringify({ theme, preContent }))
+  assert.ok(preContent.length, 'captured at least one frame before the review')
+  assert.ok(preContent.every(rgb => rgb.every(channel => channel === color)), `${theme} pre-content colors: ${JSON.stringify(preContent)}`)
 }
