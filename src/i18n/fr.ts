@@ -399,7 +399,7 @@ export const fr: Catalog = {
   'cursorSet.notSaved': "Impossible d’enregistrer le réglage : il a été rétabli. Réessayez.",
   'cursorSet.sample': "Passe les tentatives de 3 à 5",
   'cursorSet.drag': "Explication de la sélection",
-  'cursorSet.drag.about': "Affiche une explication à côté du code que vous sélectionnez en glissant. Même désactivée, les boutons à côté de la sélection restent affichés.",
+  'cursorSet.drag.about': "Affiche une explication à côté du code que vous sélectionnez en glissant. Même si cette fonction est désactivée, les boutons à côté de la sélection restent affichés.",
   'cursorSet.names': "Utilisations et définition",
   'cursorSet.names.about': "Double-cliquez sur un nom pour surligner ses utilisations, ou cliquez sur une valeur modifiée pour voir l’avant et l’après. La définition n’est indiquée que si « Explication de la sélection » est désactivée.",
   'cursorSet.answers': "Bulles de réponse",
