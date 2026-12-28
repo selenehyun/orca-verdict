@@ -1410,9 +1410,9 @@ export class Finder {
   }
 
   /** Confirmed usages, a batch of files at a time: `first` (the review's files), the definition's folder, then the repository.
-   *  Yields { rows, searched, files, unsure }; the caller stops taking when it has enough and may go on later. */
-  async *usages(spot, first = []) {
-    if (PACKAGE_JSON.test(spot.path)) return yield* this.imported(spot, first)
+   *  Yields { rows, searched, files, unsure }; the caller stops taking when it has enough and may go on later. `before`: see `imported`. */
+  async *usages(spot, first = [], before = []) {
+    if (PACKAGE_JSON.test(spot.path)) return yield* this.imported(spot, first, before)
     const pos = await this.at(spot)
     if (pos === undefined) return this.nowhere(spot)
     let met = await this.places(spot.path, pos, true)
@@ -1510,37 +1510,44 @@ export class Finder {
 
   /** Where the code imports the package `word` that the package.json at `path` names, or named. Each file goes with the nearest package.json
    *  above it that names the package, as Node finds an installed one: the root's is also for the workspaces that don't name it. For a package
-   *  that is gone, the files where no other one names it now. `last`: the review's files, so that a limit doesn't leave the others out. */
-  async *imported({ path, word }, last) {
+   *  that is gone, the files where no other one names it now, and none nearer did: `before` has the text on the old side of each package.json
+   *  of the review, null where there was none. `last`: the review's files, so that a limit doesn't leave the others out. */
+  async *imported({ path, word }, last, before) {
     await this.open()
     if (this.tree.has(path)) await this.load([path])
     this.compile(path)
     const own = posix.dirname(path)
+    /** What a package.json says. Undefined where it could not be read. */
+    const says = (text) => {
+      try {
+        const json = JSON.parse(text)
+        return { there: true, self: json.name === word, names: SECTIONS.some((x) => Object.hasOwn(json[x] ?? {}, word)) }
+      } catch {}
+    }
     const read = new Map()
-    /** What the package.json of a folder says, if there is one. Undefined where it could not be read. */
+    /** By folder: now, and before in those of the review. */
     const said = (d) => {
       const at = posix.join(d, 'package.json')
-      if (!this.tree.has(at)) return {}
-      if (!read.has(d)) {
-        try {
-          const json = JSON.parse(this.texts.get(at))
-          read.set(d, { there: true, self: json.name === word, names: SECTIONS.some((x) => Object.hasOwn(json[x] ?? {}, word)) })
-        } catch {
-          read.set(d, undefined)
-        }
-      }
+      if (!read.has(d)) read.set(d, this.tree.has(at) ? says(this.texts.get(at)) : {})
       return read.get(d)
     }
+    const had = new Map(before.map(([p, text]) => [posix.dirname(p), text === null ? {} : says(text)]))
+    const gone = said(own) && !said(own).names
     /** Undefined where a package.json on the way could not be read. */
     const mine = (p) => {
       if (own !== '.' && !p.startsWith(`${own}/`)) return false
-      let inner = true
+      let [inner, below] = [true, true]
       for (let d = posix.dirname(p); ; d = posix.dirname(d)) {
         const x = said(d)
         if (!x) return
         if (inner && x.self) return false // code that imports the name of its own package
         if (x.there) inner = false
         if (x.names) return d === own
+        if (d === own) below = false
+        if (gone && below && had.has(d)) {
+          if (!had.get(d)) return
+          if (had.get(d).names) return false // it goes with the line that is gone there
+        }
         if (d === '.') return true
       }
     }
@@ -1555,8 +1562,8 @@ export class Finder {
       const rows = group.flatMap((p, k) => {
         const { file, found } = texts[k] && texts[k].length <= MAX_TEXT ? importsOf(ts, ROOT + p, texts[k], word) : {}
         if (!file || file.parseDiagnostics.length) return unsure++, []
-        // `events` may be Node's own, `events/` is the package.
-        const sure = mine(p) ? found.filter((x) => !x.local && (x.length > word.length || !builtinModules.includes(word))) : []
+        // `events` and `fs/promises` may be Node's own, `events/` is the package.
+        const sure = mine(p) ? found.filter((x) => !x.local && !builtinModules.includes(x.text)) : []
         unsure += found.length - sure.length
         return sure.map((x) => this.place(file.fileName, x.start, x.length, file))
       })
@@ -1884,7 +1891,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
     if (cancelled.has(id)) throw new Cancelled()
     return type === 'changed' ? { state: 'changed', changes: (PACKAGE_JSON.test(now[0]) ? changedPackages : changedExports)(OWN.ts, was, now) } : { state: 'forms', same: sameForm(() => OWN.ts, path, was, now, spans) }
   }
-  const find = async ({ id, source, disk, remote, larger, want, spot, first, resume, loaded }) => {
+  const find = async ({ id, source, disk, remote, larger, want, spot, first, before, resume, loaded }) => {
     running = id
     parentPort.postMessage({ type: 'turn', id })
     const stopped = () => cancelled.has(id)
@@ -1896,7 +1903,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
       return want === 'type' ? f.type(spot) : f.definition(spot, loaded)
     }
     if (resume !== undefined && paused?.id !== resume) return { state: 'gone' }
-    const search = resume !== undefined ? paused.search : finderOf(source, disk, remote, false, larger).usages(spot, first)
+    const search = resume !== undefined ? paused.search : finderOf(source, disk, remote, false, larger).usages(spot, first, before)
     const f = resume !== undefined ? paused.finder : finders.get(source)
     paused = undefined
     if (resume !== undefined) ts = f.compiler.ts // another search ran since

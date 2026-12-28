@@ -147,6 +147,21 @@ test('a package in another version is told, and where it is imported', async () 
   assert.equal((await ask('ledger-kit')).state, 'found')
   assert.deepEqual(worker!.posts.slice(from).flatMap((p) => (p.payload as SymbolRows).rows).map((r) => `${r.path}:${r.line} ${r.name}`), ['src/cart.ts:4 ledger-kit'])
   await assert.rejects(ask('ledger kit'))
+  // Gone from two package.json files at once: each import goes with the nearest that named it.
+  const web = { 'web/package.json': FILES['package.json'], 'web/a.ts': "import 'ledger-kit'\n" }
+  await mkdir(join(root, 'web'))
+  for (const [path, text] of Object.entries(web)) await writeFile(join(root, path), text)
+  await git('add', '.')
+  await git('commit', '-qm', 'both')
+  const both = await git('rev-parse', 'HEAD')
+  for (const path of ['package.json', 'web/package.json']) await writeFile(join(root, path), '{}')
+  await git('commit', '-qam', 'neither')
+  const files: [string, string][] = [['package.json', 'package.json'], ['web/package.json', 'web/package.json']]
+  for (const [path, place] of [['package.json', 'src/cart.ts:4'], ['web/package.json', 'web/a.ts:1']]) {
+    const sent = worker!.posts.length
+    await worker!.request('symbols.find', { id: path, want: 'usages', where: { ref: 'newer', was: { ref: both.trim(), files } }, spot: { path, line: 1, col: 1, word: 'ledger-kit' }, quiet: true })
+    assert.deepEqual(worker!.posts.slice(sent).flatMap((p) => (p.payload as SymbolRows).rows).map((r) => `${r.path}:${r.line}`), [place])
+  }
 })
 
 test('pointing at a name gets an answer only from code a search has loaded', async () => {

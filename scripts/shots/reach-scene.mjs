@@ -53,7 +53,7 @@ export async function answering({ ev, sleep, wait, logs, head, base }) {
       const compare = now?.path.endsWith('package.json') ? changedPackages : changedExports
       const answer = ask.name === 'symbols.changed' ? { changes: compare(ts, [was.path, base[was.path]], [now.path, head[now.path]]) }
         : ask.input.resume ? { state: 'found' }
-        : want === 'usages' ? await take(at.usages(spot, where.files), (x) => rows.push(x)) : await at.definition(spot)
+        : want === 'usages' ? await take(at.usages(spot, where.files, where.was?.files.map(([now, was]) => [now, base[was] ?? null])), (x) => rows.push(x)) : await at.definition(spot)
       if (rows.length) answer.sent = rows.flatMap((x) => x.rows).length
       await ev(`__asked[${n}].answer(${JSON.stringify({ answer, rows })}), true`)
     }

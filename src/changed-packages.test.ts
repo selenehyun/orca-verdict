@@ -20,15 +20,15 @@ test('a package in another version or no longer asked for is a change, at its li
   assert.deepEqual(of(was, '{ "dependencies": {'), [], 'a file that cannot be read says nothing')
 })
 
-/** `path:line what is written` of each import found, and how many places could not be told. `lost`: files that can't be read. `last`: the review's. */
-async function imports(files: Record<string, string>, path: string, word: string, { lost = [], last = [] }: { lost?: string[]; last?: string[] } = {}) {
+/** `path:line what is written` of each import found, and how many places could not be told. `lost`: files that can't be read. `last`: the review's. `before`: its package.json files on the old side. */
+async function imports(files: Record<string, string>, path: string, word: string, { lost = [], last = [], before = [] }: { lost?: string[]; last?: string[]; before?: [string, string | null][] } = {}) {
   const finder = new Finder({
     more: async () => false, tree: async () => Object.keys(files), read: async (list: string[]) => list.map((p) => (lost.includes(p) ? undefined : files[p])),
     // Files with uncommitted lines come whatever their kind (`over` in symbols.ts).
     grep: async (names: string[]) => Object.keys(files).filter((p) => /\.([cm]?[jt]sx?|md)$/.test(p) && names.some((n) => files[p].includes(n)))
   })
   const rows: string[] = []
-  const end = await take(finder.usages({ path, line: 1, col: 1, word }, last), (x: { rows: { path: string; line: number; name: string }[] }) => rows.push(...x.rows.map((r) => `${r.path}:${r.line} ${r.name}`)))
+  const end = await take(finder.usages({ path, line: 1, col: 1, word }, last, before), (x: { rows: { path: string; line: number; name: string }[] }) => rows.push(...x.rows.map((r) => `${r.path}:${r.line} ${r.name}`)))
   return { rows: rows.sort(), unsure: end.unsure ?? 0, state: end.state }
 }
 
@@ -59,6 +59,7 @@ test('each file goes with the nearest package.json that names the package', asyn
 test('what may be another module, or could not be read, is counted as one that could not be told', async () => {
   const manifest = { 'package.json': json({ dependencies: { events: '3', kit: '1' } }) }
   assert.deepEqual(await imports({ ...manifest, 'a.ts': "import 'events'\nimport 'events/'\n" }, 'package.json', 'events'), { rows: ['a.ts:2 events/'], unsure: 1, state: 'found' })
+  assert.deepEqual(await imports({ 'package.json': json({ dependencies: { fs: '1' } }), 'a.ts': "import 'fs/promises'\nimport 'node:fs/promises'\nimport 'fs/'\nimport 'fs/other'\n" }, 'package.json', 'fs'), { rows: ['a.ts:3 fs/', 'a.ts:4 fs/other'], unsure: 1, state: 'found' })
   assert.deepEqual(await imports({ ...manifest, 'a.ts': `import 'kit'\n${'// pad pad pad\n'.repeat(110_000)}`, 'b.ts': "import 'kit'" }, 'package.json', 'kit'), { rows: ['b.ts:1 kit'], unsure: 1, state: 'found' })
 })
 
@@ -68,6 +69,22 @@ test('a package that went to another package.json is gone only for the files tha
   const named = (name: string) => json({ name, dependencies: { kit: '1' } })
   assert.deepEqual((await imports({ ...files, 'package.json': named('shop') }, 'apps/web/package.json', 'kit')).rows, [], 'the root has it now')
   assert.deepEqual((await imports({ ...files, 'apps/web/package.json': named('web') }, 'package.json', 'kit')).rows, ['apps/api/b.ts:1 kit'], 'one workspace has it now')
+})
+
+test('an import goes with one line when the package is gone from two package.json files', async () => {
+  const use = "import 'kit'\n"
+  const files = { 'package.json': '{}', 'a.ts': use, 'web/package.json': '{}', 'web/b.ts': use, 'api/package.json': '{}', 'api/c.ts': use }
+  const kit = json({ dependencies: { kit: '1' } })
+  const before: [string, string | null][] = [['package.json', kit], ['web/package.json', kit], ['api/package.json', '{}'], ['new/package.json', null]]
+  assert.deepEqual(await imports(files, 'package.json', 'kit', { before }), { rows: ['a.ts:1 kit', 'api/c.ts:1 kit'], unsure: 0, state: 'found' })
+  assert.deepEqual(await imports(files, 'web/package.json', 'kit', { before }), { rows: ['web/b.ts:1 kit'], unsure: 0, state: 'found' })
+  const { 'web/package.json': _, ...without } = files
+  assert.deepEqual((await imports(without, 'web/package.json', 'kit', { before })).rows, ['web/b.ts:1 kit'], 'the file is gone')
+  assert.deepEqual((await imports(without, 'package.json', 'kit', { before })).rows, ['a.ts:1 kit', 'api/c.ts:1 kit'])
+  const { 'package.json': __, ...rootless } = files
+  assert.deepEqual((await imports(rootless, 'package.json', 'kit', { before })).rows, ['a.ts:1 kit', 'api/c.ts:1 kit'], 'the root one is gone')
+  assert.deepEqual(await imports(files, 'package.json', 'kit', { before: [['web/package.json', '{']] }), { rows: ['a.ts:1 kit', 'api/c.ts:1 kit'], unsure: 1, state: 'found' }, 'one that could not be read')
+  assert.deepEqual((await imports({ ...files, 'package.json': kit }, 'package.json', 'kit', { before })).rows, ['a.ts:1 kit', 'api/c.ts:1 kit', 'web/b.ts:1 kit'], 'another version at the root, which has them all now')
 })
 
 test('what cannot be read leaves the number too low and never too high', async () => {
@@ -86,6 +103,10 @@ test('an import has the whole name between its quotes, and none is certain by a 
   const manifest = { 'package.json': json({ dependencies: { kit: '1' } }) }
   assert.deepEqual(await imports({ ...manifest, 'a.ts': "import 'kit/a\\'b'\n" }, 'package.json', 'kit'), { rows: ["a.ts:1 kit/a\\'b"], unsure: 0, state: 'found' })
   assert.deepEqual(await imports({ ...manifest, 'a.js': "const load = (require) => require('kit')\nrequire('kit')\n" }, 'package.json', 'kit'), { rows: ['a.js:2 kit'], unsure: 1, state: 'found' })
+  for (const own of ["const f = function require(x) { return require('kit') }", "const C = class require { static x = require('kit') }"]) {
+    assert.deepEqual(await imports({ ...manifest, 'a.ts': `import 'kit'\n${own}\n` }, 'package.json', 'kit'), { rows: ['a.ts:1 kit'], unsure: 1, state: 'found' }, own)
+  }
+  assert.deepEqual((await imports({ ...manifest, 'a.js': "const o = { require() { return require('kit') } }\n" }, 'package.json', 'kit')).rows, ['a.js:1 kit'], 'a method is no name there')
 })
 
 test('a workspace that imports its own name does not use the package of that name', async () => {

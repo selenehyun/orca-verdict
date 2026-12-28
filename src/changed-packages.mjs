@@ -27,7 +27,7 @@ export function changedPackages(ts, [oldPath, was], [newPath, now]) {
 }
 
 /** The names in quotes that bring in the package or a path below it: `import`, `export … from`, `import()`, `require()`, `import x = require()`
- *  and the type `import('a').B`, in JavaScript also in its JSDoc. `local`: by a `require` that the file declares itself. */
+ *  and the type `import('a').B`, in JavaScript also in its JSDoc. `text`: the name as it is read. `local`: by a `require` that the file declares itself. */
 export function importsOf(ts, path, text, name) {
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
   const js = /\.[cm]?jsx?$/.test(path)
@@ -42,5 +42,7 @@ export function importsOf(ts, path, text, name) {
   const found = [...text.matchAll(quoted)].map((m) => [ts.getTokenAtPosition(file, m.index), m.index])
     .filter(([n, at]) => n.getStart(file) === at && ts.isStringLiteralLike(n) && (n.text === name || n.text.startsWith(`${name}/`)) && brings(n)).map(([n]) => n)
   if (found.some(required)) ts.bindSourceFile(file, {}) // gives each scope its `locals`
-  return { file, found: found.map((n) => ({ start: n.getStart(file) + 1, length: n.getWidth(file) - 2, local: required(n) && !!ts.findAncestor(n, (x) => x.locals?.has('require')) })) }
+  // The name of a function or class expression is in no `locals`.
+  const declares = (x) => x.locals?.has('require') || ((ts.isFunctionExpression(x) || ts.isClassExpression(x)) && x.name?.text === 'require')
+  return { file, found: found.map((n) => ({ start: n.getStart(file) + 1, length: n.getWidth(file) - 2, text: n.text, local: required(n) && !!ts.findAncestor(n, declares) })) }
 }

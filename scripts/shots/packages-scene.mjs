@@ -41,6 +41,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   assert.deepEqual((await ev(texts)).sort(), ['버전 변경 · 이 PR 밖 4곳에서 import', '패키지 삭제 · 이 PR 밖 1곳에서 import'])
   assert.deepEqual(await ev(`__asked.filter((x) => x.input.spot?.path === 'package.json').map((x) => [x.input.spot.word, x.input.where.ref[0]].join(' ')).sort()`), ['date-kit a', 'lint-kit a', 'slugs a'], 'all at the new side')
   assert.ok(await ev(`__asked.filter((x) => x.input.spot?.path === 'package.json').every((x) => x.input.where.files.includes('src/checkout.ts'))`), 'told which files come last')
+  assert.deepEqual(await ev(`__asked.find((x) => x.input.spot?.word === 'slugs').input.where.was`), { ref: 'b'.repeat(40), files: [['package.json', 'package.json']] }, 'told what named packages before')
   assert.deepEqual(await places(), before, 'no line changed its height or place')
   assert.ok((await lineOf('버전 변경')).includes('"date-kit": "^4.0.0",'))
   assert.ok((await lineOf('패키지 삭제')).includes('"slugs": "^1.4.0"'), 'at the removed line')

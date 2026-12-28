@@ -69,7 +69,7 @@ export type ReviewMdDraft = { kind: 'writing' | 'ready' | 'stopped'; project: st
 export type DirectorStatus = { available: boolean; cli?: string; model: string; effort: string; reason?: string; trace?: string; /** PR mode: the start order and hunk summaries for this head (static order when the model could not answer). */ prWarm?: PrWarm; /** PR mode: the model's start order and summaries are still coming; `director.open` again answers once they are there. */ warming?: boolean }
 
 /** A side of the review as file.read names it, and the review's files: usages in them come first. */
-export type SymbolWhere = { ref: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; files?: string[] }
+export type SymbolWhere = { ref: string; github?: Pick<GithubSource, 'owner' | 'repo' | 'number'>; files?: string[]; /** For a package of a package.json: the old side, and each package.json of the review with its path there. */ was?: { ref: string; files: [string, string][] } }
 /** A name where the person sees it, 1-based. */
 export type SymbolSpot = { path: string; line: number; col: number; word: string }
 export type SymbolPlace = { path: string; line: number; col: number; /** What is written there. */ name: string; /** The line, trimmed. */ text: string }
