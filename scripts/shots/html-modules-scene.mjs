@@ -143,7 +143,12 @@ function worker(files, sites) {
   window.__tell = (takenBack) => { for (const tell of window.__pon['page.allowedNow']) tell({ takenBack }) }
   const keep = (now) => localStorage.setItem(list(), JSON.stringify(now))
   // Only the frame that shows: one that is on its way out may still speak.
-  addEventListener('message', (e) => { if (e.data?.said && e.source === document.querySelector('.page-frames iframe')?.contentWindow) window.__said = e.data.said })
+  addEventListener('message', (e) => {
+    if (e.data?.said && e.source === document.querySelector('.page-frames iframe')?.contentWindow) {
+      window.__said = e.data.said
+      window.__speaking = e.source
+    }
+  })
   const base64 = (text) => btoa(Array.from(new TextEncoder().encode(text), (x) => String.fromCharCode(x)).join(''))
   /** The answer with a large file, made once for all its parts. */
   const answers = new Map()
@@ -184,7 +189,9 @@ function worker(files, sites) {
         if (allow && !versions.includes(id) && !window.__unknown) (keep({ ...kept(), versions: [...versions, id] }), window.__tell())
         if (not === 'site' && lets(address) && !lets(of.at ?? address)) return { name: new URL(of.at).host, at: of.at, not, ask: true }
         if (not && !(not === 'site' ? lets(address) : allow || versions.includes(id))) return { ...(of.name ? { name: of.name } : {}), ...(of.version ? { version: of.version } : {}), not, ...(not === 'local' || not === 'missing' ? {} : { ask: true }) }
-        return { at: address, ...(allow && window.__unknown ? { notKept: true } : {}), ...(not === 'site' ? { via: [...new Set([address, of.at ?? address].map((x) => new URL(x).host))] } : {}), ...of, data: data ?? (make ? await window[make]() : base64(text)) }
+        const via = of.via ?? [...new Set([address, of.at ?? address].map((x) => new URL(x).host))]
+        const needs = not === 'site' ? via.filter((host) => !let_.includes(host)) : not && of.version && !window.__unknown ? [id] : []
+        return { at: address, ...(allow && window.__unknown ? { notKept: true } : {}), ...(not === 'site' ? { via } : {}), ...of, needs, data: data ?? (make ? await window[make]() : base64(text)) }
       },
       'page.stop': async () => ({})
     })

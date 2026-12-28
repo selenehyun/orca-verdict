@@ -158,8 +158,8 @@ export type ScreenProject = { key: string; project: string; files: Record<string
 export type NotLoaded = 'address' | 'site' | 'local' | 'name' | 'json' | 'running' | 'syntax' | 'failed' | 'plugins' | 'sheet' | 'version' | 'missing' | 'link' | 'integrity' | 'large' | 'offline' | 'new' | 'little' | 'kind' | 'network' | 'eval'
 /** A file for an HTML page: its bytes in base64, or why it is `not` loaded. `name` and `version`: the package it is from; `name` alone: its sites. `ask`: the person may let it load.
  *  `at`: where it is, with the version it has, or the address on another site it was sent on to. `via`: the hosts that were asked for a file of a site.
- *  `type`: what its site says it is. `notKept`: the person let this version load, and is asked again the next time. */
-export type PageFile = { notKept?: true; data?: string; at?: string; via?: string[]; type?: string; not?: NotLoaded; name?: string; version?: string; ask?: true }
+ *  `needs`: saved permissions used to load it. `type`: what its site says it is. `notKept`: the person let this version load, and is asked again the next time. */
+export type PageFile = { notKept?: true; data?: string; at?: string; via?: string[]; needs?: string[]; type?: string; not?: NotLoaded; name?: string; version?: string; ask?: true }
 /** What the person lets an HTML page load, kept on this computer. `loads`: addresses, for this page of this pull request or branch. Always, in the
  *  whole repository: `sites`, by host, and `versions` of packages (`kit@1.0.0`). `repo`: which list these two are, only to be compared; none before the
  *  worker knows the repository. */
