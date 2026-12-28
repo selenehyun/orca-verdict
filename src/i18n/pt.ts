@@ -263,6 +263,7 @@ export const pt: Catalog = {
   'verdict.refuted': 'Falso',
   'verdict.unknown': 'Não deu para saber',
   'cli.usageLimitUntil': '{agent} atingiu o limite de uso. Você pode voltar a usá-lo às {time}.',
+  'cli.usageLimitNotice': 'Limite de uso de {agent} até {time}.',
   'cli.usageLimit': '{agent} atingiu o limite de uso. Você pode tentar de novo mais tarde.',
   'live.failedCheck': 'Não foi possível verificar: {error}. O agente também recebeu o pedido.',
   'live.failedExplain': 'Não foi possível escrever a explicação: {error}. O agente também recebeu o pedido.',

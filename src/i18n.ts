@@ -64,7 +64,7 @@ export function text(s: string | undefined): string {
   const key = codeOf(s)
   if (!key) return s
   const params = paramsOf(s)
-  if (key === 'cli.usageLimitUntil' && typeof params.at === 'number' && Number.isFinite(params.at) && Math.abs(params.at) <= 8.64e15) {
+  if ((key === 'cli.usageLimitUntil' || key === 'cli.usageLimitNotice') && typeof params.at === 'number' && Number.isFinite(params.at) && Math.abs(params.at) <= 8.64e15) {
     const normal = new Date(params.at).toDateString() === new Date().toDateString()
     params.time = new Intl.DateTimeFormat(current, { ...(normal ? {} : { dateStyle: 'medium' }), timeStyle: 'short' }).format(params.at)
   }

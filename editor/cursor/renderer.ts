@@ -547,6 +547,7 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-selection-actions { display: flex; gap: 6px; margin: 6px 0; }
 .ac-selection summary { cursor: pointer; }
 .ac-selection p { margin: 5px 0 0; }
+.ac-selection > p.ac-selection-stale:lang(ko) { word-break: keep-all; }
 .ac-selection [hidden], .ac-selection[hidden] { display: none; }
 .ac-question { width: min(420px, calc(100vw - 19px)); font-weight: 400; }
 .ac-question.waiting { width: 46px; height: 28px; padding: 0; display: grid; place-items: center; }

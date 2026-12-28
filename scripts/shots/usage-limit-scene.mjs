@@ -125,6 +125,26 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
     assert.equal(await ev(`${meaning}.textContent`), answer)
     assert.equal(await ev(`${bubble}.querySelector('.agent-who').textContent`), 'Codex')
     assert.match(await ev(`${bubble}.innerText`), /Claude.*한도.*3:10/)
+    const layout = await ev(`(() => {
+      const card = ${bubble}
+      const answer = ${meaning}
+      const notice = [...card.querySelectorAll('small')].find(el => el.textContent.startsWith('Claude'))
+      const node = notice.firstChild
+      const text = node.data
+      const range = document.createRange()
+      const splitWords = [...text.matchAll(/\\S+/g)].filter(word => {
+        range.setStart(node, word.index)
+        range.setEnd(node, word.index + word[0].length)
+        return range.getClientRects().length > 1
+      }).map(([word]) => word)
+      const spacedBelow = notice.getBoundingClientRect().top - answer.getBoundingClientRect().bottom >= 4
+      node.data = 'x'.repeat(200)
+      range.selectNodeContents(notice)
+      const longWordFits = [...range.getClientRects()].every(rect => rect.right <= card.getBoundingClientRect().right)
+      node.data = text
+      return { spacedBelow, splitWords, longWordFits }
+    })()`)
+    assert.deepEqual(layout, { spacedBelow: true, splitWords: [], longWordFits: true }, 'The limit follows the answer with room, wrapping only between words when they fit')
     assert.equal(fixture.turns(), 1, 'The first drag gets one Codex answer')
   }
   await sleep(350)

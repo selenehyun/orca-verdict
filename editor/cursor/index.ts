@@ -676,9 +676,13 @@ export function mountCursor(host: CursorHost): CursorApi {
   const meaning = document.createElement('div')
   meaning.setAttribute('role', 'status')
   const attribution = document.createElement('div')
+  const limitNotice = document.createElement('p')
+  limitNotice.className = 'ac-selection-stale'
   const showAgent = (agent?: AnswerAgentId, notice?: string) => {
     attribution.hidden = !agent
-    drawIn(attribution, agent ? createElement(AnswerAgent, { agent, notice }) : null)
+    drawIn(attribution, agent ? createElement(AnswerAgent, { agent }) : null)
+    limitNotice.hidden = !notice
+    drawIn(limitNotice, notice ? createElement('small', null, notice) : null)
   }
   const stale = document.createElement('small')
   stale.className = 'ac-selection-stale'
@@ -695,7 +699,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   retry.type = question.type = 'button'
   actions.append(question, retry)
   details.append(summary, history)
-  card.append(stale, partial, attribution, meaning, actions, details)
+  card.append(stale, partial, attribution, meaning, limitNotice, actions, details)
   document.body.append(card)
   details.addEventListener('toggle', () => placeSelection())
   const diagramSize = new ResizeObserver(() => placeSelection())
