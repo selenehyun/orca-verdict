@@ -120,7 +120,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const linked = `document.querySelector('.goto-definition-link')?.textContent`
   const lit = `!!document.querySelector('.symbolHighlight')`
 
-  if (process.argv[6] === 'types') {
+  const progress = process.argv[6] === 'types-progress'
+  if (process.argv[6] === 'types' || progress) {
     // Each editor has a box of its own.
     const open = `[...document.querySelectorAll('.monaco-resizable-hover')].find((x) => x.checkVisibility({ visibilityProperty: true }) && !x.querySelector('.monaco-hover.hidden'))`
     const shown = `(${open}?.innerText.replaceAll('\\u00a0', ' ') ?? '')`
@@ -132,6 +133,47 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       assert.ok(b.x >= 0 && b.x + b.width <= await ev('innerWidth') && x >= b.x - 40 && x <= b.x + b.width + 40 && (Math.abs(b.y + b.height - y) < 20 || Math.abs(b.y - y) < 20), `${what}: the box ${JSON.stringify(b)} is at the name ${x},${y}`)
     }
     const away = async () => { await press('mouseMoved', [5, 5]); await wait(`!${shown}`) }
+    if (progress) {
+      const loading = `${shown}.includes('타입을 확인하고 있어요')`
+      await ev('window.__hold = true')
+      for (const [line, word, side] of [['taxFor(cart.region)', 'taxFor', 'a:taxFor'], ['flatTax(cart.total)', 'flatTax', 'b:flatTax']]) {
+        const point = await rest(line, word)
+        await wait('!!window.__go')
+        assert.equal((await asked()).at(-1), side)
+        assert.equal(await ev(shown), '')
+        await wait(loading)
+        assert.equal(await ev("document.querySelector('.symbols-said').textContent"), '타입을 확인하고 있어요…')
+        await beside(point, 'the type hint')
+        await sleep(250)
+        await capture(`progress-${word}`)
+        await ev('__go(); window.__go = undefined')
+        await wait(`${shown}.includes(${JSON.stringify(word + '(')})`)
+        await beside(point, 'the type answer')
+        await away()
+      }
+      await rest('coupon.apply(cart.total)', 'cart')
+      await wait('!!window.__go')
+      await wait(loading)
+      await key('Escape', 'Escape')
+      assert.equal(await ev(shown), '')
+      await ev('__go(); window.__go = undefined')
+      await press('mouseMoved', [5, 5])
+      await sleep(300)
+      assert.equal(await ev(shown), '')
+      await ev(`__handlers['symbols.find'] = () => new Promise((done) => { window.__noType = () => done({ state: 'unknown' }) })`)
+      await rest('coupon.apply(cart.total)', 'total')
+      await wait(loading)
+      await ev('__noType()')
+      await wait(`!${shown}`)
+      await away()
+      await ev(`__handlers['symbols.find'] = async () => { throw Object.assign(new Error('Request timed out'), { code: 'timeout' }) }`)
+      await rest('const mode = Mode.live', 'mode')
+      await wait(`${shown}.includes('파일, 메모리 또는 시간 한도에 도달함')`)
+      assert.ok(!await ev(loading), 'a fast answer does not show the hint')
+      await capture('progress-timeout')
+      await away()
+      return console.log(`PASS type progress ${name}`)
+    }
     // A pointer that only passes asks nothing.
     await press('mouseMoved', await at('taxFor(cart.region)', 'taxFor'))
     await press('mouseMoved', [5, 5])

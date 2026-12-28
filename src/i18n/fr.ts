@@ -191,6 +191,7 @@ export const fr: Catalog = {
   'symbols.unsure': "{n, plural, one {# autre endroit portant ce nom n’a pas pu être vérifié.} other {# autres endroits portant ce nom n’ont pas pu être vérifiés.}}",
   'symbols.library': "{name} est défini dans {library}, hors de ce dépôt.",
   'symbols.unknown': "Impossible de déterminer où {name} est défini. Son type manque ou n’est pas connu ici.",
+  'symbols.loadingType': 'Recherche du type…',
   'symbols.noType': "Impossible de déterminer le type de {name}.",
   'symbols.unknownWhy': "Impossible de déterminer où {name} est défini : {why}.",
   'symbols.typeWhy': "Type inconnu : {why}.",

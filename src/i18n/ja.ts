@@ -191,6 +191,7 @@ export const ja: Catalog = {
   'symbols.unsure': "同じ名前の {n}件は確認できませんでした。",
   'symbols.library': "{name} はこのリポジトリの外の {library} で定義されています。",
   'symbols.unknown': "{name} の定義を特定できませんでした。型がないか、ここでは分かりません。",
+  'symbols.loadingType': '型を確認しています…',
   'symbols.noType': "{name} の型を特定できませんでした。",
   'symbols.unknownWhy': "{name} の定義を特定できませんでした: {why}",
   'symbols.typeWhy': "型が不明です: {why}",

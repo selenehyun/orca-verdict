@@ -191,6 +191,7 @@ export const ko: Catalog = {
   'symbols.unsure': "이름이 같은 {n}곳은 같은 대상인지 확인하지 못했어요.",
   'symbols.library': "{name}은(는) 이 저장소 밖의 {library}에 정의되어 있어요.",
   'symbols.unknown': "{name}의 정의를 확인할 수 없어요. 타입이 없거나 여기서 알 수 없어요.",
+  'symbols.loadingType': '타입을 확인하고 있어요…',
   'symbols.noType': "{name}의 타입을 확인할 수 없어요.",
   'symbols.unknownWhy': "{name}의 정의를 알 수 없어요: {why}",
   'symbols.typeWhy': "타입을 알 수 없어요: {why}",

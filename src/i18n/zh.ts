@@ -191,6 +191,7 @@ export const zh: Catalog = {
   'symbols.unsure': "另有 {n} 处同名位置无法确认。",
   'symbols.library': "{name} 定义在此仓库之外的 {library} 中。",
   'symbols.unknown': "无法确定 {name} 的定义位置。缺少类型，或在此处无法得知。",
+  'symbols.loadingType': '正在查找类型…',
   'symbols.noType': "无法确定 {name} 的类型。",
   'symbols.unknownWhy': "无法确定 {name} 的定义位置：{why}",
   'symbols.typeWhy': "类型未知：{why}",

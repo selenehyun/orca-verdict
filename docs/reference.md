@@ -478,6 +478,8 @@ Double-click a commit in the box, press **Open the whole file's diff** (`전체 
 
 Rest the pointer on a name in TypeScript or JavaScript code and Monaco's hover, the one VSCode uses, shows its signature and its JSDoc after VSCode's 300 ms. It works in the diff, in the whole-file window and in the peek's code. The box stays while the pointer goes into it. `⌘K ⌘I` (`Ctrl+K Ctrl+I`) shows it for the name at the caret and reads it to a screen reader; press it again to move into the box, where the arrow keys scroll. `Esc` closes the box and nothing else.
 
+A lookup still running after half a second shows a short message beside the name. When the answer arrives it takes that place. Moving away or pressing `Esc` closes the box.
+
 The answer is a certain one or none, as for a definition. Verdict works the type out again with something else in place of every import, type and global that is missing. When the text changes, or a file could not be read, no type shows: so `const cwd = process.cwd()` without Node's types has no type, and is not called `any`. An `any` the code itself states is shown, one that only means TypeScript could not work something out is not. Where an import or a package of global types is missing, the two can't always be told apart, so no type with `any` in it shows. A name on a deleted line is looked up in the base commit.
 
 In place of a type the box says why in one line, only where that is certain; otherwise nothing shows. Go to definition gives the same reason:

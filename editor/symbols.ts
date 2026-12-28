@@ -266,19 +266,24 @@ async function definitionFor(model: monaco.editor.ITextModel, at: { lineNumber: 
 
 // ---- resting on a name: its type ----
 // What this uses of Monaco 0.55.1's hover (contrib/hover/browser), which its public API doesn't cover.
+type HoverAnchor = { range: ReturnType<typeof rangeAt> }
+type LoadingMessage = (anchor: HoverAnchor) => (HoverAnchor & { contents: { value: string; supportThemeIcons?: boolean }[] }) | undefined
 type HoverController = {
   isHoverVisible?: boolean
   shouldKeepOpenOnEditorMouseMoveOrLeave: boolean
   hideContentHover(): void
   showContentHover(range: monaco.Range, mode: 1, source: 0, focus: boolean): void
   scrollUp(): void; scrollDown(): void; pageUp(): void; pageDown(): void; goToTop(): void; goToBottom(): void
-  _getOrCreateContentWidget(): { getDomNode(): HTMLElement; _participants: { createLoadingMessage?: unknown }[]; _hoverOperation: { options?: { source: number } } }
+  _getOrCreateContentWidget(): { getDomNode(): HTMLElement; _participants: { createLoadingMessage?: LoadingMessage }[]; _hoverOperation: { options?: { source: number }; _loadingMessageScheduler: { schedule(options: unknown, delay: number): void } } }
 }
 type Unknown = Extract<SymbolAnswer, { state: 'unknown' }>
 type NameType = Extract<SymbolAnswer, { state: 'type' }> | (Unknown & { cause: string })
 const KEYBOARD = 2
 /** Monaco's, which is VSCode's. */
 const HOVER_MS = 300
+const TYPE_WAIT_MS = 500
+const TYPE_HINT_MS = 200
+const loadingParts = new WeakMap<object, LoadingMessage>()
 /** What was said of each name of a diff: resting on one again asks nothing. */
 const types = new WeakMap<Review['files'], Map<string, SymbolAnswer>>()
 /** Why types cannot be looked up here, as it was last said: once, as every name would say it again. */
@@ -302,6 +307,7 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
   const key = JSON.stringify([where.ref, spot.path, spot.line, spot.col])
   // Without a clone the files are part of what the worker keeps its reads under.
   const answer = known.get(key) ?? await tab('symbols.find', { id: newId(), want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 60_000 }).catch((e: unknown) => {
+    if ((e as { code?: unknown } | null)?.code === 'timeout') return { state: 'unknown', limit: true, cause: 'limit' } as const
     // A refused tab says why itself.
     const error = textOf(why(e))
     if (!signal.aborted && !refusal && error !== saidWhy) (saidWhy = error), flash(t('symbols.failed', { error }), 8000)
@@ -328,37 +334,59 @@ function sideAt(y: number): 'above' | 'below' | undefined {
 }
 /** Monaco asks this once the pointer rests on a name, and for the key that shows the hover at the caret. */
 async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: number; column: number }, token: { onCancellationRequested(listener: () => void): unknown }) {
-  if (removed?.type && removed.editor.getModel() === model && at.lineNumber === removed.line && at.column === 1) return { range: rangeAt(removed.line, 1, 0), contents: contentsOf(removed.type) }
-  const views = [...previewView(), ...codeViews()].filter((v) => v.editor.getModel() === model)
-  const spot = spotIn(views, at.lineNumber, at.column)
-  if (!spot || isKeyword(model.getLineContent(at.lineNumber), spot.col - 1, spot.word)) return
-  const { editor } = views[0]
-  const side = sideAt(editor.getDomNode()!.getBoundingClientRect().top + (editor.getScrolledVisiblePosition(at)?.top ?? 0))
+  const virtual = removed?.editor.getModel() === model && at.lineNumber === removed.line && at.column === 1 ? removed : undefined
+  const views = virtual ? [] : [...previewView(), ...codeViews()].filter((v) => v.editor.getModel() === model)
+  const spot = virtual?.spot ?? spotIn(views, at.lineNumber, at.column)
+  if (!spot || (!virtual && isKeyword(model.getLineContent(at.lineNumber), spot.col - 1, spot.word))) return
+  const editor = virtual?.editor ?? views[0].editor
+  const side = sideAt(virtual?.range.getBoundingClientRect().top ?? (editor.getDomNode()!.getBoundingClientRect().top + (editor.getScrolledVisiblePosition(at)?.top ?? 0)))
   if (!side) return
   editor.updateOptions({ hover: { above: side === 'above' } })
   const widget = hoverOf(editor)._getOrCreateContentWidget()
-  // "Loading..." would come and go where there is nothing to say.
-  for (const p of widget._participants) p.createLoadingMessage = undefined
-  // A removed line's box was moved to its name.
   widget.getDomNode().style.translate = ''
-  const keyed = widget._hoverOperation.options?.source === KEYBOARD
-  const stop = new AbortController()
+  const { _hoverOperation: operation } = widget
+  const keyed = operation.options?.source === KEYBOARD
+  const range = virtual ? rangeAt(virtual.line, 1, 0) : rangeAt(at.lineNumber, spot.col, spot.word.length)
+  const stop = virtual?.stop ?? new AbortController()
   token.onCancellationRequested(() => stop.abort())
-  const type = await typeOf(spot, stop.signal)
-  if (!type) return void (keyed && !stop.signal.aborted && say(t('symbols.noType', { name: spot.word })))
+  let shownAt: number | undefined
+  let pending = true
+  for (const p of widget._participants) {
+    const create = loadingParts.get(p) ?? p.createLoadingMessage?.bind(p)
+    if (!create) continue
+    loadingParts.set(p, create)
+    p.createLoadingMessage = () => {
+      if (!pending || stop.signal.aborted || pointer.down || document.querySelector(SPEAKS)) return
+      const part = create({ range })
+      if (!part) return
+      const text = t('symbols.loadingType')
+      part.contents = [{ value: `$(loading~spin) ${text}`, supportThemeIcons: true }]
+      if (shownAt === undefined) say(text)
+      shownAt ??= performance.now()
+      return part
+    }
+  }
+  operation._loadingMessageScheduler.schedule(operation.options, TYPE_WAIT_MS)
+  const [type] = await Promise.all([typeOf(spot, stop.signal), virtual && new Promise((go) => setTimeout(go, HOVER_MS / 2))])
+  pending = false
+  const hold = shownAt === undefined ? 0 : TYPE_HINT_MS - (performance.now() - shownAt)
+  if (hold > 0 && !stop.signal.aborted) await new Promise((go) => setTimeout(go, hold))
+  if (stop.signal.aborted || pointer.down || document.querySelector(SPEAKS)) return
+  if (virtual) virtual.ready = !!type
+  if (!type) return void (keyed && say(t('symbols.noType', { name: spot.word })))
   if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs].filter(Boolean).join('. '))
-  return { range: rangeAt(at.lineNumber, spot.col, spot.word.length), contents: contentsOf(type) }
+  return { range, contents: contentsOf(type) }
 }
-/** The name on a removed line of the unified view the pointer rests on. Monaco hears no pointer there: its hover is opened from
- *  here, after the same delay, at the next line, and moved to the name. */
-let removed: { range: Range; editor: monaco.editor.ICodeEditor; line: number; stop: AbortController; timer: number; leaving?: number; type?: NameType } | undefined
+/** Monaco does not hear the pointer on a removed line in unified view. Anchor its box at the next model line and move it to the name. */
+let removed: { spot: Spot; range: Range; editor: monaco.editor.ICodeEditor; line: number; stop: AbortController; timer: number; leaving?: number; ready?: boolean; resize?: ResizeObserver } | undefined
 function hideHover() {
   const was = removed
   removed = undefined
   clearTimeout(was?.timer)
   clearTimeout(was?.leaving)
   was?.stop.abort()
-  if (was?.type) hoverOf(was.editor).shouldKeepOpenOnEditorMouseMoveOrLeave = false
+  was?.resize?.disconnect()
+  if (was) hoverOf(was.editor).shouldKeepOpenOnEditorMouseMoveOrLeave = false
   hovered?.hideContentHover()
 }
 function overRemoved(target: Element | null) {
@@ -368,7 +396,7 @@ function overRemoved(target: Element | null) {
     const on = target?.closest('.monaco-resizable-hover') || [...me.range.getClientRects()].some((b) => x >= b.left - 1 && x <= b.right + 1 && y >= b.top && y <= b.bottom)
     if (on) return clearTimeout(me.leaving), void (me.leaving = undefined)
     // Time to reach the box. Monaco heard no move meanwhile: it may rest on another name by then.
-    if (me.type) return void (me.leaving ??= window.setTimeout(() => (hideHover(), movedOn(), overRemoved(document.elementFromPoint(pointer.x, pointer.y))), HOVER_MS))
+    if (me.ready) return void (me.leaving ??= window.setTimeout(() => (hideHover(), movedOn(), overRemoved(document.elementFromPoint(pointer.x, pointer.y))), HOVER_MS))
     hideHover()
   }
   if (pointer.down || !target?.closest('.view-zones .view-line')) return
@@ -378,24 +406,20 @@ function overRemoved(target: Element | null) {
   if (!line) return
   hideHover()
   const stop = new AbortController()
-  const me: NonNullable<typeof removed> = removed = { range: at.range, editor, line, stop, timer: window.setTimeout(async () => {
-    // The search has the second half of the delay, as Monaco's own.
-    const [type] = await Promise.all([typeOf(at.spot, stop.signal), new Promise((go) => setTimeout(go, HOVER_MS / 2))])
-    me.type = type
+  const me: NonNullable<typeof removed> = removed = { spot: at.spot, range: at.range, editor, line, stop, timer: window.setTimeout(() => {
     const side = sideAt(at.range.getBoundingClientRect().top)
-    if (!me.type || !side || removed !== me) return void (me.type = undefined)
+    if (!side) return
     const hover = hoverOf(editor)
     const box = hover._getOrCreateContentWidget().getDomNode()
     hover.shouldKeepOpenOnEditorMouseMoveOrLeave = true
-    box.style.translate = ''
-    box.style.visibility = 'hidden'
-    hover.showContentHover(new monaco.Range(line, 1, line, 1), 1, 0, false)
-    for (const until = performance.now() + 1000; removed === me && !hover.isHoverVisible && performance.now() < until;) await new Promise(requestAnimationFrame)
-    if (removed === me) {
+    me.resize = new ResizeObserver(() => {
+      if (!hover.isHoverVisible) return
+      box.style.translate = ''
       const [name, now] = [at.range.getBoundingClientRect(), box.getBoundingClientRect()]
       box.style.translate = `${Math.max(8, Math.min(name.left, innerWidth - now.width - 8)) - now.left}px ${(side === 'above' && name.top >= now.height ? name.top - now.height : name.bottom) - now.top}px`
-    }
-    box.style.visibility = ''
+    })
+    me.resize.observe(box)
+    hover.showContentHover(new monaco.Range(line, 1, line, 1), 1, 0, false)
   }, HOVER_MS / 2) }
 }
 
