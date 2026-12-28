@@ -1,22 +1,19 @@
 /** @jsxImportSource ../vendor/react */
-// A commit of the line history (line-history.tsx) as a diff of the whole file, in a window over the review, and on from it to the older and
-// newer ones. One Monaco diff editor for as long as it is open: what it shows stays until the next one is read, compared and coloured.
-import { modKey } from '../src/cursor/geometry'
+// A commit of the line history (line-history.tsx) as a diff of the whole file, in an Orca tab of its own, and on from it to the older and
+// newer ones. Its file (src/history-tab.ts) names the lines and the commit, and is never edited: where the person is stays in the tab's view
+// state. One Monaco diff editor for as long as the tab shows: its code stays until the next one is read, compared and coloured.
 import { stayed } from '../src/gh-model'
-import type { Review } from '../src/format'
 import { t, text as textOf } from '../src/i18n'
-import type { HistoryCommits, HistoryPull, HistoryRow, HistorySide } from '../src/protocol'
+import type { CommitTab, HistoryCommits, HistoryPull, HistoryRow, HistorySide } from '../src/protocol'
+import type { JsonValue } from 'orca/host'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { useLayoutEffect, useRef } from '../vendor/react/react.js'
 import { Radios } from './cursor/settings'
-import { editorOptions, repaintDeleted } from './diff'
+import { editorOptions, h, newId, repaintDeleted } from './diff'
 import { announce, avatarEl } from './github'
-import { backToCommit, canReadOlder, CommitHead, type Open, patchOf, readOlder, repoOf, rowsOf, subjectOf } from './line-history'
-import { prefersSplit, shows } from './main'
-import { whole, why } from './pending'
-import { Btn, Own } from './ui'
-import { whereOf } from './walk'
-import { drawWindow, openWindow, Window } from './window'
+import { CommitHead, type Lines, readLines, rowsOf, subjectOf } from './line-history'
+import { frameRequest, onFrame, whole, why } from './pending'
+import { Btn, drawOver, Own } from './ui'
 
 /** Under this the two sides are one below the other, as in the review (main.ts splitRoom). The CSS has it too. */
 const SPLIT_ROOM = 720
@@ -37,10 +34,13 @@ type Order = (typeof ORDERS)[number]
 /** The commits of the file. `error` without an `answer`: there is no such order. */
 type List = { rows: HistoryRow[]; n: number; reading?: boolean; answer?: HistoryCommits; error?: string }
 type Win = {
-  o: Open
+  /** What its file says. */
+  file: CommitTab
+  o: Lines
   order: Order
   list: List
-  from: string
+  /** How far down the tab was left at that commit. */
+  left?: { sha: string; top: number }
   /** The commit the person went to last, and the one on screen until that is there. */
   want: HistoryRow
   shown: { row: HistoryRow; version?: Version; error?: string }
@@ -58,25 +58,76 @@ type Win = {
 }
 let win: Win | undefined
 let made = 0
-/** What the person chose last, for as long as that review is open. */
-let chose: { of: Review; order: Order } | undefined
+/** Made with the first draw: Orca loads the modules one by one, and what comes from a cycle of imports may not be there yet while this one loads. */
+let root: HTMLElement
 
-export function openCommit(o: Open, row: HistoryRow) {
-  const w: Win = win = { o, order: chose && shows(chose.of) ? chose.order : 'line', list: { rows: [], n: 0 }, from: row.sha, want: row, shown: { row }, turn: {}, stop: new AbortController(), heard: new Set(), reads: new Map() }
-  openWindow({
-    draw: () => <CommitWindow w={w} />, key: (e) => takeKey(w, e), outside: true,
-    dropped() {
-      win = undefined
-      w.stop.abort()
-      for (const read of w.reads.values()) read.stop.abort()
-      w.ed?.dispose()
-      w.drop?.()
-    },
-    back: () => backToCommit(o, w.shown.row.sha, w.from)
-  })
-  document.querySelector<HTMLElement>('.commit-win')?.focus()
+/** The text Orca gave the tab: while there is one, it is no review's. */
+let text: string | undefined
+let asked = {}
+let failure = ''
+/** Draws the tab, if it is one: its element. The worker says what its file holds now, as Orca may still have an older text. */
+export function commitTab(now: string): HTMLElement {
+  text = now
+  root ??= h('div', { class: 'gh commit-tab', role: 'main', tabindex: '-1' })
+  void load(now)
+  return root
+}
+async function load(now: string) {
+  const mine = asked = {}
+  failure = ''
+  drawTab()
+  try {
+    const file = await frameRequest('history.tab', { text: now.slice(0, 20_000) }, { timeoutMs: 30_000 })
+    if (mine === asked && file.at !== win?.file.at) begin(file)
+  } catch (e) {
+    // What is on screen stays: a press on it says what is wrong.
+    if (mine === asked) failure = textOf(why(e))
+  }
+  drawTab()
+}
+/** Bound again after the worker started anew. */
+const again = () => void (text !== undefined && load(text))
+/** Called once by main.ts. */
+export function wireCommitTab() {
+  onFrame('review.rebind', again)
+  onFrame('worker.started', again)
+  // Before Monaco, which takes every key in the code. Esc does nothing: a frame cannot close its tab.
+  addEventListener('keydown', takeKey, true)
+}
+
+/** Older versions of Orca have none, nor their types. */
+const viewState: () => { getViewState?(): JsonValue; setViewState?(state: JsonValue): void } = () => orca.document ?? {}
+type View = { at: number; order: Order; row: HistoryRow; top: number }
+/** Where it is, for the tab when it comes back: Orca keeps it while it runs. */
+function keepView(w: Win) {
+  const { shown: { row: { hunks: _, lines: _lines, ...row }, version }, order, file: { at } } = w
+  if (!version || win !== w) return
+  viewState().setViewState?.({ at, order, row: { ...row, subject: row.subject.slice(0, 500) }, top: w.ed?.getModifiedEditor().getScrollTop() ?? 0 } satisfies View as unknown as JsonValue)
+}
+function begin(file: CommitTab) {
+  const was = win
+  was?.stop.abort()
+  for (const read of was?.reads.values() ?? []) read.stop.abort()
+  const view = (viewState().getViewState?.() ?? null) as View | null
+  // Asked for again since: that commit, in the order chosen here.
+  const left = view?.at === file.at ? view : undefined
+  const row = left?.row ?? file.row
+  const stop = new AbortController()
+  const o: Lines = { id: newId(), ask: file.lines, placed: [], loose: [], stop }
+  const w: Win = win = { file, o, order: view?.order ?? was?.order ?? 'line', list: { rows: [], n: 0 }, want: row, shown: { row }, turn: {}, stop, heard: new Set(), reads: new Map(), ...(left ? { left: { sha: row.sha, top: left.top } } : {}), ...(was?.ed ? { ed: was.ed } : {}), ...(was?.drop ? { drop: was.drop } : {}) }
+  void readOn(w)
+  drawTab()
+  if (document.activeElement === document.body) root.focus()
   void go(w, row)
 }
+async function readOn(w: Win) {
+  await readLines(w.o)
+  if (win === w) moreRead(w)
+}
+/** Older commits of the line may come: the search goes on, or can. */
+const canReadOlder = ({ end }: Lines) => !end || 'error' in end || end.next !== undefined
+/** `again`: also after a failure. */
+const readOlder = (w: Win, again = false) => { if (w.o.end && canReadOlder(w.o) && (again || !('error' in w.o.end))) void readOn(w) }
 
 const orderOf = (w: Win): Order => (w.list.answer || !w.list.error ? w.order : 'line')
 const same = (rows: HistoryRow[], { sha }: HistoryRow) => rows.find((r) => r.sha === sha)
@@ -87,23 +138,23 @@ function isOlder({ list: { rows } }: Win, a: HistoryRow, than: HistoryRow) {
   return i < 0 || j < 0 ? Date.parse(a.date) < Date.parse(than.date) : i > j
 }
 
+const repoOf = ({ ask: { github } }: Lines) => (github ? { github } : {})
 /** The lines as a commit that changed them has them, from the hunks: git's own are of these lines alone, GitHub's say which are surely theirs. */
-async function linesOf(o: Open, row: HistoryRow, signal: AbortSignal) {
-  const { path, hunks, on } = patchOf(o, row)?.value ?? await whole('history.patch', { ...repoOf(o.source), path: row.path, sha: row.sha, lines: row.lines ?? [] }, { signal, timeoutMs: 60_000 })
+async function linesOf(o: Lines, row: HistoryRow, signal: AbortSignal) {
+  const { path, hunks, on } = row.hunks ? { path: row.path, hunks: row.hunks, on: undefined } : await whole('history.patch', { ...repoOf(o), path: row.path, sha: row.sha, lines: row.lines ?? [] }, { signal, timeoutMs: 60_000 })
   const lines = row.hunks ? hunks.flatMap((x) => x.lines) : []
   return { path, lines: { old: lines.flatMap((l) => (l.type !== 'add' && l.oldNo) || []), new: on ?? lines.flatMap((l) => (l.type !== 'del' && l.newNo) || []) } }
 }
 async function read(w: Win, row: HistoryRow, signal: AbortSignal): Promise<Version> {
   const { o } = w
   const options = { signal, timeoutMs: 60_000 }
-  const at = repoOf(o.source)
-  const file = { ...at, sha: row.sha }
+  const file = { ...repoOf(o), sha: row.sha }
   const until = Date.now() + LINE_MS
   const mine = () => same(rowsOf(o), row)
   /** The line's history, further on: not to its end where that is slow. */
   const readLine = async (enough: () => unknown) => {
     while (!enough() && (!o.end || (!('error' in o.end) && o.end.next !== undefined)) && Date.now() < until && !signal.aborted) {
-      readOlder(o)
+      readOlder(w)
       await new Promise<void>((go) => { w.heard.add(go); setTimeout(go, until - Date.now()) })
     }
   }
@@ -120,13 +171,13 @@ async function read(w: Win, row: HistoryRow, signal: AbortSignal): Promise<Versi
   const wrote = writer && await linesOf(o, writer, signal).catch(() => undefined)
   const sent = wrote?.lines.new ?? []
   const { lines = { old: [], new: [] }, ...rest } = await whole('history.file', { ...file, path: row.path, pull: true, ...(sent.length ? { from: { sha: writer!.sha, path: wrote!.path, lines: sent } } : {}) }, options)
-  const still = stayed(sent, lines, o.of.endLine - o.of.line + 1)
+  const still = stayed(sent, lines, o.ask.endLine - o.ask.line + 1)
   // Commits of two branches: this one may come later in the line's history than an older one.
   if (!still) await readLine(mine)
   its = mine()
   return its ? ofLine(its) : { ...rest, lines, still }
 }
-/** Once for as long as the window is open; a failure is asked again. */
+/** Once for as long as the tab shows; a failure is asked again. */
 function versionOf(w: Win, row: HistoryRow): Promise<Version> {
   const had = w.reads.get(row.sha)
   if (had && !(had.other && same(rowsOf(w.o), row))) return had.version
@@ -153,8 +204,8 @@ async function readList(w: Win, n: number) {
   list.reading = true
   list.error = undefined
   try {
-    const { path, ref } = whereOf(o.of.ref, o.path, o.source).where!
-    list.answer = await whole('history.commits', { ...repoOf(o.source), path, ref, n, until: w.want.sha }, { signal: w.stop.signal, timeoutMs: 90_000 })
+    const { path, ref } = o.ask
+    list.answer = await whole('history.commits', { ...repoOf(o), path, ref, n, until: w.want.sha }, { signal: w.stop.signal, timeoutMs: 90_000 })
     list.rows = list.answer.rows
     list.n = Math.max(n, list.rows.length)
   } catch (e) {
@@ -171,7 +222,7 @@ async function go(w: Win, row: HistoryRow) {
   w.want = row
   w.waits = undefined
   dropUnwanted(w)
-  drawWindow()
+  drawTab()
   let next: Win['shown']
   let put: (() => void) | undefined
   try {
@@ -184,10 +235,11 @@ async function go(w: Win, row: HistoryRow) {
   }
   if (late()) return
   w.shown = next
-  drawWindow()
+  drawTab()
   // What had the keyboard may be gone, or lie behind the message.
-  if (document.activeElement === document.body || document.activeElement?.closest('.commit-win [inert]')) document.querySelector<HTMLElement>('.commit-win')?.focus()
+  if (document.activeElement === document.body || document.activeElement?.closest('.commit-tab [inert]')) root.focus()
   put?.()
+  keepView(w)
   const { at, of } = placeOf(w)
   announce([subjectOf(row), at && t('history.place', { at, of }), next.version?.still && t('history.still')].filter(Boolean).join(', '))
   readAhead(w)
@@ -202,29 +254,25 @@ function readAhead(w: Win) {
   for (const row of near(w)) versionOf(w, row).catch(() => {}) // said when they go there
   if (!list.answer) { if (!list.error) void readList(w, PAGE) }
   else if (orderOf(w) === 'file' && list.answer.more && !list.error && (!beside(w, 1) || !same(list.rows, w.want))) void readList(w, list.n + PAGE)
-  if (orderOf(w) === 'line' && !beside(w, 1)) readOlder(w.o)
+  if (orderOf(w) === 'line' && !beside(w, 1)) readOlder(w)
 }
 function choose(w: Win, order: Order) {
   if (order === orderOf(w)) return
   if (!w.list.answer) w.list.error = undefined // tries again
-  chose = { of: w.o.source, order }
   w.order = order
   w.waits = undefined
+  keepView(w)
   dropUnwanted(w)
-  drawWindow()
+  drawTab()
   if (w.shown.row.sha === w.want.sha) readAhead(w)
 }
-/** The history has other commits now, or could not be read on (line-history.tsx). */
-export function historyRead(o: Open) {
-  const w = win
-  if (w?.o === o) moreRead(w)
-}
+/** There are other commits now, or they could not be read on. */
 function moreRead(w: Win) {
   const next = w.waits && beside(w, w.waits)
   for (const go of w.heard) w.heard.delete(go), go()
   if (next) return void go(w, next)
   if (orderOf(w) === 'line' ? w.o.end : !w.list.reading) w.waits = undefined
-  drawWindow()
+  drawTab()
   for (const row of near(w)) versionOf(w, row).catch(() => {})
 }
 function step(w: Win, by: 1 | -1) {
@@ -232,9 +280,9 @@ function step(w: Win, by: 1 | -1) {
   if (row) return void go(w, row)
   if (!mayRead(w, by)) return
   w.waits = by
-  if (orderOf(w) === 'line') readOlder(w.o, true)
+  if (orderOf(w) === 'line') readOlder(w, true)
   else void readList(w, w.list.n + PAGE)
-  drawWindow()
+  drawTab()
 }
 
 /** Compares and colours both texts; what it returns shows them, at once. */
@@ -253,7 +301,7 @@ async function prepare(w: Win, { before, after, lines, still }: Version, late: (
   return () => {
     const ed = w.ed!
     const [old, now] = [ed.getOriginalEditor(), ed.getModifiedEditor()]
-    const inCode = !!document.activeElement?.closest('.hw-code') || document.activeElement?.matches('.commit-win')
+    const inCode = !!document.activeElement?.closest('.hw-code') || document.activeElement === root
     ed.setModel(view)
     w.drop?.()
     w.drop = drop
@@ -267,12 +315,14 @@ async function prepare(w: Win, { before, after, lines, still }: Version, late: (
     const from = known ? Math.min(...lines.new) : Math.max(1, change?.modifiedStartLineNumber ?? 1)
     const to = known ? Math.max(...lines.new) : from
     now.setPosition({ lineNumber: from, column: 1 })
-    now.revealLinesInCenter(from, to, 1)
+    if (w.left?.sha === w.shown.row.sha) now.setScrollTop(w.left.top)
+    else now.revealLinesInCenter(from, to, 1)
+    delete w.left // the next one opens at its line
     for (const side of [old, now]) side.render(true) // in this frame, not in the next one: nothing blank between
     if (inCode) now.focus()
   }
 }
-const isSplit = (w: Win) => prefersSplit(w.o.path) && (document.querySelector<HTMLElement>('.hw-code')?.offsetWidth ?? 0) > SPLIT_ROOM
+const isSplit = (w: Win) => w.file.split && (document.querySelector<HTMLElement>('.hw-code')?.offsetWidth ?? 0) > SPLIT_ROOM
 
 /** The options that differ from the review's editors: this one scrolls by itself, and nothing is folded. */
 function setOptions(w: Win, box: HTMLElement) {
@@ -280,9 +330,8 @@ function setOptions(w: Win, box: HTMLElement) {
   const options = {
     ...editorOptions({ path: file.after.path }),
     originalAriaLabel: `${file.before.path}, ${t('side.base')}`, modifiedAriaLabel: `${file.after.path}, ${t('side.head')}`,
-    renderSideBySide: prefersSplit(w.o.path), useInlineViewWhenSpaceIsLimited: true, renderSideBySideInlineBreakpoint: SPLIT_ROOM, automaticLayout: true,
+    renderSideBySide: w.file.split, useInlineViewWhenSpaceIsLimited: true, renderSideBySideInlineBreakpoint: SPLIT_ROOM, automaticLayout: true,
     scrollbar: { vertical: 'auto', horizontal: 'auto', useShadows: false, handleMouseWheel: true }, renderOverviewRuler: innerWidth > 520, glyphMargin: false,
-    renderGutterMenu: false, // it reads its keys once more after the window has closed, and throws
     hideUnchangedRegions: { enabled: false }, ignoreTrimWhitespace: false
   } satisfies monaco.editor.IDiffEditorOptions
   const { overflowWidgetsDomNode: _, ...said } = options
@@ -290,32 +339,23 @@ function setOptions(w: Win, box: HTMLElement) {
   if (w.opts === opts) return
   w.opts = opts
   if (w.ed) w.ed.updateOptions(options)
-  else w.ed = monaco.editor.createDiffEditor(box, { ...options, theme: 'orca' })
+  else {
+    w.ed = monaco.editor.createDiffEditor(box, { ...options, theme: 'orca' })
+    w.ed.getModifiedEditor().onDidScrollChange(() => win && keepView(win))
+  }
   w.ed.getOriginalEditor().updateOptions({ scrollbar: { ...options.scrollbar, vertical: 'hidden' } }) // both scroll as one
 }
 
-/** Plain keys: Alt with the arrows is the browser's and Orca's. */
 const OLDER = ','
 const NEWER = '.'
-const MOVES: Record<string, string> = { ArrowUp: 'cursorUp', ArrowDown: 'cursorDown', ArrowLeft: 'cursorLeft', ArrowRight: 'cursorRight', PageUp: 'cursorPageUp', PageDown: 'cursorPageDown', Home: 'cursorHome', End: 'cursorEnd' }
-/** The window hears every key first and no other handler does (window.tsx), Monaco neither: the keys that read code are passed on here. */
-function takeKey(w: Win, e: KeyboardEvent): boolean {
-  if (e.isComposing || e.altKey) return false
-  const mod = modKey(e)
+function takeKey(e: KeyboardEvent) {
+  const w = win
+  if (!w || e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return
   const placed = /^[\x20-\x7e]$/.test(e.key) ? e.key : { Comma: OLDER, Period: NEWER }[e.shiftKey ? '' : e.code] // with another script on, the key's place
-  const ed = [w.ed?.getOriginalEditor(), w.ed?.getModifiedEditor()].find((x) => x?.hasTextFocus())
-  const move = MOVES[e.key]
-  if ((e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') && document.activeElement?.closest('.hw-order')) {
-    choose(w, e.key === 'Home' || (e.key !== 'End' && orderOf(w) === 'file') ? 'line' : 'file')
-    document.querySelector<HTMLElement>('.hw-order [aria-checked="true"]')?.focus()
-  } else if (!mod && (placed === OLDER || placed === NEWER)) step(w, placed === OLDER ? 1 : -1)
-  else if (ed && mod && e.key.toLowerCase() === 'a') ed.trigger('keyboard', 'editor.action.selectAll', null)
-  else if (ed && move) {
-    const far = mod && { ArrowUp: 'cursorTop', ArrowDown: 'cursorBottom', ArrowLeft: e.metaKey ? 'cursorHome' : 'cursorWordLeft', ArrowRight: e.metaKey ? 'cursorEnd' : 'cursorWordEndRight', Home: 'cursorTop', End: 'cursorBottom' }[e.key]
-    ed.trigger('keyboard', `${far || move}${e.shiftKey ? 'Select' : ''}`, {})
-  } else return false
+  if (placed !== OLDER && placed !== NEWER) return
+  step(w, placed === OLDER ? 1 : -1)
   e.preventDefault()
-  return true
+  e.stopImmediatePropagation()
 }
 
 /** The place of the commit gone to, and of how many: `10+` while there may be more. */
@@ -330,7 +370,12 @@ const Side = ({ name, side, other }: { name: string; side: HistorySide; other: H
   <b>{name}</b> <code>{side.shas.map(short).join(' + ')}</code>
   {'why' in side && side.why === 'none' ? <span>{t('history.noFile')}</span> : side.path !== other.path && <span className="where" title={side.path}>{side.path}</span>}
 </div>
-function CommitWindow({ w }: { w: Win }) {
+/** For main.ts too: another language, theme or font. */
+export const drawTab = () => void (text !== undefined && drawOver(root, win ? <Commit w={win} /> : <div className="hw-none">
+  <p className="gh-hint" role={failure ? 'alert' : 'status'}>{failure || t('history.fileReading')}</p>
+  {failure && <Btn className="btn sm" onClick={again}>{t('action.retry')}</Btn>}
+</div>))
+function Commit({ w }: { w: Win }) {
   const code = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => setOptions(w, code.current!))
   const { o, list, shown: { version, error } } = w
@@ -351,13 +396,15 @@ function CommitWindow({ w }: { w: Win }) {
   }
   const known = order === 'file' ? list.answer?.older : o.end && 'older' in o.end && o.end.older
   const noList = !list.answer && list.error && t('history.noList', { name: t('history.order.file'), error: list.error })
-  return <Window id="commit" className="commit-win" title={version?.after.path ?? row.path} head={
-    <div className="hw-moves">
-      {move(1, !older && !mayRead(w, 1), known ? t(`history.${known}`) : undefined)}
-      <span className="hw-at"><span className="spin" hidden={!busy} aria-hidden="true" />{!!at && `${at} / ${of}`}</span>
-      {move(-1, !newer && !mayRead(w, -1))}
+  return <>
+    <div className="hw-head">
+      <h1>{version?.after.path ?? row.path}</h1>
+      <div className="hw-moves">
+        {move(1, !older && !mayRead(w, 1), known ? t(`history.${known}`) : undefined)}
+        <span className="hw-at"><span className="spin" hidden={!busy} aria-hidden="true" />{!!at && `${at} / ${of}`}</span>
+        {move(-1, !newer && !mayRead(w, -1))}
+      </div>
     </div>
-  }>
     <div className="hw-commit"><Own key={row.author} el={avatarEl(row.author, undefined)} /><CommitHead row={row} /></div>
     <div className="hw-order">
       <Radios className="segmented" label={t('history.order')} values={ORDERS} chosen={() => order} choose={(v) => choose(w, v)} item={(v) => ({ className: 'seg', children: t(`history.order.${v}`), ...(v === 'file' && noList ? { 'aria-describedby': 'hw-said', title: noList } : {}) })} />
@@ -368,7 +415,7 @@ function CommitWindow({ w }: { w: Win }) {
     </div>
     {failed && <p className="gh-hint hw-failed" role="status">{t('history.failed', { error: failed })}</p>}
     <div className="hw-box">
-      <div className={`hw-sides${prefersSplit(o.path) ? ' split' : ''}`}>{version && <>
+      <div className={`hw-sides${w.file.split ? ' split' : ''}`}>{version && <>
         <Side name={t('side.base')} side={version.before} other={version.after} />
         <Side name={t('side.head')} side={version.after} other={version.before} />
       </>}</div>
@@ -380,5 +427,5 @@ function CommitWindow({ w }: { w: Win }) {
         </div>}
       </div>
     </div>
-  </Window>
+  </>
 }
