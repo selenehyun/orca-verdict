@@ -261,8 +261,9 @@ const COUNTED_MS = 600_000
 /** The worktree of a project's draft: when an agent was started there and its terminal, when that is certain; the file opened
  *  for the person (`opened`), and that they went there or put the notice away (`seen`). `adds`: it only adds to the REVIEW.md of
  *  that commit. `made`: Verdict made the worktree, on this `branch`, at the time `born`. `auto`: a look that started by itself, whose review
- *  is not opened until the person asks for it. `stays`: the worktree is not Verdict's any more, or Orca would not remove it. */
-type Draft = { made?: true; branch?: string; born?: number; auto?: true; stays?: true; adds?: string; project: DraftProject; id: string; at?: number; terminalId?: string; opened?: string; seen?: true }
+ *  is not opened until the person asks for it. `terminals`: those Orca opened with the worktree; `earlier`: those of agents whose look
+ *  ended without a result there. `stays`: the worktree is not Verdict's any more, or Orca would not remove it. */
+type Draft = { made?: true; branch?: string; born?: number; terminals?: string[]; earlier?: string[]; auto?: true; stays?: true; adds?: string; project: DraftProject; id: string; at?: number; terminalId?: string; opened?: string; seen?: true }
 /** Every project's draft, kept in the plugin's storage. A worktree of a build that stored none is found by its name. */
 export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<string>; quietly: (ws: Ws, rel: string) => Promise<void>; show: (ws: Ws, rel: string) => Promise<void> }, exec: Run = run) {
   const drafts = new Map<string, Draft>()
@@ -349,12 +350,14 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     await looks.change(keyOf(p), (l) => ({ result, why: undefined, found: n, at: l.at ?? d?.at, ...(result === 'stopped' ? {} : { done: l.at ?? d?.at }) }))
   }
   /** A worktree is Verdict's only as long as nothing in it shows a person: the one that was made, on its branch and commit, with no terminal but
-   *  the agent's and no file but the look's own, those git ignores included. The person is not in it either. In doubt it is theirs. */
+   *  the first ones and its agents', and no file but the look's own, those git ignores included. The person is not in it either. In doubt it is theirs. */
   const ours = async (d: Draft, ws: Ws) => {
     if (!d.made || d.stays || !d.born || !d.branch) return false
     const [born, { terminals, truncated }, { agents }, focus] = await Promise.all([
       bornAt(ws), orca.host.call('terminal.list', { workspaceId: d.id }), orca.host.call('agents.list', { workspaceId: d.id }), orca.host.call('workspace.readContext')])
-    if (born !== d.born || truncated || [...terminals.map((x) => x.id), ...agents.map((a) => a.terminalId)].some((id) => id !== d.terminalId)) return false
+    // An agent in a first terminal is the person's.
+    const started = [...(d.earlier ?? []), d.terminalId]
+    if (born !== d.born || truncated || agents.some((a) => !a.terminalId || !started.includes(a.terminalId)) || terminals.some((x) => ![...(d.terminals ?? []), ...started].includes(x.id))) return false
     if (focus?.workspaceId === d.id || focus?.displayName === ws.name) return false
     const [branch, head, files] = (await Promise.all([['branch', '--show-current'], ['rev-parse', 'HEAD'], ['status', '--porcelain', '--ignored', '--untracked-files=all']]
       .map((args) => exec('git', args, ws.path)))).map((x) => x.trim())
@@ -462,11 +465,13 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     // Tried again: on the REVIEW.md of now, and never where a person was.
     if (ws && adds && !await isOurs(found!.d, ws)) ws = undefined
     if (ws && adds) await exec('git', ['merge', '--ff-only', base!], ws.path).catch(failed)
-    const kind: Partial<Draft> = { ...(adds ? { adds: base! } : {}), ...(auto ? { auto } : {}), ...(ws && found?.d.made ? { made: true, branch: found.d.branch, born: found.d.born } : {}) }
+    const kind: Partial<Draft> = { ...(adds ? { adds: base! } : {}), ...(auto ? { auto } : {}), ...(ws && found?.d.made ? { made: true, branch: found.d.branch, born: found.d.born, terminals: found.d.terminals, earlier: [...(found.d.earlier ?? []), ...(found.d.terminalId ? [found.d.terminalId] : [])] } : {}) }
     if (!ws) {
       const create = orca.host.call('workspace.create', { projectId: p.id, name: 'review-md', ...(base ? { baseBranch: base } : {}), ...(auto ? { setup: 'skip' as const } : {}) }).then(({ workspaceId }) => (deps.autoOpened.add(workspaceId), workspaceId))
       holdAutoOpen.add(create)
       const id = await create.finally(() => holdAutoOpen.delete(create))
+      // Orca opens an empty one before it answers. Any that comes later counts as the person's.
+      kind.terminals = await orca.host.call('terminal.list', { workspaceId: id }).then((x) => x.terminals.map((t) => t.id), () => [])
       keep({ project: p, id, ...kind })
       kind.made = true
       ws = (await orca.host.call('workspace.list')).workspaces.find((w) => w.id === id)

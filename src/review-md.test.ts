@@ -470,6 +470,8 @@ else echo '${JSON.stringify({ ok: true, result: { agents } })}'; fi\n`, { mode: 
     at.path = made[i]!
     return { workspaceId: `draft-${i + 1}` }
   })
+  // Orca opens a first, empty terminal in every worktree it makes without an agent.
+  host.respond('terminal.list', ({ workspaceId }: { workspaceId: string }) => ({ terminals: workspaceId.startsWith('draft') ? [{ id: `t-first-${workspaceId}` }, ...at.terminals] : [], truncated: false }))
   host.respond('workspace.readContext', () => ({ workspaceId: 'reviewed', displayName: 'feature', branch: 'feature', terminals: [] }))
   // GitHub's search, as far as the queries use it.
   const bin = join(far, 'bin')
@@ -658,7 +660,7 @@ const hours = (n: number) => {
 }
 
 test('a worktree that shows a person in any way is not removed', async () => {
-  for (const work of ['file', 'ignored', 'commit', 'review', 'branch', 'terminal', 'visit']) {
+  for (const work of ['file', 'ignored', 'commit', 'review', 'branch', 'terminal', 'agent', 'visit']) {
     const { ask, reviewed, launched, end, draft, git, host, at } = await onGitHub(others(10))
     await reviewed()
     await launched(1)
@@ -676,10 +678,32 @@ test('a worktree that shows a person in any way is not removed', async () => {
     const elsewhere = { workspaceId: 'reviewed', displayName: 'feature', branch: 'feature', terminals: [] }
     if (work === 'visit') host.respond('workspace.readContext', () => ({ ...elsewhere, workspaceId: 'draft-1', displayName: 'review-md-1' }))
     await end(true)
+    // Their own, in the terminal that was there first.
+    if (work === 'agent') at.agents = [...at.agents, { terminalId: 't-first-draft-1', title: null, agent: 'claude', state: 'done', stateStartedAt: 1 }]
     const { look } = await ask()
     host.respond('workspace.readContext', () => elsewhere)
     assert.deepEqual([look.result, look.left, (await ask()).look.left, existsSync(draft)], ['none', 'review-md-1', 'review-md-1', true], work)
   }
+})
+
+test('a look goes on in the worktree of one that ended without a result, and takes it away beside the first agent’s terminal', async () => {
+  const { ask, set, at, reviewed, launched, launches, creates, end, draft } = await onGitHub(others(10))
+  await reviewed()
+  await launched(1)
+  at.terminals = [{ id: 't-draft' }]
+  await end()
+  hours(25)
+  assert.equal((await ask()).look.result, 'stopped')
+  at.launch = () => ({ terminalId: 't-second' })
+  await set(others(10))
+  await reviewed()
+  await launched(2)
+  assert.deepEqual([(launches()[1] as { workspaceId: string }).workspaceId, creates().length], ['draft-1', 1])
+  at.terminals = [{ id: 't-draft' }, { id: 't-second' }]
+  await end(true)
+  at.agents = [...at.agents, { terminalId: 't-second', title: null, agent: 'codex', state: 'done', stateStartedAt: 1 }]
+  assert.equal((await ask()).look.result, 'none')
+  assert.equal(existsSync(draft), false)
 })
 
 test('the next look makes a worktree of its own where a person was in the last one', async () => {
