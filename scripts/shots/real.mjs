@@ -3291,17 +3291,19 @@ if (process.argv[5] === 'explanation-toggle-copy') {
   const { writeFileSync } = await import('node:fs')
   const en = process.env.LOC === 'en'
   const labels = en ? ['Dots', 'Highlight', 'Off'] : ['점', '형광펜', '끔']
-  const title = en ? 'Choose how to show explanations on code you dragged (M)' : '드래그해서 받은 설명을 코드에 어떻게 표시할지 (M)'
+  const name = en ? 'Explanations' : '설명 표시'
+  const about = en ? 'Marks the code you got an explanation for, with a dot or a highlight.' : '설명을 받은 코드를 점이나 형광펜으로 표시해요.'
+  await ev(`document.querySelector('[data-anchor="editorSet.open"]').click()`)
   for (const label of labels) {
     const actual = await ev(`(() => {
       const group = document.querySelector('[role="radiogroup"][aria-keyshortcuts="M"]')
-      return [group?.querySelector('[aria-checked="true"]').textContent, group?.title]
+      return [group?.querySelector('[aria-checked="true"]').textContent, group?.ariaLabel, document.getElementById(group?.getAttribute('aria-describedby'))?.textContent]
     })()`)
-    assert.deepEqual(actual, [label, title])
+    assert.deepEqual(actual, [label, name, about])
     await key('m', 'KeyM')
   }
   const bounds = await ev(`(() => {
-    const {left, top, width, height} = document.querySelector('header.top').getBoundingClientRect()
+    const {left, top, width, height} = document.querySelector('.keys-win').getBoundingClientRect()
     return { x: left, y: top, width, height, scale: 1 }
   })()`)
   const shot = await cdp('Page.captureScreenshot', { clip: bounds })
@@ -12517,7 +12519,6 @@ if (process.argv[5] === 'gh') {
       const ink = '.selection-mark-ink'
       const saved = '.ac-selection:not([hidden]) [role=status]'
       const has = (sel) => `!!document.querySelector(${JSON.stringify(sel)})`
-      const mode = `document.querySelector('[aria-keyshortcuts="M"] [aria-checked="true"]')?.textContent`
       const diagram = `${saved} .diagram-image svg`
       await until(`${has(dot)} && ${has(diagram)}`, 3000)
       await ev('window.__finishSelectionPlan()')
@@ -12529,18 +12530,18 @@ if (process.argv[5] === 'gh') {
       await until(`${has(dot)} && !${has(ink)}`, 3000)
       await shot('selection-marks-dot')
       await key('m', 'KeyM')
-      await until(`${has(ink)} && ${mode} === '형광펜'`, 3000)
+      await until(`${has(ink)}`, 3000)
       await until(`[...document.querySelectorAll('${ink}')].map(x => x.textContent).join('') === 'Math.max'`, 1000)
       await shot('selection-marks-highlight')
       await key('m', 'KeyM')
-      await until(`!document.querySelector('.selection-mark-dot, ${ink}') && ${mode} === '끔'`, 3000)
+      await until(`!document.querySelector('.selection-mark-dot, ${ink}')`, 3000)
       await key('m', 'KeyM')
       await until(has(dot), 3000)
       await key('m', 'KeyM')
       await until(has(ink), 3000)
       await ev('window.__ackBuffer()')
       await cdp('Page.reload')
-      await until(`${has(dot)} && ${has(ink)} && ${mode} === '형광펜'`, 12000)
+      await until(`${has(dot)} && ${has(ink)}`, 12000)
       const calls = () => ev('window.__log.filter(e => e.selectionId).length')
       const reopen = async (sel) => {
         await press(sel)
