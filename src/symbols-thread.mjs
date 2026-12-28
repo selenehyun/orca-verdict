@@ -275,6 +275,25 @@ function placesOf(node, checker) {
   return by.get(node.text)?.get(symbolOf(node)) ?? [node]
 }
 
+/** Where the rules of a CSS module name `.word`, the first place in each. None where a name put together (`&-title`, `.#{$name}`) may be it. */
+function rulesOf(sheet, word, nested) {
+  const blank = (x) => x.replace(/[^\n]/g, ' ')
+  const text = sheet.replace(nested ? /\/\*[^]*?(?:\*\/|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|url\([^)]*(?:\)|$)|\/\/.*/g : /\/\*[^]*?(?:\*\/|$)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|url\([^)]*(?:\)|$)/g, blank)
+    // Classes that are not the module's own, or that the rule is not for.
+    .replace(/:(?:global|not)\((?:[^()]|\([^()]*\))*\)/g, blank)
+  if (!/^-?[_a-zA-Z][\w-]*$/.test(word) || /:global\b|[.&][\w-]*[#@]\{|[#@]\{[^{}]*\}[\w-][^;{}]*\{/.test(text) || (nested && [...text.matchAll(/&([\w-]+)/g)].some((m) => word.endsWith(m[1])))) return []
+  const named = new RegExp(`(?<!\\\\)\\.${word}(?![\\w\\\\-]|[^\\0-\\x7f]|\\s*\\()`)
+  const out = []
+  let from = 0
+  for (const { 0: mark, index } of text.matchAll(/[{};]/g)) {
+    const head = text.slice(from, index)
+    const at = mark === '{' && !/^\s*@(?!at-root|nest)/.test(head) ? head.search(named) : -1
+    if (at >= 0) out.push(from + at + 1)
+    from = index + 1
+  }
+  return out
+}
+
 /** `io`: tree() lists the commit's paths, read(paths) gives their texts, grep(names, within) the files that
  *  hold one of the names: in `within` (a folder, or a list of files), else anywhere.
  *  read gives null for a file it may not read any more in this search.
@@ -1306,8 +1325,7 @@ export class Finder {
     }
   }
 
-  place(fileName, start, length) {
-    const file = fileName === this.alone?.file.fileName ? this.alone.file : this.svc.getProgram().getSourceFile(fileName)
+  place(fileName, start, length, file = fileName === this.alone?.file.fileName ? this.alone.file : this.svc.getProgram().getSourceFile(fileName)) {
     const { line, character } = file.getLineAndCharacterOfPosition(start)
     const [from, to] = [file.getPositionOfLineAndCharacter(line, 0), file.getLineEndOfPosition(start)]
     return { path: fileName.slice(ROOT.length), line: line + 1, col: character + 1, name: file.text.slice(start, start + length), text: file.text.slice(from, to).trim().slice(0, 200) }
@@ -1378,9 +1396,46 @@ export class Finder {
     return own && (met.state === 'found' || (met.state === 'unknown' && !(own.alias && met.limit))) ? { ...own, ...met, state: 'found' } : met
   }
 
+  /** Where a path leads to a file of the repository that TypeScript does not read (`'./card.css'`, `'./logo.svg?url'`), and the class of a
+   *  CSS module to its rules (`styles.card`): the import names that one file. Undefined for everything else. */
+  async sheet(path, pos) {
+    this.bound(path, pos)
+    const { file, checker } = this.alone
+    const node = ts.getTouchingPropertyName(file, pos)
+    const { parent } = node
+    const at = (spec) => {
+      if (!/^\.\.?\//.test(spec) || this.resolve(spec, ROOT + path)) return
+      return [spec, spec.replace(/[?#].*/, '')].map((x) => posix.join(posix.dirname(path), x)).find((x) => this.tree.has(x))
+    }
+    /** Places in a file that is no code. TypeScript only counts its lines: to parse it as code takes seconds for a large one. */
+    const places = (to, starts, length) => {
+      const plain = Object.assign(ts.createSourceFile(ROOT + to, '', ts.ScriptTarget.ESNext), { text: this.texts.get(to) })
+      return starts.map((i) => this.place(ROOT + to, i, length, plain))
+    }
+    if (file.imports.includes(node)) {
+      if (ts.isCallExpression(parent) && ts.isIdentifier(parent.expression) && shapeOf(file).own.has('require')) return
+      const to = at(node.text)
+      if (!to) return
+      await this.load([to])
+      // Not one that is no text, as a picture.
+      if (this.big.has(to) || !this.texts.has(to)) return { state: 'unknown', limit: true }
+      return this.texts.get(to).includes('\0') ? { state: 'unknown' } : { state: 'found', places: places(to, [0], 0) }
+    }
+    const of = ts.isPropertyAccessExpression(parent) ? parent.name === node && parent.expression : ts.isElementAccessExpression(parent) && parent.argumentExpression === node && ts.isStringLiteralLike(node) && parent.expression
+    if (!of || !ts.isIdentifier(of)) return
+    const by = checker.getSymbolAtLocation(of)?.declarations?.map((d) => (ts.isImportClause(d) ? d.parent : ts.isNamespaceImport(d) ? d.parent.parent : undefined))[0]
+    const to = by && /\.module\.(css|scss|less)$/.test(by.moduleSpecifier.text) && at(by.moduleSpecifier.text)
+    if (!to) return
+    await this.load([to])
+    const rules = rulesOf(this.texts.get(to) ?? '', node.text, !to.endsWith('.css'))
+    return rules.length ? { state: 'found', places: places(to, rules, node.text.length) } : { state: 'unknown', ...(this.big.has(to) || !this.texts.has(to) ? { limit: true } : {}) }
+  }
+
   async define(spot) {
     const pos = await this.at(spot)
     if (pos === undefined) return this.nowhere(spot)
+    const sheet = await this.sheet(spot.path, pos)
+    if (sheet) return sheet
     const met = await this.places(spot.path, pos)
     if (met.state !== 'found') return met
     if (met.module) return { state: 'found', places: [this.place(ROOT + met.module, 0, 0)] }

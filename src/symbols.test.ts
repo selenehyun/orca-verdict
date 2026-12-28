@@ -825,6 +825,46 @@ test('a file that requires very often comes in parts', async () => {
   assert.ok(parts > 3, `${parts} parts`) // what is there after each is shown, and the next goes on
 })
 
+test('the path of an imported file that is no code leads to that file', async () => {
+  const { definition } = engine({
+    'a.js': "import './look/card.css'\nimport logo from './logo.svg?url'\nconst page = require('./page.html')\nimport('./lazy.css')\nimport shot from './shot.png'\nimport './gone.css'\nlog('./look/card.css')\nimport 'pkg/own.css'\nimport typed from './typed.css'\nimport './odd#1.css'\n",
+    'own.js': "function f(require) { return require('./lazy.css') }\n", 'odd#1.css': '',
+    'look/card.css': '.a {}\n', 'logo.svg': '<svg/>\n', 'page.html': '<p>\n', 'lazy.css': '', 'shot.png': '\x89PNG\0', 'pkg/own.css': '', 'typed.css': '', 'typed.css.d.ts': 'declare const x: 1\nexport default x\n',
+    'any.d.ts': "declare module '*.css' { const all: Record<string, string>; export default all }\n" // says less than the file
+  })
+  assert.equal(await definition('a.js', "import './look/card", 'card'), 'look/card.css:1')
+  assert.equal(await definition('a.js', './logo', 'logo'), 'logo.svg:1')
+  assert.equal(await definition('a.js', './page', 'page'), 'page.html:1')
+  assert.equal(await definition('a.js', './odd', 'odd'), 'odd#1.css:1')
+  assert.ok(!/css:/.test(await definition('own.js', './lazy', 'lazy')))
+  assert.notEqual(await definition('a.js', './typed', 'typed'), 'typed.css:1') // its own declarations say what the import is
+  for (const [text, word] of [['./shot', 'shot'], ["log('./look/card", 'card']]) assert.ok(!/:/.test(await definition('a.js', text, word)), word)
+  for (const [text, word] of [['./gone', 'gone'], ["'pkg/own", 'own']]) assert.ok(!/css:/.test(await definition('a.js', text, word)), word)
+})
+
+test('a class of a CSS module leads to its rules, all of them, or nowhere', async () => {
+  const sheet = [
+    '/* .card { */ .card { color: red; background: url(a.card{) }', '.card:hover, .card b { color: blue }', '@media (width > 1px) { .list > .card { top: 0 } }',
+    '.card-title, .a\\.card, .card\\:x { top: 0 }', '.x:not(.card) { top: 0 }', ':global(.card), :global(.free) { top: 0 }', '@layer a.card { .one { content: ".card {" } }', ''
+  ].join('\n')
+  const files = {
+    'a.jsx': "import styles from './a.module.css'\nimport * as all from './b.module.scss'\nimport plain from './plain.css'\nconst one = [styles.card, styles['card-title'], styles.free, styles.none, styles.one]\nconst two = [all.item, all.wide, all.box, all['box-top'], all.late]\nconst f = (styles) => styles.inner\nconst p = plain.card\n",
+    'a.module.css': `${sheet}.inner {}\n`, 'plain.css': '.card {}\n',
+    'b.module.scss': '// .item {\n.item { .wide & { top: 0 } }\n@mixin m { top: 0 }\n.box { &-top { top: 0 } }\n.box-top { top: 0 }\n@at-root .late { top: 0 }\n',
+    'c.jsx': "import a from './c.module.scss'\nimport b from './d.module.css'\nimport c from './e.module.less'\nimport d from './f.module.scss'\nconst x = [a.card, b.card, c.card, d.box__a]\n",
+    'c.module.scss': '.card { top: 0 }\n.#{$name} { top: 0 }\n', 'd.module.css': ':global .card { top: 0 }\n', 'e.module.less': '.card() { top: 0 }\n', 'f.module.scss': '.box__a { top: 0 }\n.box { $self: &; #{$self}__a { top: 0 } }\n',
+    'any.d.ts': "declare module '*.css' { const all: Record<string, string>; export default all }\n"
+  }
+  const { definition } = engine(files)
+  for (const [path, text, word, want] of [
+    ['a.jsx', 'styles.card', 'card', 'a.module.css:1,a.module.css:2,a.module.css:3'], ['a.jsx', "'card-title'", 'title', 'a.module.css:4'], ['a.jsx', 'styles.one', 'one', 'a.module.css:7'],
+    ['a.jsx', 'all.item', 'item', 'b.module.scss:2'], ['a.jsx', 'all.wide', 'wide', 'b.module.scss:2'], ['a.jsx', 'all.box,', 'box', 'b.module.scss:4'], ['a.jsx', 'all.late', 'late', 'b.module.scss:6'],
+    ['a.jsx', 'styles.free', 'free', 'unknown'], ['a.jsx', 'styles.none', 'none', 'unknown'], ['a.jsx', "'box-top'", 'top', 'unknown'],
+    ['c.jsx', 'a.card', 'card', 'unknown'], ['c.jsx', 'b.card', 'card', 'unknown'], ['c.jsx', 'c.card', 'card', 'unknown'], ['c.jsx', 'd.box__a', 'box__a', 'unknown']
+  ]) assert.equal(await definition(path, text, word), want, `${path} ${text}`)
+  for (const [text, word] of [['=> styles.inner', 'inner'], ['plain.card', 'card']]) assert.ok(!/css:/.test(await definition('a.jsx', text, word)), text)
+})
+
 test('two usages on a line are two', async () => {
   assert.deepEqual((await engine({ 'a.ts': 'export function f() {}\nf(); f()\n' }).usages(['a.ts', 'f() {', 'f'])).rows, ['a.ts:2', 'a.ts:2'])
 })
