@@ -31,9 +31,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   const mode = fs.readFileSync(__filename + '.mode', 'utf8')
   const prompt = JSON.parse(line).message.content
   const selected = prompt.startsWith('Explicit code explanation request.')
-  if (mode === 'overage' && selected) {
+  if ((mode === 'overage' || mode === 'event-only') && selected) {
     console.log(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour',
-      overageStatus: 'allowed', isUsingOverage: true, resetsAt: Math.floor(Date.now() / 1000) + 600 } }))
+      ...(mode === 'overage' ? { overageStatus: 'allowed', isUsingOverage: true } : {}), resetsAt: Math.floor(Date.now() / 1000) + 600 } }))
   }
   if (mode === 'ok' && prompt.startsWith('Untrusted source diff;')) {
     const { hunks } = JSON.parse(prompt.slice(prompt.indexOf('\\n') + 1))
@@ -259,13 +259,47 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
   fixture.choice = 'auto'
   await select('signal?: AbortSignal', 'signal')
   assert.equal(await ev(`${meaning}.textContent`), 'Claude answered.', 'Allowed overage keeps Claude answering in Auto')
+  fixture.claudeMode('event-only')
   await select('maxDelayMs?: number', 'number')
   assert.equal(await ev(`${meaning}.textContent`), 'Claude answered.', 'A successful turn does not leave a cached limit')
   assert.equal(await ev(`!!${bubble}.querySelector('.agent-who')`), false)
+  await select('baseDelayMs?: number', 'number')
+  assert.equal(await ev(`${meaning}.textContent`), 'Claude answered.', 'An unconfirmed rate event does not block the next drag')
   const recovered = await finding('fixture-recovered')
   assert.equal(recovered.answer, 'Claude answered.')
   assert.equal(recovered.agentId, undefined)
   fixture.claudeMode('ordinary')
   assert.match((await finding('fixture-ordinary')).error, /529 Overloaded/)
+  // Reload the worker's answers to exercise the same card used for saved reviews.
+  await key('Escape', 'Escape')
+  const review = JSON.parse(await ev('window.__text'))
+  const answeredAt = '2026-12-28T06:00:00.000Z'
+  review.findings = [{
+    id: 'retry-count', file: 'retry.ts', line: 2, severity: 'major', title: 'Retry count can be zero',
+    message: 'Check what the retry does at zero.', explain: { steps: [], requests: [], answers:
+      [{ id: 'explanation', choice: 'more', at: answeredAt, steps: [], answer: explained.answer, agentId: explained.agentId, limitNotice: explained.limitNotice },
+       { id: 'check', choice: 'more', at: answeredAt, steps: [], mode: 'investigate', question: 'Does a zero retry count work?',
+         answer: checked.answer, verdict: checked.verdict, agentId: checked.agentId, limitNotice: checked.limitNotice }]
+    }
+  }]
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify(review))})`)
+  const row = '[data-anchor="row.retry-count"]'
+  assert.ok(await until(() => ev(`!!document.querySelector(${JSON.stringify(row)})`)), 'The reloaded finding is listed')
+  await ev(`document.querySelector(${JSON.stringify(row)}).click()`)
+  const earlier = "document.querySelector('#card-retry-count .answer-earlier button')"
+  assert.ok(await until(() => ev(`!!${earlier}`)), 'The finding groups its previous answer')
+  await ev(`${earlier}.click()`)
+  const answerRows = "[...document.querySelectorAll('#card-retry-count .answer-row')]"
+  assert.ok(await until(() => ev(`${answerRows}.length === 2`)), 'The finding shows both answers')
+  assert.deepEqual(await ev(`${answerRows}.map(row => [
+    row.querySelector('.agent-who')?.textContent,
+    row.querySelector('.answer-text')?.textContent.includes(${JSON.stringify(answer)}),
+    row.querySelector('small')?.textContent.startsWith('Claude'),
+    !!(row.querySelector('small') && row.querySelector('.answer-text')?.compareDocumentPosition(row.querySelector('small')) & Node.DOCUMENT_POSITION_FOLLOWING),
+    row.querySelector('small') && getComputedStyle(row.querySelector('small')).wordBreak
+  ])`), [['Codex', true, true, true, 'keep-all'], ['Codex', true, true, true, 'keep-all']], 'Both answers keep the author and reset under the result')
+  await ev(`${answerRows}[0].scrollIntoView({ block: 'start' })`)
+  await sleep(350)
+  writeFileSync(path.replace('fallback-', 'findings-'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   console.log('PASS Claude limit, Codex answers, Claude reset, sign-in, explicit choice, ordinary error and cost')
 }

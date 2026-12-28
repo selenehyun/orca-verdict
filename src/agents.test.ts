@@ -157,13 +157,14 @@ hostedTest('codex runner: a check always searches the cached index only, an expl
 })
 
 hostedTest('codex runner: a codex whose own config could win over the switches is refused, by the version it needs', async () => {
-  const run = (version: string) =>
+  const run = (version: string, cwd?: string) =>
     new Promise<{ raw?: unknown; error?: string }>((done) =>
-      new CodexProcess(['/bin/sh', '-c', `[ "$0" = --version ] && echo "${version}" && exit; [ "$0" = mcp ] && echo '[]' && exit; printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"ok\\":1}"}}' '{"type":"turn.completed"}'`], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('q', done))
+      new CodexProcess(['/bin/sh', '-c', `[ "$0" = --version ] && echo "${version}" && exit; [ "$0" = mcp ] && echo '[]' && exit; printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"ok\\":1}"}}' '{"type":"turn.completed"}'`], { system: 'S', schema: { type: 'object' }, effort: 'low', cwd }).send('q', done))
   for (const old of ['codex-cli 0.122.0', 'codex-cli 0.145.0', 'codex-cli 0.179.9', 'codex-cli 0.180.0-alpha.3', 'Now using node v22.1.0\ncodex-cli 0.130.0'])
     assert.equal((await run(old)).error, `\u2063i18n:cli.codexOld{"min":"0.180.0","version":"${old.split(' ').at(-1)}"}`)
   assert.equal((await run('codex')).error, 'codex --version: exit 0, no version')
   for (const fine of ['codex-cli 0.180.0', 'codex-cli 0.181.0-alpha.1', 'codex-cli 1.0.0']) assert.deepEqual((await run(fine)).raw, { ok: 1 }, fine)
+  assert.deepEqual((await run('codex-cli 0.145.0', process.cwd())).raw, { ok: 1 })
 })
 
 hostedTest('codex runner: a server added as the turn starts stops the turn, also one that answered first, and nothing of the answer shows', async () => {

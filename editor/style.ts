@@ -40,6 +40,7 @@ export const css = String.raw`
 .selection-mark-ink { cursor: pointer; background: color-mix(in srgb, var(--orca-primary) 16%, transparent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--orca-primary) 58%, transparent); text-underline-offset: 2px; }
 .selection-mark-ink.changed { text-decoration-style: dashed; }
 .ac-selection-stale { color: var(--orca-muted-foreground); }
+.ac-selection-stale:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
 
 :root {
   --tone-critical: var(--orca-destructive); --tone-caution: #b45309; --tone-minor: var(--orca-muted-foreground); --tone-info: #2563eb; --tone-neutral: color-mix(in srgb, var(--orca-foreground) 55%, transparent);

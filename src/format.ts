@@ -3,7 +3,7 @@
 import { MCP_NAME } from './build.mjs'
 import { type AgentUsage, agentUsageOf } from './cost'
 import { liftLiveSteps } from './explain'
-import { isUsageLimit } from './usage-limit'
+import { coded, codeOf, paramsOf } from './i18n'
 import { parseSkillList, parseSkillRun, type SkillList, type SkillRun } from './skills'
 
 export type LineType = 'add' | 'del' | 'ctx'
@@ -52,6 +52,18 @@ export type Decision = {
  *  finding waits on the agent until it replies. */
 export const answerAgentId = (id: unknown) => id === 'claude' || id === 'codex' ? id : undefined
 export type AnswerAgentId = NonNullable<ReturnType<typeof answerAgentId>>
+
+function savedLimitNotice(raw: unknown) {
+  if (typeof raw !== 'string') return
+  const key = codeOf(raw)
+  if (key !== 'cli.usageLimit' && key !== 'cli.usageLimitUntil') return
+  const params = paramsOf(raw)
+  if (params?.agent !== 'Claude' && params?.agent !== 'Codex') return
+  const { agent, at } = params
+  if (key === 'cli.usageLimitUntil' && typeof at === 'number' && Number.isFinite(at) && at > 0 && at <= 8.64e15)
+    return coded(key, { agent, at })
+  return coded('cli.usageLimit', { agent })
+}
 export type ThreadEntry = { id: string; from: 'human' | 'agent'; text: string; at: string; handoff?: boolean; requestId?: string; citationsStale?: true; agentId?: AnswerAgentId }
 /** A fix the agent attached: a commit, or (no `commit`) the working tree's diff against `base` (HEAD's sha), not committed yet. */
 export type Fix = {
@@ -626,7 +638,7 @@ export function parseReview(text: string): ParseResult {
       continue
     }
     const agentId = answerAgentId(entry.agentId)
-    const limitNotice = typeof entry.limitNotice === 'string' && isUsageLimit(entry.limitNotice) ? entry.limitNotice : undefined
+    const limitNotice = savedLimitNotice(entry.limitNotice)
     const parsedSteps = steps === undefined ? undefined : parseExplain({ steps }, '$.selectionExplanations', err)?.steps
     selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, ...(typeof baseRevision === 'string' && baseRevision ? { baseRevision } : {}), code, summary, text, ...(agentId ? { agentId } : {}), ...(limitNotice ? { limitNotice } : {}), ...(typeof question === 'string' && question ? { question, ...(unread === true ? { unread } : {}), ...(parsedSteps?.length ? { steps: parsedSteps } : {}), ...(typeof diffTag === 'string' ? { diffTag } : {}) } : {}) })
   }
@@ -910,10 +922,11 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e): e is Obj => isObj(e) && typeof e.text === 'string' && !!e.text.trim()).map((e) => ({ text: e.text as string, ...(typeof e.url === 'string' && /^https?:\/\//.test(e.url) ? { url: e.url } : {}) })) : []
     const asteps = a.steps === undefined ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), [])
     const opt = (k: 'requestId' | 'question' | 'answer' | 'stepId') => (typeof a[k] === 'string' && (a[k] as string).trim() ? { [k]: a[k] as string } : {})
+    const limitNotice = savedLimitNotice(a.limitNotice)
     const next: Answer = {
       id, ...opt('requestId'), choice: a.choice, ...opt('question'), at: a.at, ...opt('answer'), steps: asteps, ...opt('stepId'),
       ...(answerAgentId(a.agentId) ? { agentId: answerAgentId(a.agentId) } : {}),
-      ...(typeof a.limitNotice === 'string' && isUsageLimit(a.limitNotice) ? { limitNotice: a.limitNotice } : {}),
+      ...(limitNotice ? { limitNotice } : {}),
       ...(a.citationsStale === true ? { citationsStale: true } : {}),
       ...(a.mode === 'investigate' ? { mode: 'investigate' as const } : {}), ...(a.verdict ? { verdict: a.verdict as Verdict } : {}), ...(evidence.length ? { evidence } : {})
     }

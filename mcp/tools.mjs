@@ -1559,7 +1559,7 @@ var es = {
   "verdict.confirmed": "Cierto",
   "verdict.refuted": "No es cierto",
   "verdict.unknown": "No se pudo saber",
-  "cli.usageLimitUntil": "{agent} ha alcanzado su l\xEDmite de uso. Puedes volver a usarlo a las {time}.",
+  "cli.usageLimitUntil": "{agent} ha alcanzado su l\xEDmite de uso. Fin del l\xEDmite ({time}).",
   "cli.usageLimitNotice": "El l\xEDmite de uso de {agent} dura hasta {time}.",
   "cli.usageLimit": "{agent} ha alcanzado su l\xEDmite de uso. Puedes volver a intentarlo m\xE1s tarde.",
   "live.failedCheck": "No se pudo comprobar: {error}. El agente tambi\xE9n tiene la solicitud.",
@@ -2839,7 +2839,7 @@ var fr = {
   "verdict.confirmed": "Vrai",
   "verdict.refuted": "Faux",
   "verdict.unknown": "Impossible \xE0 dire",
-  "cli.usageLimitUntil": "{agent} a atteint sa limite d\u2019utilisation. Vous pourrez le r\xE9utiliser \xE0 {time}.",
+  "cli.usageLimitUntil": "{agent} a atteint sa limite d\u2019utilisation. Fin de la limite ({time}).",
   "cli.usageLimitNotice": "Limite d\u2019utilisation de {agent} jusqu\u2019\xE0 {time}.",
   "cli.usageLimit": "{agent} a atteint sa limite d\u2019utilisation. Vous pourrez r\xE9essayer plus tard.",
   "live.failedCheck": "Impossible de v\xE9rifier : {error}. L'agent a aussi la demande.",
@@ -6679,7 +6679,7 @@ var pt = {
   "verdict.confirmed": "Verdadeiro",
   "verdict.refuted": "Falso",
   "verdict.unknown": "N\xE3o deu para saber",
-  "cli.usageLimitUntil": "{agent} atingiu o limite de uso. Voc\xEA pode voltar a us\xE1-lo \xE0s {time}.",
+  "cli.usageLimitUntil": "{agent} atingiu o limite de uso. Fim do limite ({time}).",
   "cli.usageLimitNotice": "Limite de uso de {agent} at\xE9 {time}.",
   "cli.usageLimit": "{agent} atingiu o limite de uso. Voc\xEA pode tentar de novo mais tarde.",
   "live.failedCheck": "N\xE3o foi poss\xEDvel verificar: {error}. O agente tamb\xE9m recebeu o pedido.",
@@ -8989,6 +8989,14 @@ function codeOf(s) {
   const key = s.slice(at2 + MARK.length).split("{")[0];
   return key in en ? key : void 0;
 }
+function paramsOf(s) {
+  const raw = s.slice(s.indexOf(MARK) + MARK.length + (codeOf(s) ?? "").length);
+  try {
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
 function t(key, params = {}, loc = current) {
   const msg = CATALOGS[loc][key] ?? en[key];
   return msg.includes("{key.") ? withKeys(msg, params, loc) : format(msg, params, loc);
@@ -9374,6 +9382,17 @@ var DRIVE = { pollMs: 2e3, startMs: 6e4, maxMs: 2 * 60 * 6e4 };
 // src/format.ts
 var FILE_NOTES = ["binary", "missing", "rebuilt", "renamed", "emptied"];
 var answerAgentId = (id) => id === "claude" || id === "codex" ? id : void 0;
+function savedLimitNotice(raw) {
+  if (typeof raw !== "string") return;
+  const key = codeOf(raw);
+  if (key !== "cli.usageLimit" && key !== "cli.usageLimitUntil") return;
+  const params = paramsOf(raw);
+  if (params?.agent !== "Claude" && params?.agent !== "Codex") return;
+  const { agent, at: at2 } = params;
+  if (key === "cli.usageLimitUntil" && typeof at2 === "number" && Number.isFinite(at2) && at2 > 0 && at2 <= 864e13)
+    return coded(key, { agent, at: at2 });
+  return coded("cli.usageLimit", { agent });
+}
 var VERDICTS = ["confirmed", "refuted", "unknown"];
 var readHead = (r) => r?.headSha ?? r?.readAt;
 var selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code, question, id }) => question ? JSON.stringify([id]) : JSON.stringify([path, side, line, endLine, col, endCol, head, code]);
@@ -9699,8 +9718,9 @@ function parseReview(text2) {
       continue;
     }
     const agentId = answerAgentId(entry.agentId);
+    const limitNotice = savedLimitNotice(entry.limitNotice);
     const parsedSteps = steps === void 0 ? void 0 : parseExplain({ steps }, "$.selectionExplanations", err)?.steps;
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3, ...typeof question === "string" && question ? { question, ...agentId ? { agentId } : {}, ...unread2 === true ? { unread: unread2 } : {}, ...parsedSteps?.length ? { steps: parsedSteps } : {}, ...typeof diffTag === "string" ? { diffTag } : {} } : {} });
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3, ...agentId ? { agentId } : {}, ...limitNotice ? { limitNotice } : {}, ...typeof question === "string" && question ? { question, ...unread2 === true ? { unread: unread2 } : {}, ...parsedSteps?.length ? { steps: parsedSteps } : {}, ...typeof diffTag === "string" ? { diffTag } : {} } : {} });
   }
   const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
   let createdBy;
@@ -9960,6 +9980,7 @@ function parseExplain(raw, at2, err, fix = () => {
     const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e) => isObj2(e) && typeof e.text === "string" && !!e.text.trim()).map((e) => ({ text: e.text, ...typeof e.url === "string" && /^https?:\/\//.test(e.url) ? { url: e.url } : {} })) : [];
     const asteps = a.steps === void 0 ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), []);
     const opt = (k2) => typeof a[k2] === "string" && a[k2].trim() ? { [k2]: a[k2] } : {};
+    const limitNotice = savedLimitNotice(a.limitNotice);
     const next = {
       id,
       ...opt("requestId"),
@@ -9970,6 +9991,7 @@ function parseExplain(raw, at2, err, fix = () => {
       steps: asteps,
       ...opt("stepId"),
       ...answerAgentId(a.agentId) ? { agentId: answerAgentId(a.agentId) } : {},
+      ...limitNotice ? { limitNotice } : {},
       ...a.citationsStale === true ? { citationsStale: true } : {},
       ...a.mode === "investigate" ? { mode: "investigate" } : {},
       ...a.verdict ? { verdict: a.verdict } : {},

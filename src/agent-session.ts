@@ -995,6 +995,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
       orca.log(`Fallback ${run.agent}: ${error}`)
       return primary
     }
+    if (cancelled()) return primary
     if (result.error && !('answer' in result && result.answer) && !('steps' in result && Array.isArray(result.steps) && result.steps.length)) {
       orca.log(`Fallback ${run.agent}: ${result.error}`)
       return primary
