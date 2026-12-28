@@ -1603,6 +1603,12 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
     if (by) diffEl.scrollTop = at + by
   }
 }
+/** For what changes the height of something in the diff outside a redraw: the code being read stays where it is on screen. */
+export function keepRead(change: () => void) {
+  const from = readFrom()
+  change()
+  drawLine(from)()
+}
 /** The last file drawn after a return is in (diff.ts). */
 export function allDrawn() {
   if (diffEl.hidden || undrawn.size || !awayDue() || waitsForText(allDrawn)) return

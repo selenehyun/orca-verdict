@@ -298,21 +298,36 @@ export async function fetchPicture(gh: GitHub, id: string, asset: string, get: (
 }
 /** What Verdict shows of a picture at most. */
 export const PICTURE_BYTES = 5 * 1024 * 1024
-/** A picture file at a commit, or at the merge base for `base...head`: from the checkout `cwd` when it has the commit, else from GitHub.
- *  null: it can never show, as pictureIn says. */
-export async function pictureFile(from: { cwd?: string; gh?: { gh: GitHub; pr: PrRef } }, path: string, ref: string): Promise<Picture | null> {
-  const { cwd, gh } = from
-  let bytes = cwd ? await gitBytesAt(cwd, ref, path, PICTURE_BYTES).catch((e) => { if (!gh) throw e }) : undefined
+type From = { cwd?: string; gh?: { gh: GitHub; pr: PrRef } }
+/** A picture file at a commit; null: it can never show, as pictureIn says. */
+export async function pictureFile(from: From, path: string, ref: string): Promise<Picture | null> {
+  const bytes = await bytesAt(from, path, ref, PICTURE_BYTES)
+  return bytes && bytes !== 'link' && (await pictureIn(new Response(bytes as Uint8Array<ArrayBuffer>), PICTURE_BYTES)) || null
+}
+/** A file at a commit, or at the merge base for `base...head`: from the checkout `cwd` when it has the commit, else from GitHub.
+ *  null: it is no file, or over `most` bytes. `link`: it is one, which GitHub follows without `plain`. `signal`: nothing more is read after it. */
+export async function bytesAt({ cwd, gh }: From, path: string, ref: string, most: number, plain?: true, signal?: AbortSignal): Promise<Uint8Array | 'link' | null> {
+  let bytes = cwd ? await gitBytesAt(cwd, ref, path, most, signal).catch((e) => { if (!gh) throw e }) : undefined
   if (bytes === undefined && gh) {
+    signal?.throwIfAborted()
     const [base, head] = ref.split('...')
-    const entry = await gh.gh.rest<{ type?: string; encoding?: string; content?: string; size?: number; sha: string }>(contentsAt(gh.pr, path, head ? await mergeBaseOf(gh.gh, gh.pr, base!, head) : ref), { accept: 'application/vnd.github.object+json' })
-    if (entry.type !== 'file' || (entry.size ?? 0) > PICTURE_BYTES) return null
+    const at = head ? await mergeBaseOf(gh.gh, gh.pr, base!, head) : ref
+    if (plain) {
+      const { repository } = await gh.gh.graphql<{ repository: { object: { file: { mode: number; type: string } | null } | null } | null }>('query($owner: String!, $repo: String!, $at: GitObjectID!, $path: String!) { repository(owner: $owner, name: $repo) { object(oid: $at) { ... on Commit { file(path: $path) { mode type } } } } }', { owner: gh.pr.owner, repo: gh.pr.repo, at, path })
+      const file = repository?.object?.file
+      if (!file) throw new GhError('notFound', path)
+      if (file.type !== 'blob') return null
+      if ([0o120000, 120000].includes(file.mode)) return 'link'
+      signal?.throwIfAborted()
+    }
+    const entry = await gh.gh.rest<{ type?: string; encoding?: string; content?: string; size?: number; sha: string }>(contentsAt(gh.pr, path, at), { accept: 'application/vnd.github.object+json' })
+    if (entry.type !== 'file' || (entry.size ?? 0) > most) return null
+    signal?.throwIfAborted()
     // GitHub leaves the content of a file over 1 MiB to its blob.
     const { content } = entry.encoding === 'base64' && entry.content ? entry : await gh.gh.rest<{ content: string }>(`repos/${gh.pr.owner}/${gh.pr.repo}/git/blobs/${entry.sha}`)
     bytes = Uint8Array.from(atob(content!), (c) => c.charCodeAt(0))
   }
-  if (!bytes) return null
-  return await pictureIn(new Response(bytes as Uint8Array<ArrayBuffer>), PICTURE_BYTES) ?? null
+  return bytes ?? null
 }
 
 export type PrRef = { owner: string; repo: string; number: number }
@@ -328,9 +343,9 @@ const markOf = (body: string, drafts: Draft[]) => createHash('sha256').update(JS
  *  always the last thing read. `ids`: also the ids of the draft's comments and of `thread`'s, paged the same way. */
 export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; comment?: string; ids?: boolean; thread?: string } = {}): Promise<PrMeta & { comment?: CommentNow | null; ids?: Set<string>; updatedAt?: string }> {
   type Drafts = { totalCount: number; nodes?: Draft[]; pageInfo?: { hasPreviousPage: boolean; startCursor: string | null } }
-  type R = { viewer: { login: string }; comment?: CommentNow | null; thread?: { comments: { nodes: { id: string }[]; pageInfo: { hasPreviousPage: boolean } } } | null; repository: { pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; updatedAt?: string; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; baseRefName: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; body?: string; commit?: { oid: string } | null; comments: Drafts }[] } } | null } | null }
+  type R = { viewer: { login: string }; comment?: CommentNow | null; thread?: { comments: { nodes: { id: string }[]; pageInfo: { hasPreviousPage: boolean } } } | null; repository: { databaseId?: number | null; pullRequest: { id: string; number: number; url: string; title: string; body?: string | null; updatedAt?: string; state: string; isDraft: boolean; reviewDecision: string | null; author: { login: string } | null; baseRefOid: string; baseRefName: string; headRefOid: string; headRefName: string; reviews: { nodes: { id: string; body?: string; commit?: { oid: string } | null; comments: Drafts }[] } } | null } | null }
   const now = () => gh.graphql<R>(
-    `query(${PR_ARGS}${o.comment ? ', $cid: ID!' : ''}${o.thread ? ', $tid: ID!' : ''}) { viewer { login } ${o.comment ? 'comment: node(id: $cid) { ... on PullRequestReviewComment { body state } } ' : ''}${o.thread ? 'thread: node(id: $tid) { ... on PullRequestReviewThread { comments(last: 100) { nodes { id } pageInfo { hasPreviousPage } } } } ' : ''}${PR_AT} id number url title ${o.body ? 'body updatedAt ' : ''}state isDraft reviewDecision author { login } baseRefOid baseRefName headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id body commit { oid } comments(last: 100) { ${DRAFTS} } } } } } }`,
+    `query(${PR_ARGS}${o.comment ? ', $cid: ID!' : ''}${o.thread ? ', $tid: ID!' : ''}) { viewer { login } ${o.comment ? 'comment: node(id: $cid) { ... on PullRequestReviewComment { body state } } ' : ''}${o.thread ? 'thread: node(id: $tid) { ... on PullRequestReviewThread { comments(last: 100) { nodes { id } pageInfo { hasPreviousPage } } } } ' : ''}${PR_AT.replace('{', '{ databaseId')} id number url title ${o.body ? 'body updatedAt ' : ''}state isDraft reviewDecision author { login } baseRefOid baseRefName headRefOid headRefName reviews(first: 1, states: PENDING) { nodes { id body commit { oid } comments(last: 100) { ${DRAFTS} } } } } } }`,
     { ...ref, ...(o.comment ? { cid: o.comment } : {}), ...(o.thread ? { tid: o.thread } : {}) }
   )
   let d = await now()
@@ -354,7 +369,7 @@ export async function prMeta(gh: GitHub, ref: PrRef, o: { body?: boolean; commen
   const pend = p.reviews.nodes[0]
   const drafts = pend?.comments.nodes ?? []
   if (o.ids) for (const c of [...older, ...drafts, ...(d.thread?.comments.nodes ?? [])]) ids.add(c.id)
-  return { id: p.id, owner: ref.owner, repo: ref.repo, number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(o.comment ? { comment: d.comment ?? null } : {}), ...(o.ids ? { ids } : {}), ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(pend.commit?.oid ? { commit: pend.commit.oid } : {}), ...(drafts.length || pend.body ? { mark: markOf(pend.body ?? '', [...older, ...drafts]) } : {}) } } : {}) }
+  return { id: p.id, owner: ref.owner, repo: ref.repo, ...(d.repository?.databaseId ? { repoId: d.repository.databaseId } : {}), number: p.number, url: p.url, title: p.title, ...(p.body ? { body: p.body } : {}), ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}), state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, ...(p.author ? { author: p.author.login } : {}), baseSha: p.baseRefOid, ...(p.baseRefName ? { baseRef: p.baseRefName } : {}), headSha: p.headRefOid, ...(p.headRefName ? { headRef: p.headRefName } : {}), viewer: d.viewer.login, ...(o.comment ? { comment: d.comment ?? null } : {}), ...(o.ids ? { ids } : {}), ...(pend ? { pending: { id: pend.id, count: pend.comments.totalCount, ...(pend.commit?.oid ? { commit: pend.commit.oid } : {}), ...(drafts.length || pend.body ? { mark: markOf(pend.body ?? '', [...older, ...drafts]) } : {}) } } : {}) }
 }
 
 async function pageAs<T>(gh: GitHub, query: string, vars: Record<string, unknown>, viewer?: string, o?: { noWait: true }): Promise<T> {

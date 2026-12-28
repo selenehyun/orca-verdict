@@ -1,8 +1,10 @@
-import { fileStatus, type Review, type ReviewFile } from '../src/format'
+import { fileStatus, sidesOf, type Review, type ReviewFile } from '../src/format'
 import { t } from '../src/i18n'
 import { sameReview } from '../src/merge'
 import { button, h } from './diff'
+import { keepRead } from './main'
 import { drawMarkdownPreview } from './markdown-preview'
+import { drawPage } from './page'
 import { diffText } from './walk'
 
 const picked = new Set<string>()
@@ -13,17 +15,19 @@ export function previewReview(next: Review) {
   source = next
 }
 
-export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path)
+const isPage = (path: string) => /\.html?$/i.test(path)
+/** A page needs its other files, which a review with only the text in it does not say where to read. */
+export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path) || (isPage(path) && !!source && !!sidesOf(source))
 export const previewsFile = (path: string) => picked.has(path)
 export const showFileCode = (path: string) => picked.delete(path)
 export const showFilePreview = (path: string) => picked.add(path)
 
 type Mounted = {
   key: string; el: HTMLElement; cancel: AbortController
-  drawn?: { cancel: AbortController; before?: string; after?: string; path: string }
+  drawn?: { cancel: AbortController; before?: string; after?: string; path: string; /** A page (page.tsx) takes a newer review in itself. */ update?: Awaited<ReturnType<typeof drawPage>> }
 }
 
-/** The format chooses its own body. Only an open preview reads or renders it. */
+/** The format chooses its own body. Only an open preview reads or renders it. A page reads its own. */
 function previewBody(review: Review, file: ReviewFile) {
   const status = fileStatus(file)
   const before = status !== 'added' && status !== 'untracked' ? diffText('base', file.path, review) : undefined
@@ -58,6 +62,7 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
     const timer = window.setTimeout(() => {
       if (!signal.aborted && !el.hasChildNodes()) el.append(h('p', { class: 'preview-status', role: 'status' }, t('preview.loading')))
     }, 400)
+    if (isPage(file.path)) return void loadPage(signal).finally(() => clearTimeout(timer))
     void body.read().then(async next => {
       if (signal.aborted) return
       el.querySelector('.preview-error')?.remove()
@@ -91,6 +96,14 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
       if (mounted.drawn) el.prepend(error)
       else el.replaceChildren(error)
     }).finally(() => clearTimeout(timer))
+  }
+  async function loadPage(signal: AbortSignal) {
+    if (mounted.drawn?.update) return mounted.drawn.update(review, file) // at once: what the old commit still reads ends here
+    const stage = h('div')
+    const update = await drawPage(stage, signal, review, file)
+    if (signal.aborted) return
+    keepRead(() => el.replaceChildren(stage))
+    mounted.drawn = { path: file.path, cancel: mounted.cancel, update }
   }
   load()
   return mounted

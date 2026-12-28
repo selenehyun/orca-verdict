@@ -33,6 +33,11 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | same cause | Same cause | 같은 원인 | 同じ原因 | 同一原因 | Misma causa | Même cause | Mesma causa |
 | diff modes | Unified / Split | 통합 / 분할 | 統合 / 並列 | 合并 / 并排 | Unificada / Dividida | Unifiée / Côte à côte | Unificada / Lado a lado |
 | file views | Code / Preview | 코드 / 미리보기 | コード / プレビュー | 代码 / 预览 | Código / Vista previa | Code / Aperçu | Código / Prévia |
+| what a page of an HTML preview did not get | Not loaded: {n} / Load | 불러오지 않은 항목 {n}개 / 불러오기 | 読み込まなかった項目: {n} / 読み込む | 未加载：{n} / 加载 | Sin cargar: {n} / Cargar | Non chargés : {n} / Charger | Não carregados: {n} / Carregar |
+| what a page of an HTML preview did get | Loaded: {list} | 불러온 항목: {list} | 読み込んだ項目: {list} | 已加载：{list} | Cargados: {list} | Chargés : {list} | Carregados: {list} |
+| a site whose files a preview loads without asking | Load and always allow / Always allowed / Stop allowing | 불러오고 항상 허용 / 항상 허용 / 허용 취소 | 読み込んで常に許可 / 常に許可 / 許可を取り消す | 加载并始终允许 / 始终允许 / 取消允许 | Cargar y permitir siempre / Siempre permitido / Dejar de permitir | Charger et toujours autoriser / Toujours autorisé / Ne plus autoriser | Carregar e sempre permitir / Sempre permitido / Deixar de permitir |
+| all that waits, and what cannot load | Load all / Can’t be loaded: {n} | 모두 불러오기 / 불러올 수 없는 항목 {n}개 | すべて読み込む / 読み込めない項目: {n} | 全部加载 / 无法加载：{n} | Cargar todo / No se pueden cargar: {n} | Tout charger / Impossibles à charger : {n} | Carregar tudo / Não é possível carregar: {n} |
+| the page's list of module names and addresses | import map | import map | インポートマップ | 导入映射 | mapa de importación | carte d’importation | mapa de importação |
 | the gear menu in the header | View settings | 보기 설정 | 表示設定 | 视图设置 | Ajustes de vista | Paramètres d'affichage | Configurações de visualização |
 | focus view | Focus view | 집중 보기 | 集中表示 | 专注视图 | Vista de enfoque | Vue concentrée | Visão em foco |
 | moved code, at each end | Moved to {place} / Moved from {place} | 이동한 위치: {place} / 원래 위치: {place} | 移動先: {place} / 移動元: {place} | 移至 {place} / 移自 {place} | Movido a {place} / Movido desde {place} | Déplacé vers {place} / Déplacé depuis {place} | Movido para {place} / Movido de {place} |
