@@ -485,7 +485,7 @@ addEventListener('message', ({ data }) => {
   await commit('3', draft.replace('<title>Draft board</title>', '<title>Updated draft board</title>') + `<script src="${REJECTED}"></script>`)
   await wait(`${parsed} && window.__said.includes('widget')`)
   await wait(query(at('page.takeBack:widget.example')))
-  await ev(`window.__was = ${frame}; window.__hold = new Promise((go) => { window.__go = go })`)
+  await ev(`window.__was = ${frame}; window.__hold = new Promise((go) => { window.__go = go }); 0`)
   await take('widget.example')
   assert.equal(await ev('window.__was.contentWindow === null'), true, 'the accepted use ends when its permission is taken back')
   await wait('!!window.__holding')
