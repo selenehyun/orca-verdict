@@ -25,7 +25,11 @@ function dropEntry({ el }: Entry) {
   dropDraw(el)
   el.remove()
 }
-export function clearEntries() {
+let obsolete = false
+export const obsoleteEntries = () => { obsolete = true }
+export function dropObsoleteEntries() {
+  if (!obsolete) return
+  obsolete = false
   for (const entry of entries.values()) dropEntry(entry)
   entries.clear()
 }

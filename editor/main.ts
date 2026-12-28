@@ -27,6 +27,7 @@ import { css, reviewOrderCss } from './style'
 import { type Action as KeyAction, actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
 import { acceptDiskUpdate, adoptKept, diskTags, draftSlot, readDrafts, giveBack, held, merged as mergedWith, mergedHere, mergesFor, recallSubmission, revertToDisk, sameAsShown, start, submitting, withSubmission } from './sync'
 import { fillHunks, mergeReview, nameOf, type Named, sameFinding, sameReview, spotOf, type Tags } from '../src/merge'
+import { dropObsoleteEntries } from './conversation'
 import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAnchor } from '../src/gh-model'
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
@@ -2357,6 +2358,7 @@ export function render() {
   if (orderDiff?.files !== r.files) orderDiff = { files: r.files, fingerprint: textTag(JSON.stringify(r.files)) }
   const orderMode = cursor?.orderMode() ?? 'loading'
   readingOrder.update(r, JSON.stringify([viewKey(r), head, base, orderDiff.fingerprint, locale()]), orderMode, bound || !!r.github, orderMode === 'enabled' && keyMode() === 'none', costKey)
+  dropObsoleteEntries()
   panel.render(r)
   hub.drawWide()
   sweepSnips()

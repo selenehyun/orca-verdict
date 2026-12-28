@@ -779,6 +779,10 @@ export function renderWalk() {
   const stops = f ? walkStops(f, walk!.track, review!.files.find((x) => x.path === f.file)) : []
   if (!f || !stops.length) {
     endWalk()
+    if (!walkEl.hidden) {
+      const narration = walkEl.querySelector('.narration')
+      if (narration) drawIn(narration, null)
+    }
     walkEl.hidden = true
     if (!diffEl.hidden) return
     diffEl.hidden = false

@@ -10520,6 +10520,43 @@ if (process.argv[5] === 'gh') {
     if (!process.env.TRACE) assert.equal(await ev("!!window.__closedFigure.querySelector('svg')"), false, 'the closed wide entry receives no late diagram')
 
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+    const oldPortals = []
+    for (const removeFile of [false, true]) {
+      await hold()
+      await cdp('Page.reload')
+      const row = '[data-anchor="ghrow.seed-thread"]'
+      const figure = `${card} .answer-diagram`
+      await wait(`!!document.querySelector('${row}') && !!document.querySelector('.diff .view-line') && !document.querySelector('.diff').style.opacity`)
+      await ev(`document.querySelector('${row}').scrollIntoView({ block: 'center' }); document.querySelector('${row}').click()`)
+      await wait(`!!document.querySelector('${figure} pre')?.getClientRects().length`)
+      await ev(`window.__oldDiagram = document.querySelector('${figure}'); window.__watchDiagram(window.__oldDiagram)`)
+      await Promise.race([held, sleep(10_000).then(() => { throw new Error('The diff diagram did not request Mermaid') })])
+      if (removeFile) {
+        await ev(`(() => {
+          const path = window.__oldDiagram.closest('.file').getAttribute('aria-label')
+          const doc = JSON.parse(window.__text)
+          for (const key of ['files', 'notes', 'findings']) doc[key] = doc[key].filter(x => (key === 'files' ? x.path : x.file) !== path)
+          window.__replace(JSON.stringify(doc))
+        })()`)
+      } else {
+        await ev(`window.__gh.threads().find(x => x.id === 'seed-thread').comments[0].body += '\\n\\nA changed comment.'; document.querySelector('.gh-pr button:last-child').click()`)
+        await wait(`document.querySelector('${card}')?.textContent.includes('A changed comment.')`)
+      }
+      await wait('!window.__oldDiagram.isConnected')
+      await letGo()
+      if (!removeFile) {
+        await ev(`window.__currentDiagram = document.querySelector('${figure}'); window.__currentDiagram.scrollIntoView({ block: 'center' }); window.__watchDiagram(window.__currentDiagram)`)
+        await wait(has(card))
+        await press(`${card} .answer-diagram > button`, '소스 보기')
+        await ev("document.querySelector('.diff').scrollTop = document.querySelector('.diff').scrollHeight")
+        await sleep(250)
+        await ev("window.__currentDiagram.scrollIntoView({ block: 'center' })")
+        await wait(`document.querySelector('${figure} pre')?.checkVisibility()`)
+        assert.equal(await ev(`window.__currentDiagram === document.querySelector('${figure}')`), true, 'scrolling away retains the same diagram and its source choice')
+      }
+      oldPortals.push(await ev("!!window.__oldDiagram.querySelector('pre, svg')"))
+    }
+    if (!process.env.TRACE) assert.deepEqual(oldPortals, [false, false], 'neither the replaced zone nor the removed file owns a diagram')
     console.log('PASS diagrams', mode)
     process.exit(0)
   }
@@ -11796,6 +11833,32 @@ if (process.argv[5] === 'gh') {
       await reach('.wide', last('.wide .gh-reply textarea'), 'open entry, reply box')
       await reach('.wide', last('.wide button'), 'open entry, last button')
     }
+    if (await open()) await press('[data-anchor="wide.close"]')
+    const reply = '.conv [data-id="apart-3"] .gh-reply textarea'
+    await wait(`!!document.querySelector('${reply}')`)
+    await press(reply)
+    await type('A reply before replacement')
+    await cdp('Input.imeSetComposition', { text: '하', selectionStart: 1, selectionEnd: 1 })
+    await ev(`(() => {
+      const box = window.__oldReply = document.activeElement
+      window.__oldItem = box.closest('.conv-item')
+      window.__oldList = box.closest('.plist')
+      const get = orca.storage.get
+      orca.storage.get = async (key) => key === 'view:replacement' ? new Promise(done => { window.__newView = () => done({ conversation: true }) }) : get(key)
+    })()`)
+    const retained = () => ev('[window.__oldItem.isConnected, window.__oldList.scrollTop, document.activeElement === window.__oldReply, window.__oldReply.value, window.__oldReply.selectionStart]')
+    const beforeReplacement = await retained()
+    assert.equal(beforeReplacement[2], true)
+    assert.match(beforeReplacement[3], /A reply before replacement하/)
+    await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'replacement', branch: 'replacement', title: 'Replacement review' }))`)
+    await wait('!!window.__newView')
+    assert.deepEqual(await retained(), beforeReplacement, 'the held view-state read leaves the composing reply and reading place')
+    await ev('window.__newView()')
+    await sleep(800)
+    assert.deepEqual(await retained(), beforeReplacement, 'the replacement also waits for composition')
+    await cdp('Input.insertText', { text: '한' })
+    await wait(`document.title === 'Replacement review' && !window.__oldItem.isConnected`)
+    if (!process.env.TRACE) assert.equal(await ev('window.__oldItem.childElementCount'), 0, 'the obsolete entry is unmounted at the handoff')
     console.log('PASS wide-entry')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }

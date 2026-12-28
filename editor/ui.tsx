@@ -54,10 +54,13 @@ export function elementOf({ type, props }: ReactElement<any>): HTMLElement {
 /** An element made without React, in its place in a component: markdown, a picture, a part that has not moved. Nothing is around it. */
 export function Own({ el, onRemove }: { el: Node; onRemove?(): void }) {
   return <i hidden ref={(at) => {
+    const parent = at!.parentNode!
     at!.replaceWith(el)
     return () => {
       onRemove?.()
-      ;(el as ChildNode).replaceWith(at!) // React takes away what it put there
+      // A new Monaco zone can already own the history element. React still removes its old placeholder.
+      if (el.parentNode === parent) (el as ChildNode).replaceWith(at!)
+      else parent.appendChild(at!)
     }
   }} />
 }
