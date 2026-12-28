@@ -446,14 +446,16 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .page-out { border-bottom: 1px solid var(--line); font: 13px/1.5 var(--orca-font-sans); }
 .page-out p { margin: 0; padding: 0 12px 8px; font-size: 12px; }
 .page-out ul { margin: 0; padding: 0; list-style: none; }
+.page-out > ul { max-height: 280px; overflow: auto; }
 .page-bar, .page-out li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 6px 12px; }
 .page-out li { border-top: 1px solid var(--line); }
 /* The name and what it is take what the buttons leave, in a narrow window too. */
 .page-out li > :is(.page-fold, .page-what), .page-out li li > code { flex: 1 1 0; }
 .page-bar > .page-fold { flex: 1 1 auto; }
 .page-fold { display: flex; align-items: baseline; gap: 6px; min-width: 0; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.page-fold::before { content: '▸'; flex: none; width: 10px; color: var(--orca-muted-foreground); font-size: 10px; }
-.page-fold[aria-expanded="true"]::before { content: '▾'; }
+.page-fold svg { display: block; align-self: center; color: var(--orca-muted-foreground); }
+.page-fold > [aria-hidden] { flex: none; align-self: flex-start; margin-top: 3px; }
+.page-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .page-fold:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; }
 .page-fold > span, .page-what { min-width: 0; overflow-wrap: anywhere; }
 .page-what { min-height: 24px; align-content: center; }
@@ -464,9 +466,14 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .page-out li li { border: 0; padding: 2px 0; }
 .page-out li li > .page-about { flex: 1 1 100%; order: 1; }
 .page-out code { min-width: 0; overflow-wrap: anywhere; font: 12px/1.5 var(--code-font); }
-.page-out .gh-merge-split > .gh-merge-toggle { width: 24px; margin-inline-start: -1px; border-inline-start: 1px solid var(--btn-line); }
-.page-trouble { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line); font: 13px/1.5 var(--orca-font-sans); }
-.gh-merge-menu .agent-picker-row.page-way { max-width: 268px; padding-inline-start: 10px; }
+/* Under the name where there is no room beside it. */
+.page-in li > .page-what { flex: 1 1 200px; }
+.page-kept { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; overflow-wrap: anywhere; }
+.page-told { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line); font: 13px/1.5 var(--orca-font-sans); }
+.gh-merge-menu:has(.page-way) { overflow-y: auto; }
+.page-way { display: block; width: 100%; max-width: 268px; min-height: 26px; padding: 5px 10px; border: 0; border-radius: var(--btn-radius); background: transparent; color: inherit; font: 13px/16px var(--orca-font-sans); text-align: start; cursor: default; }
+.page-way:focus { background: var(--menu-hover); }
+.page-way:focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
 .page-way small { display: block; font-size: 11px; color: var(--orca-muted-foreground); }
 /* Before and after pictures. Each picture has a room of one height, whatever its size and before it is there. */
 .screens { --screens-h: 300px; container-type: inline-size; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); }

@@ -127,7 +127,8 @@ ${module(`import 'gone'; log('not here')`)}
  *  What they always allow outlives a reload, as the worker's storage does. */
 function worker(files, sites) {
   Object.assign(window, { __asked: [], __said: [], __files: files })
-  const kept = () => JSON.parse(localStorage.getItem('allowed') ?? '{"sites":[],"versions":[]}')
+  const kept = () => JSON.parse(localStorage.getItem('allowed') ?? '{"loads":[],"sites":[],"versions":[]}')
+  window.__tell = () => { for (const tell of window.__pon['page.allowedNow']) tell({}) }
   const keep = (now) => localStorage.setItem('allowed', JSON.stringify(now))
   // Only the frame that shows: one that is on its way out may still speak.
   addEventListener('message', (e) => { if (e.data?.said && e.source === document.querySelector('.page-frames iframe')?.contentWindow) window.__said = e.data.said })
@@ -141,26 +142,30 @@ function worker(files, sites) {
         const text = JSON.stringify({ data: base64(files[token]) }), next = offset + 500_000
         return { text: text.slice(offset, next), ...(next < text.length ? { next } : {}) }
       },
-      'page.allowed': async ({ add = [], remove = [] }) => {
-        if (window.__full) {
-          await new Promise((go) => setTimeout(go, 200)) // long enough that its button loses the focus
-          throw new Error('storage is full')
+      // `__trouble`: `full`, or whatever else keeps it from being stored. `__unknown`: GitHub was not read yet.
+      'page.allowed': async ({ load = [], always = [], takeBack }) => {
+        const was = kept()
+        if (load.length || always.length || takeBack) {
+          if (window.__trouble) await new Promise((go) => setTimeout(go, 200)) // long enough that its button loses the focus
+          if (window.__trouble === 'full') return { ...was, repo: true, full: true }
+          if (window.__trouble) throw new Error('storage is full')
+          const add = (list, more = []) => [...new Set([...list, ...more])].filter((x) => x !== takeBack)
+          keep({ loads: [...new Set([...was.loads, ...load])], sites: add(was.sites, always), versions: add(was.versions) })
+          if (always.length || takeBack) window.__tell()
         }
-        const { sites, versions } = kept()
-        keep({ sites: [...new Set([...sites, ...add])].filter((x) => !remove.includes(x)), versions: versions.filter((x) => !remove.includes(x)) })
-        return kept()
+        return window.__unknown ? { loads: kept().loads, sites: [], versions: [], repo: false } : { ...kept(), repo: true }
       },
       'page.library': async ({ address, allow, sites: let_ = [] }) => {
-        const { sites: always, versions } = kept()
+        const { sites: always, versions } = window.__unknown ? { sites: [], versions: [] } : kept()
         const lets = (to) => let_.includes(new URL(to).host) || always.includes(new URL(to).host)
         window.__asked.push(`${address}${allow ? ` ${allow}` : ''}${lets(address) ? ' of its site' : ''}`)
         await new Promise((go) => setTimeout(go, 20))
         const { text, base64: data, not, make, ...of } = sites[address] ?? { not: 'missing' }
         const id = `${of.name}@${of.version}`
-        if (allow && !versions.includes(id)) keep({ sites: always, versions: [...versions, id] })
+        if (allow && !versions.includes(id)) keep({ ...kept(), versions: [...versions, id] })
         if (not === 'site' && lets(address) && !lets(of.at ?? address)) return { name: new URL(of.at).host, at: of.at, not, ask: true }
         if (not && !(not === 'site' ? lets(address) : allow || versions.includes(id))) return { ...(of.name ? { name: of.name } : {}), ...(of.version ? { version: of.version } : {}), not, ...(not === 'local' || not === 'missing' ? {} : { ask: true }) }
-        return { at: address, ...of, data: data ?? (make ? await window[make]() : base64(text)) }
+        return { at: address, ...(not === 'site' ? { via: [...new Set([address, of.at ?? address].map((x) => new URL(x).host))] } : {}), ...of, data: data ?? (make ? await window[make]() : base64(text)) }
       },
       'page.stop': async () => ({})
     })
@@ -275,8 +280,7 @@ export async function scene(o) {
 
   // What a browser does with modules, one rule each. The order is a browser's own.
   await commit('e', RULES)
-  await wait(`window.__said.includes('stops')`)
-  assert.equal((await rows()).length, 6)
+  await wait(`window.__said.includes('stops') && document.querySelectorAll('.page-out li li').length >= 7`)
   assert.deepEqual(await ev('window.__said'), [
     'parsed', 'no import', 'plain waited', 'defer', 'waits', 'opens', 'waited', 'entry', 'slow', 'two', 'one two', 'old undefined', 'ReferenceError', 'late 1', 'a,b a,b', '?variant=a', '?variant=b', '#one', '#two', 'other', 'data 7', 'json 8 TypeError', 'undefined,ok,1,2,6,7,20', 'went', 'item 3', 'stops'
   ])
@@ -298,8 +302,7 @@ export async function scene(o) {
   assert.deepEqual((await rows()).map(([address]) => address).filter((x) => /\/1(?:49|5\d)\.png/.test(x)), ['design/p/149.png', 'design/p/150.png', 'design/p/151.png'].map((x) => x.replace('design/p/151', 'p/151')))
   await ev(`for (let i = 0; i < 34; i++) window.__files['design/big' + i + '.json'] = JSON.stringify('"'.repeat(370_000))`)
   await commit('9', `<title>Big</title>${parsed}${Array.from({ length: 34 }, (_, i) => module(`import x from './big${i}.json' with { type: 'json' }; log(x.length)`)).join('')}`)
-  await sleep(1000)
-  assert.equal((await rows()).length + (await ev('window.__said')).length, 35)
+  await wait(`window.__said.length + document.querySelectorAll('.page-out li li').length === 35`)
   assert.ok((await ev('window.__said')).length > 5 && await ev(`${query('iframe')}.srcdoc.length`) < 32 * 1024 * 1024)
   // 2 million letters of 3 bytes. And 60 short modules, each with 100 names whose addresses have 8,000 letters: what they mean is in the page too.
   await ev(`window.__files['design/long.js'] = '/*' + '가'.repeat(2_000_000) + '*/ log("not here")'; window.__files['design/table.js'] = 'export {}'`)
@@ -307,7 +310,7 @@ export async function scene(o) {
   await commit('8', `<title>Long</title><script type="importmap">${JSON.stringify({ imports: Object.fromEntries(names.map((x) => [x, `./table.js?${x}${'x'.repeat(8000)}`])) })}</script>${parsed}${module(`import './long.js'`)}${module(`log('after')`)}${
     Array.from({ length: 60 }, (_, i) => module(`${names.map((x) => `import '${x}'`).join(';')}; log('far ${i}')`)).join('')}`)
   await wait(`window.__said.includes('after')`)
-  const large = (await rows()).map(([, address]) => address)
+  const large = (await rows()).map(([address]) => address)
   assert.ok(large.includes('design/long.js') && large.filter((x) => x.includes('<script>')).length > 5, large.join())
   assert.ok(!(await ev('window.__said')).includes('not here') && await ev(`${query('iframe')}.srcdoc.length`) < 32 * 1024 * 1024)
   assert.equal(await ev('document.documentElement.scrollWidth <= innerWidth'), true)

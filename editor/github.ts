@@ -2742,11 +2742,14 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
       host.render()
       focusMerge()
     }))
-  const menu = mergeMenu = dropDown(button, t('gh.merge.choose'), rows, Math.max(0, info.methods.indexOf(now!)), () => { if (mergeMenu === menu) mergeMenu = undefined })
+  const menu = mergeMenu = h('div', {}, ...rows)
+  dropDown(button, t('gh.merge.choose'), menu, Math.max(0, info.methods.indexOf(now!)), () => { if (mergeMenu === menu) mergeMenu = undefined })
 }
-/** Orca's DropdownMenu under `button`, which has a `data-anchor`: whatever draws it again meanwhile, it gets the focus back. `first`: the row that has it first. */
-export function dropDown(button: HTMLButtonElement, label: string, rows: HTMLButtonElement[], first = 0, closed = () => {}): HTMLElement {
-  const menu = h('div', { class: 'gh-merge-menu', role: 'menu', 'aria-label': label, popover: 'auto' }, ...rows)
+/** Shows `menu`, which has its rows, as Orca's DropdownMenu under `button`, which has a `data-anchor`: whatever draws it again meanwhile, it gets the
+ *  focus back. `first`: the row that has it first. */
+export function dropDown(button: HTMLButtonElement, label: string, menu: HTMLElement, first: number, closed: () => void) {
+  Object.assign(menu, { className: 'gh-merge-menu', role: 'menu', ariaLabel: label, popover: 'auto' })
+  const rows = [...menu.querySelectorAll('button')]
   const at = button.getBoundingClientRect(), { anchor } = button.dataset
   menu.style.top = `${at.bottom + 6}px`
   menu.addEventListener('toggle', () => {
@@ -2772,11 +2775,8 @@ export function dropDown(button: HTMLButtonElement, label: string, rows: HTMLBut
   menu.showPopover()
   appear(menu, 0.98)
   menu.style.left = `${Math.max(8, at.right - menu.offsetWidth)}px`
-  // Above it where there is no room below.
-  if (at.bottom + 6 + menu.offsetHeight > innerHeight) menu.style.top = `${Math.max(8, at.top - 6 - menu.offsetHeight)}px`
   button.setAttribute('aria-expanded', 'true')
   rows[first]!.focus()
-  return menu
 }
 /** The header's PR line (header.tsx): number, state, review decision, pending count and submit. */
 function header() {

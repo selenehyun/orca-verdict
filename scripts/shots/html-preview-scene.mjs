@@ -191,7 +191,7 @@ function worker(files, libraries, sketch, BASE) {
         if (allow === '1.0.0') allowed.add(address)
         return allowed.has(address) ? { ...of, data: btoa(sketch) } : { ...of, not: 'little', ask: true }
       }),
-      'page.allowed': async () => ({ sites: [], versions: allowed.size ? ['acme-sketch@1.0.0'] : [] }),
+      'page.allowed': async () => ({ loads: [], sites: [], versions: allowed.size ? ['acme-sketch@1.0.0'] : [], repo: true }),
       'page.stop': async ({ page }) => (window.__stopped++, window.__stops.push(page), {}),
       'answer.part': async ({ token, offset }) => { // as src/gh-model.ts partOf
         window.__parts.push(offset)
@@ -337,7 +337,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await press(load)
   // It draws in a frame that shows: the open list is above it.
   await wait(`(${query(frame)}?.scrollIntoView({ block: 'nearest' }), window.__said.some((x) => x.sketch > 0))`)
-  assert.deepEqual(await loaded('acme-sketch 1.0.0'), [['acme-ui 2.1.0', false], ['acme-ui-money 1.4.2', false], ['acme-sketch 1.0.0', true]])
+  assert.deepEqual(await loaded('acme-sketch@1.0.0'), [['acme-ui 2.1.0', false], ['acme-ui-money 1.4.2', false], ['acme-sketch 1.0.0', true]])
   assert.equal((await rows()).length, 4)
   await sleep(300)
 

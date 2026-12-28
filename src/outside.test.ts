@@ -20,7 +20,7 @@ function world(names: Record<string, string[]>, answers: Record<string, { status
 
 test('a public https address gives its file', async () => {
   const { get, asked } = world({}, { 'https://a.example/x?y=1': { body: 'hello', headers: { 'content-type': 'Text/CSS; charset=utf-8' } } })
-  assert.deepEqual(await get('https://a.example/x?y=1#z'), { at: 'https://a.example/x?y=1', type: 'text/css', text: 'hello' })
+  assert.deepEqual(await get('https://a.example/x?y=1#z'), { at: 'https://a.example/x?y=1', via: ['a.example'], type: 'text/css', text: 'hello' })
   assert.deepEqual(asked, [`https://a.example/x?y=1 at ${PUBLIC}`])
 })
 
@@ -51,7 +51,7 @@ test('it is sent on only to a site the person let, and each address is checked a
   })
   assert.deepEqual(await get('https://a.example/1'), { not: 'site', at: 'https://b.example/3' })
   assert.deepEqual(asked, [`https://a.example/1 at ${PUBLIC}`, `https://a.example/2 at ${PUBLIC}`])
-  assert.deepEqual(await get('https://a.example/1', { sites: ['a.example', 'b.example'] }), { at: 'https://b.example/3', text: 'there' })
+  assert.deepEqual(await get('https://a.example/1', { sites: ['a.example', 'b.example'] }), { at: 'https://b.example/3', via: ['a.example', 'b.example'], text: 'there' })
   const sites = ['a.example', 'b.example', 'in.example', '127.0.0.1']
   assert.deepEqual([await get('https://a.example/ip', { sites }), await get('https://a.example/name', { sites }), await get('https://a.example/http', { sites })], [{ not: 'local' }, { not: 'local' }, { not: 'address' }])
   assert.ok(!asked.some((x) => /127\.0|in\.example|http:/.test(x)))

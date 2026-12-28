@@ -12,6 +12,7 @@ const wav = Buffer.concat([Buffer.from('RIFF$\u0003\0\0WAVEfmt ', 'latin1'), Buf
 const SITES = Object.fromEntries([
   picture(PICTURES[0], '#1f6feb'), picture(PICTURES[1], '#a5d6ff', [320, 60]), picture(PICTURES[2], '#8250df'), picture(PICTURES[3], '#1a7f37'), picture(PICTURES[4], '#bf8700'),
   site('https://cdn.example/board.css', 'text/css', { text: 'main { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px } section { padding: 12px; background: #fff; border: 1px solid #d1d9e0; border-radius: 8px }' }),
+  site('https://cdn.example/sans', 'font/woff2', { text: 'a font without an ending' }),
   site('https://cdn.example/board.js', 'text/javascript', { text: `log('board')` }),
   site('https://chat.example/chat.js', 'text/javascript', { text: `log('chat')` }),
   [FONTS, { name: 'fonts.googleapis.com, fonts.gstatic.com', not: 'site', type: 'text/css', text: `@font-face { font-family: 'Acme Mono'; src: url(${FONT}) }` }],
@@ -26,7 +27,7 @@ const PAGE = `<!doctype html>
 <title>Team board</title>
 <script>window.said = []; window.log = (what) => { said.push(what); parent.postMessage({ said }, '*') }</script>
 <link rel="stylesheet" href="${FONTS}"><link rel="stylesheet" href="https://cdn.example/board.css"><script src="https://cdn.example/board.js"></script><script src="https://chat.example/chat.js"></script>
-<style>body { margin: 0; padding: 20px; font: 14px/1.5 'Acme Mono', system-ui, sans-serif; color: #1f2328; background: #f6f8fa } header { display: flex; gap: 10px; align-items: center } h1 { margin: 0; font-size: 18px } img { vertical-align: middle } video { width: 160px }</style>
+<style>@font-face { font-family: 'Acme Sans'; src: url(https://cdn.example/sans) } body { margin: 0; padding: 20px; font: 14px/1.5 'Acme Mono', system-ui, sans-serif; color: #1f2328; background: #f6f8fa } header { display: flex; gap: 10px; align-items: center } h1 { margin: 0; font-size: 18px } img { vertical-align: middle } video { width: 160px }</style>
 <header><img src="${PICTURES[0]}" alt=""><h1>Team board</h1></header>
 <p><img src="${PICTURES[1]}" alt=""></p>
 <main><section>${PICTURES.slice(2).map((x) => `<img src="${x}" alt="">`).join(' ')}</section><section><video muted controls src="https://media.example/tour.webm" onloadeddata="log('video ' + videoWidth)"></video><audio src="https://media.example/ping.wav" preload="auto" onloadeddata="log('sound ' + duration)"></audio></section></main>
@@ -60,7 +61,8 @@ export async function scene(o) {
     const all = await ev('window.__asked.splice(0)')
     return all.filter((x) => x.endsWith(' of its site')).map((x) => x.slice(0, -12)).toSorted()
   }
-  const kept = () => ev(`JSON.parse(localStorage.getItem('allowed'))`)
+  const kept = async () => { const { sites, versions } = await ev(`JSON.parse(localStorage.getItem('allowed'))`); return { sites, versions } }
+  const told = () => ev(`document.querySelector('.page-told')?.innerText`)
   /** The sites and packages that wait, by the name of their button. */
   const waits = () => ev(`[...document.querySelectorAll('[data-anchor^="page.load:"]')].map((x) => x.dataset.anchor.slice(10)).filter((x) => !x.endsWith(':more'))`)
   const focused = () => ev('document.activeElement.dataset.anchor')
@@ -78,11 +80,18 @@ export async function scene(o) {
 
   // Allowed at another time, by a page this one is not: it is in the list, to be taken back.
   await wait(query('.file .view-lines'))
-  await ev(`localStorage.setItem('allowed', '{"sites":["old.example"],"versions":[]}')`)
+  await ev(`window.__unknown = true; localStorage.setItem('allowed', '{"loads":[],"sites":["old.example"],"versions":[]}')`)
   await preview()
   await wait(`window.__said.includes('parsed') && ${query('.page-out')}`)
   assert.deepEqual(await let_(), [], 'nothing is loaded before the person says so')
   assert.deepEqual(await waits(), ['fonts.googleapis.com, fonts.gstatic.com', 'cdn.example', 'pictures.example', 'media.example', 'chat.example', 'acme-scale 1.0.3'])
+  // The worker can't say yet which repository this is: nothing can be allowed for it, and nothing that is stored counts.
+  assert.deepEqual(await ev(`[document.querySelectorAll('[data-anchor$=":more"]').length, !!document.querySelector('.page-in')]`), [1, false])
+  assert.ok(!(await menu('page.loadAll')).some((x) => x.includes('항상')))
+  await key('Escape', 'Escape')
+  await wait(`!${query('.gh-merge-menu')}`)
+  await ev('window.__unknown = false; window.__tell()')
+  await wait(query('.page-in'))
   await ev(`${query('.file')}.scrollIntoView()`)
   await sleep(300)
   await fits()
@@ -94,15 +103,21 @@ export async function scene(o) {
   assert.deepEqual(await menu('page.load:pictures.example'), ['불러오고 항상 허용\n이 저장소의 미리보기에서 pictures.example의 파일을 다음부터 묻지 않고 불러와요. 이 컴퓨터에만 저장돼요.'])
   await sleep(300)
   await fits()
-  assert.equal(await ev(`(() => { const right = (x) => document.querySelector(x).getBoundingClientRect().right; return innerWidth < 400 || Math.abs(right('.gh-merge-menu') - right('.gh-merge-toggle[aria-expanded="true"]')) < 2 })()`), true, 'the menu is at its button')
+  assert.equal(await ev(`(() => { const right = (x) => document.querySelector(x).getBoundingClientRect().right; return innerWidth < 400 || Math.abs(right('.gh-merge-menu') - right('.page-out [aria-haspopup][aria-expanded="true"]')) < 2 })()`), true, 'the menu is at its button')
   await shot('files')
+  assert.ok(await ev(`(() => { const list = document.querySelector('.page-out > ul'); return list.offsetHeight <= 280 && list.scrollHeight > list.offsetHeight })()`), 'a long list scrolls, so the page stays near')
   await key('Escape', 'Escape')
   await wait(`!${query('.gh-merge-menu')}`)
   assert.equal(await focused(), 'page.load:pictures.example:more')
+  // Tab goes on from its button, as without a menu.
+  await menu('page.load:pictures.example')
+  await key('Tab', 'Tab')
+  await wait(`!${query('.gh-merge-menu')}`)
+  assert.equal(await focused(), `page.file:${PICTURES[0]}`)
   await press(at(`page.file:${PICTURES[0]}`))
   await wait(`!${query(at(`page.file:${PICTURES[0]}`))}`)
   await idle()
-  assert.deepEqual(await let_(), [PICTURES[0]])
+  assert.deepEqual([await let_(), await told()], [[PICTURES[0]], '불러온 항목: pictures.example'])
   await wait(`document.activeElement.dataset.anchor === 'page.file:${PICTURES[1]}'`) // the next one has its place
   assert.equal((await rows()).filter(([x]) => x.endsWith('.svg')).length, 4)
 
@@ -110,7 +125,20 @@ export async function scene(o) {
   const kinds = await menu('page.loadAll')
   await sleep(300)
   await shot('kinds')
-  assert.deepEqual(kinds, ['그림 4개 불러오기', '스타일시트 2개 불러오기', '스크립트 2개 불러오기', '모듈 1개 불러오기', '영상 1개 불러오기', '소리 1개 불러오기', '모두 불러오고 항상 허용\n이 저장소의 미리보기에서 지금 목록에 있는 사이트 6개의 파일을 다음부터 묻지 않고 불러와요. npm 패키지는 포함하지 않아요. 이 컴퓨터에만 저장돼요.'])
+  assert.deepEqual(kinds, ['이미지 4개 불러오기', '스타일시트 2개 불러오기', '폰트 1개 불러오기', '스크립트 2개 불러오기', '모듈 1개 불러오기', '영상 1개 불러오기', '소리 1개 불러오기', '모두 불러오고 항상 허용\n이 저장소의 미리보기에서 지금 목록에 있는 사이트 6개의 파일을 다음부터 묻지 않고 불러와요. npm 패키지는 포함하지 않아요. 이 컴퓨터에만 저장돼요.'])
+  // In a low window all of it can still be reached. In a narrow one the header leaves no room for the page then.
+  const [w, h] = await ev('[innerWidth, innerHeight]')
+  if (w > 400) {
+    await key('Escape', 'Escape')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: 360, deviceScaleFactor: 1, mobile: false })
+    await menu('page.loadAll')
+    await sleep(300)
+    assert.deepEqual(await ev(`(() => { const menu = document.querySelector('.gh-merge-menu'), { top, bottom } = menu.getBoundingClientRect(); return [top >= 0 && bottom <= innerHeight, menu.scrollHeight > menu.clientHeight] })()`), [true, true])
+    await key('Escape', 'Escape')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+    await wait(`!${query('.gh-merge-menu')} && innerHeight === ${h}`)
+    await menu('page.loadAll')
+  }
   await key('ArrowUp', 'ArrowUp')
   assert.match(await ev('document.activeElement.innerText'), /^모두/)
   await key('ArrowDown', 'ArrowDown')
@@ -130,25 +158,32 @@ export async function scene(o) {
   assert.deepEqual(await kept(), { sites: ['old.example'], versions: [] }, 'loading allows nothing for later')
 
   // The choice cannot be kept: nothing is loaded by it, it says so, and the button can be pressed again.
-  await ev('window.__full = true')
-  await menu('page.load:cdn.example', '불러오고 항상 허용')
-  await wait(query('.page-trouble'))
+  for (const [trouble, says] of [['full', '항상 허용 목록이 가득 차서 바뀐 것이 없어요. 먼저 다른 항목의 허용을 취소하세요.'], ['error', '선택을 저장하지 못해서 바뀐 것이 없어요. 다시 시도하세요.']]) {
+    await ev(`window.__trouble = '${trouble}'`)
+    await menu('page.load:cdn.example', '불러오고 항상 허용')
+    await wait(`${query('.page-told[role="alert"]')}?.innerText === '${says}'`)
+    await idle()
+    assert.deepEqual([await let_(), await focused()], [[], 'page.load:cdn.example'])
+  }
+  // Loaded once, and not kept: it is there, and the row says what holds.
+  await press(at('page.load:chat.example'))
+  await wait(`window.__said.includes('chat')`)
   await idle()
-  assert.deepEqual([await let_(), await focused()], [[], 'page.load:cdn.example'])
-  await ev('window.__full = false')
+  assert.deepEqual([await let_(), await told()], [['https://chat.example/chat.js'], '불러온 항목: chat.example · 선택을 저장하지 못해서 다음에 이 페이지를 열면 다시 물어요.'])
+  await ev(`window.__trouble = ''`)
 
   // One site, for good.
   await menu('page.load:cdn.example', '불러오고 항상 허용')
   await wait(`window.__said.includes('board')`)
   await idle()
-  assert.equal(await ev(`!!${query('.page-trouble')}`), false)
-  assert.deepEqual(await let_(), ['https://cdn.example/board.css', 'https://cdn.example/board.js'])
+  assert.equal(await ev(`!!${query('.page-told[role="alert"]')}`), false)
+  assert.deepEqual(await let_(), ['https://cdn.example/board.css', 'https://cdn.example/board.js', 'https://cdn.example/sans'])
   assert.deepEqual(await kept(), { sites: ['old.example', 'cdn.example'], versions: [] })
   // All sites of the list, for good. A package is not a site: it still waits.
   await menu('page.loadAll', '모두 불러오고 항상 허용')
   await wait(`!${query(at('page.load:fonts.googleapis.com, fonts.gstatic.com'))}`)
   await idle()
-  assert.deepEqual(await kept(), { sites: ['old.example', 'cdn.example', 'fonts.googleapis.com', 'fonts.gstatic.com', 'chat.example'], versions: [] })
+  assert.deepEqual(await kept(), { sites: ['old.example', 'cdn.example', 'fonts.googleapis.com', 'fonts.gstatic.com'], versions: [] })
   assert.deepEqual(await waits(), ['acme-scale 1.0.3'])
 
   // A newer commit names one more site: that one is asked for, and the others are not.
@@ -165,20 +200,20 @@ export async function scene(o) {
   assert.deepEqual((await kept()).sites.includes('new.example'), false)
 
   // After a restart, what is always allowed loads by itself, and is in the list with the way back.
-  await ev('orca.storage.set("pages.sites", {})')
+  await ev(`{ const now = JSON.parse(localStorage.getItem('allowed')); localStorage.setItem('allowed', JSON.stringify({ ...now, loads: [], sites: [...now.sites, 'chat.example'] })) }`)
   await cdp('Page.reload')
   await sleep(300)
   await preview()
   await wait(`window.__said.includes('board') && ${query('.page-out')}`)
   await idle()
-  assert.deepEqual(await let_(), ['https://cdn.example/board.css', 'https://cdn.example/board.js', 'https://chat.example/chat.js', FONTS, FONT].toSorted())
+  assert.deepEqual(await let_(), ['https://cdn.example/board.css', 'https://cdn.example/board.js', 'https://cdn.example/sans', 'https://chat.example/chat.js', FONTS, FONT].toSorted())
   await press(at('page.fold:in'))
   await ev(`${query('.page-in')}.scrollIntoView({ block: 'center' })`)
   await sleep(300)
   await fits()
   await shot('kept')
   const taken = () => ev(`[...document.querySelectorAll('[data-anchor^="page.takeBack:"]')].map((x) => x.dataset.anchor.slice(14))`)
-  assert.deepEqual(await taken(), ['fonts.googleapis.com, fonts.gstatic.com', 'cdn.example', 'chat.example', 'acme-scale 1.0.3', 'old.example'])
+  assert.deepEqual(await taken(), ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.example', 'chat.example', 'acme-scale@1.0.3', 'old.example'])
   // Taken back: the page is made again without it, and it is asked for as before.
   await press(at('page.takeBack:cdn.example'))
   await wait(query(at('page.load:cdn.example')))
@@ -188,11 +223,25 @@ export async function scene(o) {
   await press(at('page.takeBack:old.example'))
   await wait(`!${query(at('page.takeBack:old.example'))}`)
   await idle()
-  await press(at('page.takeBack:acme-scale 1.0.3'))
+  await press(at('page.takeBack:acme-scale@1.0.3'))
   await wait(query(at('page.load:acme-scale 1.0.3')))
   await idle()
   assert.deepEqual(await kept(), { sites: ['fonts.googleapis.com', 'fonts.gstatic.com', 'chat.example'], versions: [] })
-  assert.deepEqual(await taken(), ['fonts.googleapis.com, fonts.gstatic.com', 'chat.example'])
+  assert.deepEqual(await taken(), ['fonts.googleapis.com', 'fonts.gstatic.com', 'chat.example'])
+  // Google's two hosts are two: the font waits by itself, its style sheet stays.
+  await press(at('page.takeBack:fonts.gstatic.com'))
+  await wait(query(at('page.load:fonts.gstatic.com')))
+  await idle()
+  assert.ok((await page()).includes('Acme Mono') && !(await page()).includes('data:font/woff2'))
+  assert.deepEqual(await taken(), ['fonts.googleapis.com', 'chat.example'])
+  // Taken back in another tab: what came by it leaves this page too, what was loaded once does not.
+  await press(at('page.load:fonts.gstatic.com'))
+  await wait(`!${query(at('page.load:fonts.gstatic.com'))}`)
+  await idle()
+  await ev(`{ window.__said = []; const now = JSON.parse(localStorage.getItem('allowed')); localStorage.setItem('allowed', JSON.stringify({ ...now, sites: ['fonts.googleapis.com'] })); window.__tell() }`)
+  await wait(query(at('page.load:chat.example')))
+  await wait(`window.__said.includes('parsed')`)
+  assert.ok(!(await ev('window.__said')).includes('chat') && (await page()).includes('data:font/woff2'))
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS html-sites')
 }

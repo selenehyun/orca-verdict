@@ -150,8 +150,12 @@ export type ScreenProject = { key: string; project: string; files: Record<string
  *  made while the page runs), `syntax` (no module), `failed` (a module that stopped, by its error), `network` and `eval`. */
 export type NotLoaded = 'address' | 'site' | 'local' | 'name' | 'json' | 'running' | 'syntax' | 'failed' | 'plugins' | 'sheet' | 'version' | 'missing' | 'link' | 'integrity' | 'large' | 'offline' | 'new' | 'little' | 'kind' | 'network' | 'eval'
 /** A file for an HTML page: its bytes in base64, or why it is `not` loaded. `name` and `version`: the package it is from; `name` alone: its sites. `ask`: the person may let it load.
- *  `at`: where it is, with the version it has, or the address on another site it was sent on to. `type`: what its site says it is. */
-export type PageFile = { data?: string; at?: string; type?: string; not?: NotLoaded; name?: string; version?: string; ask?: true }
+ *  `at`: where it is, with the version it has, or the address on another site it was sent on to. `via`: the hosts that were asked for a file of a site.
+ *  `type`: what its site says it is. */
+export type PageFile = { data?: string; at?: string; via?: string[]; type?: string; not?: NotLoaded; name?: string; version?: string; ask?: true }
+/** What the person lets an HTML page load, kept on this computer. `loads`: addresses, for this page of this pull request or branch. Always, in the
+ *  whole repository: `sites`, by host, and `versions` of packages (`kit@1.0.0`). `repo`: the worker knows which repository that is. */
+export type PageAllowed = { loads: string[]; sites: string[]; versions: string[]; repo: boolean }
 /** `page`: who asks; `page.stop` ends all it waits for. `preview`: what it is a side of; of a local review its commits stay those of its first answer.
  *  `commits`: both sides of the review. `room`: how much base64 the page may be sent in all, with what it has. */
 type PageRead = { page: string; preview: string; commits: { base: string; head: string }; room: number }
@@ -317,12 +321,12 @@ declare module 'orca' {
     'page.file': { input: { ref: string; path: string; github?: { owner: string; repo: string; number: number } } & PageRead; output: PageFile | Parts }
     /** A library an HTML page asks for by `address` (src/libraries.ts).
      *  `allow`: this version of the package, which the person lets load in this repository from now on. `sites`: they let the address load, though
-     *  it can't be checked, from these hosts alone, and the ones they always allow (`page.allowed`). `within`: the style sheet from outside that names the address, and the version of its package that
-     *  was read. Of npm it gets files of that one only. */
+     *  it can't be checked, from these hosts. Those they always allow (`page.allowed`) come on top. `within`: the style sheet from outside that names
+     *  the address, and the version of its package that was read. Of npm it gets files of that one only. */
     'page.library': { input: { address: string; github?: { owner: string; repo: string; number: number }; allow?: string; sites?: string[]; within?: { address: string; version?: string } } & PageRead; output: PageFile | Parts }
-    /** What the person always allows the pages of the review's repository to load, kept on this computer: hosts, and versions of packages (`kit@1.0.0`).
-     *  `add`: these hosts from now on. `remove`: these no more. */
-    'page.allowed': { input: { github?: { owner: string; repo: string; number: number }; commits: { base: string; head: string }; add?: string[]; remove?: string[] }; output: { sites: string[]; versions: string[] } }
+    /** What the person lets the HTML page at `path` load, after this change: `load`, these addresses in this page; `always`, these hosts in all pages
+     *  of the repository; `takeBack`, this host or version of a package no more. */
+    'page.allowed': { input: { github?: { owner: string; repo: string; number: number }; commits: { base: string; head: string }; path: string; load?: string[]; always?: string[]; takeBack?: string }; output: PageAllowed & { /** There was no room for it: nothing changed. */ full?: true } }
     'page.stop': { input: { page: string }; output: Record<string, never> }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
@@ -382,6 +386,8 @@ declare module 'orca' {
     'review.ordering': { key: string }
     /** The sidebar opened this PR's kept review file: a tab already showing it reads GitHub again. */
     'gh.reopened': { owner: string; repo: string; number: number }
+    /** What is always allowed in some repository changed, or the worker knows by now which one a review is of: an open HTML page asks `page.allowed` again. */
+    'page.allowedNow': Record<string, never>
     /** The "Review: finish" palette command: open review editors show their finish screen. */
     'review.finish': Record<string, never>
     /** The status bar item was clicked while this editor's review is open: show the next finding to decide. */

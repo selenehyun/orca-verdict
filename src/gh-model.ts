@@ -82,6 +82,8 @@ export type PrMeta = {
   id: string
   owner: string
   repo: string
+  /** GitHub's number of the repository: it stays when the repository gets another name. */
+  repoId?: number
   number: number
   url: string
   title: string

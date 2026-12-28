@@ -7,17 +7,18 @@ import { type Compiled, runtime } from './page-modules'
 export const KINDS = ['image', 'style', 'font', 'script', 'module', 'video', 'sound'] as const
 export type Kind = (typeof KINDS)[number]
 /** An address the page asks for: the package it came from, or why it is not there. `why`: the error of a module that `failed`. */
-export type Asked = Omit<PageFile, 'data'> & { address: string; kind?: Kind; why?: string }
+export type Asked = Omit<PageFile, 'data' | 'via'> & { address: string; kinds?: Kind[]; why?: string }
 export type Page = { html: string; asked: Asked[] }
 /** `room`: the most bytes it may have, as base64 like all that is sent. `take`: asked with the length of a large answer before it comes; false: there is no room for it.
  *  `within`: the file from outside that names the address, and the version of its package that was read. `sites`: the person let what the address
- *  belongs to load, from these. */
+ *  belongs to load, from these; so may what the file it gives asks of its own `sites`. */
 export type Read = {
   file(path: string, room: number, take: Take): Promise<PageFile>
-  library(address: string, room: number, take: Take, how: { within?: { address: string; version?: string }; sites?: string[] }): Promise<PageFile>
+  library(address: string, room: number, take: Take, how: { within?: { address: string; version?: string }; sites?: string[] }): Promise<PageFile & { sites: string[] }>
   compile(text: string): Promise<Compiled>
 }
 export type Take = (size: number) => boolean
+type Came = PageFile & { sites?: string[] }
 /** A file that is put in: where it is, how much of it `bytes` has already for this use, and the sites the person let load for it. */
 type Got = { at: URL; data: string; counted: number; type?: string; sites: string[] }
 
@@ -50,12 +51,13 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
   const versions = new Map<string, string>()
   /** In the order of the page, whichever comes first. */
   const asked = new Map<string, Asked | undefined>()
-  const kinds = new Map<string, Kind>()
-  const reads = new Map<string, { file: Promise<PageFile | undefined>; used?: true }>()
+  /** All it is used as. */
+  const kinds = new Map<string, Set<Kind>>()
+  const reads = new Map<string, { file: Promise<Came | undefined>; used?: true }>()
   let free = MOST.once
   const line: (() => void)[] = []
   /** Waits for a place among those that are read at once. */
-  async function inTurn(work: () => Promise<PageFile | undefined>) {
+  async function inTurn(work: () => Promise<Came | undefined>) {
     if (free) free--
     else await new Promise<void>((go) => line.push(go))
     try {
@@ -82,7 +84,7 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
     const file = new URL(at)
     if (own || versions.has(base)) file.search = '' // `icons.woff?v=4.7`: the commit and a package have the file without it
     const name = nameOf(file)
-    if (!kinds.has(name)) kinds.set(name, kind)
+    kinds.set(name, (kinds.get(name) ?? new Set()).add(kind))
     const how = own ? {} : { ...(base.startsWith(COMMIT) ? {} : { within: { address: base, version: versions.get(base) } }), ...(sites.includes(at.host) ? { sites } : {}) }
     const key = `${file.href} ${JSON.stringify(how)}`
     let one = reads.get(key)
@@ -97,7 +99,7 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
         if (stop.aborted) return out(name, 'offline')
         // Sent on to a site that waits for the person: the row is that site's.
         if (file.at && file.not && !asked.get(name)) asked.delete(name)
-        if (file.at) kinds.set(file.at, kind)
+        if (file.at) kinds.set(file.at, kinds.get(name)!)
         if (file.data === undefined) return void asked.set(file.at ?? name, { ...file, address: file.at ?? name })
         return file
       }) }
@@ -105,14 +107,14 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
     }
     return one.file.then((file) => {
       if (!file) return
-      const { data, at: moved, type, ...from } = file
+      const { data, at: moved, type, sites = [], via: _, ...from } = file
       const there = moved ? new URL(moved) : at
       if (from.version) versions.set(there.href, from.version)
       const counted = one.used ? 0 : data!.length
       if (!counted && !isModule && !take(data!.length)) return out(name, 'large')
       one.used = true
       if (from.name && !asked.get(name)?.not) asked.set(name, { ...from, address: name }) // what one of two lacks stays in the list
-      return { at: there, data: data!, counted, type, sites: from.name && !from.version ? from.name.split(', ') : [] }
+      return { at: there, data: data!, counted, type, sites }
     })
   }
   /** Whether a file is the one its element names by `integrity`, where it names one: the strongest kind counts, as in a browser. */
@@ -134,6 +136,7 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
   /** `within`: the style sheets it is imported from. */
   async function css(source: string, base: string, sites?: string[], within: string[] = []): Promise<string> {
     if (sizeOf(source) > MOST.sheet) return out(within.length ? nameOf(new URL(base)) : '<style>', 'large') ?? ''
+    const fonts = [...source.matchAll(/@font-face\s*\{[^}]*/gi)].map((m) => [m.index, m.index + m[0].length] as const)
     const parts = await Promise.all([...source.matchAll(URLS)].map(async (m) => {
       const from = m[1] ?? m[2] ?? m[3]
       const address = m[5] ?? m[6] ?? m[7]
@@ -144,7 +147,7 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
         return m[4]!.trim() ? `@media ${m[4]!.trim()} {${sheet}}` : sheet
       }
       if (address === undefined || /^(?:data:|#)/i.test(address)) return m[0]
-      return `url("${await inline(address, base, /\.(?:woff2?|ttf|otf|eot)(?:[?#]|$)/i.test(address) ? 'font' : 'image', sites)}")`
+      return `url("${await inline(address, base, fonts.some(([from, to]) => m.index > from && m.index < to) ? 'font' : 'image', sites)}")`
     }))
     let i = 0
     return source.replace(URLS, () => parts[i++]!)
@@ -251,7 +254,7 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
     if (sizeOf(made) > MOST.bytes) throw new Error('the page is too large')
     now = parse(made)
     const [own, ...rest] = all(now, 'meta[http-equiv]') // Verdict's two are the first
-    if (own && rest.length === 1 && !all(now, gone.replace(', meta[http-equiv]', '')).length) return { html: made, asked: [...asked.values()].filter((x) => x !== undefined).map((x) => ({ ...x, kind: kinds.get(x.address) })) }
+    if (own && rest.length === 1 && !all(now, gone.replace(', meta[http-equiv]', '')).length) return { html: made, asked: [...asked.values()].filter((x) => x !== undefined).map((x) => ({ ...x, kinds: [...kinds.get(x.address) ?? []] })) }
     for (const el of all(now, 'meta[http-equiv]')) el.remove()
     now.querySelector('script')?.remove() // `guard`: the next round has its own
   }
