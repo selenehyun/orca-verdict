@@ -177,7 +177,7 @@ export const ko: Catalog = {
   'page.allowed': "항상 허용",
   'page.takeBack': "허용 취소",
   'page.takeBackOf': "{name} 허용 취소",
-  'page.nowAllowed': "항상 허용했어요: {name}",
+  'page.savedAlways': "항상 허용했어요: {name}",
   'page.tookBack': "허용을 취소했어요: {name}",
   'page.failed': "선택을 저장하지 못해서 바뀐 것이 없어요. 다시 시도하세요.",
   'page.full': "항상 허용 목록이 가득 차서 바뀐 것이 없어요. 먼저 다른 항목의 허용을 취소하세요.",

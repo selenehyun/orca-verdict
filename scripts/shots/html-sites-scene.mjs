@@ -314,7 +314,8 @@ export async function scene(o) {
   assert.equal(await ev(`document.body.innerText.includes('${again}')`), false)
   // The answer came that it is stored, and only the page is still being made when the commit comes: that is said, whatever the new list has.
   await ev(`{ const { request } = orca.plugin; orca.plugin.request = (name, input, o) => (name === 'page.stop' && !input.page && window.__go?.(), request(name, input, o)) }`)
-  const stored = async (choice, sha, title, other, text) => {
+  /** `now`: the button that the page of the new commit has for the site. */
+  const stored = async (choice, sha, title, other, text, now) => {
     await ev('window.__holding = undefined; window.__hold = new Promise((go) => { window.__go = () => { window.__hold = window.__go = undefined; go() } }); 0')
     await cut('', async () => {
       await choice()
@@ -322,14 +323,16 @@ export async function scene(o) {
     }, sha, title, other)
     await says(text)
     await idle()
+    // Together: what was done, and how it stands by the new list.
+    assert.deepEqual([await told(), await ev(`['page.load:cdn.example', 'page.takeBack:cdn.example'].filter((x) => document.querySelector('[data-anchor="' + x + '"]'))`), await ev(`window.__said.includes('board')`)], [text, [now], now === 'page.takeBack:cdn.example'])
     assert.equal(await ev(`document.body.innerText.includes('${again}')`), false)
     await ev('window.__other = false; window.__tell()')
     await wait(query(at('page.takeBack:chat.example')))
     await idle()
   }
-  await stored(() => menu('page.load:cdn.example', '불러오고 항상 허용'), '1', 'Allowed team', [], '항상 허용했어요: cdn.example')
+  await stored(() => menu('page.load:cdn.example', '불러오고 항상 허용'), '1', 'Allowed team', [], '항상 허용했어요: cdn.example', 'page.load:cdn.example')
   assert.equal(await allowed('cdn.example'), true)
-  await stored(() => press(at('page.takeBack:cdn.example')), '2', 'Taken team', ['cdn.example'], '허용을 취소했어요: cdn.example')
+  await stored(() => press(at('page.takeBack:cdn.example')), '2', 'Taken team', ['cdn.example'], '허용을 취소했어요: cdn.example', 'page.takeBack:cdn.example')
   assert.equal(await allowed('cdn.example'), false)
 
   // This preview never read that the site is allowed, though its page has a file by it. Taken back in another tab, the file leaves it.

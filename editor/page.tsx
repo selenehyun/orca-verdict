@@ -193,7 +193,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     const mine: Letting = { files, once: !always, came: new Set() }
     if (!of.stop.aborted) await again(of, mine)
     if (of.stop.aborted) {
-      if (always) return cut(back, !notKept || (({ repo, sites }) => !!list && repo === list && hosts.every((x) => sites.includes(x))), undefined, { text: t('page.nowAllowed', { name: hosts.join(', ') }) })
+      if (always) return cut(back, !notKept || (({ repo, sites }) => !!list && repo === list && hosts.every((x) => sites.includes(x))), undefined, { text: t('page.savedAlways', { name: hosts.join(', ') }) })
       return cut(back, (kept) => files.every((x) => kept.loads.includes(x.address) || (!!list && kept.repo === list && isKept(kept, x))))
     }
     // Not loaded: the row says why, and has the button again where another press can help.
