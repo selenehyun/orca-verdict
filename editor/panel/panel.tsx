@@ -8,7 +8,7 @@ import { createRef, type CSSProperties, Fragment, type PointerEvent as Press, ty
 import { createRoot, flushSync, type Root } from '../../vendor/react/react-dom.js'
 import { type countsOf, type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
-import { t } from '../../src/i18n'
+import { t, text as textOf } from '../../src/i18n'
 import { store } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, rowAt, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
 
@@ -122,6 +122,7 @@ html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-fore
 /** What the panel needs from the editor. */
 export type PanelHost = {
   behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean; id: string }[]
+  behaviorReason?(): string | undefined
   focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
   review(): Review | undefined
   currentId(): string | undefined
@@ -249,6 +250,7 @@ function paint(r: Review) {
   if (shownTab === 'files' && shownTab !== tab) inviteLeft = inviteRoom()
   let scroll = shownTab && shownTab !== tab ? scrolls[tab] ?? 0 : list.current?.scrollTop ?? 0
   const places = tab === 'findings' ? host!.behavior?.() ?? [] : []
+  const behaviorReason = tab === 'findings' ? host!.behaviorReason?.() : undefined
   const draw = ++made
   let content: ReactNode
   let kept: HTMLElement | undefined
@@ -280,9 +282,10 @@ function paint(r: Review) {
     }
   } else content = <Fragment key={draw}>
     <Findings m={rows === r ? m : panelModel(rows)} cur={host!.currentId()} />
-    {places.length > 0 && (
+    {(places.length > 0 || behaviorReason) && (
       <div className="section changed-behavior-list">
         <div className="changed-behavior-head" role="heading" aria-level={2}>{t('behavior.title')}</div>
+        {behaviorReason && <div className="changed-behavior-head" role="status">{textOf(behaviorReason)}</div>}
         {places.map((p) => (
           <button key={p.id} type="button" className="row changed-behavior-row" title={p.text} aria-expanded={p.open} data-anchor={`row:${p.id}`} data-now-row={p.id} onClick={() => host!.focusBehavior?.(p)}>
             <span className="tx">{p.text}</span><small>{`${p.path.split('/').at(-1)}:${p.side === 'old' ? '−' : ''}${p.line}`}</small>

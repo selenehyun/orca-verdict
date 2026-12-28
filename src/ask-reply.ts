@@ -5,7 +5,7 @@ import type { AnswerAgentId, Step } from './format'
 import { DATA_DIR } from './build.mjs'
 import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 export type ChangeProposal = { changes: string[]; commit: boolean; push: boolean }
 export function changeProposal(value: unknown): ChangeProposal | undefined {
@@ -142,23 +142,40 @@ export async function takeReplies(home: string, ids: string[], suggest: string[]
   return out
 }
 
+/** What was decided, written or started in Verdict on this machine (decisions.ts ownMarks, sessionMarks): an empty file for each, named by
+ *  its hash, so nothing of the text is kept and no writer waits for another. Outside every checkout: no file that comes with a branch adds one. */
+export const ownDir = (home: string) => join(home, DATA_DIR, 'own')
+const markName = (mark: string) => createHash('sha256').update(mark).digest('hex')
+export async function rememberOwn(home: string, marks: string[]): Promise<void> {
+  if (!marks.length) return
+  await mkdir(ownDir(home), { recursive: true, mode: 0o700 })
+  for (const mark of marks) await writeFile(join(ownDir(home), markName(mark)), '', { mode: 0o600 })
+}
+/** Whether a mark was remembered here. A folder that is missing or cannot be read knows none. */
+export async function knownOwn(home: string): Promise<(mark: string) => boolean> {
+  const names = new Set(await readdir(ownDir(home)).catch(() => []))
+  return (mark) => names.has(markName(mark))
+}
+
 /** The director's traces (directorTrace), outside every checkout. */
 export const tracesDir = (home: string) => join(home, DATA_DIR, 'traces')
 /** A trace as directorTrace names it, or one writeAtomic never finished. */
 const TRACE = /^\.?director-.+-[0-9a-f]{8}-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.json(\.[0-9a-f-]{36}\.tmp)?$/
 /** Replies (taken or not: takeReplies leaves them), session records and traces older than `maxAgeMs` go. A proposal and an
  *  approved edit's result are replies: they last as long as the proposal can be approved (gh-worker.ts CHANGE_KEPT_MS).
- *  In the traces folder only Verdict's own files, and none when the folder is a link. */
+ *  What was decided here (ownDir) is kept for a year. There and in the traces folder only Verdict's own files, and none when the folder is a link. */
 export async function sweep(home: string, now = Date.now(), maxAgeMs = 30 * 24 * 3600_000): Promise<number> {
   let n = 0
-  const own = await lstat(tracesDir(home)).then((s) => s.isDirectory(), () => false)
-  for (const [dir, names] of [[repliesDir(home)], [sessionsDir(home)], ...(own ? [[tracesDir(home), TRACE] as const] : [])] as const)
+  const folder = (dir: string) => lstat(dir).then((s) => s.isDirectory(), () => false)
+  for (const [dir, names, age = maxAgeMs] of [[repliesDir(home)], [sessionsDir(home)], [tracesDir(home), TRACE], [ownDir(home), /^[0-9a-f]{64}$/, 365 * 24 * 3600_000]] as [string, RegExp?, number?][]) {
+    if (names && !(await folder(dir))) continue
     for (const name of await readdir(dir).catch(() => [] as string[])) {
       if (names && !names.test(name)) continue
       const file = join(dir, name)
       const st = await stat(file).catch(() => undefined)
-      if (st?.isFile() && now - st.mtimeMs > maxAgeMs) await rm(file, { force: true }).then(() => n++)
+      if (st?.isFile() && now - st.mtimeMs > age) await rm(file, { force: true }).then(() => n++)
     }
+  }
   return n
 }
 
