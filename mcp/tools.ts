@@ -15,6 +15,7 @@ import { addAgentUsage, agentUsageOf } from '../src/cost'
 import { ASK_ID_RE as ID_RE, SAVE_TRIES, writeOver, changeContextFile, changeProposal, suggestedReply, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { quoted } from '../src/pr-digest'
 import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, SAID_HOW, SAID_MAX, sentFindings, skillsOf } from '../src/skills'
 
 import { coded, codeOf } from '../src/i18n'
@@ -666,7 +667,7 @@ async function reviewSkillDone(args: Obj, ctx: Context) {
     return out.review
   })
   // A user-only skill: the model cannot invoke it; Verdict types /name into this session itself.
-  if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts /${next} in this session itself. Stop here and do nothing more.` } }
+  if (next && typed) return { next: { name: next, typed: true, instruction: `Verdict starts the skill ${quoted(next)} in this session itself. Stop here and do nothing more.` } }
   return next ? { next: { name: next, instruction: runSkillPrompt(file, next, promptReview(saved), typeof args.workspace === 'string' ? args.workspace : undefined, saved.skillRun?.id) } } : { next: null, message: 'No skill left to run (the rest were cancelled or all finished). Stop here.' }
 }
 
