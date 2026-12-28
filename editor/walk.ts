@@ -671,7 +671,7 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
       findings: review!.findings.map((x) =>
         x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
       )
-    })
+    }, true)
   })
 }
 export function cancelAgentQuestion(id: string, requestId: string) {
@@ -756,7 +756,7 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
       const requests = x.explain?.requests.some((q) => q.id === requestId) ? x.explain.requests.map((q) => (q.id === requestId ? { ...q, answeredLive: request.answeredLive } : q)) : [...(x.explain?.requests ?? []), request]
       return { ...x, explain: { steps: x.explain?.steps ?? [], requests, answers: answers.some((a) => a.id === l.answerId) ? answers.map((a) => (a.id === l.answerId ? next : a)) : [...answers, next] } }
     }
-    setReview({ ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) })
+    setReview({ ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) }, true)
     // Content is arriving: it is the answer now, so the cursor's busy label goes.
     if (shown && first) cursor?.thinking(false)
     // Only when the person is still on that card and not already walking: never move them.

@@ -8,7 +8,7 @@ import { MCP_NAME } from './build.mjs'
 import type { PluginRequestInput, PluginRequestOutput } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
-import { sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
+import { rememberOwn, sessionHasReply, sweep, takeReplies, tracesDir, writeAtomic } from './ask-reply'
 import { agentModels, agentPicker, agentWaiter, asksPerson, cachedModels, changeWork, closedSession, deliver, type DeliverOptions, inWorkspace, keepEffort, launch, liveAgents, localWorkspaces, modelCatalog, readSnapshot, nothingTyped, OUTSIDE, RESUMABLE, type Target, readiest, sessionIn, sessionReady, STARTING_MS, stillHolds, tailOf, typeInto, unpack, WORKER_GEN } from './handoff'
 import { ASKS, askSkillsPrompt, cancelRun, DRIVE, driveRun, endLostRun, finishSkill, holdSkill, IDLE, importPrompt, listArgs, newRunId, parseListOutput, runActive, runningSkill, runSkillPrompt, type Sent, type Skill, startRun, typable } from './skills'
 import { createHash } from 'node:crypto'
@@ -30,7 +30,7 @@ import { migrateModel, resolveAgent, resolveModel, type Role } from './agents'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale, t } from './i18n'
 import { execProgram, gitHead, isSafeRef, onEnd, outside, smallFileAtTip, spawnCli } from './git'
 import { forAgent, nearbyDecisions } from './ledger-io'
-import { reduce } from './decisions'
+import { ownMark, reduce, wordsKey } from './decisions'
 import { type ReviewRule, reviewRules, RULE_TARGETS } from './panel-model'
 import { GhError, ghExec, githubCom, prOfHead, smallFileAt } from './github'
 import { isPrBranch, partsOf, repoOfRemote, samePr } from './gh-model'
@@ -568,6 +568,7 @@ export function sessionRequests(orca: OrcaWorkerApi, deps: Deps, signal: AbortSi
         })
         if (!holds(saved)) throw new Error(coded('agent.findingGone'))
         recorded = at
+        await rememberOwn(homedir(), saved.findings.filter((f) => f.id === findingId).map((f) => ownMark(wordsKey(request), f))).catch((e: unknown) => orca.log(`${tag}: question not remembered as asked here: ${String(e)}`))
         await stillHolds(at.file, at.read, { holds, gone: coded('agent.findingGone') })()
         if (cancelled.has(request.id)) throw new Error(coded('live.cancelled'))
       } : undefined

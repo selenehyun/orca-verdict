@@ -97,6 +97,22 @@ export const newestSent = (r: Pick<Review, 'findings'>) => r.findings.reduce<str
 
 /** A fix's verdict with when it was pressed, or neither. */
 export const judgedAs = (fix: Pick<Fix, 'verdict' | 'judgedAt'> | undefined) => (fix?.verdict ? { verdict: fix.verdict, ...(fix.judgedAt ? { judgedAt: fix.judgedAt } : {}) } : {})
+/** A decision, and a comment, note or question, as two copies of a review are compared (ledger-io.ts cameWith). */
+export const decidedKey = ({ id, decision: d }: Finding) => d && JSON.stringify([id, d.state, d.at, d.reason, d.text, d.choice])
+export const wordsKey = (e: { id: string; text?: string }) => JSON.stringify([e.id, e.text])
+/** The same as it is remembered on the machine it was made on (ask-reply.ts rememberOwn): with what the finding says, so it does
+ *  not hold for another finding that a file shows under the same id. */
+export const ownMark = (key: string, on: Finding | Note) => JSON.stringify([key, ...('title' in on ? [on.title, on.message, on.suggestion, on.options, on.edits?.map((e) => e.after)] : [on.file])])
+/** What the person decided, wrote and asked in `r`. */
+export const ownMarks = (r: Review): string[] => [
+  ...r.findings.flatMap((f) => [decidedKey(f) ?? [], ...f.thread.filter((e) => e.from === 'human').map(wordsKey), ...(f.explain?.requests ?? []).map(wordsKey)].flat().map((key) => ownMark(key, f))),
+  ...r.notes.map((n) => ownMark(wordsKey(n), n))
+]
+/** The agent sessions a review names (createdBy, handoff, skillRun), each with what of it is compared. */
+export const sessionsOf = (r: Pick<Review, 'createdBy' | 'handoff' | 'skillRun'>) => ({ createdBy: r.createdBy?.sessionId, handoff: r.handoff && r.handoff.key + r.handoff.at, skillRun: r.skillRun?.session })
+export const sessionMark = (id: string | undefined, name: string, value: string) => JSON.stringify(['session', id, name, value])
+export const sessionMarks = (r: Review): string[] => Object.entries(sessionsOf(r)).flatMap(([name, value]) => (value ? [sessionMark(r.id, name, value)] : []))
+
 /** The id one press of Send gets (Review.sends). */
 export const newSend = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 

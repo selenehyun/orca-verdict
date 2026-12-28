@@ -24,7 +24,7 @@ export type Uploaded = { upload: string }
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'gh.view' | 'gh.changeApply' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
+export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'gh.view' | 'gh.changeApply' | 'review.bind' | 'review.own' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -185,7 +185,11 @@ declare module 'orca' {
     /** Cancels the question or check being answered for this editor. */
     'explain.cancel': { input: { requestId: string; finding?: { id: string; tags: string[] } }; output: { ok: boolean } }
     /** Binds the tab to its review file: the one local file that holds the review with the tab's text. Several: `choose`. */
-    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string; /** The file the person picked from `choose`. */ chosen?: string; /** The tab's frame and the number of this bind in it. */ turn?: [string, number] }; output: { workspacePath?: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string; /** What the person did not decide or write here. */ came?: Came; diskTag?: string; /** Nothing bound: these files all hold the review, and the person picks one (`rel` in workspace `ws`). */ choose?: Candidate[] } }
+    'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string; /** The file the person picked from `choose`. */ chosen?: string; /** The tab's frame and the number of this bind in it. */ turn?: [string, number] }; output: { workspacePath?: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string; diskTag?: string; /** Nothing bound: these files all hold the review, and the person picks one (`rel` in workspace `ws`). */ choose?: Candidate[] } }
+    /** How many decisions and comments in the tab's bound file came with the branch; none: no `came`. */
+    'review.came': { input: Record<string, never>; output: { came?: Came } }
+    /** What the person just decided, wrote or asked (decisions.ts ownMarks): remembered on this machine as theirs. */
+    'review.own': { input: { marks: string[] } | Uploaded; output: { ok: true } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
     'review.again': { input: { tags?: string[]; /** The review it was pressed on: refused when the file holds another by now. */ of?: Named } | Uploaded; output: { ok: true; gen: string } }
     /** The text of the tab's bound file on disk, once the tab has it (tags). */

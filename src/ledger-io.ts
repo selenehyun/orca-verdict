@@ -3,10 +3,11 @@ import { REVIEW_EXT, LEDGER_PREFIX } from './build.mjs'
 import { createHash } from 'node:crypto'
 import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
-import { SAVE_TRIES, writeOver } from './ask-reply'
-import { compareSaid, decidedAt, handedOver, type Said, SUMMARY_MAX, time, unchanged } from './decisions'
+import { homedir } from 'node:os'
+import { knownOwn, SAVE_TRIES, writeOver } from './ask-reply'
+import { compareSaid, decidedAt, decidedKey, handedOver, ownMark, type Said, sessionMark, sessionsOf, SUMMARY_MAX, time, unchanged, wordsKey } from './decisions'
 import { DIFF, isSafeRef, lineOf, literal, parseUnifiedDiff, run as git } from './git'
-import { type DismissReason, type Finding, isPrForm, welcomeWorkspace, isRepoPath, type Level, parseReview, readHead, REVIEW_ID_RE, type Review } from './format'
+import { type Came, type DismissReason, type Finding, type Note, isPrForm, welcomeWorkspace, isRepoPath, type Level, parseReview, readHead, REVIEW_ID_RE, type Review } from './format'
 import { repeatsCard } from './cursor/interact'
 
 export const reviewsDirOf = (root: string) => join(root, '.orca', 'reviews')
@@ -129,29 +130,31 @@ export async function cameWithBranch(root: string, dir: string): Promise<(path: 
 }
 /** A file as git writes it on checkout, from the index. */
 const gitCopy = (root: string, path: string) => git(root, ['cat-file', '--filters', `:./${path}`])
-/** What of the review in `file` came with the branch: what it holds as git has the file. What the person decided or wrote in it since
- *  is theirs. Undefined for an untracked file, and where git has no copy to compare with. */
-export type CameWith = { file: string; decision: (f: Finding) => boolean; comment: (id: string, text: string) => boolean; count: (r: Review) => { decisions: number; comments: number }; /** `r` without the agent sessions it named as it came: no session here is chosen by them. */ unnamed: (r: Review) => Review }
-export async function cameWith(root: string, file: string): Promise<CameWith | undefined> {
+/** What of the review in `file` came with the branch: what it holds as git has the file, except what was decided, written or started in
+ *  Verdict here (knownOwn), which stays the person's once they add or commit it. Undefined for an untracked file, and where git has no copy to compare with. */
+export type CameWith = { file: string; decision: (f: Finding) => boolean; comment: (e: { id: string; text?: string }, on: Finding | Note) => boolean; count: (r: Review) => Came; /** `r` without the agent sessions it named as it came: no session here is chosen by them. */ unnamed: (r: Review) => Review }
+export async function cameWith(root: string, file: string, home = homedir()): Promise<CameWith | undefined> {
   const path = relative(root, file).replaceAll(sep, '/')
   const at = (await cameWithBranch(root, path))(path)
   const p = at && parseReview(await gitCopy(root, at).catch(() => ''))
   if (!p || !p.ok) return undefined
   const was = p.review
-  const key = ({ id, decision: d }: Finding) => d && JSON.stringify([id, d.state, d.at, d.reason, d.text, d.choice])
-  const said = (r: Review) => [...r.findings.flatMap((f) => f.thread.filter((e) => e.from === 'human')), ...r.notes].map((e) => JSON.stringify([e.id, e.text]))
-  const decided = new Set(was.findings.flatMap((f) => key(f) ?? []))
-  const written = new Set(said(was))
+  const own = await knownOwn(home)
+  const human = (f: Finding) => f.thread.filter((e) => e.from === 'human')
+  const decided = new Set(was.findings.flatMap((f) => decidedKey(f) ?? []))
+  const written = new Set([...was.findings.flatMap((f) => [...human(f), ...(f.explain?.requests ?? [])]), ...was.notes].map(wordsKey))
+  const decision = (f: Finding) => { const key = decidedKey(f); return !!key && decided.has(key) && !own(ownMark(key, f)) }
+  const comment: CameWith['comment'] = (e, on) => written.has(wordsKey(e)) && !own(ownMark(wordsKey(e), on))
   return {
     file: at,
-    decision: (f) => decided.has(key(f) ?? ''),
-    comment: (id, text) => written.has(JSON.stringify([id, text])),
-    count: (r) => ({ decisions: r.findings.filter((f) => decided.has(key(f) ?? '')).length, comments: said(r).filter((x) => written.has(x)).length }),
-    unnamed: ({ createdBy: by, handoff, ...r }) => ({
-      ...r,
-      ...(by ? { createdBy: by.sessionId === was.createdBy?.sessionId ? { ...by, sessionId: undefined } : by } : {}),
-      ...(handoff && handoff.key + handoff.at !== (was.handoff && was.handoff.key + was.handoff.at) ? { handoff } : {})
-    })
+    decision,
+    comment,
+    count: (r) => ({ decisions: r.findings.filter(decision).length, comments: r.findings.flatMap((f) => human(f).filter((e) => comment(e, f))).length + r.notes.filter((n) => comment(n, n)).length }),
+    unnamed: (r) => {
+      const [now, then] = [sessionsOf(r), sessionsOf(was)]
+      const theirs = (name: keyof typeof now) => !!now[name] && now[name] === then[name] && !own(sessionMark(r.id, name, now[name]))
+      return { ...r, ...(theirs('createdBy') ? { createdBy: { ...r.createdBy, sessionId: undefined } } : {}), ...(theirs('handoff') ? { handoff: undefined } : {}), ...(theirs('skillRun') ? { skillRun: undefined } : {}) }
+    }
   }
 }
 /** `r` for choosing its agent (CameWith.unnamed); as it is when git cannot say. */

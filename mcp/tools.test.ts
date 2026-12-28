@@ -1,18 +1,20 @@
 import { REVIEW_EXT } from '../src/build.mjs'
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { afterEach, assert, test } from 'orca/testing'
 import { frontmatter } from '../src/agent-session'
-import { reduce } from '../src/decisions'
+import { rememberOwn } from '../src/ask-reply'
+import { ownMarks, reduce } from '../src/decisions'
 import { parseReview, serializeReview } from '../src/format'
 import { diffAt } from '../src/gh-model'
 import { gitChangedSince, gitDiff, gitSnapshot } from '../src/git'
+import { forAgent } from '../src/ledger-io'
 import { makeRepo, strict } from '../src/test-repo'
-import { callTool, TOOLS } from './tools'
+import { callTool, TOOLS, updateReview } from './tools'
 
 const now = () => '2026-12-17T10:00:00Z'
 const dirs: string[] = []
@@ -674,6 +676,48 @@ test('a decision or comment in a review that came with the branch names the file
   const r = await read()
   await writeFile(path, serializeReview({ ...r, findings: r.findings.map((f) => (f.id === 'caps' ? { ...f, decision: { ...f.decision!, at: '2030-01-01T00:00:00.000Z' }, thread: [{ ...f.thread[0], text: 'Why not?' }] } : f)) }))
   assert.deepEqual(await get(), ['dismissed', undefined, [undefined], [['Why not?', undefined]], [undefined]])
+})
+
+test('a question that came with the branch names the file; one asked here does not, also once it is committed', async () => {
+  const { root, git } = await repo()
+  const id = basename(root) // of its own: what is remembered here outlasts the test
+  const { path } = (await call(root, 'review_create', { id, title: 'Q', repo: { base: 'main', head: 'feature' }, findings: FINDINGS })) as { path: string }
+  const ask = async (requestId: string) => {
+    const r = parseReview(await readFile(path, 'utf8'))
+    if (!r.ok) throw new Error(r.errors.join())
+    const next = reduce(r.review, { type: 'request', id: 'caps', request: { id: requestId, kind: 'question', text: 'Why?', at: now() } }).review
+    await writeFile(path, serializeReview(next))
+    const had = new Set(ownMarks(r.review))
+    return ownMarks(next).filter((m) => !had.has(m))
+  }
+  await ask('theirs')
+  await git('add', '-f', path)
+  await rememberOwn(homedir(), await ask(id))
+  await git('add', '-f', path)
+  await git('commit', '-q', '-m', 'the review')
+  const { requests } = (await call(root, 'review_get_explain_requests', { id })) as { requests: { requestId: string; tracked?: string }[] }
+  assert.deepEqual(requests.map((q) => [q.requestId, q.tracked]), [['theirs', `.orca/reviews/${id}${REVIEW_EXT}`], [id, undefined]])
+})
+
+test('the sessions a review got here are kept once it is committed; those a file came with are not', async () => {
+  const { root, git } = await repo()
+  const id = basename(root)
+  const { path } = (await call(root, 'review_create', { id, title: 'S', repo: { base: 'main', head: 'feature' }, findings: FINDINGS, createdBy: { agent: 'claude', sessionId: 's-author' } })) as { path: string }
+  const handoff = { at: now(), path: 'live' as const, agent: 'claude', terminalId: 't1', workspace: 'w', key: 'k' }
+  const skillRun = { id: 'run', session: 't2', items: [{ name: 'a', status: 'done' as const }] }
+  await updateReview(path, (r) => ({ ...r, handoff, skillRun }))
+  await git('add', '-f', path)
+  await git('commit', '-q', '-m', 'the review')
+  const named = async () => {
+    const r = parseReview(await readFile(path, 'utf8'))
+    if (!r.ok) throw new Error(r.errors.join())
+    const { createdBy, handoff, skillRun } = await forAgent(root, path, r.review)
+    return [createdBy?.sessionId, handoff?.terminalId, skillRun?.session]
+  }
+  assert.deepEqual(await named(), ['s-author', 't1', 't2'])
+  await writeFile(path, (await readFile(path, 'utf8')).replace('s-author', 's-other').replace('"t2"', '"t3"').replace('"key": "k"', '"key": "l"'))
+  await git('commit', '-q', '-am', 'from elsewhere')
+  assert.deepEqual(await named(), [undefined, undefined, undefined])
 })
 
 test('a new round in another folder follows the earlier one, and a fix is not read from another repository', async () => {

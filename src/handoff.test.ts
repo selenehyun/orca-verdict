@@ -506,20 +506,24 @@ test('(1) a blocked session: its status change wakes the wait at once, not the 3
   assert.equal(host.callsOf('agents.list').length, 3)
 })
 
-test('a review that came with the branch goes to the newest session here, not to the one it names', async () => {
-  const { file, ws, root } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-author' } })
-  await promisify(execFile)('git', ['-C', root, 'add', '-f', file])
-  const host = mockHost({
-    capabilities: CAPS,
-    results: {
-      'agents.list': () => ({ agents: [{ terminalId: 't-new', title: null, agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: 's-newer' }].filter(() => host.callsOf('agent.resume').length) }),
-      'agent.listSessions': { sessions: [session('s-newer'), session('s-author')], truncated: false },
-      'agent.resume': { terminalId: 't-new', started: true },
-      'terminal.sendText': { accepted: true }
-    }
-  })
-  await handOff(await orcaOn(host), ws, file, opts)
-  assert.deepEqual(host.callsOf('agent.resume'), [{ workspaceId: 'ws-1', agent: 'claude', sessionId: 's-newer' }])
+test('a review that came with the branch goes to the newest session here, not to the one it names; one made here goes to its own, also once git has it', async () => {
+  for (const [named, resumed] of [['s-theirs', 's-newer'], ['s-author', 's-author']] as const) {
+    const { file, ws, root } = await reviewFile({ createdBy: { agent: 'claude', sessionId: 's-author' } })
+    await writeFile(file, (await readFile(file, 'utf8')).replace('s-author', named))
+    await promisify(execFile)('git', ['-C', root, 'add', '-f', file])
+    const host = mockHost({
+      capabilities: CAPS,
+      results: {
+        'agents.list': () => ({ agents: [{ terminalId: 't-new', title: null, agent: 'claude', state: 'done', stateStartedAt: 1, sessionId: resumed }].filter(() => host.callsOf('agent.resume').length) }),
+        'agent.listSessions': { sessions: [session('s-newer'), session(named)], truncated: false },
+        'agent.resume': { terminalId: 't-new', started: true },
+        'terminal.sendText': { accepted: true }
+      }
+    })
+    await handOff(await orcaOn(host), ws, file, opts)
+    assert.deepEqual(host.callsOf('agent.resume'), [{ workspaceId: 'ws-1', agent: 'claude', sessionId: resumed }])
+    await rm(root, { recursive: true, force: true })
+  }
 })
 
 test('(2) no live terminal: the session that wrote it is resumed, then given the prompt', async () => {

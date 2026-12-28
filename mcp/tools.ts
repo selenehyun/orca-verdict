@@ -5,14 +5,14 @@ import { promptReview } from '../src/merge'
 import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, label, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type AnswerAgentId, type Finding, type Fix, type FixNote, type Hunk, type LeftOut, type Review, type ReviewFile, type ReviewStatus, type Step, checksOf } from '../src/format'
-import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
+import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, label, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type AnswerAgentId, type Finding, type Fix, type FixNote, type Hunk, type LeftOut, type Note, type Review, type ReviewFile, type ReviewStatus, type Step, checksOf } from '../src/format'
+import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, sessionMarks, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { branchOf, cameWith, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, importReview, ledgerBranch, ledgerPath, onBranch, ownRemarks, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { fitted, isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { sameReview } from '../src/merge'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
-import { ASK_ID_RE as ID_RE, SAVE_TRIES, writeOver, changeContextFile, changeProposal, suggestedReply, writeReply } from '../src/ask-reply'
+import { ASK_ID_RE as ID_RE, rememberOwn, SAVE_TRIES, writeOver, changeContextFile, changeProposal, suggestedReply, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, SAID_HOW, SAID_MAX, sentFindings, skillsOf } from '../src/skills'
@@ -130,6 +130,12 @@ export async function save(file: string, review: Review): Promise<void> {
     if (e.syscall !== 'open') await rm(file, { force: true }).catch(() => undefined) // ours, half written: it would block the id
     fail(`${basename(file)} could not be written: ${e.message}`)
   })
+}
+
+/** The agent sessions a write from here put into a review: remembered as this machine's. One the file named before is not. */
+const rememberSessions = (r: Review, was?: Review) => {
+  const had = new Set(was && sessionMarks({ ...was, id: r.id }))
+  return rememberOwn(homedir(), sessionMarks(r).filter((m) => !had.has(m))).catch((e: Error) => console.error(`not remembered as started here: ${e.message}`))
 }
 
 const pick = (o: Obj, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]))
@@ -526,6 +532,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   if (bare.length) warnings.push(`the diff is too large for one review (8 MiB), so it does not hold the lines of ${bare.length} file(s): ${bare.slice(0, 20).join(', ')}${bare.length > 20 ? ', …' : ''}`)
   const file = join(dir, `${id}${EXT}`)
   await save(file, review)
+  await rememberSessions(review)
   const revisits = parsed.review.findings.filter((f) => f.revisit).map((f) => f.id)
   return { id, path: file, files: parsed.review.files.length, findings: parsed.review.findings.length, ...(warnings.length ? { warnings } : {}), ...(dropped.length ? { dropped } : {}), ...(revisits.length ? { revisits } : {}), ledger: { ...(branch !== undefined ? { branch } : {}), entries: ledger.entries.length } }
 }
@@ -625,7 +632,11 @@ export function updateReview(file: string, change: ReviewChange, read?: Read, sa
       }
       const next = { ...changed, id, ...(ledgerFrom ? { ledgerFrom } : {}) }
       const end = await writeOver(file, raw, written(next))
-      if (end === 'saved') return saved?.(raw, next), next
+      if (end === 'saved') {
+        saved?.(raw, next)
+        await rememberSessions(next, was)
+        return next
+      }
       if (end === 'held') break
     }
     throw new Error(coded('save.busy'))
@@ -780,7 +791,7 @@ async function reviewGetDecisions(args: Obj, ctx: Context) {
   const owed = new Set(unfixed(r).map((f) => f.id))
   const warnings = unrecorded ? [`the decisions were not added to the branch's ledger: ${unrecorded}`] : []
   const came = await cameWith(root, file).catch((e: Error) => void warnings.push(`git does not say what in this review came with the branch: ${e.message}`))
-  const tracked = (id: string, text: string) => (came?.comment(id, text) ? { tracked: came.file } : {})
+  const tracked = (e: { id: string; text?: string }, on: Finding | Note) => (came?.comment(e, on) ? { tracked: came.file } : {})
   return {
     id,
     path: file,
@@ -802,24 +813,24 @@ async function reviewGetDecisions(args: Obj, ctx: Context) {
       ...(f.options ? { options: f.options } : {}),
       ...(f.edits ? { edits: f.edits } : {}),
       ...(f.suggestion ? { suggestion: f.suggestion } : {}),
-      ...(f.thread.length ? { thread: f.thread.map((e) => (e.from === 'human' ? { ...e, ...tracked(e.id, e.text) } : e)) } : {}),
+      ...(f.thread.length ? { thread: f.thread.map((e) => (e.from === 'human' ? { ...e, ...tracked(e, f) } : e)) } : {}),
       ...(f.fix ? { fixed: f.fix.noChange ? `no change needed: ${f.fix.noChange}` : (f.fix.commit ?? 'uncommitted'), ...(owed.has(f.id) ? { fixVerdict: 'reopened' } : f.fix.verdict === 'ok' && f.decision && fixAnswers(f.fix, f.decision) ? { fixVerdict: 'ok' } : {}) } : {})
     })),
     pendingQuestions: decided
       .flatMap((f) => {
         const q = openQuestion(f)
-        return q ? [{ findingId: f.id, question: q.text, ...tracked(q.id, q.text) }] : []
+        return q ? [{ findingId: f.id, question: q.text, ...tracked(q, f) }] : []
       }),
     // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
     // the agent decides which each one is.
     comments: r.findings.flatMap((f) =>
       f.thread.flatMap((e, i) =>
         e.from === 'human' && !f.thread.slice(i + 1).some((x) => x.from === 'agent')
-          ? [{ findingId: f.id, entryId: e.id, text: e.text, at: e.at, handedOver: e.handoff !== false, ...tracked(e.id, e.text) }]
+          ? [{ findingId: f.id, entryId: e.id, text: e.text, at: e.at, handedOver: e.handoff !== false, ...tracked(e, f) }]
           : []
       )
     ),
-    notes: r.notes.map((n) => ({ ...n, ...tracked(n.id, n.text) }))
+    notes: r.notes.map((n) => ({ ...n, ...tracked(n, n) }))
   }
 }
 
@@ -1059,11 +1070,14 @@ function explainHunks(f: Finding, hunks: Hunk[], raw: unknown, r: Review, unexpl
 }
 
 async function reviewGetExplainRequests(args: Obj, ctx: Context) {
-  const { id, review: r } = await locate(args, ctx)
+  const { id, file, root, review: r } = await locate(args, ctx)
   const findingId = text(args, 'findingId', { optional: true })
   const requestId = text(args, 'requestId', { optional: true, max: 80 })
+  const warnings: string[] = []
+  const came = await cameWith(root, file).catch((e: Error) => void warnings.push(`git does not say what in this review came with the branch: ${e.message}`))
   return {
     id,
+    ...(warnings.length ? { warnings } : {}),
     requests: r.findings.filter((f) => findingId === undefined || f.id === findingId).flatMap((f) =>
       (f.explain?.requests ?? [])
         .filter((q) => !q.answeredAt && (requestId === undefined || q.id === requestId))
@@ -1071,7 +1085,7 @@ async function reviewGetExplainRequests(args: Obj, ctx: Context) {
           // What the person already got on the spot: the explanation, or a check's verdict and evidence.
           const a = (f.explain?.answers ?? []).find((x) => x.requestId === q.id)
           const liveAnswer = a && { ...(a.stepId ? { stepId: a.stepId } : {}), ...(a.mode ? { mode: a.mode } : {}), ...(a.answer ? { answer: a.answer } : {}), ...(a.verdict ? { verdict: a.verdict } : {}), ...(a.evidence ? { evidence: a.evidence } : {}), steps: a.steps.length }
-          return { findingId: f.id, requestId: q.id, kind: q.kind, ...(q.text ? { text: q.text } : {}), at: q.at, ...(q.answeredLive ? { answeredLive: q.answeredLive } : {}), ...(liveAnswer ? { liveAnswer } : {}), title: f.title, file: f.file, line: f.line, steps: f.explain?.steps ?? [], ...(requestId !== undefined ? { finding: f } : {}) }
+          return { findingId: f.id, requestId: q.id, kind: q.kind, ...(q.text ? { text: q.text } : {}), ...(came?.comment(q, f) ? { tracked: came.file } : {}), at: q.at, ...(q.answeredLive ? { answeredLive: q.answeredLive } : {}), ...(liveAnswer ? { liveAnswer } : {}), title: f.title, file: f.file, line: f.line, steps: f.explain?.steps ?? [], ...(requestId !== undefined ? { finding: f } : {}) }
         })
     )
   }

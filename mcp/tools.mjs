@@ -9868,6 +9868,12 @@ var decidedAt = (f) => time(f.undoneAt) > time(f.decision?.at) ? f.undoneAt : f.
 var unchanged = (now, made) => compareSaid(now, made) === 0;
 var fixAnswers = (fix, d) => d.state === "accepted" && (fix.choice === void 0 || fix.choice === (d.choice ?? "")) && (d.sentAt === void 0 || fix.read !== void 0 && fix.read >= d.sentAt);
 var newestSent = (r) => r.findings.reduce((m, f) => f.decision?.sentAt && (m === void 0 || f.decision.sentAt > m) ? f.decision.sentAt : m, void 0);
+var decidedKey = ({ id, decision: d }) => d && JSON.stringify([id, d.state, d.at, d.reason, d.text, d.choice]);
+var wordsKey = (e) => JSON.stringify([e.id, e.text]);
+var ownMark = (key, on) => JSON.stringify([key, ..."title" in on ? [on.title, on.message, on.suggestion, on.options, on.edits?.map((e) => e.after)] : [on.file]]);
+var sessionsOf = (r) => ({ createdBy: r.createdBy?.sessionId, handoff: r.handoff && r.handoff.key + r.handoff.at, skillRun: r.skillRun?.session });
+var sessionMark = (id, name, value) => JSON.stringify(["session", id, name, value]);
+var sessionMarks = (r) => Object.entries(sessionsOf(r)).flatMap(([name, value]) => value ? [sessionMark(r.id, name, value)] : []);
 var openQuestion = (f) => f.thread.slice(f.thread.map((e) => e.from).lastIndexOf("agent") + 1).filter((e) => e.from === "human" && e.handoff !== false).at(-1);
 function findingState(f) {
   if (f.decision) return f.decision.state;
@@ -10051,15 +10057,16 @@ import { basename as basename3, dirname as dirname4, isAbsolute as isAbsolute2, 
 
 // src/ledger-io.ts
 import { REVIEW_EXT as REVIEW_EXT9, LEDGER_PREFIX } from "../src/build.mjs";
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile3, realpath } from "node:fs/promises";
 import { basename as basename2, dirname as dirname3, join as join3, relative, resolve, sep as sep2 } from "node:path";
+import { homedir as homedir2 } from "node:os";
 
 // src/ask-reply.ts
 import { DATA_DIR } from "../src/build.mjs";
 import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 function changeProposal(value) {
   if (!value || typeof value !== "object") return;
   const { changes, commit, push } = value;
@@ -10122,6 +10129,17 @@ async function writeReply(home, id, reply) {
   const dir = repliesDir(home);
   await mkdir(dir, { recursive: true });
   await writeAtomic(join(dir, `${id}.json`), JSON.stringify(reply));
+}
+var ownDir = (home) => join(home, DATA_DIR, "own");
+var markName = (mark) => createHash("sha256").update(mark).digest("hex");
+async function rememberOwn(home, marks) {
+  if (!marks.length) return;
+  await mkdir(ownDir(home), { recursive: true, mode: 448 });
+  for (const mark of marks) await writeFile(join(ownDir(home), markName(mark)), "", { mode: 384 });
+}
+async function knownOwn(home) {
+  const names = new Set(await readdir(ownDir(home)).catch(() => []));
+  return (mark) => names.has(markName(mark));
 }
 
 // src/git.ts
@@ -10546,26 +10564,31 @@ async function cameWithBranch(root, dir) {
   return (path) => theirs.get(plain(path)) ?? (own2.has(plain(path)) ? void 0 : path);
 }
 var gitCopy = (root, path) => run(root, ["cat-file", "--filters", `:./${path}`]);
-async function cameWith(root, file) {
+async function cameWith(root, file, home = homedir2()) {
   const path = relative(root, file).replaceAll(sep2, "/");
   const at2 = (await cameWithBranch(root, path))(path);
   const p = at2 && parseReview(await gitCopy(root, at2).catch(() => ""));
   if (!p || !p.ok) return void 0;
   const was = p.review;
-  const key = ({ id, decision: d }) => d && JSON.stringify([id, d.state, d.at, d.reason, d.text, d.choice]);
-  const said2 = (r) => [...r.findings.flatMap((f) => f.thread.filter((e) => e.from === "human")), ...r.notes].map((e) => JSON.stringify([e.id, e.text]));
-  const decided = new Set(was.findings.flatMap((f) => key(f) ?? []));
-  const written2 = new Set(said2(was));
+  const own2 = await knownOwn(home);
+  const human = (f) => f.thread.filter((e) => e.from === "human");
+  const decided = new Set(was.findings.flatMap((f) => decidedKey(f) ?? []));
+  const written2 = new Set([...was.findings.flatMap((f) => [...human(f), ...f.explain?.requests ?? []]), ...was.notes].map(wordsKey));
+  const decision = (f) => {
+    const key = decidedKey(f);
+    return !!key && decided.has(key) && !own2(ownMark(key, f));
+  };
+  const comment = (e, on) => written2.has(wordsKey(e)) && !own2(ownMark(wordsKey(e), on));
   return {
     file: at2,
-    decision: (f) => decided.has(key(f) ?? ""),
-    comment: (id, text2) => written2.has(JSON.stringify([id, text2])),
-    count: (r) => ({ decisions: r.findings.filter((f) => decided.has(key(f) ?? "")).length, comments: said2(r).filter((x) => written2.has(x)).length }),
-    unnamed: ({ createdBy: by, handoff, ...r }) => ({
-      ...r,
-      ...by ? { createdBy: by.sessionId === was.createdBy?.sessionId ? { ...by, sessionId: void 0 } : by } : {},
-      ...handoff && handoff.key + handoff.at !== (was.handoff && was.handoff.key + was.handoff.at) ? { handoff } : {}
-    })
+    decision,
+    comment,
+    count: (r) => ({ decisions: r.findings.filter(decision).length, comments: r.findings.flatMap((f) => human(f).filter((e) => comment(e, f))).length + r.notes.filter((n) => comment(n, n)).length }),
+    unnamed: (r) => {
+      const [now, then] = [sessionsOf(r), sessionsOf(was)];
+      const theirs = (name) => !!now[name] && now[name] === then[name] && !own2(sessionMark(r.id, name, now[name]));
+      return { ...r, ...theirs("createdBy") ? { createdBy: { ...r.createdBy, sessionId: void 0 } } : {}, ...theirs("handoff") ? { handoff: void 0 } : {}, ...theirs("skillRun") ? { skillRun: void 0 } : {} };
+    }
   };
 }
 var LEDGER_EXT = ".decisions.json";
@@ -10893,7 +10916,7 @@ async function decidedBefore(root, l, f, heads, diffs = /* @__PURE__ */ new Map(
 var since = (e) => e.undoneAt ?? e.at;
 var said = (e) => ({ ...e, at: since(e) });
 var emptyLedger = (branch) => ({ schema: "orca-review-decisions/1", branch, entries: [] });
-var ledgerName = (branch) => `${LEDGER_PREFIX}${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_").slice(0, 80)}.${createHash("sha256").update(branch).digest("hex").slice(0, 12)}.decisions.json`;
+var ledgerName = (branch) => `${LEDGER_PREFIX}${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_").slice(0, 80)}.${createHash2("sha256").update(branch).digest("hex").slice(0, 12)}.decisions.json`;
 function entriesOf(r, commit) {
   return r.findings.flatMap((f) => {
     const d = f.decision;
@@ -11109,7 +11132,7 @@ function fromCodeReview(data) {
 }
 
 // mcp/tools.ts
-import { homedir as homedir2 } from "node:os";
+import { homedir as homedir3 } from "node:os";
 import { fileURLToPath } from "node:url";
 var ToolError = class extends Error {
   name = "ToolError";
@@ -11204,6 +11227,10 @@ async function save(file, review) {
     fail(`${basename3(file)} could not be written: ${e.message}`);
   });
 }
+var rememberSessions = (r, was) => {
+  const had2 = new Set(was && sessionMarks({ ...was, id: r.id }));
+  return rememberOwn(homedir3(), sessionMarks(r).filter((m) => !had2.has(m))).catch((e) => console.error(`not remembered as started here: ${e.message}`));
+};
 var pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== void 0).map((k) => [k, o[k]]));
 var linesIn = (text2, from) => {
   const ls = text2.split("\n");
@@ -11549,6 +11576,7 @@ ${parsed2.errors.join("\n")}`);
   if (bare2.length) warnings.push(`the diff is too large for one review (8 MiB), so it does not hold the lines of ${bare2.length} file(s): ${bare2.slice(0, 20).join(", ")}${bare2.length > 20 ? ", \u2026" : ""}`);
   const file = join4(dir, `${id}${EXT}`);
   await save(file, review);
+  await rememberSessions(review);
   const revisits = parsed2.review.findings.filter((f) => f.revisit).map((f) => f.id);
   return { id, path: file, files: parsed2.review.files.length, findings: parsed2.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { ...branch !== void 0 ? { branch } : {}, entries: ledger.entries.length } };
 }
@@ -11623,7 +11651,11 @@ function updateReview(file, change, read, saved) {
       }
       const next = { ...changed, id, ...ledgerFrom ? { ledgerFrom } : {} };
       const end = await writeOver(file, raw, written(next));
-      if (end === "saved") return saved?.(raw, next), next;
+      if (end === "saved") {
+        saved?.(raw, next);
+        await rememberSessions(next, was);
+        return next;
+      }
       if (end === "held") break;
     }
     throw new Error(coded("save.busy"));
@@ -11743,7 +11775,7 @@ async function reviewGetLedger(args, ctx) {
 async function reviewGetDecisions(args, ctx) {
   const changeId = text(args, "changeId", { optional: true, max: 80 });
   if (changeId !== void 0) {
-    const path = changeContextFile(homedir2(), changeId);
+    const path = changeContextFile(homedir3(), changeId);
     if (!path) return fail("changeId: expected the ID Verdict provided");
     return { changeRequest: await readFile4(path, "utf8").catch(() => fail("Change request context is unavailable")) };
   }
@@ -11758,7 +11790,7 @@ async function reviewGetDecisions(args, ctx) {
   const owed = new Set(unfixed(r).map((f) => f.id));
   const warnings = unrecorded ? [`the decisions were not added to the branch's ledger: ${unrecorded}`] : [];
   const came = await cameWith(root, file).catch((e) => void warnings.push(`git does not say what in this review came with the branch: ${e.message}`));
-  const tracked = (id2, text2) => came?.comment(id2, text2) ? { tracked: came.file } : {};
+  const tracked = (e, on) => came?.comment(e, on) ? { tracked: came.file } : {};
   return {
     id,
     path: file,
@@ -11780,21 +11812,21 @@ async function reviewGetDecisions(args, ctx) {
       ...f.options ? { options: f.options } : {},
       ...f.edits ? { edits: f.edits } : {},
       ...f.suggestion ? { suggestion: f.suggestion } : {},
-      ...f.thread.length ? { thread: f.thread.map((e) => e.from === "human" ? { ...e, ...tracked(e.id, e.text) } : e) } : {},
+      ...f.thread.length ? { thread: f.thread.map((e) => e.from === "human" ? { ...e, ...tracked(e, f) } : e) } : {},
       ...f.fix ? { fixed: f.fix.noChange ? `no change needed: ${f.fix.noChange}` : f.fix.commit ?? "uncommitted", ...owed.has(f.id) ? { fixVerdict: "reopened" } : f.fix.verdict === "ok" && f.decision && fixAnswers(f.fix, f.decision) ? { fixVerdict: "ok" } : {} } : {}
     })),
     pendingQuestions: decided.flatMap((f) => {
       const q = openQuestion(f);
-      return q ? [{ findingId: f.id, question: q.text, ...tracked(q.id, q.text) }] : [];
+      return q ? [{ findingId: f.id, question: q.text, ...tracked(q, f) }] : [];
     }),
     // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
     // the agent decides which each one is.
     comments: r.findings.flatMap(
       (f) => f.thread.flatMap(
-        (e, i) => e.from === "human" && !f.thread.slice(i + 1).some((x) => x.from === "agent") ? [{ findingId: f.id, entryId: e.id, text: e.text, at: e.at, handedOver: e.handoff !== false, ...tracked(e.id, e.text) }] : []
+        (e, i) => e.from === "human" && !f.thread.slice(i + 1).some((x) => x.from === "agent") ? [{ findingId: f.id, entryId: e.id, text: e.text, at: e.at, handedOver: e.handoff !== false, ...tracked(e, f) }] : []
       )
     ),
-    notes: r.notes.map((n) => ({ ...n, ...tracked(n.id, n.text) }))
+    notes: r.notes.map((n) => ({ ...n, ...tracked(n, n) }))
   };
 }
 async function reviewAnswer(args, ctx) {
@@ -11825,7 +11857,7 @@ async function reviewReply(args, ctx) {
   if (args.proposal !== void 0 && !proposal) fail("proposal: expected 1\u20136 short one-line change descriptions without invisible characters, and boolean commit and push flags (push requires commit)");
   const githubReply = suggestedReply(args.githubReply);
   if (githubReply === void 0) fail("githubReply: expected text of at most 1000 characters without invisible characters");
-  await writeReply(homedir2(), id, { ...proposal ? { proposal } : {}, ...githubReply ? { githubReply } : {}, text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString(), ...ctx.agentId ? { agentId: ctx.agentId } : {}, ...steps?.length ? { steps } : {} });
+  await writeReply(homedir3(), id, { ...proposal ? { proposal } : {}, ...githubReply ? { githubReply } : {}, text: text(args, "text"), at: (/* @__PURE__ */ new Date()).toISOString(), ...ctx.agentId ? { agentId: ctx.agentId } : {}, ...steps?.length ? { steps } : {} });
   return { id, delivered: true };
 }
 async function commitFiles(root, commit) {
@@ -11989,16 +12021,19 @@ function explainHunks(f, hunks, raw, r, unexplained, unlinked) {
   });
 }
 async function reviewGetExplainRequests(args, ctx) {
-  const { id, review: r } = await locate(args, ctx);
+  const { id, file, root, review: r } = await locate(args, ctx);
   const findingId = text(args, "findingId", { optional: true });
   const requestId = text(args, "requestId", { optional: true, max: 80 });
+  const warnings = [];
+  const came = await cameWith(root, file).catch((e) => void warnings.push(`git does not say what in this review came with the branch: ${e.message}`));
   return {
     id,
+    ...warnings.length ? { warnings } : {},
     requests: r.findings.filter((f) => findingId === void 0 || f.id === findingId).flatMap(
       (f) => (f.explain?.requests ?? []).filter((q) => !q.answeredAt && (requestId === void 0 || q.id === requestId)).map((q) => {
         const a = (f.explain?.answers ?? []).find((x) => x.requestId === q.id);
         const liveAnswer = a && { ...a.stepId ? { stepId: a.stepId } : {}, ...a.mode ? { mode: a.mode } : {}, ...a.answer ? { answer: a.answer } : {}, ...a.verdict ? { verdict: a.verdict } : {}, ...a.evidence ? { evidence: a.evidence } : {}, steps: a.steps.length };
-        return { findingId: f.id, requestId: q.id, kind: q.kind, ...q.text ? { text: q.text } : {}, at: q.at, ...q.answeredLive ? { answeredLive: q.answeredLive } : {}, ...liveAnswer ? { liveAnswer } : {}, title: f.title, file: f.file, line: f.line, steps: f.explain?.steps ?? [], ...requestId !== void 0 ? { finding: f } : {} };
+        return { findingId: f.id, requestId: q.id, kind: q.kind, ...q.text ? { text: q.text } : {}, ...came?.comment(q, f) ? { tracked: came.file } : {}, at: q.at, ...q.answeredLive ? { answeredLive: q.answeredLive } : {}, ...liveAnswer ? { liveAnswer } : {}, title: f.title, file: f.file, line: f.line, steps: f.explain?.steps ?? [], ...requestId !== void 0 ? { finding: f } : {} };
       })
     )
   };

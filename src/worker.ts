@@ -2,7 +2,7 @@
 // palette commands and waits on agent jobs. The director, explainer and agent sessions' requests are in
 // agent-session.ts; everything else is in the request, Orca or the review file.
 import { REVIEW_EXT, DATA_DIR, MCP_NAME, MCP_POINTER_PATH, STATUS_PREFIX } from './build.mjs'
-import { writeAtomic } from './ask-reply'
+import { rememberOwn, writeAtomic } from './ask-reply'
 import type { OrcaWorkerApi, PanelRequestContext, PanelsApi } from 'orca/worker'
 import type { JsonValue } from 'orca/host'
 import { type Named, nameOf, sameReview } from './merge'
@@ -295,7 +295,7 @@ export default function activate(host: OrcaWorkerApi): void {
   const release = (terminalId?: string) => {
     if (terminalId && calls.delete(terminalId)) void paint().catch(notPainted)
   }
-  /** By review file, as it was when a tab bound it: the decisions and comments in it that came with the branch. */
+  /** By review file, as a tab last asked (review.came): the decisions and comments in it that came with the branch. */
   const cameCounts = new Map<string, Came>()
   orca.panels.handle('review.status', async (input, { panel }) => {
     const { text, tone, tooltip, locale, review } = unpack(input, panel.id, 'review.status')
@@ -312,9 +312,11 @@ export default function activate(host: OrcaWorkerApi): void {
       drafts.visited(home.id)
     }
     const shown = provenOf(panel.id)?.file ?? ''
-    const came = cameCounts.get(shown)
-    const note = [selfNotes.get(shown), came && cameText(came)].filter(Boolean).join(' ')
-    painted = () => orca.host.call('statusBar.update', { id: STATUS_ITEM, text: STATUS_PREFIX + text, tone, tooltip: (STATUS_PREFIX + (note ? `${note} ` : '') + (tooltip ?? text)).slice(0, 256), visible: true })
+    painted = () => {
+      const came = cameCounts.get(shown)
+      const note = [selfNotes.get(shown), came && cameText(came)].filter(Boolean).join(' ')
+      return orca.host.call('statusBar.update', { id: STATUS_ITEM, text: STATUS_PREFIX + text, tone, tooltip: (STATUS_PREFIX + (note ? `${note} ` : '') + (tooltip ?? text)).slice(0, 256), visible: true })
+    }
     // Its editor stops reporting (closed, hidden, worker reloaded): the item goes back to a running agent job, or its plain self.
     if (expiry) clearTimeout(expiry)
     expiry = setTimeout(() => ((painted = undefined), void paint().catch(notPainted)), STATUS_TTL_MS)
@@ -579,26 +581,18 @@ export default function activate(host: OrcaWorkerApi): void {
       const r = parseReview(text)
       return r.ok && r.review.id === id
     }
-    const bind = async (file: string, real: string, ws: Workspace, tag: string, text: string) => {
+    const bind = async (file: string, real: string, ws: Workspace, tag: string) => {
       if (bindTurns.late(panel.id, turn)) throw new Error(coded('handoff.rebind'))
       setBound(panel.id, file, real, { review: id ?? title, tag, workspace: ws.path })
       void adopt(file) // a skill run nobody drives any more ends here
-      const gitAt = performance.now()
-      const [came] = await Promise.all([
-        cameWith(ws.path, file).catch((e: Error) => void orca.log(`review.bind: git does not say what came with the branch: ${e.message}`)),
-        relative(ws.path, file).startsWith(REVIEWS) ? excludeReviews(ws.path, (m) => orca.log(m)) : undefined
-      ])
-      const p = came && parseReview(text)
-      const count = p?.ok ? came!.count(p.review) : undefined
-      const held = count && count.decisions + count.comments ? count : undefined
-      if (held) cameCounts.set(file, held)
-      else cameCounts.delete(file)
-      orca.log(`review.bind bound ${Math.round(performance.now() - began)} ms (git ${Math.round(performance.now() - gitAt)} ms)`)
-      return { workspacePath: ws.path, gen: WORKER_GEN, file, ...(held ? { came: held } : {}), ...(tags?.includes(tag) ? {} : { diskTag: tag }) }
+      // Not awaited, nor is what came with the branch (review.came): the tab's other requests wait for this answer.
+      if (relative(ws.path, file).startsWith(REVIEWS)) void excludeReviews(ws.path, (m) => orca.log(m))
+      orca.log(`review.bind bound ${Math.round(performance.now() - began)} ms`)
+      return { workspacePath: ws.path, gen: WORKER_GEN, file, ...(tags?.includes(tag) ? {} : { diskTag: tag }) }
     }
     const bindText = (file: string, at: Awaited<ReturnType<typeof reachText>>) => {
       const tag = textTag(at.text)
-      const done = bind(file, at.real, at.ws, tag, at.text)
+      const done = bind(file, at.real, at.ws, tag)
       void done.then(() => noteOpen(file, at.ws, at.text), () => {})
       return done
     }
@@ -649,6 +643,24 @@ export default function activate(host: OrcaWorkerApi): void {
     if (!current.ok || !holdsReview(current.review, title, findingIds, id)) throw reopen(found)
     if (!tags?.includes(textTag(at.text)) && !(canCatchUp && matchesId(at.text))) throw new Error(coded('handoff.notThisFile', { files: found }))
     return bindText(found, at)
+  })
+  orca.panels.handle('review.came', async (_, { panel }) => {
+    const { ws } = await tabAt(panel.id, false, reach)
+    // A pull or a branch switch writes the files first and git's index last: asked in between, what it brings would look like the person's own.
+    const lock = await git(ws.path, ['rev-parse', '--git-path', 'index.lock']).then((p) => resolve(ws.path, p.replace(/\r?\n$/, '')), () => undefined)
+    for (let n = 0; lock && n < 40 && (await access(lock).then(() => true, () => false)); n++) await new Promise((ok) => setTimeout(ok, 250))
+    const { file, text } = await tabAt(panel.id, false, reachText)
+    const r = parseReview(text)
+    const count = r.ok ? (await cameWith(ws.path, file).catch((e: Error) => void orca.log(`review.came: git does not say what came with the branch: ${e.message}`)))?.count(r.review) : undefined
+    const came = count && count.decisions + count.comments ? count : undefined
+    if (came) cameCounts.set(file, came)
+    else cameCounts.delete(file)
+    if (painted && !calls.size) void paint().catch(notPainted)
+    return { ...(came ? { came } : {}) }
+  })
+  orca.panels.handle('review.own', async (input, { panel }) => {
+    await rememberOwn(homedir(), unpack(input, panel.id, 'review.own').marks)
+    return { ok: true as const }
   })
   // A tab still open says so now and then, on screen or not.
   orca.panels.handle('review.used', async (_, { panel }) => {

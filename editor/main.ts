@@ -3,7 +3,7 @@
 import type { ScreensState } from './screens'
 import { type Came, type CodeRef, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
-import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
+import { type Action, needsDecision, orderFindings, ownMarks, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -210,8 +210,14 @@ let home: string | undefined
 let boundGen: string | undefined
 /** The file the tab was last bound to, kept until a bind succeeds: a rebind binds that file or none (never a search). */
 export let boundFile: string | undefined
-/** What of the bound file came with the branch, for the hint line. */
+/** What of the bound file came with the branch, for the hint line; none while it is not known. */
 export let came: Came | undefined
+let cameAsks = 0
+function askCame() {
+  const ask = ++cameAsks
+  came = undefined
+  if (bound) void frameRequest('review.came', {}).then((x) => { if (ask === cameAsks && x?.came) (came = x.came), render() }, (e: unknown) => console.warn('what came with the branch is not known', e))
+}
 export const keptFile = () => bound && boundFile && home ? JSON.stringify([home, boundFile]) : undefined
 /** The bind in flight: every caller waits for this one; a rebind asked meanwhile runs once after it. */
 export let binding: Promise<void> | undefined
@@ -375,8 +381,14 @@ const markDiskChanged = () => {
 export const docApi = await start(markDiskChanged)
 await firstKeys
 
-export function setReview(next: Review) {
+/** `own`: the person just decided, wrote or asked what is new in it (not an undo, which can put back what came with the branch). */
+export function setReview(next: Review, own = false) {
   const was = review
+  if (own && was) {
+    const had = new Set(ownMarks(was))
+    const marks = ownMarks(next).filter((m) => !had.has(m))
+    if (marks.length) void sent('review.own', { marks }).catch((e: unknown) => console.warn('not remembered as decided here', e))
+  }
   review = next
   if (was) followReview(was, next)
   docApi.change({ ok: true, review: next })
@@ -422,7 +434,7 @@ export function act(action: Action): boolean {
   if (undo) undoStack.push(undo)
   // Any decision ends the X picks, also the ones that waited behind a walkthrough: the next key is for the card it moves to.
   if (['accept', 'dismiss', 'choose', 'fixVerdict'].includes(action.type)) selected = new Set()
-  setReview(next)
+  setReview(next, true)
   return true
 }
 /** The tab shows review `of` (a text of it), so what came for it can land. */
@@ -2395,7 +2407,7 @@ const BIND_MAX_MS = 60_000
 /** This frame and its binds so far: the worker tells a late bind from the newest by them (a reloaded frame is another one). */
 const frame = newId()
 let binds = 0
-type Bound = { workspacePath?: string; gen?: string; file?: string; came?: Came; diskTag?: string; draftReview?: Review } | { refused: string; choices?: Candidate[] }
+type Bound = { workspacePath?: string; gen?: string; file?: string; diskTag?: string; draftReview?: Review } | { refused: string; choices?: Candidate[] }
 function bindHome(r: Review, again = false): Promise<void> {
   if (binding) return (rebindAfter ||= again), binding
   if (!again && bound) return Promise.resolve()
@@ -2427,7 +2439,6 @@ function bindEnded(x: Bound, pick: string | undefined) {
     home = x.workspacePath
     boundGen = x.gen
     boundFile = x.file ?? boundFile
-    came = x.came
     if (x.diskTag) bindingDisk = syncDisk(x.diskTag)
     if (review && x.draftReview && reviewKey(review) === reviewKey(x.draftReview) && draftScope(review)) {
       for (const box of [{ mode, draft }, ...asideBoxes]) {
@@ -2436,6 +2447,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
       }
     }
   }
+  askCame()
   render()
   if (!loaded || (bound && (!was || home !== wasHome)) || loadedFrom !== (waits.now() ?? '')) void loads()
   if (rebindAfter) (rebindAfter = false), void rebind()
@@ -2678,6 +2690,7 @@ function show(result: ParseResult, same = false) {
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
   review = next
+  if (!same) askCame()
   const before = was
   if (before) followReview(before, review)
   if (next !== result.review && !(merged && submitting())) docApi.change({ ok: true, review: next })
