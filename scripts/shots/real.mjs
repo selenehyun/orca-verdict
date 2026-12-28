@@ -671,6 +671,10 @@ if (process.argv[5] === 'failed-read') {
   await (await import('./failed-read-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: process.env.THEME ?? 'dark' })
   process.exit(0)
 }
+if (process.argv[5] === 'finding-ask') {
+  await (await import('./finding-ask-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.LOC ?? 'ko', process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'file-heads') {
   await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
   process.exit(0)

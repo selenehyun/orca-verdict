@@ -1995,8 +1995,15 @@ export function beforePress(event?: Event, replay?: (same: boolean, text?: strin
 const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
 /** The comment an edit box replaces, as its Save names it. */
 const editOf = (box: Element) => box.closest('.gh-edit')?.querySelector<HTMLElement>('[data-send]')?.dataset.send
+/** The send button of the last click. */
+let sender: HTMLElement | null = null
+// The rest of a double click on a send button that its first click took away: not for what moved up to that place, such as Accept.
+for (const type of ['mousedown', 'click', 'dblclick'] as const) addEventListener(type, (e) => {
+  if (e.detail > 1 && sender && !sender.isConnected) e.preventDefault(), e.stopImmediatePropagation()
+}, true)
 addEventListener('click', (e) => {
   const button = (e.target as Element).closest<HTMLElement>('[data-send]')
+  sender = button
   const key = button?.dataset.send
   const box = button && sendBox(button)
   beforePress(e, key && box ? (same, text) => {

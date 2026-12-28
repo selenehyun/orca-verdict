@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Send a question about a finding with a button.** The question box in a finding’s card, and at a walkthrough step, has the **Ask** button that the question box on code has. `⌘↵` (`Ctrl+Enter` on Windows and Linux) still sends too. A double click on a send button no longer presses what moves up to its place.
+
 ## 0.15.1
 
 - **Reviews and pull requests open again.** In 0.15.0 each one opened as a blank page in Orca.

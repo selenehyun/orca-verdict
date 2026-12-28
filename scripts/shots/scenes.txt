@@ -405,3 +405,6 @@
 14 PERSIST=1 GH=remote LOCAL=screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh screens
 14 PERSIST=1 GH=remote LOCAL=make-screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh make-screens
 14 PERSIST=1 GH=remote LOCAL=make-screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh make-screens
+6 THEME=dark W=760 node scripts/shots/real.mjs off sample unified finding-ask
+6 THEME=light LOC=ko W=320 node scripts/shots/real.mjs off sample unified finding-ask
+6 THEME=light LOC=fr W=320 node scripts/shots/real.mjs off sample unified finding-ask

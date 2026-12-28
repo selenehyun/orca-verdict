@@ -182,7 +182,7 @@ span.unverified-why { margin-left: 8px; }
 .live-error { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
 .ask-more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--orca-radius); }
 .ask-more .say { font-weight: 600; }
-.ask-more .hint { margin-top: -4px; font-size: 11px; color: var(--orca-muted-foreground); }
+.ask-more .hint { font-size: 11px; color: var(--orca-muted-foreground); }
 .ask-more .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .ask-more textarea { resize: none; min-height: 32px; max-height: 9.5em; overflow-y: auto; }
 /* The selected code the question is about: kept as code (its line breaks), a few lines then scroll. */
