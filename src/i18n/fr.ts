@@ -181,6 +181,7 @@ export const fr: Catalog = {
   'symbols.noPreview': "Impossible de lire ce fichier.",
   'symbols.language': "{file} : ce langage n’est pas encore pris en charge. Les définitions et utilisations fonctionnent en TypeScript et JavaScript.",
   'symbols.failed': "Recherche impossible : {error}",
+  'symbols.noNode': "Node.js 22 ou version ultérieure est introuvable dans le PATH.",
   'symbols.stopped': "Recherche arrêtée.",
   'symbols.back': "Retour",
   'symbols.leave': "Revenir à la ligne consultée",

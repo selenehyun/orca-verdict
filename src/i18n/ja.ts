@@ -181,6 +181,7 @@ export const ja: Catalog = {
   'symbols.noPreview': "このファイルを読み込めませんでした。",
   'symbols.language': "{file}: この言語にはまだ対応していません。定義と使用箇所は TypeScript と JavaScript で使えます。",
   'symbols.failed': "検索できませんでした: {error}",
+  'symbols.noNode': "PATH に Node.js 22 以降が見つかりません。",
   'symbols.stopped': "検索を止めました。",
   'symbols.back': "戻る",
   'symbols.leave': "見ていた行に戻る",

@@ -63,7 +63,7 @@ In a GitHub PR, mark changed files Viewed to fold them away. Files stay folded o
 
 <!-- /generated:requirements -->
 
-- Node.js on `PATH` for the Verdict MCP server.
+- Node.js on `PATH` for the Verdict MCP server; types, definitions and usages of names, and folding changes that are only formatting, need Node.js 22 or later.
 - Optional [agent CLIs](docs/reference.md#agent-clis) for live explanations and checks, and to change the sidebar's filters in words.
 
 ## Judge an agent's review

@@ -181,6 +181,7 @@ export const zh: Catalog = {
   'symbols.noPreview': "无法读取此文件。",
   'symbols.language': "{file}：尚不支持此语言。定义和使用位置适用于 TypeScript 和 JavaScript。",
   'symbols.failed': "无法搜索：{error}",
+  'symbols.noNode': "在 PATH 中找不到 Node.js 22 或更高版本。",
   'symbols.stopped': "搜索已停止。",
   'symbols.back': "返回",
   'symbols.leave': "回到之前查看的行",

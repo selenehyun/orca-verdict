@@ -269,6 +269,17 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await key('Escape', 'Escape')
       await inDiff()
     }
+    // A search that cannot run here says why once, not for every name.
+    await ev(`window.__failed = 0, window.__said = 0, window.__handlers['symbols.find'] = async () => { __failed++; throw new Error('no engine') },
+      new MutationObserver(() => { const on = document.body.innerText.includes('no engine'); if (on && !window.__on1) __said++; window.__on1 = on }).observe(document.body, { subtree: true, childList: true, characterData: true }), true`)
+    await rest('coupon.apply(cart.total)', 'cart')
+    await wait('__failed === 1 && __said === 1')
+    await capture('types-failed')
+    await wait(`!document.body.innerText.includes('no engine')`).catch(() => wait(`!document.body.innerText.includes('no engine')`))
+    await rest('coupon.apply(cart.total)', 'total')
+    await wait('__failed === 2')
+    await sleep(300)
+    assert.equal(await ev('__said'), 1)
     return console.log(`PASS types ${name}`)
   }
 
