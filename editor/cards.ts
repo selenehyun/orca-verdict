@@ -2,7 +2,7 @@
 // (다시 리뷰 요청, the header's status; its dialog is finish.tsx); and the editor's keys.
 import { type Finding, type HandoffResult, parseReview, type Review, serializeReview } from '../src/format'
 import { CHOICES, walkStops } from '../src/explain'
-import { ASK_AGAIN_MS, canAskAgain, needsDecision, newSend, resend, roundDone, roundState, sendBlocked, submissionKey, unfixed } from '../src/decisions'
+import { ASK_AGAIN_MS, canAskAgain, needsDecision, newSend, resend, roundDone, roundState, sendBlocked, submissionKey, workOwed } from '../src/decisions'
 import { nextUnseen, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { type Action, actionOf, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
@@ -60,8 +60,11 @@ function toCheck() {
   watchHandoff()
   render()
 }
-/** The last hand-off: this session's, else the one the file records. Its key is the set of decisions it sent. */
-const lastHandoff = () => lastHere()?.result ?? review?.handoff
+/** The tab's result bridges the wait for the file to record it. */
+export const lastHandoff = (r = review) => {
+  const disk = r?.handoff, here = lastHere()?.result
+  return here && (!disk || here.at > disk.at) ? here : disk
+}
 /** Send is refused while one is in flight, while an unconfirmed one is unchecked, and for the same decisions again. */
 export const blocked = () => (review && !unsure ? sendBlocked(review, lastHandoff()?.key, handoffBusy(), unknownKey()) : 'busy') // unsure: 확인 first, never twice
 /** The submission a gone worker was delivering (the file says so, for every tab): nobody knows whether the agent got it. */
@@ -75,18 +78,23 @@ export const again = () => {
 }
 let againTimer: ReturnType<typeof setTimeout> | undefined
 /** What the send buttons say: 마치기, 변경 n개 다시 보내기 after a hand-off, 수정 n건 다시 요청 once the agent had its time, or 전달됨 (off). */
-export function sendLabel(first: string) {
+export function sendLabel(first: string): { text: string; ariaLabel?: string } {
   const last = review && lastHandoff()
-  if (!last) return first
+  if (!last) return { text: first }
   const { changed } = resend(review!, last.key)
-  if (changed) return t('handoff.resend', { n: changed })
-  const owed = unfixed(review!).length
-  if (again()) return t('handoff.again', { n: owed })
+  if (changed) return { text: t('handoff.resend', { n: changed }) }
+  const owed = workOwed(review!, last)
+  if (again()) {
+    const fixes = owed.fixes ? t('handoff.again', { n: owed.fixes }) : undefined
+    if (!owed.questions.length && fixes) return { text: fixes }
+    const text = t('select.retry')
+    return { text, ariaLabel: [text, fixes, ...owed.questions.map((q) => q.text)].filter(Boolean).join(' · ') }
+  }
   clearTimeout(againTimer)
   // Drawn again when the agent's time is up.
   const wait = Date.parse(last.at) + ASK_AGAIN_MS - Date.now()
-  if (owed && wait > 0) againTimer = setTimeout(render, wait)
-  return t('handoff.sent')
+  if (owed.count && wait > 0) againTimer = setTimeout(render, wait)
+  return { text: t('handoff.sent') }
 }
 /** ⌘↵, the finish command: nothing new to send says so instead of opening the dialog again. */
 export function openFinish() {
@@ -217,7 +225,7 @@ const sentText = (last: { agent: string; at: string }) => t('handoff.sentChip', 
 /** A sent review's one state in the header (roundState): `sent` in the place of the progress (who has it and since when, or how many
  *  decisions changed since), else `pill`. While a send is on its way or unchecked, only an earlier one that still runs is told. */
 export function sentState(r: Review): { pill?: string; sent?: { changed: number; text?: string } } {
-  const last = lastHandoff()
+  const last = lastHandoff(r)
   const state = roundState(r, last)
   if (!last || !state) return r.status === 'open' ? {} : { pill: t(`reviewStatus.${r.status}`) }
   const { changed, now } = state
@@ -235,7 +243,7 @@ function againEnded(error?: string) {
   if (error) flash(textOf(error), 12_000)
   render()
 }
-export const offersAgain = (r: Review) => roundDone(r) || againBusy
+export const offersAgain = (r: Review) => againBusy || roundDone(r, lastHandoff(r))
 export function requestAgain(r: Review) {
   againBusy = true
   render()

@@ -319,7 +319,7 @@ export function stillToSend(r: Review, was: string, again?: boolean): string | u
   const { delivering: _d, ...now } = r
   const key = submissionKey(now)
   const newNotes = now.notes.some((note) => !r.handoff || note.at > r.handoff.at)
-  return (again ? unfixed(now).length : newNotes || (key !== KEY_V && (key === was || !r.handoff || compareSubmission(now, r.handoff.key).changed))) ? key : undefined
+  return (again ? !!r.handoff && workOwed(now, r.handoff).count > 0 : newNotes || (key !== KEY_V && (key === was || !r.handoff || compareSubmission(now, r.handoff.key).changed))) ? key : undefined
 }
 
 /** The entries of a hand-off's key `sent`, or undefined when an older key reads more than one way. A reopened fix that
@@ -430,19 +430,49 @@ export const sendBlocked = (r: Review, sent: string | undefined, busy: boolean, 
 
 /** Handed-over findings the agent still owes an answer: accepted with no fix (a `noChange` one counts), with the
  *  one the person sent back, or with one made for another option (it landed as they changed their mind). A picked option
- *  without a fix in a `done` review is an older build's finished round. The one rule for a finished round: review_attach_fix, roundDone and canAskAgain ask it. */
+ *  without a fix in a `done` review is an older build's finished round. MCP uses this for the decisions it can read and answer. */
 export const unfixed = (r: Review): Finding[] =>
   r.findings.filter((f) => f.decision?.state === 'accepted' && handedOver(r, f) && (f.fix ? f.fix.verdict === 'reopened' || !fixAnswers(f.fix, f.decision) : !(r.status === 'done' && f.decision.choice)))
+
+type LastHandoff = Pick<Handoff, 'at' | 'key' | 'send'>
+
+/** The delivered key keeps the decisions and questions of this send even while the person drafts the next one. */
+export function workOwed(r: Review, last: LastHandoff) {
+  const timed = !!last.send || !!newestSent(r) || r.findings.some((f) => !!f.fix?.read)
+  if (!timed) {
+    const fixes = unfixed(r).length
+    return { fixes, questions: [], count: fixes, legacy: true }
+  }
+  const entries = new Map(sentEntries(r.findings, last.key))
+  const { val: encode } = codecOf(last.key)
+  const fixes = r.findings.filter((f) => {
+    const sent = entries.get(f.id)?.match(ENTRY)
+    if (sent?.[1] !== 'accepted') return false
+    const fix = f.fix
+    if (!fix || (fix.verdict === 'reopened' && sent[4])) return true
+    const at = f.decision?.sentAt
+    return !fixAnswers({ ...fix, choice: fix.choice === undefined ? undefined : encode(fix.choice) }, {
+      state: 'accepted', at: last.at, choice: sent[2]?.slice(1), sentAt: at !== undefined && at <= last.at ? at : undefined
+    })
+  }).length
+  const questions = r.findings.flatMap((f) => {
+    const id = entries.get(f.id)?.match(/:ask@([^:]*)$/)?.[1]
+    if (id === undefined) return []
+    const index = f.thread.findIndex((e) => e.from === 'human' && e.handoff !== false && encode(e.id) === id)
+    if (index < 0) return []
+    const q = f.thread[index]
+    // shortcut: a late unlinked reply to an older question on this finding can count, until review_answer identifies the question.
+    return f.thread.slice(index + 1).some((e) => e.from === 'agent' && !e.requestId && e.at >= q.at) ? [] : [q]
+  })
+  return { fixes, questions, count: fixes + questions.length }
+}
 /** The agent may have stopped part way: nothing new to send, answers still owed, and it had two minutes. Whether it is
  *  working now only the worker can tell (review.handoff). */
 export const ASK_AGAIN_MS = 120_000
-export const canAskAgain = (r: Review, last: { key: string; at: string }, now: number): boolean => unfixed(r).length > 0 && !resend(r, last.key).changed && now - Date.parse(last.at) >= ASK_AGAIN_MS
+export const canAskAgain = (r: Review, last: LastHandoff, now: number): boolean => now - Date.parse(last.at) >= ASK_AGAIN_MS && !resend(r, last.key).changed && workOwed(r, last).count > 0
 
-/** Whether the agent has answered all it was sent: no fix still owed, and it reported since. A send puts the status back to
- *  `submitted`, where the fixes of an earlier send say nothing of this one; only a question of it answered (review_answer) does,
- *  as that leaves the status alone. */
-const answered = (r: Review, sentAt: string): boolean =>
-  !unfixed(r).length &&
+/** A file from before sends and reads were tracked still uses its stored status. */
+const legacyAnswered = (r: Review, sentAt: string): boolean =>
   (r.status === 'done' ||
     (r.findings.some((f) => !!f.fix) &&
       (r.status === 'fixing' || (r.status === 'submitted' && !r.findings.some(openQuestion) && r.findings.some((f) => f.thread.some((e) => e.from === 'agent' && e.at > sentAt))))))
@@ -450,14 +480,17 @@ const answered = (r: Review, sentAt: string): boolean =>
 /** Where a review that was sent is, the one rule for every reader (header, status bar item, worker): `now` is `working` until the agent
  *  answered all of it, then `done`; neither once decisions changed after that (`changed` counts them, as resend).
  *  `last`: the hand-off to go by, for a tab that knows of one before the file says so. */
-export function roundState(r: Review, last: Pick<Handoff, 'at' | 'key'> | undefined = r.handoff): { changed: number; now?: 'working' | 'done' } | undefined {
+export function roundState(r: Review, last = r.handoff): { changed: number; now?: 'working' | 'done' } | undefined {
   if (!last || r.status === 'open') return
-  const { changed } = resend(r, last.key)
-  return { changed, now: !answered(r, last.at) ? 'working' : changed ? undefined : 'done' }
+  const current = r.handoff === last ? r : { ...r, handoff: last }
+  const { changed } = resend(current, last.key)
+  const owed = workOwed(current, last)
+  const answered = !owed.count && (!owed.legacy || legacyAnswered(r, last.at))
+  return { changed, now: !answered ? 'working' : changed ? undefined : 'done' }
 }
 
 /** A round is over. Verdict then offers 다시 리뷰 요청 (a new round in the same agent session). */
-export const roundDone = (r: Review): boolean => roundState(r)?.now === 'done'
+export const roundDone = (r: Review, last?: Handoff): boolean => roundState(r, last)?.now === 'done'
 
 // ---------- notify ----------
 // What the person hears about when they are not looking at a review: agent answers and attached

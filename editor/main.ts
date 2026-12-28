@@ -3,7 +3,7 @@
 import { pictureOf, type ScreensState } from './screens'
 import { type CodeRef, countsOf, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
-import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
+import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, placeLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -42,7 +42,7 @@ import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
 import { clearHeader, showHeader } from './header'
 import { drawAway, type LostText, showHint } from './hint'
-import { againBusy, bindKeys, carryCardHeights, listenHandoff, openFinish, updateQuestionFeedback } from './cards'
+import { againBusy, bindKeys, carryCardHeights, listenHandoff, openFinish, offersAgain, updateQuestionFeedback } from './cards'
 import { questionAnswer } from './finding-card'
 import { finishDialog } from './finish'
 
@@ -2387,7 +2387,8 @@ function pushStatus(r: Review) {
   clearTimeout(statusTimer)
   statusTimer = window.setTimeout(() => {
     const p = progress(r)
-    const status = { text: againBusy ? t('again.busy') : roundDone(r) ? t('again.offer') : t('statusbar.open', { progress: p.text }), tone: p.blockingLeft ? 'warning' : p.decided === p.total ? 'success' : 'neutral', tooltip: againBusy ? t('again.busyHow') : roundDone(r) ? t('again.offerHow') : t('statusbar.openTitle', { title: r.title }), locale: locale(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...(r.id ? { id: r.id } : {}), tags: diskTags() } } as const
+    const next = offersAgain(r)
+    const status = { text: againBusy ? t('again.busy') : next ? t('again.offer') : t('statusbar.open', { progress: p.text }), tone: p.blockingLeft ? 'warning' : p.decided === p.total ? 'success' : 'neutral', tooltip: againBusy ? t('again.busyHow') : next ? t('again.offerHow') : t('statusbar.openTitle', { title: r.title }), locale: locale(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...(r.id ? { id: r.id } : {}), tags: diskTags() } } as const
     const key = JSON.stringify(status)
     if (key === statusSent) return
     statusSent = key

@@ -5,7 +5,7 @@ import { createRoot, flushSync } from '../vendor/react/react-dom.js'
 import { finishSummary, needsDecision, orderFindings } from '../src/decisions'
 import type { Review, ReviewFile } from '../src/format'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
-import { again, blocked, checkHandoff, finish, lastHere, nextUncheckedFile, presses, sendLabel, sendUnknownAgain, unknownNow, unsure } from './cards'
+import { again, blocked, checkHandoff, finish, lastHandoff, lastHere, nextUncheckedFile, presses, sendLabel, sendUnknownAgain, unknownNow, unsure } from './cards'
 import { FailNote } from './controls'
 import { h } from './diff'
 import { Counts } from './panel/panel'
@@ -26,6 +26,7 @@ function Finish({ r }: { r: Review }) {
   const nextFile = nextUncheckedFile(r, s.unopenedFiles, currentLine?.file ?? current()?.file)
   const jumpFile = (path: string) => { cancel(); showFile(path) }
   const off = !!blocked() && !again()
+  const send = sendLabel(t('summary.handOff'))
   const counts = [['accepted', s.accepted], ['dismissed', s.dismissed], ['comments', s.comments]] as const
   return (
     <div className="summary" tabIndex={-1}>
@@ -54,7 +55,7 @@ function Finish({ r }: { r: Review }) {
       <Handoff r={r} />
       <div className="actions">
         <button type="button" className="link" data-anchor="finish.cancel" onClick={cancel}>{t('action.cancel')}</button>
-        <button type="button" className={first ? 'btn send-review' : 'btn primary send-review'} data-autofocus={first ? undefined : ''} data-anchor="finish.send" disabled={off} onClick={() => finish()}>{sendLabel(t('summary.handOff'))}</button>
+        <button type="button" className={first ? 'btn send-review' : 'btn primary send-review'} data-autofocus={first ? undefined : ''} data-anchor="finish.send" aria-label={send.ariaLabel} disabled={off} onClick={() => finish()}>{send.text}</button>
       </div>
     </div>
   )
@@ -124,7 +125,7 @@ function Handoff({ r }: { r: Review }) {
   // A Retry that failed says why (the workspace not focused…); the file still says unknown, so Retry stays.
   const failed = last?.error && codeOf(last.error) !== 'handoff.unknown' ? last.error : undefined
   if (!unsure && unknownNow()) return <Alert><span>{textOf(coded('handoff.unknown'))}</span>{failed && <span>{` ${textOf(failed)}`}</span>} <Retry /></Alert>
-  const done = last?.result ?? (r.status === 'submitted' && !last ? r.handoff : undefined) // asked again: how that goes
+  const done = last?.result || (r.status === 'submitted' && !last) ? lastHandoff(r) : undefined // asked again: how that goes
   if (done)
     return (
       <div className="handoff">
@@ -133,7 +134,7 @@ function Handoff({ r }: { r: Review }) {
         <ShowTerminal id={done.terminalId} />
         {/* The worker wrote the file and the tab reloaded it: nothing to save. */}
         <span className="who">{t('handoff.noSave')}</span>
-        {last?.unrecorded && <span className="warn" data-say="">{t('handoff.unrecorded')}</span>}
+        {last?.unrecorded && done === last.result && <span className="warn" data-say="">{t('handoff.unrecorded')}</span>}
       </div>
     )
   const code = codeOf(last?.error)

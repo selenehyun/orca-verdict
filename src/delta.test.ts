@@ -5,7 +5,7 @@ import { assert, test } from 'orca/testing'
 import { checkSummary, checksOf, ghChecks, parseReview, serializeReview, type Review, type ReviewFile } from './format'
 import { reduce } from './decisions'
 import { deltaItems, deltaOf, isEmpty, markSeen, snapshot } from './decisions'
-import { resend, roundDone, roundState, submissionKey, unfixed } from './decisions'
+import { canAskAgain, resend, roundDone, roundState, stillToSend, submissionKey, unfixed } from './decisions'
 
 const load = (): Review => {
   const r = parseReview(readFileSync(new URL(`../examples/sample-30${REVIEW_EXT}`, import.meta.url), 'utf8'))
@@ -15,6 +15,7 @@ const load = (): Review => {
 const at = '2026-12-17T10:00:00Z'
 const later = '2026-12-17T11:00:00Z'
 const withFinding = (r: Review, id: string, fn: (f: Review['findings'][number]) => Review['findings'][number]): Review => ({ ...r, findings: r.findings.map((f) => (f.id === id ? fn(f) : f)) })
+const withoutQuestions = (r: Review): Review => ({ ...r, findings: r.findings.map((f) => ({ ...f, thread: [] })) })
 
 test('since last looked: a new fix, a new agent answer and changed lines outside every finding; marks clear one by one', () => {
   let r = load()
@@ -122,7 +123,7 @@ test('a round: over only when every accepted finding has its fix; the fix of a r
     return { ...s, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
   }
   const fixed = (r: Review, id: string, fixAt: string): Review => ({ ...withFinding(r, id, (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, read: fixAt, hunks: [] } })), status: 'fixing' })
-  let r = send(reduce(load(), { type: 'accept', ids: ['b1', 'b2'], at }).review)
+  let r = send(reduce(withoutQuestions(load()), { type: 'accept', ids: ['b1', 'b2'], at }).review)
   r = fixed(r, 'b1', later)
   assert.equal(roundDone(r), false, 'b2 has none yet')
   assert.equal(roundDone({ ...r, status: 'done' }), false)
@@ -136,7 +137,7 @@ test('a round: over only when every accepted finding has its fix; the fix of a r
   r = reduce(r, { type: 'fixVerdict', id: 'b2', verdict: 'reopened', at: later }).review
   assert.equal(resend(r, r.handoff!.key).changed, 1, 'reopened once more')
   // Nothing accepted ends the round too.
-  assert.equal(roundDone({ ...send(reduce(load(), { type: 'dismiss', ids: ['b1'], reason: 'intended', at }).review), status: 'done' }), true)
+  assert.equal(roundDone({ ...send(reduce(withoutQuestions(load()), { type: 'dismiss', ids: ['b1'], reason: 'intended', at }).review), status: 'done' }), true)
 })
 
 test('a sent review is in one state: working until the agent answered all of it, then done, and working again once sent again', () => {
@@ -156,12 +157,64 @@ test('a sent review is in one state: working until the agent answered all of it,
   assert.deepEqual(roundState(send(back, later)), { changed: 0, now: 'working' })
   // Sent again with every fix still in place: a finding dismissed since, then a question.
   const dismissed = send(reduce(over, { type: 'dismiss', ids: ['b1'], reason: 'intended', at: later }).review, later)
-  assert.deepEqual(roundState(dismissed), { changed: 0, now: 'working' })
-  assert.deepEqual(roundState({ ...dismissed, status: 'done' }), { changed: 0, now: 'done' })
+  assert.deepEqual(roundState(dismissed), { changed: 0, now: 'done' }, 'dismissals owe nothing even before a report')
   const asked = send(reduce(over, { type: 'ask', id: 'b1', entryId: 'q1', text: 'Why here?', at: later, handoff: true }).review, later)
   assert.deepEqual(roundState(asked), { changed: 0, now: 'working' })
   // review_answer leaves the status alone: the answer ends it.
   assert.deepEqual(roundState(withFinding(asked, 'b1', (f) => ({ ...f, thread: [...f.thread, { id: 'a1', from: 'agent', text: 'It is the entry.', at: third }] }))), { changed: 0, now: 'done' })
+})
+
+test('the question of a second send ends a dismissal-only round when answered', () => {
+  const send = (r: Review, when: string) => {
+    const s = reduce(r, { type: 'submit', at: when, send: when }).review
+    return { ...s, handoff: { at: when, path: 'live' as const, agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s), send: when } }
+  }
+  const clean = { ...load(), findings: load().findings.map(({ fix: _fix, ...f }) => ({ ...f, thread: [] })) }
+  const dismissed = send(reduce(clean, { type: 'dismiss', ids: ['b1'], reason: 'intended', at }).review, at)
+  const asked = send(reduce(dismissed, { type: 'ask', id: 'b1', entryId: 'q', text: 'Why?', at: later, handoff: true }).review, later)
+  const answered = withFinding(asked, 'b1', (f) => ({ ...f, thread: [...f.thread, { id: 'a', from: 'agent', at: '2026-12-17T12:00:00Z', text: 'Because.' }] }))
+  assert.equal(roundDone(answered), true)
+})
+
+test('the last fix and a done report leave the current question owed', () => {
+  const clean = { ...load(), findings: load().findings.map((f) => ({ ...f, thread: [] })) }
+  const accepted = reduce(clean, { type: 'accept', ids: ['b1'], at }).review
+  const asked = reduce(accepted, { type: 'ask', id: 'b2', entryId: 'q', text: 'Why?', at, handoff: true }).review
+  const sent = reduce(asked, { type: 'submit', at }).review
+  const r = { ...sent, handoff: { at, path: 'live' as const, agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(sent), send: 'sent' } }
+  const fixed = withFinding(r, 'b1', (f) => ({ ...f, fix: { base: 'abc1234', at: later, read: at, hunks: [], noChange: 'Already right.' }, thread: [{ id: 'old', from: 'agent', at: later, text: 'A late reply to another finding.' }] }))
+  assert.equal(roundState({ ...fixed, status: 'fixing' })?.now, 'working')
+  assert.equal(roundState({ ...fixed, status: 'done' })?.now, 'working')
+})
+
+test('a reply on another finding does not finish the question sent in this round', () => {
+  const clean = { ...load(), findings: load().findings.map((f) => ({ ...f, thread: [] })) }
+  const accepted = reduce(clean, { type: 'accept', ids: ['b1'], at }).review
+  const sent = reduce(accepted, { type: 'submit', at }).review
+  const fixed = withFinding(sent, 'b1', (f) => ({ ...f, fix: { base: 'abc1234', at: later, read: at, hunks: [] } }))
+  const handoff = { at, path: 'live' as const, agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(sent), send: 'first' }
+  const asked = reduce({ ...fixed, handoff, status: 'done' }, { type: 'ask', id: 'b2', entryId: 'new', text: 'Why?', at: later, handoff: true }).review
+  const next = { ...asked, status: 'submitted' as const, handoff: { ...handoff, at: later, key: submissionKey(asked), send: 'second' } }
+  const late = withFinding(next, 'b1', (f) => ({ ...f, thread: [{ id: 'old', from: 'agent', at: '2026-12-17T12:00:00Z', text: 'An old reply.' }] }))
+  assert.equal(roundState({ ...late, status: 'done' })?.now, 'working')
+})
+
+test('after a restart a question still owed can go through the same retry path as a fix', () => {
+  const asked = reduce(load(), { type: 'ask', id: 'b1', entryId: 'q', text: 'Why?', at, handoff: true }).review
+  const sent = reduce(asked, { type: 'submit', at }).review
+  const key = submissionKey(sent)
+  const back = parseReview(serializeReview({ ...sent, status: 'done', handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key, send: 'sent' } }))
+  assert.ok(back.ok && back.review.handoff)
+  assert.equal(canAskAgain(back.review, back.review.handoff, Date.parse(at) + 119_999), false)
+  assert.equal(canAskAgain(back.review, back.review.handoff, Date.parse(at) + 120_000), true)
+  assert.equal(stillToSend(back.review, key, true), key)
+})
+
+test('a done report cannot substitute for a timed decision’s missing fix', () => {
+  const chosen = reduce(load(), { type: 'choose', ids: ['b1'], at, choice: 'Use a queue' }).review
+  const sent = reduce(chosen, { type: 'submit', at }).review
+  const r: Review = { ...sent, status: 'done', handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(sent) } }
+  assert.equal(roundState(r)?.now, 'working')
 })
 
 test('a fix belongs to the decision it was made for: another choice sent later, or dismissed and accepted again, owes a new answer', () => {
@@ -170,7 +223,7 @@ test('a fix belongs to the decision it was made for: another choice sent later, 
     return { ...s, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
   }
   const answer = (r: Review, choice: string, fixAt: string): Review => ({ ...withFinding(r, 'b1', (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, read: fixAt, hunks: [], noChange: 'as is', choice } })), status: 'fixing' })
-  const queued = reduce(answer(send(reduce(load(), { type: 'choose', ids: ['b1'], choice: 'Use a queue', at }).review), 'Use a queue', at), { type: 'fixVerdict', id: 'b1', verdict: 'ok', at }).review
+  const queued = reduce(answer(send(reduce(withoutQuestions(load()), { type: 'choose', ids: ['b1'], choice: 'Use a queue', at }).review), 'Use a queue', at), { type: 'fixVerdict', id: 'b1', verdict: 'ok', at }).review
   assert.equal(roundDone(queued), true)
   let r = send(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review, later)
   assert.deepEqual([roundDone(r), unfixed(r).map((f) => f.id)], [false, ['b1']])
@@ -197,7 +250,7 @@ test('finding ids holding the key\'s own ":" and ",": the round ends, and a key 
     return { ...s, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
   }
   const fixed = (r: Review, id: string, fixAt: string): Review => ({ ...withFinding(r, id, (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, read: fixAt, hunks: [] } })), status: 'fixing' })
-  let r = fixed(fixed(send(reduce(named(load()), { type: 'accept', ids: ['auth.ts:41', 'a,b'], at }).review), 'auth.ts:41', later), 'a,b', later)
+  let r = fixed(fixed(send(reduce(named(withoutQuestions(load())), { type: 'accept', ids: ['auth.ts:41', 'a,b'], at }).review), 'auth.ts:41', later), 'a,b', later)
   r = fixed(send(reduce(r, { type: 'fixVerdict', id: 'auth.ts:41', verdict: 'reopened', at: later }).review), 'auth.ts:41', '2026-12-17T12:00:00Z')
   assert.deepEqual([resend(r, r.handoff!.key).changed, roundDone(r)], [0, true])
   // A key from before v5 holds ids raw.
