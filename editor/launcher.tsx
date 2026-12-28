@@ -62,7 +62,7 @@ export function Launcher({ container, welcome, field, preview, note, projects, r
     <p className="gh-hint">{note}</p>
     <label className="gh-pick-row" hidden={projects.hidden}>{t('gh.local.project')}
       <Select value={projects.picked || undefined} onValueChange={projects.choose}>
-        <SelectTrigger className="gh-pick" aria-label={t('gh.local.project')} onKeyDown={(e) => {
+        <SelectTrigger size="xs" className="gh-pick" aria-label={t('gh.local.project')} onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || !['ArrowUp', 'ArrowDown'].includes(e.key)) return
           e.preventDefault()
           const at = projects.items.findIndex(({ id }) => id === projects.picked)
@@ -144,7 +144,7 @@ export function Effort({ levels, index, save }: { levels: { value: string; label
   }
   useEffect(() => setAt(index), [index])
   const label = levels[at]?.label ?? levels[index]!.label
-  return <div className="agent-picker-effort"><span>{label}</span><Slider
+  return <div className="agent-picker-effort"><span>{label}</span><div className="agent-picker-scale"><Slider
     min={0} max={levels.length - 1} step={1} value={[at]}
     thumbLabels={[t('agent.effort')]} thumbValueLabels={[label]}
     onValueChange={([value]) => { if (value !== undefined) setAt(value) }}
@@ -152,5 +152,5 @@ export function Effort({ levels, index, save }: { levels: { value: string; label
     onKeyDownCapture={(e) => { if (stepKey(e.key)) adjusting.current = true }}
     onKeyUp={(e) => { if (adjusting.current && stepKey(e.key)) commit(at) }}
     onBlur={() => { if (adjusting.current) commit(at) }}
-  /></div>
+  /><div className="agent-picker-stops" aria-hidden="true">{levels.map(({ value }) => <i key={value} />)}</div></div></div>
 }

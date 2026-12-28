@@ -3854,7 +3854,7 @@ function openForm(text: string): HTMLElement {
   async function checkGithub() {
     checkingGithub = true
     githubError = ''
-    paint()
+    if (el.isConnected) paint()
     const result = await frameRequest('welcome.github', { workspacePath: welcome! }).catch((error) => ({ error: why(error) }))
     checkingGithub = false
     if (result.error) {
@@ -3903,7 +3903,7 @@ function openForm(text: string): HTMLElement {
   async function checkAgent(action?: 'start' | 'open') {
     const n = ++revision
     checkingAgent = true
-    paint()
+    if (el.isConnected) paint()
     try {
       const fresh = requestAgent(action)
       if (!action && (!picker || pickerFailure) && !pickerLoading) void readPicker(pickerKey)
@@ -3925,14 +3925,15 @@ function openForm(text: string): HTMLElement {
     pickerFailure = choiceFailure = ''
     pickerKey = 'welcome:' + welcome
     welcomePicker = { workspacePath: welcome, paint: () => { if (el.isConnected) paint() }, refresh: () => { if (el.isConnected) void checkAgent() } }
+    paint()
     void checkGithub()
     void checkAgent()
   } else {
     paint()
     void orca.storage.get('openPrMode').then((saved) => {
       if (!el.isConnected) return
-      mode = saved === 'remote' ? 'remote' : 'local'
-      paint()
+      const next = saved === 'remote' ? 'remote' : 'local'
+      if (mode !== next) { mode = next; paint() }
     }).catch(() => null)
     focusSoon(() => { if (el.isConnected) (el.querySelector<HTMLButtonElement>('.gh-choice') ?? input)?.focus() })
   }
