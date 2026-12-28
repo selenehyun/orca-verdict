@@ -12,7 +12,7 @@ import { partsOf } from './gh-model'
 import { execProgram, findPrograms, gitTop, isSafeRef, pathOr, run, usable } from './git'
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
 import { coded } from './i18n'
-import type { SymbolAnswer, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
+import type { SymbolAnswer, SymbolChange, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
 
 /** Typical 300 to 800 MB, and up to 2 GB in the one with the larger heap: given back once nobody has searched for this long. */
 const IDLE_MS = 5 * 60_000
@@ -220,8 +220,9 @@ function over(source: Source, texts: Map<string, string | null>): Source {
 
 /** JSON has no undefined: a file that is not there goes as null, and one there was no room for as 0 (src/symbols-thread.mjs). */
 const sent = (texts: (string | null | undefined)[]) => texts.map((x) => (x === null ? 0 : x ?? null))
-type Answer = SymbolAnswer | { state: 'forms'; same: boolean[] }
-type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: { id: number }; send?: (x: SymbolRows) => void; done(a: Answer): void; fail(e: Error): void }
+type Answer = SymbolAnswer | { state: 'forms'; same: boolean[] } | { state: 'changed'; changes: SymbolChange[] }
+/** `yields`: nobody asked for it. It ends as cancelled for the next one that somebody did, and never gets the larger heap. */
+type Job = { source: Source; yields?: AbortController; room?: Room; signal: AbortSignal; rows: number; message: { id: number }; send?: (x: SymbolRows) => void; done(a: Answer): void; fail(e: Error): void }
 
 /** The engine uses what came with this one. */
 const NODE_MAJOR = 22
@@ -271,7 +272,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   /** Starts over with the larger heap, for the search at work and those that wait. */
   const widen = (job: Job | undefined, free: unknown) => {
     const other = larger.held === own ? undefined : larger.held
-    if (!job?.source.disk || job.signal.aborted || isLarger(job.source) || larger.ended.has(job.source.commit) || other?.busy() || !(Number(free) > SPARE)) return false
+    if (!job?.source.disk || job.yields || job.signal.aborted || isLarger(job.source) || larger.ended.has(job.source.commit) || other?.busy() || !(Number(free) > SPARE)) return false
     other?.drop()
     const loaded = [...inThread].filter(([, key]) => key === job.source.key)
     end()
@@ -409,7 +410,8 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     return w
   }
 
-  const begin = (message: { type: string; id: number; [more: string]: unknown }, job: Pick<Job, 'source' | 'room' | 'signal' | 'send'>) => new Promise<Answer>((done, fail) => {
+  const begin = (message: { type: string; id: number; [more: string]: unknown }, job: Pick<Job, 'source' | 'room' | 'signal' | 'send' | 'yields'>) => new Promise<Answer>((done, fail) => {
+    if (!job.yields) for (const other of jobs.values()) other.yields?.abort()
     job.signal.addEventListener('abort', () => {
       thread?.send?.({ type: 'cancel', id: message.id })
       if (turn === message.id) heard()
@@ -421,7 +423,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   })
 
   return {
-    /** Before `find` and `prove`: they start the process at once. */
+    /** Before `find` and `compare`: they start the process at once. */
     async ready(source: Source) {
       if (!thread) program = await nodeProgram(source.disk ?? source.top).catch((e: Error) => {
         orca.log(`symbols process: no Node.js ${NODE_MAJOR} or later found to run it`)
@@ -432,20 +434,21 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     reads: (key: string) => [...jobs.values()].some((j) => j.source.key === key),
     /** What the thread has loaded for a tab's side. */
     loaded: (commit: string) => (thread ? sources.get(inThread.get(commit) ?? '') : undefined),
-    find(commit: string, source: Source, what: object, stop: AbortSignal, room?: Room, send?: Job['send']): Promise<SymbolAnswer> {
+    find(commit: string, source: Source, what: object, stop: AbortSignal, room?: Room, send?: Job['send'], yields?: AbortController): Promise<SymbolAnswer> {
       stop.throwIfAborted()
       clearTimeout(idle)
       thread ??= start()
       inThread.set(commit, source.key)
       const n = ++count
       const message = { type: 'find', id: n, source: source.key, disk: source.disk, remote: !!source.scope, ...what }
-      return begin(message, { source, room, signal: stop, send }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a) as SymbolAnswer)
+      return begin(message, { source, room, signal: yields ? AbortSignal.any([stop, yields.signal]) : stop, send, yields }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a) as SymbolAnswer)
     },
-    prove(what: object, source: Source, stop: AbortSignal) {
+    /** `forms`, or `changed`: from two texts. */
+    compare(type: 'forms' | 'changed', what: object, source: Source, stop: AbortSignal, yields?: AbortController) {
       stop.throwIfAborted()
       clearTimeout(idle)
       thread ??= start()
-      return begin({ type: 'forms', id: ++count, ...what }, { source, signal: stop })
+      return begin({ type, id: ++count, ...what }, { source, signal: yields ? AbortSignal.any([stop, yields.signal]) : stop, yields })
     }
   }
 }
@@ -512,7 +515,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   }
   const validSpot = (s: SymbolSpot) => isTreePath(s?.path) && [s.line, s.col].every((n) => Number.isSafeInteger(n) && n > 0) && typeof s.word === 'string' && /^#?[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]{0,199}$/u.test(s.word)
 
-  orca.panels.handle('symbols.find', async ({ id, want, where, spot, resume, loaded }, { panel, signal }) => {
+  orca.panels.handle('symbols.find', async ({ id, want, where, spot, resume, loaded, quiet }, { panel, signal }) => {
     if (!validSpot(spot)) throw new Error('expected a name at a line and column of a file')
     const commit = JSON.stringify([panel.id, where?.ref, where?.github])
     const stop = AbortSignal.any([signal, life])
@@ -533,7 +536,21 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const source = loaded ? ready! : await kept(panel.id, where)
     await searches.ready(source)
     return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,
-      source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }))
+      source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }), quiet && new AbortController())
+  })
+  /** The exports of a file that changed for the code that uses them. Null: without a clone only the review's own files can be searched. */
+  orca.panels.handle('symbols.changed', async ({ was, now }, { panel, signal }) => {
+    if (![was, now].every((side) => isTreePath(side?.path))) throw new Error('path must be inside the repository')
+    const stop = AbortSignal.any([signal, life])
+    const after = await kept(panel.id, now)
+    if (after.scope) return { changes: null }
+    const before = await kept(panel.id, was)
+    const texts = await Promise.all([before.read([was.path], stop), after.read([now.path], stop)])
+    const [a, b] = texts.map(([text]) => text ?? '')
+    if (!a || a.length + b.length > MAX_FORM_TEXT) return { changes: [] }
+    await searches.ready(after)
+    const answer = await searches.compare('changed', { was: [was.path, a], now: [now.path, b] }, after, stop, new AbortController())
+    return { changes: answer.state === 'changed' ? answer.changes : undefined }
   })
   orca.panels.handle('forms.prove', async ({ was, now, spans, shown }, { panel, signal }) => {
     if (!isTreePath(was?.path) || !isTreePath(now?.path)) throw new Error('path must be inside the repository')
@@ -547,7 +564,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     // The file may have changed since its lines were read.
     if (!showsThese(shown, before.text.split('\n'), after.text.split('\n'))) return none
     await searches.ready(after.source)
-    const answer = await searches.prove({ path: now.path, was: before.text, now: after.text, spans }, after.source, stop)
+    const answer = await searches.compare('forms', { path: now.path, was: before.text, now: after.text, spans }, after.source, stop)
     return answer.state === 'forms' ? { same: answer.same } : none
   })
   /** A file as its review shows it, for the reader: with uncommitted lines it is not the commit's. */

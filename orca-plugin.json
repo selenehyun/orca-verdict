@@ -116,7 +116,7 @@
       {
         "key": "cursorNames",
         "title": "Agent cursor: usages and definition of a name",
-        "description": "Double-click a name to mark where it is used; with 'explain a selection' off, it also points to the definition. Click a changed value to see it before and after.",
+        "description": "Double-click a name to mark where it is used; with 'explain a selection' off, it also points to the definition. Click a changed value to see it before and after. Also shows where a changed export is used outside the pull request.",
         "type": "boolean",
         "default": true
       },

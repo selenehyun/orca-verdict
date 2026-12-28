@@ -119,6 +119,22 @@ test('lines of a commit are told apart by what they mean: formatting, a change, 
   assert.deepEqual(await prove('other'), [false, false], 'the file is another one than the review shows')
 })
 
+test('a search nobody asked for ends when somebody asks, and says which exports changed for their users', async () => {
+  const { git } = await open()
+  await git('checkout', '-q', '-b', 'dated')
+  await writeFile(join(root, 'src/tax.ts'), FILES['src/tax.ts'].replace('region: string', 'region: string, date: Date'))
+  await git('commit', '-qam', 'dated')
+  const sides = { was: { ref: 'feature', path: 'src/tax.ts' }, now: { ref: 'dated', path: 'src/tax.ts' } }
+  const { changes } = await worker!.request('symbols.changed', sides)
+  assert.deepEqual(changes?.map((x) => [x.word, x.side, x.line, x.what]), [['taxFor', 'new', 2, 'added']])
+  const spot = { path: 'src/tax.ts', line: 2, col: 17, word: 'taxFor' }
+  const byItself = () => worker!.request('symbols.find', { id: 'quiet', want: 'usages', where: { ref: 'dated' }, spot, quiet: true })
+  const [quiet, asked] = await Promise.all([byItself(), find('usages', 'src/tax.ts', 2, 'taxFor', { where: { ref: 'dated' } })])
+  assert.equal(quiet.state, 'cancelled')
+  assert.equal(asked.answer.state, 'found')
+  assert.deepEqual([(await byItself()).state, asked.rows.includes('src/cart.ts:5')], ['found', true], 'with nobody asking it ends by itself')
+})
+
 test('pointing at a name gets an answer only from code a search has loaded', async () => {
   await open()
   const point = () => find('definition', 'src/cart.ts', 5, 'apply', { loaded: true })

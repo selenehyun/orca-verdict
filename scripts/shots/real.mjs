@@ -693,6 +693,10 @@ if (process.argv[5] === 'symbols') {
   await (await import('./symbols-scene.mjs')).scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   process.exit(0)
 }
+if (process.argv[5] === 'reach') {
+  await (await import('./reach-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'history-window') {
   const W = Number(process.env.W ?? 1400)
   await (await import('./history-window-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, narrow: W < 600, name: [process.env.THEME ?? 'dark', mode, W].join('-') })

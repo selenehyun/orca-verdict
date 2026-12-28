@@ -205,28 +205,35 @@ function draw(s: Section, ends: End[]) {
   }
 }
 
-/** Monaco makes one zone for each change with removed lines, in their order, with a row for each line, or more where it wraps. It makes them anew now and then. */
-function markGone(s: Section, lines: Set<number>) {
-  if (s.split) return
+/** The rows of each removed line of the unified view, by its line in the old side's model. Monaco makes one zone for each change with removed lines, in their order, with a row for each line, or more where it wraps. It makes them anew now and then. */
+export function goneRows(s: Section): { line: number; rows: HTMLElement[] }[] {
+  if (s.split) return []
   const zones = [...s.editor!.getModifiedEditor().getDomNode()!.querySelectorAll<HTMLElement>('.view-zones > .line-delete')]
   const changes = (s.editor!.getLineChanges() ?? []).filter((c) => c.originalEndLineNumber)
-  if (zones.length !== changes.length) return // a newer diff is on its way, and with it new zones
-  for (const [i, zone] of zones.entries()) {
+  if (zones.length !== changes.length) return [] // a newer diff is on its way, and with it new zones
+  return zones.flatMap((zone, i) => {
     const { originalStartLineNumber: from, originalEndLineNumber: to } = changes[i]
     const rows = zone.querySelectorAll<HTMLElement>(':scope > .view-line')
     let row = 0
-    let any = false
-    for (let n = from; n <= to; n++) {
-      let rest = solid(s.models!.original.getLineContent(n)).length
+    return Array.from({ length: to - from + 1 }, (_, n) => {
+      const mine: HTMLElement[] = []
+      let rest = solid(s.models!.original.getLineContent(from + n)).length
       do {
         rest -= solid(rows[row]?.textContent ?? '').length
-        rows[row]?.classList.toggle('moved-line', lines.has(n))
-        rows[row]?.classList.toggle('moved-sign', s.sides.oldNos[n - 1] === 0)
+        if (rows[row]) mine.push(rows[row])
         row++
       } while (rest > 0 && row < rows.length)
-      any ||= lines.has(n)
-    }
-    zone.classList.toggle('has-moved', any)
+      return { line: from + n, rows: mine }
+    })
+  })
+}
+function markGone(s: Section, lines: Set<number>) {
+  const any = new Map<Element, boolean>()
+  for (const { line, rows } of goneRows(s)) for (const row of rows) {
+    row.classList.toggle('moved-line', lines.has(line))
+    row.classList.toggle('moved-sign', s.sides.oldNos[line - 1] === 0)
+    any.set(row.parentElement!, any.get(row.parentElement!) || lines.has(line))
   }
+  for (const [zone, has] of any) zone.classList.toggle('has-moved', has)
 }
 const solid = (text: string) => text.replace(/\s/g, '')

@@ -254,6 +254,10 @@ body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: 
 .peekview-widget .monaco-tl-twistie:not(.collapsible)::before { display: none; }
 .peek-note { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 8px 4px 20px; border-top: 1px solid var(--line); background: var(--surface); color: var(--orca-muted-foreground); font: 12px/1.5 var(--orca-font-sans, sans-serif); overflow-wrap: anywhere; }
 .peek-note[hidden] { display: none; }
+/* The heading above the first file of a kind, in the row of that file (symbols.ts HEAD_PX). Monaco gives a row the height of its line too. */
+.peek-headed { line-height: 23px !important; }
+.peek-headed .monaco-tl-row { box-sizing: border-box; padding-top: 24px; }
+.peek-headed .monaco-tl-row::before { content: attr(data-heading); position: absolute; inset: 0 0 auto; height: 24px; padding-left: 12px; background: var(--vscode-peekViewResult-background); color: var(--orca-muted-foreground); font: 11px/24px var(--orca-font-sans, sans-serif); }
 /* The history of lines (line-history.tsx), under them as that list is: as high from the start as it stays, and its sides one under the other where they are narrow. */
 .line-history { container-type: inline-size; box-sizing: border-box; display: flex; flex-direction: column; height: min(400px, 60vh); min-height: 160px; overflow: hidden; resize: vertical; border-block: 1px solid var(--focus); border-bottom-color: var(--orca-border); background: var(--surface); color: var(--orca-foreground); font: 12px/1.5 var(--orca-font-sans, sans-serif); }
 .line-history.lh-only-note { height: auto; min-height: 0; resize: none; }
@@ -275,9 +279,9 @@ body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: 
 .line-history .peek-note > *:empty { display: none; }
 @container (max-width: 480px) { .lh-head .where { display: none; } .lh-head { padding-left: 8px; } .lh-body, .line-history .peek-note { padding-inline: 8px; } .lh-commit { margin-inline: -4px; padding-inline: 4px; } .lh-commit::before { display: none; } .lh-what b { flex: 1 0 100%; } .lh-of { grid-column: 1 / -1; } .lh-diff { overflow-x: auto; } .lh-diff .rows { width: max-content; min-width: 100%; font-size: 11px; } .lh-diff .code { white-space: pre; } .lh-more { margin-left: 0; } .line-history .btn.sm { height: auto; min-height: var(--ctl-h-sm); white-space: normal; text-align: left; } }
 @media (max-width: 520px) { .line-history { margin-left: calc(-1 * var(--code-left, 0px)); } } /* as main.ts tiny() */
-/* Who last changed the line, at its end (line-note.tsx), and its card. */
-.line-note { box-sizing: border-box; height: var(--row); margin-left: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-muted-foreground); font: 12px/var(--row) var(--orca-font-sans, sans-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.line-note:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--orca-foreground); }
+/* Who last changed the line, at its end (line-note.tsx), and its card. Where its export is used (reach.ts) looks the same. */
+.line-note, .reach-note { box-sizing: border-box; height: var(--row); margin-left: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-muted-foreground); font: 12px/var(--row) var(--orca-font-sans, sans-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.line-note:is(:hover, :focus-visible, [aria-expanded="true"]), .reach-note:is(:hover, :focus-visible) { color: var(--orca-foreground); }
 .line-delete > .line-note-box { position: absolute; }
 .line-card { box-sizing: border-box; position: fixed; inset: auto; width: min(430px, calc(100vw - 16px)); max-height: min(360px, calc(100vh - 16px)); margin: 0; padding: 12px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--orca-card); color: var(--orca-foreground); box-shadow: var(--pop-shadow); font: 12px/1.5 var(--orca-font-sans, sans-serif); white-space: normal; cursor: default; }
 .line-card:popover-open { display: grid; justify-items: start; gap: 8px; } .line-card > .lh-what, .line-card > .lh-diff { justify-self: stretch; } .line-card .gh-avatar { margin: 0; } .line-card .gh-hint { margin: 0; } .line-card .lh-diff { min-width: 0; }

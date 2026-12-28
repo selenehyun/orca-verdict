@@ -22,6 +22,7 @@ import { screensShown } from './screens'
 import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
 import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
 import { noteCard } from './note'
+import { drawReach, seekReach, wireReach } from './reach'
 import { drawIn, drawOver, type ReactElement } from './ui'
 
 type Child = Node | string | false | undefined | null
@@ -158,6 +159,8 @@ export function refreshBehaviorWidgets() {
     }
   }
   if (focused && document.activeElement === document.body) focusAnchor(focused)
+  drawReach()
+  seekReach()
   yieldNote()
 }
 
@@ -1589,6 +1592,7 @@ export function focusUnseen(box: HTMLElement) {
 const probe = h('span', { style: 'display:none' })
 /** The diff's listeners and the theme probe, once the page skeleton is in place. */
 export function wireDiff() {
+  wireReach()
   diffEl.addEventListener('scroll', () => {
     for (const s of sections.values()) syncScroll(s)
     readingOrder.followScroll()

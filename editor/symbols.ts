@@ -1,7 +1,7 @@
 // Go to definition and usages from code, in the diff and in the reader: ⌘-click, F12, ⇧F12, ⌥F12, the way back and forward. And
 // the type of a name the pointer rests on. The link, its preview, the hover, the peek and the message at the cursor are Monaco's
-// own, the parts VSCode uses. The meaning comes from the worker (src/symbols.ts): nothing starts its TypeScript service before a
-// click, a key or a pointer that rests on a name.
+// own, the parts VSCode uses. The meaning comes from the worker (src/symbols.ts): nothing here starts its TypeScript service before
+// a click, a key or a pointer that rests on a name; the usages of a changed export are counted by themselves (reach.ts).
 import { type CodeRef, type Review } from '../src/format'
 import { stillness } from '../src/diff-model'
 import { anchorLine } from '../src/gh-model'
@@ -37,8 +37,8 @@ function isKeyword(text: string, at: number, word: string): boolean {
 const QUIET_MS = 150
 
 /** A name on screen. `path` is the review's (a renamed file's new one). */
-type Spot = { path: string; ref: CodeRef; line: number; col: number; word: string }
-type Listing = {
+export type Spot = { path: string; ref: CodeRef; line: number; col: number; word: string }
+export type Listing = {
   id: string
   want: 'definition' | 'usages'
   spot: Spot
@@ -51,6 +51,8 @@ type Listing = {
   /** The place last chosen. */
   at: number
   progress?: { searched: number; files: number }
+  /** The files outside the review come first, then its own, each kind under a heading. */
+  apart?: true
   unsure: number
   /** None while the search runs. */
   end?: SymbolAnswer | { state: 'language' | 'stopped' } | { state: 'failed'; error: string }
@@ -74,7 +76,7 @@ type PeekWidget = {
   /** The marks on the places of the file in the preview: made when that file comes in, of the rows there are by then. */
   _decorationsManager?: { removeDecorations(): void; _onModelChanged(): void }
   _splitView: { viewItems: { setVisible(visible: boolean): void }[] }
-  _tree: { getInput(): unknown; setInput(input: unknown): Promise<void>; _updateChildren(): Promise<void>; getFocus(): (PeekRef | PeekFile)[]; getDataNode(file: PeekFile): unknown; tree: { toggleCollapsed(node: unknown): boolean } }
+  _tree: { getInput(): unknown; setInput(input: unknown): Promise<void>; _updateChildren(): Promise<void>; getFocus(): (PeekRef | PeekFile)[]; getDataNode(file: PeekFile): unknown; tree: { toggleCollapsed(node: unknown): boolean; view: { view: { virtualDelegate: Wrapped<{ getHeight(file: PeekRef | PeekFile): number }>; renderers: Map<string, Wrapped<FileRenderer>> } } } }
   _dim: { width: number; height: number }
   _getFocusedReference(): PeekRef | undefined
   _doLayoutBody(height: number, width: number): void
@@ -84,6 +86,9 @@ type PeekWidget = {
   setMetaTitle(text: string): void
   onDidClose(listener: () => void): monaco.IDisposable
 }
+/** Each layer of Monaco's tree wraps the one below it under the same name; the list's own keeps its marks for focus and selection before it. */
+type Wrapped<T> = Partial<T> & { delegate?: Wrapped<T>; renderer?: Wrapped<T>; renderers?: Wrapped<T>[] }
+type FileRenderer = { renderElement(node: { element: PeekFile }, index: number, row: { file: { element: HTMLElement } }): void }
 type PeekController = { _model?: PeekModel; _widget?: PeekWidget; openReference(ref: PeekRef): void; _gotoReference(ref: PeekRef): void; closeWidget(focusEditor: boolean): void }
 type Message = { showMessage(text: string, at: { lineNumber: number; column: number }): void; closeMessage(): void; _messageWidget: { value?: { getDomNode(): HTMLElement } } }
 type Models = { createModelReference(uri: monaco.Uri): Promise<{ object: { textEditorModel: monaco.editor.ITextModel }; dispose(): void }> }
@@ -91,6 +96,8 @@ type Models = { createModelReference(uri: monaco.Uri): Promise<{ object: { textE
 let past: Left[] = []
 let future: Left[] = []
 let search: { list: Listing; stop: AbortController } | undefined
+/** The one nobody asked for, whose rows come as the others' do. */
+let counting: Listing | undefined
 /** Presses and keys so far: what was still on its way at the last one does not take the person from where it led. */
 let moves = 0
 let shown: { list: Listing; size: { width: number; height: number }; widget?: PeekWidget; model?: PeekModel; draw(): void; close(): void } | undefined
@@ -104,6 +111,8 @@ const say = (text: string) => void (said.textContent = text)
 const sideOf = (ref: CodeRef) => (ref === 'base' ? 'old' : 'new')
 /** The path git has on that side. */
 const gitPath = (r: Review, { path, ref }: Pick<Spot, 'path' | 'ref'>) => (ref === 'base' ? (r.files.find((f) => f.path === path)?.previousPath ?? path) : path)
+/** Whether a file, as git has it on that side, is one of the review's. */
+export const inReview = (r: Review, ref: CodeRef, path: string) => !!reviewFile(r, { path, ref })
 const reviewFile = (r: Review, { path, ref }: { path: string; ref: CodeRef }) => (ref === 'base' ? r.files.find((f) => f.previousPath === path) : undefined) ?? r.files.find((f) => f.path === path)
 const nameAt = (text: string, offset: number) => [...text.matchAll(WORD)].find((m) => m.index <= offset && offset <= m.index + m[0].length)
 
@@ -415,6 +424,43 @@ function endSearch() {
   search = undefined
   document.documentElement.classList.remove('symbols-busy')
 }
+async function runSearch(l: Listing, signal: AbortSignal, { resume, quiet }: { resume?: number; quiet?: true } = {}): Promise<Listing['end']> {
+  const { source, spot } = l
+  const where = whereFor(source, spot)
+  if (!where) return { state: 'failed', error: t('error.noSource') }
+  const had = l.places.length
+  // By itself the review's files are not looked at first: a limit would leave the others out.
+  const end = await tab('symbols.find', { id: l.id, want: l.want, where: quiet ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
+    .catch((e: unknown) => ({ state: 'failed' as const, error: textOf(why(e)) }))
+  // The answer can overtake the rows, and "nothing found" must not be said of rows on their way.
+  const sent = end.state === 'found' ? end.sent ?? 0 : 0
+  for (const until = performance.now() + 3000; l.places.length - had < sent && !signal.aborted;) {
+    if (performance.now() > until) return { state: 'stopped' }
+    await new Promise((go) => setTimeout(go, 20))
+  }
+  return end
+}
+/** The usages of a name that nobody asked about yet, for `openUsages`: nothing shows. None when a search that somebody asked for came first. */
+export async function countUsages(spot: Spot, signal: AbortSignal): Promise<Listing | undefined> {
+  const source = review!
+  const l: Listing = counting = { id: newId(), want: 'usages', spot, anchor: spot, source, places: [], at: 0, unsure: 0, apart: true }
+  l.end = await runSearch(l, signal, { quiet: true })
+  counting = undefined
+  if (signal.aborted || !l.end || l.end.state === 'cancelled' || l.end.state === 'stopped') return
+  if (l.end.state === 'failed') throw new Error(l.end.error)
+  if (l.end.state === 'found' && l.end.unsure) l.unsure = l.end.unsure
+  const own = (p: SymbolPlace) => Number(inReview(source, spot.ref, p.path))
+  l.places.sort((a, b) => own(a) - own(b))
+  return l
+}
+/** Opens what was counted, under the line of `anchor`. */
+export function openUsages(l: Listing, anchor: Spot) {
+  if (!review || !shows(l.source)) return
+  cancelAnswerJump()
+  endSearch()
+  last = l.spot
+  settle({ ...l, id: newId(), source: review, anchor, places: [...l.places] })
+}
 async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spot }: { list?: Listing; peek?: boolean; anchor?: Spot } = {}) {
   const source = review
   if (!source) return
@@ -435,20 +481,7 @@ async function ask(spot: Spot, want: Listing['want'], { list, peek, anchor = spo
     document.documentElement.classList.add('symbols-busy')
     say(l.want === 'usages' ? t('symbols.searchingUsages', { name: spot.word }) : t('symbols.searching'))
   }, QUIET_MS)
-  const run = async (resume?: number): Promise<Listing['end']> => {
-    const where = whereFor(source, spot)
-    if (!where) return { state: 'failed', error: t('error.noSource') }
-    const had = l.places.length
-    const end = await tab('symbols.find', { id: l.id, want: l.want, where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}) }, { signal: stop.signal, timeoutMs: 110_000 })
-      .catch((e: unknown) => ({ state: 'failed' as const, error: textOf(why(e)) }))
-    // The answer can overtake the rows, and "nothing found" must not be said of rows on their way.
-    const sent = end.state === 'found' ? end.sent ?? 0 : 0
-    for (const until = performance.now() + 3000; l.places.length - had < sent && !stop.signal.aborted;) {
-      if (performance.now() > until) return { state: 'stopped' }
-      await new Promise((go) => setTimeout(go, 20))
-    }
-    return end
-  }
+  const run = (resume?: number) => runSearch(l, stop.signal, { resume })
   let end = await run(resume)
   // The name is its definition: its usages are what is left to see.
   if (end?.state === 'found' && l.want === 'definition' && !peek && end.self && !stop.signal.aborted) {
@@ -481,12 +514,12 @@ function settle(l: Listing) {
   say([titleOf(l), noteOf(l) || t('symbols.done')].join('. '))
 }
 function receive({ id, rows, searched, files, unsure }: { id: string; rows: SymbolPlace[]; searched: number; files: number; unsure: number }) {
-  const l = search?.list
-  if (l?.id !== id) return
+  const l = [search?.list, counting].find((x) => x?.id === id)
+  if (!l) return
   l.places.push(...rows)
   l.progress = { searched, files }
   l.unsure = unsure
-  if (l.places.length) open(l)
+  if (l.places.length && l !== counting) open(l)
 }
 
 // ---- the message at the name ----
@@ -527,7 +560,8 @@ function noteOf({ want, end, spot, places, progress, unsure }: Listing): string 
   if (end.state !== 'found') return t('symbols.none', { name })
   if (want === 'definition') return ''
   return [
-    places.length ? '' : t('symbols.noUsages', { name }),
+    // None at all only when everything was looked at.
+    places.length ? '' : t(end.more || end.limit || end.scope || unsure ? 'symbols.nonePart' : 'symbols.noUsages', { name }),
     end.more ? t('symbols.more', { done: progress?.searched ?? 0, files: progress?.files ?? 0 }) : end.limit && !end.scope ? t('symbols.memory') : '',
     end.scope ? t(end.limit ? 'symbols.prLimit' : 'symbols.prOnly') : '',
     unsure ? t('symbols.unsure', { n: unsure }) : ''
@@ -581,6 +615,7 @@ function open(l: Listing) {
       if (controller._widget === (me.widget ?? controller._widget)) controller.closeWidget(false)
     }
   }
+  const own = (file: PeekFile) => inReview(l.source, l.spot.ref, placeAt(file.uri)!.path)
   /** Rows are only added, below: one being read or pressed never moves. */
   const add = async (places: SymbolPlace[]) => {
     const { widget, model } = me
@@ -590,7 +625,12 @@ function open(l: Listing) {
     for (const place of places) {
       const { uri, range } = refOf(l, place)
       let file = model.groups.find((g) => g.uri.toString() === uri.toString())
-      if (!file) model.groups.push(file = new File(model, uri))
+      if (!file) {
+        file = new File(model, uri)
+        // A search that goes on finds more outside the review: with their kind.
+        const at = l.apart && !own(file) ? model.groups.findIndex(own) : -1
+        model.groups.splice(at < 0 ? model.groups.length : at, 0, file)
+      }
       const ref = new Ref(false, file, { uri, range }, () => {})
       file.children.push(ref)
       model.references.push(ref)
@@ -654,6 +694,12 @@ function open(l: Listing) {
     widget.focusOnReferenceTree()
     const room = (walk ? walkEditor!.getDomNode()! : diffEl).clientHeight
     widget._relayout(Math.max(8, Math.min(lines, Math.floor(room * 0.7 / (editor.getBottomForLineNumber(line) - editor.getTopForLineNumber(line))))))
+    if (l.apart) {
+      const pr = l.source.github ? 'yes' : 'no'
+      headFiles(widget, (file) => (file === model.groups.find((g) => own(g) === own(file)) ? t(own(file) ? 'reach.inside' : 'reach.outside', { pr }) : undefined))
+      // One file has its heading too, so its row.
+      added = widget._tree.setInput(model)
+    }
     me.draw()
     const chosen = l.places[l.at] ?? l.places[0]
     await added
@@ -662,6 +708,31 @@ function open(l: Listing) {
     await widget.setSelection(model.references.find((r) => same(l, chosen, r)) ?? model.references[0])
     if (shown === me) reveal(widget, editor, line)
   })()
+}
+/** Room for a heading above a file of the list (style.ts .peek-headed). */
+const HEAD_PX = 24
+/** Puts a heading above the files that `of` gives one: a part of that file's row, so the keys step over it, and a screen reader hears it with the file. */
+function headFiles(widget: PeekWidget, of: (file: PeekFile) => string | undefined) {
+  const { virtualDelegate, renderers } = widget._tree.tree.view.view
+  let heights = virtualDelegate
+  while (heights.delegate) heights = heights.delegate
+  let rows = renderers.get('FileReferencesRenderer')!
+  for (let below; (below = rows.renderer ?? rows.renderers?.at(-1));) rows = below
+  const isFile = (x: PeekRef | PeekFile): x is PeekFile => 'children' in x
+  const tall = heights.getHeight!.bind(heights)
+  heights.getHeight = (x) => tall(x) + (isFile(x) && of(x) ? HEAD_PX : 0)
+  const render = rows.renderElement!.bind(rows)
+  rows.renderElement = (node, index, row) => {
+    render(node, index, row)
+    const heading = of(node.element)
+    const line = row.file.element.closest<HTMLElement>('.monaco-tl-row')!
+    line.parentElement!.classList.toggle('peek-headed', !!heading)
+    line.dataset.heading = heading ?? ''
+    if (heading && !Object.hasOwn(node.element, 'ariaMessage')) {
+      const file = node.element
+      Object.defineProperty(file, 'ariaMessage', { get: () => `${heading}: ${Reflect.get(Object.getPrototypeOf(file) as object, 'ariaMessage', file)}` })
+    }
+  }
 }
 const same = (l: Listing, p: SymbolPlace, r: PeekRef) => r.range.startLineNumber === p.line && r.range.startColumn === p.col && r.uri.toString() === uriOf(l.spot.ref, p.path).toString()
 /** Scrolls the page to the peek and its line. Not scrollIntoView: that scrolls Monaco's own boxes too, and its line numbers come apart. */

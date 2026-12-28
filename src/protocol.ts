@@ -73,6 +73,9 @@ export type SymbolWhere = { ref: string; github?: Pick<GithubSource, 'owner' | '
 /** A name where the person sees it, 1-based. */
 export type SymbolSpot = { path: string; line: number; col: number; word: string }
 export type SymbolPlace = { path: string; line: number; col: number; /** What is written there. */ name: string; /** The line, trimmed. */ text: string }
+/** An export that is another one now for the code that uses it (src/changed-exports.mjs). The spot is on the `side` where its name stands: the old one when it is gone. `old`, `new`: the first
+ *  and last line of what differs. `what`: only where the syntax proves it. */
+export type SymbolChange = Omit<SymbolSpot, 'path'> & { side: 'old' | 'new'; what?: 'renamed' | 'gone' | 'added' | 'dropped' | 'params' | 'type'; old?: [number, number]; new?: [number, number] }
 export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number; /** Places with that name whose meaning could not be told. */ unsure: number }
 /** `found`: the definitions (`self`: the name asked about is one), or the end of a usages search, `more` when a limit stopped it
  *  and it can go on. `library`: defined in that package. `unknown`: no certain answer. `none`: no name there. `gone`: a stopped
@@ -142,7 +145,9 @@ declare module 'orca' {
     /** Go to definition, or usages, of a name: by meaning, in the reviewed commit (src/symbols.ts). Usages arrive as
      *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. `type`: what a hover
      *  shows of it, from a process of its own. */
-    'symbols.find': { input: { id: string; want: 'definition' | 'usages' | 'type'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true }; output: SymbolAnswer }
+    'symbols.find': { input: { id: string; want: 'definition' | 'usages' | 'type'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true; /** Nobody asked: it ends as `cancelled` when somebody asks for anything. */ quiet?: true }; output: SymbolAnswer }
+    /** `changes`: null when the usages of a file's exports cannot be looked for, none when a search came first. */
+    'symbols.changed': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string } }; output: { changes?: SymbolChange[] | null } }
     /** Whether the changed lines `spans` of a file differ only in form, one answer for each (src/forms.mjs): all no when its texts are not the ones the review shows (`shown`). `was`, `now`: where each side is, as for `symbols.find`. */
     'forms.prove': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string }; spans: Pick<FormSpan, 'old' | 'new'>[]; shown: Shown }; output: { same: boolean[] } }
     /** A file as the review shows it, uncommitted lines included. */
