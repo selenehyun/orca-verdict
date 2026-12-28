@@ -95,6 +95,18 @@ export type Step = 'fetch' | 'create' | 'checkout' | 'open'
  *  each one made (it is in `seen` by then; we open it ourselves). Other workspaces still auto-open. */
 export const holdAutoOpen = new Set<Promise<unknown>>()
 
+/** Per clone: the worktree being made there. Presses that waited for one fetch go on at the same moment, and each looks for a free
+ *  branch name long before gh pr checkout takes it. */
+const making = new Map<string, Promise<unknown>>()
+function inTurn<T>(clone: string, make: () => Promise<T>): Promise<T> {
+  const turn = (making.get(clone) ?? Promise.resolve()).then(make, make)
+  making.set(clone, turn)
+  return turn.finally(() => making.get(clone) === turn && making.delete(clone))
+}
+/** Per clone and PR: the last worktree made, and the how-manieth it was. */
+const lastMade = new Map<string, { ws: { id: string; path: string }; no: number }>()
+let madeCount = 0
+
 export async function openPrLocally(
   orca: OrcaWorkerApi,
   ref: PrRef,
@@ -107,6 +119,7 @@ export async function openPrLocally(
   /** How long the fetch is waited for. */
   until = Date.now() + FETCH_MS
 ): Promise<{ file: string; workspaceId: string; created: boolean }> {
+  const before = madeCount
   const info = await prInfo(orca, ref, exec)
   if (info.existing) {
     step('open')
@@ -128,6 +141,20 @@ export async function openPrLocally(
   const into = pulled ? await fetch(pullSpec(p.remote, ref.number)) : await fetch(`+refs/heads/${info.headRef}:${tracking}`)
   const head = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
   if (retry?.expectedHead && retry.expectedHead !== head) throw new Error(coded('ask.changeHead'))
+  const key = JSON.stringify([p.path, `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase()])
+  const { ws, created } = await inTurn(p.path, async () => {
+    const twin = lastMade.get(key)
+    if (twin && twin.no > before) return { ws: twin.ws, created: false } // another press for this PR made it since this one looked
+    const ws = await makeWorktree(orca, ref, info, p, head, step, seen, exec, retry)
+    lastMade.set(key, { ws, no: ++madeCount })
+    return { ws, created: true }
+  })
+  step('open')
+  return { file: await open(ws.path), workspaceId: ws.id, created }
+}
+
+/** A new worktree of project `p` on the PR's branch, at `head`. */
+async function makeWorktree(orca: OrcaWorkerApi, ref: PrRef, info: PrInfo, p: WorktreeProject, head: string, step: (s: Step) => void, seen: Set<string>, exec: Run, retry?: LocalCheckout): Promise<{ id: string; path: string }> {
   // The PR's branch here, chosen before anything is made. git refuses a branch another worktree has checked out, and gh pr
   // checkout takes over a local branch of that name (fast-forwards it, points its upstream at the PR): only a name nobody
   // has, or one that tracks this PR and is checked out nowhere; pr-<n>, pr-<n>-2, … when the head's own is neither.
@@ -179,16 +206,12 @@ export async function openPrLocally(
     await exec('git', ['config', `branch.${local}.remote`, p.remote], ws.path)
     await exec('git', ['config', `branch.${local}.merge`, `refs/pull/${ref.number}/head`], ws.path)
   }
-  if (info.closed) {
-    step('open')
-    return { file: await open(ws.path), workspaceId, created: true }
-  }
+  if (info.closed) return ws
   await exec('gh', ['pr', 'checkout', String(ref.number), '--repo', `${ref.owner}/${ref.repo}`, ...(local !== info.headRef ? ['--branch', local] : [])], ws.path)
   if (!info.cross) await exec('git', ['branch', `--set-upstream-to=${p.remote}/${info.headRef}`], ws.path)
   // -d refuses a branch that holds anything not on the PR branch, so nothing is lost.
   if (made && made !== local) await exec('git', ['branch', '-d', made], ws.path).catch(() => '')
-  step('open')
-  return { file: await open(ws.path), workspaceId, created: true }
+  return ws
 }
 
 type Ws = { id: string; name: string; path: string }

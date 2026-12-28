@@ -197,6 +197,27 @@ test('retry worktree preparation from fetch, creation, checkout or open failures
   }
 })
 
+test('presses that wait for one fetch: one worktree for a PR, also after one that failed, and a branch of its own for another PR from the same branch', async () => {
+  const f = fake({ createFails: true })
+  const taken: string[] = []
+  let arrive!: () => void
+  const fetched = new Promise<void>((done) => (arrive = done))
+  let waiting = 0
+  const exec: Run = async (bin, args, cwd) => {
+    if (args[0] === 'fetch') return waiting++, fetched.then(() => '')
+    if (args[0] === 'worktree') return taken.map((b) => `branch refs/heads/${b}\n`).join('')
+    if (args[1] === 'checkout') taken.push(args[args.indexOf('--branch') + 1 || args.length] ?? 'fix/x')
+    return f.exec(bin, args, cwd)
+  }
+  const press = (number: number) => openPrLocally(f.orca, { ...ref, number }, undefined, () => {}, async (path) => path, new Set(), exec)
+  const presses = [press(1), press(1), press(1), press(2)]
+  await until(() => waiting === 4, 'all of them fetch')
+  arrive()
+  assert.deepEqual((await Promise.allSettled(presses)).map((x) => x.status === 'fulfilled' && x.value.created), [false, true, false, true])
+  assert.equal(f.calls.filter((c) => c.method === 'workspace.create').length, 3)
+  assert.deepEqual(taken, ['fix/x', 'pr-2'])
+})
+
 test('a server that does not answer within the time of the press: the person is told, and no worktree is made', async () => {
   const server = createServer(() => {})
   await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready))
