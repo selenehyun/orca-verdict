@@ -936,6 +936,8 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-list .gh-badge { margin-left: 0; white-space: nowrap; }
 .cur-show { overflow: auto; padding: 16px; }
 .cur-stage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--orca-background); color: var(--orca-foreground); }
+.cur-agent { stroke: rgba(255,255,255,.92); stroke-width: 1.3; filter: drop-shadow(0 1px 3px rgba(0,0,0,.35)); } /* style-ok: the agent cursor's own border and shadow (cursor/renderer.ts) */
+.cur-start { fill: var(--orca-popover); stroke: rgb(var(--agent-line)); stroke-width: 1.3; }
 .cur-about { display: grid; margin-top: 12px; }
 .cur-about > div { grid-area: 1 / 1; }
 .cur-about > [hidden] { display: block; visibility: hidden; }
