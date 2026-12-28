@@ -6,6 +6,7 @@ export const es: Catalog = {
   'toast.accepted': '{n, plural, one {Aceptado} other {# aceptados}} · {key.undo} para deshacer',
   'toast.dismissed': '{n, plural, one {Descartado} other {# descartados}} ({reason}) · {key.undo} para deshacer',
   'toast.pressAgain': 'La revisión cambió. Pulsa de nuevo.',
+  'toast.opening': "La revisión aún se estaba abriendo. Pulsa de nuevo.",
   'toast.backToFinding': 'De vuelta al hallazgo.{again, select, true { Pulsa de nuevo.} other {}}',
   'toast.undone': 'Deshecho',
   'toast.undoStale': 'No se deshizo nada: se volvió a decidir o el agente respondió después',
