@@ -1001,6 +1001,18 @@ if (process.argv[5] === 'markdown-preview') {
   await (await import('./markdown-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
 }
+if (process.argv[5] === 'html-preview') {
+  await (await import('./html-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
+if (process.argv[5] === 'html-modules') {
+  await (await import('./html-modules-scene.mjs')).scene({ ev, cdp, click, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
+if (process.argv[5] === 'html-sites') {
+  await (await import('./html-sites-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'opening-press') {
   await (await import('./opening-press-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
   process.exit(0)
@@ -6077,7 +6089,8 @@ if (process.argv[5] === 'bottom-bar') {
   assert.deepEqual(await cost(), [false, 'cost'], 'Enter on Close gives the focus back to the cost button')
 
   // The tooltip waits 600 ms, comes with no focus that is given back, and does not use up Esc.
-  const tip = () => ev(`document.querySelector('[data-slot="tooltip-content"]')?.getBoundingClientRect().width > 0`)
+  const tipShown = `document.querySelector('[data-slot="tooltip-content"]')?.getBoundingClientRect().width > 0`
+  const tip = () => ev(tipShown)
   const over = () => ev(`(() => { const r = document.querySelector('.cost').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
   await push('Enter', 'Enter', '\r', 13)
   await push('Escape', 'Escape', undefined, 27)
@@ -6089,6 +6102,20 @@ if (process.argv[5] === 'bottom-bar') {
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
   assert.deepEqual(await ev(`['.cost', '[data-slot="tooltip-content"]'].map((x) => getComputedStyle(document.querySelector(x)).border.slice(0, 9))`), ['1px solid', '1px solid'], 'they have an outline in high contrast, where no fill is drawn')
   await cdp('Emulation.setEmulatedMedia', { features: [] })
+  const waitForTip = async (shown) => assert.equal(await ev(`new Promise((done) => {
+    const end = performance.now() + 5000
+    const frame = () => {
+      if ((${tipShown}) === ${shown}) done(true)
+      else if (performance.now() >= end) done(false)
+      else requestAnimationFrame(frame)
+    }
+    frame()
+  })`), true, `the tooltip is ${shown ? 'shown' : 'closed'} after moving the pointer`)
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 })
+  await waitForTip(false)
+  const [newX, newY] = await over()
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: newX, y: newY })
+  await waitForTip(true)
   assert.deepEqual(await ev(`(() => {
     const r = document.querySelector('[data-slot="tooltip-content"]').getBoundingClientRect()
     return [r.left >= 0 && r.right <= innerWidth, !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('[data-radix-popper-content-wrapper]')]
@@ -7504,7 +7531,18 @@ if (process.argv[5] === 'sent-composing') {
     await sleep(300)
     await ev(`(() => {
       window.__sends = []
-      const held = () => new Promise((done) => (window.__land = done))
+      window.__sendEvents = []
+      const record = (event, detail) => window.__sendEvents.push([Math.round(performance.now()), event, detail])
+      for (const type of ['pointerdown', 'pointerup', 'click', 'compositionstart', 'compositionupdate', 'compositionend', 'keydown']) {
+        document.addEventListener(type, (e) => {
+          const target = e.target.closest?.('button, textarea') ?? e.target
+          record(type, [target.tagName, target.getAttribute?.('class'), target.getAttribute?.('data-anchor'), window.__sendButton?.contains(e.target), e.data ?? e.key ?? null])
+        }, true)
+      }
+      const held = () => new Promise((done) => {
+        record('send', window.__sends.at(-1))
+        window.__land = done
+      })
       window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
       window.__handlers['agent.ask'] = async (x) => { window.__sends.push(['ask', JSON.stringify(x).match(/ok[가-힣]*/)?.[0]]); await held(); return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' } }
       window.__handlers['gh.view'] = async ({ view }) => ((window.__view = view), { ok: true })
@@ -7573,7 +7611,7 @@ if (process.argv[5] === 'sent-composing') {
         // Pressed once it stands still and nothing is over it. Scrolled to again while it is not: right after an opening the page goes back to its finding (settle).
         const pressSend = async () => {
           await ev('window.__at = 0')
-          await until(`(() => { const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = b.contains(document.elementFromPoint(...window.__at)); if (!free) b.scrollIntoView({ block: 'center' }); return free && was === String(window.__at) })()`)
+          await until(`(() => { const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = b.contains(document.elementFromPoint(...window.__at)); if (!free) b.scrollIntoView({ block: 'center' }); window.__sendButton = b; return free && was === String(window.__at) })()`)
           await click(...await ev('window.__at'))
         }
         await pressSend()
@@ -7631,8 +7669,10 @@ if (process.argv[5] === 'sent-composing') {
         assert.deepEqual(await ev('window.__sends[1]'), [op, rest[0]], 'a second press sends only the rest')
       }
       console.log('ok', name, how)
+      if (name === 'reply' && how === 'button') console.log('Send events', JSON.stringify(await ev('window.__sendEvents')))
     } catch (e) {
       console.log('FAIL', name, how, e.message.replace(/\s+/g, ' '))
+      console.log('Send events', JSON.stringify(await ev('window.__sendEvents').catch(() => null)))
       broken.push(`${name} ${how}`)
     }
   }
@@ -10263,18 +10303,28 @@ if (process.argv[5] === 'gh') {
     const [reading, lineHeight] = await ev(`(() => { const line = ${codeLines}.find((e) => { const { top } = e.getBoundingClientRect(); return top > 300 && top < 600 }); return [line.textContent, line.offsetHeight] })()`)
     /** Where the line is in the frames of a refresh, each place once with its count. A ResizeObserver reports right before the paint. */
     const frames = async (text, top) => {
-      await ev(`(() => {
-        window.__tops = []
+      await ev(`new Promise((ready) => {
+        const tops = []
         const probe = document.body.appendChild(document.createElement('div'))
         probe.style.cssText = 'position:fixed;width:1px'
-        new ResizeObserver(() => { const line = ${codeLines}.find((e) => e.textContent === ${JSON.stringify(reading)}); __tops.push(line ? Math.round(line.getBoundingClientRect().top) : 'gone') }).observe(probe)
-        let k = 0
-        const next = () => { probe.style.height = 1 + k % 2 + 'px'; k++ < 90 ? requestAnimationFrame(next) : probe.remove() }
+        const observer = new ResizeObserver(() => {
+          const line = ${codeLines}.find((e) => e.textContent === ${JSON.stringify(reading)})
+          tops.push(line ? Math.round(line.getBoundingClientRect().top) : 'gone')
+          ready(true)
+        })
+        observer.observe(probe)
+        let k = 0, frame
+        const stop = () => { observer.disconnect(); cancelAnimationFrame(frame); probe.remove() }
+        const next = () => { probe.style.height = 1 + k % 2 + 'px'; if (k++ < 90) frame = requestAnimationFrame(next); else stop() }
+        window.readRefreshFrames = () => {
+          stop()
+          return tops.reduce((all, x) => (all.at(-1)?.[0] === x ? all.at(-1)[1]++ : all.push([x, 1]), all), [])
+        }
         next()
-      })()`)
+      })`)
       await long(text, top)
       await sleep(1900)
-      return ev(`__tops.reduce((all, x) => (all.at(-1)?.[0] === x ? all.at(-1)[1]++ : all.push([x, 1]), all), [])`)
+      return ev('window.readRefreshFrames()')
     }
     const still = await frames('ninth'), added = await frames('tenth', 3)
     console.log(JSON.stringify({ reading, lineHeight, still, added }))
@@ -21101,7 +21151,28 @@ if (process.argv[5] === 'tutorial-once') {
   }
   // `steps`: nor for its drag and ask steps, whatever a person did before. 'asked' stands for a word no version writes.
   if (process.argv[6] === 'steps') {
-    const label = () => ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`)
+    const labelText = `[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`
+    const label = () => ev(labelText)
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const steps = window.__tutorialSteps = []
+      let deadline
+      window.beginTutorialWait = () => { deadline = performance.now() + 40_000 }
+      window.watchTutorialStep = (step) => new Promise((done) => {
+        const check = () => {
+          if (/\\d+\\/10/.exec(${labelText})?.[0] === step) finish(true)
+        }
+        const finish = (found) => { clearTimeout(timer); observer.disconnect(); done(found) }
+        const observer = new MutationObserver(check)
+        const timer = setTimeout(() => finish(false), Math.max(0, deadline - performance.now()))
+        observe(observer)
+        check()
+      })
+      const observe = (observer) => observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] })
+      observe(new MutationObserver(() => {
+        const label = ${labelText}
+        if (steps.at(-1)?.[1] !== label) steps.push([Math.round(performance.now()), label])
+      }))
+    }` })
     const stored = () => ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
     const quiet = async (name, state, saved = state) => {
       const text = await open('works', state, 60)
@@ -21113,14 +21184,19 @@ if (process.argv[5] === 'tutorial-once') {
       await sleep(1200)
     }
     const toDrag = async (name) => {
-      let at
-      for (let i = 0; i < 200 && at !== '7/10'; i++) {
-        at = /\d+\/10/.exec(await label())?.[0]
-        if (['1/10', '2/10', '3/10'].includes(at)) await key('z', 'KeyZ')
-        if (at === '4/10') await key('a', 'KeyA')
-        await sleep(200)
+      await ev('window.beginTutorialWait()')
+      let missing
+      for (const [step, k, code] of [[1, 'z', 'KeyZ'], [2, 'z', 'KeyZ'], [3, 'z', 'KeyZ'], [4, 'a', 'KeyA'], [7]]) {
+        if (!await ev(`window.watchTutorialStep('${step}/10')`)) {
+          missing = step
+          break
+        }
+        if (k) await key(k, code)
       }
-      check(at === '7/10', `${name}: the guide gets to the drag step`, await label())
+      if (!missing) await sleep(200)
+      const seen = await ev('window.__tutorialSteps')
+      console.log('Tutorial steps', name, JSON.stringify(seen))
+      check(!missing, `${name}: the guide gets to the drag step`, { missing, seen })
     }
     await quiet('an unknown word', 'asked')
     await quiet('finished', 'done')
