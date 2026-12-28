@@ -50,8 +50,8 @@ The installed Verdict worker writes its server path to `~/.verdict/mcp-server` w
 | `src/panel-model.ts` | The left panel as data: sections (one per scale level, `batch` levels last / 판정 완료), same-cause groups, the waiting and answered marks, answered groups first (`groupId`, else same title), counts, what a `batch` level's accept-all / dismiss-all acts on (`bulkIds`) and the finding-free files (seen = opened) |
 | `src/format.ts` | The header's project checks (validation, gh rows, the one-word summary) |
 | `editor/panel/` | The left panel in React, with its keys (J/K, Enter, Tab), resize handle and CSS |
-| `src/screens.ts`, `editor/screens.tsx` | [Before and after pictures](#before-and-after-pictures): which snapshot belongs to which UI file and where two pictures differ; the box under a file's header, in React |
-| `src/screen-maker.ts`, `src/screen-requests.ts`, `editor/make-screens.tsx` | [Pictures made with Storybook](#pictures-made-with-storybook): a run from the two commits to the pictures; what the frame asks about it; the button, the note and the progress |
+| `src/screens.ts`, `editor/screens.tsx` | [Before and after images](#before-and-after-images): which snapshot belongs to which UI file and where two images differ; the box under a file's header, in React |
+| `src/screen-maker.ts`, `src/screen-requests.ts`, `editor/make-screens.tsx` | [Images made with Storybook](#images-made-with-storybook): a run from the two commits to the images; what the frame asks about it; the button, the note and the progress |
 | `src/jail.ts` | The sandbox a pull request's code runs in. It ends only the process group it started (`endsGroup` in `src/git.ts`). Its tests start real runs, so they run only in `.github/workflows/jail.yml` |
 | `src/protocol.ts` | The typed editor ↔ worker contract (`PluginRequests`, `PluginPanelEvents`) |
 | `src/worker.ts` | Worker: `review.bind` (binds a tab to the one local file that holds its review; with several, the person picks; every later request is served from that file, never the focus), `review.openFile`, `review.status`, `review.refreshDiff`, palette commands (open latest: the open review, else the focused workspace's newest review, a self-review `10_report.json` imported, or a Markdown-only self-review handed to an agent to `review_create`; every outcome shows on the status item), the director requests |
@@ -149,7 +149,7 @@ The UI follows Orca's language (`orca.locale`): English, 한국어, 日本語, �
   - The check runs when the worker starts, when a tab opens a new review and when Orca refuses a write, which is then tried once more. If nothing may go, the review tab says once that storage is full.
 - **Approved PR edits**: `change-send:` records keep each approval, so an edit is never sent twice, and `change-desk:` records keep the question cards that hold a proposal, so they are back after a restart. Both are removed after 30 days.
 - **Replies** to your questions, edit proposals and their results stay on this computer, in `~/.verdict/replies/`, for 30 days.
-- **Before and after pictures** made with Storybook stay in `~/.verdict/screens/`, up to 200 MB, until you have not looked at them for 14 days.
+- **Before and after images** made with Storybook stay in `~/.verdict/screens/`, up to 200 MB, until you have not looked at them for 14 days.
 - **Settings** (`settings:own`): the [settings table](#settings) below.
 - The cursor also keeps in `orca.storage`: `cursor.tutorial` (`done`; `skipped`, saved when the guide first starts and kept if it is left before its last step; `told`, after the one later pointer to View settings), `cursor.tagSeen` and `director.prWarm` (the start order and hunk summaries of the newest 30 review diffs). The reviews folder is fixed at `<workspace>/.orca/reviews/` because the MCP server cannot read plugin settings and its path checks depend on it.
 - `cursor.use` is the [cursor's usage record](#usage-record), one key for the whole computer.
@@ -208,7 +208,7 @@ Under Settings → Plugins → Verdict; the worker and editor read them with `se
 | `keyLineHistory` | `T` | string | **Key: Line history.** The commits that changed the selected lines. |
 | `keyMarks` | `M` | string | **Key: Explanations.** Dots, highlight or off. |
 | `keyGuide` | `H` | string | **Key: Show the guide again.** |
-| `keyGuideLevel` | `L` | string | **Key: Cursor guide.** How often the cursor steps in. |
+| `keyGuideLevel` | `L` | string | **Key: Cursor guide.** Changes the guidance level. |
 | `keyViewed` | `V` | string | **Key: Viewed.** Marks the file viewed on a GitHub pull request. |
 
 <!-- /generated:settings -->
@@ -243,7 +243,7 @@ Open any `.orcareview` file, or run **Verdict: open latest review** (also the st
 | `T` on selected code or a clicked line | The [line history](#line-history): the commits that changed these lines, under them |
 | `M` | Cycle Explanations through dots (default), highlight and off (also in View settings) |
 | `H` | Replay the agent cursor tutorial (also in View settings) |
-| `L` | Cycle how often the agent cursor steps in: Off, Minimal (`quiet`), Normal, Detailed (`active`) (also in View settings, with the cursor's colour) |
+| `L` | Cycle the agent cursor's guidance level: Off, Minimal (`quiet`), Normal, Detailed (`active`) (also in View settings, with the cursor's color) |
 | `⌘↵` | Finish: summary, then **에이전트에게 전달** (marks every decision `submitted`, status `submitted`). It is the main button also with files left unopened; while a finding is undecided, the main button jumps to that finding. `⌘↵` or `Enter` presses the main button, and a held key does not |
 
 ### Changing keys
@@ -269,7 +269,7 @@ Each action also has a `Key: …` setting under Settings → Plugins → Verdict
 - **Not changeable:** `Esc`, `Tab`, `Enter`, `Space`, the arrows, `1`–`9`, `⌘↵`, `⇧⌘↵`, and the keys for [definitions and usages](#definitions-and-usages): `F12`, `⇧F12`, `⌥F12`, `F4`, `⇧F4`, and on macOS `⌃-` and `⌃⇧-`.
 - Keys that Orca uses itself, such as `Cmd+B` and `Cmd+P`, never reach the review.
 
-**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, [Fold formatting changes](#formatting-changes), [Who last changed a line](#line-history), Explanations, Cursor guide (each level with what it does), the cursor's colour and **Show the guide again**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
+**View settings** (`보기 설정`) is the gear at the right end of the header. Its menu holds Unified / Split, Focus view, [Fold formatting changes](#formatting-changes), [Who last changed a line](#line-history), Explanations, Cursor guide (each level with what it does), the cursor's color and **Show the guide again**. **Change shortcuts…** opens the window for [changing keys](#changing-keys); below it the menu says which actions lost their key and which settings can't be used. A change applies at once and the menu stays open; `S`, `F`, `M`, `L` and `H` work in it too. `Esc` or a press outside closes it.
 
 **Verdict: finish review…** opens the summary when one review has recently reported from the current workspace. With several candidates, use the finish button in the review you want. If there are none, the status item points to **Verdict: open latest review**. It opens nothing while the dialog that submits to GitHub or merges is open.
 
@@ -304,34 +304,34 @@ A question box starts with the icon of the agent that gets the question, where a
 If an open review gets behind the file on disk, **Reload from disk** opens the current version and keeps the previous tab contents in a draft file when they differ.
 Unsent questions, comments and dismiss notes stay on this computer. When you reopen the same agent review file, matching boxes return and other drafts are available to copy or discard. If you leave a tab before a submission finishes saving, Verdict can restore its edits when you reopen the same review file and offers anything it cannot safely restore as text to copy or discard.
 
-### Before and after pictures
+### Before and after images
 
-A changed PNG, JPEG, GIF or WebP file shows both sides under its header. A new or deleted one has one side and says so. A UI file (`.tsx`, `.jsx`, `.vue`, `.svelte`) whose snapshot pictures changed in the same review has the button **이미지 n** (Images) in its header. It opens the same box above the code, with **‹** and **›** for the next picture. The box stays open, on the same picture and view, when you come back.
+A changed PNG, JPEG, GIF or WebP file shows both sides under its header. A new or deleted one has one side and says so. A UI file (`.tsx`, `.jsx`, `.vue`, `.svelte`) whose snapshot images changed in the same review has the button **이미지 n** (Images) in its header. It opens the same box above the code, with **‹** and **›** for the next image. The box stays open, on the same image and view, when you come back.
 
-- **나란히** (Side by side) shows both at one scale, also when their sizes differ. **밀어 보기** (Swipe) puts one over the other; drag the line, or move it with `←` and `→`. **바뀐 곳** (Changes) outlines the changed areas on the picture after the change. For PNG and GIF every changed pixel counts; for JPEG and WebP small colour changes are left out, as saving one again changes it everywhere. Of a picture that moves only the first frame is compared. Where nothing was found, the box says which of these was left out.
-- **넓게 보기** (Open wide) shows the box over the code, up to each picture's own size; `Esc` goes back.
-- A picture is read from the checkout, or through `gh` from GitHub, when its box comes near the screen; those of a UI file only once its button is pressed. Files over 5 MiB, pictures over 50 million pixels, SVG files and Git LFS pointers are not shown as pictures. The clear parts of a picture stand on a light checkerboard, in both themes. With reduced motion on, an animated picture stands on its first frame.
+- **나란히** (Side by side) shows both at one scale, also when their sizes differ. **밀어 보기** (Swipe) puts one over the other; drag the line, or move it with `←` and `→`. **바뀐 곳** (Changes) outlines the changed areas on the image after the change. For PNG and GIF every changed pixel counts; for JPEG and WebP small color changes are left out, as saving one again changes it everywhere. Of an image that moves only the first frame is compared. Where nothing was found, the box says which of these was left out.
+- **넓게 보기** (Open wide) shows the box over the code, up to each image's own size; `Esc` goes back.
+- An image is read from the checkout, or through `gh` from GitHub, when its box comes near the screen; those of a UI file only once its button is pressed. Files over 5 MiB, images over 50 million pixels, SVG files and Git LFS pointers are not shown as images. The clear parts of an image stand on a light checkerboard, in both themes. With reduced motion on, an animated image stands on its first frame.
 
-A picture goes with a UI file only when the folder and the name say so. In every case below, the test is `Button.test`, `.spec`, `.stories` or `.story` for `Button.tsx`, in the same folder or in its `__tests__`:
+An image goes with a UI file only when the folder and the name say so. In every case below, the test is `Button.test`, `.spec`, `.stories` or `.story` for `Button.tsx`, in the same folder or in its `__tests__`:
 
-| Tool | Picture |
+| Tool | Image |
 | --- | --- |
 | Playwright | `Button.spec.tsx-snapshots/primary-chromium-linux.png` |
 | Vitest | `__screenshots__/Button.test.tsx/primary-chromium-linux.png` |
 | Jest (`jest-image-snapshot`) | `__image_snapshots__/button-test-tsx-primary-1-snap.png` |
 | Storybook test runner | `__snapshots__/ui-button--primary.png`, where the story's title is the file's path below the folder that holds `__snapshots__` (without `src`, `app` or `lib`) |
 
-A name that fits two UI files, or a snapshot elsewhere (an `e2e` folder), goes with none: that picture shows only under its own header.
+A name that fits two UI files, or a snapshot elsewhere (an `e2e` folder), goes with none: that image shows only under its own header.
 
-#### Pictures made with Storybook
+#### Images made with Storybook
 
-A changed UI file that has a story, or that a story in the same folder imports, has the button **전후 이미지 만들기** (Make before/after images). It writes both commits to work folders under `~/.verdict/screens`, installs the packages, builds the Storybook that holds the story and photographs each story twice per commit with a browser that is already on the computer. A story whose two pictures of one commit differ is marked **실행마다 다른 결과** (Varies between runs) and is not shown as changed. Your checkout, branch and `node_modules` are not touched. One run makes the pictures of up to 60 stories, for all changed files of that Storybook together; those of the file whose button you pressed come first. A run replaces the pictures of the one before. Code of the pull request can change both pictures: they are no proof against someone who wants to deceive you. A picture shows the whole page up to 4,000 px high. What is below that, or inside an area of the page that scrolls by itself, is cut off.
+A changed UI file that has a story, or that a story in the same folder imports, has the button **전후 이미지 만들기** (Make before/after images). It writes both commits to work folders under `~/.verdict/screens`, installs the packages, builds the Storybook that holds the story and photographs each story twice per commit with a browser that is already on the computer. A story whose two images of one commit differ is marked **실행마다 다른 결과** (Varies between runs) and is not shown as changed. Your checkout, branch and `node_modules` are not touched. One run makes the images of up to 60 stories, for all changed files of that Storybook together; those of the file whose button you pressed come first. A run replaces the images of the one before. Code of the pull request can change both images: they are no proof against someone who wants to deceive you. An image shows the whole page up to 4,000 px high. What is below that, or inside an area of the page that scrolls by itself, is cut off.
 
 - **What it needs:** macOS, or Linux with bubblewrap (`bwrap`); Node.js; Chrome, Edge, Brave or Chromium; Storybook 7 or newer; a lockfile of npm, Yarn or pnpm; for Yarn and pnpm also Corepack (`npm install -g corepack`; Node.js 25 and later come without it), unless the packages are copied from a checkout. Bun does not work yet. Verdict installs none of them and says which is missing. Ubuntu 24.04 allows bubblewrap only with an AppArmor profile for it.
 - **When it runs:** the button shows what will happen and asks. With the setting **Before/after images** on **Automatically when a review opens**, it starts without asking for a pull request opened from GitHub. A pull request from a fork always asks, and so does any other review. Automatic runs never use install scripts; the button does when the build fails without them.
 - **What the code can reach:** its work folder, which is a new one for each run, the system's programs, and of Node.js only its own files (Homebrew's Node.js: Homebrew's programs and libraries). It gets none of your environment variables, tokens, keychain or `.npmrc`. The build has no network. An install has one: on macOS only port 443 of other computers, through a proxy in Verdict that closes with the step; on Linux the computer's own network, with the servers that run on it and Linux's abstract sockets: where an X server listens on one and lets your user in, the code can read keys and type. (A proxy through a socket in the work folder is to replace that network later.) Whatever is in the work folder can be sent out during an install: **the source code of the pull request, and packages copied from your checkout.** Packages of a private registry cannot be installed, but those of a checkout on this computer with the same lockfile are copied, if they were installed after that lockfile last changed. A link in a checkout is followed only to the same packages of another checkout of the repository. Your git filters and hooks do not run, so a file that git-crypt keeps stays encrypted.
 - **What ends it:** Stop, 20 minutes, or 4 GB of memory. Verdict ends the process group it started and nothing else. On Linux everything the code started ends with it. **On macOS a process that leaves that group on purpose can stay** until it ends itself or you log out. It is still in the sandbox and has no network. The system ends it after an hour of processor time, unless it guards itself against that. If Verdict itself ends in the middle, the build on macOS goes on to its end.
-- **What is kept:** the pictures of a pair of commits, for 14 days after you last looked and up to 200 MB in all. The work folders are removed after each run, or at the next start. Nothing limits how much of the disk the code fills until then.
+- **What is kept:** the images of a pair of commits, for 14 days after you last looked and up to 200 MB in all. The work folders are removed after each run, or at the next start. Nothing limits how much of the disk the code fills until then.
 
 Not covered: Windows; Git LFS files (they stay pointers); a Storybook that needs another package of the repository built first. No button shows for a component whose story is in another folder (`stories/`), imports it from the folder itself (`from '.'`), or belongs to the Storybook of another package (`apps/docs` for `packages/ui`). The memory of a process that left the group is not counted.
 

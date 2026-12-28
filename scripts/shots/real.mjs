@@ -3312,7 +3312,7 @@ if (process.argv[5] === 'explanation-dot-stack') {
     assert.equal(await ev(`${input}.getAttribute('aria-label')`), `${name}, ${before}`)
   }
   for (const count of [1, 2, 4]) {
-    const label = process.env.LOC === 'en' ? `${count} ${count === 1 ? 'explain' : 'explains'}` : `설명 ${count}개`
+    const label = process.env.LOC === 'en' ? `${count} ${count === 1 ? 'explanation' : 'explanations'}` : `설명 ${count}개`
     await ev(`(() => {
       const review = JSON.parse(window.__text)
       const path = 'src/cart.ts'

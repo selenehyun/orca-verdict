@@ -424,7 +424,7 @@
       {
         "key": "keyGuideLevel",
         "title": "Key: Cursor guide",
-        "description": "How often the cursor steps in.",
+        "description": "Changes the guidance level.",
         "type": "string",
         "default": "L",
         "maxLength": 40
