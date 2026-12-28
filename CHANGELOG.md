@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Open the lines a diff skips.** The `@@` row between two hunks has buttons in its line-number column: 20 lines down, 20 lines up, or all of them. The lines come up in their place, slightly shaded, and the same row folds them again. Your agent can be asked about them; GitHub takes no comments there. Nothing is read before you press.
+
 ## 0.15.1
 
 - **Reviews and pull requests open again.** In 0.15.0 each one opened as a blank page in Orca.

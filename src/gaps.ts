@@ -1,0 +1,52 @@
+/** The lines a diff skips between its hunks, told from the hunks alone, and the file with some of them opened. Pure: editor/gaps.ts reads the
+ *  text when the person asks for it. */
+import type { Hunk, ReviewFile } from './format'
+
+/** So many lines a step opens; a gap no longer than this opens at once. */
+export const STEP = 20
+/** The first line skipped on each side, and how many. */
+export type Gap = { old: number; new: number; size: number }
+/** How many lines of a gap are open: under the hunk above it, and over the hunk below. */
+export type Opened = { top: number; bottom: number }
+
+/** Where a hunk starts on one side and where the code goes on after it. A side without lines there has only its header, which then names the line before. */
+function span({ header, lines }: Hunk, side: 'oldNo' | 'newNo'): [number, number] {
+  const own = lines.filter((l) => l[side] !== undefined)
+  if (own.length) return [own[0][side]!, own.at(-1)![side]! + 1]
+  const after = Number(/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(header)?.[side === 'oldNo' ? 1 : 2]) + 1
+  return [after, after]
+}
+
+/** The gap before each hunk. Nothing where no line is skipped, or where the two sides don't skip as many: then the hunks don't fit together. */
+export function gapsOf(hunks: Hunk[]): (Gap | undefined)[] {
+  let [old, now] = [1, 1]
+  return hunks.map((hunk) => {
+    const [was, is] = [span(hunk, 'oldNo'), span(hunk, 'newNo')]
+    const gap = { old, new: now, size: was[0] - old }
+    ;[old, now] = [was[1], is[1]]
+    return gap.size > 0 && gap.size === is[0] - gap.new ? gap : undefined
+  })
+}
+
+const bare = (line?: string) => line?.replace(/\r$/, '')
+/** Whether the hunks were made from this text, as far as they show that side of it. */
+export const fits = (text: string[], hunks: Hunk[], side: 'oldNo' | 'newNo') =>
+  hunks.every((hunk) => hunk.lines.every((l) => l[side] === undefined || bare(text[l[side] - 1]) === bare(l.text)))
+
+/** The file with the opened lines as context of the hunks beside them. `row`: what the row of a gap says in place of its header, if anything.
+ *  A gap that is all open has its lines under its row. `text`: one side of the file, whose skipped lines are those of the other side too. */
+export function openGaps(file: ReviewFile, text: string[], side: 'old' | 'new', opened: ReadonlyMap<number, Opened>, row: (k: number, gap: Gap) => string | undefined): ReviewFile {
+  const gaps = gapsOf(file.hunks!)
+  const cut = (gap: Gap, from: number, to: number): Hunk['lines'] =>
+    Array.from({ length: to - from }, (_, i) => ({ type: 'ctx', oldNo: gap.old + from + i, newNo: gap.new + from + i, text: text[gap[side] + from + i - 1] ?? '' }))
+  const parts = gaps.map((gap, k) => {
+    const { top, bottom } = opened.get(k) ?? { top: 0, bottom: 0 }
+    if (!gap) return { above: [], below: [] }
+    return top + bottom >= gap.size ? { above: [], below: cut(gap, 0, gap.size) } : { above: cut(gap, 0, top), below: cut(gap, gap.size - bottom, gap.size) }
+  })
+  return { ...file, hunks: file.hunks!.map((hunk, k) => ({
+    ...hunk,
+    header: (gaps[k] && row(k, gaps[k])) ?? hunk.header,
+    lines: [...parts[k].below, ...hunk.lines, ...(parts[k + 1]?.above ?? [])]
+  })) }
+}
