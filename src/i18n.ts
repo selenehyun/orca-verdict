@@ -64,9 +64,16 @@ export function text(s: string | undefined): string {
   const key = codeOf(s)
   if (!key) return s
   const params = paramsOf(s)
+  if ((key === 'cli.usageLimitUntil' || key === 'cli.usageLimitNotice') && typeof params.at === 'number' && Number.isFinite(params.at) && Math.abs(params.at) <= 8.64e15) {
+    const normal = new Date(params.at).toDateString() === new Date().toDateString()
+    params.time = new Intl.DateTimeFormat(current, { ...(normal ? {} : { dateStyle: 'medium' }), timeStyle: 'short' }).format(params.at)
+  }
   // The wrapper's own prefix ("Error: ") is dropped: the message says what happened.
   return t(key, Object.fromEntries(Object.entries(params).map(([k, v]) => [k, typeof v === 'string' ? text(v) : v])))
 }
+
+/** A message for the middle of another one, which ends the sentence itself: without its own full stop. */
+export const clause = (s: string | undefined) => text(s).replace(/[.。．]\s*$/, '')
 
 export function t(key: Key, params: Params = {}, loc: Locale = current): string {
   const msg = CATALOGS[loc][key] ?? en[key]

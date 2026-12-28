@@ -1,0 +1,97 @@
+import { fileStatus, type Review, type ReviewFile } from '../src/format'
+import { t } from '../src/i18n'
+import { sameReview } from '../src/merge'
+import { button, h } from './diff'
+import { drawMarkdownPreview } from './markdown-preview'
+import { diffText } from './walk'
+
+const picked = new Set<string>()
+let source: Review | undefined
+
+export function previewReview(next: Review) {
+  if (source && source !== next && !sameReview(source, next)) picked.clear()
+  source = next
+}
+
+export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path)
+export const previewsFile = (path: string) => picked.has(path)
+export const showFileCode = (path: string) => picked.delete(path)
+export const showFilePreview = (path: string) => picked.add(path)
+
+type Mounted = {
+  key: string; el: HTMLElement; cancel: AbortController
+  drawn?: { cancel: AbortController; before?: string; after?: string; path: string }
+}
+
+/** The format chooses its own body. Only an open preview reads or renders it. */
+function previewBody(review: Review, file: ReviewFile) {
+  const status = fileStatus(file)
+  const before = status !== 'added' && status !== 'untracked' ? diffText('base', file.path, review) : undefined
+  const after = status !== 'deleted' ? diffText('head', file.path, review) : undefined
+  return {
+    key: JSON.stringify([before?.key, after?.key, status]),
+    async read() {
+      const [old, next] = await Promise.all([before?.read(), after?.read()])
+      if (before && old === undefined || after && next === undefined) throw new Error()
+      return { before: old, after: next, path: file.previousPath ?? file.path }
+    },
+  }
+}
+
+export function removePreview(on?: Mounted) {
+  on?.cancel.abort()
+  on?.drawn?.cancel.abort()
+  on?.el.remove()
+}
+
+export function mountPreview(on: Mounted | undefined, beside: HTMLElement, review: Review, file: ReviewFile): Mounted {
+  const body = previewBody(review, file)
+  if (on?.key === body.key) return on
+  if (on && on.cancel !== on.drawn?.cancel) on.cancel.abort()
+  const el = on?.el ?? h('div', { class: 'file-preview' })
+  if (!on) beside.before(el)
+  const mounted: Mounted = { key: body.key, el, cancel: new AbortController(), drawn: on?.drawn }
+  function load() {
+    if (!mounted.drawn) el.replaceChildren()
+    const cancel = mounted.cancel
+    const { signal } = cancel
+    const timer = window.setTimeout(() => {
+      if (!signal.aborted && !el.hasChildNodes()) el.append(h('p', { class: 'preview-status', role: 'status' }, t('preview.loading')))
+    }, 400)
+    void body.read().then(async next => {
+      if (signal.aborted) return
+      el.querySelector('.preview-error')?.remove()
+      const was = mounted.drawn
+      const sameText = was && next.before === was.before && next.after === was.after && next.path === was.path
+      if (sameText && !/!\[|<img\b/i.test((next.before ?? '') + (next.after ?? ''))) return
+      const stage = h('div')
+      await drawMarkdownPreview(stage, signal, review, file, next.before, next.after)
+      if (signal.aborted) return
+      const scroller = el.closest('.diff')
+      const top = scroller?.scrollTop
+      const controls = 'a, button, [tabindex]'
+      const focused = sameText ? [...el.querySelectorAll(controls)].indexOf(document.activeElement!) : -1
+      was?.cancel.abort()
+      if (sameText) {
+        const old = el.querySelectorAll('[data-preview-picture]')
+        stage.querySelectorAll('[data-preview-picture]').forEach((picture, i) => {
+          const image = old[i]?.querySelector('img')
+          if (image) picture.replaceChildren(image)
+        })
+      }
+      el.replaceChildren(...stage.childNodes)
+      if (scroller && top !== undefined) scroller.scrollTop = top
+      if (focused >= 0) el.querySelectorAll<HTMLElement>(controls)[focused]?.focus({ preventScroll: true })
+      mounted.drawn = { ...next, cancel }
+    }).catch(() => {
+      if (signal.aborted) return
+      el.querySelector('.preview-error')?.remove()
+      const error = h('p', { class: 'preview-status preview-error', role: 'alert' },
+        t('preview.failed'), ' ', button(t('action.retry'), { class: 'link' }, load))
+      if (mounted.drawn) el.prepend(error)
+      else el.replaceChildren(error)
+    }).finally(() => clearTimeout(timer))
+  }
+  load()
+  return mounted
+}

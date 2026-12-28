@@ -25,8 +25,8 @@ const roots: string[] = []
 afterEach(async () => {
   await worker?.deactivate()
   await cliGone()
-  if (cleanup) await rm(cleanup, { recursive: true, force: true })
-  for (const r of roots.splice(0)) await rm(r, { recursive: true, force: true })
+  if (cleanup) await rm(cleanup, { recursive: true, force: true, maxRetries: 5 })
+  for (const r of roots.splice(0)) await rm(r, { recursive: true, force: true, maxRetries: 5 })
 })
 
 const hostFor = (path: string) =>
@@ -805,7 +805,7 @@ test('a CLI path set inside the review’s checkout starts for no role: the dire
   const status = await worker.request('director.open', { brief })
   const warm = await worker.request('explain.warm', {})
   assert.deepEqual([status.available, codeOf(status.reason), warm.ok, codeOf(warm.reason)], [false, 'cli.inCheckout', false, 'cli.inCheckout'])
-  await rm(root, { recursive: true, force: true })
+  await rm(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
 hostedTest('the skills list reads the CLI’s whole JSON, also when it exits non-zero right after a long output', async () => {

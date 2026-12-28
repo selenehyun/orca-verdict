@@ -260,6 +260,8 @@ export function anchorLine(file: ReviewFile, side: DiffSide, line: number): numb
   }
   return undefined
 }
+/** Whether the file shows both ends of these lines. */
+export const showsAnchor = (file: ReviewFile, { side, line, startLine }: LineAnchor) => !!anchorLine(file, side, line) && !!anchorLine(file, side, startLine ?? line)
 
 type Row = { type: 'ctx' | 'add' | 'del' | 'note'; oldNo?: number; newNo?: number }
 const onSide = (l: Row, side: DiffSide, no: number) => (side === 'RIGHT' ? (l.type === 'ctx' || l.type === 'add') && l.newNo === no : (l.type === 'ctx' || l.type === 'del') && l.oldNo === no)
