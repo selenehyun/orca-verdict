@@ -203,8 +203,9 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   // The word in the title shows them in this file only, and hides them again; the title stays where it is, and the keyboard on it.
   await answer()
   const head = `${section('src/send.ts')}.querySelector('.file-head').getBoundingClientRect().top`
+  await ev(`${turn('src/send.ts')}.focus()`) // which can scroll by itself
+  await sleep(300)
   const top = await ev(head)
-  await ev(`${turn('src/send.ts')}.focus()`)
   await press('Enter', 'Enter', 13, '\r')
   await wait(`${turn('src/send.ts')}?.textContent === '13 formatting lines shown'`)
   await sleep(500)
