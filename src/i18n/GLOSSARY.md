@@ -32,6 +32,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | accept / dismiss all of a level | Accept all {n} / Dismiss all {n}… | {n}개 모두 수락 / {n}개 모두 기각… | {n} 件すべて承認 / {n} 件すべて却下… | 全部接受 / 全部驳回 | Aceptar las {n} / Descartar las {n}… | Accepter les {n} / Rejeter les {n}… | Aceitar os {n} / Descartar os {n}… |
 | same cause | Same cause | 같은 원인 | 同じ原因 | 同一原因 | Misma causa | Même cause | Mesma causa |
 | diff modes | Unified / Split | 통합 / 분할 | 統合 / 並列 | 合并 / 并排 | Unificada / Dividida | Unifiée / Côte à côte | Unificada / Lado a lado |
+| file views | Code / Preview | 코드 / 미리보기 | コード / プレビュー | 代码 / 预览 | Código / Vista previa | Code / Aperçu | Código / Prévia |
 | the gear menu in the header | View settings | 보기 설정 | 表示設定 | 视图设置 | Ajustes de vista | Paramètres d'affichage | Configurações de visualização |
 | focus view | Focus view | 집중 보기 | 集中表示 | 专注视图 | Vista de enfoque | Vue concentrée | Visão em foco |
 | moved code, at each end | Moved to {place} / Moved from {place} | 이동한 위치: {place} / 원래 위치: {place} | 移動先: {place} / 移動元: {place} | 移至 {place} / 移自 {place} | Movido a {place} / Movido desde {place} | Déplacé vers {place} / Déplacé depuis {place} | Movido para {place} / Movido de {place} |
@@ -43,8 +44,10 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | evidence (a finding's lines; the cursor's words never name a file or line number, the header and gutter show both) | evidence | 근거 | 根拠 | 依据 | evidencia | lignes concernées | evidência |
 | tutorial | Guide | 사용법 | 使い方 | 使用说明 | Guía | Guide | Guia |
 | agent | Agent | 에이전트 | エージェント | 智能体 | Agente | Agent | Agente |
+| usage limit | usage limit | 사용 한도 | 利用上限 | 使用上限 | límite de uso | limite d’utilisation | limite de uso |
 | estimated cost | Est. cost | 예상 비용 | 推定費用 | 预估费用 | Costo est. | Coût est. | Custo est. |
 | action sections | To fix / Needs a decision / For reference / Might happen | 수정할 지적 / 판정할 지적 / 참고 / 발생 가능성이 있는 지적 | 直すべきもの / 判断が必要なもの / 参考 / 可能性だけの指摘 | 需要修复 / 需要决定 / 参考 / 仅为可能 | Por corregir / Requiere una decisión / Para tener en cuenta / Solo posible | À corriger / Décision nécessaire / Pour information / Seulement possible | A corrigir / Precisa de decisão / Para referência / Apenas possível |
+| unchanged lines the diff skips, and closing them again | skipped lines / Fold | 건너뛴 줄 / 접기 | 省略された行 / 折りたたむ | 省略的行 / 折叠 | líneas omitidas / Plegar | lignes omises / Replier | linhas omitidas / Recolher |
 | pre-existing (outside the change) | Seen outside the change | 변경 범위 밖 지적 | 変更範囲外で見たもの | 变更范围外看到的 | Visto fuera del cambio | Vu hors du changement | Visto fora da mudança |
 | card parts | Background / What happens / Result / To fix | 배경 / 발생 상황 / 결과 / 수정 방법 | 背景 / 何が起きるか / 結果 / 直すには | 背景 / 发生什么 / 结果 / 如何修复 | Contexto / Qué pasa / Resultado / Para corregirlo | Contexte / Ce qui se passe / Conséquence / Pour corriger | Contexto / O que acontece / Resultado / Para corrigir |
 | basis kinds | Rule / Requirement / Scenario | 규칙 / 요구사항 / 시나리오 | ルール / 要件 / シナリオ | 规则 / 需求 / 场景 | Regla / Requisito / Escenario | Règle / Exigence / Scénario | Regra / Requisito / Cenário |

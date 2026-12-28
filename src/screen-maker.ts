@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
-import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -13,7 +13,7 @@ import { DATA_DIR } from './build.mjs'
 import { endsGroup, execProgram, findPrograms, pathOr } from './git'
 import { PICTURE_BYTES } from './github'
 import { began, type Ended, type Jail, jailed } from './jail'
-import type { MadeScreen, Making } from './protocol'
+import type { MadeScreen, Making, ScreenBuild } from './protocol'
 
 const LIMIT_MS = 20 * 60_000
 const KEEP_BYTES = 200 * 1024 * 1024
@@ -102,6 +102,15 @@ function installer(lock: string, text: string) {
   if (lock.includes('bun.lock')) return
   return { install: ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], scripts: ['npm', 'rebuild'] }
 }
+/** The package manager a commit names, for Corepack: a name and a version, with its hash. An address in its place is a stranger's, and left out. */
+export const managerOf = (json = '') => {
+  try {
+    const { packageManager } = JSON.parse(json) as { packageManager?: unknown }
+    return typeof packageManager === 'string' && /^(?:yarn|pnpm)@\d+\.\d+\.\d+[\w.+-]{0,200}$/.test(packageManager) ? packageManager : undefined
+  } catch {
+    return undefined
+  }
+}
 /** Where installed packages can be, for each folder of the commit with a package.json. */
 const packagesOf = (root: string, files: string[]) => {
   const dirs = files.filter((f) => /(^|\/)package\.json$/.test(f) && (!root || f.startsWith(`${root}/`))).map((f) => f.slice(0, -'/package.json'.length))
@@ -156,7 +165,7 @@ async function nodeFor(version?: string) {
     const top = dirname(dirname(real))
     if (home === top || home.startsWith(`${top === '/' ? '' : top}/`)) continue
     const libs = (await readdir(join(top, 'lib')).catch(() => [])).filter((f) => f.startsWith('libnode'))
-    return { bins: [dirname(real)], reads: [real, ...['bin/corepack', 'bin/npm', 'lib/node_modules/npm', 'lib/node_modules/corepack', ...libs.map((f) => `lib/${f}`)].map((f) => join(top, f)).filter((f) => existsSync(f))] }
+    return { bins: [dirname(real)], reads: [real, ...['bin/corepack', 'bin/npm', 'bin/npx', 'lib/node_modules/npm', 'lib/node_modules/corepack', ...libs.map((f) => `lib/${f}`)].map((f) => join(top, f)).filter((f) => existsSync(f))] }
   }
 }
 const BROWSERS = ['Google Chrome', 'Microsoft Edge', 'Brave Browser', 'Chromium']
@@ -166,21 +175,28 @@ const browser = () => MAC
 /** What this computer lacks for it. */
 export const lacks = async () => (!browser() ? 'browser' as const : !(await nodeFor()) ? 'node' as const : undefined)
 
-/** Starts Storybook's own program from the project's packages, wherever its package manager put them. It looks for the computer's network
- *  addresses, which the jail does not tell: here it has none. */
-const BUILD = `require('node:os').networkInterfaces = () => ({}); require('node:module').syncBuiltinESMExports()
-const r = require('node:module').createRequire(process.cwd() + '/'), { dirname, join } = require('node:path')
-let f; try { f = r.resolve('storybook/package.json') } catch { console.error('VERDICT_NO_STORYBOOK'); process.exit(1) }
-const { bin } = require(f); process.argv = [process.argv[0], 'storybook', 'build', '-o', process.env.VERDICT_OUT, '--disable-telemetry']
-import(require('node:url').pathToFileURL(join(dirname(f), typeof bin === 'string' ? bin : bin.storybook)).href)`
+/** Storybook looks for the computer's network addresses, which the jail does not tell: here it has none. Loaded into every Node.js of a build. */
+const NO_ADDRESSES = `require('node:os').networkInterfaces = () => ({}); require('node:module').syncBuiltinESMExports()`
+/** `yarn` and `pnpm`, as commands and turbo call them, first on the PATH of the jail. */
+const MANAGER = `#!/bin/sh
+command -v corepack >/dev/null || { echo VERDICT_NO_COREPACK >&2; exit 127; }
+exec corepack "\${0##*/}" "$@"
+`
+/** Runs the build of the person's choice. What an earlier one left in its folder is not taken for this one's. */
+const BUILD = 'rm -f -- "$2/index.json"; exec /bin/sh -c "$1"'
 
 type Story = { id: string; title: string; name: string; path: string }
-/** The stories of a build that come from `wanted` (paths in the repository). */
-async function storiesIn(out: string, project: string, wanted: string[]): Promise<Story[]> {
-  const index = JSON.parse((await textIn(out, 'index.json')) ?? '{}') as { entries?: Record<string, { type?: string; id?: string; title?: string; name?: string; importPath?: string }> }
-  return Object.values(index.entries ?? {}).flatMap(({ type, id, title, name, importPath }) => {
-    const path = relative('/', join('/', project, String(importPath)))
-    return type === 'story' && typeof id === 'string' && wanted.includes(path) ? [{ id: id.slice(0, 300), title: String(title).slice(0, 300), name: String(name).slice(0, 300), path }] : []
+/** The stories of a build that come from `wanted` (paths in the repository), by its index.json. */
+function storiesIn(index: string, project: string, wanted: string[]): Story[] {
+  let entries: Record<string, { type?: string; id?: string; title?: string; name?: string; importPath?: string } | null> = {}
+  try {
+    entries = (JSON.parse(index) as { entries?: typeof entries } | null)?.entries ?? {}
+  } catch {} // not Storybook's: it has none of these stories
+  return Object.values(entries).flatMap((entry) => {
+    const { type, id, title, name, importPath } = entry ?? {}
+    // From the folder the command started Storybook in: its own, or the root of the repository.
+    const path = [project, ''].map((dir) => relative('/', join('/', dir, String(importPath)))).find((p) => wanted.includes(p))
+    return type === 'story' && typeof id === 'string' && path ? [{ id: id.slice(0, 300), title: String(title).slice(0, 300), name: String(name).slice(0, 300), path }] : []
   })
 }
 
@@ -369,6 +385,8 @@ export type Order = {
   /** The folder with `.storybook`, and the story files wanted, as paths in the repository. */
   project: string
   stories: string[]
+  /** How it is built, for both sides. */
+  build: ScreenBuild
   /** Whether install scripts may run when the build fails without them. */
   scripts: boolean
   /** Checkouts of this repository on this computer: installed packages are taken from one with the same lockfile. */
@@ -395,12 +413,14 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
     // Another name each time: on macOS a process that stayed may still reach the one of its own run.
     const work = await mkdtemp(join(run, 'work-'))
     await writeFile(join(run, 'run.json'), JSON.stringify({ pid: process.pid, began: await began(process.pid) } satisfies Owner))
-    for (const d of ['home', 'tmp', 'before', 'after', 'out']) await mkdir(join(work, d))
+    for (const d of ['home', 'tmp', 'before', 'after', 'bin', 'manager']) await mkdir(join(work, d))
     // Storybook looks for one in every folder up and stops at the first; above this one the sandbox lets it read none.
     await writeFile(join(work, 'tsconfig.json'), '{}')
+    await writeFile(join(work, 'no-addresses.cjs'), NO_ADDRESSES)
+    for (const name of ['yarn', 'pnpm']) (await writeFile(join(work, 'bin', name), MANAGER), await chmod(join(work, 'bin', name), 0o755))
 
     // The head first: a change that does not build says so soonest.
-    const sides = [{ name: 'after' as const, ...o.head }, { name: 'before' as const, ...o.base }].map((s) => ({ ...s, dir: join(work, s.name), out: join(work, 'out', s.name) }))
+    const sides = [{ name: 'after' as const, ...o.head }, { name: 'before' as const, ...o.base }].map((s) => ({ ...s, dir: join(work, s.name) }))
     const has = (s: Side) => s.files.some((f) => o.stories.includes(f)) && s.files.some((f) => f.startsWith(at(o.project, '.storybook/main.')))
     const used = sides.filter(has)
     const notWritten = (e: Error & { out?: string }) => { throw signal.aborted ? signal.reason : new MakeError('files', e.out ?? e.message) }
@@ -410,7 +430,7 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
     const asked = await Promise.all(above(o.project).flatMap((d) => ['.nvmrc', '.node-version'].map((n) => textIn(used[0]!.dir, at(d, n)))))
     const node = await nodeFor(asked.find(Boolean))
     if (!node) throw new MakeError('node')
-    const jail: Jail = { work, ...node, signal }
+    const jail: Jail = { work, reads: node.reads, bins: [join(work, 'bin'), ...node.bins], signal }
     const inJail = async (command: string[], x: Parameters<typeof jailed>[2]): Promise<Ended> => jailed(jail, command, x).catch((e: Error) => { throw e.message === 'memory' ? new MakeError('memory') : e })
     const placed: ((typeof used)[number] & { root: string; lock: string; text: string; copied: boolean; tool: ReturnType<typeof installer> })[] = []
     for (const s of used) {
@@ -421,6 +441,8 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
       const from = await checkoutWith(o.checkouts, root, lock, text)
       if (from) await copyPackages(from, o.checkouts, s.dir, packagesOf(root, s.files), signal).catch(notWritten)
       placed.push({ ...s, root, lock, text, copied: !!from && installed(join(s.dir, root)), tool: installer(lock, text) })
+      await mkdir(join(work, 'manager', s.name))
+      await writeFile(join(work, 'manager', s.name, 'package.json'), JSON.stringify({ packageManager: managerOf(await textIn(s.dir, at(root, 'package.json')).catch(() => '')) }))
     }
 
     // From the first command on, the work folder is a stranger's.
@@ -431,16 +453,18 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
       if (!twin && s.tool!.corepack && !existsSync(join(node.bins[0]!, 'corepack'))) throw new MakeError('corepack')
       const { code, out } = twin ? await inJail(['/bin/sh', '-c', COPY_INSIDE, 'sh', twin.dir, s.dir, ...packagesOf(s.root, s.files)], { cwd: work }) : await inJail(s.tool!.install, { cwd: join(s.dir, s.root), net: true })
       if (code) throw new MakeError(twin ? 'files' : 'install', out, s.name)
+    } else if (s.tool?.corepack) {
+      // An install brings the package manager too. Here it comes alone, where nothing of the project is: none of its code runs with this network.
+      // Without it a build that calls none still works, so how it ends is not looked at.
+      o.say({ state: 'running', step: 'install', side: s.name })
+      await inJail([s.lock.endsWith('yarn.lock') ? 'yarn' : 'pnpm', '--version'], { cwd: join(work, 'manager', s.name), net: true })
     }
 
+    const said = new Map<string, string>()
     for (const s of placed) {
-      const cwd = join(s.dir, o.project)
-      if (!inside(s.dir, cwd)) throw new MakeError('files', '', s.name)
-      const pnp = ['.pnp.cjs', '.pnp.loader.mjs'].map((f) => join(s.dir, s.root, f))
-      const env = { VERDICT_OUT: s.out, ...(existsSync(pnp[0]!) ? { NODE_OPTIONS: `--require "${pnp[0]}"${existsSync(pnp[1]!) ? ` --experimental-loader "file://${pnp[1]}"` : ''}` } : {}) }
-      const build = () => (o.say({ state: 'running', step: 'build', side: s.name }), inJail(['node', '-e', BUILD], { cwd, env }))
+      const build = () => (o.say({ state: 'running', step: 'build', side: s.name }), inJail(['/bin/sh', '-c', BUILD, 'sh', o.build.command, o.build.output], { cwd: s.dir, env: { NODE_OPTIONS: `--require "${join(work, 'no-addresses.cjs')}"` } }))
       let { code, out } = await build()
-      if (out.includes('VERDICT_NO_STORYBOOK')) throw new MakeError('storybook', '', s.name)
+      if (code && out.includes('VERDICT_NO_COREPACK')) throw new MakeError('corepack', '', s.name)
       if (code && !s.copied) {
         if (!o.scripts) throw new MakeError('scripts', out, s.name)
         o.say({ state: 'running', step: 'scripts', side: s.name })
@@ -448,15 +472,18 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
         if (again.code) throw new MakeError('install', again.out, s.name)
         ;({ code, out } = await build())
       }
+      said.set(s.name, out)
       if (code) throw new MakeError(/EPERM|Unknown system error 1\b|operation not permitted|ENOTFOUND|EAI_AGAIN|Read-only file system/i.test(out) ? 'refused' : 'build', out, s.name)
     }
     // Under another name, what was built is out of reach of a process that stayed.
     const built = join(run, 'built')
     await rename(work, built)
     const builds = await Promise.all(placed.map(async ({ name }) => {
-      const out = join(built, 'out', name)
+      const out = join(built, name, o.build.output)
       // A link in its place would make another folder the one that is shown.
-      return { name, out, stories: inside(built, out) === out ? await storiesIn(out, o.project, o.stories).catch(() => []) : [] }
+      const index = inside(built, out) === out ? await textIn(out, 'index.json').catch(() => undefined) : undefined
+      if (index === undefined) throw new MakeError('output', said.get(name), name)
+      return { name, out, stories: storiesIn(index, o.project, o.stories) }
     }))
 
     // The file that was pressed is the first of the order; both sides show the same stories.

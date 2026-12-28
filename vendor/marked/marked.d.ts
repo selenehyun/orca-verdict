@@ -24,7 +24,7 @@ export class Lexer {
   state: { inLink: boolean; inRawBlock: boolean }
   constructor(options?: object)
   lex(source: string): Token[]
-  blockTokens(source: string): Token[]
+  blockTokens(source: string, tokens?: Token[], last?: boolean): Token[]
   inline(source: string, tokens: Token[]): void
   inlineTokens(source: string, tokens?: Token[]): Token[]
 }
