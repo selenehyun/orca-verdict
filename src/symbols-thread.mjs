@@ -623,7 +623,7 @@ export class Finder {
   }
 
   jsDoc() {
-    return this.types ? ts.JSDocParsingMode.ParseAll : ts.JSDocParsingMode.ParseNone // JavaScript's is still read
+    return this.types ? ts.JSDocParsingMode.ParseAll : ts.JSDocParsingMode.ParseForTypeErrors // JavaScript's, whose types stand there
   }
 
   dispose() {
@@ -836,10 +836,43 @@ export class Finder {
     return out
   }
 
+  /** Whether an `any` in what JavaScript code says of a name is all TypeScript would ever know, as for a parameter nobody wrote a type
+   *  for: every name in its declaration, and in those of the names there, is known. */
+  untold(node) {
+    if (!/\.[cm]?jsx?$/.test(node.getSourceFile().fileName)) return false
+    const checker = this.svc.getProgram().getTypeChecker()
+    const seen = new Set()
+    const known = (d) => {
+      const file = d.getSourceFile()
+      if (!file.fileName.startsWith(ROOT)) return !file.fileName.startsWith('/apart')
+      const top = ts.isSourceFile(d) ? d : ts.findAncestor(d, (n) => ts.isStatement(n) || ts.isClassElement(n)) ?? d
+      if (seen.has(top)) return true
+      seen.add(top)
+      // shortcut: 300 declarations of one name; more stay unknown.
+      return seen.size <= 300 && (ts.isSourceFile(d) || walk(top)) && (!ts.isClassElement(top) || (top.parent.heritageClauses ?? []).every(walk))
+    }
+    const walk = (n) => {
+      if (ts.isStringLiteralLike(n)) return !n.getSourceFile().imports.includes(n) || !!this.resolve(n.text, n.getSourceFile().fileName)
+      if (ts.isJsxOpeningLikeElement(n) || ts.isJsxFragment(n)) if (this.tagless(n.getSourceFile())) return false
+      if (ts.isJSDocLinkLike(n)) return true
+      if (!ts.isIdentifier(n)) return (n.jsDoc ?? []).every(walk) && !ts.forEachChild(n, (x) => !walk(x))
+      const { parent } = n
+      if (/^(require|module|exports|undefined|arguments)$/.test(n.text) || (ts.isJSDocTag(parent) && parent.tagName === n) || (ts.isJSDocParameterTag(parent) && parent.name === n)) return true
+      let symbol = ts.isShorthandPropertyAssignment(parent) ? checker.getShorthandAssignmentValueSymbol(parent) : checker.getSymbolAtLocation(n)
+      if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol)
+      // A member of an `any`: what that is of is asked too.
+      if (!symbol) return ts.isPropertyAccessExpression(parent) && parent.name === n
+      return !checker.isUnknownSymbol(symbol) && (symbol.declarations ?? []).every(known)
+    }
+    return walk(node)
+  }
+
   /** Whether nothing read here says what `<div>` takes: that comes with a package too (React's types), but no import has to name it. */
   tagless(file) {
     const checker = this.svc.getProgram().getTypeChecker()
     if (file && file.languageVariant !== ts.LanguageVariant.JSX) return false
+    // TypeScript takes every JavaScript file for one that may hold tags.
+    if (file && /\.[cm]?js$/.test(file.fileName) && !this.svc.getProgram().getSourceFiles().some((f) => f.fileName.startsWith(ROOT) && f.transformFlags & ts.TransformFlags.ContainsJsx)) return false
     return !checker.resolveName('JSX', undefined, ts.SymbolFlags.Namespace, false) && !(file && checker.getJsxIntrinsicTagNamesAt(file).length)
   }
 
@@ -1069,7 +1102,7 @@ export class Finder {
         }
         // What a tag takes is not here: only the attribute itself says something, the type of what it is given.
         const given = () => ts.isJsxAttribute(node.parent) && met.defs.some((d) => d.fileName === ROOT + path && d.textSpan.start === node.getStart(file))
-        const vague = () => (met.apart || this.absent.length > 0) && (/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) || given() || guessed())
+        const vague = () => (met.apart || this.absent.length > 0) && ((/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) && !this.untold(node)) || given() || guessed())
         if (!open && !(this.types ? met.lost || vague() || moves() : met.apart && moves())) return { state: 'found', defs: met.defs, info: met.info }
         const due = (only) => this.otherwise([node.text], look, undefined, only).some((x) => places(x) !== places(met))
         // What had no room can also be a global, which no import asks for. An import that leads to nothing is another reason. Given
