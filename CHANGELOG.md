@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed the reading place that was lost when you switched tabs right after scrolling. Two split panes on the same review now also return to their own places. Both need Orca 1.4.324 or newer.
+
 ## 0.15.1
 
 - **Reviews and pull requests open again.** In 0.15.0 each one opened as a blank page in Orca.

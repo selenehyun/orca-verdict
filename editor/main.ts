@@ -117,13 +117,32 @@ const writePrefs = () => {
   if (!prefsKey) return // this review's own is still being read
   void store(prefsKey, storedPrefs()).catch((e: unknown) => console.warn('view state not saved', e))
 }
+/** Orca 1.4.324 and later keep a view for this tab and split pane while Orca runs. An older one, and its types, has no such methods. */
+const tabView: typeof orca.document & { getViewState?(): unknown; setViewState?(view: unknown): void } = orca.document!
+let handed = ''
+/** The place goes to Orca at once, as the frame can go before it is stored. Without the files' heights: those of 1,000 files can pass Orca's limit. */
+const handPlace = () => {
+  if (!prefsKey || !tabView.setViewState) return
+  const view = { review: prefsKey, scroll: prefs.scroll && { ...prefs.scroll, tall: undefined } }
+  const text = JSON.stringify(view)
+  if (text === handed) return
+  handed = text
+  try {
+    tabView.setViewState(view)
+  } catch (e) {
+    console.warn('place not kept for this tab', e)
+    tabView.setViewState(null) // the stored place counts, not the last one Orca took
+  }
+}
 const savePrefs = () => {
+  handPlace()
   clearTimeout(prefsTimer)
   prefsTimer = window.setTimeout(flushPrefs, 300)
 }
 /** What is read may have moved without a scroll, as when a file opens above it: its place is taken again. Not before the draw: nothing is there yet. */
 const flushPrefs = () => {
   if (drawn && prefs.scroll && !diffEl.hidden) takePlace(prefs.scroll.at)
+  handPlace()
   writePrefs()
 }
 // Best effort: a frame being torn down may not get the write out, hence the short wait above too.
@@ -137,7 +156,11 @@ async function loadPrefs(r: Review, still: () => boolean) {
   if (!still()) return
   prefsKey = key
   const { split: _v2, scroll: stored, orderMap, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
-  const scroll = asScroll(stored)
+  const last = asScroll(stored)
+  // This pane's own place, also when the stored one is newer: that is another pane's, as this one hands over each change before it stores it.
+  const own = tabView.getViewState?.() as { review?: unknown; scroll?: unknown } | null | undefined
+  const place = own?.review === key ? asScroll(own.scroll) : last
+  const scroll = place && { ...place, ...(last?.tall ? { tall: last.tall } : {}) }
   // Whole paths in a value from before they were tags.
   const paths = (list: unknown) => { const kept = new Set(Array.isArray(list) ? list : []); return r.files.map((f) => f.path).filter((path) => kept.has(textTag(path)) || kept.has(path)) }
   // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
@@ -1375,7 +1398,7 @@ document.body.replaceChildren(slots.top, orderSlot, slots.hint, h('div', { class
 
 // ---- coming back to the tab ----
 // Orca mounts only the shown file tab's editor, so switching tabs drops this frame and coming back is a fresh
-// load; only orca.storage is kept. Where the diff and the list were scrolled goes into prefs as the person
+// load; only orca.storage and the tab's view state are kept. Where the diff and the list were scrolled goes into prefs as the person
 // scrolls, and the file or line being read, which goes first; on the next load it is put back while the editors
 // settle (in place of scrolling to the current finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
 /** The scroll being put back, from the load until the person's first input. */
