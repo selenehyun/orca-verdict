@@ -1052,8 +1052,8 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .agent-picker-rows { min-width: 0; max-height: 360px; overflow: auto; padding: 6px; }
 .agent-picker-rows .agent-picker-name { color: inherit; font-weight: 600; }
 .agent-picker-effort { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--orca-border); }
-.agent-picker-effort span { flex: none; }
-.agent-picker-effort input { width: min(62%, 208px); min-width: 0; margin: 0; accent-color: var(--orca-popover-foreground); }
+.agent-picker-effort > span { flex: none; }
+.agent-picker-effort [data-slot=slider] { width: min(62%, 208px); min-width: 0; }
 .agent-picker-content [role=alert] { color: var(--orca-destructive); }
 .agent-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--orca-muted-foreground); }
 .agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }

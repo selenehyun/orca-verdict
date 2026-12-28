@@ -14,7 +14,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import { inviteRoom, mountPanel } from './panel/panel'
-import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
+import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
@@ -321,7 +321,7 @@ let keysRead: Record<string, unknown> | undefined
 /** On their way to Orca: over what was read until it answers, so two quick changes never undo each other. */
 const keysSaving: Record<string, string> = {}
 function applyKeys() {
-  if (setKeys(keysRead && { ...keysRead, ...keysSaving })) (cursor?.keysChanged(), document.querySelector('.welcome-keys')?.replaceWith(welcomeKeys()), render())
+  if (setKeys(keysRead && { ...keysRead, ...keysSaving })) (cursor?.keysChanged(), refreshWelcomeKeys(), render())
 }
 async function readKeys() {
   const asked = ++keysAsked

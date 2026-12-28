@@ -111,6 +111,13 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Scenes:** `finish-dialog`, `finish-command`, `gh merge`, `gh resolved-thread`, `answer-recovery`, `welcome`, `gh submit-unsent`, `keys-window`, `history-window`; the chosen verdict after a return: `gh draft-owner` (to the review), `return-read` (to the tab).
 - **No scene:** none found.
 
+## Open pull request, Get Started and agent picker
+
+- **Drawn by:** one React tree for either launcher document, in `editor/launcher.tsx`. A picker opened from Get Started uses a portal in that tree. In the review it has its own root. The browser popover keeps its anchor even if the review header moves.
+- **Keys:** Enter uses the current open mode, or opens on GitHub when no local project fits. Esc clears the address. The project chooser moves with arrow keys and the selected project is sent to the worker. The picker keeps search focus as results come in, moves through the current rail or model rows with the up/down arrows, and gives focus back to its trigger on Esc. An effort change waits for key or pointer release before it is saved.
+- **Kept:** an in-flight lookup cannot replace the preview of a newer address. A response or a change to the picker list keeps the field, selection and input composition. A new document starts with its own form state.
+- **Scenes:** `pr-launcher`, `pr-launcher input`, `welcome`, `agent-picker`, `agent-choice`, `agent-picker-pr` and `gh dialog`.
+
 ## Code
 
 - **Drawn by:** `renderDiff` in `diff.ts`: per file a head (React, `fileHead` in `file-head.tsx`, drawn with `drawOver` in one `header` that stays, so a redraw keeps its elements: fold button, status, line counts, the button of its before and after pictures, a comment and a question on the whole file, **Viewed**, **Open**) and a Monaco diff editor, with the explanation dots (`markButton`, `markPicker`; in the head when their line is not on screen), the changed-behavior notes and the box on a selection (`commentWidget`). `symbols.ts` adds go to definition, usages and the type of a name the pointer rests on, `line-history.tsx` (React) the history of selected lines, `line-note.tsx` the text at the end of the line the caret is on, with its card (React). `moved.tsx` paints moved code blue and puts a title above each end (React, `drawIn`; its line is part of the text, `shownFile`), and `forms.tsx` draws the row in place of lines with only formatting changes, in Split on both sides (React, `drawIn`).

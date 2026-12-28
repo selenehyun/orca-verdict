@@ -30,3 +30,14 @@ export function Tooltip(props: { open?: boolean; children: ReactNode }): ReactNo
 export function TooltipTrigger(props: { asChild: true; onFocus?(event: FocusEvent): void; children: ReactNode }): ReactNode
 export function TooltipContent(props: { style?: Record<string, string>; portalContainer?: HTMLElement | null; onEscapeKeyDown?(event: KeyboardEvent): void; className?: string; children: ReactNode }): ReactNode
 export const orcaCss: string
+
+export function Select(props: { value?: string; onValueChange(value: string): void; children: ReactNode }): ReactNode
+export function SelectContent(props: { position?: 'popper'; children: ReactNode }): ReactNode
+export function SelectItem(props: { value: string; children: ReactNode }): ReactNode
+export function SelectTrigger(props: ComponentProps<'button'>): ReactNode
+export function SelectValue(): ReactNode
+export function Slider(props: ComponentProps<'div'> & {
+  min?: number; max?: number; step?: number; value: number[]
+  thumbLabels: string[]; thumbValueLabels: string[]
+  onValueChange(value: number[]): void; onValueCommit(value: number[]): void
+}): ReactNode
