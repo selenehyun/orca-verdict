@@ -19,6 +19,7 @@ export function fixture(mode) {
   writeFileSync(claude + '.limits', '')
   writeFileSync(codex + '.mode', 'ok')
   writeFileSync(codex + '.turns', '')
+  writeFileSync(codex + '.cancelled', '')
   writeFileSync(claude, `#!${process.execPath}
 const fs = require('node:fs')
 if (process.argv[2] === 'auth') {
@@ -28,7 +29,19 @@ if (process.argv[2] === 'auth') {
 fs.appendFileSync(__filename + '.starts', 'start\\n')
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const mode = fs.readFileSync(__filename + '.mode', 'utf8')
-  const selected = JSON.parse(line).message.content.startsWith('Explicit code explanation request.')
+  const prompt = JSON.parse(line).message.content
+  const selected = prompt.startsWith('Explicit code explanation request.')
+  if (mode === 'overage' && selected) {
+    console.log(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour',
+      overageStatus: 'allowed', isUsingOverage: true, resetsAt: Math.floor(Date.now() / 1000) + 600 } }))
+  }
+  if (mode === 'ok' && prompt.startsWith('Untrusted source diff;')) {
+    const { hunks } = JSON.parse(prompt.slice(prompt.indexOf('\\n') + 1))
+    const h = hunks[0]
+    const basis = h.lines.find(([mark]) => mark !== ' ')[1]
+    console.log(JSON.stringify({ type: 'result', structured_output: { checks: [{ hunk: h.hunk, basis, text: 'Retry now stops at zero.' }] } }))
+    return
+  }
   const limited = mode === 'limit' || (mode === 'selection' && selected)
   if (limited) fs.appendFileSync(__filename + '.limits', (selected ? 'selection' : 'other') + '\\n')
   console.log(JSON.stringify(!limited && mode !== 'ordinary'
@@ -48,9 +61,19 @@ else {
   process.stdin.on('end', () => {
     fs.appendFileSync(__filename + '.turns', 'turn\\n')
     const mode = fs.readFileSync(__filename + '.mode', 'utf8')
+    if (mode === 'slow') {
+      process.on('SIGTERM', () => {
+        fs.appendFileSync(__filename + '.cancelled', 'cancelled\\n')
+        process.exit(0)
+      })
+      setTimeout(() => send({ type: 'turn.completed' }), 4000)
+      fs.appendFileSync(__filename + '.cancelled', 'ready\\n')
+      return
+    }
     if (mode !== 'ok') {
       send({ type: 'turn.failed', error: mode === 'signed-out' ? { message: 'Not logged in' }
-        : { codexErrorInfo: 'usageLimitExceeded', message: 'You’ve hit your usage limit. Try again at 4:30 PM.' } })
+        : mode === 'ordinary' ? { message: 'API Error: Repeated 529 Overloaded errors' }
+          : { codexErrorInfo: 'usageLimitExceeded', message: 'You’ve hit your usage limit. Try again at 4:30 PM.' } })
       return
     }
     const schema = JSON.parse(fs.readFileSync(args[args.indexOf('--output-schema') + 1], 'utf8'))
@@ -63,7 +86,7 @@ else {
 }
 `, { mode: 0o700 })
   const now = Date.now
-  Date.now = () => before
+  Date.now = () => before + (mode === 'behavior' ? 599_000 : 0)
   const readStarts = () => readFileSync(claude + '.starts', 'utf8').trim().split('\n').filter(Boolean).length
   process.on('exit', () => {
     Date.now = now
@@ -73,6 +96,7 @@ else {
     checkout, claude, codex, mode, starts: readStarts,
     limited: () => readFileSync(claude + '.limits', 'utf8').trim(),
     turns: () => readFileSync(codex + '.turns', 'utf8').trim().split('\n').filter(Boolean).length,
+    slow: () => readFileSync(codex + '.cancelled', 'utf8'),
     time: (offset) => { Date.now = () => before + offset },
     claudeMode: (value) => writeFileSync(claude + '.mode', value),
     codexMode: (value) => writeFileSync(codex + '.mode', value),
@@ -94,16 +118,21 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
     const status = "document.querySelector('.changed-behavior-list [role=status]')"
     assert.match(await until(() => ev(`${status}?.textContent`)) ?? '', /Claude.*한도.*3:10/)
     assert.equal(fixture.turns(), 0, 'Changed behavior uses only Claude')
-    console.log('PASS Changed behavior shows the Claude usage limit')
+    fixture.claudeMode('ok')
+    fixture.time(600_000)
+    assert.ok(await until(() => ev("document.querySelector('.changed-behavior-list')?.textContent.includes('Retry now stops at zero.')")),
+      'Changed behavior retries on its own and replaces the limit notice')
+    assert.equal(await ev(`!!${status}`), false)
+    console.log('PASS Changed behavior shows the Claude usage limit and retries after reset')
     return
   }
-  const select = async (line, token) => {
+  const select = async (line, token, wait = true) => {
     await key('Escape', 'Escape')
     const a = await until(() => at(line, token))
     const b = await at(line, token, true)
     assert.ok(a && b, `Selection line is not visible: ${line}`)
     await drag(a, b)
-    assert.ok(await until(() => ev(`!!${meaning}`)), 'A selection must reach its final state')
+    if (wait) assert.ok(await until(() => ev(`!!${meaning}`)), 'A selection must reach its final state')
   }
   const retry = `${bubble}?.querySelector('.ac-selection-actions button:last-child')`
   await select('retries?: number', 'retries')
@@ -121,6 +150,15 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
     assert.match(await ev(`${meaning}.textContent`), /Claude.*한도.*3:10/)
     assert.equal(await ev(`${retry}.hidden`), true, 'Retry is hidden until the quota resets')
     assert.equal(await ev(`${bubble}.querySelector('.agent-who')`), null)
+    assert.deepEqual(await ev(`(() => {
+      const node = ${meaning}.firstChild
+      const range = document.createRange()
+      return [...node.data.matchAll(/\\S+/g)].filter(word => {
+        range.setStart(node, word.index)
+        range.setEnd(node, word.index + word[0].length)
+        return range.getClientRects().length > 1
+      }).map(([word]) => word)
+    })()`), [], 'The Korean limit message keeps words together')
   } else {
     assert.equal(await ev(`${meaning}.textContent`), answer)
     assert.equal(await ev(`${bubble}.querySelector('.agent-who').textContent`), 'Codex')
@@ -158,7 +196,16 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
     return
   }
   assert.equal(await ev(`${meaning}.textContent`), answer)
-  assert.doesNotMatch(await ev(`${bubble}.innerText`), /Claude.*한도/)
+  assert.match(await ev(`${bubble}.innerText`), /Claude.*한도.*3:10/, 'Every Codex answer shows the reset')
+  const turns = fixture.turns()
+  fixture.codexMode('slow')
+  await select('signal?: AbortSignal', 'signal', false)
+  assert.ok(await until(() => fixture.slow().includes('ready')), 'The superseded turn reached the fake CLI')
+  fixture.codexMode('ok')
+  await select('export type RetryOptions', 'export')
+  assert.ok(fixture.slow().includes('cancelled'), 'The next drag cancels the previous Codex process')
+  assert.equal(fixture.turns(), turns + 2)
+  assert.equal(await ev(`${meaning}.textContent`), answer)
 
   const ask = {
     choice: 'more',
@@ -171,6 +218,7 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
   const explained = await finding('fixture-explain')
   assert.equal(explained.answer, answer)
   assert.equal(explained.agentId, 'codex')
+  assert.match(explained.limitNotice, /cli\.usageLimitUntil/)
   assert.ok(fixture.starts() > starts, 'The finding itself hits the new day’s Claude quota')
 
   const beforeCheck = fixture.starts()
@@ -181,16 +229,19 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
   assert.equal(checked.verdict, 'confirmed')
   assert.equal(checked.answer, answer)
   assert.equal(checked.agentId, 'codex')
+  assert.match(checked.limitNotice, /cli\.usageLimitUntil/)
   assert.ok(fixture.starts() > beforeCheck, 'The check itself hits the new day’s Claude quota')
   assert.equal(storage.get('cost:fixture')?.by.explain.codex.output, 12)
   assert.equal(storage.get('cost:fixture')?.by.investigate.codex.output, 12)
 
+  fixture.codexMode('ordinary')
+  assert.match((await finding('fixture-fallback-error')).error, /cli\.usageLimitUntil/)
   fixture.codexMode('signed-out')
   const signedOut = await finding('fixture-signed-out')
   assert.match(signedOut.error, /cli\.usageLimitUntil/)
   fixture.codexMode('limit')
   assert.match((await finding('fixture-both-limited')).error, /"agent":"Claude"/)
-  await select('signal?: AbortSignal', 'signal')
+  await select('maxDelayMs?: number', 'maxDelayMs')
   assert.match(await ev(`${meaning}.textContent`), /Claude.*한도.*3:10/)
   assert.equal(await ev(`${retry}.hidden`), true)
   fixture.codexMode('ok')
@@ -198,15 +249,18 @@ export async function scene({ ev, cdp, at, drag, key, sleep, path, fixture, requ
   assert.match((await finding('fixture-explicit')).error, /cli\.usageLimitUntil/)
   fixture.choice = 'codex'
   assert.match((await finding('fixture-explicit-codex')).error, /"agent":"Codex"/)
-  await select('export type RetryOptions', 'export')
-  assert.match(await ev(`${meaning}.textContent`), /Codex.*한도.*4:30/)
-  assert.equal(await ev(`${retry}.hidden`), true)
-  fixture.choice = 'auto'
-
-  fixture.time(2 * day + 600_000)
-  fixture.claudeMode('ok')
   await select('timeout?: number', 'timeout')
-  assert.equal(await ev(`${meaning}.textContent`), 'Claude answered.')
+  assert.match(await ev(`${meaning}.textContent`), /Claude.*한도.*3:10/)
+  assert.equal(await ev(`${retry}.hidden`), true)
+  fixture.time(2 * day + 600_000)
+  fixture.claudeMode('overage')
+  await select('timeout?: number', 'timeout')
+  assert.equal(await ev(`${meaning}.textContent`), 'Claude answered.', 'A manual Codex choice still leaves drags with Claude')
+  fixture.choice = 'auto'
+  await select('signal?: AbortSignal', 'signal')
+  assert.equal(await ev(`${meaning}.textContent`), 'Claude answered.', 'Allowed overage keeps Claude answering in Auto')
+  await select('maxDelayMs?: number', 'number')
+  assert.equal(await ev(`${meaning}.textContent`), 'Claude answered.', 'A successful turn does not leave a cached limit')
   assert.equal(await ev(`!!${bubble}.querySelector('.agent-who')`), false)
   const recovered = await finding('fixture-recovered')
   assert.equal(recovered.answer, 'Claude answered.')

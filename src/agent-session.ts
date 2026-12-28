@@ -27,7 +27,7 @@ import { AGENT_WAIT_S, type ExplainResult } from './explain'
 import { promptReview, sameReview } from './merge'
 import { updateReview } from '../mcp/tools'
 import { CodexProcess, migrateModel, resolveAgent, resolveModel, type Agent, type Role } from './agents'
-import { isUsageLimit, usageLimit } from './usage-limit'
+import { isUsageLimit, usageLimit, usageLimitRetryIn } from './usage-limit'
 import { coded, codeOf, LANGUAGE_NAME, resolveLocale, t } from './i18n'
 import { execProgram, gitHead, isSafeRef, onEnd, outside, smallFileAtTip, spawnCli } from './git'
 import { nearbyDecisions } from './ledger-io'
@@ -927,11 +927,12 @@ const DRIVES_KEY = 'skills.drives'
 let generation = 0
 type Session = { director: Director; status: DirectorStatus; used: number; /** The code its brief was about, whether as a PR (its own prompt), and the keys a person changed (its prompt and plans name them). */ code: string; source: Source; /** The open it belongs to: only plans of that one run on it. */ turn?: [string, number]; /** The PR its plans were asked with (its url). */ pr?: string; /** PR mode: the structured warm-up still running. */ warming?: Promise<void>; trace?: { file: string; doc: { startedAt: string; model: string; effort: string; workspace: string; review: string; calls: unknown[]; cursor?: unknown[] } } }
 const sessions = new Map<string, Session>()
+const selectionRuns = new Map<string, AbortController>()
 /** The on-the-spot explainer, per review editor (its own process and model). */
 const explainers = new Map<string, { explainer: Explainer; used: number }>()
 /** Investigations in flight, by request id. */
 const checks = new Map<string, () => void>()
-type BehaviorAnswer = { checks?: PrCheck[]; reason?: string }
+type BehaviorAnswer = { checks?: PrCheck[]; reason?: string; retryIn?: number }
 type BehaviorRun = { controller: AbortController; waiting: number; ready: (checkout: string) => void; work: Promise<BehaviorAnswer> }
 const behaviorRuns = new Map<string, BehaviorRun>()
 let reaper: ReturnType<typeof setInterval> | undefined
@@ -987,9 +988,17 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     const substitute = primaryAgent === 'claude' ? 'codex' : 'claude'
     const run = await runnerFor(panel, role, checkout, undefined, { respectLimit: true, substitute })
     if (!run.cli || cancelled()) return primary
-    const result = await call({ ...run, cli: run.cli })
-    const reason = codeOf(result.error)
-    if (reason === 'cli.notFound' || reason === 'cli.signedOut' || isUsageLimit(result.error)) return primary
+    let result: R
+    try {
+      result = await call({ ...run, cli: run.cli })
+    } catch (error) {
+      orca.log(`Fallback ${run.agent}: ${error}`)
+      return primary
+    }
+    if (result.error && !('answer' in result && result.answer) && !('steps' in result && Array.isArray(result.steps) && result.steps.length)) {
+      orca.log(`Fallback ${run.agent}: ${result.error}`)
+      return primary
+    }
     return { ...result, agentId: run.agent, limitNotice: primary.error! }
   }
   const logOrder = (reason: string, ms: number, files: number) => orca.log(`review order: ${reason} ${ms} ms ${files} files`)
@@ -1190,6 +1199,8 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     const source = brief.pr?.url ? 'cursor·pr' : 'cursor'
     const book = costTo(orca, cost, source)
     const me: Open = { turn, locale: brief.locale }
+    selectionRuns.get(panel.id)?.abort()
+    selectionRuns.delete(panel.id)
     newestOpen.set(panel.id, me)
     authors.set(panel.id, brief.agent)
     // The tab's file's workspace, or no cursor: never the focused one (the bind refused or not settled says so on the tab).
@@ -1279,7 +1290,12 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     const currentOpen = open && matches(open.turn)
     const explicitSelection = !!selectionId && screen.event.kind === 'select'
     const empty = { cues: [], dropped: [], source: 'fallback' as const, ms: 0 }
-    if (currentOpen && explicitSelection && await orca.settings.get('agentRunner').catch(() => undefined) === 'codex') return codexSelection()
+    const selection = explicitSelection && currentOpen ? new AbortController() : undefined
+    if (selection) {
+      selectionRuns.get(panel.id)?.abort()
+      selectionRuns.set(panel.id, selection)
+    }
+    const active = selection ? AbortSignal.any([signal, selection.signal]) : signal
     const limit = usageLimit('claude')
     if (limit && (s ? matches(s.turn) : currentOpen)) return explicitSelection ? codexSelection(limit) : { ...empty, reason: limit }
     if (!s) return { ...empty, reason: currentOpen && open.reason && !isUsageLimit(open.reason) ? open.reason : 'director not open' }
@@ -1294,7 +1310,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     s.used = Date.now()
     let streamed = ''
     const r = await s.director.plan(screen, key, prefetch === true, costTo(orca, cost, s.source), selectionId ? { context: typeof context === 'string' ? context.slice(0, 4000) : undefined, onText(text) {
-      if (streamed === text || sessions.get(panel.id) !== s) return
+      if (active.aborted || streamed === text || sessions.get(panel.id) !== s) return
       streamed = text
       orca.panels.post('cursor.selectionAnswer', { id: selectionId, text }, { panel: panel.id })
     } } : undefined, pr)
@@ -1310,7 +1326,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
     return s.director.unavailable ? { ...out, reason: s.director.unavailable } : out
 
     async function codexSelection(limit?: string) {
-      const gone = () => signal.aborted || newestOpen.get(panel.id) !== open
+      const gone = () => active.aborted || newestOpen.get(panel.id) !== open
       if (gone()) return { ...empty, reason: 'superseded' }
       const checkout = s?.director.opts.checkout ?? (await deps.tabWs(panel.id).catch(() => null))?.path
       if (!checkout) return { ...empty, reason: limit ?? coded('worker.noWorkspace') }
@@ -1326,10 +1342,10 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
         return new Promise<Selection>((done) => {
           const stop = () => proc.kill()
           const timer = setTimeout(stop, 20_000)
-          signal.addEventListener('abort', stop, { once: true })
+          active.addEventListener('abort', stop, { once: true })
           proc.send(user, (reply) => {
             clearTimeout(timer)
-            signal.removeEventListener('abort', stop)
+            active.removeEventListener('abort', stop)
             if (reply.error) return done({ error: reply.error === 'killed' ? coded('live.timeout', { s: 20 }) : cliProblem(reply.error, cli) })
             const text = (reply.raw as { answer?: unknown } | undefined)?.answer
             const answer = typeof text === 'string' ? text.trim().slice(0, 1500) : ''
@@ -1337,9 +1353,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
           }, undefined, undefined, false, costTo(orca, cost, 'cursor'))
         })
       }
-      const result = limit
-        ? await withFallback<Selection>(panel.id, 'explain', checkout, 'claude', { error: limit }, answerWith, gone)
-        : { ...await answerWith(await runnerFor(panel.id, 'explain', checkout, undefined, { respectLimit: true })), agentId: 'codex' as const }
+      const result = await withFallback<Selection>(panel.id, 'explain', checkout, 'claude', { error: limit }, answerWith, gone)
       if (gone()) return { ...empty, reason: 'superseded' }
       const { error, ...answered } = result
       return { ...empty, ...answered, ...(error ? { reason: error } : {}) }
@@ -1424,7 +1438,11 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       if (closedTurns.size > 500) closedTurns.delete(closedTurns.keys().next().value!)
     }
     const ends = (opened: Session['turn']) => !turn || (!!opened && opened[0] === turn[0] && opened[1] <= turn[1])
-    if (ends(newestOpen.get(panel.id)?.turn)) newestOpen.delete(panel.id)
+    if (ends(newestOpen.get(panel.id)?.turn)) {
+      newestOpen.delete(panel.id)
+      selectionRuns.get(panel.id)?.abort()
+      selectionRuns.delete(panel.id)
+    }
     const s = sessions.get(panel.id)
     if (s && ends(s.turn)) {
       s.director.close()
@@ -1488,7 +1506,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
         if (stopped()) return {}
         if (Array.isArray(stored)) return deps.shares(cost, key), { checks: validateChecks({ checks: stored }, hunks) }
         const limit = usageLimit('claude')
-        if (limit) return { reason: limit }
+        if (limit) return { reason: limit, retryIn: usageLimitRetryIn('claude') }
         const path = await str('directorCliPath', '')
         if (stopped()) return {}
         const cli = await findCli(path, undefined, 'claude', checkout)
@@ -1501,7 +1519,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
         })
         if (stopped() || !login || !await behaviorEnabled() || stopped()) return {}
         const blocked = usageLimit('claude')
-        if (blocked) return { reason: blocked }
+        if (blocked) return { reason: blocked, retryIn: usageLimitRetryIn('claude') }
         const prompt = prChecksPrompt(locale, title, hunks, omitted)
         const result = await new Promise<BehaviorAnswer>((done) => {
           const process = new CliProcess([cli], cliArgs('claude-sonnet-5-5', 'low', { title, findings: [] }, prompt), () => {}, { checkout })
@@ -1514,7 +1532,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
             process.close()
             const items = (r.raw as { checks?: unknown } | null)?.checks
             if (stopped()) return done({})
-            if (isUsageLimit(r.error)) return done({ reason: r.error })
+            if (isUsageLimit(r.error)) return done({ reason: r.error, retryIn: usageLimitRetryIn('claude') })
             if (r.error || !Array.isArray(items)) return done({})
             const checks = validateChecks(r.raw, hunks)
             done(items.length && !checks.length ? {} : { checks })
@@ -1737,6 +1755,8 @@ function startReaper() {
 /** Closes every director, explainer and investigation (the worker deactivates). */
 export function closeRequests(): void {
   generation++
+  for (const current of selectionRuns.values()) current.abort()
+  selectionRuns.clear()
   for (const { controller } of behaviorRuns.values()) controller.abort()
   behaviorRuns.clear()
   for (const s of sessions.values()) s.director.close()

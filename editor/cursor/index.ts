@@ -23,7 +23,7 @@ import { drawButtons, h, keyTag, newId, showInZone } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab, store } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
-import { AnswerAgent, takeLimitNotice } from '../agent-limit'
+import { AnswerAgent, limitNoticeText } from '../agent-limit'
 import { drawIn } from '../ui'
 import { createElement } from '../../vendor/react/react.js'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
@@ -412,7 +412,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const o = offerRect()
     return t ? { ...t, avoid: [...keepClear(), ...(o ? [o] : [])] } : undefined
   }
-  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean; agentId?: AnswerAgentId }
+  type SelectionAnswer = { event: Extract<CursorEvent, { kind: 'select' }>; id: string; head: string; phase: 'queued' | 'running' | 'done'; fallback?: HTMLElement; saved?: SelectionExplanation; source?: Review; streamed?: string; origin?: CitationOrigin; reopened?: boolean; passed?: boolean; agentId?: AnswerAgentId; limitNotice?: string }
   let answer: SelectionAnswer | undefined
   let fork: CursorRenderer | undefined
   let answerRenderer: CursorRenderer | undefined
@@ -894,7 +894,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     details.hidden = !sel.path || !sel.side || !sel.line
     history.textContent = t('select.reading')
     if (saved) {
-      showAgent(saved.agentId)
+      showAgent(saved.agentId, limitNoticeText(saved.limitNotice))
       showMeaning(saved.text, saved)
       meaning.setAttribute('aria-busy', 'false')
       retry.hidden = !stale.hidden || off.has('drag') // it asks again
@@ -1012,7 +1012,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const context = selectionContext(a)
     a.id = newId()
     const key = `explain:${a.id}`
-    const result = director ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: 75_000, signal: sending.signal }, undefined, () => {
+    const result = (director?.available || isUsageLimit(director?.reason)) ? await sent('director.plan', { screen: s, key, selectionId: a.id, ...(context ? { context } : {}), ...toldPr(), turn: [frame, gen], cost: host.cost() }, { timeoutMs: 75_000, signal: sending.signal }, undefined, () => {
       if (answer !== a) throw new Error('selection changed')
     }).catch(() => null) : null
     if (answer !== a) return
@@ -1027,7 +1027,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     const finalText = text || a.streamed
     if (!finalText) return selectionFallback(a, codeOf(reason)?.startsWith('cli.') || result?.agentId ? reason : codeOf(director?.reason)?.startsWith('cli.') ? director?.reason : undefined)
     a.agentId = result?.agentId
-    showAgent(a.agentId, takeLimitNotice(result?.limitNotice))
+    a.limitNotice = result?.limitNotice
+    showAgent(a.agentId, limitNoticeText(a.limitNotice))
     if (cameUp.has(a) && counting()) count({ agentId: a.agentId ?? 'claude' })
     a.streamed = finalText
     if (text) showMeaning(text)
@@ -1043,7 +1044,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!source || !mark || !explained) return
     const short = explained.replace(/\s+/g, ' ')
     const summary = short.length > 140 ? short.slice(0, 139) + '…' : short
-    host.saveExplanation({ ...mark, id: a.saved?.id ?? a.id, summary, text: explained, ...(a.agentId ? { agentId: a.agentId } : {}) }, source)
+    host.saveExplanation({ ...mark, id: a.saved?.id ?? a.id, summary, text: explained, ...(a.agentId ? { agentId: a.agentId } : {}), ...(a.limitNotice ? { limitNotice: a.limitNotice } : {}) }, source)
   }
   function clearSelection(byPerson = true) {
     closeSelectionAnswer(byPerson)
@@ -1734,11 +1735,12 @@ export function mountCursor(host: CursorHost): CursorApi {
     told = codeNow()
     void openDirector()
   }
-  let behaviorAttempt: { identity: string; controller: AbortController } | undefined
+  let behaviorAttempt: { identity: string; controller: AbortController; retry?: ReturnType<typeof setTimeout> } | undefined
   let behaviorSnapshot: { files: ReviewFile[]; url: string; head: string; identity: string; input: ReturnType<typeof prChecksOf> } | undefined
   let behaviorEnabled = false
   let behaviorVersion = 0
   function stopBehavior() {
+    clearTimeout(behaviorAttempt?.retry)
     behaviorAttempt?.controller.abort()
     behaviorAttempt = undefined
   }
@@ -1771,7 +1773,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (!r || !snapshot || !identity || !host.behaviorDiffReady()) return host.hideChangedBehavior()
     const { url, head, input: { hunks, omitted } } = snapshot
     const controller = new AbortController()
-    behaviorAttempt = { identity, controller }
+    const attempt: NonNullable<typeof behaviorAttempt> = behaviorAttempt = { identity, controller }
     host.hideChangedBehavior()
     const { signal } = controller
     requestAnimationFrame(() => requestAnimationFrame(async () => {
@@ -1782,7 +1784,13 @@ export function mountCursor(host: CursorHost): CursorApi {
         await sent('explain.changedBehavior', { url, head, title: r.title, locale: locale(), hunks, omitted, cost: host.cost() }, { timeoutMs: 75_000, signal }).catch(() => null)
       if (signal.aborted) return
       if (Array.isArray(answer?.checks)) host.changedBehavior(r, validateChecks(answer, hunks))
-      else if (answer && 'reason' in answer && isUsageLimit(answer.reason)) host.changedBehavior(r, [], answer.reason)
+      else if (answer && 'reason' in answer && isUsageLimit(answer.reason)) {
+        host.changedBehavior(r, [], answer.reason)
+        attempt.retry = setTimeout(() => {
+          stopBehavior()
+          changedBehavior()
+        }, answer.retryIn)
+      }
     }))
   }
 

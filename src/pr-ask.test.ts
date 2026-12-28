@@ -126,7 +126,7 @@ process.stdin.once('data', (d) => {
 
 /** A stand-in `codex` that answers with one change, and says that it was started. */
 const CODEX = `const args = process.argv.slice(2)
-if (args[0] === '--version') console.log('codex-cli 0.145.0')
+if (args[0] === '--version') console.log('codex-cli 0.180.0')
 else if (args[0] === 'mcp') console.log('[]')
 else for (const event of [{ type: 'thread.started' }, { type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify({ changes: [{ do: 'delete', id: 'own-1' }], refusal: '' }) } }, { type: 'turn.completed' }]) console.log(JSON.stringify(event))`
 

@@ -13,7 +13,7 @@ import { earlierOpen, openSuggestions, resizeFindingCard, startComment } from '.
 import { agentWho, answerMarkdown, answerPlaces, askMark, elapsed } from './github'
 import { accept, boxKey, cancel, choose, currentId, dismiss, draft, focusBox, focusFinding, hub, lvl, mode, openInOrca, openMode, openTexts, render, review, send, setDraft, setMode, targets } from './main'
 import { Btn, elementOf, keepScroll, Own, type ReactNode } from './ui'
-import { AnswerAgent } from './agent-limit'
+import { AnswerAgent, limitNoticeText } from './agent-limit'
 import { askLive, cancelAgentQuestion, cancelLive, checkOf, checkStops, CIRCLED, delta, fixPending, fixVerdict, live, type Live, lookAt, openAnswerWalk, openWalk, pendingAgentRequests, questionOf, questionStop, requestMore, retryLive, sendMore, setLive, stopKey, stopNow, unreadReply, walk } from './walk'
 
 /** The current finding is the one open card; every other finding is a one-line row. */
@@ -376,6 +376,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
   const origin = questionOrigin(request ?? { text: a.question }, review?.files)
   const cited = stops.length || !source ? [] : answerPlaces(a.answer ?? '', source.files, [], origin)
   const l = live?.answerId === a.id ? live : undefined
+  const notice = limitNoticeText(a.limitNotice)
   const head = a.mode === 'investigate' ? t('answer.check', { q: a.question ?? '' }) : questionLabel(a)
   return (
     <div className="answer-row">
@@ -400,6 +401,7 @@ function AnswerRow({ f, a }: { f: Finding; a: Answer }) {
           ))}
         </ul>
       )}
+      {notice && <small className="ac-selection-stale">{notice}</small>}
       {l?.state === 'partial' && <div className="live-error" role="alert">{t('answer.partial', { n: stops.length, error: textOf(l.error) })}<Again f={f} l={l} /></div>}
       {(stops.length > 0 || cited.length >= 2) && <button type="button" className="btn sm" onClick={() => {
         if (stops.length) openWalk(f.id, 0, a.id)

@@ -388,7 +388,7 @@ export class CliProcess {
   private onMessage(msg: StreamMessage) {
     const t = this.turn
     if (!t) return
-    if (msg.type === 'rate_limit_event' && noteUsageLimit('claude', '', msg.rate_limit_info)) {
+    if (msg.type === 'rate_limit_event') {
       t.limit = msg.rate_limit_info
     } else if (msg.type === 'stream_event') {
       const d = msg.event?.delta
@@ -405,8 +405,8 @@ export class CliProcess {
         if (msg.error === 'rate_limit') {
           for (const block of content) {
             if (block?.type !== 'text' || typeof block.text !== 'string') continue
-            const limit = noteUsageLimit('claude', block.text, t.limit)
-            if (limit) t.limitMessage = limit
+            t.limitMessage = block.text
+            break
           }
         }
         t.onAssistant?.(content)
@@ -425,7 +425,7 @@ export class CliProcess {
     const t = this.turn
     if (!t) return
     this.turn = null
-    const error = (r.error && noteUsageLimit('claude', r.error, t.limit)) ?? t.limitMessage ?? r.error?.slice(0, 300)
+    const error = r.error && (r.error === 'killed' ? r.error : noteUsageLimit('claude', t.limitMessage ?? r.error, t.limit) ?? noteUsageLimit('claude', r.error, t.limit) ?? r.error.slice(0, 300))
     t.done({ ...(error ? { error } : r), firstCueMs: t.firstCueMs, resultMs: performance.now() - t.t0, partial: completeCues(t.partial) })
   }
 

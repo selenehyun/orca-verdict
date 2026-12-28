@@ -146,14 +146,16 @@ const CLOSED = ['apps', 'plugins', 'hooks', 'multi_agent', 'multi_agent_v2', 'im
 
 /** The first codex where all of this holds: before 0.145 `agents.enabled` is a config error, and before 0.134 a `profile` in
  *  the config wins over `-c` for features and web search. */
-const CODEX_MIN = '0.145.0'
+const CODEX_MIN = 145
+// First version verified to leave commands and file tools out of a folderless turn.
+const CODEX_TOOLLESS_MIN = 180
 /** The version `codex --version` printed, past what a wrapper may print before it. */
 const versionIn = (out: string) => /^codex-cli (\S+)/m.exec(out)?.[1] ?? ''
 /** At least CODEX_MIN (its own pre-releases are older). */
-function isNewEnough(version: string): boolean {
+function isNewEnough(version: string, minimum: number): boolean {
   const v = /^(\d+)\.(\d+)\.(\d+)(-)?/.exec(version)
   const [major, minor, patch] = v ? v.slice(1, 4).map(Number) : [0, 0, 0]
-  return major > 0 || minor > 145 || (minor === 145 && (patch > 0 || !v?.[4]))
+  return major > 0 || minor > minimum || (minor === minimum && (patch > 0 || !v?.[4]))
 }
 /** The CLIs found new enough, so each is asked once per folder (a version manager's shim picks by folder). An older one is
  *  asked again: the person may update it. */
@@ -192,6 +194,7 @@ export function codexArgs(o: Pick<CodexOptions, 'model' | 'effort' | 'cwd'>, sch
     '-c', `model_reasoning_effort="${o.effort}"`,
     ...distrust(cwd),
     ...CLOSED,
+    ...(o.cwd ? [] : ['-c', 'features.shell_tool=false', '-c', 'features.view_image=false', '-c', 'features.apply_patch_freeform=false', '-c', 'features.js_repl=false', '-c', 'features.code_mode=false']),
     '-c', `web_search="${o.cwd ? 'cached' : 'disabled'}"`,
     '-c', `mcp_servers={${servers.map((n) => `${tomlKey(n)}={enabled=false}`).join(',')}}`,
     '--output-schema', schemaPath,
@@ -265,7 +268,8 @@ export class CodexProcess {
     this.ask(['--version'], (code, out) => {
       const version = versionIn(out)
       if (code !== 0 || !version) return refuse(`codex --version: ${code === null ? 'no answer' : `exit ${code}${code === 0 ? ', no version' : ''}`}`)
-      if (!isNewEnough(version)) return refuse(coded('cli.codexOld', { min: CODEX_MIN, version: version.slice(0, 40) }))
+      const minimum = this.o.cwd ? CODEX_MIN : CODEX_TOOLLESS_MIN
+      if (!isNewEnough(version, minimum)) return refuse(coded('cli.codexOld', { min: `0.${minimum}.0`, version: version.slice(0, 40) }))
       newEnough.add(key)
       then()
     }, refuse)

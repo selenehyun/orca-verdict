@@ -16,7 +16,6 @@ import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, c
 import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
 import { drawIn } from './ui'
-import { takeLimitNotice } from './agent-limit'
 import type { AnswerOrigin } from '../src/protocol'
 
 import { sameReview } from '../src/merge'
@@ -615,12 +614,10 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   const r: AnswerOrigin & { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, cost }, { timeoutMs: 60_000 }, undefined, () => checkQuestion(asked))
     .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
   // What a lost event did not bring still lands, once.
-  if (r.answer) addLive(requestId, { answer: r.answer, agentId: r.agentId })
-  for (const step of r.steps) addLive(requestId, { step, agentId: r.agentId })
+  if (r.answer) addLive(requestId, { answer: r.answer, agentId: r.agentId, limitNotice: r.limitNotice })
+  for (const step of r.steps) addLive(requestId, { step, agentId: r.agentId, limitNotice: r.limitNotice })
   await liveChain
   if (live?.requestId !== requestId) return void replaced.delete(requestId)
-  const notice = (r.answer || r.steps.length) && takeLimitNotice(r.limitNotice)
-  if (notice) flash(notice, 6000, false)
   cursor?.thinking(false)
   // An answer that came while its review was not on screen lands with it (addLive).
   if (!live.got && !r.answer && !r.steps.length) {
@@ -673,9 +670,7 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
       record(l)
       return render()
     }
-    const answer: Answer = { ...newAnswer(l), ...staleCitations(l), answer: r.answer, verdict: r.verdict, ...(r.agentId ? { agentId: r.agentId } : {}), ...(r.evidence.length ? { evidence: r.evidence } : {}) }
-    const notice = shown && takeLimitNotice(r.limitNotice)
-    if (notice) flash(notice, 6000, false)
+    const answer: Answer = { ...newAnswer(l), ...staleCitations(l), answer: r.answer, verdict: r.verdict, ...(r.agentId ? { agentId: r.agentId } : {}), ...(r.limitNotice ? { limitNotice: r.limitNotice } : {}), ...(r.evidence.length ? { evidence: r.evidence } : {}) }
     const request = { ...l.request, answeredLive: now() }
     if (shown) live = undefined // before setReview, which draws
     setReview({
@@ -713,7 +708,7 @@ export function listenExplain() {
 /** One streamed piece of the answer (its sentence or a step): code checked against the real files,
  *  saved into the answer's own track, and on the first step the walkthrough starts on that track.
  *  In arrival order. `from`: its question, for a piece that waited for its review (intoReview). */
-export function addLive(requestId: string, piece: { answer?: string; step?: Step; agentId?: Answer['agentId'] }, from?: Live) {
+export function addLive(requestId: string, piece: { answer?: string; step?: Step; agentId?: Answer['agentId']; limitNotice?: string }, from?: Live) {
   liveChain = liveChain.then(async () => {
     const asked = () => (live?.requestId === requestId ? live : (replaced.get(requestId) ?? from))
     const to = asked()
@@ -762,7 +757,7 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     const update = (x: Finding): Finding => {
       const answers = answersOf(x)
       const cur = answers.find((a) => a.id === l.answerId) ?? newAnswer(l)
-      const next = { ...cur, ...prose, ...(piece.agentId ? { agentId: piece.agentId } : {}), steps: step ? [...cur.steps, step] : cur.steps }
+      const next = { ...cur, ...prose, ...(piece.agentId ? { agentId: piece.agentId } : {}), ...(piece.limitNotice ? { limitNotice: piece.limitNotice } : {}), steps: step ? [...cur.steps, step] : cur.steps }
       // The person got an answer: the finding stays theirs (the agent still sees the request).
       const request = { ...l.request, answeredLive: now() }
       const requests = x.explain?.requests.some((q) => q.id === requestId) ? x.explain.requests.map((q) => (q.id === requestId ? { ...q, answeredLive: request.answeredLive } : q)) : [...(x.explain?.requests ?? []), request]

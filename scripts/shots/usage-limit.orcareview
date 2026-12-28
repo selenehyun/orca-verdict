@@ -5,16 +5,17 @@
   "findings": [],
   "files": [{
     "path": "retry.ts",
-    "content": { "head": "export type RetryOptions = {\n  retries?: number\n  baseDelayMs?: number\n  signal?: AbortSignal\n  timeout?: number\n}" },
+    "content": { "head": "export type RetryOptions = {\n  retries?: number\n  baseDelayMs?: number\n  signal?: AbortSignal\n  timeout?: number\n  maxDelayMs?: number\n}" },
     "hunks": [{
-      "header": "@@ -0,0 +1,6 @@",
+      "header": "@@ -0,0 +1,7 @@",
       "lines": [
         { "type": "add", "newNo": 1, "text": "export type RetryOptions = {" },
         { "type": "add", "newNo": 2, "text": "  retries?: number" },
         { "type": "add", "newNo": 3, "text": "  baseDelayMs?: number" },
         { "type": "add", "newNo": 4, "text": "  signal?: AbortSignal" },
         { "type": "add", "newNo": 5, "text": "  timeout?: number" },
-        { "type": "add", "newNo": 6, "text": "}" }
+        { "type": "add", "newNo": 6, "text": "  maxDelayMs?: number" },
+        { "type": "add", "newNo": 7, "text": "}" }
       ]
     }]
   }]

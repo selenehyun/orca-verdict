@@ -3,6 +3,7 @@
 import { MCP_NAME } from './build.mjs'
 import { type AgentUsage, agentUsageOf } from './cost'
 import { liftLiveSteps } from './explain'
+import { isUsageLimit } from './usage-limit'
 import { parseSkillList, parseSkillRun, type SkillList, type SkillRun } from './skills'
 
 export type LineType = 'add' | 'del' | 'ctx'
@@ -91,6 +92,7 @@ export type Verdict = 'confirmed' | 'refuted' | 'unknown'
 export type Answer = {
   id: string
   agentId?: AnswerAgentId
+  limitNotice?: string
   requestId?: string
   choice: AnswerChoice
   question?: string
@@ -191,12 +193,13 @@ export type SelectionExplanation = {
   text: string
   question?: string
   agentId?: AnswerAgentId
+  limitNotice?: string
   unread?: true
   steps?: Step[]
   diffTag?: string
 }
 
-export type SelectionRange = Omit<SelectionExplanation, 'id' | 'summary' | 'text' | 'question' | 'unread' | 'steps' | 'diffTag' | 'agentId'>
+export type SelectionRange = Omit<SelectionExplanation, 'id' | 'summary' | 'text' | 'question' | 'unread' | 'steps' | 'diffTag' | 'agentId' | 'limitNotice'>
 
 export const selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code, question, id }: SelectionRange & { question?: string; id?: string }) =>
   question ? JSON.stringify([id]) : JSON.stringify([path, side, line, endLine, col, endCol, head, code])
@@ -612,8 +615,9 @@ export function parseReview(text: string): ParseResult {
       continue
     }
     const agentId = answerAgentId(entry.agentId)
+    const limitNotice = typeof entry.limitNotice === 'string' && isUsageLimit(entry.limitNotice) ? entry.limitNotice : undefined
     const parsedSteps = steps === undefined ? undefined : parseExplain({ steps }, '$.selectionExplanations', err)?.steps
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, ...(typeof baseRevision === 'string' && baseRevision ? { baseRevision } : {}), code, summary, text, ...(typeof question === 'string' && question ? { question, ...(agentId ? { agentId } : {}), ...(unread === true ? { unread } : {}), ...(parsedSteps?.length ? { steps: parsedSteps } : {}), ...(typeof diffTag === 'string' ? { diffTag } : {}) } : {}) })
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head, ...(typeof baseRevision === 'string' && baseRevision ? { baseRevision } : {}), code, summary, text, ...(agentId ? { agentId } : {}), ...(limitNotice ? { limitNotice } : {}), ...(typeof question === 'string' && question ? { question, ...(unread === true ? { unread } : {}), ...(parsedSteps?.length ? { steps: parsedSteps } : {}), ...(typeof diffTag === 'string' ? { diffTag } : {}) } : {}) })
   }
 
   const opt = (o: Obj, k: string) => (typeof o[k] === 'string' && (o[k] as string).trim() ? { [k]: o[k] as string } : {})
@@ -898,6 +902,7 @@ export function parseExplain(raw: unknown, at: string, err: (m: string) => void,
     const next: Answer = {
       id, ...opt('requestId'), choice: a.choice, ...opt('question'), at: a.at, ...opt('answer'), steps: asteps, ...opt('stepId'),
       ...(answerAgentId(a.agentId) ? { agentId: answerAgentId(a.agentId) } : {}),
+      ...(typeof a.limitNotice === 'string' && isUsageLimit(a.limitNotice) ? { limitNotice: a.limitNotice } : {}),
       ...(a.citationsStale === true ? { citationsStale: true } : {}),
       ...(a.mode === 'investigate' ? { mode: 'investigate' as const } : {}), ...(a.verdict ? { verdict: a.verdict as Verdict } : {}), ...(evidence.length ? { evidence } : {})
     }

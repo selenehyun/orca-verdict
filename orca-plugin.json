@@ -174,7 +174,7 @@
       {
         "key": "agentRunner",
         "title": "Agent for the plugin's own calls",
-        "description": "Auto uses Claude for selection explanations and the review's agent (Claude or Codex) for finding explanations and checks. It uses Claude when the review's agent is unknown. At a usage limit, the other agent answers until the limit resets. A specific choice uses that agent for these requests. The cursor's director uses Claude. For sidebar filters, Auto uses Claude, or Codex when Claude is missing.",
+        "description": "Auto uses Claude for selection explanations and the review's agent (Claude or Codex) for finding explanations and checks. It uses Claude when the review's agent is unknown. At a usage limit, the other agent answers until the limit resets. A specific choice uses that agent for finding explanations and checks. Selections use Claude when an agent is chosen by hand. The cursor's director uses Claude. For sidebar filters, Auto uses Claude, or Codex when Claude is missing.",
         "type": "string",
         "default": "auto",
         "enum": ["auto", "claude", "codex"],
