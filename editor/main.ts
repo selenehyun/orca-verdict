@@ -2113,8 +2113,8 @@ addEventListener('focusin', (e) => {
 }, true)
 /** Before a redraw. Nothing has the focus though its control is there: the person left it. */
 function leftFocus() {
-  // The bar's elements stay: a button pressed there with the mouse gives the focus up here, as one that is drawn away does.
-  if (lastOn?.pointer && lastOn.el === document.activeElement && lastOn.el.matches('.bar button')) return lastOn.el.blur()
+  // The bar's elements stay, and those of a file's head: a button pressed there with the mouse gives the focus up here, as one that is drawn away does.
+  if (lastOn?.pointer && lastOn.el === document.activeElement && lastOn.el.matches('.bar button, .file-head button')) return lastOn.el.blur()
   if (lastOn && document.activeElement === document.body && (lastOn.at ?? lastOn.el).checkVisibility() && usable(lastOn.at ?? lastOn.el)) lastOn = undefined
 }
 function sameControl({ el, own, boxes }: Held) {
