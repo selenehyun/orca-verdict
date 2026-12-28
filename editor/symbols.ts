@@ -14,6 +14,7 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
 import { cancelAnswerJump, codeViews, diffEl, flash, hub, mode, refusal, review, showInDiff, showLine, shows } from './main'
+import { focusedLabel } from './moved'
 import { onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
@@ -738,7 +739,7 @@ function light(spot: Spot) {
 }
 const here = (spot: Spot | undefined, list?: Listing): Left => ({
   source: review!, walk, diffTop: diffEl.scrollTop, editorTop: walk ? walkEditor!.getScrollTop() : 0, spot,
-  label: document.activeElement?.closest('.moved-title')?.querySelector<HTMLElement>('.moved-place')!.dataset.anchor,
+  label: focusedLabel(),
   // As it is now: a search that goes on elsewhere is not this one's any more.
   ...(list ? { list: { ...list, places: [...list.places], end: list.end ?? { state: 'stopped' } } } : {})
 })
@@ -799,15 +800,29 @@ export function jumpToMoved(path: string, side: 'old' | 'new', line: number, lab
   say(t('symbols.went', { place: `${path}:${line}` }))
   focusLabel(label, go)
 }
+/** To a line that changed on the way of moved code, or the one right below a dropped one (`mark`: it is the line itself). The keyboard stays with
+ *  `label`, in the title of that end, for the next press. */
+export function jumpToChange(path: string, side: 'old' | 'new', line: number, label: string, mark: boolean) {
+  if (!review) return
+  past.push(here(undefined))
+  future = []
+  cancelAnswerJump()
+  endSearch()
+  shown?.close()
+  showLine(path, side, line, mark, true)
+  say(t('symbols.went', { place: `${path}:${line}` }))
+  if (focusedLabel() !== label) focusLabel(label, undefined, true)
+}
 /** Puts the keyboard on a label of moved code once it is on screen. `again`: the scroll there, once more when it ended elsewhere: a file just opened had not
- *  its heights yet. */
-function focusLabel(id: string, again?: () => void) {
+ *  its heights yet. `anywhere`: also when it is off the screen once the page stands still. */
+function focusLabel(id: string, again?: () => void, anywhere = false) {
   const until = performance.now() + 5000
   const went = moves
   const still = stillness(200, 3000)
   const step = () => {
     if (went !== moves) return
     const label = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)
+    if (label && anywhere && still(String(diffEl.scrollTop), performance.now())) label.closest<HTMLElement>('.moved-title')!.style.visibility = ''
     if (label?.checkVisibility({ visibilityProperty: true })) return label.focus({ preventScroll: true })
     if (again && still(String(diffEl.scrollTop), performance.now())) (again(), again = undefined)
     if (performance.now() < until) requestAnimationFrame(step)

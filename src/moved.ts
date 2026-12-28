@@ -1,13 +1,17 @@
 /** Moved code: blocks of changed lines that were cut in one place of the change and pasted in another. Pure.
  *  Git's `--color-moved` rules, stricter, as a false "moved" hides a real change: what is not sure stays removed and added. */
+import type { Sides } from './diff-model'
 import type { Hunk, ReviewFile } from './format'
 
 /** `start` to `end` are the file's own line numbers: of the old side where the block left, of the new side where it is now. `name`: what moved, when all of it has one. */
 export type MoveEnd = { path: string; start: number; end: number; name?: string }
 /** `same`: [old, new] line numbers of the lines that are the same but for one indentation of the whole block. The others in it changed on the way. */
-export type Move = { from: MoveEnd; to: MoveEnd; same: [number, number][] }
-/** One end of a block, for the file it is in. `changed`: its lines that are other ones at the other end. `count`: changed lines and all lines, the same at both ends. */
-export type End = { side: 'old' | 'new'; at: MoveEnd; other: MoveEnd; changed: number[]; count: [number, number] }
+export type Move = { from: MoveEnd; to: MoveEnd; same: [number, number][]; steps: Step[] }
+type Changed = { no: number; text: string }
+/** One spot of a block that changed on the way: the lines that went and those that came. `above`: the line of the new side right below the ones that went. */
+export type Step = { old: Changed[]; new: Changed[]; above: number }
+/** One end of a block, for the file it is in. `changed`: its lines that are other ones at the other end. `steps`: what happened on the way, the same at both ends. */
+export type End = { side: 'old' | 'new'; at: MoveEnd; other: MoveEnd; changed: number[]; steps: Step[] }
 
 /** `change`: the run of changed lines it is in. `quoted`: it may be in a text of several lines, whose indentation means something. */
 type Line = { path: string; no: number; change: number; text: string; indent: string; quoted: () => boolean }
@@ -89,6 +93,14 @@ function places(lines: Line[]) {
   const at = new Map<string, number>()
   for (const [i, { text }] of lines.entries()) at.set(text, at.has(text) ? -1 : i)
   return at
+}
+
+/** The most lines two short stretches share, in their order. */
+function shared(old: Line[], now: Line[], same: (a: Line, b: Line) => boolean): [Line, Line][] {
+  if (!old.length || !now.length) return []
+  const rest = [shared(old.slice(1), now, same), shared(old, now.slice(1), same)]
+  if (same(old[0], now[0])) rest.unshift([[old[0], now[0]], ...shared(old.slice(1), now.slice(1), same)])
+  return rest.reduce((most, next) => (next.length > most.length ? next : most))
 }
 
 export function findMoves(files: ReviewFile[]): Move[] {
@@ -192,10 +204,25 @@ export function findMoves(files: ReviewFile[]): Move[] {
       const name = nameOf(lines.slice(from, to + 1))
       return { path: lines[from].path, start: lines[from].no, end: lines[to].no, ...(name ? { name } : {}) }
     }
+    // What is between two of its runs changed, but for lines too common to be found by, such as a brace: those came along.
+    const steps: Step[] = []
+    const changed = ({ no, indent, text }: Line): Changed => ({ no, text: indent + text })
+    const kept = same.filter(([o]) => o >= old)
+    for (const [i, [o, n]] of kept.slice(1).entries()) {
+      const gone = del.slice(kept[i][0] + 1, o)
+      const came = add.slice(kept[i][1] + 1, n)
+      const along = shared(gone, came, (a, b) => a.text === b.text && (!a.text || shiftOf(a, b) === block[0].shift) && !goneUsed.has(del.indexOf(a, kept[i][0])) && !newUsed.has(add.indexOf(b, kept[i][1])))
+      let [a, b] = [0, 0]
+      for (const [c, d] of [...along.map(([x, y]) => [gone.indexOf(x), came.indexOf(y)]), [gone.length, came.length]]) {
+        if (c > a || d > b) steps.push({ old: gone.slice(a, c).map(changed), new: came.slice(b, d).map(changed), above: add[kept[i][1] + 1 + b].no })
+        ;[a, b] = [c + 1, d + 1]
+      }
+    }
     return [{
       from: end(del, old, oldEnd),
       to: end(add, now, nowEnd),
-      same: same.map(([o, n]): [number, number] => [del[o].no, add[n].no])
+      same: same.map(([o, n]): [number, number] => [del[o].no, add[n].no]),
+      steps
     }]
   })
 }
@@ -203,34 +230,75 @@ export function findMoves(files: ReviewFile[]): Move[] {
 /** The ends of every move, by the file they are in. */
 export function moveEnds(files: ReviewFile[]): Map<string, End[]> {
   const ends = new Map<string, End[]>()
-  for (const { from, to, same } of findMoves(files)) {
-    const [old, now] = [from, to].map(({ start, end }, i) => {
-      const kept = new Set(same.map((pair) => pair[i]))
-      return Array.from({ length: end - start + 1 }, (_, k) => start + k).filter((no) => !kept.has(no))
-    })
-    // Lines can also be added or dropped on the way: both ends tell of the one with more.
-    const most = Math.max(old.length, now.length)
-    const count: End['count'] = [most, same.filter(([no]) => no >= from.start).length + most] // an empty line before the first is not in it
-    for (const end of [{ side: 'old', at: from, other: to, changed: old, count }, { side: 'new', at: to, other: from, changed: now, count }] satisfies End[]) {
+  for (const { from, to, steps } of findMoves(files)) {
+    const [old, now] = (['old', 'new'] as const).map((side) => steps.flatMap((step) => step[side].map(({ no }) => no)))
+    for (const end of [{ side: 'old', at: from, other: to, changed: old, steps }, { side: 'new', at: to, other: from, changed: now, steps }] satisfies End[]) {
       ends.set(end.at.path, [...(ends.get(end.at.path) ?? []), end])
     }
   }
   return ends
 }
 
+/** How many lines were removed, added and edited on the way. At one spot an old line and a new one, both with text, are one edited line, pair by pair.
+ *  What is left over was removed or added, and so is every empty line: no code became another there. */
+export function tally(steps: Step[]) {
+  const sum = { removed: 0, added: 0, edited: 0 }
+  for (const step of steps) {
+    const pairs = Math.min(...[step.old, step.new].map((lines) => lines.filter(({ text }) => text.trim()).length))
+    sum.edited += pairs
+    sum.removed += step.old.length - pairs
+    sum.added += step.new.length - pairs
+  }
+  return sum
+}
+
 /** What stands in the text for the title above a block: one line of its side with the number 0, which no line of a file has, so that whatever
  *  counts lines counts it too. Not the same on both sides, or a diff would pair them. */
 export const TITLE = { old: '⇄', new: '⇆' }
 export const withoutTitles = (text: string) => text.replace(/^[⇄⇆](?:\r?\n|$)/gm, '')
-/** The file with a line for the title above each block, before its first line that shows. */
+type Span = { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }
+/** What is selected of a text (`lines`, with their numbers `nos`), without what is no line of its file: titles and dropped lines. */
+export function codeOf(lines: string[], nos: (number | undefined)[], sel: Span) {
+  return lines.flatMap((line, i) => {
+    const n = i + 1
+    if (n < sel.startLineNumber || n > sel.endLineNumber || nos[i] === 0) return []
+    return [line.slice(n === sel.startLineNumber ? sel.startColumn - 1 : 0, n === sel.endLineNumber ? sel.endColumn - 1 : undefined)]
+  }).join('\n')
+}
+/** The file with a line for the title above each block, before its first line that shows. At its new place, each line that was dropped on the way
+ *  stands where it was: a removed line, with the number 0 too. */
 export function addTitles(file: ReviewFile, ends: End[]): ReviewFile {
   if (!ends.length || !file.hunks) return file
   const left = new Set(ends)
+  const dropped = new Set(ends.flatMap(({ side, at, steps }) => (side === 'new' ? steps.filter((step) => step.old.length).map((step) => ({ ...step, end: at.end })) : [])))
   return { ...file, hunks: file.hunks.map((hunk) => ({ ...hunk, lines: hunk.lines.flatMap((line): Hunk['lines'] => {
-    if (line.type === 'ctx' || !left.size) return [line]
+    if (line.type === 'ctx' || (!left.size && !dropped.size)) return [line]
     const [side, no] = line.type === 'del' ? ['old', line.oldNo!] as const : ['new', line.newNo!] as const
     const starts = [...left].filter((end) => end.side === side && no >= end.at.start && no <= end.at.end)
     for (const end of starts) left.delete(end)
-    return [...starts.map(() => (side === 'old' ? { type: 'del' as const, oldNo: 0, text: TITLE.old } : { type: 'add' as const, newNo: 0, text: TITLE.new })), line]
+    const gone = side === 'new' ? [...dropped].filter((step) => no >= step.above && no <= step.end) : []
+    for (const step of gone) dropped.delete(step)
+    return [
+      ...starts.map(() => (side === 'old' ? { type: 'del' as const, oldNo: 0, text: TITLE.old } : { type: 'add' as const, newNo: 0, text: TITLE.new })),
+      ...gone.flatMap((step) => step.old.map(({ text }) => ({ type: 'del' as const, oldNo: 0, text }))),
+      line
+    ]
   }) })) }
+}
+
+/** Model lines, `end` not included. */
+type Lines = [from: number, end: number]
+export type Part = { old: Lines; new: Lines; step: boolean }
+/** The parts of the two texts to compare one by one, so that each dropped line stays where it was: a diff of the whole would put it above all the
+ *  new lines around it. `step`: dropped lines and what came in their place, which is one change. */
+export function partsAt(sides: Pick<Sides, 'dropped' | 'oldNos' | 'newNos'>, ends: End[]): Part[] {
+  const came = new Map(ends.flatMap(({ side, steps }) => (side === 'new' ? steps.map((step) => [step.above, step.new.length] as const) : [])))
+  const parts: Part[] = []
+  let [old, now] = [1, 1]
+  for (const { at: [o, n], size } of sides.dropped) {
+    const more = came.get(sides.newNos[n - 1]!) ?? 0
+    parts.push({ old: [old, o], new: [now, n], step: false }, { old: [o, o + size], new: [n, n + more], step: true })
+    ;[old, now] = [o + size, n + more]
+  }
+  return [...parts, { old: [old, sides.oldNos.length + 1], new: [now, sides.newNos.length + 1], step: false }]
 }

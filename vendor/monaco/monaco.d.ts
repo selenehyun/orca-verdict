@@ -14,6 +14,7 @@ export declare namespace editor {
     readonly tokenization: { forceTokenization(line: number): void }
     setValue(value: string): void
     getValue(): string
+    getLinesContent(): string[]
     isDisposed(): boolean
     applyEdits(edits: { range: Range; text: string }[]): void
     getLineCount(): number
@@ -150,6 +151,7 @@ export declare namespace editor {
     /** `source`: 'mouse', 'keyboard', 'api', … */
     onDidChangeCursorSelection(listener: (e: { selection: ISelection; source: string }) => void): IDisposable
     getSelection(): ISelection | null
+    getSelections(): ISelection[] | null
     onDidFocusEditorText(listener: () => void): IDisposable
     onDidBlurEditorText(listener: () => void): IDisposable
     hasTextFocus(): boolean
