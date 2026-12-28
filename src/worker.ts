@@ -30,6 +30,7 @@ import { sidebarRequests } from './pr-local'
 import { reviewRecords } from './storage'
 import { startKey } from './cursor/pr-signals'
 import { screenRequests } from './screen-requests'
+import { commitTabRequests } from './history-tab'
 import { historyRequests } from './line-history'
 import { symbolRequests } from './symbols'
 
@@ -456,7 +457,8 @@ export default function activate(host: OrcaWorkerApi): void {
     return result((await readSnapshot(key, 300_000, read)).value)
   })
 
-  historyRequests(orca, tabWs, life.signal)
+  const { ahead } = historyRequests(orca, async (panel, tell) => (await commitTabs.wsOf(panel)) ?? tabWs(panel, tell), life.signal)
+  const commitTabs = commitTabRequests(orca, { tabAt: (panel) => tabAt(panel, true, reach), reach, openInEditor: ghDeps.openInEditor }, ahead)
   const { sourceOf } = symbolRequests(orca, { tabWs, tabText: async (panel) => (await tabAt(panel, false, reachText)).text }, life.signal)
   screenRequests(orca, sourceOf, life.signal)
 

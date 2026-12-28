@@ -90,8 +90,8 @@
       },
       {
         "key": "screenPictures",
-        "title": "Before/after pictures",
-        "description": "Verdict can make pictures of a changed screen with the project's Storybook. Automatically runs the pull request's code on this computer without asking, in a sandbox; on macOS, a process that leaves the run on purpose can stay after it, in the sandbox and without a network. Only a pull request opened from GitHub runs automatically; one from a fork, and any other review, always asks first. Pictures already in the pull request show either way.",
+        "title": "Before/after images",
+        "description": "Verdict can make images of a changed screen with the project's Storybook. Automatically runs the pull request's code on this computer without asking, in a sandbox; on macOS, a process that leaves the run on purpose can stay after it, in the sandbox and without a network. Only a pull request opened from GitHub runs automatically; one from a fork, and any other review, always asks first. Images already in the pull request show either way.",
         "type": "string",
         "default": "press",
         "enum": ["press", "automatic"],
@@ -99,7 +99,7 @@
       },
       {
         "key": "cursorLevel",
-        "title": "Agent cursor: how often it steps in",
+        "title": "Agent cursor: guidance level",
         "description": "Detailed (default) gives the most guidance. If it feels too busy, choose Minimal or Off for Cursor guide in View settings (the gear in the header).",
         "type": "string",
         "default": "active",
@@ -164,8 +164,8 @@
       },
       {
         "key": "cursorColor",
-        "title": "Agent cursor: colour",
-        "description": "The cursor's colour (its labels, rings and highlighter). Theme accent follows Orca's accent colour. Every choice keeps its words readable in light and dark themes. Also in View settings (the gear in the header).",
+        "title": "Agent cursor: color",
+        "description": "The cursor's color (its labels, rings and highlighter). Theme accent follows Orca's accent color. Every choice keeps its words readable in light and dark themes. Also in View settings (the gear in the header).",
         "type": "string",
         "default": "purple",
         "enum": ["purple", "blue", "teal", "green", "amber", "orange", "pink", "accent"],
@@ -408,7 +408,7 @@
       },
       {
         "key": "keyMarks",
-        "title": "Key: Explains",
+        "title": "Key: Explanations",
         "description": "Dots, highlight or off.",
         "type": "string",
         "default": "M",
@@ -424,7 +424,7 @@
       {
         "key": "keyGuideLevel",
         "title": "Key: Cursor guide",
-        "description": "How often the cursor steps in.",
+        "description": "Changes the guidance level.",
         "type": "string",
         "default": "L",
         "maxLength": 40

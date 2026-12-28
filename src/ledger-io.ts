@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { knownOwn, SAVE_TRIES, writeOver } from './ask-reply'
 import { compareSaid, decidedAt, decidedKey, handedOver, ownMark, type Said, sessionMark, sessionsOf, SUMMARY_MAX, time, unchanged, wordsKey } from './decisions'
 import { DIFF, isSafeRef, lineOf, literal, parseUnifiedDiff, run as git } from './git'
-import { type Came, type DismissReason, type Finding, type Note, isPrForm, welcomeWorkspace, isRepoPath, type Level, parseReview, readHead, REVIEW_ID_RE, type Review } from './format'
+import { type Came, type DismissReason, type Finding, type Note, notReview, isRepoPath, type Level, parseReview, readHead, REVIEW_ID_RE, type Review } from './format'
 import { repeatsCard } from './cursor/interact'
 
 export const reviewsDirOf = (root: string) => join(root, '.orca', 'reviews')
@@ -461,7 +461,7 @@ async function readReviews(dir: string, names: string[], branch: string, warning
     try {
       if (!(await lstat(file)).isFile()) continue
       const raw = await readFile(file, 'utf8')
-      if (isPrForm(raw) || welcomeWorkspace(raw)) continue
+      if (notReview(raw)) continue
       const parsed = parseReview(raw)
       if (!parsed.ok) {
         try {
