@@ -14,7 +14,7 @@ import { shownFile } from './forms'
 import { openedFile } from './gaps'
 import { announce, avatarEl, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
-import { codeViews, keepHistory, prefersSplit, render, review, shows } from './main'
+import { codeViews, keepHistory, movesBegun, prefersSplit, render, review, shows } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { commentCard } from './thread'
 import { Btn, drawOver, Own, type ReactElement, type ReactNode } from './ui'
@@ -129,12 +129,13 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void, 
   })
 }
 function show(o: Open) {
+  const since = movesBegun
   draw()
   render()
   requestAnimationFrame(() => {
     if (open !== o) return
     ;(commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
-    showOpened(() => o.el)
+    showOpened(() => o.el, 0, since)
   })
 }
 /** The box as it was left for a commit's tab, before the review is drawn again (main.ts). False: these lines are another version's, or not on the page. */

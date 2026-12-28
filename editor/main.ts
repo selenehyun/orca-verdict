@@ -336,7 +336,7 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 /** When and where the last smooth jump started. */
 let jumpedAt = -Infinity
 let jumpedFrom = 0
-/** How many moves to a place were begun: what waits to scroll for an earlier one looks here first (showOpened). */
+/** How many moves of the diff were begun, by the review or by the person's own scroll: what waits to scroll for an earlier one looks here first (showOpened). */
 export let movesBegun = 0
 export const scrollBehavior = (): ScrollBehavior => {
   movesBegun++
@@ -1684,7 +1684,8 @@ const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'
 /** Input that scrolls the diff: the wheel, a finger, the middle button or the scrollbar (a press on the scroller itself), and the keys for it. */
 function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
   const at = e.target as Node
-  if (e instanceof KeyboardEvent) return SCROLL_KEYS.includes(e.key) && (at === document.body || diffEl.contains(at))
+  // In a text box such a key types or moves the caret.
+  if (e instanceof KeyboardEvent) return SCROLL_KEYS.includes(e.key) && (at === document.body || (diffEl.contains(at) && !(at as Element).matches(BOX)))
   return diffEl.contains(at) && (e.type === 'wheel' || at === diffEl || e.button === 1 || (e as PointerEvent).pointerType === 'touch')
 }
 /** The newest key or press ended a hold: lines may still be on their way in. */
@@ -1695,7 +1696,9 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
   // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
-  if (restore || scrollsDiff(e)) endRestore()
+  const scrolls = scrollsDiff(e)
+  if (scrolls) movesBegun++
+  if (restore || scrolls) endRestore()
 }, { capture: true, passive: true })
 // A key or a click (a screen reader sends only the click) can go to any file, so all of them are there first.
 for (const type of ['keydown', 'click'] as const) addEventListener(type, () => drawRest(true), { capture: true, passive: true })
@@ -3292,15 +3295,17 @@ function revealDiffZone(path: string, target: () => HTMLElement | null, height: 
   requestAnimationFrame(reveal)
 }
 function revealTarget(ref: AnchorRef, mark = false, row = false, far = false) {
-  const behavior = scrollBehavior()
   if (ref.kind === 'element') {
     const el = document.querySelector(`[data-anchor="${CSS.escape(ref.id)}"]`)
-    const off = el && offPlace(el)
-    if (!off) return el?.scrollIntoView({ block: 'center', behavior })
+    if (!el) return
+    const behavior = scrollBehavior()
+    const off = offPlace(el)
+    if (!off) return el.scrollIntoView({ block: 'center', behavior })
     const [box, view] = [el.getBoundingClientRect(), diffEl.getBoundingClientRect()]
     return diffEl.scrollBy({ top: box.top + off + box.height / 2 - view.top - diffEl.clientHeight / 2, behavior })
   }
   if (ref.kind !== 'lines') return
+  const behavior = scrollBehavior()
   if (walk && walkEditor) return walkEditor.revealLinesInCenter(ref.line, ref.endLine, behavior === 'smooth' ? 0 : 1)
   const hidden = openForm(ref.path, ref.side, ref.line, ref.endLine)
   const wasPreview = showFileCode(ref.path)

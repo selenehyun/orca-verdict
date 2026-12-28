@@ -247,5 +247,39 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   assert.ok(await ev(`!!document.querySelector('.file[aria-label="src/widget-01.tsx"] .gh-compose')`), 'the box is open')
   assert.ok(await ev(withinDiff('.file[aria-label="src/widget-24.tsx"] .file-head')), 'the file chosen after the box wins')
   await shot('file-after-box')
+
+  // Nor may it take back a scroll of the person's own.
+  const own = await ev(`(() => {
+    const pane = ${diff};
+    document.querySelector('[data-anchor="ask-file:src/widget-24.tsx"]').click();
+    pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+    return pane.scrollTop = 0;
+  })()`)
+  await sleep(400)
+  assert.ok(await ev(`!!document.querySelector('.file[aria-label="src/widget-24.tsx"] .gh-compose')`), 'the second box is open')
+  assert.equal(await top(), own, 'the place the person scrolled to stays')
+
+  // What moves nothing leaves the box to come: a caret key and a space in it, and Focus view with no finding to go to.
+  assert.ok(await ev(`(() => {
+    document.querySelector('[data-anchor="ask-file:src/widget-01.tsx"]').click();
+    const box = document.querySelector('.file[aria-label="src/widget-01.tsx"] .gh-compose textarea');
+    for (const key of ['ArrowUp', ' ']) box?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    return !!box;
+  })()`), 'the box takes the keys')
+  await sleep(400)
+  assert.ok(await ev(withinDiff('.gh-compose')), 'the box is shown after keys in it')
+  await start(0)
+  for (const n of ['24', '01']) {
+    const focused = await ev(`${diff}.classList.contains('focus')`)
+    await ev(`(() => {
+      document.querySelector('[data-anchor="ask-file:src/widget-${n}.tsx"]').click();
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); // leaves the box, so F is no text
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', bubbles: true }));
+      return true;
+    })()`)
+    await wait(`${diff}.classList.contains('focus') !== ${focused}`)
+    await sleep(400)
+    assert.ok(await ev(withinDiff('.gh-compose')), 'the box is shown after Focus view with nowhere to go')
+  }
   console.log('PASS far-targets')
 }
