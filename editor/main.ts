@@ -28,7 +28,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollFor, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { foldAgain, openForm, rowsIn, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
@@ -279,6 +279,53 @@ export const scrollBehavior = (): ScrollBehavior => {
   jumpedAt = performance.now()
   jumpedFrom = diffEl.scrollTop
   return 'smooth'
+}
+/** Ends the travel that is under way. */
+let travelling: (() => void) | undefined
+const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
+const TRAVEL_MS = 420
+/** Takes the page to `place` so that a person sees which way it goes: from afar only the last part of the way is travelled. It starts once the
+ *  place holds still, as a file just opened has not its heights yet, so nothing is put right after it. A key, a press or the wheel takes over
+ *  at once. `arriving`: the page is near, or there with reduced motion. */
+export function glideTo(place: () => number | undefined, arriving: () => void) {
+  travelling?.()
+  endRestore()
+  const taken = new AbortController()
+  const end = () => {
+    taken.abort()
+    travelling = undefined
+    diffEl.style.overflowAnchor = ''
+  }
+  travelling = end
+  diffEl.style.overflowAnchor = 'none' // it would correct for a growth on the way a second time
+  for (const type of ['keydown', 'pointerdown', 'wheel']) {
+    // The wheel can still be running out from before the press.
+    addEventListener(type, () => (type !== 'wheel' || begun !== undefined || performance.now() - pressed > 300) && end(), { capture: true, passive: true, signal: taken.signal })
+  }
+  const still = stillness(80, 3000)
+  const pressed = performance.now()
+  const until = pressed + 5000
+  let begun: number | undefined
+  let left = 0
+  const step = () => {
+    if (taken.signal.aborted) return
+    const now = performance.now()
+    const want = walk || diffEl.hidden ? undefined : place()
+    if (want === undefined) return now < until && !walk ? void requestAnimationFrame(step) : end()
+    const to = Math.max(0, Math.min(want, diffEl.scrollHeight - diffEl.clientHeight))
+    if (begun === undefined) {
+      if (!still(String(Math.round(to)), now)) return void requestAnimationFrame(step)
+      begun = now
+      const way = to - diffEl.scrollTop
+      left = reduceMotion.matches ? 0 : Math.sign(way) * Math.min(Math.abs(way), diffEl.clientHeight * 0.75)
+      arriving()
+    }
+    const part = left ? Math.min(1, (now - begun) / TRAVEL_MS) : 1
+    diffEl.scrollTop = to - left * (1 - part) ** 3
+    if (part < 1) requestAnimationFrame(step)
+    else end()
+  }
+  requestAnimationFrame(step)
 }
 export function toggleFocus(say = false) {
   focusMode = !focusMode
@@ -1126,7 +1173,7 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
   const old = place?.view === 'old'
   const topOf = (s: Section, line: number) => s.track.getBoundingClientRect().top + s.editor![old ? 'getOriginalEditor' : 'getModifiedEditor']().getTopForLineNumber(line)
   // A jump goes on to its place (a far one takes 1.5 s), an opening to its finding, and a saved line stays until its file's lines are in.
-  const spot = diffEl.hidden || lineLate || performance.now() - jumpedAt < 1600 || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => topOf(place.s, place.line) } : topSpot()
+  const spot = diffEl.hidden || lineLate || jumping() || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => topOf(place.s, place.line) } : topSpot()
   if (!spot) return
   const { s, line, y } = spot
   const head = () => s.head.getBoundingClientRect().top
@@ -1459,7 +1506,7 @@ const edgeNow = () => Math.round(diffEl.getBoundingClientRect().top)
 /** Before a redraw: where the diff is, and how much higher than the line being read its cards and files get. Undefined at the top of
  *  the page, which stays the top, and during a jump, which goes on to its place. */
 function readFrom() {
-  if (diffEl.hidden || diffEl.scrollTop <= 0 || performance.now() - jumpedAt < 1600) return
+  if (diffEl.hidden || diffEl.scrollTop <= 0 || jumping()) return
   const read = placeRead(), at = diffEl.scrollTop
   const s = read && sections.get(read.file)
   const look = () => `${s!.split} ${s!.key}`
@@ -2960,6 +3007,20 @@ export function showInDiff(file: ReviewFile, ref: CodeRef, line: number): boolea
 }
 /** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment; `row`: a removed line of a unified view itself, not the line it follows. */
 export function showLine(path: string, side: 'old' | 'new', line: number, mark = false, row = false) {
+  openLine(path, side, line)
+  revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark, row)
+}
+/** The same for a removed line of a unified view too, with the way there to see (glideTo). */
+export function travelToLine(path: string, side: 'old' | 'new', line: number, arriving: (at: LineAt) => void) {
+  const ref = { kind: 'lines' as const, path, side, line, endLine: line }
+  openLine(path, side, line)
+  ensureTarget(ref)
+  glideTo(() => {
+    const at = lineAt(ref, true)
+    return at?.s.diffed && !at.s.stale ? scrollFor(at.s, at.top()) : undefined
+  }, () => arriving(lineAt(ref, true)!))
+}
+function openLine(path: string, side: 'old' | 'new', line: number) {
   hub.closeWide()
   leaveWalk()
   endRestore() // nor may an opening's settling scroll back from there
@@ -2968,7 +3029,20 @@ export function showLine(path: string, side: 'old' | 'new', line: number, mark =
   openFileSection(path)
   currentLine = { file: path, line }
   render()
-  revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark, row)
+}
+export type LineAt = NonNullable<ReturnType<typeof lineAt>>
+/** Where a line is in the editor that shows it, `old` when that is the old side's. `row`: a removed line of a unified view itself, not the line it follows. */
+function lineAt(ref: Extract<AnchorRef, { kind: 'lines' }>, row: boolean) {
+  const s = sections.get(ref.path)
+  if (!s?.editor || s.host.hidden) return
+  const old = ref.side === 'old' && (s.split || row) && !s.section.classList.contains('deleted')
+  const m = old && row ? s.sides.oldNos.indexOf(ref.line) + 1 : diffModelLine(s, ref)
+  const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
+  return m ? { s, ed, m, old, top: () => s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m) } : undefined
+}
+export function markLine(ed: monaco.editor.ICodeEditor, m: number, size = 1) {
+  const line = ed.createDecorationsCollection([{ range: { startLineNumber: m, startColumn: 1, endLineNumber: m + size - 1, endColumn: 1 }, options: { isWholeLine: true, className: 'shown-line' } }])
+  setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
 }
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, then?: () => void) {
   cancelAnswerJump()
@@ -3041,14 +3115,10 @@ function revealTarget(ref: AnchorRef, mark = false, row = false) {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const s = sections.get(ref.path)
     if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
-    const old = ref.side === 'old' && (s.split || row) && !s.section.classList.contains('deleted')
-    const m = old && row ? s.sides.oldNos.indexOf(ref.line) + 1 : diffModelLine(s, ref)
-    if (!m) return
-    const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
-    scrollDiffTo(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m), scrollBehavior())
-    if (!mark) return
-    const line = ed.createDecorationsCollection([{ range: { startLineNumber: m, startColumn: 1, endLineNumber: m, endColumn: 1 }, options: { isWholeLine: true, className: 'shown-line' } }])
-    setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
+    const at = lineAt(ref, row)
+    if (!at) return
+    scrollDiffTo(s, at.top(), scrollBehavior())
+    if (mark) markLine(at.ed, at.m)
   }))
 }
 const writing = () => (mode.kind !== 'none' && mode.kind !== 'finish') || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]')

@@ -366,7 +366,15 @@ A title stands above the block at both ends:
 
 - **What moved**, when the block is nothing but declarations: the name of the function, class, method or constant, two of them at most and then how many more. Other blocks have no name.
 - **Moved to another file** or **Moved from another file**, and the place, such as `src/b.ts:40`. Within one file it says **another place in this file** and the line. Without room for these words, an arrow shows the way.
-- **How many lines changed**: **1 of 9 lines changed** or **No lines changed**, the same at both ends. When lines were added or dropped on the way, it counts the end with more of them.
+- **Its lines and what changed on the way**: **Lines 1–156**, always those of the file the title is in, then **1 removed · 2 added · 1 edited**, each only when there is one, or **No lines changed**. Both ends say the same about the way. In a narrow window it is `−1 +2 ~1` or **Unchanged**, without the range.
+
+At one spot, an old line and a new one with text in them are one edited line, pair by pair. The lines left over were removed or added: one line that became three is 1 edited and 2 added. An empty line is always removed or added, never edited. An equal line between two changed ones, such as a brace, did not change.
+
+Press what changed to go to the first such spot, and again for the next one. It is a stop of its own for `Tab`, only where something changed, and keeps the keyboard, so `Enter` goes on. Where lines were only added, the old place has none to show, so it goes to them at the new place.
+
+**View new place**, **View old place** and the back and forward keys show the way: the page moves the last part, down or up, to the other end, and the whole block is lit there for 3 seconds. From far away it leaves out the code between. A key, a press or the wheel stops it. With reduced motion there is no movement, only the light.
+
+At the new place, each line that was dropped on the way, and the old text of an edited one, shows as a removed line where it was. It has no line number, as it is no line of this file: copied code, comments and questions leave it out, and a selection may go across it. Only **Copy deleted line** in the menu beside it copies it. In Split it stands on the old side, beside the filler or the line that took its place. The old place keeps its red lines and shows nothing twice.
 
 Press **View new place**, **View old place** or the place itself to go to the other end, or `Tab` to the place and press `Enter`; `⌃-` (`Alt+←` on Windows and Linux) comes back. In a narrow window only the place is there to press, cut in its middle.
 
