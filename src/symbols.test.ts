@@ -720,6 +720,54 @@ test('JavaScript has no hover where an installed package leads to one that is mi
   }
 })
 
+test('only a plain export and a plain require make a usage sure, everything else is counted as not checked', async () => {
+  const lib = 'function tax() {}\n'
+  const plain = "const { tax } = require('./lib')\ntax()\n"
+  const whole = "const levy = require('./lib')\nlevy()\n"
+  for (const [why, files, sure, unsure] of [
+    ['a plain one', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': plain }, ['u.js:1', 'u.js:2'], 0],
+    ['a literal key', { 'lib.js': `${lib}module.exports = { ['levy']: tax }\n`, 'u.js': "const { levy } = require('./lib')\nlevy()\n" }, ['u.js:1', 'u.js:2'], 0],
+    ['exports of a compiler', { 'lib.js': `Object.defineProperty(exports, '__esModule', { value: true })\nexports.tax = void 0\n${lib}exports.tax = tax\n`, 'u.js': plain }, ['u.js:1', 'u.js:2'], 0],
+    // require
+    ['a require that is a parameter', { 'lib.js': `${lib}module.exports = tax\n`, 'u.js': "function f(require) { return require('./lib')() }\n" }, [], 1],
+    ['one of two files', { 'lib.js': `${lib}module.exports = tax\n`, 'two.js': 'module.exports = 1\n', 'u.js': "const f = globalThis.x ? require('./lib') : require('./two')\nf()\n" }, [], 1],
+    ['a variable that changes', { 'lib.js': `${lib}module.exports = tax\n`, 'u.js': "let f = require('./lib')\nf = () => 1\nf()\n" }, [], 3],
+    // exports
+    ['exports of a function', { 'lib.js': `${lib}function f(exports) { exports.tax = tax }\nexports.real = 1\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['exports that is another object', { 'lib.js': `${lib}exports.real = 1\nexports = {}\nexports.tax = tax\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['one replaced later', { 'lib.js': `${lib}exports.tax = tax\nmodule.exports = { other: 1 }\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['one another object may replace', { 'lib.js': `${lib}module.exports = { tax, ...globalThis.more }\n`, 'u.js': plain }, [], 2],
+    ['one of two values', { 'lib.js': `${lib}if (globalThis.x) module.exports = tax\nelse module.exports = 1\n`, 'u.js': "require('./lib')()\n" }, [], 1],
+    ['one of two values, passed on', { 'lib.js': `${lib}if (globalThis.x) module.exports = tax\nelse module.exports = 1\n`, 'mid.js': "module.exports = require('./lib')\n", 'u.js': "require('./mid')()\n" }, [], 1],
+    ['a value or another', { 'lib.js': `${lib}module.exports = globalThis.x || tax\n`, 'u.js': whole }, [], 2],
+    ['a key that is computed', { 'lib.js': `${lib}module.exports = { [globalThis.x]: tax }\n`, 'u.js': "require('./lib').levy()\n" }, [], 1],
+    // A file that starts before the one it needs has ended.
+    ['a circle', { 'lib.js': `${lib}module.exports = tax\n`, 'a.js': "module.exports = require('./b')\n", 'b.js': "const early = require('./a')\nearly()\nmodule.exports = require('./lib')\n", 'u.js': "require('./a')\n" }, ['b.js:3'], 1]
+  ] as [string, Record<string, string>, string[], number][]) {
+    const found = await engine(files).usages(['lib.js', 'function tax', 'tax'])
+    assert.deepEqual(found.rows.filter((r) => !r.startsWith('lib.js')), sure, why)
+    assert.ok(unsure ? found.unsure! >= unsure : !found.unsure, `${why}: ${found.unsure}`)
+  }
+})
+
+test('a namespace of an ES module is still the one of its file', async () => {
+  const files = { 'lib.ts': 'export const tax = 1\n', 'u.ts': "import * as lib from './lib'\nlib.tax\n", 'v.ts': "import * as other from './lib'\nother.tax\n" }
+  assert.deepEqual(await engine(files).usages(['u.ts', 'as lib', 'lib']), { rows: [], unsure: 0 })
+  assert.deepEqual(await engine(files).usages(['lib.ts', 'tax', 'tax']), { rows: ['u.ts:2', 'v.ts:2'], unsure: 0 })
+})
+
+test('a file that requires very often comes in parts', async () => {
+  const n = 1500
+  const { finder, spot } = engine({ 'lib.js': 'function tax() {}\nmodule.exports = tax\n', 'u.js': Array.from({ length: n }, (_, i) => `const t${i} = require('./lib')\n`).join('') })
+  const rows: string[] = []
+  const search = finder.usages(spot('lib.js', 'tax', 'tax'))
+  let parts = 0
+  for (let end: SymbolAnswer | undefined; !end || ('more' in end && end.more); parts++) end = (await take(search, (b: SymbolRows) => rows.push(...b.rows.map((r) => `${r.path}:${r.line}`)), { maxRows: Infinity, maxMs: 0 })) as SymbolAnswer
+  assert.equal(new Set(rows).size, n + 1)
+  assert.equal(rows.length, n + 1)
+  assert.ok(parts > 3, `${parts} parts`) // what is there after each is shown, and the next goes on
+})
+
 test('two usages on a line are two', async () => {
   assert.deepEqual((await engine({ 'a.ts': 'export function f() {}\nf(); f()\n' }).usages(['a.ts', 'f() {', 'f'])).rows, ['a.ts:2', 'a.ts:2'])
 })

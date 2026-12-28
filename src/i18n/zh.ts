@@ -171,7 +171,7 @@ export const zh: Catalog = {
   'symbols.memory': "已达到内存上限，提前停止。可能还有更多。",
   'symbols.prOnly': "此 PR 的提交不在本地克隆中，因此只搜索了此 PR 的文件。",
   'symbols.prLimit': "本地克隆中没有此 PR 的提交，因此只从 GitHub 读取了最多 80 个文件。可能还有更多使用。",
-  'symbols.unsure': "另有 {n} 处同名位置无法确认。",
+  'symbols.unsure': "另有 {n} 处无法确认。",
   'symbols.library': "{name} 定义在此仓库之外的 {library} 中。",
   'symbols.unknown': "无法确定 {name} 的定义位置。缺少类型，或在此处无法得知。",
   'symbols.noType': "无法确定 {name} 的类型。",

@@ -175,7 +175,7 @@ export const en = {
   'symbols.memory': "Stopped early: the search used all the memory it may use. There may be more.",
   'symbols.prOnly': "Only this PR's files were searched, because its commit isn't in a local clone.",
   'symbols.prLimit': "This PR's commit isn't in a local clone, so a search reads at most 80 files from GitHub, and it needed more. There may be more usages.",
-  'symbols.unsure': "{n, plural, one {# more place with this name couldn't be checked.} other {# more places with this name couldn't be checked.}}",
+  'symbols.unsure': "{n, plural, one {# more place couldn't be checked.} other {# more places couldn't be checked.}}",
   'symbols.library': "{name} is defined in {library}, outside this repository.",
   'symbols.unknown': "Couldn't determine where {name} is defined. Its type is missing or not known here.",
   'symbols.noType': "Couldn't determine the type of {name}.",
