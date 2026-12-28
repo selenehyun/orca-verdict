@@ -511,6 +511,24 @@ test('a file GitHub could not blame is not asked for again by the next line, but
   })
 })
 
+test('a review and the tab of its commit ask GitHub once for the same comments, also when the one that asked first is gone', async () => {
+  const threads = { data: { repository: { pullRequest: { reviewThreads: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } } }
+  await withGh(`if (n > 1) return [1, '', 'asked again']
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
+return api(${JSON.stringify(threads)})`, async () => {
+    const handlers: Record<string, (i: object, at: object) => Promise<object>> = {}
+    historyRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, () => Promise.reject(new Error('no workspace')), new AbortController().signal)
+    const gone = new AbortController()
+    const ask = (id: string, signal = new AbortController().signal) => handlers['history.threads']!({ github: { owner: 'o', repo: 'app' }, number: 7, path: 'src/a.ts' }, { panel: { id }, signal })
+    const first = ask('review', gone.signal)
+    const second = ask('tab')
+    setTimeout(() => gone.abort(new Error('left')), 50)
+    await assert.rejects(first, /left/)
+    assert.deepEqual(await second, { threads: [] })
+    assert.deepEqual(await ask('review'), { threads: [] })
+  })
+})
+
 test('a gh that does not say its account after a read is a failed read, not another account', async () => {
   const { root } = await makeRepo()
   try {
