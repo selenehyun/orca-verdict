@@ -20,6 +20,7 @@ export const FRAME_KEY = 'verdictFrame'
 
 /** A request input too big for one frame message, sent in pieces (editor/pending.ts sent, src/handoff.ts unpack). */
 export type Uploaded = { upload: string }
+export type AnswerOrigin = { agentId?: AnswerAgentId; limitNotice?: string }
 /** A file that holds a tab's review: its full path, its path in its workspace, and the workspace's name. */
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
@@ -205,13 +206,13 @@ declare module 'orca' {
     }
     'director.plan': {
       input: { screen: ScreenState; key: string; prefetch?: boolean; selectionId?: string; context?: string; /** The PR loaded in the tab, whatever its head. */ pr?: PrIntent & { url: string }; turn?: [string, number]; cost?: string }
-      output: { cues: Cue[]; source: PlanSource; ms: number; firstCueMs?: number; dropped: string[]; reason?: string }
+      output: AnswerOrigin & { cues: Cue[]; source: PlanSource; ms: number; firstCueMs?: number; dropped: string[]; reason?: string; answer?: string }
     }
     /** Starts this editor's explainer process early (the person opened the "이해 안 됨" question). */
     'explain.warm': { input: { cost?: string }; output: { ok: boolean; reason?: string } }
     /** Answers "이해 안 됨" on the spot; the answer and each step also arrive as `explain.live` while they stream. */
-    'explain.changedBehavior': { input: { url: string; head: string; title: string; locale?: string; hunks: CheckHunk[]; omitted: number; cost?: string } | Uploaded; output: { checks?: PrCheck[] } }
-    'explain.ask': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: ExplainResult & { model: string } }
+    'explain.changedBehavior': { input: { url: string; head: string; title: string; locale?: string; hunks: CheckHunk[]; omitted: number; cost?: string } | Uploaded; output: { checks?: PrCheck[]; reason?: string; retryIn?: number } }
+    'explain.ask': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: ExplainResult & AnswerOrigin & { model: string } }
     /** 확인을 맡기기: starts a read-only check in the review's workspace. It can outlast a request, so it
      *  streams `explain.live` progress lines and ends as `explain.done`. */
     'explain.investigate': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: { started: boolean; error?: string; /** The worker generation running it (worker.started). */ gen?: string } }

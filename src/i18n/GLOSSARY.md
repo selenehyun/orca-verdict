@@ -43,6 +43,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | evidence (a finding's lines; the cursor's words never name a file or line number, the header and gutter show both) | evidence | 근거 | 根拠 | 依据 | evidencia | lignes concernées | evidência |
 | tutorial | Guide | 사용법 | 使い方 | 使用说明 | Guía | Guide | Guia |
 | agent | Agent | 에이전트 | エージェント | 智能体 | Agente | Agent | Agente |
+| usage limit | usage limit | 사용 한도 | 利用上限 | 使用上限 | límite de uso | limite d’utilisation | limite de uso |
 | estimated cost | Est. cost | 예상 비용 | 推定費用 | 预估费用 | Costo est. | Coût est. | Custo est. |
 | action sections | To fix / Needs a decision / For reference / Might happen | 수정할 지적 / 판정할 지적 / 참고 / 발생 가능성이 있는 지적 | 直すべきもの / 判断が必要なもの / 参考 / 可能性だけの指摘 | 需要修复 / 需要决定 / 参考 / 仅为可能 | Por corregir / Requiere una decisión / Para tener en cuenta / Solo posible | À corriger / Décision nécessaire / Pour information / Seulement possible | A corrigir / Precisa de decisão / Para referência / Apenas possível |
 | unchanged lines the diff skips, and closing them again | skipped lines / Fold | 건너뛴 줄 / 접기 | 省略された行 / 折りたたむ | 省略的行 / 折叠 | líneas omitidas / Plegar | lignes omises / Replier | linhas omitidas / Recolher |

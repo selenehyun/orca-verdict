@@ -289,6 +289,9 @@ var en = {
   "verdict.confirmed": "True",
   "verdict.refuted": "Not true",
   "verdict.unknown": "Couldn't tell",
+  "cli.usageLimitUntil": "{agent} has reached its usage limit. Try again at {time}.",
+  "cli.usageLimitNotice": "{agent}\u2019s usage limit resets at {time}.",
+  "cli.usageLimit": "{agent} has reached its usage limit. Try again later.",
   "live.failedCheck": "Couldn't check it: {error}. The agent has the request too.",
   "live.failedExplain": "Couldn't write the explanation: {error}. The agent has the request too.",
   "live.checkStart": "Starting the check\u2026",
@@ -1612,6 +1615,9 @@ var es = {
   "verdict.confirmed": "Cierto",
   "verdict.refuted": "No es cierto",
   "verdict.unknown": "No se pudo saber",
+  "cli.usageLimitUntil": "{agent} ha alcanzado su l\xEDmite de uso. Fin del l\xEDmite ({time}).",
+  "cli.usageLimitNotice": "El l\xEDmite de uso de {agent} dura hasta {time}.",
+  "cli.usageLimit": "{agent} ha alcanzado su l\xEDmite de uso. Puedes volver a intentarlo m\xE1s tarde.",
   "live.failedCheck": "No se pudo comprobar: {error}. El agente tambi\xE9n tiene la solicitud.",
   "live.failedExplain": "No se pudo escribir la explicaci\xF3n: {error}. El agente tambi\xE9n tiene la solicitud.",
   "live.checkStart": "Iniciando la comprobaci\xF3n\u2026",
@@ -2929,6 +2935,9 @@ var fr = {
   "verdict.confirmed": "Vrai",
   "verdict.refuted": "Faux",
   "verdict.unknown": "Impossible \xE0 dire",
+  "cli.usageLimitUntil": "{agent} a atteint sa limite d\u2019utilisation. Fin de la limite ({time}).",
+  "cli.usageLimitNotice": "Limite d\u2019utilisation de {agent} jusqu\u2019\xE0 {time}.",
+  "cli.usageLimit": "{agent} a atteint sa limite d\u2019utilisation. Vous pourrez r\xE9essayer plus tard.",
   "live.failedCheck": "Impossible de v\xE9rifier : {error}. L'agent a aussi la demande.",
   "live.failedExplain": "Impossible d'\xE9crire l'explication : {error}. L'agent a aussi la demande.",
   "live.checkStart": "D\xE9but de la v\xE9rification\u2026",
@@ -4246,6 +4255,9 @@ var ja = {
   "verdict.confirmed": "\u4E8B\u5B9F",
   "verdict.refuted": "\u4E8B\u5B9F\u3067\u306F\u306A\u3044",
   "verdict.unknown": "\u5224\u5B9A\u4E0D\u80FD",
+  "cli.usageLimitUntil": "{agent} \u306E\u5229\u7528\u4E0A\u9650\u306B\u9054\u3057\u307E\u3057\u305F\u3002{time}\u304B\u3089\u518D\u3073\u4F7F\u3048\u307E\u3059\u3002",
+  "cli.usageLimitNotice": "{agent} \u306E\u5229\u7528\u4E0A\u9650\u306F{time}\u306B\u30EA\u30BB\u30C3\u30C8\u3055\u308C\u307E\u3059\u3002",
+  "cli.usageLimit": "{agent} \u306E\u5229\u7528\u4E0A\u9650\u306B\u9054\u3057\u307E\u3057\u305F\u3002\u6642\u9593\u3092\u304A\u3044\u3066\u518D\u8A66\u884C\u3067\u304D\u307E\u3059\u3002",
   "live.failedCheck": "\u78BA\u8A8D\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F: {error}\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u306F\u4F9D\u983C\u3092\u6B8B\u3057\u307E\u3057\u305F\u3002",
   "live.failedExplain": "\u8AAC\u660E\u3092\u4F5C\u308C\u307E\u305B\u3093\u3067\u3057\u305F: {error}\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u306F\u4F9D\u983C\u3092\u6B8B\u3057\u307E\u3057\u305F\u3002",
   "live.checkStart": "\u78BA\u8A8D\u3092\u958B\u59CB\u2026",
@@ -5563,6 +5575,9 @@ var ko = {
   "verdict.confirmed": "\uC0AC\uC2E4",
   "verdict.refuted": "\uC0AC\uC2E4 \uC544\uB2D8",
   "verdict.unknown": "\uD655\uC778 \uBD88\uAC00",
+  "cli.usageLimitUntil": "{agent} \uC0AC\uC6A9 \uD55C\uB3C4\uC5D0 \uB3C4\uB2EC\uD588\uC5B4\uC694. {time}\uBD80\uD130 \uB2E4\uC2DC \uC0AC\uC6A9\uD560 \uC218 \uC788\uC5B4\uC694.",
+  "cli.usageLimitNotice": "{agent} \uC0AC\uC6A9 \uD55C\uB3C4\uB294 {time}\uC5D0 \uD480\uB824\uC694.",
+  "cli.usageLimit": "{agent} \uC0AC\uC6A9 \uD55C\uB3C4\uC5D0 \uB3C4\uB2EC\uD588\uC5B4\uC694. \uB098\uC911\uC5D0 \uB2E4\uC2DC \uC2DC\uB3C4\uD560 \uC218 \uC788\uC5B4\uC694.",
   "live.failedCheck": "\uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694: {error}. \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C\uB294 \uC694\uCCAD\uC744 \uB0A8\uACBC\uC5B4\uC694.",
   "live.failedExplain": "\uC124\uBA85\uC744 \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC5B4\uC694: {error}. \uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C\uB294 \uC694\uCCAD\uC744 \uB0A8\uACBC\uC5B4\uC694.",
   "live.checkStart": "\uD655\uC778 \uC2DC\uC791\u2026",
@@ -6880,6 +6895,9 @@ var pt = {
   "verdict.confirmed": "Verdadeiro",
   "verdict.refuted": "Falso",
   "verdict.unknown": "N\xE3o deu para saber",
+  "cli.usageLimitUntil": "{agent} atingiu o limite de uso. Fim do limite ({time}).",
+  "cli.usageLimitNotice": "Limite de uso de {agent} at\xE9 {time}.",
+  "cli.usageLimit": "{agent} atingiu o limite de uso. Voc\xEA pode tentar de novo mais tarde.",
   "live.failedCheck": "N\xE3o foi poss\xEDvel verificar: {error}. O agente tamb\xE9m recebeu o pedido.",
   "live.failedExplain": "N\xE3o foi poss\xEDvel escrever a explica\xE7\xE3o: {error}. O agente tamb\xE9m recebeu o pedido.",
   "live.checkStart": "Iniciando a verifica\xE7\xE3o\u2026",
@@ -8197,6 +8215,9 @@ var zh = {
   "verdict.confirmed": "\u5C5E\u5B9E",
   "verdict.refuted": "\u4E0D\u5C5E\u5B9E",
   "verdict.unknown": "\u65E0\u6CD5\u5224\u65AD",
+  "cli.usageLimitUntil": "{agent} \u5DF2\u8FBE\u5230\u4F7F\u7528\u4E0A\u9650\uFF0C{time}\u540E\u53EF\u7EE7\u7EED\u4F7F\u7528\u3002",
+  "cli.usageLimitNotice": "{agent} \u7684\u4F7F\u7528\u4E0A\u9650\u5C06\u4E8E{time}\u91CD\u7F6E\u3002",
+  "cli.usageLimit": "{agent} \u5DF2\u8FBE\u5230\u4F7F\u7528\u4E0A\u9650\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
   "live.failedCheck": "\u65E0\u6CD5\u6838\u5B9E\uFF1A{error}\u3002\u5DF2\u7ED9\u667A\u80FD\u4F53\u7559\u4E0B\u8BF7\u6C42\u3002",
   "live.failedExplain": "\u65E0\u6CD5\u751F\u6210\u8BB2\u89E3\uFF1A{error}\u3002\u5DF2\u7ED9\u667A\u80FD\u4F53\u7559\u4E0B\u8BF7\u6C42\u3002",
   "live.checkStart": "\u5F00\u59CB\u6838\u5B9E\u2026",
@@ -9248,6 +9269,14 @@ function codeOf(s) {
   const key = s.slice(at2 + MARK.length).split("{")[0];
   return key in en ? key : void 0;
 }
+function paramsOf(s) {
+  const raw = s.slice(s.indexOf(MARK) + MARK.length + (codeOf(s) ?? "").length);
+  try {
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
 function t(key, params = {}, loc = current) {
   const msg = CATALOGS[loc][key] ?? en[key];
   return msg.includes("{key.") ? withKeys(msg, params, loc) : format(msg, params, loc);
@@ -9633,6 +9662,17 @@ var DRIVE = { pollMs: 2e3, startMs: 6e4, maxMs: 2 * 60 * 6e4 };
 // src/format.ts
 var FILE_NOTES = ["binary", "missing", "rebuilt", "renamed", "emptied"];
 var answerAgentId = (id) => id === "claude" || id === "codex" ? id : void 0;
+function savedLimitNotice(raw) {
+  if (typeof raw !== "string") return;
+  const key = codeOf(raw);
+  if (key !== "cli.usageLimit" && key !== "cli.usageLimitUntil") return;
+  const params = paramsOf(raw);
+  if (params?.agent !== "Claude" && params?.agent !== "Codex") return;
+  const { agent, at: at2 } = params;
+  if (key === "cli.usageLimitUntil" && typeof at2 === "number" && Number.isFinite(at2) && at2 > 0 && at2 <= 864e13)
+    return coded(key, { agent, at: at2 });
+  return coded("cli.usageLimit", { agent });
+}
 var VERDICTS = ["confirmed", "refuted", "unknown"];
 var readHead = (r) => r?.headSha ?? r?.readAt;
 var selectionMarkKey = ({ path, side, line, endLine, col, endCol, head, code, question, id }) => question ? JSON.stringify([id]) : JSON.stringify([path, side, line, endLine, col, endCol, head, code]);
@@ -9968,8 +10008,9 @@ function parseReview(text2) {
       continue;
     }
     const agentId = answerAgentId(entry.agentId);
+    const limitNotice = savedLimitNotice(entry.limitNotice);
     const parsedSteps = steps === void 0 ? void 0 : parseExplain({ steps }, "$.selectionExplanations", err)?.steps;
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3, ...typeof question === "string" && question ? { question, ...agentId ? { agentId } : {}, ...unread2 === true ? { unread: unread2 } : {}, ...parsedSteps?.length ? { steps: parsedSteps } : {}, ...typeof diffTag === "string" ? { diffTag } : {} } : {} });
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3, ...agentId ? { agentId } : {}, ...limitNotice ? { limitNotice } : {}, ...typeof question === "string" && question ? { question, ...unread2 === true ? { unread: unread2 } : {}, ...parsedSteps?.length ? { steps: parsedSteps } : {}, ...typeof diffTag === "string" ? { diffTag } : {} } : {} });
   }
   const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
   let createdBy;
@@ -10229,6 +10270,7 @@ function parseExplain(raw, at2, err, fix = () => {
     const evidence = Array.isArray(a.evidence) ? a.evidence.filter((e) => isObj2(e) && typeof e.text === "string" && !!e.text.trim()).map((e) => ({ text: e.text, ...typeof e.url === "string" && /^https?:\/\//.test(e.url) ? { url: e.url } : {} })) : [];
     const asteps = a.steps === void 0 ? [] : Array.isArray(a.steps) ? parseSteps(a.steps, `${aat}.steps`, `${id}-step-`) : (err(`${aat}.steps: expected an array`), []);
     const opt = (k2) => typeof a[k2] === "string" && a[k2].trim() ? { [k2]: a[k2] } : {};
+    const limitNotice = savedLimitNotice(a.limitNotice);
     const next = {
       id,
       ...opt("requestId"),
@@ -10238,6 +10280,8 @@ function parseExplain(raw, at2, err, fix = () => {
       ...opt("answer"),
       steps: asteps,
       ...opt("stepId"),
+      ...answerAgentId(a.agentId) ? { agentId: answerAgentId(a.agentId) } : {},
+      ...limitNotice ? { limitNotice } : {},
       ...a.citationsStale === true ? { citationsStale: true } : {},
       ...a.mode === "investigate" ? { mode: "investigate" } : {},
       ...a.verdict ? { verdict: a.verdict } : {},

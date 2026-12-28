@@ -651,11 +651,11 @@ let returned = false
 /** Where J, K and the next one go on from: on such a file, the finding shown before it. */
 const lastId = () => currentId ?? prefs.lastFocused
 type Behavior = { path: string; line: number; side: 'old' | 'new'; text: string }
-let behavior: { review: Review; checks: PrCheck[] } | undefined
+let behavior: { review: Review; checks: PrCheck[]; reason?: string } | undefined
 export let pickedBehavior: Behavior | undefined
+const currentBehavior = () => review && behavior && sameReview(review, behavior.review) && review.github?.headSha === behavior.review.github?.headSha ? behavior : undefined
 export function changedPlaces(): Behavior[] {
-  if (!review || !behavior || !sameReview(review, behavior.review) || review.github?.headSha !== behavior.review.github?.headSha) return []
-  return behavior.checks.flatMap((check) => {
+  return (currentBehavior()?.checks ?? []).flatMap((check) => {
     const at = behaviorAnchor(review!.files, check)
     if (!at || (at.side === 'new' && review!.findings.some((x) => x.file === at.path && at.line >= x.line && at.line <= (x.endLine ?? x.line)))) return []
     return [{ ...at, text: check.text }]
@@ -1749,6 +1749,7 @@ const panel = mountPanel({
   focus: (id) => focusFinding(id),
   focusCurrent,
   behavior: behaviors,
+  behaviorReason: () => currentBehavior()?.reason,
   focusBehavior,
   newAnswer: (id) => delta().answered.includes(id),
   showFile,
@@ -3196,10 +3197,10 @@ cursor = mountCursor({
   // refreshDiff paints its files before its pending flag clears.
   behaviorDiffReady: () => !!review && !diffLoad.busy('diff') &&
     (review.files.every((file) => file.hunks) || !!diffRead && sameReview(review, diffRead) && review.github?.headSha === diffRead.github?.headSha),
-  changedBehavior: (r, checks) => {
+  changedBehavior: (r, checks, reason) => {
     if (!review || !r.github?.headSha || !sameReview(r, review) || r.github.headSha !== review.github?.headSha) return
     pickedBehavior = undefined
-    behavior = { review: r, checks }
+    behavior = { review: r, checks, reason }
     readingOrder.lift(review)
     render() // also an unsent question to one of them
     refreshBehaviorWidgets() // render leaves the diff alone under a walkthrough
