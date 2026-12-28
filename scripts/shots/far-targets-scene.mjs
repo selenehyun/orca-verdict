@@ -301,5 +301,70 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     await sleep(400)
     assert.ok(await ev(withinDiff('.gh-compose')), 'the box is shown after Focus view with nowhere to go')
   }
+
+  const failures = []
+  const openLast = `document.querySelector('[data-anchor="ask-file:src/widget-24.tsx"]').click()`
+  for (const [name, input] of [
+    ['a press released in place', `for (const type of ['pointerdown', 'pointerup']) pane.dispatchEvent(new PointerEvent(type, { bubbles: true }))`],
+    ['a touch which did not scroll the diff', `for (const type of ['touchmove', 'touchend']) pane.dispatchEvent(new TouchEvent(type, { bubbles: true }))`],
+    ['a wheel in an inner box', `
+      const inner = document.createElement('div');
+      inner.style.cssText = 'height: 24px; overflow: auto';
+      const content = document.createElement('div');
+      content.style.height = '120px';
+      inner.append(content);
+      spacer.append(inner);
+      inner.scrollTop = 60;
+      inner.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -120 }));
+      inner.scrollTop = 20;
+    `]
+  ]) {
+    await start(1200)
+    const clamped = await ev(`(async () => {
+      const pane = ${diff}, spacer = document.createElement('div');
+      spacer.style.height = '2000px';
+      pane.append(spacer);
+      pane.scrollTop = pane.scrollHeight;
+      await new Promise(requestAnimationFrame);
+      ${input};
+      await new Promise(done => setTimeout(done, 600));
+      document.querySelector('[data-anchor="ask-file:src/widget-01.tsx"]').click();
+      const before = pane.scrollTop;
+      spacer.remove();
+      return before - pane.scrollTop;
+    })()`)
+    assert.ok(clamped > 500, 'removing only layout clamps the diff scroll')
+    await sleep(400)
+    if (!await ev(withinDiff('.gh-compose'))) failures.push(name)
+  }
+
+  for (const [name, input] of [
+    ['a separate wheel after a wheel outside the diff', `wheel(document.querySelector('#list-panel'), 120)`],
+    ['equal wheel notches', `for (let i = 0; i < 3; i++) { wheel(pane, 100); pane.scrollTop += 100 }`]
+  ]) {
+    await start(1200)
+    const own = await ev(`(() => {
+      const pane = ${diff};
+      const wheel = (target, deltaY) => target.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY }));
+      ${input};
+      ${openLast};
+      wheel(pane, 100);
+      return pane.scrollTop += 100;
+    })()`)
+    await sleep(400)
+    if (await top() !== own) failures.push(name)
+  }
+  await start(1200)
+  const released = await ev(`(() => {
+    const pane = ${diff};
+    ${openLast};
+    pane.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    pane.scrollTop += 100;
+    pane.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    return pane.scrollTop;
+  })()`)
+  await sleep(400)
+  if (await top() !== released) failures.push('a scroll whose event arrives after release')
+  assert.deepEqual(failures, [], 'only a new scroll of the diff interrupts a waiting box')
   console.log('PASS far-targets')
 }

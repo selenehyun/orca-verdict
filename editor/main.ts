@@ -1699,36 +1699,52 @@ function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
   if (e instanceof KeyboardEvent) return SCROLL_KEYS.includes(e.key) && (at === document.body || (diffEl.contains(at) && !(at as Element).matches(BOX)))
   return diffEl.contains(at) && (e.type === 'wheel' || at === diffEl || e.button === 1 || (e as PointerEvent).pointerType === 'touch')
 }
-/** The person's newest input that can scroll the diff, until it does: from where, and which way (1 down, -1 up, 0 either). Input alone is no
- *  move, and neither is a scroll without it (a hold, a height that changes): only both raise movesBegun. */
-let push: { from: number; way: number } | undefined
-let wheeled = { at: -Infinity, y: 0 }
+/** A move needs both input and a change of scroll position during that input (1 down, -1 up, 0 either). */
+let push: { from: number; way: number; ends: 'pointer' | 'touch' | number } | undefined
+let wheeled: WheelEvent | undefined
+const WHEEL_GAP = 150
 function countPush() {
-  const by = push ? diffEl.scrollTop - push.from : 0
-  if (!by || by * push!.way < 0) return
-  push = undefined
-  movesBegun++
+  if (!push) return
+  const by = diffEl.scrollTop - push.from
+  if (typeof push.ends === 'number' && performance.now() > push.ends) push = undefined
+  else if (by) {
+    if (by * push.way >= 0) movesBegun++
+    push = undefined
+  }
 }
 diffEl.addEventListener('scroll', countPush, { passive: true })
 function takePush(e: WheelEvent | PointerEvent | KeyboardEvent) {
   countPush() // the scroll event of the one before may still be to come
+  const inDiff = scrollsDiff(e)
   let way = 0
   if (e instanceof WheelEvent) {
-    if (!e.deltaY) return
-    // The rest of an earlier wheel comes without a pause, the same way and no stronger.
-    const rest = e.timeStamp - wheeled.at < 150 && e.deltaY * wheeled.y > 0 && Math.abs(e.deltaY) <= Math.abs(wheeled.y)
-    wheeled = { at: e.timeStamp, y: e.deltaY }
+    const before = wheeled
+    wheeled = inDiff && e.deltaY ? e : undefined
+    // A decaying wheel stays on its target. Equal notches can each start a new move.
+    const rest = wheeled && before && e.target === before.target && e.timeStamp - before.timeStamp < WHEEL_GAP
+      && e.deltaY * before.deltaY > 0 && Math.abs(e.deltaY) < Math.abs(before.deltaY)
     if (rest) return
+    if (!wheeled) return void (push = undefined)
     way = Math.sign(e.deltaY)
   } else if (e instanceof KeyboardEvent) way = ['PageUp', 'Home', 'ArrowUp'].includes(e.key) || e.shiftKey && e.key === ' ' ? -1 : 1
   push = undefined
   // A finger scrolls once it is dragged (below), and Space on a button presses it.
-  if (!scrollsDiff(e) || (e as PointerEvent).pointerType === 'touch' || ((e as KeyboardEvent).key === ' ' && (e.target as Element).closest('button, a, summary, input'))) return
+  if (!inDiff || (e as PointerEvent).pointerType === 'touch' || ((e as KeyboardEvent).key === ' ' && (e.target as Element).closest('button, a, summary, input'))) return
   const from = diffEl.scrollTop
   const room = way < 0 ? from : diffEl.scrollHeight - diffEl.clientHeight - from
-  if (!way || room >= 1) push = { from, way }
+  // shortcut: allow 150 ms for an unmoved wheel or key, revisit if native scroll starts later.
+  if (!way || room >= 1) push = { from, way, ends: way ? e.timeStamp + WHEEL_GAP : 'pointer' }
 }
-addEventListener('touchmove', (e) => { if (diffEl.contains(e.target as Node)) push ??= { from: diffEl.scrollTop, way: 0 } }, { capture: true, passive: true })
+addEventListener('touchmove', (e) => {
+  if (!diffEl.contains(e.target as Node)) return
+  countPush()
+  push = { from: diffEl.scrollTop, way: 0, ends: 'touch' }
+}, { capture: true, passive: true })
+for (const type of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) addEventListener(type, () => {
+  if (push?.ends !== (type.startsWith('pointer') ? 'pointer' : 'touch')) return
+  countPush() // the position can already be new even if its scroll event has not arrived
+  push = undefined
+}, { capture: true, passive: true })
 /** The newest key or press ended a hold: lines may still be on their way in. */
 export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
