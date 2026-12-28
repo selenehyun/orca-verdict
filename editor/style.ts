@@ -1054,11 +1054,11 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 :is(.btn, .icon-btn, .link)[aria-disabled="true"], :is(.gh-viewed, .cb):has([aria-disabled="true"]) { opacity: .5; cursor: default; }
 /* Orca's DropdownMenu: 26px rows, the mark of the chosen one at the left. */
 .gh-merge-menu { position: fixed; inset: auto; margin: 0; min-width: 176px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--menu-line); border-radius: 12px; /* style-ok: Orca's menu */ background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--menu-shadow); }
-.gh-merge-menu .agent-picker-row { cursor: default; position: relative; min-height: 26px; padding: 5px 10px 5px 32px; border-radius: var(--btn-radius); font-size: 13px; line-height: 16px; }
+.gh-merge-menu button[data-slot].agent-picker-row { cursor: default; position: relative; height: auto; min-height: 26px; padding: 5px 10px 5px 32px; border-radius: var(--btn-radius); background: transparent; color: inherit; font-weight: inherit; font-size: 13px; line-height: 16px; box-shadow: none; }
 .gh-merge-menu [aria-checked="true"]::before { position: absolute; left: 10px; top: 6px; }
 @media (forced-colors: active) { .gh-merge-menu [aria-checked="true"]::before { forced-color-adjust: none; } }
-.gh-merge-menu .agent-picker-row:focus { background: var(--menu-hover); }
-.gh-merge-menu .agent-picker-row:focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
+.gh-merge-menu button[data-slot].agent-picker-row:focus { background: var(--menu-hover); }
+.gh-merge-menu button[data-slot].agent-picker-row:focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
 .gh-radios { display: flex; flex-direction: column; gap: 4px; }
 .gh-radio { display: flex; gap: 8px; align-items: flex-start; padding: 4px 8px; margin: 0 -8px; border-radius: var(--ctl-radius); cursor: pointer; }
 .gh-radio:hover { background: var(--ctl-hover); }
