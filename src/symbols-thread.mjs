@@ -2,8 +2,10 @@
 // commit, in a thread of a process of its own (src/symbols.ts starts it on first use). Nothing here runs or loads code of the checkout:
 // sources, tsconfig and package.json are text, and only declaration files and the configs one extends are read from the disk.
 // Plain JavaScript: a thread does not go through Orca's transpiler.
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, readdirSync, statSync } from 'node:fs'
 import { builtinModules, createRequire } from 'node:module'
+import { freemem } from 'node:os'
 import { join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getHeapStatistics, setFlagsFromString } from 'node:v8'
@@ -27,10 +29,12 @@ const MAX_ADDED = 250
 /** How often TypeScript is asked again after reading what it missed: a tenth of a second each in a large project. */
 const MAX_ROUNDS = 24
 const MAX_TEXT = 1_500_000
-/** Past this the loaded files are dropped and reading starts over; the thread's hard limit is higher (src/symbols-process.mjs). */
-const SOFT_HEAP = 480 * 1024 * 1024
-const MAX_LIB_FILES = 1500
-const MAX_LIB_BYTES = 12_000_000
+/** Installed declaration files a project may read. Past `heap` the loaded files are dropped and reading starts over; the thread's hard
+ *  limit is higher (src/symbols-process.mjs). The second room is for a checkout where an answer needed more than the first. */
+const MB = 1024 * 1024
+const ROOMS = [{ files: 1500, bytes: 12_000_000, heap: 480 * MB }, { files: 4500, bytes: 45_000_000, heap: 1400 * MB }]
+/** The checkouts with the second room, for as long as this process lives. */
+const wide = new Set()
 export const MAX_ROWS = 200
 const MAX_MS = 20_000
 const BATCH = 8
@@ -59,8 +63,8 @@ const registry = (jsDoc) => {
 }
 let gc
 /** Whether what is loaded fills the heap. What was let go counts there until it is collected, so that comes first. */
-function heavy() {
-  const full = () => getHeapStatistics().used_heap_size > SOFT_HEAP
+function heavy(most) {
+  const full = () => getHeapStatistics().used_heap_size > most
   if (!full()) return false
   if (!gc) {
     setFlagsFromString('--expose-gc')
@@ -68,6 +72,13 @@ function heavy() {
   }
   gc?.()
   return full()
+}
+/** Bytes this machine can still give. On a Mac `freemem` leaves out what the system takes back at once. */
+function spare() {
+  if (process.platform !== 'darwin') return freemem()
+  const said = execFileSync('/usr/bin/vm_stat', { encoding: 'utf8' })
+  const count = (what) => Number(new RegExp(`${what}\\D+(\\d+)`).exec(said)?.[1])
+  return count('page size') * (count('Pages free') + count('Pages inactive') + count('Pages speculative'))
 }
 export class Cancelled extends Error {}
 /** Pointing at a name asks only what is loaded: the answer would take reading more. */
@@ -479,14 +490,17 @@ export class Finder {
       if (had !== undefined) return had
       if (this.still) return void (this.short = true)
       const { size } = statSync(at)
-      if (this.libTexts.size >= MAX_LIB_FILES || this.libBytes + size > MAX_LIB_BYTES) return void (this.libFull = true)
+      const { files, bytes, heap } = this.room()
+      // Nothing else looks at the heap while TypeScript reads these.
+      this.tight ||= wide.has(this.folder) && heavy(heap)
+      if (this.tight || this.libTexts.size >= files || this.libBytes + size > bytes) return void (this.libFull = true)
       this.libBytes += size
       this.libTexts.set(f, readFileSync(at, 'utf8'))
       return this.libTexts.get(f)
     }
     this.libTexts.clear()
     this.libBytes = 0
-    this.libFull = false
+    this.libFull = this.tight = false
     this.svc = ts.createLanguageService({
       ...this.fs,
       useCaseSensitiveFileNames: () => true,
@@ -515,9 +529,28 @@ export class Finder {
 
   /** Whether the heap is full even without the other commit. */
   full() {
-    if (!heavy()) return false
+    const { heap } = this.room()
+    if (!heavy(heap)) return false
     this.others?.()
-    return heavy()
+    return heavy(heap)
+  }
+
+  room() {
+    return ROOMS[Number(wide.has(this.folder))]
+  }
+
+  /** Whether declarations had no room and there may be more of it, which `widen` asks for. */
+  narrow() {
+    return this.libFull && !wide.has(this.folder)
+  }
+
+  /** What is read stays, and the next names have the room at once. */
+  async widen() {
+    if (!(await this.io.more())) return false
+    wide.add(this.folder)
+    this.libFull = false
+    this.version++
+    return true
   }
 
   /** Too much is loaded: the next read starts over with an empty project. */
@@ -869,6 +902,7 @@ export class Finder {
     }
     let before = await begin()
     let fresh = false
+    let more = true
     for (let round = 0; ; round++) {
       this.check()
       const file = this.source(path)
@@ -914,7 +948,9 @@ export class Finder {
         // Everything of the repository it takes is read and something is still missing: installed declarations may have it.
         this.libs = true
         this.start()
-      } else if ((met.apart || open) && this.libFull && !fresh) {
+      } else if (more && met.lost && this.narrow()) {
+        more = await this.widen()
+      } else if ((met.apart || open) && this.libFull && !fresh && !(more && this.narrow())) {
         // Declarations earlier clicks read fill their room: once more with this one's alone.
         fresh = true
         this.start()
@@ -941,9 +977,15 @@ export class Finder {
         const given = () => ts.isJsxAttribute(node.parent) && met.defs.some((d) => d.fileName === ROOT + path && d.textSpan.start === node.getStart(file))
         const vague = () => (met.apart || this.absent.length > 0) && (/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) || given() || guessed())
         if (!open && !(this.types ? met.lost || vague() || moves() : met.apart && moves())) return { state: 'found', defs: met.defs, info: met.info }
+        const due = (only) => this.otherwise([node.text], look, undefined, only).some((x) => places(x) !== places(met))
+        // What had no room can also be a global, which no import asks for. An import that leads to nothing is another reason.
+        if (more && this.narrow() && !due(() => true)) {
+          more = await this.widen()
+          continue
+        }
         // Why, only where it is certain: a declaration there was no room for, or a package whose own types would change the answer.
-        if (this.types && met.lost && this.libFull) return { state: 'unknown', cause: 'limit' }
-        return { state: 'unknown', ...(this.otherwise([node.text], look, undefined, (spec, from) => this.uninstalled(spec, from)).some((x) => places(x) !== places(met)) ? { cause: 'packages' } : {}) }
+        if (this.types && met.lost && this.libFull) return { state: 'unknown', cause: 'limit', ...(more ? {} : { limit: true }) }
+        return { state: 'unknown', ...(due((spec, from) => this.uninstalled(spec, from)) ? { cause: 'packages' } : {}) }
       }
     }
   }
@@ -1325,7 +1367,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
   }
   const finderOf = (source, disk, remote, types) => {
     let f = finders.get(source)
-    if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]) }, { disk, remote, types })
+    if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]), more: () => ask(source, 'more', [spare()]) }, { disk, remote, types })
     f.others = () => [...finders].forEach(([key, other]) => other !== f && letGo(key))
     finders.delete(source)
     finders.set(source, f)

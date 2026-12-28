@@ -3,8 +3,8 @@
 // Verdict's worker. A thread here too: this side stays free to end when Verdict is gone, whatever TypeScript is busy with.
 import { Worker } from 'node:worker_threads'
 
-/** Past it the search ends. It starts over by itself well below (SOFT_HEAP in src/symbols-thread.mjs). */
-const HEAP_MB = 768
+/** Past it the search ends. It starts over by itself well below (ROOMS in src/symbols-thread.mjs). */
+const HEAP_MB = 2048
 const thread = new Worker(new URL('./symbols-thread.mjs', import.meta.url), { workerData: { verdictSymbols: true }, execArgv: [], env: {}, resourceLimits: { maxOldGenerationSizeMb: HEAP_MB } })
 // An error of the thread is not caught: it ends this process.
 thread.on('message', (m) => process.send(m))

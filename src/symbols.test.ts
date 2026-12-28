@@ -230,9 +230,10 @@ test('a name is only ever text: no flag, pattern or path reaches git', async () 
 })
 
 /** The engine alone, over files in memory. `places` and `rows` as path:line. */
-function engine(files: Record<string, string>, options: { disk?: string; remote?: boolean; types?: boolean } = {}) {
+function engine(files: Record<string, string>, options: { disk?: string; remote?: boolean; types?: boolean } = {}, more = true) {
   const paths = () => Object.keys(files)
   const finder = new Finder({
+    more: async () => more,
     tree: async () => paths(), read: async (list: string[]) => list.map((p) => files[p]),
     grep: async (names: string[], within?: string | string[]) => paths().filter((p) => /\.[cm]?[jt]sx?$/.test(p) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))))
   }, options)
@@ -673,7 +674,7 @@ async function handler(life: AbortSignal) {
   type Find = (input: object, context: object) => Promise<{ state: string; limit?: true; places?: { path: string; line: number }[] }>
   let ask!: Find
   symbolRequests({ log() {}, panels: { post() {}, handle: (name: string, answer: Find) => name === 'symbols.find' && (ask = answer) } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life)
-  return (path: string, line: number, col: number, word: string, signal = life) => ask({ id: path, want: 'definition', where: { ref: 'feature' }, spot: { path, line, col, word } }, { panel: { id: 'p' }, signal })
+  return (path: string, line: number, col: number, word: string, signal = life, want = 'definition') => ask({ id: path, want, where: { ref: 'feature' }, spot: { path, line, col, word } }, { panel: { id: 'p' }, signal })
 }
 /** The process the next search starts, once it was sent a message that `is` the one. */
 const engineSent = (is: (m: { type: string; id?: number; value?: unknown }) => boolean) => new Promise<ChildProcess>((ok) => {
@@ -690,6 +691,61 @@ const engineSent = (is: (m: { type: string; id?: number; value?: unknown }) => b
       }
     })
   })
+})
+test('one process at a time has the larger room for declarations, and none where that ended one', async () => {
+  const repo = await open()
+  const life = new AbortController()
+  const search = await handler(life.signal)
+  /** The commit the searches read. */
+  let source = ''
+  const start = async (want: string) => {
+    const made = engineSent(() => true)
+    const answer = search('src/cart.ts', 6, 33, 'apply', life.signal, want)
+    const it = { engine: await made, answer }
+    it.engine.on('message', (m) => void (source = (m as { source?: string }).source ?? source))
+    return it
+  }
+  const tell = (engine: ChildProcess, ...event: unknown[]) => (engine as unknown as { emit(...x: unknown[]): void }).emit(...event)
+  let n = 1e6
+  const more = ({ engine }: { engine: ChildProcess }, free = 8e9) => new Promise((ok) => {
+    const send = engine.send!
+    const asked = ++n
+    engine.send = (m) => (m as { n?: number }).n === asked ? ((engine.send = send), ok((m as { value?: boolean }).value), true) : send.call(engine, m)
+    tell(engine, 'message', { type: 'ask', what: 'more', n: asked, id: 0, source, args: [free] })
+  })
+  try {
+    const hover = await start('type')
+    const other = await start('definition')
+    await Promise.all([hover.answer, other.answer])
+    assert.equal(await more(hover, 1e9), false) // little is free on this machine
+    assert.equal(await more(hover), true)
+    assert.equal(await more(other), true) // the one that waits for nothing gives it back
+    // One at work keeps it: what it reads is held back meanwhile.
+    const next = await start('type')
+    const { send } = next.engine
+    const held: unknown[] = []
+    next.engine.send = (m) => (held.push(m), true)
+    assert.equal(await more(next), true)
+    const late = await start('definition')
+    await late.answer
+    assert.equal(await more(late), false)
+    next.engine.send = send
+    for (const m of held) send!.call(next.engine, m as object)
+    await next.answer
+    // It ran out of memory: the next search has an answer, without the larger room until the commit is another.
+    tell(next.engine, 'exit', 134, null)
+    const after = await start('type')
+    assert.equal((await after.answer).state, 'type')
+    assert.equal(await more(after), false)
+    assert.equal(await more(late), false)
+    await writeFile(join(root, 'new.ts'), 'export {}\n')
+    await repo.git('add', '.')
+    await repo.git('commit', '-q', '-m', 'next')
+    await search('src/cart.ts', 6, 33, 'apply', life.signal, 'type')
+    assert.equal(await more(after), true)
+  } finally {
+    life.abort()
+  }
 })
 /** The system refuses the next process with this error number; Node does the rest. */
 const refuseNext = (errno: number) => subscribe('child_process', function made({ process: child }) {
@@ -727,12 +783,12 @@ for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file d
   })
 
 test('a search that takes all the memory ends alone', async () => {
-  const huge = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`huge/h${i}.ts`, `export const n = 1\n${'n;'.repeat(700_000)}`]))
+  const huge = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`huge/h${i}.ts`, `export const n = 1\n${'n;'.repeat(700_000)}`]))
   await open({}, { ...FILES, ...huge, 'huge/all.ts': `${Object.keys(huge).map((_, i) => `import './h${i}'\n`).join('')}export const a = { n: 1 }.n\n` })
   const life = new AbortController()
   const search = await handler(life.signal)
   try {
-    const [first, waiting] = await Promise.all([search('huge/all.ts', 9, 27, 'n'), search('src/cart.ts', 6, 33, 'apply')])
+    const [first, waiting] = await Promise.all([search('huge/all.ts', 15, 27, 'n'), search('src/cart.ts', 6, 33, 'apply')])
     assert.deepEqual(first, { state: 'unknown', limit: true, cause: 'limit' })
     assert.deepEqual(waiting.places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
   } finally {
@@ -808,7 +864,7 @@ test('why a type or a definition is not known is said only where that is certain
     await put('node_modules/toast-kit/package.json', '{ "version": "1.0.0", "types": "i.d.ts" }') // not the version asked for
     await put('node_modules/toast-kit/i.d.ts', 'export declare function useToast(): { showToast(): void }\n')
     await put('node_modules/big-kit/package.json', '{ "version": "1.0.0", "types": "i.d.ts" }')
-    await put('node_modules/big-kit/i.d.ts', `export declare const big: 1\n${'//'.padEnd(12_000_000)}\n`)
+    await put('node_modules/big-kit/i.d.ts', `export declare const big: 1\n${'//'.padEnd(45_000_000)}\n`)
     for (const [at, word, want] of [
       ['{ showToast }', 'showToast', 'packages'], ['= useToast', 'useToast', 'packages'], ['d = ', 'd', 'packages'], ['h = ', 'h', 'limit'],
       // Installed without types, no file, no package of the project, a global nothing declares: something else than an install is missing.
@@ -826,6 +882,50 @@ test('why a type or a definition is not known is said only where that is certain
     await rm(disk, { recursive: true, force: true })
   }
 })
+
+for (const [what, name, first] of [['a package', 'b', 'const b: 2'], ['a global', 't', 'const t: 4']])
+  test(`more declarations are read only where their limit is why a name is not known: ${what}`, async () => {
+    const disk = await mkdtemp(join(tmpdir(), 'verdict-room-'))
+    const kit = async (folder: string, text: string, megabytes: number) => {
+      const at = join(disk, 'node_modules', folder)
+      await mkdir(at, { recursive: true })
+      await writeFile(join(at, 'package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+      await writeFile(join(at, 'i.d.ts'), `${text}\n${'//'.padEnd(megabytes * 1e6)}\n`)
+    }
+    const files = {
+      'package.json': '{ "dependencies": { "small": "1", "big": "1", "huge": "1", "absent": "1" }, "devDependencies": { "@types/tool": "1" } }',
+      'a.ts': "import { small } from 'small'\nimport { big } from 'big'\nimport { huge } from 'huge'\nimport { absent } from 'absent'\nimport { gone } from './gone'\nconst s = small\nconst b = big.x\nconst h = huge\nconst p = absent()\nconst g = gone()\nconst t = tool\nexport {}\n"
+    }
+    try {
+      await kit('small', 'export declare const small: 1', 1)
+      await kit('big', 'export declare const big: { x: 2 }', 12)
+      await kit('huge', 'export declare const huge: 3', 46)
+      await kit('@types/tool', 'declare const tool: 4', 12)
+      const { finder, spot } = engine(files, { types: true, disk })
+      const type = async (name: string, on: Finder = finder) => {
+        const a = (await on.type(spot('a.ts', `${name} = `, name))) as SymbolAnswer
+        return a.state === 'type' ? a.signature : a.state === 'unknown' ? a.cause : a.state
+      }
+      // The first room is full from the start, and none of these is unknown for that.
+      for (const [name, want] of [['s', 'const s: 1'], ['p', 'packages'], ['g', undefined]] as [string, string?][]) assert.equal(await type(name), want, name)
+      assert.equal(finder.libFull, true)
+      assert.equal(finder.room().files, 1500)
+      // Refused more: the first answer, and the next time it may ask again.
+      const refused = engine(files, { types: true, disk }, false)
+      assert.deepEqual(await refused.finder.type(spot('a.ts', 'b = ', 'b')), { state: 'unknown', cause: 'limit', limit: true })
+      assert.equal(await type('s', refused.finder), 'const s: 1')
+      assert.equal(await type(name), first)
+      assert.equal(await type('s'), 'const s: 1')
+      // Past the last room it is the limit, as before.
+      assert.equal(await type('h'), 'limit')
+      // Another commit of the checkout has the room from its first name on.
+      const other = engine(files, { types: true, disk }).finder
+      assert.equal(other.room().files, 4500)
+      assert.equal(await type(name, other), first)
+    } finally {
+      await rm(disk, { recursive: true, force: true })
+    }
+  })
 
 test('a type is not told where the project may have another one', async () => {
   const [timer, json, clone] = ['const v = setTimeout(() => {}, 1)', "const v = JSON.parse('1')", "import { k } from 'k'\nconst v = k"]

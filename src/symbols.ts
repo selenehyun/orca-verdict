@@ -14,13 +14,15 @@ import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf,
 import { coded } from './i18n'
 import type { SymbolAnswer, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
 
-/** Typical 300 to 600 MB: given back once nobody has searched for this long. */
+/** Typical 300 to 800 MB, and up to 2 GB with the larger room for declarations: given back once nobody has searched for this long. */
 const IDLE_MS = 5 * 60_000
 const CODE = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs']
 /** How long the thread may be silent on one search, and after it was told to stop: it hears nothing while TypeScript computes,
  *  and the reviewed code can make that endless (the patterns of its tsconfig). */
 const SILENT_MS = 30_000
 const STOP_MS = 3000
+/** What has to be free on the machine before a search gets the larger room for declarations: about twice what that adds. */
+const SPARE = 3 * 1024 ** 3
 /** Without a clone every file is a GitHub request: what one search may read there, and what of it the review's own files leave
  *  for the types they use. */
 const MAX_REMOTE_FILES = 80
@@ -39,6 +41,8 @@ export type Source = {
   /** The commit it is, whole: none when the review has lines no commit has. */
   sha?: string
   disk?: string
+  /** The larger room for declarations ended a process: not again for this commit. */
+  narrow?: true
   /** The tab's checkout, also where the commit is read from GitHub: no program of it is run. */
   top?: string
   scope?: 'pr'
@@ -232,9 +236,12 @@ export async function nodeProgram(checkout?: string): Promise<string> {
   throw new Error(coded('symbols.noNode'))
 }
 
+/** Which of the two processes has the larger room for declarations: both at once could take 4 GB. */
+type Larger = { held?: { busy(): boolean; drop(): void } }
+
 /** One process with TypeScript in it, and the searches it is asked for. `hovers`: they are given up all the time, so one that does
  *  not hear it at once keeps the process and what it has loaded. */
-function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSignal, hovers = false) {
+function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSignal, larger: Larger, hovers = false) {
   const jobs = new Map<number, Job>()
   /** What each tab's searches loaded into the thread that runs now. */
   const inThread = new Map<string, string>()
@@ -254,10 +261,24 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     if (job) watch = setTimeout(stuck, job.signal.aborted && !hovers ? STOP_MS : SILENT_MS)
   }
   const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true, cause: 'limit' })
+  /** The checkouts the thread has the larger room for. */
+  const wide = new Set<string | undefined>()
+  const own = { busy: () => jobs.size > 0, drop: () => drop() }
+  const widen = ({ narrow, disk }: Source, free: unknown) => {
+    const other = larger.held === own ? undefined : larger.held
+    if (narrow || other?.busy() || !(Number(free) > SPARE)) return false
+    other?.drop()
+    larger.held = own
+    wide.add(disk)
+    return true
+  }
+  const tooMuch = () => { for (const s of sources.values()) if (wide.has(s.disk)) s.narrow = true }
   const end = () => {
     const gone = thread
     thread = turn = undefined
     owed = 0
+    wide.clear()
+    if (larger.held === own) larger.held = undefined
     clearTimeout(watch)
     inThread.clear()
     // One that could not start has no pid, and a kill would go to Verdict's own process group.
@@ -267,6 +288,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   const stuck = () => {
     const job = jobs.get(turn!)
     jobs.delete(turn!)
+    if (!job?.signal.aborted) tooMuch()
     end()
     job?.done(cut(job))
     try {
@@ -280,7 +302,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     heard()
   }
   /** A thread that ended by itself, out of memory: that is the search it was on, too. */
-  const fell = (w: ChildProcess) => w === thread && (turn === undefined ? drop() : stuck())
+  const fell = (w: ChildProcess) => w === thread && (tooMuch(), turn === undefined ? drop() : stuck())
   /** Ends the thread; a search still in it ends as cut short. */
   const drop = () => {
     end()
@@ -304,7 +326,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     let spoke = false
     w.unref()
     w.channel?.unref?.() // Bun has none
-    w.on('message', (m: { type: 'turn'; id: number } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: Answer; error?: string }) => {
+    w.on('message', (m: { type: 'turn'; id: number } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep' | 'more'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: Answer; error?: string }) => {
       spoke = true
       if (w !== thread) return
       if (m.type === 'turn') return (turn = m.id), heard()
@@ -313,7 +335,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
         heard()
         const { signal, room } = jobs.get(m.id) ?? {}
         const from = sources.get(m.source)
-        const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], signal, room).then(sent) : from.grep(m.args[0] as string[], (m.args[1] ?? undefined) as string | undefined, signal, room)
+        const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'more' ? Promise.resolve(widen(from, m.args[0])) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], signal, room).then(sent) : from.grep(m.args[0] as string[], (m.args[1] ?? undefined) as string | undefined, signal, room)
         const tell = (told: object) => {
           if (w !== thread) return
           owed--
@@ -398,9 +420,10 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
 /** Orca's worker context (an aborted request ends its search there). */
 export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal) {
   const sources = new Map<string, Source>()
-  const searches = engine(orca, sources, life)
+  const larger: Larger = {}
+  const searches = engine(orca, sources, life, larger)
   // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
-  const hovers = engine(orca, sources, life, true)
+  const hovers = engine(orca, sources, life, larger, true)
   /** How many files hovers read from GitHub for each commit. */
   const hovered = new Map<string, number>()
 
