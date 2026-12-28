@@ -6,12 +6,14 @@ import { BARRED, HEAD } from './page-guard'
 /** An address the page asks for: the package it came from, or why it is not there. */
 export type Asked = Omit<PageFile, 'data'> & { address: string }
 export type Page = { html: string; asked: Asked[] }
-export type Read = { file(path: string): Promise<PageFile>; library(address: string): Promise<PageFile> }
+/** `take`: asked with the length of a large answer before it comes; false: there is no room for it. `within`: the file from outside that names the address. */
+export type Read = { file(path: string, take: Take): Promise<PageFile>; library(address: string, take: Take, within?: string): Promise<PageFile> }
+export type Take = (size: number) => boolean
 
-/** Of one page: how many addresses are read, how many of them at once, how many the list of what is out has, and how many characters of files
- *  (24 MiB) go into it. A file counts each time it is put in, with something for its work: style sheets that import each other twice, or one
- *  picture named a thousand times, end there. */
-const MOST = { asked: 150, once: 6, rows: 300, chars: 32 * 1024 * 1024 }
+/** Of one page: how many addresses are read, how many of them at once, how many the list of what is out has, how many characters of files
+ *  (24 MiB) go into it, and how many one style sheet has, as each is searched. A file counts before it comes and each further time it is put in,
+ *  with something for its work: style sheets that import each other twice, or one picture named a thousand times, end there. */
+const MOST = { asked: 150, once: 6, rows: 300, chars: 32 * 1024 * 1024, sheet: 2 * 1024 * 1024 }
 const EACH = 4096
 /** Where the files of the commit are, for the addresses that name one: no real host. */
 const COMMIT = 'https://commit.invalid/'
@@ -29,8 +31,9 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   const here = COMMIT + path.split('/').map(encodeURIComponent).join('/')
   /** In the order of the page, whichever comes first. */
   const asked = new Map<string, Asked | undefined>()
-  const reads = new Map<string, Promise<PageFile | undefined>>()
+  const reads = new Map<string, { file: Promise<PageFile | undefined>; used?: true }>()
   let chars = 0
+  const take = (size: number) => chars + size + EACH <= MOST.chars && !!(chars += size + EACH)
   let free = MOST.once
   const line: (() => void)[] = []
   /** Waits for a place among those that are read at once. */
@@ -58,25 +61,30 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     at.hash = ''
     const own = at.href.startsWith(COMMIT)
     if (own || !base.startsWith(COMMIT)) at.search = '' // `icons.woff?v=4.7`: a package has the file without it
-    const name = own ? decode(at.pathname.slice(1)) : at.href
-    let one = reads.get(at.href)
+    const name = nameOf(at)
+    const within = own || base.startsWith(COMMIT) ? undefined : base
+    const key = `${at.href} ${within ?? ''}`
+    let one = reads.get(key)
     if (!one) {
       if (reads.size >= MOST.asked) return out(address, 'large')
       if (!asked.has(name)) asked.set(name, undefined)
-      one = inTurn(async () => {
+      one = { file: inTurn(async () => {
         if (stop.aborted) return out(name, 'offline')
-        if (chars >= MOST.chars) return out(name, 'large')
-        const file = await (own ? read.file(name) : read.library(name))
-        if (file.data !== undefined) return file
-        asked.set(name, { ...file, address: name })
-      })
-      reads.set(at.href, one)
+        let taken = false
+        const once = (size: number) => (taken = take(size))
+        const file = await (own ? read.file(name, once) : read.library(name, once, within))
+        if (stop.aborted) return out(name, 'offline')
+        if (file.data === undefined) return void asked.set(name, { ...file, address: name })
+        return taken || take(file.data.length) ? file : out(name, 'large')
+      }) }
+      reads.set(key, one)
     }
-    return { at, got: one.then((file) => {
+    return { at, got: one.file.then((file) => {
       if (!file) return
       const { data, ...from } = file
-      if ((chars += data!.length + EACH) > MOST.chars) return out(name, 'large')
-      if (from.name) asked.set(name, { ...from, address: name })
+      if (one.used && !take(data!.length)) return out(name, 'large')
+      one.used = true
+      if (from.name && !asked.get(name)?.not) asked.set(name, { ...from, address: name }) // what one of two lacks stays in the list
       return data
     }) }
   }
@@ -87,7 +95,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     if (!best) return true
     const sum = new Uint8Array(await crypto.subtle.digest(`SHA-${best}`, await (await fetch(`data:;base64,${base64}`)).arrayBuffer()))
     if (named.some(([bits, value]) => bits === best && value === btoa(String.fromCharCode(...sum)))) return true
-    out(at.href.startsWith(COMMIT) ? decode(at.pathname.slice(1)) : at.href, 'integrity')
+    out(nameOf(at), 'integrity')
     return false
   }
   /** The browser's own decoder, off this thread: a library has millions of characters. */
@@ -99,6 +107,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   }
   /** `within`: the style sheets it is imported from. */
   async function css(source: string, base: string, within: string[] = []): Promise<string> {
+    if (source.length > MOST.sheet) return out(within.length ? nameOf(new URL(base)) : '<style>', 'large') ?? ''
     const parts = await Promise.all([...source.matchAll(URLS)].map(async (m) => {
       const from = m[1] ?? m[2] ?? m[3]
       const address = m[5] ?? m[6] ?? m[7]
@@ -112,7 +121,8 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
       if (address === undefined || /^(?:data:|#)/i.test(address)) return m[0]
       return `url("${await inline(address, base)}")`
     }))
-    return source.replace(URLS, () => parts.shift()!)
+    let i = 0
+    return source.replace(URLS, () => parts[i++]!)
   }
 
   for (const el of all(doc, 'iframe[src], object[data], embed[src], video[src], audio[src], video source[src], audio source[src]')) out(el.getAttribute('src') ?? el.getAttribute('data')!, 'kind')
@@ -122,7 +132,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     if (got === undefined || !(await right(el, file!, got))) return
     const style = doc.createElement('style')
     if (el.media) style.media = el.media
-    style.textContent = safeStyle(await css(await text(got), file!.at.href))
+    style.textContent = safeStyle(await css(await text(got), file!.at.href, [file!.at.href]))
     el.replaceWith(style)
   })
   const styles = all(doc, 'style').map(async (el) => { el.textContent = safeStyle(await css(el.textContent!, here)) })
@@ -170,6 +180,8 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   throw new Error('the page does not settle')
 }
 const safeStyle = (css: string) => css.replace(/<(?=\/style)/gi, '<\\')
+/** A file of the commit by its path, any other by its address. */
+const nameOf = (at: URL) => at.href.startsWith(COMMIT) ? decode(at.pathname.slice(1)) : at.href
 function decode(path: string) {
   try {
     return decodeURIComponent(path)

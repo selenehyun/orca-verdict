@@ -642,8 +642,9 @@ export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000,
 }
 
 /** An answer too big for one (a whole review, a diff) crosses as parts of its JSON text: the worker keeps the text
- *  under a token until its last part is read, or 32 newer ones came (a walkthrough reads many files at once); the editor joins them (editor/pending.ts whole). */
-export type Parts = { parts: string }
+ *  under a token until its last part is read, or 32 newer ones came (a walkthrough reads many files at once); the editor joins them (editor/pending.ts whole).
+ *  `size`: how long the text is. */
+export type Parts = { parts: string; size: number }
 const kept = new Map<string, string>()
 let made = 0
 export function partsOf<T>(value: T): T | Parts {
@@ -654,7 +655,7 @@ export function partsOf<T>(value: T): T | Parts {
   const token = `p${++made}-${Date.now()}`
   kept.set(token, text)
   if (kept.size > 32) kept.delete(kept.keys().next().value!)
-  return { parts: token }
+  return { parts: token, size: text.length }
 }
 /** 300,000 UTF-16 units are at most 900 kB as UTF-8 (JSON text has no raw control characters to escape). */
 export function partOf(token: string, offset: number): { text: string; next?: number } {

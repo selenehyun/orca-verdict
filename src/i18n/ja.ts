@@ -161,6 +161,7 @@ export const ja: Catalog = {
   'page.not.address': "jsDelivr、unpkg、cdnjs、code.jquery.com にある npm パッケージだけを読み込みます。",
   'page.not.module': "プレビューでは ES モジュールを読み込めません。",
   'page.not.plugins': "?plugins 付きの Tailwind は読み込みません。外すと読み込みます。",
+  'page.not.sheet': "外部のスタイルシートが参照している、別のパッケージのファイルです。",
   'page.not.version': "npm にないパッケージかバージョンです。",
   'page.not.missing': "ファイルがありません。",
   'page.not.link': "ファイルではなくリンクです。",

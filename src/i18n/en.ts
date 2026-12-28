@@ -164,6 +164,7 @@ export const en = {
   'page.not.address': "Only npm packages with an address on jsDelivr, unpkg, cdnjs or code.jquery.com load.",
   'page.not.module': "The preview can’t load ES modules.",
   'page.not.plugins': "Tailwind with ?plugins doesn’t load. Without it, it does.",
+  'page.not.sheet': "An outside style sheet asks for this file of another package.",
   'page.not.version': "npm has no such package or version.",
   'page.not.missing': "There is no such file.",
   'page.not.link': "It is a link, not a file.",

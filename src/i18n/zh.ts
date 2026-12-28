@@ -161,6 +161,7 @@ export const zh: Catalog = {
   'page.not.address': "只加载 jsDelivr、unpkg、cdnjs 和 code.jquery.com 上的 npm 包。",
   'page.not.module': "预览无法加载 ES 模块。",
   'page.not.plugins': "带 ?plugins 的 Tailwind 不会加载，去掉后即可加载。",
+  'page.not.sheet': "这是外部样式表引用的其他包中的文件。",
   'page.not.version': "npm 上没有这个包或版本。",
   'page.not.missing': "没有这个文件。",
   'page.not.link': "这是链接，不是文件。",

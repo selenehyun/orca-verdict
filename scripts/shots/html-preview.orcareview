@@ -80,6 +80,22 @@
           ]
         }
       ]
+    },
+    {
+      "path": "design/loads.html",
+      "status": "added",
+      "hunks": [
+        {
+          "header": "@@ -0,0 +1,1 @@",
+          "lines": [
+            {
+              "type": "add",
+              "newNo": 1,
+              "text": "<title>Loads</title>"
+            }
+          ]
+        }
+      ]
     }
   ],
   "findings": [],

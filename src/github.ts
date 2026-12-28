@@ -305,10 +305,11 @@ export async function pictureFile(from: From, path: string, ref: string): Promis
   return bytes && bytes !== 'link' && (await pictureIn(new Response(bytes as Uint8Array<ArrayBuffer>), PICTURE_BYTES)) || null
 }
 /** A file at a commit, or at the merge base for `base...head`: from the checkout `cwd` when it has the commit, else from GitHub.
- *  null: it is no file, or over `most` bytes. `link`: it is one, which GitHub follows without `plain`. */
-export async function bytesAt({ cwd, gh }: From, path: string, ref: string, most: number, plain?: true): Promise<Uint8Array | 'link' | null> {
-  let bytes = cwd ? await gitBytesAt(cwd, ref, path, most).catch((e) => { if (!gh) throw e }) : undefined
+ *  null: it is no file, or over `most` bytes. `link`: it is one, which GitHub follows without `plain`. `signal`: nothing more is read after it. */
+export async function bytesAt({ cwd, gh }: From, path: string, ref: string, most: number, plain?: true, signal?: AbortSignal): Promise<Uint8Array | 'link' | null> {
+  let bytes = cwd ? await gitBytesAt(cwd, ref, path, most, signal).catch((e) => { if (!gh) throw e }) : undefined
   if (bytes === undefined && gh) {
+    signal?.throwIfAborted()
     const [base, head] = ref.split('...')
     const at = head ? await mergeBaseOf(gh.gh, gh.pr, base!, head) : ref
     if (plain) {
@@ -317,9 +318,11 @@ export async function bytesAt({ cwd, gh }: From, path: string, ref: string, most
       if (!file) throw new GhError('notFound', path)
       if (file.type !== 'blob') return null
       if ([0o120000, 120000].includes(file.mode)) return 'link'
+      signal?.throwIfAborted()
     }
     const entry = await gh.gh.rest<{ type?: string; encoding?: string; content?: string; size?: number; sha: string }>(contentsAt(gh.pr, path, at), { accept: 'application/vnd.github.object+json' })
     if (entry.type !== 'file' || (entry.size ?? 0) > most) return null
+    signal?.throwIfAborted()
     // GitHub leaves the content of a file over 1 MiB to its blob.
     const { content } = entry.encoding === 'base64' && entry.content ? entry : await gh.gh.rest<{ content: string }>(`repos/${gh.pr.owner}/${gh.pr.repo}/git/blobs/${entry.sha}`)
     bytes = Uint8Array.from(atob(content!), (c) => c.charCodeAt(0))

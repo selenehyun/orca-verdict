@@ -272,9 +272,14 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
   /** One at a time: a package is held whole while its file is looked for. What waits for a closed page is not started. */
   let last: Promise<unknown> = Promise.resolve()
   let waiting = 0
-  return (address: string, trust: Trust, signal?: AbortSignal): Promise<PageFile> => {
+  /** `within`: the file from outside that names the address. Only its own package may come with it. */
+  return (address: string, trust: Trust, signal?: AbortSignal, within?: string): Promise<PageFile> => {
     const want = libraryAt(address)
     if (typeof want === 'object' && 'not' in want) return Promise.resolve(want)
+    if (within !== undefined) {
+      const own = libraryAt(within)
+      if (typeof want !== 'object' || typeof own !== 'object' || 'not' in own || own.name !== want.name || own.spec !== want.spec) return Promise.resolve({ not: 'sheet' })
+    }
     waiting++
     const next = last.then((): PageFile | Promise<PageFile> => {
       if (signal?.aborted) return { not: 'offline' }

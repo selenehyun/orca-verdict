@@ -161,6 +161,7 @@ export const es: Catalog = {
   'page.not.address': "Solo se cargan paquetes de npm desde jsDelivr, unpkg, cdnjs y code.jquery.com.",
   'page.not.module': "La vista previa no puede cargar módulos ES.",
   'page.not.plugins': "Tailwind con ?plugins no se carga. Sin él, sí.",
+  'page.not.sheet': "Una hoja de estilo externa pide este archivo de otro paquete.",
   'page.not.version': "npm no tiene ese paquete o esa versión.",
   'page.not.missing': "No existe ese archivo.",
   'page.not.link': "Es un enlace, no un archivo.",

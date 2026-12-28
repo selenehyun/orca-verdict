@@ -161,6 +161,7 @@ export const fr: Catalog = {
   'page.not.address': "Seuls les paquets npm de jsDelivr, unpkg, cdnjs et code.jquery.com se chargent.",
   'page.not.module': "L’aperçu ne peut pas charger de modules ES.",
   'page.not.plugins': "Tailwind avec ?plugins ne se charge pas. Sans, il se charge.",
+  'page.not.sheet': "Une feuille de style externe demande ce fichier d’un autre paquet.",
   'page.not.version': "npm n’a pas ce paquet ou cette version.",
   'page.not.missing': "Ce fichier n’existe pas.",
   'page.not.link': "C’est un lien, pas un fichier.",

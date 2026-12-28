@@ -161,6 +161,7 @@ export const ko: Catalog = {
   'page.not.address': "jsDelivr, unpkg, cdnjs, code.jquery.com에 있는 npm 패키지만 불러와요.",
   'page.not.module': "미리보기에서는 ES 모듈을 불러올 수 없어요.",
   'page.not.plugins': "?plugins가 붙은 Tailwind는 불러오지 않아요. 빼면 불러와요.",
+  'page.not.sheet': "외부 스타일시트가 가리키는 다른 패키지의 파일이에요.",
   'page.not.version': "npm에 없는 패키지이거나 버전이에요.",
   'page.not.missing': "없는 파일이에요.",
   'page.not.link': "파일이 아니라 링크예요.",
