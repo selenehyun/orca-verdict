@@ -11,6 +11,7 @@ import { screenKey, type ScreenState } from './cursor/screen'
 import { cliArgs, CliProcess, completeCues, Director, findCli, isMissing, isSignedOut, systemPrompt, type ReviewBrief } from './director'
 import { setLocale, text } from './i18n'
 import { PR_SCHEMA } from './pr-digest'
+import { hostedTest } from './test-jail'
 import { cliGone, until } from './test-repo'
 
 // These tests read the Korean catalog (design/copy-v1.md wording).
@@ -66,7 +67,7 @@ test('the system prompt is stable, carries the catalog and the review, and the C
   assert.ok(args.includes('--no-session-persistence') && args.includes('--strict-mcp-config'))
 })
 
-test("the CLI's PATH keeps no folder of the review's checkout, though it runs elsewhere", async () => {
+hostedTest("the CLI's PATH keeps no folder of the review's checkout, though it runs elsewhere", async () => {
   const was = process.env.PATH
   try {
     const { d, lines } = await make('ok', 5, { checkout: true })
@@ -85,7 +86,7 @@ test('streamed text yields each cue as soon as it is complete', () => {
   assert.deepEqual(completeCues('{"answer":"items[0] is {null}","steps":[{"id":"s1"},{"id'), [{ id: 's1' }], 'a [ in the answer before the steps')
 })
 
-test('a plan: one warm-up turn, then the screen summary as the turn, validated cues back', async () => {
+hostedTest('a plan: one warm-up turn, then the screen summary as the turn, validated cues back', async () => {
   const { d, lines } = await make('ok', 30)
   await d.start()
   const s = screen({ kind: 'dwell', seconds: 8 })
@@ -101,7 +102,7 @@ test('a plan: one warm-up turn, then the screen summary as the turn, validated c
   assert.match(log[2].user!, /^event: card in view, no action for 8s\nlevel: quiet/)
 })
 
-test('cues outside the catalog are dropped with a reason', async () => {
+hostedTest('cues outside the catalog are dropped with a reason', async () => {
   const { d } = await make('ok', 10)
   const s = screen({ kind: 'rest', target: 'btn.launch' })
   const r = await d.plan(s, screenKey(s))
@@ -109,7 +110,7 @@ test('cues outside the catalog are dropped with a reason', async () => {
   assert.deepEqual(r.dropped, ['#0: unknown anchor "btn.launch"'])
 })
 
-test('past the deadline: the cues already streamed play, the late answer fills the cache', async () => {
+hostedTest('past the deadline: the cues already streamed play, the late answer fills the cache', async () => {
   const { d, lines, log } = await make('slow', 10, { turnTimeoutMs: 300 })
   // The deadline is a fake clock: it passes only once the first cue is in, however slow the machine.
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -132,7 +133,7 @@ test('past the deadline: the cues already streamed play, the late answer fills t
   assert.deepEqual([again.source, again.cues.map((c) => c.form)], ['cache', ['highlight', 'label']])
 })
 
-test('a walkthrough explanation waits for a busy director before spending its deadline', async () => {
+hostedTest('a walkthrough explanation waits for a busy director before spending its deadline', async () => {
   const { d, log } = await make('slow', 10)
   mock.timers.enable({ apis: ['setTimeout'] })
   const previous = d.plan(screen({ kind: 'dwell', seconds: 8 }), 'previous', true)
@@ -144,7 +145,7 @@ test('a walkthrough explanation waits for a busy director before spending its de
   assert.equal((await explain).cues[0]?.form, 'label')
 })
 
-test('the selection uses the review commit and preserves the diagram in streamed and final labels', async () => {
+hostedTest('the selection uses the review commit and preserves the diagram in streamed and final labels', async () => {
   const { d, lines } = await make('diagram', 0)
   const seen: string[] = []
   const answer = await d.plan({ ...screen({ kind: 'select', sel: { where: 'code', how: 'drag', path: 'src/api/client.ts', side: 'old', line: 5, text: 'value' } }), head: 'b'.repeat(40), selectionRevision: `commit ${'a'.repeat(40)}` }, 'selection-diagram', false, undefined, { onText: (text) => seen.push(text) })
@@ -154,7 +155,7 @@ test('the selection uses the review commit and preserves the diagram in streamed
   assert.match((await lines()).at(-1)?.user ?? '', /Use commit a{40}/)
 })
 
-test('explicit explanations see the whole selection or both ends of an oversized selection', async () => {
+hostedTest('explicit explanations see the whole selection or both ends of an oversized selection', async () => {
   const { d, lines } = await make('diagram', 0)
   const names = Array.from({ length: 20 }, (_, i) => `EVENT_CATEGORY_${i + 1}`).join('\n')
   const selected = (text: string) => screen({ kind: 'select', sel: { where: 'code', how: 'drag', text } })
@@ -168,7 +169,7 @@ test('explicit explanations see the whole selection or both ends of an oversized
   assert.ok(!clipped.includes('x'.repeat(16_000)))
 })
 
-test('nothing streamed by the deadline: a fallback with no cues (the rules stay)', async () => {
+hostedTest('nothing streamed by the deadline: a fallback with no cues (the rules stay)', async () => {
   const { d } = await make('ok', 400, { turnTimeoutMs: 100 })
   const s = screen({ kind: 'dwell', seconds: 8 })
   const r = await d.plan(s, screenKey(s))
@@ -178,7 +179,7 @@ test('nothing streamed by the deadline: a fallback with no cues (the rules stay)
   assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(out))).sort(), Object.keys(out).sort())
 })
 
-test('prefetch: the likely next screen is asked in the background and answered from cache later', async () => {
+hostedTest('prefetch: the likely next screen is asked in the background and answered from cache later', async () => {
   const { d, lines } = await make('ok', 30)
   const next = screen({ kind: 'dwell', seconds: 8 })
   const pre = await d.plan(next, screenKey(next), true)
@@ -188,7 +189,7 @@ test('prefetch: the likely next screen is asked in the background and answered f
   assert.equal((await lines()).filter((l) => l.turn).length, 1, 'one CLI turn for both')
 })
 
-test('turns are serial: the newest waiting request replaces an older one, and a prefetch never displaces a real one', async () => {
+hostedTest('turns are serial: the newest waiting request replaces an older one, and a prefetch never displaces a real one', async () => {
   const { d, lines } = await make('ok', 150)
   const a = screen({ kind: 'finding-focused', id: 'retry-on-4xx' })
   const b = screen({ kind: 'rest', target: 'btn.accept' })
@@ -207,7 +208,7 @@ test('turns are serial: the newest waiting request replaces an older one, and a 
   assert.deepEqual(users, ['event: focused finding retry-on-4xx', 'event: pointer rests on btn.dismiss'])
 })
 
-test('a fresh process after maxTurns, started right away', async () => {
+hostedTest('a fresh process after maxTurns, started right away', async () => {
   const { d, lines } = await make('ok', 10, { maxTurns: 2 })
   for (const s of [screen({ kind: 'dwell', seconds: 8 }), screen({ kind: 'dwell', seconds: 20 }), screen({ kind: 'rest', target: 'btn.ask' })]) assert.equal((await d.plan(s, screenKey(s))).source, 'director')
   await until(async () => (await lines()).filter((l) => l.spawn).length >= 2, 'the fresh process starts')
@@ -216,7 +217,7 @@ test('a fresh process after maxTurns, started right away', async () => {
   assert.deepEqual(log.filter((l) => l.turn).map((l) => l.turn), [1, 2, 1])
 })
 
-test('a PR that loads after the process started is told once per process, before the next turn', async () => {
+hostedTest('a PR that loads after the process started is told once per process, before the next turn', async () => {
   const { d, lines } = await make('ok', 10, { maxTurns: 4 })
   const pr = { title: 'Retry payments', body: 'Fewer failed payments' }
   await d.start()
@@ -231,7 +232,7 @@ test('a PR that loads after the process started is told once per process, before
   assert.ok(told.includes('never state it as fact') && told.includes('any other cue only in its "reason".\n\nevent: '), told)
 })
 
-test('a description in the opening prompt is not told again', async () => {
+hostedTest('a description in the opening prompt is not told again', async () => {
   const { d, lines } = await make('ok', 10)
   d.setBrief({ ...brief, pr: { body: 'Fewer failed payments', files: [], digest: '' } })
   const s = screen({ kind: 'dwell', seconds: 8 })
@@ -239,7 +240,7 @@ test('a description in the opening prompt is not told again', async () => {
   assert.deepEqual((await lines()).filter((l) => l.turn).map((l) => l.user!.includes('PR_AUTHOR_TEXT')), [false])
 })
 
-test('signed out: the director says so and stops asking', async () => {
+hostedTest('signed out: the director says so and stops asking', async () => {
   const { d, lines } = await make('signedout', 10)
   await d.start()
   assert.equal(text(d.unavailable ?? undefined), 'claude CLI에 로그인하지 않았어요.')
@@ -256,7 +257,7 @@ test('signed out: the director says so and stops asking', async () => {
   for (const t of ['claude exited 127: env: node: No such file or directory', '/bin/claude: line 2: rg: command not found', 'claude exited 127: /opt/claude: line 2: rg: command not found', 'codex exited 127']) assert.ok(!isMissing(t), t)
 })
 
-test('a CLI that dies or is missing: fallback with the reason, no hang', async () => {
+hostedTest('a CLI that dies or is missing: fallback with the reason, no hang', async () => {
   const { d } = await make('die', 10)
   const s = screen({ kind: 'dwell', seconds: 8 })
   const r = await d.plan(s, screenKey(s))
@@ -268,7 +269,7 @@ test('a CLI that dies or is missing: fallback with the reason, no hang', async (
   assert.match(text(gone.unavailable ?? undefined), /찾을 수 없어요/)
 })
 
-test('the answer a wrapper script\'s CLI writes after the script is gone is read; one that only holds the pipe does not hang', async () => {
+hostedTest('the answer a wrapper script\'s CLI writes after the script is gone is read; one that only holds the pipe does not hang', async () => {
   dir = await mkdtemp(join(tmpdir(), 'director-'))
   const turn = (script: string) => new Promise<{ raw?: unknown; error?: string }>((done) => {
     const p = new CliProcess(['/bin/sh', '-c', `read -r request; ${script}`], [], () => {})
@@ -283,7 +284,7 @@ test('the answer a wrapper script\'s CLI writes after the script is gone is read
   assert.match(held!.error!, /exited 4/)
 })
 
-test('a prefetch a real request joined is real: a later prefetch does not displace it', async () => {
+hostedTest('a prefetch a real request joined is real: a later prefetch does not displace it', async () => {
   const { d } = await make('ok', 150)
   const [a, b, c] = [screen({ kind: 'finding-focused', id: 'retry-on-4xx' }), screen({ kind: 'dwell', seconds: 8 }), screen({ kind: 'rest', target: 'btn.dismiss' })]
   const first = d.plan(a, screenKey(a))
@@ -293,7 +294,7 @@ test('a prefetch a real request joined is real: a later prefetch does not displa
   assert.deepEqual([(await first).source, (await joined).source, (await late).reason], ['director', 'director', 'superseded'])
 })
 
-test('a prefetch two real requests joined stays real until the last one gave up', async () => {
+hostedTest('a prefetch two real requests joined stays real until the last one gave up', async () => {
   const { d } = await make('ok', 3000, { turnTimeoutMs: 700 })
   const [a, b, c] = [screen({ kind: 'finding-focused', id: 'retry-on-4xx' }), screen({ kind: 'dwell', seconds: 8 }), screen({ kind: 'rest', target: 'btn.dismiss' })]
   void d.plan(a, screenKey(a))
@@ -308,7 +309,7 @@ test('a prefetch two real requests joined stays real until the last one gave up'
   assert.equal((await d.plan(c, screenKey(c), true)).source, 'director')
 })
 
-test('a waiting request that gave up does not hold its place: the next prefetch takes it', async () => {
+hostedTest('a waiting request that gave up does not hold its place: the next prefetch takes it', async () => {
   const { d } = await make('ok', 1500, { turnTimeoutMs: 400 })
   const [a, b, c] = [screen({ kind: 'finding-focused', id: 'retry-on-4xx' }), screen({ kind: 'dwell', seconds: 8 }), screen({ kind: 'rest', target: 'btn.dismiss' })]
   void d.plan(a, screenKey(a))
@@ -318,7 +319,7 @@ test('a waiting request that gave up does not hold its place: the next prefetch 
   assert.equal((await d.plan(c, screenKey(c), true)).source, 'director')
 })
 
-test('a request that waited behind the turn that answered it takes that answer, not a second turn', async () => {
+hostedTest('a request that waited behind the turn that answered it takes that answer, not a second turn', async () => {
   const { d, log } = await make('slow', 10, { turnTimeoutMs: 400 })
   const s = screen({ kind: 'dwell', seconds: 8 })
   const said = (r: { cues: { text?: string }[] }) => r.cues.map((c) => c.text)
@@ -349,7 +350,7 @@ test('the CLI is found from the setting, then PATH', async () => {
   assert.equal(await findCli('', { PATH: `${join(dir, 'repo', 'bin')}:${join(dir, 'bin')}` }, 'claude', join(dir, 'repo', 'bin')), join(dir, 'bin', 'claude'))
 })
 
-test('every plan the worker returns is plain JSON: an empty plan or a timeout has no undefined first cue', async () => {
+hostedTest('every plan the worker returns is plain JSON: an empty plan or a timeout has no undefined first cue', async () => {
   // Orca rejects an answer with an `undefined` anywhere ("answered with a non-JSON value"): the plan is lost.
   const json = (r: object) => {
     const { raw: _raw, ...out } = r as { raw?: unknown }
@@ -364,7 +365,7 @@ test('every plan the worker returns is plain JSON: an empty plan or a timeout ha
   json(r)
 })
 
-test('PR mode: the warm-up turn asks for the start order and summaries and keeps the valid ones; a stored one is not asked again', async () => {
+hostedTest('PR mode: the warm-up turn asks for the start order and summaries and keeps the valid ones; a stored one is not asked again', async () => {
   const pr = { url: 'https://github.com/o/r/pull/7', headSha: 'a'.repeat(40), files: [{ path: 'src/api/client.ts', status: 'modified', add: 3, del: 1, viewed: false, threads: 0 }, { path: 'src/api/client.test.ts', status: 'modified', add: 5, del: 0, viewed: false, threads: 0 }], digest: 'src/api/client.ts#0 @@ -20,6 +20,9 @@ +3 −1' }
   dir = await mkdtemp(join(tmpdir(), 'director-'))
   const log = join(dir, 'log.jsonl')
@@ -394,7 +395,7 @@ test('PR mode: the warm-up turn asks for the start order and summaries and keeps
   assert.equal(out.prWarm, null)
 })
 
-test('what is turned off is not asked for: the warm-up leaves its part out, and without a use for them neither turn runs', async () => {
+hostedTest('what is turned off is not asked for: the warm-up leaves its part out, and without a use for them neither turn runs', async () => {
   const pr = { url: 'https://github.com/o/r/pull/7', headSha: 'a'.repeat(40), files: [{ path: 'src/api/client.ts', status: 'modified', add: 3, del: 1, viewed: false, threads: 0 }], digest: 'src/api/client.ts#0 @@ -20,6 +20,9 @@ +3 −1' }
   dir = await mkdtemp(join(tmpdir(), 'director-'))
   const turns = async (off: ReviewBrief['off']) => {
@@ -414,7 +415,7 @@ test('what is turned off is not asked for: the warm-up leaves its part out, and 
   assert.deepEqual(await turns(['drag', 'summary']), ['"start"'], 'only the start order: no plan will be asked')
 })
 
-test('PR mode: a plan does not queue behind the structured warm-up, and a remark keeps only a basis quoted from the studied hunk', async () => {
+hostedTest('PR mode: a plan does not queue behind the structured warm-up, and a remark keeps only a basis quoted from the studied hunk', async () => {
   const pr = { url: 'https://github.com/o/r/pull/7', headSha: 'b'.repeat(40), files: [{ path: 'src/api/client.ts', status: 'modified', add: 2, del: 1, viewed: false, threads: 0 }], digest: 'src/api/client.ts#0 @@ -1,3 +1,4 @@ +2 −1 [error]' }
   dir = await mkdtemp(join(tmpdir(), 'director-'))
   const d = new Director({ command: [process.execPath, STUB, 'slowwarm', '40', join(dir, 'log.jsonl')], model: 'claude-haiku-5-5', effort: 'low', brief: { ...brief, findings: [], pr }, turnTimeoutMs: 1500 })
@@ -439,7 +440,7 @@ test('PR mode: a plan does not queue behind the structured warm-up, and a remark
   assert.match(r.dropped.join(), /risk basis is not quoted from the hunk/)
 })
 
-test('a request for a screen whose prefetch is still running waits for that turn instead of asking again', async () => {
+hostedTest('a request for a screen whose prefetch is still running waits for that turn instead of asking again', async () => {
   const { d, lines } = await make('ok', 300)
   await d.start()
   const s = screen({ kind: 'dwell', seconds: 8 })

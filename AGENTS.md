@@ -11,6 +11,7 @@
   - moves a zone to React;
   - is the release PR.
 - **Scenes on a Mac:** run one only to write a new one, to find why one failed, or for the same-screen check of a move to React when GitHub cannot play it, or for the picture of a zone without a part.
+- **Tests that end processes run on GitHub only** (`hostedTest` and `elsewhere`, from `src/hosted.mjs`; elsewhere they are skipped): never run them, or any other code or probe that ends processes, on a person's computer, whoever started those processes; only closing your own child through its handle is fine.
 - Run the live Codex flow (`node scripts/flow.mjs` without arguments) only as required by [Releasing](docs/reference.md#releasing).
 - If a check fails, fix the cause before re-running. If it fails twice, stop and report.
 

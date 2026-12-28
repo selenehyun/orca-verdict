@@ -15,6 +15,7 @@ import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest 
 import { run } from './git'
 import { historyRequests } from './line-history'
 import { GhError, ghPrChecks, prOfHead } from './github'
+import { hostedTest } from './test-jail'
 import { cliGone, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
 
@@ -313,7 +314,7 @@ test('every declared editor request crosses the frame gate', async () => {
   }
 })
 
-test('two editors sharing an Orca panel id keep the self-review question and PR line comment on their own files', async () => {
+hostedTest('two editors sharing an Orca panel id keep the self-review question and PR line comment on their own files', async () => {
   const { root, git } = await makeRepo()
   const { root: selfRoot } = await makeRepo()
   const fixture = parseReview(await readFile(fileURLToPath(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url)), 'utf8'))
@@ -642,7 +643,7 @@ ${prApi('o', sha, base).replace("title: 'T'", 'title: ' + JSON.stringify(title))
   })
 }
 
-test('새로고침 of a checkout review brings the PR head into its clone before the review is pinned to it, and refuses when it cannot', async () => {
+hostedTest('새로고침 of a checkout review brings the PR head into its clone before the review is pinned to it, and refuses when it cannot', async () => {
   const origin = await makeRepo()
   const clone = await mkdtemp(join(tmpdir(), 'clone-'))
   await run(clone, ['clone', '-q', '--no-local', '--single-branch', '-b', 'main', origin.root, '.'])
