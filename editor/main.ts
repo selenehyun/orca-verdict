@@ -18,6 +18,9 @@ import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, closeO
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
+import { createElement as jsx } from '../vendor/react/react.js'
+import { ReviewLoadError } from './launcher'
+import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { drawWindow, dropWindow, windowDialog } from './window'
 import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { css, reviewOrderCss } from './style'
@@ -28,14 +31,14 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollFor, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollFor, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { foldAgain, openForm, rowsIn, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { showFileCode } from './preview'
 import { modKey } from '../src/cursor/geometry'
 import { commitTab, drawTab, wireCommitTab } from './commit-tab'
-import { type LeftHistory, reopenHistory, wireHistory } from './line-history'
+import { followHistory, type LeftHistory, reopenHistory, wireHistory } from './line-history'
 import { hideNote } from './line-note'
 import { wireSymbols } from './symbols'
 import { appearDialog } from './appear'
@@ -967,6 +970,7 @@ async function recoverBoxes(r: Review) {
  *  begun on it ends (the finding in view, the X picks, undo, a finish, the scroll being put back; the walkthrough, the question being
  *  answered, the seen state and GitHub's checks: leaveReview in editor/walk.ts). The one place for that: `show` and `setReview` call it. */
 function followReview(was: Review, now: Review) {
+  followHistory(now)
   const [from, to] = [reviewKey(was), reviewKey(now)]
   if (sameReview(was, now)) {
     carryCardHeights(was, now)
@@ -1588,6 +1592,12 @@ function drawLine(from?: ReturnType<typeof readFrom>) {
     const by = moved + (from?.grown() ?? 0)
     if (by) diffEl.scrollTop = at + by
   }
+}
+/** For what changes the height of something in the diff outside a redraw: the code being read stays where it is on screen. */
+export function keepRead(change: () => void) {
+  const from = readFrom()
+  change()
+  drawLine(from)()
 }
 /** The last file drawn after a return is in (diff.ts). */
 export function allDrawn() {
@@ -2367,6 +2377,7 @@ export function render() {
   // A window (window.tsx) is one element, kept attached: its focus and scroll stay.
   const dialogs = (of: Iterable<Element>) => Array.from(of, (x) => x.firstElementChild?.className)
   const shown = dialogs(slots.overlay.children)
+  closeReviewLoadError()
   if (over.length !== slots.overlay.childElementCount || over.some((x, i) => x !== slots.overlay.children[i])) slots.overlay.replaceChildren(...over)
   dialogs(over).forEach((x, i) => shown.includes(x) || appearDialog(over[i]!))
   // Monaco needs the visible diff width before swapping models or laying out its zones.
@@ -2437,15 +2448,19 @@ setInterval(() => {
 }, 30_000)
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && tickCommentTimes())
 
+let reviewLoadError: Root | undefined
+function closeReviewLoadError() {
+  reviewLoadError?.unmount()
+  reviewLoadError = undefined
+}
 function renderError(errors: string[], retry?: () => void) {
   closeOpenForm()
   clearHeader()
   clearBar()
-  slots.overlay.replaceChildren(
-    h('div', { class: 'error', role: 'alert' }, h('h1', {}, t('error.cantShow')),
-      ...(retry ? [] : [h('p', {}, t('error.fixInSource'))]), h('ul', {}, ...errors.map((e) => h('li', {}, e))),
-      ...(retry ? [button(t('action.retry'), { class: 'btn' }, retry)] : []))
-  )
+  closeReviewLoadError()
+  slots.overlay.replaceChildren()
+  reviewLoadError = createRoot(slots.overlay)
+  flushSync(() => reviewLoadError!.render(jsx(ReviewLoadError, { errors, retry })))
 }
 
 /** The files' lines when the review has none (an agent wrote it without hunks): each file head says
@@ -2783,6 +2798,7 @@ function show(result: ParseResult, same = false) {
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)
       closeOpenForm()
+      closeReviewLoadError()
       if (isCommit) {
         const tab = commitTab(text)
         return void (tab.isConnected || slots.overlay.replaceChildren(tab))

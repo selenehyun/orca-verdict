@@ -66,6 +66,7 @@
 3 THEME=light node scripts/shots/real.mjs off sample unified pr-launcher
 9 node scripts/shots/real.mjs off sample unified pr-launcher input
 9 W=320 node scripts/shots/real.mjs off sample unified pr-launcher input
+5 GH=remote node scripts/shots/real.mjs off sandbox-pr1 unified pr-read-state
 8 NOHUNKS=fail node scripts/shots/real.mjs off sample unified file-keys
 8 node scripts/shots/real.mjs off sample unified left-list
 14 HOME_WS=1 node scripts/shots/real.mjs off sample unified header
@@ -132,6 +133,10 @@
 7 HOME=$SCENE_HOME GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 6 GH=checkout HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1 unified file-heads
 8 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview
+15 GH=remote REC=html-preview.rec.json node scripts/shots/real.mjs off html-preview unified html-preview
+12 GH=remote REC=html-preview.rec.json THEME=light W=320 node scripts/shots/real.mjs off html-preview unified html-preview
+6 GH=remote REC=html-modules.rec.json node scripts/shots/real.mjs off html-modules unified html-modules
+6 GH=remote REC=html-modules.rec.json THEME=light W=320 node scripts/shots/real.mjs off html-modules unified html-modules
 7 HOME=$SCENE_HOME GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 HOME=$SCENE_HOME GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 5 GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
