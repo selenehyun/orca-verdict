@@ -296,6 +296,18 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev('window.__letGo(); true')
   await sleep(400)
   assert.deepEqual([await inHead(renamed), await inList(renamed)], newer, 'the read of an older head changes nothing')
+  // Back to the head before, whose pictures are kept: the row is right from its first frame, folded and open, and nothing is read again.
+  const all = await reads()
+  const back = async (sha, row) => {
+    await ev(`window.__blanks = 0; (function look() { if (!document.querySelector('${file(renamed)} .file-head .bin')) window.__blanks++; window.__look = requestAnimationFrame(look) })(); true`)
+    await push(sha)
+    await sleep(400)
+    assert.deepEqual([await ev('cancelAnimationFrame(window.__look), window.__blanks'), await inHead(renamed), await inList(renamed), await reads()], [0, ...newer, all], `${row}, back to a head already read`)
+  }
+  await back('c', 'folded')
+  await press(`${file(renamed)} .file-head .name`)
+  await wait(`document.querySelectorAll('${file(renamed)} img').length === 2`)
+  await back('d', 'open')
   assert.deepEqual(await ev(`[...document.querySelectorAll('.screens')].filter((x) => x.scrollWidth > x.clientWidth).length`), 0, 'nothing runs out sideways')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC') || l.includes('not compared')), [])
 }

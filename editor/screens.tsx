@@ -44,11 +44,13 @@ const changes = new Map<string, { pair: string; change?: PictureChange }>()
 /** What the box of a picture file found: `never` when it can't tell, undefined for a file with no box. It reads nothing. */
 export function pictureOf(r: Review, file: ReviewFile): PictureChange | 'reading' | 'never' | undefined {
   if (!isOwn(r, file.path)) return
+  const keys = keysOf(r, file.path, file)
+  if (changes.get(file.path)?.pair !== keys.join()) { // another head; what is kept of this one tells at once
+    changes.delete(file.path)
+    weigh(file.path, keys)
+  }
   const got = changes.get(file.path)
-  if (!got) return 'reading'
-  if (got.pair === keysOf(r, file.path, file).join()) return got.change ?? 'never'
-  changes.delete(file.path) // another head
-  return 'reading'
+  return got ? got.change ?? 'never' : 'reading'
 }
 function weigh(path: string, keys: (string | undefined)[]) {
   const sides = keys.map((key) => (key ? pictures.get(key) : undefined))
