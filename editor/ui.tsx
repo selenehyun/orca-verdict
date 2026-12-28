@@ -44,10 +44,13 @@ export function elementOf({ type, props }: ReactElement<any>): HTMLElement {
 }
 
 /** An element made without React, in its place in a component: markdown, a picture, a part that has not moved. Nothing is around it. */
-export function Own({ el }: { el: Node }) {
+export function Own({ el, onRemove }: { el: Node; onRemove?(): void }) {
   return <i hidden ref={(at) => {
     at!.replaceWith(el)
-    return () => (el as ChildNode).replaceWith(at!) // React takes away what it put there
+    return () => {
+      onRemove?.()
+      ;(el as ChildNode).replaceWith(at!) // React takes away what it put there
+    }
   }} />
 }
 

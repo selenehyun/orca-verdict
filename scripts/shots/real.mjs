@@ -10578,13 +10578,17 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(read.filter((x) => x.startsWith('failed')).sort(), ['failed 3', 'failed 9'], 'no second try by itself')
     await ev(`window.__pictures['${asset(3)}'] = window.__pictures['${asset(8)}']`)
     await ev(`(() => {
-      window.__gh.posts.find((c) => c.id === 'plain').body += '\\n\\nEdited since.'
+      window.__gh.posts.find((c) => c.id === 'plain').body += ${JSON.stringify('\n\n- [ ] ![Image](https://github.com/user-attachments/assets/' + asset(1) + ')\n\n  Check the shipping address.\n\nEdited since.')}
       window.__drawn = []
       new MutationObserver(() => { const a = ${link(1)}, img = a?.querySelector('img'); window.__drawn.push([!!img?.complete && img.naturalWidth, Math.round(a?.getBoundingClientRect().height)]) }).observe(document.querySelector('.conv'), { childList: true, subtree: true })
     })()`)
     const tall = Math.round(await height(1))
     await ev(`document.querySelector('.gh-pr button:last-child').click()`)
     await wait(`document.querySelector('.conv [data-id="plain"]').textContent.includes('Edited since.')`)
+    const { root: documentNode } = await cdp('DOM.getDocument')
+    const { nodeId: task } = await cdp('DOM.querySelector', { nodeId: documentNode.nodeId, selector: '.conv [data-id="plain"] .md-task input' })
+    const { nodes: taskAX } = await cdp('Accessibility.getPartialAXTree', { nodeId: task, fetchRelatives: false })
+    assert.equal(taskAX.find(node => node.role?.value === 'checkbox')?.name?.value, 'Check the shipping address.', 'a cached picture leaves the instruction as the task name')
     const drawn = await ev('window.__drawn')
     assert.ok(drawn.length && drawn.every(([w, h]) => w === 800 && h === tall), 'no draw without it: ' + JSON.stringify([tall, drawn]))
     assert.ok(await ev(`document.activeElement === ${link(1)}`), 'the focus stays')
@@ -12994,7 +12998,28 @@ if (process.argv[5] === 'gh') {
         await sleep(550)
         if (await calls()) throw new Error('Reopening a saved explanation requested a model answer')
       }
+      await cdp('Network.setCacheDisabled', { cacheDisabled: true })
+      await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/vendor/mermaid/mermaid.js' }] })
+      let pendingDiagram
+      const paused = (message) => {
+        const event = JSON.parse(message.data)
+        if (event.method === 'Fetch.requestPaused') pendingDiagram = event.params.requestId
+      }
+      ws.addEventListener('message', paused)
+      await press(dot)
+      await until(has(`${saved} .answer-diagram`), 3000)
+      for (let i = 0; !pendingDiagram && i < 100; i++) await sleep(30)
+      if (!pendingDiagram) throw new Error('The selection diagram import was not held')
+      await ev(`window.__closingDiagram = document.querySelector('${saved} .answer-diagram')`)
+      await key('Escape', 'Escape')
+      await until(`!document.querySelector('${saved}')`, 3000)
+      const detached = await ev('!window.__closingDiagram.isConnected')
+      await cdp('Fetch.continueRequest', { requestId: pendingDiagram })
+      await cdp('Fetch.disable')
+      await cdp('Network.setCacheDisabled', { cacheDisabled: false })
+      ws.removeEventListener('message', paused)
       await reopen(dot)
+      if (!process.env.TRACE && (!detached || await ev("!!window.__closingDiagram.querySelector('svg')"))) throw new Error('Closing a pending selection retires its diagram')
       await until(has(`${diagram} .diagram-ref`), 3000)
       await key('Escape', 'Escape')
       await reopen(ink)

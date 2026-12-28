@@ -583,6 +583,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     if (response && q.finding && response.parentElement !== bubble && settle !== -1) {
       settle ||= window.setTimeout(() => ((settle = -1), draw()), 200)
+      dropDraw(response)
       response = undefined // made again as it opens: a diagram is drawn only on the page
       return true
     }
@@ -678,7 +679,11 @@ export function mountCursor(host: CursorHost): CursorApi {
   card.setAttribute('aria-label', t('select.explanation'))
   const meaning = document.createElement('div')
   meaning.setAttribute('role', 'status')
-  const meaningText = (text: string) => { dropDraw(meaning); meaning.textContent = text }
+  const meaningText = (text: string) => {
+    diagramSize.disconnect()
+    dropDraw(meaning)
+    meaning.textContent = text
+  }
   const attribution = document.createElement('div')
   const limitNotice = document.createElement('p')
   limitNotice.className = 'ac-selection-stale'
@@ -800,6 +805,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     answer = undefined
     cardBox = undefined
     card.hidden = true
+    diagramSize.disconnect()
+    dropDraw(meaning)
     if (answerRenderer) {
       answerRenderer.el.style.visibility = ''
       if (answerDot) answerRenderer.releaseSelection(answerDot, answerRenderer !== renderer)

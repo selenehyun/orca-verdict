@@ -388,7 +388,7 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
     const inline = (nodes: Inline[]) => inlineNodes(nodes, jump, paths, said, doc, old)
     const sub = (nested: Block) => render(nested, old)
     const mermaid = b.kind === 'code' && b.lang.toLowerCase() === 'mermaid'
-    if (mermaid && diagrams && !doc) return jsx(Own, { el: renderDiagram(b.text, jump, paths) })
+    if (mermaid && diagrams && !doc) return renderDiagram(b.text, jump, paths)
     if (b.kind === 'code') {
       const key = cardId && `${cardId}.${codeIndex++}`
       const syntax = b.lang === 'suggestion' || compact ? undefined : syntaxLanguage(b.lang)
@@ -401,9 +401,8 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
           jsx('pre', {}, code))
       if (!mermaid || !(said || doc) || (doc && !diagramSource(b.text, true))) return el
       const slot = h('div')
-      const diagram = renderDiagram(b.text, undefined, undefined, { key: key ?? `${prefix}${codeIndex++}`, code: slot })
-      if (compact) diagram.querySelector(':scope > button')?.remove()
-      return jsx(Fragment, null, jsx(Own, { el: diagram }), createPortal(el, slot))
+      const diagram = renderDiagram(b.text, undefined, undefined, { key: key ?? `${prefix}${codeIndex++}`, code: slot, compact })
+      return jsx(Fragment, null, diagram, createPortal(el, slot))
     }
     if (b.kind === 'literal') return jsx('p', { className: 'md-literal' }, b.text)
     if (b.kind === 'frontMatter') return jsx('pre', { className: 'md-front-matter' }, jsx('code', {}, b.text))
@@ -421,11 +420,17 @@ export function markdownView({ jump, diagrams, paths, cardId, link, compact, sum
       const content = it.blocks.map(child => render(child, old || it.mark === 'removed'))
       const attrs = { 'data-md-change': it.mark }
       if (it.checked === undefined) return jsx('li', attrs, ...changed(it.mark, content))
-      const label = content.findIndex(el => el.type === 'p' && wordsOf(el).trim())
-      const id = label < 0 ? undefined : `md-task-${nextId++}`
-      if (id) content[label] = cloneElement(content[label]!, { id })
-      return jsx('li', { ...attrs, className: 'md-task' },
-        jsx('input', { type: 'checkbox', disabled: true, defaultChecked: it.checked, 'aria-labelledby': id }), ...changed(it.mark, content))
+      const labelTask = (item: HTMLLIElement | null) => {
+        if (!item) return
+        // The picture refs have already replaced cached attachments with their images.
+        const label = [...item.querySelectorAll<HTMLElement>(':scope > p, :scope > :is(ins, del) > p')].find(p => p.textContent?.trim())
+        if (label) {
+          label.id = `md-task-${nextId++}`
+          item.querySelector('input')!.setAttribute('aria-labelledby', label.id)
+        }
+      }
+      return jsx('li', { ...attrs, className: 'md-task', ref: labelTask },
+        jsx('input', { type: 'checkbox', disabled: true, defaultChecked: it.checked }), ...changed(it.mark, content))
     }))
     if (b.kind === 'details') {
       const key = cardId && `${scope}:${cardId}:${detailIndex++}`
@@ -537,7 +542,7 @@ async function drawDiagram(key: string, source: string, theme: 'dark' | 'default
 }
 
 /** `said`: the diagram is in a GitHub comment, with its code as other code there. It is drawn once near the screen; what cannot be is plain code. */
-function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>, said?: { key: string; code: HTMLElement }) {
+function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>, said?: { key: string; code: HTMLElement; compact?: boolean }) {
   const code = said ? said.code : h('pre', {}, h('code', {}, ...(jump
     ? refParts(source, mermaidSourceRefs(source, paths), ref => btn(ref.text, { class: 'link answer-ref' }, () => jump(ref.path, ref.line, ref.pathHint)))
     : [source])))
@@ -546,6 +551,8 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
   const box = h('figure', { class: 'answer-diagram' }, image, code, toggle)
   const error = h('figcaption', { role: 'status', hidden: true }, t('diagram.error'))
   box.append(error)
+  if (said?.compact) toggle.remove()
+  let retired = false
   let showSource = !!said && sourceShown.has(said.key)
   const display = () => {
     box.classList.toggle('drawn', !toggle.hidden)
@@ -559,6 +566,7 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
     display()
   }
   const fail = () => {
+    if (retired) return
     error.hidden = !!said
     toggle.hidden = true
     display()
@@ -610,6 +618,7 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
     return { theme, key: `${theme} ${!!said} ${source}` }
   }
   const place = () => {
+    if (retired) return
     const svg = drawings.get(now().key)
     if (svg !== undefined) svg ? show(svg) : fail() // undefined: the theme changed meanwhile, and that draws again
   }
@@ -620,10 +629,12 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
   if (said) nearPicture.set(box, () => {
     queue = queue.then(async () => {
       await new Promise((go) => setTimeout(go)) // presses and scrolling go first
+      if (retired) return
       const { top, bottom } = box.getBoundingClientRect()
       // Pictures drawn above have moved it away, or its card is gone.
       if (!box.getClientRects().length || bottom < -400 || top > innerHeight + 400) return pictureSeen.observe(box)
       await draw()
+      if (retired) return
       if (!drawings.has(now().key)) return pictureSeen.observe(box)
       drawings.get(now().key) ? drawLate(box, place) : place()
     }).catch(() => {}) // quiet: the code is there
@@ -633,14 +644,19 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
     if (drawings.has(now().key)) place()
     else if (said) pictureSeen.observe(box)
     else queue = queue.then(async () => {
-      if (!box.isConnected) return
+      if (retired || !box.isConnected) return
       if (drawingBoard.getClientRects().length) await draw() // not the box: Monaco hides a card outside its visible part too
-      drawings.has(now().key) ? place() : pictureSeen.observe(box)
+      if (!retired) drawings.has(now().key) ? place() : pictureSeen.observe(box)
     }).catch(fail)
   }
   redrawDiagrams.set(box, redraw)
   redraw()
-  return box
+  return jsx(Own, { el: box, onRemove: () => {
+    retired = true
+    pictureSeen.unobserve(box)
+    nearPicture.delete(box)
+    redrawDiagrams.delete(box)
+  } })
 }
 
 // ---- state ----

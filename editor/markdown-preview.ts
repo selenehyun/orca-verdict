@@ -3,7 +3,7 @@ import { isTreePath, type Review, type ReviewFile } from '../src/format'
 import { MarkdownPreviewLimit, markdownRelative, parseMarkdown, type Block } from '../src/markdown'
 import { diffMarkdownBlocks } from '../src/markdown-diff'
 import { button, h } from './diff'
-import { createElement as jsx, Fragment } from '../vendor/react/react.js'
+import { createElement as jsx, Fragment, memo } from '../vendor/react/react.js'
 import { drawOver, dropDraw, type ReactNode } from './ui'
 import { t } from '../src/i18n'
 import { decoded, lessMotion, markdownLink, markdownView, pictureNear } from './github'
@@ -11,6 +11,7 @@ import { whole } from './pending'
 import { whereOf } from './walk'
 
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+const PreviewSlice = memo(({ children }: { children?: ReactNode }) => children)
 const pause = () => new Promise<void>(resolve => setTimeout(resolve))
 
 export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, review: Review, file: ReviewFile, before?: string, after?: string) {
@@ -88,15 +89,22 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
   signal.addEventListener('abort', () => dropDraw(box), { once: true })
   // Keep long lists of blocks from taking a frame's whole budget to construct and insert.
   let start = performance.now()
-  const children: ReactNode[] = []
+  const slices: ReactNode[] = []
+  let pending: ReactNode[] = []
+  const commit = () => {
+    if (!pending.length) return
+    slices.push(jsx(PreviewSlice, { key: slices.length }, ...pending))
+    pending = []
+    drawOver(box, jsx(Fragment, null, ...slices))
+  }
   for (const block of blocks) {
-    children.push(node(block))
+    pending.push(node(block))
     if (performance.now() - start > 8) {
-      drawOver(box, jsx(Fragment, null, ...children))
+      commit()
       await pause()
       if (signal.aborted) return
       start = performance.now()
     }
   }
-  drawOver(box, jsx(Fragment, null, ...children))
+  commit()
 }
