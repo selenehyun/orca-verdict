@@ -121,7 +121,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const lit = `!!document.querySelector('.symbolHighlight')`
 
   const progress = process.argv[6] === 'types-progress'
-  if (process.argv[6] === 'types' || progress) {
+  const lifecycle = process.argv[6] === 'types-lifecycle'
+  if (process.argv[6] === 'types' || progress || lifecycle) {
     // Each editor has a box of its own.
     const open = `[...document.querySelectorAll('.monaco-resizable-hover')].find((x) => x.checkVisibility({ visibilityProperty: true }) && !x.querySelector('.monaco-hover.hidden'))`
     const shown = `(${open}?.innerText.replaceAll('\\u00a0', ' ') ?? '')`
@@ -133,6 +134,108 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       assert.ok(b.x >= 0 && b.x + b.width <= await ev('innerWidth') && x >= b.x - 40 && x <= b.x + b.width + 40 && (Math.abs(b.y + b.height - y) < 20 || Math.abs(b.y - y) < 20), `${what}: the box ${JSON.stringify(b)} is at the name ${x},${y}`)
     }
     const away = async () => { await press('mouseMoved', [5, 5]); await wait(`!${shown}`) }
+    if (lifecycle) {
+      const loading = `${shown}.includes('타입을 확인하고 있어요')`
+      const old = ['flatTax(cart.total)', 'flatTax']
+      const head = ['taxFor(cart.region)', 'taxFor']
+      const next = ['coupon.apply(cart.total)', 'apply']
+      await ev(`window.__requests = []; window.__announced = []; window.__painted = [];
+        __handlers['symbols.find'] = (request) => new Promise((done) => __requests.push({ request, done }));
+        const watch = (records, out) => {
+          for (const { addedNodes } of records) for (const node of addedNodes)
+            if (node.textContent.includes('타입을 확인하고 있어요')) out.push(node.textContent)
+        };
+        new MutationObserver((rs) => watch(rs, __announced)).observe(document.querySelector('.symbols-said'), { childList: true });
+        new MutationObserver((rs) => watch(rs.filter((r) => r.target.closest?.('.monaco-hover, .monaco-resizable-hover')), __painted)).observe(document.body, { childList: true, subtree: true }); true`)
+      const count = () => ev('__requests.length')
+      const waitRequest = (n) => wait(`__requests.length === ${n}`)
+      const answer = (i, signature) => ev(`__requests[${i}].done(${JSON.stringify(signature ? { state: 'type', signature, docs: '' } : { state: 'unknown' })})`)
+      const leaveFrame = () => ev(`document.body.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }))`)
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+      if (mode === 'unified') {
+        await rest(...old)
+        await key('Escape', 'Escape')
+        await sleep(700)
+        assert.equal(await count(), 0, 'Esc cancels a reserved removed-line hover')
+        await away()
+      }
+      await rest(...head)
+      await waitRequest(1)
+      await key('Escape', 'Escape')
+      await answer(0, 'cancelled type')
+      await sleep(700)
+      assert.equal(await ev(shown), '', 'Esc closes a request before it has a widget')
+      await away()
+      await rest(...old)
+      await waitRequest(2)
+      await wait(loading)
+      assert.equal(await ev("getComputedStyle(document.querySelector('.monaco-hover .codicon-loading')).animationName"), 'none')
+      assert.equal(await ev('__announced.length'), 1)
+      await rest(...next)
+      await waitRequest(3)
+      await answer(2, 'newer type')
+      await wait(`${shown}.includes('newer type')`)
+      assert.equal(await ev('__painted.length'), 1, 'no loading box was drawn for the fast response')
+      await answer(1, 'older type')
+      await sleep(450)
+      assert.equal(await ev(shown), 'newer type')
+      await away()
+      const sticky = `(async () => (await import('/vendor/monaco/monaco.js')).editor.getEditors().some((ed) => ed.getContribution('editor.contrib.contentHover')?.shouldKeepOpenOnEditorMouseMoveOrLeave))()`
+      if (mode === 'unified') {
+        // A quiet result releases the virtual anchor before another hover can use its widget.
+        for (const [n, end] of [[4, () => answer(3)], [5, leaveFrame], [6, async () => {
+          await ev(`window.__width = Object.getOwnPropertyDescriptor(window, 'innerWidth'); Object.defineProperty(window, 'innerWidth', { value: 0, configurable: true }); document.body.style.width = '1px'; true`)
+        }]]) {
+          await rest(...old)
+          await waitRequest(n)
+          await wait(loading)
+          assert.equal(await ev(sticky), true)
+          await end()
+          await wait(`!${shown}`)
+          assert.equal(await ev(sticky), false)
+          if (n !== 4) await answer(n - 1, 'old type after leaving')
+          if (n === 6) await ev(`if (__width) Object.defineProperty(window, 'innerWidth', __width); else delete window.innerWidth; document.body.style.width = ''; true`)
+          await away()
+        }
+      }
+      // Keep Monaco's own hover operation functional while taking away the extension's private add-on.
+      await ev(`(async () => {
+        const { editor } = await import('/vendor/monaco/monaco.js')
+        for (const ed of editor.getEditors()) {
+          const hover = ed.getContribution('editor.contrib.contentHover')
+          if (!hover?._getOrCreateContentWidget) continue
+          const get = hover._getOrCreateContentWidget.bind(hover)
+          hover._getOrCreateContentWidget = () => new Proxy(get(), {
+            get(target, key) {
+              if (key === '_hoverOperation') return { options: target._hoverOperation.options }
+              const value = target[key]
+              return typeof value === 'function' ? value.bind(target) : value
+            }
+          })
+        }
+      })()`)
+      const n = await count()
+      await rest('const mode = Mode.live', 'mode')
+      await waitRequest(n + 1)
+      await sleep(1050)
+      assert.equal(await ev(shown), '', 'no note without the private scheduler')
+      await answer(n, 'plain type')
+      await wait(`${shown}.includes('plain type')`)
+      if (mode === 'unified') {
+        await away()
+        await rest(...old)
+        await waitRequest(n + 2)
+        assert.equal(await ev(sticky), true)
+        await ev(`(async () => {
+          const { editor } = await import('/vendor/monaco/monaco.js')
+          editor.getEditors().find((ed) => ed.getContribution('editor.contrib.contentHover')?.shouldKeepOpenOnEditorMouseMoveOrLeave).setModel(null)
+        })()`)
+        assert.equal(await ev(sticky), false, 'replacing the editor model releases the virtual anchor')
+        await answer(n + 1, 'stale model type')
+        assert.equal(await ev(shown), '')
+      }
+      return console.log(`PASS type hover lifecycle ${name}`)
+    }
     if (progress) {
       const loading = `${shown}.includes('타입을 확인하고 있어요')`
       await ev('window.__hold = true')
