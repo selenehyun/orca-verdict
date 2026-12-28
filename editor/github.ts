@@ -17,6 +17,7 @@ import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
 import { appear } from './appear'
 import { diskTags, held } from './sync'
+import { foldArrow } from './icons'
 import { drawOver, Own, type ReactElement, type ReactNode } from './ui'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
@@ -413,7 +414,7 @@ export function markdownView(jump?: Jump, diagrams = false, paths?: ReadonlySet<
       if (key && saved && saved.content !== content) openMarkdownDetails.delete(key)
       let open = saved?.content === content ? saved.open : b.open
       const el = h('details', { open },
-        b.summary ? h('summary', {}, ...inline(b.summary)) : null, ...b.blocks.map(sub))
+        b.summary ? h('summary', {}, foldArrow(), ...inline(b.summary)) : null, ...b.blocks.map(sub))
       if (key) el.addEventListener('toggle', () => {
         if (!el.isConnected || open === el.open) return
         open = el.open

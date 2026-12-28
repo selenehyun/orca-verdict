@@ -10,6 +10,7 @@ import { failed, FailNote, StateChip } from './controls'
 import { h } from './diff'
 import { HunksDiff } from './finding-card'
 import { awayLine } from './github'
+import { FoldArrow, Icon } from './icons'
 import { bindTo, binding, boundFile, came, choices, diskChanged, type hub, rebind, refusal, reload, reloadDisk, render, skills, slots } from './main'
 import { discardUnsent, submitting, unsent } from './sync'
 import { Btn, BusyBtn } from './ui'
@@ -26,11 +27,11 @@ const draw = () => flushSync(() => (root ??= createRoot(slots.hint)).render(
   <Fragment key={made}>{above}<div className="gh-away-room">{away}</div>{below}</Fragment>
 ))
 /** With new elements each time (the key), as showBar. `lost`: texts no key opens here; `narrow`: why the list or the split view is folded. */
-export function showHint(r: Review, gh: ReturnType<typeof hub.banners>, lost: LostText[], narrow: string) {
+export function showHint(r: Review, gh: ReturnType<typeof hub.banners>, lost: LostText[], narrow?: 'narrow.folded' | 'narrow.split') {
   made++
   const delta = deltaLine()
   above = <><Brief r={r} />{came && <div className="hintbar came">{cameText(came)}</div>}<LeftOut all={r.leftOut ?? []} /><DraftReady /><Unread {...gh} /></>
-  below = <><Banners {...gh} />{lost.map((x, i) => <Lost key={i} {...x} />)}<Tab /><Unsent boxes={unsentBoxes()} />{narrow && <div className="hintbar" data-say="">{narrow}</div>}{delta && <Delta {...delta} />}</>
+  below = <><Banners {...gh} />{lost.map((x, i) => <Lost key={i} {...x} />)}<Tab /><Unsent boxes={unsentBoxes()} />{narrow && <Narrow say={narrow} />}{delta && <Delta {...delta} />}</>
   draw()
 }
 export function drawAway(later?: Set<string>) {
@@ -56,10 +57,17 @@ function LeftOut({ all }: { all: NonNullable<Review['leftOut']> }) {
   const title = t('head.leftOut', { n: all.length, file: from.join(', ') })
   return (
     <section className="gh-apart left-out">
-      <Btn className="fold-toggle" data-anchor="btn.leftOut" aria-expanded={leftOutOpen} onClick={() => ((leftOutOpen = !leftOutOpen), render())}><b>{title}</b></Btn>
+      <Btn className="fold-toggle" data-anchor="btn.leftOut" aria-expanded={leftOutOpen} onClick={() => ((leftOutOpen = !leftOutOpen), render())}><FoldArrow /><b>{title}</b></Btn>
       {leftOutOpen && <div className="gh-apart-list" role="region" tabIndex={0} aria-label={title}><ul>{all.map((x, i) => <li key={i}>{x.title} <code>{`${x.file}:${x.line}`}</code>{from.length > 1 && <> <code>{x.from}</code></>}</li>)}</ul></div>}
     </section>
   )
+}
+
+/** Why the list or the split view is folded, with the icon of the header's list button where the words name it. */
+function Narrow({ say }: { say: 'narrow.folded' | 'narrow.split' }) {
+  const button = t(say === 'narrow.folded' ? 'list.expand' : 'list.collapse')
+  const [before, after] = t(say, { button: '\n' }).split('\n')
+  return <div className="hintbar" data-say={t(say, { button })}>{before}<span className="narrow-icon" role="img" aria-label={button}><Icon name="list" size={14} /></span>{after}</div>
 }
 
 /** The one line about REVIEW.md (skills.ts notice), until the person presses its button or puts it away. */
@@ -68,7 +76,7 @@ function DraftReady() {
   return n && <div className="hintbar draft-ready" data-say={n.said}>{n.said}{' '}<BusyBtn className="btn sm" busy={n.busy} onClick={n.press}>{n.label}</BusyBtn><Close onClick={n.close} /></div>
 }
 
-const Close = ({ onClick }: { onClick: () => void }) => <Btn className="icon-btn" aria-label={t('action.close')} onClick={onClick}>×</Btn>
+const Close = ({ onClick }: { onClick: () => void }) => <Btn className="icon-btn" aria-label={t('action.close')} onClick={onClick}><Icon name="close" /></Btn>
 type Gh = ReturnType<typeof hub.banners>
 /** Why GitHub is not reachable, with the fix, and which PR to take. */
 function Unread({ unread, choosing, unasked, take, choose, pending }: Gh) {
@@ -158,7 +166,7 @@ const Unsent = ({ boxes }: { boxes: ReturnType<typeof unsentBoxes> }) => boxes.m
 function Away({ title, open, toggle, texts }: NonNullable<ReturnType<typeof awayLine>>) {
   return (
     <section className="gh-apart" id="gh-away">
-      <Btn className="fold-toggle" aria-expanded={open} onClick={toggle}><b>{title}</b></Btn>
+      <Btn className="fold-toggle" aria-expanded={open} onClick={toggle}><FoldArrow /><b>{title}</b></Btn>
       {open && (
         <div className="gh-apart-list" role="region" tabIndex={0} aria-label={title}>
           {texts.map(({ id, whose, what, text, off, copy, discard }) => {

@@ -1765,7 +1765,7 @@ if (process.argv[5] === 'changed-behavior') {
     // Closed, the note is back with its button; asked again, the card follows its line onto the next head.
     await press('.changed-behavior-row')
     await sleep(500)
-    await press(`${card} header .icon-btn`)
+    await press(`${card} header [data-anchor^="close."]`)
     await focused(button)
     await press(button)
     await focused(input)
@@ -6221,9 +6221,10 @@ if (process.argv[5] === 'controls') {
       pair(id, e(Button, { key: 'o' + id, 'data-look': 'o' + id, variant, size, disabled }, 'Accept', cap && e(ShortcutKeyCombo, { keys: ['A'], size: 'compact', onFill: !!filled })),
         e('button', { key: 'v' + id, 'data-look': 'v' + id, type: 'button', className: 'btn' + filled + small, disabled }, 'Accept', cap && e('kbd', null, 'A')))
     }
+    const cross = (size) => e('svg', { width: size, height: size })
     for (const disabled of [false, true]) {
       const id = 'icon ' + (disabled ? 'disabled' : 'enabled')
-      pair(id, e(Button, { key: 'o' + id, 'data-look': 'o' + id, variant: 'ghost-muted', size: 'icon-toolbar', disabled }, '×'), e('button', { key: 'v' + id, 'data-look': 'v' + id, type: 'button', className: 'icon-btn', disabled }, '×'))
+      pair(id, e(Button, { key: 'o' + id, 'data-look': 'o' + id, variant: 'ghost-muted', size: 'icon-toolbar', disabled }, cross(16)), e('button', { key: 'v' + id, 'data-look': 'v' + id, type: 'button', className: 'icon-btn', disabled }, cross(16)))
     }
     for (const checked of [false, true]) for (const disabled of [false, true]) {
       const id = ['box', checked ? 'checked' : 'unchecked', disabled ? 'disabled' : 'enabled'].join(' ')
@@ -6642,14 +6643,14 @@ if (process.argv[5] === 'hint-line') {
       { title: 'A failed write is not told to the person who saved', file: 'src/a/folder/with/a/long/path/to/storage.ts', line: 240, from: '.orca/reviews/feature__retry.0a1b2c3d4e5f.decisions.json' }] }`)
     await until(`!!document.querySelector(${JSON.stringify(fold)})`, 'the left out findings are not told')
     assert.match(await ev(`document.querySelector(${JSON.stringify(fold)}).innerText`), /2.*\.orca\/reviews\/feature__retry\.0a1b2c3d4e5f\.decisions\.json/, 'how many, and the file')
-    const arrow = () => ev(`getComputedStyle(document.querySelector(${JSON.stringify(fold)}), '::before').content`)
+    const arrow = () => ev(`getComputedStyle(document.querySelector(${JSON.stringify(fold)} + ' > .fold-arrow')).rotate`)
     assert.deepEqual(await list(), [], 'folded at first')
-    assert.equal(await arrow(), '"▸"', 'the arrow says folded')
+    assert.equal(await arrow(), 'none', 'the arrow says folded')
     await shot('folded')
     await ev(`document.querySelector(${JSON.stringify(fold)}).focus()`)
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
     await sleep(300)
-    assert.equal(await arrow(), '"▾"', 'the arrow says open')
+    assert.equal(await arrow(), '90deg', 'the arrow says open')
     assert.deepEqual(await list(), ['The retry count is a bare number src/retry.ts:12', 'A failed write is not told to the person who saved src/a/folder/with/a/long/path/to/storage.ts:240'], 'one press lists title and place')
     assert.deepEqual(await ev(`[document.querySelector(${JSON.stringify(fold)}).getAttribute('aria-expanded'), document.activeElement?.dataset.anchor]`), ['true', 'btn.leftOut'], 'open, with the focus kept')
     assert.equal(await ev(`[...document.querySelectorAll('.left-out, .left-out *')].some((x) => x.getBoundingClientRect().right > innerWidth + 1)`), false, 'nothing runs out of the window')
@@ -14836,7 +14837,7 @@ if (process.argv[5] === 'gh') {
 
     await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
     await sleep(800)
-    if (await ev(`document.querySelector('button.icon-btn[aria-expanded="true"]')?.textContent === '≡'`)) await press('button.icon-btn', '≡')
+    if (await ev(`document.querySelector('button.icon-btn[aria-expanded="true"]')?.dataset.anchor === 'header.list'`)) await press('[data-anchor="header.list"]')
     await toBox()
     await shot('narrow')
     const narrow = await ev(look)
@@ -15166,7 +15167,7 @@ if (process.argv[5] === 'gh') {
     // Comments too long to leave room stay behind a talk of 2,001 characters.
     await ev(`(() => {
       window.__gh.threads().find(x => x.comments.some(c => c.body.startsWith('kept range'))).comments[0].body += ' ' + 'x'.repeat(3000)
-      document.querySelector('.gh-thread .gh-asked header .icon-btn').click()
+      document.querySelector('.gh-thread .gh-asked header [data-anchor^="close."]').click()
     })()`)
     await press('.gh-pr button[aria-label="GitHub에서 새로고침"]')
     await ev(`[...[...document.querySelectorAll('.gh-thread')].find(x => x.textContent.includes('kept range')).querySelectorAll('button')].find(b => b.textContent.trim() === '질문').click()`)
@@ -16476,7 +16477,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await menu(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
     await shot('review-md-ready')
     await press('header .skills-btn'); await sleep(300)
-    assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await told()], [false, ['REVIEW.md 제안이 준비됐어요 제안 보기×']])
+    assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await told()], [false, ['REVIEW.md 제안이 준비됐어요 제안 보기']])
     await shot('review-md-notice')
     const bar = await ev("(() => { const b = document.querySelector('.draft-ready').getBoundingClientRect(); return [...document.querySelectorAll('.draft-ready button')].every((x) => { const r = x.getBoundingClientRect(); return r.left >= b.left && r.right <= innerWidth && r.bottom <= b.bottom }) })()")
     assert.equal(bar, true, 'the notice holds its buttons')
@@ -16490,7 +16491,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await menu(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
     await press('header .skills-btn'); await sleep(300)
     await said({ notice: { project: 'q', name: 'billing' } })
-    assert.deepEqual(await told(), ['billing: REVIEW.md 제안이 준비됐어요 제안 보기×'], 'of another project')
+    assert.deepEqual(await told(), ['billing: REVIEW.md 제안이 준비됐어요 제안 보기'], 'of another project')
     await press('.draft-ready .icon-btn'); await sleep(400)
     assert.deepEqual([await ev('window.__draftSeen.at(-1)'), await told()], [{ project: 'q' }, []])
     // Never read: the row does not claim there is none.
@@ -16606,7 +16607,7 @@ if (process.argv[5] === 'gh') {
       await sleep(500)
       const before = await ev("[document.activeElement.className, document.querySelector('.diff').scrollTop]")
       await said(look({ result: 'running', started: true }))
-      assert.deepEqual(await line(), [['반복한 지적 자동 검색을 시작했어요. 다른 사람의 PR 10개를 리뷰할 때마다 이 저장소의 내 리뷰를 검색하고, 에이전트의 토큰을 사용해요.', ['검색 설정', '×']]])
+      assert.deepEqual(await line(), [['반복한 지적 자동 검색을 시작했어요. 다른 사람의 PR 10개를 리뷰할 때마다 이 저장소의 내 리뷰를 검색하고, 에이전트의 토큰을 사용해요.', ['검색 설정', '']]])
       assert.deepEqual(await ev("[document.activeElement.className, document.querySelector('.diff').scrollTop]"), before, 'nothing moves')
       await fits('.draft-ready', 'button')
       await shot('review-md-auto-first')
@@ -16618,14 +16619,14 @@ if (process.argv[5] === 'gh') {
       await press('header .skills-btn'); await sleep(300)
       assert.deepEqual(await line(), [], 'nothing found: nothing said over the review')
       await said({ ...look({ result: 'found', found: 1, read: 51, reviewed: 0 }), draft: { ...kept, kind: 'ready' }, notice: { project: 'p', found: 1 } })
-      assert.deepEqual(await line(), [['최근 리뷰에서 반복한 지적 1개를 찾았어요. REVIEW.md에 추가할 문장을 확인하세요.', ['제안 보기', '×']]])
+      assert.deepEqual(await line(), [['최근 리뷰에서 반복한 지적 1개를 찾았어요. REVIEW.md에 추가할 문장을 확인하세요.', ['제안 보기', '']]])
       await fits('.draft-ready', 'button')
       await shot('review-md-auto-found')
     }
     if (scene === 'review-md-tell') {
       await load(there, look({ result: 'none', read: 51, reviewed: 10, due: true }))
       await ev("(window.__drafts = [], window.__handlers['skills.draftReviewMd'] = async (input) => (window.__drafts.push(input.adds), { workspace: 'review-md' }))")
-      assert.deepEqual(await line(), [['다른 사람의 PR을 10개 이상 리뷰했어요. 반복한 지적을 찾아 REVIEW.md에 추가할 문장을 제안받을 수 있어요.', [find, '×']]])
+      assert.deepEqual(await line(), [['다른 사람의 PR을 10개 이상 리뷰했어요. 반복한 지적을 찾아 REVIEW.md에 추가할 문장을 제안받을 수 있어요.', [find, '']]])
       await fits('.draft-ready', 'button')
       await shot('review-md-tell-due')
       await press('header .skills-btn'); await sleep(300)
@@ -17830,6 +17831,7 @@ if (process.argv[5] === 'list-toggle') {
   await sleep(500)
   if (mode === 'split') {
     assert.match((await is(false, 'a narrow window folds the list by itself')).hint, /\bB|B를/)
+    assert.deepEqual(await ev(`(() => { const d = (x) => x.querySelector('path').getAttribute('d'), hint = document.querySelector('.hintbar [role="img"]'); return [d(hint) === d(${button}), hint.ariaLabel === ${button}.ariaLabel] })()`), [true, true], "the line shows the button's icon, under the button's name")
     await shot('narrow')
     await b()
     assert.equal((await is(true, 'B opens the list a narrow window folded')).saved, false)
@@ -19943,7 +19945,7 @@ if (process.argv[5] === 'refresh-pinned') {
   const count = calls.filter(({ name }) => name === 'gh.fresh').length
   const loads = await ev('window.__refreshLoads')
   await ev(`${button}.click()`)
-  await wait(`window.__refreshLoads > ${loads} && ${button}?.textContent === '↻' && !document.querySelector('.gh-banner.err')`, 'The second refresh finished successfully')
+  await wait(`window.__refreshLoads > ${loads} && !!${button}?.querySelector('svg') && !document.querySelector('.gh-banner.err')`, 'The second refresh finished successfully')
   assert.equal(calls.filter(({ name }) => name === 'gh.fresh').length, count, 'An unchanged refresh needs no new diff')
   assert.equal(await ev(draft), true)
   console.log(`PASS refresh-pinned ${checkout ? 'checkout' : 'URL'} ${large ? 'parts' : 'inline'} with lines, decision, draft and unchanged refresh`)

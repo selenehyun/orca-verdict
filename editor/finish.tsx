@@ -9,6 +9,7 @@ import { again, blocked, checkHandoff, finish, lastHere, nextUncheckedFile, pres
 import { FailNote } from './controls'
 import { h } from './diff'
 import { Counts } from './panel/panel'
+import { FoldArrow } from './icons'
 import { cancel, current, currentLine, flash, focusFinding, lineCounts, prefs, RETRY_IN_WORKSPACE, showFile } from './main'
 import { focusTerminal } from './pending'
 import { BusyBtn } from './ui'
@@ -88,7 +89,7 @@ function UncheckedFiles({ r, paths, jump }: { r: Review; paths: string[]; jump(p
   }
   return (
     <details open={!!document.querySelector('.summary details[open]') /* the one before this draw */} onKeyDown={onKeyDown}>
-      <summary data-anchor="finish.files">{t('summary.showFiles', { n: paths.length })}</summary>
+      <summary data-anchor="finish.files"><FoldArrow />{t('summary.showFiles', { n: paths.length })}</summary>
       <div className="summary-files files">
         {Array.from(folders, ([folder, group]) => (
           <section key={folder}>

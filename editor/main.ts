@@ -1240,7 +1240,7 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
     return { scroller: diffEl, top }
   } })
 }
-/** The header's ≡ and B. */
+/** The header's list button and B. */
 export function toggleList() {
   const was = document.activeElement
   const box = was?.closest<HTMLElement>('.slot, .file')
@@ -2341,10 +2341,10 @@ export function render() {
   const from = same ? readFrom() : undefined
   showHeader(r, list.collapsed)
   const hint = list.auto
-    ? t('narrow.folded')
+    ? 'narrow.folded'
     : list.cramped
-      ? t('narrow.split')
-      : ''
+      ? 'narrow.split'
+      : undefined
   snipsShown.clear()
   const banners = hub.banners()
   showHint(r, banners, lostBoxes(r), hint)

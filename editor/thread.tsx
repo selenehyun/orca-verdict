@@ -7,6 +7,7 @@ import { nameOf } from '../src/merge'
 import { t, text as textOf } from '../src/i18n'
 import { Cut, foldCode, markEntry, wideId } from './conversation'
 import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
+import { FoldArrow } from './icons'
 import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
 import { AskBox, askedCard } from './questions'
 
@@ -66,7 +67,7 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
             <Btn className="btn sm" onClick={() => { desk.editing = undefined; desk.drafts.delete(key); host.render() }}>{t('action.cancel')}</Btn>
           </div>
         </div>
-      ) : c.hidden !== undefined ? <details><summary>{t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })}</summary><Own el={words()} /></details> : said()}
+      ) : c.hidden !== undefined ? <details><summary><FoldArrow />{t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })}</summary><Own el={words()} /></details> : said()}
     </div>
   )
 }
@@ -122,7 +123,7 @@ function Thread({ x, tab }: { x: GhThread; tab?: Tab }) {
         {tab?.close ? <Place x={x} /> : tab && <PlaceHead x={x} open={tab.open} />}
         {tab?.reason && tab.reason !== 'noFile' && !nowAt(x) && <span className="gh-hint">{t('gh.toFile')}</span>}
         {x.isResolved && !tab?.close
-          ? <Btn className="gh-disclosure" data-anchor={`ghfold.${x.id}`} aria-expanded={!folded} onClick={(e) => unfold(e.currentTarget)}>{heading}<span className="spacer" /><span className="link">{t(folded ? 'gh.expand' : 'gh.fold')}</span></Btn>
+          ? <Btn className="gh-disclosure" data-anchor={`ghfold.${x.id}`} aria-expanded={!folded} onClick={(e) => unfold(e.currentTarget)}>{heading}<span className="spacer" /><span className="link"><FoldArrow />{t(folded ? 'gh.expand' : 'gh.fold')}</span></Btn>
           : heading}
         {folded && unresolve}
         {tab?.close && <><span className="spacer" />{tab.close}</>}

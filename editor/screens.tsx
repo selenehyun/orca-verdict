@@ -9,6 +9,7 @@ import { closeWide, wideScreens } from './conversation'
 import { Radios } from './cursor/settings'
 import { h, sections } from './diff'
 import { announce, decoded, lessMotion, LONG } from './github'
+import { Icon } from './icons'
 import { lookForStories, madeKeys, madeOf, MakeScreens, projectOf, unstable } from './make-screens'
 import { diffEl, foldFile, keepScreens, openFileSection, prefs, render, review } from './main'
 import { whole } from './pending'
@@ -244,8 +245,8 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
       <span className="screens-name"><b title={title}>{title}</b>{change && !change.same && <span className="gh-hint screens-size">{sizeChange(change)}</span>}<span className="gh-hint" title={shaky ? t('make.unstableTitle') : areasText(areas)}>{[list.length > 1 && `${at + 1} / ${list.length}`, shaky ? t('make.unstable') : areasText(areas)].filter(Boolean).join(' · ')}</span></span>
       {both && <Radios className="segmented" label={t('screens.views')} values={VIEWS} chosen={() => view} choose={(v) => put({ view: v })} item={(v) => ({ className: 'seg', children: t(`screens.view.${v}`), ...{ 'data-anchor': id(v) } })} />}
       {list.length > 1 && <span className="screens-step">
-        <Btn className="btn" aria-label={t('screens.previous')} title={t('screens.previous')} data-anchor={id('previous')} onClick={() => go((at + list.length - 1) % list.length)}>‹</Btn>
-        <Btn className="btn" aria-label={t('screens.next')} title={t('screens.next')} data-anchor={id('next')} onClick={() => go((at + 1) % list.length)}>›</Btn>
+        <Btn className="btn icon" aria-label={t('screens.previous')} title={t('screens.previous')} data-anchor={id('previous')} onClick={() => go((at + list.length - 1) % list.length)}><Icon name="left" size={14} /></Btn>
+        <Btn className="btn icon" aria-label={t('screens.next')} title={t('screens.next')} data-anchor={id('next')} onClick={() => go((at + 1) % list.length)}><Icon name="right" size={14} /></Btn>
       </span>}
       {wide ? <Btn className="btn" aria-keyshortcuts="Escape" data-anchor="wide.close" onClick={() => (closeWide(true), render())}><kbd>Esc</kbd>{` ${t('gh.backToCode')}`}</Btn>
         : <Btn className="btn" aria-label={`${t('gh.wide')}, ${title}`} data-anchor={`screens.wide:${path}`} onClick={() => (wideScreens(path), render())}>{t('gh.wide')}</Btn>}
