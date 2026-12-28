@@ -434,3 +434,6 @@
 20 node scripts/shots/real.mjs active sample split
 5 PERSIST=1 THEME=dark node scripts/shots/real.mjs off sample split margin
 5 PERSIST=1 THEME=light node scripts/shots/real.mjs off sample unified margin
+9 THEME=dark W=760 node scripts/shots/real.mjs off sample unified finding-send
+9 THEME=light LOC=ko W=320 node scripts/shots/real.mjs off sample unified finding-send
+9 THEME=light LOC=fr W=320 node scripts/shots/real.mjs off sample unified finding-send

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Send a question about a finding with a button.** The question box in a finding’s card, and at a walkthrough step, has the **Ask** button that the question box on code has. `⌘↵` (`Ctrl+Enter` on Windows and Linux) still sends too. A double click on a send button no longer presses the button that moves up to its place.
+
 ## 0.15.2
 
 - **Types, definitions, usages and folded formatting changes work again.** In the current version of Orca, resting on a name in TypeScript or JavaScript showed no type, going to a definition and finding usages failed, and rows of formatting changes opened again in every language. Orca now runs plugins in another program, which couldn’t start Verdict’s search.
