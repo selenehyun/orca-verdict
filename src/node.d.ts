@@ -139,7 +139,17 @@ declare module 'node:diagnostics_channel' {
 }
 declare module 'node:test' {
   export function test(name: string, options: { skip?: string | false }, fn: () => unknown): Promise<void>
-  export const mock: { timers: { enable(o: { apis: ('setTimeout' | 'Date')[] }): void; tick(ms: number): void; reset(): void } }
+  export const mock: {
+    timers: { enable(o: { apis: ('setTimeout' | 'Date')[] }): void; tick(ms: number): void; reset(): void }
+    method(of: object, name: string, instead: (...args: never[]) => unknown): { mock: { restore(): void } }
+  }
+}
+declare module 'node:module' {
+  export function syncBuiltinESMExports(): void
+}
+declare module 'node:v8' {
+  const v8: { getHeapStatistics(): { used_heap_size: number; heap_size_limit: number } }
+  export default v8
 }
 declare function setImmediate(fn: (value?: unknown) => void): unknown
 declare var process: {

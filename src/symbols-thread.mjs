@@ -2,8 +2,10 @@
 // commit, in a thread of a process of its own (src/symbols.ts starts it on first use). Nothing here runs or loads code of the checkout:
 // sources, tsconfig and package.json are text, and only declaration files and the configs one extends are read from the disk.
 // Plain JavaScript: a thread does not go through Orca's transpiler.
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, readdirSync, statSync } from 'node:fs'
 import { builtinModules, createRequire } from 'node:module'
+import { freemem } from 'node:os'
 import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getHeapStatistics, setFlagsFromString } from 'node:v8'
@@ -27,10 +29,10 @@ const MAX_ADDED = 250
 /** How often TypeScript is asked again after reading what it missed: a tenth of a second each in a large project. */
 const MAX_ROUNDS = 24
 const MAX_TEXT = 1_500_000
-/** Past this the loaded files are dropped and reading starts over; the thread's hard limit is higher (src/symbols-process.mjs). */
-const SOFT_HEAP = 480 * 1024 * 1024
-const MAX_LIB_FILES = 1500
-const MAX_LIB_BYTES = 12_000_000
+/** Installed declaration files a project may read. Past `heap` the loaded files are dropped and reading starts over; the thread's hard
+ *  limit is higher (src/symbols-process.mjs). The second room is for a process with a larger heap (src/symbols.ts), started when an answer needs more than the first. */
+const MB = 1024 * 1024
+const ROOMS = [{ files: 1500, bytes: 12_000_000, heap: 480 * MB }, { files: 4500, bytes: 45_000_000, heap: 1000 * MB }]
 export const MAX_ROWS = 200
 const MAX_MS = 20_000
 const BATCH = 8
@@ -59,8 +61,8 @@ const registry = (jsDoc) => {
 }
 let gc
 /** Whether what is loaded fills the heap. What was let go counts there until it is collected, so that comes first. */
-function heavy() {
-  const full = () => getHeapStatistics().used_heap_size > SOFT_HEAP
+function heavy(most) {
+  const full = () => getHeapStatistics().used_heap_size > most
   if (!full()) return false
   if (!gc) {
     setFlagsFromString('--expose-gc')
@@ -68,6 +70,18 @@ function heavy() {
   }
   gc?.()
   return full()
+}
+/** Bytes this machine can give without taking them from a program. On a Mac `freemem` leaves out the files it only keeps at hand,
+ *  and what it calls inactive is partly in use. */
+function spare() {
+  if (process.platform !== 'darwin') return freemem()
+  try {
+    const said = execFileSync('/usr/bin/vm_stat', { encoding: 'utf8' })
+    const count = (what) => Number(new RegExp(`${what}\\D+(\\d+)`).exec(said)?.[1])
+    return count('page size') * (count('Pages free') + count('Pages purgeable') + count('File-backed pages')) || 0
+  } catch {
+    return 0
+  }
 }
 export class Cancelled extends Error {}
 /** Pointing at a name asks only what is loaded: the answer would take reading more. */
@@ -106,11 +120,12 @@ function members(root, globs, dirs) {
  *  allowed: nothing is read ahead. */
 export class Finder {
   /** `types`: asked what names are, not where: with their JSDoc, and with the installed declarations from the start.
-   *  @param {any} io @param {{ disk?: string, remote?: boolean, types?: boolean }} [options] */
-  constructor(io, { disk, remote = false, types = false } = {}) {
+   *  @param {any} io @param {{ disk?: string, remote?: boolean, types?: boolean, larger?: boolean }} [options] */
+  constructor(io, { disk, remote = false, types = false, larger = false } = {}) {
     this.io = io
     this.remote = remote
     this.types = types
+    this.larger = larger
     this.disk = disk && existsSync(disk) ? realpathSync(disk) : undefined
     /** Also when no package is installed there. */
     this.folder = this.disk
@@ -499,14 +514,17 @@ export class Finder {
       if (had !== undefined) return had
       if (this.still) return void (this.short = true)
       const { size } = statSync(at)
-      if (this.libTexts.size >= MAX_LIB_FILES || this.libBytes + size > MAX_LIB_BYTES) return void (this.libFull = true)
+      const { files, bytes, heap } = this.room()
+      // Nothing else looks at the heap while TypeScript reads these.
+      this.tight ||= this.larger && heavy(heap)
+      if (this.tight || this.libTexts.size >= files || this.libBytes + size > bytes) return void (this.libFull = true)
       this.libBytes += size
       this.libTexts.set(f, readFileSync(at, 'utf8'))
       return this.libTexts.get(f)
     }
     this.libTexts.clear()
     this.libBytes = 0
-    this.libFull = false
+    this.libFull = this.tight = false
     this.svc = ts.createLanguageService({
       ...this.fs,
       useCaseSensitiveFileNames: () => true,
@@ -535,9 +553,14 @@ export class Finder {
 
   /** Whether the heap is full even without the other commit. */
   full() {
-    if (!heavy()) return false
+    const { heap } = this.room()
+    if (!heavy(heap)) return false
     this.others?.()
-    return heavy()
+    return heavy(heap)
+  }
+
+  room() {
+    return ROOMS[Number(this.larger)]
   }
 
   /** Too much is loaded: the next read starts over with an empty project. */
@@ -892,6 +915,12 @@ export class Finder {
     }
     let before = await begin()
     let fresh = false
+    /** Declarations earlier clicks read fill their room, or the other commit the heap: once more with this one's alone. */
+    const alone = () => {
+      fresh = true
+      if (this.tight) this.others?.()
+      this.start()
+    }
     for (let round = 0; ; round++) {
       this.check()
       const file = this.source(path)
@@ -938,9 +967,7 @@ export class Finder {
         this.libs = true
         this.start()
       } else if ((met.apart || open) && this.libFull && !fresh) {
-        // Declarations earlier clicks read fill their room: once more with this one's alone.
-        fresh = true
-        this.start()
+        alone()
       } else {
         const places = ({ defs, info }) => defs.map((d) => `${d.fileName}:${d.textSpan.start}`).sort().join() + ts.displayPartsToString(info?.displayParts)
         const moves = () => this.otherwise([node.text], () => ({ ...look(), forked: this.forked(node) }), this.types ? path : undefined).some((x) => x.forked || places(x) !== places(met))
@@ -964,10 +991,20 @@ export class Finder {
         const given = () => ts.isJsxAttribute(node.parent) && met.defs.some((d) => d.fileName === ROOT + path && d.textSpan.start === node.getStart(file))
         const vague = () => (met.apart || this.absent.length > 0) && (/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) || given() || guessed())
         if (!open && !(this.types ? met.lost || vague() || moves() : met.apart && moves())) return { state: 'found', defs: met.defs, info: met.info }
+        const due = (only) => this.otherwise([node.text], look, undefined, only).some((x) => places(x) !== places(met))
+        // What had no room can also be a global, which no import asks for. An import that leads to nothing is another reason. Given
+        // more, this process is gone and another looks again.
+        if (this.libFull && !this.still && !(fresh && this.larger) && !due(() => true)) {
+          if (!fresh) {
+            alone()
+            continue
+          }
+          await this.io.more(spare())
+        }
         // Why, only where it is certain: a declaration there was no room for, and no import on the way that leads to nothing as well;
         // or a package whose own types would change the answer.
         if (this.types && met.lost && this.libFull && !met.nowhere) return { state: 'unknown', cause: 'limit' }
-        return { state: 'unknown', ...(this.otherwise([node.text], look, undefined, (spec, from) => this.uninstalled(spec, from)).some((x) => places(x) !== places(met)) ? { cause: 'packages' } : {}) }
+        return { state: 'unknown', ...(due((spec, from) => this.uninstalled(spec, from)) ? { cause: 'packages' } : {}) }
       }
     }
   }
@@ -1347,11 +1384,11 @@ if (!isMainThread && workerData?.verdictSymbols) {
     finders.delete(source)
     if (paused?.finder === was) paused = undefined
   }
-  const finderOf = (source, disk, remote, types) => {
+  const finderOf = (source, disk, remote, types, larger) => {
     let f = finders.get(source)
     // What it read of node_modules is what was there before an install.
     if (f?.ready && f.stamp !== f.installed()) f = letGo(source)
-    if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]) }, { disk, remote, types })
+    if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]), more: (free) => ask(source, 'more', [free]) }, { disk, remote, types, larger })
     f.others = () => [...finders].forEach(([key, other]) => other !== f && letGo(key))
     finders.delete(source)
     finders.set(source, f)
@@ -1363,19 +1400,19 @@ if (!isMainThread && workerData?.verdictSymbols) {
     if (cancelled.has(id)) throw new Cancelled()
     return { state: 'forms', same: sameForm(service, path, was, now, spans) }
   }
-  const find = async ({ id, source, disk, remote, want, spot, first, resume, loaded }) => {
+  const find = async ({ id, source, disk, remote, larger, want, spot, first, resume, loaded }) => {
     running = id
     parentPort.postMessage({ type: 'turn', id })
     const stopped = () => cancelled.has(id)
     if (stopped()) throw new Cancelled()
     if (want !== 'usages') {
-      const f = finderOf(source, disk, remote, want === 'type')
+      const f = finderOf(source, disk, remote, want === 'type', larger)
       f.stopped = stopped
       f.spent = false
       return want === 'type' ? f.type(spot) : f.definition(spot, loaded)
     }
     if (resume !== undefined && paused?.id !== resume) return { state: 'gone' }
-    const search = resume !== undefined ? paused.search : finderOf(source, disk, remote).usages(spot, first)
+    const search = resume !== undefined ? paused.search : finderOf(source, disk, remote, false, larger).usages(spot, first)
     const f = resume !== undefined ? paused.finder : finders.get(source)
     paused = undefined
     f.stopped = stopped

@@ -1,10 +1,13 @@
 // Definitions and usages by meaning: the real worker, its search process and TypeScript over a throwaway git repository. Every case
 // here gives another answer when names are searched instead.
-import type { ChildProcess } from 'node:child_process'
+import childProcess, { type ChildProcess } from 'node:child_process'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
+import { syncBuiltinESMExports } from 'node:module'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { mock } from 'node:test'
+import v8 from 'node:v8'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { shownOf } from './form-spans'
@@ -230,9 +233,10 @@ test('a name is only ever text: no flag, pattern or path reaches git', async () 
 })
 
 /** The engine alone, over files in memory. `places` and `rows` as path:line. */
-function engine(files: Record<string, string>, options: { disk?: string; remote?: boolean; types?: boolean } = {}) {
+function engine(files: Record<string, string>, options: { disk?: string; remote?: boolean; types?: boolean; larger?: boolean } = {}) {
   const paths = () => Object.keys(files)
   const finder = new Finder({
+    more: async () => false,
     tree: async () => paths(), read: async (list: string[]) => list.map((p) => files[p]),
     grep: async (names: string[], within?: string | string[]) => paths().filter((p) => /\.[cm]?[jt]sx?$/.test(p) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))))
   }, options)
@@ -670,10 +674,10 @@ test('a search paused on a commit that is let go starts over', async () => {
 
 /** Two searches at once, straight at the handler: the test host has no way to abort a request. */
 async function handler(life: AbortSignal) {
-  type Find = (input: object, context: object) => Promise<{ state: string; limit?: true; places?: { path: string; line: number }[] }>
+  type Find = (input: object, context: object) => Promise<{ state: string; limit?: true; places?: { path: string; line: number }[]; signature?: string; cause?: string; name?: string }>
   let ask!: Find
   symbolRequests({ log() {}, panels: { post() {}, handle: (name: string, answer: Find) => name === 'symbols.find' && (ask = answer) } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life)
-  return (path: string, line: number, col: number, word: string, signal = life) => ask({ id: path, want: 'definition', where: { ref: 'feature' }, spot: { path, line, col, word } }, { panel: { id: 'p' }, signal })
+  return (path: string, line: number, col: number, word: string, signal = life, want = 'definition', ref = 'feature') => ask({ id: path, want, where: { ref }, spot: { path, line, col, word } }, { panel: { id: 'p' }, signal })
 }
 /** The process the next search starts, once it was sent a message that `is` the one. */
 const engineSent = (is: (m: { type: string; id?: number; value?: unknown }) => boolean) => new Promise<ChildProcess>((ok) => {
@@ -691,6 +695,102 @@ const engineSent = (is: (m: { type: string; id?: number; value?: unknown }) => b
     })
   })
 })
+test('the larger heap is for one process at a time, started when a search needs it, and not again where it ended one', async () => {
+  const repo = await open({}, { 'package.json': '{ "dependencies": { "big": "1" } }', 'b.ts': "import { big } from 'big'\nexport const b = big({ y: 2 } as const).y\n" })
+  await mkdir(join(root, 'node_modules/big'), { recursive: true })
+  await writeFile(join(root, 'node_modules/big/package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+  await writeFile(join(root, 'node_modules/big/i.d.ts'), `export declare function big<T>(x: T): T\n${'//'.padEnd(12e6)}\n`)
+  const life = new AbortController()
+  const search = await handler(life.signal)
+  let free = 1e9
+  const made: ChildProcess[] = []
+  const add = ({ process: child }: { process: ChildProcess }) => {
+    made.push(child)
+    ;(child as unknown as { prependListener(name: string, f: (m: { what?: string; args?: number[] }) => void): void }).prependListener('message', (m) => { if (m.what === 'more') m.args = [free] })
+  }
+  subscribe('child_process', add as never)
+  const engines = () => made.filter((c) => c.spawnargs?.some((a) => a.endsWith('symbols-process.mjs')))
+  const heaps = () => engines().map((c) => (c.spawnargs.at(-1) === 'large' ? 'large' : 'first')).join()
+  const type = (ref?: string) => search('b.ts', 2, 14, 'b', life.signal, 'type', ref)
+  const definition = async () => (await search('b.ts', 2, 41, 'y')).places?.map((p) => p.line).join()
+  const sha = async () => (await repo.git('rev-parse', 'feature')).trim()
+  try {
+    assert.equal((await type()).cause, 'limit') // little is free
+    assert.equal(heaps(), 'first')
+    free = 8e9
+    assert.equal((await type()).signature, 'const b: 2')
+    assert.equal(heaps(), 'first,large')
+    assert.equal(await definition(), '2') // the hovers' one has nothing to do: it is given up
+    assert.equal(heaps(), 'first,large,first,large')
+    const large = engines()[3]
+    const { send } = large
+    const held: object[] = []
+    large.send = (m) => (held.push(m as object), true)
+    const busy = definition()
+    while (!held.length) await new Promise((ok) => setTimeout(ok, 5))
+    assert.equal((await type()).cause, 'limit') // that one is at work
+    assert.equal(heaps(), 'first,large,first,large,first')
+    large.send = send
+    for (const m of held) send!.call(large, m)
+    assert.equal(await busy, '2')
+    // It ran out of memory: searches are answered as at first, also after many other commits and next to one that has the larger heap.
+    const old = await sha()
+    ;(large as unknown as { emit(...x: unknown[]): void }).emit('exit', 134, null)
+    assert.equal((await type()).cause, 'limit')
+    for (let i = 0; i < 5; i++) {
+      await writeFile(join(root, 'n.ts'), `export const n = ${i}\n`)
+      await repo.git('add', 'n.ts')
+      await repo.git('commit', '-q', '-m', `n ${i}`)
+      assert.equal((await search('n.ts', 1, 14, 'n')).state, 'found')
+    }
+    const before = heaps()
+    assert.equal((await type(old)).cause, 'limit')
+    assert.equal(heaps(), before)
+    assert.equal((await type()).signature, 'const b: 2')
+    assert.equal(heaps(), `${before},large`)
+    assert.equal((await type(old)).cause, 'limit')
+    assert.equal(heaps(), `${before},large`)
+  } finally {
+    unsubscribe('child_process', add as never)
+    life.abort()
+  }
+})
+test('a larger process that ends before its first word leaves the search to one with the first heap', async () => {
+  await open()
+  const life = new AbortController()
+  const heaps: string[] = []
+  // In place of the processes, so nothing is started or ended. The first heap asks for more, and else has its answer.
+  const mocked = mock.method(childProcess, 'fork', (_file: string, [heap = 'first']: string[]) => {
+    heaps.push(heap)
+    const on: Record<string, (...x: unknown[]) => void> = {}
+    let id: number | undefined
+    return {
+      unref() {},
+      on: (event: string, fn: () => void) => { on[event] = fn },
+      send: (m: { type: string; id: number; source: string }) => setTimeout(() => {
+        if (heap === 'large') return on.exit(1, null)
+        if (m.type === 'told') return on.message({ type: 'done', id, answer: { state: 'unknown', cause: 'limit' } })
+        if (m.type !== 'find') return
+        id = m.id
+        on.message({ type: 'turn', id })
+        on.message({ type: 'ask', id, n: 1, source: m.source, what: 'more', args: [8e9] })
+      }, 0)
+    }
+  })
+  syncBuiltinESMExports()
+  try {
+    const search = await handler(life.signal)
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual(await search('src/cart.ts', 6, 33, 'apply'), { state: 'unknown', cause: 'limit' })
+      assert.deepEqual(heaps, ['first', 'large', 'first'])
+    }
+  } finally {
+    life.abort()
+    mocked.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
 /** The system refuses the next process with this error number; Node does the rest. */
 const refuseNext = (errno: number) => subscribe('child_process', function made({ process: child }) {
   unsubscribe('child_process', made)
@@ -828,7 +928,7 @@ test('why a type or a definition is not known is said only where that is certain
   try {
     await put('node_modules/plain-js/package.json', '{ "version": "1.0.0" }') // there, and has no types
     await put('node_modules/big-kit/package.json', '{ "version": "1.0.0", "types": "i.d.ts" }')
-    await put('node_modules/big-kit/i.d.ts', `export declare const big: 1\n${'//'.padEnd(12_000_000)}\n`)
+    await put('node_modules/big-kit/i.d.ts', `export declare const big: 1\n${'//'.padEnd(45_000_000)}\n`)
     for (const [at, word, want] of [
       ['{ showToast }', 'showToast', 'packages'], ['= useToast', 'useToast', 'packages'], ['d = ', 'd', 'packages'], ['h = ', 'h', 'limit'],
       // Installed without types, no file, no package of the project, a global nothing declares: something else than an install is missing.
@@ -898,6 +998,107 @@ test('a package installed while the search process runs is read by the next hove
   await writeFile(join(root, 'node_modules/.package-lock.json'), '{}')
   assert.equal((await type() as { signature?: string }).signature, '(alias) post(sum: number): void\nimport post')
 })
+
+/** `name` in a.ts, with packages that fill the first room for declarations from the start. */
+async function crowded(use: (type: (name: string, options?: { larger?: boolean; more?: (free: number) => void; made?: (finder: Finder) => void }) => Promise<string | undefined>) => Promise<void>) {
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-room-'))
+  const kit = async (folder: string, text: string, megabytes: number) => {
+    const at = join(disk, 'node_modules', folder)
+    await mkdir(at, { recursive: true })
+    await writeFile(join(at, 'package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+    await writeFile(join(at, 'i.d.ts'), `${text}\n${'//'.padEnd(megabytes * 1e6)}\n`)
+  }
+  const files = {
+    'package.json': '{ "dependencies": { "small": "1", "big": "1", "huge": "1", "absent": "1" }, "devDependencies": { "@types/tool": "1" } }',
+    'a.ts': "import { small } from 'small'\nimport { big } from 'big'\nimport { huge } from 'huge'\nimport { absent } from 'absent'\nimport { gone } from './gone'\nconst s = small\nconst b = big.x\nconst h = huge\nconst p = absent()\nconst g = gone()\nconst t = tool\nexport {}\n"
+  }
+  try {
+    await kit('small', 'export declare const small: 1', 1)
+    await kit('big', 'export declare const big: { x: 2 }', 12)
+    await kit('huge', 'export declare const huge: 3', 46)
+    await kit('@types/tool', 'declare const tool: 4', 12)
+    await use(async (name, { larger, more, made } = {}) => {
+      const { finder, spot } = engine(files, { types: true, disk, larger })
+      Object.assign(finder.io, { more: async (free: number) => (more?.(free), false) })
+      made?.(finder)
+      const a = (await finder.type(spot('a.ts', `${name} = `, name))) as SymbolAnswer
+      return a.state === 'type' ? a.signature : a.state === 'unknown' ? a.cause : a.state
+    })
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
+}
+
+test('more room for declarations is asked for only where that is why a name is not known', () => crowded(async (type) => {
+  for (const [name, first, asks, second] of [
+    ['s', 'const s: 1', 0, 'const s: 1'], ['p', 'packages', 0, 'packages'], ['g', undefined, 0, undefined],
+    ['b', 'limit', 1, 'const b: 2'], ['t', undefined, 1, 'const t: 4'], ['h', 'limit', 1, 'limit']
+  ] as [string, string | undefined, number, string?][]) {
+    let asked = 0
+    assert.equal(await type(name, { more: () => asked++ }), first, name)
+    assert.equal(asked, asks, name)
+    assert.equal(await type(name, { larger: true }), second, name)
+  }
+}))
+
+test('declarations that earlier names read are let go before more room is asked for', async () => {
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-turns-'))
+  try {
+    for (const [folder, text] of [['one', 'export declare const one: 1'], ['two', 'export declare const two: 2'], ['@types/tool', 'declare const tool: 3']]) {
+      const at = join(disk, 'node_modules', folder)
+      await mkdir(at, { recursive: true })
+      await writeFile(join(at, 'package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+      await writeFile(join(at, 'i.d.ts'), `${text}\n${'//'.padEnd(8e6)}\n`)
+    }
+    const files = { 'a.ts': "import { one } from 'one'\nexport const a = one\n", 'b.ts': "import { two } from 'two'\nexport const b = two\n", 'c.ts': 'export const c = tool\n' }
+    for (const [types, ...names] of [[[], 'a', 'b', 'a'], [['tool'], 'a', 'c']] as [string[], ...string[]][]) {
+      const { finder, spot } = engine({ 'package.json': '{ "dependencies": { "one": "1", "two": "1", "@types/tool": "1" } }', 'tsconfig.json': JSON.stringify({ compilerOptions: { types } }), ...files }, { types: true, disk })
+      let asked = 0
+      Object.assign(finder.io, { more: async () => (asked++, false) })
+      for (const name of names) {
+        const a = (await finder.type(spot(`${name}.ts`, `${name} = `, name))) as SymbolAnswer
+        assert.equal(a.state === 'type' && a.signature, `const ${name}: ${'abc'.indexOf(name) + 1}`, `${names} ${name} ${asked}`)
+      }
+      assert.equal(asked, 0)
+    }
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
+})
+
+test('the other commit is let go before the larger room is called full', () => crowded(async (type) => {
+  let finder: Finder | undefined
+  let other = 2e9 // from the first declaration on, as if it had come before
+  const real = v8.getHeapStatistics
+  const mocked = mock.method(v8, 'getHeapStatistics', () => ({ ...real(), used_heap_size: finder?.libTexts.size ? other : 0 }))
+  syncBuiltinESMExports()
+  try {
+    assert.equal(await type('b', { larger: true, made: (f) => void ((finder = f).others = () => { other = 0 }) }), 'const b: 2')
+    assert.equal(other, 0)
+  } finally {
+    mocked.mock.restore()
+    syncBuiltinESMExports()
+  }
+}))
+
+test('memory that programs hold does not count as free on a Mac, and none does when it cannot be told', () => crowded(async (type) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' })
+  let said: string | undefined = 'Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 10.\nPages active: 500.\nPages inactive: 400.\nPages speculative: 7.\nPages purgeable: 20.\nFile-backed pages: 300.\n'
+  const mocked = mock.method(childProcess, 'execFileSync', () => { if (said === undefined) throw new Error('no vm_stat'); return said })
+  syncBuiltinESMExports()
+  try {
+    const free: number[] = []
+    await type('b', { more: (n) => free.push(n) })
+    said = undefined
+    await type('b', { more: (n) => free.push(n) })
+    assert.deepEqual(free, [330 * 16384, 0])
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+    mocked.mock.restore()
+    syncBuiltinESMExports()
+  }
+}))
 
 test('a type is not told where the project may have another one', async () => {
   const [timer, json, clone] = ['const v = setTimeout(() => {}, 1)', "const v = JSON.parse('1')", "import { k } from 'k'\nconst v = k"]
