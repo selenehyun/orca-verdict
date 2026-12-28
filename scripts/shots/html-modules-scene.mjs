@@ -7,9 +7,9 @@ import { join } from 'node:path'
 
 const ORCA = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 const FONTS = 'https://fonts.googleapis.com/css2?family=Acme+Mono', FONT = 'https://fonts.gstatic.com/s/acmemono/v1/a.woff2'
-const LOGO = 'https://pictures.example/logo.svg', INSIDE = 'https://192.168.0.10/team.png', SCALE = 'https://esm.sh/acme-scale@%5E1.0.0/es2022/scale.mjs'
+const LOGO = 'https://pictures.example/logo.svg', MOVED = 'https://files.example/logo.svg', INSIDE = 'https://192.168.0.10/team.png', SCALE = 'https://esm.sh/acme-scale@%5E1.0.0/es2022/scale.mjs'
 
-/** What each address gives. `at`: where the CDN has it, with the version. */
+/** What each address gives. `at`: where the CDN has it, with the version, or the address it is sent on to. */
 const SITES = {
   'https://esm.sh/acme-view@2': { name: 'acme-view', version: '2.1.0', at: 'https://esm.sh/acme-view@2.1.0?target=es2022', text: `export * from '/acme-view@2.1.0/es2022/view.mjs'; export { default } from '/acme-view@2.1.0/es2022/view.mjs'` },
   'https://esm.sh/acme-view@2.1.0/es2022/view.mjs': { name: 'acme-view', version: '2.1.0', text: `log('view'); export let drawn = 0
@@ -20,7 +20,7 @@ export const chart = (rows) => h('div', { className: 'chart' }, rows.map(([name,
   [SCALE]: { name: 'acme-scale', version: '1.0.3', not: 'little', at: 'https://esm.sh/acme-scale@1.0.3/es2022/scale.mjs', text: `export default (n) => 20 + n * 16` },
   [FONTS]: { name: 'fonts.googleapis.com, fonts.gstatic.com', not: 'site', type: 'text/css', text: `@font-face { font-family: 'Acme Mono'; src: url(${FONT}) format('woff2') }` },
   [FONT]: { name: 'fonts.gstatic.com', not: 'site', type: 'font/woff2', base64: readFileSync(new URL('../../design/marketing/fonts/VerdictMono-Medium.woff2', import.meta.url), 'base64') },
-  [LOGO]: { name: 'pictures.example', not: 'site', type: 'image/svg+xml', text: `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><rect width="28" height="28" rx="8" fill="#1f6feb"/><path d="M8 14l4 4 8-9" fill="none" stroke="#fff" stroke-width="3"/></svg>` },
+  [LOGO]: { name: 'pictures.example', not: 'site', at: MOVED, type: 'image/svg+xml', text: `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><rect width="28" height="28" rx="8" fill="#1f6feb"/><path d="M8 14l4 4 8-9" fill="none" stroke="#fff" stroke-width="3"/></svg>` },
   [INSIDE]: { not: 'local' }
 }
 const FILES = {
@@ -60,26 +60,76 @@ log('store ' + typeof card)
 export const cards = ['Discount code', 'Order summary', 'Receipt'].map((name) => ({ name, done: false }))
 export const move = (x) => { x.done = !x.done }`,
   'design/board/names.json': '["To do", "Done"]',
-  'design/board/late.js': `log('late'); export const late = 'late is here'`
+  'design/board/late.js': `log('late'); export const late = 'late is here'`,
+  // What the language and an import map say, for `RULES`.
+  'design/rules/plain.js': `await null; log('plain waited')`,
+  'design/rules/defer.js': `log('defer')`,
+  'design/rules/lib.js': `log('lib'); export const lib = 'lib'`,
+  'design/rules/other.js': `export const other = 'other'`,
+  'design/rules/lock.js': `export let open; export const opened = new Promise((go) => { open = go })`,
+  'design/rules/waits.js': `import { opened } from './lock.js'; log('waits'); await opened; log('waited')`,
+  'design/rules/opens.js': `import { open } from './lock.js'; log('opens'); open()`,
+  'design/rules/one.js': `import './slow.js'; import * as two from './two.js'; log('one ' + Object.getOwnPropertyNames(two))`,
+  'design/rules/two.js': `import './slow.js'; import './one.js'; export const two = 2; log('two')`,
+  'design/rules/slow.js': `await null; log('slow')`,
+  'design/rules/early.js': `import { read } from './reads.js'; export let late = 1; export var old = 2; log('late ' + read())`,
+  'design/rules/reads.js': `import { late, old } from './early.js'; export const read = () => late; log('old ' + old); try { read() } catch (e) { log(e.name) }`,
+  'design/rules/star-a.js': `export * from './star-b.js'; export const a = 1`,
+  'design/rules/star-b.js': `export * from './star-a.js'; export const b = 2`,
+  'design/rules/config.js': `log(new URL(import.meta.url).search); export default 0`,
+  'design/rules/in/blocked.js': `import { other } from 'other'; import { lib } from 'lib'; log('not here ' + other + lib)`,
+  'design/rules/in/other.js': `import { other } from 'other'; log(other)`,
+  'design/rules/data': `{ "n": 7 }`,
+  'design/rules/data.json': `{ "n": 8 }`,
+  'design/rules/bad.json': `{ n: 9 }`
 }
+const module = (code) => `<script type="module">${code}</script>`
+const RULES = `<!doctype html>
+<title>Rules</title>
+<template><script type="importmap">{ "imports": { "gone": "./rules/lib.js" } }</script></template>
+<script type="importmap">{ "imports": { "lib": "./rules/lib.js" }, "scopes": { "./rules/in/": { "lib": null } } }</script>
+<script type="importmap">{ "scopes": { "./rules/in/": { "lib": "./rules/lib.js", "other": "./rules/other.js" } } }</script>
+<script>window.said = []; window.log = (what) => { said.push(what); parent.postMessage({ said }, '*') }; addEventListener('error', (e) => e.preventDefault())</script>
+<body>
+${module(`document.body.dataset.ready = 'yes'; log('no import')`)}
+<script type="module" src="rules/plain.js"></script>
+<script defer src="rules/defer.js"></script>
+${module(`import './rules/waits.js'; import './rules/opens.js'; log('entry')`)}
+<script type="module" src="rules/one.js"></script>
+<script type="module" src="rules/two.js"></script>
+${module(`import { lib, none } from 'lib'; log('not here')`)}
+<script type="module" src="rules/early.js"></script>
+${module(`import * as a from './rules/star-a.js'; import * as b from './rules/star-b.js'; log(Object.keys(a) + ' ' + Object.keys(b))`)}
+${module(`import './rules/config.js?variant=a'; import './rules/config.js?variant=b'; import './rules/config.js?variant=a'`)}
+<script type="module" src="rules/in/blocked.js"></script>
+<script type="module" src="rules/in/other.js"></script>
+${module(`import data from './rules/data' with { type: 'json' }; log('data ' + data.n)`)}
+${module(`import data from './rules/data.json'; log('not here')`)}
+${module(`import data from './rules/bad.json' with { type: 'json' }; log('not here')`)}
+${module(`log('stops'); throw new Error('no board')`)}
+${module(`import 'gone'; log('not here')`)}
+<script type="text/babel" data-type="module">log('not here')</script>
+<script>log('parsed')</script>`
 
 /** In the page before anything else: answers for the worker. `__asked`: what each was asked, and whether the person let its site. */
 function worker(files, sites) {
-  Object.assign(window, { __asked: [], __said: [] })
+  Object.assign(window, { __asked: [], __said: [], __files: files })
   const allowed = new Set()
   addEventListener('message', (e) => { if (e.data?.said) window.__said = e.data.said })
-  const base64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+  const base64 = (text) => btoa(Array.from(new TextEncoder().encode(text), (x) => String.fromCharCode(x)).join(''))
   let handlers
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
     handlers = Object.assign(v, {
       'file.read': async ({ path }) => ({ text: files[path] ?? '' }),
-      'page.file': async ({ path }) => files[path] === undefined ? { not: 'missing' } : { data: base64(files[path]) },
-      'page.library': async ({ address, allow, site }) => {
-        window.__asked.push(`${address}${allow ? ` ${allow}` : ''}${site ? ' of its site' : ''}`)
+      'page.file': async ({ path }) => (window.__asked.push(path), files[path]) === undefined ? { not: 'missing' } : { data: base64(files[path]) },
+      'page.library': async ({ address, allow, sites: let_ }) => {
+        window.__asked.push(`${address}${allow ? ` ${allow}` : ''}${let_ ? ' of its site' : ''}`)
         await new Promise((go) => setTimeout(go, 20))
         const { text, base64: data, not, ...of } = sites[address] ?? { not: 'missing' }
         if (allow) allowed.add(address)
-        if (not && !(not === 'site' ? site : allowed.has(address))) return { ...(of.name ? { name: of.name } : {}), ...(of.version ? { version: of.version } : {}), not, ...(not === 'local' || not === 'missing' ? {} : { ask: true }) }
+        const let_there = (to) => !!let_?.includes(new URL(to).host)
+        if (not === 'site' && let_there(address) && !let_there(of.at ?? address)) return { name: new URL(of.at).host, at: of.at, not, ask: true }
+        if (not && !(not === 'site' ? let_there(address) : allowed.has(address))) return { ...(of.name ? { name: of.name } : {}), ...(of.version ? { version: of.version } : {}), not, ...(not === 'local' || not === 'missing' ? {} : { ask: true }) }
         return { at: address, ...of, data: data ?? base64(text) }
       },
       'page.stop': async () => ({})
@@ -104,8 +154,16 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
   const press = async (selector) => {
     await wait(query(selector))
     await ev(`${query(selector)}.scrollIntoView({ block: 'nearest' })`)
-    await sleep(100)
-    await click(...await ev(`(() => { const r = ${query(selector)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`))
+    // Where it still is after a while, and nothing lies over it.
+    let was
+    for (let i = 0; i < 50; i++) {
+      const at = await ev(`(() => { const to = ${query(selector)}, r = to.getBoundingClientRect(), at = [r.x + r.width / 2, r.y + r.height / 2]; return to.contains(document.elementFromPoint(...at)) && at })()`)
+      if (at && `${at}` === `${was}`) return click(...at)
+      was = at
+      await sleep(100)
+    }
+    await shot('timeout')
+    assert.fail(`Nothing to press at ${selector}`)
   }
   const rows = () => ev(`[...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('b')?.textContent ?? '', x.querySelector('code').textContent, !!x.querySelector('button')])`)
   const load = async (address) => {
@@ -143,18 +201,56 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
   await load(FONTS)
   assert.deepEqual((await ev('window.__asked')).filter((x) => x.endsWith('of its site') && !x.startsWith(FONTS)), [`${FONT} of its site`])
   assert.ok((await page()).includes('data:font/woff2;base64,d09G'))
-  await load(LOGO)
+  // The picture is sent on to a site that no row named: that one asks for itself, and nothing was taken from it.
+  await press(`[data-anchor="page.load:${LOGO}"]`)
+  await wait(query(`[data-anchor="page.load:${MOVED}"]`))
+  assert.deepEqual((await rows()).filter(([, , ask]) => ask), [['files.example', MOVED, true]])
+  assert.equal(await ev(`document.activeElement.dataset.anchor`), `page.load:${MOVED}`, 'the next row that waits has the focus')
+  await load(MOVED)
   assert.ok((await page()).includes('<img src="data:image/svg+xml;base64,'))
   assert.deepEqual((await rows()).toSorted(), waits.filter(([, , ask]) => !ask).toSorted())
   await ev(`${query('.file')}.scrollIntoView()`)
   await sleep(300)
   await shot('after')
 
+  /** Another commit, with this text of the page: waits until that very page runs. */
+  const commit = async (sha, html) => {
+    await ev(`{ window.__asked = []; window.__said = []; window.__files['design/board.html'] = ${JSON.stringify(html)}; const doc = JSON.parse(window.__text); doc.github.headSha = window.__gh.pr.headSha = '${sha.repeat(40)}'; window.__replace(JSON.stringify(doc)) }`)
+    const title = /<title>.*?<\/title>/.exec(html)[0]
+    await wait(`${query('iframe')}?.srcdoc.includes(${JSON.stringify(title)}) && window.__said.includes('parsed')`)
+  }
   // A new commit with the same addresses: the choice holds.
-  await ev(`{ window.__asked = []; const doc = JSON.parse(window.__text); doc.github.headSha = '${'d'.repeat(40)}'; window.__gh.pr.headSha = '${'d'.repeat(40)}'; window.__replace(JSON.stringify(doc)) }`)
-  await wait(`window.__asked.includes(${JSON.stringify(`${FONT} of its site`)})`)
-  await sleep(500)
+  await commit('d', FILES['design/board.html'].replace('<title>Board', '<title>New board'))
+  await wait(`window.__said.includes('chart')`)
+  assert.ok((await ev('window.__asked')).includes(`${FONT} of its site`))
   assert.equal((await rows()).filter(([, , ask]) => ask).length, 0)
+
+  // What a browser does with modules, one rule each. The order is a browser's own.
+  await commit('e', RULES)
+  await wait(`window.__said.includes('stops') && document.querySelectorAll('.page-out li').length >= 6`)
+  await sleep(300)
+  assert.deepEqual(await ev('window.__said'), [
+    'parsed', 'no import', 'plain waited', 'defer', 'waits', 'opens', 'waited', 'entry', 'slow', 'two', 'one two', 'old undefined', 'ReferenceError', 'late 1', 'a,b a,b', '?variant=a', '?variant=b', 'other', 'data 7', 'stops'
+  ])
+  // What a browser refuses is in the list with its reason, and stops nothing else.
+  assert.deepEqual(await ev(`Object.fromEntries([...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('code').textContent, x.querySelector('span').textContent]))`), {
+    'design/board.html: <script> 10': "모듈이 실행 중에 멈췄어요: SyntaxError: The requested module 'lib' does not provide an export named 'none'",
+    'design/board.html: <script> 19': '모듈이 실행 중에 멈췄어요: Error: no board',
+    lib: 'import map에서 이 모듈의 주소를 찾지 못했어요.',
+    gone: 'import map에서 이 모듈의 주소를 찾지 못했어요.',
+    'design/rules/bad.json': '올바른 JavaScript나 JSON이 아니에요.',
+    'design/rules/data.json': "JSON은 import에 type: 'json'이 있어야 불러와요."
+  })
+
+  // The limits of one page: 150 files, and 32 MB of characters with what a module of JSON becomes in the page.
+  const parsed = `<script>window.said = []; window.log = (what) => { said.push(what); parent.postMessage({ said }, '*') }; log('parsed')</script>`
+  await commit('f', `<title>Many</title>${Array.from({ length: 151 }, (_, i) => `<img src="p/${i + 1}.png">`).join('')}${parsed}`)
+  assert.equal(await ev('new Set(window.__asked).size'), 150)
+  assert.deepEqual((await rows()).filter(([, address]) => /\/1(?:49|5\d)\.png/.test(address)).map(([, address]) => address), ['design/p/149.png', 'design/p/150.png', 'design/p/151.png'].map((x) => x.replace('design/p/151', 'p/151')))
+  await ev(`for (let i = 0; i < 34; i++) window.__files['design/big' + i + '.json'] = JSON.stringify('"'.repeat(370_000))`)
+  await commit('9', `<title>Big</title>${parsed}${Array.from({ length: 34 }, (_, i) => module(`import x from './big${i}.json' with { type: 'json' }; log(x.length)`)).join('')}`)
+  await wait(`window.__said.length + document.querySelectorAll('.page-out li').length === 35`)
+  assert.ok((await ev('window.__said')).length > 5 && await ev(`${query('iframe')}.srcdoc.length`) < 32 * 1024 * 1024)
   assert.equal(await ev('document.documentElement.scrollWidth <= innerWidth'), true)
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS html-modules')

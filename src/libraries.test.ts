@@ -2,7 +2,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, test } from 'orca/testing'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +12,7 @@ import { githubRequests } from './gh-worker'
 import type { outside } from './outside'
 import type { PageFile } from './protocol'
 import { libraries, libraryAt, namesOf, type Trust } from './libraries'
+import { partNow } from './gh-model'
 import { makeRepo } from './test-repo'
 
 const bytes = (s: string) => new TextEncoder().encode(s)
@@ -242,8 +243,8 @@ test('an answer that sends the request elsewhere is not followed', () => inDir(a
 /** The sites of the world: what each address answers, and what was asked. */
 function sites(answers: Record<string, Omit<PageFile, 'data'> & { text?: string }>) {
   const asked: string[] = []
-  const from = async (address: string, { stay }: { stay?: true }) => {
-    asked.push(`${address}${stay ? ' and no other site' : ''}`)
+  const from = async (address: string, { sites }: { sites: string[] }) => {
+    asked.push(`${address} of ${sites.join(', ')}`)
     const { text, ...file } = answers[address] ?? { not: 'missing' as const }
     return { at: address, ...file, ...(text === undefined ? {} : { bytes: bytes(text) }) }
   }
@@ -256,7 +257,7 @@ test('a module that a CDN makes loads by the rules for its package, once', () =>
   assert.deepEqual(await load(10), { name: 'kit', version: '1.2.0', not: 'little', ask: true })
   assert.deepEqual(asked, [])
   for (let i = 0; i < 2; i++) assert.deepEqual(await load(90_000), { name: 'kit', version: '1.2.0', at: 'https://esm.sh/kit@1.2.0?target=es2022', data: 'ZXhwb3J0IHt9' })
-  assert.deepEqual(asked, ['https://esm.sh/kit@1.2.0?target=es2022 and no other site'])
+  assert.deepEqual(asked, ['https://esm.sh/kit@1.2.0?target=es2022 of esm.sh'])
   assert.equal((await load(10)).not, 'little', 'what is kept is no approval')
 }))
 
@@ -277,21 +278,41 @@ test('a file of another site is asked for once the person let it, and of npm onl
   assert.deepEqual(await load(font, no), { name: 'fonts.googleapis.com, fonts.gstatic.com', not: 'site', ask: true })
   assert.deepEqual(await load(old, no), { name: 'cdnjs.cloudflare.com', not: 'site', ask: true })
   assert.deepEqual(asked, [])
-  assert.deepEqual(await load(font, no, undefined, { site: true }), { name: 'fonts.googleapis.com, fonts.gstatic.com', at: font, type: 'text/css', data: 'YQ==' })
-  assert.equal((await load(old, no, undefined, { site: true })).data, 'Yg==')
-  assert.equal((await load('https://unpkg.com/jquery@3.7.1/none.js', no, undefined, { site: true })).not, 'missing')
+  assert.deepEqual(await load(font, no, undefined, { sites: ['fonts.googleapis.com'] }), { name: 'fonts.googleapis.com, fonts.gstatic.com', at: font, type: 'text/css', data: 'YQ==' })
+  assert.equal((await load(old, no, undefined, { sites: ['cdnjs.cloudflare.com'] })).data, 'Yg==')
+  assert.equal((await load(old, no, undefined, { sites: ['fonts.googleapis.com'] })).not, 'site', 'another site was let')
+  assert.equal((await load('https://unpkg.com/jquery@3.7.1/none.js', no, undefined, { sites: ['unpkg.com'] })).not, 'missing')
   assert.equal(asked.length, 2)
+  // What npm does not know, or the CDN chooses by the query, is the site's own.
+  for (const address of ['https://unpkg.com/browse-me/a.js', 'https://cdn.jsdelivr.net/npm/no-such@9/a.js', 'https://unpkg.com/jquery@3?conditions=react-server']) assert.deepEqual(await load(address, no), { name: new URL(address).host, not: 'site', ask: true }, address)
+  assert.equal((await load('https://unpkg.com/jquery@9.9.9/a.js', no)).not, 'version', 'a version npm took back')
+  // Sent on: the other site waits for the person by its own address.
+  const moved = sites({ [font]: { not: 'site', at: 'https://files.example/a.css' } })
+  assert.deepEqual(await libraries(dir, () => {}, npm('jquery', {}).get, moved.from)(font, no, undefined, { sites: ['fonts.googleapis.com'] }), { name: 'files.example', at: 'https://files.example/a.css', not: 'site', ask: true })
 }))
 
 test('a file from outside brings files of its own package and version, and npm is asked for no other', () => inDir(async (dir) => {
   const { get, asked } = npm('kit', { '1.0.0': { files: js } })
   const load = libraries(dir, () => {}, get)
-  const sheet = 'https://unpkg.com/kit@1.0.0/kit.css'
+  const sheet = { address: 'https://unpkg.com/kit@1.0.0/kit.css', version: '1.0.0' }
   assert.equal(text((await load('https://unpkg.com/kit@1.0.0/lib/a.js', no, undefined, { within: sheet })).data), 'main')
   asked.length = 0
   for (const address of ['https://unpkg.com/other@1.0.0/a.woff', 'https://unpkg.com/kit@1.0.1/lib/a.js', 'https://unpkg.com/kit/lib/a.js', 'https://cdn.jsdelivr.net/npm/other/a.css', 'https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.js', 'https://cdn.tailwindcss.com', 'https://esm.sh/other', 'https://cdn.jsdelivr.net/npm/other/+esm'])
     assert.deepEqual(await load(address, yes, undefined, { within: sheet }), { not: 'sheet' }, address)
   assert.deepEqual(asked, [])
+}))
+
+test('a file from outside brings files of the version that was read, though a newer one fits by now', () => inDir(async (dir) => {
+  const { get } = npm('kit', { '1.0.0': { files: js }, '1.1.0': { files: [['package/lib/a.js', 'newer']] } })
+  const load = libraries(dir, () => {}, get)
+  const address = 'https://unpkg.com/kit@1/lib/a.js'
+  const of = async (version: string) => { const got = await load(address, yes, undefined, { within: { address: 'https://unpkg.com/kit@1/kit.css', version } }); return got.not ?? `${got.version} ${text(got.data)}` }
+  assert.equal(text((await load(address, yes)).data), 'newer')
+  assert.deepEqual([await of('1.0.0'), await of('1.1.0'), await of('1.2.0'), await of('1')], ['1.0.0 main', '1.1.0 newer', 'version', 'sheet'])
+  const later = libraries(dir, () => {}, async () => { throw new Error('no network') })
+  const offline = (version: string) => later(address, yes, undefined, { within: { address: 'https://unpkg.com/kit@1/kit.css', version } })
+  assert.equal(text((await offline('1.1.0')).data), 'newer')
+  assert.equal((await offline('1.0.0')).not, 'offline')
 }))
 
 test('Tailwind 3 is one fixed file, checked by the value written here', () => inDir(async (dir) => {
@@ -314,7 +335,7 @@ test('a lock file names what comes from npm, not what has that name elsewhere', 
 })
 
 /** The page's requests, of the reviews of these repositories, and all that was asked of npm. */
-async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void }) => Promise<void>) {
+async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void; held: { get?: () => Promise<void> } }) => Promise<void>) {
   const repos = [await makeRepo(), await makeRepo()]
   const asked: string[] = []
   const { fetch } = globalThis
@@ -327,19 +348,19 @@ async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { a
     const show = (more: object) => writeFile(join(repos[now]!.root, `r${REVIEW_EXT}`), JSON.stringify({ title: 'T', files: [{ path: 'src/a.ts' }], findings: [], ...more }))
     for (now = 1; now >= 0; now--) await show({ repo: { base: 'main', head: 'feature' } })
     now = 0
-    const kept: Record<string, unknown> = {}
-    const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string }>> = {}
+    const kept: Record<string, unknown> = {}, held: { get?: () => Promise<void> } = {}
+    const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string; parts?: string }>> = {}
     githubRequests({
-      log: () => {}, storage: { get: async (key: string) => (await new Promise((go) => setTimeout(go, 5)), kept[key]), set: async (key: string, value: unknown) => void (kept[key] = value) },
+      log: () => {}, storage: { get: async (key: string) => { const was = kept[key]; await held.get?.(); return was }, set: async (key: string, value: unknown) => void (kept[key] = value) },
       panels: { handle: (name: string, fn: never) => void (handlers[name] = fn) }
     } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: repos[now]!.root }), tabPath: async () => join(repos[now]!.root, `r${REVIEW_EXT}`) } as never)
     const ask = async (name: string, input: object) => {
-      const { not, data } = await handlers[name]!({ page: `p${now}`, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
-      return not ?? text(data)
+      const { not, data, parts } = await handlers[name]!({ page: `p${now}`, commits: { base: 'main...feature', head: 'feature' }, room: 1e7, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
+      return not ?? parts ?? text(data)
     }
     await body({
-      ask, show, asked, kept, repos, turn: (i) => void (now = i),
-      load: (name, more = {}) => ask('page.library', { address: `https://unpkg.com/${name}@1.0.0/lib/a.js`, base: { ref: 'main...feature' }, ...more }),
+      ask, show, asked, kept, held, repos, turn: (i) => void (now = i),
+      load: (name, more = {}) => ask('page.library', { address: `https://unpkg.com/${name}@1.0.0/lib/a.js`, ...more }),
       file: (input) => ask('page.file', input)
     })
   } finally {
@@ -392,7 +413,11 @@ test('a page reads the files of the review’s two commits, and no links', () =>
 
 test('two packages that are let at once are both kept', () => pages(
   Object.fromEntries(['one-kit', 'two-kit'].map((name) => [name, npm(name, { '1.0.0': { files: js } }, 10)])),
-  async ({ load, kept }) => {
+  async ({ load, kept, held }) => {
+    // Each that reads what is kept waits for the other to have read it too. In a row the other never comes, so that ends by itself.
+    let reads = 0, both = () => {}
+    const second = new Promise<void>((go) => { both = go })
+    held.get = async () => { if (++reads === 2) both(); await Promise.race([second, new Promise((go) => setTimeout(go, 500))]) }
     assert.deepEqual(await Promise.all(['one-kit', 'two-kit'].map((name) => load(name, { allow: '1.0.0' }))), ['main', 'main'])
     assert.deepEqual(Object.values(kept['libraries.allowed'] as Record<string, string[]>).flat().sort(), ['one-kit@1.0.0', 'two-kit@1.0.0'])
     assert.deepEqual([await load('one-kit'), await load('two-kit')], ['main', 'main'])
@@ -408,7 +433,16 @@ test('once the review shows other commits, a page of the earlier ones gets nothi
   assert.deepEqual(asked, [])
 }))
 
-test('of a pull request, a page reads the files of its two commits from GitHub, and no links', () => pages({}, async ({ file, ask, show, repos: [one] }) => {
+test('an answer with more than the page still takes is not handed over', () => pages({ kit: npm('kit', { '1.0.0': { files: js } }) }, async ({ file, load }) => {
+  assert.deepEqual([await load('kit', { room: 8 }), await load('kit', { room: 7 })], ['main', 'large'])
+  assert.deepEqual([await file({ ref: 'feature', path: 'src/a.ts', room: 28 }), await file({ ref: 'feature', path: 'src/a.ts', room: 23 })], ['one\nTWO\nthree\nfour\n', 'large'])
+}))
+
+/** Its files are large enough to come in parts. */
+const large = npm('large-kit', { '1.0.0': { files: [['package/lib/a.js', 'x'.repeat(1_000_000)]] } })
+/** npm waits here, so that a test can change the review meanwhile. */
+const during: { npm?: () => Promise<void> } = {}
+test('of a pull request, a page reads the files of its two commits from GitHub, and no links; and nothing once the review shows others', () => pages({ 'large-kit': { ...large, get: async (...x) => (await during.npm?.(), large.get(...x)) } }, async ({ file, load, ask, show, repos: [one] }) => {
   const github = { owner: 'acme', repo: 'app', number: 7 }, [base, head, later] = ['b', 'a', 'c'].map((x) => x.repeat(40))
   const review = (headSha: string) => ({ files: [{ path: 'a.css', hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'hi' }] }] }], github: { ...github, url: 'https://github.com/acme/app/pull/7', baseSha: base, headSha, mergeBase: base } })
   await show(review(head!))
@@ -416,6 +450,7 @@ test('of a pull request, a page reads the files of its two commits from GitHub, 
   await writeFile(log, '')
   await writeFile(join(one!.root, 'gh'), `#!${process.execPath}
 const fs = require('fs'), path = process.argv.at(-1), input = path === 'graphql' ? JSON.parse(fs.readFileSync(0, 'utf8')).variables : undefined
+while (fs.existsSync(${JSON.stringify(log)} + '.hold')) fs.writeFileSync(${JSON.stringify(log)} + '.waits', '')
 fs.appendFileSync(${JSON.stringify(log)}, (input ? 'kind ' + input.path + ' ' + input.at[0] : 'file ' + /contents\\/([^?]*)/.exec(path)[1] + ' ' + path.at(-1)) + '\\n')
 const kinds = { 'a.css': 0o100644, 'link.css': 0o120000 }
 process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(input
@@ -425,15 +460,33 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(input
   const { PATH } = process.env
   process.env.PATH = `${one!.root}:${PATH}`
   try {
-    const read = (path: string, ref = head, page = 'p') => file({ page, github, ref, path })
+    const commits = { base, head }
+    const read = (path: string, ref = head, page = 'p') => file({ page, github, commits, ref, path })
     assert.deepEqual([await read('a.css'), await read('link.css'), await read('none.css'), await read('a.css', base)], ['hi', 'link', 'missing', 'hi'])
     await assert.rejects(read('a.css', later), /gh\.err\.invalid/)
-    await assert.rejects(file({ github: { ...github, repo: 'other' }, ref: head, path: 'a.css' }), /gh\.err\.invalid/)
+    await assert.rejects(file({ github: { ...github, repo: 'other' }, commits, ref: head, path: 'a.css' }), /gh\.err\.invalid/)
     await ask('page.stop', { page: 'closed' })
     assert.equal(await read('a.css', head, 'closed'), 'offline')
     await show(review(later!))
     await assert.rejects(read('a.css'), /gh\.err\.invalid/)
     assert.deepEqual((await readFile(log, 'utf8')).split('\n'), ['kind a.css a', 'file a.css a', 'kind link.css a', 'kind none.css a', 'kind a.css b', 'file a.css b', ''])
+    // Only the head moves on, and what the page asked for is on its way: of a file, of a library, and in the parts of a large one.
+    await show(review(head!))
+    await writeFile(`${log}.hold`, '')
+    const late = read('a.css')
+    while (await access(`${log}.waits`).then(() => false, () => true)) await new Promise((go) => setTimeout(go, 10))
+    await show(review(later!))
+    await rm(`${log}.hold`)
+    await assert.rejects(late, /gh\.err\.invalid/)
+    await show(review(head!))
+    during.npm = async () => { during.npm = undefined; await show(review(later!)) }
+    await assert.rejects(load('large-kit', { github, commits }), /gh\.err\.invalid/)
+    await show(review(head!))
+    const parts = (await load('large-kit', { github, commits }))!
+    assert.equal((await partNow(parts, 0)).next, 300_000)
+    await show(review(later!))
+    await assert.rejects(partNow(parts, 300_000), /gh\.err\.invalid/)
+    await assert.rejects(partNow(parts, 300_000), /is gone/)
   } finally {
     process.env.PATH = PATH
   }

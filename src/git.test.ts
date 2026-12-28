@@ -1,11 +1,11 @@
 import { assert, test } from 'orca/testing'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findCli } from './director'
-import { endsGroup, execProgram, findPrograms, outside, spawnCli, starts, gitChangedSince, gitDiff, gitFileAt, gitShow, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run } from './git'
+import { endsGroup, execProgram, findPrograms, outside, spawnCli, starts, gitBytesAt, gitChangedSince, gitDiff, gitFileAt, gitShow, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run } from './git'
 import { ownFiles, sideText } from './gh-model'
 import { diffTexts, GhError, ghExec } from './github'
 import { hostedTest } from './test-jail'
@@ -164,6 +164,39 @@ test('only plain refs reach git', () => {
 test('a kept file emptied, or an empty one filled, is not a deleted nor an added one', () => {
   const diff = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1 +0,0 @@', '-last', 'diff --git a/b.ts b/b.ts', '--- a/b.ts', '+++ b/b.ts', '@@ -0,0 +1 @@', '+first', ''].join('\n')
   assert.deepEqual(parseUnifiedDiff(diff).map((f) => [f.path, f.status, f.note]), [['a.ts', undefined, 'emptied'], ['b.ts', 'modified', undefined]])
+})
+
+hostedTest('a page that closes ends the git it waits for, at each step', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'closes-'))
+  const { PATH } = process.env
+  process.env.PATH = `${dir}:${PATH}`
+  try {
+    for (const [i, step] of ['merge-base', 'ls-tree', 'cat-file'].entries()) {
+      // Answers what comes before `step`, and there takes far longer than the test.
+      await writeFile(join(dir, 'git'), `#!/bin/sh
+case "$*" in
+  *' ${step} '*) echo $$ > ${dir}/pid${i}; exec sleep 60;;
+  *' merge-base '*) echo ${'a'.repeat(40)};;
+  *' ls-tree '*) printf '100644 blob ${'b'.repeat(40)}       2\\ta.css\\0';;
+esac
+`, { mode: 0o755 })
+      const closed = new AbortController()
+      const read = gitBytesAt(tmpdir(), 'main...feature', 'a.css', 1000, closed.signal)
+      let pid = 0
+      for (let n = 0; n < 500 && !pid; n++) {
+        pid = Number(await readFile(join(dir, `pid${i}`), 'utf8').catch(() => ''))
+        await new Promise((go) => setTimeout(go, 10))
+      }
+      closed.abort()
+      await assert.rejects(read, /abort/i)
+      const runs = () => { try { return process.kill(pid, 0) } catch { return false } } // 0 only asks
+      for (let n = 0; n < 500 && runs(); n++) await new Promise((go) => setTimeout(go, 10))
+      assert.ok(pid && !runs(), `${step} has ended`)
+    }
+  } finally {
+    process.env.PATH = PATH
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 hostedTest('git and gh run from a PATH folder named in full, outside the checkout, executable; children get that PATH', async () => {

@@ -163,14 +163,17 @@ var en = {
   "page.out": "Not loaded: {n}",
   "page.load": "Load {name}",
   "page.loadIt": "Load",
+  "page.keep": "A file you load from a site also loads in later previews of this page in this pull request or branch. Verdict keeps the choice on this computer.",
   "page.back": "Back to preview",
   "page.left": "The page went to another address, which doesn\u2019t open here.",
   "page.not.address": "Only https addresses load.",
-  "page.not.site": "Verdict can\u2019t check what this site sends. Loading it asks the site from this computer.",
+  "page.not.site": "Verdict can\u2019t check what this site sends. If you load it, this computer sends that site a request.",
   "page.not.local": "It is an address of this computer or its network.",
-  "page.not.name": "No import map says where this module is.",
+  "page.not.name": "No import map gives this module\u2019s address.",
   "page.not.running": "The page makes this address while it runs, so it can\u2019t be loaded beforehand.",
-  "page.not.syntax": "It is not a valid JavaScript module.",
+  "page.not.syntax": "It is not valid JavaScript or JSON.",
+  "page.not.json": "JSON loads only with type: 'json' in its import.",
+  "page.not.failed": "The module stopped: {why}",
   "page.not.plugins": "Tailwind with ?plugins doesn\u2019t load. Without it, it does.",
   "page.not.sheet": "An outside style sheet asks for this file of another package.",
   "page.not.version": "npm has no such package or version.",
@@ -1489,14 +1492,17 @@ var es = {
   "page.out": "Sin cargar: {n}",
   "page.load": "Cargar {name}",
   "page.loadIt": "Cargar",
+  "page.keep": "Un archivo que cargas de un sitio tambi\xE9n se carga en las pr\xF3ximas vistas previas de esta p\xE1gina en este PR o esta rama. La elecci\xF3n se guarda solo en este equipo.",
   "page.back": "Volver a la vista previa",
   "page.left": "La p\xE1gina fue a otra direcci\xF3n, que no se abre aqu\xED.",
   "page.not.address": "Solo se cargan direcciones https.",
-  "page.not.site": "Verdict no puede comprobar lo que env\xEDa este sitio. Al cargarlo, este equipo le env\xEDa una solicitud.",
+  "page.not.site": "Verdict no puede comprobar lo que env\xEDa este sitio. Si lo cargas, este equipo env\xEDa una solicitud al sitio.",
   "page.not.local": "Es una direcci\xF3n de este equipo o de su red.",
-  "page.not.name": "Ning\xFAn import map dice d\xF3nde est\xE1 este m\xF3dulo.",
+  "page.not.name": "Ning\xFAn mapa de importaci\xF3n da la direcci\xF3n de este m\xF3dulo.",
   "page.not.running": "La p\xE1gina crea esta direcci\xF3n mientras se ejecuta, as\xED que no se puede cargar antes.",
-  "page.not.syntax": "No es un m\xF3dulo de JavaScript v\xE1lido.",
+  "page.not.syntax": "No es JavaScript ni JSON v\xE1lido.",
+  "page.not.json": "El JSON solo se carga con type: 'json' en su import.",
+  "page.not.failed": "El m\xF3dulo se detuvo: {why}",
   "page.not.plugins": "Tailwind con ?plugins no se carga. Sin \xE9l, s\xED.",
   "page.not.sheet": "Una hoja de estilo externa pide este archivo de otro paquete.",
   "page.not.version": "npm no tiene ese paquete o esa versi\xF3n.",
@@ -2807,14 +2813,17 @@ var fr = {
   "page.out": "Non charg\xE9s : {n}",
   "page.load": "Charger {name}",
   "page.loadIt": "Charger",
+  "page.keep": "Un fichier charg\xE9 depuis un site se charge aussi dans les prochains aper\xE7us de cette page dans cette PR ou cette branche. Ce choix est enregistr\xE9 seulement sur cet ordinateur.",
   "page.back": "Retour \xE0 l\u2019aper\xE7u",
   "page.left": "La page est all\xE9e \xE0 une autre adresse, qui ne s\u2019ouvre pas ici.",
   "page.not.address": "Seules les adresses https se chargent.",
-  "page.not.site": "Verdict ne peut pas v\xE9rifier ce que ce site envoie. Le charger lui envoie une requ\xEAte depuis cet ordinateur.",
+  "page.not.site": "Verdict ne peut pas v\xE9rifier ce que ce site envoie. Si vous le chargez, cet ordinateur envoie une requ\xEAte au site.",
   "page.not.local": "C\u2019est une adresse de cet ordinateur ou de son r\xE9seau.",
-  "page.not.name": "Aucune import map n\u2019indique o\xF9 se trouve ce module.",
+  "page.not.name": "Aucune carte d\u2019importation ne donne l\u2019adresse de ce module.",
   "page.not.running": "La page cr\xE9e cette adresse pendant son ex\xE9cution : impossible de la charger \xE0 l\u2019avance.",
-  "page.not.syntax": "Ce n\u2019est pas un module JavaScript valide.",
+  "page.not.syntax": "Ce n\u2019est pas du JavaScript ou du JSON valide.",
+  "page.not.json": "Le JSON se charge seulement avec type: 'json' dans son import.",
+  "page.not.failed": "Le module s\u2019est arr\xEAt\xE9 : {why}",
   "page.not.plugins": "Tailwind avec ?plugins ne se charge pas. Sans, il se charge.",
   "page.not.sheet": "Une feuille de style externe demande ce fichier d\u2019un autre paquet.",
   "page.not.version": "npm n\u2019a pas ce paquet ou cette version.",
@@ -4125,14 +4134,17 @@ var ja = {
   "page.out": "\u8AAD\u307F\u8FBC\u307E\u306A\u304B\u3063\u305F\u9805\u76EE: {n}",
   "page.load": "{name} \u3092\u8AAD\u307F\u8FBC\u3080",
   "page.loadIt": "\u8AAD\u307F\u8FBC\u3080",
+  "page.keep": "\u30B5\u30A4\u30C8\u304B\u3089\u8AAD\u307F\u8FBC\u3093\u3060\u30D5\u30A1\u30A4\u30EB\u306F\u3001\u3053\u306E PR \u307E\u305F\u306F\u30D6\u30E9\u30F3\u30C1\u3067\u3053\u306E\u30DA\u30FC\u30B8\u3092\u6B21\u306B\u30D7\u30EC\u30D3\u30E5\u30FC\u3059\u308B\u3068\u304D\u3082\u8AAD\u307F\u8FBC\u307F\u307E\u3059\u3002\u3053\u306E\u9078\u629E\u306F\u3053\u306E\u30B3\u30F3\u30D4\u30E5\u30FC\u30BF\u30FC\u306B\u3060\u3051\u4FDD\u5B58\u3057\u307E\u3059\u3002",
   "page.back": "\u30D7\u30EC\u30D3\u30E5\u30FC\u306B\u623B\u308B",
   "page.left": "\u30DA\u30FC\u30B8\u304C\u5225\u306E\u30A2\u30C9\u30EC\u30B9\u306B\u79FB\u52D5\u3057\u307E\u3057\u305F\u3002\u3053\u3053\u3067\u306F\u305D\u306E\u30A2\u30C9\u30EC\u30B9\u3092\u958B\u304D\u307E\u305B\u3093\u3002",
   "page.not.address": "https \u306E\u30A2\u30C9\u30EC\u30B9\u3060\u3051\u3092\u8AAD\u307F\u8FBC\u307F\u307E\u3059\u3002",
   "page.not.site": "\u3053\u306E\u30B5\u30A4\u30C8\u304C\u9001\u308B\u30D5\u30A1\u30A4\u30EB\u3092 Verdict \u306F\u78BA\u8A8D\u3067\u304D\u307E\u305B\u3093\u3002\u8AAD\u307F\u8FBC\u3080\u3068\u3001\u3053\u306E\u30B3\u30F3\u30D4\u30E5\u30FC\u30BF\u30FC\u304B\u3089\u30B5\u30A4\u30C8\u306B\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u9001\u308A\u307E\u3059\u3002",
   "page.not.local": "\u3053\u306E\u30B3\u30F3\u30D4\u30E5\u30FC\u30BF\u30FC\u304B\u5185\u90E8\u30CD\u30C3\u30C8\u30EF\u30FC\u30AF\u306E\u30A2\u30C9\u30EC\u30B9\u3067\u3059\u3002",
-  "page.not.name": "\u3053\u306E\u30E2\u30B8\u30E5\u30FC\u30EB\u306E\u5834\u6240\u304C import map \u306B\u3042\u308A\u307E\u305B\u3093\u3002",
+  "page.not.name": "\u30A4\u30F3\u30DD\u30FC\u30C8\u30DE\u30C3\u30D7\u306B\u3053\u306E\u30E2\u30B8\u30E5\u30FC\u30EB\u306E\u30A2\u30C9\u30EC\u30B9\u304C\u3042\u308A\u307E\u305B\u3093\u3002",
   "page.not.running": "\u30DA\u30FC\u30B8\u304C\u5B9F\u884C\u4E2D\u306B\u4F5C\u308B\u30A2\u30C9\u30EC\u30B9\u306A\u306E\u3067\u3001\u4E8B\u524D\u306B\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3002",
-  "page.not.syntax": "\u6B63\u3057\u3044 JavaScript \u30E2\u30B8\u30E5\u30FC\u30EB\u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
+  "page.not.syntax": "\u6B63\u3057\u3044 JavaScript \u307E\u305F\u306F JSON \u3067\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
+  "page.not.json": "JSON \u306F import \u306B type: 'json' \u304C\u3042\u308B\u5834\u5408\u3060\u3051\u8AAD\u307F\u8FBC\u307F\u307E\u3059\u3002",
+  "page.not.failed": "\u30E2\u30B8\u30E5\u30FC\u30EB\u304C\u505C\u6B62\u3057\u307E\u3057\u305F: {why}",
   "page.not.plugins": "?plugins \u4ED8\u304D\u306E Tailwind \u306F\u8AAD\u307F\u8FBC\u307F\u307E\u305B\u3093\u3002\u5916\u3059\u3068\u8AAD\u307F\u8FBC\u307F\u307E\u3059\u3002",
   "page.not.sheet": "\u5916\u90E8\u306E\u30B9\u30BF\u30A4\u30EB\u30B7\u30FC\u30C8\u304C\u53C2\u7167\u3057\u3066\u3044\u308B\u3001\u5225\u306E\u30D1\u30C3\u30B1\u30FC\u30B8\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u3059\u3002",
   "page.not.version": "npm \u306B\u306A\u3044\u30D1\u30C3\u30B1\u30FC\u30B8\u304B\u30D0\u30FC\u30B8\u30E7\u30F3\u3067\u3059\u3002",
@@ -5443,14 +5455,17 @@ var ko = {
   "page.out": "\uBD88\uB7EC\uC624\uC9C0 \uC54A\uC740 \uD56D\uBAA9 {n}\uAC1C",
   "page.load": "{name} \uBD88\uB7EC\uC624\uAE30",
   "page.loadIt": "\uBD88\uB7EC\uC624\uAE30",
+  "page.keep": "\uC0AC\uC774\uD2B8\uC5D0\uC11C \uBD88\uB7EC\uC628 \uD30C\uC77C\uC740 \uC774 PR\uC774\uB098 \uBE0C\uB79C\uCE58\uC5D0\uC11C \uC774 \uD398\uC774\uC9C0\uB97C \uB2E4\uC2DC \uBBF8\uB9AC \uBCFC \uB54C\uB3C4 \uBD88\uB7EC\uC640\uC694. \uC774 \uC120\uD0DD\uC740 \uC774 \uCEF4\uD4E8\uD130\uC5D0\uB9CC \uC800\uC7A5\uB3FC\uC694.",
   "page.back": "\uBBF8\uB9AC\uBCF4\uAE30\uB85C \uB3CC\uC544\uAC00\uAE30",
   "page.left": "\uD398\uC774\uC9C0\uAC00 \uB2E4\uB978 \uC8FC\uC18C\uB85C \uC774\uB3D9\uD588\uC5B4\uC694. \uC5EC\uAE30\uC11C\uB294 \uADF8 \uC8FC\uC18C\uB97C \uC5F4\uC9C0 \uC54A\uC544\uC694.",
   "page.not.address": "https \uC8FC\uC18C\uB9CC \uBD88\uB7EC\uC640\uC694.",
   "page.not.site": "\uC774 \uC0AC\uC774\uD2B8\uAC00 \uBCF4\uB0B4\uB294 \uD30C\uC77C\uC740 Verdict\uAC00 \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4\uC694. \uBD88\uB7EC\uC624\uBA74 \uC774 \uCEF4\uD4E8\uD130\uC5D0\uC11C \uADF8 \uC0AC\uC774\uD2B8\uB85C \uC694\uCCAD\uC744 \uBCF4\uB0B4\uC694.",
   "page.not.local": "\uC774 \uCEF4\uD4E8\uD130\uB098 \uB0B4\uBD80 \uB124\uD2B8\uC6CC\uD06C\uC758 \uC8FC\uC18C\uC608\uC694.",
-  "page.not.name": "\uC774 \uBAA8\uB4C8\uC774 \uC5B4\uB514 \uC788\uB294\uC9C0 import map\uC5D0 \uC5C6\uC5B4\uC694.",
+  "page.not.name": "import map\uC5D0\uC11C \uC774 \uBAA8\uB4C8\uC758 \uC8FC\uC18C\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694.",
   "page.not.running": "\uD398\uC774\uC9C0\uAC00 \uC2E4\uD589 \uC911\uC5D0 \uB9CC\uB4DC\uB294 \uC8FC\uC18C\uB77C \uBBF8\uB9AC \uBD88\uB7EC\uC62C \uC218 \uC5C6\uC5B4\uC694.",
-  "page.not.syntax": "\uC62C\uBC14\uB978 JavaScript \uBAA8\uB4C8\uC774 \uC544\uB2C8\uC5D0\uC694.",
+  "page.not.syntax": "\uC62C\uBC14\uB978 JavaScript\uB098 JSON\uC774 \uC544\uB2C8\uC5D0\uC694.",
+  "page.not.json": "JSON\uC740 import\uC5D0 type: 'json'\uC774 \uC788\uC5B4\uC57C \uBD88\uB7EC\uC640\uC694.",
+  "page.not.failed": "\uBAA8\uB4C8\uC774 \uC2E4\uD589 \uC911\uC5D0 \uBA48\uCDC4\uC5B4\uC694: {why}",
   "page.not.plugins": "?plugins\uAC00 \uBD99\uC740 Tailwind\uB294 \uBD88\uB7EC\uC624\uC9C0 \uC54A\uC544\uC694. \uBE7C\uBA74 \uBD88\uB7EC\uC640\uC694.",
   "page.not.sheet": "\uC678\uBD80 \uC2A4\uD0C0\uC77C\uC2DC\uD2B8\uAC00 \uAC00\uB9AC\uD0A4\uB294 \uB2E4\uB978 \uD328\uD0A4\uC9C0\uC758 \uD30C\uC77C\uC774\uC5D0\uC694.",
   "page.not.version": "npm\uC5D0 \uC5C6\uB294 \uD328\uD0A4\uC9C0\uC774\uAC70\uB098 \uBC84\uC804\uC774\uC5D0\uC694.",
@@ -6761,14 +6776,17 @@ var pt = {
   "page.out": "N\xE3o carregados: {n}",
   "page.load": "Carregar {name}",
   "page.loadIt": "Carregar",
+  "page.keep": "Um arquivo que voc\xEA carrega de um site tamb\xE9m carrega nas pr\xF3ximas pr\xE9vias desta p\xE1gina neste PR ou nesta branch. A escolha fica salva s\xF3 neste computador.",
   "page.back": "Voltar \xE0 pr\xE9via",
   "page.left": "A p\xE1gina foi para outro endere\xE7o, que n\xE3o abre aqui.",
   "page.not.address": "S\xF3 carregam endere\xE7os https.",
-  "page.not.site": "O Verdict n\xE3o consegue verificar o que este site envia. Ao carregar, este computador faz uma solicita\xE7\xE3o ao site.",
+  "page.not.site": "O Verdict n\xE3o consegue verificar o que este site envia. Se voc\xEA carregar, este computador envia uma solicita\xE7\xE3o ao site.",
   "page.not.local": "\xC9 um endere\xE7o deste computador ou da rede dele.",
-  "page.not.name": "Nenhum import map diz onde est\xE1 este m\xF3dulo.",
+  "page.not.name": "Nenhum mapa de importa\xE7\xE3o d\xE1 o endere\xE7o deste m\xF3dulo.",
   "page.not.running": "A p\xE1gina cria este endere\xE7o enquanto roda, ent\xE3o n\xE3o d\xE1 para carregar antes.",
-  "page.not.syntax": "N\xE3o \xE9 um m\xF3dulo JavaScript v\xE1lido.",
+  "page.not.syntax": "N\xE3o \xE9 JavaScript nem JSON v\xE1lido.",
+  "page.not.json": "O JSON s\xF3 carrega com type: 'json' no import.",
+  "page.not.failed": "O m\xF3dulo parou: {why}",
   "page.not.plugins": "O Tailwind com ?plugins n\xE3o carrega. Sem ele, carrega.",
   "page.not.sheet": "Uma folha de estilo externa pede este arquivo de outro pacote.",
   "page.not.version": "O npm n\xE3o tem esse pacote ou essa vers\xE3o.",
@@ -8079,14 +8097,17 @@ var zh = {
   "page.out": "\u672A\u52A0\u8F7D\uFF1A{n}",
   "page.load": "\u52A0\u8F7D {name}",
   "page.loadIt": "\u52A0\u8F7D",
+  "page.keep": "\u4ECE\u7F51\u7AD9\u52A0\u8F7D\u7684\u6587\u4EF6\uFF0C\u4E4B\u540E\u5728\u6B64 PR \u6216\u5206\u652F\u4E2D\u9884\u89C8\u8FD9\u4E2A\u9875\u9762\u65F6\u4E5F\u4F1A\u52A0\u8F7D\u3002\u8FD9\u4E2A\u9009\u62E9\u53EA\u4FDD\u5B58\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u3002",
   "page.back": "\u8FD4\u56DE\u9884\u89C8",
   "page.left": "\u9875\u9762\u8F6C\u5230\u4E86\u53E6\u4E00\u4E2A\u5730\u5740\uFF0C\u8FD9\u91CC\u4E0D\u4F1A\u6253\u5F00\u5B83\u3002",
   "page.not.address": "\u53EA\u52A0\u8F7D https \u5730\u5740\u3002",
   "page.not.site": "Verdict \u65E0\u6CD5\u6838\u5BF9\u8FD9\u4E2A\u7F51\u7AD9\u53D1\u9001\u7684\u6587\u4EF6\u3002\u52A0\u8F7D\u65F6\uFF0C\u8FD9\u53F0\u7535\u8111\u4F1A\u5411\u8BE5\u7F51\u7AD9\u53D1\u9001\u8BF7\u6C42\u3002",
   "page.not.local": "\u8FD9\u662F\u672C\u673A\u6216\u5185\u90E8\u7F51\u7EDC\u7684\u5730\u5740\u3002",
-  "page.not.name": "import map \u4E2D\u6CA1\u6709\u8FD9\u4E2A\u6A21\u5757\u7684\u4F4D\u7F6E\u3002",
+  "page.not.name": "\u5BFC\u5165\u6620\u5C04\u4E2D\u6CA1\u6709\u8FD9\u4E2A\u6A21\u5757\u7684\u5730\u5740\u3002",
   "page.not.running": "\u9875\u9762\u5728\u8FD0\u884C\u65F6\u624D\u751F\u6210\u8FD9\u4E2A\u5730\u5740\uFF0C\u56E0\u6B64\u65E0\u6CD5\u63D0\u524D\u52A0\u8F7D\u3002",
-  "page.not.syntax": "\u4E0D\u662F\u6709\u6548\u7684 JavaScript \u6A21\u5757\u3002",
+  "page.not.syntax": "\u4E0D\u662F\u6709\u6548\u7684 JavaScript \u6216 JSON\u3002",
+  "page.not.json": "\u53EA\u6709 import \u5E26\u6709 type: 'json' \u65F6\u624D\u52A0\u8F7D JSON\u3002",
+  "page.not.failed": "\u6A21\u5757\u5DF2\u505C\u6B62\uFF1A{why}",
   "page.not.plugins": "\u5E26 ?plugins \u7684 Tailwind \u4E0D\u4F1A\u52A0\u8F7D\uFF0C\u53BB\u6389\u540E\u5373\u53EF\u52A0\u8F7D\u3002",
   "page.not.sheet": "\u8FD9\u662F\u5916\u90E8\u6837\u5F0F\u8868\u5F15\u7528\u7684\u5176\u4ED6\u5305\u4E2D\u7684\u6587\u4EF6\u3002",
   "page.not.version": "npm \u4E0A\u6CA1\u6709\u8FD9\u4E2A\u5305\u6216\u7248\u672C\u3002",
@@ -10795,11 +10816,11 @@ function parseUnifiedDiff(diff) {
   return one.filter((f) => f.path).map(bothSides);
 }
 var gitShow = (cwd, ref, path) => gitFileAt(cwd, ref, path).then((file) => file.text);
-async function commitAt(cwd, ref, path) {
+async function commitAt(cwd, ref, path, signal) {
   const refs = ref.split("...");
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error("ref must be a plain git ref");
   if (!isTreePath(path)) throw new Error("path must be inside the repository");
-  return refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
+  return refs.length === 2 ? (await run(cwd, ["merge-base", ...refs], [0], signal)).trim() : ref;
 }
 async function gitFileAt(cwd, ref, path, resolveSuffix = false) {
   const at2 = await commitAt(cwd, ref, path);
@@ -10828,13 +10849,14 @@ function gitDiff(cwd, base, head) {
 var DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
 var MOST = 16 * 1024 * 1024;
 var tooMuch = (e) => /maxBuffer/.test(e.message);
-var run = (cwd, args, ok = [0]) => new Promise(
-  (resolve3, reject) => execProgram("git", ["-C", cwd, "-c", "diff.relative=false", ...args], { maxBuffer: MOST }, (error, stdout) => {
+var run = (cwd, args, ok = [0], signal) => new Promise((resolve3, reject) => {
+  signal?.throwIfAborted();
+  execProgram("git", ["-C", cwd, "-c", "diff.relative=false", ...args], { maxBuffer: MOST, signal }, (error, stdout) => {
     const code = error?.code;
     if (error && (typeof code !== "number" || !ok.includes(code))) reject(new Error(`git ${args[0]} failed: ${error.message}`));
     else resolve3(stdout);
-  })
-);
+  });
+});
 var FETCH_MOST_MS = 30 * 6e4;
 var literal2 = (path) => `:(top,literal)${path}`;
 var gitTop = (cwd) => run(cwd, ["rev-parse", "--show-toplevel"]).then((x) => x.replace(/\r?\n$/, ""), () => cwd);

@@ -4,16 +4,16 @@ import { type Answer, outside } from './outside'
 
 const PUBLIC = '93.184.215.14'
 /** The world: the addresses of each name, and what is answered at each address. */
-function world(names: Record<string, string[]>, answers: Record<string, { status?: number; headers?: Record<string, string>; body?: AsyncIterable<Uint8Array> | string }>) {
+function world(names: Record<string, string[]>, answers: Record<string, { status?: number; headers?: Record<string, string>; body?: ((signal: AbortSignal) => AsyncIterable<Uint8Array>) | string }>) {
   const asked: string[] = []
   const find = async (name: string) => names[name] ?? [PUBLIC]
-  const ask = async (url: URL, ip: string): Promise<Answer> => {
+  const ask = async (url: URL, ip: string, signal: AbortSignal): Promise<Answer> => {
     asked.push(`${url.href} at ${ip}`)
     const { status = 200, headers = {}, body = '' } = answers[url.href] ?? { status: 404 }
-    return { status, headers, body: typeof body === 'string' ? (async function* () { yield new TextEncoder().encode(body) })() : body }
+    return { status, headers, body: typeof body === 'string' ? (async function* () { yield new TextEncoder().encode(body) })() : body(signal) }
   }
-  return { asked, get: async (address: string, o = {}) => {
-    const { bytes, ...file } = await outside(address, o, () => {}, find, ask)
+  return { asked, get: async (address: string, o: { sites?: string[]; stop?: AbortSignal } = {}) => {
+    const { bytes, ...file } = await outside(address, { sites: [URL.canParse(address) ? new URL(address).host : ''], ...o }, () => {}, find, ask)
     return { ...file, ...(bytes ? { text: new TextDecoder().decode(bytes) } : {}) }
   } }
 }
@@ -43,16 +43,18 @@ test('a name that leads to this network is not asked, also with a public address
   }
 })
 
-test('each address it is sent on to is checked again', async () => {
+test('it is sent on only to a site the person let, and each address is checked again', async () => {
   const to = (location: string) => ({ status: 302, headers: { location } })
   const { get, asked } = world({ 'in.example': ['10.0.0.1'] }, {
     'https://a.example/1': to('/2'), 'https://a.example/2': to('https://b.example/3'), 'https://b.example/3': { body: 'there' },
     'https://a.example/ip': to('https://127.0.0.1/x'), 'https://a.example/name': to('https://in.example/x'), 'https://a.example/http': to('http://b.example/3'), 'https://a.example/round': to('/round')
   })
-  assert.deepEqual(await get('https://a.example/1'), { at: 'https://b.example/3', text: 'there' })
-  assert.deepEqual([await get('https://a.example/ip'), await get('https://a.example/name'), await get('https://a.example/http')], [{ not: 'local' }, { not: 'local' }, { not: 'address' }])
+  assert.deepEqual(await get('https://a.example/1'), { not: 'site', at: 'https://b.example/3' })
+  assert.deepEqual(asked, [`https://a.example/1 at ${PUBLIC}`, `https://a.example/2 at ${PUBLIC}`])
+  assert.deepEqual(await get('https://a.example/1', { sites: ['a.example', 'b.example'] }), { at: 'https://b.example/3', text: 'there' })
+  const sites = ['a.example', 'b.example', 'in.example', '127.0.0.1']
+  assert.deepEqual([await get('https://a.example/ip', { sites }), await get('https://a.example/name', { sites }), await get('https://a.example/http', { sites })], [{ not: 'local' }, { not: 'local' }, { not: 'address' }])
   assert.ok(!asked.some((x) => /127\.0|in\.example|http:/.test(x)))
-  assert.deepEqual(await get('https://a.example/1', { stay: true }), { not: 'integrity' }, 'a CDN that is trusted speaks for itself alone')
   asked.length = 0
   assert.deepEqual(await get('https://a.example/round'), { not: 'offline' })
   assert.equal(asked.length, 6)
@@ -61,11 +63,15 @@ test('each address it is sent on to is checked again', async () => {
 test('an answer ends at 10 MB, and with the page', async () => {
   let sent = 0
   const endless = async function* () { for (;;) (sent++, yield new Uint8Array(1024 * 1024)) }
-  assert.deepEqual(await world({}, { 'https://a.example/big': { body: endless() } }).get('https://a.example/big'), { not: 'large' })
+  assert.deepEqual(await world({}, { 'https://a.example/big': { body: endless } }).get('https://a.example/big'), { not: 'large' })
   assert.equal(sent, 11)
+  const full = async function* () { yield new Uint8Array(10 * 1024 * 1024) }
+  assert.equal((await world({}, { 'https://a.example/full': { body: full } }).get('https://a.example/full')).text?.length, 10 * 1024 * 1024)
   const page = new AbortController()
-  const never = async function* () { await new Promise(() => {}); yield new Uint8Array() }
-  const got = world({}, { 'https://a.example/slow': { body: never() } }).get('https://a.example/slow', { stop: page.signal })
+  // As the answer of a server: it ends with the signal it was asked by.
+  let ended = false
+  const never = async function* (signal: AbortSignal) { await new Promise((_, no) => signal.addEventListener('abort', () => (ended = true, no(signal.reason)))); yield new Uint8Array() }
+  const got = world({}, { 'https://a.example/slow': { body: never } }).get('https://a.example/slow', { stop: page.signal })
   setTimeout(() => page.abort(), 20)
-  assert.deepEqual(await got, { not: 'offline' })
+  assert.deepEqual([await got, ended], [{ not: 'offline' }, true])
 })

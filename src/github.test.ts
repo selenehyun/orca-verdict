@@ -1,6 +1,7 @@
 // The gh adapter against recorded-shape fixtures: a fake `gh` that answers like `gh api --include`.
 import { assert, test } from 'orca/testing'
 import { mock } from 'node:test'
+import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -219,6 +220,20 @@ test('what a closed page still reads ends before its next request', async () => 
   const { exec, calls } = fake(() => (closed.abort(), http(200, { data: { repository: { object: { file: { mode: 0o100644, type: 'blob' } } } } })))
   await assert.rejects(bytesAt({ gh: { gh: new GitHub(exec), pr: { owner: 'o', repo: 'app', number: 3 } } }, 'a.css', 'a'.repeat(40), 1000, true, closed.signal), /abort/i)
   assert.equal(calls.length, 1)
+})
+
+test('a page that is closed already starts no program for a file of the checkout', async () => {
+  let started = 0
+  const count = () => void started++
+  subscribe('child_process', count)
+  try {
+    for (const ref of ['a'.repeat(40), 'main...feature']) await assert.rejects(bytesAt({ cwd: tmpdir() }, 'a.css', ref, 1000, true, AbortSignal.abort()), /abort/i)
+    assert.equal(started, 0)
+    await assert.rejects(bytesAt({ cwd: tmpdir() }, 'a.css', 'a'.repeat(40), 1000, true))
+    assert.equal(started, 1)
+  } finally {
+    unsubscribe('child_process', count)
+  }
 })
 
 test('a picture file is read at its commit: from the checkout as bytes, else from GitHub, up to 5 MiB', async () => {

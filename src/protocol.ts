@@ -136,12 +136,14 @@ export type ScreenProject = { key: string; project: string; files: Record<string
  *  network), `plugins` (of Tailwind), `sheet` (a style sheet from outside asks for another package),
  *  `version` or `missing` (npm, the package or the commit has none), `link` (in the commit), `integrity` (not the published file, or not the one
  *  the page names), `large`, `offline` (could not be asked), `new` and `little` (used). From the page (editor/page.tsx): `kind` (a video, a page
- *  in the page), `name` (a module's name that says no address), `running` (one that is made while the page runs), `syntax` (no module), `network`
- *  and `eval`. */
-export type NotLoaded = 'address' | 'site' | 'local' | 'name' | 'running' | 'syntax' | 'plugins' | 'sheet' | 'version' | 'missing' | 'link' | 'integrity' | 'large' | 'offline' | 'new' | 'little' | 'kind' | 'network' | 'eval'
+ *  in the page), `name` (a module's name that says no address), `json` (JSON that is imported as a script), `running` (a module's address that is
+ *  made while the page runs), `syntax` (no module), `failed` (a module that stopped, by its error), `network` and `eval`. */
+export type NotLoaded = 'address' | 'site' | 'local' | 'name' | 'json' | 'running' | 'syntax' | 'failed' | 'plugins' | 'sheet' | 'version' | 'missing' | 'link' | 'integrity' | 'large' | 'offline' | 'new' | 'little' | 'kind' | 'network' | 'eval'
 /** A file for an HTML page: its bytes in base64, or why it is `not` loaded. `name` and `version`: the package it is from; `name` alone: its sites. `ask`: the person may let it load.
- *  `at`: where it is, with the version it has. `type`: what its site says it is. */
+ *  `at`: where it is, with the version it has, or the address on another site it was sent on to. `type`: what its site says it is. */
 export type PageFile = { data?: string; at?: string; type?: string; not?: NotLoaded; name?: string; version?: string; ask?: true }
+/** `commits`: both sides of the review the page is of. `room`: the most characters of base64 the page still takes. */
+type PageRead = { commits: { base: string; head: string }; room: number }
 
 declare module 'orca' {
   interface PluginRequests {
@@ -287,11 +289,12 @@ declare module 'orca' {
     /** One side of a changed picture file (src/github.ts pictureFile), answered as gh.picture is. `ref` as in file.read. */
     'file.picture': { input: { ref: string; path: string; github?: { owner: string; repo: string; number: number } }; output: { data?: string; moves?: true; never?: true } | Parts }
     /** A file of a commit that an HTML page shown in the review needs, in base64. `ref`: one of the open review's two. `page`: who asks; `page.stop` ends all it waits for. */
-    'page.file': { input: { page: string; ref: string; path: string; github?: { owner: string; repo: string; number: number } }; output: PageFile | Parts }
-    /** A library an HTML page asks for by `address` (src/libraries.ts). `base`: the base side, for the packages its lock file names.
-     *  `allow`: this version of the package, which the person lets load in this repository from now on. `site`: they let this address load, though
-     *  it can't be checked. `within`: the style sheet from outside that names the address. Of npm it gets no other package than its own. */
-    'page.library': { input: { page: string; address: string; base: { ref: string; github?: { owner: string; repo: string; number: number } }; allow?: string; site?: true; within?: string }; output: PageFile | Parts }
+    'page.file': { input: { page: string; ref: string; path: string; github?: { owner: string; repo: string; number: number } } & PageRead; output: PageFile | Parts }
+    /** A library an HTML page asks for by `address` (src/libraries.ts).
+     *  `allow`: this version of the package, which the person lets load in this repository from now on. `sites`: they let the address load, though
+     *  it can't be checked, from these hosts alone. `within`: the style sheet from outside that names the address, and the version of its package that
+     *  was read. Of npm it gets files of that one only. */
+    'page.library': { input: { page: string; address: string; github?: { owner: string; repo: string; number: number }; allow?: string; sites?: string[]; within?: { address: string; version?: string } } & PageRead; output: PageFile | Parts }
     'page.stop': { input: { page: string }; output: Record<string, never> }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
