@@ -504,7 +504,7 @@ if (process.argv[5] === 'pr-launcher') {
     await key('Enter', 'Enter')
     await wait('!!window.__openedPr')
     assert.deepEqual(await ev('window.__openedPr'), { url, focused: true })
-    await ev(`window.__handlers['gh.openLocal'] = (input) => (window.__localProject = input.projectId, { file: 'local.orcareview' })`)
+    await ev(`window.__handlers['gh.openLocal'] = (input) => (window.__localProject = input.projectId, { file: 'local' + ${JSON.stringify(REVIEW_EXT)} })`)
     await key('Escape', 'Escape')
     await cdp('Input.insertText', { text: url })
     await wait('window.__launcherReads.length === 3')
