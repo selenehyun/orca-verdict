@@ -196,6 +196,7 @@ export const ko: Catalog = {
   'symbols.unknownWhy': "{name}의 정의를 알 수 없어요: {why}",
   'symbols.typeWhy': "타입을 알 수 없어요: {why}",
   'symbols.why.packages': "필요한 패키지가 설치되어 있지 않음",
+  'symbols.why.fetch': '리뷰할 커밋을 GitHub에서 가져오지 못함',
   'symbols.why.remote': "로컬 클론이 아닌 GitHub에서 읽은 코드라 파일 일부만 읽음",
   'symbols.why.limit': "파일, 메모리 또는 시간 한도에 도달함",
   'symbols.none': "'{name}'의 정의를 찾지 못했어요",

@@ -200,6 +200,7 @@ export const en = {
   'symbols.unknownWhy': "Couldn't determine where {name} is defined: {why}.",
   'symbols.typeWhy': "Type unknown: {why}.",
   'symbols.why.packages': "a package it needs isn't installed",
+  'symbols.why.fetch': 'the reviewed commit could not be fetched from GitHub',
   'symbols.why.remote': "this code was read from GitHub, not from a local clone, so only some files were read",
   'symbols.why.limit': "the limit on files, memory or time was reached",
   'symbols.none': "No definition found for '{name}'",

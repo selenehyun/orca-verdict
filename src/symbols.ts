@@ -12,6 +12,7 @@ import { partsOf } from './gh-model'
 import { execProgram, findPrograms, gitTop, isSafeRef, pathOr, run, usable } from './git'
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
 import { coded } from './i18n'
+import { objectStores, type ObjectStore } from './symbol-objects'
 import type { SymbolAnswer, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
 
 /** Typical 300 to 800 MB, and up to 2 GB in the one with the larger heap: given back once nobody has searched for this long. */
@@ -46,6 +47,8 @@ export type Source = {
   /** The tab's checkout, also where the commit is read from GitHub: no program of it is run. */
   top?: string
   scope?: 'pr'
+  fetchFailed?: true
+  storePath?: string
   tree(signal?: AbortSignal): Promise<string[]>
   /** Null: there is no room to read it. */
   read(paths: string[], signal?: AbortSignal, room?: Room): Promise<(string | null | undefined)[]>
@@ -55,18 +58,18 @@ type Deps = { tabWs(panel: string, tell?: boolean): Promise<{ path: string }>; t
 
 /** What git printed, as bytes: `cat-file --batch` counts in them. */
 type Bytes = Uint8Array & { toString(encoding: 'utf8', from?: number, to?: number): string }
-const git = (cwd: string, args: string[], signal?: AbortSignal, stdin?: string, ok = [0]) =>
+const git = (cwd: string, args: string[], signal?: AbortSignal, stdin?: string, ok = [0], store?: ObjectStore) =>
   new Promise<Bytes>((resolve, reject) =>
-    execProgram('git', ['-C', cwd, ...args], { maxBuffer: 128 * 1024 * 1024, encoding: 'buffer', signal }, (error, out) => {
+    execProgram('git', ['-C', cwd, ...args], { maxBuffer: 128 * 1024 * 1024, encoding: 'buffer', signal, ...(store ? { env: { PATH: process.env.PATH, HOME: homedir(), USERPROFILE: process.env.USERPROFILE, SystemRoot: process.env.SystemRoot, GIT_ALTERNATE_OBJECT_DIRECTORIES: store.alternate } } : {}) }, (error, out) => {
       if (error && !ok.includes((error as { code?: unknown }).code as number)) reject(new Error(`git ${args[0]} failed: ${error.message}`))
       else resolve(out as unknown as Bytes)
     }, stdin)
   )
 
 /** `git cat-file --batch`: one process for a level of imports, however many files. */
-async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSignal): Promise<(string | undefined)[]> {
+async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSignal, store?: ObjectStore): Promise<(string | undefined)[]> {
   const asked = paths.filter((p) => !p.includes('\n'))
-  const out = await git(cwd, ['cat-file', '--batch'], signal, asked.map((p) => `${sha}:${p}\n`).join(''))
+  const out = await git(cwd, ['cat-file', '--batch'], signal, asked.map((p) => `${sha}:${p}\n`).join(''), [0], store)
   const found = new Map<string, string>()
   let at = 0
   for (const path of asked) {
@@ -81,18 +84,18 @@ async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSi
   return paths.map((p) => found.get(p))
 }
 
-function fromGit(top: string, sha: string): Source {
+function fromGit(top: string, sha: string, store?: ObjectStore): Source {
   return {
     key: JSON.stringify([top, sha]),
     commit: JSON.stringify([top, sha]),
     sha,
-    disk: top,
-    tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', sha], signal)).toString('utf8').split('\0').filter(Boolean),
-    read: (paths, signal) => blobs(top, sha, paths, signal),
+    disk: store ? store.disk : top,
+    tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', sha], signal, undefined, [0], store)).toString('utf8').split('\0').filter(Boolean),
+    read: (paths, signal) => blobs(top, sha, paths, signal, store),
     grep: async (names, within, signal) => {
       const files = Array.isArray(within) ? within.map((p) => `:(top,literal)${p}`) : CODE.map((e) => `:(top,glob)${within === undefined ? '' : `${within.replace(/[\\*?[\]]/g, '\\$&')}/`}**/*.${e}`)
       // The name is an argument of its own and a fixed string, never a pattern nor a flag. Exit 1: no file holds it.
-      const out = await git(top, ['grep', '-l', '-z', '-I', '-F', '--full-name', ...names.flatMap((n) => ['-e', n]), sha, '--', ...files], signal, undefined, [0, 1])
+      const out = await git(top, ['grep', '-l', '-z', '-I', '-F', '--full-name', ...names.flatMap((n) => ['-e', n]), sha, '--', ...files], signal, undefined, [0, 1], store)
       return out.toString('utf8').split('\0').filter(Boolean).map((p) => p.slice(sha.length + 1))
     }
   }
@@ -387,7 +390,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
       if (answer?.state === 'found') job.done({ ...answer, ...(job.rows ? { sent: job.rows } : {}), ...(job.source.scope ? { scope: job.source.scope } : {}), ...(job.room?.out && !answer.places ? { limit: true } : {}) })
       else if (answer?.state === 'unknown') {
         // Without a clone no package can be read either, and `out` is GitHub's limit, not ours.
-        const cause = answer.limit ? (job.room?.out ? 'remote' : 'limit') : answer.cause === 'packages' && job.source.scope ? 'remote' : answer.cause
+        const cause = job.source.fetchFailed ? 'fetch' : answer.limit ? (job.room?.out ? 'remote' : 'limit') : answer.cause === 'packages' && job.source.scope ? 'remote' : answer.cause
         job.done({ ...answer, ...(cause ? { cause } : {}) })
       } else if (answer) job.done(answer)
       else job.fail(new Error(m.error))
@@ -459,9 +462,10 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   const hovers = engine(orca, sources, life, larger, true)
   /** How many files hovers read from GitHub for each commit. */
   const hovered = new Map<string, number>()
+  const fetchCommit = objectStores(life, (path) => [...sources.values()].some((s) => s.storePath === path && (searches.reads(s.key) || hovers.reads(s.key))))
 
   /** The commit a side is read at, from where this machine or GitHub has it. */
-  async function sourceOf(panel: string, { ref, github, files }: SymbolWhere): Promise<Source> {
+  async function sourceOf(panel: string, { ref, github, files }: SymbolWhere, fetch?: AbortSignal): Promise<Source> {
     const refs = typeof ref === 'string' ? ref.split('...') : []
     if (!refs.length || refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
     if (github && (!isRepoSlug(github.owner, github.repo) || !refs.every((x) => /^[0-9a-f]{40}$/.test(x)))) throw new Error(coded('gh.err.invalid', { detail: 'expected a PR repository and commit' }))
@@ -491,17 +495,27 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     }
     const exec = ghExec()
     // A bound tab reads as the account it was opened with, as file.read does.
-    const account = ws ? await githubAccount(exec) : undefined
+    const account = ws || fetch ? await githubAccount(exec) : undefined
     const gh = account ? githubCom(exec) : new GitHub(exec)
     const same = async () => {
       if (account && (await viewerNow(gh)).toLowerCase() !== account) throw new GhError('account', '')
     }
     await same()
     const pr = { owner: github!.owner, repo: github!.repo, number: github!.number }
-    return { ...fromGithub(gh, pr, refs[1] ? await mergeBaseOf(gh, pr, refs[0], refs[1]) : ref, (files ?? []).filter(isTreePath), same), top }
+    const sha = refs[1] ? await mergeBaseOf(gh, pr, refs[0], refs[1]) : ref
+    let fetchFailed = false
+    if (fetch) {
+      const store = await fetchCommit(`${pr.owner.toLowerCase()}/${pr.repo.toLowerCase()}`, sha, top, account, fetch, same)
+      fetch.throwIfAborted()
+      if (store) return { ...fromGit(store.path, sha, store), top, storePath: store.path }
+      await same()
+      fetchFailed = true
+    }
+    const remote = fromGithub(gh, pr, sha, (files ?? []).filter(isTreePath), same)
+    return { ...remote, top, ...(fetchFailed ? { fetchFailed: true, key: remote.key + ' fetch failed' } : {}) }
   }
-  async function kept(panel: string, where: SymbolWhere) {
-    const source = await sourceOf(panel, where)
+  async function kept(panel: string, where: SymbolWhere, fetch?: AbortSignal) {
+    const source = await sourceOf(panel, where, fetch)
     const had = sources.get(source.key)
     if (had && source.top) had.top = source.top // a tab without a checkout may have read it, before or since
     sources.delete(source.key)
@@ -519,9 +533,10 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (want === 'type') {
       const at = JSON.stringify([where?.ref, where?.github])
       const left = HOVER_REMOTE_TOTAL - (hovered.get(at) ?? 0)
-      // Before the commit is looked for and the account checked: those are requests too.
-      if (left <= 0) return { state: 'unknown', limit: true, cause: 'remote' } as SymbolAnswer
-      const source = await kept(panel.id, where)
+      const saved = searches.loaded(commit)
+      if (left <= 0 && !saved?.storePath) return { state: 'unknown', limit: true, cause: 'fetch' } as SymbolAnswer
+      const source = await kept(panel.id, where, stop)
+      if (left <= 0 && source.scope) return { state: 'unknown', limit: true, cause: 'fetch' } as SymbolAnswer
       await hovers.ready(source)
       const most = Math.min(HOVER_REMOTE_FILES, left)
       const room = source.scope ? { left: most } : undefined
@@ -530,7 +545,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const ready = searches.loaded(commit)
     // The link under the pointer starts nothing and asks GitHub nothing.
     if (loaded && (!ready || ready.scope)) return { state: 'gone' as const }
-    const source = loaded ? ready! : await kept(panel.id, where)
+    const source = loaded ? ready! : await kept(panel.id, where, want === 'definition' ? stop : undefined)
     await searches.ready(source)
     return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,
       source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }))

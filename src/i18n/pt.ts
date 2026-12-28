@@ -196,6 +196,7 @@ export const pt: Catalog = {
   'symbols.unknownWhy': "Não foi possível determinar onde {name} é definido: {why}.",
   'symbols.typeWhy': "Tipo desconhecido: {why}.",
   'symbols.why.packages': "um pacote necessário não está instalado",
+  'symbols.why.fetch': 'não foi possível baixar o commit em revisão do GitHub',
   'symbols.why.remote': "este código foi lido do GitHub, não de um clone local, então só alguns arquivos foram lidos",
   'symbols.why.limit': "o limite de arquivos, memória ou tempo foi atingido",
   'symbols.none': "Nenhuma definição encontrada para “{name}”",

@@ -121,7 +121,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const lit = `!!document.querySelector('.symbolHighlight')`
 
   const progress = process.argv[6] === 'types-progress'
-  if (process.argv[6] === 'types' || progress) {
+  const fetched = process.argv[6] === 'types-fetch'
+  if (process.argv[6] === 'types' || progress || fetched) {
     // Each editor has a box of its own.
     const open = `[...document.querySelectorAll('.monaco-resizable-hover')].find((x) => x.checkVisibility({ visibilityProperty: true }) && !x.querySelector('.monaco-hover.hidden'))`
     const shown = `(${open}?.innerText.replaceAll('\\u00a0', ' ') ?? '')`
@@ -133,6 +134,22 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       assert.ok(b.x >= 0 && b.x + b.width <= await ev('innerWidth') && x >= b.x - 40 && x <= b.x + b.width + 40 && (Math.abs(b.y + b.height - y) < 20 || Math.abs(b.y - y) < 20), `${what}: the box ${JSON.stringify(b)} is at the name ${x},${y}`)
     }
     const away = async () => { await press('mouseMoved', [5, 5]); await wait(`!${shown}`) }
+    if (fetched) {
+      assert.deepEqual(await asked(), [], 'opening a review does not look up a type')
+      await capture('fetch-open')
+      await ev(`__handlers['symbols.find'] = () => new Promise((done) => { window.__missing = done })`)
+      const point = await rest('taxFor(cart.region)', 'taxFor')
+      await wait(`${shown}.includes('타입을 확인하고 있어요')`)
+      await beside(point, 'the pending lookup')
+      await sleep(250)
+      await capture('fetch-pending')
+      await ev("__missing({ state: 'unknown', cause: 'fetch' })")
+      await wait(`${shown}.includes('리뷰할 커밋을 GitHub에서 가져오지 못함')`)
+      await beside(point, 'the fetch failure')
+      await sleep(250)
+      await capture('fetch-unavailable')
+      return console.log(`PASS type fetch ${name}`)
+    }
     if (progress) {
       const loading = `${shown}.includes('타입을 확인하고 있어요')`
       await ev('window.__hold = true')

@@ -13,7 +13,7 @@ import { isPrForm, parseReview, serializeReview } from './format'
 import { type GhLoad, partOf, whichPrs } from './gh-model'
 import { paramsOf, text } from './i18n'
 import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest } from './gh-worker'
-import { gitFetch, run } from './git'
+import { findPrograms, gitFetch, pathOr, run } from './git'
 import { historyRequests } from './line-history'
 import { pullSpec } from './pr-local'
 import { GhError, ghPrChecks, prOfHead } from './github'
@@ -22,7 +22,7 @@ import { cliGone, ends, usedVerdictHost as mockHost, makeRepo, tagsOf, until } f
 import * as main from './worker'
 
 /** Runs `body` with an `ssh` that knows `gh-work` as github.com and `corp` as another host and is ended, as at its time limit, for `stuck`, and a `gh` whose answer is the JS `reply` (args, cwd, n = how often it ran) → [exit code, stdout, stderr]. */
-async function withGh(reply: string, body: () => Promise<void>) {
+async function withGh(reply: string, body: () => Promise<void>, noPack = false) {
   const bin = await mkdtemp(join(tmpdir(), 'fake-gh-'))
   await writeFile(join(bin, 'gh'), `#!${process.execPath}
 const fs = require('fs')
@@ -34,6 +34,13 @@ const [code, out, err] = (() => { ${reply} })()
 process.stdout.write(out ?? ''); process.stderr.write(err ?? ''); process.exitCode = code
 `)
   await chmod(join(bin, 'gh'), 0o755)
+  const realGit = findPrograms('git', pathOr(process.env.PATH))[0]
+  if (noPack) await writeFile(join(bin, 'git'), `#!${process.execPath}
+const args = process.argv.slice(2)
+if (args.includes('https://github.com/o/app.git') && args.includes('--no-write-fetch-head')) process.exit(1)
+const child = require('node:child_process').spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' })
+process.exitCode = child.status ?? 1
+`, { mode: 0o755 })
   await writeFile(join(bin, 'ssh'), '#!/bin/sh\ncase "$2" in gh-work|WorkGit) h=github.com;; corp) h=git.corp.example;; stuck) kill $$;; *) h="$2";; esac\necho "hostname $h"\n', { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${bin}:${path}`
@@ -122,7 +129,7 @@ return api({ data: { node: { bodyHTML: '<img src="https://private-user-images.gi
   }
 })
 
-test('names in a PR without a clone resolve through its imports, and usages say they cover its files only', async () => {
+hostedTest('names in a PR without a clone resolve through its imports, and usages say they cover its files only', async () => {
   const head = 'a'.repeat(40)
   const files = {
     'src/cart.ts': "import { taxFor } from './tax'\nexport const sum = taxFor('north')\n",
@@ -146,8 +153,8 @@ test('names in a PR without a clone resolve through its imports, and usages say 
       assert.equal(uses.state === 'found' && uses.scope, 'pr')
       const rows = worker.posts.flatMap((p) => (p.event === 'symbols.live' ? (p.payload as { rows: { path: string; line: number }[] }).rows : []))
       assert.deepEqual(rows.map((r) => `${r.path}:${r.line}`), ['src/cart.ts:1', 'src/cart.ts:2'])
-      // No package is read from GitHub: that is why, not an install.
-      assert.deepEqual(await worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/kit.ts', line: 2, col: 14, word: 'made' } }), { state: 'unknown', cause: 'remote' })
+      // The pack could not be fetched. The API fallback cannot see the package.
+      assert.deepEqual(await worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/kit.ts', line: 2, col: 14, word: 'made' } }), { state: 'unknown', cause: 'fetch' })
       // Another PR from the same commit has files of its own.
       const before = worker.posts.length
       await worker.request('symbols.find', { id: 'v', want: 'usages', where: { ...where, github: { ...where.github, number: 4 }, files: ['src/elsewhere.ts'] }, spot })
@@ -155,7 +162,7 @@ test('names in a PR without a clone resolve through its imports, and usages say 
     } finally {
       await worker.deactivate()
     }
-  })
+  }, true)
 })
 
 test('usages in a PR without a clone say so when its files are more than a search may read', async () => {
@@ -176,7 +183,7 @@ test('usages in a PR without a clone say so when its files are more than a searc
   })
 })
 
-test('a hover in a PR without a clone reads 20 files at most, says so until they are enough, and goes on from there', async () => {
+hostedTest('a hover in a PR without a clone reads 20 files at most, says so until they are enough, and goes on from there', async () => {
   const head = 'a'.repeat(40)
   const uses = Array.from({ length: 30 }, (_, i) => `src/use${i}.ts`)
   await withGh(`const uses = ${JSON.stringify(uses)}, path = args.at(-1)
@@ -187,15 +194,15 @@ test('a hover in a PR without a clone reads 20 files at most, says so until they
     try {
       const where = { ref: head, github: { owner: 'o', repo: 'app', number: 3 }, files: ['src/all.ts'] }
       const rest = () => worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/all.ts', line: 31, col: 14, word: 'all' } })
-      assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'remote' })
+      assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'fetch' })
       assert.deepEqual(await rest(), { state: 'type', signature: 'const all: number[]', docs: '' })
     } finally {
       await worker.deactivate()
     }
-  })
+  }, true)
 })
 
-test('hovers in a PR without a clone ask GitHub nothing more once they read 200 files', async () => {
+hostedTest('hovers in a PR without a clone ask GitHub nothing more once they read 200 files', async () => {
   const head = 'a'.repeat(40)
   const uses = Array.from({ length: 230 }, (_, i) => `src/use${i}.ts`)
   const asked = join(await mkdtemp(join(tmpdir(), 'verdict-asked-')), 'log')
@@ -211,16 +218,16 @@ test('hovers in a PR without a clone ask GitHub nothing more once they read 200 
       const where = { ref: `${'b'.repeat(40)}...${'c'.repeat(40)}`, github: { owner: 'o', repo: 'app', number: 3 }, files: ['src/all.ts'] }
       const rest = () => worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/all.ts', line: 231, col: 14, word: 'all' } })
       const files = async () => (await readFile(asked, 'utf8')).split('\n').filter(Boolean)
-      for (let i = 0; i < 10; i++) assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'remote' })
+      for (let i = 0; i < 10; i++) assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'fetch' })
       const before = await files()
       assert.equal(before.filter((p) => p.includes('/contents/')).length, 200)
-      assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'remote' })
+      assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'fetch' })
       assert.deepEqual((await files()).slice(before.length), [])
     } finally {
       await worker.deactivate()
       await rm(dirname(asked), { recursive: true, force: true })
     }
-  })
+  }, true)
 })
 
 test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request, also with a clone', async () => {

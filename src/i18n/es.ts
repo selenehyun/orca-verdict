@@ -196,6 +196,7 @@ export const es: Catalog = {
   'symbols.unknownWhy': "No se pudo determinar dónde se define {name}: {why}.",
   'symbols.typeWhy': "Tipo desconocido: {why}.",
   'symbols.why.packages': "falta instalar un paquete necesario",
+  'symbols.why.fetch': 'no se pudo descargar de GitHub el commit revisado',
   'symbols.why.remote': "este código se leyó de GitHub, no de un clon local, así que solo se leyeron algunos archivos",
   'symbols.why.limit': "se alcanzó el límite de archivos, memoria o tiempo",
   'symbols.none': "No se encontró ninguna definición de «{name}»",
