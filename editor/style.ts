@@ -1014,10 +1014,12 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 /* The dialog that opens a PR hangs from a fixed place: its height changes while an address is typed. */
 .gh-modal { place-items: start center; padding-top: 14vh; }
 .gh-modal > .gh-open-scrim { display: none; }
-.gh-modal > .gh-open { position: relative; inset: auto; translate: none; animation: none; max-height: calc(86dvh - 16px); max-width: none; }
+.gh-modal > .gh-open { position: relative; inset: auto; translate: none; animation: none !important; max-height: calc(86dvh - 16px); max-width: none; }
 .gh-open .gh-preview { margin: 0; min-height: 1.5em; font-size: 12px; overflow-wrap: anywhere; }
 .gh-open p { margin: 0; }
 .gh-open .gh-actions { margin-top: 8px; }
+.gh-open :is(.gh-url, .gh-pick) { border: 1px solid var(--orca-input); border-radius: var(--btn-radius); background: transparent; }
+html.dark .gh-open :is(.gh-url, .gh-pick) { background: color-mix(in oklab, var(--orca-input) 30%, transparent); }
 /* An empty live region stays in the tree (so its next text is announced) but gives back the gap above it. */
 .gh-open :is([role=status], [role=alert]):empty { margin-top: -8px; }
 .gh-actions { justify-content: flex-end; }

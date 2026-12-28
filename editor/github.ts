@@ -3090,6 +3090,7 @@ let pickerUpdated: (() => void) | undefined
 let pickerRevision = 0
 let pickerPanel: HTMLElement | undefined
 let pickerPage: ReactNode
+let dismissPicker: (() => void) | undefined
 /** A choice on its way to the settings: already on screen, and what opens an agent waits for it. */
 let savingChoice: Promise<unknown> | undefined
 let unsaved: AgentChoice | undefined
@@ -3287,19 +3288,22 @@ function pickAgent(button: HTMLButtonElement) {
   }
   pickerPanel = panel
   keepView()
-  panel.addEventListener('toggle', () => {
-    if (panel.matches(':popover-open')) return
+  const close = (restoreFocus: boolean) => {
+    if (pickerPanel !== panel) return
+    pickerPanel = dismissPicker = pickerUpdated = undefined
     put(null)
     panel.remove()
     removeEventListener('resize', position)
-    if (pickerPanel === panel) {
-      pickerPanel = undefined
-      keepView()
-      pickerUpdated = undefined
+    keepView()
+    if (restoreFocus) {
+      const trigger = pickerButton()
+      trigger?.setAttribute('aria-expanded', 'false')
+      if (context === pickerKey && (!document.activeElement || document.activeElement === document.body)) trigger?.focus()
     }
-    const trigger = pickerButton()
-    trigger?.setAttribute('aria-expanded', 'false')
-    if (context === pickerKey && (!document.activeElement || document.activeElement === document.body)) trigger?.focus()
+  }
+  dismissPicker = () => close(false)
+  panel.addEventListener('toggle', () => {
+    if (!panel.matches(':popover-open')) close(true)
   })
 
   function press(choice: AgentChoice) {
@@ -3727,8 +3731,8 @@ function openForm(text: string): HTMLElement {
   closeLauncher = () => {
     clearTimeout(timer)
     if (welcome) {
-      pickerPanel?.hidePopover()
-      pickerPage = welcomePicker = undefined
+      dismissPicker?.()
+      welcomePicker = undefined
     }
     root.unmount()
   }
