@@ -10500,7 +10500,105 @@ if (process.argv[5] === 'gh') {
     await shot(`diagrams-thread-${tag}`)
     await press(`${card} .answer-diagram > button`, '소스 보기')
     assert.equal(await ev(`document.querySelector('${card} .answer-diagram pre').checkVisibility()`), true)
+    // Make the wide figure the first reader, so the import is pending when it is discarded.
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const observe = IntersectionObserver.prototype.observe
+      const figures = new Map()
+      IntersectionObserver.prototype.observe = function (el) {
+        if (el.matches('figure.answer-diagram')) figures.set(el, this)
+        else observe.call(this, el)
+      }
+      window.__watchDiagram = el => observe.call(figures.get(el), el)
+    }` })
+    await hold()
+    await cdp('Page.reload')
+    await wait(`!!document.querySelector('[data-anchor="tab.conversation"]')`)
+    await conversation()
+    const listFigure = `${item('flow')} .answer-diagram`
+    await wait(`!!document.querySelector('${listFigure}')`)
+    await ev(`document.querySelector('[data-anchor="convwide.flow"]').click()`)
+    await wait(`!!document.querySelector('.wide .answer-diagram')`)
+    await ev(`window.__closedFigure = document.querySelector('.wide .answer-diagram'); window.__watchDiagram(window.__closedFigure)`)
+    await Promise.race([held, sleep(10_000).then(() => { throw new Error('The wide diagram did not request Mermaid') })])
+    await press('[data-anchor="wide.close"]')
+    // The list redraws when wide closes. Keep this latest list entry across a tab switch.
+    await ev(`window.__keptFigure = document.querySelector('${listFigure}'); document.querySelector('[data-anchor="tab.files"]').click()`)
+    await wait('!window.__keptFigure.isConnected')
+    await letGo()
+    await conversation()
+    assert.equal(await ev(`window.__keptFigure === document.querySelector('${listFigure}')`), true, 'the hidden list keeps its entry')
+    await ev("document.querySelector('.plist').scrollTop = 0; window.__watchDiagram(window.__keptFigure)")
+    await wait(has(item('flow')))
+    if (!process.env.TRACE) assert.equal(await ev("!!window.__closedFigure.querySelector('svg')"), false, 'the closed wide entry receives no late diagram')
+
     assert.ok(!logs.some((l) => l.startsWith('EXC')), logs.join('\n'))
+    const oldPortals = []
+    for (const outcome of ['redraw', 'remove', 'binary']) {
+      await hold()
+      await cdp('Page.reload')
+      const row = '[data-anchor="ghrow.seed-thread"]'
+      const figure = `${card} .answer-diagram`
+      await wait(`!!document.querySelector('${row}') && !!document.querySelector('.diff .view-line') && !document.querySelector('.diff').style.opacity`)
+      await ev(`document.querySelector('${row}').scrollIntoView({ block: 'center' }); document.querySelector('${row}').click()`)
+      await wait(`!!document.querySelector('${figure} pre')?.getClientRects().length`)
+      await ev(`window.__oldDiagram = document.querySelector('${figure}'); window.__watchDiagram(window.__oldDiagram)`)
+      await Promise.race([held, sleep(10_000).then(() => { throw new Error('The diff diagram did not request Mermaid') })])
+      if (outcome !== 'redraw') {
+        await ev(`(() => {
+          const path = window.__oldDiagram.closest('.file').getAttribute('aria-label')
+          const doc = JSON.parse(window.__text)
+          if (${JSON.stringify(outcome)} === 'binary') {
+            const file = doc.files.find(f => f.path === path)
+            doc.repo ??= { base: doc.github.baseSha, head: doc.github.headSha }
+            delete file.hunks
+            file.note = 'binary'
+            window.__oldFile = window.__oldDiagram.closest('.file')
+            window.__handlers['review.refreshDiff'] = () => new Promise(() => {})
+          } else doc.files = doc.files.filter(f => f.path !== path)
+          for (const key of ['notes', 'findings']) doc[key] = doc[key].filter(x => x.file !== path)
+          window.__replace(JSON.stringify(doc))
+        })()`)
+      } else {
+        await ev(`window.__gh.threads().find(x => x.id === 'seed-thread').comments[0].body += '\\n\\nA changed comment.'; document.querySelector('.gh-pr button:last-child').click()`)
+        await wait(`document.querySelector('${card}')?.textContent.includes('A changed comment.')`)
+      }
+      if (outcome === 'binary') await wait("window.__oldFile.querySelector('.host').hidden")
+      else await wait('!window.__oldDiagram.isConnected')
+      await letGo()
+      if (outcome === 'redraw') {
+        await ev(`window.__currentDiagram = document.querySelector('${figure}'); window.__currentDiagram.scrollIntoView({ block: 'center' }); window.__watchDiagram(window.__currentDiagram)`)
+        await wait(has(card))
+        await press(`${card} .answer-diagram > button`, '소스 보기')
+        await ev("document.querySelector('.diff').scrollTop = document.querySelector('.diff').scrollHeight")
+        await sleep(250)
+        await ev("window.__currentDiagram.scrollIntoView({ block: 'center' })")
+        await wait(`document.querySelector('${figure} pre')?.checkVisibility()`)
+        assert.equal(await ev(`window.__currentDiagram === document.querySelector('${figure}')`), true, 'scrolling away retains the same diagram and its source choice')
+      }
+      oldPortals.push(await ev("!!window.__oldDiagram.querySelector('pre, svg')"))
+    }
+    if (!process.env.TRACE) assert.deepEqual(oldPortals, [false, false, false], 'a replaced zone, removed file or final no-diff file stops owning its diagram')
+    await ev(`(() => {
+      const doc = JSON.parse(window.__text)
+      const file = 'src/empty-patch.ts'
+      doc.files.push({ path: file, hunks: [] })
+      doc.findings.push({ id: 'empty-patch', file, line: 1, kind: 'pre-existing', severity: 'blocking',
+        title: 'An existing finding', message: 'Review the earlier behavior.',
+        thread: [{ id: 'long-answer', from: 'agent', at: '2026-12-18T12:00:00Z', text: 'The earlier behavior is explained here.\\n\\n'.repeat(100) }] })
+      window.__replace(JSON.stringify(doc))
+    })()`)
+    const fallback = '#card-empty-patch .card-body'
+    await wait(`!!document.querySelector('#card-empty-patch')`)
+    await ev(`document.querySelector('button#card-empty-patch')?.click()`)
+    await wait(`document.querySelector('${fallback}')?.textContent.includes('The earlier behavior is explained here.')`)
+    await ev(`window.__fallbackBody = document.querySelector('${fallback}'); window.__fallbackBody.scrollTop = 150`)
+    const beforeFallback = await ev('window.__fallbackBody.scrollTop')
+    assert.ok(beforeFallback > 0)
+    const beforeDraw = await ev('window.__verdict.renders')
+    await ev(`document.querySelector('.tab[aria-selected="false"]').click()`)
+    await wait(`window.__verdict.renders > ${beforeDraw}`)
+    assert.deepEqual(await ev(`[document.querySelector('${fallback}') === window.__fallbackBody, document.querySelector('${fallback}')?.scrollTop]`),
+      [true, beforeFallback], 'an unrelated redraw preserves the empty-patch answer and its reading place')
     console.log('PASS diagrams', mode)
     process.exit(0)
   }
@@ -10590,13 +10688,17 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(read.filter((x) => x.startsWith('failed')).sort(), ['failed 3', 'failed 9'], 'no second try by itself')
     await ev(`window.__pictures['${asset(3)}'] = window.__pictures['${asset(8)}']`)
     await ev(`(() => {
-      window.__gh.posts.find((c) => c.id === 'plain').body += '\\n\\nEdited since.'
+      window.__gh.posts.find((c) => c.id === 'plain').body += ${JSON.stringify('\n\n- [ ] ![Image](https://github.com/user-attachments/assets/' + asset(1) + ')\n\n  Check the shipping address.\n\nEdited since.')}
       window.__drawn = []
       new MutationObserver(() => { const a = ${link(1)}, img = a?.querySelector('img'); window.__drawn.push([!!img?.complete && img.naturalWidth, Math.round(a?.getBoundingClientRect().height)]) }).observe(document.querySelector('.conv'), { childList: true, subtree: true })
     })()`)
     const tall = Math.round(await height(1))
     await ev(`document.querySelector('.gh-pr button:last-child').click()`)
     await wait(`document.querySelector('.conv [data-id="plain"]').textContent.includes('Edited since.')`)
+    const { root: documentNode } = await cdp('DOM.getDocument')
+    const { nodeId: task } = await cdp('DOM.querySelector', { nodeId: documentNode.nodeId, selector: '.conv [data-id="plain"] .md-task input' })
+    const { nodes: taskAX } = await cdp('Accessibility.getPartialAXTree', { nodeId: task, fetchRelatives: false })
+    assert.equal(taskAX.find(node => node.role?.value === 'checkbox')?.name?.value, 'Check the shipping address.', 'a cached picture leaves the instruction as the task name')
     const drawn = await ev('window.__drawn')
     assert.ok(drawn.length && drawn.every(([w, h]) => w === 800 && h === tall), 'no draw without it: ' + JSON.stringify([tall, drawn]))
     assert.ok(await ev(`document.activeElement === ${link(1)}`), 'the focus stays')
@@ -11773,6 +11875,32 @@ if (process.argv[5] === 'gh') {
       await reach('.wide', last('.wide .gh-reply textarea'), 'open entry, reply box')
       await reach('.wide', last('.wide button'), 'open entry, last button')
     }
+    if (await open()) await press('[data-anchor="wide.close"]')
+    const reply = '.conv [data-id="apart-3"] .gh-reply textarea'
+    await wait(`!!document.querySelector('${reply}')`)
+    await press(reply)
+    await type('A reply before replacement')
+    await cdp('Input.imeSetComposition', { text: '하', selectionStart: 1, selectionEnd: 1 })
+    await ev(`(() => {
+      const box = window.__oldReply = document.activeElement
+      window.__oldItem = box.closest('.conv-item')
+      window.__oldList = box.closest('.plist')
+      const get = orca.storage.get
+      orca.storage.get = async (key) => key === 'view:replacement' ? new Promise(done => { window.__newView = () => done({ conversation: true }) }) : get(key)
+    })()`)
+    const retained = () => ev('[window.__oldItem.isConnected, window.__oldList.scrollTop, document.activeElement === window.__oldReply, window.__oldReply.value, window.__oldReply.selectionStart]')
+    const beforeReplacement = await retained()
+    assert.equal(beforeReplacement[2], true)
+    assert.match(beforeReplacement[3], /A reply before replacement하/)
+    await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__text), id: 'replacement', branch: 'replacement', title: 'Replacement review' }))`)
+    await wait('!!window.__newView')
+    assert.deepEqual(await retained(), beforeReplacement, 'the held view-state read leaves the composing reply and reading place')
+    await ev('window.__newView()')
+    await sleep(800)
+    assert.deepEqual(await retained(), beforeReplacement, 'the replacement also waits for composition')
+    await cdp('Input.insertText', { text: '한' })
+    await wait(`document.title === 'Replacement review' && !window.__oldItem.isConnected`)
+    if (!process.env.TRACE) assert.equal(await ev('window.__oldItem.childElementCount'), 0, 'the obsolete entry is unmounted at the handoff')
     console.log('PASS wide-entry')
     process.exit(logs.some((l) => l.startsWith('EXC')) ? 1 : 0)
   }
@@ -13006,7 +13134,28 @@ if (process.argv[5] === 'gh') {
         await sleep(550)
         if (await calls()) throw new Error('Reopening a saved explanation requested a model answer')
       }
+      await cdp('Network.setCacheDisabled', { cacheDisabled: true })
+      await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/vendor/mermaid/mermaid.js' }] })
+      let pendingDiagram
+      const paused = (message) => {
+        const event = JSON.parse(message.data)
+        if (event.method === 'Fetch.requestPaused') pendingDiagram = event.params.requestId
+      }
+      ws.addEventListener('message', paused)
+      await press(dot)
+      await until(has(`${saved} .answer-diagram`), 3000)
+      for (let i = 0; !pendingDiagram && i < 100; i++) await sleep(30)
+      if (!pendingDiagram) throw new Error('The selection diagram import was not held')
+      await ev(`window.__closingDiagram = document.querySelector('${saved} .answer-diagram')`)
+      await key('Escape', 'Escape')
+      await until(`!document.querySelector('${saved}')`, 3000)
+      const detached = await ev('!window.__closingDiagram.isConnected')
+      await cdp('Fetch.continueRequest', { requestId: pendingDiagram })
+      await cdp('Fetch.disable')
+      await cdp('Network.setCacheDisabled', { cacheDisabled: false })
+      ws.removeEventListener('message', paused)
       await reopen(dot)
+      if (!process.env.TRACE && (!detached || await ev("!!window.__closingDiagram.querySelector('svg')"))) throw new Error('Closing a pending selection retires its diagram')
       await until(has(`${diagram} .diagram-ref`), 3000)
       await key('Escape', 'Escape')
       await reopen(ink)

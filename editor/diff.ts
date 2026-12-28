@@ -24,7 +24,7 @@ import { screensShown } from './screens'
 import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
 import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
 import { noteCard } from './note'
-import { drawIn, drawOver, type ReactElement } from './ui'
+import { drawIn, drawOver, dropDraw, type ReactElement } from './ui'
 
 type Child = Node | string | false | undefined | null
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | undefined> = {}, ...children: Child[]) {
@@ -71,6 +71,7 @@ export type Section = {
   sides: Sides
   key: string
   zones: string[]
+  cardZones: Added[]
   /** Split view: the empty zones on the original side that keep each card's place there. Monaco's diff editor
    *  lines the two sides up itself, counting these zones and wrapped lines; padding of our own on top made it
    *  pad back, and the space grew with every layout (a file thousands of pixels tall, mostly blank). */
@@ -200,7 +201,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   files.forEach((file, i) => {
     let s = sections.get(file.path)
     if (!s) {
-      s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header', { class: 'file-head', 'data-anchor': `code-file.${file.path}` }), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], twins: [], mates: [], inline: new Map(), split: false }
+      s = { section: h('section', { class: 'file', 'aria-label': file.path }), head: h('header', { class: 'file-head', 'data-anchor': `code-file.${file.path}` }), track: h('div', { class: 'track' }), host: h('div', { class: 'host' }), loose: h('div', { class: 'loose' }), top: h('div', { class: 'gh-top' }), layer: h('div', { class: 'zone-layer' }), sides: buildSides(file), key: '', zones: [], cardZones: [], twins: [], mates: [], inline: new Map(), split: false }
       s.track.append(s.host)
       s.section.append(s.head, s.top, s.track, s.loose)
       sections.set(file.path, s)
@@ -237,6 +238,10 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     drawIn(s.loose, collapsed || showPreview ? null
       : note ? [!pictures && noLines(note), ...cards()]
       : !file.hunks ? [noLines(), ...cards()] : null)
+    if ((away || (note && (file.note === 'binary' || file.note === 'renamed'))) && s.cardZones.length) {
+      dropCardZones(s)
+      s.sig = undefined
+    }
     if (!collapsed && !showPreview && file.hunks && !note) {
       if (first && !s.editor) {
         undrawn.add(file.path)
@@ -249,6 +254,10 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   for (const [path, s] of sections)
     if (!files.some((f) => f.path === path)) {
       removePreview(s.preview)
+      dropCardZones(s)
+      dropDraw(s.top)
+      dropDraw(s.loose)
+      dropDraw(s.head)
       s.editor?.dispose()
       s.models?.original.dispose()
       s.models?.modified.dispose()
@@ -1363,6 +1372,11 @@ function fitBehaviorBox(s: Section) {
   }
 }
 
+function dropCardZones(s: Section) {
+  for (const card of s.cardZones) card.dispose()
+  s.cardZones = []
+}
+
 /** Cards and notes as view zones under their line, in the modified editor. */
 function placeZones(s: Section, path: string, r: Review) {
   const mod = s.editor!.getModifiedEditor()
@@ -1412,6 +1426,7 @@ function placeZones(s: Section, path: string, r: Review) {
     class: 'zone-link',
     style: `${sevVar(cur)}; --x: ${lay.decorationsLeft + 2}px; --w: ${lay.contentLeft - lay.decorationsLeft - 2}px; --y: ${y}px`
   })
+  dropCardZones(s)
   s.layer.replaceChildren()
   placeColumns(s)
   const orig = s.editor!.getOriginalEditor()
@@ -1437,6 +1452,7 @@ function placeZones(s: Section, path: string, r: Review) {
       const key = `${path}:${s.split}:old${oldLine}:${sort}`
       const card = addZone(orig, acc, oldLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)), { layer: s.layer, ordinal: 2,
         preceding: () => s.mates.flatMap((m) => [...(m.side === 'new' ? [m.zone] : []), ...(m.above ? [m.above.zone] : [])]).reduce((height, zone) => height + (zone.afterLineNumber === oldLine ? zone.heightInPx! : 0), 0) })
+      s.cardZones.push(card)
       added.push(card)
       s.twins.push(card.id)
       leftCards.push([oldLine, card])
@@ -1452,6 +1468,7 @@ function placeZones(s: Section, path: string, r: Review) {
       const key = `${path}:inline:${afterLine}:${sort}`
       const margin = ranged && inner.firstElementChild?.id === cardId ? link(11) : undefined
       const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)), { margin, ordinal: 0 })
+      s.cardZones.push(card)
       added.push(card)
       s.inline.set(afterLine, card.zone)
       s.zones.push(card.id)
@@ -1463,6 +1480,7 @@ function placeZones(s: Section, path: string, r: Review) {
       const card = addZone(mod, acc, afterLine, inner, zoneHeights.get(key) ?? guess, (px) => (zoneHeights.set(key, px), layTwins(s)),
         // The history goes over the numbers where the window is narrow: Monaco's own zones end at the code.
         { layer: s.split || inner.querySelector('.line-history') ? s.layer : undefined, margin, ordinal: 1, preceding: () => s.inline.get(afterLine)?.heightInPx ?? 0 })
+      s.cardZones.push(card)
       added.push(card)
       s.zones.push(card.id)
       if (s.split) rightCards.push([afterLine, card])
@@ -1523,7 +1541,7 @@ function layTwins(s: Section) {
   for (const side of ['old', 'new'] as const) if (moved[side].length) editors[side].changeViewZones((acc) => { for (const id of moved[side]) acc.layoutZone(id) })
 }
 
-type Added = { id: string; zone: CardZone; inner: HTMLElement; measured?: (px: number) => void }
+type Added = { id: string; zone: CardZone; inner: HTMLElement; measured?: (px: number) => void; dispose(): void }
 /** Gives new zones their real height before the page is drawn: one too short for a frame loses its place. All in one pass, as each
  *  read after a write is a layout of its own. A hidden file's zones keep their guess until the file is shown. */
 export function measureZones(acc: monaco.editor.IViewZoneChangeAccessor, added: Added[]) {
@@ -1578,14 +1596,20 @@ export function addZone(
     diffEl.scrollTop = top + zone.heightInPx! - was
     zoneIsDrawn(inner.firstElementChild!)
   })
+  let retired = false
   const observer = new ResizeObserver(([entry]) => requestAnimationFrame(() => {
+    if (retired) return
     // Hidden since that report: observe afresh, or a zone shown again at the same size is never measured. The fresh
     // report of a zone still hidden says 0, which ends it.
     if (entry!.contentRect.height && !inner.offsetHeight) observer.unobserve(inner), observer.observe(inner)
     else resize()
   }))
   observer.observe(inner)
-  return { id, zone, inner, measured }
+  return { id, zone, inner, measured, dispose: () => {
+    retired = true
+    observer.disconnect()
+    dropDraw(inner)
+  } }
 }
 
 /** Scrolls the page alone so that `el`, in a card on the diff, is below its file's head: by the least, or to its start when it is too long.
@@ -1760,7 +1784,7 @@ export function applyTheme() {
   for (const redraw of rowColours) redraw()
 }
 
-const langOf = (tag: string) => {
+export const syntaxLanguage = (tag: string) => {
   const name = tag.toLowerCase()
   return name ? monaco.languages.getLanguages().find((l) => [l.id, ...(l.aliases ?? [])].some((x) => x.toLowerCase() === name) || l.extensions?.includes(`.${name}`)) : undefined
 }
@@ -1768,13 +1792,6 @@ const rowColours = new Set<() => void>()
 export function onRowColours(redraw: () => void) {
   rowColours.add(redraw)
   return () => { rowColours.delete(redraw) }
-}
-export function paint(code: HTMLElement, tag: string): string {
-  const lang = langOf(tag)
-  if (!lang) return tag
-  code.dataset.lang = lang.id
-  void colour(code)
-  return lang.aliases?.[0] ?? lang.id
 }
 type Runs = { of: string; n: number }[]
 export type RowColours = (Runs | undefined)[]
@@ -1790,7 +1807,7 @@ export async function colour(code: HTMLElement) {
 }
 /** The rows of a hunk, a side at a time: what a line is can be told by the ones before it, as in a comment over several lines. */
 export async function rowRuns(all: readonly { type: string; text: string }[], path: string, publish: (colours: RowColours) => boolean) {
-  const lang = langOf(path.slice(path.lastIndexOf('.') + 1))?.id
+  const lang = syntaxLanguage(path.slice(path.lastIndexOf('.') + 1))?.id
   if (!lang) return
   for (const other of ['add', 'del']) {
     const side = all.map((row, index) => ({ row, index })).filter(({ row }) => row.type !== other)
