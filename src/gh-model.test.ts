@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { REVIEW_EXT } from './build.mjs'
 import { buildSides } from './diff-model'
-import { anchorLine, carryAnchor, codeLink, commentTime, conversationOf, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkTail, hunkView, joinThreads, jsonSize, lineNow, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, replyRequest, repoOfRemote, threadLines, threadState, unsentComments, withSaved, type GhComment, type GhThread } from './gh-model'
+import { anchorLine, carryAnchor, carryReturnLine, codeLink, commentTime, conversationOf, diffAt, dragLines, fitted, findingDraft, editSpan, hunkLines, hunkTail, hunkView, joinThreads, jsonSize, lineNow, oldAnchor, ownFiles, partOf, partsOf, rangeEnds, pageOf, splitThreads, parsePrInput, parsePrUrl, placeThread, rangeAnchor, replyRequest, repoOfRemote, threadLines, threadState, unsentComments, withSaved, type GhComment, type GhThread } from './gh-model'
 import { parseUnifiedDiff } from './git'
 import type { Review } from './format'
 import { locale, setLocale } from './i18n'
@@ -339,6 +339,13 @@ test('a refresh moves a box or question card with its lines, on either side; lin
   const at = (r: Review) => carryAnchor(on(was, 'a'), on(r, 'b'), 'a.ts', { line: 11, side: 'LEFT' })
   assert.equal(at(based), undefined) // same text, other neighbours
   assert.deepEqual(at(review('@@ -10,6 +10,7 @@', ' x', '-two', ' one', '-two', '+TWO', '+new', ' three')), { line: 13, side: 'LEFT' })
+})
+
+test('the keyboard follows the last visible line after a deletion and a shift', () => {
+  const review = (hunk: string, ...lines: string[]) => ({ files: parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', hunk, ...lines].join('\n')) }) as Review
+  const was = review('@@ -1,0 +1,2 @@', '+removed', '+last')
+  const fresh = review('@@ -1,0 +1,3 @@', '+first', '+second', '+last')
+  assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 1 }), 3)
 })
 
 test('a draft edit verifies the known replacement range', () => {

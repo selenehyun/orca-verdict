@@ -438,7 +438,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await wait("/\\b32\\b/.test(document.querySelector('.gh-compose .gh-where')?.textContent)")
   await backOn(32, 'export function schedule')
   await close('.gh-compose', 'textarea')
-  // One that takes line 39 away leaves the box on the file: closing it goes to the line that has the number now.
+  // One that takes line 39 away leaves the box on the file: closing it goes to the line now in its place.
   await goTo('if (invoice.late)')
   for (const [key, code] of [['ArrowDown', 40], ['ArrowUp', 38]]) await press(key, key, code)
   await press('c', 'KeyC', 67)
@@ -447,11 +447,11 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await commit('d', 7, [], 39)
   await onFile()
   await backOn(39, 'export function close')
-  // With nine more above, 39 is in a row: to the next line that shows.
+  // With nine more above, the old number is in a row. Return past it to the replacement line.
   await commit('e', 7, Array.from({ length: 9 }, (_, i) => `const MOST${i} = ${i}`), 48)
   await onFile()
   assert.ok(await ev(`!!document.querySelector('[data-anchor="form.src/send.ts:38"]')`), 'line 39 is in a row')
-  await backOn(41, 'export function close')
+  await backOn(48, 'export function close')
   await close('.gh-compose', 'textarea')
   // Monaco's own note, when a part it shows whole gets shorter than it was: it goes on with the right number.
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])

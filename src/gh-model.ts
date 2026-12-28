@@ -858,7 +858,7 @@ const sidesOf = (old: Review, fresh: Review, path: string, left?: boolean): Side
  *  may be another function's). `sure` only for the diff's own text with a neighbour line kept and one such place; else
  *  `at` is the nearest, a guess to mark unconfirmed. Undefined when it is not there (the old number would point at other
  *  code), null when there is no text to follow. */
-function follow({ was: { byNo: was }, now: { list: now, byNo, byText } }: Sides, line: number, end: number, quote?: string): { at: number; sure: boolean } | undefined | null {
+function follow({ was: { byNo: was }, now: { list: now, byNo, byText } }: Sides, line: number, end: number, quote?: string, beside?: 'above' | 'below'): { at: number; sure: boolean } | undefined | null {
   // A range longer than the lines shown is not all shown (and a huge one is never built).
   const text = end - line < was.size ? Array.from({ length: end - line + 1 }, (_, k) => was.get(line + k)) : [undefined]
   const shown = text.every((x) => x !== undefined)
@@ -866,7 +866,8 @@ function follow({ was: { byNo: was }, now: { list: now, byNo, byText } }: Sides,
   const norm = shown ? (s: string) => s : (s: string) => s.trim()
   const want = shown ? (text as string[]) : quote?.split('\n').map(norm)
   if (!want?.some((w) => w.trim())) return null
-  const [above, below] = [was.get(line - 1), was.get(line + want.length)]
+  const above = beside === 'below' ? undefined : was.get(line - 1)
+  const below = beside === 'above' ? undefined : was.get(line + want.length)
   const hits = (shown ? (byText.get(want[0]!) ?? []) : now)
     .filter((l) => want.every((w, k) => byNo.has(l.no + k) && norm(byNo.get(l.no + k)!) === w))
     .filter((l) => (above === undefined || byNo.get(l.no - 1) === above) && (below === undefined || byNo.get(l.no + want.length) === below))
@@ -1272,6 +1273,37 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
   // A box goes on a line only where follow is sure: else it waits on the file, its text kept.
   const at = follow(sides, from, a.line)
   return at?.sure ? { ...a, line: at.at + a.line - from, ...(a.startLine !== undefined ? { startLine: at.at } : {}) } : undefined
+}
+
+/** The keyboard returns beside a lost anchor. Follow a nearby line with context away from the deletion. */
+export function carryReturnLine(old: Review, fresh: Review, path: string, { side, line }: Pick<LineAnchor, 'side' | 'line'>): number {
+  const left = side === 'LEFT'
+  if ((left || !(old.repo?.readAt || fresh.repo?.readAt)) && sameCode(old, fresh, path, left ? 'base' : 'head')) return line
+  const sides = sidesOf(old, fresh, path, left)
+  // shortcut: only the displayed diff can place a lost line here, use a commit-to-commit diff if invisible changes need to be followed.
+  const nearby = ({ no, text }: Shown['list'][number], beside: 'above' | 'below') => {
+    if (sides.now.byText.get(text)?.length !== 1) return false
+    const outside = no + (beside === 'above' ? -1 : 1)
+    return sides.was.byNo.has(outside) ? follow(sides, no, no, undefined, beside)?.sure : sides.was.byText.get(text)?.length === 1
+  }
+  const text = sides.was.byNo.get(line)
+  const to = (l: Shown['list'][number]) => sides.now.byText.get(l.text)![0]!.no
+  if (text !== undefined) {
+    const here = { no: line, text }
+    if (nearby(here, 'above') || nearby(here, 'below')) return to(here)
+  }
+  let before: Shown['list'][number] | undefined
+  for (let i = sides.was.list.length - 1; i >= 0; i--) {
+    const l = sides.was.list[i]!
+    if (l.no < line && nearby(l, 'above')) { before = l; break }
+  }
+  const after = sides.was.list.find((l) => l.no > line && nearby(l, 'below'))
+  if (after) {
+    const at = to(after)
+    // When the gap kept its length, keep the offset within it.
+    return before && to(before) - before.no === at - after.no ? line + at - after.no : at
+  }
+  return before ? line + to(before) - before.no : line
 }
 
 /** A draft key of a question, not of a GitHub comment (editor/github.ts composerKey, editor/questions.tsx AskBox). */
