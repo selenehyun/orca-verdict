@@ -6,7 +6,7 @@ import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, 
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
-import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
+import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
 import { allDrawn, foldForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
@@ -700,11 +700,8 @@ function selButton(icon: keyof typeof SEL_ICONS, attrs: Record<string, string | 
   return b
 }
 
-/** Whether GitHub's diff has both ends of these lines: not where the person opened lines it skips. */
-const inDiff = (path: string, { side, line, startLine }: LineAnchor) => {
-  const file = review?.files.find((f) => f.path === path)
-  return !!file && !!anchorLine(file, side, line) && !!anchorLine(file, side, startLine ?? line)
-}
+/** Whether GitHub's diff has these lines: not where the person opened lines it skips. */
+const inDiff = (path: string, anchor: LineAnchor) => !!review?.files.some((f) => f.path === path && showsAnchor(f, anchor))
 /** A selection of lines gets its buttons at its end: a GitHub comment on those lines (pending review; only with GitHub), Ask, and the lines' history.
  *  The modified side is RIGHT (a deleted file's one editor shows the old side: LEFT); split's left is LEFT. */
 function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
@@ -1279,7 +1276,7 @@ function inlineMark(target: Element, path: string) {
 }
 
 /** The stretches Focus view folds: [first line, the one after the last], in the new side. */
-const foldsOf = (ed: monaco.editor.IStandaloneDiffEditor) => ed.saveViewState()?.modelState?.collapsedRegions.map((r) => r.range) ?? []
+export const foldsOf = (ed: monaco.editor.IStandaloneDiffEditor) => ed.saveViewState()?.modelState?.collapsedRegions.map((r) => r.range) ?? []
 /** Shows these lines of the new side. */
 function unfold(ed: monaco.editor.IStandaloneDiffEditor, lines: number[]) {
   const folds = foldsOf(ed)

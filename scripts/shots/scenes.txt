@@ -400,7 +400,7 @@
 5 LOC=en THEME=light W=320 node scripts/shots/real.mjs off moved unified moved
 15 LOC=en THEME=dark PERSIST=1 node scripts/shots/real.mjs off sample unified gaps
 15 LOC=en THEME=light WRAP=on PERSIST=1 node scripts/shots/real.mjs off sample split gaps
-10 GH=remote LOC=en THEME=dark PERSIST=1 node scripts/shots/real.mjs off sandbox-pr1 unified gaps
+10 GH=remote LOC=en THEME=dark PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gaps
 8 LOC=en THEME=dark node scripts/shots/real.mjs off formatting unified formatting
 8 LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting
 8 LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting

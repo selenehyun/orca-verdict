@@ -126,6 +126,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* The buttons of a gap fill the line numbers' column of its row; Monaco makes the box as wide as its glyph margin. */
 .gap-at { position: relative; }
 .gap-at > div { position: absolute; top: calc((var(--row) - 24px) / 2); left: 0; display: flex; justify-content: flex-end; width: var(--margin-w); }
+.gap-at > div[hidden] { display: none; }
 .gap-btn { display: grid; place-items: center; width: min(24px, var(--margin-w) / 3); height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-muted-foreground); cursor: pointer; }
 .gap-btn:hover { background: var(--ctl-hover); color: var(--orca-foreground); }
 .gap-btn:focus-visible { outline-offset: -2px; }

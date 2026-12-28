@@ -417,7 +417,7 @@ An `@@` row stands for the unchanged lines between two hunks, or before the firs
 - **20 lines or fewer:** one button opens them all.
 - **More:** 20 lines on from the hunk above, 20 lines back from the hunk below, or all. Before the first hunk there is nothing above to go on from, so the first of the three is missing.
 
-Opened lines are slightly shaded and have their real numbers on both sides. When all of them are open they stand under their row, which then reads **Fold 5 lines** and closes them again. They stay open until the review is closed or a new commit comes in.
+Opened lines are slightly shaded and have their real numbers on both sides. When all of them are open they stand under their row, which then reads **Fold 5 lines** and closes them again. They close when a new commit comes in or you go to another file tab; back in the review, the line you were reading is where it was, or the next line that shows.
 
 - **Nothing is read before a press.** The number of lines comes from the `@@` rows. A press takes the file from what the colours of the code already read, else it reads one side of it, once per version. The text is not saved in the review.
 - **Only the right version shows.** The file must have the same lines as every hunk. If it doesn't, or it can't be read, the row says why and stays; press again to retry. The tooltip of its button has the original message.
