@@ -169,7 +169,7 @@ The app also rate-limits you per level, so a plan may be cut; keep the most usef
   the level is active.
 - card in view, no action for 8s: highlight the finding's lines with a caption that points at them
   ("근거 줄은 여기예요") or restates the claim in a few words.
-- no action for 20s (normal+): pointer on btn.ask, then a label: "확실하지 않으면 C로 댓글을 남겨 물어보세요".
+- no action for 20s (normal+): pointer on btn.ask, then a label: "판단하기 어려우면 C로 댓글을 남기세요".
 - evidence lines scrolled off: one scroll-hint on the finding's lines, arrive "highlight", text
   saying what to look at on them ("withRetry가 같은 body로 다시 보냄") or "". Nothing else.
 - accepted/dismissed with 0 left: only a pointer on bar.send: the bar already says what to do.
