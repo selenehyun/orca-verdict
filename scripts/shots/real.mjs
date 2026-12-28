@@ -3343,9 +3343,13 @@ if (process.argv[5] === 'agent-choice') {
   await answer('start', REASON, true)
   await failed()
   await press('.agent-picker-toggle')
-  await wait("!!document.querySelector('[data-pick=effort]')")
-  await ev("(() => { const s = document.querySelector('[data-pick=effort]'); s.value = '0'; s.dispatchEvent(new Event('change')) })()")
+  const slider = '.agent-picker:popover-open .agent-picker-effort :is([role=slider], input[type=range])'
+  await wait(`document.querySelector('${slider}')?.getAttribute('aria-valuetext') === 'High'`)
+  await ev(`document.querySelector('${slider}').focus()`)
+  await type('ArrowLeft', undefined, 37)
   await wait('window.__held.save?.length === 1')
+  assert.deepEqual(await held('save'), [{ id: 'codex', model: 'codex1' }])
+  assert.deepEqual(await held('start'), [])
   await answer('save', 'The setting could not be written', true)
   await wait("document.querySelector('.agent-picker-error')?.textContent === 'Codex: The setting could not be written'")
   // With an agent attached the slider changes nothing for it, and says so.
@@ -3357,7 +3361,7 @@ if (process.argv[5] === 'agent-choice') {
   await ev('window.__opens()')
   await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
   await press('.agent-picker-toggle')
-  await wait("!!document.querySelector('.agent-picker:popover-open [data-pick=effort]')")
+  await wait(`!!document.querySelector('${slider}')`)
   assert.equal(await ev(NEXT_ONE), true, 'said at the slider')
   await key('keyDown', 'Escape', undefined, 27)
   // The chosen model lost its level: it opens as its row says.
