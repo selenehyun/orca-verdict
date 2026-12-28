@@ -100,16 +100,24 @@ export const judgedAs = (fix: Pick<Fix, 'verdict' | 'judgedAt'> | undefined) => 
 /** A decision, and a comment, note or question, as two copies of a review are compared (ledger-io.ts cameWith). */
 export const decidedKey = ({ id, decision: d }: Finding) => d && JSON.stringify([id, d.state, d.at, d.reason, d.text, d.choice])
 export const wordsKey = (e: { id: string; text?: string }) => JSON.stringify([e.id, e.text])
-/** The same as it is remembered on the machine it was made on (ask-reply.ts rememberOwn): with what the finding says, so it does
- *  not hold for another finding that a file shows under the same id. */
-export const ownMark = (key: string, on: Finding | Note) => JSON.stringify([key, ...('title' in on ? [on.title, on.message, on.suggestion, on.options, on.edits?.map((e) => e.after)] : [on.file])])
+/** The same as it is remembered on the machine it was made on (ask-reply.ts rememberOwn): with what the finding says and
+ *  where, so it does not hold for another finding that a file shows under the same id. No line numbers: they move with the diff. */
+export const ownMark = (key: string, on: Finding | Note) => JSON.stringify([key, on.file, ...('title' in on ? [on.title, on.message, on.suggestion, on.options, on.edits?.map((e) => [e.path, e.before, e.after])] : [])])
 /** What the person decided, wrote and asked in `r`. */
 export const ownMarks = (r: Review): string[] => [
   ...r.findings.flatMap((f) => [decidedKey(f) ?? [], ...f.thread.filter((e) => e.from === 'human').map(wordsKey), ...(f.explain?.requests ?? []).map(wordsKey)].flat().map((key) => ownMark(key, f))),
   ...r.notes.map((n) => ownMark(wordsKey(n), n))
 ]
+/** What the person's `action` (none: a question they asked) made theirs in `next`: what is new in it, and the decision of each finding
+ *  pressed. That one may be there already: a decision that came with the branch, agreed to. */
+export function newMarks(was: Review, next: Review, action?: Action): string[] {
+  const had = new Set(ownMarks(was))
+  const ids = action && 'ids' in action ? action.ids : []
+  const pressed = next.findings.filter((f) => ids.includes(f.id) && needsDecision(f)).map((f) => ownMark(decidedKey(f)!, f))
+  return [...new Set([...ownMarks(next).filter((m) => !had.has(m)), ...pressed])]
+}
 /** The agent sessions a review names (createdBy, handoff, skillRun), each with what of it is compared. */
-export const sessionsOf = (r: Pick<Review, 'createdBy' | 'handoff' | 'skillRun'>) => ({ createdBy: r.createdBy?.sessionId, handoff: r.handoff && r.handoff.key + r.handoff.at, skillRun: r.skillRun?.session })
+export const sessionsOf = (r: Pick<Review, 'createdBy' | 'handoff' | 'skillRun'>) => ({ createdBy: r.createdBy?.sessionId, handoff: r.handoff && JSON.stringify([r.handoff.key, r.handoff.at, r.handoff.sessionId, r.handoff.terminalId]), skillRun: r.skillRun?.session })
 export const sessionMark = (id: string | undefined, name: string, value: string) => JSON.stringify(['session', id, name, value])
 export const sessionMarks = (r: Review): string[] => Object.entries(sessionsOf(r)).flatMap(([name, value]) => (value ? [sessionMark(r.id, name, value)] : []))
 

@@ -54,7 +54,7 @@ declare module 'node:fs/promises' {
   export function access(path: string, mode?: number): Promise<void>
   export function lstat(path: string): Promise<Stats>
   export function realpath(path: string): Promise<string>
-  export function rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>
+  export function rm(path: string, options?: { recursive?: boolean; force?: boolean; maxRetries?: number }): Promise<void>
   export function rmdir(path: string): Promise<void>
   export function symlink(target: string, path: string): Promise<void>
   export function chmod(path: string, mode: number): Promise<void>

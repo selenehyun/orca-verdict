@@ -715,6 +715,10 @@ test('the sessions a review got here are kept once it is committed; those a file
     return [createdBy?.sessionId, handoff?.terminalId, skillRun?.session]
   }
   assert.deepEqual(await named(), ['s-author', 't1', 't2'])
+  // The same hand-off to another terminal.
+  await writeFile(path, (await readFile(path, 'utf8')).replace('"t1"', '"t9"'))
+  await git('commit', '-q', '-am', 'another terminal')
+  assert.deepEqual(await named(), ['s-author', undefined, 't2'])
   await writeFile(path, (await readFile(path, 'utf8')).replace('s-author', 's-other').replace('"t2"', '"t3"').replace('"key": "k"', '"key": "l"'))
   await git('commit', '-q', '-am', 'from elsewhere')
   assert.deepEqual(await named(), [undefined, undefined, undefined])

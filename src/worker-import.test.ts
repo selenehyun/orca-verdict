@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
-import { ownMarks } from './decisions'
+import { type Action, newMarks, reduce } from './decisions'
 import { ends, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import { parseReview, serializeReview } from './format'
 import * as main from './worker'
@@ -16,7 +16,8 @@ const env = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, PATH
 afterEach(async () => {
   await worker?.deactivate()
   for (const [name, value] of Object.entries(env)) value === undefined ? delete process.env[name] : (process.env[name] = value)
-  if (cleanup) await rm(cleanup, { recursive: true, force: true })
+  // Retried: a bind does not wait for its line in .git/info/exclude, which can land while the folder is removed.
+  if (cleanup) await rm(cleanup, { recursive: true, force: true, maxRetries: 5 })
 })
 const hostFor = (path: string) =>
   mockHost({
@@ -106,7 +107,7 @@ test('a review imported from a report that came with the branch says so on the i
     await worker.request('review.status', { text: '1/2', tone: 'neutral', review: tab })
     assert.equal((host.callsOf('statusBar.update').at(-1) as { tooltip: string }).tooltip, said)
     await worker.deactivate()
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
   }
 })
 
@@ -118,7 +119,7 @@ async function reviewed() {
   const file = join(root, '.orca', 'reviews', `r1${REVIEW_EXT}`)
   await mkdir(join(root, '.orca', 'reviews'), { recursive: true })
   const write = async (f: object, id = 'r1') => {
-    const r = parseReview(JSON.stringify({ version: 4, id, title: 'R', repo: { base: 'main', head: 'feature' }, files: [{ path: 'src/a.ts' }], findings: [f], notes: [] }))
+    const r = parseReview(JSON.stringify({ version: 4, id, title: 'R', repo: { base: 'main', head: 'feature' }, files: [{ path: 'src/a.ts' }, { path: 'src/b.ts' }], findings: [f], notes: [] }))
     if (!r.ok) throw new Error(r.errors.join())
     await writeFile(file, serializeReview(r.review))
     return r.review
@@ -155,20 +156,19 @@ test('an open review that came with the branch says how many decisions and comme
     const tooltip = !came ? '1/2' : `This review came with the branch: ${came.decisions ? '1 decision and 1 comment' : '1 comment'} in it. 1/2`
     await until(() => (host.callsOf('statusBar.update').at(-1) as { tooltip: string }).tooltip === tooltip, tooltip)
     await worker.deactivate()
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
   }
 })
 
 test('what the person decided and wrote here stays theirs after git add and after a commit, and only for the finding as it was', async () => {
   const { root, git, file, write, open } = await reviewed()
-  const before = await write(finding)
+  const edits = [{ path: 'src/a.ts', line: 2, before: 'TWO', after: 'two' }]
+  const before = await write({ ...finding, edits })
   await git('add', '-f', file)
   await git('commit', '-q', '-m', 'the review')
   const { came, worker } = await open()
-  const now = await write(decided)
-  // As the editor sends it for the press (setReview).
-  const had = new Set(ownMarks(before))
-  await worker.request('review.own', { marks: ownMarks(now).filter((m) => !had.has(m)) })
+  const now = await write({ ...decided, edits })
+  await worker.request('review.own', { marks: newMarks(before, now) })
   await git('add', '-f', file)
   assert.equal(await came(), undefined, 'added')
   await git('commit', '-q', '-m', 'decided')
@@ -176,9 +176,27 @@ test('what the person decided and wrote here stays theirs after git add and afte
   const kept = await readdir(join(root, 'home', DATA_DIR, 'own'))
   assert.deepEqual([kept.length, kept.every((n) => /^[0-9a-f]{64}$/.test(n))], [2, true], 'hashes, no text')
   // The same decision under another finding came with the branch.
-  await write({ ...decided, title: 'Three' })
-  await git('commit', '-q', '-am', 'another finding')
-  assert.deepEqual(await came(), { decisions: 1, comments: 1 })
+  for (const other of [{ title: 'Three' }, { file: 'src/b.ts' }, { edits: [{ ...edits[0], path: 'src/b.ts' }] }, { edits: [{ ...edits[0], before: 'if (ok)' }] }]) {
+    await write({ ...decided, edits, ...other })
+    await git('commit', '-q', '-am', 'another finding')
+    assert.deepEqual(await came(), { decisions: 1, comments: 1 }, JSON.stringify(other))
+  }
+})
+
+test('a decision that came with the branch is the person’s once they press the same one; what they did not press is not', async () => {
+  for (const action of [{ type: 'accept', ids: ['a'], at }, { type: 'dismiss', ids: ['a'], reason: 'intended', at }, { type: 'choose', ids: ['a'], choice: 'Keep', at }] satisfies Action[]) {
+    const { root, git, file, write, open } = await reviewed()
+    const { decision } = reduce(await write({ ...decided, options: ['Keep', 'Drop'], decision: undefined }), action).review.findings[0]!
+    const theirs = await write({ ...decided, options: ['Keep', 'Drop'], decision })
+    await git('add', '-f', file)
+    const { came, worker } = await open()
+    assert.deepEqual(await came(), { decisions: 1, comments: 1 })
+    const pressed = { ...action, at: '2026-12-21T10:00:00.000Z' }
+    await worker.request('review.own', { marks: newMarks(theirs, reduce(theirs, pressed).review, pressed) })
+    assert.deepEqual(await came(), { decisions: 0, comments: 1 }, action.type)
+    await worker.deactivate()
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
+  }
 })
 
 test('a pull that brings decisions into an open tab is counted, also while git still writes; another review in the file is not', async () => {

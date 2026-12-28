@@ -34,7 +34,7 @@ afterEach(async () => {
   cleanupPicker = undefined
   await worker?.deactivate()
   worker = undefined
-  if (cleanup) await rm(cleanup, { recursive: true, force: true })
+  if (cleanup) await rm(cleanup, { recursive: true, force: true, maxRetries: 5 })
 })
 
 const at = '2026-12-17T10:00:00Z'

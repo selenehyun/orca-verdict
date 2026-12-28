@@ -9870,8 +9870,8 @@ var fixAnswers = (fix, d) => d.state === "accepted" && (fix.choice === void 0 ||
 var newestSent = (r) => r.findings.reduce((m, f) => f.decision?.sentAt && (m === void 0 || f.decision.sentAt > m) ? f.decision.sentAt : m, void 0);
 var decidedKey = ({ id, decision: d }) => d && JSON.stringify([id, d.state, d.at, d.reason, d.text, d.choice]);
 var wordsKey = (e) => JSON.stringify([e.id, e.text]);
-var ownMark = (key, on) => JSON.stringify([key, ..."title" in on ? [on.title, on.message, on.suggestion, on.options, on.edits?.map((e) => e.after)] : [on.file]]);
-var sessionsOf = (r) => ({ createdBy: r.createdBy?.sessionId, handoff: r.handoff && r.handoff.key + r.handoff.at, skillRun: r.skillRun?.session });
+var ownMark = (key, on) => JSON.stringify([key, on.file, ..."title" in on ? [on.title, on.message, on.suggestion, on.options, on.edits?.map((e) => [e.path, e.before, e.after])] : []]);
+var sessionsOf = (r) => ({ createdBy: r.createdBy?.sessionId, handoff: r.handoff && JSON.stringify([r.handoff.key, r.handoff.at, r.handoff.sessionId, r.handoff.terminalId]), skillRun: r.skillRun?.session });
 var sessionMark = (id, name, value) => JSON.stringify(["session", id, name, value]);
 var sessionMarks = (r) => Object.entries(sessionsOf(r)).flatMap(([name, value]) => value ? [sessionMark(r.id, name, value)] : []);
 var openQuestion = (f) => f.thread.slice(f.thread.map((e) => e.from).lastIndexOf("agent") + 1).filter((e) => e.from === "human" && e.handoff !== false).at(-1);

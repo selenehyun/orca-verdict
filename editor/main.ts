@@ -3,7 +3,7 @@
 import type { ScreensState } from './screens'
 import { type Came, type CodeRef, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
-import { type Action, needsDecision, orderFindings, ownMarks, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
+import { type Action, needsDecision, newMarks, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -210,13 +210,17 @@ let home: string | undefined
 let boundGen: string | undefined
 /** The file the tab was last bound to, kept until a bind succeeds: a rebind binds that file or none (never a search). */
 export let boundFile: string | undefined
-/** What of the bound file came with the branch, for the hint line; none while it is not known. */
+/** What of the bound file came with the branch, for the hint line. The numbers stay until the next ones are there. */
 export let came: Came | undefined
 let cameAsks = 0
 function askCame() {
   const ask = ++cameAsks
-  came = undefined
-  if (bound) void frameRequest('review.came', {}).then((x) => { if (ask === cameAsks && x?.came) (came = x.came), render() }, (e: unknown) => console.warn('what came with the branch is not known', e))
+  if (bound) void frameRequest('review.came', {}).then((x) => {
+    if (ask !== cameAsks) return
+    const had = came
+    came = x?.came
+    if (had || came) render()
+  }, (e: unknown) => console.warn('what came with the branch is not known', e))
 }
 export const keptFile = () => bound && boundFile && home ? JSON.stringify([home, boundFile]) : undefined
 /** The bind in flight: every caller waits for this one; a rebind asked meanwhile runs once after it. */
@@ -381,14 +385,10 @@ const markDiskChanged = () => {
 export const docApi = await start(markDiskChanged)
 await firstKeys
 
-/** `own`: the person just decided, wrote or asked what is new in it (not an undo, which can put back what came with the branch). */
-export function setReview(next: Review, own = false) {
+/** `own`: what the person just made theirs in it (newMarks); none for an undo, which can put back what came with the branch. */
+export function setReview(next: Review, own: string[] = []) {
   const was = review
-  if (own && was) {
-    const had = new Set(ownMarks(was))
-    const marks = ownMarks(next).filter((m) => !had.has(m))
-    if (marks.length) void sent('review.own', { marks }).catch((e: unknown) => console.warn('not remembered as decided here', e))
-  }
+  if (own.length) void sent('review.own', { marks: own }).then(() => came && askCame()).catch((e: unknown) => console.warn('not remembered as decided here', e))
   review = next
   if (was) followReview(was, next)
   docApi.change({ ok: true, review: next })
@@ -434,7 +434,7 @@ export function act(action: Action): boolean {
   if (undo) undoStack.push(undo)
   // Any decision ends the X picks, also the ones that waited behind a walkthrough: the next key is for the card it moves to.
   if (['accept', 'dismiss', 'choose', 'fixVerdict'].includes(action.type)) selected = new Set()
-  setReview(next, true)
+  setReview(next, newMarks(review, next, action))
   return true
 }
 /** The tab shows review `of` (a text of it), so what came for it can land. */
@@ -2430,6 +2430,7 @@ function bindEnded(x: Bound, pick: string | undefined) {
   if ('refused' in x) {
     bound = false
     refusal = x.refused
+    came = undefined
     choices = x.choices ?? (pick ? choices : []) // a refused pick leaves the others to pick from
   } else {
     bound = true
@@ -2690,7 +2691,6 @@ function show(result: ParseResult, same = false) {
   // Only a carry that moved something makes the tab differ from the file.
   if (next !== result.review && serializeReview(next) === serializeReview(result.review)) next = result.review
   review = next
-  if (!same) askCame()
   const before = was
   if (before) followReview(before, review)
   if (next !== result.review && !(merged && submitting())) docApi.change({ ok: true, review: next })
@@ -2703,6 +2703,8 @@ function show(result: ParseResult, same = false) {
   // The same one with the id our first write gave it (mcp/tools.ts updateReview): what is kept of it goes along, and it stays on screen.
   const named = !!before && !before.id && !!review.id && sameReview(before, review)
   const another = !!before && !named && (before.id !== review.id || !sameReview(before, review))
+  if (another) came = undefined
+  if (!same || came) askCame() // the same text is the tab's own edit, saved: a decision that came may be another one now
   if (another) {
     mapArrival = undefined
     diffEl.style.paddingBottom = ''
