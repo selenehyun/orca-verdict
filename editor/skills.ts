@@ -245,8 +245,8 @@ async function lookDraft(look?: LookInput) {
   const turn = ++draftLooks
   if (!host.review()) return
   const out = await tab('skills.draft', { ...draftRepo(), ...(look ? { look } : {}) }).catch(() => undefined)
-  if (turn !== draftLooks) return
-  const now = out && of === host.cost() ? { of, ...out } : undefined
+  if (turn !== draftLooks || !out) return // a read that failed changes nothing that is known
+  const now = of === host.cost() ? { of, ...out } : undefined
   if (JSON.stringify(now) === JSON.stringify(drafts)) return
   drafts = now
   host.render()

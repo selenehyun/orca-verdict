@@ -2062,6 +2062,11 @@ if (process.argv[5] === 'order') {
       await away(); await load()
       assert.deepEqual(await text(), none)
       await shot('invite')
+      // A read that fails closes nothing under the pointer.
+      await over(`${box} b`)
+      await ev("(sessionStorage.setItem('draft-answer', 'unreadable'), window.__pon['skills.draftChanged'].forEach((f) => f({})))"); await sleep(300)
+      assert.deepEqual(await text(), none, 'as it was last known')
+      await said({}); await away()
       const fits = await ev(`(() => { const list = document.querySelector('.plist'), p = list.getBoundingClientRect(); return list.scrollWidth <= list.clientWidth && [...document.querySelectorAll('${box} button')].every((b) => { const r = b.getBoundingClientRect(); return r.left >= p.left && r.right <= p.right && r.height >= 24 && r.width >= 24 }) })()`)
       assert.equal(fits, true, 'the list holds its buttons')
       // At the top, it comes and goes only while the pointer is off the list.
@@ -16229,11 +16234,12 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await told(), ['billing: REVIEW.md 제안이 준비됐어요 제안 보기×'], 'of another project')
     await press('.draft-ready .icon-btn'); await sleep(400)
     assert.deepEqual([await ev('window.__draftSeen.at(-1)'), await told()], [{ project: 'q' }, []])
-    // Not known: the row does not claim there is none.
-    await ev("window.__handlers['skills.draft'] = async () => { throw new Error('no answer') }")
-    await said({}); await press('header .skills-btn'); await sleep(300)
-    assert.equal(await menu(), null)
-    await ev("window.__handlers['skills.draft'] = async () => ({})")
+    // Never read: the row does not claim there is none.
+    await ev("sessionStorage.setItem('draft-answer', 'unreadable')")
+    await cdp('Page.reload')
+    for (let i = 0; i < 80 && !await ev("!!document.querySelector('header .skills-btn') && document.querySelectorAll('.diff .file').length > 0"); i++) await sleep(100)
+    await sleep(1500); await press('header .skills-btn'); await sleep(300)
+    assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await menu()], [true, null])
     await said({})
     assert.deepEqual(await menu(), ['REVIEW.md가 없어요', ['REVIEW.md 초안 만들기']])
     await press('header .skills-btn')
