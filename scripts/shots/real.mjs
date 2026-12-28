@@ -20889,10 +20889,10 @@ if (process.argv[5] === 'tutorial-once') {
       await sleep(1200)
     }
     const toDrag = async (name) => {
-      const reached = `window.__tutorialSteps.some(([, label]) => label.includes('7/10'))`
+      const reached = `window.__tutorialSteps.some(([, label]) => /\\d+\\/10/.exec(label)?.[0] === '7/10')`
       for (let i = 0; i < 200; i++) {
         const [drag, text] = await ev(`[${reached}, ${labelText}]`)
-        if (drag) break
+        if (drag) { await sleep(200); break }
         const at = /\d+\/10/.exec(text)?.[0]
         if (['1/10', '2/10', '3/10'].includes(at)) await key('z', 'KeyZ')
         if (at === '4/10') await key('a', 'KeyA')
