@@ -815,6 +815,8 @@ test('a type is told under the settings of its project, or not at all', async ()
     [{ strict: true, target: 'es2025', lib: ['es2025'] }, step, 'string[]'],
     [{ strict: true, target: undefined }, step, 'string[]', typescript('~6.0.2')],
     [{ strict: true, target: 'es2024' }, step, 'unknown', typescript('~6.0.2')],
+    // 5 takes a newer one with this `module`.
+    [{ strict: true, target: undefined, module: 'nodenext' }, 'const v = [1].toSorted()', 'number[]', typescript('~5.9.3')],
     // Settings that cannot be read.
     [undefined, item, 'unknown', { 'tsconfig.json': '{ "extends": "@tsconfig/node22/tsconfig.json" }' }],
     [{ strict: true, lib: ['es2099'] }, item, 'unknown'],
