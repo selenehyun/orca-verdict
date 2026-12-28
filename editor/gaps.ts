@@ -198,8 +198,8 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   const row = lineHeight()
   let [n, pointer, moved, frame] = [on.from, e.clientY, false, 0]
   /** The next line, where it is higher than a row and stays closed as the edge is nearer without it. `columns`: how many characters Monaco then had
-   *  in a row, which it finds out later than the page has another width or the font is there. */
-  let next: { n: number; height: number; columns: number } | undefined
+   *  in a row on each side, which it finds out later than the page has another width or the font is there. */
+  let next: { n: number; height: number; columns: string } | undefined
   /** Where the edge is on screen with the first `m` of the open lines. */
   const edgeOf = (m: number) => yOf(s, s.sides.headers[k]! + (way > 0 ? m - n : n - m + 1))
   const grip = pointer - edgeOf(n)
@@ -208,7 +208,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     if (!moved) return
     const { top, height } = roomIn(s, true)
     const goal = Math.max(top, Math.min(top + height, pointer - grip))
-    const columns = s.editor!.getModifiedEditor().getLayoutInfo().viewportColumn
+    const columns = [s.editor!.getOriginalEditor(), s.editor!.getModifiedEditor()].map((ed) => ed.getLayoutInfo().viewportColumn).join()
     const short = way * (goal - edgeOf(n))
     // Enough lines, as each is a row at least; then those of them that fit.
     if (n < most && short > (next?.n === n && next.columns === columns ? next.height : row) / 2 && !on.show((n = on.fits(n + Math.ceil(short / row))), true)) return end()
