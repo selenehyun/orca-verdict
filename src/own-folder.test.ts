@@ -15,7 +15,10 @@ test('the temporary folder must be a real folder of this user outside the home f
     await symlink(join(dir, 'home'), join(dir, 'way'))
     process.env.HOME = join(dir, 'home')
     assert.equal(await ownTemp(join(dir, 'temp')), join(dir, 'temp'))
+    assert.equal(await ownTemp(`${dir}/temp/`), join(dir, 'temp'))
     assert.equal(await ownTemp(join(dir, 'home-2')), join(dir, 'home-2'))
+    assert.equal(await ownTemp(dir), dir) // the parent of the home folder
+    for (const end of ['/', '//', '/.']) await assert.rejects(ownTemp(`${dir}/link${end}`), /not a folder of this user/)
     for (const [odd, why] of [['temp', /not an absolute path/], [join(dir, 'none'), /ENOENT/], [join(dir, 'file'), /not a folder of this user/], [join(dir, 'link'), /not a folder of this user/],
       [join(dir, 'home'), /inside the home folder/], [join(dir, 'way/temp'), /inside the home folder/]] as const) await assert.rejects(ownTemp(odd), why)
     process.getuid = () => 4_000_000_000 // now it is another's
