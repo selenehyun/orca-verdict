@@ -333,16 +333,34 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await ev(`(async () => {
     const { editor } = await import('/vendor/monaco/monaco.js')
     const frames = window.__symbolLight = []
-    new MutationObserver((_, observe) => {
+    let opened
+    new MutationObserver((changes, observe) => {
       const walk = document.querySelector('.walk:not([hidden])')
       const host = walk?.querySelector('.walk-host')
       const reader = editor.getEditors().find((e) => host?.contains(e.getDomNode()))
-      const lit = !!(walk?.querySelector('.trail .where')?.textContent.startsWith('src/billing/tax.ts:65') &&
-        reader?.getLineDecorations(65)?.some((d) => d.options.className === 'symbolHighlight' &&
-          reader.getModel().getValueInRange(d.range) === 'taxFor'))
+      const model = reader?.getModel()
+      const node = reader?.getDomNode()
+      const atTarget = walk?.querySelector('.trail .where')?.textContent.startsWith('src/billing/tax.ts:65') && model?.getLineCount() >= 65
+      if (opened && (!atTarget || opened.walk !== walk || opened.node !== node || opened.model !== model ||
+        changes.some((change) => change.type === 'attributes' && change.target === walk && change.attributeName === 'hidden'))) {
+        return observe.disconnect()
+      }
+      if (!atTarget) return
+      const column = model.getLineContent(65).indexOf('taxFor') + 1
+      if (!column) return
+      const range = reader.getScrolledVisiblePosition({ lineNumber: 65, column: column + 2 })
+      if (!range) return
+      const box = node.getBoundingClientRect()
+      const x = box.left + range.left, y = box.top + range.top + range.height / 2
+      if (x < box.left || x >= box.right || y < box.top || y >= box.bottom) return
+      const lit = [...node.querySelectorAll('.symbolHighlight')].some((mark) => {
+        const r = mark.getBoundingClientRect()
+        return mark.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && r.left <= x && x < r.right && r.top <= y && y < r.bottom
+      })
+      if (lit) opened ??= { walk, node, model }
       if (lit !== (frames.at(-1)?.[1] ?? false)) frames.push([Math.round(performance.now()), lit])
       if (frames.length === 2) observe.disconnect()
-    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] })
   })()`)
   await follow(await at('taxFor(cart.region)', 'taxFor'))
   await reader('src/billing/tax.ts:65')

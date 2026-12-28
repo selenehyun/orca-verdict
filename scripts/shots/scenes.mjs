@@ -28,6 +28,16 @@ export function choose(scenes, patterns) {
 /** About five minutes of scenes per job, in 12 jobs at most. */
 export const jobs = (scenes) => Math.min(12, Math.ceil(scenes.reduce((sum, scene) => sum + scene.seconds, 0) / 300))
 
+export function sceneBudget(value, now = Date.now()) {
+  if (value === undefined) return Infinity
+  const deadline = Number(value)
+  if (!Number.isSafeInteger(deadline)) throw new Error('Invalid SCENES_DEADLINE')
+  const remaining = deadline - now
+  if (remaining <= 0) throw new Error('Shard deadline passed during setup')
+  if (remaining > 2_147_483_647) throw new Error('SCENES_DEADLINE exceeds the maximum timer delay')
+  return remaining
+}
+
 /** Longest first, each to the shard with the least work so far. */
 export function split(scenes, shards) {
   const all = Array.from({ length: shards }, () => ({ seconds: 0, scenes: [] }))
@@ -122,10 +132,9 @@ if (import.meta.main) {
   const scenes = split(chosen, Number(shards))[shard - 1]
   const name = (i) => `${shard}-${i + 1}`
   scenes.forEach(({ command }, i) => console.log(`PLAN ${name(i)} ${command}`))
-  const deadline = Number(process.env.SCENES_DEADLINE ?? Infinity)
-  if (process.env.SCENES_DEADLINE !== undefined && !Number.isSafeInteger(deadline)) throw new Error('Invalid SCENES_DEADLINE')
-  const remaining = deadline - Date.now()
-  if (remaining <= 0) throw new Error('Shard deadline passed during setup')
+  const now = Date.now()
+  const remaining = sceneBudget(process.env.SCENES_DEADLINE, now)
+  const deadline = now + remaining
   const output = join(root, '.shots')
   rmSync(join(output, 'failed'), { recursive: true, force: true })
   execFileSync('sh', ['scripts/shots/build.sh'], {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { elsewhere } from '../../src/hosted.mjs'
-import { choose, jobs, parse, runScene, runScenes, split } from './scenes.mjs'
+import { choose, jobs, parse, runScene, runScenes, sceneBudget, split } from './scenes.mjs'
 
 test('every scene is in exactly one shard, for any number of shards', () => {
   const lines = readFileSync(new URL('./scenes.txt', import.meta.url), 'utf8').split('\n').filter((line) => line.includes('real.mjs '))
@@ -53,6 +53,11 @@ test('a solo scene runs alone and the remaining scenes share the workers', async
   })
   assert.deepEqual(results, ['a', 'b', 'c', 'd'])
   assert.deepEqual([...overlaps], [['b', ['b']], ['a', ['a', 'c']], ['c', ['c']], ['d', ['d']]])
+})
+
+test('a shard deadline must fit in a Node timer', () => {
+  assert.equal(sceneBudget('2147483648', 1), 2147483647)
+  assert.throws(() => sceneBudget('2147483649', 1), /exceeds the maximum timer delay/)
 })
 
 test('an expired shard starts neither its solo nor its queued scenes', async () => {

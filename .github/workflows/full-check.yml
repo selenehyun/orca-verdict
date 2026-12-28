@@ -97,6 +97,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Reserve time to upload scene failures
+        if: inputs.scenes == ''
         run: echo "SCENES_DEADLINE=$(( $(date +%s) + 810 ))000" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
