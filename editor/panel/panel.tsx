@@ -106,6 +106,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .frow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--orca-font-mono); }
 .frow .sp { flex: 1; }
 .frow .plus { color: #1a7f37; font-size: 11px; } .frow .minus { color: var(--orca-destructive); font-size: 11px; }
+.frow .form { flex: 0 1 auto; min-width: 5ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--orca-muted-foreground); }
 .frow .plus, .frow .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 html.dark .frow .plus { color: #3fb950; }
 html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-foreground)); } .frow.cur .minus { color: color-mix(in srgb, var(--del) 70%, var(--orca-foreground)); }
@@ -156,7 +157,7 @@ export type PanelHost = {
   needsPr?(el: HTMLElement): void
 }
 export type ListTab = 'findings' | 'files' | 'conversation'
-export type FileRow = { path: string; plus: number; minus: number; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
+export type FileRow = { path: string; plus: number; minus: number; /** All its changes are hidden as formatting. */ form?: boolean; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
 
 const levelFor = (f: Finding) => (host?.review() ? levelOf(host.review()!, f.severity) : { id: f.severity, label: f.severity, rank: 0, tone: 'neutral' as const })
 const sev = (tone: string) => ({ '--sev': `var(--tone-${tone})` }) as CSSProperties
@@ -364,8 +365,7 @@ const fileTree = (rows: FileRow[], directories = true) => (
             {f.viewed === 'DISMISSED' && <span className="badge warn" title={t('gh.dismissedTitle')}>{t('gh.dismissed')}</span>}
             {f.threads > 0 && <span className="badge" title={t('files.threads', { n: f.threads })}><CommentIcon />{f.threads}</span>}
             <span className="sp" />
-            <span className="plus">{`+${f.plus}`}</span>
-            <span className="minus">{`−${f.minus}`}</span>
+            {f.form ? <span className="form" title={t('forms.file')}>{t('forms.file')}</span> : <><span className="plus">{`+${f.plus}`}</span><span className="minus">{`−${f.minus}`}</span></>}
           </button>
         </div>
       </Fragment>

@@ -406,6 +406,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 /* New and deleted files: one full-width editor and a label; a deleted file's lines are its old lines, so
    they read as removed (Monaco draws them as inserted: the colours swap and the + goes). */
 .file-status { border: 1px solid currentColor; }
+.forms-turn { position: relative; background: none; color: var(--orca-muted-foreground); cursor: pointer; } .forms-turn:hover { color: var(--orca-foreground); background: var(--ctl-hover); }
 .file-status.added, .file-status.untracked { color: var(--add); }
 .file-status.deleted { color: var(--del); }
 .file.deleted .monaco-editor {
@@ -1074,8 +1075,8 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* A press area of 24px around smaller controls; their look stays. Links in running text keep their line. */
-:where(.more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize) { position: relative; }
-:where(.more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize)::before { content: ''; position: absolute; inset: -3px -2px; }
+:where(.forms-turn, .more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize) { position: relative; }
+:where(.forms-turn, .more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize)::before { content: ''; position: absolute; inset: -3px -2px; }
 .ask-quote .link::before { inset-inline: -8px; }
 .skill-chip::before { inset: -2px 0; }
 /* The card clips below its handle, so the area goes up, under the footer's buttons. */

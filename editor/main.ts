@@ -29,7 +29,8 @@ import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
 import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
-import { foldAgain, openForm, rowsIn, shownFile } from './forms'
+import { type FormKind, KINDS } from '../src/form-spans'
+import { foldAgain, hiddenLines, openForm, rowsIn, shownFile, standIns } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
 import { modKey } from '../src/cursor/geometry'
@@ -93,6 +94,12 @@ export let focusMode = false // F: dim what is not under review and fold quiet c
 const FORMS_KEY = 'foldForms'
 /** Changed lines that differ only in form show as one row (forms.tsx). */
 export let foldForms: (typeof FORMS)[number] = 'lines'
+/** They show as unchanged lines instead, whatever `foldForms` says. A key of its own: a version without it goes on by that one. */
+const HIDE_FORMS_KEY = 'hideForms'
+export let hideForms = false
+/** The kinds that stay a normal change, folded or hidden with none of the others. */
+const FORM_KINDS_KEY = 'formKindsOff'
+export let formKindsOff: ReadonlySet<FormKind> = new Set()
 const NOTES_KEY = 'lineNotes'
 /** Who last changed the line the caret is on shows at its end (line-note.tsx). */
 export let lineNotes = true
@@ -132,7 +139,7 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 async function loadPrefs(r: Review, still: () => boolean) {
   const key = viewKey(r)
   const get = (key: string) => orca.storage.get(key).catch(() => null)
-  const [saved, focus, layout, marks, forms, notes] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY)])) as [Partial<Prefs> | null, unknown, unknown, unknown, unknown, unknown]
+  const [saved, focus, layout, marks, forms, notes, hide, kindsOff] = (await Promise.all([get(key).then(async (value) => value ?? (r.id ? await get(`view-migrated:${r.id}`) : null)), get(FOCUS_KEY), get(DIFF_MODE_KEY), get(MARKS_KEY), get(FORMS_KEY), get(NOTES_KEY), get(HIDE_FORMS_KEY), get(FORM_KINDS_KEY)])) as [Partial<Prefs> | null, ...unknown[]]
   const split = asMode(layout) ?? asMode(await orca.settings.get('defaultDiffMode').catch(() => null)) ?? 'unified'
   if (!still()) return
   prefsKey = key
@@ -148,6 +155,8 @@ async function loadPrefs(r: Review, still: () => boolean) {
   tabPicked = rest.tab === 'files' || rest.tab === 'findings' ? rest.tab : undefined
   focusMode = focus === true
   foldForms = FORMS.find((x) => x === forms) ?? 'lines'
+  hideForms = hide === true
+  formKindsOff = new Set(KINDS.filter((x) => Array.isArray(kindsOff) && kindsOff.includes(x)))
   lineNotes = notes !== false
   diffMode = split
   explanationMarks = MARKS.find((m) => m === marks) ?? 'dot'
@@ -1683,11 +1692,14 @@ export function listTab(): 'findings' | 'files' {
 const FILES_OPEN_MAX = 60
 const defaultListTab = () => review && !review.findings.some((f) => !f.decision) ? 'files' : 'findings'
 export const autoOpen = (r: Review) => (tabPicked ?? defaultListTab()) === 'files' && r.files.length <= FILES_OPEN_MAX
+/** Without the lines that are hidden as formatting. `form`: that leaves none. */
 export function lineCounts(file: ReviewFile) {
   let plus = 0
   let minus = 0
   for (const l of (file.hunks ?? []).flatMap((x) => x.lines)) l.type === 'add' ? plus++ : l.type === 'del' ? minus++ : 0
-  return { plus, minus }
+  const hidden = hiddenLines(file)
+  if (hidden) (plus -= hidden.plus, minus -= hidden.minus)
+  return { plus, minus, form: !!hidden && plus + minus === 0 }
 }
 // GitHub PR sync (editor/github.ts): the PR's threads, Viewed and pending review, beside the findings.
 export const hub = mountGithub({
@@ -2865,7 +2877,7 @@ export function codeViews(): CodeView[] {
     if (!s.split && !s.section.classList.contains('deleted')) views.push({ ...whole, side: 'old',
       toModel: (n) => sides.pairs.find(([o]) => sides.oldNos[o - 1] === n)?.[1],
       fromModel: (m) => sides.oldNos[(sides.pairs.find(([, n]) => n === m)?.[0] ?? 0) - 1] })
-    if (s.split) views.push({ path, side: 'old', editor: s.editor.getOriginalEditor(), toModel: (n) => sides.oldNos.indexOf(n) + 1 || undefined, fromModel: (m) => sides.oldNos[m - 1] || undefined, hides: (from, to) => rowsIn(s, 'old', from, to).length > 0 })
+    if (s.split) views.push({ path, side: 'old', editor: s.editor.getOriginalEditor(), toModel: (n) => sides.oldNos.indexOf(n) + 1 || undefined, fromModel: (m) => sides.oldNos[m - 1] || undefined, hides: (from, to) => standIns(s, 'old', from, to).length > 0 })
   }
   return views
 }

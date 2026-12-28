@@ -119,7 +119,7 @@ export function formSpans(file: ReviewFile): FormSpan[] {
 }
 
 /** What of the form can change, in the order it is named. */
-const KINDS = ['indent', 'spaces', 'breaks', 'commas', 'semicolons', 'quotes', 'parens'] as const
+export const KINDS = ['indent', 'spaces', 'breaks', 'commas', 'semicolons', 'quotes', 'parens'] as const
 export type FormKind = (typeof KINDS)[number]
 const MARKS: Record<string, FormKind> = { ',': 'commas', ';': 'semicolons', '(': 'parens', ')': 'parens' }
 /** What changed between two texts that are the same but for their form; nothing when that is not sure. */
@@ -200,6 +200,12 @@ export const showsThese = ({ ranges, tag }: Shown, old: string[], now: string[])
 export const allForm = (file: ReviewFile, spans: FormSpan[]) =>
   spans.length > 0 && file.hunks!.every((hunk) => hunk.lines.every((l) => l.type === 'ctx' || spans.some((x) => (l.type === 'del' ? l.oldNo! >= x.old[0] && l.oldNo! <= x.old[1] : l.newNo! >= x.new[0] && l.newNo! <= x.new[1]))))
 
+/** Whether each of its old lines is the new one at the same place in another form. */
+export function lineForLine({ text }: FormSpan) {
+  const [was, now] = text.map((x) => x.split('\n'))
+  return was.length === now.length && was.every((line, i) => words([line]).trim() === words([now[i]]).trim())
+}
+
 /** What stands in the text for folded lines: one line of both sides without a number, so that whatever counts lines counts it too. */
 export const FOLDED = '⋯'
 /** The brackets that these lines leave open or close, for the colours of the brackets below. */
@@ -211,8 +217,8 @@ function brackets(lines: string[]) {
   }
   return open.join('')
 }
-/** The file with each of `spans` as one line. */
-export function foldSpans(file: ReviewFile, spans: FormSpan[]): ReviewFile {
+/** The file with each of `spans` as one line; `hide`: with its new lines as unchanged ones, which have no number (0) on the old side. */
+export function foldSpans(file: ReviewFile, spans: FormSpan[], hide = false): ReviewFile {
   if (!spans.length) return file
   const at = (no: number | undefined, side: 'old' | 'new') => (no === undefined ? undefined : spans.find((x) => no >= x[side][0] && no <= x[side][1]))
   return { ...file, hunks: file.hunks!.map((hunk) => {
@@ -226,7 +232,9 @@ export function foldSpans(file: ReviewFile, spans: FormSpan[]): ReviewFile {
       for (const span of spans.filter((x) => del.some((l) => at(l.oldNo, 'old') === x))) {
         lines.push(...del.splice(0, del.findIndex((l) => at(l.oldNo, 'old') === span)), ...add.splice(0, add.findIndex((l) => at(l.newNo, 'new') === span)))
         del.splice(0, span.old[1] - span.old[0] + 1)
-        lines.push({ type: 'ctx', text: `${FOLDED} ${brackets(add.splice(0, span.new[1] - span.new[0] + 1).map((l) => l.text))}`.trimEnd() })
+        const now = add.splice(0, span.new[1] - span.new[0] + 1)
+        if (hide) lines.push(...now.map((l) => ({ ...l, type: 'ctx' as const, oldNo: 0 })))
+        else lines.push({ type: 'ctx', text: `${FOLDED} ${brackets(now.map((l) => l.text))}`.trimEnd() })
       }
       lines.push(...del, ...add)
     }

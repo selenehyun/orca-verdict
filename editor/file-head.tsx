@@ -4,7 +4,7 @@ import { Fragment } from '../vendor/react/react.js'
 import { fileStatus, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { ariaKey, keyOf, t } from '../src/i18n'
 import { selectionChanged } from '../src/cursor/interact'
-import { onlyForm, whyOnly } from './forms'
+import { hiddenLines, onlyForm, turnHidden, whyOnly } from './forms'
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
 import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
 import { foldFile, hub, lineCounts, openFileSection, openInOrca, render } from './main'
@@ -18,6 +18,8 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
   const { path, previousPath, note } = file
   const status = fileStatus(file)
   const { plus, minus } = lineCounts(file)
+  const hidden = away ? undefined : hiddenLines(file)
+  const only = !away && onlyForm(r, file)
   return <Fragment key={JSON.stringify([collapsed, snapshotHead, viewed[path]])}>
     <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" aria-expanded={!collapsed} onClick={() => {
       foldFile(path, !collapsed)
@@ -28,7 +30,8 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
     {previousPath && <span className="file-status renamed" title={previousPath}>{t('file.renamedFrom', { path: previousPath })}</span>}
     {status !== 'modified' && note !== 'emptied' && <span className={`file-status ${status}`}>{t(`file.${status}`)}</span>}
     {note === 'rebuilt' && <span className="file-status" title={t('file.note.rebuiltTitle')}>{t('file.note.rebuilt')}</span>}
-    {!away && onlyForm(r, file) && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
+    {hidden ? <button type="button" className="file-status forms-turn" data-anchor={`forms.turn.${path}`} title={t(hidden.plus ? 'forms.show' : 'forms.hide')} onClick={() => turnHidden(file)}>{t(!hidden.plus ? 'forms.shown' : only ? 'forms.fileHidden' : 'forms.hidden', { n: hidden.all })}</button>
+      : only && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
     {!away && <><span className="plus">{`+${plus}`}</span><span className="minus">{`−${minus}`}</span><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
     <span className="gh-pair">
       {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {

@@ -101,8 +101,9 @@ function UncheckedFiles({ r, paths, jump }: { r: Review; paths: string[]; jump(p
                   <button type="button" className="fname" title={path} data-anchor={`finish.file:${path}`} onClick={() => jump(path)}>
                     <span className="t">{path.slice(path.lastIndexOf('/') + 1)}</span>
                     <span className="sp" />
-                    {counts && <span className="plus">{`+${counts.plus}`}</span>}
-                    {counts && <span className="minus">{`−${counts.minus}`}</span>}
+                    {counts?.form && <span className="form">{t('forms.file')}</span>}
+                    {counts && !counts.form && <span className="plus">{`+${counts.plus}`}</span>}
+                    {counts && !counts.form && <span className="minus">{`−${counts.minus}`}</span>}
                     <span className="file-open" aria-hidden="true">↗</span>
                   </button>
                 </div>
