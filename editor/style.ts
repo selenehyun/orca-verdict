@@ -122,6 +122,8 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .host .monaco-diff-editor.side-by-side .editor.original { box-shadow: none; }
 .host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }
 .host .monaco-editor:not([data-caret]) .cursors-layer { display: none; }
+/* A press on an icon is one on what it stands in: Monaco reads the className of what is pressed as a string, which an SVG element's is not. A diagram's names are pressed themselves. */
+.host svg:not(.answer-diagram svg) { pointer-events: none; }
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
 .host .monaco-editor .gap-line { background: color-mix(in srgb, var(--orca-muted) 55%, transparent); }
 /* The buttons of a gap fill the line numbers' column of its row; Monaco makes the box as wide as its glyph margin. */
