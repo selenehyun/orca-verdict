@@ -174,7 +174,9 @@ async function prove(path: string) {
   if (!at || !spans.length || (foldForms === 'off' && !hideForms)) return
   for (const x of spans) proofs.set(at.key + x.id, 'asked')
   const asked = spans.slice(0, MOST)
-  const same = await tab('forms.prove', { was: { ...at.was, files: [] }, now: { ...at.now, files: [] }, spans: asked.map((x) => ({ old: x.old, new: x.new })), shown: at.shown }, { timeoutMs: 40_000 }).then((x) => x?.same, () => undefined)
+  // No answer is a no, also when the bind or Orca never ends the call: no row stays at "checking".
+  const late = new Promise<undefined>((ok) => setTimeout(ok, 40_000))
+  const same = await Promise.race([late, tab('forms.prove', { was: { ...at.was, files: [] }, now: { ...at.now, files: [] }, spans: asked.map((x) => ({ old: x.old, new: x.new })), shown: at.shown }, { timeoutMs: 40_000 }).then((x) => x?.same, () => undefined)])
   spans.forEach((x, i) => proofs.set(at.key + x.id, same?.[i] === true))
   // Lines that open above the code being read must not move it.
   if (spans.some((_, i) => same?.[i] !== true)) holdDiff()
@@ -202,13 +204,15 @@ export function showForms() {
   if (!review) return
   for (const [path, s] of sections) {
     const spans = s.editor ? s.forms ?? [] : []
-    if (hideForms) s.editor && s.formWait ? near().observe(s.section) : near().unobserve(s.section)
-    if (!spans.length && !s.formRows) continue
-    const file = spans.length ? review.files.find((x) => x.path === path) : undefined
+    const wait = !!s.editor && !!s.formWait
+    const file = spans.length || wait ? review.files.find((x) => x.path === path) : undefined
     const at = file?.hunks && sidesOf(review, file)
     const sure = spans.map((x) => x.sure || (!!at && proofs.get(at.key + x.id) === true))
-    if (sure.includes(false)) near().observe(s.section)
-    else if (!hideForms) near().unobserve(s.section)
+    const unproven = (wait || sure.includes(false)) && at ? at.key : undefined
+    // An observer tells of a section in view once: observed anew when its lines are read elsewhere now (bound late, a new commit).
+    if (s.unproven !== unproven) near().unobserve(s.section)
+    if ((s.unproven = unproven)) near().observe(s.section)
+    if (!spans.length && !s.formRows) continue
     const key = [s.sides, s.split, foldForms, locale(), typography, sure.join()]
     if (s.formRows?.key.every((x, i) => x === key[i])) continue
     s.formRows?.clear()

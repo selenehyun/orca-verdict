@@ -102,6 +102,7 @@ export declare namespace editor {
     renderMarginRevertIcon?: boolean
     originalEditable?: boolean
     ignoreTrimWhitespace?: boolean
+    compactMode?: boolean
     diffWordWrap?: 'off' | 'on' | 'inherit'
     hideUnchangedRegions?: { enabled?: boolean; contextLineCount?: number; minimumLineCount?: number; revealLineCount?: number }
   }

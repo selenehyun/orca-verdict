@@ -550,6 +550,7 @@ if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDoc
 if (process.argv[5] === 'formatting') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []; Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
   Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
   handlers['forms.prove'] = (input) => new Promise((done) => __asked.push({ input, done }))
+  if (${process.argv[6] === 'again'}) handlers['review.bind'] = () => new Promise((done) => (window.__bind = done))
 } })` })
 // Stored settings from another time.
 if (process.env.FORMS) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `if (!sessionStorage.getItem('mem')) sessionStorage.setItem('mem', ${JSON.stringify(JSON.stringify({ 'cursor.tutorial': 'done', 'cursor.tagSeen': 3, ...JSON.parse(process.env.FORMS) }))})` })
@@ -572,6 +573,7 @@ if (process.argv[5] === 'large-open') {
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { if (this.classList.contains('diff')) now += 2000; return get.call(this) } })
   }` })
 }
+if (process.argv[5] === 'margin') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./margin-scene.mjs')).seed())})` })
 if (process.argv[5] === 'reading-place') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
@@ -673,6 +675,10 @@ if (process.argv[5] === 'failed-read') {
   await (await import('./failed-read-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: process.env.THEME ?? 'dark' })
   process.exit(0)
 }
+if (process.argv[5] === 'margin') {
+  await (await import('./margin-scene.mjs')).scene({ ev, cdp, click, mouse, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'file-heads') {
   await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
   process.exit(0)
@@ -681,7 +687,7 @@ if (process.argv[5] === 'moved') {
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
 if (process.argv[5] === 'formatting') {
-  if (process.argv[6]) await (await import('./hide-formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, kind: process.argv[6], name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+  if (process.argv[6] && process.argv[6] !== 'again') await (await import('./hide-formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, kind: process.argv[6], name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   await (await import('./formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
 if (process.argv[6] === 'screens') {
@@ -6198,7 +6204,7 @@ if (process.argv[5] === 'menus') {
   process.exit(0)
 }
 // The hint line. news: N through what is new since the last look, and a change outside every finding. pr (GH=remote): the capped
-// file list, and choosing one of several PRs.
+// file list, and choosing one of several PRs. left-out: the findings a decision that came with the branch left out.
 if (process.argv[5] === 'hint-line') {
   const assert = (await import('node:assert/strict')).default
   const until = async (test, what) => {
@@ -6233,6 +6239,32 @@ if (process.argv[5] === 'hint-line') {
     await press('.delta .link')
     await until(`!document.querySelector('.delta')`, 'Clear leaves the line')
     console.log('PASS N through the new things')
+  } else if (process.argv[6] === 'left-out') {
+    const theme = process.env.THEME ?? 'dark'
+    const shot = async (name) => writeFileSync(join(OUT, `left-out-${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    const fold = '[data-anchor="btn.leftOut"]'
+    const list = () => ev(`[...document.querySelectorAll('.left-out li')].map((x) => x.innerText.replace(/\\s+/g, ' ').trim())`)
+    assert.equal(await ev(`!!document.querySelector('.left-out')`), false, 'nothing left out, nothing said')
+    await replace(`(doc) => { doc.leftOut = [
+      { title: 'The retry count is a bare number', file: 'src/retry.ts', line: 12, from: '.orca/reviews/feature__retry.0a1b2c3d4e5f.decisions.json' },
+      { title: 'A failed write is not told to the person who saved', file: 'src/a/folder/with/a/long/path/to/storage.ts', line: 240, from: '.orca/reviews/feature__retry.0a1b2c3d4e5f.decisions.json' }] }`)
+    await until(`!!document.querySelector(${JSON.stringify(fold)})`, 'the left out findings are not told')
+    assert.match(await ev(`document.querySelector(${JSON.stringify(fold)}).innerText`), /2.*\.orca\/reviews\/feature__retry\.0a1b2c3d4e5f\.decisions\.json/, 'how many, and the file')
+    const arrow = () => ev(`getComputedStyle(document.querySelector(${JSON.stringify(fold)}), '::before').content`)
+    assert.deepEqual(await list(), [], 'folded at first')
+    assert.equal(await arrow(), '"▸"', 'the arrow says folded')
+    await shot('folded')
+    await ev(`document.querySelector(${JSON.stringify(fold)}).focus()`)
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
+    await sleep(300)
+    assert.equal(await arrow(), '"▾"', 'the arrow says open')
+    assert.deepEqual(await list(), ['The retry count is a bare number src/retry.ts:12', 'A failed write is not told to the person who saved src/a/folder/with/a/long/path/to/storage.ts:240'], 'one press lists title and place')
+    assert.deepEqual(await ev(`[document.querySelector(${JSON.stringify(fold)}).getAttribute('aria-expanded'), document.activeElement?.dataset.anchor]`), ['true', 'btn.leftOut'], 'open, with the focus kept')
+    assert.equal(await ev(`[...document.querySelectorAll('.left-out, .left-out *')].some((x) => x.getBoundingClientRect().right > innerWidth + 1)`), false, 'nothing runs out of the window')
+    await shot('open')
+    await press(fold)
+    assert.deepEqual(await list(), [], 'the next press folds it')
+    console.log('PASS the findings left out for a decision that came with the branch')
   } else {
     await ev(`{
       const load = window.__handlers['gh.load'], pr = { owner: 'selenehyun', repo: 'verdict-sandbox', state: 'OPEN' }
