@@ -6233,6 +6233,7 @@ if (process.argv[5] === 'menus') {
 }
 // The hint line. news: N through what is new since the last look, and a change outside every finding. pr (GH=remote): the capped
 // file list, and choosing one of several PRs. left-out: the findings a decision that came with the branch left out.
+// came: how many decisions and comments of the review itself came with the branch.
 if (process.argv[5] === 'hint-line') {
   const assert = (await import('node:assert/strict')).default
   const until = async (test, what) => {
@@ -6267,6 +6268,61 @@ if (process.argv[5] === 'hint-line') {
     await press('.delta .link')
     await until(`!document.querySelector('.delta')`, 'Clear leaves the line')
     console.log('PASS N through the new things')
+  } else if (process.argv[6] === 'came') {
+    const theme = process.env.THEME ?? 'dark'
+    const line = () => ev(`document.querySelector('.hintbar.came')?.innerText ?? null`)
+    // What the worker says of the file from now on; `late`: not yet.
+    const says = (came, late = false) => ev(`window.__handlers['review.came'] = () => ${late ? 'new Promise((ok) => (window.__came = ok))' : `Promise.resolve(${JSON.stringify(came)})`}`)
+    const outside = (change) => replace(`(doc) => { ${change} }`)
+    await says({})
+    await ev(`{ const file = '/ws/.orca/reviews/feature__retry${REVIEW_EXT}'; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws', file }); window.__pon['review.rebind'].forEach((f) => f()) }`)
+    await sleep(500)
+    assert.equal(await line(), null, 'nothing came, nothing said')
+    // A pull writes the file of the open tab.
+    await says({ came: { decisions: 3, comments: 1 } })
+    await outside(`doc.id = 'this-review'; doc.summary = 'Pulled.'`) // with an id, as the next review is told by its own
+    await until(`!!document.querySelector('.hintbar.came')`, 'what a pull brought is not said')
+    assert.match(await line(), /3.*1/, 'how many decisions and comments')
+    assert.equal(await ev(`document.querySelector('.hintbar.came').getBoundingClientRect().right > innerWidth + 1`), false, 'it fits the window')
+    writeFileSync(join(OUT, `came-${theme}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    await says({}, true)
+    await outside(`doc.summary = 'Pulled again.'`)
+    await until(`!!window.__came`, 'the numbers are not asked for again')
+    assert.match(await line(), /3.*1/, 'the numbers of before stay until the new ones are there')
+    await ev(`window.__came({ came: { decisions: 0, comments: 1 } })`)
+    await sleep(300)
+    assert.match(await line(), /^[^0-9]*1[^0-9]*$/, 'no number for what did not come')
+    await says({})
+    await outside(`doc.summary = 'Nothing left.'`)
+    await until(`!document.querySelector('.hintbar.came')`, 'the line stays when nothing came')
+    // Another review takes the file: gone before its own numbers are there. So for a refused bind.
+    await says({ came: { decisions: 2, comments: 0 } })
+    await outside(`doc.summary = 'Again.'`)
+    await until(`!!document.querySelector('.hintbar.came')`, 'the line is not back')
+    await ev(`window.__bind = window.__handlers['review.bind']; window.__handlers['review.bind'] = async () => { throw new Error('refused') }; window.__pon['review.rebind'].forEach((f) => f())`)
+    await until(`!document.querySelector('.hintbar.came')`, 'the line stays over a refused bind')
+    await ev(`window.__handlers['review.bind'] = window.__bind; window.__pon['review.rebind'].forEach((f) => f())`)
+    await until(`!!document.querySelector('.hintbar.came')`, 'the line is not back once bound')
+    await says({}, true)
+    await outside(`doc.id = 'next-review'; doc.title = 'The next review'`)
+    await until(`!document.querySelector('.hintbar.came')`, 'the line of the review before stays')
+    await ev(`window.__came({})`)
+    // What the person decides is told to the worker, for a commit later.
+    await ev(`window.__handlers['review.own'] = async ({ marks }) => ((window.__own ??= []).push(...marks), { ok: true })`)
+    await sleep(500)
+    await key('a', 'KeyA')
+    await until(`(window.__own ?? []).some((m) => m.includes('accepted'))`, 'a decision is not remembered as made here')
+    // The same decision pressed on a finding that came with it: remembered too, and the numbers are asked for again.
+    await says({ came: { decisions: 9, comments: 0 } })
+    await outside(`doc.findings.forEach((f) => { f.decision = { state: 'accepted', at: '2026-12-20T10:00:00.000Z' } })`)
+    await until(`!!document.querySelector('.hintbar.came')`, 'the decisions that came are not said')
+    await says({})
+    await ev(`window.__own.length = 0; document.querySelector('.row[data-anchor^="row."]').click()`)
+    await sleep(500)
+    await key('a', 'KeyA')
+    await until(`window.__own.length === 1 && window.__own[0].includes('2026-12-20T10:00:00.000Z')`, 'the same decision pressed is not remembered')
+    await until(`!document.querySelector('.hintbar.came')`, 'the line stays after the press')
+    console.log('PASS what came with the branch in the review')
   } else if (process.argv[6] === 'left-out') {
     const theme = process.env.THEME ?? 'dark'
     const shot = async (name) => writeFileSync(join(OUT, `left-out-${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))

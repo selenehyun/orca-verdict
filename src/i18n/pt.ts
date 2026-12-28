@@ -675,6 +675,7 @@ export const pt: Catalog = {
   'head.whatItDoes': "O que esta mudança faz",
   'head.verdict': "Veredito",
   'head.notChecked': "Não verificado",
+  'head.came': "Esta revisão veio com o branch: já contém {decisions, plural, =0 {} one {# decisão} other {# decisões}}{both, select, yes { e } other {}}{comments, plural, =0 {} one {# comentário} other {# comentários}}.",
   'head.leftOut': "{n, plural, one {# apontamento omitido: já decidido} other {# apontamentos omitidos: já decididos}} em {file}, que veio com o branch",
   'head.aria': "Resumo da revisão",
   'welcome.title': "O que você quer revisar primeiro?",

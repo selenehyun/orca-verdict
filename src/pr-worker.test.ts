@@ -276,7 +276,7 @@ test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request, a
       }
     })
   } finally {
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
   }
 })
 
@@ -421,7 +421,7 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
       }
     })
   } finally {
-    await Promise.all([root, selfRoot].map((path) => rm(path, { recursive: true, force: true })))
+    await Promise.all([root, selfRoot].map((path) => rm(path, { recursive: true, force: true, maxRetries: 5 })))
   }
 })
 

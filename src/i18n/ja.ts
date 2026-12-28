@@ -675,6 +675,7 @@ export const ja: Catalog = {
   'head.whatItDoes': "この変更がすること",
   'head.verdict': "判定",
   'head.notChecked': "確認できなかったこと",
+  'head.came': "このレビューはブランチに含まれていたものです。{decisions, plural, =0 {} other {判断 # 件}}{both, select, yes {と} other {}}{comments, plural, =0 {} other {コメント # 件}}がすでに入っています。",
   'head.leftOut': "指摘 {n} 件を省きました。判断はブランチに含まれていた {file} のものです",
   'head.aria': "レビューの要約",
   'welcome.title': "何からレビューしますか？",

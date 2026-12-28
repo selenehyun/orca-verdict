@@ -675,6 +675,7 @@ export const zh: Catalog = {
   'head.whatItDoes': "此变更做了什么",
   'head.verdict': "结论",
   'head.notChecked': "未能核实",
+  'head.came': "此评审是分支自带的，其中已有{decisions, plural, =0 {} other { # 个判断}}{both, select, yes {和} other {}}{comments, plural, =0 {} other { # 条评论}}。",
   'head.leftOut': "已略去 {n} 条意见：其判断来自分支自带的 {file}",
   'head.aria': "评审摘要",
   'welcome.title': "想先审查什么？",

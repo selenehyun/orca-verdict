@@ -12,6 +12,7 @@ import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/test
 import { REVIEW_EXT } from './build.mjs'
 import { shownOf } from './form-spans'
 import { type Hunk, textTag } from './format'
+import { excludeReviews } from './ledger-io'
 import { symbolRequests } from './symbols'
 import type { SymbolAnswer, SymbolRows, SymbolWhere } from './protocol'
 import { hostedTest } from './test-jail'
@@ -72,6 +73,7 @@ async function open(review: object = {}, files: Record<string, string> = FILES) 
     } })
   })
   await worker.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: [textTag(text)] })
+  await excludeReviews(root) // begun by the bind, which does not wait for it: a test may remove the folder
   return repo
 }
 /** Asks about the `nth` place `word` is written on a line of the text the person sees. */

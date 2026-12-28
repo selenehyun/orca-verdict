@@ -675,6 +675,7 @@ export const es: Catalog = {
   'head.whatItDoes': "Qué hace este cambio",
   'head.verdict': "Veredicto",
   'head.notChecked': "Sin comprobar",
+  'head.came': "Esta revisión venía con la rama: ya contiene {decisions, plural, =0 {} one {# decisión} other {# decisiones}}{both, select, yes { y } other {}}{comments, plural, =0 {} one {# comentario} other {# comentarios}}.",
   'head.leftOut': "{n, plural, one {# hallazgo omitido: ya decidido} other {# hallazgos omitidos: ya decididos}} en {file}, que venía con la rama",
   'head.aria': "Resumen de la revisión",
   'welcome.title': "¿Qué quieres revisar primero?",
