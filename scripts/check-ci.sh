@@ -51,3 +51,5 @@ echo '== The bundled MCP server works =='
 node scripts/smoke.mjs
 echo "== The search runs in Orca's Bun =="
 node scripts/bun-worker.mjs
+echo "== A project's own TypeScript runs only with the bytes npm has =="
+node --test scripts/installed-typescript.test.mjs
