@@ -3107,7 +3107,7 @@ function showDelivery(turn: Turn, delivery: ChangeDelivery) {
   poll()
 }
 /** The one place that speaks what happens. It stays on the page: a live region redrawn with its text is read twice or not at all. */
-const spoken = h('div', { class: 'question-status', role: 'status', 'aria-atomic': 'false' })
+const spoken = h('div', { class: 'question-status', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'false' })
 function announceChange(state: ChangeCard) {
   if (state.announced) return
   state.announced = true
@@ -3431,6 +3431,7 @@ function pickAgent(button: HTMLButtonElement) {
   let shownList = ''
   function draw() {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.pick : undefined
+    const sliderFocused = !!panel.querySelector('.agent-picker-effort [role=slider]:focus')
     const current = shownChoice()
     const agents = picker?.agents
     const options = agents ?? (current.id ? [{ id: current.id, name: displayAgent(current.id), default: false }] : [])
@@ -3489,7 +3490,7 @@ function pickAgent(button: HTMLButtonElement) {
     put(jsx(PickerView, { problem: agentProblem(), next: pending.busy(openKey()) || !!(effort && (session.agent || resumes())), search: draw, rail, rows, effort, announcement }))
     const menu = rowsAt()
     if (menu) menu.scrollTop = top
-    if (focused && document.activeElement === document.body) ([...panel.querySelectorAll<HTMLElement>('[data-pick]')].find((el) => el.dataset.pick === focused) ?? search())?.focus()
+    if ((focused || sliderFocused) && document.activeElement === document.body) ([...panel.querySelectorAll<HTMLElement>('[data-pick]')].find((el) => el.dataset.pick === focused) ?? search())?.focus()
   }
 
   panel.addEventListener('keydown', (e) => {

@@ -1112,6 +1112,7 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .gh-open h1 { margin: 0; font-size: 16px; }
 .gh-url { flex: none; height: 34px; }
 :is(.gh-open, .welcome) .gh-url { font: 13px/1.5 var(--orca-font-sans); }
+.welcome .gh-url:disabled { opacity: 1; }
 .agent-picker-control { align-items: center; min-width: 0; max-width: 100%; }
 .agent-picker-control .agent-chip { min-width: 0; max-width: 220px; }
 .agent-chip-label, .agent-picker-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
