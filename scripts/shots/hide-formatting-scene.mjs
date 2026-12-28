@@ -1,5 +1,5 @@
 // Formatting changes hidden, or folded by kind, on the real screen (PERSIST=1 FORMS='<stored settings>' real.mjs off formatting unified|split
-// formatting hide|kinds): the code and the answers of formatting-scene.mjs. The stored settings come back after a reload.
+// formatting hide|kinds|gaps|window; window: the settings themselves, in Editor settings): the code and the answers of formatting-scene.mjs. The stored settings come back after a reload.
 // `real.mjs off white-space unified|split formatting space`: a realigned Markdown table, a Python block that went into a `with`, and a YAML line.
 // `real.mjs active white-space unified formatting point`: the agent's cursor points into one of its rows.
 import assert from 'node:assert/strict'
@@ -9,7 +9,7 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 import { sameForm } from '../../src/forms.mjs'
 import ts from '../../vendor/typescript/typescript.cjs'
 
-export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind }) {
+export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs, kind }) {
   const { files } = JSON.parse(readFileSync(new URL(`./formatting${REVIEW_EXT}`, import.meta.url), 'utf8'))
   const split = name.includes('split')
   const wait = async (expr) => {
@@ -210,6 +210,162 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
       }
     }
     console.log(`PASS formatting space ${name}`)
+    process.exit(0)
+  }
+  if (kind === 'window') {
+    const real = async (sel) => { const [x, y] = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'nearest' }); const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`); await click(x, y); await sleep(300) }
+    const anchor = (name) => `[data-anchor="${name}"]`
+    const stage = () => ev(`(() => { const s = document.querySelector('.ed-stage'); return [s.dataset.of, s.querySelectorAll('.ed-fold').length, s.querySelectorAll('.add').length, s.querySelectorAll('.del').length] })()`)
+    const stored = () => ev(`Promise.all(['foldForms', 'hideForms', 'formKindsOff'].map((k) => orca.storage.get(k)))`)
+    const open = async () => { await real(anchor('header.settings')); await real(anchor('editorSet.open')); await wait("document.querySelector('.ed-set')") }
+    await wait("document.querySelector('.form-row')")
+    await answer()
+    await sleep(500)
+    await real(anchor('header.settings'))
+    await capture('menu')
+    assert.equal(await ev(`document.querySelectorAll('.ac-menu :is([data-anchor^="settings."], [role="switch"])').length`), 0, 'no control in two places')
+    await real(anchor('editorSet.open'))
+    // The first press goes to what is chosen, and the sample folds as the code behind it.
+    assert.equal(await ev('document.activeElement.dataset.anchor'), 'settings.forms.fold')
+    assert.deepEqual(await stage(), ['forms.fold', 4, 1, 1])
+    await capture('fold')
+    const fits = () => ev(`(() => { const w = document.querySelector('.keys-win'), b = w.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && [w, ...w.querySelectorAll('.cur-set, .cur-list, .cur-show, .ed-stage')].every((x) => x.scrollWidth <= x.clientWidth) })()`)
+    assert.equal(await fits(), true, 'nothing is cut off')
+    // Against the sample: at 320 px the window scrolls.
+    const at = () => ev(`document.querySelector('${anchor('settings.forms.fold')}').getBoundingClientRect().top - document.querySelector('.ed-stage').getBoundingClientRect().top`)
+    const top = await at()
+    // Without commas the block with one is a normal change, in the sample and in the code.
+    const rows = await ev("document.querySelectorAll('.host .form-row').length")
+    await real('[data-key="form.commas"]')
+    assert.deepEqual(await stage(), ['forms.fold', 3, 5, 2])
+    assert.ok(await ev("document.querySelectorAll('.host .form-row').length") < rows)
+    assert.deepEqual(await stored(), ['lines', false, ['commas']])
+    await capture('commas')
+    await real(anchor('settings.forms.code'))
+    assert.match(await ev("document.querySelector('.ed-fold').textContent"), /log\(tax\)/)
+    await ev(`document.querySelector('${anchor('settings.forms.fold')}').focus()`)
+    await press('ArrowRight', 'ArrowRight', 39)
+    await sleep(300)
+    assert.deepEqual(await stage(), ['forms.hide', 0, 5, 2])
+    assert.equal(await ev(`!!document.querySelector('${anchor('settings.forms.code')}')`), false, 'the look of the row goes with it')
+    assert.deepEqual(await stored(), ['code', true, ['commas']], 'an older version goes on folding')
+    assert.equal(await at(), top, 'the choices stay where they are')
+    await capture('hide')
+    await ev(`document.querySelector('${anchor('settings.forms.hide')}').focus()`)
+    await press('Home', 'Home', 36)
+    await sleep(300)
+    assert.deepEqual(await stage(), ['forms.off', 0, 8, 5])
+    assert.equal(await ev("document.querySelectorAll('.ed-set input').length"), 0)
+    // The code behind the window, too: a line that only moved sideways is a change like any other.
+    await scrollTo('const due = dueDate', 300)
+    assert.equal((await seen('const due = dueDate')).changed, true)
+    await capture('as-is')
+    await press('ArrowRight', 'ArrowRight', 39)
+    assert.deepEqual(await stored(), ['code', false, ['commas']], 'the look from before')
+    await real(anchor('settings.forms.hide'))
+    // What helps to read: each with its sample, and its key works in the window.
+    for (const [name, sel] of [['focus', anchor('settings.focus')], ['notes', anchor('settings.notes')], ['marks', anchor('settings.marks.highlight')]]) {
+      await real(sel)
+      assert.equal((await stage())[0], name)
+      await capture(name)
+    }
+    assert.deepEqual(await ev("[document.querySelectorAll('.ed-stage .selection-mark-ink').length, document.querySelector('[data-anchor=\"settings.focus\"]').ariaChecked]"), [1, 'true'])
+    await press('f', 'KeyF', 70)
+    await press('m', 'KeyM', 77)
+    await sleep(300)
+    assert.deepEqual(await ev(`['settings.focus', 'settings.marks.off'].map((x) => document.querySelector('[data-anchor="' + x + '"]').ariaChecked)`), ['false', 'true'])
+    await press('Escape', 'Escape', 27)
+    await sleep(300)
+    assert.equal(await ev(`!document.querySelector('.ed-set') && document.activeElement.matches('.ac-gear')`), true)
+    await cdp('Page.reload')
+    await sleep(1500)
+    await wait("document.querySelector('.diff .view-line')")
+    await open()
+    assert.deepEqual(await stage(), ['forms.hide', 0, 5, 2], 'kept')
+    assert.equal(await ev(`document.querySelector('[data-key="form.commas"]').checked`), false)
+    assert.ok(logs.every((x) => !/error|exception/i.test(x)), logs.join('\n'))
+    console.log(`PASS formatting window ${name}`)
+    process.exit(0)
+  }
+
+  if (kind === 'gaps') {
+    // Lines the diff skips, right beside lines of form only: opened, they and the row or the hidden lines keep their numbers and looks.
+    const hide = process.env.FORMS.includes('hideForms')
+    const edit = (change) => ev(`(() => { const r = JSON.parse(window.__text); (${change})(r); window.__replace(JSON.stringify(r)) })()`)
+    // Monaco throws when the text changes under its first comparison.
+    for (let i = 0; i < 80 && !(await line('currency: invoice.currency,'))?.changed; i++) await sleep(100)
+    await edit(`(r) => {
+      const f = r.files.find((x) => x.path === 'src/send.ts'), { lines } = f.hunks[0]
+      const at = lines.findIndex((l) => l.newNo === 12)
+      f.hunks = [{ header: '@@ -1,8 +1,11 @@', lines: lines.slice(0, at) }, { header: '@@ -13,31 +16,33 @@', lines: lines.slice(at + 4) }]
+    }`)
+    await wait(`${section('src/send.ts')}.querySelector('.gap-btn')`)
+    await sleep(500)
+    await answer()
+    await sleep(900)
+    const row = '[data-anchor="form.src/send.ts:8"]', all = '[data-anchor="gap.src/send.ts.1.all"]'
+    const nos = async (side = 'modified') => (await ev(`[...${section('src/send.ts')}.querySelectorAll('.editor.${side} .margin .line-numbers')].map((x) => [x.getBoundingClientRect().top, x.textContent]).sort((a, b) => a[0] - b[0]).map(([, no]) => no).filter(Boolean)`)).join()
+    /** The block of form only stands as it did. */
+    const same = async () => {
+      if (!hide) return assert.equal(await ev(`!!document.querySelector('${row}')`), true)
+      assert.equal((await seen('currency: invoice.currency,')).changed, false)
+      assert.equal(await gone('render(invoice, { currency'), false)
+    }
+    const block = hide ? '7,8,9,10,11,' : '7,8–11,'
+    const press = (sel) => ev(`document.querySelector('${sel}').click()`)
+    await same()
+    assert.ok((await nos()).includes(`${block}16,17`), await nos())
+    // Only what is under the row between the hunks moves.
+    const { top } = await seen('const PAUSE')
+    await press(all)
+    await wait(`document.querySelector('${all}')?.ariaLabel === 'Fold 4 lines'`)
+    await sleep(900)
+    await same()
+    assert.equal((await seen('const PAUSE')).top, top)
+    assert.ok((await nos()).includes(`${block}12,13,14,15,16,17`), await nos())
+    if (split) for (const text of ['const sent', 'return sent', 'const PAUSE']) assert.equal((await seen(text, 'original')).top, (await seen(text)).top, text)
+    if (split) assert.ok((await nos('original')).includes('9,10,11,12,13'), await nos('original'))
+    assert.equal((await seen('const sent')).changed, false)
+    await capture('opened')
+
+    // Read below both: the code stands still while the list folds and opens (B), and while the skipped lines close.
+    const height = async (px) => (await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: px, deviceScaleFactor: 1, mobile: false }), await sleep(500))
+    await height(420)
+    const still = async (text, act, why) => {
+      for (let i = 0; i < 20; i++) {
+        const at = await line(text)
+        await ev(`document.querySelector('main.diff').scrollTop += ${at ? at.top - 150 : 80}`)
+        await sleep(80)
+        if (at && Math.abs(at.top - 150) < 2) break
+      }
+      await sleep(700)
+      const was = await seen(text)
+      await act()
+      await sleep(1000)
+      const now = await seen(text)
+      assert.ok(Math.abs(now.top - was.top) <= 1, `${why}: ${was.top} ${now.top}`)
+    }
+    for (let i = 0; i < 2; i++) await still('return sent', () => key('b', 'KeyB'), 'the code stood still at B')
+    // A new state of the review leaves both as they were.
+    await still('return sent', () => edit("(r) => r.files.find((x) => x.path === 'src/query.ts').hunks[0].lines.push({ type: 'add', newNo: 90, text: '// more' })"), 'the code stood still when the review was written again')
+    await height(900)
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(700)
+    await same()
+    assert.equal(await ev(`document.querySelector('${all}').ariaLabel`), 'Fold 4 lines')
+    // The changed lines come back above the opened ones, which stay.
+    await press(hide ? '[data-anchor="forms.turn.src/send.ts"]' : row)
+    await sleep(1000)
+    assert.equal((await seen('currency: invoice.currency,')).changed, true)
+    assert.equal(await gone('render(invoice, { currency'), true)
+    assert.ok((await nos()).includes('8,9,10,11,12,13,14,15,16'), await nos())
+    await capture('shown')
+    // And close again, without the lines around them.
+    await press(all)
+    await sleep(900)
+    assert.ok((await nos()).includes('8,9,10,11,16,17'), await nos())
+    assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])
+    console.log(`PASS formatting gaps ${name}`)
     process.exit(0)
   }
   // With commas off, nothing is left that needs a proof.

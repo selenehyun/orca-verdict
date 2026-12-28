@@ -4,9 +4,10 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import { shownFile } from './forms'
+import { openedFile } from './gaps'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
@@ -27,7 +28,7 @@ import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
 import { keyLabel, modKey } from '../src/cursor/geometry'
-import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, isRepoPath, parseExplain, parseReview, readHead, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
+import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, isRepoPath, parseExplain, parseReview, readHead, unread, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
 
 /** What the zones in React (thread.tsx) read and call here. */
 export { active, askBoxes, avatarEl, busy, cards, checkoutFailure, choose, desk, draftOf, fullTime, ghMark, hasCheckout, host, hover, lineLabel, load, loadSource, r, remote, reveal, showBox, stateLabel, takesMore, threadContext, write }
@@ -94,6 +95,8 @@ export type HubHost = {
   paint(code: HTMLElement, tag: string): string
   /** Each session lookup ended (with or without one; `pressed`: 에이전트 열기): 리뷰 스킬 asks the session, or the background call, for its skills. */
   sessionLooked?(pressed: boolean): void
+  /** The review of a pull request was submitted (`pr`: its address, when it is someone else's). */
+  submitted?(pr?: string): void
   /** The text of the box `key` went out: the box closes, or stays for another one. */
   sent?(key: string, scope: string): void
   /** A file was just checked Viewed (V, the files tab or its header box): the person is reviewing. */
@@ -1660,6 +1663,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const at = diffSource(review)
   const choice = choiceVersion
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
+  const theirs = load!.pr.author !== load!.pr.viewer ? load!.pr.url : undefined
   const typed = draftKey && from.drafts.get(draftKey)
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
   if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) {
@@ -1707,6 +1711,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       if (at) redrawDraft(from, at.key)
     }
     if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
+    if (m.op === 'submit') host.submitted?.(theirs)
     if (out.reconciled) host.flash(t('gh.reconciled'))
     if (from === desk) host.afterText(keepBox)
     if (!put(out, saw)) await refresh(false)
@@ -2189,8 +2194,9 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const why = canComment()
   if (why && action !== 'ask' && !r()?.github && !loadHere()) return host.flash(why)
   const file = r()?.files.find((f) => f.path === path)
-  // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment.
-  if (anchor && file && !anchorLine(file, anchor.side, anchor.line)) {
+  // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment. A question can be about opened lines too.
+  const seen = file && (action === 'ask' ? openedFile(file) : file)
+  if (anchor && seen && !showsAnchor(seen, anchor)) {
     host.flash(t('gh.notInDiff'))
     anchor = undefined
   }
@@ -2307,14 +2313,16 @@ const unreadHere = (path: string) => unread(r()?.files.find((f) => f.path === pa
 /** Question cards with no place on the diff: their lines are not in it, or their thread was deleted on GitHub. */
 const looseAsks = (path: string) => {
   const file = r()?.files.find((f) => f.path === path)
-  return cards().filter((a) => a.path === path && !(a.thread ? threads.some((x) => x.id === a.thread) : file && a.anchor && anchorLine(file, a.anchor.side, a.anchor.line)))
+  return cards().filter((a) => a.path === path && !(a.thread ? threads.some((x) => x.id === a.thread) : file && a.anchor && anchorLine(openedFile(file), a.anchor.side, a.anchor.line)))
 }
 /** FILE threads, loose question cards and a file comment being written, under the file's header. */
 function fileThreads(path: string): ReactElement | null {
   const list = active() ? threads.filter((x) => x.path === path && placementOf(x).kind === 'file') : []
   const loose = gone(path) ? [] : looseAsks(path) // above the diff then (banners)
-  // A box on lines not here yet waits here, its place kept (adopted).
-  const writing = desk.composer?.path === path && (!desk.composer.anchor || unreadHere(path))
+  // A box on lines not here yet waits here, its place kept (adopted), and one on lines of a gap that closed.
+  const file = r()?.files.find((f) => f.path === path)
+  const at = desk.composer?.anchor
+  const writing = desk.composer?.path === path && (!at || unreadHere(path) || (!!file?.hunks && !anchorLine(openedFile(file), at.side, at.line)))
   if (!list.length && !loose.length && !writing) return null
   return fileCards(list, [...loose.map(askedCard), ...(writing ? [composeBox(desk.composer!)] : [])])
 }

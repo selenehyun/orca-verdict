@@ -194,9 +194,24 @@ Two parts that people see one after the other are one design: the same icons, ke
 ### Words
 
 - Say only what is known. While something runs, say what runs; "sent", "found" and "deleted" need a result.
-- Short and specific, in sentence case. No "please", "simply" or "just".
-- An error names what failed and one thing to do.
-- Every text goes through `t()` and all languages in `src/i18n/`; use the terms of its [glossary](../src/i18n/GLOSSARY.md).
+- Every text goes through `t()` and all languages in `src/i18n/`. Write each language as its own readers would, not word for word. `scripts/terms-policy.mjs`, part of `scripts/check-ci.sh`, fails when a word the [glossary](../src/i18n/GLOSSARY.md#replaced-words) replaced comes back.
+
+How to write, with a pair from Verdict for each. The rules are drawn from VS Code's [setting descriptions](https://github.com/microsoft/vscode/wiki/Setting-Descriptions) and Korean strings, GitHub's [content guide](https://primer.style/foundations/content) and Orca's own texts; Korean also has the principles of `design/copy-v1.md`.
+
+| | Rule | Do | Don't |
+| --- | --- | --- | --- |
+| 1 | A setting's name is a noun for what it controls | Selection explanations · 선택한 코드 설명 | Explain what you select · 드래그하면 설명 |
+| 2 | Its description says the effect in one sentence, then the exception. It never repeats the name | …옆에 설명을 표시해요. 꺼도 선택 영역 옆의 버튼은 그대로 표시돼요. | 얼마나 자주 나올지는 … 정해요. |
+| 3 | A button starts with its action and names what it acts on. Without that it has a verb alone | Submit review · 리뷰 제출 | OK · 확인 |
+| 4 | A count has a noun as its label, and the labels of a row are of one kind | 표시 · 사용 · 닫기 · 무시 | 나옴 · 따라감 · 닫음 · 지나침 |
+| 5 | A number in a sentence has its unit | 나머지 3회는 … · 평균 3.2초 | 나머지 3은 … |
+| 6 | One word per concept, from the [glossary](../src/i18n/GLOSSARY.md). A new concept gets its row there first | 강조 for every highlight | 칠해요, 마킹해요, 강조해요 |
+| 7 | A text that sends people to another control uses that control's name as it is on the screen | 보기 설정의 ‘커서 안내’ | 톱니바퀴에 있는 옵션 |
+| 8 | Say what the software does, in the present. A person's act comes first only when it starts it | 이름을 더블클릭하면 사용처를 강조하고 … | 이름을 누르면 칠해 드려요 |
+| 9 | Leave out filler: "please" (in English), "simply", "just", an apology, an exclamation mark | Try again. | Sorry, please just try again! |
+| 10 | An error names what failed, what state things are in, and one thing to do | Couldn’t save the setting, so it was switched back. Try again. | Something went wrong. |
+| 11 | English is in sentence case. Labels, titles and buttons have no full stop, descriptions have one | Cursor features | Cursor Features. |
+| 12 | Korean sentences end in -요. Labels end in a noun, never in -음/-함/-됨 | 저장하지 않아요. · 사용 기록 | 저장하지 않습니다. · 기록 남김 |
 
 ### Motion
 

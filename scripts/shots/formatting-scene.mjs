@@ -163,9 +163,15 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.match(await code('src/send.ts'), /dueDate/)
   assert.equal(await ev(`document.activeElement.closest('section.file')?.ariaLabel`), 'src/send.ts')
 
-  // The switch in View settings: off shows every line, on again folds them all, also what was opened.
-  const flip = async (to) => { await ev(`document.querySelector('[data-anchor="settings.forms.${to}"]').click()`); await sleep(500) }
-  await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+  // Editor settings: as they are shows every line, on again folds them all, also what was opened.
+  const choose = async (anchor) => { await ev(`document.querySelector('[data-anchor="${anchor}"]').click()`); await sleep(500) }
+  const flip = async (to) => {
+    if (to !== 'off') await choose('settings.forms.fold')
+    await choose(`settings.forms.${to}`)
+  }
+  const openSettings = () => choose('editorSet.open')
+  const closeSettings = async () => { await ev(`document.querySelector('[data-key="editor-set.close"]').click()`); await sleep(300) }
+  await openSettings()
   await wait(`document.querySelector('[data-anchor="settings.forms.lines"]')?.ariaChecked === 'true'`)
   await capture('settings')
   // The code below the rows stays where it is on screen, here right under the file's header, with a row above it.
@@ -188,7 +194,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await flip('code')
     await ev(`document.querySelector('main.diff').scrollTop = 0`)
     await sleep(300)
-    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+    await closeSettings()
     await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
     await sleep(700)
     assert.deepEqual((await rows('src/send.ts')).slice(0, 2), [['  const body = render(invoice, {4 lines · Only line breaks, commas, semicolons changed', true], ['  const due = dueDate(invoice)3 lines · Only indentation changed', true]])
@@ -203,11 +209,11 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     assert.ok(Math.abs(indent - 2 * 7.83) < 1, `two letters in, as the code around: ${indent}`)
     assert.deepEqual(same, [true, true, true])
     await capture('code')
-    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+    await openSettings()
   }
 
   // A selection over a row, by drag or by key, opens it and goes on over the code in it. The end that was moved stays where it is.
-  await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+  await closeSettings()
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
   const point = (text, end = false, side = 'modified') => wait(`(() => {
     const l = [...document.querySelectorAll('.editor.${side} .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)}) && x.checkVisibility())
@@ -216,11 +222,11 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     return [${end} ? Math.min(spans.at(-1).right, innerWidth - 24) : Math.max(spans[0].left + 1, l.closest('.editor-scrollable').getBoundingClientRect().left + 1), spans[0].top + spans[0].height / 2]
   })()`)
   const refold = async () => {
-    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+    await openSettings()
     await wait(`document.querySelector('[data-anchor="settings.forms.off"]')`)
     await flip('off')
     await flip(look)
-    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+    await closeSettings()
     await ev(`document.querySelector('main.diff').scrollTop = 0`)
     await wait(`document.querySelector('${call}')`)
     await sleep(400)

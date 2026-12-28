@@ -11,6 +11,7 @@ import * as monaco from '../vendor/monaco/monaco.js'
 import type { ReactElement, ReactNode } from '../vendor/react/react.js'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../vendor/orca-ui/orca-ui.js'
 import { colour, h, lineHeight, type Section, sections } from './diff'
+import { openedFile } from './gaps'
 import { pinnedLines } from './github'
 import { changedPlaces, diffEl, explanationMarks, foldForms, formKindsOff, hideForms, holdDiff, render, review, typography } from './main'
 import { endsIn } from './moved'
@@ -110,14 +111,15 @@ export function holdForms(r: Review) {
 }
 
 const shown = new WeakMap<Section, { of: unknown[]; file: ReviewFile }>()
-/** The file as its editor shows it, with each folded span as one line, the hidden ones as unchanged lines and a line for the title of each moved block: for whatever counts the editor's lines. */
+/** The file as its editor shows it, with opened gaps, each folded span as one line, the hidden ones as unchanged lines and a line for the title of each moved block: for whatever counts the editor's lines. */
 export function shownFile(file: ReviewFile): ReviewFile {
   const s = sections.get(file.path)
-  if (!file.hunks || !s || (!s.forms?.length && !s.hidden?.length && !s.moved?.length)) return file
-  const of = [file.hunks, s.forms, s.hidden, s.moved]
+  if (!file.hunks || !s || (!s.forms?.length && !s.hidden?.length && !s.moved?.length && !s.gaps)) return file
+  const all = openedFile(file, s.gaps)
+  const of = [all.hunks, s.forms, s.hidden, s.moved]
   const had = shown.get(s)
   if (had?.of.every((x, i) => x === of[i])) return had.file
-  const now = addTitles(foldSpans(foldSpans(file, s.forms ?? []), s.hidden ?? [], true), s.moved ?? [])
+  const now = addTitles(foldSpans(foldSpans(all, s.forms ?? []), s.hidden ?? [], true), s.moved ?? [])
   shown.set(s, { of, file: now })
   return now
 }
@@ -249,7 +251,7 @@ function kindsOf(span: FormSpan) {
 }
 const list = (names: string[]) => names.reduce((all, next) => t('forms.list', { list: all, next }))
 /** Up to three kinds are named in a row, the rest is `more`; a tooltip names `all`. */
-function why(of: FormKind[], all = false) {
+export function why(of: FormKind[], all = false) {
   const names = of.map((x) => t(`forms.kind.${x}`))
   return t('forms.only', { what: list(all || names.length < 4 ? names : [...names.slice(0, 3), t('forms.kind.more')]) })
 }
@@ -274,6 +276,16 @@ function first(s: Section, span: FormSpan, side: 'old' | 'new') {
   void colour(code)
   return code
 }
+
+/** What a row says: what changed and how many lines, or the first line of `code`. Without `del` only the new ones (Split). */
+export const RowText = ({ del, plus, text, code }: { del?: number; plus: number; text: string; code?: ReactNode }) => <>
+  {code}
+  {/* Lucide's unfold-vertical icon (ISC). */}
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3 3-3-3M15 5l-3-3-3 3" /></svg>
+  {!code && del !== undefined && <b className="minus">{`−${del}`}</b>}
+  {!code && <b className="plus">{`+${plus}`}</b>}
+  <span className="form-why">{text}</span>
+</>
 
 /** Orca's tooltip, in place of `title`. */
 function Tip({ text, children }: { text: string | false; children: ReactNode }) {
@@ -312,12 +324,7 @@ function draw(s: Section, path: string, spans: FormSpan[], sure: boolean[]) {
     const start = (side: 'old' | 'new') => <span className="form-code" ref={(el) => { el?.append(first(s, span, side)) }} />
     // `aria-describedby`: the open tooltip would take the place of the description. Orca's tooltip takes 20 ms of an opening with 300 files, so a row has it once it is proven.
     add(editor, id, line, <button type="button" className="form-row" data-anchor={id} aria-expanded={false} aria-label={code ? undefined : `${counts}. ${text}`} aria-description={code ? `${counts}. ${about}` : about} aria-describedby={undefined} title={sure[i] ? undefined : tip} onMouseDown={(e) => e.stopPropagation()} onClick={(e) => open(path, span, e.detail === 0)}>
-      {code && start('new')}
-      {/* Lucide's unfold-vertical icon (ISC). */}
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22v-6M12 8V2M4 12H2M10 12H8M16 12h-2M22 12h-2M15 19l-3 3-3-3M15 5l-3-3-3 3" /></svg>
-      {!code && !s.split && minus}
-      {!code && <b className="plus">{`+${plus}`}</b>}
-      <span className="form-why">{code && of ? t('forms.many', { n: plus, why: text }) : text}</span>
+      <RowText del={s.split ? undefined : del} plus={plus} text={code && of ? t('forms.many', { n: plus, why: text }) : text} code={code && start('new')} />
     </button>, sure[i] ? tip : undefined)
     if (!s.split) return
     // The old side's half of the row, for the pointer: the button beside it has the name and the keyboard.
