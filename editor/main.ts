@@ -18,7 +18,7 @@ import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, focusA
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
-import { drawWindow, dropWindow, windowDialog, windowOpen } from './window'
+import { drawWindow, dropWindow, windowDialog } from './window'
 import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { css, reviewOrderCss } from './style'
 import { actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
@@ -3077,7 +3077,7 @@ cursor = mountCursor({
     const f = walkFinding()
     return f && !walk!.answer?.trail && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
-  blocked: () => mode.kind === 'finish' || windowOpen() || !hub.wideEl.hidden,
+  blocked: () => !!slots.overlay.querySelector('[aria-modal="true"]') || !hub.wideEl.hidden, // every dialog, as coverPage
   // A key mode (dismiss, comment, ask) or a focused text box (a thread reply, the inline GitHub box): the person is writing, not reading.
   writing,
   composing: () => writing() || hub.composing(),

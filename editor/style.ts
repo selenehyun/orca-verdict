@@ -330,7 +330,7 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 .checks.fail { color: var(--tone-critical); border-color: color-mix(in srgb, var(--tone-critical) 45%, var(--ctl-line)); }
 .cdot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone-neutral); }
 .cdot.pass { background: var(--add); } .cdot.fail { background: var(--tone-critical); } .cdot.pending { background: var(--tone-caution); }
-.checks-pop { position: fixed; z-index: 20; width: max-content; min-width: min(300px, calc(100vw - 24px)); max-width: min(460px, calc(100vw - 24px)); overflow: auto; padding: 10px 12px; border: 1px solid var(--floating-border); border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow); font-size: 12px; }
+.checks-pop { position: fixed; z-index: 40; width: max-content; min-width: min(300px, calc(100vw - 24px)); max-width: min(460px, calc(100vw - 24px)); overflow: auto; padding: 10px 12px; border: 1px solid var(--floating-border); border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow); font-size: 12px; }
 .ck-group + .ck-group { margin-top: 10px; }
 .ck-title { color: var(--orca-muted-foreground); margin: 6px 0 4px; }
 .ck-group ul { list-style: none; margin: 0; padding: 0; }
@@ -939,6 +939,8 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-list .gh-badge { margin-left: 0; white-space: nowrap; }
 .cur-show { overflow: auto; padding: 16px; }
 .cur-stage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--orca-background); color: var(--orca-foreground); }
+.cur-agent { stroke: rgba(255,255,255,.92); stroke-width: 1.3; filter: drop-shadow(0 1px 3px rgba(0,0,0,.35)); } /* style-ok: the agent cursor's own border and shadow (cursor/renderer.ts) */
+.cur-start { fill: var(--orca-popover); stroke: rgb(var(--agent-line)); stroke-width: 1.3; }
 .cur-about { display: grid; margin-top: 12px; }
 .cur-about > div { grid-area: 1 / 1; }
 .cur-about > [hidden] { display: block; visibility: hidden; }
@@ -1047,7 +1049,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }
 /* The menu opens from the header's right edge, not its button's: it fits wherever the button is. 100% in its height is the header's own, which wraps in a narrow pane. */
 .skills-wrap { display: inline-flex; }
-.skills-pop { position: absolute; top: 100%; right: 12px; z-index: 30; width: max-content; min-width: 280px; max-width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 100% - 8px); overflow: auto; padding: 9px 11px; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: var(--btn-radius); box-shadow: var(--pop-shadow); font-size: 12px; }
+.skills-pop { position: absolute; top: 100%; right: 12px; z-index: 40; width: max-content; min-width: 280px; max-width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 100% - 8px); overflow: auto; padding: 9px 11px; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: var(--btn-radius); box-shadow: var(--pop-shadow); font-size: 12px; }
 .skills-pop .hint, .invite .hint { margin: 4px 0; color: var(--orca-muted-foreground); }
 .skills-head, .skills-foot { display: flex; align-items: center; gap: 8px; }
 .skills-head { justify-content: space-between; margin-bottom: 6px; } .skills-foot { margin-top: 8px; } .skills-foot .spacer { flex: 1; }
