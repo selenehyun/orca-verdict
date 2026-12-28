@@ -664,7 +664,7 @@ test('a list of usages is said to be short where require may give something else
   assert.deepEqual(await of('exports.tax = () => 1\n', "const lib = require('./' + process.argv[2])\nlib.tax()\n"), { rows: [], unsure: 1 })
 })
 
-test('only a plain export and a plain require make a usage sure, everything else is counted as not checked', async () => {
+test('a usage is sure through a plain export and a plain require, and counted as not checked where the files on the way write something else', async () => {
   const lib = 'function tax() {}\n'
   const plain = "const { tax } = require('./lib')\ntax()\n"
   const whole = "const levy = require('./lib')\nlevy()\n"

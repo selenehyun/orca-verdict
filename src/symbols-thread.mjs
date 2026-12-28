@@ -170,8 +170,8 @@ function exportedBy(node) {
 
 const shapes = new WeakMap()
 /** Which exports of a CommonJS file are sure to be the value they are given: `sure(name)`, 'default' for `module.exports` itself. Only the
- *  plain shape is: Node's own `exports` and `module`, given one value outside of every condition and function, and nothing that may
- *  replace it. `own`: which of the three names the file has for something else. `swaps`: it may change what `require` gives, here or in
+ *  plain shape is: Node's own `exports` and `module`, given one value outside of every condition and function, and nothing
+ *  written there by name that may replace it. `own`: which of the three names the file has for something else. `swaps`: it may change what `require` gives, here or in
  *  a file that comes later. `changed`: the members of other objects it gives a value, or hands on by name; `lib[]` for one that is computed. */
 function shapeOf(file) {
   const had = shapes.get(file)
