@@ -94,6 +94,8 @@ export type HubHost = {
   paint(code: HTMLElement, tag: string): string
   /** Each session lookup ended (with or without one; `pressed`: 에이전트 열기): 리뷰 스킬 asks the session, or the background call, for its skills. */
   sessionLooked?(pressed: boolean): void
+  /** The review of a pull request was submitted (`pr`: its address, when it is someone else's). */
+  submitted?(pr?: string): void
   /** The text of the box `key` went out: the box closes, or stays for another one. */
   sent?(key: string, scope: string): void
   /** A file was just checked Viewed (V, the files tab or its header box): the person is reviewing. */
@@ -1660,6 +1662,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const at = diffSource(review)
   const choice = choiceVersion
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
+  const theirs = load!.pr.author !== load!.pr.viewer ? load!.pr.url : undefined
   const typed = draftKey && from.drafts.get(draftKey)
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
   if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) {
@@ -1707,6 +1710,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       if (at) redrawDraft(from, at.key)
     }
     if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
+    if (m.op === 'submit') host.submitted?.(theirs)
     if (out.reconciled) host.flash(t('gh.reconciled'))
     if (from === desk) host.afterText(keepBox)
     if (!put(out, saw)) await refresh(false)
