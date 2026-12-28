@@ -263,7 +263,8 @@ const handlers = {
   },
   ...(markdown ? { 'file.picture': async ({ ref, path }) => {
     ;(window.__markdownPictures ??= []).push([ref, path])
-    const canvas = Object.assign(document.createElement('canvas'), { width: 24, height: 16 })
+    if (ref.startsWith('d')) await new Promise(resolve => { window.__releasePicture = resolve })
+    const canvas = Object.assign(document.createElement('canvas'), { width: 260, height: 340 })
     const context = canvas.getContext('2d')
     context.fillStyle = ref.startsWith('d') ? 'blue' : 'black'
     context.fillRect(0, 0, 24, 16)

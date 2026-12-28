@@ -20,7 +20,6 @@ type Shown = {
 }
 let open: { shown: Shown; el: HTMLElement; root: Root } | undefined
 
-export const windowOpen = () => !!open
 export function openWindow(shown: Shown) {
   const el = h('div', { class: 'overlay' })
   if (shown.outside) {

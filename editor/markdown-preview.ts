@@ -50,7 +50,10 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
       ? target && gh && ref && !ref.includes('...') && `https://github.com/${encodeURIComponent(gh.owner)}/${encodeURIComponent(gh.repo)}/blob/${ref}/${encodePath(target.path)}${target.hash ? '#' + encodeURIComponent(target.hash) : ''}`
       : part.href
     const a = href ? markdownLink(href, part.title, children) : h('span', {}, ...children)
-    if (where && ref && picture && isTreePath(picture.path)) pictureNear(a, signal, () => {
+    if (!where || !ref || !picture || !isTreePath(picture.path)) return [a]
+    a.dataset.previewPicture = ''
+    const alt = a.textContent ?? ''
+    pictureNear(a, signal, () => {
       const key = JSON.stringify([ref, picture.path])
       if (!images.has(key)) {
         imageReads = imageReads.then(async () => {
@@ -66,7 +69,7 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
       void images.get(key)!.then(img => {
         if (img && !signal.aborted) {
           const copy = img.cloneNode() as HTMLImageElement
-          copy.alt = a.textContent ?? ''
+          copy.alt = alt
           a.replaceChildren(copy)
         }
       })

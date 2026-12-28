@@ -89,22 +89,28 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     assert.equal(await ev(`!!${query(`${box(packing)} .md-code pre code`)} && [...document.querySelectorAll('${box(packing)} .md-code pre code')].some(el => el.textContent.startsWith('flowchart LR'))`), true)
     assert.equal(await ev(`!!${query(`${box(packing)} .answer-diagram`)}`), false, 'an oversized Mermaid diagram stays code')
     const picture = query(`${box(packing)} a[href$="/docs/label.png"]`)
-    await ev(`${picture}.scrollIntoView({ block: 'center' }); ${picture}.focus({ preventScroll: true })`)
+    const reading = query(`${box(packing)} .md-footnotes li`)
+    await ev(`${picture}.focus({ preventScroll: true }); ${reading}.scrollIntoView({ block: 'center' })`)
     await ev(`window.__keptPreview = ${preview(packing)}; window.__keptTop = document.querySelector('.diff').scrollTop;
-      window.__keptPictureY = ${picture}.getBoundingClientRect().top; window.__keptSrc = ${picture}.firstElementChild.src;
+      window.__keptTextY = ${reading}.getBoundingClientRect().top; window.__keptImage = ${picture}.firstElementChild; window.__keptSrc = window.__keptImage.src;
       window.__markdownHold = new Promise(resolve => { window.__releaseMarkdown = resolve }); true`)
     const unchanged = await nextHead('d')
     await wait(`window.__markdownReads.some(read => read.ref === '${unchanged}' && read.path === 'docs/packing.md')`)
     assert.equal(await ev(`${preview(packing)} === window.__keptPreview`), true, 'previous document stays on screen during a read')
     await ev('window.__releaseMarkdown()')
+    await wait('window.__releasePicture')
+    assert.equal(await ev(`${picture}.firstElementChild === window.__keptImage`), true, 'the old picture keeps its room until the new one is read')
+    assert.equal(await ev(`${reading}.getBoundingClientRect().top - window.__keptTextY`), 0)
+    await ev('window.__releasePicture()')
     await wait(`${picture}.firstElementChild?.src && ${picture}.firstElementChild.src !== window.__keptSrc`)
+    assert.equal(await ev(`${picture}.firstElementChild.alt`), 'Label')
     assert.deepEqual(await ev('window.__markdownPictures'), [[next, 'docs/label.png'], [unchanged, 'docs/label.png']])
     const place = await ev(`({
       scroll: document.querySelector('.diff').scrollTop - window.__keptTop,
-      picture: Math.round(${picture}.getBoundingClientRect().top - window.__keptPictureY),
+      text: Math.round(${reading}.getBoundingClientRect().top - window.__keptTextY),
       focused: document.activeElement === ${picture}
     })`)
-    assert.deepEqual(place, { scroll: 0, picture: 0, focused: true })
+    assert.deepEqual(place, { scroll: 0, text: 0, focused: true })
     console.log('Markdown picture refresh', place)
     await press('[data-anchor="row.label-location"]')
     await wait(`${aria(packing, 'code')} === 'true'`)

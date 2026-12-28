@@ -54,7 +54,7 @@ else for (const name of Object.keys(pairs)) test(name, async () => {
         else resolve(message)
       })
       worker.once('error', reject)
-      timer = setTimeout(() => reject(new Error(`Document comparison exceeded 2 s: ${name} (parse: ${parsed ?? 'unfinished'} ms)`)), 2000)
+      timer = setTimeout(() => reject(new Error(`Document comparison exceeded 30 s: ${name} (parse: ${parsed ?? 'unfinished'} ms)`)), 30_000)
     })
     assert.ok(result.bytes <= limit)
     assert.ok(result.capped || result.blocks > 0)

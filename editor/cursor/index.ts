@@ -1391,7 +1391,7 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** Targets moved (scroll, resize, layout): the cursor stays on its target, without spring lag. */
   function follow() {
     if (questions.length || answer || highlighted.size) return draw()
-    if (!shown || !track()) draw()
+    if (!shown || host.blocked() || !track()) draw() // under a dialog it goes, though its target is still there
   }
 
   /** Keeps the shown cue on its target; false when the target is gone. */
