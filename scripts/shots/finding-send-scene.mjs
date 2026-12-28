@@ -10,7 +10,7 @@ export async function scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name }
     for (let i = 0; i < 200; i++) { if (await ev(expr)) return; await sleep(50) }
     assert.fail(`${what}: ${await ev(`document.querySelector('.card')?.innerText`)}\n${logs.slice(-6).join('\n')}`)
   }
-  const shot = async (what) => writeFileSync(join(OUT, `finding-ask-${what}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const shot = async (what) => writeFileSync(join(OUT, `finding-send-${what}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const box = '.card .ask-more textarea', send = '.card .ask-more [data-send$=":ask"]'
   const open = async (words) => {
     await ev(`document.activeElement.blur()`)
@@ -119,5 +119,5 @@ export async function scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name }
   assert.deepEqual(await inView(), [true, true], 'the button at a step can be reached in a low window')
   await click(...await ev(`(() => { const r = document.querySelector('${stepSend}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`))
   assert.deepEqual(await sent(step), [['more', WORDS]], 'the button at a step')
-  console.log(`PASS finding-ask ${name}`)
+  console.log(`PASS finding-send ${name}`)
 }
