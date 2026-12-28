@@ -1,6 +1,6 @@
 # Glossary
 
-One word per concept in each language; a catalog never uses another word for the same thing. English (`en.ts`) is the source; Korean follows `design/copy-v1.md`. Japanese, Chinese, Spanish, French and Portuguese are machine-drafted: a native speaker should review them before release.
+One word per concept in each language; a catalog never uses another word for the same thing. English (`en.ts`) is the source; Korean follows `design/copy-v1.md`. How to write is in the [style guide](../../docs/styleguide.md#words). Japanese, Chinese, Spanish, French and Portuguese are machine-drafted: a native speaker should review them before release.
 
 Severity names are not here: each review declares its own scale (`scale[].label`, written by the agent in the user's language).
 
@@ -33,12 +33,15 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | same cause | Same cause | 같은 원인 | 同じ原因 | 同一原因 | Misma causa | Même cause | Mesma causa |
 | diff modes | Unified / Split | 통합 / 분할 | 統合 / 並列 | 合并 / 并排 | Unificada / Dividida | Unifiée / Côte à côte | Unificada / Lado a lado |
 | file views | Code / Preview | 코드 / 미리보기 | コード / プレビュー | 代码 / 预览 | Código / Vista previa | Code / Aperçu | Código / Prévia |
-| what a page of an HTML preview did not get | Not loaded: {n} / Load {name} | 불러오지 않은 항목 {n}개 / {name} 불러오기 | 読み込まなかった項目: {n} / {name} を読み込む | 未加载：{n} / 加载 {name} | Sin cargar: {n} / Cargar {name} | Non chargés : {n} / Charger {name} | Não carregados: {n} / Carregar {name} |
+| what a page of an HTML preview did not get | Not loaded: {n} / Load | 불러오지 않은 항목 {n}개 / 불러오기 | 読み込まなかった項目: {n} / 読み込む | 未加载：{n} / 加载 | Sin cargar: {n} / Cargar | Non chargés : {n} / Charger | Não carregados: {n} / Carregar |
 | the gear menu in the header | View settings | 보기 설정 | 表示設定 | 视图设置 | Ajustes de vista | Paramètres d'affichage | Configurações de visualização |
 | focus view | Focus view | 집중 보기 | 集中表示 | 专注视图 | Vista de enfoque | Vue concentrée | Visão em foco |
 | moved code, at each end | Moved to {place} / Moved from {place} | 이동한 위치: {place} / 원래 위치: {place} | 移動先: {place} / 移動元: {place} | 移至 {place} / 移自 {place} | Movido a {place} / Movido desde {place} | Déplacé vers {place} / Déplacé depuis {place} | Movido para {place} / Movido de {place} |
+| what changed in moved code on the way | {n} removed / {n} added / {n} edited / Unchanged | {n}줄 삭제됨 / {n}줄 추가됨 / {n}줄 수정됨 / 변경 없음 | {n} 行削除 / {n} 行追加 / {n} 行変更 / 変更なし | 删除 {n} 行 / 新增 {n} 行 / 修改 {n} 行 / 无变化 | Eliminadas: {n} / Añadidas: {n} / Editadas: {n} / Sin cambios | Supprimées : {n} / Ajoutées : {n} / Modifiées : {n} / Inchangé | Removidas: {n} / Adicionadas: {n} / Editadas: {n} / Sem alterações |
 | cursor guide level | Off / Minimal / Normal / Detailed | 끔 / 최소 / 보통 / 자세히 | オフ / 最小 / 標準 / 詳しく | 关闭 / 最少 / 标准 / 详细 | Apagada / Mínima / Normal / Detallada | Désactivé / Minimal / Normal / Détaillé | Desligado / Mínimo / Normal / Detalhado |
-| what became of a cue (usage record) | Shown / Followed / Closed / Passed by | 나옴 / 따라감 / 닫음 / 지나침 | 表示 / 利用 / 閉じた / 見送り | 出现 / 跟随 / 关闭 / 略过 | Mostrado / Seguido / Cerrado / Pasado por alto | Affiché / Suivi / Fermé / Ignoré | Exibido / Seguido / Fechado / Ignorado |
+| what became of a cue (usage record) | Shown / Used / Closed / Ignored | 표시 / 사용 / 닫기 / 무시 | 表示 / 利用 / 閉じる / 無視 | 显示 / 使用 / 关闭 / 忽略 | Mostradas / Usadas / Cerradas / Ignoradas | Affichées / Utilisées / Fermées / Ignorées | Exibidas / Usadas / Fechadas / Ignoradas |
+| usage record of the cursor | Usage record | 사용 기록 | 使用記録 | 使用记录 | Registro de uso | Relevé d'utilisation | Registro de uso |
+| the window with the cursor's switches | Cursor features | 커서 기능 | カーソルの機能 | 光标功能 | Funciones del cursor | Fonctions du curseur | Recursos do cursor |
 | evidence (a finding's lines; the cursor's words never name a file or line number, the header and gutter show both) | evidence | 근거 | 根拠 | 依据 | evidencia | lignes concernées | evidência |
 | tutorial | Guide | 사용법 | 使い方 | 使用说明 | Guía | Guide | Guia |
 | agent | Agent | 에이전트 | エージェント | 智能体 | Agente | Agent | Agente |

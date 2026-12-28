@@ -88,15 +88,35 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     assert.match(await ev('document.activeElement.textContent'), /Save one copy.*Check its number/s)
     assert.equal(await ev(`!!${query(`${box(packing)} .md-code pre code`)} && [...document.querySelectorAll('${box(packing)} .md-code pre code')].some(el => el.textContent.startsWith('flowchart LR'))`), true)
     assert.equal(await ev(`!!${query(`${box(packing)} .answer-diagram`)}`), false, 'an oversized Mermaid diagram stays code')
-    await ev(`window.__keptPreview = ${preview(packing)}; window.__keptNote = document.activeElement; window.__keptTop = document.querySelector('.diff').scrollTop;
+    const picture = query(`${box(packing)} a[href$="/docs/label.png"]`)
+    const reading = query(`${box(packing)} .md-footnotes li`)
+    await ev(`${picture}.focus({ preventScroll: true }); ${reading}.scrollIntoView({ block: 'center' })`)
+    await ev(`window.__keptPreview = ${preview(packing)}; window.__keptTop = document.querySelector('.diff').scrollTop;
+      window.__keptTextY = ${reading}.getBoundingClientRect().top; window.__keptImage = ${picture}.firstElementChild; window.__keptSrc = window.__keptImage.src;
       window.__markdownHold = new Promise(resolve => { window.__releaseMarkdown = resolve }); true`)
     const unchanged = await nextHead('d')
     await wait(`window.__markdownReads.some(read => read.ref === '${unchanged}' && read.path === 'docs/packing.md')`)
     assert.equal(await ev(`${preview(packing)} === window.__keptPreview`), true, 'previous document stays on screen during a read')
     await ev('window.__releaseMarkdown()')
-    await sleep(180)
-    assert.equal(await ev(`${preview(packing)} === window.__keptPreview && document.activeElement === window.__keptNote`), true, 'identical texts keep the document and focus')
-    assert.equal(await ev("document.querySelector('.diff').scrollTop"), await ev('window.__keptTop'))
+    await wait('window.__releasePicture')
+    assert.equal(await ev(`${picture}.firstElementChild === window.__keptImage`), true, 'the old picture keeps its room until the new one is read')
+    assert.equal(await ev(`${reading}.getBoundingClientRect().top - window.__keptTextY`), 0)
+    await ev('window.__releasePicture()')
+    await wait(`${picture}.firstElementChild?.src && ${picture}.firstElementChild.src !== window.__keptSrc`)
+    assert.equal(await ev(`${picture}.firstElementChild.alt`), 'Label')
+    assert.deepEqual(await ev('window.__markdownPictures'), [[next, 'docs/label.png'], [unchanged, 'docs/label.png']])
+    const place = await ev(`({
+      scroll: document.querySelector('.diff').scrollTop - window.__keptTop,
+      text: Math.round(${reading}.getBoundingClientRect().top - window.__keptTextY),
+      focused: document.activeElement === ${picture}
+    })`)
+    assert.deepEqual(place, { scroll: 0, text: 0, focused: true })
+    console.log('Markdown picture refresh', place)
+    const deleted = await nextHead('8')
+    await wait(`${picture}?.href.includes('/blob/${deleted}/')`)
+    await ev(`${picture}.scrollIntoView({ block: 'center' })`)
+    await wait(`window.__markdownPictures.some(([ref, path]) => ref === '${deleted}' && path === 'docs/label.png')`)
+    await wait(`!${picture}.querySelector('img') && ${picture}.textContent === 'Label'`)
     await press('[data-anchor="row.label-location"]')
     await wait(`${aria(packing, 'code')} === 'true'`)
     await select(packing, 'preview')
@@ -124,7 +144,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
           maxGap = Math.max(maxGap, now - previous);
           previous = now;
           const p = ${last};
-          if (p && (${all} ? p.querySelector('ins')?.lastChild?.textContent === 'batch' : p.textContent.includes('${want}'))) window.__previewTimes = { completeMs: Math.round(now - start), maxFrameGapMs: Math.round(maxGap) };
+          if (p && (${all} ? p.querySelector('ins')?.lastChild?.textContent === 'batch' : p.textContent.includes('${want}'))) requestAnimationFrame(settled => {
+          window.__previewTimes = { completeMs: Math.round(settled - start), maxFrameGapMs: Math.round(Math.max(maxGap, settled - now)) };
+        });
           else requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
@@ -150,6 +172,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     const banner = query(`${file('spacing.md')} .preview-status`)
     await wait(banner)
     assert.match(await ev(`${banner}.textContent`), /코드 보기에서만|only in Code/)
+    await ev(`window.__keptSpacing = ${preview('spacing.md')}; window.__markdownFail = 'docs/spacing.md'`)
+    await nextHead('7')
+    const retry = `${file('spacing.md')} .preview-error button`
+    await wait(query(retry))
+    await ev('window.__markdownFail = undefined')
+    await press(retry)
+    await wait(`!${query(retry)}`)
+    assert.equal(await ev(`${preview('spacing.md')} === window.__keptSpacing`), true, 'successful retry clears the error without replacing identical text')
+
   }
   assert.deepEqual(logs.filter(line => line.startsWith('EXC ')), [])
   console.log('PASS markdown-preview')

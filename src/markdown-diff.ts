@@ -38,17 +38,30 @@ function* anchors(a: string[], b: string[]): Generator<Pair> {
 }
 
 /** Pair changed neighbours between equal ones. Unpairable replacements keep both versions. */
-function* align<T, U>(a: T[], b: T[], edit: (a: T, b: T) => U | undefined, show: (item: T, mark?: MarkdownChange) => U): Generator<U> {
+function* align<T, U>(a: T[], b: T[], edit: (a: T, b: T) => U | undefined, show: (item: T, mark?: MarkdownChange) => U, reuse = false): Generator<U> {
   let i = 0, j = 0
-  const equal = anchors(a.map(x => JSON.stringify(x)), b.map(x => JSON.stringify(x)))
+  const keysA = a.map(x => JSON.stringify(x)), keysB = b.map(x => JSON.stringify(x))
+  const equal = anchors(keysA, keysB)
+  const recent = reuse ? new Map<string, U | undefined>() : undefined
+  const pair = (x: number, y: number) => {
+    if (!recent) return edit(a[x], b[y])
+    const key = keysA[x] + '\0' + keysB[y]
+    if (recent.has(key)) return recent.get(key)
+    const result = edit(a[x], b[y])
+    if (recent.size >= 32) recent.delete(recent.keys().next().value!)
+    recent.set(key, result)
+    return result
+  }
   for (const [nextA, nextB] of [...equal, [a.length, b.length] as Pair]) {
     while (i < nextA && j < nextB) {
-      const changed = edit(a[i], b[j])
+      const changed = pair(i, j)
       if (changed !== undefined) yield changed
       else if (nextA - i !== nextB - j) {
-        if (nextB - j > nextA - i && edit(a[i], b[j + 1]) !== undefined) { yield show(b[j++], 'added'); continue }
-        if (nextA - i > nextB - j && edit(a[i + 1], b[j]) !== undefined) { yield show(a[i++], 'removed'); continue }
-        break
+        const insertion = nextB - j > nextA - i
+        const next = insertion ? pair(i, j + 1) : pair(i + 1, j)
+        if (next === undefined) break
+        yield insertion ? show(b[j++], 'added') : show(a[i++], 'removed')
+        yield next
       }
       else { yield show(a[i], 'removed'); yield show(b[j], 'added') }
       i++; j++
@@ -67,10 +80,15 @@ function atoms(parts: Inline[]): Inline[] {
     ? Array.from(words!.segment(part.text), ({ segment }) => ({ t: 'text' as const, text: segment })) : [part])
 }
 
+// shortcut: show a very long replacement together, revisit if readers need word marks over 12,000 characters.
+function longInline(a: Inline[], b: Inline[]) {
+  const size = (parts: Inline[]): number => parts.reduce((total, part) =>
+    total + ('text' in part ? part.text.length : size(part.children)), 0)
+  return size(a) + size(b) > 12_000
+}
+
 function inlineDiff(a: Inline[], b: Inline[]): Inline[] {
-  // shortcut: show a very long replacement as two spans, revisit if readers need word marks in paragraphs over 12,000 characters.
-  if (a.reduce((size, part) => size + ('text' in part ? part.text.length : 0), 0) +
-    b.reduce((size, part) => size + ('text' in part ? part.text.length : 0), 0) > 12_000) {
+  if (longInline(a, b)) {
     return [{ t: 'removed', children: a }, { t: 'added', children: b }]
   }
   const parts = align(atoms(a), atoms(b), (before, after): Inline | undefined => {
@@ -99,11 +117,13 @@ function terms(parts: Inline[]): string[] {
 }
 
 function sharesWord(a: Inline[], b: Inline[]) {
+  if (longInline(a, b)) return false
   const old = new Set(terms(a))
   return terms(b).some(word => old.has(word))
 }
 
 function similarParagraph(a: Inline[], b: Inline[]) {
+  if (longInline(a, b)) return false
   const old = terms(a), next = terms(b)
   const counts = new Map<string, number>()
   for (const word of old) counts.set(word, (counts.get(word) ?? 0) + 1)
@@ -157,7 +177,7 @@ export function* diffMarkdownBlocks(before: Block[], after: Block[]): Generator<
   const oldNotes = before.at(-1), newNotes = after.at(-1)
   const a = oldNotes?.kind === 'footnotes' ? before.slice(0, -1) : before
   const b = newNotes?.kind === 'footnotes' ? after.slice(0, -1) : after
-  yield* align(a, b, blockDiff, (block, mark) => mark ? { ...block, mark } : block)
+  yield* align(a, b, blockDiff, (block, mark) => mark ? { ...block, mark } : block, true)
   if (oldNotes?.kind === 'footnotes' || newNotes?.kind === 'footnotes') {
     const previous = new Map((oldNotes?.kind === 'footnotes' ? oldNotes.items : []).map(item => [item.id, item.blocks]))
     const items: FootnoteItem[] = []

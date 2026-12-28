@@ -552,6 +552,7 @@ if (process.argv[5] === 'formatting') await cdp('Page.addScriptToEvaluateOnNewDo
   handlers['forms.prove'] = (input) => new Promise((done) => __asked.push({ input, done }))
   if (${process.argv[6] === 'again'}) handlers['review.bind'] = () => new Promise((done) => (window.__bind = done))
 } })` })
+if (process.argv[5] === 'opening-press') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./opening-press-scene.mjs')).holding })
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
 // A review of 300 files, 25 of them open with a finding, the first one far down. The page's clock goes on by its frames and by each time the
 // diff is asked for its width, as each can lay out every file. One read takes longer than an opening settles, as on a slow computer.
@@ -673,6 +674,10 @@ if (process.argv[5] === 'failed-read') {
   await (await import('./failed-read-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: process.env.THEME ?? 'dark' })
   process.exit(0)
 }
+if (process.argv[5] === 'finding-send') {
+  await (await import('./finding-send-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.LOC ?? 'ko', process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'margin') {
   await (await import('./margin-scene.mjs')).scene({ ev, cdp, click, mouse, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode].join('-') })
   process.exit(0)
@@ -687,6 +692,10 @@ if (process.argv[5] === 'markdown-preview') {
 }
 if (process.argv[5] === 'html-preview') {
   await (await import('./html-preview-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
+if (process.argv[5] === 'opening-press') {
+  await (await import('./opening-press-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'moved') {
@@ -2076,6 +2085,11 @@ if (process.argv[5] === 'order') {
       await away(); await load()
       assert.deepEqual(await text(), none)
       await shot('invite')
+      // A read that fails closes nothing under the pointer.
+      await over(`${box} b`)
+      await ev("(sessionStorage.setItem('draft-answer', 'unreadable'), window.__pon['skills.draftChanged'].forEach((f) => f({})))"); await sleep(300)
+      assert.deepEqual(await text(), none, 'as it was last known')
+      await said({}); await away()
       const fits = await ev(`(() => { const list = document.querySelector('.plist'), p = list.getBoundingClientRect(); return list.scrollWidth <= list.clientWidth && [...document.querySelectorAll('${box} button')].every((b) => { const r = b.getBoundingClientRect(); return r.left >= p.left && r.right <= p.right && r.height >= 24 && r.width >= 24 }) })()`)
       assert.equal(fits, true, 'the list holds its buttons')
       // At the top, it comes and goes only while the pointer is off the list.
@@ -6071,6 +6085,15 @@ if (process.argv[5] === 'menus') {
     assert.deepEqual(await comesIn(click(button), box), ['150 0 0.95 0px -8px'], `how ${box} comes in`)
     await sleep(300)
     assert.deepEqual(await styleOf(box, frame), orca, `${box} looks as Orca's popover`)
+    assert.ok(await ev(`(() => {
+      const pop = document.querySelector('${box}'), r = pop.getBoundingClientRect(), dot = document.createElement('div')
+      dot.className = 'ac'
+      dot.style.cssText = \`position: fixed; left: \${r.x + 20}px; top: \${r.y + 10}px; width: 20px; height: 20px; pointer-events: auto\`
+      document.body.append(dot)
+      const top = document.elementFromPoint(r.x + 30, r.y + 20)
+      dot.remove()
+      return pop.contains(top)
+    })()`), `the agent's cursor stays under ${box}`)
     assert.deepEqual(await comesIn(redraw, box), [''], `${box} does not come in again when it is drawn anew`)
     if (box === '.ac-menu') {
       const control = '#orca-parts [data-slot="segmented-control"]'
@@ -11878,6 +11901,30 @@ if (process.argv[5] === 'gh') {
     await scrollTo('.gh-c', 'kept range'); await sleep(500)
     await measure('card')
   }
+  // LOCAL=merge: the agent's cursor rests on the finding, and goes while a GitHub dialog is open.
+  if (scene === 'dialog-cursor') {
+    const until = async (what, expr) => {
+      for (let i = 0; i < 100; i++) {
+        if (await ev(expr)) return
+        await sleep(50)
+      }
+      throw new Error(what)
+    }
+    const cursor = "[...document.querySelectorAll('.ac')].some((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))"
+    await sleep(2000) // past the first guide, which goes by itself
+    for (const [button, dialog] of [['btn.ghMerge', '.gh-merge'], ['btn.ghSubmit', '.gh-submit:not(.gh-merge)']]) {
+      await until(`no cursor before ${dialog}`, cursor)
+      await press(`[data-anchor="${button}"]`)
+      await until(`no ${dialog}`, `!!document.querySelector('${dialog}')`)
+      await until(`the cursor stays over ${dialog}`, `!${cursor}`)
+      await shot(`cursor-under${dialog.split(':')[0]}`)
+      await key('Escape', 'Escape')
+      await until(`${dialog} stays`, `!document.querySelector('${dialog}')`)
+    }
+    await until('the cursor does not come back', cursor)
+    console.log('PASS the cursor goes under the GitHub dialogs')
+    process.exit(0)
+  }
   // LOCAL=merge: an approved PR merged from the header, and every state in which it is not.
   if (scene === 'merge') {
     const assert = (await import('node:assert/strict')).default
@@ -16082,11 +16129,12 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await told(), ['billing: REVIEW.md 제안이 준비됐어요 제안 보기×'], 'of another project')
     await press('.draft-ready .icon-btn'); await sleep(400)
     assert.deepEqual([await ev('window.__draftSeen.at(-1)'), await told()], [{ project: 'q' }, []])
-    // Not known: the row does not claim there is none.
-    await ev("window.__handlers['skills.draft'] = async () => { throw new Error('no answer') }")
-    await said({}); await press('header .skills-btn'); await sleep(300)
-    assert.equal(await menu(), null)
-    await ev("window.__handlers['skills.draft'] = async () => ({})")
+    // Never read: the row does not claim there is none.
+    await ev("sessionStorage.setItem('draft-answer', 'unreadable')")
+    await cdp('Page.reload')
+    for (let i = 0; i < 80 && !await ev("!!document.querySelector('header .skills-btn') && document.querySelectorAll('.diff .file').length > 0"); i++) await sleep(100)
+    await sleep(1500); await press('header .skills-btn'); await sleep(300)
+    assert.deepEqual([await ev("!!document.querySelector('.skills-pop')"), await menu()], [true, null])
     await said({})
     assert.deepEqual(await menu(), ['REVIEW.md가 없어요', ['REVIEW.md 초안 만들기']])
     await press('header .skills-btn')
@@ -16096,55 +16144,142 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(await ev(`[!!document.querySelector('.skills-pop'), !!document.querySelector('${row}')]`), [true, false])
     console.log('PASS review-md-draft')
   }
-  // The same row where the repository has a REVIEW.md: additions from the person's own reviews (src/pr-local.ts reviewMdDrafts).
-  if (scene === 'review-md-add') {
+  // The same row where the repository has a REVIEW.md: sentences from the person's own reviews (src/pr-local.ts reviewMdDrafts). `auto` and
+  // `tell`: what happens after ten more reviews (src/review-md-looks.ts), with the worker's answers set here, so no agent and no gh.
+  if (['review-md-add', 'review-md-auto', 'review-md-tell'].includes(scene)) {
     const assert = (await import('node:assert/strict')).default
-    const row = '.skills-pop .skills-md button.btn'
+    const row = '.skills-pop .skills-md .skills-foot .btn'
+    // What the editor asks of the worker, from its first request on.
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(all) {
+      window.__looks = []
+      const draft = all['skills.draft']
+      all['skills.draft'] = async (input) => (input.look && window.__looks.push(input.look), draft(input))
+      Object.defineProperty(window, '__handlers', { value: all })
+    } })` })
     const load = async (rules, draft) => {
       await ev(`(sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify(rules))}), sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(draft))}))`)
       await cdp('Page.reload')
       for (let i = 0; i < 80 && !await ev("!!document.querySelector('header .skills-btn') && document.querySelectorAll('.diff .file').length > 0"); i++) await sleep(100)
       await sleep(1500)
     }
-    const menu = () => ev("(() => { const m = document.querySelector('.skills-pop .skills-md'); return m && [m.querySelector('b').textContent, [...m.querySelectorAll('.skills-foot button')].map((b) => b.textContent)] })()")
+    /** The row: its title, its lines below what it does, its buttons, and the choice. */
+    const menu = () => ev("(() => { const m = document.querySelector('.skills-pop .skills-md'), all = (s) => [...m.querySelectorAll(s)].map((x) => x.textContent); return m && [m.querySelector('b').textContent, all('.hint, .skills-now').slice(1), all('.skills-foot .btn'), m.querySelector('[role=radio][aria-checked=true]').textContent] })()")
     const said = async (answer) => {
       await ev(`(sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(answer))}), window.__pon['skills.draftChanged'].forEach((f) => f({})))`)
       await sleep(400)
     }
+    const line = () => ev("[...document.querySelectorAll('.draft-ready')].map((x) => [x.firstChild.textContent, [...x.querySelectorAll('button')].map((b) => b.textContent)])")
+    const fits = async (outer, inner) => assert.equal(await ev(`(() => { const p = document.querySelector('${outer}').getBoundingClientRect(); return p.left >= 0 && p.right <= innerWidth && [...document.querySelectorAll('${outer} ${inner}')].every((x) => { const r = x.getBoundingClientRect(); return r.left >= p.left && r.right <= p.right }) })()`), true, `${outer} holds ${inner}`)
+    /** The row in view, for a picture. */
+    const pictured = async (name) => (await ev("document.querySelector('.skills-pop .skills-md').lastElementChild.scrollIntoView({ block: 'end' })"), shot(name))
     const there = { hash: 'x', text: 'Read a.ts first.', rules: [] }
-    await load(there, {})
-    await press('header .skills-btn'); await sleep(300)
-    assert.equal(await menu(), null, 'no project of the repository here')
-    await load(there, { local: true })
-    assert.equal(await ev("!!document.querySelector('.invite')"), false, 'no box in the file list')
-    await press('header .skills-btn'); await sleep(1500)
-    assert.deepEqual(await menu(), ['REVIEW.md에 추가하기', ['내 리뷰에서 추가할 내용 제안받기']])
-    assert.match(await ev(`document.getElementById(document.querySelector('${row}').getAttribute('aria-describedby')).textContent`), /토큰을 사용해요/, 'what it uses, before the press')
-    const box = await ev(`(() => { const p = document.querySelector('.skills-pop').getBoundingClientRect(), b = document.querySelector('${row}').getBoundingClientRect(); return p.left >= 0 && p.right <= innerWidth && b.left >= p.left && b.right <= p.right })()`)
-    assert.equal(box, true, 'the menu holds its button')
-    await shot('review-md-add')
-    // By key: one request for additions. The menu closes and the review stays as it is.
-    await ev(`(() => {
-      window.__drafts = []
-      window.__handlers['skills.draftReviewMd'] = async (input) => (window.__drafts.push(input.adds), { workspace: 'review-md' })
-      document.querySelector('${row}').focus()
-    })()`)
-    const file = await ev('window.__text')
-    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(500)
-    assert.deepEqual([await ev('window.__drafts'), await ev("!!document.querySelector('.skills-pop')"), await ev('window.__text') === file], [[true], false, true])
+    const mode = scene === 'review-md-tell' ? 'tell' : 'auto'
+    const at = await ev("Date.parse('2026-12-28T03:00:00Z')")
+    const look = (more = {}) => ({ local: true, look: { mode, at, ...more } })
     const kept = { project: 'p', terminalId: 't-draft' }
-    await press('header .skills-btn'); await sleep(300)
-    await said({ local: true, draft: { ...kept, kind: 'stopped' } })
-    assert.deepEqual(await menu(), ['에이전트가 추가할 내용을 제안하지 않고 멈췄어요', ['터미널 보기', '다시 시도']])
-    await shot('review-md-add-none')
-    await said({ local: true, draft: { ...kept, kind: 'ready' }, notice: { project: 'p' } })
-    assert.deepEqual(await menu(), ['REVIEW.md 제안이 준비됐어요', ['제안 보기']])
-    await said({ local: true })
-    // The change under review touches REVIEW.md itself: no row.
-    await ev("(() => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, files: [...r.files, { ...r.files[0], path: 'REVIEW.md' }] })) })()")
-    await sleep(800)
-    assert.equal(await menu(), null)
-    console.log('PASS review-md-add')
+    const title = 'REVIEW.md 문장 제안'
+    const find = '반복한 지적 찾기'
+    if (scene === 'review-md-add') {
+      await load(there, {})
+      await press('header .skills-btn'); await sleep(300)
+      assert.equal(await menu(), null, 'no project of the repository here')
+      await load(there, { local: true, look: { mode } })
+      assert.equal(await ev("!!document.querySelector('.invite')"), false, 'no box in the file list')
+      await press('header .skills-btn'); await sleep(1500)
+      assert.deepEqual(await menu(), [title, ['검색 기록 없음'], [find], '자동 검색'])
+      // Before the press: what it looks for, how long it takes and what it uses.
+      assert.match(await ev(`document.getElementById(document.querySelector('${row}').getAttribute('aria-describedby')).textContent`), /PR 3개 이상.*2분.*토큰을 사용해요/)
+      await fits('.skills-pop', '.skills-md .btn, .skills-md .seg')
+      await pictured('review-md-add')
+      // The owner's report: nobody could tell what came of a look, least of all of one that found nothing.
+      await said(look({ result: 'none', read: 51, reviewed: 0 }))
+      assert.deepEqual(await menu(), [title, ['마지막 검색 12월 28일 · 반복한 지적 없음', 'PR 51개 확인 · 이후 리뷰한 다른 사람의 PR 0개'], [find], '자동 검색'])
+      await pictured('review-md-add-none')
+      await said(look({ result: 'found', found: 1, read: 51, reviewed: 4 }))
+      assert.deepEqual((await menu())[1], ['마지막 검색 12월 28일 · 제안 1개', 'PR 51개 확인 · 이후 리뷰한 다른 사람의 PR 4개'])
+      await pictured('review-md-add-found')
+      await said({ ...look({ result: 'stopped', read: 51, reviewed: 0, left: 'review-md' }), draft: { ...kept, kind: 'stopped' } })
+      assert.deepEqual(await menu(), [title, ['마지막 검색 12월 28일 · 결과 없이 종료됨', 'PR 51개 확인 · 이후 리뷰한 다른 사람의 PR 0개', '남아 있는 워크트리: review-md'], ['터미널 보기', find], '자동 검색'])
+      await pictured('review-md-add-stopped')
+      await said(look({ result: 'stopped', why: '\u2063i18n:gh.err.network{"detail":"no network"}', reviewed: 0 }))
+      assert.match((await menu())[1].at(-1), /no network/, 'why no agent was started')
+      await said(look({ result: 'none', read: 51, reviewed: 12, noAgent: true }))
+      assert.equal((await menu())[1].at(-1), '사용할 수 있는 에이전트가 없어 자동 검색을 하지 않아요.')
+      await pictured('review-md-add-no-agent')
+      // By key: one request for additions. The menu closes and the review stays as it is.
+      await ev(`(() => {
+        window.__drafts = []
+        window.__handlers['skills.draftReviewMd'] = async (input) => (window.__drafts.push(input.adds), { workspace: 'review-md' })
+        document.querySelector('${row}').focus()
+      })()`)
+      const file = await ev('window.__text')
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(500)
+      assert.deepEqual([await ev('window.__drafts'), await ev("!!document.querySelector('.skills-pop')"), await ev('window.__text') === file], [[true], false, true])
+      await press('header .skills-btn'); await sleep(300)
+      await said({ ...look({ result: 'running' }), draft: { ...kept, kind: 'writing' } })
+      assert.deepEqual(await menu(), [title, ['에이전트가 반복한 지적을 찾고 있어요'], ['터미널 보기'], '자동 검색'])
+      await pictured('review-md-add-running')
+      await said({ ...look({ result: 'found', found: 2, read: 51, reviewed: 0 }), draft: { ...kept, kind: 'ready' }, notice: { project: 'p', found: 2 } })
+      assert.deepEqual((await menu())[2], ['제안 보기'])
+      await said({ local: true, look: { mode } })
+      // Too few remarks for a repeated one: the menu stays open, and its row says how it ended.
+      await ev(`(window.__handlers['skills.draftReviewMd'] = async () => (sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(look({ result: 'none', read: 2, reviewed: 0 })))}), { none: true }))`)
+      await press(row); await sleep(500)
+      assert.equal((await menu())[1][0], '마지막 검색 12월 28일 · 반복한 지적 없음')
+      // The change under review touches REVIEW.md itself: no row.
+      await ev("(() => { const r = JSON.parse(window.__text); window.__replace(JSON.stringify({ ...r, files: [...r.files, { ...r.files[0], path: 'REVIEW.md' }] })) })()")
+      await sleep(800)
+      assert.equal(await menu(), null)
+    }
+    if (scene === 'review-md-auto') {
+      await load(there, look({ result: 'none', read: 51, reviewed: 9 }))
+      assert.deepEqual([await ev('window.__looks'), await line()], [[], []], 'a review that opens counts nothing, starts nothing and says nothing')
+      // Only a review that was sent may start a look.
+      await press('[data-anchor="btn.ghSubmit"]'); await sleep(300)
+      await press('.gh-submit button.primary')
+      for (let i = 0; i < 50 && !await ev('window.__looks.length'); i++) await sleep(100)
+      assert.deepEqual(await ev('window.__looks.map((x) => x.reviewed)'), [true])
+      await sleep(500)
+      const before = await ev("[document.activeElement.className, document.querySelector('.diff').scrollTop]")
+      await said(look({ result: 'running', started: true }))
+      assert.deepEqual(await line(), [['반복한 지적 자동 검색을 시작했어요. 다른 사람의 PR 10개를 리뷰할 때마다 이 저장소의 내 리뷰를 검색하고, 에이전트의 토큰을 사용해요.', ['검색 설정', '×']]])
+      assert.deepEqual(await ev("[document.activeElement.className, document.querySelector('.diff').scrollTop]"), before, 'nothing moves')
+      await fits('.draft-ready', 'button')
+      await shot('review-md-auto-first')
+      await press('.draft-ready .btn'); await sleep(400)
+      assert.deepEqual([await ev('window.__looks.at(-1)'), await ev('document.activeElement.textContent')], [{ later: true }, '자동 검색'], 'the way to the choice')
+      await key('ArrowRight', 'ArrowRight'); await sleep(300)
+      assert.deepEqual(await ev('window.__looks.at(-1)'), { mode: 'tell' })
+      await said(look({ result: 'none', read: 51, reviewed: 0 }))
+      await press('header .skills-btn'); await sleep(300)
+      assert.deepEqual(await line(), [], 'nothing found: nothing said over the review')
+      await said({ ...look({ result: 'found', found: 1, read: 51, reviewed: 0 }), draft: { ...kept, kind: 'ready' }, notice: { project: 'p', found: 1 } })
+      assert.deepEqual(await line(), [['최근 리뷰에서 반복한 지적 1개를 찾았어요. REVIEW.md에 추가할 문장을 확인하세요.', ['제안 보기', '×']]])
+      await fits('.draft-ready', 'button')
+      await shot('review-md-auto-found')
+    }
+    if (scene === 'review-md-tell') {
+      await load(there, look({ result: 'none', read: 51, reviewed: 10, due: true }))
+      await ev("(window.__drafts = [], window.__handlers['skills.draftReviewMd'] = async (input) => (window.__drafts.push(input.adds), { workspace: 'review-md' }))")
+      assert.deepEqual(await line(), [['다른 사람의 PR을 10개 이상 리뷰했어요. 반복한 지적을 찾아 REVIEW.md에 추가할 문장을 제안받을 수 있어요.', [find, '×']]])
+      await fits('.draft-ready', 'button')
+      await shot('review-md-tell-due')
+      await press('header .skills-btn'); await sleep(300)
+      assert.deepEqual([(await menu())[3], await ev('window.__looks')], ['알림만 받기', [{ count: true }]], 'the menu counts')
+      await fits('.skills-pop', '.skills-md .btn, .skills-md .seg')
+      await pictured('review-md-tell-menu')
+      await press('header .skills-btn'); await sleep(300)
+      assert.deepEqual(await ev('window.__drafts'), [], 'nothing ran yet')
+      await press('.draft-ready .icon-btn'); await sleep(300)
+      assert.deepEqual(await ev('window.__looks.at(-1)'), { later: true })
+      await said(look({ result: 'none', read: 51, reviewed: 10 }))
+      assert.deepEqual(await line(), [], 'put away')
+      // Also while the worktree of a look that ended without a result is still there.
+      await said({ ...look({ result: 'stopped', read: 51, reviewed: 20, due: true, left: 'review-md' }), draft: { ...kept, kind: 'stopped' } })
+      await press('.draft-ready .btn'); await sleep(500)
+      assert.deepEqual(await ev('window.__drafts'), [true])
+    }
+    console.log(`PASS ${scene}`)
   }
   // Waits and host failures (sh scripts/shots/waits.sh): the header's ↻ while GitHub is read again (3 s), and a
   // press Orca gave up on (code timeout) as the person reads it.

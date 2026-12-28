@@ -1,7 +1,8 @@
-import { fileStatus, type Review, type ReviewFile } from '../src/format'
+import { fileStatus, sidesOf, type Review, type ReviewFile } from '../src/format'
 import { t } from '../src/i18n'
 import { sameReview } from '../src/merge'
 import { button, h } from './diff'
+import { keepRead } from './main'
 import { drawMarkdownPreview } from './markdown-preview'
 import { drawPage } from './page'
 import { diffText } from './walk'
@@ -15,7 +16,8 @@ export function previewReview(next: Review) {
 }
 
 const isPage = (path: string) => /\.html?$/i.test(path)
-export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path) || isPage(path)
+/** A page needs its other files, which a review with only the text in it does not say where to read. */
+export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path) || (isPage(path) && !!source && !!sidesOf(source))
 export const previewsFile = (path: string) => picked.has(path)
 export const showFileCode = (path: string) => picked.delete(path)
 export const showFilePreview = (path: string) => picked.add(path)
@@ -62,25 +64,36 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
     }, 400)
     void body.read().then(async next => {
       if (signal.aborted) return
+      el.querySelector('.preview-error')?.remove()
       const was = mounted.drawn
-      if (was?.update) { // also when its text is the same: what it loads may not be
-        await was.update(review, next.before, next.after)
-        if (!signal.aborted) el.querySelector('.preview-error')?.remove()
-        return
-      }
-      if (was && next.before === was.before && next.after === was.after && next.path === was.path) return
+      if (was?.update) return was.update(review, next.before, next.after) // also when its text is the same: what it loads may not be
+      const sameText = was && next.before === was.before && next.after === was.after && next.path === was.path
+      if (sameText && !/!\[|<img\b/i.test((next.before ?? '') + (next.after ?? ''))) return
       const stage = h('div')
       if (isPage(file.path)) {
         const update = await drawPage(stage, signal, review, file, next.before, next.after)
         if (signal.aborted) return
-        el.replaceChildren(stage)
+        keepRead(() => el.replaceChildren(stage))
         mounted.drawn = { ...next, cancel, update }
         return
       }
       await drawMarkdownPreview(stage, signal, review, file, next.before, next.after)
       if (signal.aborted) return
+      const scroller = el.closest('.diff')
+      const top = scroller?.scrollTop
+      const controls = 'a, button, [tabindex]'
+      const focused = sameText ? [...el.querySelectorAll(controls)].indexOf(document.activeElement!) : -1
       was?.cancel.abort()
+      if (sameText) {
+        const old = el.querySelectorAll('[data-preview-picture]')
+        stage.querySelectorAll('[data-preview-picture]').forEach((picture, i) => {
+          const image = old[i]?.querySelector('img')
+          if (image) picture.replaceChildren(image)
+        })
+      }
       el.replaceChildren(...stage.childNodes)
+      if (scroller && top !== undefined) scroller.scrollTop = top
+      if (focused >= 0) el.querySelectorAll<HTMLElement>(controls)[focused]?.focus({ preventScroll: true })
       mounted.drawn = { ...next, cancel }
     }).catch(() => {
       if (signal.aborted) return

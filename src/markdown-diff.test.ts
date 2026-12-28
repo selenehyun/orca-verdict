@@ -77,3 +77,23 @@ test('rewrapping a paragraph leaves its visible words unchanged', () => {
   const [p] = diff('The quick brown\nfox jumps.', 'The quick brown fox\njumps.')
   assert.deepEqual(p, { kind: 'p', inline: [{ t: 'text', text: 'The quick brown fox jumps.' }] })
 })
+
+test('pairing insertions through twenty nested quotes keeps each change', () => {
+  function document(after: boolean) {
+    let text = after ? 'Keep the blue label.' : 'Keep the white label.'
+    for (let level = 1; level <= 20; level++) {
+      const contents = after ? `Read instruction ${level}.\n\n${text}` : text
+      text = contents.split('\n').map(line => `> ${line}`).join('\n')
+    }
+    return text
+  }
+  let [quote] = diff(document(false), document(true))
+  for (let level = 20; level >= 1; level--) {
+    assert.ok(quote.kind === 'quote')
+    const [added, nested] = quote.blocks
+    assert.deepEqual(added, { kind: 'p', inline: [{ t: 'text', text: `Read instruction ${level}.` }], mark: 'added' })
+    quote = nested
+  }
+  assert.ok(quote.kind === 'p')
+  assert.deepEqual(edits(quote.inline), [['removed', 'white'], ['added', 'blue']])
+})

@@ -6,7 +6,7 @@
 import { shownFile } from './forms'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
 import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
@@ -27,7 +27,7 @@ import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
 import { keyLabel, modKey } from '../src/cursor/geometry'
-import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, isRepoPath, parseExplain, parseReview, readHead, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
+import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, isRepoPath, parseExplain, parseReview, readHead, unread, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
 
 /** What the zones in React (thread.tsx) read and call here. */
 export { active, askBoxes, avatarEl, busy, cards, checkoutFailure, choose, desk, draftOf, fullTime, ghMark, hasCheckout, host, hover, lineLabel, load, loadSource, r, remote, reveal, showBox, stateLabel, takesMore, threadContext, write }
@@ -94,6 +94,8 @@ export type HubHost = {
   paint(code: HTMLElement, tag: string): string
   /** Each session lookup ended (with or without one; `pressed`: 에이전트 열기): 리뷰 스킬 asks the session, or the background call, for its skills. */
   sessionLooked?(pressed: boolean): void
+  /** The review of a pull request was submitted (`pr`: its address, when it is someone else's). */
+  submitted?(pr?: string): void
   /** The text of the box `key` went out: the box closes, or stays for another one. */
   sent?(key: string, scope: string): void
   /** A file was just checked Viewed (V, the files tab or its header box): the person is reviewing. */
@@ -1754,6 +1756,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const at = diffSource(review)
   const choice = choiceVersion
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
+  const theirs = load!.pr.author !== load!.pr.viewer ? load!.pr.url : undefined
   const typed = draftKey && from.drafts.get(draftKey)
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
   if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) {
@@ -1801,6 +1804,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       if (at) redrawDraft(from, at.key)
     }
     if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
+    if (m.op === 'submit') host.submitted?.(theirs)
     if (out.reconciled) host.flash(t('gh.reconciled'))
     if (from === desk) host.afterText(keepBox)
     if (!put(out, saw)) await refresh(false)

@@ -14,7 +14,7 @@ import { execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, run, timeLeft } fr
 import { base64, libraries, namesOf } from './libraries'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
-import { isPrForm, isRepoSlug, isTreePath, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
+import { isPrForm, isRepoSlug, isTreePath, welcomeWorkspace, parseReview, readHead, serializeReview, sidesOf, type Review } from './format'
 import { changeContextFile, changeProposal, takeReplies, writeAtomic, type ChangeProposal } from './ask-reply'
 import { codeOf, coded, t, text as textOf } from './i18n'
 import { prAgent, remotesOf } from './agent-session'
@@ -961,11 +961,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     if (!project) throw new Error(coded('skills.draftNoProject'))
     return drafts.start(project, adds)
   })
-  orca.panels.handle('skills.draft', async ({ github, away }, { panel }) => {
+  orca.panels.handle('skills.draft', async ({ github, away, look }, { panel }) => {
     const ws = await deps.tabWs(panel.id)
     const project = await reviewMdProject(orca, ws, github)
     if (away && !project) throw new Error(coded('skills.draftNoProject'))
     if (away) await drafts.putAway(project!)
+    if (look && project) await drafts.onLook(project, ws.id, look)
     return { ...await drafts.state(project, ws.id), ...(project ? { local: true as const } : {}) }
   })
   orca.panels.handle('skills.draftSeen', async ({ project, open }) => (await drafts.tell(project, open), { ok: true as const }))
@@ -1019,11 +1020,40 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     return { cwd: ws?.path, ...(github ? { gh: { gh: githubCom(ghExec()), pr: github } } : {}) }
   }
 
-  orca.panels.handle('page.file', async ({ github, ref, path }, { panel }): Promise<PageFile | Parts> => {
+  /** The HTML pages that are being put together: what ends one, and the commits it was found to be of. */
+  const pages = new Map<string, { stop: AbortController; of: Set<string> }>()
+  const madeFor = (panel: string, page: string) => {
+    const key = `${panel} ${page}`
+    const at = pages.get(key) ?? { stop: new AbortController(), of: new Set() }
+    pages.set(key, at)
+    if (pages.size > 50) pages.delete(pages.keys().next().value!)
+    return at
+  }
+  orca.panels.handle('page.stop', async ({ page }, { panel }) => {
+    madeFor(panel.id, page).stop.abort()
+    return {}
+  })
+  /** Refuses what is not one of the two commits of the review the tab has open. A tab can show a commit a moment before its file has it. */
+  async function ofReview(panel: string, page: string, { ref, github }: { ref: string; github?: PrRef }, sides: ('base' | 'head')[]) {
+    const { of } = madeFor(panel, page)
+    const key = JSON.stringify([ref, github, sides])
+    if (of.has(key)) return
+    const file = await getSource(panel)
+    for (let i = 0; i < 5; i++) {
+      const read = parseReview(await readFile(file, 'utf8'))
+      const at = read.ok ? sidesOf(read.review) : undefined
+      if (at && sides.some((side) => at[side] === ref) && (at.github && github ? samePr(at.github, github) : !at.github && !github)) return void of.add(key)
+      await new Promise((go) => setTimeout(go, 200))
+    }
+    throw new Error(coded('gh.err.invalid', { detail: 'expected a commit of the open review' }))
+  }
+  orca.panels.handle('page.file', async ({ page, github, ref, path }, { panel, signal }): Promise<PageFile | Parts> => {
     const from = await commitOf(panel.id, { github, ref, path })
+    await ofReview(panel.id, page, { github, ref }, ['base', 'head'])
+    if (signal.aborted || madeFor(panel.id, page).stop.signal.aborted) return { not: 'offline' }
     try {
-      const bytes = await bytesAt(from, path, ref, PICTURE_BYTES)
-      return partsOf<PageFile>(bytes ? { data: base64(bytes) } : { not: 'large' })
+      const bytes = await bytesAt(from, path, ref, PICTURE_BYTES, true)
+      return partsOf<PageFile>(bytes === 'link' ? { not: 'link' } : bytes ? { data: base64(bytes) } : { not: 'large' })
     } catch (e) {
       orca.log(`page.file ${path}: ${(e as Error).message}`)
       return { not: github && !(e instanceof GhError && e.code === 'notFound') ? 'offline' : 'missing' }
@@ -1032,28 +1062,36 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   const library = libraries(join(homedir(), '.verdict', 'libraries'), (text) => orca.log(text))
   /** The packages the base branch names, by its commit: only that side counts, as the other is the pull request's own word. */
   const named = new Map<string, Promise<Set<string>>>()
+  /** By repository: `kit@1.0.0`, each let load by the person. */
   const ALLOWED = 'libraries.allowed'
-  orca.panels.handle('page.library', async ({ address, base, allow }, { panel }): Promise<PageFile | Parts> => {
+  orca.panels.handle('page.library', async ({ page, address, base, allow }, { panel, signal }): Promise<PageFile | Parts> => {
     const { ref, github } = base
     const from = await commitOf(panel.id, { github, ref, path: 'package.json' })
+    await ofReview(panel.id, page, base, ['base'])
     if (typeof address !== 'string' || address.length > 2000) return { not: 'address' }
     const remotes = github || !from.cwd ? [] : await remotesOf(from.cwd)
     const repo = github ? `${github.owner}/${github.repo}`.toLowerCase() : repoOfRemote((remotes.find(([name]) => name === 'origin') ?? remotes[0])?.[1] ?? '') ?? from.cwd!
-    return partsOf(await library(address, async (name) => {
+    const allowed = async () => {
       const all = (await orca.storage.get(ALLOWED) ?? {}) as Record<string, string[]>
-      const mine = Object.hasOwn(all, repo) ? all[repo]! : []
-      if (mine.includes(name)) return true
-      if (allow) {
-        await orca.storage.set(ALLOWED, { ...all, [repo]: [...mine, name] })
-        return true
+      return { all, mine: Object.hasOwn(all, repo) ? all[repo]! : [] }
+    }
+    const got = await library(address, {
+      allowed: async (id) => (!!allow && id.endsWith(`@${allow}`)) || (await allowed()).mine.includes(id),
+      async named(name) {
+        const key = JSON.stringify([repo, ref])
+        const names = named.get(key) ?? namesOf((path) => bytesAt(from, path, ref, 16 * 1024 * 1024, true).then((b) => b && b !== 'link' ? new TextDecoder().decode(b) : null, () => null))
+        named.set(key, names)
+        if (named.size > 20) named.delete(named.keys().next().value!)
+        if (!(await names).size) named.delete(key) // maybe they could not be read just now
+        return (await names).has(name)
       }
-      const key = JSON.stringify([repo, ref])
-      const names = named.get(key) ?? namesOf((path) => bytesAt(from, path, ref, 16 * 1024 * 1024).then((b) => b && new TextDecoder().decode(b), () => null))
-      named.set(key, names)
-      if (named.size > 20) named.delete(named.keys().next().value!)
-      if (!(await names).size) named.delete(key) // maybe they could not be read just now
-      return (await names).has(name)
-    }))
+    }, AbortSignal.any([signal, madeFor(panel.id, page).stop.signal]))
+    if (allow && got.data !== undefined) {
+      const { all, mine } = await allowed()
+      const id = `${got.name}@${got.version}`
+      if (got.version === allow && !mine.includes(id)) await orca.storage.set(ALLOWED, { ...all, [repo]: [...mine, id] })
+    }
+    return partsOf(got)
   })
 
   // Re-reads only the threads and Viewed states (after a write), keeping the key, and keeps them for the tab's next draw.

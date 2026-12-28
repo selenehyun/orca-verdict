@@ -269,6 +269,36 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       await key('Escape', 'Escape')
       await inDiff()
     }
+    // A type nobody can tell says why in one line, and nothing where that is not certain. F12 gives the same reason.
+    await ev(`window.__handlers['symbols.find'] = async ({ want, spot }) => ({ state: 'unknown', ...(want === 'definition' || spot.word === 'cart' ? { cause: 'packages' } : { Cart: { cause: 'remote' }, apply: { limit: true, cause: 'limit' } }[spot.word]) }), true`)
+    for (const [cause, text, word, said] of [['packages', 'checkout(cart: Cart', 'cart', '필요한 패키지가 설치되어 있지 않음'], ['remote', 'checkout(cart: Cart', 'Cart', '로컬 클론이 아닌 GitHub에서 읽은 코드라 파일 일부만 읽음'], ['limit', 'coupon.apply(cart.total)', 'apply', '파일, 메모리 또는 시간 한도에 도달함']]) {
+      const name = await rest(text, word)
+      await wait(`${shown}.trim() === '타입을 알 수 없어요: ${said}'`)
+      await sleep(300)
+      await beside(name, said)
+      await capture(`types-why-${cause}`)
+      await away()
+    }
+    // The package was installed since: neither what the box said is kept nor a silent answer after it.
+    for (const answer of [{ state: 'unknown' }, { state: 'type', signature: 'const cart: Cart', docs: '' }]) {
+      await ev(`__asked.length = 0, window.__find ??= __handlers['symbols.find'], __handlers['symbols.find'] = async (x) => (x.want === 'type' && x.spot.word === 'cart' ? (__asked.push(x), ${JSON.stringify(answer)}) : __find(x)), true`)
+      await rest('checkout(cart: Cart', 'cart')
+      await wait('__asked.length === 1')
+      await sleep(300)
+      assert.equal((await ev(shown)).trim(), answer.signature ?? '')
+      await away()
+    }
+    await rest('taxFor(cart.region)', 'region')
+    await sleep(900)
+    assert.equal(await ev(shown), '')
+    if (await ev('innerWidth >= 600')) {
+      await click(...await at('coupon.apply(cart.total)', 'apply'))
+      await onName('apply')
+      await key('F12', 'F12')
+      await wait(`document.querySelector('.monaco-editor-overlaymessage')?.innerText.trim() === 'apply의 정의를 알 수 없어요: 필요한 패키지가 설치되어 있지 않음'`)
+      await capture('definition-why')
+      await key('Escape', 'Escape')
+    }
     // A search that cannot run here says why once, not for every name.
     await ev(`window.__failed = 0, window.__said = 0, window.__handlers['symbols.find'] = async () => { __failed++; throw new Error('no engine') },
       new MutationObserver(() => { const on = document.body.innerText.includes('no engine'); if (on && !window.__on1) __said++; window.__on1 = on }).observe(document.body, { subtree: true, childList: true, characterData: true }), true`)

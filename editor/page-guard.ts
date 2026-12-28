@@ -29,6 +29,11 @@ function guard(clean: typeof barred) {
   Document.prototype.createElement = function (this: Document, name: string, o?: unknown) { return apply(make, this, [safe(`${name}`), o]) }
   Document.prototype.createElementNS = function (this: Document, space: string | null, name: string, o?: unknown) { return apply(makeIn, this, [space, safe(`${name}`), o]) } as typeof makeIn
   CustomElementRegistry.prototype.define = function (name, type) { apply(define, this, [name, type]) } // its third argument could make a link
+  const command = Document.prototype.execCommand
+  Document.prototype.execCommand = function (this: Document, name: string, ...o: any[]) { // what is copied is the person's
+    name = `${name}`
+    return !/^(?:copy|cut|paste)$/i.test(name) && apply(command, this, [name, ...o])
+  }
   // One tag could come in two pieces.
   Document.prototype.write = Document.prototype.writeln = function (...s: unknown[]) { document.currentScript?.insertAdjacentHTML('beforebegin', s.join('')) }
 

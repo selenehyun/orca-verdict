@@ -140,6 +140,7 @@ const documentExtensions: Extension[] = [{
     return /(?:^|\n) {0,3}\[\^[^\]\s]{1,128}\]:/.exec(paragraph)?.index
   },
   tokenizer(source) {
+    if (this.lexer instanceof ReviewLexer) this.lexer.checkDocumentTime()
     const match = /^ {0,3}\[\^([^\]\s]{1,128})\]:[ \t]*([^\n]*)(?:\n|$)((?:(?:[ \t]*\n)* {4}[^\n]*(?:\n|$))*)/.exec(source)
     if (match) return { type: 'footnoteDefinition', raw: match[0], href: match[1], tokens: this.lexer.blockTokens(match[2] + '\n' + match[3].replace(/^ {4}/gm, '')) }
   }
@@ -147,6 +148,7 @@ const documentExtensions: Extension[] = [{
   name: 'documentInline',
   level: 'inline',
   tokenizer(source) {
+    if (this.lexer instanceof ReviewLexer) this.lexer.checkDocumentTime()
     if (this.lexer.state.inRawBlock) return
     const note = noteRef.exec(source)
     if (note?.index === 0 && !this.lexer.state.inLink) return { type: 'footnoteRef', raw: note[0], href: note[1] }
@@ -178,13 +180,32 @@ function hasVisibleText(parts: Inline[]): boolean {
 
 class ReviewLexer extends Lexer {
   private inlineCost = 0
-  constructor(readonly document: boolean) { super({ ...(document ? (documentMarkdown ??= new Marked({ extensions: [...shared, ...documentExtensions] })) : markdown).defaults }) }
+  private blockWork = 0
+  private checks = 0
+  private readonly deadline: number
+
+  constructor(readonly document: boolean) {
+    super({ ...(document ? (documentMarkdown ??= new Marked({ extensions: [...shared, ...documentExtensions] })) : markdown).defaults })
+    this.deadline = document ? performance.now() + 500 : Infinity
+  }
+
+  checkDocumentTime() {
+    if (this.document && (++this.checks & 63) === 0 && performance.now() > this.deadline) throw overflow
+  }
+
+  override blockTokens(source: string, tokens?: Token[], last?: boolean): Token[] {
+    this.checkDocumentTime()
+    // Marked tokenizes each nested container again. Charge for its text and the cost of the call.
+    if (this.document && (this.blockWork += source.length + 64) > 750_000) throw overflow
+    return super.blockTokens(source, tokens, last)
+  }
 
   override inlineTokens(source: string, tokens: Token[] = []): Token[] {
     // Marked scans emphasis delimiters within an inline run; fenced code never enters this path.
     const markers = source.match(/[*_~]/g)?.length ?? 0
     const cost = markers * markers
     if (markers > 768 || this.inlineCost + cost > 1_000_000) {
+      if (this.document) throw overflow
       tokens.push({ type: 'literalInline', raw: source })
       return tokens
     }
@@ -208,21 +229,27 @@ export function markdownRelative(href: string, from: string): { path: string; ha
   } catch { return undefined }
 }
 
+export class MarkdownPreviewLimit extends Error {}
+
 export const MARKDOWN_DOCUMENT_LIMIT = 224 * 1024
 
 export function parseMarkdown(src: string, document = false): Block[] {
+  const limited = () => {
+    if (document) throw new MarkdownPreviewLimit()
+    return [literal(src)]
+  }
   // Leave room for a full GitHub comment even when its characters use two UTF-16 units.
-  if (document ? src.length > MARKDOWN_DOCUMENT_LIMIT : src.length > 98_304 && (src.length > 131_072 || [...src].length > 98_304)) return [literal(src)]
+  if (document ? src.length > MARKDOWN_DOCUMENT_LIMIT : src.length > 98_304 && (src.length > 131_072 || [...src].length > 98_304)) return limited()
   const frontMatter = document ? /^(?:\uFEFF)?---[ \t]*\r?\n((?=[\w-]+[ \t]*:)[^]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(src) : null
   const body = frontMatter ? src.slice(frontMatter[0].length) : src
   const lines = body.split(/\r\n?|\n/)
   let width = 1
   for (const line of lines) width = Math.max(width, line.split('|').length)
   // Marked pads short table rows before exposing their tokens.
-  if (width * lines.length > 80_000) return [literal(src)]
+  if (width * lines.length > 80_000) return limited()
   let tokens: Token[]
   // A failed lexer must still leave the answer readable.
-  try { tokens = new ReviewLexer(document).lex(body) } catch { return [literal(src)] }
+  try { tokens = new ReviewLexer(document).lex(body) } catch { return limited() }
   const definitions = new Map<string, Token>()
   function collect(parts: Token[], depth = 0) {
     if (depth >= maxDepth) return
@@ -236,7 +263,7 @@ export function parseMarkdown(src: string, document = false): Block[] {
   const notes = new Set<string>()
 
   // Leave room for text in 10,000 cells as well as the surrounding comment.
-  let nodes = 16_000
+  let nodes = document ? 64_000 : 16_000
   let cells = 10_000
   function useNode() {
     if (--nodes < 0) throw overflow
@@ -260,7 +287,7 @@ export function parseMarkdown(src: string, document = false): Block[] {
           continue
         }
         const rawHref = part.autolink ? part.href ?? '' : decode(part.href ?? '')
-        const href = safeHref(rawHref)
+        const href = document && !/^\s*https:/i.test(rawHref) ? undefined : safeHref(rawHref)
         const relative = !href && document && markdownRelative(rawHref, 'file.md')
         if (href || relative) {
           const children: Inline[] = type === 'link' && !part.autolink && part.tokens
@@ -285,7 +312,7 @@ export function parseMarkdown(src: string, document = false): Block[] {
       else if (type === 'br') out.push({ t: 'br', text: '\n' })
       else if (type !== 'checkbox') {
         const plain = type === 'text' ? decode(text) : text
-        out.push({ t: 'text', text: document && type === 'text' ? plain.replace(/ *\n */g, ' ') : plain })
+        out.push({ t: 'text', text: document && type === 'text' ? plain.replace(/(?<! ) *\n */g, ' ') : plain })
       }
     }
     return out
@@ -326,6 +353,7 @@ export function parseMarkdown(src: string, document = false): Block[] {
         const rows = token.rows
         const count = header.length * (rows.length + 1)
         const lines = token.raw.replace(/\n+$/, '').split('\n').slice(2)
+        if (count > cells && document) throw overflow
         if (count > cells || lines.length !== rows.length) {
           out.push(literal(token.raw))
           continue
@@ -383,6 +411,7 @@ export function parseMarkdown(src: string, document = false): Block[] {
     const start = result.length
     try { blocks([tokens[i]], 0, result) } catch (error) {
       if (error !== overflow) throw error
+      if (document) return limited()
       result.length = start
       result.push(literal(tokens.slice(i).map(token => token.raw).join('')))
       break
@@ -393,6 +422,7 @@ export function parseMarkdown(src: string, document = false): Block[] {
     for (const id of notes) {
       try { items.push({ id, blocks: blocks(definitions.get(id)?.tokens ?? [], 1) }) } catch (error) {
         if (error !== overflow) throw error
+        if (document) return limited()
         items.push({ id, blocks: [literal(definitions.get(id)!.raw)] })
         break
       }

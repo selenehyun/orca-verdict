@@ -6,7 +6,7 @@
 // lives in orca.storage; "seen" is the editor's opened files.
 import { createRef, type CSSProperties, Fragment, type PointerEvent as Press, type ReactNode, useLayoutEffect } from '../../vendor/react/react.js'
 import { createRoot, flushSync, type Root } from '../../vendor/react/react-dom.js'
-import { type Finding, type Review, levelOf } from '../../src/format'
+import { type countsOf, type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
 import { t } from '../../src/i18n'
 import { store } from '../pending'
@@ -106,6 +106,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .frow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--orca-font-mono); }
 .frow .sp { flex: 1; }
 .frow .plus { color: #1a7f37; font-size: 11px; } .frow .minus { color: var(--orca-destructive); font-size: 11px; }
+.frow :is(.bin, .zero) { color: var(--orca-muted-foreground); font-size: 11px; }
 .frow .plus, .frow .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 html.dark .frow .plus { color: #3fb950; }
 html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-foreground)); } .frow.cur .minus { color: color-mix(in srgb, var(--del) 70%, var(--orca-foreground)); }
@@ -156,7 +157,7 @@ export type PanelHost = {
   needsPr?(el: HTMLElement): void
 }
 export type ListTab = 'findings' | 'files' | 'conversation'
-export type FileRow = { path: string; plus: number; minus: number; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
+export type FileRow = { path: string; counts: ReturnType<typeof countsOf>; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
 
 const levelFor = (f: Finding) => (host?.review() ? levelOf(host.review()!, f.severity) : { id: f.severity, label: f.severity, rank: 0, tone: 'neutral' as const })
 const sev = (tone: string) => ({ '--sev': `var(--tone-${tone})` }) as CSSProperties
@@ -350,6 +351,12 @@ function Tabs({ r, cur, talk }: { r: Review; cur: ListTab; talk: ReturnType<NonN
   )
 }
 
+/** A file's line counts, GitHub's own word for a binary file, read out in full, or 0; nothing where they are not known. */
+export function Counts({ of }: { of: ReturnType<typeof countsOf> }) {
+  if (of === 'binary') return <span className="bin" role="img" aria-label={t('file.binary')} title={t('file.binary')}>BIN</span>
+  if (!of) return null
+  return of.plus || of.minus ? <><span className="plus">{`+${of.plus}`}</span><span className="minus">{`−${of.minus}`}</span></> : <span className="zero">0</span>
+}
 const dirOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
 /** The files tab: like a "Files changed" list, by folder, each with its counts, threads and Viewed box. */
 const fileTree = (rows: FileRow[], directories = true) => (
@@ -364,8 +371,7 @@ const fileTree = (rows: FileRow[], directories = true) => (
             {f.viewed === 'DISMISSED' && <span className="badge warn" title={t('gh.dismissedTitle')}>{t('gh.dismissed')}</span>}
             {f.threads > 0 && <span className="badge" title={t('files.threads', { n: f.threads })}><CommentIcon />{f.threads}</span>}
             <span className="sp" />
-            <span className="plus">{`+${f.plus}`}</span>
-            <span className="minus">{`−${f.minus}`}</span>
+            <Counts of={f.counts} />
           </button>
         </div>
       </Fragment>

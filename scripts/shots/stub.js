@@ -253,6 +253,7 @@ const handlers = {
     if (markdown) {
       ;(window.__markdownReads ??= []).push({ ref, path })
       await window.__markdownHold
+      if (window.__markdownFail === path) throw new Error('Preview fixture read failed')
       return { text: markdown.read({ ref, path }) }
     }
     if (!syntax) return { text: '' }
@@ -262,8 +263,12 @@ const handlers = {
   },
   ...(markdown ? { 'file.picture': async ({ ref, path }) => {
     ;(window.__markdownPictures ??= []).push([ref, path])
-    const canvas = Object.assign(document.createElement('canvas'), { width: 24, height: 16 })
-    canvas.getContext('2d').fillRect(0, 0, 24, 16)
+    if (ref === '8'.repeat(40)) return {}
+    if (ref.startsWith('d')) await new Promise(resolve => { window.__releasePicture = resolve })
+    const canvas = Object.assign(document.createElement('canvas'), { width: 260, height: 340 })
+    const context = canvas.getContext('2d')
+    context.fillStyle = ref.startsWith('d') ? 'blue' : 'black'
+    context.fillRect(0, 0, 24, 16)
     return { data: canvas.toDataURL() }
   } } : {}),
   // ?order=review-md: a project whose REVIEW.md speaks of the order; held back while `hold-rules` is set, as a first read is; `long-reason`: a path stands in for a reason; `first-pattern`: other files to read first.
