@@ -14,14 +14,14 @@ import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf,
 import { coded } from './i18n'
 import type { SymbolAnswer, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
 
-/** Typical 300 to 800 MB, and up to 2 GB with the larger room for declarations: given back once nobody has searched for this long. */
+/** Typical 300 to 800 MB, and up to 2 GB in the one with the larger heap: given back once nobody has searched for this long. */
 const IDLE_MS = 5 * 60_000
 const CODE = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs']
 /** How long the thread may be silent on one search, and after it was told to stop: it hears nothing while TypeScript computes,
  *  and the reviewed code can make that endless (the patterns of its tsconfig). */
 const SILENT_MS = 30_000
 const STOP_MS = 3000
-/** What has to be free on the machine before a search gets the larger room for declarations: about twice what that adds. */
+/** What has to be free on the machine before a search gets the larger heap: more than twice what that adds. */
 const SPARE = 3 * 1024 ** 3
 /** Without a clone every file is a GitHub request: what one search may read there, and what of it the review's own files leave
  *  for the types they use. */
@@ -38,11 +38,11 @@ type Room = { left: number; out?: true }
 /** What the thread reads for one side of one review. */
 export type Source = {
   key: string
+  /** The same for each edit of uncommitted lines. */
+  commit: string
   /** The commit it is, whole: none when the review has lines no commit has. */
   sha?: string
   disk?: string
-  /** The larger room for declarations ended a process: not again for this commit. */
-  narrow?: true
   /** The tab's checkout, also where the commit is read from GitHub: no program of it is run. */
   top?: string
   scope?: 'pr'
@@ -84,6 +84,7 @@ async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSi
 function fromGit(top: string, sha: string): Source {
   return {
     key: JSON.stringify([top, sha]),
+    commit: JSON.stringify([top, sha]),
     sha,
     disk: top,
     tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', sha], signal)).toString('utf8').split('\0').filter(Boolean),
@@ -126,6 +127,7 @@ function fromGithub(gh: GitHub, ref: PrRef, sha: string, own: string[], same: ()
   }
   return {
     key: JSON.stringify([ref.owner, ref.repo, ref.number, sha, files]),
+    commit: sha,
     sha,
     scope: 'pr',
     tree: async () => {
@@ -219,7 +221,7 @@ function over(source: Source, texts: Map<string, string | null>): Source {
 /** JSON has no undefined: a file that is not there goes as null, and one there was no room for as 0 (src/symbols-thread.mjs). */
 const sent = (texts: (string | null | undefined)[]) => texts.map((x) => (x === null ? 0 : x ?? null))
 type Answer = SymbolAnswer | { state: 'forms'; same: boolean[] }
-type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: object; send?: (x: SymbolRows) => void; done(a: Answer): void; fail(e: Error): void }
+type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: { id: number }; send?: (x: SymbolRows) => void; done(a: Answer): void; fail(e: Error): void }
 
 /** The engine uses what came with this one. */
 const NODE_MAJOR = 22
@@ -236,8 +238,9 @@ export async function nodeProgram(checkout?: string): Promise<string> {
   throw new Error(coded('symbols.noNode'))
 }
 
-/** Which of the two processes has the larger room for declarations: both at once could take 4 GB. */
-type Larger = { held?: { busy(): boolean; drop(): void } }
+/** Which of the two processes has the larger heap, and with it the larger room for declarations: both at once could take 4 GB.
+ *  `ended`: the commits where it ended one, not tried again as long as Verdict runs. */
+type Larger = { held?: { busy(): boolean; drop(): void }; ended: Set<string> }
 
 /** One process with TypeScript in it, and the searches it is asked for. `hovers`: they are given up all the time, so one that does
  *  not hear it at once keeps the process and what it has loaded. */
@@ -261,23 +264,29 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     if (job) watch = setTimeout(stuck, job.signal.aborted && !hovers ? STOP_MS : SILENT_MS)
   }
   const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true, cause: 'limit' })
-  /** The checkouts the thread has the larger room for. */
-  const wide = new Set<string | undefined>()
+  /** The checkout the thread has the larger heap for. */
+  let wide: string | undefined
   const own = { busy: () => jobs.size > 0, drop: () => drop() }
-  const widen = ({ narrow, disk }: Source, free: unknown) => {
+  const isLarger = ({ disk, commit }: Source) => wide !== undefined && disk === wide && !larger.ended.has(commit)
+  /** Starts over with the larger heap, for the search at work and those that wait. */
+  const widen = (job: Job | undefined, free: unknown) => {
     const other = larger.held === own ? undefined : larger.held
-    if (narrow || other?.busy() || !(Number(free) > SPARE)) return false
+    if (!job?.source.disk || job.signal.aborted || isLarger(job.source) || larger.ended.has(job.source.commit) || other?.busy() || !(Number(free) > SPARE)) return false
     other?.drop()
+    const loaded = [...inThread].filter(([, key]) => key === job.source.key)
+    end()
     larger.held = own
-    wide.add(disk)
+    wide = job.source.disk
+    for (const [tab, key] of loaded) inThread.set(tab, key)
+    again()
     return true
   }
-  const tooMuch = () => { for (const s of sources.values()) if (wide.has(s.disk)) s.narrow = true }
+  const tooMuch = () => { if (wide !== undefined) for (const s of sources.values()) if (s.disk === wide) larger.ended.add(s.commit) }
   const end = () => {
     const gone = thread
     thread = turn = undefined
     owed = 0
-    wide.clear()
+    wide = undefined
     if (larger.held === own) larger.held = undefined
     clearTimeout(watch)
     inThread.clear()
@@ -291,14 +300,22 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     if (!job?.signal.aborted) tooMuch()
     end()
     job?.done(cut(job))
+    again()
+  }
+  const post = ({ message, source, signal }: Job) => {
+    // No `send`: it could not start, and its error event ends these searches.
+    thread!.send?.({ ...message, larger: isLarger(source) })
+    if (signal.aborted) thread!.send?.({ type: 'cancel', id: message.id })
+  }
+  /** Another thread for the searches there are. */
+  const again = () => {
     try {
       if (jobs.size) thread = start()
     } catch (e) {
       orca.log(`symbols process: ${(e as Error).message}`)
       drop()
     }
-    // No `send`: it could not start, and its error event ends these searches.
-    for (const { message } of jobs.values()) thread!.send?.(message)
+    for (const job of jobs.values()) post(job)
     heard()
   }
   /** A thread that ended by itself, out of memory: that is the search it was on, too. */
@@ -322,7 +339,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   function start() {
     // Nothing of this process: no flags, no environment but what makes Orca's program run as Node. The thread only computes;
     // every read is asked for here. JSON: Bun and Node cannot read each other's other form.
-    const w = fork(fileURLToPath(new URL('./symbols-process.mjs', import.meta.url)), [], { execPath: program, execArgv: [], env: { ELECTRON_RUN_AS_NODE: '1' }, serialization: 'json', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
+    const w = fork(fileURLToPath(new URL('./symbols-process.mjs', import.meta.url)), wide === undefined ? [] : ['large'], { execPath: program, execArgv: [], env: { ELECTRON_RUN_AS_NODE: '1' }, serialization: 'json', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
     let spoke = false
     w.unref()
     w.channel?.unref?.() // Bun has none
@@ -331,11 +348,12 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
       if (w !== thread) return
       if (m.type === 'turn') return (turn = m.id), heard()
       if (m.type === 'ask') {
+        if (m.what === 'more' && widen(jobs.get(m.id), m.args[0])) return
         owed++
         heard()
         const { signal, room } = jobs.get(m.id) ?? {}
         const from = sources.get(m.source)
-        const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'more' ? Promise.resolve(widen(from, m.args[0])) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], signal, room).then(sent) : from.grep(m.args[0] as string[], (m.args[1] ?? undefined) as string | undefined, signal, room)
+        const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'more' ? Promise.resolve(false) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], signal, room).then(sent) : from.grep(m.args[0] as string[], (m.args[1] ?? undefined) as string | undefined, signal, room)
         const tell = (told: object) => {
           if (w !== thread) return
           owed--
@@ -387,8 +405,9 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
       thread?.send?.({ type: 'cancel', id: message.id })
       if (turn === message.id) heard()
     }, { once: true })
-    jobs.set(message.id, { ...job, rows: 0, message, done, fail })
-    thread!.send?.(message)
+    const mine = { ...job, rows: 0, message, done, fail }
+    jobs.set(message.id, mine)
+    post(mine)
     if (turn === undefined) heard()
   })
 
@@ -425,7 +444,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
 /** Orca's worker context (an aborted request ends its search there). */
 export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal) {
   const sources = new Map<string, Source>()
-  const larger: Larger = {}
+  const larger: Larger = { ended: new Set() }
   const searches = engine(orca, sources, life, larger)
   // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
   const hovers = engine(orca, sources, life, larger, true)
