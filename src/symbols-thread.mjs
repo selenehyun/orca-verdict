@@ -101,6 +101,16 @@ function fits(glob, name) {
   }
   return name.length - tail.length >= at && name.endsWith(tail)
 }
+/** What TypeScript 5 takes for a `target` and a way to find modules that no config writes. The one here is a 6, which takes others. */
+function five({ target, module }) {
+  const { CommonJS, ES2015, Node16, Node20, NodeNext } = ts.ModuleKind
+  const { ES5, ES2022, ES2023, ESNext } = ts.ScriptTarget
+  const kind = module ?? (target >= ts.ScriptTarget.ES2015 ? ES2015 : CommonJS)
+  return {
+    target: module === NodeNext ? ESNext : module === Node20 ? ES2023 : module >= Node16 && module < NodeNext ? ES2022 : ES5,
+    resolution: kind === CommonJS ? ts.ModuleResolutionKind.Node10 : ts.getEmitModuleResolutionKind({ module: kind })
+  }
+}
 const holds = (glob, dir) => (!glob.length ? !dir.length : glob[0] === '**' ? holds(glob.slice(1), dir) || (dir.length > 0 && holds(glob, dir.slice(1))) : dir.length > 0 && fits(glob[0], dir[0]) && holds(glob.slice(1), dir.slice(1)))
 /** The folders of the workspace at `root` that its patterns name, of `dirs`. */
 function members(root, globs, dirs) {
@@ -364,10 +374,11 @@ export class Finder {
     const six = major >= 6
     const both = guess || (!major && options.strict === undefined)
     const from = options.configFilePath ?? `${ROOT}tsconfig.json`
-    const target = options.target ?? (six ? ts.ScriptTarget.ES2024 : ts.getEmitScriptTarget(options))
-    const year = target >= ts.ScriptTarget.ESNext ? 'esnext' : target <= ts.ScriptTarget.ES5 ? 'es5' : ts.ScriptTarget[target].toLowerCase()
-    // Without a config, as VSCode reads such a file.
-    const lib = options.lib ?? [guess && !options.target ? 'lib.esnext.d.ts' : `lib.${year}.d.ts`, 'lib.dom.d.ts', 'lib.dom.iterable.d.ts']
+    const target = options.target ?? (six ? ts.ScriptTarget.ES2025 : five(options).target)
+    // By its first name: 12 is `LatestStandard` too.
+    const year = target <= ts.ScriptTarget.ES5 ? 'es5' : Object.keys(ts.ScriptTarget).find((k) => ts.ScriptTarget[k] === target).toLowerCase()
+    // Without a config, as VSCode reads such a file. One that is not here may name an older year: only up to the newest that TypeScript 5 knows.
+    const lib = options.lib ?? [!guess || options.target ? `lib.${year}.d.ts` : unread ? 'lib.es2024.d.ts' : 'lib.esnext.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts']
     const set = {
       ...Object.fromEntries(CHECKS.filter((k) => options[k] !== undefined && !(both && STRICT.includes(k))).map((k) => [k, options[k]])),
       // Where its packages of global types are looked for.
@@ -384,7 +395,7 @@ export class Finder {
     // Without it TypeScript 5 goes by `module`, 6 as a bundler does.
     // shortcut: with a config that is not here, as a bundler does unless the project's own `module` decides it; matters where a package has other types for each way.
     const decides = !guess || (unread && (options.module === ts.ModuleKind.CommonJS || options.module >= ts.ModuleKind.Node16))
-    const kind = options.moduleResolution ?? (major && !six && decides ? ts.getEmitModuleResolutionKind(options) : undefined)
+    const kind = options.moduleResolution ?? (major && !six && decides ? five(options).resolution : undefined)
     const reset = this.dependencies.has(RESET) && !ts.resolveModuleName(RESET, from, { moduleResolution: ts.ModuleResolutionKind.Bundler }, this.fs).resolvedModule
     return { set, kind, sure: sure && !old && !reset, both, absent, unread }
   }
@@ -430,6 +441,7 @@ export class Finder {
         ...(options.paths ? { paths: options.paths, pathsBasePath: options.pathsBasePath } : {}), ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
         ...(options.customConditions ? { customConditions: options.customConditions } : {}), ...(options.rootDirs ? { rootDirs: options.rootDirs } : {}),
         strict: options.strict ?? true, jsx: ts.JsxEmit.Preserve, allowJs: true, noEmit: true, skipLibCheck: true, allowImportingTsExtensions: true, resolveJsonModule: true, esModuleInterop: true,
+        types: ['*'], // all that is installed, as TypeScript 5 does when no config says; 6 takes none (`told`)
         target: ts.ScriptTarget.ESNext, lib: ['lib.esnext.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'], libReplacement: false,
         module: kind >= ts.ModuleResolutionKind.Node16 && kind <= NodeNext ? ts.ModuleKind.NodeNext : ts.ModuleKind.ESNext,
         moduleResolution: kind === undefined || kind === Classic ? Bundler : kind,

@@ -1171,7 +1171,7 @@ test('a type is not told where the project may have another one', async () => {
 })
 
 test('a type is told under the settings of its project, or not at all', async () => {
-  const [find, item, caught, timer, body] = ['const v = [1].find(Boolean)', 'const a = [1]\nconst v = a[0]', 'try {} catch (v) { v }', 'const v = setTimeout(() => {}, 1)', 'const v = document.body']
+  const [find, item, caught, timer, body, step] = ['const v = [1].find(Boolean)', 'const a = [1]\nconst v = a[0]', 'try {} catch (v) { v }', 'const v = setTimeout(() => {}, 1)', 'const v = document.body', 'const v = [1].values().map(String).toArray()']
   const type = async (settings: object | undefined, code: string, more: Record<string, string> = {}, options = {}) => {
     const { finder, spot } = engine({ 'm.ts': `${code}\nexport {}\n`, ...(settings ? { 'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'es2022', ...settings } }) } : {}), ...more }, { types: true, ...options })
     const a = (await finder.type(spot('m.ts', code === caught ? '(v)' : 'v =', 'v'))) as SymbolAnswer
@@ -1194,6 +1194,12 @@ test('a type is told under the settings of its project, or not at all', async ()
     [{}, item, 'number'],
     [undefined, find, 'unknown'],
     [undefined, item, 'number'],
+    // What ES2025 brought: named, or what TypeScript 6 takes when no target is written. 5 takes ES5 then.
+    [{ strict: true, target: 'es2025', lib: ['es2025'] }, step, 'string[]'],
+    [{ strict: true, target: undefined }, step, 'string[]', typescript('~6.0.2')],
+    [{ strict: true, target: 'es2024' }, step, 'unknown', typescript('~6.0.2')],
+    // 5 takes a newer one with this `module`.
+    [{ strict: true, target: undefined, module: 'nodenext' }, 'const v = [1].toSorted()', 'number[]', typescript('~5.9.3')],
     // Settings that cannot be read: only what is so with any of them.
     [undefined, "const v = 'a'.length", 'number', unread],
     [undefined, item, 'unknown', unread],
@@ -1201,6 +1207,11 @@ test('a type is told under the settings of its project, or not at all', async ()
     [undefined, find, 'unknown', unread],
     [undefined, body, 'unknown', unread],
     [undefined, timer, 'unknown', unread],
+    // Nor what no year has yet, or only one that TypeScript 5 doesn't know.
+    [undefined, 'const v = Temporal.Now.instant()', 'unknown', unread],
+    [undefined, "const v = new Map<string, number>().getOrInsert('a', 1)", 'unknown', unread],
+    [undefined, step, 'unknown', unread],
+    [undefined, "const v = 'a'.isWellFormed()", 'boolean', unread],
     [{ strict: true, lib: ['es2099'] }, item, 'unknown'],
     // The DOM, where the project has it.
     [{ strict: true }, body, 'HTMLElement'],
