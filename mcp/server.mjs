@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { DATA_DIR } from "../src/build.mjs";
 import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 async function writeAtomic(file, text) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
@@ -41,7 +41,7 @@ async function tools() {
   }
   return loaded.mod;
 }
-var VERSION = "0.15.1";
+var VERSION = "0.15.2";
 var send = (msg) => void process.stdout.write(JSON.stringify(msg) + "\n");
 var reply = (id, result) => send({ jsonrpc: "2.0", id, result });
 var error = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });

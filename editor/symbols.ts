@@ -13,7 +13,8 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
-import { cancelAnswerJump, codeViews, diffEl, flash, hub, mode, refusal, review, showInDiff, showLine, shows } from './main'
+import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
+import { focusedLabel, lightMove } from './moved'
 import { onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
@@ -749,7 +750,10 @@ function reveal(widget: PeekWidget, editor: monaco.editor.ICodeEditor, line: num
     const bottom = zero + editor.getBottomForLineNumber(line) + widget.domNode.offsetHeight
     const by = Math.round(Math.min(top - view.top - head, Math.max(0, bottom + 8 - view.bottom)))
     if (by && reader) reader.setScrollTop(reader.getScrollTop() + by)
-    else if (by) diffEl.scrollTop += by
+    else if (by) {
+      cancelFarTravel()
+      diffEl.scrollTop += by
+    }
     for (const s of sections.values()) if (!walk) syncScroll(s)
     if (!still(`${top}:${bottom}`, performance.now())) requestAnimationFrame(step)
   }
@@ -814,7 +818,7 @@ function light(spot: Spot) {
 }
 const here = (spot: Spot | undefined, list?: Listing): Left => ({
   source: review!, walk, diffTop: diffEl.scrollTop, editorTop: walk ? walkEditor!.getScrollTop() : 0, spot,
-  label: document.activeElement?.closest('.moved-title')?.querySelector<HTMLElement>('.moved-place')!.dataset.anchor,
+  label: focusedLabel(),
   // As it is now: a search that goes on elsewhere is not this one's any more.
   ...(list ? { list: { ...list, places: [...list.places], end: list.end ?? { state: 'stopped' } } } : {})
 })
@@ -862,30 +866,29 @@ async function go(place: SymbolPlace, from: Listing, keep = false) {
   onceWalkShown(() => focusName(spot, landed))
   openTrail({ path: spot.path, ref, line: spot.line }, shownReview, { back: () => travel(past, future), leave })
 }
-/** To the other end of moved code (moved.tsx), whose label is `label`; the way back is the same. */
-export function jumpToMoved(path: string, side: 'old' | 'new', line: number, label: string) {
+/** To the other end of moved code (moved.tsx), whose label is `label`, or with `change` to a line that changed on its way, which `change` lights.
+ *  The keyboard goes to the label, and the way back is the same. */
+export function jumpToMoved(path: string, side: 'old' | 'new', line: number, label: string, change?: (at: LineAt) => void) {
   if (!review) return
   past.push(here(undefined))
   future = []
   cancelAnswerJump()
   endSearch()
   shown?.close()
-  const go = () => showLine(path, side, line, false, true)
-  go()
+  travelToLine(path, side, line, change ?? (() => lightMove(label)))
   say(t('symbols.went', { place: `${path}:${line}` }))
-  focusLabel(label, go)
+  if (focusedLabel() !== label) focusLabel(label)
 }
-/** Puts the keyboard on a label of moved code once it is on screen. `again`: the scroll there, once more when it ended elsewhere: a file just opened had not
- *  its heights yet. */
-function focusLabel(id: string, again?: () => void) {
+/** Puts the keyboard on a label of moved code once it is on screen, or the page stands still elsewhere. */
+function focusLabel(id: string) {
   const until = performance.now() + 5000
   const went = moves
   const still = stillness(200, 3000)
   const step = () => {
     if (went !== moves) return
     const label = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)
+    if (label && still(String(diffEl.scrollTop), performance.now())) label.closest<HTMLElement>('.moved-title')!.style.visibility = ''
     if (label?.checkVisibility({ visibilityProperty: true })) return label.focus({ preventScroll: true })
-    if (again && still(String(diffEl.scrollTop), performance.now())) (again(), again = undefined)
     if (performance.now() < until) requestAnimationFrame(step)
   }
   requestAnimationFrame(step)
@@ -912,12 +915,19 @@ function restore(to: Left) {
   shown?.close()
   const settle = () => {
     if (to.walk) walkEditor!.setScrollTop(to.editorTop)
-    else diffEl.scrollTop = to.diffTop
+    else {
+      cancelFarTravel()
+      diffEl.scrollTop = to.diffTop
+    }
   }
   const arrive = () => {
+    const { label } = to
+    if (label && !to.walk) {
+      focusLabel(label)
+      return glideTo(() => to.diffTop, () => lightMove(label))
+    }
     settle()
     if (to.list) focusName(to.list.anchor, () => open(to.list!))
-    else if (to.label) focusLabel(to.label)
     else if (to.spot) focusName(to.spot, settle)
     if (!to.list) requestAnimationFrame(settle)
   }

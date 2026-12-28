@@ -166,7 +166,7 @@ test('a kept file emptied, or an empty one filled, is not a deleted nor an added
   assert.deepEqual(parseUnifiedDiff(diff).map((f) => [f.path, f.status, f.note]), [['a.ts', undefined, 'emptied'], ['b.ts', 'modified', undefined]])
 })
 
-test('git and gh run from a PATH folder named in full, outside the checkout, executable; children get that PATH', async () => {
+hostedTest('git and gh run from a PATH folder named in full, outside the checkout, executable; children get that PATH', async () => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'programs-')))
   const checkout = join(dir, 'checkout')
   const pkg = join(checkout, 'pkg') // a workspace below the repository's top
@@ -248,7 +248,7 @@ test('an agent CLI that lies in the checkout by the time it starts (a link moved
   }
 })
 
-test('only the group of the child itself is ever signalled, and never one without a number of its own', () => {
+hostedTest('only the group of the child itself is ever signalled, and never one without a number of its own', () => {
   if (process.platform === 'win32') return
   const kill = process.kill
   const hit: unknown[][] = []
@@ -322,6 +322,7 @@ hostedTest('a process group with no member left is not signalled: another progra
 })
 
 test('a dotfiles repository at home does not turn the checkout guard off', async () => {
+  if ('Bun' in globalThis) return // its homedir() is the one it was started with
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'home-')))
   const was = process.env.HOME
   process.env.HOME = dir // os.homedir() reads it

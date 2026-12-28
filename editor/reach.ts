@@ -170,7 +170,7 @@ function fill(texts: HTMLElement, { side, line, items }: Reach) {
       const ref = side === 'old' ? 'base' : 'head'
       // At its own line it is the name itself.
       const anchor = spot.ref === ref && spot.line === line ? spot : { ...spot, ref, line, col: 1 } as const
-      label = h('button', { type: 'button', class: 'reach-note' })
+      label = h('button', { type: 'button', class: 'reach-note' }) /* own-control: faint text at the end of a code line, as .line-note is */
       label.addEventListener('click', () => openUsages(list, anchor))
       texts.append(label)
     }

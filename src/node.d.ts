@@ -19,8 +19,11 @@ declare module 'node:child_process' {
     on(event: 'exit' | 'close', fn: (code: number | null, signal?: string | null) => void): void
     on(event: 'spawn', fn: () => void): void
     on(event: 'error', fn: (error: Error) => void): void
-    kill: (signal?: 'SIGKILL') => boolean
+    kill: (signal?: 'SIGTERM' | 'SIGKILL') => boolean
     pid?: number
+    /** Both null until Node has seen it end. */
+    exitCode: number | null
+    signalCode: string | null
     /** By number, as `stdio` asked for them. */
     stdio: ({ setEncoding(encoding: 'utf8'): void; write(chunk: string): boolean; on(event: 'data', fn: (chunk: { toString(): string }) => void): void; on(event: 'error', fn: (error: Error) => void): void } | null)[]
   }
@@ -39,7 +42,7 @@ declare module 'node:child_process' {
   export function fork(file: string, args: string[], options?: { execPath: string; execArgv: string[]; env: Record<string, string>; serialization: 'json'; stdio: string[] }): ChildProcess
 }
 declare module 'node:fs/promises' {
-  type Stats = { mode: number; mtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+  type Stats = { mode: number; mtimeMs: number; birthtimeMs: number; size: number; dev: number; ino: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function readFile(path: string): Promise<Uint8Array>
   export function writeFile(path: string, data: string | Uint8Array, options?: { flag?: string; mode?: number }): Promise<void>
@@ -54,7 +57,7 @@ declare module 'node:fs/promises' {
   export function access(path: string, mode?: number): Promise<void>
   export function lstat(path: string): Promise<Stats>
   export function realpath(path: string): Promise<string>
-  export function rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>
+  export function rm(path: string, options?: { recursive?: boolean; force?: boolean; maxRetries?: number }): Promise<void>
   export function rmdir(path: string): Promise<void>
   export function symlink(target: string, path: string): Promise<void>
   export function chmod(path: string, mode: number): Promise<void>
@@ -114,6 +117,7 @@ declare module 'node:dns/promises' {
 declare module 'node:os' {
   export function tmpdir(): string
   export function homedir(): string
+  export function totalmem(): number
   export function networkInterfaces(): Record<string, { address: string; family: string }[]>
 }
 declare module 'node:crypto' {

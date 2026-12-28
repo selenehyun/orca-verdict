@@ -4,19 +4,23 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import { shownFile } from './forms'
-import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView, InstalledAgent } from '../src/protocol'
-import { MCP_NAME, STATUS_PREFIX } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, unread, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
+import { openedFile } from './gaps'
+import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
+import { MCP_NAME } from '../src/build.mjs'
+import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
-import { parseMarkdown, type Block, type Inline, type Picture } from '../src/markdown'
+import { markdownRelative, parseMarkdown, type Block, type Inline, type MarkdownMark, type Picture } from '../src/markdown'
 import { coded, codeOf, keyOf, locale, paramsOf, t, text as textOf } from '../src/i18n'
 import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
 import { appear } from './appear'
 import { diskTags, held } from './sync'
-import type { ReactElement } from './ui'
+import { drawOver, Own, type ReactElement, type ReactNode } from './ui'
+import { createElement as jsx } from '../vendor/react/react.js'
+import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
+import { AgentDisclosure, Effort, LaunchButton, Launcher, PickerLoading, PickerRow, PickerView, WelcomeAgent, WelcomeGitHub, WelcomeKeys } from './launcher'
 import { askedCard, behaviorNote, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
@@ -27,7 +31,7 @@ import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
 import { hunkDiff } from '../src/cursor/pr-signals'
 import { keyLabel, modKey } from '../src/cursor/geometry'
-import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, isRepoPath, parseExplain, parseReview, readHead, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
+import { answerAgentId, type AnswerAgentId, type ExplainRequest, fileStatus, type Finding, type GithubSource, isRepoPath, parseExplain, parseReview, readHead, unread, type Review, type ReviewFile, serializeReview, type Step, textTag, welcomeWorkspace, type SelectionExplanation, type SelectionRange } from '../src/format'
 
 /** What the zones in React (thread.tsx) read and call here. */
 export { active, askBoxes, avatarEl, busy, cards, checkoutFailure, choose, desk, draftOf, fullTime, ghMark, hasCheckout, host, hover, lineLabel, load, loadSource, r, remote, reveal, showBox, stateLabel, takesMore, threadContext, write }
@@ -59,13 +63,14 @@ export type HubHost = {
   picked(): void
   /** Opens a file's section (once threads load, files with threads open). `go`: the person goes there, so a folded one opens too
    *  and a walkthrough closes (not `inPlace`). */
-  openFiles(paths: string[], go?: true | 'inPlace'): void
+  openFiles(paths: string[], go?: true | 'inPlace', line?: boolean): void
   /** The diff has a section for this file, also one outside the change (a finding or a note is on it). */
   hasSection(path: string): boolean
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
-  /** Scrolls the diff by the least that shows it all. False: it is not on the diff. */
-  showInZone(el: Element): boolean
+  /** Scrolls the diff by the least that shows all of a box that just opened. */
+  showOpened(find: () => Element | null): void
+  scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
   showConversation(): void
@@ -94,6 +99,8 @@ export type HubHost = {
   paint(code: HTMLElement, tag: string): string
   /** Each session lookup ended (with or without one; `pressed`: 에이전트 열기): 리뷰 스킬 asks the session, or the background call, for its skills. */
   sessionLooked?(pressed: boolean): void
+  /** The review of a pull request was submitted (`pr`: its address, when it is someone else's). */
+  submitted?(pr?: string): void
   /** The text of the box `key` went out: the box closes, or stays for another one. */
   sent?(key: string, scope: string): void
   /** A file was just checked Viewed (V, the files tab or its header box): the person is reviewing. */
@@ -227,6 +234,11 @@ const nearPicture = new WeakMap<Element, () => void>()
 const pictureSeen = new IntersectionObserver((entries) => {
   for (const { target, isIntersecting } of entries) if (isIntersecting) (pictureSeen.unobserve(target), nearPicture.get(target)?.())
 }, { rootMargin: '400px', scrollMargin: '400px' })
+export function pictureNear(el: HTMLElement, signal: AbortSignal, read: () => void) {
+  nearPicture.set(el, read)
+  pictureSeen.observe(el)
+  signal.addEventListener('abort', () => pictureSeen.unobserve(el), { once: true })
+}
 /** Draws what changes the height of `el` in a comment; the text being read stays where it is. */
 function drawLate(el: HTMLElement, draw: () => void) {
   const card = el.closest('.zone-inner')
@@ -263,7 +275,19 @@ function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id
   if (!pictures.has(asset) && !failedLately(asset)) pictureSeen.observe(a)
 }
 /** `said`: the GitHub comment the text is of, whose pictures show in place. */
-function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, said?: string): (Node | string)[] {
+type DocumentLinks = {
+  link(part: Extract<Inline, { t: 'link' }>, children: (Node | string)[], old: boolean): (Node | string)[]
+  footnote(id: string): HTMLElement
+}
+function changeMark(mark?: MarkdownMark) {
+  return mark && mark !== 'edited' ? h('span', { class: 'symbols-said' }, t(`preview.${mark}`), ' ') : null
+}
+function changed(mark: MarkdownMark | undefined, children: (Node | string)[], label = true) {
+  return !mark || mark === 'edited' ? children : [
+    h(mark === 'added' ? 'ins' : 'del', { 'data-md-word': mark }, label ? changeMark(mark) : null, ...children),
+  ]
+}
+function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, said?: string, doc?: DocumentLinks, old = false): (Node | string)[] {
   return parts.flatMap((p): (Node | string)[] => {
     if (p.t === 'br') return [h('br')]
     if ('text' in p) {
@@ -272,16 +296,25 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, 
       const contents = jump ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
       return p.t === 'code' ? [h('code', {}, ...contents)] : contents
     }
-    if (p.t !== 'link') return [h(p.t === 'b' ? 'strong' : p.t === 'i' ? 'em' : 'del', {}, ...inlineNodes(p.children, jump, paths, said))]
-    const href = p.href
-    const a = h('a', { href, title: p.title ?? href, rel: 'noreferrer' }, ...inlineNodes(p.children))
-    a.addEventListener('click', (e) => {
-      e.preventDefault()
-      void placeOfLink(href).then(async (to) => to ? host.showCode(to.path, to) : void (await orca.shell?.openExternal(href))).catch(() => null)
-    })
+    if (p.t === 'footnote') return doc ? [doc.footnote(p.id)] : []
+    if (p.t !== 'link') {
+      const contents = inlineNodes(p.children, jump, paths, said, doc, old || p.t === 'removed')
+      if (p.t === 'added' || p.t === 'removed') return changed(p.t, contents)
+      return [h(p.t === 'b' ? 'strong' : p.t === 'i' ? 'em' : p.t, {}, ...contents)]
+    }
+    if (doc) return doc.link(p, inlineNodes(p.children), old)
+    const a = markdownLink(p.href, p.title, inlineNodes(p.children))
     if (p.picture && said) showPicture(a, p.picture, said)
     return [a]
   })
+}
+export function markdownLink(href: string, title: string | undefined, children: (Node | string)[]) {
+  const a = h('a', { href, title: title ?? href, rel: 'noreferrer' }, ...children)
+  a.addEventListener('click', (e) => {
+    e.preventDefault()
+    void placeOfLink(href).then(async (to) => to ? host.showCode(to.path, to) : void (await orca.shell?.openExternal(href))).catch(() => null)
+  })
+  return a
 }
 /** The line of the diff on screen a GitHub link names: only at the very commit the diff shows, where its line numbers hold. */
 async function placeOfLink(href: string) {
@@ -296,30 +329,83 @@ async function placeOfLink(href: string) {
   }
   return file && anchorLine(file, link.side, link.line) ? { path: file.path, side: link.side, line: link.line } : undefined
 }
-export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
+type DocumentLink = Omit<DocumentLinks, 'footnote'>['link']
+export function markdownView(jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string, link?: DocumentLink) {
   let [detailIndex, codeIndex] = [0, 0]
   const scope = desk.scope
   const said = /^comment:(.+)$/s.exec(cardId ?? '')?.[1]
-  function render(b: Block): HTMLElement {
+  const box = h('div', { class: 'md' })
+  const prefix = link ? `document-${nextId++}-` : ''
+  const headings = new Set<string>()
+  const notes = new Map<string, number>()
+  const seenNotes = new Set<string>()
+  const noteNumber = (id: string) => {
+    if (!notes.has(id)) notes.set(id, notes.size + 1)
+    return notes.get(id)!
+  }
+  const go = (target: string, ...children: (Node | string)[]) => {
+    const a = h('a', { href: '#' + encodeURIComponent(target) }, ...children)
+    a.addEventListener('click', (event) => {
+      event.preventDefault()
+      const el = box.querySelector<HTMLElement>(`#${CSS.escape(target)}`)
+      el?.focus({ preventScroll: true })
+      el?.scrollIntoView({ block: 'start' })
+    })
+    return a
+  }
+  const doc: DocumentLinks | undefined = link ? {
+    link: (part, children, old) => part.relative && part.href.startsWith('#') && !part.image
+      ? [go(prefix + (markdownRelative(part.href, 'file.md')?.hash ?? ''), ...children)]
+      : link(part, children, old),
+    footnote: (id) => {
+      const number = noteNumber(id)
+      const first = !seenNotes.has(id)
+      seenNotes.add(id)
+      return h('sup', { id: first ? `${prefix}ref:${number}` : undefined, tabindex: first ? '-1' : undefined },
+        go(`${prefix}note:${number}`, String(number)))
+    },
+  } : undefined
+  function render(b: Block, old = false): HTMLElement {
+    const el = block(b, old || b.mark === 'removed')
+    if (!b.mark) return el
+    if (b.mark === 'edited') { el.dataset.mdChange = b.mark; return el }
+    return h('div', { 'data-md-change': b.mark }, ...changed(b.mark, [el]))
+  }
+  function block(b: Block, old: boolean): HTMLElement {
+    const inline = (nodes: Inline[]) => inlineNodes(nodes, jump, paths, said, doc, old)
+    const sub = (nested: Block) => render(nested, old)
     const mermaid = b.kind === 'code' && b.lang.toLowerCase() === 'mermaid'
-    if (mermaid && diagrams) return renderDiagram(b.text, jump, paths)
+    if (mermaid && diagrams && !doc) return renderDiagram(b.text, jump, paths)
     if (b.kind === 'code') {
       const code = h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))
       const key = cardId && `${cardId}.${codeIndex++}`
       const el = h('div', { class: 'md-code' },
         h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': key && `copy.${key}` }, () => copyText(b.text))),
         h('pre', {}, code))
-      return mermaid && said ? renderDiagram(b.text, undefined, undefined, { key: key!, code: el }) : el
+      return mermaid && (said || doc) && (!doc || diagramSource(b.text, true))
+        ? renderDiagram(b.text, undefined, undefined, { key: key ?? `${prefix}${codeIndex++}`, code: el }) : el
     }
     if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
+    if (b.kind === 'frontMatter') return h('pre', { class: 'md-front-matter' }, h('code', {}, b.text))
+    if (b.kind === 'alert') return h('aside', { class: 'md-alert', 'data-alert': b.alert },
+      h('p', { class: 'md-alert-title' }, t(`preview.alert.${b.alert}`)), ...b.blocks.map(sub))
+    if (b.kind === 'footnotes') return h('section', { class: 'md-footnotes', 'aria-label': t('preview.footnotes') },
+      h('ol', {}, ...b.items.map(({ id, blocks, mark }) => {
+        const number = noteNumber(id)
+        const back = go(`${prefix}ref:${number}`, '↩')
+        back.setAttribute('aria-label', t('preview.footnoteBack'))
+        return h('li', { id: `${prefix}note:${number}`, tabindex: '-1', value: number.toString(), 'data-md-change': mark },
+          ...changed(mark, blocks.map(child => render(child, old || mark === 'removed'))), back)
+      })))
     if (b.kind === 'hr') return h('hr')
     if (b.kind === 'list') return h(b.ordered ? 'ol' : 'ul', { start: b.start?.toString() }, ...b.items.map(it => {
-      const content = it.blocks.map(render)
-      if (it.checked === undefined) return h('li', {}, ...content)
+      const content = it.blocks.map(child => render(child, old || it.mark === 'removed'))
+      const attrs = { 'data-md-change': it.mark }
+      if (it.checked === undefined) return h('li', attrs, ...changed(it.mark, content))
       const label = content.find(el => el.tagName === 'P' && el.textContent?.trim())
       if (label) label.id = `md-task-${nextId++}`
-      return h('li', { class: 'md-task' },
-        h('input', { type: 'checkbox', disabled: true, checked: it.checked, 'aria-labelledby': label?.id }), ...content)
+      return h('li', { ...attrs, class: 'md-task' },
+        h('input', { type: 'checkbox', disabled: true, checked: it.checked, 'aria-labelledby': label?.id }), ...changed(it.mark, content))
     }))
     if (b.kind === 'details') {
       const key = cardId && `${scope}:${cardId}:${detailIndex++}`
@@ -328,7 +414,7 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
       if (key && saved && saved.content !== content) openMarkdownDetails.delete(key)
       let open = saved?.content === content ? saved.open : b.open
       const el = h('details', { open },
-        b.summary ? h('summary', {}, ...inlineNodes(b.summary, jump, paths, said)) : null, ...b.blocks.map(render))
+        b.summary ? h('summary', {}, ...inline(b.summary)) : null, ...b.blocks.map(sub))
       if (key) el.addEventListener('toggle', () => {
         if (!el.isConnected || open === el.open) return
         open = el.open
@@ -342,17 +428,32 @@ export function markdown(src: string, jump?: Jump, diagrams = false, paths?: Rea
       return el
     }
     if (b.kind === 'table') {
-      const row = (cells: Inline[][], tag: 'th' | 'td') => h('tr', {}, ...cells.map((cell, col) =>
-        h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined }, ...inlineNodes(cell, jump, paths, said))))
+      const row = (cells: Inline[][], tag: 'th' | 'td', mark?: MarkdownMark) => h('tr', { 'data-md-change': mark }, ...cells.map((cell, col) =>
+        h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined },
+          ...changed(mark, inlineNodes(cell, jump, paths, said, doc, old || mark === 'removed'), col === 0))))
       return h('div', { class: 'md-table' }, h('table', {},
-        h('thead', {}, row(b.header, 'th')),
-        b.rows.length ? h('tbody', {}, ...b.rows.map(cells => row(cells, 'td'))) : null))
+        h('thead', {}, row(b.header, 'th', b.rowMarks?.[0])),
+        b.rows.length ? h('tbody', {}, ...b.rows.map((cells, i) => row(cells, 'td', b.rowMarks?.[i + 1]))) : null))
     }
-    if (b.kind === 'quote') return h('blockquote', {}, ...b.blocks.map(render))
-    return h(b.kind === 'h' ? 'h4' : 'p', {}, ...inlineNodes(b.inline, jump, paths, said))
+    if (b.kind === 'quote') return h('blockquote', {}, ...b.blocks.map(sub))
+    const el = h(b.kind === 'h' ? doc ? `h${b.depth as 1 | 2 | 3 | 4 | 5 | 6}` : 'h4' : 'p', {}, ...inline(b.inline))
+    if (doc && b.kind === 'h' && !old) {
+      const title = el.cloneNode(true) as HTMLElement
+      for (const gone of title.querySelectorAll('[data-md-word="removed"], .symbols-said')) gone.remove()
+      const slug = title.textContent!.trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}_ -]/gu, '').replaceAll(' ', '-')
+      let id = slug
+      for (let n = 1; headings.has(id); n++) id = `${slug}-${n}`
+      headings.add(id)
+      el.id = prefix + id
+      el.tabIndex = -1
+    }
+    return el
   }
-  const box = h('div', { class: 'md' })
-  for (const b of parseMarkdown(src)) box.append(render(b))
+  return { box, node: render }
+}
+export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
+  const { box, node } = markdownView(jump, diagrams, paths, cardId)
+  for (const b of parseMarkdown(src)) box.append(node(b))
   return box
 }
 export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin) {
@@ -518,6 +619,7 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
 type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: Quote; selection?: SelectionRange; inlineSelection?: true; /** The guide's question: in the box until the person types, never a draft. */ example?: string }
+export const composerReturns = new WeakMap<Composer, Pick<LineAnchor, 'side' | 'line'> & { shown?: ReviewFile }>()
 const textareaText = (text: string) => text.replace(/\r\n?/g, '\n')
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
@@ -993,12 +1095,6 @@ async function takePr({ owner, repo, number }: PrName) {
   await readNow()
   host.picked()
 }
-/** One button per PR, with what tells them apart. */
-const choiceBtns = (which: string, take: (pr: PrChoice) => void) =>
-  whichPrs(which).map((pr) =>
-    btn([h('b', {}, `${pr.owner}/${pr.repo}#${pr.number}`), h('span', { class: 'gh-choice-title' }, pr.title), stateChip(pr)], { class: 'btn sm gh-choice', title: pr.title }, () => take(pr))
-  )
-const stateChip = (pr: { state: string; isDraft?: boolean }) => h('span', { class: `gh-state ${pr.state.toLowerCase()}` }, pr.isDraft && pr.state === 'OPEN' ? t('gh.pr.draft') : t(`gh.pr.${pr.state.toLowerCase() as 'open' | 'closed' | 'merged'}`))
 /** Every thread and Viewed state: the first pages came with the load, the rest one request per page. */
 async function pages(l: GhLoad) {
   const all: { threads: GhThread[]; viewed: [string, ViewedState][]; posts: GhComment[] } = { threads: [...(l.first?.threads.items ?? [])], viewed: [...(l.first?.viewed.items ?? [])], posts: [...(l.first?.posts.items ?? [])] }
@@ -1585,6 +1681,8 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
   }
   if (open && movedOpen) {
     if (focusKey === openKey) focusKey = composerKey(movedOpen)
+    const place = composerReturns.get(open)
+    if (place && movedOpen !== open) composerReturns.set(open, { side: place.side, line: movedOpen.anchor?.line ?? carryReturnLine(was, next, open.path, place) })
     // The same box (a write or question on its way closes it by identity). Its quoted lines are the same code; their numbers may not be.
     if (movedOpen !== open) Object.assign(open, movedOpen, movedOpen.quote ? { quote: { text: movedOpen.quote.text, where: placeOf(movedOpen), origin: lineOrigin(movedOpen.path, movedOpen.anchor) } } : {})
     if (gone(movedOpen.path, movedOpen.gh)) desk.composer = undefined
@@ -1660,6 +1758,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   const at = diffSource(review)
   const choice = choiceVersion
   const saw = { key: load!.key, id: crypto.randomUUID(), expectedHead: snapshotHead, pending: load!.pr.pending ?? null, viewer: load!.pr.viewer, mutation: m }
+  const theirs = load!.pr.author !== load!.pr.viewer ? load!.pr.url : undefined
   const typed = draftKey && from.drafts.get(draftKey)
   // Used up at the press: they come back neither with the saved reply, nor when its outcome is unknown and the text stays.
   if (m.op === 'reply') for (const turn of threadTurns(m.threadId, from.asked)) {
@@ -1707,6 +1806,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
       if (at) redrawDraft(from, at.key)
     }
     if (m.op === 'submit' && !keepVerdict) from.submitEvent = 'COMMENT'
+    if (m.op === 'submit') host.submitted?.(theirs)
     if (out.reconciled) host.flash(t('gh.reconciled'))
     if (from === desk) host.afterText(keepBox)
     if (!put(out, saw)) await refresh(false)
@@ -2189,8 +2289,9 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const why = canComment()
   if (why && action !== 'ask' && !r()?.github && !loadHere()) return host.flash(why)
   const file = r()?.files.find((f) => f.path === path)
-  // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment.
-  if (anchor && file && !anchorLine(file, anchor.side, anchor.line)) {
+  // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment. A question can be about opened lines too.
+  const seen = file && (action === 'ask' ? openedFile(file) : file)
+  if (anchor && seen && !showsAnchor(seen, anchor)) {
     host.flash(t('gh.notInDiff'))
     anchor = undefined
   }
@@ -2233,13 +2334,10 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
     if (was && was !== key) desk.drafts.delete(was) // moved, not copied: one text is posted once
   }
   focusKey = key
-  host.openFiles([path], 'inPlace')
+  host.openFiles([path], 'inPlace', !!anchor)
   host.render()
   // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
-  setTimeout(() => {
-    const box = document.querySelector('.gh-compose')
-    if (box && !host.showInZone(box)) box.scrollIntoView({ block: 'nearest' })
-  }, 150)
+  setTimeout(() => host.showOpened(() => document.querySelector('.gh-compose')), 150)
 }
 
 function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {
@@ -2310,14 +2408,16 @@ const unreadHere = (path: string) => unread(r()?.files.find((f) => f.path === pa
 /** Question cards with no place on the diff: their lines are not in it, or their thread was deleted on GitHub. */
 const looseAsks = (path: string) => {
   const file = r()?.files.find((f) => f.path === path)
-  return cards().filter((a) => a.path === path && !(a.thread ? threads.some((x) => x.id === a.thread) : file && a.anchor && anchorLine(file, a.anchor.side, a.anchor.line)))
+  return cards().filter((a) => a.path === path && !(a.thread ? threads.some((x) => x.id === a.thread) : file && a.anchor && anchorLine(openedFile(file), a.anchor.side, a.anchor.line)))
 }
 /** FILE threads, loose question cards and a file comment being written, under the file's header. */
 function fileThreads(path: string): ReactElement | null {
   const list = active() ? threads.filter((x) => x.path === path && placementOf(x).kind === 'file') : []
   const loose = gone(path) ? [] : looseAsks(path) // above the diff then (banners)
-  // A box on lines not here yet waits here, its place kept (adopted).
-  const writing = desk.composer?.path === path && (!desk.composer.anchor || unreadHere(path))
+  // A box on lines not here yet waits here, its place kept (adopted), and one on lines of a gap that closed.
+  const file = r()?.files.find((f) => f.path === path)
+  const at = desk.composer?.anchor
+  const writing = desk.composer?.path === path && (!at || unreadHere(path) || (!!file?.hunks && !anchorLine(openedFile(file), at.side, at.line)))
   if (!list.length && !loose.length && !writing) return null
   return fileCards(list, [...loose.map(askedCard), ...(writing ? [composeBox(desk.composer!)] : [])])
 }
@@ -2386,7 +2486,12 @@ export function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
     return focusSoon(() => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`copy.away:${on.scope}:${key}`)}"]`)?.focus())
   }
   const input = () => document.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"][data-box-scope="${on.scope}"]`)
-  const arrive = () => (input()?.focus({ preventScroll: true }), input()?.scrollIntoView({ block: 'nearest' }))
+  const arrive = () => {
+    const box = input()
+    if (!box) return
+    box.focus({ preventScroll: true })
+    host.scrollIntoDiffView(box, { block: 'nearest' })
+  }
   if (x?.isResolved) openResolved.add(x.id)
   const edited = x?.comments.find((c) => key === `edit:${c.id}`)
   if (edited && desk.editing !== edited.id) {
@@ -2756,8 +2861,8 @@ function sig(path: string): string {
 }
 
 // ---- questions about selected lines, answered in place ----
-export const elapsed = (since: number) => {
-  const s = Math.max(0, Math.floor((Date.now() - since) / 1000))
+export const elapsed = (since: number, now = Date.now()) => {
+  const s = Math.max(0, Math.floor((now - since) / 1000))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 // shortcut: a longer conversation can lose its oldest answers to the prompt's 4,096 characters, so the box no longer says it is sent; hand it over in the review file when that matters.
@@ -3008,7 +3113,7 @@ function showDelivery(turn: Turn, delivery: ChangeDelivery) {
   poll()
 }
 /** The one place that speaks what happens. It stays on the page: a live region redrawn with its text is read twice or not at all. */
-const spoken = h('div', { class: 'question-status', role: 'status', 'aria-atomic': 'false' })
+const spoken = h('div', { class: 'question-status', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'false' })
 function announceChange(state: ChangeCard) {
   if (state.announced) return
   state.announced = true
@@ -3092,6 +3197,8 @@ let pickerFailure = ''
 let pickerUpdated: (() => void) | undefined
 let pickerRevision = 0
 let pickerPanel: HTMLElement | undefined
+let pickerPage: ReactNode
+let dismissPicker: (() => void) | undefined
 /** A choice on its way to the settings: already on screen, and what opens an agent waits for it. */
 let savingChoice: Promise<unknown> | undefined
 let unsaved: AgentChoice | undefined
@@ -3270,10 +3377,16 @@ function pickAgent(button: HTMLButtonElement) {
   const context = pickerKey
   let preview = shownChoice().id || picker?.agents?.[0]?.id || ''
   const waiting = new Set<string>()
-  const search = h('input', { type: 'search', placeholder: t('agent.searchChoice'), 'aria-label': t('agent.searchChoice') }) as HTMLInputElement
-  const content = h('div', { class: 'agent-picker-content' })
-  const announcement = h('span', { class: 'agent-picker-announcement', role: 'status' })
-  const panel = h('div', { class: 'agent-picker', role: 'dialog', 'aria-label': t('agent.choose'), 'aria-describedby': 'agent-problem', popover: 'auto' }, search, announcement, content)
+  const onWelcome = !!welcomePicker && !r()
+  const panel = h('div', { class: 'agent-picker', role: 'dialog', 'aria-label': t('agent.choose'), 'aria-describedby': 'agent-problem', popover: 'auto' })
+  const search = () => panel.querySelector<HTMLInputElement>('input[type=search]')
+  const rowsAt = () => panel.querySelector<HTMLElement>('.agent-picker-rows')
+  const put = (node: ReactNode) => {
+    if (onWelcome) {
+      pickerPage = node ? createPortal(node, panel) : null
+      welcomePicker?.paint()
+    } else drawOver(panel, node)
+  }
   // PR metadata can move the header controls. Keep the open menu where the person started using it.
   const bounds = button.getBoundingClientRect()
   const position = () => {
@@ -3283,18 +3396,22 @@ function pickAgent(button: HTMLButtonElement) {
   }
   pickerPanel = panel
   keepView()
-  panel.addEventListener('toggle', () => {
-    if (panel.matches(':popover-open')) return
+  const close = (restoreFocus: boolean) => {
+    if (pickerPanel !== panel) return
+    pickerPanel = dismissPicker = pickerUpdated = undefined
+    put(null)
     panel.remove()
     removeEventListener('resize', position)
-    if (pickerPanel === panel) {
-      pickerPanel = undefined
-      keepView()
-      pickerUpdated = undefined
+    keepView()
+    if (restoreFocus) {
+      const trigger = pickerButton()
+      trigger?.setAttribute('aria-expanded', 'false')
+      if (context === pickerKey && (!document.activeElement || document.activeElement === document.body)) trigger?.focus()
     }
-    const trigger = pickerButton()
-    trigger?.setAttribute('aria-expanded', 'false')
-    if (context === pickerKey && (!document.activeElement || document.activeElement === document.body)) trigger?.focus()
+  }
+  dismissPicker = () => close(false)
+  panel.addEventListener('toggle', () => {
+    if (!panel.matches(':popover-open')) close(true)
   })
 
   function press(choice: AgentChoice) {
@@ -3303,7 +3420,7 @@ function pickAgent(button: HTMLButtonElement) {
     pickerButton()?.focus()
   }
   /** What comes by itself waits for the release of a press: the entry under it would be replaced, and the press lost. */
-  const drawLater = () => host.afterText(() => { if (panel.isConnected && !content.querySelector('.agent-picker-effort input:focus')) draw() })
+  const drawLater = () => host.afterText(() => { if (panel.isConnected && !panel.querySelector('.agent-picker-effort [role=slider]:focus')) draw() })
 
   function browse(agent: string) {
     preview = agent
@@ -3317,27 +3434,33 @@ function pickAgent(button: HTMLButtonElement) {
     void readModels(agent, context, drawLater).finally(() => { if (waiting.delete(agent) && !loaded) drawLater() })
   }
 
-  const loading = (label: string) => h('p', { class: 'agent-picker-loading', 'aria-hidden': 'true' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), label)
-
   let shownList = ''
   function draw() {
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.pick : undefined
+    const sliderFocused = !!panel.querySelector('.agent-picker-effort [role=slider]:focus')
     const current = shownChoice()
     const agents = picker?.agents
     const options = agents ?? (current.id ? [{ id: current.id, name: displayAgent(current.id), default: false }] : [])
-    const query = search.value.trim().toLocaleLowerCase()
+    const query = search()?.value.trim().toLocaleLowerCase() ?? ''
     const list = JSON.stringify([preview, query])
-    const top = list === shownList ? content.querySelector('.agent-picker-rows')!.scrollTop : 0
+    const top = list === shownList ? rowsAt()?.scrollTop ?? 0 : 0
     shownList = list
     const matches = (value: string) => value.toLocaleLowerCase().includes(query)
-    const row = (label: string, id: string, active: boolean, action: () => void, level = '') => btn([
-      h('span', {}, label, level && h('span', { class: 'agent-chip-effort' }, ` ${level}`)), active ? h('span', { 'aria-hidden': 'true' }, '✓') : null
-    ], { class: 'agent-picker-row', 'aria-pressed': String(active), 'data-pick': id }, action)
-    const rail = h('div', { class: 'agent-picker-rail' }, ...options.map((a) => btn(agentIcon(a.id), {
-      title: a.name, 'aria-label': a.name, 'aria-pressed': String(a.id === preview), 'data-pick': `agent:${a.id}`
-    }, () => browse(a.id))))
-    const toolsNote = (a?: InstalledAgent) => a?.tools ? h('p', {}, t(a.tools === 'settings' ? 'agent.toolsSettings' : 'agent.toolsTerminal')) : null
-    const menu = h('div', { class: 'agent-picker-rows' })
+    const row = (label: string, id: string, active: boolean, action: () => void, level = '') =>
+      jsx(PickerRow, { key: id, label, id, active, action, level })
+    const rail = options.map((a) => jsx(LaunchButton, {
+      key: a.id, title: a.name, 'aria-label': a.name, 'aria-pressed': a.id === preview, 'data-pick': `agent:${a.id}`, onClick: () => browse(a.id)
+    }, jsx(Own, { el: agentIcon(a.id) })))
+    const rows: ReactNode[] = []
+    let announcement = ''
+    const announceLoading = (label: string) => {
+      announcement ||= label
+      return jsx(PickerLoading, { key: 'loading', label })
+    }
+    if (!agents || pickerFailure && !pickerLoading) rows.push(pickerLoading || !pickerFailure
+      ? announceLoading(t('agent.loadingList'))
+      : jsx('div', { key: 'failure' }, jsx('p', { role: 'alert' }, t('agent.listMissing'), ' ', pickerFailure),
+        jsx(LaunchButton, { small: true, 'data-pick': 'retry', onClick: () => void readPicker(context) }, t('action.retry'))))
     for (const a of options) {
       if (!query && a.id !== preview) continue
       const cacheKey = modelKey(a.id)
@@ -3345,79 +3468,46 @@ function pickAgent(button: HTMLButtonElement) {
       const matchingAgent = !query || matches(a.name) || matches(a.id)
       const shown = models?.filter((m) => matchingAgent || matches(m.label) || matches(m.id)) ?? []
       if (!matchingAgent && !shown.length) continue
-      const group = h('div', { role: 'group', 'aria-label': a.name }, h('p', { class: 'agent-picker-name' }, a.name))
-      if (matchingAgent && agents) group.append(row(t('agent.modelDefault'), `default:${a.id}`, current.id === a.id && !current.model, () => press({ id: a.id })))
+      const group: ReactNode[] = [jsx('p', { className: 'agent-picker-name', key: 'name' }, a.name)]
+      if (matchingAgent && agents) group.push(row(t('agent.modelDefault'), `default:${a.id}`, current.id === a.id && !current.model, () => press({ id: a.id })))
       for (const model of shown) {
         const active = current.id === a.id && current.model === model.id
         const last = active ? current.effort : picker?.efforts?.[`${a.id}/${model.id}`]
         const level = model.efforts.find((e) => e.value === last)
-        group.append(row(model.label, `model:${a.id}:${model.id}`, active, () => press({ id: a.id, model: model.id, effort: level?.value }), model.efforts.length ? level?.label ?? t('agent.modelDefault') : ''))
+        group.push(row(model.label, `model:${a.id}:${model.id}`, active, () => press({ id: a.id, model: model.id, effort: level?.value }), model.efforts.length ? level?.label ?? t('agent.modelDefault') : ''))
       }
-      if (!query && agents && !models && waiting.has(a.id)) group.append(loading(t('agent.loadingModels')))
-      if (!query && agents && modelRows.has(cacheKey) && !models && !waiting.has(a.id)) group.append(h('p', {}, t('agent.modelsMissing')))
-      const note = toolsNote(a)
-      if (note) group.append(note)
-      menu.append(group)
+      if (!query && agents && !models && waiting.has(a.id)) group.push(announceLoading(t('agent.loadingModels')))
+      if (!query && agents && modelRows.has(cacheKey) && !models && !waiting.has(a.id)) group.push(jsx('p', { key: 'missing' }, t('agent.modelsMissing')))
+      if (a.tools) group.push(jsx('p', { key: 'tools' }, t(a.tools === 'settings' ? 'agent.toolsSettings' : 'agent.toolsTerminal')))
+      rows.push(jsx('div', { role: 'group', 'aria-label': a.name, key: a.id }, group))
     }
-    if (!agents || pickerFailure && !pickerLoading) menu.prepend(pickerLoading || !pickerFailure
-      ? loading(t('agent.loadingList'))
-      : h('div', {}, h('p', { role: 'alert' }, t('agent.listMissing'), ' ', pickerFailure),
-        btn(t('action.retry'), { class: 'btn sm', 'data-pick': 'retry' }, () => void readPicker(context))))
-    if (!menu.childElementCount) menu.append(h('p', {}, t('agent.noChoiceMatches')))
+    if (!rows.length) rows.push(jsx('p', { key: 'empty' }, t('agent.noChoiceMatches')))
     const selected = current.id === preview && modelRows.get(modelKey(preview))?.find((m) => m.id === current.model)
-    let footer: HTMLElement | undefined
-    if (selected && selected.efforts.length) {
-      const levels = [{ value: '', label: t('agent.modelDefault') }, ...selected.efforts]
-      const index = Math.max(0, levels.findIndex((level) => level.value === current.effort))
-      const label = h('span', {}, levels[index]!.label)
-      const slider = h('input', {
-        type: 'range', min: '0', max: String(levels.length - 1), step: '1', value: String(index), list: 'agent-effort-stops',
-        'aria-label': t('agent.effort'), 'aria-valuetext': levels[index]!.label, 'data-pick': 'effort'
-      })
-      let adjusting = false
-      const commit = () => {
-        adjusting = false
-        const value = levels[slider.valueAsNumber]?.value
-        if (value !== undefined && value !== (current.effort ?? '')) {
-          saveChoice({ id: current.id, model: current.model, effort: value || undefined })
-          draw()
-        }
+    const levels = selected && selected.efforts.length ? [{ value: '', label: t('agent.modelDefault') }, ...selected.efforts] : undefined
+    const index = levels ? Math.max(0, levels.findIndex((level) => level.value === current.effort)) : 0
+    const effort = levels && jsx(Effort, {
+      key: `${current.id}:${current.model}`,
+      levels, index, save: (value) => {
+        if (value === (current.effort ?? '')) return
+        saveChoice({ id: current.id, model: current.model, effort: value || undefined })
+        draw()
       }
-      slider.addEventListener('input', () => {
-        const level = levels[slider.valueAsNumber]!
-        label.textContent = level.label
-        slider.setAttribute('aria-valuetext', level.label)
-      })
-      const stepKey = (key: string) => /^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/.test(key)
-      slider.addEventListener('keydown', (e) => { if (stepKey(e.key)) adjusting = true })
-      slider.addEventListener('keyup', (e) => { if (adjusting && stepKey(e.key)) commit() })
-      slider.addEventListener('blur', () => { if (adjusting) commit() })
-      slider.addEventListener('change', () => { if (!adjusting) commit() })
-      footer = h('label', { class: 'agent-picker-effort' }, label, slider,
-        h('datalist', { id: 'agent-effort-stops' }, ...levels.map((_, i) => h('option', { value: String(i) }))))
-    }
-    const problem = agentProblem()
-    content.replaceChildren(
-      ...(problem ? [h('p', { id: 'agent-problem' }, problem)] : []),
-      ...(pending.busy(openKey()) || (footer && (session.agent || resumes())) ? [h('p', {}, t('agent.choiceNext'))] : []),
-      h('div', { class: 'agent-picker-grid' }, rail, menu),
-      ...footer ? [footer] : []
-    )
-    menu.scrollTop = top
-    const loadingLabel = content.querySelector('.agent-picker-loading')?.textContent ?? ''
-    if (announcement.textContent !== loadingLabel) announcement.textContent = loadingLabel
-    if (focused) ([...content.querySelectorAll<HTMLElement>('[data-pick]')].find((el) => el.dataset.pick === focused) ?? search).focus()
+    })
+    put(jsx(PickerView, { problem: agentProblem(), next: pending.busy(openKey()) || !!(effort && (session.agent || resumes())), search: draw, rail, rows, effort, announcement }))
+    const menu = rowsAt()
+    if (menu) menu.scrollTop = top
+    if ((focused || sliderFocused) && document.activeElement === document.body) ([...panel.querySelectorAll<HTMLElement>('[data-pick]')].find((el) => el.dataset.pick === focused) ?? search())?.focus()
   }
 
-  search.addEventListener('input', draw)
   panel.addEventListener('keydown', (e) => {
     e.stopPropagation()
+    if (e.isComposing || e.keyCode === 229) return
     if (e.key === 'Escape') {
       e.preventDefault()
       panel.hidePopover()
       pickerButton()?.focus()
     }
-    if (e.target === panel.querySelector('input[type=range]')) return
+    if (e.target instanceof HTMLElement && e.target.matches('[role=slider]')) return
     const rail = e.target instanceof HTMLElement && !!e.target.closest('.agent-picker-rail')
     const rows = [...panel.querySelectorAll<HTMLButtonElement>(rail ? '.agent-picker-rail button' : '.agent-picker-row')]
     const at = rows.indexOf(document.activeElement as HTMLButtonElement)
@@ -3426,7 +3516,7 @@ function pickAgent(button: HTMLButtonElement) {
       const next = e.key === 'ArrowDown' ? (at + 1) % rows.length : (at < 1 ? rows.length - 1 : at - 1)
       rows[next]?.focus()
     }
-    if (e.key === 'Enter' && (e.target === search || e.target instanceof HTMLButtonElement)) {
+    if (e.key === 'Enter' && (e.target === search() || e.target instanceof HTMLButtonElement)) {
       e.preventDefault()
       if (!e.repeat) (e.target instanceof HTMLButtonElement ? e.target : rows[0])?.click()
     }
@@ -3438,7 +3528,7 @@ function pickAgent(button: HTMLButtonElement) {
   button.setAttribute('aria-expanded', 'true')
   panel.showPopover()
   appear(panel)
-  search.focus()
+  search()?.focus()
   pickerUpdated = () => {
     if (picker?.agents && !pickerLoading) {
       if (!picker.agents.some((a) => a.id === preview)) preview = shownChoice().id || picker.agents[0]?.id || ''
@@ -3631,20 +3721,6 @@ function sessionChip() {
     opening, open: () => void openSession(), needs: needing('agent'), problem, note: problem ? '' : choiceNote, picking: !!pickerPanel, pick: pickAgent, drawn: (el: HTMLButtonElement | null) => void (toggle = el)
   }
 }
-function chevron() {
-  const el = h('span', { 'aria-hidden': 'true' })
-  el.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
-  return el
-}
-function agentToggle() {
-  const toggle = btn(chevron(), { class: 'btn agent-picker-toggle', 'aria-label': t('agent.choose'), title: t('agent.choose'), 'aria-haspopup': 'dialog', 'aria-expanded': String(!!pickerPanel) }, () => pickAgent(toggle))
-  toggle.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.repeat) return
-    e.preventDefault()
-    toggle.click()
-  })
-  return toggle
-}
 type AboutFinding = { id: string; request?: ExplainRequest; check(): void; failed?: (error: string, dispatched: boolean) => void }
 /** How the question sent under `id` ended, however long that takes. */
 const outcomeOf = (id: string) => answered(() => tab('agent.asked', { id }, LONG), 'agent.askUnknown')
@@ -3744,230 +3820,231 @@ const isLauncher = (text: string) => {
     return false
   }
 }
-let formBusy = false
-/** The dialog's status line, for gh.localStep (the worker's progress while a local worktree is made). */
-let formStatus: HTMLElement | undefined
-onFrame('gh.localStep', ({ step }) => formBusy && formStatus && (formStatus.textContent = t(`gh.local.step.${step}`)))
-type PrInfo = Awaited<ReturnType<typeof lookUp>>
-const lookUp = (url: string) => frameRequest('gh.prInfo', { url })
-/** The welcome tab's row of review keys; drawn again when one changes (main.ts). */
-export function welcomeKeys() {
-  const keys = [[keyOf('accept'), t('action.accept')], [keyOf('dismiss'), t('action.dismiss')], [keyOf('comment'), t('keys.comment')], [keyOf('ask'), t('agent.ask')], [keyLabel('⌘↵'), t('finish')]].filter(([key]) => key)
-  return h('div', { class: 'welcome-keys' }, h('strong', {}, t('welcome.keys')), ...keys.map(([key, label]) => h('span', {}, h('kbd', {}, key), ' ', label)))
+let launcherStep: ((text: string) => void) | undefined
+let closeLauncher: (() => void) | undefined
+export function closeOpenForm() {
+  closeLauncher?.()
+  closeLauncher = undefined
 }
-/** "Verdict: open pull request…" (Mod+Alt+G): a dialog, as close to Orca's own as a tab allows. As they
- *  type, the PR it means (title, head branch) and where it would open; Enter does the last choice. */
+onFrame('gh.localStep', ({ step }) => launcherStep?.(t(`gh.local.step.${step}`)))
+const lookUp = (url: string) => frameRequest('gh.prInfo', { url })
+type PrInfo = Awaited<ReturnType<typeof lookUp>>
+
+export const refreshWelcomeKeys = () => welcomePicker?.paint()
+
 function openForm(text: string): HTMLElement {
-  const { which: options, workspacePath } = launcher(text)
+  const { which, workspacePath } = launcher(text)
   const welcome = welcomeWorkspace(text)
-  const choices = h('div', { class: 'gh-choices', role: 'group', 'aria-label': t('gh.changePr') })
-  const input = h('input', { type: 'text', class: 'gh-url', placeholder: welcome ? t('welcome.prInput') : 'owner/repo#123 · https://github.com/owner/repo/pull/123 · 123', 'aria-label': t(welcome ? 'welcome.prInput' : 'gh.openUrlAria'), spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement
-  const preview = h('p', { class: 'gh-preview' })
-  const note = h('p', { class: 'gh-hint' })
-  const pick = h('select', { class: 'gh-pick' }) as HTMLSelectElement
-  const pickRow = h('label', { class: 'gh-pick-row', hidden: true }, t('gh.local.project'), pick)
-  const status = (formStatus = h('p', { class: 'gh-hint', role: 'status', 'aria-live': 'polite' }))
+  const el = h('div', welcome ? { style: 'display: contents' } : { class: 'overlay gh-modal' })
+  const root = createRoot(el)
+  closeLauncher = () => {
+    clearTimeout(timer)
+    if (welcome) {
+      dismissPicker?.()
+      welcomePicker = undefined
+    }
+    root.unmount()
+  }
+  let input: HTMLInputElement | null = null
   let info: PrInfo | undefined
   let mode: 'local' | 'remote' = 'local'
-  if (!welcome) void orca.storage.get('openPrMode').then((v) => ((mode = v === 'remote' ? 'remote' : 'local'), paint())).catch(() => null)
-  const local = btn(t('gh.local.open'), {}, () => void go('local')) as HTMLButtonElement
-  const remote = btn(t(welcome ? 'welcome.open' : 'gh.local.remote'), {}, () => void go('remote')) as HTMLButtonElement
-  const localOk = () => !!info && (!!info.existing || info.projects.length > 0)
-  const enterDoes = () => (!welcome && mode === 'local' && (localOk() || !info) ? 'local' : 'remote')
-  function showChoices(which: string) {
-    const buttons = choiceBtns(which, (pr) => void go('remote', `${pr.owner}/${pr.repo}#${pr.number}`))
-    choices.hidden = !buttons.length
-    choices.replaceChildren(...(buttons.length ? [h('p', {}, textOf(which)), ...buttons] : []))
-    return buttons[0]
-  }
-  let ghReady = !welcome
-  function paint() {
-    if (welcome) input.disabled = !ghReady || formBusy
-    local.disabled = formBusy || !localOk()
-    remote.disabled = !ghReady || formBusy || !parsePrInput(input.value)
-    local.className = enterDoes() === 'local' ? 'btn primary' : 'btn'
-    remote.className = enterDoes() === 'remote' ? 'btn primary' : 'btn'
-    local.title = info && !localOk() ? t('gh.local.noProject', { repo: `${info.github.owner}/${info.github.repo}` }) : ''
-  }
+  let options = which ?? ''
+  let preview = '', note = '', status = '', pickedProject = ''
+  let busy = false, alert = false, checkingGithub = !!welcome, githubError = ''
   let timer: ReturnType<typeof setTimeout> | undefined
   let asked = 0
-  input.addEventListener('input', () => {
+  let agent: Awaited<ReturnType<typeof requestAgent>> | undefined
+  let checkingAgent = false
+  const ghReady = () => !checkingGithub && !githubError
+  const localOk = () => !!info && (!!info.existing || info.projects.length > 0)
+  const enterDoes = () => (!welcome && mode === 'local' && (localOk() || !info) ? 'local' : 'remote')
+  const showProjects = () => !!info && !info.existing && info.projects.length > 1
+  const value = () => input?.value.trim() ?? ''
+  const requestAgent = (action?: 'start' | 'open') => frameRequest('welcome.review', { workspacePath: welcome!, ...(action ? { action } : {}) }, LONG)
+  const button = (label: string, props: Parameters<typeof LaunchButton>[0]) => jsx(LaunchButton, props, label)
+  const retry = (which: 'pr' | 'agent', hidden: boolean, onClick: () => void) => button(t('welcome.recheck'), {
+    hidden, id: `welcome-${which}-recheck`, 'aria-labelledby': `welcome-${which}-recheck welcome-${which}`, onClick
+  })
+
+  function paint() {
+    flushSync(() => root.render(jsx(Launcher, {
+      container: el, welcome,
+      field: {
+        ref: (node: HTMLInputElement | null) => { input = node },
+        placeholder: welcome ? t('welcome.prInput') : 'owner/repo#123 · https://github.com/owner/repo/pull/123 · 123',
+        'aria-label': t(welcome ? 'welcome.prInput' : 'gh.openUrlAria'),
+        disabled: !!welcome && (!ghReady() || busy),
+        onInput: changed,
+        onKeyDown: (e) => {
+          e.stopPropagation()
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (e.key === 'Enter' && !e.repeat) void go(enterDoes())
+          // shortcut: the frame API cannot close its own tab, so Esc only clears; close the tab when Orca allows.
+          if (e.key === 'Escape' && !busy) (e.currentTarget.value = ''), changed()
+        }
+      },
+      preview, note, status, alert, options,
+      projects: { items: info?.projects ?? [], hidden: !showProjects(), picked: pickedProject, choose: (id) => { pickedProject = id; paint() } },
+      candidates: whichPrs(options),
+      choose: (pr) => void go('remote', `${pr.owner}/${pr.repo}#${pr.number}`),
+      remote: button(t(welcome ? 'welcome.open' : 'gh.local.remote'), { primary: enterDoes() === 'remote', disabled: !ghReady() || busy || !parsePrInput(value()), onClick: () => void go('remote') }),
+      local: button(t('gh.local.open'), { primary: enterDoes() === 'local', disabled: busy || !localOk(), title: info && !localOk() ? t('gh.local.noProject', { repo: `${info.github.owner}/${info.github.repo}` }) : undefined, onClick: () => void go('local') }),
+      github: welcome && jsx(WelcomeGitHub, { checking: checkingGithub, error: githubError, retry: () => void checkGithub() }),
+      agent: welcome && agentCard(),
+      keys: welcome && jsx(WelcomeKeys, { keys: [[keyOf('accept'), t('action.accept')], [keyOf('dismiss'), t('action.dismiss')], [keyOf('comment'), t('keys.comment')], [keyOf('ask'), t('agent.ask')], [keyLabel('⌘↵'), t('finish')]] }),
+      picker: welcome && pickerPage,
+      docs: () => void orca.shell?.openExternal('https://github.com/selenehyun/orca-verdict#readme').catch(() => null)
+    })))
+  }
+
+  function changed() {
     clearTimeout(timer)
     info = undefined
-    note.textContent = ''
-    pickRow.hidden = true
-    const v = input.value.trim()
-    preview.textContent = !v ? '' : parsePrInput(v) ? t('gh.local.looking') : t('gh.badUrl')
+    note = pickedProject = ''
+    const v = value()
+    const valid = parsePrInput(v)
+    preview = !v ? '' : valid ? t('gh.local.looking') : t('gh.badUrl')
+    const n = ++asked
     paint()
-    const n = ++asked // also when cleared: a lookup still on its way must not fill the empty form
-    if (!v || !parsePrInput(v)) return
+    if (!valid) return
     timer = setTimeout(async () => {
       try {
-        const r = await lookUp(v)
-        if (n !== asked) return
-        info = r
-        const g = r.github
-        preview.textContent = `${g.owner}/${g.repo}#${g.number} · ${r.title} · ${r.headRef}`
-        note.textContent = [
-          r.existing ? t('gh.local.existing', { name: r.existing.name }) : !r.projects.length ? t('gh.local.noProject', { repo: `${g.owner}/${g.repo}` }) : '',
-          r.cross ? t(r.canPush ? 'gh.local.forkPush' : 'gh.local.forkNoPush') : ''
+        const result = await lookUp(v)
+        if (n !== asked || !el.isConnected) return
+        info = result
+        const g = result.github
+        preview = `${g.owner}/${g.repo}#${g.number} · ${result.title} · ${result.headRef}`
+        note = [
+          result.existing ? t('gh.local.existing', { name: result.existing.name }) : !result.projects.length ? t('gh.local.noProject', { repo: `${g.owner}/${g.repo}` }) : '',
+          result.cross ? t(result.canPush ? 'gh.local.forkPush' : 'gh.local.forkNoPush') : ''
         ].filter(Boolean).join(' ')
-        pick.replaceChildren(...r.projects.map((p) => h('option', { value: p.id }, p.name)))
-        pickRow.hidden = r.existing !== undefined || r.projects.length < 2
+        pickedProject = result.projects[0]?.id ?? ''
       } catch (e) {
-        if (n === asked) preview.textContent = textOf(why(e))
+        if (n !== asked || !el.isConnected) return
+        preview = textOf(why(e))
       }
       paint()
     }, 300)
-  })
-  /** `picked`: one of `choices`, opened here as the branch's only PR would have been; what Enter does stays as it was. */
-  const go = async (which: 'local' | 'remote', picked?: string) => {
-    const v = picked ?? input.value.trim()
-    if (!ghReady || formBusy || !parsePrInput(v) || (which === 'local' && !localOk())) return
-    if (!picked && !welcome) (mode = which), void store('openPrMode', which).catch(() => null)
-    formBusy = true
+  }
+
+  async function go(target: 'local' | 'remote', picked?: string) {
+    const url = picked ?? value()
+    if (!ghReady() || busy || !parsePrInput(url) || (target === 'local' && !localOk())) return
+    if (!picked && !welcome) (mode = target), void store('openPrMode', target).catch(() => null)
+    busy = true
+    alert = false
+    status = target === 'local' ? t('gh.local.looking') : t('gh.opening')
+    const step = (statusText: string) => { if (el.isConnected) { status = statusText; paint() } }
+    launcherStep = step
     paint()
-    status.setAttribute('role', 'status')
-    status.textContent = which === 'local' ? t('gh.local.looking') : t('gh.opening')
+    let refocus = false
     try {
-      if (which === 'local') await frameRequest('gh.openLocal', { github: info!.github, ...(pickRow.hidden ? {} : { projectId: pick.value }) }, LONG)
-      else await frameRequest('gh.openPr', { url: v, focused: true, ...(picked ? { picked: true as const } : {}), ...((picked || welcome) && workspacePath ? { workspacePath } : {}) }, LONG)
-      status.textContent = which === 'local' ? t('gh.local.done') : t('gh.opened')
+      if (target === 'local') await frameRequest('gh.openLocal', { github: info!.github, ...(showProjects() ? { projectId: pickedProject } : {}) }, LONG)
+      else await frameRequest('gh.openPr', { url, focused: true, ...(picked ? { picked: true as const } : {}), ...((picked || welcome) && workspacePath ? { workspacePath } : {}) }, LONG)
+      status = target === 'local' ? t('gh.local.done') : t('gh.opened')
     } catch (e) {
-      status.setAttribute('role', 'alert')
       const reason = why(e)
-      const next = picked && (whichPrs(reason).length || codeOf(reason) === 'gh.err.noPr') ? showChoices(reason) : undefined
-      next?.focus()
-      status.textContent = next ? '' : textOf(reason)
-    }
-    formBusy = false
-    paint()
-  }
-  input.addEventListener('keydown', (e) => {
-    e.stopPropagation()
-    if (e.key === 'Enter' && !e.repeat) void go(enterDoes())
-    // shortcut: the frame API cannot close its own tab, so Esc only clears; close the tab when Orca allows.
-    if (e.key === 'Escape' && !formBusy) (input.value = ''), input.dispatchEvent(new Event('input'))
-  })
-  paint()
-  if (welcome) {
-    const ghState = h('p', { role: 'status' })
-    const recheck = t('welcome.recheck')
-    const retry = btn(recheck, { class: 'btn', id: 'welcome-pr-recheck', 'aria-labelledby': 'welcome-pr-recheck welcome-pr' }, () => void check()) as HTMLButtonElement
-    const ghStatus = h('div', { class: 'welcome-state' }, ghState, retry)
-    const check = async () => {
-      ghStatus.classList.remove('blocked')
-      ghReady = false
-      retry.hidden = true
-      ghState.textContent = t('welcome.checking')
-      paint()
-      const result = await frameRequest('welcome.github', { workspacePath: welcome }).catch((error) => ({ error: why(error) }))
-      ghReady = !result.error
-      if (result.error) {
-        const code = codeOf(result.error)
-        const message = code === 'gh.err.auth' ? t('welcome.ghAuth', { recheck })
-          : code === 'gh.err.noGh' ? t('welcome.ghMissing', { recheck }) : textOf(result.error)
-        const parts = message.split(/(gh auth login|brew install gh)/)
-        ghState.replaceChildren(...parts.map((part, i) => i % 2 ? h('code', {}, part) : part))
-      } else {
-        ghState.replaceChildren(h('span', { class: 'codicon codicon-check', 'aria-hidden': 'true' }), ' ', t('welcome.ghReady'))
+      alert = true
+      if (picked && (whichPrs(reason).length || codeOf(reason) === 'gh.err.noPr')) {
+        options = reason
+        refocus = !!whichPrs(reason).length
       }
-      retry.hidden = ghReady
-      ghStatus.classList.toggle('blocked', !ghReady)
-      paint()
+      status = refocus ? '' : textOf(reason)
+    } finally {
+      busy = false
+      if (launcherStep === step) launcherStep = undefined
+      if (el.isConnected) {
+        paint()
+        if (refocus) el.querySelector<HTMLButtonElement>('.gh-choice')?.focus()
+      }
     }
-    void check()
-    const docs = h('a', { href: 'https://github.com/selenehyun/orca-verdict#readme' }, t('welcome.docs'))
-    docs.addEventListener('click', (e) => {
-      e.preventDefault()
-      void orca.shell?.openExternal(docs.getAttribute('href')!).catch(() => null)
-    })
-    return h('main', { class: 'gh welcome' },
-      h('h1', {}, t('welcome.title')), h('p', {}, t('welcome.desc')),
-      h('div', { class: 'welcome-cards' },
-        h('section', { class: 'welcome-card', 'aria-labelledby': 'welcome-pr' },
-          h('h2', { id: 'welcome-pr' }, t('welcome.github')), h('p', {}, t('welcome.ghDesc')),
-          h('div', { class: 'welcome-actions' }, input, remote), preview, status, ghStatus),
-        welcomeAgent(welcome)),
-      welcomeKeys(),
-      h('footer', {}, h('span', {}, t('welcome.reopen', { command: `${STATUS_PREFIX}Verdict: get started` })), docs))
   }
-  const first = showChoices(options ?? '')
-  focusSoon(() => { if (input.isConnected) (first ?? input).focus() })
-  return h(
-    'div',
-    { class: 'overlay gh-modal' },
-    h(
-      'div',
-      { class: 'gh gh-submit gh-open', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gh-open-title' },
-      h('h1', { id: 'gh-open-title' }, t('gh.openTitle')),
-      choices,
-      h('p', { class: 'gh-hint' }, t('gh.openDesc')),
-      input,
-      preview,
-      note,
-      pickRow,
-      h('div', { class: 'gh-row gh-actions' }, remote, local),
-      status
-    )
-  )
-}
 
+  async function checkGithub() {
+    checkingGithub = true
+    githubError = ''
+    if (el.isConnected) paint()
+    const result = await frameRequest('welcome.github', { workspacePath: welcome! }).catch((error) => ({ error: why(error) }))
+    checkingGithub = false
+    if (result.error) {
+      const code = codeOf(result.error)
+      const recheck = t('welcome.recheck')
+      githubError = code === 'gh.err.auth' ? t('welcome.ghAuth', { recheck })
+        : code === 'gh.err.noGh' ? t('welcome.ghMissing', { recheck }) : textOf(result.error)
+    }
+    if (el.isConnected) paint()
+  }
 
-function welcomeAgent(workspacePath: string) {
-  const status = h('p', { role: 'status' })
-  const retry = btn(t('welcome.recheck'), { class: 'btn', id: 'welcome-agent-recheck', 'aria-labelledby': 'welcome-agent-recheck welcome-agent' }, () => void check()) as HTMLButtonElement
-  const agentStatus = h('div', { class: 'welcome-state' }, status, retry)
-  const start = btn('', { class: 'btn primary agent-chip' }, () => void check(state?.state === 'ready' ? 'open' : 'start')) as HTMLButtonElement
-  const toggle = agentToggle()
-  const controls = h('div', { class: 'agent-picker-control' }, start, toggle)
-  let state: Awaited<ReturnType<typeof request>> | undefined
-  const request = (action?: 'start' | 'open') => frameRequest('welcome.review', { workspacePath, ...(action ? { action } : {}) }, LONG)
-  let checking = false
-  let revision = 0
-  function refresh() {
+  function agentCard() {
     const { id } = shownChoice()
     const selected = picker?.agents?.find((a) => a.id === id)
     const unavailable = id && picker?.agents && !selected
     const label = t('welcome.start', { agent: displayAgent(id) || t('who.agent').toLowerCase() })
-    start.textContent = state?.state === 'ready' ? t('welcome.openReview') : label
-    start.disabled = checking || (state?.state !== 'ready' && (!state?.count || !!unavailable || !picker || !!state.state))
-    toggle.disabled = checking || !!state?.state || !state?.count
-    const summary = state?.count ? t('welcome.target', { branch: state.branch ?? '', count: state.count }) : ''
+    const summary = agent?.count ? t('welcome.target', { branch: agent.branch ?? '', count: agent.count }) : ''
     const tools = selected?.tools && t(selected.tools === 'settings' ? 'agent.toolsSettings' : 'agent.toolsTerminal')
     const problem = unavailable ? t('agent.choiceUnavailable', { agent: displayAgent(id) }) : ''
-    status.textContent = checking || !state || !!state.count && pickerLoading ? t('welcome.checking')
-      : state.state === 'working' ? t('welcome.working') : state.state === 'ready' ? ''
-        : [summary, state.error && textOf(state.error), pickerFailure, choiceFailure, problem, tools].filter(Boolean).join(' · ')
-    retry.hidden = checking || !(state?.error || pickerFailure)
-    agentStatus.classList.toggle('blocked', !retry.hidden)
+    const blocked = !checkingAgent && !!(agent?.error || pickerFailure)
+    return jsx(WelcomeAgent, {
+      start: button(agent?.state === 'ready' ? t('welcome.openReview') : label, {
+        primary: true, className: 'agent-chip',
+        disabled: checkingAgent || (agent?.state !== 'ready' && (!agent?.count || !!unavailable || !picker || !!agent.state)),
+        onClick: () => void checkAgent(agent?.state === 'ready' ? 'open' : 'start')
+      }),
+      toggle: jsx(LaunchButton, {
+        className: 'icon agent-picker-toggle', 'aria-label': t('agent.choose'), title: t('agent.choose'), 'aria-haspopup': 'dialog', 'aria-expanded': !!pickerPanel,
+        disabled: checkingAgent || !!agent?.state || !agent?.count,
+        onClick: (e) => pickAgent(e.currentTarget),
+        onKeyDown: (e) => {
+          if (e.key !== 'Enter' || e.repeat || e.nativeEvent.isComposing) return
+          e.preventDefault()
+          e.currentTarget.click()
+        }
+      }, jsx(AgentDisclosure)),
+      status: checkingAgent || !agent || !!agent.count && pickerLoading ? t('welcome.checking')
+        : agent.state === 'working' ? t('welcome.working') : agent.state === 'ready' ? ''
+          : [summary, agent.error && textOf(agent.error), pickerFailure, choiceFailure, problem, tools].filter(Boolean).join(' · '),
+      retry: retry('agent', !blocked, () => void checkAgent()),
+      blocked
+    })
   }
-  async function check(action?: 'start' | 'open') {
+
+  let revision = 0
+  async function checkAgent(action?: 'start' | 'open') {
     const n = ++revision
-    checking = true
-    refresh()
+    checkingAgent = true
+    if (el.isConnected) paint()
     try {
-      const fresh = request(action)
+      const fresh = requestAgent(action)
       if (!action && (!picker || pickerFailure) && !pickerLoading) void readPicker(pickerKey)
       const next = await fresh
-      if (n === revision) state = next
+      if (n === revision) agent = next
     } catch (e) {
-      if (n === revision) state = { error: why(e) }
+      if (n === revision) agent = { error: why(e) }
     } finally {
       if (n === revision) {
-        checking = false
-        refresh()
+        checkingAgent = false
+        if (el.isConnected) paint()
       }
     }
   }
-  picker = undefined
-  pickerLoading = false
-  pickerFailure = choiceFailure = ''
-  pickerKey = 'welcome:' + workspacePath
-  const card = h('section', { class: 'welcome-card', 'aria-labelledby': 'welcome-agent' },
-    h('h2', { id: 'welcome-agent' }, t('welcome.agent')), h('p', {}, t('welcome.agentDesc')),
-    controls, agentStatus)
-  welcomePicker = { workspacePath, paint: refresh, refresh: () => { if (card.isConnected) void check() } }
-  void check()
-  return card
+
+  if (welcome) {
+    picker = undefined
+    pickerLoading = false
+    pickerFailure = choiceFailure = ''
+    pickerKey = 'welcome:' + welcome
+    welcomePicker = { workspacePath: welcome, paint: () => { if (el.isConnected) paint() }, refresh: () => { if (el.isConnected) void checkAgent() } }
+    paint()
+    void checkGithub()
+    void checkAgent()
+  } else {
+    paint()
+    void orca.storage.get('openPrMode').then((saved) => {
+      if (!el.isConnected) return
+      const next = saved === 'remote' ? 'remote' : 'local'
+      if (mode !== next) { mode = next; paint() }
+    }).catch(() => null)
+    focusSoon(() => { if (el.isConnected) (el.querySelector<HTMLButtonElement>('.gh-choice') ?? input)?.focus() })
+  }
+  return el
 }

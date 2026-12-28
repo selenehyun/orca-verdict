@@ -1,6 +1,6 @@
 /** @jsxImportSource ../vendor/react */
 // A window over the review, such as the shortcuts one (keys.tsx): its overlay, title and close button, and the keys while it is open.
-// One is open at a time, from the View settings menu or a commit of the line history (history-window.tsx). It is one element across renders, so its focus, scroll and text stay.
+// One is open at a time, from the View settings menu. It is one element across renders, so its focus, scroll and text stay.
 import type { ReactNode } from '../vendor/react/react.js'
 import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { t } from '../src/i18n'
@@ -13,22 +13,11 @@ type Shown = {
   /** Every key first; true: it took it. */
   key?(e: KeyboardEvent): boolean
   dropped?(): void
-  /** Where the keyboard goes once it is closed: else to the View settings button, which opened it. */
-  back?(): void
-  /** A press beside it closes it. */
-  outside?: true
 }
 let open: { shown: Shown; el: HTMLElement; root: Root } | undefined
 
-export const windowOpen = () => !!open
 export function openWindow(shown: Shown) {
   const el = h('div', { class: 'overlay' })
-  if (shown.outside) {
-    // Not the end of a selection that began inside.
-    let from: EventTarget | null
-    el.addEventListener('pointerdown', (e) => { from = e.target })
-    el.addEventListener('click', (e) => { if (e.target === el && from === el) close() })
-  }
   open = { shown, el, root: createRoot(el) }
   render()
 }
@@ -40,10 +29,9 @@ export function dropWindow() {
   was?.root.unmount() // what runs in it, such as a moving picture, ends
 }
 function close() {
-  const back = open?.shown.back
   dropWindow()
   render()
-  back ? back() : document.querySelector<HTMLElement>('.ac-gear')?.focus()
+  document.querySelector<HTMLElement>('.ac-gear')?.focus()
 }
 export const drawWindow = () => flushSync(() => open?.root.render(open.shown.draw()))
 /** For render(). */
@@ -53,12 +41,12 @@ export function windowDialog(): HTMLElement | undefined {
 }
 
 /** `head` stays in place above `children`, which scroll. */
-export function Window({ id, title, help, head, className, children }: { id: string; title: string; help?: string; head?: ReactNode; /** One that takes the focus itself. */ className?: string; children: ReactNode }) {
+export function Window({ id, title, help, head, children }: { id: string; title: string; help: string; head?: ReactNode; children: ReactNode }) {
   return (
-    <div className={`gh gh-submit keys-win ${className ?? ''}`} tabIndex={className ? -1 : undefined} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={help && `${id}-help`}>
+    <div className="gh gh-submit keys-win" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-help`}>
       <div className="keys-head">
         <h2 id={`${id}-title`}>{title}</h2>
-        {help && <div className="gh-hint" id={`${id}-help`}>{help}</div>}
+        <div className="gh-hint" id={`${id}-help`}>{help}</div>
         {head}
         <button type="button" className="icon-btn" data-key={`${id}.close`} title={t('action.close')} aria-label={t('action.close')} onClick={close}>×</button>
       </div>

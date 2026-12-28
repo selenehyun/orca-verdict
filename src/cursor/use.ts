@@ -3,6 +3,7 @@
 // a kind or outcome that is not named here is dropped. Pure: shared by the editor, the worker and the tests.
 import { isGuide, type Feature } from './cue'
 import { type EndReason, type Planned, readMs } from './engine'
+import { answerAgentId, type AnswerAgentId } from '../format'
 
 export const USE_KEY = 'cursor.use'
 export const USE_SETTING = 'cursorUse'
@@ -29,10 +30,10 @@ export const TOLD = {
 } as const satisfies Record<string, readonly Outcome[]>
 export type Kind = keyof typeof TOLD
 /** `ms`: for `followed`, since it came up. */
-export type Used = { kind: Kind; outcome: Outcome; ms?: number }
+export type Used = { kind: Kind; outcome: Outcome; ms?: number } | { agentId: AnswerAgentId }
 /** Times shown, followed, closed and passed, and the ms until followed, summed. */
 export type Counts = [number, number, number, number, number]
-export type Use = { v: 1; days: Record<string, Partial<Record<Kind, Counts>>> }
+export type Use = { v: 1; days: Record<string, Partial<Record<Kind, Counts>>>; selectionAnswers?: Record<string, Partial<Record<AnswerAgentId, number>>> }
 
 /** Never throws, also for a kind of a remark that has no place here: the keys and the drawing ask it. */
 export const tells = (kind: string, outcome: Outcome) => Object.hasOwn(TOLD, kind) && (outcome === 'shown' || (TOLD[kind as Kind] as readonly Outcome[]).includes(outcome))
@@ -43,14 +44,25 @@ const dayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSta
 export function addUse(use: Use, events: readonly Used[], now: Date): Use {
   const first = dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - DAYS + 1))
   const days = Object.fromEntries(Object.entries(use.days).filter(([day]) => day >= first))
-  const today = { ...days[dayOf(now)] }
-  for (const { kind, outcome, ms } of events) {
+  const date = dayOf(now)
+  const today = { ...days[date] }
+  const selectionAnswers = Object.fromEntries(Object.entries(use.selectionAnswers ?? {}).filter(([day]) => day >= first))
+  const answered = { ...selectionAnswers[date] }
+  for (const event of events) {
+    if (!event || typeof event !== 'object') continue
+    if ('agentId' in event) {
+      const agent = answerAgentId(event.agentId)
+      if (agent) answered[agent] = (answered[agent] ?? 0) + 1
+      continue
+    }
+    const { kind, outcome, ms } = event
     if (!tells(kind, outcome)) continue
     const n = (today[kind] = [...(today[kind] ?? [0, 0, 0, 0, 0])] as Counts)
     n[OUTCOMES.indexOf(outcome)]!++
     if (outcome === 'followed' && Number.isFinite(ms)) n[4] += Math.round(Math.max(0, Math.min(MOST_MS, ms!)))
   }
-  return { v: 1, days: { ...days, [dayOf(now)]: today } }
+  if (Object.keys(answered).length) selectionAnswers[date] = answered
+  return { v: 1, days: { ...days, [date]: today }, ...(Object.keys(selectionAnswers).length ? { selectionAnswers } : {}) }
 }
 
 /** A feature's counts over all its kinds and the last 30 days, with the outcomes that can be told of it. `rest`: what became of

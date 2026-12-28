@@ -5,7 +5,7 @@ set -e
 [ "$GITHUB_ACTIONS" = true ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo 'Only on a GitHub-hosted runner.' >&2; exit 1; }
 cd "$(dirname "$0")/.."
 parts='detached ps'
-if [ "$(uname)" = Darwin ]; then parts="$parts profile process-info keep data"; else parts="$parts namespace"; fi
+if [ "$(uname)" = Darwin ]; then parts="$parts profile process-info keep trap data"; else parts="$parts namespace"; fi
 failed=
 for part in $parts; do
   case $part in
@@ -14,7 +14,8 @@ for part in $parts; do
     profile) perl -pi -e 's/\(deny default\)/(allow default)/' src/jail.ts ;;
     process-info) perl -ni -e 'print unless /^\(deny process-info\*\)$/' src/jail.ts ;;
     data) perl -ni -e 'print unless m{^\(deny file-read\* \(subpath "/System/Volumes/Data"\)\)$}' src/jail.ts ;; # the test only says what can be read then
-    keep) perl -ni -e 'print unless /^read x <&4`$/; print "`\n" if /^read x <&4`$/' src/jail.ts ;;
+    keep) perl -ni -e 'print unless /^read x <&4 .*`$/; print "`\n" if /^read x <&4 .*`$/' src/jail.ts ;;
+    trap) perl -pi -e 's/`trap : TERM; /`/' src/jail.ts ;;
     namespace) perl -pi -e "s/'--unshare-all', (.*?)'--die-with-parent', '--proc', '\/proc'/'--unshare-user', '--ro-bind', '\/proc', '\/proc'/" src/jail.ts ;;
   esac
   if [ "$part" != ps ] && git diff --quiet -- src/jail.ts; then echo "Nothing was broken for: $part" >&2; exit 1; fi

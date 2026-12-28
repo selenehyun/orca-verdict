@@ -1,23 +1,25 @@
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
-import { fileStatus, type Hunk, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
+import { fileStatus, type Finding, type Hunk, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
-import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
+import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, placeLine, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './github'
-import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
+import { behaviorId, composerReturns, failNote, focusAnchor, focusSoon, type Composer, type HubHost } from './github'
+import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, foldForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
-import { fileHead, noLines, underHead } from './file-head'
-import { foldedSpans, openRows, rowsIn, shownFile, showForms } from './forms'
-import { copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
-import { foldSpans, type FormSpan } from '../src/form-spans'
-import { type End, withoutTitles } from '../src/moved'
+import { fileHead, noLines, underHead, type FileView } from './file-head'
+import { hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
+import { formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
+import { gapSig, type Look, lookOf, openedFile, openedLines, showGaps } from './gaps'
+import { codeNos, copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
+import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
+import { codeOf, type End } from '../src/moved'
 import { screensShown } from './screens'
 import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
 import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
@@ -83,11 +85,21 @@ export type Section = {
   marks?: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IGlyphMarginWidget }[]
   /** The moved code it shows (moved.tsx), and what that was drawn for. */
   moved?: End[]
-  moves?: { key: unknown[]; clear(): void }
+  moves?: { key: unknown[]; paint(): void; clear(): void }
   /** Its lines that show as one row each (forms.tsx), and what those rows were drawn for. */
   forms?: FormSpan[]
+  /** Those that show as unchanged lines, and whether some wait for their proof to do so. */
+  hidden?: FormSpan[]
+  formWait?: boolean
   formRows?: { key: unknown[]; clear(): void }
+  /** What some of those rows are still to be proven for. */
+  unproven?: string
+  /** Its opened gaps (gaps.ts), and what their buttons were drawn for. */
+  gaps?: Look
+  gapRows?: { key: unknown[]; clear(): void }
   split: boolean
+  /** Beside files in Split: a file with one side has no empty column for the numbers of the other, so its code starts where their left side does. */
+  narrow?: boolean
   /** Monaco has computed this editor's diff once (its height is final until something changes). */
   diffed?: boolean
   /** Its text changed since that diff: the next one moves its lines once more. */
@@ -96,10 +108,13 @@ export type Section = {
   refold?: { sides: Sides; lines: number[] }
   /** The height it had at the last visit, held until its diff is in. */
   tall?: number
+  /** Draws the head again as at the last draw. */
+  drawHead?: () => void
   /** What the editor last drew (sectionSig); render() skips files whose signature is the same. */
   sig?: string
   syntaxContent?: ReviewFile['content']
   drawn?: Hunk[]
+  preview?: ReturnType<typeof mountPreview>
 }
 export const sections = new Map<string, Section>()
 /** Open files without their editor yet: a return draws the ones on screen first (drawSeen), the others once those show (drawRest). */
@@ -115,6 +130,7 @@ export function refreshBehaviorWidgets() {
   const focused = document.activeElement?.closest<HTMLElement>('.changed-behavior-inline')?.dataset.anchor
   const places = changedPlaces()
   showForms()
+  showGaps()
   showMoves()
   for (const [path, s] of sections) {
     const selected = pickedBehavior?.path === path ? pickedBehavior : undefined
@@ -179,10 +195,12 @@ export const fileFolded = (r: Review, path: string) => foldKept(r, path) ?? !(op
 
 /** `first`: a return's first draw, given the heights the files had. Only what is on screen gets its editor. */
 export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number>) {
+  previewReview(r)
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
   const files = filesShown(r)
   findMoved(r)
+  holdForms(r)
   const changes = delta()
   const fixed = new Set(changes.fixed)
   const news = new Set(changes.answered)
@@ -205,20 +223,32 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     s.section.className = `file${collapsed ? ' collapsed' : ''}${cur?.file === file.path ? ' current' : ''}${status === 'modified' ? '' : ` one-sided ${status === 'deleted' ? 'deleted' : 'added'}`}`
     let marks = explanationMarks === 'off' ? [] : (r.selectionExplanations ?? []).filter((x) => x.path === file.path)
     if (marks.length && !collapsed && file.hunks) {
-      const sides = s.drawn === file.hunks ? s.sides : buildSides(foldSpans(file, foldedSpans(file)))
+      const look = formLook(file)
+      const sides = s.drawn === file.hunks && s.gaps === lookOf(file) ? s.sides : buildSides(foldSpans(foldSpans(openedFile(file), look.rows), look.hidden, true))
       marks = marks.filter((x) => !markRows(r, sides, file, room && isSplit(file.path), x).some(([no]) => no === x.line))
     }
-    drawOver(s.head, fileHead(r, file, collapsed, away, marks))
+    const canPreview = !away && hasPreview(file.path)
+    const preview = canPreview && previewsFile(file.path)
+    s.drawHead = () => drawOver(s.head, fileHead(r, file, collapsed, away, marks, canPreview ? {
+      view: preview ? 'preview' : 'code', choose: (view) => switchFileView(file.path, view),
+    } : undefined))
+    s.drawHead()
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
-    s.track.hidden = s.host.hidden = collapsed || !file.hunks || !!note
+    const showPreview = !collapsed && preview
+    s.track.hidden = s.host.hidden = collapsed || showPreview || !file.hunks || !!note
+    if (showPreview) s.preview = mountPreview(s.preview, s.track, r, file)
+    else if (s.preview) {
+      removePreview(s.preview)
+      s.preview = undefined
+    }
     const pictures = !collapsed && !away && screensShown(r, file.path)
     drawIn(s.top, collapsed ? null : underHead(pictures ? file.path : undefined, hub.fileThreads(file.path)))
-    drawIn(s.loose, collapsed ? null
+    drawIn(s.loose, collapsed || showPreview ? null
       : note ? [!pictures && noLines(note), ...cards()]
       : !file.hunks ? [noLines(), ...cards()] : null)
-    if (!collapsed && file.hunks && !note) {
+    if (!collapsed && !showPreview && file.hunks && !note) {
       if (first && !s.editor) {
         undrawn.add(file.path)
         s.tall = first[r.files.indexOf(file)]
@@ -229,6 +259,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   })
   for (const [path, s] of sections)
     if (!files.some((f) => f.path === path)) {
+      removePreview(s.preview)
       s.editor?.dispose()
       s.models?.original.dispose()
       s.models?.modified.dispose()
@@ -250,20 +281,41 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   }
 }
 
+/** Keep the title in place when a long editor gives way to a shorter document. */
+function switchFileView(path: string, view: FileView) {
+  const s = sections.get(path)
+  if (!s) return
+  const top = s.head.getBoundingClientRect().top
+  const inBody = s.section.getBoundingClientRect().top < top
+  if (view === 'preview') showFilePreview(path)
+  else showFileCode(path)
+  foldFile(path, false)
+  openFileSection(path)
+  undrawn.delete(path)
+  cancelAnswerJump()
+  endRestore()
+  render()
+  const newTop = (inBody ? s.section : s.head).getBoundingClientRect().top
+  if (newTop !== top) diffEl.scrollTop += newTop - top
+}
+
 /** Draws an open file: its editor is only redone when something it shows changed (each redo relays its zones). */
 function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, returning = false, room = splitRoom()) {
   const split = room && isSplit(file.path)
-  const sig = sectionSig(file, r, fixed, news, split)
+  const narrow = room && prefersSplit(file.path) && !split
+  const sig = sectionSig(file, r, fixed, news, split, narrow)
   if (s.sig !== sig || !s.editor || s.drawn !== file.hunks || s.syntaxContent !== file.content) {
     // Monaco replaces the zones with the cards inside them, which would cancel pointer capture.
     if (deferFindingCardRedraw(s.host, r)) return
+    const made = !s.editor
     try {
-      updateEditor(s, file, r, news, split)
+      updateEditor(s, file, r, news, split, narrow)
     } catch (e) {
       reportError(e) // The files after this one still have to be drawn; this one is tried again on the next draw.
       s.sig = undefined
       return
     }
+    if (made && onlyForm(r, file)) s.drawHead?.()
   }
   s.sig = sig
   s.drawn = file.hunks
@@ -315,9 +367,10 @@ export function linesNote() {
 }
 /** Everything a file's editor, cards and notes depend on. The current card also depends on the open
  *  mode, its expanded parts and its step checks. */
-function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, split: boolean): string {
+function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, split: boolean, narrow: boolean): string {
   const cur = current()
   const mine = cur?.file === file.path
+  const look = formLook(file)
   return JSON.stringify([
     r.findings.filter((f) => f.file === file.path),
     r.notes.filter((n) => n.file === file.path),
@@ -329,9 +382,11 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     explanationMarks, selectionHead(r), r.selectionExplanations?.filter((x) => x.path === file.path),
     pickedBehavior?.path === file.path ? pickedBehavior : null,
     split,
+    narrow,
     focusMode,
-    foldedSpans(file).map((x) => [x.id, foldForms]),
+    [...formKindsOff], look.rows.map((x) => [x.id, foldForms]), look.hidden.map((x) => x.id), look.wait,
     endsIn(file.path),
+    gapSig(file),
     typography,
     locale(),
     keyStamp,
@@ -359,6 +414,7 @@ export function exposeZones(ed: monaco.editor.ICodeEditor) {
     const { style } = ed.getContainerDomNode()
     style.setProperty('--zone-w', `${ed.getLayoutInfo().contentWidth}px`)
     style.setProperty('--zone-x', `${ed.getScrollLeft()}px`)
+    style.setProperty('--margin-w', `${ed.getLayoutInfo().contentLeft}px`)
   }
   ed.onDidLayoutChange(fit)
   ed.onDidChangeModel(fit) // another file starts at its left edge, with no scroll event
@@ -395,6 +451,8 @@ export const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOption
   enableSplitViewResizing: false,
   lineDecorationsWidth: 8,
   diffWordWrap: 'inherit',
+  // Monaco's own default leaves lines that only moved sideways without colours: only while they fold and none of the file's was opened.
+  ignoreTrimWhitespace: foldForms !== 'off' && !hideForms && !(['indent', 'spaces'] as const).some(keptForm) && !spacesSeen.has(file.path),
   // Focus view folds quiet context; lines with a finding and rows of changed lines stay (see revealAnchors).
   hideUnchangedRegions: { enabled: focusMode, contextLineCount: 2, minimumLineCount: 3, revealLineCount: 20 }
 })
@@ -422,15 +480,19 @@ const rowNos = ([from, to]: [number, number]) => (from === to ? `${from}` : `${f
 /** The number of each line. */
 function numbers(s: Section, side: 'old' | 'new', nos: Nos) {
   const rows = new Map(rowsIn(s, side, 1, Infinity).map(({ at, span }) => [at, rowNos(span[side])]))
+  // Hidden lines: only those that are one line on both sides have an old number.
+  if (side === 'old') for (const { at, span } of hiddenIn(s, 1, Infinity)) if (lineForLine(span)) for (let i = 0; i <= span.old[1] - span.old[0]; i++) rows.set(at + i, String(span.old[0] + i))
   return (n: number) => rows.get(n) ?? String(nos[n - 1] || '')
 }
 
-function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>, split: boolean) {
+function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>, split: boolean, narrow: boolean) {
   if (s.behaviorWidgets) s.behaviorWidgets.key = ''
-  const forms = foldedSpans(file)
+  const look = formLook(file)
   const moved = endsIn(file.path)
-  const key = JSON.stringify([file.hunks, forms.map((x) => x.id), moved])
-  if (s.key !== key) (s.forms = forms, s.moved = moved)
+  const key = JSON.stringify([file.hunks, look.rows.map((x) => x.id), look.hidden.map((x) => x.id), moved, gapSig(file)])
+  if (s.key !== key) (s.forms = look.rows, s.hidden = look.hidden, s.moved = moved)
+  s.formWait = look.wait
+  s.gaps = lookOf(file)
   if (!s.editor) {
     const uri = (side: string, path = file.path) => monaco.Uri.parse(`review-${side}:/${path.split('/').map(encodeURIComponent).join('/')}${path === file.path ? '' : '?' + encodeURIComponent(file.path)}`)
     s.key = key
@@ -438,7 +500,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     // Models start with their text, so the first diff Monaco computes is the real one.
     s.models = { original: monaco.editor.createModel(s.sides.original, undefined, uri('original', file.previousPath)), modified: monaco.editor.createModel(s.sides.modified, undefined, uri('modified')) }
     colorDiff(s, file, r)
-    s.editor = monaco.editor.createDiffEditor(s.host, { ...editorOptions(file), renderSideBySide: split, useInlineViewWhenSpaceIsLimited: false, theme: 'orca' })
+    s.editor = monaco.editor.createDiffEditor(s.host, { ...editorOptions(file), renderSideBySide: split, compactMode: narrow, useInlineViewWhenSpaceIsLimited: false, theme: 'orca' })
     counts.editors++
     exposeZones(s.editor.getOriginalEditor())
     exposeZones(s.editor.getModifiedEditor())
@@ -532,7 +594,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     s.key = key
     s.stale = true
     if (s.drawn === file.hunks) {
-      // Only rows opened or closed, or code found moved: the code around them keeps its colours meanwhile.
+      // Only rows or gaps opened or closed, or code found moved: the code around them keeps its colours meanwhile.
       s.sides = buildSides(shownFile(file))
       replaceLines(s.models!.original, s.sides.original)
       replaceLines(s.models!.modified, s.sides.modified)
@@ -546,11 +608,12 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   }
   const sides = s.sides
   colorDiff(s, file, r)
-  ed.updateOptions({ ...editorOptions(file), renderSideBySide: split })
+  ed.updateOptions({ ...editorOptions(file), renderSideBySide: split, compactMode: narrow })
   revealAnchors(s, file.path)
   ed.getOriginalEditor().updateOptions({ lineNumbers: numbers(s, 'old', sides.oldNos), tabIndex: split ? 0 : -1 }) // unified hides it
   ed.getModifiedEditor().updateOptions({ lineNumbers: numbers(s, 'new', sides.newNos) })
   s.split = split
+  s.narrow = narrow
   decorate(s, file.path, r, news)
   placeZones(s, file.path, r)
   fitHeight(s)
@@ -668,7 +731,7 @@ export const lineHistory = () => {
 export const lineComment = () => (keyed && !walk && keyed.at === currentId && keyed.ed.hasTextFocus() ? keyed.comment : undefined)
 const lastLine = (sel: monaco.editor.ISelection) => (sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber)
 
-/** The last line of a selection that is one of the file: the title of moved code has no number (0). */
+/** The last line of a selection that is one of the file: the title of moved code and a line dropped on its way have none (0). */
 const lastCode = (sel: monaco.editor.ISelection, nos: Nos) => {
   let end = lastLine(sel)
   while (end > sel.startLineNumber && nos[end - 1] === 0) end--
@@ -683,11 +746,13 @@ const SEL_ICONS = {
 }
 export const selIcon = (icon: keyof typeof SEL_ICONS) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEL_ICONS[icon]}</svg>`
 function selButton(icon: keyof typeof SEL_ICONS, attrs: Record<string, string | undefined>, onClick: () => void) {
-  const b = button([], { class: 'btn sm', ...attrs }, onClick)
+  const b = button([], { class: 'btn sm icon', ...attrs }, onClick)
   b.innerHTML = selIcon(icon)
   return b
 }
 
+/** Whether GitHub's diff has these lines: not where the person opened lines it skips. */
+const inDiff = (path: string, anchor: LineAnchor) => !!review?.files.some((f) => f.path === path && showsAnchor(f, anchor))
 /** A selection of lines gets its buttons at its end: a GitHub comment on those lines (pending review; only with GitHub), Ask, and the lines' history.
  *  The modified side is RIGHT (a deleted file's one editor shows the old side: LEFT); split's left is LEFT. */
 function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, view: 'new' | 'old') {
@@ -724,7 +789,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (!sel || !ed.getModel()) return
     const end = lastLine(sel)
     const down = sel.positionLineNumber === sel.endLineNumber && sel.positionColumn === sel.endColumn
-    const rows = rowsIn(s, view, sel.startLineNumber, end)
+    const rows = standIns(s, view, sel.startLineNumber, end)
     if (!rows.length) return
     hold(sel.positionLineNumber, rows.find((x) => x.at === sel.positionLineNumber)?.span[view][down ? 1 : 0])
     const at = openRows(s, path, view, sel.startLineNumber, end)!
@@ -748,7 +813,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   ed.onDidBlurEditorText(() => void (document.hasFocus() && (tookEd = undefined))) // left for another place on the page, not with the window
   ed.onDidChangeCursorSelection((e) => {
     const sel = e.selection
-    const over = e.source !== 'api' && !sel.isEmpty() && rowsIn(s, view, sel.startLineNumber, lastLine(sel)).length > 0
+    const over = e.source !== 'api' && !sel.isEmpty() && standIns(s, view, sel.startLineNumber, lastLine(sel)).length > 0
     // 'modelChange': the rows were folded again under a selection. Code moves under no pressed pointer.
     if (over && !opening && e.source !== 'modelChange') {
       opening = true
@@ -782,15 +847,15 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
         openBox(s, path, view, sel.startLineNumber, end, anchor, action)
       }
       const ask = t('select.askAgent')
-      drawButtons = () => node.replaceChildren(
-        ...(hub.active() ? [selButton('comment', { 'aria-label': t('gh.comment'), title: t('gh.commentTitle') }, open())] : []),
+      drawButtons = () => node.replaceChildren(h('div', { class: 'btn-group' },
+        ...(hub.active() && inDiff(path, anchor) ? [selButton('comment', { 'aria-label': t('gh.comment'), title: t('gh.commentTitle') }, open())] : []),
         selButton('ask', { 'aria-label': ask, title: withKey(ask, 'ask'), 'aria-keyshortcuts': ariaKey('ask') }, open('ask')),
         ...(hasHistory(path) ? [selButton('history', { 'aria-label': t('history.title'), title: withKey(t('history.title'), 'lineHistory'), 'aria-keyshortcuts': ariaKey('lineHistory') }, () => {
           ed.removeContentWidget(widget)
           shown = false
           historyFrom.get(ed)?.()
         })] : [])
-      )
+      ))
       drawButtons()
     }
     // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.
@@ -815,16 +880,18 @@ const hub_canAsk = () => !!(walk ? review?.findings.some((x) => x.id === walk!.i
 function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to: number, anchor: LineAnchor, action?: 'ask', extend = false) {
   const model = view === 'new' ? s.models!.modified : s.models!.original
   const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
-  while (nos[to - 1] === 0) to-- // the title of moved code
-  const text = withoutTitles(Array.from({ length: to - from + 1 }, (_, i) => model.getLineContent(from + i)).join('\n'))
+  while (nos[to - 1] === 0) to-- // the title of moved code, or a line dropped on its way
+  const text = codeOf(model.getLinesContent(), codeNos(s, view === 'old'), { startLineNumber: from, startColumn: 1, endLineNumber: to, endColumn: model.getLineMaxColumn(to) })
   const side = anchor.side === 'LEFT' ? 'old' : 'new'
   const line = anchor.startLine ?? anchor.line
   const endLine = anchor.line
   const quote = quoteOf({ how: 'drag', where: 'code', text, path, line, endLine, side })
   const endCol = model.getLineMaxColumn(to)
-  const selection = action === 'ask' && review && (endCol > 1 || line !== endLine)
+  // A question about opened lines is a card only: a mark is for lines of the diff.
+  const selection = action === 'ask' && review && inDiff(path, anchor) && (endCol > 1 || line !== endLine)
     ? { path, side, line, endLine, col: 1, endCol, head: selectionHead(review), baseRevision: side === 'old' ? selectionBase(review) : undefined, code: text } as const
     : undefined
+  if (side === 'new' && openNew(s, path, line, endLine)) holdDiff({ s, view, line: to, no: endLine })
   hub.compose(path, anchor, undefined, quote, action, extend, selection)
 }
 
@@ -859,31 +926,49 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   /** For a drag, a row of formatting changes is code like the lines around it. */
   const through = () => nos().map((no, i) => no ?? (rowsIn(s, view, i + 1, i + 1).length ? 0 : undefined))
   const finish = (lo: number, hi: number, start: number, extend: boolean) => {
+    if (standIns(s, view, lo, hi).length) holdDiff({ s, view, line: start })
     const at = openRows(s, path, view, lo, hi)
     if (at) [lo, hi, start] = [at({ lineNumber: lo, column: 1 }).lineNumber, at({ lineNumber: hi, column: 1 }, true).lineNumber, at({ lineNumber: start, column: 1 }, start === hi).lineNumber]
     const anchor = rangeAnchor(nos().slice(lo - 1, hi), side())
     if (typeof anchor === 'string') return flash(t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff'), 3000)
+    const posts = hub.active() && inDiff(path, anchor)
+    if (hub.active() && !posts) flash(t('gap.noComment'), 5000)
+    if (extend && !posts) return // the comment being written stays with its lines
     lastPlus = { path, view, no: nos()[start - 1]! }
-    openBox(s, path, view, lo, hi, anchor, hub.active() ? undefined : 'ask', extend)
+    openBox(s, path, view, lo, hi, anchor, posts ? undefined : 'ask', extend)
   }
-  /** Goes back to the lines selected now. Rows above can open or fold until then, and new text puts the caret on row 1. Where they do not show by then: the next line that does.
-   *  `line`: where the last of them is by then, for a box that moves with its code; nothing once a commit took it away. */
-  const wayBack = (line?: () => number | undefined) => {
+  /** Goes back to the selection, or to the next visible line at its place once the code is gone. */
+  const wayBack = (box?: Composer) => {
     const sel = ed.getSelection()!
     const end = lastCode(sel, nos())
     const no = nos()[end - 1]
+    const anchor = box?.anchor
+    if (box && no) {
+      const file = anchor && review?.files.find((f) => f.path === path)
+      // Opened gaps close on a new diff, so remember their lines while the question is on them.
+      const shown = file && anchor && !showsAnchor(file, anchor) ? openedFile(file) : undefined
+      composerReturns.set(box, { side: side(), line: anchor?.line ?? no, shown })
+    }
     return () => {
       if (!ed.getModel()) return
-      const last = (line?.() ?? no)!
-      const at = nos().indexOf(last) + 1
+      const fallback = (box && composerReturns.get(box)?.line) ?? no
+      const last = box?.anchor?.line ?? (!anchor && fallback === no ? no : undefined)
+      const at = last === undefined ? 0 : nos().indexOf(last) + 1
       const by = at - end
       if (at) ed.setSelection({ ...sel, selectionStartLineNumber: sel.selectionStartLineNumber + by, positionLineNumber: sel.positionLineNumber + by })
-      else ed.setPosition({ lineNumber: nos().findIndex((n) => n! > last) + 1 || nos().length, column: 1 })
+      else ed.setPosition({ lineNumber: placeLine({ newNos: nos() }, { no: last ?? fallback }) ?? end, column: 1 })
       ed.focus()
       byKey()
     }
   }
+  /** The caret on a hidden line of the old side: the line itself comes back first. */
+  const uncover = () => {
+    const at = ed.getPosition()
+    if (view === 'new' || !at || !hiddenIn(s, at.lineNumber, at.lineNumber).length) return
+    ed.setPosition(openRows(s, path, view, at.lineNumber, at.lineNumber)!(at))
+  }
   const comment = () => {
+    if (usable()) uncover()
     const sel = ed.getSelection()
     if (!sel || !usable()) return
     const [from, to] = [sel.startLineNumber, lastCode(sel, nos())]
@@ -891,9 +976,10 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     const before = hub.box()
     finish(from, to, from, false)
     const box = hub.box()
-    if (box !== before) backToLine = { box, go: wayBack(() => box?.anchor?.line) }
+    if (box && box !== before) backToLine = { box, go: wayBack(box) }
   }
   historyFrom.set(ed, () => {
+    uncover()
     const sel = ed.getSelection()
     if (!sel) return
     const anchor = rangeAnchor(nos().slice(sel.startLineNumber - 1, lastCode(sel, nos())), side())
@@ -908,7 +994,11 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
       if (!at || keyed?.ed !== ed) return
       const { top, height } = roomIn(s, true)
       const y = s.track.getBoundingClientRect().top + ed.getTopForPosition(at.lineNumber, at.column) - top
-      diffEl.scrollTop += Math.min(0, y) || Math.max(0, y + lineHeight() - height)
+      const by = Math.min(0, y) || Math.max(0, y + lineHeight() - height)
+      if (by) {
+        cancelFarTravel()
+        diffEl.scrollTop += by
+      }
       syncScroll(s)
     })
   }
@@ -988,7 +1078,7 @@ export function fitHeight(s: Section, aligned = false) {
   // place the person left) in view meanwhile.
   if (restore) (putBack(), syncScroll(s)) // the page can end where it was: then no scroll event takes the code along
   else if (holdZone) holdZone(was!)
-  else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => { if (performance.now() < settleUntil) scrollToCurrent('auto') })
+  else if (performance.now() < settleUntil && current()?.file && sections.get(current()!.file) === s) requestAnimationFrame(() => { if (!farTravelActive() && performance.now() < settleUntil) scrollToCurrent('auto') })
 }
 
 /** After the diff was hidden, each file's lines are drawn anew once it is on screen: Monaco keeps the width it measures shortly after
@@ -1027,9 +1117,14 @@ function roomIn(s: Section, head: boolean) {
 }
 
 export function scrollDiffTo(s: Section, target: number, behavior: ScrollBehavior, cardHeight?: number) {
+  cancelFarTravel()
+  diffEl.scrollTo({ top: scrollFor(s, target, cardHeight), behavior })
+}
+/** The page's scroll that shows what is at `target` on screen in a good place. */
+export function scrollFor(s: Section, target: number, cardHeight?: number) {
   const { top, height } = roomIn(s, cardHeight !== undefined)
   const margin = Math.max(0, Math.min(height / 3, height - (cardHeight ?? 0)))
-  diffEl.scrollTo({ top: Math.max(0, diffEl.scrollTop + target - top - margin), behavior })
+  return Math.max(0, diffEl.scrollTop + target - top - margin)
 }
 
 const zoneOf = new WeakMap<Element, { editor: monaco.editor.ICodeEditor; line: number; node: HTMLElement; preceding?: () => number }>()
@@ -1075,8 +1170,10 @@ export function scrollToZone(s: Section, element: HTMLElement, height: (top: num
   if (!full) return
   const room = roomIn(s, true)
   y ??= top
-  if (y >= room.top && y + full <= room.top + room.height) diffEl.scrollTo({ top: diffEl.scrollTop + top - y, behavior: 'instant' })
-  else scrollDiffTo(s, top, 'instant', height(top))
+  if (y >= room.top && y + full <= room.top + room.height) {
+    cancelFarTravel()
+    diffEl.scrollTo({ top: diffEl.scrollTop + top - y, behavior: 'instant' })
+  } else scrollDiffTo(s, top, 'instant', height(top))
   zoneIsDrawn(element) // drawn there in this frame
   return element.getBoundingClientRect().top
 }
@@ -1099,11 +1196,16 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
   for (const line of sides.headers) {
     mod.push({ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'hunk-line', inlineClassName: 'hunk-text' } })
   }
+  const raw = r.files.find((f) => f.path === path)
+  if (raw) for (const [was, line] of openedLines(s, raw)) for (const [on, n] of [[orig, was], [mod, line]] as const) {
+    on.push({ range: new monaco.Range(n, 1, n, 1), options: { isWholeLine: true, className: 'gap-line', marginClassName: 'gap-line' } })
+  }
   // A new or deleted file is all one colour, drawn here: Monaco's diff of a whole file comes late (or not at all in a shot).
   const one = s.section.classList.contains('deleted') ? 'one-del' : s.section.classList.contains('one-sided') ? 'one-add' : ''
   if (one) sides.newNos.forEach((n, i) => n !== undefined && mod.push({ range: new monaco.Range(i + 1, 1, i + 1, 1), options: { isWholeLine: true, className: one } }))
   for (const [at, line] of sides.pairs) if (sides.oldNos[at - 1] === undefined && sides.headers.includes(line)) orig.push({ range: new monaco.Range(at, 1, at, 1), options: { isWholeLine: true, className: 'hunk-line', inlineClassName: 'hunk-text' } })
-  // Gutter marker where each finding starts.
+  // Gutter marker where each finding starts. One line can have several, and an explanation too.
+  const dots = new Map<number, { f: Finding; cls: string; label: string }[]>()
   for (const f of r.findings.filter((x) => x.file === path)) {
     const at = modelLine(sides, f.line)
     if (!at) continue
@@ -1113,7 +1215,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
     const unread = !pending && news.has(f.id) && (answer && answer.requestId || f.explain?.requests.some((q) => q.answeredAt))
     const mark = unread ? ' question-new' : ''
     const label = pending ? t('ask.waitingReply') : unread ? t('row.answered') : `${lvl(f).label}: ${f.title}`
-    mod.push({ range: new monaco.Range(at, 1, at, 1), options: { glyphMarginClassName: cls + mark, glyphMarginHoverMessage: { value: label } } })
+    dots.set(at, [...(dots.get(at) ?? []), { f, cls: cls + mark, label }])
     if (pending) for (const lines of findingLines(sides, f)) {
       mod.push({ range: wholeLines(models.modified, ...lines), options: { isWholeLine: true, marginClassName: 'question-band' } })
     }
@@ -1168,17 +1270,21 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
     }
     for (const [key, { old, line, marks }] of groups) {
       const editor = old ? s.editor!.getOriginalEditor() : s.editor!.getModifiedEditor()
-      const node = h('div', { class: 'selection-mark-gutter' }, marks.length === 1 ? markButton(r, marks[0]!) : markPicker(r, marks))
+      const beside = old ? undefined : dots.get(line)
+      if (beside) dots.delete(line)
+      const node = h('div', { class: `selection-mark-gutter${beside ? ' with-finding' : ''}` }, beside && findingDot(beside), marks.length === 1 ? markButton(r, marks[0]!) : markPicker(r, marks))
       const widget = {
         getId: () => `selection-mark-${key}`,
         getDomNode: () => node,
-        getPosition: () => ({ lane: monaco.editor.GlyphMarginLane.Right, zIndex: 10,
+        // The lane of the findings' dots: Monaco widens the margin of the whole file for a line with two lanes, and shows only this one of a lane.
+        getPosition: () => ({ lane: monaco.editor.GlyphMarginLane.Center, zIndex: 10,
           range: { startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: 1 } })
       }
       editor.addGlyphMarginWidget(widget)
       s.marks.push({ editor, widget })
     }
   }
+  for (const [at, found] of dots) for (const { cls, label } of found) mod.push({ range: new monaco.Range(at, 1, at, 1), options: { glyphMarginClassName: cls, glyphMarginHoverMessage: { value: label } } })
   deco.modified.set(mod)
   deco.original.set(orig)
 }
@@ -1197,6 +1303,13 @@ export function markTitle(r: Review, x: SelectionExplanation) {
 }
 /** What a dot of one explanation does; `at`: the dot. */
 export const pressMark = (x: SelectionExplanation, at: HTMLElement) => x.question ? openSelectionAnswer(x) : cursor?.reopenExplanation(x, at)
+/** The findings of a line that has an explanation too, as one button that looks as Monaco draws them without it: with the classes of all. A press opens the first, as there. */
+function findingDot(found: { f: Finding; cls: string; label: string }[]) {
+  const title = [...new Set(found.flatMap(({ f, label }) => [`${lvl(f).label}: ${f.title}`, label]))].join(' · ')
+  const b = button([], { class: found.map((x) => x.cls).join(' '), title, 'aria-label': title }, () => focusFinding(found[0].f.id, false))
+  b.addEventListener('mousedown', (e) => e.stopPropagation())
+  return b
+}
 function markButton(r: Review, x: SelectionExplanation) {
   const title = markTitle(r, x)
   const b = button(h('span', { class: 'selection-mark-point', 'aria-hidden': 'true' }), {
@@ -1242,7 +1355,7 @@ function inlineMark(target: Element, path: string) {
 }
 
 /** The stretches Focus view folds: [first line, the one after the last], in the new side. */
-const foldsOf = (ed: monaco.editor.IStandaloneDiffEditor) => ed.saveViewState()?.modelState?.collapsedRegions.map((r) => r.range) ?? []
+export const foldsOf = (ed: monaco.editor.IStandaloneDiffEditor) => ed.saveViewState()?.modelState?.collapsedRegions.map((r) => r.range) ?? []
 /** Shows these lines of the new side. */
 function unfold(ed: monaco.editor.IStandaloneDiffEditor, lines: number[]) {
   const folds = foldsOf(ed)
@@ -1264,13 +1377,14 @@ function unfolded(ed: monaco.editor.IStandaloneDiffEditor) {
   return [...new Set(open.flatMap((n) => [n - 2, n - 1, n, n + 1, n + 2]))].filter((n) => !folded(n))
 }
 
-/** Focus view hides unchanged stretches, but not a line a finding or note points at, nor a row in place of changed lines. */
+/** Focus view hides unchanged stretches, but not a line a finding or note points at, nor a row in place of changed lines, nor lines the person opened. */
 function revealAnchors(s: Section, path: string) {
   if (!focusMode || !s.editor || !review || s.refold || !s.host.clientWidth) return
   const lines = [...review.findings.filter((f) => f.file === path).flatMap((f) => [f.line, f.endLine ?? f.line]), ...review.notes.filter((n) => n.file === path).map((n) => n.line)]
     .map((no) => modelLine(s.sides, no))
     .filter((x): x is number => !!x)
-  unfold(s.editor, [...lines, ...s.sides.folds])
+  const file = s.gaps && review.files.find((f) => f.path === path)
+  unfold(s.editor, [...lines, ...s.sides.folds, ...(file ? openedLines(s, file).map(([, line]) => line) : [])])
 }
 
 /** Last measured zone heights, for a render while the file is hidden and nothing can be measured. */
@@ -1528,8 +1642,18 @@ export function showInZone(el: Element) {
   const box = el.getBoundingClientRect()
   const { top, height } = roomIn(s, true)
   const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
-  if (by) diffEl.scrollBy({ top: by, behavior: 'instant' })
+  if (by) {
+    cancelFarTravel()
+    diffEl.scrollBy({ top: by, behavior: 'instant' })
+  }
   return true
+}
+
+/** Shows all of a box that just opened, once no line is held any more: a hold takes back every other scroll. */
+export function showOpened(find: () => Element | null) {
+  if (restore?.anchor) return void requestAnimationFrame(() => showOpened(find))
+  const box = find()
+  if (box && !showInZone(box)) scrollIntoDiffView(box, { block: 'nearest' })
 }
 
 /** No text of the box is in view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */
@@ -1570,12 +1694,16 @@ function scrolledAway(box: Element) {
   const at = box.getBoundingClientRect()
   return at.bottom - 16 <= top || at.top + 16 >= bottom
 }
+export function scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions) {
+  if (diffEl.contains(el)) cancelFarTravel()
+  el.scrollIntoView(options)
+}
 /** For a key that sends: brings back a box that is out of view. False: it is in view, so the key sends. */
 export function showFirst(box: HTMLElement) {
   if (scrolledAway(box)) {
     // The head that sticks over it is no room: at 320 px it is 112 px high.
     box.style.scrollMarginTop = `${box.closest('.file, .wide')?.querySelector<HTMLElement>('.file-head, .wide-head')?.offsetHeight ?? 0}px`
-    box.scrollIntoView({ block: 'center', behavior: 'instant' })
+    scrollIntoDiffView(box, { block: 'center', behavior: 'instant' })
   } else if (outOfView(box)) backToBox(box)
   else return false
   return true
@@ -1690,6 +1818,8 @@ export function applyTheme() {
   for (const rows of document.querySelectorAll<HTMLElement>('.rows[data-lang]')) void colourRows(rows)
 }
 
+// HTML inside and out: Monaco has no grammar of its own for them.
+monaco.languages.register({ id: 'html', extensions: ['.vue', '.svg'] })
 const langOf = (tag: string) => {
   const name = tag.toLowerCase()
   return name ? monaco.languages.getLanguages().find((l) => [l.id, ...(l.aliases ?? [])].some((x) => x.toLowerCase() === name) || l.extensions?.includes(`.${name}`)) : undefined
