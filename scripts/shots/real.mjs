@@ -20877,10 +20877,21 @@ if (process.argv[5] === 'tutorial-once') {
     const label = () => ev(labelText)
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
       const steps = window.__tutorialSteps = []
-      new MutationObserver(() => {
+      window.__waitTutorialStep = (step, ms) => new Promise((done) => {
+        const check = () => {
+          if (/\\d+\\/10/.exec(${labelText})?.[0] === step) finish(true)
+        }
+        const finish = (found) => { clearTimeout(timer); observer.disconnect(); done(found) }
+        const observer = new MutationObserver(check)
+        const timer = setTimeout(() => finish(false), ms)
+        observe(observer)
+        check()
+      })
+      const observe = (observer) => observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] })
+      observe(new MutationObserver(() => {
         const label = ${labelText}
         if (steps.at(-1)?.[1] !== label) steps.push([Math.round(performance.now()), label])
-      }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] })
+      }))
     }` })
     const stored = () => ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
     const quiet = async (name, state, saved = state) => {
@@ -20893,18 +20904,19 @@ if (process.argv[5] === 'tutorial-once') {
       await sleep(1200)
     }
     const toDrag = async (name) => {
-      const reached = `window.__tutorialSteps.some(([, label]) => /\\d+\\/10/.exec(label)?.[0] === '7/10')`
-      for (let i = 0; i < 200; i++) {
-        const [drag, text] = await ev(`[${reached}, ${labelText}]`)
-        if (drag) { await sleep(200); break }
-        const at = /\d+\/10/.exec(text)?.[0]
-        if (['1/10', '2/10', '3/10'].includes(at)) await key('z', 'KeyZ')
-        if (at === '4/10') await key('a', 'KeyA')
-        await sleep(200)
+      const deadline = Date.now() + 40_000
+      let missing
+      for (const [step, k, code] of [[1, 'z', 'KeyZ'], [2, 'z', 'KeyZ'], [3, 'z', 'KeyZ'], [4, 'a', 'KeyA'], [7]]) {
+        if (!await ev(`window.__waitTutorialStep('${step}/10', ${Math.max(0, deadline - Date.now())})`)) {
+          missing = step
+          break
+        }
+        if (k) await key(k, code)
       }
+      if (!missing) await sleep(200)
       const seen = await ev('window.__tutorialSteps')
       console.log('Tutorial steps', name, JSON.stringify(seen))
-      check(await ev(reached), `${name}: the guide gets to the drag step`, seen)
+      check(!missing, `${name}: the guide gets to the drag step`, { missing, seen })
     }
     await quiet('an unknown word', 'asked')
     await quiet('finished', 'done')
