@@ -12,18 +12,22 @@ const ENDS = [
   // Each of these starts a CLI or a program that is ended by its group, or signals one itself.
   String.raw`\b(?:endsGroup|spawnCli|starts|findCli|runnerOf|CliProcess|CodexProcess|Director|Explainer|Investigator|jailed)\(`,
   // The worker's requests that do. With `ask: false` REVIEW.md is only read.
-  String.raw`request\('(?:director\.(?:open|plan)|explain\.(?:ask|warm|investigate|changedBehavior)|review\.order|skills\.list|review\.rules'(?!.*ask: false))`
+  String.raw`request\('(?:director\.(?:open|plan)|explain\.(?:ask|warm|investigate|changedBehavior)|review\.order|skills\.list|prs\.ask|review\.rules'(?!.*ask: false))`
 ].join('|')
 /** Read one by one: these signal nothing on any computer. */
 const FINE = {
   'src/git.test.ts: an agent CLI that lies in the checkout by the time it starts (a link moved) is not started': 'spawnCli refuses, so there is no process',
+  'src/pr-ask.test.ts: a login GitHub does not know changes nothing: leaving that author out would empty the list': 'its own `ask` answers, no CLI starts',
+  'src/pr-ask.test.ts: a refusal is passed on and changes nothing, also beside changes, and an unusable answer says so': 'its own `ask` answers, no CLI starts',
   'src/worker.test.ts: a CLI path set inside the review’s checkout starts for no role: the director and the explainer refuse it too': 'a set path is not tried, and it is refused before a start',
   'src/worker.test.ts: no REVIEW.md, a huge one or a link gives today’s order and no model call': 'without a text to read no CLI is looked for'
 }
 
 /** The unguarded tests of a file that name one of ENDS, or a helper of the file that does. */
 function unguarded(source) {
-  const blocks = source.split(/^(?=[^\s})\]])/m).filter((block) => !/^(?:import|\/\/|\/?\*)/.test(block))
+  // A script a test writes has lines in the first column: moved in, so that the test stays one block.
+  const whole = source.replace(/^( *)(?:test|it|hostedTest|jailTest)\([^]*?^\1\}\)$/gm, (one) => one.replace(/\n(?=\S)(?!\}\)$)/g, '\n '))
+  const blocks = whole.split(/^(?=[^\s})\]])/m).filter((block) => !/^(?:import|\/\/|\/?\*)/.test(block))
   const isTest = (block) => /(?<![.\w])(?:test|it)\(/.test(block)
   const names = new Set()
   const ends = (block) => new RegExp([ENDS, ...[...names].map((name) => String.raw`(?<![.\w'])${name.replaceAll('$', '\\$')}\b(?!['?]?:)`)].join('|')).test(block)
