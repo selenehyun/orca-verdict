@@ -1,7 +1,7 @@
 // The review editor's entry: session state, actions, render() and the Orca wiring. editor/diff.ts, cards.ts
 // and walk.ts import what they read from here and assign through its setters (setMode, setDraft, setCurrentLine).
-import type { ScreensState } from './screens'
-import { type CodeRef, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
+import { pictureOf, type ScreensState } from './screens'
+import { type CodeRef, countsOf, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
 import { type Action, needsDecision, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
@@ -18,7 +18,7 @@ import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, closeO
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
-import { drawWindow, dropWindow, windowDialog, windowOpen } from './window'
+import { drawWindow, dropWindow, windowDialog } from './window'
 import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { css, reviewOrderCss } from './style'
 import { type Action as KeyAction, actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
@@ -28,7 +28,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollFor, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { foldAgain, openForm, rowsIn, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
@@ -117,13 +117,32 @@ const writePrefs = () => {
   if (!prefsKey) return // this review's own is still being read
   void store(prefsKey, storedPrefs()).catch((e: unknown) => console.warn('view state not saved', e))
 }
+/** Orca 1.4.324 and later keep a view for this tab and split pane while Orca runs. An older one, and its types, has no such methods. */
+const tabView: typeof orca.document & { getViewState?(): unknown; setViewState?(view: unknown): void } = orca.document!
+let handed = ''
+/** The place goes to Orca at once, as the frame can go before it is stored. Without the files' heights: those of 1,000 files can pass Orca's limit. */
+const handPlace = () => {
+  if (!prefsKey || !tabView.setViewState) return
+  const view = { review: prefsKey, scroll: prefs.scroll && { ...prefs.scroll, tall: undefined } }
+  const text = JSON.stringify(view)
+  if (text === handed) return
+  handed = text
+  try {
+    tabView.setViewState(view)
+  } catch (e) {
+    console.warn('place not kept for this tab', e)
+    tabView.setViewState(null) // the stored place counts, not the last one Orca took
+  }
+}
 const savePrefs = () => {
+  handPlace()
   clearTimeout(prefsTimer)
   prefsTimer = window.setTimeout(flushPrefs, 300)
 }
 /** What is read may have moved without a scroll, as when a file opens above it: its place is taken again. Not before the draw: nothing is there yet. */
 const flushPrefs = () => {
   if (drawn && prefs.scroll && !diffEl.hidden) takePlace(prefs.scroll.at)
+  handPlace()
   writePrefs()
 }
 // Best effort: a frame being torn down may not get the write out, hence the short wait above too.
@@ -137,7 +156,11 @@ async function loadPrefs(r: Review, still: () => boolean) {
   if (!still()) return
   prefsKey = key
   const { split: _v2, scroll: stored, orderMap, ...rest } = (saved && typeof saved === 'object' ? saved : {}) as Partial<Prefs> & { split?: unknown }
-  const scroll = asScroll(stored)
+  const last = asScroll(stored)
+  // This pane's own place, also when the stored one is newer: that is another pane's, as this one hands over each change before it stores it.
+  const own = tabView.getViewState?.() as { review?: unknown; scroll?: unknown } | null | undefined
+  const place = own?.review === key ? asScroll(own.scroll) : last
+  const scroll = place && { ...place, ...(last?.tall ? { tall: last.tall } : {}) }
   // Whole paths in a value from before they were tags.
   const paths = (list: unknown) => { const kept = new Set(Array.isArray(list) ? list : []); return r.files.map((f) => f.path).filter((path) => kept.has(textTag(path)) || kept.has(path)) }
   // Never `scroll: undefined`: Orca refuses a stored value that holds an undefined key, and the prefs would never save.
@@ -279,6 +302,53 @@ export const scrollBehavior = (): ScrollBehavior => {
   jumpedAt = performance.now()
   jumpedFrom = diffEl.scrollTop
   return 'smooth'
+}
+/** Ends the travel that is under way. */
+let travelling: (() => void) | undefined
+const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
+const TRAVEL_MS = 420
+/** Takes the page to `place` so that a person sees which way it goes: from afar only the last part of the way is travelled. It starts once the
+ *  place holds still, as a file just opened has not its heights yet, so nothing is put right after it. A key, a press or the wheel takes over
+ *  at once. `arriving`: the page is near, or there with reduced motion. */
+export function glideTo(place: () => number | undefined, arriving: () => void) {
+  travelling?.()
+  endRestore()
+  const taken = new AbortController()
+  const end = () => {
+    taken.abort()
+    travelling = undefined
+    diffEl.style.overflowAnchor = ''
+  }
+  travelling = end
+  diffEl.style.overflowAnchor = 'none' // it would correct for a growth on the way a second time
+  for (const type of ['keydown', 'pointerdown', 'wheel']) {
+    // The wheel can still be running out from before the press.
+    addEventListener(type, () => (type !== 'wheel' || begun !== undefined || performance.now() - pressed > 300) && end(), { capture: true, passive: true, signal: taken.signal })
+  }
+  const still = stillness(80, 3000)
+  const pressed = performance.now()
+  const until = pressed + 5000
+  let begun: number | undefined
+  let left = 0
+  const step = () => {
+    if (taken.signal.aborted) return
+    const now = performance.now()
+    const want = walk || diffEl.hidden ? undefined : place()
+    if (want === undefined) return now < until && !walk ? void requestAnimationFrame(step) : end()
+    const to = Math.max(0, Math.min(want, diffEl.scrollHeight - diffEl.clientHeight))
+    if (begun === undefined) {
+      if (!still(String(Math.round(to)), now)) return void requestAnimationFrame(step)
+      begun = now
+      const way = to - diffEl.scrollTop
+      left = reduceMotion.matches ? 0 : Math.sign(way) * Math.min(Math.abs(way), diffEl.clientHeight * 0.75)
+      arriving()
+    }
+    const part = left ? Math.min(1, (now - begun) / TRAVEL_MS) : 1
+    diffEl.scrollTop = to - left * (1 - part) ** 3
+    if (part < 1) requestAnimationFrame(step)
+    else end()
+  }
+  requestAnimationFrame(step)
 }
 export function toggleFocus(say = false) {
   focusMode = !focusMode
@@ -1126,7 +1196,7 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
   const old = place?.view === 'old'
   const topOf = (s: Section, line: number) => s.track.getBoundingClientRect().top + s.editor![old ? 'getOriginalEditor' : 'getModifiedEditor']().getTopForLineNumber(line)
   // A jump goes on to its place (a far one takes 1.5 s), an opening to its finding, and a saved line stays until its file's lines are in.
-  const spot = diffEl.hidden || lineLate || performance.now() - jumpedAt < 1600 || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => topOf(place.s, place.line) } : topSpot()
+  const spot = diffEl.hidden || lineLate || jumping() || (performance.now() < settleUntil && current()) ? undefined : place ? { ...place, y: () => topOf(place.s, place.line) } : topSpot()
   if (!spot) return
   const { s, line, y } = spot
   const head = () => s.head.getBoundingClientRect().top
@@ -1375,7 +1445,7 @@ document.body.replaceChildren(slots.top, orderSlot, slots.hint, h('div', { class
 
 // ---- coming back to the tab ----
 // Orca mounts only the shown file tab's editor, so switching tabs drops this frame and coming back is a fresh
-// load; only orca.storage is kept. Where the diff and the list were scrolled goes into prefs as the person
+// load; only orca.storage and the tab's view state are kept. Where the diff and the list were scrolled goes into prefs as the person
 // scrolls, and the file or line being read, which goes first; on the next load it is put back while the editors
 // settle (in place of scrolling to the current finding), and the diff stays hidden until its layout holds still, so it shows once, in place.
 /** The scroll being put back, from the load until the person's first input. */
@@ -1459,7 +1529,7 @@ const edgeNow = () => Math.round(diffEl.getBoundingClientRect().top)
 /** Before a redraw: where the diff is, and how much higher than the line being read its cards and files get. Undefined at the top of
  *  the page, which stays the top, and during a jump, which goes on to its place. */
 function readFrom() {
-  if (diffEl.hidden || diffEl.scrollTop <= 0 || performance.now() - jumpedAt < 1600) return
+  if (diffEl.hidden || diffEl.scrollTop <= 0 || jumping()) return
   const read = placeRead(), at = diffEl.scrollTop
   const s = read && sections.get(read.file)
   const look = () => `${s!.split} ${s!.key}`
@@ -1667,7 +1737,7 @@ const panel = mountPanel({
     savePrefs()
     render()
   },
-  files: () => (review ? review.files.map((f) => ({ ...lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
+  files: () => (review ? review.files.map((f) => ({ counts: lineCounts(f), path: f.path, status: f.status, threads: hub.threadCount(f.path), viewed: hub.viewedOf(f.path), seen: prefs.opened.includes(f.path), current: listFile() === f.path })) : []),
   fileGroups: readingOrder.groups,
   invite,
   viewedToggle: (path) => hub.viewedToggle(path),
@@ -1683,15 +1753,13 @@ export function listTab(): 'findings' | 'files' {
 const FILES_OPEN_MAX = 60
 const defaultListTab = () => review && !review.findings.some((f) => !f.decision) ? 'files' : 'findings'
 export const autoOpen = (r: Review) => (tabPicked ?? defaultListTab()) === 'files' && r.files.length <= FILES_OPEN_MAX
-export function lineCounts(file: ReviewFile) {
-  let plus = 0
-  let minus = 0
-  for (const l of (file.hunks ?? []).flatMap((x) => x.lines)) l.type === 'add' ? plus++ : l.type === 'del' ? minus++ : 0
-  return { plus, minus }
+export function lineCounts(file: ReviewFile, picture = review && pictureOf(review, file)) {
+  return countsOf(file, typeof picture === 'object' ? picture.same : undefined)
 }
 // GitHub PR sync (editor/github.ts): the PR's threads, Viewed and pending review, beside the findings.
 export const hub = mountGithub({
   sessionLooked: (pressed) => skills.sessionLooked(pressed),
+  submitted: (pr) => skills.reviewed(pr),
   behaviors,
   viewed: () => cursor?.viewed(),
   sent: (key, scope) => void (typed?.dataset.key === key && typed.dataset.boxScope === scope && (typed.dataset.sent = '')),
@@ -1953,7 +2021,7 @@ addEventListener('pointermove', (e) => { if (pressed && !e.buttons) released() }
 addEventListener('compositionstart', (e) => void (composing = e.target as HTMLElement), true)
 addEventListener('focusin', (e) => { if (composing && composing !== e.target) composed() }, true)
 for (const type of ['compositionend', 'focusout']) addEventListener(type, (e) => { if (e.target === composing) composed() }, true)
-addEventListener('blur', () => { spaceDown = false; composed(); released(); heldKey = '' })
+addEventListener('blur', () => { spaceDown = false; sender = null; composed(); released(); heldKey = '' })
 // Not released() here: the press that brings the focus back begins before this event.
 addEventListener('focus', () => {
   if (composing !== document.activeElement) composed()
@@ -2007,8 +2075,15 @@ export function beforePress(event?: Event, replay?: (same: boolean, text?: strin
 const sendBox = (el: Element) => el.closest('.ask-more, .compose.in-card, .gh-reply, .gh-ask, .gh-compose, .gh-edit')?.querySelector('textarea')
 /** The comment an edit box replaces, as its Save names it. */
 const editOf = (box: Element) => box.closest('.gh-edit')?.querySelector<HTMLElement>('[data-send]')?.dataset.send
+/** The send button of the last click. */
+let sender: HTMLElement | null = null
+// The rest of a double click on a send button that its first click took away: not for what moved up to that place, such as Accept.
+for (const type of ['mousedown', 'click', 'dblclick'] as const) addEventListener(type, (e) => {
+  if (e.detail > 1 && sender && !sender.isConnected) e.preventDefault(), e.stopImmediatePropagation()
+}, true)
 addEventListener('click', (e) => {
   const button = (e.target as Element).closest<HTMLElement>('[data-send]')
+  sender = button
   const key = button?.dataset.send
   const box = button && sendBox(button)
   beforePress(e, key && box ? (same, text) => {
@@ -2963,6 +3038,20 @@ export function showInDiff(file: ReviewFile, ref: CodeRef, line: number): boolea
 }
 /** Shows a line of the diff, in front of the walkthrough; `mark`: seen for a moment; `row`: a removed line of a unified view itself, not the line it follows. */
 export function showLine(path: string, side: 'old' | 'new', line: number, mark = false, row = false) {
+  openLine(path, side, line)
+  revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark, row)
+}
+/** The same for a removed line of a unified view too, with the way there to see (glideTo). */
+export function travelToLine(path: string, side: 'old' | 'new', line: number, arriving: (at: LineAt) => void) {
+  const ref = { kind: 'lines' as const, path, side, line, endLine: line }
+  openLine(path, side, line)
+  ensureTarget(ref)
+  glideTo(() => {
+    const at = lineAt(ref, true)
+    return at?.s.diffed && !at.s.stale ? scrollFor(at.s, at.top()) : undefined
+  }, () => arriving(lineAt(ref, true)!))
+}
+function openLine(path: string, side: 'old' | 'new', line: number) {
   hub.closeWide()
   leaveWalk()
   endRestore() // nor may an opening's settling scroll back from there
@@ -2971,7 +3060,20 @@ export function showLine(path: string, side: 'old' | 'new', line: number, mark =
   openFileSection(path)
   currentLine = { file: path, line }
   render()
-  revealTarget({ kind: 'lines', path, side, line, endLine: line }, mark, row)
+}
+export type LineAt = NonNullable<ReturnType<typeof lineAt>>
+/** Where a line is in the editor that shows it, `old` when that is the old side's. `row`: a removed line of a unified view itself, not the line it follows. */
+function lineAt(ref: Extract<AnchorRef, { kind: 'lines' }>, row: boolean) {
+  const s = sections.get(ref.path)
+  if (!s?.editor || s.host.hidden) return
+  const old = ref.side === 'old' && (s.split || row) && !s.section.classList.contains('deleted')
+  const m = old && row ? s.sides.oldNos.indexOf(ref.line) + 1 : diffModelLine(s, ref)
+  const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
+  return m ? { s, ed, m, old, top: () => s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m) } : undefined
+}
+export function markLine(ed: monaco.editor.ICodeEditor, m: number, size = 1) {
+  const line = ed.createDecorationsCollection([{ range: { startLineNumber: m, startColumn: 1, endLineNumber: m + size - 1, endColumn: 1 }, options: { isWholeLine: true, className: 'shown-line' } }])
+  setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
 }
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, then?: () => void) {
   cancelAnswerJump()
@@ -3044,14 +3146,10 @@ function revealTarget(ref: AnchorRef, mark = false, row = false) {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const s = sections.get(ref.path)
     if (!s?.editor || s.host.hidden) return s?.section.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
-    const old = ref.side === 'old' && (s.split || row) && !s.section.classList.contains('deleted')
-    const m = old && row ? s.sides.oldNos.indexOf(ref.line) + 1 : diffModelLine(s, ref)
-    if (!m) return
-    const ed = old ? s.editor.getOriginalEditor() : s.editor.getModifiedEditor()
-    scrollDiffTo(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(m), scrollBehavior())
-    if (!mark) return
-    const line = ed.createDecorationsCollection([{ range: { startLineNumber: m, startColumn: 1, endLineNumber: m, endColumn: 1 }, options: { isWholeLine: true, className: 'shown-line' } }])
-    setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
+    const at = lineAt(ref, row)
+    if (!at) return
+    scrollDiffTo(s, at.top(), scrollBehavior())
+    if (mark) markLine(at.ed, at.m)
   }))
 }
 const writing = () => (mode.kind !== 'none' && mode.kind !== 'finish') || !!document.activeElement?.matches('textarea:not(.inputarea), input[type="text"]')
@@ -3098,7 +3196,7 @@ cursor = mountCursor({
     const f = walkFinding()
     return f && !walk!.answer?.trail && walkStop && walkAtShownStop() ? { finding: f, at: walk!.at, total: walkStops(f, walk!.track).length, stop: walkStop, source: walk!.answer?.review } : undefined
   },
-  blocked: () => mode.kind === 'finish' || windowOpen() || !hub.wideEl.hidden,
+  blocked: () => !!slots.overlay.querySelector('[aria-modal="true"]') || !hub.wideEl.hidden, // every dialog, as coverPage
   // A key mode (dismiss, comment, ask) or a focused text box (a thread reply, the inline GitHub box): the person is writing, not reading.
   writing,
   composing: () => writing() || hub.composing(),

@@ -13,7 +13,8 @@ import type { SymbolAnswer, SymbolPlace, SymbolWhere } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
-import { cancelAnswerJump, codeViews, diffEl, flash, hub, mode, refusal, review, showInDiff, showLine, shows } from './main'
+import { cancelAnswerJump, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
+import { focusedLabel, lightMove } from './moved'
 import { onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
@@ -273,7 +274,8 @@ type HoverController = {
   scrollUp(): void; scrollDown(): void; pageUp(): void; pageDown(): void; goToTop(): void; goToBottom(): void
   _getOrCreateContentWidget(): { getDomNode(): HTMLElement; _participants: { createLoadingMessage?: unknown }[]; _hoverOperation: { options?: { source: number } } }
 }
-type NameType = Extract<SymbolAnswer, { state: 'type' }>
+type Unknown = Extract<SymbolAnswer, { state: 'unknown' }>
+type NameType = Extract<SymbolAnswer, { state: 'type' }> | (Unknown & { cause: string })
 const KEYBOARD = 2
 /** Monaco's, which is VSCode's. */
 const HOVER_MS = 300
@@ -289,7 +291,7 @@ function hoverOf(editor: monaco.editor.ICodeEditor) {
   if (own !== hovered) hovered?.hideContentHover()
   return (hovered = own)
 }
-/** Its type, or nothing: also while the agent cursor speaks or a button is held. */
+/** Its type, or why none can be told; nothing where that is not certain either, and while the agent cursor speaks or a button is held. */
 async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undefined> {
   const source = review
   const quiet = () => pointer.down || !!document.querySelector(SPEAKS)
@@ -305,16 +307,20 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
     if (!signal.aborted && !refusal && error !== saidWhy) (saidWhy = error), flash(t('symbols.failed', { error }), 8000)
     return undefined
   })
-  // A limit may leave more room the next time.
-  if (answer && (answer.state === 'type' || answer.state === 'none' || (answer.state === 'unknown' && !answer.limit))) known.set(key, answer)
-  return answer?.state === 'type' && !signal.aborted && !quiet() ? answer : undefined
+  // What is not known may be the next time: a limit leaves more room, a package is installed, the commit fetched.
+  if (answer?.state === 'type' || answer?.state === 'none') known.set(key, answer)
+  return (answer?.state === 'type' || (answer?.state === 'unknown' && answer.cause)) && !signal.aborted && !quiet() ? (answer as NameType) : undefined
 }
 /** Both are text of the reviewed code: Monaco shows no HTML of it, and a picture would be a request to anywhere. A space parts `!`
  *  from `[`, as a backslash may be escaped itself, and nothing in the signature is long enough to end its block. */
-function contentsOf({ signature, docs }: NameType) {
+function contentsOf(type: NameType) {
+  if (type.state === 'unknown') return [{ value: whyType(type) }]
+  const { signature, docs } = type
   const fence = '~'.repeat(Math.max(3, ...[...signature.matchAll(/~+/g)].map((m) => m[0].length + 1)))
   return [`${fence}typescript\n${signature}\n${fence}`, docs.replaceAll('![', '! [')].filter(Boolean).map((value) => ({ value }))
 }
+const reason = (cause: NonNullable<Unknown['cause']>) => t(`symbols.why.${cause}`)
+const whyType = ({ cause }: Unknown) => t('symbols.typeWhy', { why: reason(cause!) })
 /** Where the box of a name at `y` leaves the buttons of a selection in sight; between two of them, nowhere. */
 function sideAt(y: number): 'above' | 'below' | undefined {
   const near = [...document.querySelectorAll('.gh-sel, .ac-ask')].map((x) => x.getBoundingClientRect()).filter((b) => b.height && Math.abs(b.top - y) < 260)
@@ -340,7 +346,7 @@ async function hoverFor(model: monaco.editor.ITextModel, at: { lineNumber: numbe
   token.onCancellationRequested(() => stop.abort())
   const type = await typeOf(spot, stop.signal)
   if (!type) return void (keyed && !stop.signal.aborted && say(t('symbols.noType', { name: spot.word })))
-  if (keyed) say([type.signature, type.docs].filter(Boolean).join('. '))
+  if (keyed) say(type.state === 'unknown' ? whyType(type) : [type.signature, type.docs].filter(Boolean).join('. '))
   return { range: rangeAt(at.lineNumber, spot.col, spot.word.length), contents: contentsOf(type) }
 }
 /** The name on a removed line of the unified view the pointer rests on. Monaco hears no pointer there: its hover is opened from
@@ -518,7 +524,7 @@ function noteOf({ want, end, spot, places, progress, unsure }: Listing): string 
   if (end.state === 'failed') return t('symbols.failed', { error: end.error })
   if (end.state === 'stopped') return t('symbols.stopped')
   if (end.state === 'library') return t('symbols.library', { name, library: end.name })
-  if (end.state === 'unknown') return t(!end.limit ? 'symbols.unknown' : end.scope ? 'symbols.unknownPr' : 'symbols.unknownLimit', { name })
+  if (end.state === 'unknown') return end.cause ? t('symbols.unknownWhy', { name, why: reason(end.cause) }) : t('symbols.unknown', { name })
   if (end.state !== 'found') return t('symbols.none', { name })
   if (want === 'definition') return ''
   return [
@@ -738,7 +744,7 @@ function light(spot: Spot) {
 }
 const here = (spot: Spot | undefined, list?: Listing): Left => ({
   source: review!, walk, diffTop: diffEl.scrollTop, editorTop: walk ? walkEditor!.getScrollTop() : 0, spot,
-  label: document.activeElement?.closest('.moved-title')?.querySelector<HTMLElement>('.moved-place')!.dataset.anchor,
+  label: focusedLabel(),
   // As it is now: a search that goes on elsewhere is not this one's any more.
   ...(list ? { list: { ...list, places: [...list.places], end: list.end ?? { state: 'stopped' } } } : {})
 })
@@ -786,30 +792,29 @@ async function go(place: SymbolPlace, from: Listing, keep = false) {
   onceWalkShown(() => focusName(spot, landed))
   openTrail({ path: spot.path, ref, line: spot.line }, shownReview, { back: () => travel(past, future), leave })
 }
-/** To the other end of moved code (moved.tsx), whose label is `label`; the way back is the same. */
-export function jumpToMoved(path: string, side: 'old' | 'new', line: number, label: string) {
+/** To the other end of moved code (moved.tsx), whose label is `label`, or with `change` to a line that changed on its way, which `change` lights.
+ *  The keyboard goes to the label, and the way back is the same. */
+export function jumpToMoved(path: string, side: 'old' | 'new', line: number, label: string, change?: (at: LineAt) => void) {
   if (!review) return
   past.push(here(undefined))
   future = []
   cancelAnswerJump()
   endSearch()
   shown?.close()
-  const go = () => showLine(path, side, line, false, true)
-  go()
+  travelToLine(path, side, line, change ?? (() => lightMove(label)))
   say(t('symbols.went', { place: `${path}:${line}` }))
-  focusLabel(label, go)
+  if (focusedLabel() !== label) focusLabel(label)
 }
-/** Puts the keyboard on a label of moved code once it is on screen. `again`: the scroll there, once more when it ended elsewhere: a file just opened had not
- *  its heights yet. */
-function focusLabel(id: string, again?: () => void) {
+/** Puts the keyboard on a label of moved code once it is on screen, or the page stands still elsewhere. */
+function focusLabel(id: string) {
   const until = performance.now() + 5000
   const went = moves
   const still = stillness(200, 3000)
   const step = () => {
     if (went !== moves) return
     const label = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(id)}"]`)
+    if (label && still(String(diffEl.scrollTop), performance.now())) label.closest<HTMLElement>('.moved-title')!.style.visibility = ''
     if (label?.checkVisibility({ visibilityProperty: true })) return label.focus({ preventScroll: true })
-    if (again && still(String(diffEl.scrollTop), performance.now())) (again(), again = undefined)
     if (performance.now() < until) requestAnimationFrame(step)
   }
   requestAnimationFrame(step)
@@ -839,9 +844,13 @@ function restore(to: Left) {
     else diffEl.scrollTop = to.diffTop
   }
   const arrive = () => {
+    const { label } = to
+    if (label && !to.walk) {
+      focusLabel(label)
+      return glideTo(() => to.diffTop, () => lightMove(label))
+    }
     settle()
     if (to.list) focusName(to.list.anchor, () => open(to.list!))
-    else if (to.label) focusLabel(to.label)
     else if (to.spot) focusName(to.spot, settle)
     if (!to.list) requestAnimationFrame(settle)
   }
