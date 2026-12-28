@@ -446,7 +446,7 @@ Line counts, **Viewed** and line numbers are those of the plain diff.
 **Hidden.** Instead of a row, the new lines stand as unchanged ones, as with GitHub's **Hide whitespace**: no colours, no old lines, and not in the line counts on screen.
 
 - Lines with only white space changed hide at once and right up to a real change. The others hide only once they are proven, and are a normal change until then and where it can't be. So are lines with a finding, comment, thread, note, explanation or changed behavior, and moved code.
-- The file's header says **13 formatting lines hidden**, old and new ones together. Its tooltip names what changed in them. Press it to show them in this file, and again to hide them. A file with nothing else says **Only formatting changes · 6 lines hidden**, and the lists of files say **Only formatting changes** in place of its counts.
+- The file's header says **13 formatting lines hidden**, old and new ones together. Its tooltip names what changed in them. Press it to show them in this file, and again to hide them. A file with nothing else says **Only formatting changes · 6 lines hidden**, and the lists of files say **Only formatting changes** in place of its counts. In a Markdown **Preview** no line is hidden, and the header counts the whole diff.
 - In Split the new lines stand on both sides, so both stay level. A line that is one line on both sides keeps its old number; the others have none there. A selection, `C` or `T` on the old side brings back the file's own lines first.
 - A comment or question about a hidden line shows its block as a change from then on. Comments, what an agent gets, line history and **Viewed** work on the plain diff.
 
