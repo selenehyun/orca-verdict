@@ -2737,8 +2737,7 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   const on = desk
   const now = mergeMethod(info)
   const menu = h('div', { class: 'gh-merge-menu', role: 'menu', 'aria-label': t('gh.merge.choose'), popover: 'auto' })
-  const root = createRoot(menu)
-  flushSync(() => root.render(info.methods.map((x) => jsx(Button, {
+  drawOver(menu, info.methods.map((x) => jsx(Button, {
     key: x, type: 'button', variant: 'ghost-muted', size: 'xs',
     className: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': x === now, tabIndex: -1,
     onClick(e) {
@@ -2748,13 +2747,13 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
       host.render()
       focusMerge()
     }
-  }, jsx('span', null, t(`gh.merge.${x}`))))))
+  }, jsx('span', null, t(`gh.merge.${x}`)))))
   const rows = [...menu.querySelectorAll('button')]
   const at = button.getBoundingClientRect()
   menu.style.top = `${at.bottom + 6}px`
   menu.addEventListener('toggle', () => {
     if (menu.matches(':popover-open')) return
-    root.unmount()
+    drawOver(menu, null)
     menu.remove()
     if (mergeMenu === menu) mergeMenu = undefined
     const toggle = document.querySelector<HTMLElement>('[data-anchor="btn.ghMergeMenu"]')
