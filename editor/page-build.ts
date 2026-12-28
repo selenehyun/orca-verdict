@@ -8,9 +8,10 @@ export type Asked = Omit<PageFile, 'data'> & { address: string }
 export type Page = { html: string; asked: Asked[] }
 export type Read = { file(path: string): Promise<PageFile>; library(address: string): Promise<PageFile> }
 
-/** Of one page: how many addresses are read, how many the list of what is out has, and how many characters of files (24 MiB) go into it. A file counts each time it is put in, with
- *  something for its work: style sheets that import each other twice, or one picture named a thousand times, end there. */
-const MOST = { asked: 150, rows: 300, chars: 32 * 1024 * 1024 }
+/** Of one page: how many addresses are read, how many of them at once, how many the list of what is out has, and how many characters of files
+ *  (24 MiB) go into it. A file counts each time it is put in, with something for its work: style sheets that import each other twice, or one
+ *  picture named a thousand times, end there. */
+const MOST = { asked: 150, once: 6, rows: 300, chars: 32 * 1024 * 1024 }
 const EACH = 4096
 /** Where the files of the commit are, for the addresses that name one: no real host. */
 const COMMIT = 'https://commit.invalid/'
@@ -21,43 +22,80 @@ const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html
 const all = <T extends Element = HTMLElement>(from: ParentNode, what: string): T[] =>
   [...from.querySelectorAll<T>(what), ...[...from.querySelectorAll('template')].flatMap((x) => all<T>(x.content, what))]
 const URLS = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s"'();]+))\s*\)?([^;]*);?|url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))\s*\)|\/\*[^]*?(?:\*\/|$)/gi
-const MODULES = /(?:^|[\s;}])(?:import|export)\s*(?:[\w$*{][^'"`;()]{0,1000}?\bfrom\s*)?['"]([^'"\n]+)['"]|\bimport\(\s*['"]([^'"\n]+)['"]/g
 
-export async function buildPage(html: string, path: string, read: Read): Promise<Page> {
+/** `stop`: the page is closed, or its time is over. */
+export async function buildPage(html: string, path: string, read: Read, stop: AbortSignal): Promise<Page> {
   const doc = parse(html)
   const here = COMMIT + path.split('/').map(encodeURIComponent).join('/')
-  const asked = new Map<string, Asked>()
-  const reads = new Map<string, Promise<string | undefined>>()
+  /** In the order of the page, whichever comes first. */
+  const asked = new Map<string, Asked | undefined>()
+  const reads = new Map<string, Promise<PageFile | undefined>>()
   let chars = 0
-  const out = (address: string, not: NotLoaded): undefined => void (asked.size < MOST.rows && asked.set(address.slice(0, 300), { address: address.slice(0, 300), not }))
+  let free = MOST.once
+  const line: (() => void)[] = []
+  /** Waits for a place among those that are read at once. */
+  async function inTurn(work: () => Promise<PageFile | undefined>) {
+    if (free) free--
+    else await new Promise<void>((go) => line.push(go))
+    try {
+      return await work()
+    } finally {
+      const next = line.shift()
+      if (next) next()
+      else free++
+    }
+  }
+  function out(address: string, not: NotLoaded): undefined {
+    address = address.slice(0, 300)
+    if (asked.size < MOST.rows || asked.has(address)) asked.set(address, { address, not })
+  }
 
   /** The file at `address` in base64. Undefined: it is not loaded, and `asked` says why. */
-  function data(address: string, base: string): { at: string; got: Promise<string | undefined> } | undefined {
-    if (!address.trim() || /^\s*(?:data|blob|about|javascript|#)/i.test(address)) return
+  function data(address: string, base: string): { at: URL; got: Promise<string | undefined> } | undefined {
+    if (!address.trim() || /^\s*(?:#|(?:data|blob|about|javascript):)/i.test(address)) return
     if (!URL.canParse(address, base)) return out(address, 'address')
-    const url = new URL(address, base)
-    url.hash = ''
-    const own = url.href.startsWith(COMMIT)
-    if (own || !base.startsWith(COMMIT)) url.search = '' // `icons.woff?v=4.7`: a package has the file without it
-    const at = url.href
-    let got = reads.get(at)
-    if (!got) {
+    const at = new URL(address, base)
+    at.hash = ''
+    const own = at.href.startsWith(COMMIT)
+    if (own || !base.startsWith(COMMIT)) at.search = '' // `icons.woff?v=4.7`: a package has the file without it
+    const name = own ? decode(at.pathname.slice(1)) : at.href
+    let one = reads.get(at.href)
+    if (!one) {
       if (reads.size >= MOST.asked) return out(address, 'large')
-      const name = own ? decode(url.pathname.slice(1)) : at
-      got = (own ? read.file(name) : read.library(at)).then(({ data, ...how }) => {
-        if (how.not || how.name) asked.set(name, { address: name, ...how })
-        return data
+      if (!asked.has(name)) asked.set(name, undefined)
+      one = inTurn(async () => {
+        if (stop.aborted) return out(name, 'offline')
+        if (chars >= MOST.chars) return out(name, 'large')
+        const file = await (own ? read.file(name) : read.library(name))
+        if (file.data !== undefined) return file
+        asked.set(name, { ...file, address: name })
       })
-      reads.set(at, got)
+      reads.set(at.href, one)
     }
-    return { at, got: got.then((data) => data === undefined || (chars += data.length + EACH) <= MOST.chars ? data : out(address, 'large')) }
+    return { at, got: one.then((file) => {
+      if (!file) return
+      const { data, ...from } = file
+      if ((chars += data!.length + EACH) > MOST.chars) return out(name, 'large')
+      if (from.name) asked.set(name, { ...from, address: name })
+      return data
+    }) }
+  }
+  /** Whether a file is the one its element names by `integrity`, where it names one: the strongest kind counts, as in a browser. */
+  async function right(el: HTMLElement, { at }: { at: URL }, base64: string) {
+    const named = [...(el.getAttribute('integrity') ?? '').matchAll(/(?:^|\s)sha(256|384|512)-([\w+/-]+={0,2})/g)].map((m) => [m[1]!, m[2]!.replaceAll('-', '+').replaceAll('_', '/')] as const)
+    const best = named.map(([bits]) => bits).sort().at(-1)
+    if (!best) return true
+    const sum = new Uint8Array(await crypto.subtle.digest(`SHA-${best}`, await (await fetch(`data:;base64,${base64}`)).arrayBuffer()))
+    if (named.some(([bits, value]) => bits === best && value === btoa(String.fromCharCode(...sum)))) return true
+    out(at.href.startsWith(COMMIT) ? decode(at.pathname.slice(1)) : at.href, 'integrity')
+    return false
   }
   /** The browser's own decoder, off this thread: a library has millions of characters. */
   const text = async (base64: string) => (await fetch(`data:text/plain;charset=utf-8;base64,${base64}`)).text()
   async function inline(address: string, base: string): Promise<string> {
     const file = data(address, base)
     const got = await file?.got
-    return got === undefined ? '' : `data:${TYPES[/\.(\w+)$/.exec(new URL(file!.at).pathname)?.[1]?.toLowerCase() ?? ''] ?? 'application/octet-stream'};base64,${got}`
+    return got === undefined ? '' : `data:${TYPES[/\.(\w+)$/.exec(file!.at.pathname)?.[1]?.toLowerCase() ?? ''] ?? 'application/octet-stream'};base64,${got}`
   }
   /** `within`: the style sheets it is imported from. */
   async function css(source: string, base: string, within: string[] = []): Promise<string> {
@@ -66,9 +104,9 @@ export async function buildPage(html: string, path: string, read: Read): Promise
       const address = m[5] ?? m[6] ?? m[7]
       if (from !== undefined) {
         const file = data(from, base)
-        const got = file && !within.includes(file.at) ? await file.got : undefined
+        const got = file && !within.includes(file.at.href) ? await file.got : undefined
         if (got === undefined) return ''
-        const sheet = await css(await text(got), file!.at, [...within, file!.at])
+        const sheet = await css(await text(got), file!.at.href, [...within, file!.at.href])
         return m[4]!.trim() ? `@media ${m[4]!.trim()} {${sheet}}` : sheet
       }
       if (address === undefined || /^(?:data:|#)/i.test(address)) return m[0]
@@ -81,10 +119,10 @@ export async function buildPage(html: string, path: string, read: Read): Promise
   const sheets = all<HTMLLinkElement>(doc, 'link[rel~="stylesheet" i][href]').map(async (el) => {
     const file = data(el.getAttribute('href')!, here)
     const got = await file?.got
-    if (got === undefined) return
+    if (got === undefined || !(await right(el, file!, got))) return
     const style = doc.createElement('style')
     if (el.media) style.media = el.media
-    style.textContent = safeStyle(await css(await text(got), file!.at))
+    style.textContent = safeStyle(await css(await text(got), file!.at.href))
     el.replaceWith(style)
   })
   const styles = all(doc, 'style').map(async (el) => { el.textContent = safeStyle(await css(el.textContent!, here)) })
@@ -96,22 +134,26 @@ export async function buildPage(html: string, path: string, read: Read): Promise
     const address = name ? el.getAttribute(name)! : first
     if (address && !/^\s*data:/i.test(address)) el.setAttribute(name ?? 'src', await inline(address, here))
   })
-  const scripts = all<HTMLScriptElement>(doc, 'script').map(async (el) => {
+  /** Only a script with an address waits for the page. In it, it does so at its end. Orca's policy lets a frame run no other address, not even `data:`. */
+  const late = new Set<HTMLScriptElement>()
+  const inOrder = all<HTMLScriptElement>(doc, 'script')
+  const scripts = inOrder.map(async (el) => {
     const src = el.getAttribute('src')
-    const module = /^module$/i.test(el.type)
-    if (module) {
-      if (src !== null) out(src, 'module')
-      for (const m of el.textContent!.slice(0, 100_000).matchAll(MODULES)) out(m[1] ?? m[2]!, 'module')
-    } else if (src !== null && !el.noModule) {
-      const got = await data(src, here)?.got
-      el.textContent = got === undefined ? '' : await text(got)
-      // Only a script with an address waits for the page. In it, it does so at its end.
-      if (el.defer || el.async) doc.body.append(el)
+    if (/^module$/i.test(el.type.trim())) {
+      out(src ?? '<script type="module">', 'module')
+      return el.remove()
     }
+    if (src === null) return
+    if (/^\s*data:/i.test(src)) out(src, 'address')
+    const file = el.noModule ? undefined : data(src, here)
+    const got = await file?.got
+    if (got === undefined || !(await right(el, file!, got))) return el.remove()
+    if (el.defer || el.async) late.add(el)
     for (const name of ['src', 'integrity', 'crossorigin', 'defer', 'async']) el.removeAttribute(name)
-    el.textContent = el.textContent!.replace(/<(?=\/script)/gi, '<\\').replaceAll('<!--', '<\\!--')
+    el.textContent = (await text(got)).replace(/<(?=\/script)/gi, '<\\').replaceAll('<!--', '<\\!--')
   })
   await Promise.all([...sheets, ...styles, ...inlines, ...images, ...scripts])
+  doc.body.append(...inOrder.filter((x) => late.has(x)))
 
   // Written out and read again, some HTML becomes other elements than it was: what may not be there is looked for until none is.
   const gone = `${BARRED}, noscript, base, picture > source, meta[http-equiv]`
@@ -121,7 +163,7 @@ export async function buildPage(html: string, path: string, read: Read): Promise
     const made = `<!doctype html>${HEAD}${now.documentElement.outerHTML}`
     now = parse(made)
     const [own, ...rest] = all(now, 'meta[http-equiv]') // Verdict's two are the first
-    if (own && rest.length === 1 && !all(now, gone.replace(', meta[http-equiv]', '')).length) return { html: made, asked: [...asked.values()] }
+    if (own && rest.length === 1 && !all(now, gone.replace(', meta[http-equiv]', '')).length) return { html: made, asked: [...asked.values()].filter((x) => x !== undefined) }
     for (const el of all(now, 'meta[http-equiv]')) el.remove()
     now.querySelector('script')?.remove() // `guard`: the next round has its own
   }

@@ -151,7 +151,7 @@ The UI follows Orca's language (`orca.locale`): English, 한국어, 日本語, �
 - **Approved PR edits**: `change-send:` records keep each approval, so an edit is never sent twice, and `change-desk:` records keep the question cards that hold a proposal, so they are back after a restart. Both are removed after 30 days.
 - **Replies** to your questions, edit proposals and their results stay on this computer, in `~/.verdict/replies/`, for 30 days.
 - **Before and after pictures** made with Storybook stay in `~/.verdict/screens/`, up to 200 MB, until you have not looked at them for 14 days.
-- **Libraries of an HTML preview** stay in `~/.verdict/libraries/` as npm packed them, up to 256 MB; the ones used longest ago go first. The packages you let load are in `orca.storage` under `libraries.allowed`, by repository.
+- **Libraries of an HTML preview** stay in `~/.verdict/libraries/` as npm packed them, up to 256 MB; the ones used longest ago go first. The package versions you let load are in `orca.storage` under `libraries.allowed`, by repository.
 - **Settings** (`settings:own`): the [settings table](#settings) below.
 - The cursor also keeps in `orca.storage`: `cursor.tutorial` (`done`; `skipped`, saved when the guide first starts and kept if it is left before its last step; `told`, after the one later pointer to View settings), `cursor.tagSeen` and `director.prWarm` (the start order and hunk summaries of the newest 30 review diffs). The reviews folder is fixed at `<workspace>/.orca/reviews/` because the MCP server cannot read plugin settings and its path checks depend on it.
 - `cursor.use` is the [cursor's usage record](#usage-record), one key for the whole computer.
@@ -339,21 +339,25 @@ Not covered: Windows; Git LFS files (they stay pointers); a Storybook that needs
 
 ### HTML preview
 
-In the header of an `.html` or `.htm` file, **미리보기** (Preview) runs the file as a page, in the place of its code. A changed file has **before**, **after** and **side by side**; **넓게 보기** opens the page at full width, where it starts again, and `Esc` goes back. While the keyboard is in the page, `Esc` belongs to the page. Nothing is read or run before you choose **미리보기**, and **코드** ends the page. A new commit leaves the page as you left it unless something in it changed.
+In the header of an `.html` or `.htm` file, **미리보기** (Preview) runs the file as a page, in the place of its code. A changed file has **before**, **after** and **side by side**; **넓게 보기** opens the same page at full width, as you left it, and `Esc` or **미리보기로 돌아가기** goes back. While the keyboard is in the page, `Esc` belongs to the page. Nothing is read or run before you choose **미리보기**, and **코드** ends the page. A new commit leaves the page as you left it unless something in it changed. A page that goes to another address gives way to a note with a retry. A review that holds only the text of its files, without a repository or a pull request, has no preview of HTML.
 
-Its style sheets, scripts, pictures and fonts come from the same commit. Scripts may come from npm through jsDelivr, unpkg, cdnjs or code.jquery.com. Whatever does not load is listed above the page with the reason.
+Its style sheets, scripts, pictures and fonts come from the same commit; a link in the repository is not followed. Scripts may come from npm: an address on jsDelivr, unpkg or code.jquery.com names a package, and so does one on cdnjs for the libraries whose files there are known to be npm's (`CDNJS` in `src/libraries.ts`). Scripts run in the order a browser gives them, and one with an `integrity` value of its own runs only if it matches. Whatever does not load is listed above the page with the reason.
 
 **Which libraries load.** Verdict takes the package from the npm registry, never from the address in the page. It uses a file only if npm has that exact version, the package has the integrity value npm gives for it, and the file is in it. Nothing gets around these three checks. After them, a library loads by itself when one of these is true:
 
 - The base branch names the package: in `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` or `bun.lock` at the top of the repository, or in `package.json` when there is no lock file. What the pull request adds does not count.
-- You let it load before in this repository, on this computer.
+- You let this version load before in this repository, on this computer. It counts once it has loaded.
 - It has at least 50,000 downloads a week and the version is at least 7 days old.
 
-Any other library stays out until you press **{이름} 불러오기** (Load {name}). An address without an exact version gets the newest fitting version that is old enough, and the row names every version that ran. Offline, a package checked before still loads. Tailwind 3 is one exception to npm: any address of it on cdn.tailwindcss.com means version 3.4.17, compared with a hash in the code.
+Any other library stays out until you press **불러오기** (Load) in its row. An address without an exact version gets the newest fitting version that is old enough, and the row names every version that ran. Offline, a package that was checked before loads only when the base branch names it or you let it. Tailwind 3 is one exception to npm: `cdn.tailwindcss.com`, `/3`, `/3.4` and `/3.4.17` there mean version 3.4.17, compared with a hash in the code. An address with another exact version does not load.
 
-**What the page can reach.** It runs in a sandboxed frame without an origin, under a policy that allows no network. It has no storage, windows, forms that send, frames of its own or WebRTC, and cannot read the review, Orca or your files. It can use all of its own process, but the review keeps answering.
+**What is sent, and to whom.** Nothing before you choose **미리보기**. Then, also for a private repository, the names of the libraries in the page's own addresses on those sites: `registry.npmjs.org` gets the package's name, and its version for the download; `api.npmjs.org` gets the name when the number of downloads counts. `cdn.tailwindcss.com` gets a request for that one file. Each sees this computer's IP address, as with any download. No cookie, repository, file path or address of the page goes with it, and names from lock files, imports and other addresses stay on this computer. The files of a pull request that is not checked out come from GitHub through `gh`.
 
-**Limits.** 150 files for one page and about 24 MB of them in all; 5 MiB for a file of the commit, 10 MB for a file of a library, 32 MB for a package (128 MB unpacked). ES modules, web fonts from another site, videos, embedded pages and code made from text (`eval`, so also Alpine and Vue templates in the page) do not run.
+**What the page can reach.** Two things are held by the browser. The frame is sandboxed: without an origin, so without storage and without a way into the review or Orca, and without windows, downloads, dialogs or a way to move the tab. Its policy (Content-Security-Policy) comes before anything of the page and allows no request: no `fetch`, script, style, picture, font, worker, frame or form that leaves. The camera, the clipboard's own API and the like are turned off on the frame. Going to another address is refused by Orca's policy for its frames.
+
+A policy does not cover everything: a `<link>` can open a connection, and so can WebRTC. Verdict takes these out of the page before it runs, and a script in the page takes away the ways to make them again, the copy command too. That script runs beside the page's own code, so it is weaker than the frame and its policy: it covers the ways that are known, which the `html-preview` scene tries. The page can use all of its own process, and the review keeps answering.
+
+**Limits.** 150 files for one page, six at a time, about 24 MB of them in all and one minute to read them; 5 MiB for a file of the commit, 10 MB for a file of a library, 32 MB for a package (128 MB unpacked). ES modules, web fonts from another site, videos, embedded pages and code made from text (`eval`, so also Alpine and Vue templates in the page) do not run.
 
 ### Definitions and usages
 

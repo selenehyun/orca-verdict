@@ -1,7 +1,8 @@
-import { fileStatus, type Review, type ReviewFile } from '../src/format'
+import { fileStatus, sidesOf, type Review, type ReviewFile } from '../src/format'
 import { t } from '../src/i18n'
 import { sameReview } from '../src/merge'
 import { button, h } from './diff'
+import { keepRead } from './main'
 import { drawMarkdownPreview } from './markdown-preview'
 import { drawPage } from './page'
 import { diffText } from './walk'
@@ -15,7 +16,8 @@ export function previewReview(next: Review) {
 }
 
 const isPage = (path: string) => /\.html?$/i.test(path)
-export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path) || isPage(path)
+/** A page needs its other files, which a review with only the text in it does not say where to read. */
+export const hasPreview = (path: string) => /\.(?:md|markdown)$/i.test(path) || (isPage(path) && !!source && !!sidesOf(source))
 export const previewsFile = (path: string) => picked.has(path)
 export const showFileCode = (path: string) => picked.delete(path)
 export const showFilePreview = (path: string) => picked.add(path)
@@ -73,7 +75,7 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
       if (isPage(file.path)) {
         const update = await drawPage(stage, signal, review, file, next.before, next.after)
         if (signal.aborted) return
-        el.replaceChildren(stage)
+        keepRead(() => el.replaceChildren(stage))
         mounted.drawn = { ...next, cancel, update }
         return
       }

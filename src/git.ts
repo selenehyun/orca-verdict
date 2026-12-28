@@ -314,11 +314,14 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
 export const gitShow = (cwd: string, ref: string, path: string) =>
   gitFileAt(cwd, ref, path).then((file) => file.text)
 
-/** A file's bytes at a ref, as gitFileAt names it: null when it is larger than `max`. */
-export async function gitBytesAt(cwd: string, ref: string, path: string, max: number): Promise<Uint8Array | null> {
-  const name = `${await commitAt(cwd, ref, path)}:${path}`
-  if (Number(await run(cwd, ['cat-file', '-s', name])) > max) return null
-  return new Promise((resolve, reject) => execProgram('git', ['-C', cwd, 'cat-file', 'blob', name], { maxBuffer: max, encoding: 'buffer' }, (error, out) => error ? reject(error) : resolve(out as unknown as Uint8Array)))
+/** A file's bytes at a ref, as gitFileAt names it: null when it is larger than `max`, `link` when it is one. */
+export async function gitBytesAt(cwd: string, ref: string, path: string, max: number): Promise<Uint8Array | 'link' | null> {
+  const entry = await run(cwd, ['ls-tree', '-l', '-z', '--full-tree', await commitAt(cwd, ref, path), '--', literal(path)])
+  const [, mode, sha, size] = /^(\d+) blob ([0-9a-f]+) +(\d+)\t/.exec(entry) ?? []
+  if (!mode) throw new Error(coded('git.noPath', { path, ref }))
+  if (mode === '120000') return 'link'
+  if (Number(size) > max) return null
+  return new Promise((resolve, reject) => execProgram('git', ['-C', cwd, 'cat-file', 'blob', sha!], { maxBuffer: max, encoding: 'buffer' }, (error, out) => error ? reject(error) : resolve(out as unknown as Uint8Array)))
 }
 async function commitAt(cwd: string, ref: string, path: string) {
   const refs = ref.split('...')

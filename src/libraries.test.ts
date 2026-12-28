@@ -2,12 +2,13 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { assert, test } from 'orca/testing'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, symlink, truncate, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { githubRequests } from './gh-worker'
-import { libraries, libraryAt, namesOf } from './libraries'
+import { libraries, libraryAt, namesOf, type Trust } from './libraries'
 import { makeRepo } from './test-repo'
 
 const bytes = (s: string) => new TextEncoder().encode(s)
@@ -60,8 +61,9 @@ async function inDir(body: (dir: string) => Promise<void>) {
     await rm(dir, { recursive: true, force: true })
   }
 }
-const no = async () => false
-const yes = async () => true
+const no: Trust = { named: async () => false, allowed: async () => false }
+/** The base branch names every package. */
+const yes: Trust = { ...no, named: async () => true }
 const text = (data?: string) => (data === undefined ? undefined : new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))))
 const js: Entry[] = [['package/package.json', '{"main":"lib/a.js","unpkg":"dist/a.min.js"}'], ['package/lib/a.js', 'main'], ['package/dist/a.min.js', 'small']]
 
@@ -69,16 +71,19 @@ test('an address means a package, a version and a file, or nothing', () => {
   assert.deepEqual(
     ['https://cdn.jsdelivr.net/npm/react@18.2.0/umd/react.js', '//unpkg.com/x', 'https://unpkg.com/@babel/standalone', 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.js', 'https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js', 'https://code.jquery.com/jquery-3.7.1.slim.min.js'].map((x) => libraryAt(x)),
     [
-      { name: 'react', spec: '18.2.0', files: ['umd/react.js'], by: 'jsdelivr' },
+      { name: 'react', spec: '18.2.0', file: 'umd/react.js', by: 'jsdelivr' },
       { not: 'address' },
-      { name: '@babel/standalone', spec: '', files: [], by: 'unpkg' },
-      { name: 'chart.js', spec: '4.4.0', files: ['chart.umd.js', 'dist/chart.umd.js'] },
-      { name: '@babel/standalone', spec: '7.23.2', files: ['babel.min.js', 'dist/babel.min.js'] },
-      { name: 'jquery', spec: '3.7.1', files: ['dist/jquery.slim.min.js'] }
+      { name: '@babel/standalone', spec: '', by: 'unpkg' },
+      { name: 'chart.js', spec: '4.4.0', file: 'dist/chart.umd.js' },
+      { name: '@babel/standalone', spec: '7.23.2', file: 'babel.min.js' },
+      { name: 'jquery', spec: '3.7.1', file: 'dist/jquery.slim.min.js' }
     ]
   )
   assert.deepEqual(['https://cdn.jsdelivr.net/npm/lit@3/+esm', 'https://esm.sh/react', 'https://unpkg.com/lit@3?module'].map((x) => libraryAt(x)), Array(3).fill({ not: 'module' }))
-  assert.deepEqual(['https://cdn.tailwindcss.com', 'https://cdn.tailwindcss.com/3.4.1', 'https://cdn.tailwindcss.com/4.0.0', 'https://cdn.tailwindcss.com/3.4.17?plugins=forms'].map((x) => libraryAt(x)), ['tailwind', 'tailwind', { not: 'address' }, { not: 'plugins' }])
+  assert.deepEqual(['', '/3', '/3.4', '/3.4.17'].map((x) => libraryAt(`https://cdn.tailwindcss.com${x}`)), Array(4).fill('tailwind'))
+  assert.deepEqual(['/3.4.1', '/3.1', '/4.0.0', '/3.4.17?plugins=forms'].map((x) => libraryAt(`https://cdn.tailwindcss.com${x}`)), [...Array(3).fill({ not: 'address' }), { not: 'plugins' }], 'an exact version is no other one')
+  // cdnjs has its own names: one that is not known as a package says nothing about npm.
+  assert.deepEqual(['acme-kit', 'chart.js', 'constructor'].map((x) => libraryAt(`https://cdnjs.cloudflare.com/ajax/libs/${x}/1.0.0/a.js`)), Array(3).fill({ not: 'address' }))
 })
 
 test('no address makes the worker ask anything but npm for that very name', async () => {
@@ -110,11 +115,13 @@ test('a widely used package loads by itself, from npm’s own address, and is ch
 }))
 
 test('a package that is little used, or new, waits for the person, unless it is named or allowed', () => inDir(async (dir) => {
-  const load = (days: number, downloads: number, trusted: typeof no) => libraries(dir, () => {}, npm('kit', { '1.0.0': { files: js, days } }, downloads).get)('https://unpkg.com/kit@1.0.0/lib/a.js', trusted)
+  const load = (days: number, downloads: number, trust: typeof no) => libraries(dir, () => {}, npm('kit', { '1.0.0': { files: js, days } }, downloads).get)('https://unpkg.com/kit@1.0.0/lib/a.js', trust)
   assert.deepEqual(await load(400, 49_999, no), { name: 'kit', version: '1.0.0', not: 'little', ask: true })
   assert.deepEqual(await load(6, 90_000, no), { name: 'kit', version: '1.0.0', not: 'new', ask: true })
-  assert.equal(text((await load(8, 50_000, no)).data), 'main')
+  assert.equal(text((await load(7, 50_000, no)).data), 'main')
   assert.equal(text((await load(1, 3, yes)).data), 'main')
+  assert.equal(text((await load(1, 3, { ...no, allowed: async (id) => id === 'kit@1.0.0' })).data), 'main')
+  assert.equal((await load(1, 3, { ...no, allowed: async (id) => id === 'kit@1.0.1' })).not, 'new')
 }))
 
 test('without an exact version the newest fitting one that is old enough runs', () => inDir(async (dir) => {
@@ -134,7 +141,9 @@ test('what is not the published file never loads, also when the person allows it
   assert.equal((await load({ '1.0.1': { files: [['package/a.js', 'x']] } })).not, 'version')
   // Neither kind of link is followed, and a link over a file takes it away.
   for (const type of ['1', '2']) assert.equal((await load({ '1.0.0': { files: [['package/a.js', 'x'], ['package/a.js', '', type]] } })).not, 'missing')
-  assert.equal((await load({ '1.0.0': { files: [['package/../../a.js', 'x'], ['/a.js/x', 'y']] } })).not, 'missing')
+  assert.equal((await load({ '1.0.0': { files: [['package/../../a.js', 'x'], ['package/../a.js', 'y']] } })).not, 'missing')
+  assert.equal(text((await load({ '1.0.0': { files: [['kit/a.js', 'x'], ['kit/b.js', 'y']] } })).data), 'x', 'the folder may have any name')
+  for (const other of ['other/b.js', '/a.js', 'a.js']) assert.equal((await load({ '1.0.0': { files: [['package/a.js', 'x'], [other, 'y']] } })).not, 'missing', 'there is one folder')
   assert.deepEqual((await readdir(dir)).filter((f) => !/^[\da-f]{64}\.(?:tgz|json)$/.test(f)), [], 'no name of a package is a name on this computer')
 }))
 
@@ -142,7 +151,8 @@ test('a package that unpacks to more than 128 MiB, or a file over 10 MiB, stays 
   const zeros = (mb: number) => '\0'.repeat(mb * 1024 * 1024)
   const load = (files: Entry[]) => libraries(dir, () => {}, npm('kit', { '1.0.0': { files } }).get)('https://unpkg.com/kit@1.0.0/a.js', yes)
   assert.equal((await load([['package/a.js', 'x'], ['package/big', zeros(129)]])).not, 'large')
-  assert.equal((await load([['package/a.js', zeros(11)]])).not, 'large')
+  assert.equal((await load([['package/a.js', `${zeros(10)}x`]])).not, 'large')
+  assert.equal((await load([['package/a.js', zeros(10)], ['package/big', zeros(117)]])).data?.length, 13_981_016)
 }))
 
 test('an answer over its limit is not read to its end', () => inDir(async (dir) => {
@@ -157,16 +167,60 @@ test('without npm, what was checked before still loads, by its integrity value',
   assert.equal(text((await libraries(dir, () => {}, get)('https://unpkg.com/kit@1/a.js', no)).data), 'x')
   at.gone = true
   const later = libraries(dir, () => {}, get)
-  assert.equal(text((await later('https://unpkg.com/kit@1/a.js', no)).data), 'x')
+  assert.deepEqual(await later('https://unpkg.com/kit@1/a.js', no), { name: 'kit', not: 'offline' }, 'that it was widely used then is no answer now')
+  assert.equal(text((await later('https://unpkg.com/kit@1/a.js', { ...no, allowed: async (id) => id === 'kit@1.0.0' })).data), 'x')
+  assert.equal(text((await later('https://unpkg.com/kit@1/a.js', yes)).data), 'x')
   assert.deepEqual(await later('https://unpkg.com/other@1/a.js', yes), { name: 'other', not: 'offline' })
   for (const f of await readdir(dir)) if (f.endsWith('.tgz')) await writeFile(join(dir, f), gzipSync(tar([['package/a.js', 'changed on this computer']])))
-  assert.equal((await later('https://unpkg.com/kit@1/a.js', no)).data, undefined)
+  assert.equal((await later('https://unpkg.com/kit@1/a.js', yes)).data, undefined)
+}))
+
+test('a file is kept and read again; what is too large for one or still being written is left alone', () => inDir(async (dir) => {
+  const { get, asked } = npm('kit', { '1.0.0': { files: js } })
+  const load = () => libraries(dir, () => {}, get)('https://unpkg.com/kit@1.0.0/lib/a.js', yes)
+  assert.equal(text((await load()).data), 'main')
+  assert.equal(text((await load()).data), 'main')
+  assert.equal(asked.filter((x) => x.endsWith('.tgz')).length, 1)
+  const kept = (await readdir(dir)).find((f) => f.endsWith('.tgz'))!
+  await truncate(join(dir, kept), 33 * 1024 * 1024)
+  await writeFile(join(dir, 'other.tmp'), '')
+  await truncate(join(dir, 'other.tmp'), 300 * 1024 * 1024)
+  assert.equal(text((await load()).data), 'main')
+  assert.deepEqual((await readdir(dir)).filter((f) => /^other|tgz$/.test(f)).sort(), [kept, 'other.tmp'].sort())
+}))
+
+test('two pages that wait for one package unpack it once, and what a closed page waits for is not asked', () => inDir(async (dir) => {
+  const { get, asked } = npm('kit', { '1.0.0': { files: js } })
+  const load = libraries(dir, () => {}, get)
+  const closed = new AbortController()
+  const all = [load('https://unpkg.com/kit@1.0.0/lib/a.js', yes), load('https://unpkg.com/gone@1.0.0/a.js', yes, closed.signal), load('https://unpkg.com/kit@1.0.0/dist/a.min.js', yes)]
+  closed.abort()
+  assert.deepEqual((await Promise.all(all)).map((x) => text(x.data) ?? x.not), ['main', 'offline', 'small'])
+  assert.ok(!asked.some((x) => x.includes('gone')))
+}))
+
+test('a page that is closed ends the download it waits for', () => inDir(async (dir) => {
+  const closed = new AbortController()
+  const load = libraries(dir, () => {}, (_, { signal }) => new Promise((_, no) => signal!.addEventListener('abort', () => no(signal!.reason))))
+  const got = load('https://unpkg.com/kit@1.0.0/a.js', yes, closed.signal)
+  setTimeout(() => closed.abort(), 20)
+  assert.equal((await got).not, 'offline')
+}))
+
+test('an answer that sends the request elsewhere is not followed', () => inDir(async (dir) => {
+  const seen: string[] = []
+  const server = createServer((q, r) => (seen.push(q.url!), q.url === '/there' ? r.writeHead(200).end(bytes('{}')) : r.writeHead(302, { location: '/there' }).end()))
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok))
+  const { port } = server.address()
+  const got = await libraries(dir, () => {}, (url, init) => fetch(url.replace('https://registry.npmjs.org', `http://127.0.0.1:${port}`), init))('https://unpkg.com/kit@1.0.0/a.js', yes)
+  server.close()
+  assert.deepEqual([got, seen], [{ name: 'kit', not: 'offline' }, ['/kit']])
 }))
 
 test('Tailwind 3 is one fixed file, checked by the value written here', () => inDir(async (dir) => {
   const asked: string[] = []
   const load = libraries(dir, () => {}, async (url) => (asked.push(url), new Response('not Tailwind')))
-  assert.deepEqual(await load('https://cdn.tailwindcss.com/3.1.0', yes), { name: 'tailwindcss', version: '3.4.17', not: 'integrity' })
+  assert.deepEqual(await load('https://cdn.tailwindcss.com/3', yes), { name: 'tailwindcss', version: '3.4.17', not: 'integrity' })
   assert.deepEqual(asked, ['https://cdn.tailwindcss.com/3.4.17'])
 }))
 
@@ -182,40 +236,77 @@ test('a lock file names what comes from npm, not what has that name elsewhere', 
   assert.deepEqual(await names({ 'package.json': pkg, 'yarn.lock': '' }), [], 'the lock file says more')
 })
 
-test('only the base branch and the person let a little used package load, the person in one repository', async () => {
-  const [one, two] = [await makeRepo(), await makeRepo()]
-  const made = Object.fromEntries(['base-kit', 'head-kit'].map((name) => [name, npm(name, { '1.0.0': { files: js } }, 10)]))
+/** The page's requests, of the reviews of these repositories, and all that was asked of npm. */
+async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void }) => Promise<void>) {
+  const repos = [await makeRepo(), await makeRepo()]
+  const asked: string[] = []
   const { fetch } = globalThis
-  globalThis.fetch = (url, init) => made[/base-kit|head-kit/.exec(String(url))![0]]!.get(String(url), init!)
+  globalThis.fetch = (url, init) => {
+    asked.push(String(url))
+    return Object.entries(npms).find(([name]) => String(url).includes(name))![1].get(String(url), init!)
+  }
   try {
-    for (const [branch, name] of [['main', 'base-kit'], ['feature', 'head-kit']] as const) {
-      await one.git('checkout', '-q', branch)
-      await writeFile(join(one.root, 'package.json'), JSON.stringify({ dependencies: { [name]: '1.0.0' } }))
-      await one.git('add', '.')
-      await one.git('commit', '-q', '-m', name)
-    }
+    for (const { root } of repos) await writeFile(join(root, 'r.orcareview'), JSON.stringify({ title: 'T', repo: { base: 'main', head: 'feature' }, files: [{ path: 'src/a.ts' }], findings: [] }))
     const kept: Record<string, unknown> = {}
     const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string }>> = {}
-    let cwd = one.root
+    let now = 0
     githubRequests({
       log: () => {}, storage: { get: async (key: string) => kept[key], set: async (key: string, value: unknown) => void (kept[key] = value) },
       panels: { handle: (name: string, fn: never) => void (handlers[name] = fn) }
-    } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: cwd }) } as never)
-    const load = async (name: string, more = {}) => {
-      const { not, data } = await handlers['page.library']!({ address: `https://unpkg.com/${name}@1.0.0/lib/a.js`, base: { ref: 'main' }, ...more }, { panel: { id: 'p' } })
+    } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: repos[now]!.root }), tabPath: async () => join(repos[now]!.root, 'r.orcareview') } as never)
+    const ask = async (name: string, input: object) => {
+      const { not, data } = await handlers[name]!({ page: `p${now}`, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
       return not ?? text(data)
     }
-    assert.equal(await load('base-kit'), 'main')
-    assert.equal(await load('head-kit'), 'little')
-    assert.equal(await load('head-kit', { allow: true }), 'main')
-    assert.equal(await load('head-kit'), 'main')
-    cwd = two.root
-    assert.equal(await load('head-kit'), 'little')
-    assert.equal(text((await handlers['page.file']!({ ref: 'main', path: 'src/a.ts' }, { panel: { id: 'p' } })).data), 'one\ntwo\nthree\n')
-    for (const bad of [{ ref: 'main', path: '../a.ts' }, { ref: 'main', path: '/etc/hosts' }, { ref: 'main', path: 'a.ts', github: { owner: 'o', repo: 'r', number: 1 } }])
-      await assert.rejects(handlers['page.file']!(bad, { panel: { id: 'p' } }), /gh\.err\.invalid/)
+    await body({
+      asked, kept, repos, turn: (i) => void (now = i),
+      load: (name, more = {}) => ask('page.library', { address: `https://unpkg.com/${name}@1.0.0/lib/a.js`, base: { ref: 'main...feature' }, ...more }),
+      file: (input) => ask('page.file', input)
+    })
   } finally {
     globalThis.fetch = fetch
-    for (const { root } of [one, two]) await rm(root, { recursive: true, force: true })
+    for (const { root } of repos) await rm(root, { recursive: true, force: true })
   }
-})
+}
+
+test('only the base branch and the person let a little used package load, the person one version in one repository', () => pages(
+  Object.fromEntries(['base-kit', 'head-kit'].map((name) => [name, npm(name, { '1.0.0': { files: [...js, ['package/name', name]] }, '1.0.1': { files: js } }, 10)])),
+  async ({ load, asked, kept, repos: [one], turn }) => {
+    const commit = async (branch: string, name: string) => {
+      await one!.git('checkout', '-q', branch)
+      await writeFile(join(one!.root, 'package.json'), JSON.stringify({ dependencies: { [name]: '1.0.0', 'acme-secret-kit': '1.0.0' } }))
+      await one!.git('add', 'package.json')
+      await one!.git('commit', '-q', '-m', name)
+    }
+    await commit('main', 'base-kit')
+    await one!.git('checkout', '-q', 'feature')
+    await one!.git('rebase', '-q', 'main')
+    await commit('feature', 'head-kit')
+    assert.equal(await load('base-kit'), 'main')
+    assert.equal(await load('head-kit'), 'little')
+    assert.equal(await load('head-kit', { address: 'https://unpkg.com/head-kit@1.0.0/none.js', allow: '1.0.0' }), 'missing')
+    assert.equal(kept['libraries.allowed'], undefined, 'nothing is let before it loads')
+    assert.equal(await load('head-kit', { allow: '1.0.1' }), 'little', 'another version than the one the person saw')
+    assert.equal(await load('head-kit', { allow: '1.0.0' }), 'main')
+    assert.equal(await load('head-kit'), 'main')
+    assert.equal(await load('head-kit', { address: 'https://unpkg.com/head-kit@1.0.1/lib/a.js' }), 'little')
+    turn(1)
+    assert.equal(await load('head-kit'), 'little')
+    // All that left this computer: the two names in the addresses, and nothing of the lock files or the repository.
+    assert.deepEqual([...new Set(asked)].sort(), [
+      'https://api.npmjs.org/downloads/point/last-week/head-kit', 'https://registry.npmjs.org/base-kit', 'https://registry.npmjs.org/base-kit/-/base-kit-1.0.0.tgz',
+      'https://registry.npmjs.org/head-kit', 'https://registry.npmjs.org/head-kit/-/head-kit-1.0.0.tgz'
+    ])
+  }))
+
+test('a page reads the files of the review’s two commits, and no links', () => pages({}, async ({ file, asked, repos: [one] }) => {
+  await symlink('src/a.ts', join(one!.root, 'link.ts'))
+  await one!.git('add', 'link.ts')
+  await one!.git('commit', '-q', '-m', 'link')
+  assert.equal(await file({ ref: 'main...feature', path: 'src/a.ts' }), 'one\ntwo\nthree\n')
+  assert.equal(await file({ ref: 'feature', path: 'link.ts' }), 'link')
+  assert.equal(await file({ ref: 'feature', path: 'none.ts' }), 'missing')
+  for (const bad of [{ ref: 'main', path: 'src/a.ts' }, { ref: 'HEAD', path: 'src/a.ts' }, { ref: 'feature', path: '../a.ts' }, { ref: 'feature', path: '/etc/hosts' }, { ref: 'feature', path: 'src/a.ts', github: { owner: 'o', repo: 'r', number: 1 } }])
+    await assert.rejects(file(bad), /gh\.err\.invalid/)
+  assert.deepEqual(asked, [])
+}))

@@ -1,6 +1,6 @@
 /** @jsxImportSource ../vendor/react */
 // Preview of an HTML file: the page itself, before and after, running in a frame that reaches nothing (page-guard.ts), and what it asked for
-// and did not get. preview.ts draws it in the place of the file's code; a frame moved to another place in the document would start again.
+// and did not get. preview.ts draws it in the place of the file's code.
 import type { Review, ReviewFile } from '../src/format'
 import { t } from '../src/i18n'
 import type { PageFile } from '../src/protocol'
@@ -8,10 +8,10 @@ import { closeWide, wideScreens } from './conversation'
 import { Radios } from './cursor/settings'
 import { h } from './diff'
 import { announce, LONG } from './github'
-import { render } from './main'
+import { keepRead, render } from './main'
 import { type Asked, buildPage, type Page } from './page-build'
 import { SANDBOX } from './page-guard'
-import { whole } from './pending'
+import { frameRequest, whole } from './pending'
 import { Btn, BusyBtn, drawOver } from './ui'
 import { whereOf } from './walk'
 
@@ -19,39 +19,71 @@ const VIEWS = ['before', 'after', 'side'] as const
 type View = (typeof VIEWS)[number]
 type Side = 'base' | 'head'
 const NAMES = { base: 'screens.before', head: 'screens.after' } as const
-/** Rows of what a running page was refused, at most: it can ask without end. */
-const MOST_REFUSED = 20
+/** A side that shows no page: it is being made, could not be made, or went to another address. */
+type Empty = 'reading' | 'failed' | 'left'
+/** Rows of what a running page was refused, at most, and how many of its messages are read: it can ask, and send, without end. */
+const MOST = { refused: 20, heard: 200 }
+/** What a page needs is read within this, or stays out. */
+const READ_MS = 60_000
+/** No frame gets any of these by itself. This says so, whatever it is part of. */
+const ALLOW = ['camera', 'clipboard-read', 'clipboard-write', 'display-capture', 'fullscreen', 'geolocation', 'hid', 'local-network-access', 'microphone', 'midi', 'payment', 'publickey-credentials-get', 'serial', 'storage-access', 'usb'].map((x) => `${x} 'none'`).join('; ')
 
 /** `old` and `next`: the file on each side, where it has one. Gives what takes a newer review in: the page that shows stays until the new one is
  *  made, and is not started again when nothing in it changed. */
 export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, { path: id }: ReviewFile, old?: string, next?: string) {
   let text = { base: old, head: next }
   const title = id.slice(id.lastIndexOf('/') + 1)
-  const made: Partial<Record<Side, Page | 'reading' | 'failed'>> = {}
-  /** Of each side: the last build started. An older one that ends later is dropped. */
-  const last: Partial<Record<Side, object>> = {}
+  const made: Partial<Record<Side, Page | Empty>> = {}
+  /** Of each side: the last build started. A newer one ends it. */
+  const last: Partial<Record<Side, AbortController>> = {}
   let view: View = next === undefined ? 'before' : 'after'
   /** The address whose package the person just let load. */
   let letting = ''
-  let wide: HTMLElement | undefined
+  let wide = false
+  let heard = 0
+  el.setAttribute('role', 'group')
+  el.setAttribute('aria-label', title)
 
-  const library = (address: string, allow?: true): Promise<PageFile> => {
-    const base = whereOf('base', 'package.json', r).where!
-    return whole('page.library', { address, base: { ref: base.ref, ...(base.github ? { github: base.github } : {}) }, ...(allow ? { allow } : {}) }, LONG).catch(() => ({ not: 'offline' }))
+  /** What was read at the commits that show, by address and side: a page that is made again asks only for what it did not get. */
+  const had = new Map<string, PageFile>()
+  async function once(key: string, ask: () => Promise<PageFile>): Promise<PageFile> {
+    const file = had.get(key) ?? await ask().catch((): PageFile => ({ not: 'offline' }))
+    if (file.data !== undefined) had.set(key, file)
+    return file
+  }
+  /** Reads for a page, until `stop`; then the worker drops what still waits. */
+  function reader(stop: AbortSignal) {
+    const page = crypto.randomUUID()
+    stop.addEventListener('abort', () => void frameRequest('page.stop', { page }).catch(() => {}), { once: true })
+    const o = { ...LONG, signal: stop }
+    return {
+      library(address: string, allow?: string) {
+        const { ref, github } = whereOf('base', 'package.json', r).where!
+        return once(address, () => whole('page.library', { page, address, base: { ref, ...(github ? { github } : {}) }, ...(allow ? { allow } : {}) }, o))
+      },
+      file: (side: Side, path: string) => {
+        const { ref, github } = whereOf(side, id, r).where!
+        return once(`${side} ${path}`, () => whole('page.file', { page, path, ref, ...(github ? { github } : {}) }, o))
+      }
+    }
   }
   async function build(side: Side) {
-    const { path, ref, github } = whereOf(side, id, r).where!
-    const mine = last[side] = {}
+    last[side]?.abort()
+    const mine = last[side] = new AbortController()
+    const time = new AbortController()
+    const timer = setTimeout(() => time.abort(), READ_MS)
+    const stop = AbortSignal.any([signal, mine.signal, time.signal])
+    const read = reader(stop)
     made[side] ??= 'reading'
-    const page = await buildPage(text[side]!, path, {
-      library,
-      file: (path) => whole('page.file', { path, ref, ...(github ? { github } : {}) }, LONG).catch(() => ({ not: 'offline' }))
-    }).catch((e: unknown) => (console.warn('page not built', e), 'failed' as const))
-    if (signal.aborted || last[side] !== mine) return
+    const page = await buildPage(text[side]!, whereOf(side, id, r).where!.path, { library: read.library, file: (path) => read.file(side, path) }, stop)
+      .catch((e: unknown) => (console.warn('page not built', e), 'failed' as const))
+    clearTimeout(timer)
+    if (signal.aborted || mine.signal.aborted) return
     const was = made[side]
     // The same page runs on, so what it was refused meanwhile stays in the list.
     if (typeof page === 'object' && typeof was === 'object' && was.html === page.html) page.asked.push(...was.asked.filter(refused))
     made[side] = page
+    heard = 0
     draw()
   }
   const sidesOf = (v: View): Side[] => v === 'side' ? ['base', 'head'] : v === 'before' ? ['base'] : ['head']
@@ -61,25 +93,45 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     for (const side of sidesOf(v)) if (!made[side]) void build(side)
     draw()
   }
-  async function allow({ address, name }: Asked) {
+  async function allow({ address, version }: Asked) {
     letting = address
     draw()
-    await library(address, true)
-    await again()
-    letting = ''
+    const got = await reader(signal).library(address, version)
+    if (got.data !== undefined) await again()
     if (signal.aborted) return
-    announce(t('page.libraries', { list: usedBy(pagesOn()).join(', ') || name! }))
+    letting = ''
+    // Not loaded: the row says why, and has the button again where another press can help.
+    if (got.not) for (const page of pagesOn()) page.asked = page.asked.map((x) => x.address === address ? { ...x, ...got, ask: got.ask ?? (got.not === 'offline' || undefined) } : x)
     draw()
-    const at = wide?.isConnected ? wide : el
-    if (document.activeElement === document.body) at.querySelector<HTMLElement>('summary, .btn')?.focus({ preventScroll: true })
+    const now = pagesOn().flatMap((page) => page.asked).find((x) => x.address === address)
+    announce(now?.not ? t(`page.not.${now.not}`) : t('page.libraries', { list: usedBy(pagesOn()).join(', ') }))
+    if (document.activeElement === document.body) el.querySelector<HTMLElement>('summary, .btn')?.focus({ preventScroll: true })
+  }
+  /** At full width it is the same element in another place, so the page runs on as it was left. */
+  function widen() {
+    const place = h('div')
+    place.style.height = `${el.offsetHeight}px`
+    wideScreens(id, () => signal.aborted ? undefined : el, () => {
+      wide = false
+      el.className = ''
+      if (place.isConnected) place.parentElement!.moveBefore(el, place)
+      place.remove()
+      draw()
+    })
+    wide = true
+    el.before(place)
+    el.className = 'file-preview page-wide'
+    render()
+    draw()
   }
   const pagesOn = () => sidesOf(view).map((side) => made[side]).filter((x): x is Page => typeof x === 'object')
   function draw() {
-    drawOver(el, <Body />)
-    if (wide?.isConnected) drawOver(wide, <Body full />)
+    const now = () => drawOver(el, <Body />)
+    if (wide) now()
+    else keepRead(now)
   }
 
-  function Body({ full = false }) {
+  function Body() {
     const pages = pagesOn()
     const out = [...new Map(pages.flatMap((x) => x.asked).filter((x) => x.not).map((x) => [x.address, x])).values()]
     const used = usedBy(pages)
@@ -88,33 +140,36 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       <div className="screens-head">
         <span className="screens-name"><b title={title}>{title}</b>{!!used.length && <span className="gh-hint" title={t('page.libraries', { list: used.join(', ') })}>{used.join(' · ')}</span>}</span>
         {text.base !== undefined && text.head !== undefined && <Radios className="segmented" label={t('screens.views')} values={VIEWS} chosen={() => view} choose={show}
-          item={(v) => ({ className: 'seg', children: t(v === 'side' ? 'screens.view.side' : `screens.${v}`), ...{ 'data-anchor': `page.${full ? 'full.' : ''}${v}:${id}` } })} />}
-        {full ? <Btn className="btn" aria-keyshortcuts="Escape" data-anchor="wide.close" onClick={() => (closeWide(true), render())}><kbd>Esc</kbd>{` ${t('gh.backToCode')}`}</Btn>
-          : <Btn className="btn" aria-label={`${t('gh.wide')}, ${title}`} data-anchor={`screens.wide:${id}`} onClick={() => {
-            wide = h('div', { class: 'file-preview page-wide', role: 'group', 'aria-label': title })
-            wideScreens(id, () => signal.aborted ? undefined : wide)
-            render()
-            draw()
-          }}>{t('gh.wide')}</Btn>}
+          item={(v) => ({ className: 'seg', children: t(v === 'side' ? 'screens.view.side' : `screens.${v}`), ...{ 'data-anchor': `page.${v}:${id}` } })} />}
+        {wide ? <Btn className="btn" aria-keyshortcuts="Escape" data-anchor="wide.close" onClick={() => (closeWide(true), render())}><kbd>Esc</kbd>{` ${t('page.back')}`}</Btn>
+          : <Btn className="btn" aria-label={`${t('gh.wide')}, ${title}`} data-anchor={`screens.wide:${id}`} onClick={widen}>{t('gh.wide')}</Btn>}
       </div>
       {!!out.length && <details className="page-out" open={out.some((x) => x.ask)}>
         <summary>{t('page.out', { n: out.length })}</summary>
-        <ul>{out.map((x) => <li key={x.address}>
-          <code>{x.address}</code>
-          <span>{t(`page.not.${x.not!}`, { name: [x.name, x.version].filter(Boolean).join(' ') })}</span>
-          {x.ask && <BusyBtn busy={letting === x.address} disabled={!!letting} className="btn sm" data-anchor={`page.load:${x.address}`} onClick={() => void allow(x)}>{t('page.load', { name: x.name! })}</BusyBtn>}
-        </li>)}</ul>
+        <ul>{out.map((x) => {
+          const of = [x.name, x.version].filter(Boolean).join(' ')
+          return <li key={x.address}>
+            {of && <b>{of}</b>}
+            {x.ask && <BusyBtn busy={letting === x.address} disabled={!!letting} className="btn sm" aria-label={t('page.load', { name: of })} data-anchor={`page.load:${x.address}`} onClick={() => void allow(x)}>{t('page.loadIt')}</BusyBtn>}
+            <code>{x.address}</code>
+            <span>{t(`page.not.${x.not!}`)}</span>
+          </li>
+        })}</ul>
         {out.some((x) => x.not === 'offline') && <Btn className="btn sm" onClick={() => void again()}>{t('gh.retry')}</Btn>}
       </details>}
       <div className="page-frames">
         {/* A side seen once stays where the person left it while the other one shows. */}
-        {(['base', 'head'] as const).filter((side) => made[side] && (!full || sides.includes(side))).map((side) => {
-          const page = made[side]
+        {(['base', 'head'] as const).filter((side) => made[side]).map((side) => {
+          const page = made[side]!
           return <figure key={side} hidden={!sides.includes(side)}>
             {view === 'side' && <figcaption>{t(NAMES[side])}</figcaption>}
-            {typeof page === 'object' ? <iframe key={page.html} sandbox={SANDBOX} srcDoc={page.html} title={`${title}, ${t(NAMES[side])}`} data-side={side} />
-              : page === 'failed' ? <p role="alert">{t('preview.failed')}{' '}<Btn className="link" onClick={() => void build(side)}>{t('action.retry')}</Btn></p>
-              : <p className="gh-hint" role="status">{t('preview.loading')}</p>}
+            {typeof page === 'object' ? <iframe key={page.html} sandbox={SANDBOX} allow={ALLOW} referrerPolicy="no-referrer" srcDoc={page.html} title={`${title}, ${t(NAMES[side])}`} data-side={side} onLoad={({ currentTarget }) => {
+              if (!loaded.has(currentTarget)) return void loaded.add(currentTarget)
+              made[side] = 'left' // what would show now is the browser's word that it may not
+              draw()
+            }} />
+              : page === 'reading' ? <p className="gh-hint" role="status">{t('preview.loading')}</p>
+              : <p role="alert">{t(page === 'left' ? 'page.left' : 'preview.failed')}{' '}<Btn className="link" onClick={() => void build(side)}>{t('action.retry')}</Btn></p>}
           </figure>
         })}
       </div>
@@ -123,11 +178,12 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
 
   // What the frame says is the page's word: shown as text, and nothing else is done with it.
   addEventListener('message', ({ source, data }: MessageEvent<{ blocked?: unknown } | null>) => {
-    const frame = [el, wide].flatMap((x) => [...(x?.querySelectorAll('iframe') ?? [])]).find((x) => x.contentWindow === source)
+    if (typeof data?.blocked !== 'string' || heard++ >= MOST.heard) return
+    const frame = [...el.querySelectorAll('iframe')].find((x) => x.contentWindow === source)
     const page = frame && made[frame.dataset.side as Side]
-    if (typeof page !== 'object' || typeof data?.blocked !== 'string') return
+    if (typeof page !== 'object') return
     const address = data.blocked.slice(0, 300)
-    if (page.asked.some((x) => x.address === address) || page.asked.filter(refused).length >= MOST_REFUSED) return
+    if (page.asked.some((x) => x.address === address) || page.asked.filter(refused).length >= MOST.refused) return
     page.asked.push({ address, not: /eval$/.test(address) ? 'eval' : 'network' })
     draw()
   }, { signal })
@@ -136,11 +192,14 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   return async (now: Review, old?: string, next?: string) => {
     r = now
     text = { base: old, head: next }
+    had.clear()
     if (old === undefined || next === undefined) view = next === undefined ? 'before' : 'after'
-    for (const side of ['base', 'head'] as const) if (text[side] === undefined) delete made[side], delete last[side]
+    for (const side of ['base', 'head'] as const) if (text[side] === undefined) last[side]?.abort(), delete made[side]
     for (const side of sidesOf(view)) made[side] ??= 'reading'
     await again()
   }
 }
+/** The frames whose page has come: one more is another page. */
+const loaded = new WeakSet<HTMLIFrameElement>()
 const refused = (x: Asked) => x.not === 'network' || x.not === 'eval'
 const usedBy = (pages: Page[]) => [...new Set(pages.flatMap((x) => x.asked).filter((x) => x.name && !x.not).map((x) => `${x.name} ${x.version}`))]

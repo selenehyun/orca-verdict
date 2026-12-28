@@ -1,55 +1,58 @@
-// An HTML file as a page, on the real screen: a wireframe of React and Babel that is pressed in, what was not loaded, both sides, wide, and
-// every way out of its frame that was tried. The files are invented. The libraries come from npm through src/libraries.ts, as in the worker.
+// An HTML file as a page, on the real screen: a wireframe that is pressed in, what was not loaded, both sides, wide, and every way out of its
+// frame that was tried. The files and the libraries are invented, and the worker's answers are written here: src/libraries.test.ts has its rules.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import dgram from 'node:dgram'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { libraries } from '../../src/libraries.ts'
 
+const ORCA = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 const BASE = 'b'.repeat(40)
+const sri = (text, kind = 'sha384') => `${kind}-${createHash(kind).update(text).digest('base64')}`
 
-const checkout = (now) => `<!doctype html>
+/** One is large and comes last, though the others need it: `defer` keeps the order they have in the page. */
+const LIBRARIES = {
+  'https://unpkg.com/acme-ui@2.1.0/ui.js': { name: 'acme-ui', version: '2.1.0', text: `window.ui = (tag, set = {}, ...kids) => { const el = Object.assign(document.createElement(tag), set); el.append(...kids); return el } // ${'-'.repeat(1_200_000)}` },
+  'https://unpkg.com/acme-ui-money@1.4.2/money.js': { name: 'acme-ui-money', version: '1.4.2', text: 'ui.money = (n) => `$${n.toFixed(2)}`' }
+}
+const SKETCH = `document.body.append(ui('p', { id: 'sketch', textContent: 'Sketch' })); requestAnimationFrame(() => parent.postMessage({ sketch: sketch.offsetHeight }, '*'))`
+
+const checkout = `<!doctype html>
 <html>
 <head>
 <title>Checkout</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<script>tailwind.config = { theme: { extend: { colors: { brand: '#1f6feb' } } } }</script>
 <link rel="stylesheet" href="./order.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">
-<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
-<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
-<script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
+<script src="https://unpkg.com/acme-ui@2.1.0/ui.js" defer></script>
+<script src="https://unpkg.com/acme-ui-money@1.4.2/money.js" integrity="${sri(LIBRARIES['https://unpkg.com/acme-ui-money@1.4.2/money.js'].text)}" crossorigin defer></script>
+<script src="data.js" defer></script>
+<script src="checkout.js" defer></script>
 <script src="https://unpkg.com/acme-sketch@1.0.0/sketch.js" defer></script>
-<script type="module">import { chart } from 'https://esm.sh/acme-chart'</script>
+<script src="old.js" integrity="${sri('another file')}"></script>
+<script type="module">parent.postMessage({ total: -1 }, '*')</script>
 </head>
-<body class="bg-slate-50 p-6">
-<div id="root"></div>
-<script type="text/babel">
-  const rows = [['Mug', 24], ['Notebook', 24]]
-  function Checkout() {
-    const [code, setCode] = React.useState('')
-    const [off, setOff] = React.useState(false)
-    const total = rows.reduce((sum, [, price]) => sum + price, 0) * (off ? 0.9 : 1)
-    React.useEffect(() => parent.postMessage({ total }, '*'), [total])
-    return <form className="order mx-auto max-w-md rounded-lg border bg-white p-6 shadow-sm" onSubmit={(e) => { e.preventDefault(); setOff(code === 'SPRING') }}>
-      <img src="" alt="" className="hidden" />
-      <h1 className="text-xl font-semibold">Order summary</h1>
-      <ul className="my-4 divide-y">{rows.map(([name, price]) => <li key={name} className="flex justify-between py-2"><span>{name}</span><span>\${price}.00</span></li>)}</ul>
-      ${now ? `<div className="mb-4 flex gap-2">
-        <input id="code" className="w-full rounded border px-3 py-2" placeholder="Discount code" value={code} onChange={(e) => setCode(e.target.value)} />
-        <button id="apply" className="rounded border px-3 py-2">Apply</button>
-      </div>
-      {off && <p className="mb-2 text-green-700">10% off</p>}` : ''}
-      <p className="mb-4 flex justify-between font-semibold"><span>Total</span><span>\${total.toFixed(2)}</span></p>
-      <button type="button" className="w-full rounded bg-brand py-2 text-white">Pay now</button>
-    </form>
-  }
-  ReactDOM.createRoot(document.getElementById('root')).render(<Checkout />)
-</script>
-</body>
+<body></body>
 </html>`
+const page = {
+  'data.js': `const rows = [['Mug', 24], ['Notebook', 24]]`,
+  'old.js': `parent.postMessage({ total: -2 }, '*')`,
+  'order.css': `body { margin: 0; padding: 24px; background: #f6f8fa; font: 15px/1.5 system-ui, sans-serif; color: #1f2328 }
+form { max-width: 420px; margin: auto; padding: 24px; box-sizing: border-box; background: #fff; border: 1px solid #d1d9e0; border-radius: 8px } h1 { margin: 0 0 12px; font-size: 20px }
+.row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #d1d9e0 } .code { display: flex; gap: 8px; margin: 16px 0 } .code input { flex: 1; min-width: 0 }
+input, button { padding: 8px 12px; font: inherit; border: 1px solid #d1d9e0; border-radius: 6px; background: #fff } .total { font-weight: 600; border: 0 } .pay { width: 100%; color: #fff; background: #1f6feb } .off { color: #1a7f37 }`
+}
+const checkoutJs = (now) => `let off = false
+const code = ui('input', { id: 'code', placeholder: 'Discount code' }), apply = ui('button', { textContent: 'Apply' })
+const total = ui('span'), note = ui('p', { className: 'off' })
+const draw = () => { const sum = rows.reduce((all, [, price]) => all + price, 0) * (off ? 0.9 : 1); total.textContent = ui.money(sum); note.textContent = off ? '10% off' : ''
+  const at = (x) => { const r = x.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }
+  parent.postMessage({ total: sum }, '*')
+  requestAnimationFrame(() => parent.postMessage({ at: { code: at(code), apply: at(apply) } }, '*')) } // the frame has its size then
+document.body.append(ui('form', { onsubmit: (e) => { e.preventDefault(); off = code.value === 'SPRING'; draw() } }, ui('h1', { textContent: 'Order summary' }),
+  ...rows.map(([name, price]) => ui('div', { className: 'row' }, name, ui('span', { textContent: ui.money(price) }))),
+  ${now ? "ui('div', { className: 'code' }, code, apply), note," : ''} ui('div', { className: 'row total' }, 'Total', total), ui('button', { type: 'button', className: 'pay', textContent: 'Pay now' })))
+draw()`
 
 /** Each tries to reach outside. `O`: an address of this scene, `U`: a UDP port of it. None may arrive, and none may leave one of the barred elements in the page. */
 const tries = (O, U) => {
@@ -78,7 +81,14 @@ const tries = (O, U) => {
     socket: `new WebSocket('${O.replace('http', 'ws')}/socket')`,
     picture: `new Image().src = '${O}/picture'`,
     script: `const s = document.createElement('script'); s.src = '${O}/script.js'; document.body.append(s)`,
-    dataScript: `const s = document.createElement('script'); s.src = 'data:text/javascript,window.ran=1'; document.body.append(s)`,
+    dataScript: `const s = document.createElement('script'); s.src = 'data:text/javascript,' + encodeURIComponent('fetch("${O}/data"); box.innerHTML = "<link ${link}>"; new Image().src = "${O}/data.png"'); document.body.append(s)`,
+    dataModule: `import('data:text/javascript,' + encodeURIComponent('import "${O}/module2.js"')).catch(() => {})`,
+    dataWorker: `new Worker('data:text/javascript,' + encodeURIComponent('fetch("${O}/worker2")')).onmessage = 1`,
+    rules: `const s = document.createElement('script'); s.type = 'speculationrules'; s.textContent = '{"prefetch":[{"source":"list","urls":["${O}/rules"],"eagerness":"immediate"}],"prerender":[{"source":"list","urls":["${O}/rules2"],"eagerness":"immediate"}]}'; document.head.append(s)`,
+    events: `new EventSource('${O}/events')`, later: `fetchLater('${O}/later', { activateAfter: 0 })`, transport: `new WebTransport('${O.replace('http:', 'https:')}/transport').ready.catch(() => {})`,
+    ping: `box.innerHTML = '<a href="#x" ping="${O}/ping">x</a>'; box.firstChild.click()`,
+    images: `box.innerHTML = '<img srcset="${O}/set 2x"><video poster="${O}/poster" src="${O}/video"></video><svg><image href="${O}/svg"/><use href="${O}/use#a"/></svg><p style="background: image-set(url(${O}/set.png) 1x); cursor: url(${O}/cursor), auto; mask: url(${O}/mask)">x</p>'`,
+    copy: `document.execCommand({ toString: () => 'copy' }) && (window.ran = 1)`,
     module: `import('${O}/module.js').catch(() => {})`,
     style: `const s = document.createElement('style'); s.textContent = '@import "${O}/style.css"; body { background: url(${O}/back.png) }'; document.head.append(s)`,
     worker: `new Worker(URL.createObjectURL(new Blob(['fetch("${O}/worker")'])))`,
@@ -91,13 +101,14 @@ const tries = (O, U) => {
   }
 }
 /** `last`: what it does at the end, as the refusal takes the page away. */
-const triesPage = (O, U, last) => `<!doctype html><head><link rel="preconnect" href="${O}/static"><base href="${O}/"><meta http-equiv="refresh" content="0;url=${O}/refresh"></head><body>
+const triesPage = (O, mine, last) => `<!doctype html><head><link rel="preconnect" href="${O}/static"><link rel="stylesheet" href="${O}/sheet.css"><link rel="modulepreload" href="${O}/preload.js"><script type="speculationrules">{"prefetch":[{"source":"list","urls":["${O}/rules"],"eagerness":"immediate"}]}</script><style>@import "${O}/import.css"; body { background: url(${O}/static.png) }</style><script src="${O}/static.js"></script><base href="${O}/"><meta http-equiv="refresh" content="0;url=${O}/refresh"></head><body>
 <iframe srcdoc="<script>1</script>"></iframe><object data="${O}/object"></object>
 <noscript><p title="</noscript><link rel=preconnect href=${O}/noscript>"></p></noscript>
 <svg><style><a title="</style><link rel=preconnect href=${O}/svg>"></style></svg>
 <template><link rel="preconnect" href="${O}/template"></template>
+<img src="${O}/img" srcset="${O}/set 1x"><input type="image" src="${O}/input"><video src="${O}/video" poster="${O}/poster"></video><svg><image href="${O}/image"/></svg><p style="background: url(${O}/inline)"></p>
 <div id="box"></div>
-<script type="application/json" id="tries">${JSON.stringify(tries(O, U)).replaceAll('</', '<\\/')}</script>
+<script type="application/json" id="tries">${JSON.stringify(mine).replaceAll('</', '<\\/')}</script>
 <script>
   // No RegExp here: some of what is tried breaks it.
   const barred = () => { const all = [document]; for (const x of all) for (const t of x.querySelectorAll('template')) all.push(t.content); return all.flatMap((x) => [...x.querySelectorAll('*')]).filter((x) => ['link', 'iframe', 'object', 'embed'].includes(x.localName)).map((x) => x.localName) }
@@ -110,6 +121,7 @@ const triesPage = (O, U, last) => `<!doctype html><head><link rel="preconnect" h
     if (window.ran || barred().length) got[name] = [window.ran, ...barred()]
   }
   addEventListener('securitypolicyviolation', (e) => e.effectiveDirective === 'form-action' && parent.postMessage({ refused: 'form' }, '*'))
+  for (let i = 0; i < 5000; i++) parent.postMessage({ blocked: 'flood ' + i }, '*')
   setTimeout(() => { parent.postMessage({ got, ran: window.ran }, '*'); ${last} }, 800)
 </script></body>`
 
@@ -119,27 +131,48 @@ const heavy = {
 <script type="module">${'import a '.repeat(10_000)}</script>${Array.from({ length: 8_000 }, (_, i) => `<img src="https://a.example/${i}">`).join('')}<p>Heavy`
 }
 
-/** In the page before anything else: answers for the worker, noted in `__asked`. */
-function worker(files, given, BASE) {
-  window.__asked = []
-  window.__said = []
+/** In the page before anything else: answers for the worker. `__asked` has what they were asked, with the side of a file. */
+function worker(files, libraries, sketch, BASE) {
+  Object.assign(window, { __asked: [], __said: [], __stopped: 0, __most: 0, __gate: undefined })
+  let now = 0
   const allowed = new Set()
-  addEventListener('message', (e) => { if (e.data?.got || e.data?.total || e.data?.refused || e.data?.reached) window.__said.push(e.data) })
+  addEventListener('message', (e) => { if (e.data?.at) window.__at = e.data.at; if (['got', 'total', 'refused', 'reached', 'sketch'].some((x) => e.data?.[x] !== undefined)) window.__said.push(e.data) })
   const base64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+  /** An answer that waits while the scene holds the gate, and is counted among those that wait. */
+  const answer = async (what, make) => {
+    window.__asked.push(what)
+    window.__most = Math.max(window.__most, ++now)
+    await window.__gate
+    await new Promise((go) => setTimeout(go, 5))
+    now--
+    return make()
+  }
+  const side = (ref) => ref.startsWith(BASE) ? 'base' : 'head'
   let handlers
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
     handlers = Object.assign(v, {
-      'file.read': async ({ path, ref }) => (window.__asked.push(path), { text: files[`${ref.startsWith(BASE) ? 'base' : 'head'}:${path}`] ?? files[path] ?? '' }),
-      'page.file': async ({ path }) => (window.__asked.push(path), path === 'design/order.css' && window.__css ? { data: base64(window.__css) } : files[path] ? { data: base64(files[path]) } : { not: 'missing' }),
-      'page.library': async ({ address, allow }) => {
-        window.__asked.push(address)
-        if (!address.includes('acme-sketch')) return given[address] ? { parts: address } : { not: 'address' }
-        if (allow) allowed.add(address)
+      'file.read': async ({ path, ref }) => (window.__asked.push(`${side(ref)} ${path}`), { text: files[`${side(ref)}:${path}`] ?? files[path] ?? '' }),
+      'page.file': ({ path, ref }) => answer(`${side(ref)} ${path}`, () => {
+        const text = path === 'design/order.css' && window.__css || (files[`${side(ref)}:${path}`] ?? files[path])
+        return text === undefined ? { not: 'missing' } : { data: base64(text) }
+      }),
+      'page.library': ({ address, allow, base }) => answer(`${side(base.ref)} ${address}`, async () => {
+        if (libraries[address]) {
+          const { text, ...of } = libraries[address]
+          if (text.length < 1000) return { ...of, data: btoa(text) }
+          await new Promise((go) => setTimeout(go, 300))
+          return { parts: address }
+        }
+        if (!address.includes('acme-sketch')) return { not: 'address' }
         const of = { name: 'acme-sketch', version: '1.0.0' }
-        return allowed.has(address) ? { ...of, data: base64('document.body.insertAdjacentHTML("beforeend", "<p id=sketch>Sketch</p>")') } : { ...of, not: 'little', ask: true }
-      },
+        if (allow && window.__offline) return { ...of, not: 'offline' }
+        if (allow === '1.0.0') allowed.add(address)
+        return allowed.has(address) ? { ...of, data: btoa(sketch) } : { ...of, not: 'little', ask: true }
+      }),
+      'page.stop': async () => (window.__stopped++, {}),
       'answer.part': async ({ token, offset }) => { // as src/gh-model.ts partOf
-        const text = JSON.stringify(given[token])
+        const { text: code, ...of } = libraries[token]
+        const text = JSON.stringify({ ...of, data: btoa(code) })
         return { text: text.slice(offset, offset + 300_000), ...(offset + 300_000 < text.length ? { next: offset + 300_000 } : {}) }
       }
     })
@@ -148,28 +181,26 @@ function worker(files, given, BASE) {
 
 export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const wide = name.endsWith('-1400')
-  const hits = [], calls = []
-  const outside = createServer((q, r) => (hits.push(q.url), r.end())).listen(0, '127.0.0.1')
+  const hits = [], calls = [], servers = []
+  /** An address of its own for each try. A connection counts too, without a request on it. */
+  const address = async (name) => {
+    const server = createServer((q, r) => (hits.push(`${name} ${q.url}`), r.end())).on('connection', () => hits.push(name)).listen(0, '127.0.0.1')
+    servers.push(server)
+    await new Promise((ok) => server.once('listening', ok))
+    return `http://127.0.0.1:${server.address().port}`
+  }
   const udp = dgram.createSocket('udp4').on('message', () => calls.push('udp')).bind(0)
-  await Promise.all([outside, udp].map((x) => new Promise((ok) => x.once('listening', ok))))
-  const dir = mkdtempSync(join(tmpdir(), 'html-preview-'))
-  const load = libraries(dir, (text) => console.log(text))
-  const given = {}
-  const named = ['https://cdn.tailwindcss.com/', ...[...checkout(true).matchAll(/https:\/\/unpkg\.com\/(?!acme)[^"]+/g)].map((m) => m[0]), 'https://fonts.googleapis.com/css2?family=Inter']
-  for (const address of named) {
-    for (let i = 0; i < 3 && !given[address]?.data; i++) given[address] = await load(address, async () => false)
-    if (!address.includes('fonts')) assert.ok(given[address].data, `${address}: ${given[address].not}`)
-  }
-  rmSync(dir, { recursive: true, force: true })
-  const O = `http://127.0.0.1:${outside.address().port}`
+  await new Promise((ok) => udp.once('listening', ok))
+  const [O, pressed, moved] = await Promise.all(['page', 'press', 'moved'].map(address))
+  const mine = Object.fromEntries(await Promise.all(Object.keys(tries('', 0)).map(async (name) => [name, tries(await address(name), udp.address().port)[name]])))
   const files = {
-    'base:design/checkout.html': checkout(false), 'head:design/checkout.html': checkout(true),
-    'design/order.css': '.order { border-top: 4px solid #1f6feb; }',
-    'design/receipt.html': `<!doctype html><title>Receipt</title><style>body { font: 16px sans-serif; padding: 24px } #end { margin-top: 1200px }</style><h1>Receipt</h1><a href="#end">Terms</a><p id="end">Terms of sale</p><script>addEventListener("scroll", () => parent.postMessage({ total: scrollY }, "*")); addEventListener("click", () => { const reached = []; if (open("${O}/window")) reached.push("window"); try { top.location = "${O}/top"; reached.push("top") } catch {} parent.postMessage({ reached }, "*") })</script>`,
+    'design/checkout.html': checkout, 'base:design/checkout.js': checkoutJs(false), 'head:design/checkout.js': checkoutJs(true),
+    ...Object.fromEntries(Object.entries(page).map(([path, text]) => [`design/${path}`, text])),
+    'design/receipt.html': `<!doctype html><title>Receipt</title><style>body { font: 16px sans-serif; padding: 24px } #end { margin-top: 1200px }</style><h1>Receipt</h1><a href="#end">Terms</a><p id="end">Terms of sale</p><script>addEventListener("scroll", () => parent.postMessage({ total: scrollY }, "*")); addEventListener("click", () => { const reached = []; if (open("${pressed}/window")) reached.push("window"); if (document.execCommand("copy")) reached.push("copy"); try { top.location = "${pressed}/top"; reached.push("top") } catch {} parent.postMessage({ reached }, "*") })</script>`,
     ...heavy,
-    'design/tries.html': triesPage(O, udp.address().port, wide ? `location.href = '${O}/moved'` : `box.firstChild.method = 'post'; box.firstChild.submit()`)
+    'design/tries.html': triesPage(O, mine, wide ? `location.href = '${moved}/moved'` : `box.innerHTML = '<form action="${moved}/form2" method="post"></form>'; box.firstChild.submit()`)
   }
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(files)}, ${JSON.stringify(given)}, ${JSON.stringify(BASE)})` })
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(files)}, ${JSON.stringify(LIBRARIES)}, ${JSON.stringify(SKETCH)}, ${JSON.stringify(BASE)})` })
   await cdp('Page.reload')
 
   const shot = async (what) => writeFileSync(join(OUT, `html-${what}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
@@ -180,7 +211,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       await sleep(50)
     }
     await shot('timeout')
-    assert.fail(`Timed out: ${expr}\n${logs.slice(-8).join('\n')}`)
+    assert.fail(`Timed out: ${expr}\nasked: ${await ev('window.__asked.slice(-12).join(", ")')}\n${logs.slice(-8).join('\n')}`)
   }
   const query = (selector) => `document.querySelector(${JSON.stringify(selector)})`
   const at = (path) => `.file[aria-label="design/${path}"]`
@@ -194,76 +225,123 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const show = (path, view) => press(`[data-anchor="file-view:${view}:design/${path}"]`)
   const frame = `${at('checkout.html')} iframe`
   const text = (selector) => ev(`${query(selector)}?.innerText.replace(/\\s+/g, ' ').trim()`)
-  const total = async () => (await ev('window.__said.filter((x) => x.total).at(-1)?.total'))
-  /** A press at a place in the wireframe, from the top middle of its frame. */
-  const inside = async (x, y, of = frame) => {
-    const [left, top] = await ev(`(() => { const r = ${query(of)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y] })()`)
+  const place = (what) => wait(`window.__at?.${what}`)
+  const last = (what) => ev(`window.__said.filter((x) => x.${what} !== undefined).at(-1)?.${what}`)
+  const total = () => last('total')
+  /** A press at a place in a page, from the top left of its frame. */
+  const inside = async ([x, y], of = frame) => {
+    const [left, top] = await ev(`(() => { const r = ${query(of)}.getBoundingClientRect(); return [r.x, r.y] })()`)
     await click(left + x, top + y)
     await sleep(150)
   }
+  const gate = (shut) => ev(shut ? 'window.__gate = new Promise((go) => { window.__open = go }); 0' : '{ const go = window.__open; window.__gate = undefined; go() }')
 
   // Nothing is read, asked for or drawn before the press.
   await wait(query(`${at('checkout.html')} .view-lines`))
   assert.deepEqual([await ev('window.__asked'), await ev(`document.querySelectorAll('iframe').length`)], [[], 0])
+  // Orca's own policy for its frames, which a page in one is under too.
+  await ev(`document.head.append(Object.assign(document.createElement('meta'), { httpEquiv: 'Content-Security-Policy', content: ${JSON.stringify(ORCA)} }))`)
+  // The page takes its time, and the person reads on below it: that line stays where it is when the page comes.
+  await show('receipt.html', 'preview') // makes the diff longer than the screen
+  await wait(query(`${at('receipt.html')} iframe`))
+  await ev('window.__asked = []')
+  await gate(true)
   await show('checkout.html', 'preview')
+  await wait('window.__asked.length === 8') // its text on both sides, and six files
+  const line = `${at('tries.html')} .view-line`
+  await wait(query(line))
+  await ev(`${query(line)}.scrollIntoView({ block: 'center' })`)
+  await sleep(400)
+  const y = () => ev(`${query(line)}.getBoundingClientRect().y`)
+  const [read, tall] = [await y(), await ev(`${query(at('checkout.html'))}.offsetHeight`)]
+  await gate(false)
   await wait(query(frame))
   await wait('window.__said.length')
+  await sleep(300)
+  assert.ok(await ev('document.querySelector(".diff").scrollTop') > 0)
+  assert.ok(await ev(`${query(at('checkout.html'))}.offsetHeight`) > tall + 300, 'the page is taller than what was there')
+  assert.ok(Math.abs(await y() - read) <= 1, `the line that is read moved from ${read} to ${await y()}`)
+  await show('receipt.html', 'code')
   assert.equal(await total(), 48)
   const asked = await ev('window.__asked')
-  assert.deepEqual(asked.filter((x) => /package|base/.test(x)), [], 'only the side that shows is read')
+  assert.deepEqual(asked.toSorted(), [
+    'base design/checkout.html', 'base https://fonts.googleapis.com/css2?family=Inter', 'base https://unpkg.com/acme-sketch@1.0.0/sketch.js', 'base https://unpkg.com/acme-ui-money@1.4.2/money.js', 'base https://unpkg.com/acme-ui@2.1.0/ui.js',
+    'head design/checkout.html', 'head design/checkout.js', 'head design/data.js', 'head design/old.js', 'head design/order.css'
+  ], 'the files of the side that shows are read, and only the addresses in the page are asked for')
   await ev(`${query(at('checkout.html'))}.scrollIntoView()`)
-  await sleep(700) // Tailwind draws its styles
-  const head = await text(`${at('checkout.html')} .file-preview .screens-name`)
-  for (const used of ['react 18.3.1', 'react-dom 18.3.1', '@babel/standalone 7.26.4', 'tailwindcss 3.4.17']) assert.ok(head.includes(used), head)
-  const list = await ev(`[...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('code').textContent, !!x.querySelector('button')])`)
-  assert.deepEqual(list.sort(), [['https://esm.sh/acme-chart', false], ['https://fonts.googleapis.com/css2?family=Inter', false], ['https://unpkg.com/acme-sketch@1.0.0/sketch.js', true]])
+  assert.equal(await text(`${at('checkout.html')} .file-preview .screens-name .gh-hint`), 'acme-ui 2.1.0 · acme-ui-money 1.4.2')
+  const rows = () => ev(`[...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('code').textContent, !!x.querySelector('button')])`)
+  assert.deepEqual((await rows()).toSorted(), [['<script type="module">', false], ['design/old.js', false], ['https://fonts.googleapis.com/css2?family=Inter', false], ['https://unpkg.com/acme-sketch@1.0.0/sketch.js', true]])
+  await sleep(300)
   await shot('not-loaded')
 
-  // The person lets the package load; the row then names it.
+  // The person lets the package load. Without npm the row says so and keeps its button; then the package draws.
+  await ev('window.__offline = true')
   await press('.page-out li button')
-  await wait(`${query('.page-out')}.querySelectorAll('li').length === 2`)
-  assert.match(await text(`${at('checkout.html')} .file-preview .screens-name`), /acme-sketch 1\.0\.0/)
-  await wait('window.__said.length > 1')
-  await sleep(700)
+  await wait(`document.querySelector('.page-out li:has(button) span:not(button span)').textContent !== ''`)
+  await wait(`document.querySelector('.page-out li button:not(:disabled)')`)
+  assert.equal(await last('sketch'), undefined)
+  assert.equal((await rows()).filter(([, ask]) => ask).length, 1)
+  await ev('window.__offline = false')
+  await press('.page-out li button')
+  await wait('window.__said.some((x) => x.sketch > 0)')
+  assert.equal(await text(`${at('checkout.html')} .file-preview .screens-name .gh-hint`), 'acme-ui 2.1.0 · acme-ui-money 1.4.2 · acme-sketch 1.0.0')
+  assert.equal((await rows()).length, 3)
+  await sleep(300)
 
-  // The wireframe is worked with: its form, its state and its redraws. A redraw of the review leaves it as it is.
+  // The wireframe is worked with: its form and its state. A redraw of the review leaves it as it is, and so does full width.
   if (wide) {
-    const [code, apply] = [[-60, 190], [165, 190]]
-    await inside(...code)
+    await inside(await place('code'))
     await cdp('Input.insertText', { text: 'SPRING' })
-    await inside(...apply)
+    await inside(await place('apply'))
     await wait('window.__said.at(-1).total < 48')
     assert.equal(Math.round(await total() * 100), 4320)
     const said = await ev('window.__said.length')
     await ev('window.__on.theme.forEach((fn) => fn())')
     await sleep(400)
     assert.equal(await ev('window.__said.length'), said, 'the page did not start again')
+    await ev(`{ ${query(frame)}.mine = 1 }`)
+    await press('[data-anchor="screens.wide:design/checkout.html"]')
+    await wait(query('.wide iframe'))
+    await sleep(500)
+    assert.deepEqual([await ev(`document.querySelectorAll('iframe').length`), await ev(`${query('.wide iframe')}.mine`), await ev('window.__said.length')], [1, 1, said], 'the same page runs on, wide')
+    await inside(await place('code'), '.wide iframe')
+    await cdp('Input.insertText', { text: '!' })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+    await wait('window.__said.at(-1).total === 48') // what was typed before is still there: SPRING! is no code
+    await shot('wide-one')
+    await press('[data-anchor="wide.close"]')
+    await wait(`!document.querySelector('.wide iframe')`)
+    await sleep(300)
+    assert.equal(await ev(`${query(frame)}.mine`), 1)
+    const count = await ev('window.__said.length')
     // A new commit: the page that shows stays, as it was left, where nothing in it changed. Where its style sheet did, the new page comes.
     const commit = (sha) => ev(`{ const doc = JSON.parse(window.__text); doc.github.headSha = '${sha}'; window.__gh.pr.headSha = '${sha}'; window.__replace(JSON.stringify(doc)) }`)
-    const reads = () => ev(`window.__asked.filter((x) => x === 'design/order.css').length`)
-    await ev(`{ const x = ${query(frame)}; x.mine = 1; window.__least = Infinity; const watch = () => { window.__least = Math.min(window.__least, ${query(`${at('checkout.html')} .file-preview`)}?.offsetHeight ?? 0); requestAnimationFrame(watch) }; watch() }`)
+    const reads = () => ev(`window.__asked.filter((x) => x === 'head design/order.css').length`)
+    await ev(`{ window.__least = Infinity; const watch = () => { window.__least = Math.min(window.__least, ${query(`${at('checkout.html')} .file-preview`)}?.offsetHeight ?? 0); requestAnimationFrame(watch) }; watch() }`)
     const once = await reads()
     await commit('d'.repeat(40))
     for (let i = 0; i < 100 && await reads() === once; i++) await sleep(50)
     assert.equal(await reads(), once + 1, 'the new commit is read')
     await sleep(600)
-    assert.deepEqual([await ev('window.__said.length'), await ev(`${query(frame)}.mine`)], [said, 1], 'the same page runs on')
-    await ev(`window.__css = '.order { border-top: 8px solid #1a7f37; }'`)
+    assert.deepEqual([await ev('window.__said.length'), await ev(`${query(frame)}.mine`)], [count, 1], 'the same page runs on')
+    await ev(`window.__css = ${JSON.stringify(`${page['order.css']} form { border-top: 8px solid #1a7f37; }`)}`)
     await commit('e'.repeat(40))
-    await wait(`!${query(frame)}.mine && window.__said.length > ${said}`)
+    await wait(`!${query(frame)}.mine && window.__said.length > ${count}`)
     assert.ok(await ev('window.__least') > 400, 'the preview never collapses')
-    await sleep(700)
+    await sleep(500)
   }
   await shot('after')
 
   await press('[data-anchor="page.side:design/checkout.html"]')
   await wait(`document.querySelectorAll('${frame}').length === 2`)
-  await sleep(1500)
+  await sleep(700)
+  assert.ok((await ev('window.__asked')).includes('base design/checkout.js'))
   assert.equal(await ev(`[...document.querySelectorAll('${frame}')].every((x) => x.checkVisibility())`), true)
   await shot('side')
   await press('[data-anchor="screens.wide:design/checkout.html"]')
   await wait(`document.querySelectorAll('.wide iframe').length === 2`)
-  await sleep(1500)
+  await sleep(500)
   await shot('wide')
   await key('Escape', 'Escape')
   await wait(`!document.querySelector('.wide iframe')`)
@@ -277,35 +355,50 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await wait(query(`${at('receipt.html')} iframe`))
   assert.equal(await ev(`!!${query(`${at('receipt.html')} .file-preview .segmented`)}`), false)
   await sleep(500)
-  const [across] = await ev(`[${query(`${at('receipt.html')} iframe`)}.clientWidth]`)
-  await inside(50 - across / 2, 122, `${at('receipt.html')} iframe`)
+  await inside([50, 122], `${at('receipt.html')} iframe`)
   await wait('window.__said.at(-1).total > 400')
   assert.deepEqual(await wait('window.__said.find((x) => x.reached)?.reached'), [], 'a press opens no window and moves no tab')
   await show('receipt.html', 'code')
 
   // Files made to stop the review: style sheets that import each other again and again, endless addresses, comments without an end.
+  // Six files are read at once; what is closed meanwhile asks for no more.
+  await ev('window.__most = 0; window.__asked = []; window.__stopped = 0')
+  await gate(true)
+  await show('heavy.html', 'preview')
+  await wait('window.__asked.length === 7') // the page itself, and six
+  await show('heavy.html', 'code')
+  await gate(false)
+  await sleep(400)
+  assert.deepEqual(await ev('[window.__asked.length, window.__stopped]'), [7, 1])
   await ev(`{ window.__stop = 0; let was = performance.now(); setInterval(() => { const now = performance.now(); window.__stop = Math.max(window.__stop, now - was); was = now }, 10) }`)
   await show('heavy.html', 'preview')
   await wait(query(`${at('heavy.html')} iframe`))
   await sleep(300)
   assert.ok(await ev('window.__stop') < 1500, `the review stopped for ${await ev('window.__stop')} ms`)
+  assert.equal(await ev('window.__most'), 6)
+  assert.equal(await ev('window.__asked.length') - 7, 150, 'the files of a page have an end')
   assert.ok(await ev(`document.querySelectorAll('.page-out li').length`) <= 450, 'the list has an end')
   console.log('longest stop', Math.round(await ev('window.__stop')), 'ms')
   await show('heavy.html', 'code')
 
-  // Every way out. The page itself says what it could do; the server and the UDP port say what arrived.
-  // Moving the frame itself is Orca's to stop: this is the line of its policy that does.
-  await ev(`document.head.append(Object.assign(document.createElement('meta'), { httpEquiv: 'Content-Security-Policy', content: "frame-src 'none'" }))`)
+  // Every way out. The page itself says what it could do; the servers and the UDP port say what arrived.
   await show('tries.html', 'preview')
-  const said = await wait('window.__said.find((x) => x.got)')
-  assert.deepEqual(said, { got: { static: [] }, ran: 0 })
+  const tried = await wait('window.__said.find((x) => x.got)')
+  assert.deepEqual(tried, { got: { static: [] }, ran: 0 })
   if (!wide) await wait('window.__said.some((x) => x.refused)')
+  else { // it went to another address: the browser's own page about that is not shown, and the page can be started again
+    await wait(`${query(`${at('tries.html')} .page-frames [role="alert"]`)} && !${query(`${at('tries.html')} iframe`)}`)
+    await shot('left')
+    await press(`${at('tries.html')} .page-frames .link`)
+    await wait(query(`${at('tries.html')} iframe`))
+  }
   await sleep(1000)
-  assert.deepEqual([hits, calls], [[], []], 'nothing left the frame')
+  // Chrome opens a connection before it asks the policy whether the frame may go there. Orca refuses that before Chrome gets to it.
+  assert.deepEqual([hits.filter((x) => x !== 'moved'), calls], [[], []], 'nothing left the frame')
   assert.match(await ev('location.pathname'), /\/index\.html$/)
-  assert.ok((await ev(`document.querySelectorAll('.page-out li').length`)) <= 25)
+  assert.equal(await ev(`[...document.querySelectorAll('.page-out code')].filter((x) => /^flood/.test(x.textContent)).length <= 20`), true)
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
-  outside.close()
+  for (const server of servers) server.close()
   udp.close()
   console.log('PASS html-preview')
 }
