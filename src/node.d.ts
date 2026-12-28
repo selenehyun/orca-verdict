@@ -1,5 +1,5 @@
 // Only the Node APIs this plugin's worker, MCP server and tests use: the plugin ships no @types/node.
-declare const Buffer: { from(bytes: Uint8Array): { toString(encoding: 'latin1'): string } }
+declare const Buffer: { from(bytes: Uint8Array): { toString(encoding: 'latin1' | 'base64'): string } }
 declare module 'node:child_process' {
   export function execFile(file: string, args: string[], callback: (error: Error | null, stdout: string, stderr: string) => void): unknown
   export function execFile(
@@ -47,6 +47,7 @@ declare module 'node:fs/promises' {
   export function readFile(path: string): Promise<Uint8Array>
   export function writeFile(path: string, data: string | Uint8Array, options?: { flag?: string; mode?: number }): Promise<void>
   export function appendFile(path: string, data: string): Promise<void>
+  export function truncate(path: string, size: number): Promise<void>
   export function rename(from: string, to: string): Promise<void>
   export function mkdir(path: string, options?: { recursive?: boolean; mode?: number }): Promise<unknown>
   export function mkdtemp(prefix: string): Promise<string>
@@ -122,7 +123,11 @@ declare module 'node:os' {
 }
 declare module 'node:crypto' {
   export function randomUUID(): string
-  export function createHash(algorithm: 'sha256'): { update(data: string): { digest(encoding: 'hex'): string } }
+  export function createHash(algorithm: 'sha256' | 'sha512'): { update(data: string | Uint8Array): { digest(encoding: 'hex' | 'base64'): string } }
+}
+declare module 'node:zlib' {
+  export function gunzip(data: Uint8Array, options: { maxOutputLength: number }, callback: (error: Error | null, out: Uint8Array) => void): void
+  export function gzipSync(data: Uint8Array): Uint8Array
 }
 declare module 'node:readline' {
   export function createInterface(options: { input: unknown }): {

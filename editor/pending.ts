@@ -37,7 +37,7 @@ function needsFile(name: string, input: unknown): boolean {
   if (['review.bind', 'review.reload', 'review.own', 'review.status', 'review.order', 'review.rules', 'director.plan', 'director.close', 'cursor.trace', 'cursor.use', 'gh.picture', 'screens.stop', 'screens.picture', 'screens.build', 'screens.stopSearch', 'storage.free'].includes(name)) return false
   if (name === 'symbols.find' || name === 'symbols.text' || name === 'screens.find' || name === 'screens.make' || name === 'screens.search') return !x.where?.github
   if (name === 'forms.prove') return !x.was?.github
-  return name === 'gh.load' || name === 'file.read' || name === 'file.picture' || name.startsWith('history.') ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
+  return name === 'gh.load' || name === 'file.read' || name === 'file.picture' || name === 'page.file' || name === 'page.library' || name.startsWith('history.') ? !x.github : name === 'gh.fresh' || name === 'gh.lines' ? !!x.checkout : name === 'gh.mutate' ? !x.again : true
 }
 /** The code of a request that ended here, never sent (its message may be an uncoded host failure). */
 const UNSENT = 'verdict_unsent'
@@ -51,18 +51,27 @@ async function bound(name: string, input: unknown) {
 /** A request that starts from the review tab, sent once its bind settles. */
 export const tab = (async (...a: Parameters<typeof orca.plugin.request>) => (await bound(a[0], a[1]), frameRequest(...a))) as typeof orca.plugin.request
 
-type Big = 'history.find' | 'history.line' | 'history.patch' | 'history.file' | 'history.commits' | 'history.threads' | 'gh.picture' | 'screens.picture' | 'file.picture' | 'gh.load' | 'gh.asks' | 'ask.replies' | 'symbols.text' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
-/** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. */
-export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
+type Big = 'history.find' | 'history.line' | 'history.patch' | 'history.file' | 'history.commits' | 'history.threads' | 'gh.picture' | 'screens.picture' | 'file.picture' | 'page.file' | 'page.library' | 'gh.load' | 'gh.asks' | 'ask.replies' | 'symbols.text' | 'review.reload' | 'review.diskText' | 'review.refreshDiff' | 'gh.fresh' | 'gh.lines' | 'file.read' | 'delta.changes'
+/** A worker answer that may cross in parts (src/gh-model.ts partsOf), joined. `take`: asked with the length of one in parts before any comes; nothing ends it. */
+export async function whole<K extends Big>(name: K, input: PluginRequestInput<K>, options?: PluginRequestOptions, take?: (size: number) => unknown): Promise<Exclude<PluginRequestOutput<K>, Parts>> {
   if (name !== 'ask.replies') await bound(name, input)
   // These inputs (the places asked about, the files to keep) can grow past a message: they cross in pieces too.
   const got = (await (name === 'gh.lines' || name === 'gh.fresh' || name === 'review.reload' ? sent(name, input as never, options) : frameRequest(name as Big, input as never, options))) as Partial<Parts>
   if (typeof got.parts !== 'string') return got as Exclude<PluginRequestOutput<K>, Parts>
+  const { parts: token, size = 0 } = got
+  const { signal } = options ?? {}
   let text = ''
-  for (let offset: number | undefined = 0; offset !== undefined; ) {
-    const p: { text: string; next?: number } = await frameRequest('answer.part', { token: got.parts, offset })
-    text += p.text
-    offset = p.next
+  try {
+    if (take && !take(size)) throw new Error('the answer is too large')
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
+      signal?.throwIfAborted()
+      const p: { text: string; next?: number } = await frameRequest('answer.part', { token, offset }, signal && { signal })
+      text += p.text
+      offset = p.next
+    }
+  } catch (e) {
+    void frameRequest('answer.part', { token, offset: size }).catch(() => {}) // the worker keeps it no longer
+    throw e
   }
   return JSON.parse(text)
 }

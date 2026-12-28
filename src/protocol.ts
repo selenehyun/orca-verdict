@@ -142,6 +142,18 @@ export type ScreenSetup = { id: string; build?: ScreenBuild & { ran?: true }; fo
 /** A Storybook of the reviewed repository: the changed UI files with a story in it, each with its story files. */
 export type ScreenProject = { key: string; project: string; files: Record<string, string[]>; making: Making; setup: ScreenSetup }
 
+/** Why a file of an HTML page was not loaded. From the worker: `address` (none of a library that is known), `module`, `plugins` (of Tailwind),
+ *  `sheet` (a style sheet from outside asks for another package),
+ *  `version` or `missing` (npm, the package or the commit has none), `link` (in the commit), `integrity` (not the published file, or not the one
+ *  the page names), `large`, `offline` (could not be asked), `new` and `little` (used). From the page (editor/page.tsx): `kind` (a video, a page
+ *  in the page), `network` and `eval`. */
+export type NotLoaded = 'address' | 'module' | 'plugins' | 'sheet' | 'version' | 'missing' | 'link' | 'integrity' | 'large' | 'offline' | 'new' | 'little' | 'kind' | 'network' | 'eval'
+/** A file for an HTML page: its bytes in base64, or why it is `not` loaded. `name` and `version`: the package it is from. `ask`: the person may let it load. */
+export type PageFile = { data?: string; not?: NotLoaded; name?: string; version?: string; ask?: true }
+/** `page`: who asks; `page.stop` ends all it waits for. `preview`: what it is a side of; of a local review its commits stay those of its first answer.
+ *  `commits`: both sides of the review. `room`: how much base64 the page may be sent in all, with what it has. */
+type PageRead = { page: string; preview: string; commits: { base: string; head: string }; room: number }
+
 declare module 'orca' {
   interface PluginRequests {
     /** The tab is still open: its review's records are in use. */
@@ -299,6 +311,14 @@ declare module 'orca' {
     'screens.picture': { input: { key: string; name: string }; output: { data?: string; never?: true } | Parts }
     /** One side of a changed picture file (src/github.ts pictureFile), answered as gh.picture is. `ref` as in file.read. */
     'file.picture': { input: { ref: string; path: string; github?: { owner: string; repo: string; number: number } }; output: { data?: string; moves?: true; never?: true } | Parts }
+    /** A file of a commit that an HTML page shown in the review needs, in base64. `ref`: one of the open review's two. */
+    'page.file': { input: { ref: string; path: string; github?: { owner: string; repo: string; number: number } } & PageRead; output: PageFile | Parts }
+    /** A library an HTML page asks for by `address` (src/libraries.ts).
+     *  `allow`: this version of the package, which the person lets load in this repository from now on.
+     *  `within`: the file from outside that names the address, and the version of its package that was read. It gets files of that one only. */
+    'page.library': { input: { address: string; github?: { owner: string; repo: string; number: number }; allow?: string; within?: { address: string; version: string } } & PageRead; output: PageFile | Parts }
+    /** Ends that page of a preview, or without `page` the preview with all that is of it. */
+    'page.stop': { input: { preview: string; page?: string }; output: Record<string, never> }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
