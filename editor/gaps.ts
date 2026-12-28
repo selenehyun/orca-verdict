@@ -102,7 +102,7 @@ function buttons(path: string, k: number, gap: Gap, look: Look | undefined) {
   const all: [Press, string][] = left <= 0 ? [['fold', t('gap.fold', { n: gap.size })]]
     : [...(left > STEP ? [...(k ? [['down', t('gap.down', { n: STEP })] as [Press, string]] : []), ['up', t('gap.up', { n: STEP })] as [Press, string]] : []), ['all', t('gap.open', { n: left })]]
   return all.map(([what, label]) => {
-    const b = button([], { class: 'gap-btn', title: [label, ...(error === undefined ? [] : [failure(error)]), ...(error && textOf(error) !== plainReason(error) ? [textOf(error)] : [])].join('\n'), 'aria-label': label, 'data-anchor': `gap.${path}.${k}.${what === 'fold' ? 'all' : what}` }, () => {})
+    const b = button([], { class: 'gap-btn', title: [label, ...(error === undefined ? [] : [failure(error)]), ...(error && textOf(error) !== plainReason(error) ? [textOf(error)] : [])].join('\n'), 'aria-label': label, 'data-anchor': `gap.${path}.${k}.${what === 'fold' ? 'all' : what}` }, () => {}) /* own-control: it stands in the line-number column, one line of code high */
     b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[what]}</svg>`
     b.addEventListener('click', (e) => void press(path, k, gap, what, b, e.detail === 0))
     b.addEventListener('mousedown', (e) => e.stopPropagation())

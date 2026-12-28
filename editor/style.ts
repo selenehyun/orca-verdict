@@ -204,7 +204,7 @@ span.unverified-why { margin-left: 8px; }
 .live-error { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
 .ask-more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--orca-radius); }
 .ask-more .say { font-weight: 600; }
-.ask-more .hint { margin-top: -4px; font-size: 11px; color: var(--orca-muted-foreground); }
+.ask-more .hint { font-size: 11px; color: var(--orca-muted-foreground); }
 .ask-more .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .ask-more textarea { resize: none; min-height: 32px; max-height: 9.5em; overflow-y: auto; }
 /* The selected code the question is about: kept as code (its line breaks), a few lines then scroll. */
@@ -236,12 +236,12 @@ span.verdict { font-weight: 600; }
 .body > .diff, .body > .walk { grid-column: 2; grid-row: 1; }
 .walk { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .walk[hidden], .diff[hidden] { display: none; }
-.narration { padding: 8px 24px; display: grid; gap: 4px; box-shadow: 0 1px 0 var(--orca-border); }
+.narration { padding: 8px 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; overflow: auto; box-shadow: 0 1px 0 var(--orca-border); }
 .narration .claim-line { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.narration:has(.thread) { max-height: 55%; overflow: auto; }
+.narration:has(.thread) { max-height: 55%; }
 .narration .thread { grid-auto-rows: max-content; max-height: 32vh; overflow: auto; margin: 4px 0; overflow-wrap: anywhere; }
 .narration .steps { margin: 4px 0; }
-.narration .nav { display: flex; align-items: center; gap: 8px; }
+.narration .nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .walk-location { position: relative; min-width: 0; }
 .walk-file-chip { position: absolute; left: 0; top: 50%; translate: 0 -50%; width: max-content; max-width: 100%; display: inline-flex; gap: 4px; white-space: nowrap; padding: 2px 6px; border: 1px solid var(--focus); border-radius: var(--ctl-radius); background: var(--orca-accent); color: var(--orca-accent-foreground); font: 12px var(--code-font); }
 .walk-file-chip[hidden] { display: none; }
@@ -249,7 +249,7 @@ span.verdict { font-weight: 600; }
 .walk-location:has(.walk-file-chip:not([hidden])) .where { opacity: 0; }
 .narration .where { font: 12px var(--code-font); color: var(--orca-muted-foreground); }
 .narration .spacer { flex: 1; }
-.narration .trail { flex-wrap: wrap; } .narration .trail .where { color: var(--orca-foreground); font-weight: 600; min-width: 0; overflow-wrap: anywhere; } .narration .trail .side { font-size: 11px; color: var(--orca-muted-foreground); }
+.narration .trail .where { color: var(--orca-foreground); font-weight: 600; min-width: 0; overflow-wrap: anywhere; } .narration .trail .side { font-size: 11px; color: var(--orca-muted-foreground); }
 /* Go to definition: the name under the pointer with the modifier held, and the list under its line. */
 ::highlight(symbol-link) { text-decoration: underline; color: var(--focus); }
 html.symbol-link .monaco-editor .view-line, html.symbol-link .monaco-editor .view-line * { cursor: pointer !important; }
@@ -444,10 +444,11 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .host .monaco-editor .moved-sign { user-select: none !important; -webkit-user-select: none !important; } /* removed lines can be dragged out */
 .moved-layer { position: absolute; top: 0; left: 0; right: 0; height: 0; z-index: 4; pointer-events: none; }
 .moved-layer > div { position: absolute; left: 0; }
-.moved-layer.split > .new, .moved-beside.old { left: var(--old-w); }
-.moved-beside { background: linear-gradient(var(--kept, transparent, transparent)); } .moved-beside.old { width: var(--new-x); } .moved-beside.new { width: var(--old-w); }
+.moved-layer.split > .new { left: var(--old-w); }
+.moved-beside { background: linear-gradient(var(--kept, transparent, transparent)); } .moved-beside.old { left: 0; width: calc(var(--old-w) + var(--new-x)); background: linear-gradient(var(--kept, transparent, transparent)) right / var(--new-x) 100% no-repeat, linear-gradient(var(--more, transparent, transparent)) left / var(--old-w) 100% no-repeat; } .moved-beside.new { width: var(--old-w); }
 .moved-bar { width: 4px; background: var(--moved); }
 .moved-title { container-type: inline-size; display: flex; align-items: center; gap: 8px; right: 0; box-sizing: border-box; height: var(--row); padding: 0 4px 0 12px; color: var(--orca-foreground); background: color-mix(in srgb, var(--moved) var(--moved-title), var(--orca-background)); font: 12px/var(--row) var(--orca-font-sans); white-space: nowrap; outline: 1px solid transparent; outline-offset: -1px; /* shows in high contrast */ }
+.moved-title.shown-line::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--block); background: color-mix(in srgb, var(--focus) 28%, transparent); }
 .moved-title > * { flex: none; }
 .moved-title svg { display: block; pointer-events: none; }
 /* What gives way, in turn: the folder of the place, the words, the name. The place keeps its line and its file, or the end of the row says nothing. */
@@ -465,7 +466,12 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-place > span:first-child { flex-shrink: 999999; } .moved-place > span:last-child { flex: none; }
 .moved-place:hover { text-decoration: underline; }
 .moved-place:focus-visible { outline-offset: -2px; }
-.moved-count { color: color-mix(in srgb, var(--orca-foreground) 75%, transparent); }
+.moved-range, .moved-count { color: color-mix(in srgb, var(--orca-foreground) 75%, transparent); }
+.moved-range::after { content: '·'; margin-left: 6px; }
+.moved-range { margin-right: -2px; }
+button.moved-count { min-width: 24px; padding: 0 2px; margin-inline: -2px; font: inherit; line-height: 24px; color: color-mix(in srgb, var(--moved) 60%, var(--orca-foreground)) !important; text-decoration: underline; text-underline-offset: 3px; }
+button.moved-count:hover { color: var(--orca-foreground) !important; }
+button.moved-count:focus-visible { outline-offset: -2px; }
 .moved-go { display: flex; align-items: center; margin-left: auto; }
 .moved-go { gap: 4px; min-width: 24px; justify-content: center; padding: 0 6px; font-size: 11px; line-height: 16px; }
 .moved-go::before { content: ''; position: absolute; inset: max(3px, (24px - var(--row)) / 2 + 1px) 0; border: 1px solid color-mix(in srgb, var(--moved) 60%, transparent); border-radius: 4px; }
@@ -473,7 +479,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-way, .moved-count > span + span { display: none; }
 .moved-way { margin-right: -6px; }
 @container (max-width: 620px) { .moved-go > span { display: none; } .moved-way { display: block; } }
-@container (max-width: 440px) { .moved-what { display: none; } .moved-place { min-width: max(24px, min(var(--place), var(--digits) + 4) * 1ch + 8px); } }
+@container (max-width: 440px) { .moved-what, .moved-range { display: none; } .moved-place { min-width: max(24px, min(var(--place), var(--digits) + 4) * 1ch + 8px); } }
 /* The place, itself a button, needs the room of the one at the end. */
 @container (max-width: 360px) { .moved-icon, .moved-go, .moved-count > span:first-child { display: none; } .moved-count > span + span { display: inline; } }
 .moved-layer.split > .moved-title.old { right: auto; width: var(--old-w); }
@@ -873,6 +879,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 /* The agent's cursor and its cards are about the code behind. */
 body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det, .ac-ask) { visibility: hidden !important; }
 .host .monaco-editor .shown-line { background: color-mix(in srgb, var(--focus) 28%, transparent); }
+.host .monaco-editor .line-delete > .shown-line { background: none; box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--focus) 45%, transparent); } /* over its own colour, among blue lines */
 .gh-viewed { display: inline-flex; align-items: center; gap: var(--ctl-gap); height: var(--ctl-h); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-foreground); cursor: pointer; white-space: nowrap; }
 .gh-viewed:hover { background: var(--ctl-hover); }
 .gh-sel { padding-left: 16px; margin-top: -2px; }

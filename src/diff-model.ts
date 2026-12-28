@@ -1,17 +1,20 @@
 /** A review file's hunks as the two texts Monaco's diff editor compares, plus the maps between real file
  *  line numbers and model lines. Pure: the editor and its tests share it. */
 import { fileStatus, type Finding, type ReviewFile } from './format'
+import { TITLE } from './moved'
 
 export type Sides = {
   original: string
   modified: string
-  /** Real line number per model line (index = model line - 1); undefined on hunk header lines, 0 on the title of moved code (moved.ts addTitles). */
+  /** Real line number per model line (index = model line - 1); undefined on hunk header lines, 0 on the title of moved code and on a line dropped on its way (moved.ts addTitles). */
   oldNos: (number | undefined)[]
   newNos: (number | undefined)[]
   /** Model lines holding a hunk header, the same on both sides. */
   headers: number[]
   /** Modified model lines that stand for folded lines (foldSpans). */
   folds: number[]
+  /** Runs of lines dropped on the way of moved code: the original model line of the first, and the modified one right below them. */
+  dropped: { at: [number, number]; size: number }[]
   /** [original, modified] model lines that are the same line on both sides (hunk headers and context), in
    *  order: split view lines these up, so a card or a wrapped line on one side never paints over the other. */
   pairs: [number, number][]
@@ -27,7 +30,7 @@ export function buildSides(file: ReviewFile): Sides {
   }
   const orig: string[] = []
   const mod: string[] = []
-  const s: Sides = { original: '', modified: '', oldNos: [], newNos: [], headers: [], folds: [], pairs: [] }
+  const s: Sides = { original: '', modified: '', oldNos: [], newNos: [], headers: [], folds: [], dropped: [], pairs: [] }
   for (const hunk of file.hunks ?? []) {
     orig.push(hunk.header)
     mod.push(hunk.header)
@@ -39,6 +42,11 @@ export function buildSides(file: ReviewFile): Sides {
       if (l.type !== 'add') {
         orig.push(l.text)
         s.oldNos.push(l.oldNo)
+        if (l.oldNo === 0 && l.text !== TITLE.old) {
+          const last = s.dropped.at(-1)
+          if (last && last.at[1] === mod.length + 1) last.size++
+          else s.dropped.push({ at: [orig.length, mod.length + 1], size: 1 })
+        }
       }
       if (l.type !== 'del') {
         mod.push(l.text)
@@ -91,7 +99,7 @@ export function hunkRanges(s: Sides): { old: [number, number]; new: [number, num
  *  shortcut: none when the old side's own text changed (another merge base); follow its lines too if people miss what they had unfolded then. */
 export function sameShared(was: Sides, now: Sides, lines: number[]): number[] {
   const texts = new Map(now.original.split('\n').map((text, i) => [now.oldNos[i], text]))
-  if (was.original.split('\n').some((text, i) => was.oldNos[i] !== undefined && (texts.get(was.oldNos[i]) ?? text) !== text)) return []
+  if (was.original.split('\n').some((text, i) => was.oldNos[i] && (texts.get(was.oldNos[i]) ?? text) !== text)) return []
   const wanted = new Set(was.pairs.filter(([, m]) => lines.includes(m)).map(([o]) => was.oldNos[o - 1]))
   wanted.delete(undefined)
   // A hunk header goes with its first line.

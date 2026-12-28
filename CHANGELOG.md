@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Open the lines a diff skips.** The `@@` row between two hunks has buttons in its line-number column: 20 lines down, 20 lines up, or all of them. The lines come up in their place, slightly shaded, and the same row folds them again. Your agent can be asked about them; GitHub takes no comments there. Nothing is read before you press.
+- **Send a question about a finding with a button.** The question box in a finding’s card, and at a walkthrough step, has the **Ask** button that the question box on code has. `⌘↵` (`Ctrl+Enter` on Windows and Linux) still sends too. A double click on a send button no longer presses the button that moves up to its place.
+- Fixed the reading place that was lost when you switched tabs right after scrolling. Two split panes on the same review now also return to their own places. Both need Orca 1.4.324 or newer.
 
 ## 0.15.2
 
