@@ -789,7 +789,7 @@ test('a type is not told where the project may have another one', async () => {
 })
 
 test('a type is told under the settings of its project, or not at all', async () => {
-  const [find, item, caught, timer, body] = ['const v = [1].find(Boolean)', 'const a = [1]\nconst v = a[0]', 'try {} catch (v) { v }', 'const v = setTimeout(() => {}, 1)', 'const v = document.body']
+  const [find, item, caught, timer, body, step] = ['const v = [1].find(Boolean)', 'const a = [1]\nconst v = a[0]', 'try {} catch (v) { v }', 'const v = setTimeout(() => {}, 1)', 'const v = document.body', 'const v = [1].values().map(String).toArray()']
   const type = async (settings: object | undefined, code: string, more: Record<string, string> = {}, options = {}) => {
     const { finder, spot } = engine({ 'm.ts': `${code}\nexport {}\n`, ...(settings ? { 'tsconfig.json': JSON.stringify({ compilerOptions: { target: 'es2022', ...settings } }) } : {}), ...more }, { types: true, ...options })
     const a = (await finder.type(spot('m.ts', code === caught ? '(v)' : 'v =', 'v'))) as SymbolAnswer
@@ -811,6 +811,10 @@ test('a type is told under the settings of its project, or not at all', async ()
     [{}, item, 'number'],
     [undefined, find, 'unknown'],
     [undefined, item, 'number'],
+    // What ES2025 brought: named, or what TypeScript 6 takes when no target is written. 5 takes ES5 then.
+    [{ strict: true, target: 'es2025', lib: ['es2025'] }, step, 'string[]'],
+    [{ strict: true, target: undefined }, step, 'string[]', typescript('~6.0.2')],
+    [{ strict: true, target: 'es2024' }, step, 'unknown', typescript('~6.0.2')],
     // Settings that cannot be read.
     [undefined, item, 'unknown', { 'tsconfig.json': '{ "extends": "@tsconfig/node22/tsconfig.json" }' }],
     [{ strict: true, lib: ['es2099'] }, item, 'unknown'],
