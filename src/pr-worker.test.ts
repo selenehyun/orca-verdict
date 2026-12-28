@@ -13,8 +13,9 @@ import { isPrForm, parseReview, serializeReview } from './format'
 import { type GhLoad, partOf, whichPrs } from './gh-model'
 import { paramsOf, text } from './i18n'
 import { branchPrOf, githubRequests, openCreatedPr, openPrForm, openPullRequest } from './gh-worker'
-import { run } from './git'
+import { gitFetch, run } from './git'
 import { historyRequests } from './line-history'
+import { pullSpec } from './pr-local'
 import { GhError, ghPrChecks, prOfHead } from './github'
 import { cliGone, ends, usedVerdictHost as mockHost, makeRepo, tagsOf, until } from './test-repo'
 import * as main from './worker'
@@ -732,6 +733,53 @@ test('새로고침 of a checkout review brings the PR head into its clone before
     assert.deepEqual(Object.entries(maps).map(([k, f]) => [k, f.hunks.map((h) => h.header)]), [['head:src/a.ts', ['@@ -1,3 +1,4 @@']]])
   })
   for (const d of [origin.root, clone]) await rm(d, { recursive: true, force: true })
+})
+
+test('a refresh that joins a fetch from before the push gets the new head, and one remote’s failure does not hide that another still brings data', async () => {
+  const origin = await makeRepo()
+  await origin.git('update-ref', 'refs/pull/3/head', 'feature')
+  const [clone, stale] = [await mkdtemp(join(tmpdir(), 'clone-')), await mkdtemp(join(tmpdir(), 'stale-'))]
+  await run(clone, ['clone', '-q', '--no-local', '--single-branch', '-b', 'main', origin.root, '.'])
+  await run(stale, ['clone', '-q', '--mirror', origin.root, '.'])
+  // The first answer of o/app waits and is from before the push; none/app has no answer, and slow/app waits.
+  const go = join(clone, 'go')
+  const wait = `while [ ! -e '${go}' ]; do sleep 0.05; done`
+  await writeFile(join(clone, 'ssh.sh'), `#!/bin/sh\n[ "$1" = -G ] && exit 1\ncase "$*" in *slow/app*) ${wait}; exit 1;; *none/app*) exit 1;; esac\nif mkdir '${clone}/first' 2>/dev/null; then ${wait}; exec git upload-pack '${stale}'; fi\nexec git upload-pack '${origin.root}'\n`, { mode: 0o755 })
+  await run(clone, ['config', 'core.sshCommand', join(clone, 'ssh.sh')])
+  await run(clone, ['remote', 'set-url', 'origin', 'git@github.com:o/app.git'])
+  type Fresh = (i: { github: object; checkout?: true }, at: { panel: { id: string } }) => Promise<{ review: { github: { headSha: string } } }>
+  const handlers: Record<string, Fresh> = {}
+  githubRequests({ log: () => {}, panels: { handle: (n: string, f: Fresh) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, { resolveWorkspace: async () => assert.fail('not the focused workspace'), openInEditor: async () => {}, tabWs: async () => ({ id: 'w', name: 'w', path: clone }) })
+  const refresh = () => ends(handlers['gh.fresh']!({ github: { owner: 'o', repo: 'app', number: 3 }, checkout: true }, { panel: { id: 'tab' } }))
+  const [real, now] = [setTimeout, Date.now]
+  let waiting = 0 // for a fetch, by the time a press waits for one
+  globalThis.setTimeout = ((f: () => void, ms?: number) => (ms! > 95_000 && ms! <= 100_000 && waiting++, real(f, ms))) as typeof setTimeout
+  try {
+    const before = gitFetch(clone, ['--no-tags', 'origin', pullSpec('origin', 3)])
+    await origin.git('commit', '-q', '--allow-empty', '-m', 'pushed meanwhile')
+    await origin.git('update-ref', 'refs/pull/3/head', 'feature')
+    const [head, base] = [await sha(origin.root, 'feature'), await sha(origin.root, 'main')]
+    await withGh(prApi('o', head, base), async () => {
+      const joined = refresh()
+      await until(() => waiting === 2, 'the refresh waits for that fetch')
+      await writeFile(go, '')
+      assert.equal((await joined).review.github.headSha, head)
+      await before
+    })
+    await rm(go)
+    await run(clone, ['remote', 'set-url', 'origin', 'git@github.com:none/app.git'])
+    await run(clone, ['remote', 'add', 'second', 'git@github.com:slow/app.git'])
+    await withGh(`if (/^repos\\/(none|slow)\\/app$/.test(args.at(-1))) return api({ full_name: 'o/app' })\n${prApi('o', 'd'.repeat(40), base)}`, async () => {
+      const pressed = refresh()
+      Date.now = () => now() + 99_000
+      await assert.rejects(pressed, /gh\.fetching/).finally(() => writeFile(go, ''))
+    })
+  } finally {
+    globalThis.setTimeout = real
+    Date.now = now
+    await writeFile(go, '')
+    for (const d of [origin.root, clone, stale]) await rm(d, { recursive: true, force: true })
+  }
 })
 
 test("a review's checks are its own branch's PR's, with the commit they ran on", async () => {

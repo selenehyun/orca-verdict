@@ -404,7 +404,8 @@ const fetches = new Map<string, Promise<string>>()
 /** `git fetch …args`, waited for `ms`. One that still brings data then goes on by itself, as git keeps nothing of one that is
  *  ended: the same fetch asked again waits for it, or finds its commits. One that says nothing for SILENT_MS is ended: with
  *  --progress git talks while data moves, over HTTP and SSH alike.
- *  shortcut: ends git, not its ssh or git-remote-http, which waits on the dead connection; end the group if they pile up. */
+ *  shortcut: ends git, not its ssh or git-remote-http, which waits on the dead connection; end the group if they pile up. When the first git in PATH
+ *  cannot start, the next one is not listened to: it gets SILENT_MS in all. */
 export function gitFetch(cwd: string, args: string[], ms = FETCH_MS): Promise<string> {
   const key = JSON.stringify([cwd, args])
   let going = fetches.get(key)

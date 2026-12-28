@@ -74,9 +74,14 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
   }
   let failed: Error | undefined
   for (const remote of new Set((own.length ? own : remotes.filter((r) => r.unknown)).map((r) => r.name))) {
-    await gitFetch(cwd, ['--no-tags', remote, pullSpec(remote, pr.number)], timeLeft(until)).catch((e: Error) => (failed ??= e))
-    if (!(left = await missing())) return
-    if (codeOf(failed?.message) === 'gh.fetching') throw failed
+    // Twice at most: the first may join a fetch from before a push, which brings what the server had then.
+    for (let tries = 0; tries < 2; tries++) {
+      const error = await gitFetch(cwd, ['--no-tags', remote, pullSpec(remote, pr.number)], timeLeft(until)).then(() => undefined, (e: Error) => e)
+      if (!(left = await missing())) return
+      if (codeOf(error?.message) === 'gh.fetching') throw error
+      failed ??= error
+      if (error) break
+    }
   }
   if (failed) throw new GhError('network', failed.message)
   const unread = !own.length && remotes.find((r) => r.unread)
