@@ -1,0 +1,23 @@
+{
+  "pr": {
+    "owner": "fixture",
+    "repo": "orders",
+    "number": 7,
+    "url": "https://github.com/fixture/orders/pull/7",
+    "baseSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "mergeBase": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "id": "seed-orders",
+    "title": "Discount codes at checkout",
+    "state": "OPEN",
+    "isDraft": false,
+    "viewer": "reviewer",
+    "author": "contributor"
+  },
+  "viewed": {
+    "design/checkout.html": "UNVIEWED",
+    "design/receipt.html": "UNVIEWED",
+    "design/tries.html": "UNVIEWED"
+  },
+  "threads": []
+}
