@@ -8,7 +8,7 @@ import { choose, jobs, parse, runScene, runScenes, sceneBudget, split } from './
 
 test('every scene is in exactly one shard, for any number of shards', () => {
   const lines = readFileSync(new URL('./scenes.txt', import.meta.url), 'utf8').split('\n').filter((line) => line.includes('real.mjs '))
-  const commands = lines.map((line) => line.replace(/^\d+!? /, '')).sort()
+  const commands = lines.map((line) => line.replace(/^\d+!?@? /, '')).sort()
   assert.equal(new Set(commands).size, commands.length)
   for (const shards of [1, 5, 12, 20]) {
     assert.deepEqual(split(parse(lines.join('\n')), shards).flat().map((scene) => scene.command).sort(), commands)
@@ -100,9 +100,10 @@ test('a choice takes the matching scenes once, and fails when any pattern matche
   for (const empty of ['ask,', ' ', ',']) assert.throws(() => names(empty), /empty scene pattern/)
 })
 
-test('anchored choices ignore the leading scene HOME but keep it for execution', () => {
-  const scenes = parse('7 HOME=$SCENE_HOME GH=checkout node example.mjs\n6 GH=remote node example.mjs')
-  assert.deepEqual(choose(scenes, '^GH=checkout').map(({ command }) => command), ['HOME=$SCENE_HOME GH=checkout node example.mjs'])
+test('anchored choices see explicit HOME and do not see the execution-only marker', () => {
+  const scenes = parse('7@ GH=checkout node example.mjs\n6 HOME=$SCENE_HOME GH=remote node example.mjs')
+  assert.deepEqual(choose(scenes, '^GH=checkout'), [{ seconds: 7, command: 'GH=checkout node example.mjs', solo: false, ownHome: true }])
+  assert.deepEqual(choose(scenes, '^HOME=\\$SCENE_HOME '), [{ seconds: 6, command: 'HOME=$SCENE_HOME GH=remote node example.mjs', solo: false, ownHome: false }])
 })
 
 test('a choice gets only the jobs its seconds need', () => {

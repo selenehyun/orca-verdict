@@ -10,9 +10,9 @@ import { join } from 'node:path'
 const root = join(import.meta.dirname, '..', '..')
 
 export const parse = (text) => text.split('\n').filter((line) => line.trim() && !line.startsWith('#')).map((line) => {
-  const [, seconds, solo, command] = /^(\d+)(!?) (.+)$/.exec(line) ?? []
+  const [, seconds, solo, ownHome, command] = /^(\d+)(!?)(@?) (.+)$/.exec(line) ?? []
   if (!command) throw new Error(`scenes.txt: put the measured seconds before the command: ${line}`)
-  return { seconds: Number(seconds), command, solo: Boolean(solo) }
+  return { seconds: Number(seconds), command, solo: Boolean(solo), ownHome: Boolean(ownHome) }
 })
 
 /** The scenes that match one of the comma-separated patterns, or all without any. Each pattern must match, so a typo never passes as a green run. */
@@ -20,7 +20,7 @@ export function choose(scenes, patterns) {
   if (!patterns) return scenes
   const wanted = patterns.split(',').map((pattern) => pattern.trim())
   if (wanted.includes('')) throw new Error(`An empty scene pattern in "${patterns}"`)
-  const matches = (pattern, { command }) => new RegExp(pattern).test(command.replace(/^HOME=\$SCENE_HOME /, ''))
+  const matches = (pattern, { command }) => new RegExp(pattern).test(command)
   const lost = wanted.filter((pattern) => !scenes.some((scene) => matches(pattern, scene)))
   if (lost.length) throw new Error(`No scene in scenes.txt matches: ${lost.join(', ')}`)
   return scenes.filter((scene) => wanted.some((pattern) => matches(pattern, scene)))
@@ -67,7 +67,7 @@ export async function runScenes(scenes, workers, run, deadline = Infinity) {
   return results
 }
 
-export async function runScene({ command }, name, output, timeout = 300_000, deadline = Infinity) {
+export async function runScene({ command, ownHome }, name, output, timeout = 300_000, deadline = Infinity) {
   const temp = mkdtempSync(join(tmpdir(), 'verdict-scene-'))
   const home = join(temp, 'home')
   const shots = join(output, 'failed', name)
@@ -81,7 +81,7 @@ export async function runScene({ command }, name, output, timeout = 300_000, dea
     const fd = openSync(log, 'w')
     const child = spawn('sh', ['-c', `exec env ${command}`], {
       cwd: root, stdio: ['ignore', fd, fd],
-      env: { ...process.env, SHOTS_DIR: shots, TMPDIR: temp, SCENE_HOME: home, npm_config_cache: process.env.npm_config_cache ?? join(homedir(), '.npm') }
+      env: { ...process.env, SHOTS_DIR: shots, TMPDIR: temp, SCENE_HOME: home, npm_config_cache: process.env.npm_config_cache ?? join(homedir(), '.npm'), ...(ownHome && { HOME: home }) }
     })
     closeSync(fd)
     let timedOut = false

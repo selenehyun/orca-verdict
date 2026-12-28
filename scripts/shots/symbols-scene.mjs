@@ -333,8 +333,9 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   await ev(`(async () => {
     const { editor } = await import('/vendor/monaco/monaco.js')
     const frames = window.__symbolLight = []
-    let opened
-    new MutationObserver((changes, observe) => {
+    let opened, subscription
+    const stop = () => { observe.disconnect(); subscription?.dispose() }
+    const check = (changes) => {
       const walk = document.querySelector('.walk:not([hidden])')
       const host = walk?.querySelector('.walk-host')
       const reader = editor.getEditors().find((e) => host?.contains(e.getDomNode()))
@@ -342,10 +343,10 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       const node = reader?.getDomNode()
       if (opened) {
         if (opened.walk !== walk || opened.node !== node || opened.model !== model ||
-          changes.some((change) => change.target === walk && change.attributeName === 'hidden')) return observe.disconnect()
-        if (!node.querySelector('.symbolHighlight')) {
+          changes.some((change) => change.target === walk && change.attributeName === 'hidden')) return stop()
+        if (!node.querySelector('.symbolHighlight') && !model.getAllDecorations().some((d) => d.options.className === 'symbolHighlight')) {
           frames.push([Math.round(performance.now()), false])
-          observe.disconnect()
+          stop()
         }
         return
       }
@@ -365,8 +366,11 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       })) {
         opened = { walk, node, model }
         frames.push([Math.round(performance.now()), true])
+        subscription = model.onDidChangeDecorations(() => check([]))
       }
-    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] })
+    }
+    const observe = new MutationObserver(check)
+    observe.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] })
   })()`)
   await follow(await at('taxFor(cart.region)', 'taxFor'))
   await reader('src/billing/tax.ts:65')
