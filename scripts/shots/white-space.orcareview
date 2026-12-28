@@ -1,0 +1,279 @@
+{
+ "version": 3,
+ "title": "Lock the store while jobs are cleaned up",
+ "summary": "",
+ "status": "open",
+ "repo": {
+  "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "mergeBase": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+ },
+ "findings": [],
+ "notes": [],
+ "files": [
+  {
+   "path": "docs/settings.md",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -1,10 +1,11 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "oldNo": 1,
+       "newNo": 1,
+       "text": "# Job settings"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 2,
+       "newNo": 2,
+       "text": ""
+      },
+      {
+       "type": "del",
+       "oldNo": 3,
+       "text": "| Setting | Default | What it does                        |"
+      },
+      {
+       "type": "del",
+       "oldNo": 4,
+       "text": "| ------- | ------- | ----------------------------------- |"
+      },
+      {
+       "type": "del",
+       "oldNo": 5,
+       "text": "| retries | 3       | Tries before a job counts as failed |"
+      },
+      {
+       "type": "del",
+       "oldNo": 6,
+       "text": "| timeout | 30 s    | Longest run of one try              |"
+      },
+      {
+       "type": "del",
+       "oldNo": 7,
+       "text": "| keep    | 14 days | How long finished jobs stay         |"
+      },
+      {
+       "type": "del",
+       "oldNo": 8,
+       "text": "| batch   | 50      | Jobs taken at once                  |"
+      },
+      {
+       "type": "add",
+       "newNo": 3,
+       "text": "| Setting        | Default  | What it does                                               |"
+      },
+      {
+       "type": "add",
+       "newNo": 4,
+       "text": "| -------------- | -------- | ---------------------------------------------------------- |"
+      },
+      {
+       "type": "add",
+       "newNo": 5,
+       "text": "| retries        | 3        | Tries before a job counts as failed                        |"
+      },
+      {
+       "type": "add",
+       "newNo": 6,
+       "text": "| timeout        | 30 s     | Longest run of one try                                     |"
+      },
+      {
+       "type": "add",
+       "newNo": 7,
+       "text": "| retry_statuses | 429, 503 | Answers of the server after which a job is tried once more |"
+      },
+      {
+       "type": "add",
+       "newNo": 8,
+       "text": "| keep           | 14 days  | How long finished jobs stay                                |"
+      },
+      {
+       "type": "add",
+       "newNo": 9,
+       "text": "| batch          | 50       | Jobs taken at once                                         |"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 9,
+       "newNo": 10,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 10,
+       "newNo": 11,
+       "text": "Set them in `jobs.toml`."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "jobs/clean_up.py",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -1,12 +1,13 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "oldNo": 1,
+       "newNo": 1,
+       "text": "def clean_up(store, limit):"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 2,
+       "newNo": 2,
+       "text": "    kept = freed = 0"
+      },
+      {
+       "type": "del",
+       "oldNo": 3,
+       "text": "    for job in store.finished(before=limit):"
+      },
+      {
+       "type": "del",
+       "oldNo": 4,
+       "text": "        if job.pinned:"
+      },
+      {
+       "type": "del",
+       "oldNo": 5,
+       "text": "            kept += 1"
+      },
+      {
+       "type": "del",
+       "oldNo": 6,
+       "text": "            continue"
+      },
+      {
+       "type": "del",
+       "oldNo": 7,
+       "text": "        store.delete(job.id)"
+      },
+      {
+       "type": "del",
+       "oldNo": 8,
+       "text": "        log.info(\"deleted %s\", job.id)"
+      },
+      {
+       "type": "del",
+       "oldNo": 9,
+       "text": "        freed += job.size"
+      },
+      {
+       "type": "del",
+       "oldNo": 10,
+       "text": "    store.compact()"
+      },
+      {
+       "type": "del",
+       "oldNo": 11,
+       "text": "    report(kept, freed)"
+      },
+      {
+       "type": "add",
+       "newNo": 3,
+       "text": "    with store.lock():"
+      },
+      {
+       "type": "add",
+       "newNo": 4,
+       "text": "        for job in store.finished(before=limit):"
+      },
+      {
+       "type": "add",
+       "newNo": 5,
+       "text": "            if job.pinned:"
+      },
+      {
+       "type": "add",
+       "newNo": 6,
+       "text": "                kept += 1"
+      },
+      {
+       "type": "add",
+       "newNo": 7,
+       "text": "                continue"
+      },
+      {
+       "type": "add",
+       "newNo": 8,
+       "text": "            store.delete(job.id)"
+      },
+      {
+       "type": "add",
+       "newNo": 9,
+       "text": "            log.info(\"deleted %s\", job.id)"
+      },
+      {
+       "type": "add",
+       "newNo": 10,
+       "text": "            freed += job.size"
+      },
+      {
+       "type": "add",
+       "newNo": 11,
+       "text": "        store.compact()"
+      },
+      {
+       "type": "add",
+       "newNo": 12,
+       "text": "        report(kept, freed)"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 12,
+       "newNo": 13,
+       "text": "    return freed"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "config/jobs.yaml",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -1,4 +1,4 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "oldNo": 1,
+       "newNo": 1,
+       "text": "jobs:"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 2,
+       "newNo": 2,
+       "text": "  queue: default"
+      },
+      {
+       "type": "del",
+       "oldNo": 3,
+       "text": "  schedule:  \"0 3 * * *\"   # at night"
+      },
+      {
+       "type": "add",
+       "newNo": 3,
+       "text": "  schedule: \"0 3 * * *\" # at night"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 4,
+       "newNo": 4,
+       "text": "  owner: platform"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

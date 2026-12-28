@@ -16,7 +16,7 @@ const workers: TestWorker[] = []
 let root = ''
 afterEach(async () => {
   for (const w of workers.splice(0)) await w.deactivate()
-  if (root) await rm(root, { recursive: true, force: true })
+  if (root) await rm(root, { recursive: true, force: true, maxRetries: 5 })
   root = ''
 })
 

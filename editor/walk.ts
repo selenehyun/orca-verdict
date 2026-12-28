@@ -2,8 +2,8 @@
 // 마지막으로 본 이후.
 import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, checkSummary, type ProjectCheck, textTag } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, citationRef, type CitationRead, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
-import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
-import { zoneAnchors } from '../src/diff-model'
+import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newMarks, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
+import { modelLine, zoneAnchors } from '../src/diff-model'
 import { diffSource } from '../src/gh-model'
 import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -12,10 +12,11 @@ import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
-import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
+import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
+import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, scrollFor, sections, syncScroll } from './diff'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
 import { drawIn } from './ui'
+import type { AnswerOrigin } from '../src/protocol'
 
 import { sameReview } from '../src/merge'
 import { LONG } from './github'
@@ -350,7 +351,10 @@ export function closeWalk(understood = false) {
   render()
   requestAnimationFrame(() => {
     if (from) {
-      if (shows(from.review) && !walk) diffEl.scrollTop = from.scrollTop
+      if (shows(from.review) && !walk) {
+        cancelFarTravel()
+        diffEl.scrollTop = from.scrollTop
+      }
     } else scrollToCurrent('auto')
   })
 }
@@ -611,11 +615,11 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     return
   }
   const asked = live
-  const r: { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, cost }, { timeoutMs: 60_000 }, undefined, () => checkQuestion(asked))
+  const r: AnswerOrigin & { answer?: string; steps: Step[]; error?: string } = await sent('explain.ask', { ask, cost }, { timeoutMs: 60_000 }, undefined, () => checkQuestion(asked))
     .catch((e: Error) => ({ steps: [] as Step[], error: /timeout/i.test(e.message) ? coded('live.timeout', { s: 60 }) : e.message }))
   // What a lost event did not bring still lands, once.
-  if (r.answer) addLive(requestId, { answer: r.answer })
-  for (const step of r.steps) addLive(requestId, { step })
+  if (r.answer) addLive(requestId, { answer: r.answer, agentId: r.agentId, limitNotice: r.limitNotice })
+  for (const step of r.steps) addLive(requestId, { step, agentId: r.agentId, limitNotice: r.limitNotice })
   await liveChain
   if (live?.requestId !== requestId) return void replaced.delete(requestId)
   cursor?.thinking(false)
@@ -670,15 +674,16 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
       record(l)
       return render()
     }
-    const answer: Answer = { ...newAnswer(l), ...staleCitations(l), answer: r.answer, verdict: r.verdict, ...(r.evidence.length ? { evidence: r.evidence } : {}) }
+    const answer: Answer = { ...newAnswer(l), ...staleCitations(l), answer: r.answer, verdict: r.verdict, ...(r.agentId ? { agentId: r.agentId } : {}), ...(r.limitNotice ? { limitNotice: r.limitNotice } : {}), ...(r.evidence.length ? { evidence: r.evidence } : {}) }
     const request = { ...l.request, answeredLive: now() }
     if (shown) live = undefined // before setReview, which draws
-    setReview({
+    const next = {
       ...review!,
       findings: review!.findings.map((x) =>
         x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
       )
-    })
+    }
+    setReview(next, newMarks(review!, next))
   })
 }
 export function cancelAgentQuestion(id: string, requestId: string) {
@@ -708,7 +713,7 @@ export function listenExplain() {
 /** One streamed piece of the answer (its sentence or a step): code checked against the real files,
  *  saved into the answer's own track, and on the first step the walkthrough starts on that track.
  *  In arrival order. `from`: its question, for a piece that waited for its review (intoReview). */
-export function addLive(requestId: string, piece: { answer?: string; step?: Step }, from?: Live) {
+export function addLive(requestId: string, piece: { answer?: string; step?: Step; agentId?: Answer['agentId']; limitNotice?: string }, from?: Live) {
   liveChain = liveChain.then(async () => {
     const asked = () => (live?.requestId === requestId ? live : (replaced.get(requestId) ?? from))
     const to = asked()
@@ -757,13 +762,14 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     const update = (x: Finding): Finding => {
       const answers = answersOf(x)
       const cur = answers.find((a) => a.id === l.answerId) ?? newAnswer(l)
-      const next = { ...cur, ...prose, steps: step ? [...cur.steps, step] : cur.steps }
+      const next = { ...cur, ...prose, ...(piece.agentId ? { agentId: piece.agentId } : {}), ...(piece.limitNotice ? { limitNotice: piece.limitNotice } : {}), steps: step ? [...cur.steps, step] : cur.steps }
       // The person got an answer: the finding stays theirs (the agent still sees the request).
       const request = { ...l.request, answeredLive: now() }
       const requests = x.explain?.requests.some((q) => q.id === requestId) ? x.explain.requests.map((q) => (q.id === requestId ? { ...q, answeredLive: request.answeredLive } : q)) : [...(x.explain?.requests ?? []), request]
       return { ...x, explain: { steps: x.explain?.steps ?? [], requests, answers: answers.some((a) => a.id === l.answerId) ? answers.map((a) => (a.id === l.answerId ? next : a)) : [...answers, next] } }
     }
-    setReview({ ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) })
+    const next = { ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) }
+    setReview(next, newMarks(review, next))
     // Content is arriving: it is the answer now, so the cursor's busy label goes.
     if (shown && first) cursor?.thinking(false)
     // Only when the person is still on that card and not already walking: never move them.
@@ -1084,15 +1090,20 @@ export function focusCurrent(): boolean {
   return document.activeElement === card()
 }
 
-export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), card = false) {
+export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), card = false, far = false) {
   const f = current()
   const s = f && sections.get(f.file)
   if (!f || !s) return
   const scrollFrom = (target: number, cardHeight = 0) => scrollDiffTo(s, target, behavior, card || s.host.hidden ? cardHeight : undefined)
   if (!s.editor || s.host.hidden) {
-    const box = s.loose.querySelector(`#card-${CSS.escape(f.id)}`)
+    const boxAt = () => s.loose.querySelector(`#card-${CSS.escape(f.id)}`)?.getBoundingClientRect()
+    const box = boxAt()
     if (box) {
-      const { top, height } = box.getBoundingClientRect()
+      if (far && !card && glideFar(() => {
+        const at = boxAt()
+        if (at) return scrollFor(s, at.top, at.height)
+      })) return
+      const { top, height } = box
       scrollFrom(top, height)
     }
     return
@@ -1103,6 +1114,11 @@ export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), car
   const offset = card
     ? ed.getBottomForLineNumber(after)
     : ed.getTopForLineNumber(after)
+  const destination = () => scrollFor(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(zoneAnchors(s.sides, [f])[0].afterLine))
+  if (far && !card && glideFar(() => s.diffed && !s.stale && s.editor?.getModifiedEditor() === ed && !s.host.hidden ? destination() : undefined, () => {
+    const line = modelLine(s.sides, f.endLine ?? f.line)
+    if (line) markLine(ed, line)
+  }, undefined, destination)) return
   scrollFrom(s.track.getBoundingClientRect().top + offset)
   if (card) {
     syncScroll(s)

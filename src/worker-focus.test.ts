@@ -22,7 +22,7 @@ afterEach(async () => {
   process.env.PATH = PATH
   await worker?.deactivate()
   worker = undefined
-  for (const d of cleanup.splice(0)) await rm(d, { recursive: true, force: true })
+  for (const d of cleanup.splice(0)) await rm(d, { recursive: true, force: true, maxRetries: 5 })
 })
 
 type Ctx = { workspaceId?: string; branch: string; displayName: string; terminals: [] } | null

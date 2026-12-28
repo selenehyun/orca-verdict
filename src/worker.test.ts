@@ -25,8 +25,8 @@ const roots: string[] = []
 afterEach(async () => {
   await worker?.deactivate()
   await cliGone()
-  if (cleanup) await rm(cleanup, { recursive: true, force: true })
-  for (const r of roots.splice(0)) await rm(r, { recursive: true, force: true })
+  if (cleanup) await rm(cleanup, { recursive: true, force: true, maxRetries: 5 })
+  for (const r of roots.splice(0)) await rm(r, { recursive: true, force: true, maxRetries: 5 })
 })
 
 const hostFor = (path: string) =>
@@ -128,6 +128,21 @@ test('openFile of a text on screen opens the file only when the disk holds that 
   assert.deepEqual(await worker.request('review.openFile', { path: 'src/a.ts', shown }), { opened: false, disk: 'differs' })
   assert.deepEqual(await worker.request('review.openFile', { path: 'src/gone.ts', shown }), { opened: false, disk: 'missing' })
   await assert.rejects(worker.request('review.openFile', { path: 'src', shown }), /EISDIR/) // there, but not readable: not "missing"
+  assert.equal(host.callsOf('editor.open').length, 1)
+})
+
+test('openFile follows a link only inside the workspace', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const host = hostFor(join(root, 'src'))
+  worker = await mountWorker(main, { host })
+  await bindIn(worker, join(root, 'src'))
+  await writeFile(join(root, 'outside.css'), '.card {}\n')
+  await symlink('../outside.css', join(root, 'src/out.css'))
+  await symlink('a.ts', join(root, 'src/in.ts'))
+  await assert.rejects(worker.request('review.openFile', { path: 'src/out.css' }), /error\.outsideWorkspace/)
+  await assert.rejects(worker.request('review.openFile', { path: 'src/out.css', shown: textTag('.card {}\n') }), /error\.outsideWorkspace/)
+  assert.deepEqual(await worker.request('review.openFile', { path: 'src/in.ts' }), { opened: true })
   assert.equal(host.callsOf('editor.open').length, 1)
 })
 
@@ -805,7 +820,7 @@ test('a CLI path set inside the review’s checkout starts for no role: the dire
   const status = await worker.request('director.open', { brief })
   const warm = await worker.request('explain.warm', {})
   assert.deepEqual([status.available, codeOf(status.reason), warm.ok, codeOf(warm.reason)], [false, 'cli.inCheckout', false, 'cli.inCheckout'])
-  await rm(root, { recursive: true, force: true })
+  await rm(root, { recursive: true, force: true, maxRetries: 5 })
 })
 
 hostedTest('the skills list reads the CLI’s whole JSON, also when it exits non-zero right after a long output', async () => {

@@ -1,0 +1,289 @@
+{
+ "version": 4,
+ "id": "reach",
+ "title": "#12 Charge tax by region and day",
+ "summary": "",
+ "status": "open",
+ "github": {
+  "url": "https://github.com/acme/shop/pull/12",
+  "owner": "acme",
+  "repo": "shop",
+  "number": 12,
+  "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "baseSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "mergeBase": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+ },
+ "findings": [],
+ "notes": [],
+ "files": [
+  {
+   "path": "src/tax.ts",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -1,29 +1,20 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "text": "import type { Region } from './region'",
+       "oldNo": 1,
+       "newNo": 1
+      },
+      {
+       "type": "del",
+       "text": "export { codeOf, nameOf } from './region'",
+       "oldNo": 2
+      },
+      {
+       "type": "ctx",
+       "text": "",
+       "oldNo": 3,
+       "newNo": 2
+      },
+      {
+       "type": "ctx",
+       "text": "/** What a region charges. */",
+       "oldNo": 4,
+       "newNo": 3
+      },
+      {
+       "type": "ctx",
+       "text": "export interface Rate {",
+       "oldNo": 5,
+       "newNo": 4
+      },
+      {
+       "type": "ctx",
+       "text": "  region: Region",
+       "oldNo": 6,
+       "newNo": 5
+      },
+      {
+       "type": "ctx",
+       "text": "  share: number",
+       "oldNo": 7,
+       "newNo": 6
+      },
+      {
+       "type": "add",
+       "text": "  since: Date",
+       "newNo": 7
+      },
+      {
+       "type": "ctx",
+       "text": "}",
+       "oldNo": 8,
+       "newNo": 8
+      },
+      {
+       "type": "ctx",
+       "text": "",
+       "oldNo": 9,
+       "newNo": 9
+      },
+      {
+       "type": "del",
+       "text": "/** The same for everybody. */",
+       "oldNo": 10
+      },
+      {
+       "type": "del",
+       "text": "export function flatTax(total: number): number {",
+       "oldNo": 11
+      },
+      {
+       "type": "del",
+       "text": "  return total * 0.1",
+       "oldNo": 12
+      },
+      {
+       "type": "del",
+       "text": "}",
+       "oldNo": 13
+      },
+      {
+       "type": "del",
+       "text": "",
+       "oldNo": 14
+      },
+      {
+       "type": "del",
+       "text": "export function taxFor(region: string): number {",
+       "oldNo": 15
+      },
+      {
+       "type": "del",
+       "text": "  return region === 'north' ? 0.1 : 0.19",
+       "oldNo": 16
+      },
+      {
+       "type": "add",
+       "text": "export function taxFor(region: string, date: Date): number {",
+       "newNo": 10
+      },
+      {
+       "type": "add",
+       "text": "  return region === 'north' && date.getFullYear() > 2025 ? 0.1 : 0.19",
+       "newNo": 11
+      },
+      {
+       "type": "ctx",
+       "text": "}",
+       "oldNo": 17,
+       "newNo": 12
+      },
+      {
+       "type": "ctx",
+       "text": "",
+       "oldNo": 18,
+       "newNo": 13
+      },
+      {
+       "type": "ctx",
+       "text": "export function roundTax(tax: number): number {",
+       "oldNo": 19,
+       "newNo": 14
+      },
+      {
+       "type": "del",
+       "text": "  return Math.round(tax)",
+       "oldNo": 20
+      },
+      {
+       "type": "del",
+       "text": "}",
+       "oldNo": 21
+      },
+      {
+       "type": "del",
+       "text": "",
+       "oldNo": 22
+      },
+      {
+       "type": "del",
+       "text": "export function onlyHere(tax: number): number {",
+       "oldNo": 23
+      },
+      {
+       "type": "del",
+       "text": "  return tax",
+       "oldNo": 24
+      },
+      {
+       "type": "add",
+       "text": "  return Math.round(tax * 100) / 100",
+       "newNo": 15
+      },
+      {
+       "type": "ctx",
+       "text": "}",
+       "oldNo": 25,
+       "newNo": 16
+      },
+      {
+       "type": "ctx",
+       "text": "",
+       "oldNo": 26,
+       "newNo": 17
+      },
+      {
+       "type": "del",
+       "text": "export function feeFor(total: number): number {",
+       "oldNo": 27
+      },
+      {
+       "type": "del",
+       "text": "  return total * 0.02",
+       "oldNo": 28
+      },
+      {
+       "type": "add",
+       "text": "export function onlyHere(tax: number, share: number): number {",
+       "newNo": 18
+      },
+      {
+       "type": "add",
+       "text": "  return tax * share",
+       "newNo": 19
+      },
+      {
+       "type": "ctx",
+       "text": "}",
+       "oldNo": 29,
+       "newNo": 20
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/checkout.ts",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -1,5 +1,9 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "text": "import { taxFor } from './tax'",
+       "oldNo": 1,
+       "newNo": 1
+      },
+      {
+       "type": "ctx",
+       "text": "",
+       "oldNo": 2,
+       "newNo": 2
+      },
+      {
+       "type": "del",
+       "text": "export function total(price: number, region: string) {",
+       "oldNo": 3
+      },
+      {
+       "type": "del",
+       "text": "  return price * (1 + taxFor(region))",
+       "oldNo": 4
+      },
+      {
+       "type": "add",
+       "text": "export function total(price: number, region: string, date: Date) {",
+       "newNo": 3
+      },
+      {
+       "type": "add",
+       "text": "  return price * (1 + taxFor(region, date))",
+       "newNo": 4
+      },
+      {
+       "type": "add",
+       "text": "}",
+       "newNo": 5
+      },
+      {
+       "type": "add",
+       "text": "",
+       "newNo": 6
+      },
+      {
+       "type": "add",
+       "text": "export function feeFor(total: number, share = 0.03): number {",
+       "newNo": 7
+      },
+      {
+       "type": "add",
+       "text": "  return Math.max(1, total * share)",
+       "newNo": 8
+      },
+      {
+       "type": "ctx",
+       "text": "}",
+       "oldNo": 5,
+       "newNo": 9
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

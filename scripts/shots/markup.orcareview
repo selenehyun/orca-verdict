@@ -1,0 +1,174 @@
+{
+ "version": 3,
+ "title": "Show the currency in the total",
+ "summary": "",
+ "status": "open",
+ "repo": {
+  "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "mergeBase": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+ },
+ "findings": [],
+ "notes": [],
+ "files": [
+  {
+   "path": "src/Total.vue",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -1,15 +1,15 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "oldNo": 1,
+       "newNo": 1,
+       "text": "<script setup>"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 2,
+       "newNo": 2,
+       "text": "import { computed } from 'vue'"
+      },
+      {
+       "type": "del",
+       "oldNo": 3,
+       "text": "const props = defineProps(['items'])"
+      },
+      {
+       "type": "add",
+       "newNo": 3,
+       "text": "const props = defineProps({ items: Array, currency: String })"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 4,
+       "newNo": 4,
+       "text": "const total = computed(() => props.items.reduce((sum, x) => sum + x.price, 0))"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 5,
+       "newNo": 5,
+       "text": "</script>"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 6,
+       "newNo": 6,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 7,
+       "newNo": 7,
+       "text": "<template>"
+      },
+      {
+       "type": "del",
+       "oldNo": 8,
+       "text": "  <p class=\"total\">{{ total }}</p>"
+      },
+      {
+       "type": "add",
+       "newNo": 8,
+       "text": "  <p class=\"total\" :title=\"currency\">{{ total }}</p>"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 9,
+       "newNo": 9,
+       "text": "</template>"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 10,
+       "newNo": 10,
+       "text": ""
+      },
+      {
+       "type": "ctx",
+       "oldNo": 11,
+       "newNo": 11,
+       "text": "<style scoped>"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 12,
+       "newNo": 12,
+       "text": ".total {"
+      },
+      {
+       "type": "del",
+       "oldNo": 13,
+       "text": "  color: gray;"
+      },
+      {
+       "type": "add",
+       "newNo": 13,
+       "text": "  color: #205080;"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 14,
+       "newNo": 14,
+       "text": "}"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 15,
+       "newNo": 15,
+       "text": "</style>"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/logo.svg",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -1,5 +1,5 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "oldNo": 1,
+       "newNo": 1,
+       "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 2,
+       "newNo": 2,
+       "text": "  <!-- The basket -->"
+      },
+      {
+       "type": "del",
+       "oldNo": 3,
+       "text": "  <path d=\"M4 8h16l-2 10H6z\" fill=\"gray\" />"
+      },
+      {
+       "type": "add",
+       "newNo": 3,
+       "text": "  <path d=\"M4 8h16l-2 11H6z\" fill=\"#205080\" />"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 4,
+       "newNo": 4,
+       "text": "  <circle cx=\"9\" cy=\"21\" r=\"1\" />"
+      },
+      {
+       "type": "ctx",
+       "oldNo": 5,
+       "newNo": 5,
+       "text": "</svg>"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

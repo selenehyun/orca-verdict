@@ -182,8 +182,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await sleep(600)
     await ev('window.__held = undefined')
 
-    // Off in View settings, a click shows none.
-    await ev(`document.querySelector('.ac-gear').click()`)
+    // Off in Editor settings, a click shows none.
+    await ev(`document.querySelector('[data-anchor="editorSet.open"]').click()`)
     await sleep(400)
     await capture('settings')
     await ev(`document.querySelector('[data-anchor="settings.notes"]').click()`)
@@ -192,7 +192,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await click(x, y)
     await sleep(600)
     assert.equal(await ev(`!!${note}`), false)
-    await ev(`document.querySelector('.ac-gear').click()`)
+    await ev(`document.querySelector('[data-anchor="editorSet.open"]').click()`)
     await ev(`document.querySelector('[data-anchor="settings.notes"]').click()`)
     await real('Escape', 27)
     await ev('__asked.length = 0')
