@@ -114,9 +114,13 @@ jobs:
           sudo dpkg -i ~/font.deb
         timeout-minutes: 5
       - run: time node scripts/shots/scenes.mjs ${{ matrix.shard }}/${{ strategy.job-total }} ${{ inputs.scenes == '' && '--parallel' || '' }}
+        timeout-minutes: 13
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
           name: failed-scenes-${{ matrix.shard }}-try-${{ github.run_attempt }}
-          path: .shots/failed
+          path: |
+            .shots/failed/*/log.txt
+            .shots/failed/*/*.png
           include-hidden-files: true
+          if-no-files-found: ignore

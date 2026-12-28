@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
-import { choose, jobs, parse, runScenes, split } from './scenes.mjs'
+import { elsewhere } from '../../src/hosted.mjs'
+import { choose, jobs, parse, runScene, runScenes, split } from './scenes.mjs'
 
 test('every scene is in exactly one shard, for any number of shards', () => {
   const lines = readFileSync(new URL('./scenes.txt', import.meta.url), 'utf8').split('\n').filter((line) => line.includes('real.mjs '))
@@ -50,6 +53,26 @@ test('a solo scene runs alone and the remaining scenes share the workers', async
   })
   assert.deepEqual(results, ['a', 'b', 'c', 'd'])
   assert.deepEqual([...overlaps], [['b', ['b']], ['a', ['a', 'c']], ['c', ['c']], ['d', ['d']]])
+})
+
+test('an exit failure and a handled timeout keep their own logs and the shard goes on', { skip: elsewhere }, async () => {
+  const output = mkdtempSync(join(tmpdir(), 'verdict-scene-results-'))
+  try {
+    writeFileSync(join(output, 'main.js'), '')
+    const scenes = parse([
+      `1 node -e 'console.log("expired"); process.on("SIGTERM", () => process.exit(0)); setInterval(() => {}, 100)'`,
+      `1 node -e 'console.error("broken"); process.exit(1)'`,
+      `1 node -e 'console.log("passed")'`
+    ].join('\n'))
+    const results = await runScenes(scenes, 1, (scene, i) => runScene(scene, String(i), output, 1000))
+    assert.deepEqual(results.map((result) => result.ok), [false, false, true])
+    const log = (i) => readFileSync(join(output, 'failed', String(i), 'log.txt'), 'utf8')
+    assert.match(log(0), /^expired\n[\s\S]+\(timeout\)\n$/)
+    assert.match(log(1), /^broken\n[\s\S]+\(1\)\n$/)
+    assert.equal(existsSync(join(output, 'failed', '2')), false)
+  } finally {
+    rmSync(output, { recursive: true, force: true })
+  }
 })
 
 test('a choice takes the matching scenes once, and fails when any pattern matches nothing', () => {

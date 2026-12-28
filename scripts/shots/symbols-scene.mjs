@@ -331,13 +331,22 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
 
   // One definition outside the review: straight there, near the middle, lit for a moment. Back, forward, and Esc to the start.
   const top = await ev(`document.querySelector('.diff').scrollTop`)
+  await ev(`(() => {
+    const frames = window.__symbolLight = []
+    new MutationObserver((_, observe) => {
+      const lit = !!document.querySelector('.walk-host .symbolHighlight')
+      if (lit !== (frames.at(-1)?.[1] ?? false)) frames.push([Math.round(performance.now()), lit])
+      if (frames.length === 2) observe.disconnect()
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+  })()`)
   await follow(await at('taxFor(cart.region)', 'taxFor'))
   await reader('src/billing/tax.ts:65')
-  await wait(lit)
+  await wait('window.__symbolLight.length > 0')
   await capture('reader')
   assert.deepEqual(await list(), listed, 'the file list stays as it was in the reader')
   await onName('taxFor')
   await wait(`!${lit}`)
+  console.log('Definition highlight', JSON.stringify(await ev('window.__symbolLight')))
   const [, y] = await at('export function taxFor', 'taxFor')
   const [from, tall] = await ev(`(({ top, height }) => [top, height])(document.querySelector('.walk-host').getBoundingClientRect())`)
   assert.ok(y > from + tall * 0.25 && y < from + tall * 0.9, `the definition is in view, at ${y} of ${from}+${tall}`)

@@ -7408,7 +7408,18 @@ if (process.argv[5] === 'sent-composing') {
     await sleep(300)
     await ev(`(() => {
       window.__sends = []
-      const held = () => new Promise((done) => (window.__land = done))
+      window.__sendEvents = []
+      const record = (event, detail) => window.__sendEvents.push([Math.round(performance.now()), event, detail])
+      for (const type of ['pointerdown', 'pointerup', 'click', 'compositionstart', 'compositionupdate', 'compositionend', 'keydown']) {
+        document.addEventListener(type, (e) => {
+          const target = e.target.closest?.('button, textarea') ?? e.target
+          record(type, [target.tagName, target.getAttribute?.('class'), target.getAttribute?.('data-anchor'), window.__sendButton?.contains(e.target), e.data ?? e.key ?? null])
+        }, true)
+      }
+      const held = () => new Promise((done) => {
+        record('send', window.__sends.at(-1))
+        window.__land = done
+      })
       window.__handlers['agent.attach'] = async () => ({ workspace: { id: 'ws1', name: 'sample' }, agent: { terminalId: 't1', agent: 'claude', state: 'done' } })
       window.__handlers['agent.ask'] = async (x) => { window.__sends.push(['ask', JSON.stringify(x).match(/ok[가-힣]*/)?.[0]]); await held(); return { workspace: { id: 'ws1', name: 'sample' }, terminalId: 't1', agent: 'claude' } }
       window.__handlers['gh.view'] = async ({ view }) => ((window.__view = view), { ok: true })
@@ -7477,7 +7488,7 @@ if (process.argv[5] === 'sent-composing') {
         // Pressed once it stands still and nothing is over it. Scrolled to again while it is not: right after an opening the page goes back to its finding (settle).
         const pressSend = async () => {
           await ev('window.__at = 0')
-          await until(`(() => { const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = b.contains(document.elementFromPoint(...window.__at)); if (!free) b.scrollIntoView({ block: 'center' }); return free && was === String(window.__at) })()`)
+          await until(`(() => { const b = ${send}, r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; const free = b.contains(document.elementFromPoint(...window.__at)); if (!free) b.scrollIntoView({ block: 'center' }); window.__sendButton = b; return free && was === String(window.__at) })()`)
           await click(...await ev('window.__at'))
         }
         await pressSend()
@@ -7535,8 +7546,10 @@ if (process.argv[5] === 'sent-composing') {
         assert.deepEqual(await ev('window.__sends[1]'), [op, rest[0]], 'a second press sends only the rest')
       }
       console.log('ok', name, how)
+      if (name === 'reply' && how === 'button') console.log('Send events', JSON.stringify(await ev('window.__sendEvents')))
     } catch (e) {
       console.log('FAIL', name, how, e.message.replace(/\s+/g, ' '))
+      console.log('Send events', JSON.stringify(await ev('window.__sendEvents').catch(() => null)))
       broken.push(`${name} ${how}`)
     }
   }
@@ -20856,7 +20869,15 @@ if (process.argv[5] === 'tutorial-once') {
   }
   // `steps`: nor for its drag and ask steps, whatever a person did before. 'asked' stands for a word no version writes.
   if (process.argv[6] === 'steps') {
-    const label = () => ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`)
+    const labelText = `[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`
+    const label = () => ev(labelText)
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const steps = window.__tutorialSteps = []
+      new MutationObserver(() => {
+        const label = ${labelText}
+        if (steps.at(-1)?.[1] !== label) steps.push([Math.round(performance.now()), label])
+      }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] })
+    }` })
     const stored = () => ev(`JSON.parse(sessionStorage.getItem('mem'))['cursor.tutorial']`)
     const quiet = async (name, state, saved = state) => {
       const text = await open('works', state, 60)
@@ -20868,14 +20889,18 @@ if (process.argv[5] === 'tutorial-once') {
       await sleep(1200)
     }
     const toDrag = async (name) => {
-      let at
-      for (let i = 0; i < 200 && at !== '7/10'; i++) {
-        at = /\d+\/10/.exec(await label())?.[0]
+      const reached = `window.__tutorialSteps.some(([, label]) => label.includes('7/10'))`
+      for (let i = 0; i < 200; i++) {
+        const [drag, text] = await ev(`[${reached}, ${labelText}]`)
+        if (drag) break
+        const at = /\d+\/10/.exec(text)?.[0]
         if (['1/10', '2/10', '3/10'].includes(at)) await key('z', 'KeyZ')
         if (at === '4/10') await key('a', 'KeyA')
         await sleep(200)
       }
-      check(at === '7/10', `${name}: the guide gets to the drag step`, await label())
+      const seen = await ev('window.__tutorialSteps')
+      console.log('Tutorial steps', name, JSON.stringify(seen))
+      check(await ev(reached), `${name}: the guide gets to the drag step`, seen)
     }
     await quiet('an unknown word', 'asked')
     await quiet('finished', 'done')

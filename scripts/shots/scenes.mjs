@@ -2,9 +2,9 @@
 // SCENES='last-decision,viewed' takes only the scenes whose command matches one of these regular expressions.
 // `node scripts/shots/scenes.mjs plan` runs nothing: it lists the scenes, and tells the GitHub workflow how many jobs they need.
 // Goes on after a failure and keeps each failed scene's log and pictures in .shots/failed/.
-import { execFile, execFileSync } from 'node:child_process'
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { execFileSync, spawn } from 'node:child_process'
+import { appendFileSync, closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const root = join(import.meta.dirname, '..', '..')
@@ -41,42 +41,48 @@ export function split(scenes, shards) {
 
 export async function runScenes(scenes, workers, run) {
   const results = []
-  const queued = scenes.entries().filter(([, scene]) => !scene.solo)
-  for (const [i, scene] of scenes.entries()) {
-    if (workers === 1 || scene.solo) results[i] = await run(scene, i)
-  }
-  if (workers === 1) return results
+  const solo = ([, scene]) => workers > 1 && scene.solo
+  for (const [i, scene] of scenes.entries().filter(solo)) results[i] = await run(scene, i)
+  const queued = scenes.entries().filter((entry) => !solo(entry))
   await Promise.all(Array.from({ length: workers }, async () => {
     for (const [i, scene] of queued) results[i] = await run(scene, i)
   }))
   return results
 }
 
-async function run({ command }, name) {
+export async function runScene({ command }, name, output, timeout = 300_000) {
   const temp = mkdtempSync(join(tmpdir(), 'verdict-scene-'))
   const home = join(temp, 'home')
-  const shots = join(temp, 'shots')
+  const shots = join(output, 'failed', name)
+  const log = join(shots, 'log.txt')
   mkdirSync(home)
-  mkdirSync(shots)
+  mkdirSync(shots, { recursive: true })
   try {
-    copyFileSync(join(root, '.shots/main.js'), join(shots, 'main.js'))
+    console.log(`START ${name} ${command}`)
+    copyFileSync(join(output, 'main.js'), join(shots, 'main.js'))
     const start = Date.now()
-    const { error, stdout, stderr } = await new Promise((done) => execFile('sh', ['-c', `exec env ${command} 2>&1`], {
-      cwd: root, encoding: 'utf8', timeout: 300_000, maxBuffer: Infinity,
-      env: { ...process.env, SHOTS_DIR: shots, TMPDIR: temp, SCENE_HOME: home }
-    }, (error, stdout, stderr) => done({ error, stdout, stderr })))
-    const line = `${error ? 'FAIL' : 'PASS'} ${Math.ceil((Date.now() - start) / 1000)} ${command}`
-    const log = `${stdout}${stderr}${line}${error ? ` (${error.signal ?? error.code})` : ''}`
-    console.log(`${log}\n`)
-    if (error) {
-      const out = join(root, '.shots/failed', name)
-      mkdirSync(out, { recursive: true })
-      writeFileSync(join(out, 'log.txt'), log)
-      for (const file of readdirSync(shots)) {
-        if (file.endsWith('.png')) copyFileSync(join(shots, file), join(out, file))
-      }
-    }
-    return { line, ok: !error }
+    const fd = openSync(log, 'w')
+    const child = spawn('sh', ['-c', `exec env ${command}`], {
+      cwd: root, stdio: ['ignore', fd, fd],
+      env: { ...process.env, SHOTS_DIR: shots, TMPDIR: temp, SCENE_HOME: home, npm_config_cache: process.env.npm_config_cache ?? join(homedir(), '.npm') }
+    })
+    closeSync(fd)
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill()
+    }, timeout)
+    const reason = await new Promise((done) => {
+      child.once('error', (error) => done(error.message))
+      child.once('exit', (code, signal) => done(signal ?? (code === 0 ? '' : String(code))))
+    })
+    clearTimeout(timer)
+    const ok = !timedOut && !reason
+    const line = `${ok ? 'PASS' : 'FAIL'} ${Math.ceil((Date.now() - start) / 1000)} ${command}`
+    appendFileSync(log, `\n${line}${ok ? '' : ` (${timedOut ? 'timeout' : reason})`}\n`)
+    console.log(readFileSync(log, 'utf8'))
+    if (ok) rmSync(shots, { recursive: true, force: true })
+    return { line, ok }
   } finally {
     // shortcut: Chrome may still be writing here as it dies, so this can leave the temp folder behind.
     try { rmSync(temp, { recursive: true, force: true }) } catch {}
@@ -99,11 +105,13 @@ if (import.meta.main) {
   const [, shard, shards] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(process.argv[2] ?? '1/1') ?? []
   if (!shard || Number(shard) > Number(shards)) throw new Error('Usage: node scripts/shots/scenes.mjs [shard/shards | plan] [--parallel]')
   const scenes = split(chosen, Number(shards))[shard - 1]
-  rmSync(join(root, '.shots/failed'), { recursive: true, force: true })
-  execFileSync('sh', ['scripts/shots/build.sh'], { cwd: root, stdio: 'inherit', env: { ...process.env, SHOTS_DIR: '.shots' } })
-  const results = await runScenes(scenes, process.argv[3] === '--parallel' ? 3 : 1, (scene, i) => run(scene, `${shard}-${i + 1}`))
+  const output = join(root, '.shots')
+  rmSync(join(output, 'failed'), { recursive: true, force: true })
+  execFileSync('sh', ['scripts/shots/build.sh'], { cwd: root, stdio: 'inherit', env: { ...process.env, SHOTS_DIR: output } })
+  const results = (await runScenes(scenes, process.argv[3] === '--parallel' ? 3 : 1, (scene, i) => runScene(scene, `${shard}-${i + 1}`, output))).filter(Boolean)
   console.log(results.map((r) => r.line).join('\n'))
   const failed = results.filter((r) => !r.ok)
-  console.log(`${results.length - failed.length} of ${results.length} scenes passed`)
-  if (failed.length || !results.length) process.exitCode = 1
+  console.log(`${results.length - failed.length} of ${scenes.length} scenes passed`)
+  if (results.length !== scenes.length) console.error(`Expected ${scenes.length} scene results, got ${results.length}`)
+  if (failed.length || !scenes.length || results.length !== scenes.length) process.exitCode = 1
 }
