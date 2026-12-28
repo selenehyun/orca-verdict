@@ -285,24 +285,26 @@ function rulesOf(sheet, word, nested) {
   const blank = (x) => x.replace(/[^\n]/g, ' ')
   let open = false
   const quiet = /\/\*[^]*?(?:\*\/|$)|(["'])(?:\\(?:\r\n|[^])|(?!\1)[^\\\n\r\f])*\1|(?<![\w-])url\((?!\s*["'])(?:\\[^]|[^\\)])*(?:\)|$)|\\./.source
-  // Comments, strings and addresses say nothing here, nor does what is escaped, a class that is not the module's own, or one the rule is not for.
-  const text = sheet.replace(new RegExp(nested ? `${quiet}|//[^\\n\\r]*` : quiet, 'gi'), (x) => {
+  // Comments, strings and addresses say nothing here, nor does what is escaped.
+  const plain = sheet.replace(new RegExp(nested ? `${quiet}|//[^\\n\\r]*` : quiet, 'gi'), (x) => {
     if (/^["']/.test(x) && /#\{[^}]*$/.test(x)) open = true // `"#{f("a")}"`: it goes on after the next quote
     return x[0] === '\\' ? '\\_' : blank(x)
-  }).replace(/:(?:global|not|extend)\((?:[^()]|\([^()]*\))*\)/gi, (x) => (/(?<![#@])\{/.test(x) ? x : blank(x)))
-  if (open || /["'`]|:(?:global|not|extend)\b|[.&][\w-]*[#@]\{|[#@]\{[^{}]*\}[\w-][^;{}]*\{/i.test(text) || !/^-?[_a-zA-Z][\w-]*$/.test(word) || (nested && [...text.matchAll(/&([\w-]+)/g)].some((m) => word.endsWith(m[1])))) return []
+  })
+  // Nor a class that is not the module's own, or one the rule is not for. What opens and closes in there still counts.
+  const text = plain.replace(/:(?:global|not|extend)\((?:[^()]|\([^()]*\))*\)/gi, blank)
+  if (open || /["'`]/.test(plain) || /:(?:global|not|extend)\b|[.&][\w-]*[#@]\{|[#@]\{[^{}]*\}[\w-][^;{}]*\{/i.test(text) || !/^-?[_a-zA-Z][\w-]*$/.test(word) || (nested && [...text.matchAll(/&([\w-]+)/g)].some((m) => word.endsWith(m[1])))) return []
   const named = new RegExp(`\\.${word}(?![\\w\\\\-]|[^\\0-\\x7f]|\\s*\\()`)
   const out = []
   /** What is open: the end of a bracket, and for a block whether its rules are rules of the sheet. */
   const blocks = []
   let from = 0
-  for (const { 0: mark, index } of text.replace(/[#@]\{[^{}]*\}/g, blank).matchAll(/[{}()[\];]/g)) {
+  for (const { 0: mark, index } of plain.matchAll(/[#@]\{|[{}()[\];]/g)) {
     const inside = typeof blocks.at(-1) === 'string'
-    if (mark === '(' || mark === '[') blocks.push(mark === '(' ? ')' : ']')
-    else if (mark === ')' || mark === ']') {
-      if (blocks.pop() !== mark) return []
-    } else if (inside && mark !== ';') return []
-    if (inside || /[()[\]]/.test(mark)) continue
+    const end = { '(': ')', '[': ']', '#{': '}', '@{': '}' }[mark]
+    if (end) blocks.push(end)
+    else if (mark === blocks.at(-1)) blocks.pop()
+    else if (/[)\]]/.test(mark) || (inside && mark !== ';')) return []
+    if (inside || end) continue
     const head = text.slice(from, index)
     if (mark === '{') {
       const group = /^\s*@(media|supports|layer|container|starting-style)\b/i.test(head)

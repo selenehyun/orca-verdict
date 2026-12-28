@@ -889,7 +889,11 @@ test('a rule counts only when every bracket before it is closed', async () => {
   for (const [kind, sheet, want] of [
     ['css', '.card:is(.x, :is(.y)) { top: 0 }\n.a:has(> .card) { top: 0 }\n.card[data-x="("] { top: 0 }\n', '1,2,3'], ['less', '.m(@a; @b) { top: 0 }\n.card { .m(1; 2); }\n', '2'],
     ['css', '.card:is(.x { color: red }\n', 'unknown'], ['css', '.card[data-x { color: red }\n', 'unknown'], ['css', '.card:is([data-x) { color: red }\n', 'unknown'], ['css', '.card:is(.x)) { color: red }\n', 'unknown'],
-    ['css', '.card:is(.x { color: red }\n.b) { top: 0 }\n', 'unknown'], ['css', '.card:not(.x { color: red }\n.b) { top: 0 }\n', 'unknown'], ['css', '.a { color: rgb(1; }\n.card { top: 0 }\n', 'unknown']
+    ['css', '.card:is(.x { color: red }\n.b) { top: 0 }\n', 'unknown'], ['css', '.card:not(.x { color: red }\n.b) { top: 0 }\n', 'unknown'], ['css', '.a { color: rgb(1; }\n.card { top: 0 }\n', 'unknown'],
+    // Also in what is no class of the module.
+    ['css', '.card:not([data-x]) { top: 0 }\n:global(.a[data-x]) .card { top: 0 }\n', '1,2'], ['scss', '.card:not(#{f([1])}) { top: 0 }\n', '1'],
+    ['css', '.card:not([data-x) { color: red }\n', 'unknown'], ['css', '.card:global([data-x) { color: red }\n', 'unknown'], ['css', '.card:not(.x}) { color: red }\n', 'unknown'],
+    ['css', '.card:not(") { color: red }\n', 'unknown'], ['scss', '.card:not(#{[}) { color: red }\n', 'unknown']
   ]) {
     const { definition } = engine({ 'a.js': `import styles from './a.module.${kind}'\nstyles.card\n`, [`a.module.${kind}`]: sheet })
     assert.equal((await definition('a.js', 'styles.card', 'card')).replaceAll(`a.module.${kind}:`, ''), want, sheet)
