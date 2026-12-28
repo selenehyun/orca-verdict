@@ -111,10 +111,12 @@ ${module(`import 'gone'; log('not here')`)}
 <script type="text/babel" data-type="module">log('not here')</script>
 <script>log('parsed')</script>`
 
-/** In the page before anything else: answers for the worker. `__asked`: what each was asked, and whether the person let its site. */
+/** In the page before anything else: answers for the worker. `__asked`: what each was asked, and whether the person let its site.
+ *  What they always allow outlives a reload, as the worker's storage does. */
 function worker(files, sites) {
   Object.assign(window, { __asked: [], __said: [], __files: files })
-  const allowed = new Set()
+  const kept = () => JSON.parse(localStorage.getItem('allowed') ?? '{"sites":[],"versions":[]}')
+  const keep = (now) => localStorage.setItem('allowed', JSON.stringify(now))
   addEventListener('message', (e) => { if (e.data?.said) window.__said = e.data.said })
   const base64 = (text) => btoa(Array.from(new TextEncoder().encode(text), (x) => String.fromCharCode(x)).join(''))
   let handlers
@@ -122,25 +124,58 @@ function worker(files, sites) {
     handlers = Object.assign(v, {
       'file.read': async ({ path }) => ({ text: files[path] ?? '' }),
       'page.file': async ({ path }) => (window.__asked.push(path), files[path]) === undefined ? { not: 'missing' } : { data: base64(files[path]) },
-      'page.library': async ({ address, allow, sites: let_ }) => {
-        window.__asked.push(`${address}${allow ? ` ${allow}` : ''}${let_ ? ' of its site' : ''}`)
+      'page.allowed': async ({ add = [], remove = [] }) => {
+        if (window.__full) {
+          await new Promise((go) => setTimeout(go, 200)) // long enough that its button loses the focus
+          throw new Error('storage is full')
+        }
+        const { sites, versions } = kept()
+        keep({ sites: [...new Set([...sites, ...add])].filter((x) => !remove.includes(x)), versions: versions.filter((x) => !remove.includes(x)) })
+        return kept()
+      },
+      'page.library': async ({ address, allow, sites: let_ = [] }) => {
+        const { sites: always, versions } = kept()
+        const lets = (to) => let_.includes(new URL(to).host) || always.includes(new URL(to).host)
+        window.__asked.push(`${address}${allow ? ` ${allow}` : ''}${lets(address) ? ' of its site' : ''}`)
         await new Promise((go) => setTimeout(go, 20))
-        const { text, base64: data, not, ...of } = sites[address] ?? { not: 'missing' }
-        if (allow) allowed.add(address)
-        const let_there = (to) => !!let_?.includes(new URL(to).host)
-        if (not === 'site' && let_there(address) && !let_there(of.at ?? address)) return { name: new URL(of.at).host, at: of.at, not, ask: true }
-        if (not && !(not === 'site' ? let_there(address) : allowed.has(address))) return { ...(of.name ? { name: of.name } : {}), ...(of.version ? { version: of.version } : {}), not, ...(not === 'local' || not === 'missing' ? {} : { ask: true }) }
-        return { at: address, ...of, data: data ?? base64(text) }
+        const { text, base64: data, not, make, ...of } = sites[address] ?? { not: 'missing' }
+        const id = `${of.name}@${of.version}`
+        if (allow && !versions.includes(id)) keep({ sites: always, versions: [...versions, id] })
+        if (not === 'site' && lets(address) && !lets(of.at ?? address)) return { name: new URL(of.at).host, at: of.at, not, ask: true }
+        if (not && !(not === 'site' ? lets(address) : allow || versions.includes(id))) return { ...(of.name ? { name: of.name } : {}), ...(of.version ? { version: of.version } : {}), not, ...(not === 'local' || not === 'missing' ? {} : { ask: true }) }
+        return { at: address, ...of, data: data ?? (make ? await window[make]() : base64(text)) }
       },
       'page.stop': async () => ({})
     })
   } })
 }
 
-export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(FILES)}, ${JSON.stringify(SITES)})` })
+/** Presses what a selector names, where it still is after a while and nothing lies over it. */
+export const presser = ({ ev, click, sleep, shot, wait, query }) => async (selector) => {
+  await wait(query(selector))
+  await ev(`${query(selector)}.scrollIntoView({ block: 'nearest' })`)
+  let was
+  for (let i = 0; i < 50; i++) {
+    const at = await ev(`(() => { const to = ${query(selector)}, r = to.getBoundingClientRect(), at = [r.x + r.width / 2, r.y + r.height / 2]; if (to.contains(document.elementFromPoint(...at))) return at; to.scrollIntoView({ block: 'center' }) })()`)
+    if (at && `${at}` === `${was}`) return click(...at)
+    was = at
+    await sleep(100)
+  }
+  await shot('timeout')
+  assert.fail(`Nothing to press at ${selector}`)
+}
+
+/** All that is not loaded, unfolded: what it is, and whether it has a button. */
+export async function rowsOf(ev) {
+  for (let i = 0; i < 20 && await ev(`(() => { const to = document.querySelector('.page-out:not(.page-in) .page-fold[aria-expanded="false"]'); to?.click(); return !!to })()`); i++);
+  return ev(`[...document.querySelectorAll('.page-out:not(.page-in) > ul > li')].flatMap((x) => x.querySelector('ul') ? [...x.querySelectorAll('li')].map((y) => [y.querySelector('code').textContent, !!y.querySelector('button')]) : [[x.querySelector('b').textContent, true]])`)
+}
+
+/** The review with `files` and what `sites` answer, and what a scene does with it. */
+export async function stage({ ev, cdp, click, sleep, OUT, logs, name }, scene, files, sites) {
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(files)}, ${JSON.stringify(sites)})` })
   await cdp('Page.reload')
-  const shot = async (what) => writeFileSync(join(OUT, `html-modules-${what}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+  const shot = async (what) => writeFileSync(join(OUT, `${scene}-${what}-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   const wait = async (expr) => {
     for (let i = 0; i < 200; i++) {
       const value = await ev(expr).catch(() => undefined)
@@ -151,33 +186,40 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
     assert.fail(`Timed out: ${expr}\nsaid: ${await ev('JSON.stringify(window.__said)')}\nasked: ${await ev('window.__asked.join(", ")')}\n${logs.slice(-8).join('\n')}`)
   }
   const query = (selector) => `document.querySelector(${JSON.stringify(selector)})`
-  const press = async (selector) => {
-    await wait(query(selector))
-    await ev(`${query(selector)}.scrollIntoView({ block: 'nearest' })`)
-    // Where it still is after a while, and nothing lies over it.
-    let was
-    for (let i = 0; i < 50; i++) {
-      const at = await ev(`(() => { const to = ${query(selector)}, r = to.getBoundingClientRect(), at = [r.x + r.width / 2, r.y + r.height / 2]; return to.contains(document.elementFromPoint(...at)) && at })()`)
-      if (at && `${at}` === `${was}`) return click(...at)
-      was = at
-      await sleep(100)
-    }
-    await shot('timeout')
-    assert.fail(`Nothing to press at ${selector}`)
-  }
-  const rows = () => ev(`[...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('b')?.textContent ?? '', x.querySelector('code').textContent, !!x.querySelector('button')])`)
-  const load = async (address) => {
-    await ev('window.__said = []')
-    await press(`[data-anchor="page.load:${address}"]`)
-    await wait(`!${query(`[data-anchor="page.load:${address}"]`)} && window.__said.length`)
-    await sleep(500)
+  const press = presser({ ev, click, sleep, shot, wait, query })
+  const rows = () => rowsOf(ev)
+  /** Another commit, with this text of the page: waits until that very page runs. */
+  const commit = async (sha, html) => {
+    await ev(`{ window.__asked = []; window.__said = []; window.__files['design/board.html'] = ${JSON.stringify(html)}; const doc = JSON.parse(window.__text); doc.github.headSha = window.__gh.pr.headSha = '${sha.repeat(40)}'; window.__replace(JSON.stringify(doc)) }`)
+    const title = /<title>.*?<\/title>/.exec(html)[0]
+    await wait(`${query('iframe')}?.srcdoc.includes(${JSON.stringify(title)}) && window.__said.includes('parsed')`)
   }
   const page = () => ev(`${query('iframe')}.srcdoc`)
+  /** The review, under Orca's policy for its frames, and then the page. */
+  const preview = async () => {
+    await wait(query('.file .view-lines'))
+    await ev(`document.head.append(Object.assign(document.createElement('meta'), { httpEquiv: 'Content-Security-Policy', content: ${JSON.stringify(ORCA)} }))`)
+    assert.deepEqual(await ev('window.__asked'), [])
+    // A redraw right after the review came can take the button away in the middle of a press.
+    for (let i = 0; i < 5 && !(await ev(`!!${query('.file-preview')}`)); i++) {
+      await press('[data-anchor="file-view:preview:design/board.html"]')
+      await sleep(500)
+    }
+  }
+  return { shot, wait, query, press, rows, commit, page, preview }
+}
 
-  await wait(query('.file .view-lines'))
-  await ev(`document.head.append(Object.assign(document.createElement('meta'), { httpEquiv: 'Content-Security-Policy', content: ${JSON.stringify(ORCA)} }))`)
-  assert.deepEqual(await ev('window.__asked'), [])
-  await press('[data-anchor="file-view:preview:design/board.html"]')
+export async function scene(o) {
+  const { ev, sleep, logs } = o
+  const { shot, wait, query, press, rows, commit, page, preview } = await stage(o, 'html-modules', FILES, SITES)
+  const load = async (name) => {
+    await ev('window.__said = []')
+    await press(`[data-anchor="page.load:${name}"]`)
+    await wait(`!${query(`[data-anchor="page.load:${name}"]`)} && window.__said.length`)
+    await sleep(500)
+  }
+
+  await preview()
   await wait('window.__said.length >= 10')
   await sleep(300)
   // Each module ran once, after the page was read, what is imported first, with the values the others have by now.
@@ -185,55 +227,49 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
   const said = await ev('window.__said')
   assert.deepEqual(said.filter((x) => !/Failed to load/.test(x)), ran)
   assert.equal(said.filter((x) => /Failed to load the module "\/acme-scale@\^1\.0\.0\/es2022\/scale\.mjs"/.test(x)).length, 1, 'the module whose package waits does not run')
-  const waits = [['fonts.googleapis.com, fonts.gstatic.com', FONTS, true], ['pictures.example', LOGO, true], ['', INSIDE, false], ['acme-scale 1.0.3', SCALE, true], ['', 'design/board/main.js: import(…)', false]]
-  assert.deepEqual((await rows()).toSorted(), waits.toSorted())
-  assert.deepEqual((await ev(`${query('.file-preview .screens-name .gh-hint')}.textContent`)).split(' · ').toSorted(), ['acme-chart 1.0.0', 'acme-view 2.1.0'])
   assert.ok(!(await ev('window.__asked')).some((x) => x.endsWith('of its site') || x.startsWith(FONT)))
   await ev(`${query('.file')}.scrollIntoView()`)
   await sleep(300)
   await shot('before')
+  const never = [['https://192.168.0.10/team.png', false], ['design/board/main.js: import(…)', false]]
+  assert.deepEqual(await rows(), [['fonts.googleapis.com/css2?family=Acme+Mono', true], ['logo.svg', true], ['acme-scale 1.0.3', true], ...never])
 
   // A package deep in the graph, by its button: the page goes on with it.
-  await load(SCALE)
+  await load('acme-scale 1.0.3')
   await wait(`window.__said.includes('chart')`)
   assert.ok((await ev('window.__asked')).includes(`${SCALE} 1.0.3`))
   // A font: its style sheet and its file with one press, of the two sites the row names. No other site comes with it.
-  await load(FONTS)
+  await load('fonts.googleapis.com, fonts.gstatic.com')
   assert.deepEqual((await ev('window.__asked')).filter((x) => x.endsWith('of its site') && !x.startsWith(FONTS)), [`${FONT} of its site`])
   assert.ok((await page()).includes('data:font/woff2;base64,d09G'))
   // The picture is sent on to a site that no row named: that one asks for itself, and nothing was taken from it.
-  await press(`[data-anchor="page.load:${LOGO}"]`)
-  await wait(query(`[data-anchor="page.load:${MOVED}"]`))
-  assert.deepEqual((await rows()).filter(([, , ask]) => ask), [['files.example', MOVED, true]])
-  assert.equal(await ev(`document.activeElement.dataset.anchor`), `page.load:${MOVED}`, 'the next row that waits has the focus')
-  await load(MOVED)
+  await press('[data-anchor="page.load:pictures.example"]')
+  await wait(query('[data-anchor="page.load:files.example"]'))
+  assert.equal(await ev(`document.activeElement.dataset.anchor`), 'page.load:files.example', 'the next row that waits has the focus')
+  assert.deepEqual(await rows(), [['logo.svg', true], ...never])
+  await load('files.example')
   assert.ok((await page()).includes('<img src="data:image/svg+xml;base64,'))
-  assert.deepEqual((await rows()).toSorted(), waits.filter(([, , ask]) => !ask).toSorted())
+  assert.deepEqual(await rows(), never)
   await ev(`${query('.file')}.scrollIntoView()`)
   await sleep(300)
   await shot('after')
 
-  /** Another commit, with this text of the page: waits until that very page runs. */
-  const commit = async (sha, html) => {
-    await ev(`{ window.__asked = []; window.__said = []; window.__files['design/board.html'] = ${JSON.stringify(html)}; const doc = JSON.parse(window.__text); doc.github.headSha = window.__gh.pr.headSha = '${sha.repeat(40)}'; window.__replace(JSON.stringify(doc)) }`)
-    const title = /<title>.*?<\/title>/.exec(html)[0]
-    await wait(`${query('iframe')}?.srcdoc.includes(${JSON.stringify(title)}) && window.__said.includes('parsed')`)
-  }
   // A new commit with the same addresses: the choice holds.
   await commit('d', FILES['design/board.html'].replace('<title>Board', '<title>New board'))
   await wait(`window.__said.includes('chart')`)
   assert.ok((await ev('window.__asked')).includes(`${FONT} of its site`))
-  assert.equal((await rows()).filter(([, , ask]) => ask).length, 0)
+  assert.deepEqual(await rows(), never)
 
   // What a browser does with modules, one rule each. The order is a browser's own.
   await commit('e', RULES)
-  await wait(`window.__said.includes('stops') && document.querySelectorAll('.page-out li').length >= 6`)
+  await wait(`window.__said.includes('stops')`)
   await sleep(300)
+  assert.equal((await rows()).length, 6)
   assert.deepEqual(await ev('window.__said'), [
     'parsed', 'no import', 'plain waited', 'defer', 'waits', 'opens', 'waited', 'entry', 'slow', 'two', 'one two', 'old undefined', 'ReferenceError', 'late 1', 'a,b a,b', '?variant=a', '?variant=b', 'other', 'data 7', 'stops'
   ])
   // What a browser refuses is in the list with its reason, and stops nothing else.
-  assert.deepEqual(await ev(`Object.fromEntries([...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('code').textContent, x.querySelector('span').textContent]))`), {
+  assert.deepEqual(await ev(`Object.fromEntries([...document.querySelectorAll('.page-out li li')].map((x) => [x.querySelector('code').textContent, x.querySelector('.page-about').textContent]))`), {
     'design/board.html: <script> 10': "모듈이 실행 중에 멈췄어요: SyntaxError: The requested module 'lib' does not provide an export named 'none'",
     'design/board.html: <script> 19': '모듈이 실행 중에 멈췄어요: Error: no board',
     lib: 'import map에서 이 모듈의 주소를 찾지 못했어요.',
@@ -246,10 +282,11 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
   const parsed = `<script>window.said = []; window.log = (what) => { said.push(what); parent.postMessage({ said }, '*') }; log('parsed')</script>`
   await commit('f', `<title>Many</title>${Array.from({ length: 151 }, (_, i) => `<img src="p/${i + 1}.png">`).join('')}${parsed}`)
   assert.equal(await ev('new Set(window.__asked).size'), 150)
-  assert.deepEqual((await rows()).filter(([, address]) => /\/1(?:49|5\d)\.png/.test(address)).map(([, address]) => address), ['design/p/149.png', 'design/p/150.png', 'design/p/151.png'].map((x) => x.replace('design/p/151', 'p/151')))
+  assert.deepEqual((await rows()).map(([address]) => address).filter((x) => /\/1(?:49|5\d)\.png/.test(x)), ['design/p/149.png', 'design/p/150.png', 'design/p/151.png'].map((x) => x.replace('design/p/151', 'p/151')))
   await ev(`for (let i = 0; i < 34; i++) window.__files['design/big' + i + '.json'] = JSON.stringify('"'.repeat(370_000))`)
   await commit('9', `<title>Big</title>${parsed}${Array.from({ length: 34 }, (_, i) => module(`import x from './big${i}.json' with { type: 'json' }; log(x.length)`)).join('')}`)
-  await wait(`window.__said.length + document.querySelectorAll('.page-out li').length === 35`)
+  await sleep(1000)
+  assert.equal((await rows()).length + (await ev('window.__said')).length, 35)
   assert.ok((await ev('window.__said')).length > 5 && await ev(`${query('iframe')}.srcdoc.length`) < 32 * 1024 * 1024)
   assert.equal(await ev('document.documentElement.scrollWidth <= innerWidth'), true)
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])

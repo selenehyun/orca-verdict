@@ -2741,14 +2741,18 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
       host.render()
       focusMerge()
     }))
-  const menu = h('div', { class: 'gh-merge-menu', role: 'menu', 'aria-label': t('gh.merge.choose'), popover: 'auto' }, ...rows)
-  const at = button.getBoundingClientRect()
+  const menu = mergeMenu = dropDown(button, t('gh.merge.choose'), rows, Math.max(0, info.methods.indexOf(now!)), () => { if (mergeMenu === menu) mergeMenu = undefined })
+}
+/** Orca's DropdownMenu under `button`, which has a `data-anchor`: whatever draws it again meanwhile, it gets the focus back. `first`: the row that has it first. */
+export function dropDown(button: HTMLButtonElement, label: string, rows: HTMLButtonElement[], first = 0, closed = () => {}): HTMLElement {
+  const menu = h('div', { class: 'gh-merge-menu', role: 'menu', 'aria-label': label, popover: 'auto' }, ...rows)
+  const at = button.getBoundingClientRect(), { anchor } = button.dataset
   menu.style.top = `${at.bottom + 6}px`
   menu.addEventListener('toggle', () => {
     if (menu.matches(':popover-open')) return
     menu.remove()
-    if (mergeMenu === menu) mergeMenu = undefined
-    const toggle = document.querySelector<HTMLElement>('[data-anchor="btn.ghMergeMenu"]')
+    closed()
+    const toggle = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor!)}"]`)
     toggle?.setAttribute('aria-expanded', 'false')
     if (!document.activeElement || document.activeElement === document.body) toggle?.focus()
   })
@@ -2763,13 +2767,15 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
     else return
     e.preventDefault()
   })
-  mergeMenu = menu
   document.body.append(menu)
   menu.showPopover()
   appear(menu, 0.98)
   menu.style.left = `${Math.max(8, at.right - menu.offsetWidth)}px`
+  // Above it where there is no room below.
+  if (at.bottom + 6 + menu.offsetHeight > innerHeight) menu.style.top = `${Math.max(8, at.top - 6 - menu.offsetHeight)}px`
   button.setAttribute('aria-expanded', 'true')
-  rows[Math.max(0, info.methods.indexOf(now!))]!.focus()
+  rows[first]!.focus()
+  return menu
 }
 /** The header's PR line (header.tsx): number, state, review decision, pending count and submit. */
 function header() {

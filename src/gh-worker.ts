@@ -12,6 +12,7 @@ import { GhError, GitHub, buildRemoteReview, bytesAt, diffTexts, fetchAvatar, fe
 import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, type Parts, partsOf, repoOfRemote, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
 import { execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, run, timeLeft } from './git'
 import { base64, libraries, namesOf } from './libraries'
+import { siteAt } from './outside'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { isPrForm, isRepoSlug, isTreePath, welcomeWorkspace, parseReview, readHead, serializeReview, sidesOf, type Review } from './format'
@@ -1089,22 +1090,42 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   const library = libraries(join(homedir(), '.verdict', 'libraries'), (text) => orca.log(text))
   /** The packages the base branch names, by its commit: only that side counts, as the other is the pull request's own word. */
   const named = new Map<string, Promise<Set<string>>>()
-  /** By repository: `kit@1.0.0`, each let load by the person. */
-  const ALLOWED = 'libraries.allowed'
+  /** By repository, each let load by the person: versions of packages (`kit@1.0.0`), and the hosts of other sites. */
+  const ALLOWED = 'libraries.allowed', SITES = 'pages.allowed'
+  async function allowedIn(key: string, repo: string) {
+    const all = (await orca.storage.get(key) ?? {}) as Record<string, string[]>
+    return { all, mine: Object.hasOwn(all, repo) ? all[repo]! : [] }
+  }
   /** One is kept after the other: each reads what the last one wrote. */
   let keeping: Promise<unknown> = Promise.resolve()
+  const allowIn = (key: string, repo: string, change: (mine: string[]) => string[]) => keeping = keeping.catch(() => {}).then(async () => {
+    const { all, mine } = await allowedIn(key, repo)
+    const now = [...new Set(change(mine))]
+    if (now.join() !== mine.join()) await orca.storage.set(key, { ...all, [repo]: now })
+  })
+  /** The repository whose choices count for a review: by its name on GitHub, else its folder. */
+  async function repoOf(cwd: string | undefined, github?: PrRef) {
+    const remotes = github || !cwd ? [] : await remotesOf(cwd)
+    return github ? `${github.owner}/${github.repo}`.toLowerCase() : repoOfRemote((remotes.find(([name]) => name === 'origin') ?? remotes[0])?.[1] ?? '') ?? cwd!
+  }
+  orca.panels.handle('page.allowed', async ({ github, commits, add, remove }, { panel, signal }) => {
+    await ofReview(panel.id, github, commits, signal)
+    const { cwd } = await commitOf(panel.id, { github, ref: commits.base, path: 'package.json' }, signal)
+    const repo = await repoOf(cwd, github)
+    if (add) await allowIn(SITES, repo, (mine) => [...mine, ...add.filter((host) => {
+      const site = siteAt(`https://${host}/`)
+      return site instanceof URL && site.host === host
+    })].slice(-200))
+    if (remove) for (const key of [SITES, ALLOWED]) await allowIn(key, repo, (mine) => mine.filter((x) => !remove.includes(x)))
+    return { sites: (await allowedIn(SITES, repo)).mine, versions: (await allowedIn(ALLOWED, repo)).mine }
+  })
   orca.panels.handle('page.library', async ({ github, address, allow, within, sites, room, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (stop) => {
     const ref = of.commits.base
     if (typeof address !== 'string' || address.length > 2000) return { not: 'address' }
     const from = await commitOf(panel.id, { github, ref, path: 'package.json' }, stop)
-    const remotes = github || !from.cwd ? [] : await remotesOf(from.cwd)
-    const repo = github ? `${github.owner}/${github.repo}`.toLowerCase() : repoOfRemote((remotes.find(([name]) => name === 'origin') ?? remotes[0])?.[1] ?? '') ?? from.cwd!
-    const allowed = async () => {
-      const all = (await orca.storage.get(ALLOWED) ?? {}) as Record<string, string[]>
-      return { all, mine: Object.hasOwn(all, repo) ? all[repo]! : [] }
-    }
+    const repo = await repoOf(from.cwd, github)
     const got = await library(address, {
-      allowed: async (id) => (!!allow && id.endsWith(`@${allow}`)) || (await allowed()).mine.includes(id),
+      allowed: async (id) => (!!allow && id.endsWith(`@${allow}`)) || (await allowedIn(ALLOWED, repo)).mine.includes(id),
       async named(name) {
         const key = JSON.stringify([repo, ref])
         const names = named.get(key) ?? namesOf((path) => bytesAt(from, path, ref, 16 * 1024 * 1024, true, stop).then((b) => b && b !== 'link' ? new TextDecoder().decode(b) : null, () => null))
@@ -1113,14 +1134,10 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         if (!(await names).size || stop.aborted) named.delete(key) // maybe they could not all be read just now
         return (await names).has(name)
       }
-    }, stop, { within, sites })
+    }, stop, { within, sites: [...(sites ?? []), ...(await allowedIn(SITES, repo)).mine] })
     if (got.data !== undefined && !(got.data.length <= room)) return { name: got.name, version: got.version, not: 'large' }
     await ofReview(panel.id, github, of.commits, stop)
-    if (allow && got.data !== undefined && got.version === allow) await (keeping = keeping.catch(() => {}).then(async () => {
-      const { all, mine } = await allowed()
-      const id = `${got.name}@${got.version}`
-      if (!mine.includes(id)) await orca.storage.set(ALLOWED, { ...all, [repo]: [...mine, id] })
-    }))
+    if (allow && got.data !== undefined && got.version === allow) await allowIn(ALLOWED, repo, (mine) => [...mine, `${got.name}@${got.version}`])
     return got
   }))
 

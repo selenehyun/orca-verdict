@@ -335,7 +335,7 @@ test('a lock file names what comes from npm, not what has that name elsewhere', 
 })
 
 /** The page's requests, of the reviews of these repositories, and all that was asked of npm. */
-async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void; held: { get?: () => Promise<void> } }) => Promise<void>) {
+async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void; restart: () => void; held: { get?: () => Promise<void> } }) => Promise<void>) {
   const repos = [await makeRepo(), await makeRepo()]
   const asked: string[] = []
   const { fetch } = globalThis
@@ -350,16 +350,17 @@ async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { a
     now = 0
     const kept: Record<string, unknown> = {}, held: { get?: () => Promise<void> } = {}
     const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string; parts?: string }>> = {}
-    githubRequests({
+    const start = () => githubRequests({
       log: () => {}, storage: { get: async (key: string) => { const was = kept[key]; await held.get?.(); return was }, set: async (key: string, value: unknown) => void (kept[key] = value) },
       panels: { handle: (name: string, fn: never) => void (handlers[name] = fn) }
     } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: repos[now]!.root }), tabPath: async () => join(repos[now]!.root, `r${REVIEW_EXT}`) } as never)
+    start()
     const ask = async (name: string, input: object) => {
       const { not, data, parts } = await handlers[name]!({ page: `p${now}`, commits: { base: 'main...feature', head: 'feature' }, room: 1e7, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
       return not ?? parts ?? text(data)
     }
     await body({
-      ask, show, asked, kept, held, repos, turn: (i) => void (now = i),
+      ask, show, asked, kept, held, repos, restart: start, turn: (i) => void (now = i),
       load: (name, more = {}) => ask('page.library', { address: `https://unpkg.com/${name}@1.0.0/lib/a.js`, ...more }),
       file: (input) => ask('page.file', input)
     })
@@ -410,6 +411,28 @@ test('a page reads the files of the review’s two commits, and no links', () =>
     await assert.rejects(file(bad), /gh\.err\.invalid/)
   assert.deepEqual(asked, [])
 }))
+
+test('a site that is always allowed is one host, in one repository, also after a restart, until it is taken back', () => pages(
+  { kit: npm('kit', { '1.0.0': { files: js } }, 10) },
+  async ({ ask, load, show, kept, turn, restart }) => {
+    // No name under `.invalid` is found: `offline` says that the site was asked for.
+    const from = (host: string) => ask('page.library', { address: `https://${host}/a.png` })
+    assert.equal(await from('files.invalid'), 'site')
+    await ask('page.allowed', { add: ['files.invalid', 'more.invalid', 'localhost', '192.168.0.10', '[::1]', 'https://b.invalid', 'b.invalid/a', 'me@b.invalid', '*.b.invalid/', ''] })
+    assert.deepEqual(Object.values(kept['pages.allowed'] as object), [['files.invalid', 'more.invalid']])
+    assert.deepEqual([await from('files.invalid'), await from('cdn.files.invalid'), await from('b.invalid')], ['offline', 'site', 'site'])
+    turn(1)
+    assert.equal(await from('files.invalid'), 'site')
+    await ask('page.allowed', { remove: ['files.invalid'] })
+    turn(0)
+    restart()
+    assert.equal(await from('files.invalid'), 'offline')
+    assert.equal(await load('kit', { allow: '1.0.0' }), 'main')
+    await ask('page.allowed', { remove: ['files.invalid', 'kit@1.0.0'] })
+    assert.deepEqual([await from('files.invalid'), await from('more.invalid'), await load('kit')], ['site', 'offline', 'little'])
+    await show({ repo: { base: 'main', head: 'later' } })
+    await assert.rejects(ask('page.allowed', { add: ['files.invalid'] }), /gh\.err\.invalid/)
+  }))
 
 test('two packages that are let at once are both kept', () => pages(
   Object.fromEntries(['one-kit', 'two-kit'].map((name) => [name, npm(name, { '1.0.0': { files: js } }, 10)])),

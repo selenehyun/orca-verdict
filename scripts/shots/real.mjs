@@ -698,6 +698,10 @@ if (process.argv[5] === 'html-modules') {
   await (await import('./html-modules-scene.mjs')).scene({ ev, cdp, click, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
 }
+if (process.argv[5] === 'html-sites') {
+  await (await import('./html-sites-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 if (process.argv[5] === 'opening-press') {
   await (await import('./opening-press-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs })
   process.exit(0)

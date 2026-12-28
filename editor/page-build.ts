@@ -4,8 +4,10 @@ import type { NotLoaded, PageFile } from '../src/protocol'
 import { BARRED, HEAD } from './page-guard'
 import { type Compiled, runtime, type Table } from './page-modules'
 
+export const KINDS = ['picture', 'style', 'font', 'script', 'module', 'video', 'sound'] as const
+export type Kind = (typeof KINDS)[number]
 /** An address the page asks for: the package it came from, or why it is not there. `why`: the error of a module that `failed`. */
-export type Asked = Omit<PageFile, 'data'> & { address: string; why?: string }
+export type Asked = Omit<PageFile, 'data'> & { address: string; kind?: Kind; why?: string }
 export type Page = { html: string; asked: Asked[] }
 /** `room`: the most characters it may have. `take`: asked with the length of a large answer before it comes; false: there is no room for it.
  *  `within`: the file from outside that names the address, and the version of its package that was read. `sites`: the person let what the address
@@ -26,7 +28,8 @@ const MOST = { asked: 150, once: 6, rows: 300, chars: 32 * 1024 * 1024, sheet: 2
 const EACH = 4096
 /** Where the files of the commit are, for the addresses that name one: no real host. */
 const COMMIT = 'https://commit.invalid/'
-const TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml', ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf' }
+const TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml', ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', ogv: 'video/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac' }
 
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html')
 /** Also in templates, whose content is a document of its own. */
@@ -42,6 +45,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   const versions = new Map<string, string>()
   /** In the order of the page, whichever comes first. */
   const asked = new Map<string, Asked | undefined>()
+  const kinds = new Map<string, Kind>()
   const reads = new Map<string, { file: Promise<PageFile | undefined>; used?: true }>()
   let chars = 0
   const take = (size: number) => chars + size + EACH <= MOST.chars && !!(chars += size + EACH)
@@ -65,7 +69,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   }
 
   /** The file at `address`, named in a file at `base`, which came from `sites`. Undefined: it is not loaded, and `asked` says why. */
-  function data(address: string, base: string, sites: string[] = []): Promise<Got | undefined> | undefined {
+  function data(address: string, base: string, kind: Kind, sites: string[] = []): Promise<Got | undefined> | undefined {
     if (!address.trim() || /^\s*(?:#|(?:data|blob|about|javascript):)/i.test(address)) return
     if (!URL.canParse(address, base)) return out(address, 'address')
     const at = new URL(address, base)
@@ -75,6 +79,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     const file = new URL(at)
     if (own || versions.has(base)) file.search = '' // `icons.woff?v=4.7`: the commit and a package have the file without it
     const name = nameOf(file)
+    if (!kinds.has(name)) kinds.set(name, kind)
     const how = own ? {} : { ...(base.startsWith(COMMIT) ? {} : { within: { address: base, version: versions.get(base) } }), ...(sites.includes(at.host) ? { sites } : {}) }
     const key = `${file.href} ${JSON.stringify(how)}`
     let one = reads.get(key)
@@ -91,6 +96,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
         if (stop.aborted) return out(name, 'offline')
         // Sent on to a site that waits for the person: the row is that site's.
         if (file.at && file.not && !asked.get(name)) asked.delete(name)
+        if (file.at) kinds.set(file.at, kind)
         if (file.data === undefined) return void asked.set(file.at ?? name, { ...file, address: file.at ?? name })
         return taken || take(file.data.length) ? file : out(name, 'large')
       }) }
@@ -119,10 +125,10 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
   }
   /** The browser's own decoder, off this thread: a library has millions of characters. */
   const text = async (base64: string) => (await fetch(`data:text/plain;charset=utf-8;base64,${base64}`)).text()
-  async function inline(address: string, base: string, sites?: string[]): Promise<string> {
-    const got = await data(address, base, sites)
+  async function inline(address: string, base: string, kind: Kind, sites?: string[]): Promise<string> {
+    const got = await data(address, base, kind, sites)
     if (!got) return ''
-    const type = TYPES[/\.(\w+)$/.exec(got.at.pathname)?.[1]?.toLowerCase() ?? ''] ?? (/^(?:image|font)\//.test(got.type ?? '') ? got.type : 'application/octet-stream')
+    const type = TYPES[/\.(\w+)$/.exec(got.at.pathname)?.[1]?.toLowerCase() ?? ''] ?? (/^(?:image|font|video|audio)\//.test(got.type ?? '') ? got.type : 'application/octet-stream')
     return `data:${type};base64,${got.data}`
   }
   /** `within`: the style sheets it is imported from. */
@@ -132,13 +138,13 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
       const from = m[1] ?? m[2] ?? m[3]
       const address = m[5] ?? m[6] ?? m[7]
       if (from !== undefined) {
-        const got = await data(from, base, sites)
+        const got = await data(from, base, 'style', sites)
         if (!got || within.includes(got.at.href)) return ''
         const sheet = await css(await text(got.data), got.at.href, got.sites, [...within, got.at.href])
         return m[4]!.trim() ? `@media ${m[4]!.trim()} {${sheet}}` : sheet
       }
       if (address === undefined || /^(?:data:|#)/i.test(address)) return m[0]
-      return `url("${await inline(address, base, sites)}")`
+      return `url("${await inline(address, base, /\.(?:woff2?|ttf|otf|eot)(?:[?#]|$)/i.test(address) ? 'font' : 'picture', sites)}")`
     }))
     let i = 0
     return source.replace(URLS, () => parts[i++]!)
@@ -170,7 +176,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     await Promise.all(names.map(async (name) => {
       const address = resolve(map, name, at.split('#')[0]!)
       if (address === undefined) return out(name, 'name')
-      const got = await data(address, here, sites)
+      const got = await data(address, here, 'module', sites)
       if (!got) return
       const isJson = json.includes(name)
       if (!isJson && (got.type ? /\bjson$/.test(got.type) : /\.json$/i.test(got.at.pathname))) return out(nameOf(got.at), 'json')
@@ -179,9 +185,9 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     }))
   }
 
-  for (const el of all(doc, 'iframe[src], object[data], embed[src], video[src], audio[src], video source[src], audio source[src]')) out(el.getAttribute('src') ?? el.getAttribute('data')!, 'kind')
+  for (const el of all(doc, 'iframe[src], object[data], embed[src]')) out(el.getAttribute('src') ?? el.getAttribute('data')!, 'kind')
   const sheets = all<HTMLLinkElement>(doc, 'link[rel~="stylesheet" i][href]').map(async (el) => {
-    const got = await data(el.getAttribute('href')!, here)
+    const got = await data(el.getAttribute('href')!, here, 'style')
     if (!got || !(await right(el, got))) return
     const style = doc.createElement('style')
     if (el.media) style.media = el.media
@@ -195,7 +201,16 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     const first = el.getAttribute('srcset')?.trim().split(/[\s,]/)[0]
     el.removeAttribute('srcset') // one size is enough
     const address = name ? el.getAttribute(name)! : first
-    if (address && !/^\s*data:/i.test(address)) el.setAttribute(name ?? 'src', await inline(address, here))
+    if (address && !/^\s*data:/i.test(address)) el.setAttribute(name ?? 'src', await inline(address, here, 'picture'))
+  })
+  const plays = all(doc, 'video, audio').map(async (el) => {
+    const { localName } = el
+    // Without an address of its own, the first file that this browser plays is enough.
+    const files = [...el.querySelectorAll('source')], can = document.createElement(localName as 'video')
+    const from = el.hasAttribute('src') ? el : files.find((x) => x.hasAttribute('src') && (!x.type || can.canPlayType(x.type)))
+    for (const x of files) if (x !== from) x.remove()
+    const address = from?.getAttribute('src')
+    if (address && !/^\s*data:/i.test(address)) from!.setAttribute('src', await inline(address, here, localName === 'video' ? 'video' : 'sound'))
   })
   /** Only a script with an address waits for the page. In it, it does so at its end. Orca's policy lets a frame run no other address, not even `data:`. */
   const late = new Set<HTMLScriptElement>()
@@ -204,7 +219,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     const isModule = /^module$/i.test(el.type.trim())
     if (src === null && !isModule) return
     if (/^\s*data:/i.test(src ?? '')) out(src!, 'address')
-    const got = src === null ? { at: new URL(`${here}#${i}`), data: '', sites: [] } : el.noModule ? undefined : await data(src, here)
+    const got = src === null ? { at: new URL(`${here}#${i}`), data: '', sites: [] } : el.noModule ? undefined : await data(src, here, isModule ? 'module' : 'script')
     if (!got || (src !== null && !(await right(el, got)))) return el.remove()
     if (doc.contains(el) && (isModule || el.defer || el.async)) late.add(el) // one in a template runs where the page puts it
     const code = src === null ? el.textContent! : await text(got.data)
@@ -214,7 +229,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     const name = nameOf(got.at)
     el.textContent = safeScript(`window[Symbol.for('verdict')].start(${JSON.stringify(got.at.href)}, ${JSON.stringify(src === null ? `${name}: <script> ${i + 1}` : name)})`)
   })
-  await Promise.all([...sheets, ...styles, ...inlines, ...images, ...scripts])
+  await Promise.all([...sheets, ...styles, ...inlines, ...images, ...plays, ...scripts])
   const add = (code: string) => {
     const el = doc.createElement('script')
     el.textContent = safeScript(code)
@@ -233,7 +248,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     const made = `<!doctype html>${HEAD}${now.documentElement.outerHTML}`
     now = parse(made)
     const [own, ...rest] = all(now, 'meta[http-equiv]') // Verdict's two are the first
-    if (own && rest.length === 1 && !all(now, gone.replace(', meta[http-equiv]', '')).length) return { html: made, asked: [...asked.values()].filter((x) => x !== undefined) }
+    if (own && rest.length === 1 && !all(now, gone.replace(', meta[http-equiv]', '')).length) return { html: made, asked: [...asked.values()].filter((x) => x !== undefined).map((x) => ({ ...x, kind: kinds.get(x.address) })) }
     for (const el of all(now, 'meta[http-equiv]')) el.remove()
     now.querySelector('script')?.remove() // `guard`: the next round has its own
   }

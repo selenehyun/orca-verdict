@@ -97,7 +97,7 @@ The **Conversation** tab lists the PR's comments, review summaries and threads, 
 
 Choose **Preview** in a Markdown file's header to read its formatted changes. Added and removed text appear in the same document. Jump to a finding or line comment to return to **Code**.
 
-An HTML file, such as a wireframe, runs as a page in the same place: press its buttons and compare before and after side by side. The page cannot reach the network, your files or the review. The libraries it uses, ES modules too, load once Verdict has checked their npm packages; one that is new or little used waits for you to load it, and so does a web font or any other file from another site. See [which libraries load](docs/reference.md#html-preview).
+An HTML file, such as a wireframe, runs as a page in the same place: press its buttons and compare before and after side by side. The page cannot reach the network, your files or the review. The libraries it uses, ES modules too, load once Verdict has checked their npm packages; one that is new or little used waits for you to load it, and so does a web font or any other file from another site. Load one file, one kind, one site or all of them, or always allow a site in this repository. See [which libraries load](docs/reference.md#html-preview).
 
 You can open a PR in a worktree to work on it locally. You can also ask for an edit in a PR question card: when the agent proposes one, approve it there. A new agent does the work in the PR's workspace while your review stays where it is, and its result appears in the card. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](docs/reference.md#github-pull-requests).
 

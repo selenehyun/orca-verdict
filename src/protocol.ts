@@ -292,9 +292,12 @@ declare module 'orca' {
     'page.file': { input: { page: string; ref: string; path: string; github?: { owner: string; repo: string; number: number } } & PageRead; output: PageFile | Parts }
     /** A library an HTML page asks for by `address` (src/libraries.ts).
      *  `allow`: this version of the package, which the person lets load in this repository from now on. `sites`: they let the address load, though
-     *  it can't be checked, from these hosts alone. `within`: the style sheet from outside that names the address, and the version of its package that
+     *  it can't be checked, from these hosts alone, and the ones they always allow (`page.allowed`). `within`: the style sheet from outside that names the address, and the version of its package that
      *  was read. Of npm it gets files of that one only. */
     'page.library': { input: { page: string; address: string; github?: { owner: string; repo: string; number: number }; allow?: string; sites?: string[]; within?: { address: string; version?: string } } & PageRead; output: PageFile | Parts }
+    /** What the person always allows the pages of the review's repository to load, kept on this computer: hosts, and versions of packages (`kit@1.0.0`).
+     *  `add`: these hosts from now on. `remove`: these no more. */
+    'page.allowed': { input: { github?: { owner: string; repo: string; number: number }; commits: { base: string; head: string }; add?: string[]; remove?: string[] }; output: { sites: string[]; versions: string[] } }
     'page.stop': { input: { page: string }; output: Record<string, never> }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
