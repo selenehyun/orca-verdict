@@ -483,6 +483,86 @@ if (process.argv[5] === 'pr-launcher') {
   const { data } = await cdp('Page.captureScreenshot')
   writeFileSync(join(OUT, `pr-launcher-${theme}.png`), Buffer.from(data, 'base64'))
   const url = 'https://github.com/sample/test/pull/42'
+  if (process.argv[6] === 'input') {
+    await ev(`(() => {
+      window.__launcherReads = []
+      window.__handlers['gh.prInfo'] = ({ url }) => new Promise((done) => window.__launcherReads.push({ url, done }))
+    })()`)
+    await cdp('Input.insertText', { text: 'sample/test#41' })
+    await wait('window.__launcherReads.length === 1')
+    await key('Escape', 'Escape')
+    await cdp('Input.insertText', { text: url })
+    await wait('window.__launcherReads.length === 2')
+    const info = { github: { owner: 'sample', repo: 'test', number: 42 }, title: 'Seeded PR', headRef: 'feature/login', projects: [] }
+    await ev(`window.__launcherReads[1].done(${JSON.stringify(info)})`)
+    await wait("document.querySelector('.gh-preview')?.textContent.includes('Seeded PR')")
+    await ev(`window.__launcherReads[0].done(${JSON.stringify({ ...info, title: 'Older PR' })})`)
+    assert.deepEqual(await ev(`(() => { const input = document.activeElement; return [input.value, input.selectionStart, document.querySelector('.gh-preview').textContent] })()`), [url, url.length, 'sample/test#42 · Seeded PR · feature/login'])
+    await key('Tab', 'Tab')
+    await wait("document.activeElement?.matches('.gh-actions button:not(:disabled)')")
+    await ev("document.querySelector('.gh-url').focus()")
+    await key('Enter', 'Enter')
+    await wait('!!window.__openedPr')
+    assert.deepEqual(await ev('window.__openedPr'), { url, focused: true })
+    await ev(`window.__handlers['gh.openLocal'] = (input) => (window.__localProject = input.projectId, { file: 'local.orcareview' })`)
+    await key('Escape', 'Escape')
+    await cdp('Input.insertText', { text: url })
+    await wait('window.__launcherReads.length === 3')
+    await ev(`window.__launcherReads[2].done(${JSON.stringify({ ...info, projects: [{ id: 'one', name: 'First' }, { id: 'two', name: 'Second' }] })})`)
+    await wait("!document.querySelector('.gh-pick-row')?.hidden")
+    await key('Tab', 'Tab')
+    await wait("document.activeElement?.matches('.gh-pick')")
+    await key('ArrowDown', 'ArrowDown')
+    await ev("document.querySelector('.gh-actions button:last-child').click()")
+    await wait("window.__localProject === 'two'")
+    const firstPaint = (selector) => cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector(${JSON.stringify(selector)})) return;
+        observer.disconnect();
+        requestAnimationFrame(() => { window.__launcherPaint = performance.now() });
+      });
+      observer.observe(document, { subtree: true, childList: true });
+    }` })
+    const capture = async (name) => {
+      const { data } = await cdp('Page.captureScreenshot')
+      writeFileSync(join(OUT, `${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+    }
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__prWorkerReady = true' })
+    const shots = []
+    for (const [name, selector, page] of [
+      ['pr', '.gh-open', () => navigate(launcher, 'launcher')],
+      ['welcome', '.welcome', () => cdp('Page.navigate', { url: `${site}/index.html?theme=${theme}&locale=en&file=get-started${REVIEW_EXT}` })]
+    ]) {
+      const { identifier } = await firstPaint(selector)
+      const nav = []
+      for (const cold of [true, false, false, false]) {
+        await cdp('Network.setCacheDisabled', { cacheDisabled: cold })
+        await page()
+        await wait('Number.isFinite(window.__launcherPaint)')
+        nav.push(await ev('window.__launcherPaint'))
+      }
+      await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+      shots.push([name, nav])
+      if (name === 'pr') await capture(name)
+    }
+    await wait('typeof window.__checkWelcome === "function"')
+    await ev('window.__welcomeReady(); window.__checkWelcome()')
+    await wait("!document.querySelector('#welcome-agent-recheck')?.hidden")
+    await ev("document.querySelector('#welcome-agent-recheck').click()")
+    await wait("!document.querySelector('.welcome input').disabled && !document.querySelector('.welcome .agent-picker-toggle').disabled")
+    await capture('welcome')
+    await ev("document.querySelector('.welcome .agent-picker-toggle').click()")
+    await wait("document.activeElement?.matches('.agent-picker input[type=search]')")
+    await capture('picker')
+    await cdp('Input.insertText', { text: 'Claude' })
+    await key('ArrowDown', 'ArrowDown')
+    await wait("document.activeElement?.matches('.agent-picker-row')")
+    await key('Escape', 'Escape')
+    await wait("document.activeElement?.matches('.agent-picker-toggle') && !document.querySelector('.agent-picker:popover-open')")
+    console.log('Opening ms (cache disabled, then three warm navigations):', JSON.stringify(shots))
+    console.log('PASS pr-launcher input')
+    process.exit(0)
+  }
   await cdp('Input.insertText', { text: url })
   await wait("document.querySelector('.gh-preview')?.textContent.includes('sample/test#42 · Seeded PR')")
   await key('Enter', 'Enter')
@@ -3213,14 +3293,15 @@ if (process.argv[5] === 'agent-picker') {
   // The press closed the menu and opened the agent. The effort is set where the menu opens again.
   const reopen = async () => { await sleep(150); assert.equal(await ev("!!document.querySelector('.agent-picker')"), false); await pressKey('Enter', 13); await sleep(150) }
   await reopen()
-  await ev("document.querySelector('.agent-picker-effort input[type=range]').focus()")
+  const effortThumb = '.agent-picker-effort :is([role=slider], input[type=range])'
+  await ev(`document.querySelector('${effortThumb}').focus()`)
   const rangeKey = (type, repeat = false) => cdp('Input.dispatchKeyEvent', {
     type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, autoRepeat: repeat
   })
   await rangeKey('keyDown')
   await rangeKey('keyDown', true)
   assert.equal(await ev("window.__choice.effort"), undefined)
-  assert.equal(await ev("document.querySelector('.agent-picker-effort input').getAttribute('aria-valuetext')"), 'Medium')
+  assert.equal(await ev(`document.querySelector('${effortThumb}').getAttribute('aria-valuetext')`), 'Medium')
   await rangeKey('keyUp')
   await sleep(150)
   assert.equal(await ev("window.__choice.effort"), 'medium')
@@ -3228,8 +3309,8 @@ if (process.argv[5] === 'agent-picker') {
   await ev(`document.querySelector('[data-pick="agent:codex"]').click()
     document.querySelector('[data-pick="agent:claude"]').click()`)
   const end = await ev(`(() => {
-    window.__dragSlider = document.querySelector('.agent-picker-effort input')
-    const rect = window.__dragSlider.getBoundingClientRect()
+    window.__dragSlider = document.querySelector('${effortThumb}')
+    const rect = (window.__dragSlider.closest('[data-slot=slider]') ?? window.__dragSlider).getBoundingClientRect()
     return [rect.right - 2, (rect.top + rect.bottom) / 2]
   })()`)
   await mouse('mousePressed', ...end)
