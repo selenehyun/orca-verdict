@@ -122,6 +122,16 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }
 .host .monaco-editor:not([data-caret]) .cursors-layer { display: none; }
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
+.host .monaco-editor .gap-line { background: color-mix(in srgb, var(--orca-muted) 55%, transparent); }
+/* The buttons of a gap fill the line numbers' column of its row; Monaco makes the box as wide as its glyph margin. */
+.gap-at { position: relative; }
+.gap-at > div { position: absolute; top: calc((var(--row) - 24px) / 2); left: 0; display: flex; justify-content: flex-end; width: var(--margin-w); }
+.gap-at > div[hidden] { display: none; }
+.gap-btn { display: grid; place-items: center; width: min(24px, var(--margin-w) / 3); height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-muted-foreground); cursor: pointer; }
+.gap-btn:hover { background: var(--ctl-hover); color: var(--orca-foreground); }
+.gap-btn:focus-visible { outline-offset: -2px; }
+.gap-btn[aria-busy="true"] { opacity: .5; }
+.gap-btn svg { pointer-events: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* The handles of Focus view's "N hidden lines": Monaco sizes them without their borders, and places the row by that. */
 .host .diff-hidden-lines :is(.top, .bottom) { box-sizing: content-box; }
 .host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); }

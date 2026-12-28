@@ -4,9 +4,10 @@
 // session's only: GitHub is the store. Every write goes through the worker (gh.mutate), which checks the
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import { shownFile } from './forms'
+import { openedFile } from './gaps'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
@@ -2190,8 +2191,9 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   const why = canComment()
   if (why && action !== 'ask' && !r()?.github && !loadHere()) return host.flash(why)
   const file = r()?.files.find((f) => f.path === path)
-  // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment.
-  if (anchor && file && !anchorLine(file, anchor.side, anchor.line)) {
+  // A place GitHub's diff does not show cannot take a line comment: it becomes a file comment. A question can be about opened lines too.
+  const seen = file && (action === 'ask' ? openedFile(file) : file)
+  if (anchor && seen && !showsAnchor(seen, anchor)) {
     host.flash(t('gh.notInDiff'))
     anchor = undefined
   }
@@ -2311,14 +2313,16 @@ const unreadHere = (path: string) => unread(r()?.files.find((f) => f.path === pa
 /** Question cards with no place on the diff: their lines are not in it, or their thread was deleted on GitHub. */
 const looseAsks = (path: string) => {
   const file = r()?.files.find((f) => f.path === path)
-  return cards().filter((a) => a.path === path && !(a.thread ? threads.some((x) => x.id === a.thread) : file && a.anchor && anchorLine(file, a.anchor.side, a.anchor.line)))
+  return cards().filter((a) => a.path === path && !(a.thread ? threads.some((x) => x.id === a.thread) : file && a.anchor && anchorLine(openedFile(file), a.anchor.side, a.anchor.line)))
 }
 /** FILE threads, loose question cards and a file comment being written, under the file's header. */
 function fileThreads(path: string): ReactElement | null {
   const list = active() ? threads.filter((x) => x.path === path && placementOf(x).kind === 'file') : []
   const loose = gone(path) ? [] : looseAsks(path) // above the diff then (banners)
-  // A box on lines not here yet waits here, its place kept (adopted).
-  const writing = desk.composer?.path === path && (!desk.composer.anchor || unreadHere(path))
+  // A box on lines not here yet waits here, its place kept (adopted), and one on lines of a gap that closed.
+  const file = r()?.files.find((f) => f.path === path)
+  const at = desk.composer?.anchor
+  const writing = desk.composer?.path === path && (!at || unreadHere(path) || (!!file?.hunks && !anchorLine(openedFile(file), at.side, at.line)))
   if (!list.length && !loose.length && !writing) return null
   return fileCards(list, [...loose.map(askedCard), ...(writing ? [composeBox(desk.composer!)] : [])])
 }

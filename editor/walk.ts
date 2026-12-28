@@ -96,9 +96,11 @@ function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Re
 }
 /** Reuse the same pinned source and in-flight reads as the walkthrough. */
 export function diffText(ref: CodeRef, path: string, source: Review) {
+  const load = () => fileText(ref, path, false, source)
   return {
     key: JSON.stringify([sourceKey(ref, path, source), citationRef(source, ref)]),
-    read: () => fileText(ref, path, false, source).then((file) => file.text)
+    load,
+    read: () => load().then((file) => file.text)
   }
 }
 
