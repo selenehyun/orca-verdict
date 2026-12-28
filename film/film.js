@@ -16,10 +16,11 @@
     if (p === 0 || p === 1) { v.x = Math.round(v.x * s) / s; v.y = Math.round(v.y * s) / s; v.scroll = Math.round(v.scroll * s) / s }
     return v
   }
-  const pick = (name, s, x) => { const ps = M[name].pics.filter((p) => p.x <= x + .01 || M[name].pics.length === 1); return [...ps].sort((a, b) => a.s - b.s).find((p) => p.s >= s * .999) ?? [...ps].sort((a, b) => b.s - a.s)[0] }
+  /** The rendition of a picture for a scale: the smallest that is not too small, else the largest. */
+  const pick = (name, s) => { const ps = [...M[name].pics].sort((a, b) => a.s - b.s); return ps.find((p) => p.s >= s * .999) ?? ps.at(-1) }
   /** One band of a picture, y0..y1 of it, drawn with its top at `at` (css px of the review) and `h` high. */
   function band(name, v, y0, y1, at, h = y1 - y0, clip) {
-    const x0 = M[name].x0, p = pick(name, v.s, x0 + Math.min(0, v.x)), h1 = Math.min(h, y1 - y0, p.h - y0)
+    const x0 = M[name].x0, p = pick(name, v.s), h1 = Math.min(h, y1 - y0, p.h - y0)
     if (h1 <= 0) return
     const X = (p.x - x0 - v.x) * v.s, Y = (at - v.y) * v.s
     if (Y > VH || Y + h1 * v.s < 0) return
@@ -34,11 +35,11 @@
   function shared(a, b) {
     const key = a + '>' + b; if (joins.has(key)) return joins.get(key)
     const at = new Map(M[b].rows), out = [[0, 0]]
+    if (a[0] === 's' && b[0] === 't') out.push([a, b].map((x) => M[x].rows[0][1] - 51)) // the row of the map, which the skills' row pushes down
     for (const [k, y] of M[a].rows) if (at.has(k) && at.get(k) >= out.at(-1)[1] && y >= out.at(-1)[0]) out.push([y, at.get(k)])
     const kept = out.filter((x, i) => !i || i === out.length - 1 || out[i + 1][0] - x[0] !== out[i + 1][1] - x[1] || x[0] - out[i - 1][0] !== x[1] - out[i - 1][1])
     joins.set(key, kept); return kept
   }
-  const HEADS = { s: 85, t: F.head, d: 80 }
   function picture(name, v) {
     const long = name[0] === 't'
     if (!long) return band(name, v, 0, M[name].h, 0)
@@ -98,7 +99,10 @@
   function agent(t) {
     const A = F.agent, into = part(t, A.in), out = part(t, A.out), tab = part(t, A.tab)
     css($('#agent'), { transform: `translateX(${mix(mix(730, 0, into), 730, out)}px)`, visibility: into > 0 && out < 1 ? 'visible' : 'hidden' })
-    const lines = document.querySelectorAll('#agent p'); lines.forEach((e, i) => css(e, { opacity: ease((t - (A.lines[i] ?? 0) + .0) / .3), display: t >= (A.lines[i] ?? 0) || i === lines.length - 1 ? '' : 'none' })); css(lines[lines.length - 1], { opacity: 1 })
+    const lines = document.querySelectorAll('#agent p'); lines.forEach((e, i) => css(e, { opacity: ease((t - (A.lines[i] ?? 0) + .0) / .3), visibility: t >= (A.lines[i] ?? 0) ? 'visible' : 'hidden' }))
+    // The waiting line stands below the last one that has come, and glides down as the next one comes.
+    const end = lines[lines.length - 1], tops = [...lines].map((e) => e.offsetTop); let y = tops[1]
+    A.lines.forEach((at, i) => { if (i) y = mix(y, tops[i + 1], part(t, [at - .1, .3])) }); css(end, { opacity: 1, visibility: 'visible', transform: `translateY(${y - tops.at(-1)}px)` })
     const dots = 1 + Math.floor(t * 2) % 3; $('#wait').textContent = 'Reviewing' + '.'.repeat(dots)
     css($('#behind'), { opacity: tab, transform: `translateX(${26 * (1 - tab)}px)` })
     const done = part(t, [A.done, .4]) - part(t, [A.again, .3]); css($('#working'), { opacity: 1 - done }); css($('#done'), { opacity: done })
@@ -114,7 +118,7 @@
     css($('#ring'), { opacity: p.ring ? .65 * (1 - p.ring) : 0, transform: `translate(${p.x}px, ${p.y}px) scale(${.45 + .75 * p.ring})` })
     css($('#later'), { opacity: part(t, [F.later[0], .4]) - part(t, [F.later[1], .3]) })
     css($('#stage'), { opacity: 1 - end, transform: `translateY(${70 * end}px)` }); css($('#title'), { opacity: 1 - clamp(end * 1.6) }); css($('#brand'), { opacity: 1 - clamp(end * 1.6) })
-    const show = ease((t - F.end[0] - .3) / .6); css($('#end'), { opacity: show, transform: `translateY(${30 * (1 - show)}px)`, visibility: show ? 'visible' : 'hidden' })
+    const show = ease((t - F.end[0] - .5) / .55); css($('#end'), { opacity: show, transform: `translateY(${30 * (1 - show)}px)`, visibility: show ? 'visible' : 'hidden' })
   }
   let ok = false, last = 0
   const ready = (async () => {

@@ -28,6 +28,7 @@ jobs:
       - run: npm install --global --no-audit --no-fund hyperframes@0.10.79
       - run: hyperframes lint
         working-directory: film
+      - run: node trace.mjs # an error while drawing leaves half a frame
       - name: Render
         working-directory: film
         run: mkdir -p ../out && time hyperframes render --fps 60 --quality looks --output ../out/verdict-story-c.mp4
