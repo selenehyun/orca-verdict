@@ -7,6 +7,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
+import { REVIEW_EXT } from './build.mjs'
 import { githubRequests } from './gh-worker'
 import { libraries, libraryAt, namesOf, type Trust } from './libraries'
 import { makeRepo } from './test-repo'
@@ -246,14 +247,14 @@ async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { l
     return Object.entries(npms).find(([name]) => String(url).includes(name))![1].get(String(url), init!)
   }
   try {
-    for (const { root } of repos) await writeFile(join(root, 'r.orcareview'), JSON.stringify({ title: 'T', repo: { base: 'main', head: 'feature' }, files: [{ path: 'src/a.ts' }], findings: [] }))
+    for (const { root } of repos) await writeFile(join(root, `r${REVIEW_EXT}`), JSON.stringify({ title: 'T', repo: { base: 'main', head: 'feature' }, files: [{ path: 'src/a.ts' }], findings: [] }))
     const kept: Record<string, unknown> = {}
     const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string }>> = {}
     let now = 0
     githubRequests({
       log: () => {}, storage: { get: async (key: string) => kept[key], set: async (key: string, value: unknown) => void (kept[key] = value) },
       panels: { handle: (name: string, fn: never) => void (handlers[name] = fn) }
-    } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: repos[now]!.root }), tabPath: async () => join(repos[now]!.root, 'r.orcareview') } as never)
+    } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: repos[now]!.root }), tabPath: async () => join(repos[now]!.root, `r${REVIEW_EXT}`) } as never)
     const ask = async (name: string, input: object) => {
       const { not, data } = await handlers[name]!({ page: `p${now}`, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
       return not ?? text(data)
