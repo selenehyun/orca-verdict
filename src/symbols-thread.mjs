@@ -1237,7 +1237,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
   }
   const finderOf = (source, disk, remote, types) => {
     let f = finders.get(source)
-    if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: (paths) => ask(source, 'read', [paths]), grep: (names, within) => ask(source, 'grep', [names, within]) }, { disk, remote, types })
+    if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]) }, { disk, remote, types })
     f.others = () => [...finders].forEach(([key, other]) => other !== f && letGo(key))
     finders.delete(source)
     finders.set(source, f)

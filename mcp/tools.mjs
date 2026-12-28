@@ -14,7 +14,6 @@ var en = {
   "toast.dismissed": "{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) \xB7 {key.undo} to undo",
   "toast.pressAgain": "The review changed. Press again.",
   "toast.backToFinding": "Back to the finding.{again, select, true { Press again.} other {}}",
-  "toast.otherReview": "Another review took this file. Your unsaved changes to the review before it were not carried over.",
   "toast.undone": "Undone",
   "toast.undoStale": "Nothing undone: it was decided again or the agent answered since",
   "error.openFile": "Can't open the file: {error}",
@@ -28,6 +27,7 @@ var en = {
   "error.host.timeout": "Verdict's worker didn't answer in time. It may still finish; if nothing changes, try again.",
   "error.host.consent": "Verdict is off or this version isn't approved yet. Approve it under Settings \u2192 Plugins, then try again.",
   "error.noSource": "The review has neither repository info nor file contents",
+  "save.busy": "This change wasn't saved: other programs are saving the same review right now. Wait a few seconds, then try again.",
   "error.cantShow": "Can't show this review file",
   "error.fixInSource": "Fix it in the source view and it shows again right away.",
   // Handing the fix to an agent
@@ -56,6 +56,7 @@ var en = {
   "sync.changed": "The review file changed on disk.",
   "sync.reload": "Reload from disk",
   "sync.backup": "Your previous tab contents were kept at {path}.",
+  "sync.readOnly": "Orca opened this review as read-only, so this was not saved.",
   "handoff.notThisFile": "The review file on disk is not the text this tab has open: it changed or moved since ({files}). Save the tab, or wait a moment, then try again",
   "handoff.rebind": "This tab lost track of its review file (Verdict restarted, or the file moved or was deleted). It is finding it again: try once more",
   "handoff.reopen": "This tab can no longer find its review file as it had it ({files}). Reopen the review file",
@@ -188,6 +189,7 @@ var en = {
   "symbols.noPreview": "This file couldn't be read.",
   "symbols.language": "{file}: this language isn't supported yet. Definitions and usages work in TypeScript and JavaScript.",
   "symbols.failed": "Couldn't search: {error}",
+  "symbols.noNode": "Node.js 22 or later was not found on PATH.",
   "symbols.stopped": "Search stopped.",
   "symbols.back": "Back",
   "symbols.leave": "Back to the line you were on",
@@ -536,9 +538,6 @@ var en = {
   "cue.filesAway": "{arrow} {n, plural, one {# file} other {# files}} {edge, select, top {above} other {below}}",
   "cue.linesAway": "{arrow} {n, plural, one {# line} other {# lines}}",
   "cue.jump": "Enter to go there",
-  "cue.retryFixed": "The retry count is fixed here",
-  "cue.twoLines": "These two lines are the evidence",
-  "cue.askC": "Not sure? Press {key.comment} to ask",
   "cue.uses": "{n, plural, one {# use} other {# uses}} in this diff",
   "cue.useOne": "One of {n} uses in this diff",
   "cue.flagged": "Finding is about this range",
@@ -918,7 +917,6 @@ var en = {
   "gh.dismissed": "Changed since viewed",
   "gh.dismissedTitle": "You marked this viewed, then it changed: look again.",
   "gh.toPr": "As PR comment",
-  "gh.toPrTitle": "Opens a GitHub comment with this finding's text for you to edit; it goes into your pending review only when you add it.",
   "gh.suggestion": "Suggested change",
   "gh.submitTitle": "Submit review",
   "gh.submitPending": "{n, plural, one {# pending comment is} other {# pending comments are}} published with it.",
@@ -1147,7 +1145,6 @@ var en = {
   "agent.sentCard": "Sent to {agent}. Its answer comes into this finding's thread.",
   "agent.sentTerminal": "Sent to {agent}. It answers in its terminal: press the agent button to read it.",
   "ask.waitingReply": "Waiting for a reply",
-  "ask.waiting": "The agent is answering\u2026 ",
   "ask.late": `No answer here yet. If its session has no ${MCP_NAME} MCP tools, the answer is in its terminal.`,
   "ask.lateRestart": "No answer here yet. This session may have started before Verdict had the tool that answers here (review_reply): its answer is then in the terminal, and a restarted session answers here.",
   "ask.aboutThread": "Question about this thread",
@@ -1274,7 +1271,6 @@ var es = {
   "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 {key.undo} para deshacer",
   "toast.pressAgain": "La revisi\xF3n cambi\xF3. Pulsa de nuevo.",
   "toast.backToFinding": "De vuelta al hallazgo.{again, select, true { Pulsa de nuevo.} other {}}",
-  "toast.otherReview": "Otra revisi\xF3n ocup\xF3 este archivo. Los cambios sin guardar de la revisi\xF3n anterior no se trasladaron.",
   "toast.undone": "Deshecho",
   "toast.undoStale": "No se deshizo nada: se volvi\xF3 a decidir o el agente respondi\xF3 despu\xE9s",
   "error.openFile": "No se puede abrir el archivo: {error}",
@@ -1288,6 +1284,7 @@ var es = {
   "error.host.timeout": "El worker de Verdict no respondi\xF3 a tiempo. Puede que a\xFAn termine; si nada cambia, int\xE9ntalo de nuevo.",
   "error.host.consent": "Verdict est\xE1 desactivado o esta versi\xF3n a\xFAn no est\xE1 aprobada. Apru\xE9bala en Ajustes \u2192 Plugins y vuelve a intentarlo.",
   "error.noSource": "La revisi\xF3n no tiene ni datos del repositorio ni contenido de archivos",
+  "save.busy": "Este cambio no se guard\xF3: otros programas est\xE1n guardando la misma revisi\xF3n en este momento. Espera unos segundos y vuelve a intentarlo.",
   "error.cantShow": "No se puede mostrar este archivo de revisi\xF3n",
   "error.fixInSource": "Corr\xEDgelo en la vista de c\xF3digo fuente y se volver\xE1 a mostrar al instante.",
   "handoff.sending": "Entregando al agente",
@@ -1315,6 +1312,7 @@ var es = {
   "sync.changed": "La revisi\xF3n cambi\xF3 en el disco.",
   "sync.reload": "Volver a cargar desde el disco",
   "sync.backup": "El contenido anterior de la pesta\xF1a se guard\xF3 en {path}.",
+  "sync.readOnly": "Orca abri\xF3 esta revisi\xF3n en modo de solo lectura, as\xED que esto no se guard\xF3.",
   "handoff.notThisFile": "El archivo de revisi\xF3n en disco no es el texto que tiene abierto esta pesta\xF1a: cambi\xF3 o se movi\xF3 ({files}). Guarda la pesta\xF1a o espera un momento y vuelve a intentarlo",
   "handoff.rebind": "Esta pesta\xF1a perdi\xF3 su archivo de revisi\xF3n (Verdict se reinici\xF3, o el archivo se movi\xF3 o se borr\xF3). Lo est\xE1 buscando de nuevo: int\xE9ntalo otra vez",
   "handoff.reopen": "Esta pesta\xF1a ya no encuentra su archivo de revisi\xF3n tal como lo ten\xEDa ({files}). Vuelve a abrir el archivo de revisi\xF3n",
@@ -1444,6 +1442,7 @@ var es = {
   "symbols.noPreview": "No se pudo leer este archivo.",
   "symbols.language": "{file}: este lenguaje a\xFAn no es compatible. Las definiciones y los usos funcionan en TypeScript y JavaScript.",
   "symbols.failed": "No se pudo buscar: {error}",
+  "symbols.noNode": "No se encontr\xF3 Node.js 22 o posterior en PATH.",
   "symbols.stopped": "B\xFAsqueda detenida.",
   "symbols.back": "Atr\xE1s",
   "symbols.leave": "Volver a la l\xEDnea donde estabas",
@@ -1786,9 +1785,6 @@ var es = {
   "cue.filesAway": "{arrow} {n, plural, one {# archivo} other {# archivos}} {edge, select, top {arriba} other {abajo}}",
   "cue.linesAway": "{arrow} {n, plural, one {# l\xEDnea} other {# l\xEDneas}}",
   "cue.jump": "Enter para ir",
-  "cue.retryFixed": "Aqu\xED se fija el n\xFAmero de reintentos",
-  "cue.twoLines": "Estas dos l\xEDneas son la evidencia",
-  "cue.askC": "\xBFNo est\xE1s seguro? Pulsa {key.comment} para preguntar",
   "cue.uses": "{n, plural, one {# uso} other {# usos}} en este diff",
   "cue.useOne": "Uno de {n} usos en este diff",
   "cue.flagged": "El hallazgo trata de este rango",
@@ -2167,7 +2163,6 @@ var es = {
   "gh.dismissed": "Cambi\xF3 tras verlo",
   "gh.dismissedTitle": "Lo marcaste como visto y luego cambi\xF3: vuelve a mirarlo.",
   "gh.toPr": "Como comentario del PR",
-  "gh.toPrTitle": "Abre un comentario de GitHub con el texto de esta observaci\xF3n para que lo edites; solo entra en tu revisi\xF3n pendiente cuando lo a\xF1ades.",
   "gh.suggestion": "Cambio sugerido",
   "gh.submitTitle": "Enviar revisi\xF3n",
   "gh.submitPending": "{n, plural, one {Se publica # comentario pendiente} other {Se publican # comentarios pendientes}} con ella.",
@@ -2396,7 +2391,6 @@ var es = {
   "agent.sentCard": "Enviado a {agent}. Su respuesta llega al hilo de esta observaci\xF3n.",
   "agent.sentTerminal": "Enviado a {agent}. Responde en su terminal: pulsa el bot\xF3n del agente para leerla.",
   "ask.waitingReply": "Esperando una respuesta",
-  "ask.waiting": "El agente est\xE1 respondiendo\u2026 ",
   "ask.late": "A\xFAn no lleg\xF3 la respuesta aqu\xED. Si su sesi\xF3n no tiene las herramientas MCP de Verdict, la respuesta est\xE1 en su terminal.",
   "ask.lateRestart": "A\xFAn no lleg\xF3 la respuesta aqu\xED. Puede que esta sesi\xF3n empezara antes de que Verdict tuviera la herramienta que responde aqu\xED (review_reply): entonces la respuesta est\xE1 en su terminal, y una sesi\xF3n reiniciada responde aqu\xED.",
   "ask.aboutThread": "Pregunta sobre este hilo",
@@ -2523,7 +2517,6 @@ var fr = {
   "toast.dismissed": "{n, plural, one {Rejet\xE9e} other {# rejet\xE9es}} ({reason}) \xB7 {key.undo} pour annuler",
   "toast.pressAgain": "La revue a chang\xE9. Appuyez \xE0 nouveau.",
   "toast.backToFinding": "Retour au constat.{again, select, true { Appuyez \xE0 nouveau.} other {}}",
-  "toast.otherReview": "Une autre revue a pris ce fichier. Vos modifications non enregistr\xE9es de la revue pr\xE9c\xE9dente n'ont pas \xE9t\xE9 reprises.",
   "toast.undone": "Annul\xE9",
   "toast.undoStale": "Rien d'annul\xE9 : une nouvelle d\xE9cision ou une r\xE9ponse de l'agent est arriv\xE9e depuis",
   "error.openFile": "Impossible d'ouvrir le fichier : {error}",
@@ -2537,6 +2530,7 @@ var fr = {
   "error.host.timeout": "Le worker de Verdict n'a pas r\xE9pondu \xE0 temps. Il peut encore aboutir ; si rien ne change, r\xE9essayez.",
   "error.host.consent": "Verdict est d\xE9sactiv\xE9 ou cette version n'est pas encore approuv\xE9e. Approuvez-la dans R\xE9glages \u2192 Plugins, puis r\xE9essayez.",
   "error.noSource": "La revue n'a ni informations de d\xE9p\xF4t ni contenu de fichiers",
+  "save.busy": "Cette modification n'a pas \xE9t\xE9 enregistr\xE9e : d'autres programmes enregistrent la m\xEAme revue en ce moment. Attendez quelques secondes, puis r\xE9essayez.",
   "error.cantShow": "Impossible d'afficher ce fichier de revue",
   "error.fixInSource": "Corrigez-le dans la vue source et il s'affiche de nouveau aussit\xF4t.",
   "handoff.sending": "Transmission \xE0 l'agent",
@@ -2564,6 +2558,7 @@ var fr = {
   "sync.changed": "La revue a chang\xE9 sur le disque.",
   "sync.reload": "Recharger depuis le disque",
   "sync.backup": "Le contenu pr\xE9c\xE9dent de l\u2019onglet a \xE9t\xE9 conserv\xE9 dans {path}.",
+  "sync.readOnly": "Orca a ouvert cette revue en lecture seule : rien n\u2019a \xE9t\xE9 enregistr\xE9.",
   "handoff.notThisFile": "Le fichier de revue sur le disque n'est pas le texte ouvert dans cet onglet : il a chang\xE9 ou a \xE9t\xE9 d\xE9plac\xE9 ({files}). Enregistrez l'onglet ou attendez un instant, puis r\xE9essayez",
   "handoff.rebind": "Cet onglet a perdu son fichier de revue (Verdict a red\xE9marr\xE9, ou le fichier a \xE9t\xE9 d\xE9plac\xE9 ou supprim\xE9). Il le recherche : r\xE9essayez",
   "handoff.reopen": "Cet onglet ne retrouve plus son fichier de revue tel qu'il l'avait ({files}). Rouvrez le fichier de revue",
@@ -2693,6 +2688,7 @@ var fr = {
   "symbols.noPreview": "Impossible de lire ce fichier.",
   "symbols.language": "{file} : ce langage n\u2019est pas encore pris en charge. Les d\xE9finitions et utilisations fonctionnent en TypeScript et JavaScript.",
   "symbols.failed": "Recherche impossible : {error}",
+  "symbols.noNode": "Node.js 22 ou version ult\xE9rieure est introuvable dans le PATH.",
   "symbols.stopped": "Recherche arr\xEAt\xE9e.",
   "symbols.back": "Retour",
   "symbols.leave": "Revenir \xE0 la ligne consult\xE9e",
@@ -3035,9 +3031,6 @@ var fr = {
   "cue.filesAway": "{arrow} {n, plural, one {# fichier} other {# fichiers}} {edge, select, top {plus haut} other {plus bas}}",
   "cue.linesAway": "{arrow} {n, plural, one {# ligne} other {# lignes}}",
   "cue.jump": "Entr\xE9e pour y aller",
-  "cue.retryFixed": "Le nombre de tentatives est fix\xE9 ici",
-  "cue.twoLines": "Ces deux lignes sont les \xE9l\xE9ments",
-  "cue.askC": "Pas s\xFBr ? Appuyez sur {key.comment} pour demander",
   "cue.uses": "{n, plural, one {# utilisation} other {# utilisations}} dans ce diff",
   "cue.useOne": "Une des {n} utilisations dans ce diff",
   "cue.flagged": "La remarque porte sur ces lignes",
@@ -3416,7 +3409,6 @@ var fr = {
   "gh.dismissed": "Modifi\xE9 depuis",
   "gh.dismissedTitle": "Vous l'aviez marqu\xE9 comme vu, puis il a chang\xE9 : regardez \xE0 nouveau.",
   "gh.toPr": "En commentaire de PR",
-  "gh.toPrTitle": "Ouvre un commentaire GitHub avec le texte de cette remarque, \xE0 modifier ; il n'entre dans votre revue en attente que si vous l'ajoutez.",
   "gh.suggestion": "Modification sugg\xE9r\xE9e",
   "gh.submitTitle": "Envoyer la revue",
   "gh.submitPending": "{n, plural, one {# commentaire en attente est publi\xE9} other {# commentaires en attente sont publi\xE9s}} avec elle.",
@@ -3645,7 +3637,6 @@ var fr = {
   "agent.sentCard": "Envoy\xE9 \xE0 {agent}. Sa r\xE9ponse arrive dans le fil de cette remarque.",
   "agent.sentTerminal": "Envoy\xE9 \xE0 {agent}. Il r\xE9pond dans son terminal : appuyez sur le bouton de l'agent pour la lire.",
   "ask.waitingReply": "En attente d\u2019une r\xE9ponse",
-  "ask.waiting": "L'agent r\xE9pond\u2026 ",
   "ask.late": "Pas encore de r\xE9ponse ici. Si sa session n'a pas les outils MCP de Verdict, la r\xE9ponse est dans son terminal.",
   "ask.lateRestart": "Pas encore de r\xE9ponse ici. Cette session a peut-\xEAtre d\xE9marr\xE9 avant que Verdict ait l'outil qui r\xE9pond ici (review_reply) : la r\xE9ponse est alors dans son terminal, et une session red\xE9marr\xE9e r\xE9pond ici.",
   "ask.aboutThread": "Question sur ce fil",
@@ -3772,7 +3763,6 @@ var ja = {
   "toast.dismissed": "{n, plural, =1 {\u5374\u4E0B\u3057\u307E\u3057\u305F} other {#\u4EF6\u5374\u4E0B\u3057\u307E\u3057\u305F}}\uFF08{reason}\uFF09 \xB7 {key.undo} \u3067\u5143\u306B\u623B\u3059",
   "toast.pressAgain": "\u30EC\u30D3\u30E5\u30FC\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "toast.backToFinding": "\u6307\u6458\u306B\u623B\u308A\u307E\u3057\u305F\u3002{again, select, true {\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002} other {}}",
-  "toast.otherReview": "\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306B\u5225\u306E\u30EC\u30D3\u30E5\u30FC\u304C\u5165\u308A\u307E\u3057\u305F\u3002\u524D\u306E\u30EC\u30D3\u30E5\u30FC\u306E\u672A\u4FDD\u5B58\u306E\u5909\u66F4\u306F\u5F15\u304D\u7D99\u3044\u3067\u3044\u307E\u305B\u3093\u3002",
   "toast.undone": "\u5143\u306B\u623B\u3057\u307E\u3057\u305F",
   "toast.undoStale": "\u5143\u306B\u623B\u3057\u307E\u305B\u3093\u3067\u3057\u305F: \u305D\u306E\u5F8C\u306B\u518D\u5224\u65AD\u3055\u308C\u305F\u304B\u3001\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u56DE\u7B54\u3057\u307E\u3057\u305F",
   "error.openFile": "\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u3051\u307E\u305B\u3093: {error}",
@@ -3786,6 +3776,7 @@ var ja = {
   "error.host.timeout": "Verdict \u306E\u30EF\u30FC\u30AB\u30FC\u304C\u6642\u9593\u5185\u306B\u5FDC\u7B54\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u307E\u3060\u5B8C\u4E86\u3059\u308B\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\u3002\u5909\u5316\u304C\u306A\u3051\u308C\u3070\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "error.host.consent": "Verdict \u304C\u30AA\u30D5\u304B\u3001\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u304C\u307E\u3060\u627F\u8A8D\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002\u8A2D\u5B9A \u2192 \u30D7\u30E9\u30B0\u30A4\u30F3\u3067\u627F\u8A8D\u3057\u3066\u304B\u3089\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "error.noSource": "\u30EC\u30D3\u30E5\u30FC\u306B\u30EA\u30DD\u30B8\u30C8\u30EA\u60C5\u5831\u3082\u30D5\u30A1\u30A4\u30EB\u5185\u5BB9\u3082\u3042\u308A\u307E\u305B\u3093",
+  "save.busy": "\u307B\u304B\u306E\u30D7\u30ED\u30B0\u30E9\u30E0\u304C\u540C\u3058\u30EC\u30D3\u30E5\u30FC\u3092\u4FDD\u5B58\u3057\u3066\u3044\u308B\u305F\u3081\u3001\u3053\u306E\u5909\u66F4\u306F\u4FDD\u5B58\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002\u6570\u79D2\u5F85\u3063\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002",
   "error.cantShow": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u8868\u793A\u3067\u304D\u307E\u305B\u3093",
   "error.fixInSource": "\u30BD\u30FC\u30B9\u8868\u793A\u3067\u4FEE\u6B63\u3059\u308B\u3068\u3001\u3059\u3050\u306B\u518D\u8868\u793A\u3055\u308C\u307E\u3059\u3002",
   "handoff.sending": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u3066\u3044\u307E\u3059",
@@ -3813,6 +3804,7 @@ var ja = {
   "sync.changed": "\u30C7\u30A3\u30B9\u30AF\u4E0A\u306E\u30EC\u30D3\u30E5\u30FC\u304C\u5909\u308F\u308A\u307E\u3057\u305F\u3002",
   "sync.reload": "\u30C7\u30A3\u30B9\u30AF\u304B\u3089\u518D\u8AAD\u307F\u8FBC\u307F",
   "sync.backup": "\u30BF\u30D6\u306E\u4EE5\u524D\u306E\u5185\u5BB9\u3092 {path} \u306B\u4FDD\u5B58\u3057\u307E\u3057\u305F\u3002",
+  "sync.readOnly": "Orca \u304C\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u3092\u8AAD\u307F\u53D6\u308A\u5C02\u7528\u3067\u958B\u3044\u3066\u3044\u308B\u305F\u3081\u3001\u4FDD\u5B58\u3055\u308C\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
   "handoff.notThisFile": "\u30C7\u30A3\u30B9\u30AF\u4E0A\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u304C\u3053\u306E\u30BF\u30D6\u3067\u958B\u3044\u3066\u3044\u308B\u5185\u5BB9\u3068\u4E00\u81F4\u3057\u307E\u305B\u3093\u3002\u5909\u66F4\u307E\u305F\u306F\u79FB\u52D5\u3055\u308C\u3066\u3044\u307E\u3059\uFF08{files}\uFF09\u3002\u30BF\u30D6\u3092\u4FDD\u5B58\u3059\u308B\u304B\u3001\u5C11\u3057\u5F85\u3063\u3066\u304B\u3089\u3082\u3046\u4E00\u5EA6\u8A66\u3057\u3066\u304F\u3060\u3055\u3044",
   "handoff.rebind": "\u3053\u306E\u30BF\u30D6\u306F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u898B\u5931\u3044\u307E\u3057\u305F(Verdict \u306E\u518D\u8D77\u52D5\u3001\u307E\u305F\u306F\u30D5\u30A1\u30A4\u30EB\u306E\u79FB\u52D5\u30FB\u524A\u9664)\u3002\u63A2\u3057\u76F4\u3057\u3066\u3044\u308B\u306E\u3067\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044",
   "handoff.reopen": "\u3053\u306E\u30BF\u30D6\u306F\u958B\u3044\u3066\u3044\u305F\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u898B\u3064\u3051\u3089\u308C\u306A\u304F\u306A\u308A\u307E\u3057\u305F({files})\u3002\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u304D\u76F4\u3057\u3066\u304F\u3060\u3055\u3044",
@@ -3942,6 +3934,7 @@ var ja = {
   "symbols.noPreview": "\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u3092\u8AAD\u307F\u8FBC\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
   "symbols.language": "{file}: \u3053\u306E\u8A00\u8A9E\u306B\u306F\u307E\u3060\u5BFE\u5FDC\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u5B9A\u7FA9\u3068\u4F7F\u7528\u7B87\u6240\u306F TypeScript \u3068 JavaScript \u3067\u4F7F\u3048\u307E\u3059\u3002",
   "symbols.failed": "\u691C\u7D22\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F: {error}",
+  "symbols.noNode": "PATH \u306B Node.js 22 \u4EE5\u964D\u304C\u898B\u3064\u304B\u308A\u307E\u305B\u3093\u3002",
   "symbols.stopped": "\u691C\u7D22\u3092\u6B62\u3081\u307E\u3057\u305F\u3002",
   "symbols.back": "\u623B\u308B",
   "symbols.leave": "\u898B\u3066\u3044\u305F\u884C\u306B\u623B\u308B",
@@ -4284,9 +4277,6 @@ var ja = {
   "cue.filesAway": "{arrow} {n} \u30D5\u30A1\u30A4\u30EB{edge, select, top {\u4E0A} other {\u4E0B}}",
   "cue.linesAway": "{arrow} {n} \u884C",
   "cue.jump": "Enter \u3067\u79FB\u52D5",
-  "cue.retryFixed": "\u3053\u3053\u3067\u518D\u8A66\u884C\u306E\u56DE\u6570\u304C\u56FA\u5B9A\u3055\u308C\u307E\u3059",
-  "cue.twoLines": "\u3053\u306E 2 \u884C\u304C\u6839\u62E0\u3067\u3059",
-  "cue.askC": "\u308F\u304B\u3089\u306A\u3051\u308C\u3070 {key.comment} \u3067\u805E\u3044\u3066\u304F\u3060\u3055\u3044",
   "cue.uses": "\u4F7F\u7528\u7B87\u6240 {n} \u4EF6",
   "cue.useOne": "\u4F7F\u7528\u7B87\u6240 {n} \u4EF6\u306E\u3046\u3061\u306E1\u3064",
   "cue.flagged": "\u3053\u306E\u7BC4\u56F2\u304C\u6307\u6458\u306E\u5BFE\u8C61",
@@ -4665,7 +4655,6 @@ var ja = {
   "gh.dismissed": "\u78BA\u8A8D\u5F8C\u306B\u5909\u66F4\u3042\u308A",
   "gh.dismissedTitle": "\u78BA\u8A8D\u6E08\u307F\u306B\u3057\u305F\u5F8C\u3067\u5909\u66F4\u3055\u308C\u307E\u3057\u305F\u3002\u3082\u3046\u4E00\u5EA6\u898B\u3066\u304F\u3060\u3055\u3044\u3002",
   "gh.toPr": "PR \u30B3\u30E1\u30F3\u30C8\u306B\u3059\u308B",
-  "gh.toPrTitle": "\u3053\u306E\u6307\u6458\u306E\u6587\u3067 GitHub \u30B3\u30E1\u30F3\u30C8\u3092\u958B\u304D\u307E\u3059\u3002\u7DE8\u96C6\u3057\u3066\u8FFD\u52A0\u3057\u305F\u3068\u304D\u3060\u3051\u4FDD\u7559\u4E2D\u306E\u30EC\u30D3\u30E5\u30FC\u306B\u5165\u308A\u307E\u3059\u3002",
   "gh.suggestion": "\u63D0\u6848\u3055\u308C\u305F\u5909\u66F4",
   "gh.submitTitle": "\u30EC\u30D3\u30E5\u30FC\u3092\u9001\u4FE1",
   "gh.submitPending": "\u4FDD\u7559\u4E2D\u306E\u30B3\u30E1\u30F3\u30C8 {n} \u4EF6\u3082\u4E00\u7DD2\u306B\u6295\u7A3F\u3055\u308C\u307E\u3059\u3002",
@@ -4894,7 +4883,6 @@ var ja = {
   "agent.sentCard": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u3053\u306E\u6307\u6458\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u5C4A\u304D\u307E\u3059\u3002",
   "agent.sentTerminal": "{agent} \u306B\u9001\u308A\u307E\u3057\u305F\u3002\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u5C4A\u304D\u307E\u3059\u3002\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u30DC\u30BF\u30F3\u3092\u62BC\u3057\u3066\u8AAD\u3093\u3067\u304F\u3060\u3055\u3044\u3002",
   "ask.waitingReply": "\u56DE\u7B54\u3092\u5F85\u3063\u3066\u3044\u307E\u3059",
-  "ask.waiting": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u56DE\u7B54\u4E2D\u2026 ",
   "ask.late": `\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u30BB\u30C3\u30B7\u30E7\u30F3\u306B ${MCP_NAME2} MCP \u30C4\u30FC\u30EB\u304C\u306A\u3044\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u307E\u3059\u3002`,
   "ask.lateRestart": "\u307E\u3060\u3053\u3053\u306B\u56DE\u7B54\u304C\u5C4A\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u3053\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u306F\u3053\u3053\u306B\u56DE\u7B54\u3059\u308B Verdict \u30C4\u30FC\u30EB (review_reply) \u304C\u3067\u304D\u308B\u524D\u306B\u59CB\u307E\u3063\u305F\u306E\u304B\u3082\u3057\u308C\u307E\u305B\u3093\u3002\u305D\u306E\u5834\u5408\u3001\u56DE\u7B54\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u3042\u308A\u3001\u30BB\u30C3\u30B7\u30E7\u30F3\u3092\u518D\u8D77\u52D5\u3059\u308B\u3068\u6B21\u304B\u3089\u3053\u3053\u306B\u5C4A\u304D\u307E\u3059\u3002",
   "ask.aboutThread": "\u3053\u306E\u30B9\u30EC\u30C3\u30C9\u306B\u3064\u3044\u3066\u306E\u8CEA\u554F",
@@ -5021,7 +5009,6 @@ var ko = {
   "toast.dismissed": "{n, plural, =1 {\uAE30\uAC01\uD588\uC5B4\uC694} other {#\uAC1C \uAE30\uAC01\uD588\uC5B4\uC694}} ({reason}) \xB7 {key.undo} \uB418\uB3CC\uB9AC\uAE30",
   "toast.pressAgain": "\uB9AC\uBDF0\uAC00 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uB2E4\uC2DC \uB20C\uB7EC \uC8FC\uC138\uC694.",
   "toast.backToFinding": "\uC9C0\uC801\uC73C\uB85C \uB3CC\uC544\uC654\uC5B4\uC694.{again, select, true { \uD55C \uBC88 \uB354 \uB204\uB974\uC138\uC694.} other {}}",
-  "toast.otherReview": "\uC774 \uD30C\uC77C\uC5D0 \uB2E4\uB978 \uB9AC\uBDF0\uAC00 \uB4E4\uC5B4\uC654\uC5B4\uC694. \uC774\uC804 \uB9AC\uBDF0\uC5D0\uC11C \uC800\uC7A5\uD558\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC740 \uC62E\uAE30\uC9C0 \uC54A\uC558\uC5B4\uC694.",
   "toast.undone": "\uB418\uB3CC\uB838\uC5B4\uC694",
   "toast.undoStale": "\uADF8\uC0AC\uC774 \uD310\uC815\uC774 \uBC14\uB00C\uC5C8\uAC70\uB098 \uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uBCC0\uD574\uC11C \uB418\uB3CC\uB9B4 \uC218 \uC5C6\uC5B4\uC694.",
   "error.openFile": "\uD30C\uC77C\uC744 \uC5F4 \uC218 \uC5C6\uC5B4\uC694: {error}",
@@ -5035,6 +5022,7 @@ var ko = {
   "error.host.timeout": "Verdict \uC6CC\uCEE4\uC758 \uC751\uB2F5\uC774 \uB2A6\uC5B4\uC9C0\uACE0 \uC788\uC5B4\uC694. \uC7A0\uC2DC \uAE30\uB2E4\uB9B0 \uB4A4 \uACC4\uC18D \uC751\uB2F5\uC774 \uC5C6\uC73C\uBA74 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "error.host.consent": "Verdict\uAC00 \uAEBC\uC838 \uC788\uAC70\uB098 \uC774 \uBC84\uC804\uC774 \uC544\uC9C1 \uC2B9\uC778\uB418\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC124\uC815 \u2192 \uD50C\uB7EC\uADF8\uC778\uC5D0\uC11C \uC2B9\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "error.noSource": "\uB9AC\uBDF0\uC5D0 \uC800\uC7A5\uC18C \uC815\uBCF4\uC640 \uD30C\uC77C \uB0B4\uC6A9\uC774 \uBAA8\uB450 \uC5C6\uC5B4\uC694",
+  "save.busy": "\uB2E4\uB978 \uD504\uB85C\uADF8\uB7A8\uC774 \uAC19\uC740 \uB9AC\uBDF0\uB97C \uC800\uC7A5\uD558\uACE0 \uC788\uC5B4\uC11C \uC774\uBC88 \uBCC0\uACBD\uC740 \uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694. \uBA87 \uCD08 \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.",
   "error.cantShow": "\uC774 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uD45C\uC2DC\uD560 \uC218 \uC5C6\uC5B4\uC694",
   "error.fixInSource": "\uC18C\uC2A4 \uBCF4\uAE30\uC5D0\uC11C \uACE0\uCE58\uBA74 \uBC14\uB85C \uB2E4\uC2DC \uD45C\uC2DC\uB3FC\uC694.",
   "handoff.sending": "\uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC804\uB2EC\uD558\uB294 \uC911",
@@ -5062,6 +5050,7 @@ var ko = {
   "sync.changed": "\uB514\uC2A4\uD06C\uC5D0\uC11C \uB9AC\uBDF0 \uD30C\uC77C\uC774 \uBC14\uB00C\uC5C8\uC5B4\uC694.",
   "sync.reload": "\uB514\uC2A4\uD06C\uC5D0\uC11C \uB2E4\uC2DC \uBD88\uB7EC\uC624\uAE30",
   "sync.backup": "\uD0ED\uC5D0 \uC788\uB358 \uB0B4\uC6A9\uC740 {path}\uC5D0 \uBCF4\uAD00\uD588\uC5B4\uC694.",
+  "sync.readOnly": "Orca\uAC00 \uC774 \uB9AC\uBDF0\uB97C \uC77D\uAE30 \uC804\uC6A9\uC73C\uB85C \uC5F4\uC5B4\uC11C \uC800\uC7A5\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694.",
   "handoff.notThisFile": "\uB9AC\uBDF0 \uD30C\uC77C\uC774 \uBC14\uB00C\uC5C8\uAC70\uB098 \uC62E\uACA8\uC838 \uD0ED\uC758 \uB0B4\uC6A9\uACFC \uB2EC\uB77C\uC694({files}). \uD0ED\uC744 \uC800\uC7A5\uD558\uAC70\uB098 \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "handoff.rebind": "\uC774 \uD0ED\uC758 \uB9AC\uBDF0 \uD30C\uC77C \uC5F0\uACB0\uC774 \uB04A\uACBC\uC5B4\uC694. Verdict\uAC00 \uB2E4\uC2DC \uC2DC\uC791\uB410\uAC70\uB098 \uD30C\uC77C\uC774 \uC62E\uACA8\uC9C0\uAC70\uB098 \uC0AD\uC81C\uB410\uC744 \uC218 \uC788\uC5B4\uC694. \uD30C\uC77C\uC744 \uB2E4\uC2DC \uCC3E\uACE0 \uC788\uC73C\uB2C8 \uD55C \uBC88 \uB354 \uC2DC\uB3C4\uD558\uC138\uC694.",
   "handoff.reopen": "\uC774 \uD0ED\uC774 \uC5F4\uC5C8\uB358 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB354 \uC774\uC0C1 \uCC3E\uC744 \uC218 \uC5C6\uC5B4\uC694({files}). \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uB2E4\uC2DC \uC5EC\uC138\uC694",
@@ -5191,6 +5180,7 @@ var ko = {
   "symbols.noPreview": "\uD30C\uC77C\uC744 \uC77D\uC744 \uC218 \uC5C6\uC5B4\uC694.",
   "symbols.language": "{file}: \uC544\uC9C1 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uC5B8\uC5B4\uC608\uC694. \uC815\uC758\uC640 \uC0AC\uC6A9\uCC98\uB294 TypeScript\uC640 JavaScript\uC5D0\uC11C \uCC3E\uC744 \uC218 \uC788\uC5B4\uC694.",
   "symbols.failed": "\uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694: {error}",
+  "symbols.noNode": "PATH\uC5D0\uC11C Node.js 22 \uC774\uC0C1\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC5B4\uC694.",
   "symbols.stopped": "\uAC80\uC0C9\uC744 \uBA48\uCDC4\uC5B4\uC694.",
   "symbols.back": "\uB4A4\uB85C",
   "symbols.leave": "\uBCF4\uB358 \uC904\uB85C \uB3CC\uC544\uAC00\uAE30",
@@ -5533,9 +5523,6 @@ var ko = {
   "cue.filesAway": "{arrow} \uD30C\uC77C {n}\uAC1C {edge, select, top {\uC704} other {\uC544\uB798}}",
   "cue.linesAway": "{arrow} {n}\uC904",
   "cue.jump": "Enter\uB85C \uC774\uB3D9",
-  "cue.retryFixed": "\uC5EC\uAE30\uC11C \uC7AC\uC2DC\uB3C4 \uD69F\uC218\uAC00 \uACE0\uC815\uB3FC\uC694",
-  "cue.twoLines": "\uC774 \uB450 \uC904\uC774 \uADFC\uAC70\uC608\uC694",
-  "cue.askC": "{key.comment}\uB97C \uB20C\uB7EC \uC9C8\uBB38\uD574 \uBCF4\uC138\uC694.",
   "cue.uses": "\uC0AC\uC6A9\uCC98 {n}\uACF3",
   "cue.useOne": "\uC0AC\uC6A9\uCC98 {n}\uACF3 \uC911 \uD558\uB098",
   "cue.flagged": "\uC774 \uBC94\uC704\uAC00 \uC9C0\uC801\uC758 \uB300\uC0C1\uC774\uC5D0\uC694.",
@@ -5914,7 +5901,6 @@ var ko = {
   "gh.dismissed": "\uD655\uC778 \uD6C4 \uBCC0\uACBD\uB428",
   "gh.dismissedTitle": "\uD655\uC778\uD55C \uB4A4 \uBC14\uB00C\uC5C8\uC5B4\uC694. \uB2E4\uC2DC \uBCF4\uC138\uC694.",
   "gh.toPr": "PR \uB313\uAE00 \uC791\uC131",
-  "gh.toPrTitle": "\uC9C0\uC801\uC744 \uBC14\uD0D5\uC73C\uB85C GitHub \uB313\uAE00 \uCD08\uC548\uC744 \uC5F4\uC5B4\uC694. \u2018\uB9AC\uBDF0 \uC2DC\uC791\u2019\uC774\uB098 \u2018\uB9AC\uBDF0 \uB313\uAE00 \uCD94\uAC00\u2019\uB97C \uB204\uB974\uBA74 \uBCF4\uB958 \uC911 \uB9AC\uBDF0\uC5D0 \uB4E4\uC5B4\uAC00\uC694.",
   "gh.suggestion": "\uC81C\uC548\uB41C \uBCC0\uACBD",
   "gh.submitTitle": "\uB9AC\uBDF0 \uC81C\uCD9C",
   "gh.submitPending": "\uBCF4\uB958 \uC911 \uB313\uAE00 {n}\uAC1C\uAC00 \uD568\uAED8 \uAC8C\uC2DC\uB3FC\uC694.",
@@ -6143,7 +6129,6 @@ var ko = {
   "agent.sentCard": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC5B4\uC694. \uB2F5\uC740 \uC774 \uC9C0\uC801\uC758 \uC2A4\uB808\uB4DC\uB85C \uC640\uC694.",
   "agent.sentTerminal": "{agent}\uC5D0\uAC8C \uBCF4\uB0C8\uC5B4\uC694. \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC640\uC694. \uC5D0\uC774\uC804\uD2B8 \uBC84\uD2BC\uC744 \uB20C\uB7EC \uBCF4\uC138\uC694.",
   "ask.waitingReply": "\uB2F5\uBCC0 \uB300\uAE30 \uC911",
-  "ask.waiting": "\uC5D0\uC774\uC804\uD2B8\uAC00 \uB2F5\uD558\uB294 \uC911\u2026 ",
   "ask.late": `\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC138\uC158\uC5D0 ${MCP_NAME3} MCP \uB3C4\uAD6C\uAC00 \uC5C6\uC73C\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uC5B4\uC694.`,
   "ask.lateRestart": "\uC544\uC9C1 \uC5EC\uAE30\uB85C \uB2F5\uC774 \uC624\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC774 \uC138\uC158\uC740 \uC5EC\uAE30\uB85C \uB2F5\uD558\uB294 Verdict \uB3C4\uAD6C(review_reply)\uAC00 \uC0DD\uAE30\uAE30 \uC804\uC5D0 \uC2DC\uC791\uB410\uC744 \uC218 \uC788\uC5B4\uC694. \uADF8\uB807\uB2E4\uBA74 \uB2F5\uC740 \uD130\uBBF8\uB110\uC5D0 \uC788\uACE0, \uC138\uC158\uC744 \uB2E4\uC2DC \uC2DC\uC791\uD558\uBA74 \uB2E4\uC74C\uBD80\uD130 \uC5EC\uAE30\uB85C \uC640\uC694.",
   "ask.aboutThread": "\uC774 \uC2A4\uB808\uB4DC\uC5D0 \uB300\uD55C \uC9C8\uBB38",
@@ -6270,7 +6255,6 @@ var pt = {
   "toast.dismissed": "{n, plural, one {Descartado} other {# descartados}} ({reason}) \xB7 {key.undo} para desfazer",
   "toast.pressAgain": "A revis\xE3o mudou. Pressione novamente.",
   "toast.backToFinding": "De volta ao apontamento.{again, select, true { Pressione novamente.} other {}}",
-  "toast.otherReview": "Outra revis\xE3o ocupou este arquivo. As altera\xE7\xF5es n\xE3o salvas da revis\xE3o anterior n\xE3o foram levadas.",
   "toast.undone": "Desfeito",
   "toast.undoStale": "Nada desfeito: foi decidido de novo ou o agente respondeu depois",
   "error.openFile": "N\xE3o foi poss\xEDvel abrir o arquivo: {error}",
@@ -6284,6 +6268,7 @@ var pt = {
   "error.host.timeout": "O worker do Verdict n\xE3o respondeu a tempo. Ele ainda pode terminar; se nada mudar, tente de novo.",
   "error.host.consent": "O Verdict est\xE1 desativado ou esta vers\xE3o ainda n\xE3o foi aprovada. Aprove em Configura\xE7\xF5es \u2192 Plugins e tente de novo.",
   "error.noSource": "A revis\xE3o n\xE3o tem dados do reposit\xF3rio nem conte\xFAdo de arquivos",
+  "save.busy": "Esta altera\xE7\xE3o n\xE3o foi salva: outros programas est\xE3o salvando a mesma revis\xE3o agora. Aguarde alguns segundos e tente de novo.",
   "error.cantShow": "N\xE3o foi poss\xEDvel mostrar este arquivo de revis\xE3o",
   "error.fixInSource": "Corrija na visualiza\xE7\xE3o do c\xF3digo-fonte e ele aparece de novo na hora.",
   "handoff.sending": "Entregando ao agente",
@@ -6311,6 +6296,7 @@ var pt = {
   "sync.changed": "A revis\xE3o mudou no disco.",
   "sync.reload": "Recarregar do disco",
   "sync.backup": "O conte\xFAdo anterior da aba foi guardado em {path}.",
+  "sync.readOnly": "O Orca abriu esta revis\xE3o como somente leitura, ent\xE3o isto n\xE3o foi salvo.",
   "handoff.notThisFile": "O arquivo de revis\xE3o no disco n\xE3o \xE9 o texto aberto nesta aba: ele mudou ou foi movido ({files}). Salve a aba ou aguarde um momento e tente de novo",
   "handoff.rebind": "Esta aba perdeu o arquivo da revis\xE3o (o Verdict reiniciou, ou o arquivo foi movido ou apagado). Ela est\xE1 procurando de novo: tente mais uma vez",
   "handoff.reopen": "Esta aba n\xE3o encontra mais o arquivo da revis\xE3o como o tinha ({files}). Abra o arquivo da revis\xE3o de novo",
@@ -6440,6 +6426,7 @@ var pt = {
   "symbols.noPreview": "N\xE3o foi poss\xEDvel ler este arquivo.",
   "symbols.language": "{file}: esta linguagem ainda n\xE3o \xE9 compat\xEDvel. Defini\xE7\xF5es e usos funcionam em TypeScript e JavaScript.",
   "symbols.failed": "N\xE3o foi poss\xEDvel buscar: {error}",
+  "symbols.noNode": "O Node.js 22 ou posterior n\xE3o foi encontrado no PATH.",
   "symbols.stopped": "Busca interrompida.",
   "symbols.back": "Voltar",
   "symbols.leave": "Voltar \xE0 linha em que voc\xEA estava",
@@ -6782,9 +6769,6 @@ var pt = {
   "cue.filesAway": "{arrow} {n, plural, one {# arquivo} other {# arquivos}} {edge, select, top {acima} other {abaixo}}",
   "cue.linesAway": "{arrow} {n, plural, one {# linha} other {# linhas}}",
   "cue.jump": "Enter para ir at\xE9 l\xE1",
-  "cue.retryFixed": "O n\xFAmero de tentativas \xE9 fixado aqui",
-  "cue.twoLines": "Estas duas linhas s\xE3o a evid\xEAncia",
-  "cue.askC": "Na d\xFAvida? Pressione {key.comment} para perguntar",
   "cue.uses": "{n, plural, one {# uso} other {# usos}} neste diff",
   "cue.useOne": "Um de {n} usos neste diff",
   "cue.flagged": "O apontamento \xE9 sobre este trecho",
@@ -7163,7 +7147,6 @@ var pt = {
   "gh.dismissed": "Mudou desde ent\xE3o",
   "gh.dismissedTitle": "Voc\xEA marcou como visto e depois ele mudou: olhe de novo.",
   "gh.toPr": "Como coment\xE1rio do PR",
-  "gh.toPrTitle": "Abre um coment\xE1rio do GitHub com o texto deste apontamento para voc\xEA editar; s\xF3 entra na revis\xE3o pendente quando voc\xEA o adiciona.",
   "gh.suggestion": "Altera\xE7\xE3o sugerida",
   "gh.submitTitle": "Enviar revis\xE3o",
   "gh.submitPending": "{n, plural, one {# coment\xE1rio pendente \xE9 publicado} other {# coment\xE1rios pendentes s\xE3o publicados}} junto.",
@@ -7392,7 +7375,6 @@ var pt = {
   "agent.sentCard": "Enviado para {agent}. A resposta chega na thread deste apontamento.",
   "agent.sentTerminal": "Enviado para {agent}. A resposta sai no terminal dele: pressione o bot\xE3o do agente para ler.",
   "ask.waitingReply": "Aguardando resposta",
-  "ask.waiting": "O agente est\xE1 respondendo\u2026 ",
   "ask.late": "Ainda n\xE3o chegou resposta aqui. Se a sess\xE3o n\xE3o tiver as ferramentas MCP do Verdict, a resposta est\xE1 no terminal dela.",
   "ask.lateRestart": "Ainda n\xE3o chegou resposta aqui. Esta sess\xE3o pode ter come\xE7ado antes de o Verdict ter a ferramenta que responde aqui (review_reply): ent\xE3o a resposta est\xE1 no terminal, e uma sess\xE3o reiniciada responde aqui.",
   "ask.aboutThread": "Pergunta sobre esta thread",
@@ -7519,7 +7501,6 @@ var zh = {
   "toast.dismissed": "{n, plural, =1 {\u5DF2\u9A73\u56DE} other {\u5DF2\u9A73\u56DE # \u6761}}\uFF08{reason}\uFF09 \xB7 \u6309 {key.undo} \u64A4\u9500",
   "toast.pressAgain": "\u5BA1\u67E5\u5DF2\u66F4\u6539\u3002\u8BF7\u518D\u6309\u4E00\u6B21\u3002",
   "toast.backToFinding": "\u5DF2\u56DE\u5230\u8BE5\u95EE\u9898\u3002{again, select, true {\u8BF7\u518D\u6309\u4E00\u6B21\u3002} other {}}",
-  "toast.otherReview": "\u6B64\u6587\u4EF6\u5DF2\u6362\u6210\u53E6\u4E00\u4EFD\u8BC4\u5BA1\u3002\u4E4B\u524D\u90A3\u4EFD\u8BC4\u5BA1\u4E2D\u672A\u4FDD\u5B58\u7684\u66F4\u6539\u6CA1\u6709\u5E26\u8FC7\u6765\u3002",
   "toast.undone": "\u5DF2\u64A4\u9500",
   "toast.undoStale": "\u672A\u64A4\u9500\uFF1A\u6B64\u540E\u5DF2\u91CD\u65B0\u51B3\u5B9A\uFF0C\u6216\u667A\u80FD\u4F53\u5DF2\u7B54\u590D",
   "error.openFile": "\u65E0\u6CD5\u6253\u5F00\u6587\u4EF6\uFF1A{error}",
@@ -7533,6 +7514,7 @@ var zh = {
   "error.host.timeout": "Verdict \u7684 worker \u6CA1\u6709\u53CA\u65F6\u54CD\u5E94\u3002\u5B83\u53EF\u80FD\u4ECD\u4F1A\u5B8C\u6210\uFF1B\u5982\u679C\u6CA1\u6709\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "error.host.consent": "Verdict \u5DF2\u5173\u95ED\uFF0C\u6216\u6B64\u7248\u672C\u5C1A\u672A\u6279\u51C6\u3002\u8BF7\u5728 \u8BBE\u7F6E \u2192 \u63D2\u4EF6 \u4E2D\u6279\u51C6\u540E\u91CD\u8BD5\u3002",
   "error.noSource": "\u8BC4\u5BA1\u4E2D\u65E2\u6CA1\u6709\u4ED3\u5E93\u4FE1\u606F\uFF0C\u4E5F\u6CA1\u6709\u6587\u4EF6\u5185\u5BB9",
+  "save.busy": "\u5176\u4ED6\u7A0B\u5E8F\u6B63\u5728\u4FDD\u5B58\u540C\u4E00\u8BC4\u5BA1\uFF0C\u56E0\u6B64\u8FD9\u6B21\u66F4\u6539\u672A\u4FDD\u5B58\u3002\u8BF7\u7B49\u5F85\u51E0\u79D2\u540E\u91CD\u8BD5\u3002",
   "error.cantShow": "\u65E0\u6CD5\u663E\u793A\u6B64\u8BC4\u5BA1\u6587\u4EF6",
   "error.fixInSource": "\u5728\u6E90\u7801\u89C6\u56FE\u4E2D\u4FEE\u6B63\u540E\u4F1A\u7ACB\u5373\u91CD\u65B0\u663E\u793A\u3002",
   "handoff.sending": "\u6B63\u5728\u4EA4\u7ED9\u667A\u80FD\u4F53",
@@ -7560,6 +7542,7 @@ var zh = {
   "sync.changed": "\u78C1\u76D8\u4E0A\u7684\u8BC4\u5BA1\u5DF2\u66F4\u6539\u3002",
   "sync.reload": "\u4ECE\u78C1\u76D8\u91CD\u65B0\u52A0\u8F7D",
   "sync.backup": "\u6807\u7B7E\u9875\u5148\u524D\u7684\u5185\u5BB9\u5DF2\u4FDD\u5B58\u5728 {path}\u3002",
+  "sync.readOnly": "Orca \u4EE5\u53EA\u8BFB\u65B9\u5F0F\u6253\u5F00\u4E86\u6B64\u8BC4\u5BA1\uFF0C\u56E0\u6B64\u672A\u4FDD\u5B58\u3002",
   "handoff.notThisFile": "\u78C1\u76D8\u4E0A\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E0E\u6B64\u6807\u7B7E\u9875\u6253\u5F00\u7684\u5185\u5BB9\u4E0D\u4E00\u81F4\uFF1A\u5B83\u5DF2\u66F4\u6539\u6216\u79FB\u52A8\uFF08{files}\uFF09\u3002\u8BF7\u4FDD\u5B58\u6807\u7B7E\u9875\u6216\u7A0D\u5019\uFF0C\u7136\u540E\u91CD\u8BD5",
   "handoff.rebind": "\u6B64\u6807\u7B7E\u9875\u627E\u4E0D\u5230\u5B83\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E86(Verdict \u5DF2\u91CD\u542F,\u6216\u6587\u4EF6\u88AB\u79FB\u52A8\u6216\u5220\u9664)\u3002\u6B63\u5728\u91CD\u65B0\u67E5\u627E,\u8BF7\u518D\u8BD5\u4E00\u6B21",
   "handoff.reopen": "\u6B64\u6807\u7B7E\u9875\u518D\u4E5F\u627E\u4E0D\u5230\u5B83\u6253\u5F00\u7684\u8BC4\u5BA1\u6587\u4EF6\u4E86({files})\u3002\u8BF7\u91CD\u65B0\u6253\u5F00\u8BC4\u5BA1\u6587\u4EF6",
@@ -7689,6 +7672,7 @@ var zh = {
   "symbols.noPreview": "\u65E0\u6CD5\u8BFB\u53D6\u6B64\u6587\u4EF6\u3002",
   "symbols.language": "{file}\uFF1A\u5C1A\u4E0D\u652F\u6301\u6B64\u8BED\u8A00\u3002\u5B9A\u4E49\u548C\u4F7F\u7528\u4F4D\u7F6E\u9002\u7528\u4E8E TypeScript \u548C JavaScript\u3002",
   "symbols.failed": "\u65E0\u6CD5\u641C\u7D22\uFF1A{error}",
+  "symbols.noNode": "\u5728 PATH \u4E2D\u627E\u4E0D\u5230 Node.js 22 \u6216\u66F4\u9AD8\u7248\u672C\u3002",
   "symbols.stopped": "\u641C\u7D22\u5DF2\u505C\u6B62\u3002",
   "symbols.back": "\u8FD4\u56DE",
   "symbols.leave": "\u56DE\u5230\u4E4B\u524D\u67E5\u770B\u7684\u884C",
@@ -8031,9 +8015,6 @@ var zh = {
   "cue.filesAway": "{arrow} {edge, select, top {\u4E0A\u65B9} other {\u4E0B\u65B9}} {n} \u4E2A\u6587\u4EF6",
   "cue.linesAway": "{arrow} {n} \u884C",
   "cue.jump": "\u6309 Enter \u8DF3\u8F6C",
-  "cue.retryFixed": "\u91CD\u8BD5\u6B21\u6570\u5728\u8FD9\u91CC\u88AB\u56FA\u5B9A",
-  "cue.twoLines": "\u8FD9\u4E24\u884C\u5C31\u662F\u4F9D\u636E",
-  "cue.askC": "\u4E0D\u660E\u767D\u7684\u8BDD\uFF0C\u6309 {key.comment} \u63D0\u95EE",
   "cue.uses": "{n} \u5904\u4F7F\u7528",
   "cue.useOne": "{n} \u5904\u4F7F\u7528\u4E4B\u4E00",
   "cue.flagged": "\u8FD9\u6BB5\u662F\u6307\u51FA\u95EE\u9898\u7684\u8303\u56F4",
@@ -8412,7 +8393,6 @@ var zh = {
   "gh.dismissed": "\u67E5\u770B\u540E\u6709\u6539\u52A8",
   "gh.dismissedTitle": "\u4F60\u6807\u8BB0\u4E3A\u5DF2\u67E5\u770B\u540E\u5B83\u53C8\u6539\u52A8\u4E86\uFF1A\u8BF7\u518D\u770B\u4E00\u904D\u3002",
   "gh.toPr": "\u8F6C\u4E3A PR \u8BC4\u8BBA",
-  "gh.toPrTitle": "\u7528\u6B64\u610F\u89C1\u7684\u6587\u5B57\u6253\u5F00 GitHub \u8BC4\u8BBA\u4F9B\u4F60\u7F16\u8F91\uFF1B\u53EA\u6709\u4F60\u6DFB\u52A0\u540E\u624D\u4F1A\u8FDB\u5165\u5F85\u63D0\u4EA4\u7684\u8BC4\u5BA1\u3002",
   "gh.suggestion": "\u5EFA\u8BAE\u7684\u4FEE\u6539",
   "gh.submitTitle": "\u63D0\u4EA4\u8BC4\u5BA1",
   "gh.submitPending": "{n} \u6761\u5F85\u63D0\u4EA4\u8BC4\u8BBA\u5C06\u4E00\u8D77\u53D1\u5E03\u3002",
@@ -8641,7 +8621,6 @@ var zh = {
   "agent.sentCard": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u56DE\u7B54\u4F1A\u51FA\u73B0\u5728\u6B64\u610F\u89C1\u7684\u8BA8\u8BBA\u4E2D\u3002",
   "agent.sentTerminal": "\u5DF2\u53D1\u9001\u7ED9 {agent}\u3002\u5B83\u5728\u7EC8\u7AEF\u4E2D\u56DE\u7B54\uFF1A\u70B9\u51FB\u667A\u80FD\u4F53\u6309\u94AE\u67E5\u770B\u3002",
   "ask.waitingReply": "\u6B63\u5728\u7B49\u5F85\u56DE\u590D",
-  "ask.waiting": "\u4EE3\u7406\u6B63\u5728\u56DE\u7B54\u2026 ",
   "ask.late": `\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u5982\u679C\u4F1A\u8BDD\u6CA1\u6709 ${MCP_NAME4} MCP \u5DE5\u5177\uFF0C\u56DE\u7B54\u5728\u5B83\u7684\u7EC8\u7AEF\u91CC\u3002`,
   "ask.lateRestart": "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u6536\u5230\u56DE\u7B54\u3002\u6B64\u4F1A\u8BDD\u53EF\u80FD\u5728 Verdict \u6709\u5728\u6B64\u4F5C\u7B54\u7684\u5DE5\u5177 (review_reply) \u4E4B\u524D\u542F\u52A8\uFF1A\u90A3\u6837\u56DE\u7B54\u5728\u7EC8\u7AEF\u91CC\uFF0C\u91CD\u542F\u4F1A\u8BDD\u540E\u56DE\u7B54\u4F1A\u663E\u793A\u5728\u8FD9\u91CC\u3002",
   "ask.aboutThread": "\u5173\u4E8E\u6B64\u8BA8\u8BBA\u7684\u63D0\u95EE",
@@ -10017,7 +9996,21 @@ function changedFiles(before, after) {
     return !a || !b || diffKey([a]) !== diffKey([b]) || !!a.status && !!b.status && a.status !== b.status;
   });
 }
+var codesOf = (f) => [...f?.explain?.steps ?? [], ...(f?.explain?.answers ?? []).flatMap((a) => a.steps)].flatMap((s) => s.kind === "code" ? [s] : s.kind === "trace" ? s.hops : []);
+var usedPaths = (r) => [...r.notes.map((n) => n.file), ...r.findings.flatMap((f) => [f.file, ...(f.edits ?? []).map((e) => e.path), ...codesOf(f).map((p) => p.path)])];
 var FIT_BYTES = MAX_REVIEW_BYTES - 1024 * 1024;
+function fitted(review, boxes = []) {
+  const bytes2 = (r) => new TextEncoder().encode(serializeReview(r)).length;
+  const bare2 = review.files.map((f) => f.hunks?.length ? bothSides({ ...f, hunks: [], note: "missing" }) : f);
+  const lines2 = review.files.map((f, i) => f === bare2[i] ? 0 : bytes2({ files: [f] }) - bytes2({ files: [bare2[i]] }));
+  const least = bytes2({ ...review, files: bare2 });
+  const used = /* @__PURE__ */ new Set([...boxes, ...usedPaths(review)]);
+  const isUsed = (i) => used.has(review.files[i].path) || used.has(review.files[i].previousPath ?? "");
+  let size = least;
+  const kept2 = new Set([...lines2.keys()].sort((a, b) => Number(isUsed(b)) - Number(isUsed(a)) || lines2[a] - lines2[b]).filter((i) => size + lines2[i] <= (isUsed(i) ? MAX_REVIEW_BYTES : FIT_BYTES) && (size += lines2[i], true)));
+  if (least > MAX_REVIEW_BYTES || [...lines2.keys()].some((i) => lines2[i] > 0 && isUsed(i) && !kept2.has(i))) return void 0;
+  return { ...review, files: review.files.map((f, i) => kept2.has(i) ? f : bare2[i]) };
+}
 
 // src/merge.ts
 var spotOf = (f) => Array.isArray(f) ? f : [textTag(JSON.stringify([f.id, f.file, f.title])), textTag(JSON.stringify([f.id, f.file, f.message]))];
@@ -10030,18 +10023,18 @@ var promptReview = ({ id, github }) => id && github ? `${id}@${encodeURIComponen
 
 // mcp/tools.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { lstat as lstat4, readdir as readdir3, readFile as readFile3, realpath as realpath2, rm as rm2, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { lstat as lstat4, readdir as readdir3, readFile as readFile4, realpath as realpath2, rm as rm3, stat as stat4, writeFile as writeFile3 } from "node:fs/promises";
 import { basename as basename3, dirname as dirname4, isAbsolute as isAbsolute2, join as join4, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/ledger-io.ts
 import { REVIEW_EXT as REVIEW_EXT9, LEDGER_PREFIX } from "../src/build.mjs";
 import { createHash } from "node:crypto";
-import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile2, realpath } from "node:fs/promises";
+import { appendFile, lstat as lstat3, mkdir as mkdir2, readdir as readdir2, readFile as readFile3, realpath } from "node:fs/promises";
 import { basename as basename2, dirname as dirname3, join as join3, resolve } from "node:path";
 
 // src/ask-reply.ts
 import { DATA_DIR } from "../src/build.mjs";
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 function changeProposal(value) {
@@ -10059,12 +10052,47 @@ function suggestedReply(value) {
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var changeContextFile = (home, id) => /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : void 0;
 var repliesDir = (home) => join(home, DATA_DIR, "replies");
-async function writeAtomic(file, text2, mode) {
+async function writeAtomic(file, text2) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
-  await writeFile(tmp, text2, { flag: "wx", ...mode === void 0 ? {} : { mode } }).then(() => rename(tmp, file)).catch(async (e) => {
+  await writeFile(tmp, text2, { flag: "wx", mode: 384 }).then(() => rename(tmp, file)).catch(async (e) => {
     await rm(tmp, { force: true });
     throw e;
   });
+}
+var LOCK_STALE_MS = 2e3;
+var LOCK_WAIT_MS = 5e3;
+var SAVE_TRIES = 20;
+var TAKEN = /* @__PURE__ */ new Set(["ENOTEMPTY", "EEXIST", "EPERM", "EACCES", "EBUSY"]);
+async function writeOver(file, was, text2) {
+  const own2 = randomUUID();
+  const lock = join(dirname(file), `.${basename(file)}.lock`);
+  const made = join(dirname(file), `.${basename(file)}.${own2}.tmp`);
+  try {
+    await mkdir(made, { mode: 448 });
+    await writeFile(join(made, own2), text2, { flag: "wx", mode: 384 });
+    if (!await takeLock(made, lock)) return "held";
+    const now = await readFile(file, "utf8").catch((e) => e.code === "ENOENT" ? void 0 : Promise.reject(e));
+    if (now !== was) return "moved";
+    return await rename(join(lock, own2), file).then(() => "saved", (e) => e.code === "ENOENT" ? "moved" : Promise.reject(e));
+  } finally {
+    await rm(made, { recursive: true, force: true }).catch(() => void 0);
+    await rm(join(lock, own2), { force: true }).catch(() => void 0);
+    await rmdir(lock).catch(() => void 0);
+  }
+}
+async function takeLock(made, lock) {
+  let holder;
+  let since2 = performance.now();
+  for (const end = since2 + LOCK_WAIT_MS; ; ) {
+    if (await rename(made, lock).then(() => true, (e) => TAKEN.has(e.code ?? "") ? false : Promise.reject(e))) return true;
+    const now = performance.now();
+    if (now > end) return false;
+    const [name] = await lstat(lock).then((s) => s.isDirectory() ? readdir(lock) : []).catch(() => []);
+    if (!name) await rmdir(lock).catch(() => void 0);
+    else if (name !== holder) holder = name, since2 = now;
+    else if (now - since2 > LOCK_STALE_MS) await rm(join(lock, name), { force: true }).catch(() => void 0);
+    await new Promise((r) => setTimeout(r, 5 + Math.random() * 20));
+  }
 }
 async function writeReply(home, id, reply) {
   if (!ASK_ID_RE.test(id)) throw new Error('id: letters, digits, "-" and "_" only (max 80)');
@@ -10076,8 +10104,8 @@ async function writeReply(home, id, reply) {
 // src/git.ts
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { lstat as lstat2 } from "node:fs/promises";
-import { homedir } from "node:os";
+import { lstat as lstat2, mkdtemp, readFile as readFile2, rm as rm2, stat as stat2, utimes, writeFile as writeFile2 } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { dirname as dirname2, isAbsolute, join as join2, resolve as fullPath, sep } from "node:path";
 var WIN = process.platform === "win32";
 var isFullPath = (dir) => WIN ? /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(dir) : dir.startsWith("/");
@@ -10280,16 +10308,19 @@ async function gitFileAt(cwd, ref, path, resolveSuffix = false) {
     if (!matches.length) throw new Error(coded("cited.none", { path }));
     return { path, text: "", matches };
   }
-  if (isDir) throw new Error(coded("git.notFile", { path }));
+  if (isDir || listed?.startsWith("160000 commit ")) throw new Error(coded("git.notFile", { path }));
   throw new Error(listed === "" ? coded("git.noPath", { path, ref }) : `git cat-file failed: ${error.message}`);
 }
 function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
-  return run(cwd, [...DIFF, "-U3", `${base}...${head}`, "--"]).then(parseUnifiedDiff);
+  const span = [`${base}...${head}`];
+  return run(cwd, [...DIFF, "-U3", ...span, "--"]).then(parseUnifiedDiff, (e) => tooMuch(e) ? fileByFile(cwd, "-U3", span, ({ path, previousPath, status }) => ({ path, ...previousPath ? { previousPath } : {}, ...status ? { status } : {}, hunks: [], note: "missing" }), MOST) : Promise.reject(e));
 }
 var DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
+var MOST = 16 * 1024 * 1024;
+var tooMuch = (e) => /maxBuffer/.test(e.message);
 var run = (cwd, args, ok = [0]) => new Promise(
-  (resolve3, reject) => execProgram("git", ["-C", cwd, "-c", "diff.relative=false", ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+  (resolve3, reject) => execProgram("git", ["-C", cwd, "-c", "diff.relative=false", ...args], { maxBuffer: MOST }, (error, stdout) => {
     const code = error?.code;
     if (error && (typeof code !== "number" || !ok.includes(code))) reject(new Error(`git ${args[0]} failed: ${error.message}`));
     else resolve3(stdout);
@@ -10319,11 +10350,61 @@ async function gitWorkingDiff(cwd, path) {
   return { base, files: parseUnifiedDiff(out).map((f) => f.path.startsWith("./") ? { ...f, path: f.path.slice(2) } : f) };
 }
 async function gitSnapshot(cwd) {
-  const stash = (await run(cwd, ["stash", "create"])).trim();
-  return stash || (await run(cwd, ["rev-parse", "HEAD"])).trim();
+  const dir = await mkdtemp(join2(tmpdir(), "verdict-index-"));
+  try {
+    const index = join2(dir, "index");
+    const copy = async () => {
+      const from = fullPath(cwd, lineOf(await run(cwd, ["rev-parse", "--git-path", "index"])));
+      const time2 = new Date((await stat2(from)).mtimeMs);
+      await writeFile2(index, await readFile2(from));
+      await utimes(index, time2, time2);
+      return { ...process.env, GIT_INDEX_FILE: index };
+    };
+    const own2 = await copy().catch(() => void 0);
+    const stash = await new Promise((ok, no) => execProgram("git", ["-C", cwd, "stash", "create"], { env: own2 }, (e, out) => e ? no(new Error(`git stash failed: ${e.message}`)) : ok(String(out).trim())));
+    return stash || (await run(cwd, ["rev-parse", "HEAD"])).trim();
+  } finally {
+    await rm2(dir, { recursive: true, force: true });
+  }
 }
 var lineOf = (out) => out.replace(/\r?\n$/, "");
 var gitHead = (cwd) => run(cwd, ["rev-parse", "HEAD"]).then((x) => x.trim(), () => "");
+async function fileByFile(cwd, context, span, cut2, most = Infinity) {
+  const out = (await run(cwd, [...DIFF, "--raw", "--no-abbrev", "--numstat", "-z", ...span, "--"])).split("\0");
+  const raw = [];
+  let i = 0;
+  for (let m; m = /^:\d+ \d+ (\w+) (\w+) (\w)/.exec(out[i]); i += /[RC]/.test(m[3]) ? 3 : 2) raw.push({ old: m[1], blob: m[2], kind: m[3] });
+  const sizes = (await new Promise((ok, no) => execProgram("git", ["-C", cwd, "cat-file", "--batch-check=%(objectsize)"], { maxBuffer: MOST }, (e, text2) => e ? no(e) : ok(String(text2)), raw.map((r) => `${r.old}
+${r.blob}
+`).join("")))).split("\n").map((x) => Number(x) || 0);
+  const all = [];
+  for (; i < out.length - 1; i++) {
+    const [adds, dels, ...name] = out[i].split("	");
+    const [path, previousPath] = name.join("	") ? [name.join("	")] : [out[i + 2], out[i + 1]];
+    if (previousPath !== void 0) i += 2;
+    const n = all.length;
+    const { blob, kind } = raw[n];
+    all.push({ path, ...previousPath !== void 0 ? { previousPath } : {}, ...kind === "A" ? { status: "added" } : kind === "D" ? { status: "deleted" } : {}, adds: Number(adds) || 0, dels: Number(dels) || 0, blob, size: sizes[2 * n] + sizes[2 * n + 1] });
+  }
+  const read = ({ path, previousPath }) => {
+    const paths = [...previousPath !== void 0 ? [previousPath] : [], path];
+    return paths.some((p) => p.includes("\uFFFD")) ? void 0 : run(cwd, [...DIFF, context, ...span, "--", ...paths.map(literal2)]).catch((e) => tooMuch(e) ? void 0 : Promise.reject(e));
+  };
+  const files = /* @__PURE__ */ new Map();
+  const order = [...all].sort((a, b) => a.size - b.size);
+  let left = most;
+  for (let n = 0; n < order.length; n += 6) {
+    const some = order.slice(n, n + 6);
+    const texts = await Promise.all(some.map(read));
+    for (const [k, f] of some.entries()) {
+      const text2 = texts[k] !== void 0 && texts[k].length <= left ? texts[k] : void 0;
+      left -= text2?.length ?? 0;
+      const mine = text2 === void 0 ? [] : parseUnifiedDiff(text2).filter((x) => x.path === f.path && (x.previousPath ?? x.path) === (f.previousPath ?? f.path));
+      files.set(f, mine.length ? mine : [await cut2(f)]);
+    }
+  }
+  return all.flatMap((f) => files.get(f));
+}
 
 // src/cursor/screen.ts
 var P = PRIORITY.tutorial;
@@ -10379,7 +10460,7 @@ async function addExclude(root) {
   if (!out || prefix === void 0) return;
   if (await run(root, ["check-ignore", "-q", "--no-index", ".orca/reviews/"]).then(() => true, () => false)) return;
   const file = resolve(root, out);
-  const text2 = await readFile2(file, "utf8").catch(() => "");
+  const text2 = await readFile3(file, "utf8").catch(() => "");
   await mkdir2(dirname3(file), { recursive: true });
   const own2 = prefix.replace(/[\\*?[\]]/g, "\\$&").replace(/^[#!]/, "\\$&");
   await appendFile(file, `${text2 && !text2.endsWith("\n") ? "\n" : ""}${own2}.orca/reviews/
@@ -10431,20 +10512,34 @@ async function branchOf(root, r, making) {
 }
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 var ledgerPaths = (root, branch) => LEDGER_PREFIX ? [ledgerPath(root, branch)] : [ledgerPath(root, branch), join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)];
-async function readLedger(root, branch) {
+var readLedger = (root, branch) => updateLedger(root, branch, (l) => migrate(root, l));
+async function updateLedger(root, branch, change) {
+  const file = ledgerPath(root, branch);
+  for (let tries = 0; tries < SAVE_TRIES; tries++) {
+    const raw = await readFile3(file, "utf8").catch(() => void 0);
+    const l = await storedLedger(root, branch);
+    const next = await change(l);
+    if (next === l) return l;
+    const end = await writeOver(join3(await realReviewsDir(root), ledgerName(branch)), raw, JSON.stringify(next, null, 2) + "\n");
+    if (end === "saved") return next;
+    if (end === "held") break;
+  }
+  throw new Error(`nothing was saved to the decision ledger ${file}: other programs are saving it at the same time; try again in a few seconds`);
+}
+async function storedLedger(root, branch) {
   const own2 = ledgerPath(root, branch);
   for (const file of ledgerPaths(root, branch)) {
     const l = await ledgerFile(file);
-    if (l?.branch === branch) return migrate(root, l);
+    if (l?.branch === branch) return l;
     if (l && file === own2) throw unreadable(file, `it is not the ledger of ${branch}`);
   }
-  return migrate(root, emptyLedger(branch));
+  return emptyLedger(branch);
 }
 var unreadable = (file, why) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`);
 async function ledgerFile(file, history = false) {
   const raw = await lstat3(file).then((st) => {
     if (!st.isFile()) throw new Error("expected a regular file");
-    return readFile2(file, "utf8");
+    return readFile3(file, "utf8");
   }).catch((e) => {
     if (e.code === "ENOENT" || e.code === "ENAMETOOLONG") return void 0;
     throw unreadable(file, e.message);
@@ -10473,7 +10568,6 @@ async function migrate(root, l) {
     const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at));
     next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies, e)), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...next.migrated ?? [], old] };
   }
-  if (next !== l) await writeAtomic(join3(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + "\n");
   return next;
 }
 function takenBack(copies, e) {
@@ -10484,7 +10578,7 @@ function takenBack(copies, e) {
 async function reviewCopies(root, own2) {
   const dir = reviewsDirOf(root);
   const read = (await readdir2(dir, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile() && entry.name.endsWith(REVIEW_EXT9) && (!own2 || own2.has(entry.name))).map(async ({ name }) => {
-    const p = parseReview(await readFile2(join3(dir, name), "utf8").catch(() => ""));
+    const p = parseReview(await readFile3(join3(dir, name), "utf8").catch(() => ""));
     return p.ok ? [{ ...p.review, id: p.review.id ?? name.slice(0, -REVIEW_EXT9.length) }] : [];
   });
   return (await Promise.all(read)).flat();
@@ -10544,13 +10638,17 @@ async function fold(root, branch, entries, settled, aliases = []) {
   if (!next.added && ledger === original) return { ledger, added: 0 };
   const known2 = new Map(ledger.entries.map((e) => [e.id, e]));
   const fresh = next.ledger.entries.filter((e) => known2.get(e.id) !== e);
-  const dir = await realReviewsDir(root);
+  await realReviewsDir(root);
   await excludeReviews(root);
-  const latest = await readLedger(root, branch);
-  const keyed = await rekey(root, latest, aliases);
-  const out = addEntries(keyed, fresh, settled, dates);
-  if (out.added || keyed !== latest) await writeAtomic(join3(dir, ledgerName(branch)), JSON.stringify(out.ledger, null, 2) + "\n");
-  return out;
+  let added = 0;
+  const saved = await updateLedger(root, branch, async (l) => {
+    const latest = await migrate(root, l);
+    const keyed = await rekey(root, latest, aliases);
+    const out = addEntries(keyed, fresh, settled, dates);
+    added = out.added;
+    return added || keyed !== latest ? out.ledger : latest;
+  });
+  return { ledger: saved, added };
 }
 async function stampEntries(root, branch, entries, saved) {
   const known2 = new Map(saved.entries.map((e) => [e.id, e]));
@@ -10601,7 +10699,7 @@ async function readReviews(dir, names, branch, warnings) {
     let id;
     try {
       if (!(await lstat3(file)).isFile()) continue;
-      const raw = await readFile2(file, "utf8");
+      const raw = await readFile3(file, "utf8");
       if (isPrForm(raw) || welcomeWorkspace(raw)) continue;
       const parsed2 = parseReview(raw);
       if (!parsed2.ok) {
@@ -10949,7 +11047,7 @@ async function workspaceRoot(args, ctx) {
   const ws = args.workspace ?? ctx.cwd;
   if (typeof ws !== "string" || !isAbsolute2(ws)) fail("workspace: expected an absolute path");
   const root = await realpath2(ws).catch(() => fail(`workspace: ${ws} does not exist`));
-  if (!(await stat3(root)).isDirectory()) fail("workspace: not a directory");
+  if (!(await stat4(root)).isDirectory()) fail("workspace: not a directory");
   return root;
 }
 async function reviewsDir(args, ctx, create) {
@@ -10976,7 +11074,7 @@ async function locate(args, ctx) {
   return {
     ...at2,
     review,
-    update: (change, read) => updateReview(at2.file, (r) => change(check(r)), read ?? { review })
+    update: (change, read) => updateReview(at2.file, (r) => change(check(r)), read ?? { review }).catch((e) => codeOf(e.message) === "save.busy" ? fail("nothing was saved: other programs are saving this review at the same time. Wait a few seconds, call review_get_decisions and send again what still holds") : Promise.reject(e))
   };
 }
 async function locateFile(args, ctx) {
@@ -10999,7 +11097,7 @@ async function locateFile(args, ctx) {
 }
 var bytes = (text2) => new TextEncoder().encode(text2).length;
 var readRaw = async (file) => {
-  const raw = await readFile3(file, "utf8");
+  const raw = await readFile4(file, "utf8");
   return bytes(raw) > MAX_REVIEW_BYTES ? fail("review file is too large") : raw;
 };
 var parsed = (raw) => {
@@ -11008,21 +11106,20 @@ var parsed = (raw) => {
 ${p.errors.join("\n")}`);
 };
 var load = async (file) => parsed(await readRaw(file));
-async function save(file, review, exclusive = false) {
+var written = (review) => {
   const text2 = serializeReview(review);
   const check = parseReview(text2);
   if (!check.ok) fail(`refusing to write an invalid review:
 ${check.errors.join("\n")}`);
   if (bytes(text2) > MAX_REVIEW_BYTES) fail("review is too large to write (8 MiB at most)");
-  if (exclusive) {
-    await writeFile2(file, text2, { flag: "wx" }).catch(async (e) => {
-      if (e.code === "EEXIST") return fail(`${basename3(file)} already exists`);
-      if (e.syscall !== "open") await rm2(file, { force: true }).catch(() => void 0);
-      fail(`${basename3(file)} could not be written: ${e.message}`);
-    });
-    return;
-  }
-  await writeAtomic(file, text2);
+  return text2;
+};
+async function save(file, review) {
+  await writeFile3(file, written(review), { flag: "wx", mode: 384 }).catch(async (e) => {
+    if (e.code === "EEXIST") return fail(`${basename3(file)} already exists`);
+    if (e.syscall !== "open") await rm3(file, { force: true }).catch(() => void 0);
+    fail(`${basename3(file)} could not be written: ${e.message}`);
+  });
 }
 var pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== void 0).map((k) => [k, o[k]]));
 var linesIn = (text2, from) => {
@@ -11048,7 +11145,7 @@ async function linesOf(top, repo, files, path, side) {
     const text2 = await gitShow(top, ref, at2).catch(() => void 0);
     if (text2 !== void 0) return whole(text2, `${at2} at ${side === "head" ? repo.head : `${repo.base}...${repo.head}`}`);
     if (side === "head" && isRepoPath(path)) {
-      const wt = await readFile3(join4(top, path), "utf8").catch(() => void 0);
+      const wt = await readFile4(join4(top, path), "utf8").catch(() => void 0);
       if (wt !== void 0) return whole(wt, `${path} (working tree)`);
     }
   }
@@ -11127,7 +11224,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
   const refs = repo ? [repo.headSha ?? repo.head, repo.mergeBase ?? repo.base] : ["HEAD"];
   const [top, prefix, named2] = await Promise.all([gitTop(root), gitPrefix(root), topPaths(root, refs)]);
   const texts = /* @__PURE__ */ new Map();
-  const textsOf = (path) => texts.get(path) ?? texts.set(path, Promise.all([readFile3(join4(top, path), "utf8"), ...refs.map((ref) => gitShow(top, ref, path))].map((p) => p.catch(() => ""))).then((l) => l.filter(Boolean))).get(path);
+  const textsOf = (path) => texts.get(path) ?? texts.set(path, Promise.all([readFile4(join4(top, path), "utf8"), ...refs.map((ref) => gitShow(top, ref, path))].map((p) => p.catch(() => ""))).then((l) => l.filter(Boolean))).get(path);
   const fromTop = async (path, quotes) => {
     const at3 = await named2(path);
     if (at3 !== path || !prefix || path.startsWith(prefix) || !isRepoPath(path)) return at3;
@@ -11153,11 +11250,13 @@ ${shaped.errors.join("\n")}`);
   }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === "deleted").map((f) => f.path));
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : void 0]));
+  const without = new Set(reviewFiles.filter((f) => f.note === "missing" && !f.hunks?.length).map((f) => f.path));
+  const unread = (path) => without.has(path) ? `the diff of ${String(path)} is too large or was not sent, so the review does not hold its lines and no finding can be on one; tell the person about it in your answer` : void 0;
   const pathOf = async (p, quotes = []) => given.get(p) ?? (shown.has(p) ? p : fromTop(p, quotes));
   const basisPath = async (path, quotes = []) => {
     if (!isRepoPath(path) || path.includes("://")) return;
     const at3 = await pathOf(path, quotes);
-    if (shown.has(at3) || await stat3(join4(top, at3)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at3)) return at3;
+    if (shown.has(at3) || await stat4(join4(top, at3)).then((s) => s.isFile(), () => false) || /^(?:[^\s/]+\/)*[^\s/]+\.[\w-]+$/.test(at3)) return at3;
   };
   const errors = [];
   const dropped = [];
@@ -11186,7 +11285,7 @@ ${shaped.errors.join("\n")}`);
     return repoOfRemote(fetch.get(baseRemote ?? "") ?? fetch.get("origin") ?? (fetch.size === 1 ? [...fetch.values()][0] : "") ?? "");
   })();
   const guides = /* @__PURE__ */ new Map();
-  const guideText = (path) => guides.get(path) ?? guides.set(path, readFile3(join4(top, path), "utf8").catch(() => void 0)).get(path);
+  const guideText = (path) => guides.get(path) ?? guides.set(path, readFile4(join4(top, path), "utf8").catch(() => void 0)).get(path);
   const items = [];
   for (const [i, raw] of args.findings.entries()) {
     if (!isObj4(raw)) {
@@ -11212,7 +11311,7 @@ ${shaped.errors.join("\n")}`);
       const whole = places.find((l) => fits2(l, l.endLine));
       const hit = whole ?? places.map(({ endLine: _e, ...l }) => l).find((l) => fits2(l));
       if (!hit) {
-        dropped.push({ id: String(f.id), why: `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(", ")})` });
+        dropped.push({ id: String(f.id), why: places.map((l) => unread(l.path)).find(Boolean) ?? `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(", ")})` });
         continue;
       }
       Object.assign(f, { file: hit.path, line: hit.line }, hit.endLine !== void 0 ? { endLine: hit.endLine } : {});
@@ -11288,8 +11387,10 @@ ${shaped.errors.join("\n")}`);
     if (typeof f.title === "string" && typeof f.message === "string" && typeof f.id === "string")
       warnings.push(...softWarnings({ id: f.id, title: f.title, message: f.message, ...typeof f.background === "string" ? { background: f.background } : {}, ...typeof f.consequence === "string" ? { consequence: f.consequence } : {}, ...typeof f.category === "string" ? { category: f.category } : {} }));
     const lines2 = file2 ? shown.get(file2) : void 0;
+    const why = f.kind === "pre-existing" ? void 0 : unread(file2);
+    if (opts.strict && why) bad(`file: ${why}`);
     if (!opts.strict && f.kind !== "pre-existing" && file2 && Number.isInteger(f.line) && (!shown.has(file2) || lines2 && !lines2.has(f.line))) {
-      dropped.push({ id: String(f.id), why: `${file2}:${String(f.line)} is not a line the diff shows` });
+      dropped.push({ id: String(f.id), why: why ?? `${file2}:${String(f.line)} is not a line the diff shows` });
       continue;
     }
     const probe = file2 && typeof f.title === "string" ? { file: file2, line: f.line, title: f.title, ...typeof f.shortTitle === "string" ? { shortTitle: f.shortTitle } : {}, ...typeof f.quote === "string" ? { quote: f.quote } : {} } : void 0;
@@ -11356,8 +11457,12 @@ ${errors.join("\n")}`);
   const parsed2 = parseReview(JSON.stringify(doc));
   if (!parsed2.ok) return fail(`invalid review:
 ${parsed2.errors.join("\n")}`);
+  const room = fromGit && bytes(serializeReview(parsed2.review)) > MAX_REVIEW_BYTES ? fitted(parsed2.review) : void 0;
+  const review = room ? { ...parsed2.review, files: parsed2.review.files.map(({ hunks, ...f }, i) => room.files[i] === parsed2.review.files[i] ? { ...f, hunks } : f) } : parsed2.review;
+  const bare2 = fromGit ? review.files.filter((f) => !f.hunks || f.note === "missing").map((f) => f.path) : [];
+  if (bare2.length) warnings.push(`the diff is too large for one review (8 MiB), so it does not hold the lines of ${bare2.length} file(s): ${bare2.slice(0, 20).join(", ")}${bare2.length > 20 ? ", \u2026" : ""}`);
   const file = join4(dir, `${id}${EXT}`);
-  await save(file, parsed2.review, true);
+  await save(file, review);
   const revisits = parsed2.review.findings.filter((f) => f.revisit).map((f) => f.id);
   return { id, path: file, files: parsed2.review.files.length, findings: parsed2.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { ...branch !== void 0 ? { branch } : {}, entries: ledger.entries.length } };
 }
@@ -11410,10 +11515,10 @@ function movedOn({ review: was, findings = [], refuse }, now) {
   return lost.length ? refuse ?? `the review changed since this call read it: finding ${lost.join(", ")}; nothing was written: call review_get_decisions and send again what still holds` : void 0;
 }
 var writing = /* @__PURE__ */ new Map();
-function updateReview(file, change, read, written) {
+function updateReview(file, change, read, saved) {
   const fresh = newReviewId();
   const run2 = async () => {
-    for (let tries = 0; ; tries++) {
+    for (let tries = 0; tries < SAVE_TRIES; tries++) {
       const raw = await readRaw(file);
       const was = parsed(raw);
       const changed = (read && movedOn(read, was)) ?? await change(was);
@@ -11430,11 +11535,11 @@ function updateReview(file, change, read, written) {
         ledgerFrom = { name, marks: Object.fromEntries(marks) };
       }
       const next = { ...changed, id, ...ledgerFrom ? { ledgerFrom } : {} };
-      if (tries < 5 && await readRaw(file) !== raw) continue;
-      await save(file, next);
-      written?.(raw, next);
-      return next;
+      const end = await writeOver(file, raw, written(next));
+      if (end === "saved") return saved?.(raw, next), next;
+      if (end === "held") break;
     }
+    throw new Error(coded("save.busy"));
   };
   const done = (writing.get(file) ?? Promise.resolve()).then(run2, run2);
   const tail = done.catch(() => void 0);
@@ -11474,7 +11579,7 @@ async function reviewSkillDone(args, ctx) {
 }
 async function previousRound(root, dir, id, { head, branch }, { previous, previousPath, previousWorkspace, workspace }, ctx, warnings) {
   const read = async (file) => {
-    const p = parseReview(await readFile3(file, "utf8").catch(() => ""));
+    const p = parseReview(await readFile4(file, "utf8").catch(() => ""));
     return p.ok ? { ...p.review, id: p.review.id ?? basename3(file).slice(0, -EXT.length) } : void 0;
   };
   const isPrevious = (r) => !!r && (previous === void 0 || r.id === previous);
@@ -11503,8 +11608,8 @@ async function readReport(args, ctx) {
   if (![root, resolve2(String(args.workspace ?? ctx.cwd))].some((r) => resolve2(p).startsWith(r + sep2))) fail(`path: must be inside the workspace ${root}`);
   const real = await realpath2(p).catch(() => fail(`path: ${p} does not exist`));
   if (!real.startsWith(root + sep2)) fail(`path: must be inside the workspace ${root}`);
-  if ((await stat3(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
-  const text2 = await readFile3(real, "utf8");
+  if ((await stat4(real)).size > MAX_REVIEW_BYTES) fail("report is too large");
+  const text2 = await readFile4(real, "utf8");
   try {
     return { text: text2, data: JSON.parse(text2) };
   } catch (e) {
@@ -11553,7 +11658,7 @@ async function reviewGetDecisions(args, ctx) {
   if (changeId !== void 0) {
     const path = changeContextFile(homedir2(), changeId);
     if (!path) return fail("changeId: expected the ID Verdict provided");
-    return { changeRequest: await readFile3(path, "utf8").catch(() => fail("Change request context is unavailable")) };
+    return { changeRequest: await readFile4(path, "utf8").catch(() => fail("Change request context is unavailable")) };
   }
   const { file, id, root, review: r } = await locate(args, ctx);
   const read = newestSent(r) ?? "0";
@@ -11700,6 +11805,7 @@ async function reviewAttachFix(args, ctx) {
     } else if (hunks === void 0) {
       commitDiff ??= await commitFiles(root, commit);
       const got = fixedFile(commitDiff, path);
+      if (got?.note === "missing") fail(`fixes[]: the change to ${f.file} for ${f.id} in ${commit} is too large to read here; pass the hunks that fix it`);
       [hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === "deleted"];
     }
     if (gone && fx.deleted !== true) fail(`fixes[]: ${f.file} reads as deleted for ${f.id}; if you deleted it on purpose pass deleted: true, if you moved it pass hunks with path (the file it is in now)`);
@@ -12183,9 +12289,9 @@ var TOOLS = [
 ];
 var HANDLERS = {
   review_guide: async ({ topic }) => {
-    if (topic == null) return { guide: GUIDE };
+    if (topic === void 0) return { guide: GUIDE };
     if (topic !== "init-review-md") throw new ToolError(`topic: expected "init-review-md" or nothing, got ${JSON.stringify(topic)}`);
-    return { guide: await readFile3(fileURLToPath(new URL("../skills/init-review-md/SKILL.md", import.meta.url)), "utf8") };
+    return { guide: await readFile4(fileURLToPath(new URL("../skills/init-review-md/SKILL.md", import.meta.url)), "utf8") };
   },
   review_create: reviewCreate,
   review_get_ledger: reviewGetLedger,
@@ -12202,7 +12308,7 @@ var HANDLERS = {
 async function callTool(name, args, ctx) {
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`);
   if (args !== void 0 && !isObj4(args)) fail("arguments: expected an object");
-  const input = args ?? {};
+  const input = Object.fromEntries(Object.entries(args ?? {}).filter(([, value]) => value !== null));
   if (name !== "review_create" && name !== "review_import" || typeof input.into !== "string") return handler(input, ctx);
   const skill = input.skill;
   const { review, update } = await locate({ ...pick(input, ["workspace", "review"]), path: input.into }, ctx);

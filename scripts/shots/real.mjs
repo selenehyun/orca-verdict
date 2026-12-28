@@ -583,6 +583,16 @@ if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnN
     orca = v
   } })
   window.Worker = class extends Worker { constructor(url, o) { super(url, o); window.__asked.push('diff worker') } }` })
+// The failed-read scene: the open document, so that it can turn read-only, and what listens for a cost that changed.
+if (process.argv[5] === 'failed-read') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+  let orca
+  Object.defineProperty(window, 'orca', { configurable: true, get: () => orca, set: (v) => {
+    const { session } = v.document
+    v.document.session = async (...a) => (window.__session = await session.call(v.document, ...a))
+    v.storage.onDidChange = (fn) => ((window.__costChanged = fn), { dispose() {} })
+    orca = v
+  } })
+}` })
 if (process.argv[5] === 'cursor-off' && process.argv[6] === 'drag') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: turnedOff(AI) })
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&left=${process.env.LEFT ?? ''}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&pr=${process.env.PR ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&skillsCache=${process.env.SKILLS_CACHE ?? ''}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
 if (process.argv[5] === 'parts') {
@@ -655,6 +665,14 @@ if (process.argv[5] === 'large-open') {
 }
 if (process.argv[5] === 'reading-place') {
   await (await import('./reading-place-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, what: process.argv[6] })
+  process.exit(0)
+}
+if (process.argv[5] === 'failed-read') {
+  await (await import('./failed-read-scene.mjs')).scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name: process.env.THEME ?? 'dark' })
+  process.exit(0)
+}
+if (process.argv[5] === 'file-heads') {
+  await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
   process.exit(0)
 }
 if (process.argv[5] === 'moved') {
@@ -5076,7 +5094,7 @@ if (['walk-first', 'walk-first-retry'].includes(process.argv[5])) {
   console.log(JSON.stringify({ patch, ...(retry ? { failed } : {}), full, reads }))
   process.exit(!patch?.first || !patch.visible || !patch.code || !patch.free || (retry && !failed) || !full || reads !== (retry ? 2 : 1) || logs.some(l => l.startsWith('EXC')) ? 1 : 0)
 }
-// sh scripts/shots/build.sh --external:./vendor/monaco/monaco.js
+// sh scripts/shots/build.sh
 // The quote in a remark's detail: Tab reaches it, and a click, Enter and Space each light up its line and leave the detail open.
 // node scripts/shots/real.mjs active sample unified remark-keys [finish|bare|code]
 if (process.argv[5] === 'remark-keys') {
@@ -5275,7 +5293,7 @@ if (process.argv[5] === 'walk-motion') {
   }
   process.exit(0)
 }
-// With the external-Monaco build: SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample unified walk-glide
+// SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample unified walk-glide
 if (process.argv[5] === 'walk-glide') {
   const { writeFileSync } = await import('node:fs')
   const shot = async (name) => writeFileSync(join(OUT, 'walk-glide-' + name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
@@ -5339,7 +5357,7 @@ if (process.argv[5] === 'walk-glide') {
   // Seen on its way in 3 frames, in fewer only when fewer than 21 were drawn in all.
   process.exit(logs.some(l => l.startsWith('EXC')) || results.some(r => r.maxStep > 34 || r.intermediate < Math.min(3, Math.ceil(r.frames / 10)) || r.hidden || r.anchorError > 5 || !r.scrolled) ? 1 : 0)
 }
-// Use the external-Monaco build above: SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample split walk-return
+// SHOTS_DIR=.shots/motion node scripts/shots/real.mjs active sample split walk-return
 // node scripts/shots/real.mjs active sample split walk-return
 if (process.argv[5] === 'walk-return') {
   const { writeFileSync } = await import('node:fs')

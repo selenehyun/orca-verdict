@@ -8,11 +8,11 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type AnswerAgentId, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step, checksOf } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { branchOf, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, importReview, ledgerBranch, ledgerPath, onBranch, ownRemarks, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
-import { isOwn, repoOfRemote, sideText } from '../src/gh-model'
+import { fitted, isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { sameReview } from '../src/merge'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
-import { ASK_ID_RE as ID_RE, writeAtomic, changeContextFile, changeProposal, suggestedReply, writeReply } from '../src/ask-reply'
+import { ASK_ID_RE as ID_RE, SAVE_TRIES, writeOver, changeContextFile, changeProposal, suggestedReply, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, SAID_HOW, SAID_MAX, sentFindings, skillsOf } from '../src/skills'
@@ -79,7 +79,8 @@ async function locate(args: Obj, ctx: Context) {
   return {
     ...at,
     review,
-    update: (change: ReviewChange, read?: Read) => updateReview(at.file, (r) => change(check(r)), read ?? { review })
+    update: (change: ReviewChange, read?: Read) => updateReview(at.file, (r) => change(check(r)), read ?? { review }).catch((e: Error) =>
+      codeOf(e.message) === 'save.busy' ? fail('nothing was saved: other programs are saving this review at the same time. Wait a few seconds, call review_get_decisions and send again what still holds') : Promise.reject(e))
   }
 }
 async function locateFile(args: Obj, ctx: Context): Promise<{ root: string; file: string; id: string }> {
@@ -113,22 +114,22 @@ const parsed = (raw: string): Review => {
 }
 const load = async (file: string): Promise<Review> => parsed(await readRaw(file))
 
-/** Write next to the target, then rename: a reader never sees half a file. */
-export async function save(file: string, review: Review, exclusive = false): Promise<void> {
+/** The text a review is written as, checked. */
+const written = (review: Review): string => {
   const text = serializeReview(review)
   const check = parseReview(text)
   if (!check.ok) fail(`refusing to write an invalid review:\n${check.errors.join('\n')}`)
   // The same cap load() reads with, so a review that is written can be read again.
   if (bytes(text) > MAX_REVIEW_BYTES) fail('review is too large to write (8 MiB at most)')
-  if (exclusive) {
-    await writeFile(file, text, { flag: 'wx' }).catch(async (e: Error & { code?: string; syscall?: string }) => {
-      if (e.code === 'EEXIST') return fail(`${basename(file)} already exists`)
-      if (e.syscall !== 'open') await rm(file, { force: true }).catch(() => undefined) // ours, half written: it would block the id
-      fail(`${basename(file)} could not be written: ${e.message}`)
-    })
-    return
-  }
-  await writeAtomic(file, text)
+  return text
+}
+/** Writes a new review, never over a file: one that exists is changed through updateReview only. */
+export async function save(file: string, review: Review): Promise<void> {
+  await writeFile(file, written(review), { flag: 'wx', mode: 0o600 }).catch(async (e: Error & { code?: string; syscall?: string }) => {
+    if (e.code === 'EEXIST') return fail(`${basename(file)} already exists`)
+    if (e.syscall !== 'open') await rm(file, { force: true }).catch(() => undefined) // ours, half written: it would block the id
+    fail(`${basename(file)} could not be written: ${e.message}`)
+  })
 }
 
 const pick = (o: Obj, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]))
@@ -284,6 +285,9 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   }
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === 'deleted').map((f) => f.path))
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : undefined]))
+  /** Why no finding can be on a line of `path`, for a file the review lists without its lines. */
+  const without = new Set(reviewFiles.filter((f) => f.note === 'missing' && !f.hunks?.length).map((f) => f.path))
+  const unread = (path: unknown) => (without.has(path as string) ? `the diff of ${String(path)} is too large or was not sent, so the review does not hold its lines and no finding can be on one; tell the person about it in your answer` : undefined)
   /** A path a finding, its locations or its edits name, by one rule: the files' own path, a path the diff shows, else from the top. */
   const pathOf = async (p: string, quotes: { line: number; quote: string }[] = []) => given.get(p) ?? (shown.has(p) ? p : fromTop(p, quotes))
   const basisPath = async (path: string, quotes: { line: number; quote: string }[] = []) => {
@@ -355,7 +359,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
       // No place fits as given: the first whose line does, without its range end (a bad end loses the range, not the item).
       const hit: Obj | undefined = whole ?? places.map(({ endLine: _e, ...l }) => l).find((l) => fits(l))
       if (!hit) {
-        dropped.push({ id: String(f.id), why: `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(', ')})` })
+        dropped.push({ id: String(f.id), why: places.map((l) => unread(l.path)).find(Boolean) ?? `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(', ')})` })
         continue
       }
       Object.assign(f, { file: hit.path, line: hit.line }, hit.endLine !== undefined ? { endLine: hit.endLine } : {})
@@ -435,8 +439,10 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
       warnings.push(...softWarnings({ id: f.id, title: f.title, message: f.message, ...(typeof f.background === 'string' ? { background: f.background } : {}), ...(typeof f.consequence === 'string' ? { consequence: f.consequence } : {}), ...(typeof f.category === 'string' ? { category: f.category } : {}) }))
     // An import may point outside the diff; such a finding is dropped (pre-existing ones may stay outside).
     const lines = file ? shown.get(file) : undefined
+    const why = f.kind === 'pre-existing' ? undefined : unread(file)
+    if (opts.strict && why) bad(`file: ${why}`)
     if (!opts.strict && f.kind !== 'pre-existing' && file && Number.isInteger(f.line) && (!shown.has(file) || (lines && !lines.has(f.line as number)))) {
-      dropped.push({ id: String(f.id), why: `${file}:${String(f.line)} is not a line the diff shows` })
+      dropped.push({ id: String(f.id), why: why ?? `${file}:${String(f.line)} is not a line the diff shows` })
       continue
     }
     // Decided before on this branch: dropped when clearly the same finding on unchanged code, else shown with that decision.
@@ -510,8 +516,13 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const doc = { version: 4, id, ...((previous?.id ?? args.previous) ? { previous: previous?.id ?? args.previous } : {}), ...(branch !== undefined ? { branch } : {}), title, ...(summary ? { summary } : {}), ...head, status: 'open', ...(createdBy ? { createdBy } : {}), ...(usage ? { agentUsage: { review: usage } } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(kept ? { repo: kept } : {}), files, findings, notes: [] }
   const parsed = parseReview(JSON.stringify(doc))
   if (!parsed.ok) return fail(`invalid review:\n${parsed.errors.join('\n')}`)
+  // Files too big for one review stay listed without hunks: the editor reads their lines in while there is room.
+  const room = fromGit && bytes(serializeReview(parsed.review)) > MAX_REVIEW_BYTES ? fitted(parsed.review) : undefined
+  const review = room ? { ...parsed.review, files: parsed.review.files.map(({ hunks, ...f }, i): ReviewFile => (room.files[i] === parsed.review.files[i] ? { ...f, hunks } : f)) } : parsed.review
+  const bare = fromGit ? review.files.filter((f) => !f.hunks || f.note === 'missing').map((f) => f.path) : []
+  if (bare.length) warnings.push(`the diff is too large for one review (8 MiB), so it does not hold the lines of ${bare.length} file(s): ${bare.slice(0, 20).join(', ')}${bare.length > 20 ? ', …' : ''}`)
   const file = join(dir, `${id}${EXT}`)
-  await save(file, parsed.review, true)
+  await save(file, review)
   const revisits = parsed.review.findings.filter((f) => f.revisit).map((f) => f.id)
   return { id, path: file, files: parsed.review.files.length, findings: parsed.review.findings.length, ...(warnings.length ? { warnings } : {}), ...(dropped.length ? { dropped } : {}), ...(revisits.length ? { revisits } : {}), ledger: { ...(branch !== undefined ? { branch } : {}), entries: ledger.entries.length } }
 }
@@ -581,17 +592,18 @@ const writing = new Map<string, Promise<unknown>>()
 type ReviewChange = (r: Review) => Review | string | undefined | Promise<Review | string | undefined>
 /** Reads a review, changes it and writes it back: every write to an existing review goes through here (the
  *  worker's 리뷰 스킬 start and cancel and its hand-off record too). Writes to one file run one at a time in this
- *  process (an agent's parallel tool calls), and the file is read again just before the rename: when another
- *  process wrote it meanwhile, `change` runs again on that text, so neither write is lost. `change` may run more than once.
+ *  process (an agent's parallel tool calls), and it is replaced only while it still holds the text that was read, under a
+ *  lock between processes (writeOver): when another process wrote it meanwhile, `change` runs again on that text, so neither
+ *  write is lost. `change` runs without the lock, may take long and may run more than once.
+ *  A lock that stays taken, or a file that is another one at each of SAVE_TRIES tries, rejects with the code save.busy: nothing is written.
  *  A review without an id (written by hand or by an older build) gets one with the first such write, so another that takes its
  *  file later is told apart (src/merge.ts sameReview). A submitted review's earlier ledger entries
  *  go along from its file name to its new id. Returning undefined skips the write.
- *  The read target is checked again on retries before change runs.
- *  shortcut: a write from another process inside the last few ms (re-read to rename), or one that keeps changing the file past 5 retries, can still be lost; take a lock file if that is ever seen. */
-export function updateReview(file: string, change: ReviewChange, read?: Read, written?: (before: string, after: Review) => void): Promise<Review> {
+ *  The read target is checked again on retries before change runs. */
+export function updateReview(file: string, change: ReviewChange, read?: Read, saved?: (before: string, after: Review) => void): Promise<Review> {
   const fresh = newReviewId()
   const run = async () => {
-    for (let tries = 0; ; tries++) {
+    for (let tries = 0; tries < SAVE_TRIES; tries++) {
       const raw = await readRaw(file)
       const was = parsed(raw)
       const changed = (read && movedOn(read, was)) ?? (await change(was))
@@ -608,11 +620,11 @@ export function updateReview(file: string, change: ReviewChange, read?: Read, wr
         ledgerFrom = { name, marks: Object.fromEntries(marks) }
       }
       const next = { ...changed, id, ...(ledgerFrom ? { ledgerFrom } : {}) }
-      if (tries < 5 && (await readRaw(file)) !== raw) continue
-      await save(file, next)
-      written?.(raw, next)
-      return next
+      const end = await writeOver(file, raw, written(next))
+      if (end === 'saved') return saved?.(raw, next), next
+      if (end === 'held') break
     }
+    throw new Error(coded('save.busy'))
   }
   const done = (writing.get(file) ?? Promise.resolve()).then(run, run)
   const tail = done.catch(() => undefined)
@@ -929,6 +941,7 @@ async function reviewAttachFix(args: Obj, ctx: Context) {
       // No hunks given: take the commit's own diff of the finding's file.
       commitDiff ??= await commitFiles(root, commit)
       const got = fixedFile(commitDiff, path)
+      if (got?.note === 'missing') fail(`fixes[]: the change to ${f.file} for ${f.id} in ${commit} is too large to read here; pass the hunks that fix it`)
       ;[hunks, moved, gone] = [got?.hunks ?? [], got?.path, !!got && fileStatus(got) === 'deleted']
     }
     // A deletion read from git is the fix only when the call says so: a file moved where git cannot see (not added yet) reads as one too.
@@ -1466,7 +1479,7 @@ export const TOOLS = [
 
 const HANDLERS: Record<string, (args: Obj, ctx: Context) => Promise<unknown>> = {
   review_guide: async ({ topic }) => {
-    if (topic == null) return { guide: GUIDE } // some clients send null for an argument left out
+    if (topic === undefined) return { guide: GUIDE }
     if (topic !== 'init-review-md') throw new ToolError(`topic: expected "init-review-md" or nothing, got ${JSON.stringify(topic)}`)
     // Read from the plugin's own files, so it is the text `npx skills add` installs.
     return { guide: await readFile(fileURLToPath(new URL('../skills/init-review-md/SKILL.md', import.meta.url)), 'utf8') }
@@ -1487,7 +1500,8 @@ const HANDLERS: Record<string, (args: Obj, ctx: Context) => Promise<unknown>> = 
 export async function callTool(name: string, args: unknown, ctx: Context): Promise<unknown> {
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : fail(`unknown tool ${name}`)
   if (args !== undefined && !isObj(args)) fail('arguments: expected an object')
-  const input = (args ?? {}) as Obj
+  // Some clients send null for an argument left out.
+  const input = Object.fromEntries(Object.entries((args ?? {}) as Obj).filter(([, value]) => value !== null))
   if ((name !== 'review_create' && name !== 'review_import') || typeof input.into !== 'string') return handler(input, ctx)
   const skill = input.skill
   const { review, update } = await locate({ ...pick(input, ['workspace', 'review']), path: input.into }, ctx)

@@ -196,8 +196,9 @@ export function mountCursor(host: CursorHost): CursorApi {
   /** The static scan of these files, made once for them (it reads every changed line). */
   const digestOf = (files: ReviewFile[]) => (digest?.files === files ? digest : (digest = { files, digest: prDigest(files) })).digest
   let fast = false
+  const busy = () => host.blocked() || host.writing() || engine.typing
   /** What the person asked for by selecting waits only for these: a box left open elsewhere is no reason to ignore it. */
-  const handsFull = () => host.blocked() || host.writing() || engine.typing || fast
+  const handsFull = () => busy() || fast
   /** Browsing: no remark while the person writes or scrolls fast. */
   const holdBack = () => handsFull() || host.composing()
   let lastStudied: HunkInView | undefined
@@ -292,7 +293,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const h = r?.files.find((f) => f.path === path)?.hunks?.[index]
     if (!r || !h || digestOf(r.files).skipped.includes(path)) return undefined
     const key = hunkKey(headOf(r), path, h)
-    return { path, header: h.header, index, diff: hunkDiff(h), key, target: firstChange(path, h), summary: summaryOf(key), tagged: digestOf(r.files).hunks.some((d) => d.path === path && d.index === index && d.risks.length) }
+    return { path, header: h.header, index, diff: hunkDiff(h), more: Math.max(0, h.lines.length - HUNK_LINES), key, target: firstChange(path, h), summary: summaryOf(key), tagged: digestOf(r.files).hunks.some((d) => d.path === path && d.index === index && d.risks.length) }
   }
   /** The hunk the person is studying: the dwelled one, a selection's, else the one at the middle of the view. */
   function studied(e: CursorEvent) {
@@ -1167,8 +1168,9 @@ export function mountCursor(host: CursorHost): CursorApi {
       present(null, 'idle', r)
       return
     }
-    if (holdBack() && (cue.source === 'rule' || cue.source === 'director') && (cue.kind || !cue.phase)) {
-      // The composer, the ask box or a fast scroll came up under a cue: it goes.
+    if ((cue.source === 'rule' || cue.source === 'director') && (cue.kind ? holdBack() : !cue.phase && (busy() || host.composing()))) {
+      // The composer or the ask box came up under a cue, or a fast scroll under a remark: it goes. The engine ends the other
+      // cues at a fast scroll, but not the mark of a finding just opened: that scroll is Verdict's own.
       if (cue.kind) debug(fast ? 'remark-fast-scroll' : 'remark-blocked')
       engine.cancelActive()
       return draw()
@@ -1549,7 +1551,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const r = w?.source ?? host.review()
     const f = w?.finding ?? host.current()
     const h = studied(e)
-    const hunk = h && { key: h.key, path: h.path, header: h.header, index: h.index, diff: h.diff }
+    const hunk = h && { key: h.key, path: h.path, header: h.header, index: h.index, diff: h.diff, more: h.more }
     const p = r ? progress(r) : { decided: 0, total: 0, blockingLeft: 0 }
     const step = engine.current()?.source === 'tutorial' ? tutorialStep(engine.current()!.id) : 0
     const head = r ? headOf(r) : ''

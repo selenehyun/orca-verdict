@@ -120,7 +120,6 @@ function Compose({ c }: { c: Composer }) {
     if (!text || !canAsk || isAsking(key, owner) || !here()) return
     if (c.finding && c.quote) {
       if (host.ask(c.finding, c.quote, text)) dropSent(key, on), close()
-      else host.flash(t('agent.findingGone'))
       return
     }
     const release = startAsk(key, owner)
