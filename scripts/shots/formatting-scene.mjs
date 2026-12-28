@@ -121,11 +121,11 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
   await wait(`document.querySelector('[data-anchor="settings.forms.lines"]')?.ariaChecked === 'true'`)
   await capture('settings')
-  // The code below the rows stays where it is on screen.
+  // The code below the rows stays where it is on screen, here right under the file's header, with a row above it.
   const low = `(() => { const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.includes('limit')); return Math.round(l.getBoundingClientRect().top) })()`
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 420, deviceScaleFactor: 1, mobile: false })
   await sleep(300)
-  await ev(`(() => { const d = document.querySelector('main.diff'), l = ${low}; d.scrollTop += l - d.getBoundingClientRect().top - 90 })()`)
+  await ev(`(() => { const d = document.querySelector('main.diff'), l = ${low}; d.scrollTop += l - d.getBoundingClientRect().top - [...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/query.ts').querySelector('.file-head').offsetHeight - 2 })()`)
   await sleep(700)
   const still = await ev(low)
   await flip('off')

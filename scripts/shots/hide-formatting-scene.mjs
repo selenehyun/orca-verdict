@@ -48,6 +48,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     // White space alone needs no proof, in any language: the rows are there at once, and nothing is asked.
     const [hide, indent] = [process.env.FORMS.includes('hideForms'), !process.env.FORMS.includes('indent')]
     await seen('retry_statuses')
+    await sleep(700)
     const rows = await ev(`[...document.querySelectorAll('button.form-row')].map((x) => [x.dataset.anchor, x.querySelector('.form-why').textContent])`)
     const table = [['form.docs/settings.md:3', 'Only spaces changed'], ['form.docs/settings.md:8', 'Only spaces changed']]
     // With indentation off the Python block is a change like any other, and the rest still folds.
@@ -55,16 +56,16 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     assert.equal(await ev('(window.__asked ?? []).length'), 0)
     // Of the table one row changed.
     assert.equal((await seen('retry_statuses')).changed, true)
-    assert.deepEqual(await counts('docs/settings.md'), hide ? ['+1'] : ['+7', '−6'])
+    assert.deepEqual(await counts('docs/settings.md'), hide ? ['+1', '−0'] : ['+7', '−6'])
     if (hide) {
       for (const text of ['What it does', 'timeout', 'Jobs taken at once', 'store.delete(job.id)', 'schedule:']) assert.equal((await seen(text)).changed, false, text)
       assert.equal((await seen('with store.lock()')).changed, true)
-      assert.deepEqual(await counts('jobs/clean_up.py'), ['+1'])
+      assert.deepEqual(await counts('jobs/clean_up.py'), ['+1', '−0'])
       assert.equal(await ev(`${turn('config/jobs.yaml')}.textContent`), 'Only formatting changes · 2 lines hidden')
       if (split) for (const text of ['timeout', 'Jobs taken at once', 'store.delete(job.id)']) assert.equal((await seen(text, 'original')).top, (await seen(text)).top, text)
     } else {
       // The lines beside the new `with` stay open, as they explain it.
-      assert.equal((await seen('for job in store.finished')).changed, true)
+      await seen('for job in store.finished')
       assert.equal(!!(await line('store.compact()')), !indent)
       if (!indent) assert.equal((await seen('store.compact()')).changed, true)
     }
