@@ -1,6 +1,6 @@
 // The DOM helpers, and the diff: one Monaco diff editor per file, stacked, with the finding cards, GitHub
 // threads and outdated snippets as zones; and the Monaco theme from Orca's --orca-* variables.
-import { fileStatus, type Hunk, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
+import { fileStatus, type Hunk, isOneSided, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { needsDecision, orderFindings } from '../src/decisions'
 import { buildSides, findingLines, foldAround, hunkChanges, hunkOf, hunkRanges, modelLine, sameShared, type Sides, splitAnchor, splitTwins, zoneAnchors } from '../src/diff-model'
 import { agentQuestionError, latestAgentAnswer, turnOf, waitingForAgent } from '../src/panel-model'
@@ -391,6 +391,8 @@ export const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOption
   renderMarginRevertIcon: false,
   enableSplitViewResizing: false,
   lineDecorationsWidth: 8,
+  // A new or deleted file is one editor in both views: no empty column for the numbers of the side it does not have.
+  compactMode: isOneSided(file),
   diffWordWrap: 'inherit',
   // Focus view folds quiet context; lines with a finding and rows of changed lines stay (see revealAnchors).
   hideUnchangedRegions: { enabled: focusMode, contextLineCount: 2, minimumLineCount: 3, revealLineCount: 20 }
