@@ -1,0 +1,21 @@
+{
+  "pr": {
+    "owner": "fixture",
+    "repo": "orders",
+    "number": 8,
+    "url": "https://github.com/fixture/orders/pull/8",
+    "baseSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "mergeBase": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "id": "seed-board",
+    "title": "Team board mockup",
+    "state": "OPEN",
+    "isDraft": false,
+    "viewer": "reviewer",
+    "author": "contributor"
+  },
+  "viewed": {
+    "design/board.html": "UNVIEWED"
+  },
+  "threads": []
+}
