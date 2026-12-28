@@ -20,6 +20,7 @@ import { whereOf } from './walk'
 const VIEWS = ['before', 'after', 'side'] as const
 type View = (typeof VIEWS)[number]
 type Side = 'base' | 'head'
+const SIDES = ['base', 'head'] as const
 /** What the person just let load. `once`: not because its site is always allowed. `came`: what is there, or was sent on to a site that waits for them.
  *  `notKept`: a version is not stored, so it asks again. */
 type Letting = { files: Asked[]; once: boolean; came: Set<string>; notKept?: true }
@@ -47,7 +48,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   /** `of`: the commits a page is made of. */
   const made: Partial<Record<Side, Page & { of: typeof commits } | Empty>> = {}
   /** Of each side: the last build started. A newer one ends it. */
-  const last: Partial<Record<Side, AbortController>> = {}
+  const last: Partial<Record<Side, { end: AbortController; pending?: { of: Of; letNow?: Letting } }>> = {}
   let view: View = has.head ? 'after' : 'before'
   /** The addresses the person let load for this page since it was opened, kept or not. */
   const loads = new Set<string>()
@@ -73,8 +74,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       compiled: new Map<string, Compiled>(),
       /** What the person lets load, as the worker has it, and whether it could be read. */
       kept: { loads: [], sites: [], versions: [] } as PageAllowed, isRead: false,
-      /** The sites and versions of packages by which anything came. */
-      by: new Set<string>(),
+      revoking: new Set<Promise<boolean>>(),
       /** The button that was pressed to let something load, or to take it back. */
       busy: undefined as string | undefined,
       /** What came of it. `alert`: something went wrong. */
@@ -89,14 +89,34 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     of.isRead = true
     return { full, gone: hold(of, now, takenBack) }
   }
-  /** Takes it as what holds. What came by something that is taken back is gone from here. True: something is, and a page may have it. `takenBack`: this,
-   *  also when it was never read here that it is allowed. */
+  /** Takes it as what holds. A page that used a removed permission stops before its replacement is read. */
   function hold(of: Of, now: PageAllowed, takenBack?: string) {
-    const gone = [...of.kept.sites, ...of.kept.versions, ...(takenBack && of.by.has(takenBack) ? [takenBack] : [])].filter((x) => ![...now.sites, ...now.versions].includes(x))
+    if (of.stop.aborted) return false
+    const gone = new Set([...of.kept.sites, ...of.kept.versions, ...(takenBack ? [takenBack] : [])])
+    for (const name of [...now.sites, ...now.versions]) gone.delete(name)
     of.kept = now
-    for (const x of gone) of.by.delete(x)
-    for (const [key, file] of of.had) if (gone.some((x) => file.via?.includes(x) || x === `${file.name}@${file.version}`)) of.had.delete(key)
-    return gone.length > 0
+    if (!gone.size) return false
+    for (const [key, file] of of.had) if (file.needs?.some((name) => gone.has(name))) of.had.delete(key)
+    const remove = SIDES.filter((side) => {
+      const page = made[side]
+      return typeof page === 'object' && [...page.needs].some((name) => gone.has(name))
+    })
+    if (remove.length) {
+      const at = document.activeElement
+      const focus = at instanceof HTMLIFrameElement && el.contains(at) && remove.includes(at.dataset.side as Side)
+      for (const side of remove) made[side] = 'reading'
+      draw()
+      if (focus) el.querySelector<HTMLElement>('.screens-head button.btn')?.focus({ preventScroll: true })
+    }
+    // The worker ends all reads for this repository, including a pending plain Load of another site.
+    const rebuild = SIDES.filter((side) => remove.includes(side) || last[side]?.pending?.of === of)
+    for (const side of rebuild) {
+      const pending = last[side]?.pending
+      const choice = pending?.of === of ? pending.letNow : undefined
+      if (choice) choice.files = choice.files.filter(({ name, version }) => !version || !gone.has(`${name}@${version}`))
+      void build(of, side, choice)
+    }
+    return !!rebuild.length
   }
   /** Reads what holds. Where it can't be read nothing is always allowed: it may just have been taken back. */
   const readChoices = (of: Of, takenBack?: string) => choose(of, {}, takenBack).then(({ gone }) => gone, (e: unknown) => {
@@ -127,7 +147,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       const file = was ?? await ask(room + sent, count).catch((): PageFile => (back?.(), { not: 'offline' }))
       if (file.data !== undefined && !back && !large) count(file.data.length)
       if (large) return { name: file.name, version: file.version, not: 'large' }
-      if (!was && file.data !== undefined && !stop.aborted) keep(key, file, address)
+      if (file.data !== undefined && !stop.aborted) keep(key, file, address)
       return file
     }
     return {
@@ -140,7 +160,6 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
           ...of, address, room, ...(version ? { allow: version } : {}), ...(within ? { within } : {}),
           ...(isLet ? { sites: [...new Set([...(from ?? []), ...lets.map((x) => new URL(x).host)])] } : {})
         }, o, take))
-        for (const x of [...(file.via ?? []), ...(file.version ? [`${file.name}@${file.version}`] : [])]) if (file.data !== undefined) at.by.add(x)
         if (file.notKept && letNow) letNow.notKept = true
         for (const x of letNow?.files ?? []) if (address === x.address ? file.data !== undefined || file.at : file.at === x.address && file.data !== undefined) letNow!.came.add(x.address)
         return { ...file, sites: isLet && file.name && !file.version ? file.name.split(', ') : [] }
@@ -151,24 +170,36 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   const builds: Partial<Record<Side, Promise<void>>> = {}
   const build = (of: Of, side: Side, letNow?: Letting) => builds[side] = make(of, side, letNow)
   async function make(of: Of, side: Side, letNow?: Letting): Promise<void> {
-    last[side]?.abort()
-    const mine = last[side] = new AbortController(), r = of.review
+    last[side]?.end.abort()
+    const mine: NonNullable<typeof last[Side]> = { end: new AbortController(), pending: { of, letNow } }
+    last[side] = mine
+    const r = of.review
     // Ends when the preview closes, the review shows another commit, a newer build starts, or the time is over.
     const time = new AbortController()
     const timer = setTimeout(() => time.abort(), READ_MS)
-    const stop = AbortSignal.any([of.stop, mine.signal, time.signal])
+    const stop = AbortSignal.any([of.stop, mine.end.signal, time.signal])
     const got: [key: string, file: PageFile, address: string][] = []
-    const read = reader(of, stop, letNow, (...x) => got.push(x))
+    const choice = letNow && { ...letNow, came: new Set<string>() }
+    const read = reader(of, stop, choice, (...x) => got.push(x))
     const over = new AbortController()
     made[side] ??= 'reading'
     const page = await buildPage(whereOf(side, id, r).where!.path, { ...read, file: (...x) => read.file(side, ...x), compile: compiler(of.compiled, AbortSignal.any([stop, over.signal])) }, stop, r.github ? undefined : r.files.find((x) => x.path === id)?.content?.[side])
       .catch((e: unknown) => (console.warn('page not built', e), 'failed' as const))
     clearTimeout(timer)
     over.abort()
+    // A reply handed off before the stop can arrive during the permission read. Only the replacement may publish.
+    while (of.revoking.size && !of.stop.aborted && !mine.end.signal.aborted) await Promise.all(of.revoking)
+    mine.pending = undefined
     if (of.stop.aborted) return
-    if (mine.signal.aborted) return last[side] === mine ? undefined : builds[side]
+    if (mine.end.signal.aborted) return last[side] === mine ? undefined : builds[side]
     // What the page did not take is not kept.
-    if (typeof page === 'object') for (const [key, file, address] of got) if (!page.asked.some((x) => x.not && x.address === address)) of.had.set(key, file)
+    if (typeof page === 'object') {
+      for (const [key, file, address] of got) if (!page.asked.some((x) => x.not && x.address === address)) of.had.set(key, file)
+      if (choice && letNow) {
+        for (const address of choice.came) letNow.came.add(address)
+        letNow.notKept ||= choice.notKept
+      }
+    }
     const was = made[side]
     // The same page runs on, so what it was refused meanwhile stays in the list.
     if (typeof page === 'object' && typeof was === 'object' && was.html === page.html) page.asked.push(...was.asked.filter(refused))
@@ -178,7 +209,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   }
   const sidesOf = (v: View): Side[] => v === 'side' ? ['base', 'head'] : v === 'before' ? ['base'] : ['head']
   /** Until the last of the builds that end one another is done. `letNow` goes only to the builds this starts. */
-  const again = (of: Of, letNow?: Letting) => Promise.all((['base', 'head'] as const).filter((side) => made[side]).map((side) => build(of, side, letNow)))
+  const again = (of: Of, letNow?: Letting) => Promise.all(SIDES.filter((side) => made[side]).map((side) => build(of, side, letNow)))
   function show(v: View) {
     view = v
     for (const side of sidesOf(v)) if (!made[side]) void build(commits, side)
@@ -225,7 +256,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       console.warn('choice not taken back', e)
       if (!of.stop.aborted) return back({ text: t('page.failed'), alert: true })
     }
-    if (!of.stop.aborted) await again(of)
+    if (!of.stop.aborted) await Promise.all(Object.values(builds))
     if (of.stop.aborted) return cut(back, isStored || (({ repo, sites, versions }) => !!list && repo === list && ![...sites, ...versions].includes(name)), undefined, done)
     back(done)
   }
@@ -310,7 +341,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       {commits.told && <p className="page-told" role={commits.told.alert ? 'alert' : undefined}>{commits.told.text}</p>}
       <div className="page-frames">
         {/* A side seen once stays where the person left it while the other one shows. */}
-        {(['base', 'head'] as const).filter((side) => made[side]).map((side) => {
+        {SIDES.filter((side) => made[side]).map((side) => {
           const page = made[side]!
           return <figure key={side} hidden={!sides.includes(side)}>
             {view === 'side' && <figcaption>{t(NAMES[side])}</figcaption>}
@@ -341,10 +372,15 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   }, { signal })
   // Changed in another preview, or by now the worker knows the repository: what is no more allowed ends here too, and what is by now comes.
   const listener = onFrame('page.allowedNow', async ({ takenBack }) => {
-    const of = commits, gone = await readChoices(of, takenBack)
+    const of = commits, read = readChoices(of, takenBack)
+    if (takenBack) of.revoking.add(read)
+    const gone = await read
+    of.revoking.delete(read)
     if (of.stop.aborted) return
-    const waits = !of.busy && Object.values(made).some((page) => page === 'reading' || (typeof page === 'object' && page.asked.some((x) => x.ask && isKept(of.kept, x))))
-    if (gone || waits) await again(of)
+    if (!gone && !of.busy) for (const side of SIDES) {
+      const page = made[side]
+      if (page === 'reading' || (typeof page === 'object' && page.asked.some((x) => x.ask && isKept(of.kept, x)))) void build(of, side)
+    }
     draw()
   })
   signal.addEventListener('abort', () => listener.dispose(), { once: true })
@@ -359,7 +395,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     const of = commits = fresh(now)
     has = sidesWith(file)
     if (!has.base || !has.head) view = has.head ? 'after' : 'before'
-    for (const side of ['base', 'head'] as const) if (!has[side]) last[side]?.abort(), delete made[side]
+    for (const side of SIDES) if (!has[side]) last[side]?.end.abort(), delete made[side]
     for (const side of sidesOf(view)) made[side] ??= 'reading'
     await (ready = readChoices(of))
     if (!of.stop.aborted) await again(of)
