@@ -1,7 +1,10 @@
 import { REVIEW_EXT } from './build.mjs'
-import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { reduce } from './decisions'
+import { reduce, roundState, submissionKey } from './decisions'
 import { parseReview, serializeReview, type Review } from './format'
 import {
   bulkIds,
@@ -10,6 +13,7 @@ import {
   listTitle,
   navOrder,
   panelModel,
+  panelTurns,
   stepRow,
   turnOf,
   undecidedAfter
@@ -23,8 +27,13 @@ const load = (name: string): Review => {
 const at = '2026-12-17T10:00:00Z'
 const decide = (r: Review, ids: string[]) => reduce(r, { type: 'accept', ids, at }).review
 
+const delivered = (r: Review): Review => {
+  const sent = reduce(r, { type: 'submit', at }).review
+  return { ...sent, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(sent), send: 'first' } }
+}
+
 test('sections: blocking and warning first, nit and info folded; handed-over findings stay in place; decided last', () => {
-  const m = panelModel(load(`sample-30${REVIEW_EXT}`))
+  const m = panelModel(delivered(load(`sample-30${REVIEW_EXT}`)))
   assert.deepEqual(m.counts, { open: 30, agent: 2, done: 0, total: 30, left: { blocking: 2, warning: 8, nit: 15, info: 5 } })
   assert.deepEqual(m.first.map((s) => [s.sev, s.open]), [['blocking', 2], ['warning', 8]])
   assert.deepEqual(m.batch.map((s) => [s.sev, s.open]), [['nit', 15], ['info', 5]]) // scale rank order: nit (3) before info (4)
@@ -90,13 +99,13 @@ test('groupId groups first: different titles join, and a same-titled finding wit
 })
 
 test('a batch level offers its remaining findings at once: every member of each row, not those waiting on the agent; one undo', () => {
-  let r = load(`sample-30${REVIEW_EXT}`)
+  let r = delivered(load(`sample-30${REVIEW_EXT}`))
   const m = panelModel(r)
   const nit = m.batch.find((s) => s.sev === 'nit')!
   const info = m.batch.find((s) => s.sev === 'info')!
   assert.equal(bulkIds(nit).length, 15)
-  assert.ok(!bulkIds(info).includes('i2'), 'i2 waits on the agent')
-  assert.equal(bulkIds(info).length, 4)
+  assert.ok(!bulkIds(info, panelTurns(r)).includes('i2'), 'i2 waits on the agent')
+  assert.equal(bulkIds(info, panelTurns(r)).length, 4)
   assert.deepEqual(bulkIds(m.first[0]), ['b1', 'b2'])
   const { review: after, undo } = reduce(r, { type: 'dismiss', ids: bulkIds(nit), reason: 'intended', at })
   assert.equal(bulkIds(panelModel(after).batch.find((s) => s.sev === 'nit')!).length, 0)
@@ -130,15 +139,55 @@ test('shortTitle: shown in the list when present, title otherwise; old files sti
   assert.ok(!bad.ok && bad.errors.includes('findings[0].shortTitle: expected a string'))
 })
 
-test('a comment alone keeps the finding mine; only a handed-over one (or an older question) moves it to the agent', () => {
+function reopenOld(r: Review, key: string): Review {
+  const file = join(tmpdir(), `verdict-old-review-${randomUUID()}${REVIEW_EXT}`)
+  try {
+    writeFileSync(file, serializeReview({ ...r, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key } }))
+    const read = parseReview(readFileSync(file, 'utf8'))
+    if (!read.ok) throw new Error(read.errors.join('\n'))
+    return read.review
+  } finally {
+    rmSync(file, { force: true })
+  }
+}
+
+test('an old delivered question waits in the header, row and count and is excluded from bulk decisions', () => {
   const r = load(`sample-30${REVIEW_EXT}`)
-  const f = r.findings.find((x) => !x.decision && !x.fix && !x.thread.length && !x.explain?.requests.length)!
-  const said = (handoff?: boolean) => turnOf({ ...f, thread: [{ id: 'c', from: 'human', text: '음', at: 't', ...(handoff === undefined ? {} : { handoff }) }] })
-  assert.equal(turnOf(f), 'todo')
-  assert.equal(said(false), 'todo')
-  assert.equal(said(true), 'agent')
-  assert.equal(said(), 'agent', 'older files: every human entry was a question')
-  assert.equal(turnOf({ ...f, thread: [{ id: 'c', from: 'human', text: '음', at: 't', handoff: true }, { id: 'a', from: 'agent', text: '네', at: 'u' }] }), 'todo')
+  const f = r.findings.find((x) => x.id === 'i2')!
+  const human = { id: 'q', from: 'human' as const, text: 'Why?', at }
+  const draft: Review = { ...r, status: 'submitted', findings: [{ ...f, thread: [human] }] }
+  assert.equal(panelTurns(draft)(draft.findings[0]), 'todo')
+  for (const version of ['v4', 'v3', 'v5', 'v6']) {
+    const sent = reopenOld(draft, `${version};i2:open:ask@q`)
+    const turn = panelTurns(sent)
+    const model = panelModel(sent, turn)
+    assert.deepEqual({
+      header: roundState(sent),
+      row: turn(sent.findings[0]),
+      waiting: model.counts.agent,
+      bulk: bulkIds(model.batch.find((s) => s.sev === 'info')!, turn)
+    }, { header: { changed: 0, now: 'working' }, row: 'agent', waiting: 1, bulk: [] }, version)
+  }
+  const note = delivered({ ...draft, findings: [{ ...f, thread: [{ ...human, handoff: false }] }] })
+  assert.equal(panelTurns(note)(note.findings[0]), 'todo')
+})
+
+test('old completed findings still finish with their stored status and fix', () => {
+  const r = load(`sample-30${REVIEW_EXT}`)
+  const f = r.findings.find((x) => x.id === 'i2')!
+  const findings: Review['findings'] = [{
+    ...f, thread: [], decision: { state: 'accepted', at, submitted: true }, fix: { hunks: [], noChange: 'Already right.' }
+  }]
+  for (const key of ['i2:accepted', 'v2;i2:accepted', 'v3;i2:accepted', 'v4;i2:accepted', 'v5;i2:accepted', 'v6;i2:accepted']) {
+    for (const status of ['done', 'fixing'] as const) {
+      assert.deepEqual(roundState(reopenOld({ ...r, status, findings }, key)), { changed: 0, now: 'done' }, `${key}, ${status}`)
+    }
+  }
+  const replied: Review['findings'] = [{ ...findings[0], thread: [
+    { id: 'q', from: 'human', at, text: 'Why?' },
+    { id: 'a', from: 'agent', at: '2026-12-17T11:00:00Z', text: 'Already right.' }
+  ] }]
+  assert.deepEqual(roundState(reopenOld({ ...r, status: 'submitted', findings: replied }, 'v4;i2:accepted:ask@q')), { changed: 0, now: 'done' })
 })
 
 test('focus and J/K follow the rows as drawn: by action in a v4 review, from a decided finding, and only among the rows shown', () => {
@@ -153,4 +202,19 @@ test('focus and J/K follow the rows as drawn: by action in a v4 review, from a d
   const all = decide(r, ['fix', 'note', 'fix2'])
   assert.deepEqual(undecidedAfter(panelModel(all), 'fix'), [])
   assert.equal(stepRow(panelModel(all), 'fix', 1), 'note', 'all decided: through the decided rows')
+})
+
+test('the panel waits on a question after delivery and ignores inline answers to other requests', () => {
+  const f = load(`sample-30${REVIEW_EXT}`).findings[0]
+  const question = { id: 'q', from: 'human' as const, text: 'Why?', at: '2026-12-17T10:00:00Z', handoff: true }
+  const inline = { id: 'a', from: 'agent' as const, text: 'Two callers.', at: '2026-12-17T11:00:00Z', requestId: 'inline' }
+  const draft = { ...load(`sample-30${REVIEW_EXT}`), status: 'submitted' as const, findings: [{ ...f, thread: [question, inline] }] }
+  assert.equal(panelModel(draft).counts.agent, 0)
+  const sent = delivered(draft)
+  assert.equal(panelModel(sent).counts.agent, 1)
+  const dismissed = reduce(draft, { type: 'dismiss', ids: [f.id], reason: 'intended', at }).review
+  assert.equal(panelTurns(dismissed)(dismissed.findings[0]), 'draft')
+  const done = delivered(dismissed)
+  assert.equal(panelTurns(done)(done.findings[0]), 'agent')
+  assert.equal(panelModel(done).counts.agent, 0, 'the count includes only undecided findings')
 })

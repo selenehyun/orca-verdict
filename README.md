@@ -5,7 +5,9 @@
 
 # Verdict
 
-Review GitHub pull requests and decide which findings an agent should fix, right on the diff in [Orca](https://www.onorca.dev).
+**The whole review, on one screen.**
+
+Review GitHub pull requests in [Orca](https://www.onorca.dev) with everything you need on one screen: the diff, who changed a line and why, types and usages, before and after images, and the conversation. An agent can help along the way.
 
 ## Get started
 
@@ -17,22 +19,107 @@ orca plugin install selenehyun/orca-verdict
 
 Review the requested access in Orca’s output, then run the printed approval command.
 
-### 2. Choose a review
+### 2. Open a pull request
 
-**Open a GitHub pull request.** Open **Verdict** in Orca’s right sidebar to browse open PRs by project and open a review in the centre. The project of your current workspace comes first, then those whose PRs you opened recently. Each project appears as soon as GitHub answers. The filter buttons under the search box choose what you see: **Review requested**, **Mine** and **Hide work in progress**, which leaves out PRs labelled `WIP` or `DMG`. With neither of the first two on, every open PR shows. The filter button at the end lists all filters, a star there puts one among the buttons, and a pencil changes its name and description or deletes it. In the box under them you write in your own words what to add, change or remove, such as “only PRs older than two days”: your agent CLI turns it into filters, and **Undo** takes it back. The **X** at the right of a project's row hides its repository from every list and stops reading it from GitHub; bring it back from **Hidden repositories** below the list. The last lists, including titles and authors of private PRs, are stored unencrypted on this computer so they show at once after a restart; after you switch GitHub accounts or sign out, the sidebar's next account check deletes them. To open a PR by URL, press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux), paste a PR URL, and click **View without checkout** to see files and threads.<br>
-Sign in to the GitHub CLI (`gh`) with an account that can access the PR.
+Open **Verdict** in Orca's right sidebar and pick a pull request, or press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux) and paste its URL. Sign in to the GitHub CLI (`gh`) with an account that can access it.
 
-**Review an agent's work.** After installing Verdict, open a **new agent terminal** in your local Git workspace. Paste the prompt below, then click **Review** in the status bar when the agent says the review is ready.
+### 3. Comment and submit
+
+Drag to select code, then click the comment icon beside the selection. Mark a file **Viewed** to fold it away. **Submit review** sends your pending comments on their own, or with an approval or a request for changes. Verdict only posts or merges when you tell it to.
+
+Do you want to judge what an agent found in your own branch instead? See [Judge an agent's review](#judge-an-agents-review).
+
+On first use, Verdict opens a tab where you can open a GitHub pull request or ask an agent to review your changes. Reopen it with **Verdict: get started**.
+
+## Requirements
+
+<!-- generated:requirements (scripts/docs.mjs; do not edit) -->
+
+- Orca `>=1.4.276`.
+
+<!-- /generated:requirements -->
+
+- Node.js on `PATH` for the Verdict MCP server; types, definitions and usages of names, and folding changes that are only formatting, need Node.js 22 or later.
+- Optional [agent CLIs](docs/reference.md#agent-clis) for live explanations and checks, and to change the sidebar's filters in words.
+
+## Review a pull request
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/pr-light.png">
+  <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files beside a split diff, with a pending reply in a thread">
+</picture>
+
+Open **Verdict** in Orca’s right sidebar to browse open PRs by project and open a review in the centre. The project of your current workspace comes first, then those whose PRs you opened recently. Each project appears as soon as GitHub answers. The filter buttons under the search box choose what you see: **Review requested**, **Mine** and **Hide work in progress**, which leaves out PRs labelled `WIP` or `DMG`. With neither of the first two on, every open PR shows. The filter button at the end lists all filters, a star there puts one among the buttons, and a pencil changes its name and description or deletes it. In the box under them you write in your own words what to add, change or remove, such as “only PRs older than two days”: your agent CLI turns it into filters, and **Undo** takes it back. The **X** at the right of a project's row hides its repository from every list and stops reading it from GitHub; bring it back from **Hidden repositories** below the list. The last lists, including titles and authors of private PRs, are stored unencrypted on this computer so they show at once after a restart; after you switch GitHub accounts or sign out, the sidebar's next account check deletes them. To open a PR by URL, press **⌘⌥G** (**Ctrl+Alt+G** on Windows and Linux), paste a PR URL, and click **View without checkout** to see files and threads.
+
+The **Conversation** tab lists the PR's comments, review summaries and threads, each in its own box. A thread ends with its reply box, **Ask** and **Resolve**, here and on the diff. Press a thread's file and line to see it in the code while the list keeps your place. Press **Open wide** on an entry to read it at full width over the diff; in a thread you can also ask and reply there. `Esc` goes back to the code where you left it.
+
+Choose **Preview** in a Markdown file's header to read its formatted changes. Added and removed text appear in the same document. Jump to a finding or line comment to return to **Code**.
+
+In a GitHub PR, mark changed files **Viewed** to fold them away. Files stay folded or open the way you left them until their code changes. Use **Submit review** to send pending comments and choose a comment, approval or request for changes. If you wrote comments but never sent them, the dialog says how many are left out and **View comment** goes to the first one. Once the PR is approved, merge it from the header with a method the repository allows; it then leaves the sidebar's lists at once.
+
+You can open a PR in a worktree to work on it locally. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](docs/reference.md#github-pull-requests).
+
+When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file. When you come back to an open one, it reads the PR again by itself if the last read failed or is over a minute old.
+
+The review-order bar shows where to start and what you’ve seen. Open the change map to see the current file’s connections. Point to a box or focus it with the keyboard to see its connections, and select it to jump to the code. In narrow windows, the map lists the connections as text. The map keeps its open state and scroll position when you switch tabs. The grouped **Files** tab follows the same order.
+
+A project can decide that order in a `REVIEW.md` at the top of its repository, [in its own words](docs/reference.md#reviewmd): what to look at first and what is safe to skim.
+
+The gear at the right end of the review header opens **View settings**: Unified or Split, the cursor's guidance level and color, the guide, and **Editor settings…**, which has formatting changes, Focus view, who last changed a line, and Explanations. **Change shortcuts…** there lets you [change the review's keys](docs/reference.md#changing-keys): press an action's key, then the new one.
+
+## Understand the change
+
+**See who else uses what changed.** When an exported function, type, class or constant has another name, other parameters or another type, or is gone, faint text at the end of its line says so and how many places outside the pull request use it, such as **Parameter added · used in 4 places outside this PR**. Press it, or `Tab` to it from the code, for those places: first the files that aren't in the pull request, then the changed ones. It needs a local clone. See [what counts](docs/reference.md#where-a-changed-export-is-used).
+
+**See what only moved.** Code cut in one place and pasted in another is blue instead of red and green, with a bar at its left, and only the lines changed on the way keep their colors. A title above it, at both ends, says what moved, where to or where from, which lines it is here, and how many were removed, added or edited on the way: press that to go through them. A line dropped on the way shows in red at the new place too. **View new place** and **View old place** take you to the other end. Verdict marks only [moves it is sure of](docs/reference.md#moved-code).
+
+**Skip what a formatter did.** Changed lines that differ only in white space, line breaks, quotes and the like fold into one row in the diff's colors that says what changed, such as **−1 +4 Only line breaks, commas, semicolons changed**. Press it to see them. White space counts as formatting in every language, so a new indentation in Python or YAML folds too, and its row says **Only indentation changed**. Everything else folds only [when Verdict can prove](docs/reference.md#formatting-changes) that the code does the same, which it can in TypeScript and JavaScript. It never folds a line with a finding, comment, note, explanation or changed behavior. **Editor settings…** in View settings shows the first line of the code in place of the line counts, picks which kinds of formatting count, hides such lines like GitHub's **Hide whitespace**, or shows them as is. When they are hidden, a file's title says how many, and a press shows them.
+
+**Open the lines a diff skips.** The buttons in the line-number column of an `@@` row show the lines above it that the diff leaves out: 20 down, 20 up, or all of them. Press the button in the row again to fold them. You can ask your agent about them, but [GitHub takes no comments there](docs/reference.md#skipped-lines).
+
+**Compare images before and after.** An image the change adds, replaces or deletes (PNG, JPEG, GIF, WebP) shows under its file header. When the change also updates snapshot images of a component (Playwright, Vitest, Jest or Storybook), the component’s file header has an **Images** button that opens them above the code. Look at both side by side, swipe between them, or outline what changed; **Open wide** gives them the full width. When a changed component has a Storybook story, **Make before/after images** builds the project's Storybook on both commits and takes the images. The first time, an agent reads the repository and proposes the build command, or you type it; Verdict keeps it on this computer and runs nothing before you press the button. That runs the pull request's code on your computer in a sandbox (macOS, or Linux with bubblewrap), so it asks first; a setting makes it automatic for pull requests opened from GitHub, except those from a fork, with a build command you have run before. [What that code can reach and leave behind](docs/reference.md#images-made-with-storybook). [How an image is matched to a file](docs/reference.md#before-and-after-images).
+
+**See what a name is.** Rest the pointer on a name in TypeScript or JavaScript code, and a box shows its type, signature and doc comment, as in VSCode. When a lookup takes a while, the box beside the name says it is looking up the type. If the reviewed commit is missing, Verdict tries to get it from GitHub when you look up a type or definition. For the name at the caret press `⌘K ⌘I` (`Ctrl+K Ctrl+I`); `Esc` closes the box. A name on a deleted line is read in the code before the change. When a missing file, package or compiler setting could change the answer, no type shows; when the cause is certain, such as a package that isn't installed, [the box says it](docs/reference.md#type-on-hover).
+
+**Go to a definition or its usages.** Hold `⌘` (`Ctrl` on Windows and Linux) and click a name in the diff, or click the name and press `F12`. Verdict goes straight to the definition: to its line in the diff, or in the whole file at the reviewed commit when the PR doesn't change it. On the definition itself, and on any name with `⇧F12`, it opens the confirmed usages under the line as VSCode does, this PR's first. In the whole file, `Esc` returns you to the line where you started, and `O` opens the file in Orca's editor. The path of an imported file leads to that file, and a class of a CSS module (`styles.card`) to its rules. It works for TypeScript and JavaScript; other languages aren't supported yet. See [what it can and can't find](docs/reference.md#definitions-and-usages).
+
+**See how a line came to be.** Click a line, and faint text at its end says who last changed it, when and why; point at it for what they did. For the whole history, select code in the diff and press the clock icon, or press `T` on the clicked line. The commits that changed those lines open under them as one timeline, newest first. Each shows what it did to these lines, its pull request, and behind a button what reviewers said about them there. Double-click a commit, or press `Enter` on it, for the whole file before and after it, in a tab of its own, and go on from there to the older and newer ones: those that changed the line, or all that changed the file. For changed lines, this is the history of the code they replace. See [where the history ends](docs/reference.md#line-history).
+
+## Let an agent help
+
+**Ask about a whole file.** Press the question icon in a file's header. The agent reads the file, and its answer opens right under the header. In a GitHub PR, the icon beside it comments on the whole file.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/explain-light.png">
+  <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
+</picture>
+
+Where a comment box has the GitHub mark, a question box has the icon of the agent that gets the question. Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it and edit it. Nothing is posted until you press reply. **Ask a follow-up** at the end of an answer opens a question box there.
+
+You can also ask for an edit in a PR question card: when the agent proposes one, approve it there. A new agent does the work in the PR's workspace while your review stays where it is, and its result appears in the card.
+
+The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). **Cursor features…** in View settings shows each thing it does with a short animation and [a switch to turn it off](docs/reference.md#six-switches); all are on by default. It also shows how often each came up in the last 30 days and what you did with it: only these [counts and times](docs/reference.md#usage-record) are kept, on this computer, until you turn that off.
+
+To check how a PR changes behavior, open the **Findings** tab. Read up to three agent suggestions beside the code, move through them with `J` and `K`, or open one and press **Ask** to ask about it. Answers appear under the same line, across both columns in split view. **Changed behavior** is on by default, uses your Claude login and tokens for each PR, and can miss important changes. Turn it off in Settings → Plugins → Verdict.
+
+With **Agent for the plugin's own calls** set to **Auto**, a signed-in Codex CLI can explain a selection or finding and run a check when Claude reaches its usage limit. The answer shows which agent took over and when the limit resets, if known. A specific agent choice turns off automatic switching. Selections start with Claude in every mode.
+
+## Judge an agent's review
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/how-it-works-light.png">
+  <img src="assets/readme/how-it-works-dark.png" alt="You decide on what the agent found, then confirm its fix or ask for another">
+</picture>
+
+After installing Verdict, open a **new agent terminal** in your local Git workspace. Paste the prompt below, then click **Review** in the status bar when the agent says the review is ready.
 
 ```text
 Review this branch with the verdict MCP tools and tell me when the review is ready.
 ```
 
-On first use, Verdict opens a tab where you can open a GitHub pull request or ask an agent to review your changes. Reopen it with **Verdict: get started**.
-
-### 3. Make your first decision
-
 Select a finding in the agent’s review.
+
+The finding opens below the affected lines. Press `E` for **Step-by-step** to follow the finding through the code. You can also open an existing `.orcareview` file, including [the sample](examples/sample-en.orcareview) if you have this repository checked out.
 
 | Key | Action |
 | --- | --- |
@@ -46,35 +133,6 @@ A grey outline shows the box you are on. From a thread, a note or a comment open
 
 Choose **Hand to agent** in the summary. The agent fixes accepted findings and reports back in the same review.
 
-In a GitHub PR, mark changed files Viewed to fold them away. Files stay folded or open the way you left them until their code changes. Use **Submit review** to send pending comments and choose a comment, approval or request for changes. If you wrote comments but never sent them, the dialog says how many are left out and **View comment** goes to the first one. Once the PR is approved, merge it from the header with a method the repository allows; it then leaves the sidebar's lists at once. Verdict only posts or merges when you tell it to.
-
-## If you get stuck
-
-- **The agent can't find the Verdict tools.** Make sure Verdict is enabled and start a new agent terminal in that workspace. See [MCP setup](docs/reference.md#how-the-mcp-server-is-found) if the tools are still missing.
-- **No review to open.** Switch to the workspace where you asked the agent for a review and wait for it to finish writing one.
-- **GitHub sign-in fails.** Run `gh auth login` and reopen the PR.
-- **Remote workspace.** Open a workspace on this computer. SSH workspaces are unsupported.
-
-## Requirements
-
-<!-- generated:requirements (scripts/docs.mjs; do not edit) -->
-
-- Orca `>=1.4.276`.
-
-<!-- /generated:requirements -->
-
-- Node.js on `PATH` for the Verdict MCP server; types, definitions and usages of names, and folding changes that are only formatting, need Node.js 22 or later.
-- Optional [agent CLIs](docs/reference.md#agent-clis) for live explanations and checks, and to change the sidebar's filters in words.
-
-## Judge an agent's review
-
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/readme/how-it-works-light.png">
-  <img src="assets/readme/how-it-works-dark.png" alt="The agent finds an issue, you decide, the agent sends a fix, and you confirm it or ask for another">
-</picture>
-
-The finding opens below the affected lines. Press `E` for a walkthrough that follows the finding through the code. You can also open an existing `.orcareview` file, including [the sample](examples/sample-en.orcareview) if you have this repository checked out.
-
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="assets/readme/ask-still-light.png">
   <source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/ask-still-dark.png">
@@ -83,48 +141,6 @@ The finding opens below the affected lines. Press `E` for a walkthrough that fol
 </picture>
 
 See [review keys and drafts](docs/reference.md#using-it) and [how the agent receives your decisions](docs/reference.md#에이전트에게-고치게-하기).
-
-## Review a pull request
-
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/readme/pr-light.png">
-  <img src="assets/readme/pr-dark.png" alt="A sample pull request in Verdict: changed files beside a split diff, with a pending reply in a thread">
-</picture>
-
-Where a comment box has the GitHub mark, a question box has the icon of the agent that gets the question. Ask an agent about a GitHub thread, and its answer can suggest a reply in grey in the reply box, written from your side as the author or a reviewer. Press `Tab` to use it and edit it. Nothing is posted until you press reply. **Ask a follow-up** at the end of an answer opens a question box there.
-
-The **Conversation** tab lists the PR's comments, review summaries and threads, each in its own box. A thread ends with its reply box, **Ask** and **Resolve**, here and on the diff. Press a thread's file and line to see it in the code while the list keeps your place. Press **Open wide** on an entry to read it at full width over the diff; in a thread you can also ask and reply there. `Esc` goes back to the code where you left it.
-
-You can open a PR in a worktree to work on it locally. You can also ask for an edit in a PR question card: when the agent proposes one, approve it there. A new agent does the work in the PR's workspace while your review stays where it is, and its result appears in the card. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](docs/reference.md#github-pull-requests).
-
-When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file. When you come back to an open one, it reads the PR again by itself if the last read failed or is over a minute old.
-
-The review-order bar shows where to start and what you’ve seen. Open the change map to see the current file’s connections. Point to a box or focus it with the keyboard to see its connections, and select it to jump to the code. In narrow windows, the map lists the connections as text. The map keeps its open state and scroll position when you switch tabs. The grouped **Files** tab follows the same order.
-
-A project can decide that order in a `REVIEW.md` at the top of its repository, [in its own words](docs/reference.md#reviewmd): what to look at first and what is safe to skim.
-
-**Go to a definition or its usages.** Hold `⌘` (`Ctrl` on Windows and Linux) and click a name in the diff, or click the name and press `F12`. Verdict goes straight to the definition: to its line in the diff, or in the whole file at the reviewed commit when the PR doesn't change it. On the definition itself, and on any name with `⇧F12`, it opens the confirmed usages under the line as VSCode does, this PR's first. In the whole file, `Esc` returns you to the line where you started, and `O` opens the file in Orca's editor. It works for TypeScript and JavaScript; other languages aren't supported yet. See [what it can and can't find](docs/reference.md#definitions-and-usages).
-
-**See what only moved.** Code cut in one place and pasted in another is blue instead of red and green, with a bar at its left, and only the lines changed on the way keep their colours. A title above it, at both ends, says what moved, where to or where from, which lines it is here, and how many were removed, added or edited on the way: press that to go through them. A line dropped on the way shows in red at the new place too. **View new place** and **View old place** take you to the other end. Verdict marks only [moves it is sure of](docs/reference.md#moved-code).
-
-**Skip what a formatter did.** Changed lines that differ only in white space, line breaks, quotes and the like fold into one row in the diff's colours that says what changed, such as **−1 +4 Only line breaks, commas, semicolons changed**. Press it to see them. Verdict folds only [what it can prove](docs/reference.md#formatting-changes), and never a line with a finding, comment, note, explanation or changed behavior. **Fold formatting changes** in View settings shows the first line of the code in place of the line counts, or turns it off.
-
-**Open the lines a diff skips.** The buttons in the line-number column of an `@@` row show the lines above it that the diff leaves out: 20 down, 20 up, or all of them. Press the button in the row again to fold them. You can ask your agent about them, but [GitHub takes no comments there](docs/reference.md#skipped-lines).
-
-**Compare pictures before and after.** A picture the change adds, replaces or deletes (PNG, JPEG, GIF, WebP) shows under its file header. When the change also updates snapshot pictures of a component (Playwright, Vitest, Jest or Storybook), the component’s file header has a **Screens** button that opens them above the code. Look at both side by side, swipe between them, or outline what changed; **Open wide** gives them the full width. When a changed component has a Storybook story, **Make before/after pictures** builds the project's Storybook on both commits and takes the pictures. That runs the pull request's code on your computer in a sandbox (macOS, or Linux with bubblewrap), so it asks first; a setting makes it automatic for pull requests opened from GitHub, except those from a fork. [What that code can reach and leave behind](docs/reference.md#pictures-made-with-storybook). [How a picture is matched to a file](docs/reference.md#before-and-after-pictures).
-
-**See how a line came to be.** Click a line, and faint text at its end says who last changed it, when and why; point at it for what they did. For the whole history, select code in the diff and press the clock icon, or press `T` on the clicked line. The commits that changed those lines open under them as one timeline, newest first. Each shows what it did to these lines, its pull request, and behind a button what reviewers said about them there. Double-click a commit, or press `Enter` on it, for the whole file before and after it, and go on from there to the older and newer ones: those that changed the line, or all that changed the file. For changed lines, this is the history of the code they replace. See [where the history ends](docs/reference.md#line-history).
-
-**See what a name is.** Rest the pointer on a name in TypeScript or JavaScript code, and a box shows its type, signature and doc comment, as in VSCode. When a lookup takes a while, the box beside the name says it is looking up the type. If the reviewed commit is missing, Verdict tries to get it from GitHub when you look up a type or definition. For the name at the caret press `⌘K ⌘I` (`Ctrl+K Ctrl+I`); `Esc` closes the box. A name on a deleted line is read in the code before the change. When a missing file, package or compiler setting could change the answer, no type shows; when the cause is certain, such as a package that isn't installed, [the box says it](docs/reference.md#type-on-hover).
-
-**Ask about a whole file.** Press the question icon in a file's header. The agent reads the file, and its answer opens right under the header. In a GitHub PR, the icon beside it comments on the whole file.
-
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/readme/explain-light.png">
-  <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
-</picture>
-
-The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). **Cursor features…** in View settings shows each thing it does with a short animation and [a switch to turn it off](docs/reference.md#six-switches); all are on by default. It also shows how often each came up in the last 30 days and what you did with it: only these [counts and times](docs/reference.md#usage-record) are kept, on this computer, until you turn that off. The gear at the right end of the review header opens **View settings**: Unified or Split, Focus view, Fold formatting changes, Explains, how often the cursor guides, its colour, and the guide. **Change shortcuts…** there lets you [change the review's keys](docs/reference.md#changing-keys): press an action's key, then the new one. **Changed behavior** is on by default: after a GitHub PR’s review opens, its Findings tab lists up to three AI-suggested changes in behavior. Open one to read it beside the code, or move through the entries with J/K. Press **Ask** on an open one to ask the agent about that change; the answer appears under the same line, across both columns in split view. It uses your own Claude login and tokens for each PR and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict.
 
 ## Draft a REVIEW.md
 
@@ -138,7 +154,7 @@ The **agent cursor** can suggest where to start and summarize the diff. Select c
   npx skills add selenehyun/orca-verdict --skill init-review-md
   ```
 
-If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree. **Review skills** then ends with **Suggested sentences for REVIEW.md**: your agent looks for the same remark in at least three PRs, in your reviews of other people’s PRs on GitHub or in Verdict in this repository’s worktrees, and writes each as a sentence in a new worktree. You accept or dismiss each one beside its evidence, and only what you accept stays in the file. The row says when it last looked and what came of it, also when nothing repeats.
+If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree. **Review skills** then ends with **Suggested sentences for REVIEW.md**: your agent looks for the same remark in at least three PRs, in your reviews of other people’s PRs on GitHub or in Verdict in this repository’s worktrees, and writes each as a sentence in a new worktree. You accept or dismiss each one beside its evidence, and only what you accept stays in the file. The menu shows each step, the time so far, and how the search ended. Its header button shows when the search is running and when there’s a new suggestion.
 
 - **It searches by itself, and that uses your agent’s tokens:** by default after you reviewed 10 more PRs of other people in that repository, once you submit or finish a review, and at most once a day. You hear of it over the review when there is a suggestion, and once when the first automatic search starts.
 - **To be asked first,** choose **Notify only** in that row. The line then offers **Find repeated remarks**, and nothing runs until you press it.
@@ -186,8 +202,8 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Setting | Default | Values |
 | --- | --- | --- |
 | Default diff layout | `unified` | `unified`, `split` |
-| Before/after pictures | `press` | `press`, `automatic` |
-| Agent cursor: how often it steps in | `active` | `off`, `quiet`, `normal`, `active` |
+| Before/after images | `press` | `press`, `automatic` |
+| Agent cursor: guidance level | `active` | `off`, `quiet`, `normal`, `active` |
 | Agent cursor: selection explanations | on | on, off |
 | Agent cursor: usages and definition | on | on, off |
 | Agent cursor: answer bubbles | on | on, off |
@@ -196,7 +212,7 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Agent cursor: next location | on | on, off |
 | Changed behavior | on | on, off |
 | Agent cursor: usage record | on | on, off |
-| Agent cursor: colour | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` |
+| Agent cursor: color | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` |
 | Agent for the plugin's own calls | `auto` | `auto`, `claude`, `codex` |
 | Agent cursor: director model | `recommended` | text |
 | Agent cursor: director effort | `low` | `low`, `medium`, `high` |
@@ -228,12 +244,19 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Key: Step-by-step | `E` | text |
 | Key: Ask | `?` | text |
 | Key: Line history | `T` | text |
-| Key: Explains | `M` | text |
+| Key: Explanations | `M` | text |
 | Key: Show the guide again | `H` | text |
 | Key: Cursor guide | `L` | text |
 | Key: Viewed | `V` | text |
 
 <!-- /generated:settings -->
+
+## If you get stuck
+
+- **The agent can't find the Verdict tools.** Make sure Verdict is enabled and start a new agent terminal in that workspace. See [MCP setup](docs/reference.md#how-the-mcp-server-is-found) if the tools are still missing.
+- **No review to open.** Switch to the workspace where you asked the agent for a review and wait for it to finish writing one.
+- **GitHub sign-in fails.** Run `gh auth login` and reopen the PR.
+- **Remote workspace.** Open a workspace on this computer. SSH workspaces are unsupported.
 
 ## Developing Verdict
 

@@ -1,7 +1,8 @@
 import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
-import { hopOrigin, hopStopKey, parseReview, serializeReview } from './format'
+import { coded } from './i18n'
+import { hopOrigin, hopStopKey, parseReview, serializeReview, type SelectionExplanation } from './format'
 
 const v1 = readFileSync(new URL(`./fixtures/v1${REVIEW_EXT}`, import.meta.url), 'utf8')
 const sample = readFileSync(new URL(`../examples/sample${REVIEW_EXT}`, import.meta.url), 'utf8')
@@ -21,13 +22,16 @@ test('loads a v1 file as v4: open, undecided, empty threads and notes', () => {
   if (again.ok) assert.deepEqual(again.review, r.review)
 })
 
-test('a saved explanation on a Git path starting with a backslash survives reload', () => {
+test('a Codex drag explanation on a Git path starting with a backslash keeps its author and notice on reload', () => {
   const path = '\\example.ts'
-  const saved = { id: 'saved', path, side: 'new', line: 1, endLine: 1, col: 1, endCol: 2, head: '', code: 'x', summary: 'Explains x', text: 'This is x.' }
+  const saved: SelectionExplanation = { id: 'saved', path, side: 'new', line: 1, endLine: 1, col: 1, endCol: 2, head: '', code: 'x', summary: 'Explains x', text: 'This is x.', agentId: 'codex', limitNotice: coded('cli.usageLimit', { agent: 'Claude' }) }
   const result = parseReview(JSON.stringify({ version: 4, title: 'Review', status: 'open',
     files: [{ path, hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }],
     findings: [], notes: [], selectionExplanations: [saved] }))
   assert.deepEqual(result.ok && result.review.selectionExplanations, [saved])
+  if (!result.ok) return
+  const malformed = parseReview(serializeReview({ ...result.review, selectionExplanations: [{ ...saved, limitNotice: '⁣i18n:cli.usageLimitUntilnull' }] }))
+  assert.equal(malformed.ok && malformed.review.selectionExplanations?.[0]?.limitNotice, undefined)
 })
 
 test('parses the v4 sample: 8 findings (one seen outside the change), 3 files, decisions, an answered thread, a fix and a note', () => {

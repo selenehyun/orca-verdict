@@ -8,9 +8,9 @@ import { createRef, type CSSProperties, Fragment, type PointerEvent as Press, ty
 import { createRoot, flushSync, type Root } from '../../vendor/react/react-dom.js'
 import { type countsOf, type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
-import { t } from '../../src/i18n'
+import { t, text as textOf } from '../../src/i18n'
 import { store } from '../pending'
-import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, rowAt, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
+import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
 // stripe on each row is the same colour as the open card's left rail.
@@ -37,7 +37,7 @@ body.list-collapsed .invite { width: calc(var(--panel-w, 340px) - 1px); }
 .sec .name { font-weight: 600; }
 .sec .cnt { color: var(--orca-foreground); font-weight: 600; }
 .sec .sp { flex: 1; }
-.panel .row { position: relative; display: grid; grid-template-columns: 16px 1fr auto; column-gap: 8px; width: calc(100% - 12px); margin: 0 6px; padding: 5px 14px 5px 16px; border-radius: 6px; text-align: left; }
+.panel .row { position: relative; display: grid; grid-template-columns: 16px 1fr auto; column-gap: 8px; width: calc(100% - 12px); margin: 0 6px; padding: 5px 14px 5px 16px; border-radius: var(--btn-radius); text-align: left; }
 .panel .row::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--sev); }
 .panel .row:hover { background: var(--ctl-hover); }
 .panel .row .g { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; text-align: center; }
@@ -81,21 +81,25 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .cov .covbar { flex: 1; height: 4px; min-width: 24px; border-radius: 2px; background: var(--orca-muted); overflow: hidden; display: block; }
 .cov .covbar i { display: block; height: 100%; background: var(--add); }
 .resize { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
-.resize::after { content: ''; position: absolute; left: 2px; top: 50%; height: 28px; margin-top: -14px; width: 2px; border-radius: 1px; background: var(--ctl-line); }
+/* On the panel's own edge, which is its line at rest. A border: high contrast drops backgrounds. */
+.resize::after { content: ''; position: absolute; inset: 0 auto 0 3px; border-left: 1px solid transparent; }
 /* A 24px press area: into the diff's own margin, not over the list's rows. */
 .resize::before { content: ''; position: absolute; inset: 0 -18px 0 0; }
-.resize:hover::after { background: var(--focus); }
+.resize:hover::after { border-color: color-mix(in oklab, var(--focus) 50%, transparent); }
 
 .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 12px 8px 26px; }
 .bulk .d { flex: 1 1 100%; font-size: 12px; color: var(--orca-muted-foreground); }
 /* Sub-headings under a section (a folder) and the conversation's own words: one size, on the rows' left edge. */
 .conv .gh-sub, .plist > .gh-sub, .files .dir { padding: 8px 16px 2px; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
-.tab { display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
+/* Orca's Tabs, its line variant. The chosen one has the same weight, so that no tab moves. */
+.tab { position: relative; display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; color: var(--orca-muted-foreground); }
 .tab:hover { color: var(--orca-foreground); }
-.tab[aria-selected="true"] { background: var(--orca-accent); color: var(--orca-accent-foreground); font-weight: 600; }
+.tab[aria-selected="true"] { color: var(--orca-foreground); }
+.tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0 -4px; border-bottom: 2px solid; }
 .files .dir { font-family: var(--orca-font-mono); }
-.frow { display: flex; align-items: center; gap: 4px; padding: 0 12px 0 11px; }
+.frow { display: flex; align-items: center; gap: 4px; margin: 0 6px; padding: 0 6px 0 5px; border-radius: var(--btn-radius); }
+.panel .frow:hover:not(.cur) { background: var(--ctl-hover); }
 .frow.cur { background: var(--orca-accent); }
 .frow.mute .t { color: var(--orca-muted-foreground); }
 /* The checkbox sits in a 24px label so the hit target is not just the 14px box. */
@@ -106,6 +110,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .frow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--orca-font-mono); }
 .frow .sp { flex: 1; }
 .frow .plus { color: #1a7f37; font-size: 11px; } .frow .minus { color: var(--orca-destructive); font-size: 11px; }
+.frow .form { flex: 0 1 auto; min-width: 5ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--orca-muted-foreground); }
 .frow :is(.bin, .zero) { color: var(--orca-muted-foreground); font-size: 11px; }
 .frow .plus, .frow .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 html.dark .frow .plus { color: #3fb950; }
@@ -118,6 +123,7 @@ html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-fore
 /** What the panel needs from the editor. */
 export type PanelHost = {
   behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean; id: string }[]
+  behaviorReason?(): string | undefined
   focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
   review(): Review | undefined
   currentId(): string | undefined
@@ -157,7 +163,7 @@ export type PanelHost = {
   needsPr?(el: HTMLElement): void
 }
 export type ListTab = 'findings' | 'files' | 'conversation'
-export type FileRow = { path: string; counts: ReturnType<typeof countsOf>; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
+export type FileRow = { path: string; counts: ReturnType<typeof countsOf> | /** All its changes are hidden as formatting. */ 'form'; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
 
 const levelFor = (f: Finding) => (host?.review() ? levelOf(host.review()!, f.severity) : { id: f.severity, label: f.severity, rank: 0, tone: 'neutral' as const })
 const sev = (tone: string) => ({ '--sev': `var(--tone-${tone})` }) as CSSProperties
@@ -235,9 +241,10 @@ function after(id: string | undefined): Finding[] {
 // ---- drawing ----
 
 /** Only the rows follow a skill chip's filter; counts and coverage stay the review's. */
-function paint(r: Review) {
+function paint(r: Review, handoff = r.handoff) {
   const rows = host!.filtered(r)
-  const m = panelModel(r)
+  const turn = panelTurns(r, handoff)
+  const m = panelModel(r, turn)
   const talk = host!.conversation?.()
   const tab = host!.tab()
   // Each list keeps its own place while another one shows.
@@ -245,6 +252,7 @@ function paint(r: Review) {
   if (shownTab === 'files' && shownTab !== tab) inviteLeft = inviteRoom()
   let scroll = shownTab && shownTab !== tab ? scrolls[tab] ?? 0 : list.current?.scrollTop ?? 0
   const places = tab === 'findings' ? host!.behavior?.() ?? [] : []
+  const behaviorReason = tab === 'findings' ? host!.behaviorReason?.() : undefined
   const draw = ++made
   let content: ReactNode
   let kept: HTMLElement | undefined
@@ -275,10 +283,11 @@ function paint(r: Review) {
       if (onRows || scroll > was || inviteRoom() < was) scroll += inviteRoom() - was
     }
   } else content = <Fragment key={draw}>
-    <Findings m={rows === r ? m : panelModel(rows)} cur={host!.currentId()} />
-    {places.length > 0 && (
+    <Findings m={rows === r ? m : panelModel(rows, turn)} turn={turn} cur={host!.currentId()} />
+    {(places.length > 0 || behaviorReason) && (
       <div className="section changed-behavior-list">
         <div className="changed-behavior-head" role="heading" aria-level={2}>{t('behavior.title')}</div>
+        {behaviorReason && <div className="changed-behavior-head" role="status">{textOf(behaviorReason)}</div>}
         {places.map((p) => (
           <button key={p.id} type="button" className="row changed-behavior-row" title={p.text} aria-expanded={p.open} data-anchor={`row:${p.id}`} data-now-row={p.id} onClick={() => host!.focusBehavior?.(p)}>
             <span className="tx">{p.text}</span><small>{`${p.path.split('/').at(-1)}:${p.side === 'old' ? '−' : ''}${p.line}`}</small>
@@ -351,8 +360,9 @@ function Tabs({ r, cur, talk }: { r: Review; cur: ListTab; talk: ReturnType<NonN
   )
 }
 
-/** A file's line counts, GitHub's own word for a binary file, read out in full, or 0; nothing where they are not known. */
-export function Counts({ of }: { of: ReturnType<typeof countsOf> }) {
+/** A file's line counts, GitHub's own word for a binary file, read out in full, or 0; nothing where they are not known. A file whose changes are all hidden as formatting says so instead. */
+export function Counts({ of }: { of: FileRow['counts'] }) {
+  if (of === 'form') return <span className="form" title={t('forms.file')}>{t('forms.file')}</span>
   if (of === 'binary') return <span className="bin" role="img" aria-label={t('file.binary')} title={t('file.binary')}>BIN</span>
   if (!of) return null
   return of.plus || of.minus ? <><span className="plus">{`+${of.plus}`}</span><span className="minus">{`−${of.minus}`}</span></> : <span className="zero">0</span>
@@ -394,27 +404,27 @@ function ViewedBox({ f, toggle }: { f: FileRow; toggle: (checked: boolean) => vo
 /** Octicons comment-16 (MIT): an SVG sized to the line box, where the 💬 emoji sat on its own baseline. */
 const CommentIcon = () => <span className="ic" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z" /></svg></span>
 
+type Turns = (f: Finding) => Turn
 type Badge = { cls: string; text: string }
 /** Handed over: a badge in place (no section of its own); answered: a badge, and the section puts it first. */
-function badgeOf(x: Finding): Badge | undefined {
-  const turn = turnOf(x)
+function badgeOf(x: Finding, turn: Turn): Badge | undefined {
   if (turn === 'agent') return { cls: 'badge waiting', text: t('row.waiting') }
   const answer = latestAgentAnswer(x)
   if (host?.newAnswer(x.id) || (answer && !answer.requestId && !x.decision)) return { cls: 'badge answered', text: t('row.answered') }
   return turn === 'verify' ? { cls: 'verify', text: t('row.verify') } : undefined
 }
-function Row({ f, cur, group }: { f: Finding; cur: string | undefined; group?: Group }) {
+function Row({ f, cur, group, turn }: { f: Finding; cur: string | undefined; group?: Group; turn: Turns }) {
   const g = group && group.members.length > 1 ? group : undefined
   const isCur = g ? g.members.some((x) => x.id === cur) : f.id === cur
   const open = !!g && openGroups.has(g.key)
-  const badges = (g?.members ?? [f]).map(badgeOf).filter((b, i, all): b is Badge => !!b && all.findIndex((x) => x?.text === b.text) === i)
+  const badges = (g?.members ?? [f]).map((x) => badgeOf(x, turn(x))).filter((b, i, all): b is Badge => !!b && all.findIndex((x) => x?.text === b.text) === i)
   return (
     <>
       <button type="button" className={`row${g ? ' dup' : ''}${f.decision ? ' mute' : ''}`} style={sev(levelFor(f).tone)} aria-current={isCur} data-now-row={isCur ? `card:${cur}` : undefined} aria-expanded={g ? open : undefined} aria-description={g ? levelFor(f).label : `${levelFor(f).label}, ${f.file}`} data-anchor={g ? `group.${g.lead.id}` : `row.${f.id}`} onClick={() => {
         if (g && isCur) toggleGroup(g.key)
         host!.focus(f.id)
       }}>
-        <span className="g" aria-hidden="true">{TURN_GLYPH[turnOf(f)]}</span>
+        <span className="g" aria-hidden="true">{TURN_GLYPH[turn(f)]}</span>
         <span className="t" title={f.title} data-anchor={isCur ? 'list.current' : undefined}>{listTitle(f)}</span>
         <span className="x">{g ? `×${g.members.length}` : ''}</span>
         <span className="m">
@@ -439,7 +449,7 @@ function toggleGroup(key: string) {
 }
 
 /** A level's rows under its heading, or one line once all of it is decided. */
-function Level({ s, cur, bulk }: { s: SevSection; cur: string | undefined; bulk?: boolean }) {
+function Level({ s, cur, bulk, turn }: { s: SevSection; cur: string | undefined; bulk?: boolean; turn: Turns }) {
   if (!s.total) return null
   if (!s.open) return <div className="done-line" data-anchor={`section.${s.sev}`}>{t('sec.allDone', { level: s.level.label, n: s.total })}</div>
   return (
@@ -451,8 +461,8 @@ function Level({ s, cur, bulk }: { s: SevSection; cur: string | undefined; bulk?
         <span className="sp" />
         {s.decided > 0 && <span>{t('sec.done', { n: s.decided })}</span>}
       </div>
-      {bulk && <BulkLine s={s} />}
-      {s.groups.map((g) => <Row key={g.lead.id} f={g.lead} cur={cur} group={g} />)}
+      {bulk && <BulkLine s={s} turn={turn} />}
+      {s.groups.map((g) => <Row key={g.lead.id} f={g.lead} cur={cur} group={g} turn={turn} />)}
     </>
   )
 }
@@ -463,8 +473,8 @@ function isOpen(key: string): boolean {
 }
 /** A batch level's one line: what accepting or dismissing all of it does, with the count, before any click.
  *  Dismiss opens the card's usual reason choice for all of them; U undoes either at once. */
-function BulkLine({ s }: { s: SevSection }) {
-  const ids = bulkIds(s)
+function BulkLine({ s, turn }: { s: SevSection; turn: Turns }) {
+  const ids = bulkIds(s, turn)
   if (ids.length < 2) return null
   const pick = () => {
     host!.focus(ids[0])
@@ -490,13 +500,13 @@ function Fold({ id, label, n, desc }: { id: string; label: string; n: number; de
   )
 }
 
-function Findings({ m, cur }: { m: PanelModel; cur: string | undefined }) {
+function Findings({ m, cur, turn }: { m: PanelModel; cur: string | undefined; turn: Turns }) {
   const drafts = m.decided.filter((f) => !f.decision?.submitted).length
   return (
     <>
-      <div className="section" data-anchor="section.first">{m.first.map((s) => <Level key={s.sev} s={s} cur={cur} />)}</div>
+      <div className="section" data-anchor="section.first">{m.first.map((s) => <Level key={s.sev} s={s} cur={cur} turn={turn} />)}</div>
       {/* `batch` levels: the same rows, after the others, each headed by its accept-all / dismiss-all line. */}
-      {m.batch.some((s) => s.total) && <div className="section" data-anchor="section.batch">{m.batch.map((s) => <Level key={s.sev} s={s} cur={cur} bulk />)}</div>}
+      {m.batch.some((s) => s.total) && <div className="section" data-anchor="section.batch">{m.batch.map((s) => <Level key={s.sev} s={s} cur={cur} turn={turn} bulk />)}</div>}
       {/* Seen outside the change: listed for the record, never decided. */}
       {m.outside.length > 0 && (
         <div className="section" data-anchor="section.outside">
@@ -509,7 +519,7 @@ function Findings({ m, cur }: { m: PanelModel; cur: string | undefined }) {
       {m.decided.length > 0 && (
         <div className="section" data-anchor="section.decided">
           <Fold id="decided" label={t('fold.decided')} n={m.decided.length} desc={drafts ? t('fold.drafts', { n: drafts }) : ''} />
-          {isOpen('decided') && m.decided.map((f) => <Row key={f.id} f={f} cur={cur} />)}
+          {isOpen('decided') && m.decided.map((f) => <Row key={f.id} f={f} cur={cur} turn={turn} />)}
         </div>
       )}
     </>

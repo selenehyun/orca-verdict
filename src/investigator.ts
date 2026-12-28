@@ -180,7 +180,7 @@ export function progressLines(content: unknown[]): string[] {
   return content.flatMap((c) => (typeof c === 'object' && c !== null && (c as { type?: unknown }).type === 'tool_use' ? [toolLine(c as { name?: unknown; input?: unknown })].filter((x): x is string => !!x) : []))
 }
 
-export type InvestigateResult = { verdict?: Verdict; answer?: string; evidence: { text: string; url?: string }[]; ms: number; error?: string }
+export type InvestigateResult = import('./protocol').AnswerOrigin & { verdict?: Verdict; answer?: string; evidence: { text: string; url?: string }[]; ms: number; error?: string }
 
 /** The model's final JSON as a verdict, or why it is not one. */
 export function toVerdict(raw: unknown): Omit<InvestigateResult, 'ms'> {

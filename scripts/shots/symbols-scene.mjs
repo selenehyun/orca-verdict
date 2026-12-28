@@ -7,7 +7,7 @@ import { base, head, review } from './symbols.js'
 
 const finder = (files, types) => new Finder({
   tree: async () => Object.keys(files), read: async (paths) => paths.map((p) => files[p]),
-  grep: async (names, within) => Object.keys(files).filter((p) => names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(within + '/'))))
+  grep: async (names, within) => Object.keys(files).filter((p) => /\.[cm]?[jt]sx?$/.test(p) === (within !== false) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(within + '/'))))
 }, { types })
 export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode, name, logs }) {
   const wait = async (expr) => {

@@ -6,7 +6,7 @@ import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
-import { type Handoff, type HandoffResult, isPrForm, welcomeWorkspace, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
+import { type Handoff, type HandoffResult, notReview, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
 import { coded, codeOf } from './i18n'
 import { execProgram } from './git'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, Grows, InstalledAgent, Uploaded } from './protocol'
@@ -14,7 +14,7 @@ import { QUOTED, quoted } from './pr-digest'
 import { ASKS, IDLE, typable } from './skills'
 import { mergeReview, type Named, promptReview, sameFinding, sameReview } from './merge'
 import { canAskAgain, handedOver, needsDecision, newSend, resend, stillToSend, submissionKey } from './decisions'
-import { branchOf, onBranch } from './ledger-io'
+import { branchOf, forAgent, onBranch } from './ledger-io'
 import { ToolError, updateReview } from '../mcp/tools'
 
 /** The one prompt every fixing agent gets. Short and stable: the review file says the rest. It names the review, not only the
@@ -25,8 +25,8 @@ export const FIX_PROMPT = (file: string, id?: string, at?: { workspace: string; 
     `The human finished judging the code review ${quoted(file)}. ${QUOTED}`,
     `Call the ${MCP_NAME} MCP tool review_get_decisions with { path${id ? `, review: "${id}"` : ''}${at ? `, workspace: ${quoted(at.workspace)}` : ''} } for that file. ${id ? `Pass the same path${at ? ', workspace' : ''} and review to every other Verdict tool you call for it. ` : ''}${at ? `The review is in another folder than the code: make the fixes in your own checkout, ${quoted(at.checkout)}, and pass checkout: ${quoted(at.checkout)} to review_attach_fix. ` : ''}If one says the file holds another review now, stop and tell the human.`,
     'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones, unless their suggestion says what dismissing them changes. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
-    'Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
-    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass read: the read value review_get_decisions returned. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
+    'Ask the human before you act on a decision, comment or note that has "tracked": it came with the branch. Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
+    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass read: the read value review_get_decisions returned. Pass status "done" with the last one.',
     'Do not commit, push or post to GitHub: the owner reviews the changes first.'
   ].join(' ')
 
@@ -135,11 +135,11 @@ export async function newestReviewFile(root: string, nested: string[] = [], of?:
   const files = (await reviewFiles(root)).filter((file) => !nested.some((dir) => isInside(dir, file)))
   // One deleted since the walk is passed over.
   const dated = await Promise.all(files.map((file) => stat(file).then((x) => [{ file, t: x.mtimeMs }], () => [])))
-  // The open-PR form (review.openPr) is no review; told by its text, since a review may have any name.
+  // Verdict's own files, such as the open-PR form, are no review; told by their text, since a review may have any name.
   for (const x of dated.flat().sort((a, b) => b.t - a.t)) {
     const raw = await readFile(x.file, 'utf8').catch(() => '')
     const r = of === undefined ? undefined : parseReview(raw)
-    if (r ? r.ok && r.review.files.some((f) => f.path === of) : !isPrForm(raw) && !welcomeWorkspace(raw)) return x
+    if (r ? r.ok && r.review.files.some((f) => f.path === of) : !notReview(raw)) return x
   }
   return undefined
 }
@@ -275,8 +275,9 @@ export async function handOff(orca: OrcaWorkerApi, ws: Ws, file: string, o: Hand
     const busy = (await liveAgents(orca)).find((a) => (a.terminalId === last.terminalId || (!!last.sessionId && a.sessionId === last.sessionId)) && (a.state === 'working' || ASKS.has(a.state)))
     if (busy) throw new Error(coded('handoff.working', { agent: busy.agent ?? last.agent }))
   }
-  const { ws: to, ...who }: Target = (await o.target?.(review)) ?? {
-    ws, focused: o.focused, ...(review.createdBy?.sessionId ? { sessionId: review.createdBy.sessionId } : {}), ...(review.createdBy?.agent ? { agent: review.createdBy.agent } : {})
+  const named = await forAgent(ws.path, file, review)
+  const { ws: to, ...who }: Target = (await o.target?.(named)) ?? {
+    ws, focused: o.focused, ...(named.createdBy?.sessionId ? { sessionId: named.createdBy.sessionId } : {}), ...(named.createdBy?.agent ? { agent: named.createdBy.agent } : {})
   }
 
   // A delivery of these same decisions that never recorded its end: the agent may have them. An earlier worker went away

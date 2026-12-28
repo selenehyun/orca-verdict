@@ -136,11 +136,13 @@ hostedTest('names in a PR without a clone resolve through its imports, and usage
     'src/tax.ts': 'export function taxFor(region: string) {\n  return region.length\n}\n',
     'src/elsewhere.ts': "import { taxFor } from './tax'\ntaxFor('south')\n",
     'src/kit.ts': "import { make } from 'kit'\nexport const made = make()\n",
+    'src/look.ts': "import './card.css'\n",
+    'src/card.css': '../../outside.css',
     'package.json': '{ "dependencies": { "kit": "1" } }'
   }
   await withGh(`const files = ${JSON.stringify(files)}, path = args.at(-1)
     if (path === 'repos/o/app/git/commits/${head}') return api({ tree: { sha: 'e1' } })
-    if (path === 'repos/o/app/git/trees/e1?recursive=1') return api({ tree: Object.keys(files).map((path) => ({ path, type: 'blob' })) })
+    if (path === 'repos/o/app/git/trees/e1?recursive=1') return api({ tree: Object.keys(files).map((path) => ({ path, type: 'blob', mode: path.endsWith('.css') ? '120000' : '100644' })) })
     const text = files[/^repos\\/o\\/app\\/contents\\/(.*)\\?ref=${head}$/.exec(path)?.[1]]
     return text ? [0, 'HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + text] : [1, '', 'unexpected endpoint: ' + path]`, async () => {
     const worker = await mountWorker(main)
@@ -153,6 +155,8 @@ hostedTest('names in a PR without a clone resolve through its imports, and usage
       assert.equal(uses.state === 'found' && uses.scope, 'pr')
       const rows = worker.posts.flatMap((p) => (p.event === 'symbols.live' ? (p.payload as { rows: { path: string; line: number }[] }).rows : []))
       assert.deepEqual(rows.map((r) => `${r.path}:${r.line}`), ['src/cart.ts:1', 'src/cart.ts:2'])
+      // A link, whose text is only a path.
+      assert.deepEqual(await worker.request('symbols.find', { id: 'l', want: 'definition', where, spot: { path: 'src/look.ts', line: 1, col: 11, word: 'card' } }), { state: 'unknown' })
       // The pack could not be fetched. The API fallback cannot see the package.
       assert.deepEqual(await worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/kit.ts', line: 2, col: 14, word: 'made' } }), { state: 'unknown', cause: 'fetch' })
       // Another PR from the same commit has files of its own.
@@ -283,7 +287,7 @@ test('REVIEW.md of a pinned PR comes from the base branch: one GitHub request, a
       }
     })
   } finally {
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
   }
 })
 
@@ -428,7 +432,7 @@ return api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: {
       }
     })
   } finally {
-    await Promise.all([root, selfRoot].map((path) => rm(path, { recursive: true, force: true })))
+    await Promise.all([root, selfRoot].map((path) => rm(path, { recursive: true, force: true, maxRetries: 5 })))
   }
 })
 
@@ -515,6 +519,24 @@ test('a file GitHub could not blame is not asked for again by the next line, but
     assert.deepEqual(await ask('history.find', { id: 'h', ...at }), { older: 'noClone', rows: [row] })
     assert.deepEqual(await ask('history.line', at), { row, late: true })
     assert.deepEqual(await ask('history.line', { ...at, line: 9, endLine: 9 }), {}, 'Orca refuses an answer with undefined in it')
+  })
+})
+
+test('a review and the tab of its commit ask GitHub once for the same comments, also when the one that asked first is gone', async () => {
+  const threads = { data: { repository: { pullRequest: { reviewThreads: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } } } }
+  await withGh(`if (n > 1) return [1, '', 'asked again']
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
+return api(${JSON.stringify(threads)})`, async () => {
+    const handlers: Record<string, (i: object, at: object) => Promise<object>> = {}
+    historyRequests({ log: () => {}, panels: { handle: (n: string, f: never) => void (handlers[n] = f) } } as unknown as OrcaWorkerApi, () => Promise.reject(new Error('no workspace')), new AbortController().signal)
+    const gone = new AbortController()
+    const ask = (id: string, signal = new AbortController().signal) => handlers['history.threads']!({ github: { owner: 'o', repo: 'app' }, number: 7, path: 'src/a.ts' }, { panel: { id }, signal })
+    const first = ask('review', gone.signal)
+    const second = ask('tab')
+    setTimeout(() => gone.abort(new Error('left')), 50)
+    await assert.rejects(first, /left/)
+    assert.deepEqual(await second, { threads: [] })
+    assert.deepEqual(await ask('review'), { threads: [] })
   })
 })
 

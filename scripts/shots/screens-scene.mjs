@@ -34,6 +34,8 @@ function pictures(BASE) {
   const rows = (vip) => [['2 items', '$48.00'], ...(vip ? [['VIP discount', '-$4.80', '#1a7f37']] : []), ['Shipping', '$4.00'], ['Total', vip ? '$47.20' : '$52.00']]
   const of = {
     'vip-1-snap.png': (old) => order(rows(!old), 320), 'default-1-snap.png': (old) => old ? order(rows(false), 320) : order(rows(false), 352, '#dbe7ff'), 'default-chromium-linux.png': () => order(rows(false), 320),
+    'grip-icon.png': (old) => draw(16, 16, () => {}, old ? '#8250df' : '#1a7f37'),
+    'grip-banner.png': (old) => draw(1600, 64, () => {}, old ? '#8250df' : '#1a7f37'),
     'empty-cart.png': () => icon('#8250df'), 'old-logo.png': () => icon('#bf3989'), 'poster.png': () => ({ never: true }),
     'badge-old.png': () => icon('#8250df'), 'badge-new.png': () => icon('#1a7f37'), 'seal-old.png': () => icon('#1a7f37'), 'seal-new.png': () => icon('#1a7f37'),
     // Two frames, only the second differs; and a grey anyone can see, within what a JPEG may differ.
@@ -118,6 +120,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       await mouse('mouseReleased', percent)
       await sleep(100)
       from = percent
+      await ev(`${frame}.classList.add('pixel-check'); true`)
       const found = await ev(`(async () => {
         const [now, old, late] = await Promise.all(${JSON.stringify([await picture(), ...alone])}.map(async (src) => {
           const x = new Image(); x.src = src; await x.decode()
@@ -139,6 +142,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
         }
         return sides
       })()`)
+      await ev(`${frame}.classList.remove('pixel-check'); true`)
       if (percent !== 40) await shot(`swipe-${where.startsWith('.wide') ? 'wide-' : ''}${end.split('-')[0]}-${percent}`)
       if (percent === 40) await ev(`${frame}.querySelector('input').style.outline = ''; true`)
       assert.deepEqual([found.left.wrong, found.right.wrong], [0, 0], `${where} ${end} at ${percent} %: ${JSON.stringify(found)}`)
@@ -147,10 +151,88 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     }
   }
 
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${pictures})(${JSON.stringify(BASE)})` })
+  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__swipeGripScene = ${!!process.env.SWIPE_GRIP}; (${pictures})(${JSON.stringify(BASE)})` })
   await cdp('Page.reload')
   await wait(`!!document.querySelector('${button}') && !!document.querySelector('${ui} .view-line')`)
   await sleep(500)
+  await ev(`document.head.append(Object.assign(document.createElement('style'), { textContent: '.pixel-check :is(.swipe-grip, .swipe-label) { visibility: hidden !important }' })); true`)
+  if (process.env.SWIPE_GRIP) {
+    await press(button)
+    await wait(`document.querySelectorAll('${box} img').length === 2`)
+    await press(`${box} [data-anchor^="screens.next"]`)
+    const inspect = async (where, name) => {
+      const found = `document.querySelector(${JSON.stringify(where + ' .swipe')})`
+      const result = `document.querySelector(${JSON.stringify(where + ' .screens-name > .gh-hint:last-child')})?.textContent`
+      await wait(`!!(${result})${name === 'vip' ? '?.includes(" · ")' : '?.trim()'}`)
+      await press(`${where} [data-anchor^="screens.swipe"]`)
+      await wait(`!!${found}?.querySelector('input')`)
+      await ev(`${found}.scrollIntoView({block:'center', behavior:'instant'}); true`)
+      await wait(`(() => { const box = ${found}.getBoundingClientRect(); return box.top >= document.querySelector('.diff').getBoundingClientRect().top && box.bottom <= document.querySelector('.bar-wrap').getBoundingClientRect().top })()`)
+      const language = process.env.LOC ?? 'ko'
+      const named = name === 'vip' && Number(process.env.W ?? 1400) >= 1400
+      const values = named && language === 'es' ? [0, 4, 50, 87, 88, 96, 100] : [0, 4, 50, 96, 100]
+      for (const value of values) {
+        const actual = await ev(`(async () => {
+          const range = ${found}.querySelector('input');
+          range.value = ${value};
+          range.dispatchEvent(new Event('input', { bubbles: true }));
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const frame = ${found};
+          const grip = frame.querySelector('.swipe-grip');
+          if (!grip) return null;
+          const b = frame.getBoundingClientRect(), h = grip.getBoundingClientRect();
+          const labels = [...frame.querySelectorAll('.swipe-label')];
+          const overlay = frame.querySelector('.swipe-ornament');
+          const line = parseFloat(getComputedStyle(overlay, '::before').left) + 1;
+          const visible = (el) => { const c = getComputedStyle(el); return c.display !== 'none' && Number(c.opacity) > 0 };
+          return {
+            line, frame: [b.width, b.height],
+            grip: visible(grip) ? { x: h.left - b.left, y: h.top - b.top, w: h.width, h: h.height } : null,
+            hidden: overlay.ariaHidden === 'true',
+            visible: labels.map(visible),
+            bounds: labels.map(e => {
+              const { left, right } = e.getBoundingClientRect();
+              return [left - b.left, right - b.left];
+            }),
+            words: labels.map(e => e.textContent),
+            captions: [...frame.closest('figure').querySelectorAll('figcaption > span')].map(e => e.firstChild.textContent.trim())
+          };
+        })()`)
+        assert.ok(actual?.hidden, JSON.stringify(actual))
+        const [width, height] = actual.frame
+        assert.ok(Math.abs(actual.line - width * value / 100) < 1, JSON.stringify(actual))
+        assert.equal(!!actual.grip, width >= 36 && height >= 36)
+        if (actual.grip) {
+          const { x, y, w, h } = actual.grip
+          const at = Math.max(w / 2, Math.min(width - w / 2, actual.line))
+          assert.ok(Math.abs(x + w / 2 - at) < 1 && Math.abs(y + h / 2 - height / 2) < 1, JSON.stringify(actual))
+          assert.ok(x >= -.05 && y >= -.05 && x + w <= width + .05 && y + h <= height + .05, JSON.stringify(actual))
+        }
+        assert.deepEqual(actual.visible, [named && value >= 50, named && value <= 87])
+        const [[beforeLeft, beforeRight], [afterLeft, afterRight]] = actual.bounds
+        if (actual.visible[0]) assert.ok(beforeLeft >= 7.95 && beforeRight <= actual.line - 7.95)
+        if (actual.visible[1]) assert.ok(afterLeft >= actual.line + 7.95 && afterRight <= width - 7.95)
+        assert.deepEqual(actual.words, actual.captions)
+        if (language === 'en' || language === 'ko') assert.deepEqual(actual.words, language === 'en' ? ['Before', 'After'] : ['이전', '이후'])
+        if (named && language === 'es') assert.deepEqual(actual.words, ['Antes', 'Después'])
+        if (named && value === 50) {
+          const chips = [beforeRight - beforeLeft, afterRight - afterLeft]
+          assert.ok(Math.max(...chips) + 16 <= 76, JSON.stringify({ language, chips }))
+          console.log('Swipe label widths:', language, ...chips)
+        }
+        await shot(`grip-${name}-${process.env.LOC ?? 'ko'}-${value}`)
+      }
+    }
+    await inspect(box, 'vip')
+    for (const name of ['icon', 'banner']) {
+      const where = file(`assets/grip-${name}.png`)
+      await ev(`document.querySelector('${where}').scrollIntoView({block:'start', behavior:'instant'}); true`)
+      const body = `${where} .screens`
+      await wait(`document.querySelectorAll('${body} img').length === 2`)
+      await inspect(body, name)
+    }
+    return
+  }
   await shot('closed')
   // A binary file has GitHub's BIN where a text file has its line counts.
   const inHead = (path) => ev(`[...document.querySelectorAll('${file(path)} .file-head :is(.bin, .zero, .plus, .minus)')].filter((x) => x.offsetWidth).map((x) => x.textContent).join(' ')`)
@@ -168,15 +250,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   for (const path of ['data/prices.csv', 'assets/badge-new.png', 'assets/seal-new.png']) assert.equal(await inHead(path), '', path)
   const unsized = await headTall('assets/poster.png')
   const unknown = await headTall('assets/badge-new.png')
-  assert.equal(await text(button), '화면 2')
+  assert.equal(await text(button), '이미지 2')
   assert.deepEqual([await ev(`document.querySelectorAll('.screens').length > 0 && !document.querySelector('${box}')`), (await asked()).filter((x) => /snap|chromium/.test(x))], [true, []], 'the pictures of a UI file wait for its button')
 
   // Its box opens above the code at once, in the room its pictures will take.
   await ev('window.__held = new Promise((go) => { window.__letGo = go }); true')
   await press(button)
-  await wait(`document.querySelector('${box}').innerText.includes('그림을 읽는 중')`)
+  await wait(`document.querySelector('${box}').innerText.includes('이미지를 읽는 중')`)
   // Another redraw does not make the line blink.
-  await ev(`window.__blinks = 0; (function look() { if (!document.querySelector('${box}')?.innerText.includes('그림을 읽는 중')) window.__blinks++; window.__look = requestAnimationFrame(look) })(); true`)
+  await ev(`window.__blinks = 0; (function look() { if (!document.querySelector('${box}')?.innerText.includes('이미지를 읽는 중')) window.__blinks++; window.__look = requestAnimationFrame(look) })(); true`)
   for (let i = 0; i < 2; i++) await ev(`document.querySelector('${file('src/ui/Receipt.tsx')} [data-anchor^="screens:"]').click(); true`), await sleep(60)
   await sleep(400)
   assert.equal(await ev('cancelAnimationFrame(window.__look), window.__blinks'), 0)
@@ -207,7 +289,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   if (!process.env.W) assert.equal(await top(`${ui} .track`), code, 'another view moves no code') // narrow, both sides stand one over the other
   await tab('screens.split')
   for (let i = 0; i < 10; i++) await key('ArrowLeft', 'ArrowLeft')
-  assert.deepEqual(await ev(`[document.querySelector('${box} input').value, document.querySelector('${box} .swipe').style.getPropertyValue('--split')]`), ['40', '40%'])
+  assert.deepEqual(await ev(`[document.querySelector('${box} input').value, document.querySelector('${box} .swipe').style.getPropertyValue('--split')]`), ['40', '0.4'])
   await shot('swipe')
   await swipes(box, 'vip-1-snap.png')
   await press(`${box} [data-anchor^="screens.previous"]`)
@@ -268,17 +350,17 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const added = 'src/ui/Receipt.spec.tsx-snapshots/default-chromium-linux.png'
   await go(added)
   await wait(`document.querySelectorAll('${file(added)} img').length === 1`)
-  assert.match(await text(`${file(added)} .screens`), /새 그림이라 이전 그림이 없어요/)
+  assert.match(await text(`${file(added)} .screens`), /새 이미지라 이전 이미지가 없어요/)
   await isSized(added, '+245 KB')
   await shot('added')
   assert.equal(await ev(`document.querySelector('${file(added)} [role="radio"]')`), null)
   await go('assets/old-logo.png')
-  assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 그림이라 이후 그림이 없어요/)
+  assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 이미지라 이후 이미지가 없어요/)
   await wait(`document.querySelectorAll('${file('assets/old-logo.png')} img').length === 1`)
   await isSized('assets/old-logo.png', '−18.5 KB')
   await shot('deleted')
   await go('assets/poster.png')
-  await wait(`document.querySelector('${file('assets/poster.png')} .screens').innerText.includes('여기에 표시할 수 없는 그림')`)
+  await wait(`document.querySelector('${file('assets/poster.png')} .screens').innerText.includes('여기에 표시할 수 없는 이미지')`)
   // A size that never comes leaves no room: BIN stands right before what follows it, in as many lines as a text file has.
   assert.deepEqual([await inHead('assets/poster.png'), await headTall('assets/poster.png')], ['BIN', unsized])
   const emptyRoom = (path) => ev(`document.querySelector('${file(path)} .counts').getBoundingClientRect().width - document.querySelector('${file(path)} .bin').getBoundingClientRect().width`)
@@ -314,7 +396,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await sleep(1600) // an opening holds its place for 1.5 s
   // One side can never be shown, the other failed this time: Retry can't bring the size either.
   await wait(`!!document.querySelector('${file('assets/poster.png')} .screens [role="alert"] button')`)
-  assert.match(await text(`${file('assets/poster.png')} .screens`), /여기에 표시할 수 없는 그림/)
+  assert.match(await text(`${file('assets/poster.png')} .screens`), /여기에 표시할 수 없는 이미지/)
   assert.ok(await emptyRoom('assets/poster.png') < 4, 'no empty room beside a side that failed')
   await ev(`document.querySelector('.diff').scrollTop = 0; true`)
   await wait(`document.querySelectorAll('${box} img').length === 1`)
