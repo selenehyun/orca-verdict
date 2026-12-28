@@ -286,6 +286,10 @@ export class Finder {
    *  Verdict's own. */
   compile(path) {
     let compiler
+    const asking = [...this.ranges].filter(([, x]) => x.typescript)
+    const nearest = asking.filter(([dir]) => (ROOT + path).startsWith(`${dir}/`)).sort(([a], [b]) => b.length - a.length)[0]
+    // One that only packages elsewhere ask for may be there for this file too. `catalog:`, a tag or a link says no version.
+    const asked = (nearest ? [nearest] : asking).map(([, x]) => x.typescript)
     for (let dir = posix.dirname(ROOT + path); !compiler && this.folder && dir.startsWith('/r'); dir = posix.dirname(dir)) {
       const at = `${dir}/node_modules/typescript`
       if (!this.versionAt(at)) continue
@@ -296,7 +300,8 @@ export class Finder {
       }
       compiler = this.compilers.get(at)
       ts = compiler.ts
-      if (this.other(`${at}/`)) compiler = OWN
+      const ranges = asked.map((x) => ts.VersionRange.tryParse(x))
+      if (ranges.length && ranges.every(Boolean) && !ranges.some((x) => x.test(ts.version))) compiler = OWN
     }
     compiler ??= OWN
     ts = compiler.ts
@@ -331,12 +336,8 @@ export class Finder {
 
   /** Whether the package a file is in is installed in another version than the commit asks for: its types are not the project's. */
   stale(f) {
-    return this.types && this.other(f)
-  }
-
-  other(f) {
     const [, dir, name] = /^(.*?)\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(f) ?? []
-    if (!name) return false
+    if (!this.types || !name) return false
     const key = `${dir}/node_modules/${name}`
     if (!this.versions.has(key)) {
       const own = this.ranges.get(dir)?.[name]
@@ -350,7 +351,10 @@ export class Finder {
 
   versionAt(folder) {
     try {
-      return JSON.parse(readFileSync(join(this.folder, folder.slice(ROOT.length), 'package.json'), 'utf8')).version
+      const file = join(this.folder, folder.slice(ROOT.length), 'package.json')
+      const at = statSync(file)
+      // A pipe or a device may never end.
+      if (at.isFile() && at.size <= MAX_TEXT) return JSON.parse(readFileSync(file, 'utf8')).version
     } catch {} // not installed
   }
 
@@ -377,7 +381,8 @@ export class Finder {
 
   /** The settings a type is told under; `sure`: they could be read, `both`: only a type that is the same strict and loose is. */
   told({ options, sure = true, guess = false }, path) {
-    const { major, old } = this.compilerOf(path)
+    // Of an installed one, what runs: its package.json can say anything.
+    const { major, old } = this.compiler === OWN ? this.compilerOf(path) : { major: parseInt(ts.version), old: false }
     const six = major >= 6
     const both = guess || (!major && options.strict === undefined)
     const from = options.configFilePath ?? `${ROOT}tsconfig.json`
@@ -401,7 +406,7 @@ export class Finder {
     // Without it TypeScript 5 goes by `module`, 6 as a bundler does.
     const kind = options.moduleResolution ?? (major && !six && !guess ? five(options).resolution : undefined)
     const reset = this.dependencies.has(RESET) && !ts.resolveModuleName(RESET, from, { moduleResolution: ts.ModuleResolutionKind.Bundler }, this.fs).resolvedModule
-    return { set, kind, sure: sure && !(old && this.compiler === OWN) && !reset, both, absent }
+    return { set, kind, sure: sure && !old && !reset, both, absent }
   }
 
   /** Whether the package of global types is not here. */
