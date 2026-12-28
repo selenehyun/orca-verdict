@@ -6,10 +6,11 @@ import { BARRED, HEAD } from './page-guard'
 /** An address the page asks for: the package it came from, or why it is not there. */
 export type Asked = Omit<PageFile, 'data'> & { address: string }
 export type Page = { html: string; asked: Asked[] }
-/** `room`: the most characters it may have. `take`: asked with the length of a large answer before it comes; false: there is no room for it.
+/** `room`: the most characters it may have. `take`: asked with the length of a large answer before it comes; undefined: there is no room for it.
  *  `within`: the file from outside that names the address, and the version of its package that was read. */
 export type Read = { file(path: string, room: number, take: Take): Promise<PageFile>; library(address: string, room: number, take: Take, within?: { address: string; version: string }): Promise<PageFile> }
-export type Take = (size: number) => boolean
+/** Gives what gives the room back, for an answer that then does not come. */
+export type Take = (size: number) => (() => void) | undefined
 
 /** Of one page: how many addresses are read, how many of them at once, how many the list of what is out has, how many characters of files
  *  (24 MiB) go into it, and how many one style sheet has, as each is searched. A file counts before it comes and each further time it is put in,
@@ -29,7 +30,11 @@ const URLS = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s"'();]+))\s*\)?
 /** `stop`: the page is closed, or its time is over. `shown`: the text the review itself has for the file, which may not be its commit's. */
 export async function buildPage(path: string, read: Read, stop: AbortSignal, shown?: string): Promise<Page> {
   let chars = 0
-  const take = (size: number) => chars + size + EACH <= MOST.chars && !!(chars += size + EACH)
+  const take: Take = (size) => {
+    if (chars + size + EACH > MOST.chars) return
+    chars += size + EACH
+    return () => void (chars -= size + EACH)
+  }
   const html = shown === undefined ? await read.file(path, MOST.chars, take) : undefined
   if (html && html.data === undefined) throw new Error(`${path}: ${html.not}`)
   const doc = parse(shown ?? await text(html!.data!))

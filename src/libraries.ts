@@ -149,6 +149,8 @@ class Not extends Error {
 export function libraries(dir: string, log: (text: string) => void, get: (url: string, init: RequestInit) => Promise<Response> = fetch) {
   /** Of the request that is served now: it ends when the page that asked is closed. */
   let stop: AbortSignal | undefined
+  /** Asked after each wait, before something is written: a closed page writes nothing more. */
+  const still = () => { if (stop?.aborted) throw new Not('offline') }
   /** The answer's bytes; undefined: there is none by that name. Throws `offline` when the server could not be asked. */
   async function ask(url: string, most: number): Promise<Uint8Array | undefined> {
     let r: Response
@@ -189,6 +191,7 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
     const path = join(dir, file)
     const had = await stat(path).then(({ size }) => size <= most ? readFile(path) : undefined).catch(() => undefined)
     if (had && right(had)) {
+      still()
       const now = new Date()
       await utimes(path, now, now).catch(() => {})
       return had
@@ -196,13 +199,15 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
     const bytes = await ask(url, most)
     if (!bytes) throw new Not('version')
     if (!right(bytes)) throw new Not('integrity')
-    await keep(path, bytes).catch((e: Error) => log(`library not kept: ${e.message}`))
+    await keep(path, bytes).catch((e: Error) => { if (!(e instanceof Not)) log(`library not kept: ${e.message}`) })
+    still()
     return bytes
   }
   async function keep(path: string, bytes: Uint8Array | string) {
     await mkdir(dir, { recursive: true, mode: 0o700 })
+    still()
     const tmp = `${path}.${crypto.randomUUID()}.tmp`
-    await writeFile(tmp, bytes, { flag: 'wx', mode: 0o600 }).then(() => rename(tmp, path)).catch(async (e: unknown) => {
+    await writeFile(tmp, bytes, { flag: 'wx', mode: 0o600 }).then(() => (still(), rename(tmp, path))).catch(async (e: unknown) => {
       await rm(tmp, { force: true })
       throw e
     })

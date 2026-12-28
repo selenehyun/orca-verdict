@@ -43,37 +43,49 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   /** Of each side: the last build started. A newer one ends it. */
   const last: Partial<Record<Side, AbortController>> = {}
   let view: View = has.head ? 'after' : 'before'
-  /** The row whose package the person just let load. */
-  let letting: Asked | undefined
   let wide = false
   let heard = 0
   el.setAttribute('role', 'group')
   el.setAttribute('aria-label', title)
 
-  /** What was read at the commits that show, by address and side: a page that is made again asks only for what it did not get. */
-  let had = new Map<string, PageFile>()
-  /** Ends all that is read at the commits that show. `preview`: their name for the worker. */
-  let commits = new AbortController(), preview = crypto.randomUUID()
-  /** Reads for a page, until `stop`; then the worker drops what still waits. `keep`: gets what was read, by its key and address. */
-  function reader(stop: AbortSignal, keep: (key: string, file: PageFile, address: string) => void) {
-    const page = crypto.randomUUID(), letNow = letting
+  /** All that belongs to the commits that show. A newer review gets a new one, so nothing of the old one reaches its pages. */
+  function fresh() {
+    const end = new AbortController(), preview = crypto.randomUUID()
+    /** Ends all that is read at them. */
+    const stop = AbortSignal.any([signal, end.signal])
+    stopped(stop, preview)
+    return {
+      end, stop, /** Their name for the worker. */ preview,
+      /** What was read, by address and side: a page that is made again asks only for what it did not get. */
+      had: new Map<string, PageFile>(),
+      /** The row whose button is busy. What it lets load goes only to the builds it starts. */
+      letting: undefined as Asked | undefined
+    }
+  }
+  let commits = fresh()
+  /** Reads for a page, until `stop`; then the worker drops what still waits. `letNow`: what the person lets load in it. `keep`: gets what was read, by its
+   *  key and address. */
+  function reader({ had, preview }: typeof commits, stop: AbortSignal, letNow: Asked | undefined, keep: (key: string, file: PageFile, address: string) => void) {
+    const page = crypto.randomUUID()
     const { base, head, github } = commitsOf(r)!
     const of = { page, preview, commits: { base, head }, ...(github ? { github } : {}) }
-    stop.addEventListener('abort', () => void frameRequest('page.stop', { page }).catch(() => {}), { once: true })
+    stopped(stop, page)
     const o = { ...LONG, signal: stop }
     /** How much came from the worker for this page: `room` is what is left with that. */
     let came = 0
     async function once(key: string, address: string, room: number, take: Take, ask: (room: number, take: Take) => Promise<PageFile>): Promise<PageFile> {
       const was = had.get(key)
-      let fits: boolean | undefined
-      const count = (size: number) => {
-        fits = take(size)
-        if (fits && !was) came += size
-        return fits
+      /** Gives its room back. */
+      let back: (() => void) | undefined, large = false
+      const count: Take = (size) => {
+        const undo = take(size)
+        large = !undo
+        if (undo && !was) came += size
+        return back = undo && (() => (undo(), came -= size))
       }
-      const file = was ?? await ask(room + came, count).catch((): PageFile => ({ not: 'offline' }))
-      if (file.data !== undefined && fits === undefined) count(file.data.length)
-      if (fits === false) return { name: file.name, version: file.version, not: 'large' }
+      const file = was ?? await ask(room + came, count).catch((): PageFile => (back?.(), { not: 'offline' }))
+      if (file.data !== undefined && !back && !large) count(file.data.length)
+      if (large) return { name: file.name, version: file.version, not: 'large' }
       if (!was && file.data !== undefined && !stop.aborted) keep(key, file, address)
       return file
     }
@@ -83,22 +95,22 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       file: (side: Side, path: string, room: number, take: Take) => once(`${side} ${path}`, path, room, take, (room, take) => whole('page.file', { ...of, path, ref: of.commits[side], room }, o, take))
     }
   }
-  async function build(side: Side) {
+  async function build(side: Side, letNow?: Asked) {
     last[side]?.abort()
-    const mine = last[side] = new AbortController()
+    const mine = last[side] = new AbortController(), of = commits
     // Ends when the preview closes, the review shows another commit, a newer build starts, or the time is over.
     const time = new AbortController()
     const timer = setTimeout(() => time.abort(), READ_MS)
-    const stop = AbortSignal.any([signal, commits.signal, mine.signal, time.signal])
+    const stop = AbortSignal.any([of.stop, mine.signal, time.signal])
     const got: [key: string, file: PageFile, address: string][] = []
-    const read = reader(stop, (...x) => got.push(x))
+    const read = reader(of, stop, letNow, (...x) => got.push(x))
     made[side] ??= 'reading'
     const page = await buildPage(whereOf(side, id, r).where!.path, { library: read.library, file: (...x) => read.file(side, ...x) }, stop, r.files.find((x) => x.path === id)?.content?.[side])
       .catch((e: unknown) => (console.warn('page not built', e), 'failed' as const))
     clearTimeout(timer)
-    if (signal.aborted || mine.signal.aborted) return
+    if (of.stop.aborted || mine.signal.aborted) return
     // What the page did not take is not kept.
-    if (typeof page === 'object') for (const [key, file, address] of got) if (!page.asked.some((x) => x.not && x.address === address)) had.set(key, file)
+    if (typeof page === 'object') for (const [key, file, address] of got) if (!page.asked.some((x) => x.not && x.address === address)) of.had.set(key, file)
     const was = made[side]
     // The same page runs on, so what it was refused meanwhile stays in the list.
     if (typeof page === 'object' && typeof was === 'object' && was.html === page.html) page.asked.push(...was.asked.filter(refused))
@@ -107,7 +119,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     draw()
   }
   const sidesOf = (v: View): Side[] => v === 'side' ? ['base', 'head'] : v === 'before' ? ['base'] : ['head']
-  const again = () => Promise.all((['base', 'head'] as const).filter((side) => made[side]).map(build))
+  const again = (letNow?: Asked) => Promise.all((['base', 'head'] as const).filter((side) => made[side]).map((side) => build(side, letNow)))
   function show(v: View) {
     view = v
     for (const side of sidesOf(v)) if (!made[side]) void build(side)
@@ -115,13 +127,13 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   }
   /** The page is made again with it, by the rules and within the limits of any other file. */
   async function allow(x: Asked) {
-    letting = x
-    draw()
     const now = commits
-    await again()
+    now.letting = x
+    draw()
+    await again(x)
+    now.letting = undefined
     if (signal.aborted) return
-    letting = undefined
-    if (now.signal.aborted) return draw() // the page of the new commit says what it waits for
+    if (now.stop.aborted) return draw() // the page of the new commit says what it waits for
     // Not loaded: the row says why, and has the button again where another press can help.
     for (const page of pagesOn()) page.asked = page.asked.map((y) => y.address === x.address && y.not ? { ...x, ...y, ask: y.ask ?? (y.not === 'offline' || undefined) } : y)
     draw()
@@ -172,7 +184,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
           const of = [x.name, x.version].filter(Boolean).join(' ')
           return <li key={x.address}>
             {of && <b>{of}</b>}
-            {x.ask && <BusyBtn busy={letting?.address === x.address} disabled={!!letting} className="btn sm" aria-label={t('page.load', { name: of })} data-anchor={`page.load:${x.address}`} onClick={() => void allow(x)}>{t('page.loadIt')}</BusyBtn>}
+            {x.ask && <BusyBtn busy={commits.letting?.address === x.address} disabled={!!commits.letting} className="btn sm" aria-label={t('page.load', { name: of })} data-anchor={`page.load:${x.address}`} onClick={() => void allow(x)}>{t('page.loadIt')}</BusyBtn>}
             <code>{x.address}</code>
             <span>{t(`page.not.${x.not!}`)}</span>
           </li>
@@ -212,18 +224,18 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
 
   await build(sidesOf(view)[0]!)
   return async (now: Review, file: ReviewFile) => {
-    commits.abort()
-    commits = new AbortController()
-    preview = crypto.randomUUID()
+    commits.end.abort()
+    commits = fresh()
     r = now
     has = sidesWith(file)
-    had = new Map()
     if (!has.base || !has.head) view = has.head ? 'after' : 'before'
     for (const side of ['base', 'head'] as const) if (!has[side]) last[side]?.abort(), delete made[side]
     for (const side of sidesOf(view)) made[side] ??= 'reading'
     await again()
   }
 }
+/** Tells the worker once `stop` ends a page, or a preview with all that is of it. */
+const stopped = (stop: AbortSignal, page: string) => stop.addEventListener('abort', () => void frameRequest('page.stop', { page }).catch(() => {}), { once: true })
 /** The frames whose page has come: one more is another page. */
 const loaded = new WeakSet<HTMLIFrameElement>()
 const refused = (x: Asked) => x.not === 'network' || x.not === 'eval'

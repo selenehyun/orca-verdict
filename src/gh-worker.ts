@@ -1020,26 +1020,28 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     return { cwd: ws?.path, ...(github ? { gh: { gh: githubCom(ghExec(undefined, undefined, undefined, signal)), pr: github } } : {}) }
   }
 
-  /** Each HTML page that is being put together: what ends it, and how much base64 it was handed over. */
-  const pages = new Map<string, { end: AbortController; sent: number }>()
+  /** Each HTML page that is being put together: what ends it, and how much base64 it was handed over. The editor gives one a minute: it ends here
+   *  after two, and never because others came. Until then one that was ended stays, so that what comes late for it does not open it again. */
+  const pages = new Map<string, { end: AbortController; sent: number; since: number }>()
   const madeFor = (panel: string, page: string) => {
-    const key = `${panel} ${page}`
-    const at = pages.get(key) ?? { end: new AbortController(), sent: 0 }
-    pages.delete(key)
+    const key = `${panel} ${page}`, now = Date.now()
+    for (const [old, { end, since }] of pages) if (now - since > 120_000) (end.abort(), pages.delete(old))
+    const at = pages.get(key) ?? { end: new AbortController(), sent: 0, since: now }
     pages.set(key, at)
-    if (pages.size > 50) pages.delete(pages.keys().next().value!)
     return at
   }
-  /** What the two sides of an open preview are, by its panel and its own id: as they were when it was opened. */
+  /** What the two sides of an open preview are, by its panel and its own id: as they were when it was opened, until it is closed. */
   const pins = new Map<string, Commits>()
   async function pin(key: string, cwd: string, commits: Commits, stop: AbortSignal) {
     const now = pins.get(key) ?? await pinned(cwd, commits, stop)
+    stop.throwIfAborted()
     if (!pins.has(key)) pins.set(key, now) // of two that ask at once, the first
-    if (pins.size > 50) pins.delete(pins.keys().next().value!)
-    return pins.get(key) ?? now
+    return pins.get(key)!
   }
+  /** `page`: also a whole preview. */
   orca.panels.handle('page.stop', async ({ page }, { panel }) => {
     madeFor(panel.id, page).end.abort()
+    pins.delete(`${panel.id} ${page}`)
     return {}
   })
   /** The two commits of each open review, as long as its file is the one they were read from. */
@@ -1061,8 +1063,8 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   async function ofReview(panel: string, github: PrRef | undefined, commits: Commits, stop: AbortSignal) {
     const file = await getSource(panel)
     for (let i = 0; i < 5; i++) {
-      stop.throwIfAborted()
       const at = await commitsNow(file)
+      stop.throwIfAborted()
       if (at && at.base === commits?.base && at.head === commits.head && (at.github && github ? samePr(at.github, github) : !at.github && !github)) return
       await new Promise((go) => setTimeout(go, 200))
     }
@@ -1070,19 +1072,22 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   }
   /** One answer for a page: read and handed over, in all its parts, only while the review shows the page's commits and the page is open.
    *  `room`: how much it may be handed over in all; `take` counts an answer in it, before it is stored or sent, and so also between those that are read
-   *  at once. */
+   *  at once. One that then does not come gives its room back. */
   async function forPage({ page, room, github, commits }: { page: string; room: number; github?: PrRef; commits: Commits }, panel: string, signal: AbortSignal, read: (stop: AbortSignal, take: (size: number) => boolean, left: number) => Promise<PageFile>): Promise<PageFile | Parts> {
     const mine = madeFor(panel, page)
     const stop = AbortSignal.any([signal, mine.end.signal])
-    const take = (size: number) => mine.sent + size <= room && !!(mine.sent += size)
+    let took = 0
+    const take = (size: number) => mine.sent + size <= room && !!(mine.sent += took = size)
+    const lost = () => void (mine.sent -= took)
     const still = () => ofReview(panel, github, commits, stop)
     try {
       await still()
       const got = await read(stop, take, room - mine.sent)
       await still()
       // The signal of a request ends with it, so what comes later in parts goes by the page's own.
-      return partsOf(got, { panel, still: () => ofReview(panel, github, commits, mine.end.signal) })
+      return partsOf(got, { panel, still: () => ofReview(panel, github, commits, mine.end.signal), lost })
     } catch (e) {
+      lost()
       if (stop.aborted) return { not: 'offline' }
       throw e
     }

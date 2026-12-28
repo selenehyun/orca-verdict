@@ -199,7 +199,8 @@ esac
       assert.ok(pid && !runs(), `${step} has ended`)
     }
   } finally {
-    process.env.PATH = PATH
+    if (PATH === undefined) delete process.env.PATH
+    else process.env.PATH = PATH
     await rm(dir, { recursive: true, force: true })
   }
 })

@@ -370,7 +370,7 @@ Any other library stays out until you press **불러오기** (Load) in its row. 
 
 A policy does not cover everything: a `<link>` can open a connection, and so can WebRTC. Verdict takes these out of the page before it runs, and a script in the page takes away the ways to make them again, the copy command too. That script runs beside the page's own code, so it is weaker than the frame and its policy: it covers the ways that are known, which the `html-preview` scene tries. The page can use all of its own process, and the review keeps answering.
 
-**Limits.** 150 files for one page, six at a time, about 24 MB of them in all, and one minute to read them, also for a library you let load; a file with no room left is not handed over. Also: 2 MB for a style sheet, 5 MB for a file of the commit, the page itself too, 10 MB for a file of a library, 32 MB for a package (128 MB unpacked). ES modules, web fonts from another site, videos, embedded pages and code made from text (`eval`, so also Alpine and Vue templates in the page) do not run.
+**Limits.** 150 files for one page, six at a time, about 24 MB of them in all, and one minute to read them, also for a library you let load; a file with no room left is not handed over, and one that fails takes no room. Also: 2 MB for a style sheet, 5 MB for a file of the commit, the page itself too, 10 MB for a file of a library, 32 MB for a package (128 MB unpacked). ES modules, web fonts from another site, videos, embedded pages and code made from text (`eval`, so also Alpine and Vue templates in the page) do not run.
 
 ### Definitions and usages
 
