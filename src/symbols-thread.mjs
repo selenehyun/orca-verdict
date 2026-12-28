@@ -171,7 +171,8 @@ function exportedBy(node) {
 const shapes = new WeakMap()
 /** Which exports of a CommonJS file are sure to be the value they are given: `sure(name)`, 'default' for `module.exports` itself. Only the
  *  plain shape is: Node's own `exports` and `module`, given one value outside of every condition and function, and nothing that may
- *  replace it. `own`: which of the three names the file has for something else. */
+ *  replace it. `own`: which of the three names the file has for something else. `swaps`: it may change what `require` gives, here or in
+ *  a file that comes later. `changed`: the members of other objects it gives a value, or hands on by name; `lib[]` for one that is computed. */
 function shapeOf(file) {
   const had = shapes.get(file)
   if (had) return had
@@ -179,6 +180,8 @@ function shapeOf(file) {
   const odd = new Set()
   const given = new Set()
   const plain = new Set()
+  const changed = new Set()
+  let swaps = false
   // An ES module has no `module`.
   let all = /\.m[jt]s$/.test(file.fileName) || file.impliedNodeFormat === ts.ModuleKind.ESNext
   let named = true
@@ -193,7 +196,8 @@ function shapeOf(file) {
       for (; isAssigned(value); value = value.right) to.push(value.left)
       const members = to.filter((e) => memberOf(e) && isExports(e.expression) && !exportsOf(e))
       for (const e of to) plain.add(e)
-      if (ts.isVoidExpression(value)) continue // what a compiler writes first
+      // What a compiler writes before the value.
+      if (ts.isVoidExpression(value) && value.expression.getText(file) === '0' && to.length && to.every((e) => members.includes(e) && keyText(memberOf(e)) !== undefined && !given.has(keyText(memberOf(e))))) continue
       const whole = to.some(exportsOf)
       const short = to.some((e) => ts.isIdentifier(e) && e.text === 'exports')
       if (whole) {
@@ -223,7 +227,18 @@ function shapeOf(file) {
     if (ts.isIdentifier(n) && /^(require|module|exports)$/.test(n.text) && !isMember(n)) {
       if (isNaming(n) || (ts.isAssignmentTarget(n) && !plain.has(n))) own.add(n.text)
       else if (n.text === 'module' && !(ts.isPropertyAccessExpression(n.parent) || asked(n))) all = true
+      else if (n.text === 'module') swaps ||= /^(constructor|children)$/.test(n.parent.name?.text)
+      else if (n.text === 'require' && !asked(n))
+        swaps ||= ts.isCallExpression(n.parent) && n.parent.expression === n ? /^(node:)?module$/.test(n.parent.arguments[0]?.text) : !(ts.isPropertyAccessExpression(n.parent) && /^(resolve|main)$/.test(n.parent.name.text))
     }
+    const member = memberOf(n)
+    if (member && !isExports(n.expression) && n.expression.kind !== ts.SyntaxKind.ThisKeyword && (ts.isAssignmentTarget(n) || ts.isDeleteExpression(n.parent))) changed.add(keyText(member) ?? `${n.expression.getText(file)}[]`)
+    // `defineProperty(lib, 'tax', …)`, `Object.assign(lib, { tax })`, and what a test puts in its place.
+    if (ts.isCallExpression(n))
+      for (const x of n.arguments.slice(1)) {
+        if (ts.isStringLiteralLike(x)) changed.add(x.text)
+        else if (ts.isObjectLiteralExpression(x) && /\bassign$/.test(n.expression.getText(file))) for (const { name } of x.properties) if (name) changed.add(keyText(name) ?? '')
+      }
     if (isExports(n) && !isMember(n) && !plain.has(n)) {
       const { parent } = n
       const key = parent.expression === n ? memberOf(parent) : undefined
@@ -235,7 +250,7 @@ function shapeOf(file) {
     ts.forEachChild(n, walk)
   }
   walk(file)
-  const shape = { own, sure: (name) => !all && !own.has('module') && !own.has('exports') && !odd.has('default') && !odd.has(name) && (name === 'default' || named) }
+  const shape = { own, swaps, changed, sure: (name) => !all && !own.has('module') && !own.has('exports') && !odd.has('default') && !odd.has(name) && (name === 'default' || named) }
   shapes.set(file, shape)
   return shape
 }
@@ -1554,7 +1569,7 @@ export class Finder {
     if (!file?.commonJsModuleIndicator) return
     const node = ts.getTouchingPropertyName(file, textSpan.start)
     const { parent } = node
-    if (!ts.isIdentifier(node) || shapeOf(file).own.has('require')) return
+    if (!ts.isIdentifier(node) || shapeOf(file).own.has('require') || shapeOf(file).swaps) return
     if (ts.isShorthandPropertyAssignment(parent)) return at(file, node)
     if ((ts.isBindingElement(parent) || ts.isVariableDeclaration(parent)) && parent.name === node) return this.svc.getProgram().getTypeChecker().getSymbolAtLocation(node)?.flags & ts.SymbolFlags.Alias ? at(file, node) : undefined
     const from = (value, file, left = 5) => {
@@ -1607,14 +1622,29 @@ export class Finder {
     }
     for (const key of [...had, ...declared]) pass(key)
     const doubted = (p) => !files.has(p) && [...either].some((f) => f !== p && this.reach(p).has(f))
+    const swapped = new Map()
+    /** Whether `p`, or a file it brings in, may have put something else in the place of what it takes from there, or of its member `name`. */
+    const swaps = (p, name) => {
+      const key = `${p}:${name ?? ''}`
+      if (!swapped.has(key)) swapped.set(key, [p, ...this.reach(p)].some((f) => {
+        const shape = this.source(f) && shapeOf(this.source(f))
+        return shape && (shape.swaps || (old(f) && shape.own.has('require')) || shape.changed.has(name)) && [...files].some((d) => d !== f && old(d) && this.reach(f).has(d))
+      }))
+      return swapped.get(key)
+    }
+    const changed = (p, n) => (isMember(n) || ts.isBindingElement(n.parent)) && !isExports(n.parent.expression ?? n) && (swaps(p, n.text) || (isMember(n) && shapeOf(this.source(p)).changed.has(`${n.parent.expression?.getText()}[]`)))
     /** What a `require` in `p` gives may be something else: the file has its own `require`, or the two files start each other. */
     const loose = (p) => {
-      if (doubted(p)) return true
+      if (doubted(p) || swaps(p)) return true
       if (!old(p)) return false
       const from = [...new Set([...files, ...[...given].map(fileOf)])].filter((f) => f !== p && old(f) && this.reach(p).has(f))
-      return from.length > 0 && (shapeOf(this.source(p)).own.has('require') || from.some((f) => this.reach(f).open.length > 0 || this.reach(f).has(p)))
+      return from.some((f) => this.reach(f).open.length > 0 || this.reach(f).has(p))
     }
-    for (const key of had) if (doubted(fileOf(key))) places.push({ p: fileOf(key), node: ts.getTouchingPropertyName(this.source(fileOf(key)), +key.slice(fileOf(key).length + 1)), open: true })
+    for (const key of had) {
+      const p = fileOf(key)
+      const node = ts.getTouchingPropertyName(this.source(p), +key.slice(p.length + 1))
+      if (doubted(p) || swaps(p) || changed(p, node)) places.push({ p, node, open: true })
+    }
     const out = []
     const add = (p, start, length) => {
       const key = `${p}:${start}`
@@ -1634,7 +1664,7 @@ export class Finder {
       if (!ours && !look().some((key) => declared.has(key))) return
       const all = isMember(node) ? [node] : placesOf(node, checker)
       const { parent } = node
-      const open = loose(p) || (memberOf(parent) === node && isExports(parent.expression) && !shapeOf(this.source(p)).sure(node.text)) ||
+      const open = loose(p) || all.some((n) => changed(p, n)) || (memberOf(parent) === node && isExports(parent.expression) && !shapeOf(this.source(p)).sure(node.text)) ||
         // It is given another value somewhere.
         (all.length > 1 && (all.some((n) => ts.isAssignmentTarget(n)) || all.filter(isNaming).length > 1))
       for (const n of all) {
