@@ -6,6 +6,7 @@ export const en = {
   'toast.accepted': '{n, plural, one {Accepted} other {Accepted #}} · {key.undo} to undo',
   'toast.dismissed': '{n, plural, one {Dismissed} other {Dismissed #}} ({reason}) · {key.undo} to undo',
   'toast.pressAgain': 'The review changed. Press again.',
+  'toast.opening': "The review was still opening. Press again.",
   'toast.backToFinding': 'Back to the finding.{again, select, true { Press again.} other {}}',
   'toast.undone': 'Undone',
   'toast.undoStale': 'Nothing undone: it was decided again or the agent answered since',
