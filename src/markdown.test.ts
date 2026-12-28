@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { markdownRelative, parseMarkdown, safeHref } from './markdown'
+import { MarkdownPreviewLimit, markdownRelative, parseMarkdown, safeHref } from './markdown'
 
 const table = '| A |\n| --- |\n| item |'
 const image = '<img alt="Before | After" src="https://example.com/shot.png" />'
@@ -370,4 +370,20 @@ test('document preview parses a full manual made of ordinary short paragraphs', 
   assert.deepEqual(blocks.at(-1), {
     kind: 'p', inline: [{ t: 'text', text: 'Keep a copy of the shipping receipt with the printed return label.' }],
   })
+})
+
+test('a long illustrated guide renders its final section', () => {
+  const text = Array.from({ length: 1050 }, (_, n) => [
+    `## Step ${n + 1}`, '',
+    'Keep **one** [printed copy](./labels.md) beside the `label` and tick each item.', '',
+    '- Check the address', '- File the receipt', '- Mark the box',
+  ].join('\n')).join('\n\n')
+  const result = parseMarkdown(text, true)
+  assert.equal(result.length, 3150)
+  assert.equal(result.at(-1)?.kind, 'list')
+})
+
+test('a document over the rendering budget reports the limit', () => {
+  const section = '# Supplies\n\n**A** *B* `C` [D](a)\n\n'
+  assert.throws(() => parseMarkdown(section.repeat(5500), true), error => error instanceof MarkdownPreviewLimit)
 })

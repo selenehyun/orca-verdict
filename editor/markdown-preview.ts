@@ -1,6 +1,6 @@
 import { citationRef } from '../src/explain'
 import { isTreePath, type Review, type ReviewFile } from '../src/format'
-import { MARKDOWN_DOCUMENT_LIMIT, markdownRelative, parseMarkdown } from '../src/markdown'
+import { MarkdownPreviewLimit, markdownRelative, parseMarkdown, type Block } from '../src/markdown'
 import { diffMarkdownBlocks } from '../src/markdown-diff'
 import { button, h } from './diff'
 import { t } from '../src/i18n'
@@ -15,16 +15,19 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
   // Let the selected control and its header paint before working on the document.
   await pause()
   if (signal.aborted) return
-  if ((before?.length ?? 0) > MARKDOWN_DOCUMENT_LIMIT || (after?.length ?? 0) > MARKDOWN_DOCUMENT_LIMIT) {
+  let original: Block[], updated: Block[]
+  try {
+    original = before === undefined ? [] : parseMarkdown(before, true)
+    await pause()
+    if (signal.aborted) return
+    updated = after === undefined ? [] : parseMarkdown(after, true)
+  } catch (error) {
+    if (!(error instanceof MarkdownPreviewLimit)) throw error
     const message = h('p', { class: 'preview-status', role: 'status' }, t('preview.tooLong'), ' ',
       button(t('file.view.code'), { class: 'link' }, () => message.closest('.file')?.querySelector<HTMLButtonElement>('[data-anchor^="file-view:code:"]')?.click()))
     el.append(message)
     return
   }
-  const original = before === undefined ? [] : parseMarkdown(before, true)
-  await pause()
-  if (signal.aborted) return
-  const updated = after === undefined ? [] : parseMarkdown(after, true)
   const sourceOnly = before !== undefined && after !== undefined && before !== after && JSON.stringify(original) === JSON.stringify(updated)
   if (sourceOnly) el.append(h('p', { class: 'preview-status', role: 'status' }, t('preview.sourceOnly')))
   await pause()
