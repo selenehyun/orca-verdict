@@ -119,6 +119,10 @@ export type HistorySide = { shas: string[]; path: string } & ({ text: string } |
 /** The commits that changed a file, newest first: all from the first one on, each time. Their PRs come with `history.file`. `more`: there are older ones. */
 export type HistoryCommits = { rows: HistoryRow[]; more?: true } & Pick<HistoryAnswer, 'cut' | 'older'>
 
+/** A commit of the line history in a tab of its own (src/history-tab.ts): the lines and the commit asked for. `at`: when; a later one goes
+ *  before where the tab was left. `split`: as the review showed the file. */
+export type CommitTab = { id: string; at: number; split: boolean; lines: Omit<HistoryAsk, 'id' | 'skip'>; row: Pick<HistoryRow, 'sha' | 'path' | 'author' | 'date' | 'subject'> }
+
 /** A story's pictures before and after, made by src/screen-maker.ts: `base` and `head` name the files, one alone for a story the other
  *  side does not have. `unstable`: two pictures of one commit differ, so what differs between the commits says nothing. */
 export type MadeScreen = { /** The story's file. */ path: string; name: string; base?: string; head?: string; same?: true; unstable?: true }
@@ -181,6 +185,10 @@ declare module 'orca' {
     /** The whole file before and after a commit, `path` as the commit has it. `from`: lines as another commit has them, whose numbers on each
      *  side are `lines`; one that is not there as it was has none. `pull`: also the PR it came with, unless that takes long. */
     'history.file': { input: { github?: HistoryAsk['github']; sha: string; path: string; from?: { sha: string; path: string; lines: number[] }; pull?: true }; output: { before: HistorySide; after: HistorySide; lines?: { old: number[]; new: number[] }; pull?: HistoryPull } | Parts }
+    /** Opens that commit in a tab of its own, or in the one these lines of the review have already. `read`: the file's name in that commit, where it is known: it is read meanwhile. */
+    'history.open': { input: Omit<CommitTab, 'id' | 'at'> & { read?: string }; output: { ok: true } }
+    /** Such a tab, by the text Orca gave it: what its file says now. */
+    'history.tab': { input: { text: string }; output: CommitTab }
     'history.threads': { input: { github?: HistoryAsk['github']; number: number; path: string }; output: { threads: GhThread[] } | Parts }
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }
     /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an

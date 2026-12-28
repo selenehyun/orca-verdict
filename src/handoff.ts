@@ -6,7 +6,7 @@ import { REVIEW_EXT, MCP_NAME } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
-import { type Handoff, type HandoffResult, isPrForm, welcomeWorkspace, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
+import { type Handoff, type HandoffResult, notReview, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
 import { coded, codeOf } from './i18n'
 import { execProgram } from './git'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, Grows, InstalledAgent, Uploaded } from './protocol'
@@ -135,11 +135,11 @@ export async function newestReviewFile(root: string, nested: string[] = [], of?:
   const files = (await reviewFiles(root)).filter((file) => !nested.some((dir) => isInside(dir, file)))
   // One deleted since the walk is passed over.
   const dated = await Promise.all(files.map((file) => stat(file).then((x) => [{ file, t: x.mtimeMs }], () => [])))
-  // The open-PR form (review.openPr) is no review; told by its text, since a review may have any name.
+  // Verdict's own files, such as the open-PR form, are no review; told by their text, since a review may have any name.
   for (const x of dated.flat().sort((a, b) => b.t - a.t)) {
     const raw = await readFile(x.file, 'utf8').catch(() => '')
     const r = of === undefined ? undefined : parseReview(raw)
-    if (r ? r.ok && r.review.files.some((f) => f.path === of) : !isPrForm(raw) && !welcomeWorkspace(raw)) return x
+    if (r ? r.ok && r.review.files.some((f) => f.path === of) : !notReview(raw)) return x
   }
   return undefined
 }

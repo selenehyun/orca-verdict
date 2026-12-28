@@ -22,6 +22,10 @@ const LIVE_MAX = 40_000
 const FILE_MAX = 1_000_000
 /** Commits of a file in one answer. */
 const COMMITS_MAX = 2000
+/** Characters of answers kept: a review and the tabs of its commits read the same ones, and Orca drops a tab's frame each time another is shown. */
+const KEPT_MAX = 20_000_000
+/** One that may be different the next time, as it was cut short, is kept for this long. */
+const BRIEF_MS = 5 * 60_000
 
 const SHA = /^[0-9a-f]{40}$/
 type Repo = { owner: string; repo: string }
@@ -346,6 +350,40 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     if (blames.size > 20) blames.delete(blames.keys().next().value!)
     return read
   }
+  type Kept = { read: Promise<unknown>; stop: AbortController; asking: number; size: number; until: number }
+  const kept = new Map<string, Kept>()
+  /** Reads once for all who ask, and keeps the answer. It ends early when all of them left. `brief`: not for long. */
+  function remember<T>(key: unknown[], signal: AbortSignal, get: (stop: AbortSignal) => Promise<T>, brief: (x: T) => unknown = () => false): Promise<T> {
+    signal.throwIfAborted()
+    const name = JSON.stringify(key)
+    const forget = (x: Kept) => { if (kept.get(name) === x) kept.delete(name) }
+    let x = kept.get(name)
+    if (!x || x.until < Date.now()) {
+      const stop = new AbortController()
+      const mine: Kept = x = { stop, asking: 0, size: 0, until: Infinity, read: get(AbortSignal.any([stop.signal, life])) }
+      mine.read.then((answer) => {
+        mine.size = JSON.stringify(answer).length
+        if (brief(answer as T)) mine.until = Date.now() + BRIEF_MS
+        let sum = [...kept.values()].reduce((n, k) => n + k.size, 0)
+        for (const [name, k] of kept) if (sum > KEPT_MAX && k !== mine) sum -= k.size, kept.delete(name)
+      }, () => forget(mine))
+    }
+    const mine = x
+    kept.delete(name)
+    kept.set(name, mine) // the newest last
+    mine.asking++
+    return new Promise<T>((done, fail) => {
+      const left = () => {
+        fail(signal.reason as Error)
+        if (!--mine.asking && !mine.size) forget(mine), mine.stop.abort()
+      }
+      signal.addEventListener('abort', left, { once: true })
+      mine.read.then((answer) => done(answer as T), fail).finally(() => {
+        signal.removeEventListener('abort', left)
+        if (!signal.aborted) mine.asking--
+      })
+    })
+  }
   const checkAsk = (ask: Pick<HistoryAsk, 'path' | 'line' | 'endLine'>, refs: unknown[]) => {
     if (!isTreePath(ask.path) || !isLineNo(ask.line) || !isLineNo(ask.endLine) || ask.endLine < ask.line || !refs.every((r) => typeof r === 'string' && r.split('...').length < 3 && r.split('...').every(isSafeRef))) throw new Error('expected lines of a file at a plain git ref')
   }
@@ -358,36 +396,38 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const stop = AbortSignal.any([signal, life])
     const top = await topOf(panel.id, !pr)
     const at = await repoAt(pr, top)
-    const gh = hub(signal)
+    const [sha, since] = top ? await Promise.all(refs.map((r) => commitOf(top, r))) : []
     const live = (rows: HistoryRow[]) => {
       const said = { id: ask.id, rows }
       if (JSON.stringify(said).length < LIVE_MAX) orca.panels.post('history.live', said, { panel: panel.id })
     }
-    const withPulls = async (at: Repo, rows: HistoryRow[]) => {
-      const named = await pullsOf(gh, at, rows).catch((e: Error) => (orca.log(`line history: ${e.message}`), rows))
-      stop.throwIfAborted()
-      return named
-    }
-    const blamed = async (at: Repo, ref: string) => {
-      const rows = fromGitHub(await blamedFile(at, ask.path, ref, true), ask)
-      stop.throwIfAborted()
-      live(rows)
-      return withPulls(at, rows)
-    }
-    const [sha, since] = top ? await Promise.all(refs.map((r) => commitOf(top, r))) : []
-    if (top && sha && (since || ask.since === undefined)) {
-      const found = await fromClone(top, ask, [sha, ...(since ? [`^${since}`] : [])], stop, live)
-      // Nothing before the clone's edge: GitHub knows at least the last commit of each line.
-      if (found.rows.length || found.last || found.older !== 'shallow' || !at) {
-        if (!at || ask.since !== undefined) return partsOf(found)
-        const named = await withPulls(at, [...found.rows, ...(found.last ?? [])])
-        const n = found.rows.length
-        return partsOf({ ...found, rows: named.slice(0, n), ...(found.last ? { last: named.slice(n) } : {}) })
+    let unnamed = false
+    return partsOf(await remember<HistoryAnswer>(['find', top, at, sha ?? ask.ref, since ?? ask.since, ask.path, ask.line, ask.endLine, ask.skip], stop, async (stop) => {
+      const withPulls = async (at: Repo, rows: HistoryRow[]) => {
+        const named = await pullsOf(hub(stop), at, rows).catch((e: Error) => (orca.log(`line history: ${e.message}`), unnamed = true, rows))
+        stop.throwIfAborted()
+        return named
       }
-      return partsOf<HistoryAnswer>({ rows: await blamed(at, sha), older: 'shallow' })
-    }
-    if (!at) throw new Error(coded('git.noPath', { path: ask.path, ref: ask.ref }))
-    return partsOf<HistoryAnswer>({ rows: await blamed(at, ask.ref), older: 'noClone' })
+      const blamed = async (at: Repo, ref: string) => {
+        const rows = fromGitHub(await blamedFile(at, ask.path, ref, true), ask)
+        stop.throwIfAborted()
+        live(rows)
+        return withPulls(at, rows)
+      }
+      if (top && sha && (since || ask.since === undefined)) {
+        const found = await fromClone(top, ask, [sha, ...(since ? [`^${since}`] : [])], stop, live)
+        // Nothing before the clone's edge: GitHub knows at least the last commit of each line.
+        if (found.rows.length || found.last || found.older !== 'shallow' || !at) {
+          if (!at || ask.since !== undefined) return found
+          const named = await withPulls(at, [...found.rows, ...(found.last ?? [])])
+          const n = found.rows.length
+          return { ...found, rows: named.slice(0, n), ...(found.last ? { last: named.slice(n) } : {}) }
+        }
+        return { rows: await blamed(at, sha), older: 'shallow' }
+      }
+      if (!at) throw new Error(coded('git.noPath', { path: ask.path, ref: ask.ref }))
+      return { rows: await blamed(at, ask.ref), older: 'noClone' }
+    }, (x) => unnamed || x.cut || x.older))
   })
 
   /** Of a commit: many lines have the same one. */
@@ -460,18 +500,20 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const at = await repoAt(pr, top)
     const [sha, edge] = top ? await Promise.all([commitOf(top, ref), edgeOf(top)]) : []
     const max = Math.min(n, COMMITS_MAX)
-    if (top && sha && !edge!.size) return partsOf(await commitsInClone(top, path, sha, max, until, stop))
-    if (at) {
-      const gh = hub(stop)
-      const [base, head] = ref.split('...')
-      const read = async () => commitsOnGitHub(gh, at, path, sha ?? (head ? await mergeBaseOf(gh, { ...at, number: 0 }, base!, head) : ref), max, until)
-      const found = await read().catch((e: Error) => { if (!sha) throw e; orca.log(`file history: ${e.message}`) })
-      stop.throwIfAborted()
-      if (found?.rows.length) return partsOf(found)
-    }
-    if (!top || !sha) throw new Error(coded('git.noPath', { path, ref }))
-    const { rows, ...rest } = await commitsInClone(top, path, sha, max, until, stop)
-    return partsOf<HistoryCommits>({ rows: rows.filter((r) => !edge!.has(r.sha)), ...rest, older: 'shallow' })
+    return partsOf(await remember<HistoryCommits>(['commits', top, at, sha ?? ref, path, max, until], stop, async (stop) => {
+      if (top && sha && !edge!.size) return commitsInClone(top, path, sha, max, until, stop)
+      if (at) {
+        const gh = hub(stop)
+        const [base, head] = ref.split('...')
+        const read = async () => commitsOnGitHub(gh, at, path, sha ?? (head ? await mergeBaseOf(gh, { ...at, number: 0 }, base!, head) : ref), max, until)
+        const found = await read().catch((e: Error) => { if (!sha) throw e; orca.log(`file history: ${e.message}`) })
+        stop.throwIfAborted()
+        if (found?.rows.length) return found
+      }
+      if (!top || !sha) throw new Error(coded('git.noPath', { path, ref }))
+      const { rows, ...rest } = await commitsInClone(top, path, sha, max, until, stop)
+      return { rows: rows.filter((r) => !edge!.has(r.sha)), ...rest, older: 'shallow' }
+    }, (x) => x.cut || x.older))
   })
 
   orca.panels.handle('history.file', async ({ github: g, sha, path, from, pull }, { panel, signal }) => {
@@ -482,7 +524,7 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const top = await topOf(panel.id, !pr)
     const at = await repoAt(pr, top)
     const [file, lines, by] = await Promise.all([
-      wholeFile(top, at, sha, path, stop),
+      fileOf(top, at, sha, path, stop),
       from && textAt(top, at, from.sha, from.path, stop).catch(() => undefined),
       pull && at ? pullSoon(at, { sha, path, author: '', date: '', subject: '' }) : undefined
     ])
@@ -492,6 +534,8 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     stop.throwIfAborted()
     return partsOf({ ...file, ...(old && now ? { lines: { old, new: now } } : {}), ...(by ? { pull: by } : {}) })
   })
+  const fileOf = (top: string | undefined, at: Repo | undefined, sha: string, path: string, signal: AbortSignal) =>
+    remember(['file', top, at, sha, path], signal, (stop) => wholeFile(top, at, sha, path, stop))
   const inClone = async (top: string | undefined, sha: string): Promise<boolean> => !!top && !!(await commitOf(top, sha))
   async function textAt(top: string | undefined, at: Repo | undefined, sha: string, path: string, stop: AbortSignal): Promise<string | undefined> {
     const text = await inClone(top, sha) ? await textIn(top!, `${sha}:${path}`, stop) : at && await smallFileAt(hub(stop), at, path, sha, FILE_MAX)
@@ -521,6 +565,15 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const pr = github(g)
     const at = await repoAt(pr, await topOf(panel.id, !pr))
     if (!at) throw new Error(coded('error.noSource'))
-    return partsOf({ threads: (await listThreads(hub(signal), { ...at, number }, undefined, { noWait: true })).filter((x) => x.path === path) })
+    const all = await remember(['threads', at, number], AbortSignal.any([signal, life]), (stop) => listThreads(hub(stop), { ...at, number }, undefined, { noWait: true }), () => true)
+    return partsOf({ threads: all.filter((x) => x.path === path) })
   })
+
+  return {
+    /** Begins to read a commit's file before its tab asks for it. */
+    ahead: ({ path: cwd }: { path: string }, { github: g, sha, path }: { github?: Repo; sha: string; path: string }) => void (async () => {
+      const top = await gitTop(cwd).catch(() => undefined)
+      await fileOf(top, await repoAt(github(g), top), sha, path, life)
+    })().catch(() => {}) // said when the tab asks
+  }
 }
