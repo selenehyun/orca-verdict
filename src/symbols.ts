@@ -341,7 +341,12 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
       rest()
     })
     // Out of memory ends that process alone; the next search starts another.
-    w.on('error', (e) => (orca.log(`symbols process: ${e.message}`), fell(w)))
+    w.on('error', (e) => {
+      // It ended before it heard anything, and the channel says so first: its exit tells why.
+      if (w.pid && !spoke) return
+      orca.log(`symbols process: ${e.message}`)
+      fell(w)
+    })
     w.on('exit', (code, signal) => {
       const why = `symbols process ended: ${signal ?? code}`
       if (w === thread) orca.log(why)
@@ -443,6 +448,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   async function kept(panel: string, where: SymbolWhere) {
     const source = await sourceOf(panel, where)
     const had = sources.get(source.key)
+    if (had && source.top) had.top = source.top // a tab without a checkout may have read it, before or since
     sources.delete(source.key)
     sources.set(source.key, had ?? source)
     // The thread keeps two sides loaded; a search still running holds its own.
