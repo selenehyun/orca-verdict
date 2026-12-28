@@ -37,7 +37,10 @@ if (mode === 'screens') {
     picture('assets/empty-cart.png'), picture('assets/old-logo.png', 'deleted'), picture('assets/poster.png'), picture('assets/spinner.gif'), picture('assets/photo.jpg'),
     picture('src/ui/Receipt.spec.tsx-snapshots/default-chromium-linux.png', 'added'),
     picture('src/ui/__image_snapshots__/order-summary-test-tsx-default-1-snap.png'),
-    picture('src/ui/__image_snapshots__/order-summary-test-tsx-vip-1-snap.png'))
+    picture('src/ui/__image_snapshots__/order-summary-test-tsx-vip-1-snap.png'),
+    // As buildRemoteReview makes them of GitHub's list: renamed, also when it changed, and a file with no patch.
+    { ...picture('assets/badge-new.png'), note: 'renamed', previousPath: 'assets/badge-old.png' }, { ...picture('assets/seal-new.png'), note: 'renamed', previousPath: 'assets/seal-old.png' },
+    { path: 'data/prices.csv', hunks: [], note: 'missing' })
 }
 // LOCAL=make-screens (make-screens-scene.mjs): UI files that have stories and no snapshots.
 if (mode === 'make-screens') {

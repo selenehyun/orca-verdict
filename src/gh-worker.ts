@@ -253,7 +253,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
 }
 
 /** Fields only the person, an agent or a round of work fill: a file with any of them is not replaced. */
-const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage', 'checks', 'createdBy', 'scale', 'skills', 'skillRun', 'selectionExplanations'] as const
+const WRITTEN = ['handoff', 'whatItDoes', 'verdict', 'notChecked', 'agentUsage', 'checks', 'createdBy', 'scale', 'skills', 'skillRun', 'selectionExplanations', 'leftOut'] as const
 
 const holdsWork = (o: Review) => o.findings.length > 0 || o.notes.length > 0 || o.status !== 'open' || WRITTEN.some((k) => o[k] !== undefined)
 
@@ -960,11 +960,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     if (!project) throw new Error(coded('skills.draftNoProject'))
     return drafts.start(project, adds)
   })
-  orca.panels.handle('skills.draft', async ({ github, away }, { panel }) => {
+  orca.panels.handle('skills.draft', async ({ github, away, look }, { panel }) => {
     const ws = await deps.tabWs(panel.id)
     const project = await reviewMdProject(orca, ws, github)
     if (away && !project) throw new Error(coded('skills.draftNoProject'))
     if (away) await drafts.putAway(project!)
+    if (look && project) await drafts.onLook(project, ws.id, look)
     return { ...await drafts.state(project, ws.id), ...(project ? { local: true as const } : {}) }
   })
   orca.panels.handle('skills.draftSeen', async ({ project, open }) => (await drafts.tell(project, open), { ok: true as const }))

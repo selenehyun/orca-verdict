@@ -2,9 +2,11 @@
 // commit, in a thread of a process of its own (src/symbols.ts starts it on first use). Nothing here runs or loads code of the checkout:
 // sources, tsconfig and package.json are text, and only declaration files and the configs one extends are read from the disk.
 // Plain JavaScript: a thread does not go through Orca's transpiler.
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, readdirSync, statSync } from 'node:fs'
 import { builtinModules, createRequire } from 'node:module'
-import { join, posix } from 'node:path'
+import { freemem } from 'node:os'
+import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getHeapStatistics, setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
@@ -27,10 +29,10 @@ const MAX_ADDED = 250
 /** How often TypeScript is asked again after reading what it missed: a tenth of a second each in a large project. */
 const MAX_ROUNDS = 24
 const MAX_TEXT = 1_500_000
-/** Past this the loaded files are dropped and reading starts over; the thread's hard limit is higher (src/symbols-process.mjs). */
-const SOFT_HEAP = 480 * 1024 * 1024
-const MAX_LIB_FILES = 1500
-const MAX_LIB_BYTES = 12_000_000
+/** Installed declaration files a project may read. Past `heap` the loaded files are dropped and reading starts over; the thread's hard
+ *  limit is higher (src/symbols-process.mjs). The second room is for a process with a larger heap (src/symbols.ts), started when an answer needs more than the first. */
+const MB = 1024 * 1024
+const ROOMS = [{ files: 1500, bytes: 12_000_000, heap: 480 * MB }, { files: 4500, bytes: 45_000_000, heap: 1000 * MB }]
 export const MAX_ROWS = 200
 const MAX_MS = 20_000
 const BATCH = 8
@@ -59,8 +61,8 @@ const registry = (jsDoc) => {
 }
 let gc
 /** Whether what is loaded fills the heap. What was let go counts there until it is collected, so that comes first. */
-function heavy() {
-  const full = () => getHeapStatistics().used_heap_size > SOFT_HEAP
+function heavy(most) {
+  const full = () => getHeapStatistics().used_heap_size > most
   if (!full()) return false
   if (!gc) {
     setFlagsFromString('--expose-gc')
@@ -68,6 +70,18 @@ function heavy() {
   }
   gc?.()
   return full()
+}
+/** Bytes this machine can give without taking them from a program. On a Mac `freemem` leaves out the files it only keeps at hand,
+ *  and what it calls inactive is partly in use. */
+function spare() {
+  if (process.platform !== 'darwin') return freemem()
+  try {
+    const said = execFileSync('/usr/bin/vm_stat', { encoding: 'utf8' })
+    const count = (what) => Number(new RegExp(`${what}\\D+(\\d+)`).exec(said)?.[1])
+    return count('page size') * (count('Pages free') + count('Pages purgeable') + count('File-backed pages')) || 0
+  } catch {
+    return 0
+  }
 }
 export class Cancelled extends Error {}
 /** Pointing at a name asks only what is loaded: the answer would take reading more. */
@@ -116,11 +130,12 @@ function members(root, globs, dirs) {
  *  allowed: nothing is read ahead. */
 export class Finder {
   /** `types`: asked what names are, not where: with their JSDoc, and with the installed declarations from the start.
-   *  @param {any} io @param {{ disk?: string, remote?: boolean, types?: boolean }} [options] */
-  constructor(io, { disk, remote = false, types = false } = {}) {
+   *  @param {any} io @param {{ disk?: string, remote?: boolean, types?: boolean, larger?: boolean }} [options] */
+  constructor(io, { disk, remote = false, types = false, larger = false } = {}) {
     this.io = io
     this.remote = remote
     this.types = types
+    this.larger = larger
     this.disk = disk && existsSync(disk) ? realpathSync(disk) : undefined
     /** Also when no package is installed there. */
     this.folder = this.disk
@@ -191,16 +206,24 @@ export class Finder {
     this.dependencies = new Set()
     /** What each folder's package.json asks of its packages. */
     this.ranges = new Map()
+    /** What `resolutions` and `overrides` install in another version than a range says, as they write it (`k`, `a/k`, `a>k@^1`), and what they ask for. */
+    this.overridden = []
+    // npm puts a package's own under `.` where it also says some for what that one takes.
+    const pairs = (x) => (x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => (v && typeof v === 'object' ? [...(v['.'] ? [[k, v['.']]] : []), ...pairs(v)] : [[k, v]])) : [])
     const names = new Map()
     for (const dir of dirs) {
       const json = manifest(dir)
       if (typeof json.name === 'string' && dir !== '.') names.set(dir, json.name)
-      for (const key of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) for (const [name, range] of Object.entries(json[key] ?? {})) {
+      const block = /^overrides:[^\S\n]*\n((?:[^\S\n]+.*\n?)*)/m.exec(this.texts.get(posix.join(dir, 'pnpm-workspace.yaml')) ?? '')?.[1] ?? ''
+      this.overridden.push(...pairs(json.resolutions), ...pairs(json.overrides), ...pairs(json.pnpm?.overrides), ...[...block.matchAll(/^\s*(['"]?)(.+?)\1:[^\S\n]+(['"]?)([^'"#\n]*)/gm)].map((m) => [m[2], m[4].trim()]))
+      // Peers first: what is installed here is what the others say.
+      for (const key of ['peerDependencies', 'dependencies', 'devDependencies', 'optionalDependencies']) for (const [name, range] of Object.entries(json[key] ?? {})) {
         this.dependencies.add(name)
         const at = posix.join('/r', dir)
         this.ranges.set(at, { ...this.ranges.get(at), [name]: String(range) })
       }
     }
+    this.stamp = this.installed()
     this.partial = all.length > dirs.length
     // Only a workspace's own packages stand for their name, and only below it: a fixture or a copy may have the name of a real one.
     this.packages.clear()
@@ -274,6 +297,13 @@ export class Finder {
     return [...this.typings].some((d) => f === d || f.startsWith(`${d}/`))
   }
 
+  /** Changes when a package manager has finished an install: each writes its own file at the end. */
+  installed() {
+    const files = ['.yarn-state.yml', '.yarn-integrity', '.package-lock.json', '.modules.yaml']
+    const stat = (dir, f) => statSync(join(this.folder, dir.slice(ROOT.length), 'node_modules', f), { throwIfNoEntry: false })
+    return this.folder ? ['/r', ...this.ranges.keys()].map((dir) => [stat(dir, '')?.ino, ...files.map((f) => stat(dir, f)?.mtimeMs)]).join() : ''
+  }
+
   /** The real file behind an installed declaration file or manifest, never one outside the workspace. */
   onDisk(f) {
     const own = this.typing(f)
@@ -295,14 +325,19 @@ export class Finder {
     const [, dir, name] = /^(.*?)\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(f) ?? []
     if (!this.types || !name) return false
     const key = `${dir}/node_modules/${name}`
-    if (!this.versions.has(key)) {
-      const own = this.ranges.get(dir)?.[name]
-      // One that lies higher may be there for any folder below. `catalog:`, a tag or a link says no version.
-      const asked = (own ? [own] : [...this.ranges.values()].map((x) => x[name]).filter(Boolean)).map((x) => ts.VersionRange.tryParse(x))
-      const version = asked.length && asked.every(Boolean) ? this.versionAt(key) : undefined
-      this.versions.set(key, !!version && !asked.some((x) => x.test(version)))
-    }
+    if (!this.versions.has(key)) this.versions.set(key, this.otherVersion(dir, name))
     return this.versions.get(key)
+  }
+
+  otherVersion(dir, name) {
+    // `a/k` is the `k` that `a` takes, `@a/k` another package.
+    const overrides = new RegExp(`(^|[>\\s]|(^|[/>\\s])[^@/>\\s][^/>\\s]*/)${escape(name)}(@|$)`)
+    const own = this.ranges.get(dir)?.[name]
+    // One that lies higher may be there for any folder below. `catalog:`, a tag or a link says no version, in an override as well.
+    const ranges = own ? [own] : [...this.ranges.values()].map((x) => x[name]).filter(Boolean)
+    const asked = ranges.length ? [...ranges, ...this.overridden.filter(([x]) => overrides.test(x)).map(([, x]) => String(x))].map((x) => ts.VersionRange.tryParse(x)) : []
+    const version = asked.length && asked.every(Boolean) ? ts.Version.tryParse(String(this.versionAt(`${dir}/node_modules/${name}`))) : undefined
+    return !!version && !asked.some((x) => x.test(version))
   }
 
   versionAt(folder) {
@@ -491,14 +526,17 @@ export class Finder {
       if (had !== undefined) return had
       if (this.still) return void (this.short = true)
       const { size } = statSync(at)
-      if (this.libTexts.size >= MAX_LIB_FILES || this.libBytes + size > MAX_LIB_BYTES) return void (this.libFull = true)
+      const { files, bytes, heap } = this.room()
+      // Nothing else looks at the heap while TypeScript reads these.
+      this.tight ||= this.larger && heavy(heap)
+      if (this.tight || this.libTexts.size >= files || this.libBytes + size > bytes) return void (this.libFull = true)
       this.libBytes += size
       this.libTexts.set(f, readFileSync(at, 'utf8'))
       return this.libTexts.get(f)
     }
     this.libTexts.clear()
     this.libBytes = 0
-    this.libFull = false
+    this.libFull = this.tight = false
     this.svc = ts.createLanguageService({
       ...this.fs,
       useCaseSensitiveFileNames: () => true,
@@ -527,9 +565,14 @@ export class Finder {
 
   /** Whether the heap is full even without the other commit. */
   full() {
-    if (!heavy()) return false
+    const { heap } = this.room()
+    if (!heavy(heap)) return false
     this.others?.()
-    return heavy()
+    return heavy(heap)
+  }
+
+  room() {
+    return ROOMS[Number(this.larger)]
   }
 
   /** Too much is loaded: the next read starts over with an empty project. */
@@ -605,13 +648,13 @@ export class Finder {
   }
 
   /** What `look` finds, and what TypeScript asked for on the way and did not get: `unread` files of the repository (an answer is
-   *  only trusted without any), `apart` when an import leads to nothing that can be read here. A checker keeps what it once
+   *  only trusted without any), `apart` when an import leads to nothing that can be read here: to no file (`nowhere`) or to one there was no room for (`lost`). A checker keeps what it once
    *  found missing without asking again, so each look has its own. `stand`: a file in place of an import that leads to nothing;
-   *  `other`: settings to look with instead of the program's. */
-  asking(look, stand, files = [], other) {
+   *  `other`: settings to look with instead of the program's. `some`: what `stand` leaves out stays missing. */
+  asking(look, stand, files = [], other, some = false) {
     const program = this.svc.getProgram()
     const unread = new Set()
-    const met = { unread, apart: false, lost: false }
+    const met = { unread, apart: false, lost: false, nowhere: false }
     const checker = ts.createTypeChecker({
       ...program,
       ...(other ? { getCompilerOptions: () => ({ ...program.getCompilerOptions(), ...other }) } : {}),
@@ -627,25 +670,27 @@ export class Finder {
       getResolvedModule: (...at) => {
         const found = program.getResolvedModule(...at)
         if (found?.resolvedModule) return found
-        met.apart = true
-        return stand ? { resolvedModule: { resolvedFileName: stand(at[1]).fileName, extension: '.d.ts', isExternalLibraryImport: false } } : found
+        met.apart = met.nowhere = true
+        const file = stand?.(at[1], at[0])
+        return file ? { resolvedModule: { resolvedFileName: file.fileName, extension: '.d.ts', isExternalLibraryImport: false } } : found
       }
     })
     program.getTypeChecker = () => checker
     // What TypeScript could not work out prints as `any` and stays that through calls, members and unions: here it has another name.
-    if (stand && this.types) checker.getTypeAtLocation(undefined).aliasSymbol = files[0].locals.get('$Any')
-    met.apart = met.lost = false // what only starting asked for, as the packages whose types the repository adds to
+    if (stand && this.types && !some) checker.getTypeAtLocation(undefined).aliasSymbol = files[0].locals.get('$Any')
+    met.apart = met.lost = met.nowhere = false // what only starting asked for, as the packages whose types the repository adds to
     return Object.assign(met, look())
   }
 
   /** `look` again, twice, with something in place of what no import here leads to: a type that can be called, extended and compared
    *  with, has every one of `names`, and narrows what it is given. What is found each time does not depend on what is missing.
-   *  `path`: in place of globals nothing declares, too, as that file sees them. */
-  otherwise(names, look, path) {
+   *  `path`: in place of globals nothing declares, too, as that file sees them. `only`: in place of these imports alone. */
+  otherwise(names, look, path, only) {
     const program = this.svc.getProgram()
     const [lost, all, inside, required] = [new Set(), new Set(), new Set(), new Set()]
     let passed = false
-    const tagless = this.tagless()
+    const tagless = !only && this.tagless()
+    if (only) this.gone = undefined
     const strays = path ? this.strays(path) : ''
     for (const file of program.getSourceFiles()) {
       if (!file.fileName.startsWith(ROOT)) continue
@@ -678,9 +723,9 @@ export class Finder {
       const [module, assigned] = [`${[...(passed ? all : lost)].filter(word).map((n) => `${type(n)}export declare const ${n}: $Any\n`).join('')}export default $Default\n`, 'export = $Default\n']
         .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, any + rest, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
       const jsx = tagless ? 'declare namespace JSX { interface IntrinsicElements { [tag: string]: $Any } interface IntrinsicAttributes { key: $Any } interface IntrinsicClassAttributes<T> { ref: $Any } }\n' : ''
-      return this.asking(look, (name) => (required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', any + jsx + strays, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
+      return this.asking(look, (name, from) => (only && !only(name, from.fileName) ? undefined : required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', any + jsx + strays, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
         // Strict without the one for indexes is a third way: `list[0] ?? 'x'` has another type there than in both others.
-        this.both && i === 1 ? LOOSE : this.unread ? { noUncheckedIndexedAccess: false } : undefined)
+        only ? undefined : this.both && i === 1 ? LOOSE : this.unread ? { noUncheckedIndexedAccess: false } : undefined, !!only)
     })
   }
 
@@ -854,6 +899,21 @@ export class Finder {
     return this.dependencies.has(name) || this.dependencies.has(`@types/${name}`) ? name : undefined
   }
 
+  /** Whether the commit asks for the package an import names, or for its types, and it is nowhere here, in no version: which one is
+   *  right only the package manager knows. Not said where Yarn's own loader may have it, or not every package.json was read. */
+  uninstalled(spec, from) {
+    const name = spec.startsWith('node:') || builtinModules.includes(packageOf(spec)) ? '@types/node' : packageOf(spec)
+    if (/^[./#]/.test(spec) || [...this.packages.keys()].some((x) => x.endsWith(`/node_modules/${name}`)) || (this.folder && this.partial)) return false // of this repository itself
+    const inside = [...this.ranges.keys()]
+    for (let dir = posix.dirname(from); dir.startsWith('/r'); dir = posix.dirname(dir)) inside.push(dir)
+    const above = []
+    if (this.folder) for (let dir = this.folder; dir !== dirname(dir);) above.push((dir = dirname(dir)))
+    const at = (dir) => join(this.folder, dir.slice(ROOT.length))
+    const dirs = this.folder ? [...new Set([...inside.map(at), ...above])] : []
+    if (dirs.some((dir) => ['.pnp.cjs', '.pnp.js'].some((f) => existsSync(join(dir, f))))) return false
+    return [name, `@types/${name}`].some((n) => this.dependencies.has(n) && !dirs.some((dir) => existsSync(join(dir, 'node_modules', n))))
+  }
+
   /** Reads until nothing TypeScript asks for to tell what the name means is missing. */
   async settle(path, pos) {
     const from = [path, ...this.ambient]
@@ -867,6 +927,12 @@ export class Finder {
     }
     let before = await begin()
     let fresh = false
+    /** Declarations earlier clicks read fill their room, or the other commit the heap: once more with this one's alone. */
+    const alone = () => {
+      fresh = true
+      if (this.tight) this.others?.()
+      this.start()
+    }
     for (let round = 0; ; round++) {
       this.check()
       const file = this.source(path)
@@ -913,9 +979,7 @@ export class Finder {
         this.libs = true
         this.start()
       } else if ((met.apart || open) && this.libFull && !fresh) {
-        // Declarations earlier clicks read fill their room: once more with this one's alone.
-        fresh = true
-        this.start()
+        alone()
       } else {
         const places = ({ defs, info }) => defs.map((d) => `${d.fileName}:${d.textSpan.start}`).sort().join() + ts.displayPartsToString(info?.displayParts)
         const moves = () => this.otherwise([node.text], () => ({ ...look(), forked: this.forked(node) }), this.types ? path : undefined).some((x) => x.forked || places(x) !== places(met))
@@ -938,7 +1002,21 @@ export class Finder {
         // What a tag takes is not here: only the attribute itself says something, the type of what it is given.
         const given = () => ts.isJsxAttribute(node.parent) && met.defs.some((d) => d.fileName === ROOT + path && d.textSpan.start === node.getStart(file))
         const vague = () => (met.apart || this.absent.length > 0) && (/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) || given() || guessed())
-        return open || (this.types ? met.lost || vague() || moves() : met.apart && moves()) ? { state: 'unknown' } : { state: 'found', defs: met.defs, info: met.info }
+        if (!open && !(this.types ? met.lost || vague() || moves() : met.apart && moves())) return { state: 'found', defs: met.defs, info: met.info }
+        const due = (only) => this.otherwise([node.text], look, undefined, only).some((x) => places(x) !== places(met))
+        // What had no room can also be a global, which no import asks for. An import that leads to nothing is another reason. Given
+        // more, this process is gone and another looks again.
+        if (this.libFull && !this.still && !(fresh && this.larger) && !due(() => true)) {
+          if (!fresh) {
+            alone()
+            continue
+          }
+          await this.io.more(spare())
+        }
+        // Why, only where it is certain: a declaration there was no room for, and no import on the way that leads to nothing as well;
+        // or a package whose own types would change the answer.
+        if (this.types && met.lost && this.libFull && !met.nowhere) return { state: 'unknown', cause: 'limit' }
+        return { state: 'unknown', ...(due((spec, from) => this.uninstalled(spec, from)) ? { cause: 'packages' } : {}) }
       }
     }
   }
@@ -1031,8 +1109,9 @@ export class Finder {
   async type(spot) {
     const pos = await this.at(spot)
     if (pos !== undefined && !(await this.project(spot.path)).sure) return { state: 'unknown', ...(this.spent ? { limit: true } : {}) }
-    const { state, limit, info } = pos === undefined ? this.nowhere(spot) : await this.settle(spot.path, pos)
-    if (!info) return { state: state === 'none' ? 'none' : 'unknown', ...(limit ? { limit } : {}) }
+    const { state, limit, cause, name, info } = pos === undefined ? this.nowhere(spot) : await this.settle(spot.path, pos)
+    const why = cause ?? (state === 'library' && this.uninstalled(name, ROOT + spot.path) ? 'packages' : undefined)
+    if (!info) return { state: state === 'none' ? 'none' : 'unknown', ...(limit ? { limit } : {}), ...(why ? { cause: why } : {}) }
     // A link as its text: what it names is somewhere else in the code.
     const text = (parts) => ts.displayPartsToString(parts).replace(/\{@link(?:code|plain)?\s+([^\s|}]+)[\s|]*([^}]*)\}/g, (_, to, said) => (/^https?:/.test(to) ? `[${said || to}](${to})` : said || `\`${to}\``))
     // As VSCode writes them (its typescript-language-features, textRendering.ts).
@@ -1317,9 +1396,11 @@ if (!isMainThread && workerData?.verdictSymbols) {
     finders.delete(source)
     if (paused?.finder === was) paused = undefined
   }
-  const finderOf = (source, disk, remote, types) => {
+  const finderOf = (source, disk, remote, types, larger) => {
     let f = finders.get(source)
-    if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]) }, { disk, remote, types })
+    // What it read of node_modules is what was there before an install.
+    if (f?.ready && f.stamp !== f.installed()) f = letGo(source)
+    if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]), more: (free) => ask(source, 'more', [free]) }, { disk, remote, types, larger })
     f.others = () => [...finders].forEach(([key, other]) => other !== f && letGo(key))
     finders.delete(source)
     finders.set(source, f)
@@ -1331,19 +1412,19 @@ if (!isMainThread && workerData?.verdictSymbols) {
     if (cancelled.has(id)) throw new Cancelled()
     return { state: 'forms', same: sameForm(service, path, was, now, spans) }
   }
-  const find = async ({ id, source, disk, remote, want, spot, first, resume, loaded }) => {
+  const find = async ({ id, source, disk, remote, larger, want, spot, first, resume, loaded }) => {
     running = id
     parentPort.postMessage({ type: 'turn', id })
     const stopped = () => cancelled.has(id)
     if (stopped()) throw new Cancelled()
     if (want !== 'usages') {
-      const f = finderOf(source, disk, remote, want === 'type')
+      const f = finderOf(source, disk, remote, want === 'type', larger)
       f.stopped = stopped
       f.spent = false
       return want === 'type' ? f.type(spot) : f.definition(spot, loaded)
     }
     if (resume !== undefined && paused?.id !== resume) return { state: 'gone' }
-    const search = resume !== undefined ? paused.search : finderOf(source, disk, remote).usages(spot, first)
+    const search = resume !== undefined ? paused.search : finderOf(source, disk, remote, false, larger).usages(spot, first)
     const f = resume !== undefined ? paused.finder : finders.get(source)
     paused = undefined
     f.stopped = stopped
