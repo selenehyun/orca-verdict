@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, readdirSync, statSync } from 'node:fs'
 import { builtinModules, createRequire } from 'node:module'
 import { freemem } from 'node:os'
-import { join, posix } from 'node:path'
+import { dirname, join, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getHeapStatistics, setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
@@ -296,14 +296,16 @@ export class Finder {
     const [, dir, name] = /^(.*?)\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(f) ?? []
     if (!this.types || !name) return false
     const key = `${dir}/node_modules/${name}`
-    if (!this.versions.has(key)) {
-      const own = this.ranges.get(dir)?.[name]
-      // One that lies higher may be there for any folder below. `catalog:`, a tag or a link says no version.
-      const asked = (own ? [own] : [...this.ranges.values()].map((x) => x[name]).filter(Boolean)).map((x) => ts.VersionRange.tryParse(x))
-      const version = asked.length && asked.every(Boolean) ? this.versionAt(key) : undefined
-      this.versions.set(key, !!version && !asked.some((x) => x.test(version)))
-    }
+    if (!this.versions.has(key)) this.versions.set(key, this.otherVersion(dir, name))
     return this.versions.get(key)
+  }
+
+  otherVersion(dir, name) {
+    const own = this.ranges.get(dir)?.[name]
+    // One that lies higher may be there for any folder below. `catalog:`, a tag or a link says no version.
+    const asked = (own ? [own] : [...this.ranges.values()].map((x) => x[name]).filter(Boolean)).map((x) => ts.VersionRange.tryParse(x))
+    const version = asked.length && asked.every(Boolean) ? this.versionAt(`${dir}/node_modules/${name}`) : undefined
+    return !!version && !asked.some((x) => x.test(version))
   }
 
   versionAt(folder) {
@@ -877,16 +879,20 @@ export class Finder {
     return this.dependencies.has(name) || this.dependencies.has(`@types/${name}`) ? name : undefined
   }
 
-  /** Whether the commit asks for the package an import names, or for its types, and it is not installed here in that version. */
+  /** Whether the commit asks for the package an import names, or for its types, and it is not installed in that version. Not where
+   *  something else may give it: Yarn's own loader, a folder above the checkout, or a linked one that says no version. */
   uninstalled(spec, from) {
     const name = spec.startsWith('node:') || builtinModules.includes(packageOf(spec)) ? '@types/node' : packageOf(spec)
-    // Of this repository itself, or installed where only Yarn's own loader finds it.
-    if (/^[./#]/.test(spec) || [...this.packages.keys()].some((x) => x.endsWith(`/node_modules/${name}`)) || (this.folder && existsSync(join(this.folder, '.pnp.cjs')))) return false
-    const here = (n) => {
-      for (let dir = posix.dirname(from); dir.startsWith('/r'); dir = posix.dirname(dir)) if (this.versionAt(`${dir}/node_modules/${n}`) && !this.stale(`${dir}/node_modules/${n}/`)) return true
-      return false
-    }
-    return [name, `@types/${name}`].some((n) => this.dependencies.has(n) && !here(n))
+    if (/^[./#]/.test(spec) || [...this.packages.keys()].some((x) => x.endsWith(`/node_modules/${name}`))) return false // of this repository itself
+    const inside = []
+    for (let dir = posix.dirname(from); dir.startsWith('/r'); dir = posix.dirname(dir)) inside.push(dir)
+    const above = []
+    if (this.folder) for (let dir = this.folder; dir !== dirname(dir);) above.push((dir = dirname(dir)))
+    const at = (dir) => join(this.folder, dir.slice(ROOT.length))
+    if (this.folder && [...inside.map(at), ...above].some((dir) => ['.pnp.cjs', '.pnp.js'].some((f) => existsSync(join(dir, f))))) return false
+    const there = (n) => !!this.folder && (above.some((dir) => existsSync(join(dir, 'node_modules', n)))
+      || inside.some((dir) => existsSync(join(at(dir), 'node_modules', n)) && !(this.types && this.otherVersion(dir, n)))) // read again: it may have been installed since
+    return [name, `@types/${name}`].some((n) => this.dependencies.has(n) && !there(n))
   }
 
   /** Reads until nothing TypeScript asks for to tell what the name means is missing. */
@@ -984,7 +990,7 @@ export class Finder {
           continue
         }
         // Why, only where it is certain: a declaration there was no room for, or a package whose own types would change the answer.
-        if (this.types && met.lost && this.libFull) return { state: 'unknown', cause: 'limit', ...(more ? {} : { limit: true }) }
+        if (this.types && met.lost && this.libFull) return { state: 'unknown', cause: 'limit' }
         return { state: 'unknown', ...(due((spec, from) => this.uninstalled(spec, from)) ? { cause: 'packages' } : {}) }
       }
     }

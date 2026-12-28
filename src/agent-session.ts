@@ -1320,6 +1320,8 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
           } catch { /* GitHub history is optional. */ }
           return [{ sha: hash, author: author.slice(0, 120), date, subject: subject.slice(0, 300), ...(pull ? { pull } : {}) }]
         }))).flat()
+        // A git that did not answer in time says nothing of the lines: the next look asks again.
+        if (!blame || commits.length < hashes.length) selectionHistory.delete(key)
         return { commits, notes }
       })()
       selectionHistory.set(key, history)

@@ -782,6 +782,26 @@ for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file d
     }
   })
 
+test('a process that ends before it says anything is no limit, also when its channel fails first', async () => {
+  await open()
+  const life = new AbortController()
+  const search = await handler(life.signal)
+  try {
+    subscribe('child_process', function made({ process: child }) {
+      queueMicrotask(() => {
+        if (!child.spawnargs.some((a) => a.endsWith('symbols-process.mjs'))) return
+        unsubscribe('child_process', made)
+        const ended = child as unknown as { emit(event: string, ...told: unknown[]): void }
+        ended.emit('error', new Error('channel closed'))
+        ended.emit('exit', 3, null)
+      })
+    })
+    await assert.rejects(search('src/cart.ts', 6, 33, 'apply'), /symbols process ended: 3/)
+  } finally {
+    life.abort()
+  }
+})
+
 test('a search that takes all the memory ends alone', async () => {
   const huge = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`huge/h${i}.ts`, `export const n = 1\n${'n;'.repeat(700_000)}`]))
   await open({}, { ...FILES, ...huge, 'huge/all.ts': `${Object.keys(huge).map((_, i) => `import './h${i}'\n`).join('')}export const a = { n: 1 }.n\n` })
@@ -845,7 +865,8 @@ test('a type something missing decides is not told, and one the code states is',
 })
 
 test('why a type or a definition is not known is said only where that is certain', async () => {
-  const disk = await mkdtemp(join(tmpdir(), 'verdict-why-'))
+  const above = await mkdtemp(join(tmpdir(), 'verdict-why-'))
+  const disk = join(above, 'repo')
   const put = async (path: string, text: string) => (await mkdir(dirname(join(disk, path)), { recursive: true }), writeFile(join(disk, path), text))
   const files = {
     'package.json': '{ "dependencies": { "toast-kit": "^2.0.0", "plain-js": "1", "big-kit": "1" }, "devDependencies": { "@types/node": "20" } }',
@@ -854,9 +875,9 @@ test('why a type or a definition is not known is said only where that is certain
       'const { showToast } = useToast()', 'const a = plain()', 'const b = gone()', 'const c = other()', 'const d = join()', 'const e = nowhere()', 'const f = (x: any) => x.y', 'const g = [useToast(), gone()]', 'showToast.later()', 'const h = big', 'export {}'
     ].join('\n')
   }
-  const why = async (at: string, word: string, options: { remote?: boolean } = {}) => {
-    const { finder, spot } = engine(files, { types: true, disk, ...options })
-    const a = (await finder.type(spot('save.ts', at, word))) as SymbolAnswer
+  const why = async (at: string, word: string, path = 'save.ts') => {
+    const { finder, spot } = engine({ ...files, 'web/save.ts': files['save.ts'] }, { types: true, disk })
+    const a = (await finder.type(spot(path, at, word))) as SymbolAnswer
     return a.state === 'unknown' ? a.cause : a.state
   }
   try {
@@ -872,14 +893,24 @@ test('why a type or a definition is not known is said only where that is certain
       // Installing would still leave the other half open.
       ['g = ', 'g', undefined]
     ] as const) assert.equal(await why(at, word), want, at)
-    // Yarn's own loader has them where nothing here looks.
-    await put('.pnp.cjs', '')
-    assert.equal(await why('{ showToast }', 'showToast'), undefined)
+    // It may be there, where nothing here looks: Yarn's own loader, also in a folder of the repository, a folder above, a link.
+    for (const path of ['.pnp.cjs', '.pnp.js', 'web/.pnp.cjs', '../node_modules/toast-kit/package.json', 'web/node_modules/toast-kit/package.json']) {
+      await put(path, '{}')
+      assert.equal(await why('{ showToast }', 'showToast', 'web/save.ts'), undefined, path)
+      await rm(join(disk, path.replace('/package.json', '')), { recursive: true })
+    }
+    assert.equal(await why('{ showToast }', 'showToast', 'web/save.ts'), 'packages')
+    // Installed since: the same engine does not say it again.
+    const same = engine(files, { types: true, disk })
+    const toast = async () => ((await same.finder.type(same.spot('save.ts', '{ showToast }', 'showToast'))) as { cause?: string }).cause
+    assert.equal(await toast(), 'packages')
+    await put('node_modules/toast-kit/package.json', '{ "version": "2.0.0", "types": "i.d.ts" }')
+    assert.equal(await toast(), undefined)
     const { finder, spot } = engine(files)
     assert.deepEqual(await finder.definition(spot('save.ts', '.later', 'later')), { state: 'unknown', cause: 'packages' })
     assert.deepEqual(await finder.definition(spot('save.ts', 'x.y', 'y')), { state: 'unknown' })
   } finally {
-    await rm(disk, { recursive: true, force: true })
+    await rm(above, { recursive: true, force: true })
   }
 })
 
@@ -912,7 +943,7 @@ for (const [what, name, first] of [['a package', 'b', 'const b: 2'], ['a global'
       assert.equal(finder.room().files, 1500)
       // Refused more: the first answer, and the next time it may ask again.
       const refused = engine(files, { types: true, disk }, false)
-      assert.deepEqual(await refused.finder.type(spot('a.ts', 'b = ', 'b')), { state: 'unknown', cause: 'limit', limit: true })
+      assert.deepEqual(await refused.finder.type(spot('a.ts', 'b = ', 'b')), { state: 'unknown', cause: 'limit' })
       assert.equal(await type('s', refused.finder), 'const s: 1')
       assert.equal(await type(name), first)
       assert.equal(await type('s'), 'const s: 1')
