@@ -1014,7 +1014,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 /* The dialog that opens a PR hangs from a fixed place: its height changes while an address is typed. */
 .gh-modal { place-items: start center; padding-top: 14vh; }
 .gh-modal > .gh-open-scrim { display: none; }
-.gh-modal > .gh-open { position: relative; inset: auto; translate: none; animation: none !important; max-height: calc(86dvh - 16px); max-width: none; }
+.gh-modal > .gh-open { position: relative; inset: auto; translate: none; animation: none !important; width: min(560px, calc(100vw - 32px)); max-height: calc(86dvh - 16px); max-width: none; padding: 24px; display: flex; flex-direction: column; gap: 8px; }
 .gh-open .gh-preview { margin: 0; min-height: 1.5em; font-size: 12px; overflow-wrap: anywhere; }
 .gh-open p { margin: 0; }
 .gh-open .gh-actions { margin-top: 8px; }
@@ -1049,7 +1049,7 @@ html.dark .gh-open :is(.gh-url, .gh-pick) { background: color-mix(in oklab, var(
 .agent-picker-rail { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-inline-end: 1px solid var(--orca-border); }
 .agent-picker-rail button, .agent-picker-row { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .agent-picker-rail button { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--btn-radius); }
-.agent-picker-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-height: var(--ctl-h); width: 100%; padding: 4px 8px; text-align: start; border-radius: var(--btn-radius); overflow-wrap: anywhere; }
+.agent-picker .agent-picker-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-height: var(--ctl-h); width: 100%; padding: 4px 8px; text-align: start; border-radius: var(--btn-radius); overflow-wrap: anywhere; }
 .agent-picker button:is(:hover, [aria-pressed=true]) { background: var(--orca-accent); }
 .agent-picker :is(button, input):focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
 .agent-picker-content p { margin: 8px 10px; color: var(--orca-muted-foreground); overflow-wrap: anywhere; }

@@ -546,7 +546,14 @@ if (process.argv[5] === 'pr-launcher') {
       }
       await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier })
       shots.push([name, nav])
-      if (name === 'pr') await capture(name)
+      if (name === 'pr') {
+        await sleep(220)
+        assert.equal(await ev(`(() => {
+          const { left, right } = document.querySelector('.gh-open').getBoundingClientRect()
+          return left >= 15 && innerWidth - right >= 15
+        })()`), true, 'the dialog keeps gutters at every width')
+        await capture(name)
+      }
     }
     await wait('typeof window.__checkWelcome === "function"')
     await ev('window.__welcomeReady(); window.__checkWelcome()')
