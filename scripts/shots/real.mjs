@@ -5819,6 +5819,42 @@ if (process.argv[5] === 'left-list') {
   await sleep(300)
   assert.equal((await width())[0], 340, 'a double-click takes the width back')
 
+  // The look of the grip, the tabs and the file rows, at rest and under the pointer.
+  {
+    await withMouse()
+    const style = (selector, names, pseudo = '') => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}'), '${pseudo}'); return ${JSON.stringify(names)}.map((x) => c[x]) })()`)
+    const colour = (value) => ev(`(() => { const x = document.body.appendChild(document.createElement('i')); x.style.color = '${value}'; const c = getComputedStyle(x).color; x.remove(); return c })()`)
+    const point = async (selector) => (await mouse('mouseMoved', ...await middle(selector), 0, 0), await sleep(200))
+    const place = (selector) => ev(`[...document.querySelectorAll('${selector}')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })`)
+    const line = () => style('.resize', ['height', 'borderLeftWidth', 'borderLeftColor'], '::after')
+    await point('.top h1')
+    const full = `${await ev(`document.querySelector('.panel').clientHeight`)}px`
+    assert.deepEqual(await line(), [full, '1px', 'rgba(0, 0, 0, 0)'], 'the grip is the edge of the list')
+    await point('.resize')
+    assert.deepEqual(await line(), [full, '1px', await colour('color-mix(in oklab, var(--focus) 50%, transparent)')], 'the whole edge under the pointer')
+    const tabs = await place('.tab')
+    const tab = async (id) => [...await style(`#tab-${id}`, ['backgroundColor', 'fontWeight', 'color']), ...await style(`#tab-${id}`, ['content', 'borderBottomWidth'], '::after')]
+    const chosen = ['rgba(0, 0, 0, 0)', '500', await colour('var(--orca-foreground)'), '""', '2px'], other = ['rgba(0, 0, 0, 0)', '500', await colour('var(--orca-muted-foreground)'), 'none', '0px']
+    assert.deepEqual([await tab('findings'), await tab('files')], [chosen, other], 'a line under the chosen tab')
+    await press('#tab-files')
+    await point('.top h1')
+    assert.deepEqual([await tab('findings'), await tab('files')], [other, chosen], 'and under the next one')
+    assert.deepEqual(await place('.tab'), tabs, 'no tab moves')
+    const file = '.plist .frow:not(.cur)'
+    const rows = await place('.plist .frow, .plist .frow *')
+    await point(`${file} .t`)
+    assert.deepEqual(await style(file, ['backgroundColor']), [await colour('var(--ctl-hover)')], 'a file row under the pointer')
+    assert.deepEqual(await place('.plist .frow, .plist .frow *'), rows, 'and nothing in the list moves')
+    // Frame by frame: a redraw makes the row anew under a pointer that stays.
+    await ev(`(() => { window.__frames = []; const see = () => { window.__frames.push(getComputedStyle(document.querySelector('${file}')).backgroundColor); if (window.__frames.length < 40) requestAnimationFrame(see) }; requestAnimationFrame(see) })()`)
+    await redraw('Under the pointer on a file')
+    await sleep(500)
+    assert.deepEqual([await drawn('Under the pointer on a file'), await ev('[...new Set(window.__frames)]')], [true, [await colour('var(--ctl-hover)')]], 'the row keeps its look while the list is drawn anew')
+    await ev(`document.querySelector('${file}').classList.add('cur')`) // as a walkthrough marks its file
+    assert.deepEqual(await style('.plist .frow.cur', ['backgroundColor']), [await colour('var(--orca-accent)')], 'the current file keeps its mark under the pointer')
+    await press('#tab-findings')
+  }
+
   await redraw('Grouped', "for (const f of r.findings) if (['abort-listener-leak', 'sleep-already-aborted'].includes(f.id)) f.groupId = 'one'")
   const group = '.plist .row.dup'
   const open = () => ev(`[document.querySelector('${group}').getAttribute('aria-expanded'), document.querySelectorAll('.plist .sub .loc').length]`)

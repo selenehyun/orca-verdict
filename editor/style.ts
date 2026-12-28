@@ -652,7 +652,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .summary details > summary:hover { color: var(--orca-foreground); }
 .summary-files { max-height: 256px; overflow: auto; overscroll-behavior: contain; margin-top: 8px; border-top: 1px solid var(--orca-border); scroll-padding-top: 24px; }
 .summary-files .dir { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-weight: 400; line-height: 16px; background: var(--orca-popover); }
-.summary-files .frow { padding: 0; }
+.summary-files .frow { margin: 0; padding: 0; }
 .summary-files .fname { padding: 0 8px; border-radius: var(--ctl-radius); }
 .summary-files .fname:is(:hover, :focus-visible) { background: var(--orca-accent); }
 .summary-files .fname:focus-visible { outline-offset: -2px; }
