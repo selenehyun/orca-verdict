@@ -160,7 +160,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
         const set = window.setTimeout, clear = window.clearTimeout, queue = new Map();
         let now = 0, id = 0;
         window.setTimeout = (fn, ms, ...args) => {
-          if (ms < 100 || ms > 1000) return set(fn, ms, ...args);
+          if (!(ms >= 100 && ms <= 1000)) return set(fn, ms, ...args);
           queue.set(--id, { at: now + ms, run: () => fn(...args) });
           return id;
         };
