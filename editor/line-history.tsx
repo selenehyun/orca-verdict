@@ -14,7 +14,7 @@ import { shownFile } from './forms'
 import { openedFile } from './gaps'
 import { announce, avatarEl, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
-import { codeViews, keepHistory, prefersSplit, render, review, shows } from './main'
+import { codeViews, keepHistory, movesBegun, prefersSplit, render, review, shows } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { commentCard } from './thread'
 import { Btn, drawOver, Own, type ReactElement, type ReactNode } from './ui'
@@ -129,10 +129,11 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void, 
   })
 }
 function show(o: Open) {
+  const since = movesBegun
   draw()
   render()
   requestAnimationFrame(() => {
-    if (open !== o) return
+    if (open !== o || since !== movesBegun) return // they went on: the keyboard stays with them too
     ;(commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
     showOpened(() => o.el)
   })

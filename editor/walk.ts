@@ -1090,11 +1090,11 @@ export function focusCurrent(): boolean {
   return document.activeElement === card()
 }
 
-export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), card = false, far = false) {
+export function scrollToCurrent(behavior?: ScrollBehavior, card = false, far = false) {
   const f = current()
   const s = f && sections.get(f.file)
   if (!f || !s) return
-  const scrollFrom = (target: number, cardHeight = 0) => scrollDiffTo(s, target, behavior, card || s.host.hidden ? cardHeight : undefined)
+  const scrollFrom = (target: number, cardHeight = 0) => scrollDiffTo(s, target, behavior ?? scrollBehavior(), card || s.host.hidden ? cardHeight : undefined)
   if (!s.editor || s.host.hidden) {
     const boxAt = () => s.loose.querySelector(`#card-${CSS.escape(f.id)}`)?.getBoundingClientRect()
     const box = boxAt()
