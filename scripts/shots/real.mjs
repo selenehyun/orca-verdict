@@ -16142,14 +16142,22 @@ if (process.argv[5] === 'gh') {
   }
   // The same row where the repository has a REVIEW.md: sentences from the person's own reviews (src/pr-local.ts reviewMdDrafts). `auto` and
   // `tell`: what happens after ten more reviews (src/review-md-looks.ts), with the worker's answers set here, so no agent and no gh.
-  if (['review-md-add', 'review-md-auto', 'review-md-tell'].includes(scene)) {
+  if (['review-md-add', 'review-md-auto', 'review-md-tell', 'review-md-progress'].includes(scene)) {
     const assert = (await import('node:assert/strict')).default
     const row = '.skills-pop .skills-md .skills-foot .btn'
     // What the editor asks of the worker, from its first request on.
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(all) {
       window.__looks = []
       const draft = all['skills.draft']
-      all['skills.draft'] = async (input) => (input.look && window.__looks.push(input.look), draft(input))
+      all['skills.draft'] = async (input) => {
+        if (input.look) window.__looks.push(input.look)
+        const out = await draft(input)
+        if (out.look?.unread && input.look?.seen === out.look.at) {
+          delete out.look.unread
+          sessionStorage.setItem('draft-answer', JSON.stringify(out))
+        }
+        return out
+      }
       Object.defineProperty(window, '__handlers', { value: all })
     } })` })
     const load = async (rules, draft) => {
@@ -16159,7 +16167,7 @@ if (process.argv[5] === 'gh') {
       await sleep(1500)
     }
     /** The row: its title, its lines below what it does, its buttons, and the choice. */
-    const menu = () => ev("(() => { const m = document.querySelector('.skills-pop .skills-md'), all = (s) => [...m.querySelectorAll(s)].map((x) => x.textContent); return m && [m.querySelector('b').textContent, all('.hint, .skills-now').slice(1), all('.skills-foot .btn'), m.querySelector('[role=radio][aria-checked=true]').textContent] })()")
+    const menu = () => ev("(() => { const m = document.querySelector('.skills-pop .skills-md'), all = (s) => [...m.querySelectorAll(s)].map((x) => x.textContent); return m && [m.querySelector('b').textContent, all('.hint:not(#skills-md-why), .skills-now'), all('.skills-foot .btn'), m.querySelector('[role=radio][aria-checked=true]').textContent] })()")
     const said = async (answer) => {
       await ev(`(sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(answer))}), window.__pon['skills.draftChanged'].forEach((f) => f({})))`)
       await sleep(400)
@@ -16175,6 +16183,99 @@ if (process.argv[5] === 'gh') {
     const kept = { project: 'p', terminalId: 't-draft' }
     const title = 'REVIEW.md 문장 제안'
     const find = '반복한 지적 찾기'
+    if (scene === 'review-md-progress') {
+      await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'Date.now = () => Number(sessionStorage.getItem("look-clock"))' })
+      const clock = (seconds) => ev(`sessionStorage.setItem('look-clock', ${at + seconds * 1000})`)
+      await clock(0)
+      await load(there, { local: true, look: { mode } })
+      const header = 'header .skills-btn'
+      const button = () => ev(`[!!document.querySelector('${header} .spin'), !!document.querySelector('${header} .skills-unread')]`)
+      const bounds = (selector) => ev(`(() => { const { x, y, width, height } = document.querySelector('${selector}').getBoundingClientRect(); return [x, y, width, height] })()`)
+      const steps = () => ev("[...document.querySelectorAll('.skills-look-steps li')].map((el) => [el.dataset.step, el.querySelector('.skills-look-clock')?.textContent ?? null])")
+      const say = () => ev("document.querySelector('.question-status [data-kind=drawn]')?.textContent")
+      const progress = (phase, more = {}) => look({ result: 'running', phase, ...more })
+      const stillRunning = { ...progress('search', { read: 23 }), draft: { ...kept, kind: 'writing' } }
+      const ready = { ...look({ result: 'found', found: 1, read: 23, elapsed: 122_000, unread: true }), draft: { ...kept, kind: 'ready' } }
+      const bar = await bounds(header)
+      await press(header); await sleep(300)
+      await pictured('review-md-progress-00-idle')
+      await ev(`window.__handlers['skills.draftReviewMd'] = () => new Promise((resolve) => { window.__launched = resolve })`)
+      await press(row)
+      await clock(3)
+      await said(progress('collect'))
+      await pictured('review-md-progress-01-collect')
+      assert.deepEqual(await button(), [true, false])
+      assert.deepEqual(await steps(), [['now', '0:03'], ['next', null], ['next', null]])
+      const box = await bounds('.skills-pop')
+      const actions = await bounds('.skills-md .skills-foot')
+      await clock(12)
+      await said(progress('open', { read: 23 }))
+      assert.deepEqual(await steps(), [['done', null], ['now', '0:12'], ['next', null]])
+      assert.match(await ev("document.querySelector('.skills-look-steps').textContent"), /PR 23개/)
+      await pictured('review-md-progress-02-open')
+      await clock(48)
+      await said(stillRunning)
+      await ev("window.__launched({ workspace: 'review-md' })"); await sleep(300)
+      assert.deepEqual(await steps(), [['done', null], ['done', null], ['now', '0:48']])
+      assert.deepEqual((await menu())[2], ['터미널 보기'])
+      assert.deepEqual(await bounds('.skills-pop'), box)
+      assert.deepEqual(await bounds('.skills-md .skills-foot'), actions)
+      assert.deepEqual(await bounds(header), bar)
+      assert.equal(await say(), '에이전트가 반복한 지적을 찾고 있어요')
+      await pictured('review-md-progress-03-search')
+      const speech = await ev("window.__spokenLook = document.querySelector('.question-status [data-kind=drawn]'); !!window.__spokenLook")
+      await clock(61); await sleep(300)
+      assert.equal((await steps()).at(-1)[1], '1:01')
+      assert.equal(await ev("window.__spokenLook === document.querySelector('.question-status [data-kind=drawn]')"), speech)
+      await press(header); await sleep(300)
+      assert.deepEqual(await button(), [true, false], 'the menu can be closed while the search runs')
+      await shot('review-md-progress-04-closed')
+      await clock(75)
+      await load(there, stillRunning)
+      assert.deepEqual(await button(), [true, false], 'the spinner is restored before opening the menu')
+      await press(header); await sleep(300)
+      assert.equal((await steps()).at(-1)[1], '1:15')
+      await ev("(() => { const r = JSON.parse(window.__text); r.id = 'seed-other-review'; r.title = 'Second review'; r.github.number++; sessionStorage.setItem('review-document', JSON.stringify(r)) })()")
+      await clock(90)
+      await load(there, { ...stillRunning, look: { ...stillRunning.look, started: true } })
+      assert.equal(await ev('JSON.parse(window.__text).id'), 'seed-other-review')
+      assert.deepEqual(await button(), [true, false], 'automatic search in a second review of the same repository')
+      await press(header); await sleep(300)
+      assert.equal((await steps()).at(-1)[1], '1:30')
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+      assert.equal(await ev("getComputedStyle(document.querySelector('.skills-btn .spin')).animationName"), 'none')
+      await cdp('Emulation.setEmulatedMedia', { features: [] })
+      await pictured('review-md-progress-05-returned')
+      await press(header); await sleep(300)
+      await clock(122)
+      await said(ready)
+      assert.deepEqual(await button(), [false, true])
+      await shot('review-md-progress-06-dot')
+      await press(header); await sleep(350)
+      assert.deepEqual(await button(), [false, false])
+      assert.equal(await ev('window.__looks.find((x) => x.seen)?.seen'), at)
+      const [heading, lines, buttons] = await menu()
+      assert.match(heading, /준비/)
+      assert.equal(lines[0], '제안 1개 · PR 23개 확인 · 소요 시간 2:02')
+      assert.deepEqual(buttons, ['제안 보기'])
+      await pictured('review-md-progress-07-ready')
+      await said({ ...stillRunning, draft: { ...kept, kind: 'writing', asks: 'codex' } })
+      assert.deepEqual([await button(), await steps(), (await menu())[2]], [[false, false], [], ['터미널 보기']])
+      assert.equal(await ev("!!document.querySelector('.skills-now')"), true)
+      await pictured('review-md-progress-waiting')
+      for (const [result, terminal, message, name] of [
+        ['none', false, '반복한 지적 없음', 'none'],
+        ['stopped', true, '결과 없이 종료됨', 'stopped'],
+        ['stopped', false, '결과 없이 종료됨', 'closed-terminal']
+      ]) {
+        await said({ ...look({ result, read: 23, elapsed: 122_000 }), ...(result === 'stopped' ? { draft: { kind: 'stopped', project: kept.project, ...(terminal ? kept : {}) } } : {}) })
+        assert.deepEqual([await button(), await steps()], [[false, false], []])
+        assert.match((await menu())[1].join(' '), new RegExp(message))
+        assert.deepEqual((await menu())[2], terminal ? ['터미널 보기', find] : [find])
+        await pictured(`review-md-progress-${name}`)
+      }
+      console.log('PASS review-md-progress')
+    }
     if (scene === 'review-md-add') {
       await load(there, {})
       await press('header .skills-btn'); await sleep(300)
@@ -16202,7 +16303,7 @@ if (process.argv[5] === 'gh') {
       await said(look({ result: 'none', read: 51, reviewed: 12, noAgent: true }))
       assert.equal((await menu())[1].at(-1), '사용할 수 있는 에이전트가 없어 자동 검색을 하지 않아요.')
       await pictured('review-md-add-no-agent')
-      // By key: one request for additions. The menu closes and the review stays as it is.
+      // By key: one request for additions. The menu stays open to show progress.
       await ev(`(() => {
         window.__drafts = []
         window.__handlers['skills.draftReviewMd'] = async (input) => (window.__drafts.push(input.adds), { workspace: 'review-md' })
@@ -16210,8 +16311,7 @@ if (process.argv[5] === 'gh') {
       })()`)
       const file = await ev('window.__text')
       await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await sleep(500)
-      assert.deepEqual([await ev('window.__drafts'), await ev("!!document.querySelector('.skills-pop')"), await ev('window.__text') === file], [[true], false, true])
-      await press('header .skills-btn'); await sleep(300)
+      assert.deepEqual([await ev('window.__drafts'), await ev("!!document.querySelector('.skills-pop')"), await ev('window.__text') === file], [[true], true, true])
       await said({ ...look({ result: 'running' }), draft: { ...kept, kind: 'writing' } })
       assert.deepEqual(await menu(), [title, ['에이전트가 반복한 지적을 찾고 있어요'], ['터미널 보기'], '자동 검색'])
       await pictured('review-md-add-running')

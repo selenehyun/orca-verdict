@@ -499,7 +499,7 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data
     await cliGone()
   })
   const github = { owner: 'o', repo: 'app' }
-  const ask = (look?: object) => r.current().request('skills.draft', { github, ...(look ? { look } : {}) }) as Promise<{ draft?: { kind: string }; notice?: object; look: Record<string, unknown> }>
+  const ask = (look?: object) => r.current().request('skills.draft', { github, ...(look ? { look } : {}) }) as Promise<{ draft?: { kind: string; asks?: string }; notice?: object; look: Record<string, unknown> }>
   const asked = () => readFile(join(bin, 'asked'), 'utf8').then((x) => x.trim().split('\n'), () => [])
   const stored = () => (host.data() as { storage: Record<string, Record<string, Record<string, unknown>>> }).storage['reviewMd.looks']?.['o/app'] ?? {}
   /** Hands a review over, and waits for the count behind it. */
@@ -518,6 +518,54 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data
 }
 /** Nothing more comes: what a look would start has had its time. */
 const quiet = () => new Promise((ok) => setTimeout(ok, 300))
+
+test('a look keeps its confirmed steps, original start and unread suggestion in the repository', async () => {
+  const { ask, asked, at, bin, host, current, added, agent, restart, seen, stored } = await onGitHub(others(12))
+  const slow = join(bin, 'slow')
+  await writeFile(slow, '')
+  let opening: ReturnType<typeof stored> | undefined
+  host.respond('agent.launch', () => (opening = stored(), { terminalId: 't-draft' }))
+  const job = current().request('skills.draftReviewMd', { github: { owner: 'o', repo: 'app' }, adds: true })
+  let start: number
+  try {
+    await until(async () => (await asked()).length === 1, 'collection is waiting on GitHub')
+    const { look } = await ask()
+    assert.equal(typeof look.at, 'number')
+    start = look.at as number
+    assert.deepEqual([look.result, look.phase, look.read], ['running', 'collect', undefined])
+  } finally {
+    await rm(slow, { force: true })
+    await job
+  }
+  assert.deepEqual([opening?.at, opening?.phase, opening?.read], [start, 'open', 12])
+  agent('working')
+  at.terminals = [{ id: 't-draft' }]
+  await restart()
+  const running = (await ask()).look
+  assert.deepEqual([running.at, running.phase, running.read], [start, 'search', 12])
+  agent('waiting')
+  assert.equal((await ask()).draft?.asks, 'codex')
+  agent('working')
+  await added()
+  const ready = (await ask()).look
+  assert.deepEqual([ready.phase, ready.result, typeof ready.elapsed, ready.found, ready.read, ready.unread], [undefined, 'found', 'number', 1, 12, true])
+  await restart()
+  assert.equal((await ask({ seen: start - 1 })).look.unread, true, 'an older menu cannot clear this suggestion')
+  assert.equal((await ask({ seen: start })).look.unread, undefined)
+  await seen(true)
+  assert.equal((await ask()).look.elapsed, ready.elapsed, 'opening the suggestion keeps the search details')
+})
+
+test('a reported stop and a closed terminal end the running look without a suggestion', async () => {
+  for (const stopped of [false, true]) {
+    const { start, at, state, current } = await withReviewMd()
+    await start()
+    if (stopped) at.agents = [{ terminalId: 't-draft', title: null, agent: 'codex', state: 'done', stateStartedAt: Date.now() }]
+    assert.equal((await state()).draft?.kind, 'stopped')
+    const look = (await current().request('skills.draft', {})).look
+    assert.deepEqual([look?.result, look?.phase, look?.unread], ['stopped', undefined, undefined])
+  }
+})
 
 test('a look that finds nothing is told with how much it read, and takes the worktree it made away', async () => {
   const { ask, reviewed, launched, end, draft, git, launches, creates, opened, host } = await onGitHub(others(12))

@@ -2764,8 +2764,8 @@ function sig(path: string): string {
 }
 
 // ---- questions about selected lines, answered in place ----
-export const elapsed = (since: number) => {
-  const s = Math.max(0, Math.floor((Date.now() - since) / 1000))
+export const elapsed = (since: number, now = Date.now()) => {
+  const s = Math.max(0, Math.floor((now - since) / 1000))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 // shortcut: a longer conversation can lose its oldest answers to the prompt's 4,096 characters, so the box no longer says it is sent; hand it over in the review file when that matters.

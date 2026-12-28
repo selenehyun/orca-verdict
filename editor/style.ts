@@ -1087,12 +1087,24 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }
 /* The menu opens from the header's right edge, not its button's: it fits wherever the button is. 100% in its height is the header's own, which wraps in a narrow pane. */
 .skills-wrap { display: inline-flex; }
+.btn.skills-btn { gap: 4px; }
+.skills-indicator { display: grid; place-items: center; width: 9px; }
+.skills-unread { width: 6px; height: 6px; border-radius: 50%; background: var(--focus); }
 .skills-pop { position: absolute; top: 100%; right: 12px; z-index: 40; width: max-content; min-width: 280px; max-width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 100% - 8px); overflow: auto; padding: 9px 11px; border: 1px solid var(--floating-border); background: var(--orca-popover); color: var(--orca-popover-foreground); border-radius: var(--btn-radius); box-shadow: var(--pop-shadow); font-size: 12px; }
+.skills-pop:has(.skills-mode) { box-sizing: border-box; width: min(440px, calc(100vw - 24px)); min-width: 0; }
 .skills-pop .hint, .invite .hint { margin: 4px 0; color: var(--orca-muted-foreground); }
 .skills-head, .skills-foot { display: flex; align-items: center; gap: 8px; }
 .skills-head { justify-content: space-between; margin-bottom: 6px; } .skills-foot { margin-top: 8px; } .skills-foot .spacer { flex: 1; }
 .skills-md { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--orca-border); } .skills-md .btn { flex: none; }
 .skills-now { margin: 4px 0; } .skills-mode { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-top: 8px; }
+.skills-look-steps { list-style: none; margin: 8px 0; padding: 0; }
+.skills-look-steps li { display: grid; grid-template-columns: 12px 1fr 6ch; align-items: baseline; gap: 6px; margin: 3px 0; }
+.skills-look-mark { text-align: center; }
+.skills-look-steps [data-step=done] .skills-look-mark { color: var(--add); }
+.skills-look-steps :is([data-step=next], [data-step=unavailable]), .skills-look-clock { color: var(--orca-muted-foreground); }
+.skills-look-clock { text-align: end; font-variant-numeric: tabular-nums; }
+.skills-look-actions { min-height: var(--ctl-h-sm); }
+@media (max-width: 390px) { .skills-look-steps li { min-height: 2lh; } }
 .invite { box-sizing: border-box; padding: 4px 8px 8px; }
 .invite .skills-md { margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: var(--ctl-font); }
 .invite .skills-head { align-items: flex-start; margin: 0; } .invite .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin: -4px -8px 0 0; font-size: 15px; } .invite .skills-foot { flex-wrap: wrap; }

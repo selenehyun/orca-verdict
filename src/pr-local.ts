@@ -275,6 +275,8 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
   const failed = (e: unknown) => void orca.log(`REVIEW.md draft: ${String(e)}`)
   const looks = lookStore(orca)
   const keyOf = (p: DraftProject) => p.repo ?? p.id
+  const changed = () => orca.panels.post('skills.draftChanged', {})
+  const elapsed = (at?: number) => at === undefined ? undefined : Math.max(0, Date.now() - at)
   /** Where the look of the repository is: another project may be a second clone of it. */
   const home = (p: DraftProject) => [...drafts.values()].find((d) => d.adds && keyOf(d.project) === keyOf(p))?.project ?? p
 
@@ -317,7 +319,7 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     const file = d.adds && on?.rel === 'REVIEW.md' ? undefined : on?.rel // the file itself was there before
     const at = { ws: ws!, d, ...(file ? { file } : {}) }
     const own = (list: typeof agents) => list.find((a) => a.terminalId === d!.terminalId) ?? list[0]
-    const agent = own(agents.filter((a) => a.state !== 'done')) ?? own(agents)
+    const agent = d.adds && d.terminalId ? agents.find((a) => a.terminalId === d!.terminalId) : own(agents.filter((a) => a.state !== 'done')) ?? own(agents)
     const terminalId = agent?.terminalId ?? d.terminalId
     const as = (kind: ReviewMdDraft['kind'], more: Partial<ReviewMdDraft> = {}) => ({ ...at, state: { kind, project: p.id, ...(terminalId ? { terminalId } : {}), ...more } })
     // Handed over as a review: finished, though its agent may go on to poll for the decisions. A bare file may still grow.
@@ -326,6 +328,7 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     if (agent && agent.state !== 'done') return as('writing', agent.state === 'working' ? {} : { asks: agent.agent ?? 'agent' })
     if (file) return as('ready')
     if (d.opened || !d.at) return at
+    if (d.adds && agent?.state === 'done' && agent.stateStartedAt >= d.at) return as('stopped')
     // It may still be starting, or its terminal waits for the person.
     const recent = Date.now() - d.at < STARTING_MS
     if (agent || !d.terminalId ? recent : await sessionIn(orca, d.id, d.terminalId) !== 'gone') return as('writing', { starting: true })
@@ -347,7 +350,11 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     if (result && mine && ws) await dropRemarks(ws.path).catch(failed)
     if (!result || result === now.result) return
     const n = result === 'found' ? await foundIn(ws!, file!) : undefined
-    await looks.change(keyOf(p), (l) => ({ result, why: undefined, found: n, at: l.at ?? d?.at, ...(result === 'stopped' ? {} : { done: l.at ?? d?.at }) }))
+    await looks.change(keyOf(p), (l) => {
+      if (l.at !== now.at || l.result === result || (l.result !== now.result && l.result !== 'stopped')) return {}
+      const at = l.at ?? d?.at
+      return { at, result, why: undefined, found: n, phase: undefined, elapsed: elapsed(at), unread: n ? true : undefined, ...(result === 'stopped' ? {} : { done: at }) }
+    })
   }
   /** A worktree is Verdict's only as long as nothing in it shows a person: the one that was made, on its branch and commit, with no terminal but
    *  the first ones and its agents', and no file but the look's own, those git ignores included. The person is not in it either. In doubt it is theirs. */
@@ -403,10 +410,9 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     }
     return found
   }
-  const changed = () => orca.panels.post('skills.draftChanged', {})
   const lookOf = async (p: DraftProject, left?: string): Promise<ReviewMdLook> => {
-    const [mode, { at, result, why, found, read, reviewed, due, started, noAgent }] = await Promise.all([looks.mode(), looks.get(keyOf(p))])
-    return JSON.parse(JSON.stringify({ mode, at, result, why, found, read, reviewed, started, left, ...(mode === 'auto' ? { noAgent } : { due }) }))
+    const [mode, { at, result, why, found, read, reviewed, due, started, noAgent, phase, elapsed, unread }] = await Promise.all([looks.mode(), looks.get(keyOf(p))])
+    return JSON.parse(JSON.stringify({ mode, at, result, why, found, read, reviewed, started, left, phase, elapsed, unread, ...(mode === 'auto' ? { noAgent } : { due }) }))
   }
   let loading: Promise<void> | undefined
   /** Read once; a failed read is an error and is tried again, since a save over it would lose the drafts. */
@@ -431,22 +437,24 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
       throw left(new Error(coded('skills.draftStarting'))) // never a second agent beside it
     }
     let remarks: string | undefined
-    const { at, result, why, found: suggested, read, reviewed, counted, due, done, told, started } = await looks.get(keyOf(p))
+    const { at, result, why, found: suggested, read, reviewed, counted, due, done, told, started, phase, elapsed: took, unread } = await looks.get(keyOf(p))
     /** The person chose to be told only since this look began: nothing was started, so the one before is still the last. */
     const off = async () => !!auto && await looks.mode() === 'tell' &&
-      !!await looks.change(keyOf(p), () => ({ at, result, why, found: suggested, read, reviewed, counted, due, done, told, started }))
+      !!await looks.change(keyOf(p), () => ({ at, result, why, found: suggested, read, reviewed, counted, due, done, told, started, phase, elapsed: took, unread }))
     if (adds) {
       // Stored before anything is asked or started: a look that is cut off counts as one, and does not start again by itself.
-      await looks.change(keyOf(p), () => ({ at: Date.now(), result: 'running', why: undefined, found: undefined, read: undefined, reviewed: 0, counted: Date.now(), due: undefined }))
+      await looks.change(keyOf(p), () => ({ at: Date.now(), result: 'running', phase: 'collect', elapsed: undefined, unread: undefined, why: undefined, found: undefined, read: undefined, reviewed: 0, counted: Date.now(), due: undefined }))
+      changed()
       const own = p.repo ? await collectRemarks(ghExec(p.path), p.path, p.repo, done).catch((e: unknown) => {
         if (auto) throw e
         failed(e) // the agent reads what it can, and says what it could not
       }) : undefined
-      await looks.change(keyOf(p), () => ({ read: own?.read }))
       if (own && (!own.enough || (auto && !own.fresh))) {
-        await looks.change(keyOf(p), (l) => ({ result: 'none', done: l.at }))
+        await looks.change(keyOf(p), (l) => ({ read: own.read, result: 'none', phase: undefined, done: l.at, elapsed: elapsed(l.at) }))
         return { none: true }
       }
+      await looks.change(keyOf(p), () => ({ read: own?.read, phase: 'open' }))
+      changed()
       remarks = own?.text
     }
     // The remote's default branch as it is now, in a place of Verdict's own. Without a remote Orca picks the base.
@@ -500,6 +508,7 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
       if (untyped && auto && !told) await looks.change(keyOf(p), () => ({ told, started })).catch(failed)
       throw left(e as Error)
     }
+    if (adds) await looks.change(keyOf(p), () => ({ phase: 'search' })).catch(failed)
     return { workspace: name }
   }
   function start(p: DraftProject, adds?: true, auto?: true): Promise<Started> {
@@ -507,7 +516,7 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     // One that stopped as the person chose to be told only is no answer to a press.
     if (running) return auto ? running : running.then((x): Started | Promise<Started> => (Object.keys(x).length ? x : start(p, adds)))
     const job = draftIn(p, adds, auto).catch(async (e: unknown) => {
-      if (adds) await looks.change(keyOf(p), (l) => (l.result === 'running' ? { result: 'stopped', why: (e as Error).message } : {})).catch(failed)
+      if (adds) await looks.change(keyOf(p), (l) => (l.result === 'running' ? { result: 'stopped', why: (e as Error).message, phase: undefined, elapsed: elapsed(l.at) } : {})).catch(failed)
       throw e
     }).finally(() => (drafting.delete(keyOf(p)), changed()))
     drafting.set(keyOf(p), job)
@@ -536,13 +545,22 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     void start(p, true, true).catch(failed)
   }))
   const seen = (d: Draft | undefined) => void (d && !d.seen && ((d.seen = true), save(), changed()))
+  async function seenLook(p: DraftProject, matches: (at: number) => boolean) {
+    const key = keyOf(p)
+    const look = await looks.get(key)
+    if (!look.unread || look.at === undefined || !matches(look.at)) return
+    await looks.change(key, (l) => (l.at === look.at ? { unread: undefined } : {}))
+    changed()
+  }
+  const sawDraft = (d: Draft) => d.adds && d.at !== undefined ? seenLook(d.project, (at) => at <= d.at!) : undefined
   return {
     /** Opens the chosen agent on the draft in a new worktree, in the background. A press meanwhile, from any tab, gets the same one. */
     start,
     /** What the person did about the looks: chose what happens, put the line away, or opened the menu or handed a review over, after
      *  which the reviews are counted in the background. */
-    async onLook(p: DraftProject, ws: string, { mode, later, count, reviewed, pr }: NonNullable<PluginRequestInput<'skills.draft'>['look']>) {
+    async onLook(p: DraftProject, ws: string, { mode, later, count, reviewed, pr, seen }: NonNullable<PluginRequestInput<'skills.draft'>['look']>) {
       if (mode) await looks.setMode(mode)
+      if (seen !== undefined) await seenLook(p, (at) => at === seen)
       if (later) await looks.change(keyOf(p), (l) => (l.started ? { started: undefined } : { due: undefined, away: Date.now() }))
       if (mode || later) changed()
       if (count || reviewed) void check(p, ws, reviewed, pr).catch(failed).then(changed)
@@ -578,11 +596,16 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
         const found = d && await look(d.project)
         if (!found?.file) throw (changed(), new Error(coded('skills.draftGone')))
         await deps.show(found.ws, found.file)
+        await sawDraft(found.d)
       }
       seen(d)
     },
     /** The person is on a review in this workspace. */
-    visited: (workspace: string) => seen([...drafts.values()].find((d) => d.id === workspace && (d.opened || d.auto))),
+    visited(workspace: string) {
+      const d = [...drafts.values()].find((d) => d.id === workspace && (d.opened || d.auto))
+      seen(d)
+      if (d) void sawDraft(d)?.catch(failed)
+    },
     /** The worker started: a draft may have been finished while none ran. */
     resume: () => settleAll(() => true),
     /** An agent changed status. */
