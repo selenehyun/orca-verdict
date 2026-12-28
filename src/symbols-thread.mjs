@@ -928,7 +928,7 @@ export class Finder {
     if (this.alone?.text !== text || this.alone.path !== path) {
       const file = ts.createSourceFile(ROOT + path, text, ts.ScriptTarget.ESNext, true)
       const host = { ...this.fs, getSourceFile: (f) => (f === file.fileName ? file : undefined), getDefaultLibFileName: () => '', writeFile() {}, getCanonicalFileName: (f) => f, useCaseSensitiveFileNames: () => true, getNewLine: () => '\n' }
-      const program = ts.createProgram({ rootNames: [file.fileName], options: { noLib: true, noResolve: true, allowJs: true, jsx: ts.JsxEmit.Preserve, types: [] }, host })
+      const program = ts.createProgram({ rootNames: [file.fileName], options: { target: ts.ScriptTarget.ESNext, noLib: true, noResolve: true, allowJs: true, jsx: ts.JsxEmit.Preserve, types: [] }, host })
       this.alone = { path, text, file, checker: program.getTypeChecker() }
     }
     const { file, checker } = this.alone
@@ -946,12 +946,13 @@ export class Finder {
     const alias = !!(symbol?.flags & ts.SymbolFlags.Alias)
     const several = all.length > 1
     if (!all.length || !all.every((d) => d.name && ts.isIdentifier(d.name) && (alias || kinds.some((is) => is(d))) && !(several && ts.isFunctionLike(d)))) return
-    if (all.some((d) => ts.findAncestor(d, (n) => ts.isModuleDeclaration(n) && ts.isAmbientModule(n)))) return
+    // Other files may add to a namespace or a module, and so to what a name in it means.
+    if (ts.findAncestor(node, ts.isModuleDeclaration)) return
     if (!ts.isExternalModule(file) && !file.commonJsModuleIndicator && file.locals?.get(symbol.escapedName) === symbol) return
     const [d] = all
     const { parent } = node
-    // Elsewhere what it is imported from, the key it is taken by, the property it is written for or the constructor it calls is a place as well, or a better one.
-    const more = alias || (d.name === node && ts.isBindingElement(d) && !d.propertyName && ts.isObjectBindingPattern(d.parent)) || ts.isShorthandPropertyAssignment(parent) || (ts.isNewExpression(parent) && parent.expression === node && ts.isClassLike(d) && d.members.some(ts.isConstructorDeclaration))
+    // Elsewhere what another file adds to an export, what it is imported from, the key it is taken by, the property it is written for or the constructor it calls is a place as well, or a better one.
+    const more = alias || !!symbol.parent || (d.name === node && ts.isBindingElement(d) && !d.propertyName && ts.isObjectBindingPattern(d.parent)) || ts.isShorthandPropertyAssignment(parent) || (ts.isNewExpression(parent) && parent.expression === node && ts.isClassLike(d) && d.members.some(ts.isConstructorDeclaration))
     if (alias && d.name === node) return
     return {
       sure: !several && !more,
@@ -1022,11 +1023,13 @@ export class Finder {
     return { state: 'type', signature: ts.displayPartsToString(info.displayParts), docs: [text(info.documentation), ...(info.tags ?? []).map(tag)].filter(Boolean).join('\n\n').slice(0, MAX_DOCS) }
   }
 
-  /** The definitions of a name: by its scope where that is certain, else by what TypeScript makes of it. */
-  async places(path, pos) {
+  /** The definitions of a name: by its scope where that is certain, else by what TypeScript makes of it. `loaded`: what the name
+   *  takes is read all the same, for the usages that are looked for next. */
+  async places(path, pos, loaded = false) {
     const own = this.bound(path, pos)
-    if (own?.sure) return { state: 'found', ...own }
+    if (own?.sure && !loaded) return { state: 'found', ...own }
     const met = await this.settle(path, pos)
+    if (own?.sure) return { state: 'found', ...own }
     // Cut short, what an import leads to may still be found.
     return own && (met.state === 'found' || (met.state === 'unknown' && !(own.alias && met.limit))) ? { ...own, ...met, state: 'found' } : met
   }
@@ -1065,7 +1068,7 @@ export class Finder {
   async *usages(spot, first = []) {
     const pos = await this.at(spot)
     if (pos === undefined) return this.nowhere(spot)
-    const met = await this.places(spot.path, pos)
+    const met = await this.places(spot.path, pos, true)
     if (met.state !== 'found') return met
     if (met.module) return { state: 'none' }
     const defs = met.defs.filter((d) => d.fileName.startsWith(ROOT) && this.tree.has(d.fileName.slice(ROOT.length)))

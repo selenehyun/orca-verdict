@@ -510,6 +510,38 @@ test('a name declared in the file is found there, whatever package its type is f
   assert.equal(await engine({ 'globals.d.ts': 'declare var tool: string\n', 'b.ts': "var tool = 'a'\nconsole.log(tool)\n" }).definition('b.ts', '(tool)', 'tool'), 'b.ts:1,globals.d.ts:1')
 })
 
+test('a name declared in the file is not told by its scope where another file or an older rule of scopes could change that', async () => {
+  // The default of a parameter does not see the body's own `var`.
+  const param = { 'm.ts': 'const b = 1\nexport function f(a = b) {\n  var b = 2\n  return a + b\n}\n' }
+  assert.equal(await engine(param).definition('m.ts', 'a = b', 'b'), 'm.ts:1')
+  assert.deepEqual(await engine(param).usages(['m.ts', 'a = b', 'b']), { rows: ['m.ts:2'], unsure: 0 })
+  // Another file adds to what is exported, or to a namespace.
+  const theme = { 'theme.ts': 'export interface Theme { a: 1 }\nexport let t: Theme\n', 'aug.d.ts': "export {}\ndeclare module './theme' { interface Theme { b: 2 } }\n" }
+  assert.equal(await engine(theme).definition('theme.ts', ': Theme', 'Theme'), 'theme.ts:1,aug.d.ts:2')
+  const shop = { 'a.ts': 'namespace Shop {\n const rate = 1\n export namespace Tax { export const now = rate }\n}\n', 'b.d.ts': 'declare namespace Shop.Tax { const rate: 2 }\n' }
+  assert.equal(await engine(shop).definition('a.ts', '= rate', 'rate'), 'b.d.ts:1')
+  // The first search of all is for the usages of a type in a declaration file.
+  assert.deepEqual(await engine({ 'g.d.ts': 'interface Loc { a: 1 }\nexport type P = Loc\nexport {}\n' }).usages(['g.d.ts', '= Loc', 'Loc']), { rows: ['g.d.ts:2'], unsure: 0 })
+})
+
+test('usages of a name declared in the file are told apart with the types that are installed', async () => {
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-installed-'))
+  try {
+    await mkdir(join(disk, 'node_modules/k'), { recursive: true })
+    await writeFile(join(disk, 'node_modules/k/package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+    await writeFile(join(disk, 'node_modules/k/i.d.ts'), 'export interface App { post(a: number): void }\nexport declare const app: App\nexport declare function make(): App\n')
+    const files = {
+      'package.json': '{ "dependencies": { "k": "1" } }',
+      'm.ts': "import { app, make } from 'k'\nexport const post = make()\nfunction run() {\n  const post = make().post\n  post(1)\n  app.post(2)\n}\n",
+      'o.ts': "import { app, make } from 'k'\nimport { post } from './m'\napp.post(1)\nmake().post(2)\npost.post(3)\n"
+    }
+    assert.deepEqual(await engine(files, { disk }).usages(['m.ts', '  post(1)', 'post']), { rows: ['m.ts:5'], unsure: 0 })
+    assert.deepEqual(await engine(files, { disk }).usages(['m.ts', 'export const post', 'post']), { rows: ['o.ts:2', 'o.ts:5'], unsure: 0 })
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
+})
+
 test('what the code states itself has an answer next to a package that is not installed', async () => {
   // Without React's types: every search in such a file looks for what is missing.
   const files = { 'package.json': '{ "dependencies": { "k": "1" } }', 't.ts': 'export interface B { id: number }\n', 'n.ts': 'export const total = 1\n' }
