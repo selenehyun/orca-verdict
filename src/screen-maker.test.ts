@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
-import { hostedTest, jailTest, MAC } from './test-jail'
+import { hostedTest, jailTest, MAC, NODE } from './test-jail'
 import { fromCheckout, lacks, make, MakeError, managerOf, tidy } from './screen-maker'
 
 const folder = async () => realpath(await mkdtemp(join(tmpdir(), 'verdict-screens-')))
@@ -440,7 +440,7 @@ jailTest('of the folder Node is in only Node is read, and none that holds the ho
   const p = await madeUp({ story: plain, also: `const top = dirname(dirname(process.execPath)); console.log('node in', top); try { console.log(fs.readFileSync(join(top, 'etc/npmrc'), 'utf8')) } catch (e) { console.log(e.code) } process.exit(1)` })
   const was = { PATH: process.env.PATH, HOME: process.env.HOME }
   try {
-    const real = dirname(dirname(await realpath(process.execPath)))
+    const real = dirname(dirname(await NODE()))
     for (const d of ['bin', 'etc', 'lib/node_modules']) await mkdir(join(place, d), { recursive: true })
     for (const f of ['bin/node', 'bin/npm', 'lib/node_modules/npm']) await run('/bin/cp', '-RP', join(real, f), join(place, f))
     await writeFile(join(place, 'etc/npmrc'), '//registry.example/:_authToken=the-secret')
@@ -449,6 +449,7 @@ jailTest('of the folder Node is in only Node is read, and none that holds the ho
     assert.equal(why, 'scripts', out)
     assert.ok(out.includes(`node in ${place}\n`), out)
     assert.equal(/the-secret/.test(out), false, out)
+    if ('Bun' in globalThis) return // its homedir() is the one it was started with
     process.env.HOME = join(place, 'etc')
     const other = await p.make().catch(failure) as { why: string; out: string }
     assert.ok(other.why === 'node' || /^node in /m.test(other.out), other.out)

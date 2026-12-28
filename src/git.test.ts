@@ -320,6 +320,7 @@ hostedTest('a process group with no member left is not signalled: another progra
 })
 
 test('a dotfiles repository at home does not turn the checkout guard off', async () => {
+  if ('Bun' in globalThis) return // its homedir() is the one it was started with
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'home-')))
   const was = process.env.HOME
   process.env.HOME = dir // os.homedir() reads it

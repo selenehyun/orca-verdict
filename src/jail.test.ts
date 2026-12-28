@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
 import { canJail, jailed, memoryOf } from './jail'
-import { BROKEN, jailTest, lines, MAC, text, withPs } from './test-jail'
+import { BROKEN, jailTest, lines, MAC, NODE, text, withPs } from './test-jail'
 
 const place = async () => realpath(await mkdtemp(join(tmpdir(), 'verdict-jail-')))
 /** Runs `script` in the jail, with a secret beside its folder. `stop`: after so many ms, or as soon as it is true. `top`: a folder to use again. */
@@ -16,7 +16,7 @@ async function inJail(script: (work: string, secret: string) => string, o: { net
   for (const d of ['', 'home', 'tmp']) await mkdir(join(work, d), { recursive: true })
   await writeFile(join(top, 'secret'), 'the secret')
   await o.before?.(work)
-  const node = await realpath(process.execPath)
+  const node = await NODE()
   try {
     const by = new AbortController()
     const signal = typeof o.stop === 'number' ? AbortSignal.timeout(o.stop) : by.signal
@@ -98,6 +98,52 @@ async function signals(body: () => Promise<unknown>) {
   }
 }
 const all = async () => ((await promisify(execFile)('/bin/ps', ['-axww', '-o', 'pid=,command='])).stdout as string).split('\n')
+jailTest('the number of a child is given back only once its end has been told', async () => {
+  const free = (pid: number) => {
+    try {
+      return process.kill(pid, 0) && false
+    } catch {
+      return true
+    }
+  }
+  const early: string[] = []
+  let gap = 0, seen = 0, told = 0, closed = 0
+  for (let round = 0; round < 15; round++) {
+    const kids = Array.from({ length: 20 }, (_, i) => {
+      const child = spawn('/bin/sh', ['-c', i % 2 ? 'sleep 0.1; exit 3' : 'sleep 0.1; kill -9 $$'], { detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] })
+      const kid = { child, i, freed: 0, told: false }
+      child.on('exit', (code, signal) => {
+        kid.told = true
+        told++
+        if (kid.freed) gap = Math.max(gap, Date.now() - kid.freed)
+        if (code !== (i % 2 ? 3 : null) || signal !== (i % 2 ? null : 'SIGKILL') || child.exitCode !== code || child.signalCode !== signal) early.push(`told ${code} ${signal}, has ${child.exitCode} ${child.signalCode}`)
+      })
+      child.on('close', () => closed++)
+      return kid
+    })
+    const look = (when: string) => {
+      for (const kid of kids) {
+        if (kid.told || !free(kid.child.pid!)) continue
+        if (!kid.freed) (kid.freed = Date.now(), seen++)
+        // This is what signalled() asks, in the same step.
+        if (kid.child.exitCode === null && kid.child.signalCode === null) early.push(when)
+      }
+    }
+    for (const end = Date.now() + 5000; Date.now() < end && kids.some((k) => !k.told);) {
+      look('at a timer')
+      await null
+      look('after a microtask')
+      await new Promise((r) => setImmediate(r))
+      look('at an immediate')
+      // Busy, as when a big file is read: they end while nothing of the event loop runs.
+      for (const busy = Date.now() + (round % 3) * 60; Date.now() < busy;) look('in a busy step')
+      await new Promise((r) => setTimeout(r, 1))
+    }
+  }
+  await new Promise((r) => setTimeout(r, 500))
+  console.log('ends told:', told, 'closed:', closed, 'number free before the end was told:', seen, 'times, at most', gap, 'ms; not seen by exitCode or signalCode:', early.length, [...new Set(early)])
+  assert.deepEqual([told, closed, early.length], [300, 300, 0])
+})
 if (MAC) jailTest('stopped, the shell of the group lives through the first signal, the command hears it, and what is deaf to it ends by the second', async () => {
   const m = mark(5)
   let heard = ''
@@ -204,7 +250,7 @@ jailTest('Verdict ends in the middle: Linux ends the run, on macOS it goes on to
   const m = `9.${process.pid}`
   const top = await realpath(await mkdtemp(join(tmpdir(), 'verdict-jail-')))
   for (const d of ['home', 'tmp']) await mkdir(join(top, d))
-  const owner = spawn(process.execPath, [...process.execArgv.filter((a) => !a.startsWith('--test')), '--input-type=module', '-e', `const { jailed } = await import(${JSON.stringify(new URL('./jail.ts', import.meta.url).href)})
+  const owner = spawn(process.execPath, [...('Bun' in globalThis ? [] : [...process.execArgv.filter((a) => !a.startsWith('--test')), '--input-type=module']), '-e', `const { jailed } = await import(${JSON.stringify(new URL('./jail.ts', import.meta.url).href)})
 await jailed({ work: ${JSON.stringify(top)}, bins: [], reads: [], signal: new AbortController().signal }, ['/bin/sh', '-c', '/bin/sleep ${m}; true'], { cwd: ${JSON.stringify(top)} })`], { env: { ...process.env, NODE_TEST_CONTEXT: undefined }, stdio: ['ignore', 'inherit', 'inherit'] })
   const began = await until(async () => (await lines(m)) === 1, 8000)
   owner.kill('SIGKILL')
@@ -273,6 +319,14 @@ jailTest('the build reaches no server, and an install none of this computer', as
   } finally {
     server.close()
   }
+})
+
+if (MAC) jailTest('a package gets through the door of an install to its last byte, also when it is read slowly', async () => {
+  // By HTTP/1.1 the server closes first, which is when the end was lost. curl says 18 for one that is cut.
+  const { out } = await inJail(() => `for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+  (/usr/bin/curl -sS --http1.1 --max-time 40 --limit-rate 3M -H 'Connection: close' -o /dev/null https://registry.npmjs.org/typescript/-/typescript-5.6.3.tgz; echo "curl $?") &
+done; wait`, { net: true })
+  assert.equal((out.match(/^curl 0$/gm) ?? []).length, 16, out)
 })
 
 jailTest('a process that left during an install has no network after it', async () => {

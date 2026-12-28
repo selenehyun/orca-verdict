@@ -111,7 +111,8 @@ async function openDoor() {
   for (const { address, family } of Object.values(networkInterfaces()).flat()) refused.addAddress(address, family === 'IPv6' ? 'ipv6' : 'ipv4')
   const word = `verdict:${randomUUID()}`
   const open = new Set<Socket>()
-  const keep = (s: Socket, other?: Socket) => s.on('error', () => s.destroy()).on('close', () => (open.delete(s), other?.destroy())) && open.add(s)
+  // The other one is ended, not destroyed: what it has not passed on yet, the end of a package, still goes out.
+  const keep = (s: Socket, other?: Socket) => s.on('error', () => s.destroy()).on('close', () => (open.delete(s), other?.end())) && open.add(s)
   const server = createServer((_, r) => r.writeHead(403).end())
   server.on('connect', (q, near, head) => {
     keep(near)
