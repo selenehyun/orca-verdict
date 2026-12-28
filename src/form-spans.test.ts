@@ -124,6 +124,7 @@ test('hidden, the new lines stand on both sides as unchanged ones, with their ow
   assert.deepEqual(sides.newNos, [undefined, 1, 2, 3, 4, 5, 6, 7, 8, 9])
   assert.deepEqual(sides.oldNos, [undefined, 1, 0, 0, 0, 0, 3, 4, 5, 6], 'none of them is a line of the old file')
   assert.deepEqual([sides.folds, sides.pairs.length], [[], 9])
+  assert.deepEqual(sides.dropped, [], 'nor was one dropped on the way of moved code')
   assert.equal(anchorLine(shown, 'RIGHT', 3), 4)
   assert.equal(anchorLine(shown, 'LEFT', 2), undefined, 'the old line has no place')
 })

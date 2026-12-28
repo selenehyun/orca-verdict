@@ -700,7 +700,7 @@ if (process.argv[5] === 'gaps') {
   await (await import('./gaps-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, github: !!process.env.GH, name: [process.env.THEME ?? 'dark', mode].join('-') })
 }
 if (process.argv[5] === 'formatting') {
-  if (process.argv[6] && process.argv[6] !== 'again') await (await import('./hide-formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, kind: process.argv[6], name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+  if (process.argv[6] && process.argv[6] !== 'again') await (await import('./hide-formatting-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, kind: process.argv[6], name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
   await (await import('./formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
 if (process.argv[6] === 'screens') {

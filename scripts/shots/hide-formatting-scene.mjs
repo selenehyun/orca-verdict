@@ -1,5 +1,5 @@
 // Formatting changes hidden, or folded by kind, on the real screen (PERSIST=1 FORMS='<stored settings>' real.mjs off formatting unified|split
-// formatting hide|kinds): the code and the answers of formatting-scene.mjs. The stored settings come back after a reload.
+// formatting hide|kinds|gaps): the code and the answers of formatting-scene.mjs. The stored settings come back after a reload.
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,7 +7,7 @@ import { REVIEW_EXT } from '../../src/build.mjs'
 import { sameForm } from '../../src/forms.mjs'
 import ts from '../../vendor/typescript/typescript.cjs'
 
-export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind }) {
+export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs, kind }) {
   const { files } = JSON.parse(readFileSync(new URL(`./formatting${REVIEW_EXT}`, import.meta.url), 'utf8'))
   const split = name.includes('split')
   const wait = async (expr) => {
@@ -43,6 +43,86 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   const counts = (path) => ev(`[...${section(path)}.querySelector('.file-head').querySelectorAll('.plus, .minus')].map((x) => x.textContent)`)
   const turn = (path) => `document.querySelector('[data-anchor="forms.turn.${path}"]')`
   const listed = (path) => ev(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.plus, .minus, .form)')].map((x) => x.textContent)`)
+  if (kind === 'gaps') {
+    // Lines the diff skips, right beside lines of form only: opened, they and the row or the hidden lines keep their numbers and looks.
+    const hide = process.env.FORMS.includes('hideForms')
+    const edit = (change) => ev(`(() => { const r = JSON.parse(window.__text); (${change})(r); window.__replace(JSON.stringify(r)) })()`)
+    // Monaco throws when the text changes under its first comparison.
+    for (let i = 0; i < 80 && !(await line('currency: invoice.currency,'))?.changed; i++) await sleep(100)
+    await edit(`(r) => {
+      const f = r.files.find((x) => x.path === 'src/send.ts'), { lines } = f.hunks[0]
+      const at = lines.findIndex((l) => l.newNo === 12)
+      f.hunks = [{ header: '@@ -1,8 +1,11 @@', lines: lines.slice(0, at) }, { header: '@@ -13,31 +16,33 @@', lines: lines.slice(at + 4) }]
+    }`)
+    await wait(`${section('src/send.ts')}.querySelector('.gap-btn')`)
+    await sleep(500)
+    await answer()
+    await sleep(900)
+    const row = '[data-anchor="form.src/send.ts:8"]', all = '[data-anchor="gap.src/send.ts.1.all"]'
+    const nos = async (side = 'modified') => (await ev(`[...${section('src/send.ts')}.querySelectorAll('.editor.${side} .margin .line-numbers')].map((x) => [x.getBoundingClientRect().top, x.textContent]).sort((a, b) => a[0] - b[0]).map(([, no]) => no).filter(Boolean)`)).join()
+    /** The block of form only stands as it did. */
+    const same = async () => {
+      if (!hide) return assert.equal(await ev(`!!document.querySelector('${row}')`), true)
+      assert.equal((await seen('currency: invoice.currency,')).changed, false)
+      assert.equal(await gone('render(invoice, { currency'), false)
+    }
+    const block = hide ? '7,8,9,10,11,' : '7,8–11,'
+    const press = (sel) => ev(`document.querySelector('${sel}').click()`)
+    await same()
+    assert.ok((await nos()).includes(`${block}16,17`), await nos())
+    // Only what is under the row between the hunks moves.
+    const { top } = await seen('const PAUSE')
+    await press(all)
+    await wait(`document.querySelector('${all}')?.ariaLabel === 'Fold 4 lines'`)
+    await sleep(900)
+    await same()
+    assert.equal((await seen('const PAUSE')).top, top)
+    assert.ok((await nos()).includes(`${block}12,13,14,15,16,17`), await nos())
+    if (split) for (const text of ['const sent', 'return sent', 'const PAUSE']) assert.equal((await seen(text, 'original')).top, (await seen(text)).top, text)
+    if (split) assert.ok((await nos('original')).includes('9,10,11,12,13'), await nos('original'))
+    assert.equal((await seen('const sent')).changed, false)
+    await capture('opened')
+
+    // Read below both: the code stands still while the list folds and opens (B), and while the skipped lines close.
+    const height = async (px) => (await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: px, deviceScaleFactor: 1, mobile: false }), await sleep(500))
+    await height(420)
+    const still = async (text, act, why) => {
+      for (let i = 0; i < 20; i++) {
+        const at = await line(text)
+        await ev(`document.querySelector('main.diff').scrollTop += ${at ? at.top - 150 : 80}`)
+        await sleep(80)
+        if (at && Math.abs(at.top - 150) < 2) break
+      }
+      await sleep(700)
+      const was = await seen(text)
+      await act()
+      await sleep(1000)
+      const now = await seen(text)
+      assert.ok(Math.abs(now.top - was.top) <= 1, `${why}: ${was.top} ${now.top}`)
+    }
+    for (let i = 0; i < 2; i++) await still('return sent', () => key('b', 'KeyB'), 'the code stood still at B')
+    // A new state of the review leaves both as they were.
+    await still('return sent', () => edit("(r) => r.files.find((x) => x.path === 'src/query.ts').hunks[0].lines.push({ type: 'add', newNo: 90, text: '// more' })"), 'the code stood still when the review was written again')
+    await height(900)
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(700)
+    await same()
+    assert.equal(await ev(`document.querySelector('${all}').ariaLabel`), 'Fold 4 lines')
+    // The changed lines come back above the opened ones, which stay.
+    await press(hide ? '[data-anchor="forms.turn.src/send.ts"]' : row)
+    await sleep(1000)
+    assert.equal((await seen('currency: invoice.currency,')).changed, true)
+    assert.equal(await gone('render(invoice, { currency'), true)
+    assert.ok((await nos()).includes('8,9,10,11,12,13,14,15,16'), await nos())
+    await capture('shown')
+    // And close again, without the lines around them.
+    await press(all)
+    await sleep(900)
+    assert.ok((await nos()).includes('8,9,10,11,16,17'), await nos())
+    assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])
+    console.log(`PASS formatting gaps ${name}`)
+    process.exit(0)
+  }
   // With indentation off too, nothing is left that may fold.
   if (!process.env.FORMS.includes('indent')) await wait('window.__asked?.length')
   else await seen('currency: invoice.currency,')

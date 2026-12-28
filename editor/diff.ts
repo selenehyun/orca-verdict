@@ -16,7 +16,7 @@ import { findingCard } from './finding-card'
 import { fileHead, noLines, underHead } from './file-head'
 import { formLook, hiddenIn, holdForms, keptForm, openNew, openRows, rowsIn, shownFile, showForms, standIns } from './forms'
 import { gapSig, type Look, lookOf, openedFile, openedLines, showGaps } from './gaps'
-import { copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
+import { codeNos, copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
 import { codeOf, type End } from '../src/moved'
 import { screensShown } from './screens'
@@ -841,7 +841,7 @@ function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to
   const model = view === 'new' ? s.models!.modified : s.models!.original
   const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
   while (nos[to - 1] === 0) to-- // the title of moved code, or a line dropped on its way
-  const text = codeOf(model.getLinesContent(), nos, { startLineNumber: from, startColumn: 1, endLineNumber: to, endColumn: model.getLineMaxColumn(to) })
+  const text = codeOf(model.getLinesContent(), codeNos(s, view === 'old'), { startLineNumber: from, startColumn: 1, endLineNumber: to, endColumn: model.getLineMaxColumn(to) })
   const side = anchor.side === 'LEFT' ? 'old' : 'new'
   const line = anchor.startLine ?? anchor.line
   const endLine = anchor.line

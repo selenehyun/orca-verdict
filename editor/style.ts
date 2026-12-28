@@ -399,6 +399,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 @container (width < 704px) { .file-head .counts.picture { min-width: 3ch; } .file-head .counts .size { display: none; } }
 @container (width >= 718px) { .screens-size { display: none; } }
 .file-head .btn, .file-head .gh-viewed, .file-head .gh-badge { font-family: var(--orca-font-sans); }
+.forms-turn { max-width: 100%; height: auto; min-height: var(--ctl-h); white-space: normal; }
 /* Before and after pictures. Each picture has a room of one height, whatever its size and before it is there. */
 .screens { --screens-h: 300px; container-type: inline-size; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); }
 .screens-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
@@ -437,7 +438,6 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 /* New and deleted files: one full-width editor and a label; a deleted file's lines are its old lines, so
    they read as removed (Monaco draws them as inserted: the colours swap and the + goes). */
 .file-status { border: 1px solid currentColor; }
-.forms-turn { background: none; color: var(--orca-muted-foreground); cursor: pointer; } .forms-turn:hover { color: var(--orca-foreground); background: var(--ctl-hover); }
 .file-status.added, .file-status.untracked { color: var(--add); }
 .file-status.deleted { color: var(--del); }
 .file.deleted .monaco-editor {
@@ -1119,8 +1119,8 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* A press area of 24px around smaller controls; their look stays. Links in running text keep their line. */
-:where(.forms-turn, .more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize) { position: relative; }
-:where(.forms-turn, .more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize)::before { content: ''; position: absolute; inset: -3px -2px; }
+:where(.more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize) { position: relative; }
+:where(.more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize)::before { content: ''; position: absolute; inset: -3px -2px; }
 .ask-quote .link::before { inset-inline: -8px; }
 .skill-chip::before { inset: -2px 0; }
 /* The card clips below its handle, so the area goes up, under the footer's buttons. */
