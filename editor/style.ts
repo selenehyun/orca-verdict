@@ -381,7 +381,8 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .file-head .name { flex: 1 1 120px; min-width: 0; min-height: var(--ctl-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 600; }
 .file-head .plus { color: var(--add); } .file-head .minus { color: var(--del); margin-right: 4px; }
 .file-head .plus, .file-head .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.file-head .btn, .file-head .gh-viewed, .file-head .gh-badge { font-family: var(--orca-font-sans); }
+.file-head .btn, .file-head .gh-viewed, .file-head .gh-badge, .file-view { font-family: var(--orca-font-sans); }
+.file-view .seg { min-height: 24px; font-weight: 500; }
 /* Before and after pictures. Each picture has a room of one height, whatever its size and before it is there. */
 .screens { --screens-h: 300px; container-type: inline-size; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); }
 .screens-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
