@@ -4,7 +4,7 @@
 import { fileStatus, type Review, type ReviewFile } from '../src/format'
 import { locale, t } from '../src/i18n'
 import { type Area, changedAreas, isPicture, pastRoom, type PictureChange, pictureChange, type Screen, screensOf, sizeChange } from '../src/screens'
-import { useLayoutEffect, useRef, type CSSProperties } from '../vendor/react/react.js'
+import type { CSSProperties } from '../vendor/react/react.js'
 import { closeWide, wideScreens } from './conversation'
 import { Radios } from './cursor/settings'
 import { h, sections } from './diff'
@@ -201,23 +201,6 @@ export function screensEl(path: string, wide = false): HTMLElement | undefined {
   return el
 }
 
-function SwipeLabel({ label }: { label: string }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  useLayoutEffect(() => {
-    const text = ref.current!
-    const side = text.parentElement!
-    const fit = () => {
-      text.style.visibility = side.clientWidth >= text.offsetWidth + 16 ? 'visible' : 'hidden'
-    }
-    const observer = new ResizeObserver(fit)
-    observer.observe(side)
-    observer.observe(text)
-    fit()
-    return () => observer.disconnect()
-  }, [label])
-  return <span className="swipe-label-side"><span className="swipe-label" ref={ref}>{label}</span></span>
-}
-
 function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnType<typeof now>> & { r: Review; path: string; keys: (string | undefined)[]; wide: boolean }) {
   const id = (name: string) => `screens.${wide ? 'full.' : ''}${name}:${path}`
   const [before, after] = keys.map((key) => (key ? pictures.get(key) ?? { state: 'reading' as const } : undefined))
@@ -273,18 +256,19 @@ function Screens({ r, path, list, at, title, keys, wide }: NonNullable<ReturnTyp
     </div> : <figure>
       <figcaption>{view === 'swipe' && <span>{sideName('base')} {size(before)}</span>}<span>{sideName('head')} {size(after)}</span></figcaption>
       <div className="screens-shot">{without([before, after]) ?? (view === 'swipe'
-        ? <div className="screens-frame swipe" style={{ ...frame, '--split': `${split}%` } as CSSProperties}>
+        ? <div className="screens-frame swipe" style={{ ...frame, '--split': split / 100 } as CSSProperties}>
           <div>{image(before!, 'base')}</div><div>{image(after!, 'head')}</div>
-          <span className="swipe-grip" aria-hidden="true">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M6.3 3.3a.75.75 0 0 1 0 1.1L2.7 8l3.6 3.6a.75.75 0 1 1-1.1 1.1L1.1 8.5a.75.75 0 0 1 0-1l4.1-4.2a.75.75 0 0 1 1.1 0Zm3.4 0a.75.75 0 0 1 1.1 0l4.1 4.2a.75.75 0 0 1 0 1l-4.1 4.2a.75.75 0 1 1-1.1-1.1L13.3 8 9.7 4.4a.75.75 0 0 1 0-1.1Z" /></svg>
-          </span>
-          <span className="swipe-labels" aria-hidden="true">
-            <SwipeLabel label={sideName('base')} /><SwipeLabel label={sideName('head')} />
+          <span className="swipe-ornament" aria-hidden="true">
+            <span className="swipe-grip">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M6.3 3.3a.75.75 0 0 1 0 1.1L2.7 8l3.6 3.6a.75.75 0 1 1-1.1 1.1L1.1 8.5a.75.75 0 0 1 0-1l4.1-4.2a.75.75 0 0 1 1.1 0Zm3.4 0a.75.75 0 0 1 1.1 0l4.1 4.2a.75.75 0 0 1 0 1l-4.1 4.2a.75.75 0 1 1-1.1-1.1L13.3 8 9.7 4.4a.75.75 0 0 1 0-1.1Z" /></svg>
+            </span>
+            <span className="swipe-label">{sideName('base')}</span>
+            <span className="swipe-label">{sideName('head')}</span>
           </span>
           <input type="range" aria-label={t('screens.split')} data-anchor={id('split')} defaultValue={split} onInput={(e) => {
             const to = e.currentTarget.valueAsNumber
             splits.set(path, to)
-            e.currentTarget.parentElement!.style.setProperty('--split', `${to}%`)
+            e.currentTarget.parentElement!.style.setProperty('--split', String(to / 100))
           }} />
         </div>
         : <div className="screens-frame" style={frame}>
