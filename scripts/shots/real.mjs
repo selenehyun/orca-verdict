@@ -10180,15 +10180,19 @@ if (process.argv[5] === 'gh') {
     const [reading, lineHeight] = await ev(`(() => { const line = ${codeLines}.find((e) => { const { top } = e.getBoundingClientRect(); return top > 300 && top < 600 }); return [line.textContent, line.offsetHeight] })()`)
     /** Where the line is in the frames of a refresh, each place once with its count. A ResizeObserver reports right before the paint. */
     const frames = async (text, top) => {
-      await ev(`(() => {
+      await ev(`new Promise((ready) => {
         window.__tops = []
         const probe = document.body.appendChild(document.createElement('div'))
         probe.style.cssText = 'position:fixed;width:1px'
-        new ResizeObserver(() => { const line = ${codeLines}.find((e) => e.textContent === ${JSON.stringify(reading)}); __tops.push(line ? Math.round(line.getBoundingClientRect().top) : 'gone') }).observe(probe)
+        new ResizeObserver(() => {
+          const line = ${codeLines}.find((e) => e.textContent === ${JSON.stringify(reading)})
+          __tops.push(line ? Math.round(line.getBoundingClientRect().top) : 'gone')
+          ready(true)
+        }).observe(probe)
         let k = 0
         const next = () => { probe.style.height = 1 + k % 2 + 'px'; k++ < 90 ? requestAnimationFrame(next) : probe.remove() }
         next()
-      })()`)
+      })`)
       await long(text, top)
       await sleep(1900)
       return ev(`__tops.reduce((all, x) => (all.at(-1)?.[0] === x ? all.at(-1)[1]++ : all.push([x, 1]), all), [])`)
