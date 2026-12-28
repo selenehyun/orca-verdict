@@ -104,16 +104,27 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     assert.deepEqual(await counts('src/send.ts'), is ? ['+14', '−12'] : ['+22', '−17'])
     assert.deepEqual(await listed('src/send.ts'), is ? ['+14', '−12'] : ['+22', '−17'])
   }
+  /** A line that only moved sideways, further down: it has the colours of a change once it is shown. */
+  const sideways = async (changed) => {
+    await scrollTo('const due = dueDate', 300)
+    assert.equal((await seen('const due = dueDate')).changed, changed, 'a line that only moved sideways')
+    if (!changed) assert.ok((await nos('modified')).includes('28') && (await nos('original')).includes('23'))
+    await capture(changed ? 'shown' : 'hidden-below')
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(500)
+  }
   await hidden(true)
+  assert.equal(await ev(`${turn('src/send.ts')}.title`), 'Only indentation, line breaks, commas, semicolons changed. Show them in this file')
   assert.equal((await seen('RETRIES = 5')).changed, true)
   assert.equal(await gone('RETRIES = 3'), true)
   // The numbers are those of the file: a line that is one line on both sides keeps its old one.
   const nos = (side) => ev(`[...${section('src/send.ts')}.querySelectorAll('.editor.${side} .line-numbers')].map((x) => x.textContent)`)
-  for (const no of ['8', '9', '11', '28']) assert.ok((await nos('modified')).includes(no), no)
-  assert.ok((await nos('original')).includes('23') && !(await nos('original')).includes('8'))
+  for (const no of ['8', '9', '11']) assert.ok((await nos('modified')).includes(no), no)
+  assert.equal((await nos('original')).includes('8'), false)
   // In Split both sides stand level.
   if (split) for (const text of ['currency: invoice.currency,', 'const sent', 'const due = dueDate']) assert.equal((await seen(text, 'original')).top, (await seen(text)).top, text)
   await capture('hidden')
+  await sideways(false)
 
   // The history of a hidden line is that of the changed line it is.
   await ev("window.__of = []; window.__handlers['history.find'] = async (input) => (__of.push([input.path, input.line, input.endLine]), { rows: [] })")
@@ -143,7 +154,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   assert.match(await ev(`${turn('src/labels.ts')}?.textContent ?? 'not near yet'`), /hidden|not near yet/)
   await history('locale: invoice.locale,')
   assert.deepEqual(...await ev('__of'), 'the same question')
-  await capture('shown')
+  await sideways(true)
   await ev(`${turn('src/send.ts')}.click()`)
   await wait(`${turn('src/send.ts')}?.textContent === '13 formatting lines hidden'`)
   await sleep(500)

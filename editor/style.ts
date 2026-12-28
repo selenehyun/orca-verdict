@@ -418,7 +418,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 /* New and deleted files: one full-width editor and a label; a deleted file's lines are its old lines, so
    they read as removed (Monaco draws them as inserted: the colours swap and the + goes). */
 .file-status { border: 1px solid currentColor; }
-.forms-turn { position: relative; background: none; color: var(--orca-muted-foreground); cursor: pointer; } .forms-turn:hover { color: var(--orca-foreground); background: var(--ctl-hover); }
+.forms-turn { background: none; color: var(--orca-muted-foreground); cursor: pointer; } .forms-turn:hover { color: var(--orca-foreground); background: var(--ctl-hover); }
 .file-status.added, .file-status.untracked { color: var(--add); }
 .file-status.deleted { color: var(--del); }
 .file.deleted .monaco-editor {

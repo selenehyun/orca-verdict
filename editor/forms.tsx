@@ -3,7 +3,7 @@
 // first draw and no code moves later; once the file is near the screen the worker proves it over the whole files (src/forms.mjs). What is not
 // proven opens again. The row is a line of the text itself: everything that counts lines works on the file as folded here (shownFile).
 // Hidden (`hideForms`), the new lines stand there as unchanged ones instead, only once they are proven.
-import { allForm, foldSpans, type FormKind, formKinds, type FormSpan, formSpans, SCRIPT, shownOf } from '../src/form-spans'
+import { allForm, foldSpans, type FormKind, formKinds, type FormSpan, formSpans, KINDS, SCRIPT, shownOf } from '../src/form-spans'
 import type { Review, ReviewFile } from '../src/format'
 import { locale, t } from '../src/i18n'
 import { addTitles } from '../src/moved'
@@ -70,7 +70,8 @@ const sum = (spans: FormSpan[], side: 'old' | 'new') => spans.reduce((n, x) => n
 export function hiddenLines(file: ReviewFile) {
   if (!hideForms || !askedOf.has(file.path)) return
   const { hidden, able } = formLook(file)
-  if (able.length) return { minus: sum(hidden, 'old'), plus: sum(hidden, 'new'), all: (['old', 'new'] as const).reduce((n, side) => n + sum(hidden.length ? hidden : able, side), 0) }
+  const of = hidden.length ? hidden : able
+  if (able.length) return { minus: sum(hidden, 'old'), plus: sum(hidden, 'new'), all: sum(of, 'old') + sum(of, 'new'), of }
 }
 /** Shows them in this file only, or hides them again. */
 export function turnHidden(file: ReviewFile) {
@@ -119,11 +120,14 @@ export const rowsIn = (s: Section, view: 'old' | 'new', from: number, to: number
   return at >= from && at <= to ? [{ at, span: s.forms![i] }] : []
 })
 /** The hidden blocks among these lines of the old side, where the new lines stand for the old ones. */
-export const hiddenIn = (s: Section, from: number, to: number) => (s.hidden ?? []).flatMap((span) => {
-  const now = s.sides.newNos.indexOf(span.new[0]) + 1
-  const at = s.sides.pairs.find(([, n]) => n === now)![0]
-  return at <= to && at + span.new[1] - span.new[0] >= from ? [{ at, span }] : []
-})
+export const hiddenIn = (s: Section, from: number, to: number) => {
+  if (!s.hidden?.length) return []
+  const places = new Map(s.sides.pairs.map(([old, now]) => [s.sides.newNos[now - 1], old]))
+  return s.hidden.flatMap((span) => {
+    const at = places.get(span.new[0])!
+    return at <= to && at + span.new[1] - span.new[0] >= from ? [{ at, span }] : []
+  })
+}
 /** What stands in these lines of an editor in place of the file's own. */
 export const standIns = (s: Section, view: 'old' | 'new', from: number, to: number) => [...rowsIn(s, view, from, to), ...(view === 'old' ? hiddenIn(s, from, to) : [])]
 type Position = { lineNumber: number; column: number }
@@ -229,10 +233,10 @@ function why(of: FormKind[], all = false) {
   const names = of.map((x) => t(`forms.kind.${x}`))
   return t('forms.only', { what: list(all || names.length < 4 ? names : [...names.slice(0, 3), t('forms.kind.more')]) })
 }
-/** The same for a whole file, for its head. */
-export function whyOnly(file: ReviewFile) {
-  const of = formSpans(file).map(kindsOf)
-  return of.includes(undefined) ? undefined : why([...new Set(of.flatMap((x) => x!))], true)
+/** The same for a whole file, or these blocks of it, for its head. */
+export function whyOnly(file: ReviewFile, spans = formSpans(file)) {
+  const of = spans.map(kindsOf)
+  return of.includes(undefined) ? undefined : why(KINDS.filter((kind) => of.some((x) => x!.includes(kind))), true)
 }
 
 /** The first line of a row's code, coloured. One element each, so that a row drawn again does not go through its plain text. */
