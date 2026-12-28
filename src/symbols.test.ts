@@ -475,6 +475,41 @@ test('a name whose meaning a package that is not installed can change has no ans
   assert.deepEqual(await engine({ ...types, 'm.ts': own }).usages(['m.ts', 'go() {}', 'go']), { rows: ['m.ts:5'], unsure: 0 })
 })
 
+test('a name declared in the file is found there, whatever package its type is from', async () => {
+  const code = [
+    "import { useToast, type Kind } from 'toast-kit'",
+    "import { lost } from './not-there'",
+    'export function Save({ onDone }: { onDone: Kind }) {',
+    '  const { showToast } = useToast()',
+    '  const { showToast: say, queue: { drop } } = useToast()',
+    '  const [first, ...others] = useToast()',
+    '  const plain = useToast()',
+    '  class Row { constructor(readonly kind: Kind) {} }',
+    '  type Rows<Item extends Kind> = Item[]',
+    '  enum Mode { Fast = plain() }',
+    '  const run = { onError: (err: Kind) => showToast(err(1), { kind: 0 }), showToast }',
+    '  try { say(1), drop(2), first(3), others(4), plain(5), onDone(6), lost(7) } catch (failed) { failed(8) }',
+    '  return new Row(run) as unknown as Rows<Kind> | Mode',
+    '}'
+  ].join('\n')
+  const files = { 'package.json': '{ "dependencies": { "toast-kit": "1" } }', 'save.tsx': code, 'other.ts': "import { Save } from './save'\nexport const showToast = Save\n" }
+  for (const remote of [false, true]) {
+    const { definition, usages } = engine(files, { remote })
+    for (const [at, word, line] of [
+      ['=> showToast(', 'showToast', 4], ['}), showToast }', 'showToast', 4], ['say(1)', 'say', 5], ['drop(2)', 'drop', 5], ['first(3)', 'first', 6], ['others(4)', 'others', 6], ['plain(5)', 'plain', 7],
+      ['onDone(6)', 'onDone', 3], ['err(1)', 'err', 11], ['failed(8)', 'failed', 12], ['as Rows<', 'Rows', 9], ['= Item[]', 'Item', 9], ['| Mode', 'Mode', 10], ['lost(7)', 'lost', 2],
+      // On the declaration itself, too.
+      ['{ showToast }', 'showToast', 4]
+    ] as [string, string, number][]) assert.equal(await definition('save.tsx', at, word), `save.tsx:${line}`, at)
+    assert.equal(await definition('save.tsx', 'new Row(', 'Row'), 'save.tsx:8,save.tsx:8') // the class and its constructor
+    assert.equal(await definition('save.tsx', '= useToast', 'useToast'), 'toast-kit')
+    // Its usages, from a call and from the declaration. Not sure: the key of the package's type on line 5.
+    for (const at of ['=> showToast(', '{ showToast }']) assert.deepEqual(await usages(['save.tsx', at, 'showToast'], ['save.tsx']), { rows: ['save.tsx:11', 'save.tsx:11'], unsure: 1 }, at)
+  }
+  // A global of a file without imports is also what other files declare it as.
+  assert.equal(await engine({ 'globals.d.ts': 'declare var tool: string\n', 'b.ts': "var tool = 'a'\nconsole.log(tool)\n" }).definition('b.ts', '(tool)', 'tool'), 'b.ts:1,globals.d.ts:1')
+})
+
 test('what the code states itself has an answer next to a package that is not installed', async () => {
   // Without React's types: every search in such a file looks for what is missing.
   const files = { 'package.json': '{ "dependencies": { "k": "1" } }', 't.ts': 'export interface B { id: number }\n', 'n.ts': 'export const total = 1\n' }
@@ -661,11 +696,11 @@ for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file d
 
 test('a search that takes all the memory ends alone', async () => {
   const huge = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`huge/h${i}.ts`, `export const n = 1\n${'n;'.repeat(700_000)}`]))
-  await open({}, { ...FILES, ...huge, 'huge/all.ts': `${Object.keys(huge).map((_, i) => `import './h${i}'\n`).join('')}export const a = 1\n` })
+  await open({}, { ...FILES, ...huge, 'huge/all.ts': `${Object.keys(huge).map((_, i) => `import './h${i}'\n`).join('')}export const a = { n: 1 }.n\n` })
   const life = new AbortController()
   const search = await handler(life.signal)
   try {
-    const [first, waiting] = await Promise.all([search('huge/all.ts', 9, 14, 'a'), search('src/cart.ts', 6, 33, 'apply')])
+    const [first, waiting] = await Promise.all([search('huge/all.ts', 9, 27, 'n'), search('src/cart.ts', 6, 33, 'apply')])
     assert.deepEqual(first, { state: 'unknown', limit: true })
     assert.deepEqual(waiting.places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
   } finally {

@@ -503,7 +503,7 @@ export class Finder {
 
   dispose() {
     for (const svc of [this.svc, this.before]) svc?.dispose()
-    this.svc = this.before = undefined
+    this.svc = this.before = this.alone = undefined
   }
 
   /** Whether the heap is full even without the other commit. */
@@ -920,8 +920,52 @@ export class Finder {
     }
   }
 
+  /** What a name of the file means by scope alone, asked of that file with nothing else read: no type and no missing package moves
+   *  that place. `sure`: it is all the name means; else it stands only when TypeScript, with everything read, knows no better.
+   *  Undefined where a type decides (a member, one of several forms of a function) or other files may add to it (a global). */
+  bound(path, pos) {
+    const text = this.texts.get(path)
+    if (this.alone?.text !== text || this.alone.path !== path) {
+      const file = ts.createSourceFile(ROOT + path, text, ts.ScriptTarget.ESNext, true)
+      const host = { ...this.fs, getSourceFile: (f) => (f === file.fileName ? file : undefined), getDefaultLibFileName: () => '', writeFile() {}, getCanonicalFileName: (f) => f, useCaseSensitiveFileNames: () => true, getNewLine: () => '\n' }
+      const program = ts.createProgram({ rootNames: [file.fileName], options: { noLib: true, noResolve: true, allowJs: true, jsx: ts.JsxEmit.Preserve, types: [] }, host })
+      this.alone = { path, text, file, checker: program.getTypeChecker() }
+    }
+    const { file, checker } = this.alone
+    const means = (node) => {
+      const { parent } = node
+      if ((ts.isPropertyAccessExpression(parent) && parent.name === node) || (ts.isQualifiedName(parent) && parent.right === node) || (ts.isBindingElement(parent) && parent.propertyName === node)) return
+      if (ts.isShorthandPropertyAssignment(parent)) return checker.getShorthandAssignmentValueSymbol(parent)
+      if (ts.isExportSpecifier(parent)) return parent.parent.parent.moduleSpecifier || (parent.propertyName ?? parent.name) !== node ? undefined : checker.getExportSpecifierLocalTargetSymbol(parent)
+      return checker.getSymbolAtLocation(node)
+    }
+    const node = ts.getTouchingPropertyName(file, pos)
+    const symbol = ts.isIdentifier(node) && node.getStart(file) === pos ? means(node) : undefined
+    const all = symbol?.declarations ?? []
+    const kinds = [ts.isVariableDeclaration, ts.isParameter, ts.isBindingElement, ts.isFunctionDeclaration, ts.isFunctionExpression, ts.isClassLike, ts.isInterfaceDeclaration, ts.isTypeAliasDeclaration, ts.isEnumDeclaration, ts.isEnumMember, ts.isTypeParameterDeclaration]
+    const alias = !!(symbol?.flags & ts.SymbolFlags.Alias)
+    const several = all.length > 1
+    if (!all.length || !all.every((d) => d.name && ts.isIdentifier(d.name) && (alias || kinds.some((is) => is(d))) && !(several && ts.isFunctionLike(d)))) return
+    if (all.some((d) => ts.findAncestor(d, (n) => ts.isModuleDeclaration(n) && ts.isAmbientModule(n)))) return
+    if (!ts.isExternalModule(file) && !file.commonJsModuleIndicator && file.locals?.get(symbol.escapedName) === symbol) return
+    const [d] = all
+    const { parent } = node
+    // Elsewhere what it is imported from, the key it is taken by, the property it is written for or the constructor it calls is a place as well, or a better one.
+    const more = alias || (d.name === node && ts.isBindingElement(d) && !d.propertyName && ts.isObjectBindingPattern(d.parent)) || ts.isShorthandPropertyAssignment(parent) || (ts.isNewExpression(parent) && parent.expression === node && ts.isClassLike(d) && d.members.some(ts.isConstructorDeclaration))
+    if (alias && d.name === node) return
+    return {
+      sure: !several && !more,
+      alias,
+      defs: all.map((x) => ({ fileName: file.fileName, name: x.name.text, textSpan: { start: x.name.getStart(file), length: x.name.end - x.name.getStart(file) } })),
+      uses: () => new Set([...file.text.matchAll(wholeWord(node.text))].flatMap(({ index }) => {
+        const x = ts.getTouchingPropertyName(file, index)
+        return ts.isIdentifier(x) && x.getStart(file) === index && means(x) === symbol ? [`${path}:${index}`] : []
+      }))
+    }
+  }
+
   place(fileName, start, length) {
-    const file = this.svc.getProgram().getSourceFile(fileName)
+    const file = fileName === this.alone?.file.fileName ? this.alone.file : this.svc.getProgram().getSourceFile(fileName)
     const { line, character } = file.getLineAndCharacterOfPosition(start)
     const [from, to] = [file.getPositionOfLineAndCharacter(line, 0), file.getLineEndOfPosition(start)]
     return { path: fileName.slice(ROOT.length), line: line + 1, col: character + 1, name: file.text.slice(start, start + length), text: file.text.slice(from, to).trim().slice(0, 200) }
@@ -978,10 +1022,19 @@ export class Finder {
     return { state: 'type', signature: ts.displayPartsToString(info.displayParts), docs: [text(info.documentation), ...(info.tags ?? []).map(tag)].filter(Boolean).join('\n\n').slice(0, MAX_DOCS) }
   }
 
+  /** The definitions of a name: by its scope where that is certain, else by what TypeScript makes of it. */
+  async places(path, pos) {
+    const own = this.bound(path, pos)
+    if (own?.sure) return { state: 'found', ...own }
+    const met = await this.settle(path, pos)
+    // Cut short, what an import leads to may still be found.
+    return own && (met.state === 'found' || (met.state === 'unknown' && !(own.alias && met.limit))) ? { ...own, ...met, state: 'found' } : met
+  }
+
   async define(spot) {
     const pos = await this.at(spot)
     if (pos === undefined) return this.nowhere(spot)
-    const met = await this.settle(spot.path, pos)
+    const met = await this.places(spot.path, pos)
     if (met.state !== 'found') return met
     if (met.module) return { state: 'found', places: [this.place(ROOT + met.module, 0, 0)] }
     const found = met.defs
@@ -1012,7 +1065,7 @@ export class Finder {
   async *usages(spot, first = []) {
     const pos = await this.at(spot)
     if (pos === undefined) return this.nowhere(spot)
-    const met = await this.settle(spot.path, pos)
+    const met = await this.places(spot.path, pos)
     if (met.state !== 'found') return met
     if (met.module) return { state: 'none' }
     const defs = met.defs.filter((d) => d.fileName.startsWith(ROOT) && this.tree.has(d.fileName.slice(ROOT.length)))
@@ -1030,6 +1083,8 @@ export class Finder {
       while (i < a.length && a[i] === b[i]) i++
       return -i
     }
+    /** Where this file uses it, by scope: nothing missing makes those unsure. */
+    const mine = (!met.alias && met.uses?.()) || new Set()
     /** Each file looked at, and how many of the names were known then. */
     const done = new Map()
     const files = new Set()
@@ -1052,7 +1107,7 @@ export class Finder {
       for (const group of groups) {
         const known = names.size
         await self.configure(group[0])
-        const found = await self.confirm(group, { from, kept, names, declared, carriers, rows, unsure })
+        const found = await self.confirm(group, { from, kept, names, declared, carriers, rows, unsure, mine })
         for (const p of group) done.set(p, known)
         yield { rows: found, searched: done.size, files: files.size, unsure: unsure.size }
         await new Promise((ok) => setImmediate(ok))
@@ -1086,7 +1141,7 @@ export class Finder {
   }
 
   /** The places in `group` that mean the symbol at `from`. */
-  async confirm(group, { from, kept, names, declared, carriers, rows, unsure }) {
+  async confirm(group, { from, kept, names, declared, carriers, rows, unsure, mine }) {
     if (this.full() || this.texts.size > MAX_FILES * 2) this.reset()
     this.roots = new Set([from.path, ...this.ambient, ...carriers, ...group])
     this.version++
@@ -1133,6 +1188,7 @@ export class Finder {
         if (alone.unread.size) for (const { node, library } of alone.met) if (!library && (!sure.has(at(p, node)) || this.asking(() => this.meaning(node)).unread.size)) unsure.add(at(p, node))
       }
     }
+    for (const key of mine) unsure.delete(key)
     this.check()
     const out = []
     for (const { fileName, highlightSpans } of found) {
