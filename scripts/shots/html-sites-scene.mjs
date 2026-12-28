@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { stage } from './html-modules-scene.mjs'
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=Acme+Mono', FONT = 'https://fonts.gstatic.com/s/acmemono/v1/a.woff2'
+const BOARD = 'https://cdn.example/board.js', CHAT = 'https://chat.example/chat.js'
+const REJECTED = 'https://widget.example/widget.js', EXTRA = 'https://details.example/details.js'
 const PICTURES = ['logo.svg', 'board/cover.svg', 'team/one.svg', 'team/two.svg', 'team/three.svg'].map((x) => `https://pictures.example/${x}`)
 const site = (address, type, of) => [address, { name: new URL(address).host, not: 'site', type, ...of }]
 const picture = (address, color, [w, h] = [36, 36]) => site(address, 'image/svg+xml', { text: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="8" fill="${color}"/></svg>` })
@@ -13,8 +15,10 @@ const SITES = Object.fromEntries([
   picture(PICTURES[0], '#1f6feb'), picture(PICTURES[1], '#a5d6ff', [320, 60]), picture(PICTURES[2], '#8250df'), picture(PICTURES[3], '#1a7f37'), picture(PICTURES[4], '#bf8700'),
   site('https://cdn.example/board.css', 'text/css', { text: 'main { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px } section { padding: 12px; background: #fff; border: 1px solid #d1d9e0; border-radius: 8px }' }),
   site('https://cdn.example/sans', 'font/woff2', { text: 'a font without an ending' }),
-  site('https://cdn.example/board.js', 'text/javascript', { text: `log('board')` }),
-  site('https://chat.example/chat.js', 'text/javascript', { via: ['chat.example', 'middle.example', 'end.example'], text: `log('chat')` }),
+  site(BOARD, 'text/javascript', { text: `log('board')` }),
+  site(CHAT, 'text/javascript', { via: ['chat.example', 'middle.example', 'end.example'], text: `log('chat')` }),
+  site(REJECTED, 'text/javascript', { text: `log('widget')` }),
+  site(EXTRA, 'text/javascript', { text: `log('details')` }),
   [FONTS, { name: 'fonts.googleapis.com, fonts.gstatic.com', not: 'site', type: 'text/css', text: `@font-face { font-family: 'Acme Mono'; src: url(${FONT}) }` }],
   site(FONT, 'font/woff2', { text: 'a font' }),
   site('https://media.example/tour.webm', 'video/webm', { make: '__clip' }),
@@ -401,6 +405,80 @@ export async function scene(o) {
   await ev('window.__hold = window.__holding = undefined; window.__go()')
   await wait(query(at('page.load:chat.example')))
   assert.deepEqual(await ev(`[${before} === window.__before, ${after}.srcdoc.includes("log('chat')")]`), [true, false])
+
+  // A file that fails its integrity check did not become part of the page.
+  const draft = `<!doctype html><title>Draft board</title>
+<input id="draft">
+<script>
+window.said = []; window.log = (what) => { said.push(what); parent.postMessage({ said }, '*') }
+addEventListener('message', ({ data }) => {
+  const input = document.getElementById('draft')
+  if (data === 'write draft') input.value = 'Keep this draft'
+  if (data === 'write draft' || data === 'read draft') log(data + ': ' + input.value)
+})
+</script>
+<script src="${REJECTED}" integrity="sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="></script>
+<script src="${BOARD}"></script><script src="${CHAT}"></script><script src="${EXTRA}"></script>
+<script>log('parsed')</script>`
+  await cdp('Page.reload')
+  await wait(query('.file .view-lines'))
+  await ev(`{
+    window.__files['design/board.html'] = ${JSON.stringify(draft)}
+    localStorage.setItem('allowed', '{"loads":[],"versions":[],"sites":["widget.example","old.example"]}')
+  }`)
+  await preview()
+  await wait(parsed)
+  assert.ok((await let_()).includes(REJECTED) && !(await page()).includes("log('widget')"))
+  await press(at('page.fold:in'))
+  const take = async (host, shown = host) => {
+    await ev(`{
+      const now = JSON.parse(localStorage.getItem('allowed'))
+      localStorage.setItem('allowed', JSON.stringify({ ...now, sites: now.sites.filter((x) => !${JSON.stringify([host, shown])}.includes(x)) }))
+      window.__tell(${JSON.stringify(host)})
+    }`)
+    await wait(`!${query(at(`page.takeBack:${shown}`))}`)
+  }
+  await wait(query(at('page.takeBack:widget.example')))
+  await ev(`window.__was = ${frame}; window.__was.contentWindow.postMessage('write draft', '*')`)
+  await wait(`window.__said.includes('write draft: Keep this draft')`)
+  await take('widget.example')
+  await wait(parsed)
+  await ev(`${frame}.contentWindow.postMessage('read draft', '*')`)
+  const readDraft = await wait(`window.__said.find((x) => x.startsWith('read draft: '))`)
+  assert.deepEqual([await ev(`window.__was === ${frame}`), readDraft], [true, 'read draft: Keep this draft'])
+
+  /** Withholds the first completed reply for this address. It can arrive as the worker's aborted read. */
+  const holdReply = (address, aborted = false) => ev(`{
+    window.__releaseReply = undefined
+    const read = window.__handlers['page.library']
+    window.__handlers['page.library'] = async (input) => {
+      if (input.address !== ${JSON.stringify(address)}) return read(input)
+      window.__handlers['page.library'] = read
+      const answer = await read(input)
+      await new Promise((go) => { window.__releaseReply = go })
+      return ${aborted ? "{ not: 'offline' }" : 'answer'}
+    }
+  }`)
+  // The worker can end a plain Load when the permission taken back belongs to a different site.
+  await holdReply(BOARD, true)
+  await press(at('page.load:cdn.example'))
+  await wait('!!window.__releaseReply')
+  await take('old.example')
+  await ev('window.__releaseReply()')
+  await idle()
+  assert.ok((await page()).includes("log('board')"), 'the same plain Load comes through after the worker ends its first read')
+
+  // The old answer already has bytes, but arrives only after the stop has been read.
+  await ev(`localStorage.setItem('allowed', JSON.stringify({ ...JSON.parse(localStorage.getItem('allowed')), sites: ['old.example'] })); window.__tell()`)
+  await wait(query(at('page.takeBack:old.example')))
+  await ev(`localStorage.setItem('allowed', JSON.stringify({ ...JSON.parse(localStorage.getItem('allowed')), sites: ['old.example', 'chat.example'] }))`)
+  await holdReply(CHAT)
+  await press(at('page.load:details.example'))
+  await wait('!!window.__releaseReply')
+  await take('chat.example', 'old.example')
+  await ev('window.__releaseReply()')
+  await wait(`${parsed} && window.__said.includes('details')`)
+  assert.ok(!(await ev('window.__said')).includes('chat') && !(await page()).includes("log('chat')"), 'the completed reply cannot put a stopped file in the new page')
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS html-sites')
 }
