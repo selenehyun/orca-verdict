@@ -107,7 +107,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       alone.push(await picture())
       await ev(`document.getElementById('alone').remove()`)
     }
-    let from = await ev(`${frame}.querySelector('input').valueAsNumber`)
+    // The ring of the focus lies over both pictures.
+    let from = await ev(`(() => { const line = ${frame}.querySelector('input'); line.style.outline = 'none'; return line.valueAsNumber })()`)
     for (const percent of [10, 50, 95, 40]) {
       await mouse('mousePressed', from)
       for (let i = 1; i <= 5; i++) await mouse('mouseMoved', from + ((percent - from) * i) / 5)
@@ -128,12 +129,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
           const x = i / 4 % now.width
           if (Math.abs(x - line) <= beside) continue
           const side = x < line ? sides.left : sides.right
-          side.wrong += !near(now, x < line ? old : late, i)
+          if (!near(now, x < line ? old : late, i)) side.wrong++, side.at ??= [x, Math.floor(i / 4 / now.width), ...[now, old, late].map((picture) => picture.data.slice(i, i + 3).join())]
           side.differ += !near(old, late, i)
         }
         return sides
       })()`)
       if (percent !== 40) await shot(`swipe-${where.startsWith('.wide') ? 'wide-' : ''}${end.split('-')[0]}-${percent}`)
+      if (percent === 40) await ev(`${frame}.querySelector('input').style.outline = ''; true`)
       assert.deepEqual([found.left.wrong, found.right.wrong], [0, 0], `${where} ${end} at ${percent} %: ${JSON.stringify(found)}`)
       // Only one of the pairs differs over its whole width.
       if (end.startsWith('default')) assert.ok(found.left.differ && found.right.differ, `nothing to tell the sides by at ${percent} %: ${JSON.stringify(found)}`)
