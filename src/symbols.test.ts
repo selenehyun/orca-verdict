@@ -624,6 +624,112 @@ test('usages through files that export others are found', async () => {
   assert.deepEqual((await engine(renamed).usages(['lib/tax.ts', 'taxFor', 'taxFor'], ['app/use.ts'])).rows, ['app/two.ts:1', 'app/two.ts:2', 'app/use.ts:2', 'app/use.ts:3', 'lib/index.ts:1', 'lib/index.ts:1'])
 })
 
+test('usages through require are found, however the file exports the name', async () => {
+  const uses = {
+    'u.js': "const { tax } = require('./lib')\ntax()\n", 'v.js': "const lib = require('./lib')\nlib.tax()\n",
+    'r.js': "const { tax: levy } = require('./lib')\nlevy()\n", 'n.js': "const duty = require('./lib').tax\nduty()\n",
+    'other.js': 'exports.tax = () => 2\n', 'no.js': "const { tax } = require('./other')\ntax()\n" // another one of that name
+  }
+  const all = ['n.js:1', 'n.js:1', 'n.js:2', 'r.js:1', 'r.js:1', 'r.js:2', 'u.js:1', 'u.js:2', 'v.js:2']
+  for (const [lib, word, own] of [
+    ['exports.tax = () => 1', 'tax', []],
+    ['module.exports = { tax() {} }', 'tax', []],
+    ['function tax() {}\nmodule.exports = { tax }', 'tax', ['lib.js:2']],
+    ['function own() {}\nmodule.exports = { tax: own }', 'own', ['lib.js:2', 'lib.js:2']],
+    ['class own {}\nexports.tax = own', 'own', ['lib.js:2', 'lib.js:2']]
+  ] as [string, string, string[]][]) {
+    const files = { ...uses, 'lib.js': `${lib}\n` }
+    const rows = [...own, ...all].sort()
+    assert.deepEqual(await engine(files).usages(['lib.js', word, word]), { rows, unsure: 0 }, lib)
+    // From the other end: the place that was asked from is in the list, the definition is not.
+    assert.deepEqual(await engine(files).usages(['r.js', 'levy()', 'levy']), { rows, unsure: 0 }, `${lib}, from a use`)
+    assert.deepEqual(await engine(files).usages(['u.js', '{ tax', 'tax']), { rows, unsure: 0 }, `${lib}, from its require`)
+  }
+})
+
+test('usages of what a file exports as a whole are found under each name require gives it, also where another file passes it on', async () => {
+  const files = { 'deep.js': 'function tax() {}\nmodule.exports = tax\n', 'a.js': "const levy = require('./deep')\nlevy()\n", 'b.js': "use(require('./deep'))\nfunction use() {}\n" }
+  const near = ['a.js:1', 'a.js:2', 'b.js:1', 'deep.js:2']
+  assert.deepEqual(await engine(files).usages(['deep.js', 'tax()', 'tax']), { rows: near, unsure: 0 })
+  assert.deepEqual(await engine(files).usages(['a.js', 'levy =', 'levy']), { rows: near, unsure: 0 })
+  assert.deepEqual(await engine({ ...files, 'index.js': "exports.duty = require('./deep')\n", 'c.js': "const { duty } = require('./index')\nduty()\n" }).usages(['deep.js', 'tax()', 'tax']), { rows: [...near.slice(0, 3), 'c.js:1', 'c.js:2', 'deep.js:2', 'index.js:1', 'index.js:1'], unsure: 0 })
+  assert.deepEqual(await engine({ ...files, 'index.js': "module.exports = require('./deep')\n", 'c.js': "const duty = require('./index')\nduty()\n" }).usages(['deep.js', 'tax()', 'tax']), { rows: [...near.slice(0, 3), 'c.js:1', 'c.js:2', 'deep.js:2', 'index.js:1'], unsure: 0 })
+  // All it exports has no name of its own.
+  const whole = { 'lib.js': 'exports.x = 1\n', 'a.js': "const lib = require('./lib')\nlib.x\n", 'b.js': "const other = require('./lib')\nother.x\n" }
+  assert.deepEqual(await engine(whole).usages(['a.js', 'lib =', 'lib']), { rows: ['a.js:1', 'a.js:2', 'b.js:1', 'b.js:2'], unsure: 0 })
+})
+
+test('a list of usages is said to be short where require may give something else', async () => {
+  const of = async (lib: string, use: string) => engine({ 'lib.js': lib, 'u.js': use }).usages(['lib.js', 'tax', 'tax'])
+  assert.deepEqual(await of('function tax() {}\nfunction duty() {}\nif (globalThis.x) module.exports = tax\nelse module.exports = duty\n', "const levy = require('./lib')\nlevy()\n"), { rows: ['lib.js:3'], unsure: 2 })
+  assert.deepEqual(await of('exports.tax = () => 1\n', "const lib = require('./' + process.argv[2])\nlib.tax()\n"), { rows: [], unsure: 1 })
+})
+
+test('a usage is sure through a plain export and a plain require, and counted as not checked where the files on the way write something else', async () => {
+  const lib = 'function tax() {}\n'
+  const plain = "const { tax } = require('./lib')\ntax()\n"
+  const whole = "const levy = require('./lib')\nlevy()\n"
+  for (const [why, files, sure, unsure] of [
+    ['a plain one', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': plain }, ['u.js:1', 'u.js:2'], 0],
+    ['a literal key', { 'lib.js': `${lib}module.exports = { ['levy']: tax }\n`, 'u.js': "const { levy } = require('./lib')\nlevy()\n" }, ['u.js:1', 'u.js:2'], 0],
+    ['exports of a compiler', { 'lib.js': `Object.defineProperty(exports, '__esModule', { value: true })\nexports.tax = void 0\n${lib}exports.tax = tax\n`, 'u.js': plain }, ['u.js:1', 'u.js:2'], 0],
+    // require
+    ['a file that puts another module in the cache', { 'lib.js': `${lib}module.exports = tax\n`, 'u.js': "require.cache[require.resolve('./lib')] = { exports: () => 1 }\nrequire('./lib')()\n" }, [], 1],
+    ['a file that hands the cache on', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': `globalThis.swap(require.cache)\n${plain}` }, [], 2],
+    ['a cache by another name', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': `const { cache } = require\ncache[require.resolve('./lib')] = {}\n${plain}` }, [], 2],
+    ['the loader itself', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': `require('module')._load = () => ({})\n${plain}` }, [], 2],
+    ['a cache changed by the file between', { 'lib.js': `${lib}module.exports = tax\n`, 'mid.js': "require.cache[require.resolve('./lib')] = {}\nmodule.exports = require('./lib')\n", 'u.js': "require('./mid')()\n" }, [], 1],
+    ['a require of its own in the file between', { 'lib.js': `${lib}exports.tax = tax\n`, 'mid.js': "const require = globalThis.r\nconst { tax } = require('./lib')\nexports.tax = tax\n", 'u.js': "require('./mid').tax()\n" }, [], 1],
+    ['a cache changed in TypeScript', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.ts': "require.cache[require.resolve('./lib')] = {} as any\nimport lib = require('./lib')\nlib.tax()\n" }, [], 1],
+    ['a require that only finds files', { 'lib.js': `${lib}module.exports = tax\n`, 'u.js': "require.resolve('./lib')\nif (require.main === module) require('./lib')()\n" }, ['u.js:2'], 0],
+    ['a member given another value', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': "const lib = require('./lib')\nlib.tax = () => 1\nlib.tax()\n" }, [], 2],
+    ['a member given another value by the file between', { 'lib.js': `${lib}exports.tax = tax\n`, 'mid.js': "const lib = require('./lib')\nlib.tax = () => 1\nmodule.exports = lib\n", 'u.js': "require('./mid').tax()\n" }, [], 2],
+    ['every member given another value', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': "const lib = require('./lib')\nfor (const k in lib) lib[k] = () => 1\nlib.tax()\n" }, [], 1],
+    ['a member handed on by name', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': "const lib = require('./lib')\nObject.defineProperty(lib, 'tax', { value: 1 })\nlib.tax()\n" }, [], 1],
+    ['a member of an object put over it', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': "const lib = require('./lib')\nObject.assign(lib, { tax: 1 })\nlib.tax()\n" }, [], 1],
+    ['a require that is a parameter', { 'lib.js': `${lib}module.exports = tax\n`, 'u.js': "function f(require) { return require('./lib')() }\n" }, [], 1],
+    ['one of two files', { 'lib.js': `${lib}module.exports = tax\n`, 'two.js': 'module.exports = 1\n', 'u.js': "const f = globalThis.x ? require('./lib') : require('./two')\nf()\n" }, [], 1],
+    ['a variable that changes', { 'lib.js': `${lib}module.exports = tax\n`, 'u.js': "let f = require('./lib')\nf = () => 1\nf()\n" }, [], 3],
+    // exports
+    ['one emptied later', { 'lib.js': `${lib}exports.tax = tax\nexports.tax = void 0\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['one of several emptied later', { 'lib.js': `${lib}exports.tax = tax\nexports.b = exports.tax = void 0\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['a computed one emptied later', { 'lib.js': `${lib}exports.tax = tax\nexports[globalThis.x] = void 0\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['all of it emptied later', { 'lib.js': `${lib}module.exports = tax\nmodule.exports = void 0\n`, 'u.js': "require('./lib')()\n" }, [], 1],
+    ['exports of a function', { 'lib.js': `${lib}function f(exports) { exports.tax = tax }\nexports.real = 1\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['exports that is another object', { 'lib.js': `${lib}exports.real = 1\nexports = {}\nexports.tax = tax\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['one replaced later', { 'lib.js': `${lib}exports.tax = tax\nmodule.exports = { other: 1 }\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['one another object may replace', { 'lib.js': `${lib}module.exports = { tax, ...globalThis.more }\n`, 'u.js': plain }, [], 2],
+    ['one of two values', { 'lib.js': `${lib}if (globalThis.x) module.exports = tax\nelse module.exports = 1\n`, 'u.js': "require('./lib')()\n" }, [], 1],
+    ['one of two values, passed on', { 'lib.js': `${lib}if (globalThis.x) module.exports = tax\nelse module.exports = 1\n`, 'mid.js': "module.exports = require('./lib')\n", 'u.js': "require('./mid')()\n" }, [], 1],
+    ['a value or another', { 'lib.js': `${lib}module.exports = globalThis.x || tax\n`, 'u.js': whole }, [], 2],
+    ['a key that is computed', { 'lib.js': `${lib}module.exports = { [globalThis.x]: tax }\n`, 'u.js': "require('./lib').levy()\n" }, [], 1],
+    // A file that starts before the one it needs has ended.
+    ['a circle', { 'lib.js': `${lib}module.exports = tax\n`, 'a.js': "module.exports = require('./b')\n", 'b.js': "const early = require('./a')\nearly()\nmodule.exports = require('./lib')\n", 'u.js': "require('./a')\n" }, ['b.js:3'], 1]
+  ] as [string, Record<string, string>, string[], number][]) {
+    const found = await engine(files).usages(['lib.js', 'function tax', 'tax'])
+    assert.deepEqual(found.rows.filter((r) => !r.startsWith('lib.js')), sure, why)
+    assert.ok(unsure ? found.unsure! >= unsure : !found.unsure, `${why}: ${found.unsure}`)
+  }
+})
+
+test('a namespace of an ES module is still the one of its file', async () => {
+  const files = { 'lib.ts': 'export const tax = 1\n', 'u.ts': "import * as lib from './lib'\nlib.tax\n", 'v.ts': "import * as other from './lib'\nother.tax\n" }
+  assert.deepEqual(await engine(files).usages(['u.ts', 'as lib', 'lib']), { rows: [], unsure: 0 })
+  assert.deepEqual(await engine(files).usages(['lib.ts', 'tax', 'tax']), { rows: ['u.ts:2', 'v.ts:2'], unsure: 0 })
+})
+
+test('a file that requires very often comes in parts', async () => {
+  const n = 1500
+  const { finder, spot } = engine({ 'lib.js': 'function tax() {}\nmodule.exports = tax\n', 'u.js': Array.from({ length: n }, (_, i) => `const t${i} = require('./lib')\n`).join('') })
+  const rows: string[] = []
+  const search = finder.usages(spot('lib.js', 'tax', 'tax'))
+  let parts = 0
+  for (let end: SymbolAnswer | undefined; !end || ('more' in end && end.more); parts++) end = (await take(search, (b: SymbolRows) => rows.push(...b.rows.map((r) => `${r.path}:${r.line}`)), { maxRows: Infinity, maxMs: 0 })) as SymbolAnswer
+  assert.equal(new Set(rows).size, n + 1)
+  assert.equal(rows.length, n + 1)
+  assert.ok(parts > 3, `${parts} parts`) // what is there after each is shown, and the next goes on
+})
+
 test('two usages on a line are two', async () => {
   assert.deepEqual((await engine({ 'a.ts': 'export function f() {}\nf(); f()\n' }).usages(['a.ts', 'f() {', 'f'])).rows, ['a.ts:2', 'a.ts:2'])
 })

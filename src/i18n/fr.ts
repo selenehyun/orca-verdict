@@ -188,7 +188,7 @@ export const fr: Catalog = {
   'symbols.memory': "Arrêt anticipé : la recherche a utilisé toute la mémoire autorisée. Il peut y en avoir d’autres.",
   'symbols.prOnly': "Seuls les fichiers de cette PR ont été parcourus, car son commit n’est pas dans un clone local.",
   'symbols.prLimit': "Le commit de cette PR n’est pas dans un clone local : la recherche n’a lu que 80 fichiers au plus sur GitHub. Il peut y avoir d’autres utilisations.",
-  'symbols.unsure': "{n, plural, one {# autre endroit portant ce nom n’a pas pu être vérifié.} other {# autres endroits portant ce nom n’ont pas pu être vérifiés.}}",
+  'symbols.unsure': "{n, plural, one {# autre endroit n’a pas pu être vérifié.} other {# autres endroits n’ont pas pu être vérifiés.}}",
   'symbols.library': "{name} est défini dans {library}, hors de ce dépôt.",
   'symbols.unknown': "Impossible de déterminer où {name} est défini. Son type manque ou n’est pas connu ici.",
   'symbols.noType': "Impossible de déterminer le type de {name}.",

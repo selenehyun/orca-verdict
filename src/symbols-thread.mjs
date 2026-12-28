@@ -45,6 +45,8 @@ const ROOMS = [{ files: 1500, bytes: 12_000_000, heap: 480 * MB }, { files: 4500
 export const MAX_ROWS = 200
 const MAX_MS = 20_000
 const BATCH = 8
+/** How many imports of one file are looked at before what was found is sent, and the clock is read. */
+const PART = 300
 /** A comment can be as long as its file. */
 const MAX_DOCS = 20_000
 /** What a shown type depends on. Where a name is declared does not, so searches leave them out. */
@@ -132,6 +134,146 @@ function members(root, globs, dirs) {
     const at = posix.relative(root, d).split('/')
     return at[0] && at[0] !== '..' && yes.some((g) => holds(g, at)) && !no.some((g) => holds(g, at))
   })
+}
+
+const keyOf = (d) => `${d.fileName.slice(ROOT.length)}:${d.textSpan.start}`
+const fileOf = (key) => key.replace(/:\d+$/, '')
+const exportsOf = (e) => !!e && ts.isPropertyAccessExpression(e) && e.name.text === 'exports' && ts.isIdentifier(e.expression) && e.expression.text === 'module'
+/** All a CommonJS file exports, as that file writes it. */
+const isExports = (e) => (ts.isIdentifier(e) && e.text === 'exports') || exportsOf(e) || (e.kind === ts.SyntaxKind.ThisKeyword && ts.isSourceFile(ts.getThisContainer(e, false, false)))
+const memberOf = (e) => (ts.isPropertyAccessExpression(e) ? e.name : ts.isElementAccessExpression(e) ? e.argumentExpression : undefined)
+/** The text of a key, undefined for one that is computed. */
+const keyText = (n) => (ts.isComputedPropertyName(n) ? keyText(n.expression) : ts.isStringLiteralLike(n) || ts.isNumericLiteral(n) || (ts.isIdentifier(n) && memberOf(n.parent) === n && ts.isPropertyAccessExpression(n.parent)) || ts.isObjectLiteralElement(n.parent) ? n.text : undefined)
+const isAssigned = (e) => ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.EqualsToken
+/** Whether the identifier gives a variable its name, and whether it is a member's name, not a variable at all. */
+const isNaming = (n) => n.parent.name === n && [ts.isVariableDeclaration, ts.isParameter, ts.isBindingElement, ts.isFunctionDeclaration, ts.isFunctionExpression, ts.isClassLike, ts.isImportClause, ts.isImportSpecifier, ts.isNamespaceImport, ts.isImportEqualsDeclaration].some((is) => is(n.parent))
+const isMember = (n) => n.parent.propertyName === n || (n.parent.name === n && !isNaming(n) && !ts.isShorthandPropertyAssignment(n.parent))
+
+/** As what a CommonJS file exports the value `node` names, or the file whose path in `require` it is: `key` is the node of the export's
+ *  name, none for `module.exports = node`. `maybe`: that or another value. */
+function exportedBy(node) {
+  let at = (ts.isFunctionExpression(node.parent) || ts.isClassExpression(node.parent) || ts.isPropertyAccessExpression(node.parent)) && node.parent.name === node || ts.isStringLiteralLike(node) ? node.parent : node
+  let key
+  let maybe = false
+  for (;;) {
+    const { parent } = at
+    if (ts.isParenthesizedExpression(parent)) at = parent
+    else if ((ts.isConditionalExpression(parent) && parent.condition !== at) || (ts.isBinaryExpression(parent) && ts.isLogicalOrCoalescingBinaryOperator(parent.operatorToken.kind))) (at = parent), (maybe = true)
+    else if (!key && (ts.isShorthandPropertyAssignment(parent) || (ts.isPropertyAssignment(parent) && parent.initializer === at))) (key = parent.name), (at = parent.parent)
+    else if (isAssigned(parent) && parent.right === at) {
+      if (isExports(parent.left)) return { key, maybe }
+      if (!key && memberOf(parent.left) && isExports(parent.left.expression)) return { key: memberOf(parent.left), maybe }
+      at = parent
+    } else return
+  }
+}
+
+const shapes = new WeakMap()
+/** Which exports of a CommonJS file have the plain shape a confirmed usage needs, by how the file is written: `sure(name)`, 'default' for
+ *  `module.exports` itself. That is Node's own `exports` and `module`, given one value outside of every condition and function, and no
+ *  other write to it that names it. What only shows when the program runs is not seen. `own`: which of the three names the file has for
+ *  something else. `swaps`: it uses `require` for more than a call, `.resolve` or `.main`, loads `module`, or reads `module.constructor`
+ *  or `module.children`. `changed`: the members of other objects it gives a value, or hands on by name; `lib[]` for one that is computed. */
+function shapeOf(file) {
+  const had = shapes.get(file)
+  if (had) return had
+  const own = new Set()
+  const odd = new Set()
+  const given = new Set()
+  const plain = new Set()
+  const changed = new Set()
+  let swaps = false
+  // An ES module has no `module`.
+  let all = /\.m[jt]s$/.test(file.fileName) || file.impliedNodeFormat === ts.ModuleKind.ESNext
+  let named = true
+  /** Whether `exports` is still what `module.exports` is. */
+  let linked = true
+  const give = (name) => (given.has(name) ? odd.add(name) : given.add(name))
+  const doubt = (key) => (keyText(key) === undefined ? (named = false) : odd.add(keyText(key)))
+  for (const x of file.statements)
+    for (const top of ts.isExpressionStatement(x) ? [x.expression] : ts.isVariableStatement(x) ? x.declarationList.declarations.flatMap((d) => d.initializer ?? []) : []) {
+      const to = []
+      let value = top
+      for (; isAssigned(value); value = value.right) to.push(value.left)
+      const members = to.filter((e) => memberOf(e) && isExports(e.expression) && !exportsOf(e))
+      for (const e of to) plain.add(e)
+      // What a compiler writes before the value.
+      if (ts.isVoidExpression(value) && value.expression.getText(file) === '0' && to.length && to.every((e) => members.includes(e) && keyText(memberOf(e)) !== undefined && !given.has(keyText(memberOf(e))))) continue
+      const whole = to.some(exportsOf)
+      const short = to.some((e) => ts.isIdentifier(e) && e.text === 'exports')
+      if (whole) {
+        for (const name of given) odd.add(name)
+        give('default')
+        linked = short
+      } else if (short) {
+        linked = exportsOf(value)
+        if (linked) plain.add(value)
+      }
+      // Another name for all it exports, which may change them.
+      if ((whole || short) && ts.isVariableStatement(x)) named = false
+      for (const e of members) {
+        const name = keyText(memberOf(e))
+        if (name === undefined) named = false
+        else give(name)
+        if (name !== undefined && (whole || !(exportsOf(e.expression) || (linked && ts.isIdentifier(e.expression))))) odd.add(name)
+      }
+      if (whole && ts.isObjectLiteralExpression(value))
+        for (const { name } of value.properties) {
+          if (name && keyText(name) !== undefined) give(keyText(name))
+          else for (const n of given) if (n !== 'default') odd.add(n) // it may have one of those before it
+        }
+    }
+  const asked = (n) => ts.isTypeOfExpression(n.parent) || (ts.isBinaryExpression(n.parent) && !ts.isAssignmentOperator(n.parent.operatorToken.kind))
+  const walk = (n) => {
+    if (ts.isIdentifier(n) && /^(require|module|exports)$/.test(n.text) && !isMember(n)) {
+      if (isNaming(n) || (ts.isAssignmentTarget(n) && !plain.has(n))) own.add(n.text)
+      else if (n.text === 'module' && !(ts.isPropertyAccessExpression(n.parent) || asked(n))) all = true
+      else if (n.text === 'module') swaps ||= /^(constructor|children)$/.test(n.parent.name?.text)
+      else if (n.text === 'require' && !asked(n))
+        swaps ||= ts.isCallExpression(n.parent) && n.parent.expression === n ? /^(node:)?module$/.test(n.parent.arguments[0]?.text) : !(ts.isPropertyAccessExpression(n.parent) && /^(resolve|main)$/.test(n.parent.name.text))
+    }
+    const member = memberOf(n)
+    if (member && !isExports(n.expression) && n.expression.kind !== ts.SyntaxKind.ThisKeyword && (ts.isAssignmentTarget(n) || ts.isDeleteExpression(n.parent))) changed.add(keyText(member) ?? `${n.expression.getText(file)}[]`)
+    // `defineProperty(lib, 'tax', …)`, `Object.assign(lib, { tax })`, and what a test puts in its place.
+    if (ts.isCallExpression(n))
+      for (const x of n.arguments.slice(1)) {
+        if (ts.isStringLiteralLike(x)) changed.add(x.text)
+        else if (ts.isObjectLiteralExpression(x) && /\bassign$/.test(n.expression.getText(file))) for (const { name } of x.properties) if (name) changed.add(keyText(name) ?? '')
+      }
+    if (isExports(n) && !isMember(n) && !plain.has(n)) {
+      const { parent } = n
+      const key = parent.expression === n ? memberOf(parent) : undefined
+      if (ts.isAssignmentTarget(n)) all = true
+      else if (key) (ts.isAssignmentTarget(parent) || ts.isDeleteExpression(parent.parent)) && !plain.has(parent) && doubt(key)
+      else if (ts.isCallExpression(parent) && /\bdefineProperty$/.test(parent.expression.getText(file)) && parent.arguments[0] === n && parent.arguments[1]) doubt(parent.arguments[1])
+      else if (!asked(n)) named = false
+    }
+    ts.forEachChild(n, walk)
+  }
+  walk(file)
+  const shape = { own, swaps, changed, sure: (name) => !all && !own.has('module') && !own.has('exports') && !odd.has('default') && !odd.has(name) && (name === 'default' || named) }
+  shapes.set(file, shape)
+  return shape
+}
+
+const variables = new WeakMap()
+/** Every place of the variable `node` names in its file. */
+function placesOf(node, checker) {
+  const file = node.getSourceFile()
+  let by = variables.get(file)
+  if (!by) {
+    variables.set(file, (by = new Map()))
+    const walk = (n) => {
+      if (ts.isIdentifier(n) && !isMember(n)) by.set(n.text, [...(by.get(n.text) ?? []), n])
+      for (const x of n.jsDoc ?? []) walk(x)
+      ts.forEachChild(n, walk)
+    }
+    walk(file)
+  }
+  const symbolOf = (n) => (ts.isShorthandPropertyAssignment(n.parent) ? checker.getShorthandAssignmentValueSymbol(n.parent) : checker.getSymbolAtLocation(n))
+  const all = by.get(node.text)
+  if (Array.isArray(all)) by.set(node.text, Map.groupBy(all, symbolOf))
+  return by.get(node.text)?.get(symbolOf(node)) ?? [node]
 }
 
 /** `io`: tree() lists the commit's paths, read(paths) gives their texts, grep(names, within) the files that
@@ -820,6 +962,8 @@ export class Finder {
   tagless(file) {
     const checker = this.svc.getProgram().getTypeChecker()
     if (file && file.languageVariant !== ts.LanguageVariant.JSX) return false
+    // TypeScript takes every JavaScript file for one that may hold tags.
+    if (file && /\.[cm]?js$/.test(file.fileName) && !this.svc.getProgram().getSourceFiles().some((f) => f.fileName.startsWith(ROOT) && f.transformFlags & ts.TransformFlags.ContainsJsx)) return false
     return !checker.resolveName('JSX', undefined, ts.SymbolFlags.Namespace, false) && !(file && checker.getJsxIntrinsicTagNamesAt(file).length)
   }
 
@@ -1220,16 +1364,28 @@ export class Finder {
   async *usages(spot, first = []) {
     const pos = await this.at(spot)
     if (pos === undefined) return this.nowhere(spot)
-    const met = await this.places(spot.path, pos, true)
+    let met = await this.places(spot.path, pos, true)
     if (met.state !== 'found') return met
     if (met.module) return { state: 'none' }
-    const defs = met.defs.filter((d) => d.fileName.startsWith(ROOT) && this.tree.has(d.fileName.slice(ROOT.length)))
+    const here = () => met.defs.filter((d) => d.fileName.startsWith(ROOT) && this.tree.has(d.fileName.slice(ROOT.length)))
+    // An export of CommonJS is no more than another name for what it exports.
+    for (let i = 0; i < 10; i++) {
+      const next = here().map((d) => this.behind(d)).find(Boolean)
+      const then = next && (await this.places(...next, true))
+      if (then?.state !== 'found' || then.module || String(then.defs.map(keyOf)) === String(met.defs.map(keyOf))) break
+      met = then
+    }
+    const defs = here()
     if (!defs.length) return this.definition(spot)
     // One definition: search from there, so little else has to stay loaded.
     const from = defs.length === 1 ? { path: defs[0].fileName.slice(ROOT.length), pos: defs[0].textSpan.start } : { path: spot.path, pos }
     const kept = defs.length === 1 ? [from.path] : [...this.texts.keys()]
-    const names = new Set([spot.word, ...defs.map((d) => d.name).filter((n) => /^#?[\w$]+$/.test(n))])
-    const declared = new Set(defs.map((d) => `${d.fileName.slice(ROOT.length)}:${d.textSpan.start}`))
+    /** All a file exports has no name there, only the one each importer gives it: the file, or the `module.exports` something is assigned to. */
+    const exported = ts.getTouchingPropertyName(this.source(from.path), from.pos).parent
+    const whole = defs.length === 1 && !!this.source(from.path).commonJsModuleIndicator && (defs[0].kind === 'module' || exportsOf(exported))
+    const names = new Set([spot.word, ...(whole ? this.specs(from.path) : defs.map((d) => d.name).filter((n) => /^#?[\w$]+$/.test(n)))])
+    const declared = new Set(defs.map(keyOf))
+    if (whole && exportsOf(exported)) for (const n of [exported, exported.name]) declared.add(`${from.path}:${n.getStart()}`)
     /** A global of a declaration file: only code of projects that include that file sees it. */
     const global = this.ambient.includes(from.path) && (!ts.isExternalModule(this.source(from.path)) || !!ts.findAncestor(ts.getTouchingPropertyName(this.source(from.path), from.pos), (n) => n.flags & ts.NodeFlags.GlobalAugmentation))
     const near = (p) => {
@@ -1243,7 +1399,11 @@ export class Finder {
     /** Each file looked at, and how many of the names were known then. */
     const done = new Map()
     const files = new Set()
-    const carriers = new Set()
+    const carriers = new Set(whole ? [from.path] : [])
+    /** `a` of each `exports.a = b` and `module.exports = { a: b }` met, a name of its own to TypeScript, and the files that are it as a whole. */
+    const given = new Set(whole ? [from.path] : [])
+    /** The files that export it, or something else: who can tell. */
+    const either = new Set()
     const rows = new Set()
     const unsure = new Set()
     const self = this
@@ -1262,10 +1422,11 @@ export class Finder {
       for (const group of groups) {
         const known = names.size
         await self.configure(group[0])
-        const found = await self.confirm(group, { from, kept, names, declared, carriers, rows, unsure, mine })
+        for await (const found of self.confirm(group, { from, kept, names, declared, whole, given, either, carriers, rows, unsure, mine })) {
+          yield { rows: found, searched: done.size, files: files.size, unsure: unsure.size }
+          await new Promise((ok) => setImmediate(ok))
+        }
         for (const p of group) done.set(p, known)
-        yield { rows: found, searched: done.size, files: files.size, unsure: unsure.size }
-        await new Promise((ok) => setImmediate(ok))
       }
     }
     /** Files looked at before another file gave the symbol one more name: those that hold it, again. */
@@ -1295,8 +1456,8 @@ export class Finder {
     return { state: 'found' }
   }
 
-  /** The places in `group` that mean the symbol at `from`. */
-  async confirm(group, { from, kept, names, declared, carriers, rows, unsure, mine }) {
+  /** The places in `group` that mean the symbol at `from`; in parts, where a file requires very often. */
+  async *confirm(group, { from, kept, names, declared, whole, given, either, carriers, rows, unsure, mine }) {
     if (this.full() || this.texts.size > MAX_FILES * 2) this.reset()
     this.roots = new Set([from.path, ...this.ambient, ...carriers, ...group])
     this.version++
@@ -1305,66 +1466,216 @@ export class Finder {
     if (!this.remote) await this.load(group.filter((p) => this.texts.has(p)).flatMap((p) => [...this.deps(p)]).slice(0, MAX_ADDED / 2))
     const at = (p, node) => `${p}:${node.getStart()}`
     // TypeScript follows an import only through files it is asked about: the loaded ones that pass others' names on, too.
+    let part = 0
     const look = (paths) => () => {
-      const places = paths.flatMap((p) => [...this.occurrences(p, names)].map((node) => ({ p, node, ...this.meaning(node) })))
+      const places = part ? [] : paths.flatMap((p) => [...this.occurrences(p, names)].map((node) => ({ p, node, ...this.meaning(node) })))
       const through = this.svc.getProgram().getSourceFiles().filter((f) => f.fileName.startsWith(ROOT) && this.tree.has(f.fileName.slice(ROOT.length)) && f.statements.some((x) => ts.isExportDeclaration(x))).map((f) => f.fileName)
-      return { met: places, found: this.svc.getDocumentHighlights(ROOT + from.path, from.pos, [...new Set([...[from.path, ...carriers, ...paths].map((p) => ROOT + p), ...through])]) ?? [] }
+      // In a file that requires very often each name is asked below: here TypeScript takes minutes for those.
+      const some = [from.path, ...carriers, ...paths].filter((p) => !(this.source(p)?.commonJsModuleIndicator && this.source(p).imports.length > PART))
+      const found = whole || part || !some.length ? [] : this.svc.getDocumentHighlights(ROOT + from.path, from.pos, [...new Set([...some.map((p) => ROOT + p), ...through])]) ?? []
+      return { met: places, found: [...found, ...this.required(paths, { places, had: sureOf({ found }), declared, given, either, part })] }
     }
     const sureOf = ({ found }) => new Set(found.flatMap((f) => f.highlightSpans.map((h) => `${f.fileName.slice(ROOT.length)}:${h.textSpan.start}`)))
-    let now
-    for (let round = 0; ; round++) {
+    for (; part === 0 || group.some((p) => (this.source(p)?.imports?.length ?? 0) > part * PART); part++) {
+      let now
+      for (let round = 0; ; round++) {
+        this.check()
+        now = this.asking(look(group))
+        const next = this.spent || round >= MAX_ROUNDS || this.full() ? [] : [...now.unread].filter((p) => !this.big.has(p)).slice(0, Math.max(0, MAX_ADDED - (this.texts.size - before)))
+        // Whether a file and the one it requires start each other takes what those lead to.
+        const ahead = this.remote || this.spent ? [] : [...new Set([...given].map(fileOf))].flatMap((p) => this.reach(p).open).slice(0, Math.max(0, MAX_FILES - (this.texts.size - before)))
+        if (!next.length && !ahead.length) break
+        if (ahead.length) await this.load(ahead)
+        if (next.length) await this.join(next)
+      }
+      const { found } = now
+      if (!part) for (const key of [...unsure]) if (group.includes(key.slice(0, key.lastIndexOf(':')))) unsure.delete(key)
+      // An import of another package is never the repository's own symbol.
+      for (const { p, node, open, library } of now.met) if (open && !library) unsure.add(at(p, node))
+      if (now.apart || group.some((p) => this.tagless(this.source(p)))) {
+        const one = sureOf(now)
+        const where = (d) => `${d.getSourceFile().fileName}:${d.pos}`
+        const again = () => ({ ...look(group)(), forked: now.met.filter(({ node }) => this.forked(node)) })
+        for (const x of this.otherwise([...names], again)) {
+          for (const key of one.symmetricDifference(sureOf(x))) if (group.includes(key.slice(0, key.lastIndexOf(':')))) unsure.add(key)
+          for (const { p, node } of x.forked) unsure.add(at(p, node))
+          // Partly the symbol, partly the package's.
+          x.met.forEach(({ p, node, symbol }, i) => one.has(at(p, node)) && String(symbol?.declarations?.map(where)) !== String(now.met[i].symbol?.declarations?.map(where)) && unsure.add(at(p, node)))
+        }
+      }
+      for (const p of group) if (this.big.has(p)) unsure.add(`${p}:0`)
+      if (now.unread.size) {
+        // The limit came first: what a missing file can change is not certain, found or not.
+        const sure = sureOf(now)
+        for (const p of group) {
+          const alone = this.asking(look([p]))
+          if (alone.unread.size) for (const { node, library } of alone.met) if (!library && (!sure.has(at(p, node)) || this.asking(() => this.meaning(node)).unread.size)) unsure.add(at(p, node))
+        }
+      }
+      for (const key of mine) unsure.delete(key)
       this.check()
-      now = this.asking(look(group))
-      const next = this.spent || round >= MAX_ROUNDS || this.full() ? [] : [...now.unread].filter((p) => !this.big.has(p)).slice(0, Math.max(0, MAX_ADDED - (this.texts.size - before)))
-      if (!next.length) break
-      await this.join(next)
-    }
-    const { found } = now
-    for (const key of [...unsure]) if (group.includes(key.slice(0, key.lastIndexOf(':')))) unsure.delete(key)
-    // An import of another package is never the repository's own symbol.
-    for (const { p, node, open, library } of now.met) if (open && !library) unsure.add(at(p, node))
-    if (now.apart || group.some((p) => this.tagless(this.source(p)))) {
-      const one = sureOf(now)
-      const where = (d) => `${d.getSourceFile().fileName}:${d.pos}`
-      const again = () => ({ ...look(group)(), forked: now.met.filter(({ node }) => this.forked(node)) })
-      for (const x of this.otherwise([...names], again)) {
-        for (const key of one.symmetricDifference(sureOf(x))) if (group.includes(key.slice(0, key.lastIndexOf(':')))) unsure.add(key)
-        for (const { p, node } of x.forked) unsure.add(at(p, node))
-        // Partly the symbol, partly the package's.
-        x.met.forEach(({ p, node, symbol }, i) => one.has(at(p, node)) && String(symbol?.declarations?.map(where)) !== String(now.met[i].symbol?.declarations?.map(where)) && unsure.add(at(p, node)))
+      const out = []
+      for (const { fileName, highlightSpans } of found) {
+        const path = fileName.slice(ROOT.length)
+        const file = this.source(path)
+        for (const { textSpan } of highlightSpans) {
+          const key = `${path}:${textSpan.start}`
+          if (unsure.has(key)) continue
+          this.follow(path, file, textSpan.start, names, carriers)
+          if (declared.has(key) || rows.has(key)) continue
+          rows.add(key)
+          out.push(this.place(fileName, textSpan.start, textSpan.length))
+        }
       }
+      yield out.sort((a, b) => group.indexOf(a.path) - group.indexOf(b.path) || a.line - b.line || a.col - b.col)
     }
-    for (const p of group) if (this.big.has(p)) unsure.add(`${p}:0`)
-    if (now.unread.size) {
-      // The limit came first: what a missing file can change is not certain, found or not.
-      const sure = sureOf(now)
-      for (const p of group) {
-        const alone = this.asking(look([p]))
-        if (alone.unread.size) for (const { node, library } of alone.met) if (!library && (!sure.has(at(p, node)) || this.asking(() => this.meaning(node)).unread.size)) unsure.add(at(p, node))
+  }
+
+  /** Where the value is that a name of CommonJS stands for: `b` of `exports.a = b`, or the name `require` gives something. */
+  behind({ fileName, textSpan }) {
+    const at = (file, node) => [file.fileName.slice(ROOT.length), node.getStart(file)]
+    const file = this.source(fileName.slice(ROOT.length))
+    if (!file?.commonJsModuleIndicator) return
+    const node = ts.getTouchingPropertyName(file, textSpan.start)
+    const { parent } = node
+    if (!ts.isIdentifier(node) || shapeOf(file).own.has('require') || shapeOf(file).swaps) return
+    if (ts.isShorthandPropertyAssignment(parent)) return at(file, node)
+    if ((ts.isBindingElement(parent) || ts.isVariableDeclaration(parent)) && parent.name === node) return this.svc.getProgram().getTypeChecker().getSymbolAtLocation(node)?.flags & ts.SymbolFlags.Alias ? at(file, node) : undefined
+    const from = (value, file, left = 5) => {
+      while (value && ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.EqualsToken) value = value.right
+      if (!value) return
+      const spec = ts.isCallExpression(value) && file.imports.find((x) => x.parent === value)
+      if (spec && left) {
+        const to = this.source(this.resolve(spec.text, file.fileName)?.resolvedFileName.slice(ROOT.length))
+        const whole = to && shapeOf(to).sure('default') && to.statements.find((x) => ts.isExpressionStatement(x) && isAssigned(x.expression) && [x.expression.left, x.expression.right.left].some((e) => e && exportsOf(e)))
+        return whole ? from(whole.expression, to, left - 1) : undefined
       }
+      const name = ts.isIdentifier(value) ? value : ts.isPropertyAccessExpression(value) || ts.isFunctionExpression(value) || ts.isClassExpression(value) ? value.name : undefined
+      const by = name && exportedBy(name)
+      return by && !by.maybe && shapeOf(file).sure(by.key ? keyText(by.key) : 'default') ? at(file, name) : undefined
     }
-    for (const key of mine) unsure.delete(key)
-    this.check()
+    const left = exportsOf(parent) ? parent : ts.isPropertyAccessExpression(parent) && parent.name === node ? parent : undefined
+    return from(ts.isPropertyAssignment(parent) && parent.name === node ? parent.initializer : left && ts.isBinaryExpression(left.parent) && left.parent.left === left ? left.parent.right : undefined, file)
+  }
+
+  /** The files a file brings in, directly or not, itself too when it is one of them; `open`: those not read yet, so there may be more. */
+  reach(path) {
+    if (this.reached?.version !== this.version) this.reached = { version: this.version, by: new Map() }
+    const { by } = this.reached
+    if (by.has(path)) return by.get(path)
+    const found = Object.assign(new Set(), { open: [] })
+    const queue = [path]
+    for (const p of queue) {
+      if (!this.texts.has(p)) found.open.push(p)
+      else for (const d of this.deps(p)) if (CODE.test(d) && !found.has(d)) (found.add(d), queue.push(d))
+    }
+    by.set(path, found)
+    return found
+  }
+
+  /** Usages TypeScript leaves out: it goes from what `require` gives to the `exports.a` or `module.exports = { a }` behind it, not back.
+   *  So each name that may be one is asked from its own side, together with its other places in that file. Sure are those of a plain
+   *  export (`shapeOf`) that a plain `require` gives; the others go to `places` as open. */
+  required(paths, { places, had, declared, given, either, part }) {
+    const files = new Set([...declared].map(fileOf))
+    const old = (p) => !!this.source(p)?.commonJsModuleIndicator
+    const checker = this.svc.getProgram().getTypeChecker()
+    const pass = (key) => {
+      const p = fileOf(key)
+      const by = old(p) && exportedBy(ts.getTouchingPropertyName(this.source(p), +key.slice(p.length + 1)))
+      if (!by) return
+      const name = by.key ? keyText(by.key) : 'default'
+      if (by.maybe || name === undefined || !shapeOf(this.source(p)).sure(name)) either.add(p)
+      if (name === undefined) places.push({ p, node: by.key, open: true })
+      else given.add(by.key ? `${p}:${by.key.getStart()}` : p)
+    }
+    for (const key of [...had, ...declared]) pass(key)
+    const doubted = (p) => !files.has(p) && [...either].some((f) => f !== p && this.reach(p).has(f))
+    const swapped = new Map()
+    /** Whether `p`, or a file it brings in, may have put something else in the place of what it takes from there, or of its member `name`. */
+    const swaps = (p, name) => {
+      const key = `${p}:${name ?? ''}`
+      if (!swapped.has(key)) swapped.set(key, [p, ...this.reach(p)].some((f) => {
+        const shape = this.source(f) && shapeOf(this.source(f))
+        return shape && (shape.swaps || (old(f) && shape.own.has('require')) || shape.changed.has(name)) && [...files].some((d) => d !== f && old(d) && this.reach(f).has(d))
+      }))
+      return swapped.get(key)
+    }
+    const changed = (p, n) => (isMember(n) || ts.isBindingElement(n.parent)) && !isExports(n.parent.expression ?? n) && (swaps(p, n.text) || (isMember(n) && shapeOf(this.source(p)).changed.has(`${n.parent.expression?.getText()}[]`)))
+    /** What a `require` in `p` gives may be something else: the file has its own `require`, or the two files start each other. */
+    const loose = (p) => {
+      if (doubted(p) || swaps(p)) return true
+      if (!old(p)) return false
+      const from = [...new Set([...files, ...[...given].map(fileOf)])].filter((f) => f !== p && old(f) && this.reach(p).has(f))
+      return from.some((f) => this.reach(f).open.length > 0 || this.reach(f).has(p))
+    }
+    for (const key of had) {
+      const p = fileOf(key)
+      const node = ts.getTouchingPropertyName(this.source(p), +key.slice(p.length + 1))
+      if (doubted(p) || swaps(p) || changed(p, node)) places.push({ p, node, open: true })
+    }
     const out = []
-    for (const { fileName, highlightSpans } of found) {
-      const path = fileName.slice(ROOT.length)
-      const file = this.source(path)
-      for (const { textSpan } of highlightSpans) {
-        const key = `${path}:${textSpan.start}`
-        if (unsure.has(key)) continue
-        this.follow(path, file, textSpan.start, names, carriers)
-        if (declared.has(key) || rows.has(key)) continue
-        rows.add(key)
-        out.push(this.place(fileName, textSpan.start, textSpan.length))
+    const add = (p, start, length) => {
+      const key = `${p}:${start}`
+      if (had.has(key)) return
+      had.add(key)
+      pass(key)
+      out.push({ fileName: ROOT + p, highlightSpans: [{ textSpan: { start, length } }] })
+    }
+    const asked = new Set()
+    const ask = (p, node, from) => {
+      if (asked.has(node) || (isMember(node) && had.has(`${p}:${node.getStart()}`))) return
+      const to = (this.svc.getDefinitionAtPosition(ROOT + p, node.getStart()) ?? []).map(keyOf)
+      const is = (key) => declared.has(key) || given.has(key) || (fileOf(key) === from && given.has(from))
+      const ours = to.some(is)
+      if (!ours && !to.some((key) => files.has(fileOf(key)))) return
+      const look = () => (this.svc.getDocumentHighlights(ROOT + p, node.getStart(), [...new Set([p, ...files])].map((x) => ROOT + x)) ?? []).flatMap((f) => f.highlightSpans.map((h) => keyOf({ fileName: f.fileName, textSpan: h.textSpan })))
+      if (!ours && !look().some((key) => declared.has(key))) return
+      const all = isMember(node) ? [node] : placesOf(node, checker)
+      const { parent } = node
+      const open = loose(p) || all.some((n) => changed(p, n)) || (memberOf(parent) === node && isExports(parent.expression) && !shapeOf(this.source(p)).sure(node.text)) ||
+        // It is given another value somewhere.
+        (all.length > 1 && (all.some((n) => ts.isAssignmentTarget(n)) || all.filter(isNaming).length > 1))
+      for (const n of all) {
+        asked.add(n)
+        if (open) places.push({ p, node: n, open: true })
+        else add(p, n.getStart(), n.getEnd() - n.getStart())
       }
     }
-    return out.sort((a, b) => group.indexOf(a.path) - group.indexOf(b.path) || a.line - b.line || a.col - b.col)
+    // `module.exports = a`: whoever requires the file gives it a name, or takes it without one.
+    for (const p of paths) for (const spec of (this.source(p)?.imports ?? []).slice(part * PART, (part + 1) * PART)) {
+      const from = this.resolve(spec.text, ROOT + p)?.resolvedFileName.slice(ROOT.length)
+      if (!given.has(from)) continue
+      const by = spec.parent
+      const { parent } = by
+      if (ts.isImportDeclaration(by)) {
+        const { name, namedBindings: more } = by.importClause ?? {}
+        if (name) ask(p, name, from)
+        if (more && (ts.isNamespaceImport(more) || more.elements.some((x) => (x.propertyName ?? x.name).text === 'default'))) places.push({ p, node: spec, open: true })
+      } else if (ts.isExternalModuleReference(by)) ask(p, parent.name, from)
+      else if (ts.isCallExpression(by) && ts.isExpressionStatement(parent)) continue
+      else if (!ts.isCallExpression(by) || !ts.isIdentifier(by.expression)) places.push({ p, node: spec, open: true })
+      else if (ts.isVariableDeclaration(parent)) ts.isIdentifier(parent.name) && ask(p, parent.name, from)
+      else if (!loose(p) && (ts.isCallExpression(parent) || ts.isNewExpression(parent) || (memberOf(parent) && parent.expression === by) || exportedBy(spec))) add(p, spec.getStart() + 1, spec.text.length)
+      else places.push({ p, node: spec, open: true })
+    }
+    for (const { p, node, open } of [...places]) {
+      if (open || !(old(p) || [...files].some(old))) continue
+      const { parent } = node
+      ask(p, node)
+      // `const { a: b } = require('./x')`, `const b = require('./x').a`: `b` is another name for it.
+      const to = ts.isBindingElement(parent) ? parent.name : ts.isVariableDeclaration(parent.parent) && parent.parent.initializer === parent ? parent.parent.name : undefined
+      if (to && had.has(`${p}:${node.getStart()}`) && ts.isIdentifier(to)) ask(p, to)
+    }
+    return out
   }
 
   /** A file that exports the symbol under another name: files that use that name can hold it too. */
   follow(path, file, start, names, carriers) {
     const { parent } = ts.getTouchingPropertyName(file, start)
-    const isDefault = ts.isExportAssignment(parent) || (ts.isDeclaration(parent) && ts.getCombinedModifierFlags(parent) & ts.ModifierFlags.Default)
+    const given = file.commonJsModuleIndicator ? exportedBy(ts.getTouchingPropertyName(file, start)) : undefined
+    if (given?.key) return void (keyText(given.key) !== undefined && names.add(keyText(given.key)))
+    const isDefault = given || ts.isExportAssignment(parent) || (ts.isDeclaration(parent) && ts.getCombinedModifierFlags(parent) & ts.ModifierFlags.Default)
     if (!ts.isExportSpecifier(parent) && !isDefault) return
     carriers.add(path)
     if (!isDefault && parent.name.text !== 'default') return void names.add(parent.name.text)
