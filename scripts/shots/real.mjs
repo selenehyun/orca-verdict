@@ -2065,6 +2065,10 @@ if (process.argv[5] === 'order') {
       assert.deepEqual([await shown(), await ev("!!document.querySelector('.draft-ready')")], [false, true], 'the notice says it')
       const line = await ev("document.querySelector('.draft-ready').getBoundingClientRect().height")
       assert.ok(Math.abs(await top() - was - line) <= 1, 'its room stays under the pointer')
+      // The line pushed that room under the pointer: another draw is no reason to close it.
+      was = await top()
+      await said({ draft: { ...kept, kind: 'ready', terminalId: 't-other' }, notice: { project: 'p' } })
+      assert.deepEqual([await ev(`document.querySelector('${box}')?.matches(':hover')`), await top()], [true, was], 'and over the next draw')
       await away()
       assert.ok(await top() < was)
       await said({})

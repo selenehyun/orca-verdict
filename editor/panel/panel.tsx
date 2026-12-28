@@ -256,8 +256,8 @@ function paint(r: Review) {
     // No row moves under the pointer. At the top, an invitation that comes waits until the pointer leaves the list, and one that
     // goes or shrinks leaves its room until then; further down, the scroll makes up for it. One that goes while the pointer is on it
     // leaves none: no row is under the pointer, and the empty room would look like lost files.
-    const onBox = shownTab === tab && !!list.current!.querySelector('.invite:hover')
-    const hold = shownTab === tab && scroll <= was && list.current!.matches(':hover') && !(onBox && !wanted)
+    const onBox = !!list.current?.querySelector('.invite:not(:empty):hover') // empty: only the room it left
+    const hold = shownTab === tab && scroll <= was && list.current!.matches(':hover') && (!!wanted || !onBox)
     const onRows = hold && !onBox
     inviteWaits = hold && !was && !!wanted
     const files = host!.files()
