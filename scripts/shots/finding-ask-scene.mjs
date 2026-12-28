@@ -18,12 +18,12 @@ export async function scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name }
     await until('the question box opens', `document.activeElement.matches('${box}')`)
     if (words) await cdp('Input.insertText', { text: words })
   }
-  /** Where the button stands still with nothing over it. */
-  const place = async () => {
-    await until('the button', `!!document.querySelector('${send}')`)
-    await ev(`document.querySelector('${send}').scrollIntoView({ block: 'center' })`)
+  /** Where `sel` stands still with nothing over it. A key in a text box that is out of view would only show the box. */
+  const place = async (sel = send) => {
+    await until(sel, `!!document.querySelector('${sel}')`)
+    await ev(`document.querySelector('${sel}').scrollIntoView({ block: 'center' })`)
     await ev('window.__at = 0')
-    await until('the button can be pressed', `(() => { const b = document.querySelector('${send}'), r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; return was === String(window.__at) && b.contains(document.elementFromPoint(...window.__at)) })()`)
+    await until(`${sel} stands still`, `(() => { const b = document.querySelector('${sel}'), r = b.getBoundingClientRect(), was = String(window.__at); window.__at = [r.x + r.width / 2, r.y + r.height / 2]; return was === String(window.__at) && b.contains(document.elementFromPoint(...window.__at)) })()`)
     return ev('window.__at')
   }
   /** What went out since the last look, once the box is gone. */
@@ -70,8 +70,20 @@ export async function scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name }
 
   // The box opens again while that one is on its way. The key sends too, once.
   await open(WORDS)
+  await place(box)
   await key('Enter', 'Enter', MOD)
   assert.deepEqual(await sent(), [['more', WORDS]], 'the key sends the question once')
+  await answered()
+
+  // Empty, both ask for more detail.
+  await open()
+  await click(...await place())
+  assert.deepEqual(await sent(), [['more', '']], 'the button of an empty box')
+  await answered()
+  await open()
+  await place(box)
+  await key('Enter', 'Enter', MOD)
+  assert.deepEqual(await sent(), [['more', '']], 'the key in an empty box')
   await answered()
 
   // In a card made as low as it goes, the button can still be reached.
@@ -82,16 +94,6 @@ export async function scene({ ev, cdp, click, key, sleep, MOD, OUT, logs, name }
   await shot('low')
   await click(...low)
   assert.deepEqual(await sent(), [['more', WORDS]], 'the button in a low card')
-  await answered()
-
-  // Empty, both ask for more detail.
-  await open()
-  await click(...await place())
-  assert.deepEqual(await sent(), [['more', '']], 'the button of an empty box')
-  await answered()
-  await open()
-  await key('Enter', 'Enter', MOD)
-  assert.deepEqual(await sent(), [['more', '']], 'the key in an empty box')
   await answered()
   console.log(`PASS finding-ask ${name}`)
 }
