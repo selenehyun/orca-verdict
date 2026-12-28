@@ -168,7 +168,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       await wait(`!!${found}?.querySelector('input')`)
       await ev(`${found}.scrollIntoView({block:'center', behavior:'instant'}); true`)
       await wait(`(() => { const box = ${found}.getBoundingClientRect(); return box.top >= document.querySelector('.diff').getBoundingClientRect().top && box.bottom <= document.querySelector('.bar-wrap').getBoundingClientRect().top })()`)
-      for (const value of [0, 4, 50, 96, 100]) {
+      const language = process.env.LOC ?? 'ko'
+      const named = name === 'vip' && Number(process.env.W ?? 1400) >= 1400
+      const values = named && language === 'es' ? [0, 4, 50, 87, 88, 96, 100] : [0, 4, 50, 96, 100]
+      for (const value of values) {
         const actual = await ev(`(async () => {
           const range = ${found}.querySelector('input');
           range.value = ${value};
@@ -195,24 +198,27 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
             captions: [...frame.closest('figure').querySelectorAll('figcaption > span')].map(e => e.firstChild.textContent.trim())
           };
         })()`)
-        if (process.env.SWIPE_GRIP !== 'before') {
-          assert.ok(actual?.hidden, JSON.stringify(actual))
-          const [width, height] = actual.frame
-          assert.ok(Math.abs(actual.line - width * value / 100) < 1, JSON.stringify(actual))
-          assert.equal(!!actual.grip, width >= 36 && height >= 36)
-          if (actual.grip) {
-            const { x, y, w, h } = actual.grip
-            const at = Math.max(w / 2, Math.min(width - w / 2, actual.line))
-            assert.ok(Math.abs(x + w / 2 - at) < 1 && x >= -.05 && y >= -.05 && x + w <= width + .05 && y + h <= height + .05, JSON.stringify(actual))
-          }
-          const named = name === 'vip' && Number(process.env.W ?? 1400) >= 1400
-          assert.deepEqual(actual.visible, [named && value >= 50, named && value <= 50])
-          const [[beforeLeft, beforeRight], [afterLeft, afterRight]] = actual.bounds
-          if (actual.visible[0]) assert.ok(beforeLeft >= 0 && beforeRight < actual.line)
-          if (actual.visible[1]) assert.ok(afterLeft > actual.line && afterRight <= width)
-          assert.deepEqual(actual.words, actual.captions)
-          const language = process.env.LOC ?? 'ko'
-          if (language === 'en' || language === 'ko') assert.deepEqual(actual.words, language === 'en' ? ['Before', 'After'] : ['이전', '이후'])
+        assert.ok(actual?.hidden, JSON.stringify(actual))
+        const [width, height] = actual.frame
+        assert.ok(Math.abs(actual.line - width * value / 100) < 1, JSON.stringify(actual))
+        assert.equal(!!actual.grip, width >= 36 && height >= 36)
+        if (actual.grip) {
+          const { x, y, w, h } = actual.grip
+          const at = Math.max(w / 2, Math.min(width - w / 2, actual.line))
+          assert.ok(Math.abs(x + w / 2 - at) < 1 && Math.abs(y + h / 2 - height / 2) < 1, JSON.stringify(actual))
+          assert.ok(x >= -.05 && y >= -.05 && x + w <= width + .05 && y + h <= height + .05, JSON.stringify(actual))
+        }
+        assert.deepEqual(actual.visible, [named && value >= 50, named && value <= 87])
+        const [[beforeLeft, beforeRight], [afterLeft, afterRight]] = actual.bounds
+        if (actual.visible[0]) assert.ok(beforeLeft >= 7.95 && beforeRight <= actual.line - 7.95)
+        if (actual.visible[1]) assert.ok(afterLeft >= actual.line + 7.95 && afterRight <= width - 7.95)
+        assert.deepEqual(actual.words, actual.captions)
+        if (language === 'en' || language === 'ko') assert.deepEqual(actual.words, language === 'en' ? ['Before', 'After'] : ['이전', '이후'])
+        if (named && language === 'es') assert.deepEqual(actual.words, ['Antes', 'Después'])
+        if (named && value === 50) {
+          const chips = [beforeRight - beforeLeft, afterRight - afterLeft]
+          assert.ok(Math.max(...chips) + 16 <= 76, JSON.stringify({ language, chips }))
+          console.log('Swipe label widths:', language, ...chips)
         }
         await shot(`grip-${name}-${process.env.LOC ?? 'ko'}-${value}`)
       }
