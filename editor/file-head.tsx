@@ -1,7 +1,7 @@
 /** @jsxImportSource ../vendor/react */
 // The head of each file in the diff, and the line in place of code that is not there. diff.ts draws both (renderDiff), all heads at each draw.
 import { Fragment } from '../vendor/react/react.js'
-import { fileStatus, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
+import { countsOf, fileStatus, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { ariaKey, keyOf, t } from '../src/i18n'
 import { sizeChange } from '../src/screens'
 import { selectionChanged } from '../src/cursor/interact'
@@ -31,12 +31,13 @@ function FileViewSwitch({ path, view, choose }: FileViewChoice & { path: string 
 export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[], preview?: FileViewChoice) {
   const { path, previousPath, note } = file
   const status = fileStatus(file)
-  // A preview shows no lines, so none are hidden there.
-  const hidden = away || preview?.view === 'preview' ? undefined : hiddenLines(file)
+  // A preview shows no lines, so none are hidden there, nor left out of the counts.
+  const previewed = preview?.view === 'preview'
+  const hidden = away || previewed ? undefined : hiddenLines(file)
   const only = !away && onlyForm(r, file)
   const picture = pictureOf(r, file)
   const size = typeof picture === 'object' && !picture.same && sizeChange(picture)
-  const counts = lineCounts(file, picture)
+  const counts = previewed ? countsOf(file) : lineCounts(file, picture)
   return <Fragment key={JSON.stringify([collapsed, snapshotHead, viewed[path]])}>
     <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" aria-expanded={!collapsed} onClick={() => {
       foldFile(path, !collapsed)

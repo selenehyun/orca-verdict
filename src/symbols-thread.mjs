@@ -1437,6 +1437,7 @@ export class Finder {
     const { file, checker } = this.alone
     const node = ts.getTouchingPropertyName(file, pos)
     const { parent } = node
+    if (!parent) return // in a comment it is the whole file
     const at = (spec) => {
       if (!/^\.\.?\//.test(spec) || this.resolve(spec, ROOT + path)) return
       return [spec, spec.replace(/[?#].*/, '')].map((x) => posix.join(posix.dirname(path), x)).find((x) => this.tree.has(x))
