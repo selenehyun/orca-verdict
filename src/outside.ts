@@ -1,5 +1,5 @@
-// A file of any site, for an HTML page under review (editor/page.tsx), once the person pressed for it. The address is the pull request's, so it
-// must not reach what only this computer can: the name is looked up here, and the connection goes to the very address that was checked. Nothing
+// A file of any site, for an HTML page under review (editor/page.tsx), once the person pressed for it, or a module that a known CDN made of an npm
+// package (libraries.ts). The address is the pull request's, so it must not reach what only this computer can: the name is looked up here, and the connection goes to the very address that was checked. Nothing
 // but the address itself is sent: no cookie, no referrer, no word of the review.
 import { lookup } from 'node:dns/promises'
 import { request } from 'node:https'
@@ -51,24 +51,26 @@ class Not extends Error {
   not: NotLoaded
   constructor(not: NotLoaded) { super(not); this.not = not }
 }
-/** The address as one that may be asked for, or why not. What its name means is not looked up before the person pressed. */
+/** The address as one that may be asked for, or why not. What its name means is not looked up yet. */
 export function siteAt(address: string): URL | { not: NotLoaded } {
   if (!URL.canParse(address)) return { not: 'address' }
   const url = new URL(address)
   if (url.protocol !== 'https:' || url.username || url.password) return { not: 'address' }
-  const name = url.hostname.replace(/^\[|\]$/g, '')
-  if (isIP(name) ? isLocal(name) : !name.includes('.') || /\.(?:localhost|local|internal|home\.arpa)\.?$/.test(name)) return { not: 'local' }
+  const name = url.hostname.replace(/^\[|\]$|\.+$/g, '')
+  if (isIP(name) ? isLocal(name) : !name.includes('.') || /\.(?:localhost|local|internal|home\.arpa)$/.test(name)) return { not: 'local' }
   url.hash = ''
   return url
 }
 
-export async function outside(address: string, log: (text: string) => void, find: (name: string) => Promise<string[]> = async (name) => (await lookup(name, { all: true })).map((x) => x.address), ask = askAt): Promise<PageFile & { bytes?: Uint8Array }> {
-  const signal = AbortSignal.timeout(WAIT_MS)
-  const late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(new Error('took too long'))))
+/** `stay`: only on the site of the address. */
+export async function outside(address: string, { stay, stop }: { stay?: true; stop?: AbortSignal }, log: (text: string) => void, find: (name: string) => Promise<string[]> = async (name) => (await lookup(name, { all: true })).map((x) => x.address), ask = askAt): Promise<PageFile & { bytes?: Uint8Array }> {
+  const signal = AbortSignal.any([AbortSignal.timeout(WAIT_MS), ...(stop ? [stop] : [])])
+  const late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason)))
   late.catch(() => {})
   async function get(from: string, moves: number): Promise<PageFile & { bytes?: Uint8Array }> {
     const url = siteAt(from)
     if (!(url instanceof URL)) throw new Not(url.not)
+    if (stay && url.host !== new URL(address).host) throw new Not('integrity')
     const name = url.hostname.replace(/^\[|\]$/g, '')
     const ips = isIP(name) ? [name] : await find(name)
     if (ips.some(isLocal)) throw new Not('local')
@@ -105,7 +107,7 @@ export async function outside(address: string, log: (text: string) => void, find
   try {
     return await Promise.race([get(address, MOVES), late])
   } catch (e) {
-    if (!(e instanceof Not)) log(`page file of ${URL.canParse(address) ? new URL(address).host : 'no site'}: ${(e as Error).message}`)
+    if (!(e instanceof Not) && !stop?.aborted) log(`page file of ${URL.canParse(address) ? new URL(address).host : 'no site'}: ${(e as Error).message}`)
     return { not: e instanceof Not ? e.not : 'offline' }
   }
 }

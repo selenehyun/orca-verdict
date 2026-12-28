@@ -1,10 +1,12 @@
 // The libraries of an HTML page under review (editor/page.tsx). The page is the pull request's, so nothing it says is trusted: its addresses
-// only name a package, a version and a file, checked here. What is asked is made from those names, always of the npm registry, and the file
-// is taken out of a package that has the integrity value the registry gives for it. Nothing of a package is run or written out by its name.
+// only name a package, a version and a file, checked here. What is asked is made from those names, of the npm registry, and the file is taken out
+// of a package that has the integrity value the registry gives for it. A module that a CDN makes of a package (esm.sh) is no file of it: the package
+// is checked, and the CDN is trusted with the rest. Any other address waits for the person. Nothing of a package is run or written out by its name.
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { gunzip } from 'node:zlib'
+import { outside, siteAt, sitesOf } from './outside'
 import type { NotLoaded, PageFile } from './protocol'
 
 /** Loads by itself, unless the base branch names it or the person let this version: this widely used, and this long on npm. */
@@ -31,46 +33,67 @@ const CDNJS: Record<string, [name: string, folder: string]> = {
   'react': ['react', ''], 'react-dom': ['react-dom', ''], 'three.js': ['three', 'build/'], 'vue': ['vue', 'dist/']
 }
 
-export type Wanted = { name: string; /** '' for none: the newest. */ spec: string; /** In the package; none: the one it names for `by`. */ file?: string; by?: 'jsdelivr' | 'unpkg' }
-/** The package, version and file an address of jsDelivr, unpkg, cdnjs or jQuery means, or why it means none. */
-export function libraryAt(address: string): Wanted | 'tailwind' | { not: NotLoaded } {
-  const no = { not: 'address' as const }
-  if (!URL.canParse(address)) return no
-  const { protocol, username, password, host, pathname: written, search } = new URL(address)
-  const pathname = written.replaceAll('%5E', '^') // the one letter of a version range that an address cannot hold
-  if ((protocol !== 'https:' && protocol !== 'http:') || username || password) return no
+export type Wanted = {
+  name: string; /** '' for none: the newest. */ spec: string; /** In the package; none: the one it names for `by`. */ file?: string; by?: 'jsdelivr' | 'unpkg'
+  /** The CDN makes it: its address with this version. */
+  cdn?: (version: string) => string
+  /** It is of a CDN with its own names (cdnjs): what npm has not may be there. */
+  own?: true
+}
+/** What an address means: a package, its version and file, by jsDelivr, unpkg, esm.sh, cdnjs or jQuery; `trusted`: a part of esm.sh itself. Any other
+ *  is of a `site`, or can't be asked for. */
+export function libraryAt(address: string): Wanted | 'tailwind' | 'trusted' | { not: NotLoaded } {
+  const site = siteAt(address)
+  if (!(site instanceof URL)) return site
+  const { host, search } = site
+  const no = { not: 'site' as const }
+  const pathname = site.pathname.replace(/%(?:20|3C|3E|5E|7C)/g, decodeURIComponent) // the letters of a version range that an address cannot hold
   if (host === 'cdn.tailwindcss.com') return search ? { not: 'plugins' } : /^\/(?:3(?:\.4(?:\.17)?)?)?$/.test(pathname) ? 'tailwind' : no
-  if (host === 'esm.sh' || pathname.endsWith('/+esm') || search === '?module') return { not: 'module' }
-  if (search || /[%\\]/.test(pathname)) return no
-  let name: string | undefined, spec = '', file: string | undefined, by: Wanted['by']
-  if (host === 'cdn.jsdelivr.net' || host === 'unpkg.com') {
+  let name: string | undefined, spec = '', file: string | undefined, by: Wanted['by'], cdn: Wanted['cdn'], own: true | undefined
+  if (host === 'esm.sh') {
+    if (/^\/(?:v\d+\/)?node\/\w+\.mjs$/.test(pathname)) return 'trusted'
+    const m = /^(\/(?:v\d+\/|stable\/)?\*?)((?:@[^/@]+\/)?[^/@&]+)(?:@([^/&]+))?((?:&[^/]*)?(?:\/.*)?)$/.exec(pathname)
+    if (m && !['gh', 'jsr', 'pr'].includes(m[2]!)) [name, spec] = [m[2], m[3] ?? '']
+    // For this browser, not for one it does not know.
+    if (m) cdn = (v) => `https://esm.sh${m[1]}${m[2]}@${v}${m[4]}${/[?&]target=/.test(search) || /\/es(?:\d{4}|next)\//.test(m[4]!) ? search : `${search ? `${search}&` : '?'}target=es2022`}`
+  } else if (host === 'cdn.jsdelivr.net' || host === 'unpkg.com') {
     by = host === 'unpkg.com' ? 'unpkg' : 'jsdelivr'
-    const m = /^((?:@[^/@]+\/)?[^/@]+)(?:@([^/]+))?(?:\/(.*))?$/.exec(pathname.slice(by === 'unpkg' ? '/'.length : pathname.startsWith('/npm/') ? '/npm/'.length : pathname.length))
+    const from = by === 'unpkg' ? '/' : '/npm/'
+    const m = pathname.startsWith(from) ? /^((?:@[^/@]+\/)?[^/@]+)(?:@([^/]+))?(?:\/(.*))?$/.exec(pathname.slice(from.length)) : null
     if (m) [name, spec, file] = [m[1], m[2] ?? '', m[3] || undefined]
+    const made = by === 'unpkg' ? search === '?module' : !search && pathname.endsWith('/+esm')
+    if (made && m) cdn = (v) => `https://${host}${from}${m[1]}@${v}${m[3] === undefined ? '' : `/${m[3]}`}${search}`
+    if (/^\?(?:module|meta)$/.test(search) && !made) return no
   } else if (host === 'cdnjs.cloudflare.com') {
     const m = /^\/ajax\/libs\/([^/]+)\/([^/]+)\/(.+)$/.exec(pathname)
-    if (m && Object.hasOwn(CDNJS, m[1]!)) [name, spec, file] = [CDNJS[m[1]!]![0], m[2]!, CDNJS[m[1]!]![1] + m[3]]
+    if (m && Object.hasOwn(CDNJS, m[1]!)) [name, spec, file, own] = [CDNJS[m[1]!]![0], m[2]!, CDNJS[m[1]!]![1] + m[3], true]
   } else if (host === 'code.jquery.com') {
     const m = /^\/jquery-(\d+\.\d+\.\d+)((?:\.slim)?(?:\.min)?\.js)$/.exec(pathname)
     if (m) [name, spec, file] = ['jquery', m[1]!, `dist/jquery${m[2]}`]
   }
-  if (!name || name.length > 214 || !NAME.test(name) || (file !== undefined && !file.split('/').every((x) => /^[\w@.+~-]+$/.test(x) && !/^\.+$/.test(x)))) return no
-  return { name, spec, ...(file === undefined ? {} : { file }), ...(by ? { by } : {}) }
+  if (!name || name.length > 214 || !NAME.test(name) || /[%\\]/.test(cdn ? spec : pathname) || (!cdn && file !== undefined && !file.split('/').every((x) => /^[\w@.+~-]+$/.test(x) && !/^\.+$/.test(x)))) return no
+  return { name, spec, ...(cdn ? { cdn } : { ...(file === undefined ? {} : { file }), ...(by ? { by } : {}), ...(own ? { own } : {}) }) }
 }
 
 const numbers = (v: string) => v.split('.').map(Number)
 const compare = (a: number[], b: number[]) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!
-/** Whether a finished version fits `18`, `18.2`, `^18.2.0`, `~1.2`; '', `*` and `latest` take any. */
-export function fits(spec: string, version: string): boolean {
+/** Whether a finished version is in a range as npm writes them: `18`, `^18.2.0`, `~1.2`, `>=16 <19`, `1.2 - 3`, `17 || 18`; '', `*` and `latest` take any. */
+function fits(spec: string, version: string): boolean {
   if (!/^\d+\.\d+\.\d+$/.test(version)) return false
-  if (['', '*', 'latest'].includes(spec)) return true
-  const m = /^([~^]?)(\d+)(?:\.(\d+)(?:\.(\d+))?)?(?:\.[x*])*$/.exec(spec)
-  if (!m) return false
-  const want = m.slice(2).filter((x) => x !== undefined).map(Number)
   const now = numbers(version)
-  const first = want.findIndex((n) => n > 0)
-  const same = m[1] === '^' ? (first < 0 ? want.length : first + 1) : m[1] === '~' ? Math.min(2, want.length) : want.length
-  return want.slice(0, same).every((n, i) => now[i] === n) && compare(now, [want[0]!, want[1] ?? 0, want[2] ?? 0]) >= 0
+  return spec === 'latest' || spec.split('||').some((range) => range.trim().replace(/^(\S+)\s+-\s+(\S+)$/, '>=$1 <=$2').replace(/([<>=~^])\s+/g, '$1').split(/\s+/).every((part) => {
+    const m = /^(|[<>]=?|[=~^])v?(\d+|[x*]|)(?:\.(\d+|[x*]))?(?:\.(\d+|[x*]))?(?:-[\w.-]+)?$/i.exec(part)
+    if (!m) return false
+    const want = m.slice(2).filter((x) => /^\d+$/.test(x ?? '')).map(Number)
+    if (!want.length) return true
+    // What it says ends before `end`: the version with its last number that must stay the same one higher.
+    const first = want.findIndex((n) => n > 0)
+    const last = m[1] === '^' && first >= 0 ? first : m[1] === '~' ? Math.min(1, want.length - 1) : want.length - 1
+    const start = [want[0]!, want[1] ?? 0, want[2] ?? 0]
+    const end = [0, 1, 2].map((i) => i < last ? want[i]! : i === last ? want[i]! + 1 : 0)
+    const from = compare(now, start) >= 0, before = compare(now, end) < 0
+    return m[1] === '>=' ? from : m[1] === '>' ? !before : m[1] === '<' ? !from : m[1] === '<=' ? before : from && before
+  }))
 }
 
 /** The npm packages a lock file names: npm's, Yarn's, pnpm's and Bun's. One that comes from somewhere else (a folder, git, a company's own
@@ -110,7 +133,7 @@ export async function namesOf(read: (path: string) => Promise<string | null>): P
 }
 
 /** One file of a package as npm packs it, in one folder: the last one with that name. A link is never followed. */
-export function fileIn(tar: Uint8Array, files: string[]): Uint8Array | undefined {
+export function fileIn(tar: Uint8Array, files: string[]): { path: string; body: Uint8Array } | undefined {
   const found = new Map<string, Uint8Array>()
   const text = (from: number, to: number) => new TextDecoder().decode(tar.subarray(from, to)).split('\0')[0]!
   let long: string | undefined, root: string | undefined
@@ -132,10 +155,13 @@ export function fileIn(tar: Uint8Array, files: string[]): Uint8Array | undefined
     }
     at = body + Math.ceil(size / 512) * 512
   }
-  return files.map((f) => found.get(f)).find(Boolean)
+  const path = files.find((f) => found.has(f))
+  return path === undefined ? undefined : { path, body: found.get(path)! }
 }
 
 type About = { 'dist-tags'?: Record<string, string>; versions?: Record<string, { dist?: { integrity?: string } }>; time?: Record<string, string> }
+/** The part of it that counts: a large package has megabytes. */
+const brief = (x: About) => ({ latest: x['dist-tags']?.latest ?? '', time: x.time ?? {}, versions: Object.fromEntries(Object.entries(x.versions ?? {}).map(([v, y]) => [v, y.dist?.integrity ?? ''])) })
 type Pick = { version: string; integrity: string }
 /** Who lets a package load that is new or little used. */
 export type Trust = { /** The base branch names it. */ named(name: string): Promise<boolean>; /** The person let it: `kit@1.0.0`. */ allowed(id: string): Promise<boolean> }
@@ -146,11 +172,9 @@ class Not extends Error {
 }
 
 /** `dir`: where checked packages are kept, by their integrity value. */
-export function libraries(dir: string, log: (text: string) => void, get: (url: string, init: RequestInit) => Promise<Response> = fetch) {
-  /** Of the request that is served now: it ends when the page that asked is closed. */
-  let stop: AbortSignal | undefined
-  /** The answer's bytes; undefined: there is none by that name. Throws `offline` when the server could not be asked. */
-  async function ask(url: string, most: number): Promise<Uint8Array | undefined> {
+export function libraries(dir: string, log: (text: string) => void, get: (url: string, init: RequestInit) => Promise<Response> = fetch, from: typeof outside = outside) {
+  /** The answer's bytes; undefined: there is none by that name. Throws `offline` when the server could not be asked, or the page that asked is closed (`stop`). */
+  async function ask(url: string, most: number, stop?: AbortSignal): Promise<Uint8Array | undefined> {
     let r: Response
     const parts: Uint8Array[] = []
     let size = 0
@@ -172,20 +196,24 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
     for (const part of parts) (all.set(part, at), (at += part.length))
     return all
   }
-  const answers = new Map<string, { at: number; said: Promise<any> }>()
-  const json = <T>(url: string): Promise<T | undefined> => {
+  const answers = new Map<string, { at: number; stop?: AbortSignal; said: Promise<any> }>()
+  function json<T, U>(url: string, part: (x: T) => U, stop?: AbortSignal): Promise<U | undefined> {
     const was = answers.get(url)
-    if (was && Date.now() - was.at < FRESH_MS) return was.said
-    const said = ask(url, MOST.about).then((bytes) => bytes && JSON.parse(new TextDecoder().decode(bytes)))
-    answers.set(url, { at: Date.now(), said })
-    said.catch(() => answers.delete(url))
-    if (answers.size > 10) answers.delete(answers.keys().next().value!)
+    if (was && Date.now() - was.at < FRESH_MS) return was.said.catch((e) => {
+      if (was.stop?.aborted && !stop?.aborted) return json(url, part, stop) // only the page that asked first was closed
+      throw e
+    })
+    const said = ask(url, MOST.about, stop).then((bytes) => bytes && part(JSON.parse(new TextDecoder().decode(bytes))))
+    const mine = { at: Date.now(), stop, said }
+    answers.set(url, mine)
+    said.catch(() => answers.get(url) === mine && answers.delete(url))
+    if (answers.size > 200) answers.delete(answers.keys().next().value!)
     return said
   }
 
   const sum = (kind: 'sha256' | 'sha512', bytes: Uint8Array | string, as: 'hex' | 'base64' = 'hex') => createHash(kind).update(bytes).digest(as)
   /** From this computer when it still is what was checked, else asked for, checked and kept. */
-  async function checked(file: string, url: string, right: (bytes: Uint8Array) => boolean, most: number): Promise<Uint8Array> {
+  async function checked(file: string, url: string, right: (bytes: Uint8Array) => boolean, most: number, stop?: AbortSignal): Promise<Uint8Array> {
     const path = join(dir, file)
     const had = await stat(path).then(({ size }) => size <= most ? readFile(path) : undefined).catch(() => undefined)
     if (had && right(had)) {
@@ -193,7 +221,7 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
       await utimes(path, now, now).catch(() => {})
       return had
     }
-    const bytes = await ask(url, most)
+    const bytes = await ask(url, most, stop)
     if (!bytes) throw new Not('version')
     if (!right(bytes)) throw new Not('integrity')
     await keep(path, bytes).catch((e: Error) => log(`library not kept: ${e.message}`))
@@ -212,84 +240,110 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
   }
 
   /** The version that runs, as npm has it now. */
-  async function pick({ name, spec }: Wanted, trust: Trust): Promise<Pick> {
-    const about = await json<About>(`https://registry.npmjs.org/${name.replace('/', '%2f')}`)
-    const { versions = {}, time = {}, 'dist-tags': tags } = about ?? {}
+  async function pick({ name, spec }: Wanted, trust: Trust, stop?: AbortSignal): Promise<Pick> {
+    const { versions, time, latest } = await json(`https://registry.npmjs.org/${name.replace('/', '%2f')}`, brief, stop) ?? brief({})
     const old = (v: string) => Date.parse(time[v] ?? '') <= Date.now() - DAYS * 24 * 3600_000
     let version: string | undefined
     if (EXACT.test(spec)) version = Object.hasOwn(versions, spec) ? spec : undefined
     else {
-      const newest = ['', '*', 'latest'].includes(spec) && /^\d+\.\d+\.\d+$/.test(tags?.latest ?? '') ? numbers(tags!.latest!) : undefined
+      const newest = fits(spec, latest) ? numbers(latest) : undefined // as npm does: no newer one than it names itself
       const all = Object.keys(versions).filter((v) => fits(spec, v) && (!newest || compare(numbers(v), newest) <= 0)).sort((a, b) => compare(numbers(b), numbers(a)))
       version = all.find(old) ?? all[0]
     }
     if (!version) throw new Not('version')
-    const integrity = versions[version]!.dist?.integrity ?? ''
+    const integrity = versions[version]!
     if (!/^sha512-[A-Za-z\d+/]{86}==$/.test(integrity)) throw new Not('integrity')
     if (await trust.named(name) || await trust.allowed(`${name}@${version}`)) return { version, integrity }
     if (!old(version)) throw Object.assign(new Not('new', true), { version })
-    const week = await json<{ downloads?: number }>(`https://api.npmjs.org/downloads/point/last-week/${name}`)
-    if (!((week?.downloads ?? 0) >= DOWNLOADS)) throw Object.assign(new Not('little', true), { version })
+    const week = await json(`https://api.npmjs.org/downloads/point/last-week/${name}`, (x: { downloads?: number }) => x.downloads, stop)
+    if (!((week ?? 0) >= DOWNLOADS)) throw Object.assign(new Not('little', true), { version })
     return { version, integrity }
   }
 
-  async function tailwind(): Promise<PageFile> {
+  async function tailwind(stop?: AbortSignal): Promise<PageFile> {
     const { name, version, url, sha256 } = TAILWIND
-    const bytes = await checked(`${sha256}.js`, url, (b) => sum('sha256', b) === sha256, MOST.file)
+    const bytes = await checked(`${sha256}.js`, url, (b) => sum('sha256', b) === sha256, MOST.file, stop)
     return { name, version, data: base64(bytes) }
   }
   /** The package unpacked last, while others wait: what waits is often another file of it. */
   let open: { integrity: string; tar: Uint8Array } | undefined
-  async function read(want: Wanted, trust: Trust): Promise<PageFile> {
-    const { name, spec, file: named, by } = want
+  async function read(want: Wanted, trust: Trust, stop?: AbortSignal): Promise<PageFile> {
+    const { name, spec, file: named, by, cdn } = want
     const saved = join(dir, `${sum('sha256', `${name}@${spec}`)}.json`)
     let version: string | undefined
     try {
-      const got = await pick(want, trust).catch(async (e: unknown) => {
+      const got = await pick(want, trust, stop).catch(async (e: unknown) => {
         const was = e instanceof Not && e.not === 'offline' ? (JSON.parse(await readFile(saved, 'utf8').catch(() => 'null')) as Pick | null) : null
         // That it was widely used then says nothing of now.
         if (!was || !(await trust.named(name) || await trust.allowed(`${name}@${was.version}`))) throw e
         return was
       })
       version = got.version
+      if (cdn) {
+        const file = await made(cdn(version), stop)
+        await keep(saved, JSON.stringify(got)).catch(() => {})
+        return { name, version, ...file }
+      }
       if (open?.integrity !== got.integrity) {
         open = undefined
-        const packed = await checked(`${sum('sha256', got.integrity)}.tgz`, `https://registry.npmjs.org/${name}/-/${name.split('/').at(-1)}-${version}.tgz`, (b) => `sha512-${sum('sha512', b, 'base64')}` === got.integrity, MOST.packed)
+        const packed = await checked(`${sum('sha256', got.integrity)}.tgz`, `https://registry.npmjs.org/${name}/-/${name.split('/').at(-1)}-${version}.tgz`, (b) => `sha512-${sum('sha512', b, 'base64')}` === got.integrity, MOST.packed, stop)
         open = { integrity: got.integrity, tar: await new Promise<Uint8Array>((ok, no) => gunzip(packed, { maxOutputLength: MOST.unpacked }, (e, out) => e ? no(new Not('large')) : ok(out))) }
       }
       const { tar } = open
       const file = fileIn(tar, named === undefined ? mainOf(tar, by) : [named])
       if (!file) throw new Not('missing')
-      if (file.length > MOST.file) throw new Not('large')
+      if (file.body.length > MOST.file) throw new Not('large')
       await keep(saved, JSON.stringify(got)).catch(() => {})
-      return { name, version, data: base64(file) }
+      return { name, version, data: base64(file.body), ...(by ? { at: `https://${by === 'unpkg' ? 'unpkg.com' : 'cdn.jsdelivr.net/npm'}/${name}@${version}/${file.path}` } : {}) }
     } catch (e) {
       if (!(e instanceof Not)) log(`library ${name}@${spec}: ${(e as Error).message}`)
       version ??= (e as { version?: string }).version
       return { name, ...(version ? { version } : {}), not: e instanceof Not ? e.not : 'offline', ...(e instanceof Not && e.ask ? { ask: true } : {}) }
     }
   }
+  /** A module as a CDN made it. The address has an exact version, so what was read before still is what it was then: nothing says what is right. */
+  async function made(address: string, stop?: AbortSignal): Promise<PageFile> {
+    const path = join(dir, `${sum('sha256', address)}.module`)
+    const had = await readFile(path, 'utf8').then((text) => JSON.parse(text) as PageFile, () => undefined)
+    if (had) return had
+    const { bytes, ...file } = await from(address, { stay: true, stop }, log)
+    if (!bytes) throw new Not(file.not ?? 'offline')
+    const got = { ...file, data: base64(bytes) }
+    await keep(path, JSON.stringify(got)).catch((e: Error) => log(`module not kept: ${e.message}`))
+    return got
+  }
   /** One at a time: a package is held whole while its file is looked for. What waits for a closed page is not started. */
   let last: Promise<unknown> = Promise.resolve()
   let waiting = 0
-  return (address: string, trust: Trust, signal?: AbortSignal): Promise<PageFile> => {
+  async function library(address: string, trust: Trust, stop?: AbortSignal): Promise<PageFile> {
     const want = libraryAt(address)
-    if (typeof want === 'object' && 'not' in want) return Promise.resolve(want)
+    if (want === 'trusted') return made(address, stop).catch((e: unknown) => ({ not: e instanceof Not ? e.not : 'offline' }))
+    if (typeof want === 'object' && 'not' in want) return want
+    if (typeof want === 'object' && want.cdn) return read(want, trust, stop) // no package is unpacked
     waiting++
     const next = last.then((): PageFile | Promise<PageFile> => {
-      if (signal?.aborted) return { not: 'offline' }
-      stop = signal
+      if (stop?.aborted) return { not: 'offline' }
       return want === 'tailwind'
-        ? tailwind().catch((e: unknown) => ({ name: TAILWIND.name, version: TAILWIND.version, not: e instanceof Not ? e.not : 'offline' as const }))
-        : read(want, trust)
+        ? tailwind(stop).catch((e: unknown) => ({ name: TAILWIND.name, version: TAILWIND.version, not: e instanceof Not ? e.not : 'offline' as const }))
+        : read(want, trust, stop)
     }).finally(() => { if (!--waiting) open = undefined })
     last = next.catch(() => {})
-    return next
+    const got = await next
+    return want !== 'tailwind' && want.own && (got.not === 'version' || got.not === 'missing') ? { not: 'site' } : got
+  }
+  /** `site`: the person let this address load where it can't be checked. */
+  return async (address: string, trust: Trust, stop?: AbortSignal, site?: boolean): Promise<PageFile> => {
+    const got = await library(address, trust, stop)
+    if (got.not !== 'site') return got
+    const name = sitesOf(new URL(address).host).join(', ')
+    if (!site) return { name, not: 'site', ask: true }
+    const { bytes, ...file } = await from(address, { stop }, log)
+    return { name, ...file, ...(bytes ? { data: base64(bytes) } : {}) }
   }
 }
 /** The file a package names for a page that names none. */
 function mainOf(tar: Uint8Array, by: Wanted['by']): string[] {
-  const text = fileIn(tar, ['package.json'])
+  const text = fileIn(tar, ['package.json'])?.body
   const json = text ? (JSON.parse(new TextDecoder().decode(text)) as Record<string, unknown>) : {}
   const main = [json[by!], json.browser, json.main].find((x) => typeof x === 'string') ?? 'index.js'
   const file = String(main).replace(/^\.?\//, '')

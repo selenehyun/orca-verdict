@@ -10,8 +10,9 @@ import { h } from './diff'
 import { announce, LONG } from './github'
 import { keepRead, render } from './main'
 import { type Asked, buildPage, type Page } from './page-build'
+import { compiler } from './page-modules'
 import { SANDBOX } from './page-guard'
-import { frameRequest, whole } from './pending'
+import { frameRequest, store, whole } from './pending'
 import { Btn, BusyBtn, drawOver } from './ui'
 import { whereOf } from './walk'
 
@@ -39,6 +40,10 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   let view: View = next === undefined ? 'before' : 'after'
   /** The address whose package the person just let load. */
   let letting = ''
+  /** The addresses of other sites the person let load for this file, of this pull request or branch. */
+  const key = JSON.stringify([r.github ? [r.github.owner, r.github.repo, r.github.number] : [r.repo?.workspacePath, r.repo?.head], id])
+  const sites = new Set((await sitesOf())[key])
+  const compile = compiler(signal)
   let wide = false
   let heard = 0
   el.setAttribute('role', 'group')
@@ -58,9 +63,9 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     stop.addEventListener('abort', () => void frameRequest('page.stop', { page }).catch(() => {}), { once: true })
     const o = { ...LONG, signal: stop }
     return {
-      library(address: string, allow?: string) {
+      library(address: string, site: boolean, allow?: string) {
         const { ref, github } = whereOf('base', 'package.json', r).where!
-        return once(address, () => whole('page.library', { page, address, base: { ref, ...(github ? { github } : {}) }, ...(allow ? { allow } : {}) }, o))
+        return once(address, () => whole('page.library', { page, address, base: { ref, ...(github ? { github } : {}) }, ...(allow ? { allow } : {}), ...(site || sites.has(address) ? { site: true } : {}) }, o))
       },
       file: (side: Side, path: string) => {
         const { ref, github } = whereOf(side, id, r).where!
@@ -76,7 +81,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     const stop = AbortSignal.any([signal, mine.signal, time.signal])
     const read = reader(stop)
     made[side] ??= 'reading'
-    const page = await buildPage(text[side]!, whereOf(side, id, r).where!.path, { library: read.library, file: (path) => read.file(side, path) }, stop)
+    const page = await buildPage(text[side]!, whereOf(side, id, r).where!.path, { compile: (at, code, jsx) => compile(at, code, jsx, stop), library: read.library, file: (path) => read.file(side, path) }, stop)
       .catch((e: unknown) => (console.warn('page not built', e), 'failed' as const))
     clearTimeout(timer)
     if (signal.aborted || mine.signal.aborted) return
@@ -97,16 +102,25 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   async function allow({ address, version }: Asked) {
     letting = address
     draw()
-    const got = await reader(signal).library(address, version)
-    if (got.data !== undefined) await again()
+    const got = await reader(signal).library(address, !version, version)
+    if (got.data !== undefined) {
+      if (!got.version) await letSite(address)
+      await again()
+    }
     if (signal.aborted) return
     letting = ''
     // Not loaded: the row says why, and has the button again where another press can help.
     if (got.not) for (const page of pagesOn()) page.asked = page.asked.map((x) => x.address === address ? { ...x, ...got, ask: got.ask ?? (got.not === 'offline' || undefined) } : x)
     draw()
     const now = pagesOn().flatMap((page) => page.asked).find((x) => x.address === address)
-    announce(now?.not ? t(`page.not.${now.not}`) : t('page.libraries', { list: usedBy(pagesOn()).join(', ') }))
+    announce(now?.not ? t(`page.not.${now.not}`) : t('page.loaded', { list: usedBy(pagesOn()).join(', ') }))
     if (document.activeElement === document.body) el.querySelector<HTMLElement>('summary, .btn')?.focus({ preventScroll: true })
+  }
+  /** Kept only once it has loaded. */
+  async function letSite(address: string) {
+    sites.add(address)
+    const { [key]: _, ...rest } = await sitesOf()
+    await store(SITES, Object.fromEntries([...Object.entries(rest).slice(-199), [key, [...sites].slice(-150)]])).catch((e: unknown) => console.warn('site not kept', e))
   }
   /** At full width it is the same element in another place, so the page runs on as it was left. */
   function widen() {
@@ -134,12 +148,12 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
 
   function Body() {
     const pages = pagesOn()
-    const out = [...new Map(pages.flatMap((x) => x.asked).filter((x) => x.not).map((x) => [x.address, x])).values()]
+    const out = [...new Map(pages.flatMap((x) => x.asked).filter((x) => x.not).map((x) => [x.address, x])).values()].sort((a, b) => Number(!!b.ask) - Number(!!a.ask))
     const used = usedBy(pages)
     const sides = sidesOf(view)
     return <>
       <div className="screens-head">
-        <span className="screens-name"><b title={title}>{title}</b>{!!used.length && <span className="gh-hint" title={t('page.libraries', { list: used.join(', ') })}>{used.join(' · ')}</span>}</span>
+        <span className="screens-name"><b title={title}>{title}</b>{!!used.length && <span className="gh-hint" title={t('page.loaded', { list: used.join(', ') })}>{used.join(' · ')}</span>}</span>
         {text.base !== undefined && text.head !== undefined && <Radios className="segmented" label={t('screens.views')} values={VIEWS} chosen={() => view} choose={show}
           item={(v) => ({ className: 'seg', children: t(v === 'side' ? 'screens.view.side' : `screens.${v}`), ...{ 'data-anchor': `page.${v}:${id}` } })} />}
         {wide ? <Btn className="btn" aria-keyshortcuts="Escape" data-anchor="wide.close" onClick={() => (closeWide(true), render())}><kbd>Esc</kbd>{` ${t('page.back')}`}</Btn>
@@ -202,5 +216,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
 }
 /** The frames whose page has come: one more is another page. */
 const loaded = new WeakSet<HTMLIFrameElement>()
+const SITES = 'pages.sites'
+const sitesOf = async () => (await orca.storage.get(SITES).catch(() => undefined) ?? {}) as Record<string, string[]>
 const refused = (x: Asked) => x.not === 'network' || x.not === 'eval'
-const usedBy = (pages: Page[]) => [...new Set(pages.flatMap((x) => x.asked).filter((x) => x.name && !x.not).map((x) => `${x.name} ${x.version}`))]
+const usedBy = (pages: Page[]) => [...new Set(pages.flatMap((x) => x.asked).filter((x) => x.name && !x.not).flatMap((x) => x.version ? `${x.name} ${x.version}` : x.name!.split(', ')))]

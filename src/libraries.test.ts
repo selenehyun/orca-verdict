@@ -9,6 +9,8 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { REVIEW_EXT } from './build.mjs'
 import { githubRequests } from './gh-worker'
+import type { outside } from './outside'
+import type { PageFile } from './protocol'
 import { libraries, libraryAt, namesOf, type Trust } from './libraries'
 import { makeRepo } from './test-repo'
 
@@ -75,16 +77,28 @@ test('an address means a package, a version and a file, or nothing', () => {
       { name: 'react', spec: '18.2.0', file: 'umd/react.js', by: 'jsdelivr' },
       { not: 'address' },
       { name: '@babel/standalone', spec: '', by: 'unpkg' },
-      { name: 'chart.js', spec: '4.4.0', file: 'dist/chart.umd.js' },
-      { name: '@babel/standalone', spec: '7.23.2', file: 'babel.min.js' },
+      { name: 'chart.js', spec: '4.4.0', file: 'dist/chart.umd.js', own: true },
+      { name: '@babel/standalone', spec: '7.23.2', file: 'babel.min.js', own: true },
       { name: 'jquery', spec: '3.7.1', file: 'dist/jquery.slim.min.js' }
     ]
   )
-  assert.deepEqual(['https://cdn.jsdelivr.net/npm/lit@3/+esm', 'https://esm.sh/react', 'https://unpkg.com/lit@3?module'].map((x) => libraryAt(x)), Array(3).fill({ not: 'module' }))
+  // A module that the CDN makes: the package, and the address with the version that was checked.
+  const made = (x: string) => {
+    const want = libraryAt(x)
+    return typeof want === 'object' && 'name' in want ? [want.name, want.spec, want.cdn?.('9.9.9')] : want
+  }
+  assert.deepEqual([
+    'https://esm.sh/react', 'https://esm.sh/react-dom@18.3.1/client?external=react', 'https://esm.sh/react@18.3.1/es2022/react.mjs', 'https://esm.sh/scheduler@^0.23.2?target=es2022', 'https://esm.sh/v135/@acme/kit@1/a',
+    'https://esm.sh/*kit@1', 'https://esm.sh/kit@1&deps=react@18/es2022/kit.mjs', 'https://esm.sh/node/process.mjs', 'https://esm.sh/gh/acme/kit', 'https://cdn.jsdelivr.net/npm/lit@3/+esm', 'https://cdn.jsdelivr.net/npm/@acme/kit/a.js/+esm', 'https://unpkg.com/lit@3/a.js?module'
+  ].map(made), [
+    ['react', '', 'https://esm.sh/react@9.9.9?target=es2022'], ['react-dom', '18.3.1', 'https://esm.sh/react-dom@9.9.9/client?external=react&target=es2022'], ['react', '18.3.1', 'https://esm.sh/react@9.9.9/es2022/react.mjs'],
+    ['scheduler', '^0.23.2', 'https://esm.sh/scheduler@9.9.9?target=es2022'], ['@acme/kit', '1', 'https://esm.sh/v135/@acme/kit@9.9.9/a?target=es2022'], ['kit', '1', 'https://esm.sh/*kit@9.9.9?target=es2022'], ['kit', '1', 'https://esm.sh/kit@9.9.9&deps=react@18/es2022/kit.mjs'],
+    'trusted', { not: 'site' }, ['lit', '3', 'https://cdn.jsdelivr.net/npm/lit@9.9.9/+esm'], ['@acme/kit', '', 'https://cdn.jsdelivr.net/npm/@acme/kit@9.9.9/a.js/+esm'], ['lit', '3', 'https://unpkg.com/lit@9.9.9/a.js?module']
+  ])
   assert.deepEqual(['', '/3', '/3.4', '/3.4.17'].map((x) => libraryAt(`https://cdn.tailwindcss.com${x}`)), Array(4).fill('tailwind'))
-  assert.deepEqual(['/3.4.1', '/3.1', '/4.0.0', '/3.4.17?plugins=forms'].map((x) => libraryAt(`https://cdn.tailwindcss.com${x}`)), [...Array(3).fill({ not: 'address' }), { not: 'plugins' }], 'an exact version is no other one')
+  assert.deepEqual(['/3.4.1', '/3.1', '/4.0.0', '/3.4.17?plugins=forms'].map((x) => libraryAt(`https://cdn.tailwindcss.com${x}`)), [...Array(3).fill({ not: 'site' }), { not: 'plugins' }], 'an exact version is no other one')
   // cdnjs has its own names: one that is not known as a package says nothing about npm.
-  assert.deepEqual(['acme-kit', 'chart.js', 'constructor'].map((x) => libraryAt(`https://cdnjs.cloudflare.com/ajax/libs/${x}/1.0.0/a.js`)), Array(3).fill({ not: 'address' }))
+  assert.deepEqual(['acme-kit', 'chart.js', 'constructor'].map((x) => libraryAt(`https://cdnjs.cloudflare.com/ajax/libs/${x}/1.0.0/a.js`)), Array(3).fill({ not: 'site' }))
 })
 
 test('no address makes the worker ask anything but npm for that very name', async () => {
@@ -92,12 +106,13 @@ test('no address makes the worker ask anything but npm for that very name', asyn
     'https://evil.example/npm/react@18.2.0/x.js', 'https://unpkg.com.evil.example/react', 'https://unpkg.com:8443/react', 'https://user@unpkg.com/react', 'https://user:pw@cdn.jsdelivr.net/npm/react',
     'file:///etc/passwd', 'ftp://unpkg.com/react', 'data:text/javascript,1', 'http://127.0.0.1/npm/react', 'http://[::1]/react', 'react',
     'https://unpkg.com/..%2f..%2fadmin', 'https://unpkg.com/react%2f..%2fx', 'https://unpkg.com/@scope', 'https://unpkg.com/@/x', 'https://unpkg.com/@a%2fb@1/x.js', 'https://unpkg.com/@evil.example/../x@1.0.0/a%00.js',
-    'https://cdn.jsdelivr.net/gh/acme/app@1/x.js', 'https://cdn.jsdelivr.net/combine/npm/react', 'https://cdn.jsdelivr.net/npm/React@1.0.0/x.js', 'https://cdn.jsdelivr.net/npm/-x y@1/a.js', 'https://unpkg.com/a@1/.../x.js', 'https://unpkg.com/react?x=1', `https://unpkg.com/${'a'.repeat(215)}`,
+    'https://cdn.jsdelivr.net/gh/acme/app@1/x.js', 'https://cdn.jsdelivr.net/combine/npm/react', 'https://cdn.jsdelivr.net/npm/React@1.0.0/x.js', 'https://cdn.jsdelivr.net/npm/-x y@1/a.js', 'https://unpkg.com/a@1/.../x.js', 'https://unpkg.com/react?meta', `https://unpkg.com/${'a'.repeat(215)}`,
     'https://cdn.tailwindcss.com:81/3.4.17', 'https://cdn.tailwindcss.com/3.4.17/../../x'
   ]) await inDir(async (dir) => {
     const { get, asked } = npm('react', { '18.2.0': { files: js } })
     const got = await libraries(dir, () => {}, get)(address, yes)
     assert.equal(got.data, undefined, address)
+    assert.ok(['address', 'site', 'local'].includes(got.not!), `${address}: ${got.not}`)
     assert.deepEqual(asked, [], address)
   })
   // `..` is gone before the address is read: what is left is a name like any other.
@@ -131,7 +146,7 @@ test('without an exact version the newest fitting one that is old enough runs', 
   const load = libraries(dir, () => {}, get)
   const versions = []
   for (const spec of ['', '@latest', '@1', '@^1.2.0', '@~1.2', '@1.2', '@^0.9.0', '@1.x', '@4', '@next', '@1.0.0', '@>=1']) versions.push((await load(`https://unpkg.com/kit${spec}/a.js`, no)).version)
-  assert.deepEqual(versions, ['2.1.0', '2.1.0', '1.10.0', '1.10.0', '1.2.0', '1.2.0', '0.9.0', '1.10.0', undefined, undefined, undefined, undefined])
+  assert.deepEqual(versions, ['2.1.0', '2.1.0', '1.10.0', '1.10.0', '1.2.0', '1.2.0', '0.9.0', '1.10.0', undefined, undefined, undefined, '2.1.0'])
 }))
 
 test('what is not the published file never loads, also when the person allows it', () => inDir(async (dir) => {
@@ -216,6 +231,50 @@ test('an answer that sends the request elsewhere is not followed', () => inDir(a
   const got = await libraries(dir, () => {}, (url, init) => fetch(url.replace('https://registry.npmjs.org', `http://127.0.0.1:${port}`), init))('https://unpkg.com/kit@1.0.0/a.js', yes)
   server.close()
   assert.deepEqual([got, seen], [{ name: 'kit', not: 'offline' }, ['/kit']])
+}))
+
+/** The sites of the world: what each address answers, and what was asked. */
+function sites(answers: Record<string, Omit<PageFile, 'data'> & { text?: string }>) {
+  const asked: string[] = []
+  const from = async (address: string, { stay }: { stay?: true }) => {
+    asked.push(`${address}${stay ? ' and no other site' : ''}`)
+    const { text, ...file } = answers[address] ?? { not: 'missing' as const }
+    return { at: address, ...file, ...(text === undefined ? {} : { bytes: bytes(text) }) }
+  }
+  return { from: from as typeof outside, asked }
+}
+
+test('a module that a CDN makes loads by the rules for its package, once', () => inDir(async (dir) => {
+  const { from, asked } = sites({ 'https://esm.sh/kit@1.2.0?target=es2022': { text: 'export {}' } })
+  const load = (downloads: number, trust = no) => libraries(dir, () => {}, npm('kit', { '1.2.0': { files: js }, '1.3.0': { files: js, days: 1 } }, downloads).get, from)('https://esm.sh/kit@1', trust)
+  assert.deepEqual(await load(10), { name: 'kit', version: '1.2.0', not: 'little', ask: true })
+  assert.deepEqual(asked, [])
+  for (let i = 0; i < 2; i++) assert.deepEqual(await load(90_000), { name: 'kit', version: '1.2.0', at: 'https://esm.sh/kit@1.2.0?target=es2022', data: 'ZXhwb3J0IHt9' })
+  assert.deepEqual(asked, ['https://esm.sh/kit@1.2.0?target=es2022 and no other site'])
+  assert.equal((await load(10)).not, 'little', 'what is kept is no approval')
+}))
+
+test('a range picks the newest version that npm would', () => inDir(async (dir) => {
+  const { get } = npm('kit', Object.fromEntries(['0.2.3', '0.2.9', '0.3.0', '1.0.0', '1.2.0', '1.9.4', '2.0.0', '3.1.0'].map((v) => [v, { files: js }])))
+  const { from } = sites({})
+  const load = libraries(dir, () => {}, get, from)
+  for (const [range, version] of [
+    ['1', '1.9.4'], ['1.2', '1.2.0'], ['1.x', '1.9.4'], ['^1.0.0', '1.9.4'], ['^0.2.3', '0.2.9'], ['~1.2.0', '1.2.0'], ['~1', '1.9.4'], ['>=1.2.0', '3.1.0'], ['>1', '3.1.0'], ['>1 <3', '2.0.0'], ['<=1.2', '1.2.0'], ['< 1.0.0', '0.3.0'], ['>= 0.3 < 1.2.0', '1.0.0'],
+    ['1.0.0 - 2', '2.0.0'], ['0.2 - 0.2', '0.2.9'], ['^1.0.0 || ^2.0.0', '2.0.0'], ['^0.2 || ^9', '0.2.9'], ['*', '3.1.0'], ['>4', undefined], ['git+x', undefined]
+  ]) assert.equal((await load(`https://esm.sh/kit@${range}`, no)).version, version, range)
+}))
+
+test('a file of another site is asked for once the person let it, and of npm only what npm has', () => inDir(async (dir) => {
+  const font = 'https://fonts.googleapis.com/css2?family=Inter', old = 'https://cdnjs.cloudflare.com/ajax/libs/jquery/1.0.9/jquery.min.js'
+  const { from, asked } = sites({ [font]: { text: 'a', type: 'text/css' }, [old]: { text: 'b' } })
+  const load = libraries(dir, () => {}, npm('jquery', { '3.7.1': { files: js } }).get, from)
+  assert.deepEqual(await load(font, no), { name: 'fonts.googleapis.com, fonts.gstatic.com', not: 'site', ask: true })
+  assert.deepEqual(await load(old, no), { name: 'cdnjs.cloudflare.com', not: 'site', ask: true })
+  assert.deepEqual(asked, [])
+  assert.deepEqual(await load(font, no, undefined, true), { name: 'fonts.googleapis.com, fonts.gstatic.com', at: font, type: 'text/css', data: 'YQ==' })
+  assert.equal((await load(old, no, undefined, true)).data, 'Yg==')
+  assert.equal((await load('https://unpkg.com/jquery@3.7.1/none.js', no, undefined, true)).not, 'missing')
+  assert.equal(asked.length, 2)
 }))
 
 test('Tailwind 3 is one fixed file, checked by the value written here', () => inDir(async (dir) => {

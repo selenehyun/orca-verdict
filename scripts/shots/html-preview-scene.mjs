@@ -30,7 +30,6 @@ const checkout = `<!doctype html>
 <script src="checkout.js" defer></script>
 <script src="https://unpkg.com/acme-sketch@1.0.0/sketch.js" defer></script>
 <script src="old.js" integrity="${sri('another file')}"></script>
-<script type="module">parent.postMessage({ total: -1 }, '*')</script>
 </head>
 <body></body>
 </html>`
@@ -163,7 +162,7 @@ function worker(files, libraries, sketch, BASE) {
           await new Promise((go) => setTimeout(go, 300))
           return { parts: address }
         }
-        if (!address.includes('acme-sketch')) return { not: 'address' }
+        if (!address.includes('acme-sketch')) return { name: new URL(address).host, not: 'site', ask: true }
         const of = { name: 'acme-sketch', version: '1.0.0' }
         if (allow && window.__offline) return { ...of, not: 'offline' }
         if (allow === '1.0.0') allowed.add(address)
@@ -273,22 +272,22 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev(`${query(at('checkout.html'))}.scrollIntoView()`)
   assert.equal(await text(`${at('checkout.html')} .file-preview .screens-name .gh-hint`), 'acme-ui 2.1.0 · acme-ui-money 1.4.2')
   const rows = () => ev(`[...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('code').textContent, !!x.querySelector('button')])`)
-  assert.deepEqual((await rows()).toSorted(), [['<script type="module">', false], ['design/old.js', false], ['https://fonts.googleapis.com/css2?family=Inter', false], ['https://unpkg.com/acme-sketch@1.0.0/sketch.js', true]])
+  assert.deepEqual((await rows()).toSorted(), [['design/old.js', false], ['https://fonts.googleapis.com/css2?family=Inter', true], ['https://unpkg.com/acme-sketch@1.0.0/sketch.js', true]])
   await sleep(300)
   await shot('not-loaded')
 
   // The person lets the package load. Without npm the row says so and keeps its button; then the package draws.
+  const load = '[data-anchor="page.load:https://unpkg.com/acme-sketch@1.0.0/sketch.js"]'
   await ev('window.__offline = true')
-  await press('.page-out li button')
-  await wait(`document.querySelector('.page-out li:has(button) span:not(button span)').textContent !== ''`)
-  await wait(`document.querySelector('.page-out li button:not(:disabled)')`)
+  await press(load)
+  await wait(`document.querySelector('${load}:not(:disabled)')`)
   assert.equal(await last('sketch'), undefined)
-  assert.equal((await rows()).filter(([, ask]) => ask).length, 1)
+  assert.equal((await rows()).filter(([, ask]) => ask).length, 2)
   await ev('window.__offline = false')
-  await press('.page-out li button')
+  await press(load)
   await wait('window.__said.some((x) => x.sketch > 0)')
   assert.equal(await text(`${at('checkout.html')} .file-preview .screens-name .gh-hint`), 'acme-ui 2.1.0 · acme-ui-money 1.4.2 · acme-sketch 1.0.0')
-  assert.equal((await rows()).length, 3)
+  assert.equal((await rows()).length, 2)
   await sleep(300)
 
   // The wireframe is worked with: its form and its state. A redraw of the review leaves it as it is, and so does full width.

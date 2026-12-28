@@ -94,7 +94,12 @@ declare module 'node:http' {
     closeAllConnections(): void
   }
 }
+declare module 'node:https' {
+  type Asked = { on(event: 'error', fn: (e: Error) => void): Asked; end(): void }
+  export function request(o: { host: string; port: number | string; path: string; agent: false; signal: AbortSignal; servername?: string; headers: Record<string, string> }, answer: (r: { statusCode?: number; headers: Record<string, string | string[] | undefined> } & AsyncIterable<Uint8Array>) => void): Asked
+}
 declare module 'node:net' {
+  export function isIP(text: string): 0 | 4 | 6
   export type Socket = {
     write(chunk: string | Uint8Array): boolean
     end(chunk?: string): void
@@ -111,11 +116,12 @@ declare module 'node:net' {
 }
 declare module 'node:dns/promises' {
   export function lookup(name: string, o: { order: 'ipv4first' }): Promise<{ address: string; family: number }>
+  export function lookup(name: string, o: { all: true }): Promise<{ address: string; family: number }[]>
 }
 declare module 'node:os' {
   export function tmpdir(): string
   export function homedir(): string
-  export function networkInterfaces(): Record<string, { address: string; family: string }[]>
+  export function networkInterfaces(): Record<string, { address: string; family: string; cidr?: string | null }[]>
 }
 declare module 'node:crypto' {
   export function randomUUID(): string

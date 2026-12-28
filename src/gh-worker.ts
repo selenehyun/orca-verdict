@@ -1064,7 +1064,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   const named = new Map<string, Promise<Set<string>>>()
   /** By repository: `kit@1.0.0`, each let load by the person. */
   const ALLOWED = 'libraries.allowed'
-  orca.panels.handle('page.library', async ({ page, address, base, allow }, { panel, signal }): Promise<PageFile | Parts> => {
+  orca.panels.handle('page.library', async ({ page, address, base, allow, site }, { panel, signal }): Promise<PageFile | Parts> => {
     const { ref, github } = base
     const from = await commitOf(panel.id, { github, ref, path: 'package.json' })
     await ofReview(panel.id, page, base, ['base'])
@@ -1085,7 +1085,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         if (!(await names).size) named.delete(key) // maybe they could not be read just now
         return (await names).has(name)
       }
-    }, AbortSignal.any([signal, madeFor(panel.id, page).stop.signal]))
+    }, AbortSignal.any([signal, madeFor(panel.id, page).stop.signal]), site === true)
     if (allow && got.data !== undefined) {
       const { all, mine } = await allowed()
       const id = `${got.name}@${got.version}`
