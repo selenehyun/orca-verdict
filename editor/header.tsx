@@ -9,7 +9,7 @@ import { progress } from '../src/decisions'
 import type { CheckStatus, Review } from '../src/format'
 import { ariaKey, t, text as textOf, withKey } from '../src/i18n'
 import { appear } from './appear'
-import { againBusy, requestAgain, offersAgain, sentChip, statusPill } from './cards'
+import { againBusy, requestAgain, offersAgain, sentState } from './cards'
 import { FailNote, StateChip } from './controls'
 import { agentMark } from './github'
 import { DraftRow } from './invite'
@@ -51,7 +51,7 @@ type Parts = {
 function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
   const p = progress(r)
   const listLabel = folded ? t('list.expand') : t('list.collapse')
-  const status = statusPill(r)
+  const { sent, pill } = sentState(r)
   return (
     // The gear is one element, never drawn again: it goes before the meter.
     <header className="top" data-anchor="header" ref={(el) => void (el && gear && el.insertBefore(gear, el.lastChild))}>
@@ -62,18 +62,19 @@ function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
       {menu && <SkillsMenu {...menu} />}
       {chips && <Chips {...chips} />}
       {offersAgain(r) && <button type="button" className="btn cta" title={t(againBusy ? 'again.busyHow' : 'again.offerHow')} disabled={againBusy} data-anchor="header.again" onClick={() => requestAgain(r)}>{againBusy ? t('again.busy') : t('again.offer')}</button>}
-      <Progress sent={sentChip(r)} done={!!p.total && p.decided === p.total} text={p.text} />
+      <Progress sent={sent} done={!!p.total && p.decided === p.total} text={p.text} />
       {checks && <Checks {...checks} />}
-      {status && <span className="st" aria-label={t('header.status', { status })}><span className="dot" style={{ background: 'var(--add)' }} aria-hidden="true" />{status}</span>}
+      {pill && <span className="st" aria-label={t('header.status', { status: pill })}><span className="dot" style={{ background: 'var(--add)' }} aria-hidden="true" />{pill}</span>}
       <div className="meter" role="progressbar" aria-label={t('meter.aria')} aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.decided}><span style={{ width: `${p.total ? (100 * p.decided) / p.total : 0}%` }} /></div>
     </header>
   )
 }
 
-/** How far the decisions are, the way to finish, or who has them and how many changed since. */
-function Progress({ sent, done, text }: { sent: ReturnType<typeof sentChip>; done: boolean; text: string }) {
+/** How far the decisions are, the way to finish, or who has them and how many changed since. Nothing once the agent is done: the pill says it. */
+function Progress({ sent, done, text }: { sent: ReturnType<typeof sentState>['sent']; done: boolean; text: string }) {
   if (sent?.changed || (!sent && done))
     return <button type="button" className="btn primary cta" aria-keyshortcuts={modEnter()} data-anchor="header.status" onClick={() => openMode({ kind: 'finish' })}>{sent ? t('handoff.resend', { n: sent.changed }) : t('finish')}<kbd>{keyLabel('⌘↵')}</kbd></button>
+  if (sent && !sent.text) return null
   return <span className="progress" data-say="" data-anchor="header.status">{sent ? sent.text : text}</span>
 }
 

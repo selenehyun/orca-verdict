@@ -6372,6 +6372,32 @@ if (process.argv[5] === 'header') {
   await press('.skill-chip.done')
   assert.equal((await rows()).length, all, 'pressed again: all')
 
+  // One state of a sent review at a time: working, done once the agent answered all of it, working again once sent again.
+  bundle('src/decisions.ts', 'src/format.ts')
+  const { parseReview, serializeReview } = await import(join(OUT, 'rd', 'format.mjs'))
+  const { reduce, submissionKey } = await import(join(OUT, 'rd', 'decisions.mjs'))
+  const send = (r, at) => {
+    const next = reduce(r, { type: 'submit', at }).review
+    return { ...next, handoff: { agent: 'claude', terminalId: 't1', path: 'live', workspace: 'sample', at, key: submissionKey(next) } }
+  }
+  const states = () => ev(`[...document.querySelectorAll('.top .progress, .top .st, .top button[data-anchor="header.status"]')].map((x) => x.textContent.split(' · ').slice(0, 2).join(' · '))`)
+  const show = async (r, name) => {
+    await ev(`window.__replace(${JSON.stringify(serializeReview(r))})`)
+    await sleep(400)
+    ;(await import('node:fs')).writeFileSync(join(OUT, `header-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+    return states()
+  }
+  const T = ['2026-12-21T08:58:00Z', '2026-12-21T09:10:00Z', '2026-12-21T09:20:00Z']
+  const read = parseReview(await ev('window.__ackBuffer()'))
+  const id = read.review.findings[0].id
+  const sentOnce = send(reduce(read.review, { type: 'accept', ids: read.review.findings.map((f) => f.id), at: T[0] }).review, T[0])
+  const over = { ...sentOnce, status: 'done', findings: sentOnce.findings.map((f) => ({ ...f, fix: { base: 'abc1234', at: T[1], read: T[0], choice: f.decision?.choice ?? '', noChange: 'Already right.', hunks: [] } })) }
+  const reopened = reduce(over, { type: 'fixVerdict', id, verdict: 'reopened', at: T[2] }).review
+  const working = await show(sentOnce, 'working'), done = await show(over, 'done'), changed = await show(reopened, 'changed'), resent = await show(send(reopened, T[2]), 'sent-again')
+  assert.deepEqual([working.length, done.length, changed.length, resent.length], [1, 1, 1, 1], `one state each: ${JSON.stringify([working, done, changed, resent])}`)
+  assert.notDeepEqual(done, working, 'the agent answered everything: no longer working')
+  assert.deepEqual(resent, working, 'sent again: working again')
+
   // A finished round: what was handed over, no finding, is what the review holds.
   await replace(`(doc) => { delete doc.skillRun; doc.findings = []; doc.status = 'done'; doc.handoff = { agent: 'claude', terminalId: 't1', path: 'live', workspace: 'sample', at: '2026-12-21T08:58:00Z', key: 'v6;' } }`)
   const again = () => ev(`(() => { const b = document.querySelector('[data-anchor="header.again"]'); return b && b.disabled })()`)
@@ -6382,7 +6408,7 @@ if (process.argv[5] === 'header') {
   await sleep(300)
   assert.equal(await again(), false, 'offered again when it ended')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
-  console.log('PASS the skills popover, a skill chip and Review again')
+  console.log('PASS the skills popover, a skill chip, one state of a sent review and Review again')
   process.exit(0)
 }
 // node scripts/shots/real.mjs active sample unified walk-anchor

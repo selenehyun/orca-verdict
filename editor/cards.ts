@@ -2,7 +2,7 @@
 // (다시 리뷰 요청, the header's status; its dialog is finish.tsx); and the editor's keys.
 import { type Finding, type HandoffResult, parseReview, type Review, serializeReview } from '../src/format'
 import { CHOICES, walkStops } from '../src/explain'
-import { ASK_AGAIN_MS, canAskAgain, needsDecision, newSend, resend, roundDone, sendBlocked, submissionKey, unfixed } from '../src/decisions'
+import { ASK_AGAIN_MS, canAskAgain, needsDecision, newSend, resend, roundDone, roundState, sendBlocked, submissionKey, unfixed } from '../src/decisions'
 import { nextUnseen, waitingForAgent } from '../src/panel-model'
 import { type Named, nameOf, sameReview, spotOf } from '../src/merge'
 import { type Action, actionOf, coded, codeOf, locale, t, text as textOf } from '../src/i18n'
@@ -214,12 +214,16 @@ function handoffEnded(done: { of?: Named; result?: HandoffResult; error?: string
   render()
 }
 const sentText = (last: { agent: string; at: string }) => t('handoff.sentChip', { agent: last.agent, time: new Date(last.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })
-/** The review's state in words: after a hand-off, who has it and since when (unless sentChip already says so). */
-export function statusPill(r: Review) {
-  if (r.status === 'open') return
+/** A sent review's one state in the header (roundState): `sent` in the place of the progress (who has it and since when, or how many
+ *  decisions changed since), else `pill`. While a send is on its way or unchecked, only an earlier one that still runs is told. */
+export function sentState(r: Review): { pill?: string; sent?: { changed: number; text?: string } } {
   const last = lastHandoff()
-  if (r.status === 'submitted' && last && !resend(r, last.key).changed) return
-  return r.status === 'submitted' && last ? sentText(last) : t(`reviewStatus.${r.status}`)
+  const state = roundState(r, last)
+  if (!last || !state) return r.status === 'open' ? {} : { pill: t(`reviewStatus.${r.status}`) }
+  const { changed, now } = state
+  const text = now === 'working' ? sentText(last) : now && t('reviewStatus.done')
+  if (handoffBusy() || unsure) return changed ? { pill: text } : {}
+  return now === 'working' && !changed ? { sent: { changed, text } } : { pill: text, sent: { changed } }
 }
 // ---- 다시 리뷰 요청: a finished round asks the same agent session for the next one ----
 export let againBusy = false
@@ -243,13 +247,6 @@ export function requestAgain(r: Review) {
       flash(t('again.busyHow'), 4000, false)
     })
     .catch((e: Error) => ((againBusy = false), flash(textOf(why(e))), render()))
-}
-/** The header's hand-off state: sent and unchanged (who has it, since when), or how many decisions changed since. */
-export function sentChip(r: Review) {
-  const last = lastHandoff()
-  if (!last || handoffBusy() || unsure) return
-  const { changed } = resend(r, last.key)
-  return { changed, text: sentText(last) }
 }
 export function listenHandoff() {
   onFrame('handoff.progress', ({ text, terminalId }) => {

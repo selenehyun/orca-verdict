@@ -5,7 +5,7 @@ import { assert, test } from 'orca/testing'
 import { checkSummary, checksOf, ghChecks, parseReview, serializeReview, type Review, type ReviewFile } from './format'
 import { reduce } from './decisions'
 import { deltaItems, deltaOf, isEmpty, markSeen, snapshot } from './decisions'
-import { resend, roundDone, submissionKey, unfixed } from './decisions'
+import { resend, roundDone, roundState, submissionKey, unfixed } from './decisions'
 
 const load = (): Review => {
   const r = parseReview(readFileSync(new URL(`../examples/sample-30${REVIEW_EXT}`, import.meta.url), 'utf8'))
@@ -139,12 +139,37 @@ test('a round: over only when every accepted finding has its fix; the fix of a r
   assert.equal(roundDone({ ...send(reduce(load(), { type: 'dismiss', ids: ['b1'], reason: 'intended', at }).review), status: 'done' }), true)
 })
 
+test('a sent review is in one state: working until the agent answered all of it, then done, and working again once sent again', () => {
+  const send = (r: Review, when: string): Review => {
+    const s = reduce(r, { type: 'submit', at: when }).review
+    return { ...s, handoff: { at: when, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
+  }
+  const third = '2026-12-17T12:00:00Z'
+  const fresh = { ...load(), findings: load().findings.map((f) => ({ ...f, thread: [] })) } // the sample has a question of its own, unanswered
+  assert.equal(roundState(fresh), undefined, 'never sent')
+  const first = send(reduce(fresh, { type: 'accept', ids: ['b1'], at }).review, at)
+  assert.deepEqual(roundState(first), { changed: 0, now: 'working' })
+  const over: Review = { ...withFinding(first, 'b1', (f) => ({ ...f, fix: { base: 'abc1234', at: later, read: at, hunks: [] } })), status: 'done' }
+  assert.deepEqual(roundState(over), { changed: 0, now: 'done' })
+  const back = reduce(over, { type: 'fixVerdict', id: 'b1', verdict: 'reopened', at: later }).review
+  assert.deepEqual(roundState(back), { changed: 1, now: undefined }, 'sent back, not sent yet: nobody works on it and it is not done')
+  assert.deepEqual(roundState(send(back, later)), { changed: 0, now: 'working' })
+  // Sent again with every fix still in place: a finding dismissed since, then a question.
+  const dismissed = send(reduce(over, { type: 'dismiss', ids: ['b1'], reason: 'intended', at: later }).review, later)
+  assert.deepEqual(roundState(dismissed), { changed: 0, now: 'working' })
+  assert.deepEqual(roundState({ ...dismissed, status: 'done' }), { changed: 0, now: 'done' })
+  const asked = send(reduce(over, { type: 'ask', id: 'b1', entryId: 'q1', text: 'Why here?', at: later, handoff: true }).review, later)
+  assert.deepEqual(roundState(asked), { changed: 0, now: 'working' })
+  // review_answer leaves the status alone: the answer ends it.
+  assert.deepEqual(roundState(withFinding(asked, 'b1', (f) => ({ ...f, thread: [...f.thread, { id: 'a1', from: 'agent', text: 'It is the entry.', at: third }] }))), { changed: 0, now: 'done' })
+})
+
 test('a fix belongs to the decision it was made for: another choice sent later, or dismissed and accepted again, owes a new answer', () => {
   const send = (r: Review, when = at): Review => {
     const s = reduce(r, { type: 'submit', at: when }).review
     return { ...s, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key: submissionKey(s) } }
   }
-  const answer = (r: Review, choice: string, fixAt: string): Review => withFinding(r, 'b1', (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, read: fixAt, hunks: [], noChange: 'as is', choice } }))
+  const answer = (r: Review, choice: string, fixAt: string): Review => ({ ...withFinding(r, 'b1', (f) => ({ ...f, fix: { base: 'abc1234', at: fixAt, read: fixAt, hunks: [], noChange: 'as is', choice } })), status: 'fixing' })
   const queued = reduce(answer(send(reduce(load(), { type: 'choose', ids: ['b1'], choice: 'Use a queue', at }).review), 'Use a queue', at), { type: 'fixVerdict', id: 'b1', verdict: 'ok', at }).review
   assert.equal(roundDone(queued), true)
   let r = send(reduce(queued, { type: 'choose', ids: ['b1'], choice: 'Keep it', at: later }).review, later)

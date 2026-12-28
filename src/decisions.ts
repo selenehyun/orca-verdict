@@ -1,5 +1,5 @@
 /** What a human does to a review, as a pure reducer, plus the counts the UI and status bar show. */
-import { SENDS, type Decision, type DiffLine, DISMISS_REASONS, type DismissReason, type ExplainRequest, type Finding, type FindingKind, type Fix, type FixVerdict, levelOf, mustLevels, type Note, type Review, type ReviewFile, textTag } from './format'
+import { SENDS, type Decision, type DiffLine, DISMISS_REASONS, type DismissReason, type ExplainRequest, type Finding, type FindingKind, type Fix, type FixVerdict, type Handoff, levelOf, mustLevels, type Note, type Review, type ReviewFile, textTag } from './format'
 import { visibleRequests } from './explain'
 import { t } from './i18n'
 
@@ -438,10 +438,26 @@ export const unfixed = (r: Review): Finding[] =>
 export const ASK_AGAIN_MS = 120_000
 export const canAskAgain = (r: Review, last: { key: string; at: string }, now: number): boolean => unfixed(r).length > 0 && !resend(r, last.key).changed && now - Date.parse(last.at) >= ASK_AGAIN_MS
 
-/** A round is over: handed to the agent, nothing new to send, no fix still owed, and the agent reported fixes (or the
- *  review is done). Verdict then offers 다시 리뷰 요청 (a new round in the same agent session). */
-export const roundDone = (r: Review): boolean =>
-  !!r.handoff && r.status !== 'open' && resend(r, r.handoff.key).changed === 0 && !unfixed(r).length && (r.status === 'done' || r.findings.some((f) => !!f.fix))
+/** Whether the agent has answered all it was sent: no fix still owed, and it reported since. A send puts the status back to
+ *  `submitted`, where the fixes of an earlier send say nothing of this one; only a question of it answered (review_answer) does,
+ *  as that leaves the status alone. */
+const answered = (r: Review, sentAt: string): boolean =>
+  !unfixed(r).length &&
+  (r.status === 'done' ||
+    (r.findings.some((f) => !!f.fix) &&
+      (r.status === 'fixing' || (r.status === 'submitted' && !r.findings.some(openQuestion) && r.findings.some((f) => f.thread.some((e) => e.from === 'agent' && e.at > sentAt))))))
+
+/** Where a review that was sent is, the one rule for every reader (header, status bar item, worker): `now` is `working` until the agent
+ *  answered all of it, then `done`; neither once decisions changed after that (`changed` counts them, as resend).
+ *  `last`: the hand-off to go by, for a tab that knows of one before the file says so. */
+export function roundState(r: Review, last: Pick<Handoff, 'at' | 'key'> | undefined = r.handoff): { changed: number; now?: 'working' | 'done' } | undefined {
+  if (!last || r.status === 'open') return
+  const { changed } = resend(r, last.key)
+  return { changed, now: !answered(r, last.at) ? 'working' : changed ? undefined : 'done' }
+}
+
+/** A round is over. Verdict then offers 다시 리뷰 요청 (a new round in the same agent session). */
+export const roundDone = (r: Review): boolean => roundState(r)?.now === 'done'
 
 // ---------- notify ----------
 // What the person hears about when they are not looking at a review: agent answers and attached
