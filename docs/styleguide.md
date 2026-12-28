@@ -196,7 +196,7 @@ Two parts that people see one after the other are one design: the same icons, ke
 - Say only what is known. While something runs, say what runs; "sent", "found" and "deleted" need a result.
 - Short and specific, in sentence case. No "please", "simply" or "just".
 - An error names what failed and one thing to do.
-- Every text goes through `t()` and all languages in `src/i18n/`; use the terms of its [glossary](../src/i18n/GLOSSARY.md).
+- Every text goes through `t()` and all languages in `src/i18n/`; use the terms of its [glossary](../src/i18n/GLOSSARY.md). `scripts/terms-policy.mjs`, part of `scripts/check-ci.sh`, fails when a word the glossary replaced comes back.
 
 ### Motion
 
