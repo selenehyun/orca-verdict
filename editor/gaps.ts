@@ -2,15 +2,15 @@
 // counted before a press; how many lines are skipped is told by the hunks, once the file is near the screen.
 import type { ReviewFile } from '../src/format'
 import { shownOf } from '../src/form-spans'
-import { fits, type Gap, gapsOf, openGaps, type Opened, STEP } from '../src/gaps'
+import { fits, type Gap, gapsOf, openGaps, type Opened, plainReason, STEP } from '../src/gaps'
 import { locale, t, text as textOf } from '../src/i18n'
 import * as monaco from '../vendor/monaco/monaco.js'
 import { button, h, lineHeight, type Section, sections } from './diff'
 import { diffEl, holdDiff, render, review, typography } from './main'
 import { diffText, whereOf } from './walk'
 
-/** What the person opened in a file, by gap. A new one for each change. `at`: the version of the file, `failed`: why a gap did not open. */
-export type Look = { at: string; side: 'old' | 'new'; text?: string[]; opened: ReadonlyMap<number, Opened>; failed: ReadonlyMap<number, string> }
+/** What the person opened in a file, by gap. A new one for each change. `at`: the version of the file, `failed`: why a gap did not open, for its row and for the tooltip. */
+export type Look = { at: string; side: 'old' | 'new'; text?: string[]; opened: ReadonlyMap<number, Opened>; failed: ReadonlyMap<number, [row: string, tooltip: string]> }
 const looks = new Map<string, Look>()
 /** The side to read, the same text in a gap: the old one is always a commit. A review that brings its text may have the new one only. */
 const sideOf = ({ content }: ReviewFile) => (content && content.base === undefined && content.head !== undefined ? 'new' : 'old')
@@ -36,7 +36,7 @@ export function openedFile(file: ReviewFile, look = lookOf(file)): ReviewFile {
   if (had?.hunks === file.hunks && had?.locale === locale()) return had!.file
   const now = openGaps(file, look.text ?? [], look.side, look.opened, (k, { size }) => {
     const { top, bottom } = look.opened.get(k) ?? { top: 0, bottom: 0 }
-    const why = look.failed.get(k)
+    const why = look.failed.get(k)?.[0]
     return why ? `${why} · ${file.hunks![k].header}` : top + bottom >= size ? t('gap.fold', { n: size }) : undefined
   })
   drawnBy.set(look, { hunks: file.hunks, locale: locale(), file: now })
@@ -56,7 +56,7 @@ async function press(path: string, k: number, gap: Gap, what: Press, by: HTMLEle
   if (!file?.hunks || by.ariaBusy) return
   const at = versionOf(file)
   let text = lookOf(file)?.text
-  let error: string | undefined
+  let error: string[] = []
   if (!text) {
     by.ariaBusy = 'true'
     const got = await sourceOf(file).load()
@@ -64,14 +64,17 @@ async function press(path: string, k: number, gap: Gap, what: Press, by: HTMLEle
     const now = find()
     if (!now?.hunks || versionOf(now) !== at) return // another commit meanwhile: these lines are not its lines
     text = got.text?.split('\n')
-    if (text && !fits(text, now.hunks, sideOf(now) === 'old' ? 'oldNo' : 'newNo')) (text = undefined, error = t('gap.other'))
-    else if (!text) error = textOf(got.error ?? '')
+    if (text && !fits(text, now.hunks, sideOf(now) === 'old' ? 'oldNo' : 'newNo')) (text = undefined, error = [t('gap.other')])
+    else if (!text) error = [plainReason(got.error ?? ''), textOf(got.error)]
   }
   const had = looks.get(path)?.at === at ? looks.get(path) : undefined
   const [opened, failed] = [new Map(had?.opened), new Map(had?.failed)]
   const { top, bottom } = opened.get(k) ?? { top: 0, bottom: 0 }
   failed.delete(k)
-  if (!text) failed.set(k, t('gap.failed', { error: error!.replace(/\s+/g, ' ') }))
+  if (!text) {
+    const row = t('gap.failed', { error: error[0] })
+    failed.set(k, [row, [row, ...error.slice(1)].join('\n')])
+  }
   else if (what === 'fold') opened.delete(k)
   else opened.set(k, { top: what === 'all' ? gap.size : top + (what === 'down' ? STEP : 0), bottom: what === 'all' ? 0 : bottom + (what === 'up' ? STEP : 0) })
   looks.set(path, { at, side: sideOf(file), text, opened, failed })
@@ -95,11 +98,12 @@ const ICONS: Record<Press, string> = {
 function buttons(path: string, k: number, gap: Gap, look: Look | undefined) {
   const { top, bottom } = look?.opened.get(k) ?? { top: 0, bottom: 0 }
   const left = gap.size - top - bottom
+  const failed = look?.failed.get(k)
   // Before the first hunk there is no code to go on from.
   const all: [Press, string][] = left <= 0 ? [['fold', t('gap.fold', { n: gap.size })]]
     : [...(left > STEP ? [...(k ? [['down', t('gap.down', { n: STEP })] as [Press, string]] : []), ['up', t('gap.up', { n: STEP })] as [Press, string]] : []), ['all', t('gap.open', { n: left })]]
   return all.map(([what, label]) => {
-    const b = button([], { class: 'gap-btn', title: label, 'aria-label': label, 'data-anchor': `gap.${path}.${k}.${what === 'fold' ? 'all' : what}` }, () => {})
+    const b = button([], { class: 'gap-btn', title: [label, ...(failed ? [failed[1]] : [])].join('\n'), 'aria-label': label, 'data-anchor': `gap.${path}.${k}.${what === 'fold' ? 'all' : what}` }, () => {})
     b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[what]}</svg>`
     b.addEventListener('click', (e) => void press(path, k, gap, what, b, e.detail === 0))
     b.addEventListener('mousedown', (e) => e.stopPropagation())

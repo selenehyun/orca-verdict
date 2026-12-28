@@ -127,6 +127,8 @@ export const es: Catalog = {
   'gap.fold': "Plegar {n, plural, one {# línea} other {# líneas}}",
   'gap.failed': "No se pueden mostrar estas líneas: {error}",
   'gap.other': "el archivo es de otra versión que este diff",
+  'gap.noCommit': "el commit no está en este equipo",
+  'gap.large': "el archivo es demasiado grande",
   'gap.noComment': "GitHub no admite comentarios en líneas fuera de su diff. Puedes preguntar a tu agente sobre ellas.",
   'diff.unified': 'Unificada',
   'diff.split': 'Dividida',

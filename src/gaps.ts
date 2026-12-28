@@ -1,6 +1,7 @@
 /** The lines a diff skips between its hunks, told from the hunks alone, and the file with some of them opened. Pure: editor/gaps.ts reads the
  *  text when the person asks for it. */
 import type { Hunk, ReviewFile } from './format'
+import { codeOf, paramsOf, t } from './i18n'
 
 /** So many lines a step opens; a gap no longer than this opens at once. */
 export const STEP = 20
@@ -49,4 +50,13 @@ export function openGaps(file: ReviewFile, text: string[], side: 'old' | 'new', 
     header: (gaps[k] && row(k, gaps[k])) ?? hunk.header,
     lines: [...parts[k].below, ...hunk.lines, ...(parts[k + 1]?.above ?? [])]
   })) }
+}
+
+/** Why a file could not be read, for its row: never the words of git or gh, which the tooltip has. */
+export function plainReason(error: string): string {
+  const code = codeOf(error)
+  if (!code && /maxBuffer/.test(error)) return t('gap.large')
+  // What git says of a commit it does not have. Where it speaks another language than English, the row says the last line instead.
+  if (!code && /not a valid (?:commit|object) name|invalid object name|(?:exists on disk, but not|does not exist) in/i.test(error)) return t('gap.noCommit')
+  return (code ? t(code, { ...paramsOf(error), detail: '' }) : t('history.fileFailed', { error: '' })).replace(/\s*[:：]\s*$/, '')
 }

@@ -127,6 +127,8 @@ export const ko: Catalog = {
   'gap.fold': "{n}줄 접기",
   'gap.failed': "이 줄을 펼치지 못했어요: {error}",
   'gap.other': "읽은 파일이 이 변경 내용과 다른 버전이에요",
+  'gap.noCommit': "커밋이 이 컴퓨터에 없어요",
+  'gap.large': "파일이 너무 커요",
   'gap.noComment': "GitHub 변경 내용에 없는 줄에는 댓글을 달 수 없어요. 에이전트에게 물어볼 수는 있어요.",
   'diff.unified': '통합',
   'diff.split': '분할',

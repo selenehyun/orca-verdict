@@ -127,6 +127,8 @@ export const ja: Catalog = {
   'gap.fold': "{n} 行を折りたたむ",
   'gap.failed': "この行を表示できませんでした: {error}",
   'gap.other': "読み込んだファイルがこの diff と別のバージョンです",
+  'gap.noCommit': "コミットがこのコンピューターにありません",
+  'gap.large': "ファイルが大きすぎます",
   'gap.noComment': "GitHub の diff にない行にはコメントできません。エージェントに質問することはできます。",
   'diff.unified': '統合',
   'diff.split': '並列',

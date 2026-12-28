@@ -127,6 +127,8 @@ export const zh: Catalog = {
   'gap.fold': "折叠 {n} 行",
   'gap.failed': "无法显示这些行：{error}",
   'gap.other': "读取的文件与此 diff 不是同一版本",
+  'gap.noCommit': "本机没有此提交",
+  'gap.large': "文件过大",
   'gap.noComment': "GitHub 不接受对其 diff 之外的行的评论，但可以向智能体提问。",
   'diff.unified': '合并',
   'diff.split': '并排',

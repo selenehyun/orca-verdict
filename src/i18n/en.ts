@@ -130,6 +130,8 @@ export const en = {
   'gap.fold': "Fold {n, plural, one {# line} other {# lines}}",
   'gap.failed': "Can't show these lines: {error}",
   'gap.other': "the file is another version than this diff",
+  'gap.noCommit': "the commit is not on this computer",
+  'gap.large': "the file is too large",
   'gap.noComment': "GitHub takes no comment on lines outside its diff. You can ask your agent about them.",
   'diff.unified': 'Unified',
   'diff.split': 'Split',

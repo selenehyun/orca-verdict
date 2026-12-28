@@ -1,7 +1,10 @@
 import { assert, test } from 'orca/testing'
 import { buildSides } from './diff-model'
 import type { Hunk, ReviewFile } from './format'
-import { fits, gapsOf, openGaps } from './gaps'
+import { fits, gapsOf, openGaps, plainReason } from './gaps'
+import { gitFileAt } from './git'
+import { GhError } from './github'
+import { t } from './i18n'
 
 /** Hunks of ' ', '-' and '+' lines, each after its header. */
 function hunks(...all: [header: string, ...lines: string[]][]): Hunk[] {
@@ -67,4 +70,15 @@ test('a text of another version does not fit', () => {
   assert.equal(fits(text.map((l) => `${l}\r`), file.hunks!, 'oldNo'), true)
   assert.equal(fits(['one more', ...text], file.hunks!, 'oldNo'), false)
   assert.equal(fits(text.slice(0, 40), file.hunks!, 'oldNo'), false, 'too short')
+})
+
+test('a file that could not be read says why without the words of git', async () => {
+  const gone = 'a'.repeat(40)
+  const said = (ref: string, path: string) => gitFileAt(process.cwd(), ref, path).then(() => '', (e: Error) => plainReason(e.message))
+  assert.equal(await said(`${gone}...HEAD`, 'README.md'), t('gap.noCommit'))
+  assert.equal(await said(gone, 'README.md'), t('gap.noCommit'))
+  assert.equal(await said(gone, 'not/on/disk.ts'), t('gap.noCommit'))
+  assert.equal(plainReason('git cat-file failed: stdout maxBuffer length exceeded'), t('gap.large'))
+  assert.equal(plainReason(new GhError('network', 'error connecting to api.github.com').message), "Couldn't reach GitHub")
+  assert.equal(plainReason('git merge-base failed: fatal: detected dubious ownership'), "Couldn't read the file")
 })

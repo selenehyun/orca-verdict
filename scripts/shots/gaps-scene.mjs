@@ -162,7 +162,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   // Closed: the row is as it was, and nothing was read for it.
   assert.equal(await ev(`${section(plain)}.querySelectorAll('.gap-btn').length`), 1, 'drawn a screen ahead')
   assert.equal(await readsOf(plain), 0, 'nothing is read for the buttons')
-  await ev(`window.__failRead = 'fatal: no such commit'`)
+  await ev(`window.__failRead = 'git merge-base failed: Command failed: git merge-base ${'b'.repeat(40)} ${'a'.repeat(40)}\\nfatal: Not a valid commit name ${'b'.repeat(40)}'`)
   await tall(2600)
   await sleep(700)
   assert.deepEqual(await buttons(file, 0), ['Show 9 hidden lines'])
@@ -236,7 +236,8 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   await press(plain, 1, 'all')
   const closed = [0, ...range(1, 4), 0, ...range(18, 22)]
   assert.deepEqual(await numbers(plain), closed)
-  assert.match(await rowOf(plain, "Can't"), /^Can't show these lines: fatal: no such commit · @@/) // the rest can be on a wrapped line
+  assert.match(await rowOf(plain, "Can't"), /^Can't show these lines: the commit is not/) // the rest can be on a wrapped line
+  assert.match(await ev(`(({ title, ariaDescription }) => title || ariaDescription)(document.querySelector('[data-anchor="gap.${plain}.1.all"]'))`), /^Show 13 hidden lines\nCan't show these lines: the commit is not on this computer\ngit merge-base failed: .*\nfatal: Not a valid commit name b+$/)
   await capture('failed')
   await ev(`window.__failRead = undefined; window.__kept = __texts['${plain}']; __texts['${plain}'] = __kept.map((x) => 'One more\\n' + x)`)
   await press(plain, 1, 'all')

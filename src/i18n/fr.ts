@@ -127,6 +127,8 @@ export const fr: Catalog = {
   'gap.fold': "Replier {n, plural, one {# ligne} other {# lignes}}",
   'gap.failed': "Impossible d'afficher ces lignes : {error}",
   'gap.other': "le fichier est d'une autre version que ce diff",
+  'gap.noCommit': "le commit n'est pas sur cet ordinateur",
+  'gap.large': "le fichier est trop volumineux",
   'gap.noComment': "GitHub n'accepte pas de commentaire sur les lignes hors de son diff. Vous pouvez interroger votre agent à leur sujet.",
   'diff.unified': 'Unifiée',
   'diff.split': 'Côte à côte',
