@@ -13,7 +13,7 @@ import { DATA_DIR } from './build.mjs'
 import { endsGroup, execProgram, findPrograms, pathOr } from './git'
 import { PICTURE_BYTES } from './github'
 import { began, type Ended, type Jail, jailed } from './jail'
-import { ownFolder, userCache } from './own-folder'
+import { ownTemp } from './own-folder'
 import type { MadeScreen, Making, ScreenBuild } from './protocol'
 
 const LIMIT_MS = 20 * 60_000
@@ -333,42 +333,30 @@ async function photograph(file: string, out: string, stories: Story[], run: stri
 
 /** `run/` is the one run of this computer: its folder is the lock. `run.json` names who runs it. */
 const lockOf = (dir: string) => join(dir, 'run')
-async function removeRun(dir: string, cache: Cache) {
+async function removeRun(dir: string) {
   await rename(lockOf(dir), `${lockOf(dir)}-old-${process.pid}-${Date.now()}`).catch(() => undefined)
-  await removeOld(dir, cache)
+  await removeOld(dir)
 }
 /** What cannot be removed now (a process still writes there) goes the next time. */
-async function removeOld(dir: string, cache: Cache) {
-  for (const name of await readdir(dir).catch(() => [])) if (name.startsWith('run-old-')) {
-    const work = (await ownerOf(join(dir, name)))?.work
-    if (work) {
-      const caches = await cache
-      // Without the cache folder, or with some of it left, the record stays for the next time.
-      if (!caches || (/^vd-[0-9a-f]{8}$/.test(relative(caches, work)) && (await ownFolder(work)) === work && !(await clear(work)))) continue
-    }
-    await clear(join(dir, name))
-  }
+async function removeOld(dir: string) {
+  for (const name of await readdir(dir).catch(() => [])) if (name.startsWith('run-old-')) await clear(join(dir, name))
 }
-/** Whether it could be removed, with the folders in it that the code took its own rights from. */
-const clear = (path: string) => rm(path, { recursive: true, force: true }).catch(async () => (await run('/bin/chmod', ['-R', 'u+rwx', path]).catch(() => ''), rm(path, { recursive: true, force: true }))).then(() => true, () => false)
-/** `work`: the folder of the run in the cache folder, on macOS. */
-type Owner = { pid: number; began?: string; work?: string }
-/** The user's cache folder, asked for once per run. */
-type Cache = ReturnType<typeof userCache>
-const ownerOf = (lock: string) => readFile(join(lock, 'run.json'), 'utf8').then((x) => JSON.parse(x) as Owner, () => undefined)
+/** Also with folders in it that the code took its own rights from. */
+const clear = (path: string) => rm(path, { recursive: true, force: true }).catch(async () => (await run('/bin/chmod', ['-R', 'u+rwx', path]).catch(() => ''), rm(path, { recursive: true, force: true }).catch(() => undefined)))
+type Owner = { pid: number; began?: string }
 /** Whether a run goes on, here or in another Verdict of this computer. The folder of one left by a crash is removed; no process is ended for it. */
-async function busy(dir: string, cache: Cache) {
+async function busy(dir: string) {
   if (!existsSync(lockOf(dir))) return false
-  const owner = await ownerOf(lockOf(dir))
+  const owner = await readFile(join(lockOf(dir), 'run.json'), 'utf8').then((x) => JSON.parse(x) as Owner, () => undefined)
   if (owner ? !!owner.began && (await began(owner.pid)) === owner.began : Date.now() - (await stat(lockOf(dir)).catch(() => ({ mtimeMs: 0 }))).mtimeMs < 60_000) return true
-  await removeRun(dir, cache)
+  await removeRun(dir)
   return false
 }
 /** Removes what a crash left, pictures not looked at for 14 days, and the oldest over 200 MB. */
-export async function tidy(dir = screensDir(), cache = userCache()) {
+export async function tidy(dir = screensDir()) {
   if (!existsSync(dir)) return
-  await busy(dir, cache)
-  await removeOld(dir, cache)
+  await busy(dir)
+  await removeOld(dir)
   const kept = await Promise.all((await readdir(join(dir, 'made')).catch(() => [])).map(async (name) => {
     const path = join(dir, 'made', name)
     const sizes = await Promise.all((await readdir(path).catch(() => [])).map((f) => stat(join(path, f)).then((s) => s.size, () => 0)))
@@ -410,8 +398,7 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
   const chosen = browser()
   if (!chosen) throw new MakeError('browser')
   await mkdir(join(dir, 'made'), { recursive: true, mode: 0o700 })
-  const cache = userCache(o.signal)
-  await tidy(dir, cache)
+  await tidy(dir)
   try {
     await mkdir(lockOf(dir))
   } catch (e) {
@@ -420,22 +407,18 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
   const late = new AbortController()
   const timer = setTimeout(() => late.abort(new MakeError('time')), LIMIT_MS)
   const signal = AbortSignal.any([o.signal, late.signal])
+  let temp: string | undefined
   try {
     const run = realpathSync.native(lockOf(dir))
     // On macOS the tools work outside the home folder: one that looks for its settings in every folder up would see there that the
     // person's .yarnrc.yml or package.json exists, may not read it and fail. The jail of Linux does not show that it exists.
-    // Another name each time: a process that stayed may still reach the one of its own run. A short one: a socket has room for 103 bytes.
-    const caches = await cache
-    signal.throwIfAborted()
-    if (MAC && !caches) throw new MakeError('files', 'getconf DARWIN_USER_CACHE_DIR: not a folder of this user')
-    const place = caches ? join(caches, `vd-${randomUUID().slice(0, 8)}`) : run
-    const owner: Owner = { pid: process.pid, began: await began(process.pid) }
-    const record = (o: Owner) => writeFile(join(run, 'run.json'), JSON.stringify(o))
-    await record(caches ? { ...owner, work: place } : owner)
-    // One that is there already is not ours to remove.
-    if (caches) await mkdir(place, { mode: 0o700 }).catch(async (e) => (await record(owner), Promise.reject(e)))
+    // Another name each time: a process that stayed may still reach the one of its own run. Short ones: a socket's path has room for 103 bytes.
+    if (MAC) temp = await ownTemp().then((t) => mkdtemp(join(t, 'vd-'))).catch((e: Error) => { throw new MakeError('files', e.message) })
+    const place = temp ?? run
     const work = join(place, 'w')
-    for (const d of ['', 'home', 'tmp', 'before', 'after', 'bin', 'manager']) await mkdir(join(work, d))
+    await mkdir(work)
+    await writeFile(join(run, 'run.json'), JSON.stringify({ pid: process.pid, began: await began(process.pid) } satisfies Owner))
+    for (const d of ['home', 'tmp', 'before', 'after', 'bin', 'manager']) await mkdir(join(work, d))
     // Storybook looks for one in every folder up and stops at the first; above this one the sandbox lets it read none.
     await writeFile(join(work, 'tsconfig.json'), '{}')
     await writeFile(join(work, 'no-addresses.cjs'), NO_ADDRESSES)
@@ -537,12 +520,14 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
     // What changed is what the person came for.
     shots.sort((a, b) => o.stories.indexOf(a.path) - o.stories.indexOf(b.path) || rank(a) - rank(b))
     await writeFile(join(fresh, 'made.json'), JSON.stringify(shots))
+    signal.throwIfAborted()
     await rm(join(dir, 'made', o.key), { recursive: true, force: true })
     await rename(fresh, join(dir, 'made', o.key))
     return shots
   } finally {
     clearTimeout(timer)
-    await removeRun(dir, cache)
+    if (temp) await clear(temp) // after a crash it stays until macOS clears its temporary folders
+    await removeRun(dir)
   }
 }
 const rank = (s: MadeScreen) => (s.same ? 2 : s.unstable ? 1 : 0)

@@ -1,15 +1,14 @@
-// Folders outside Verdict's own that it makes something in, or removes something from: only real ones of this user.
+// The person's temporary folder, checked before a build of a stranger's code gets a folder in it.
 import { lstat, realpath } from 'node:fs/promises'
-import { isAbsolute, resolve } from 'node:path'
-import { execProgram } from './git'
+import { homedir, tmpdir } from 'node:os'
+import { isAbsolute, relative } from 'node:path'
 
-/** `path` by its real name, when it is an absolute path to a folder of this user and no link. */
-export async function ownFolder(path: string) {
-  if (!isAbsolute(path)) return
-  const at = resolve(path) // with a slash at its end, a link would be followed
-  const s = await lstat(at).catch(() => undefined)
-  return s?.isDirectory() && s.uid === process.getuid?.() ? realpath(at).catch(() => undefined) : undefined
+/** Its real path. Throws when it is not a real folder of this user outside the home folder. */
+export async function ownTemp(path = tmpdir()) {
+  if (!isAbsolute(path)) throw new Error(`the temporary folder is not an absolute path: ${path}`)
+  const real = await realpath(path)
+  const s = await lstat(path)
+  if (!s.isDirectory() || s.uid !== process.getuid?.()) throw new Error(`the temporary folder is not a folder of this user: ${path}`)
+  if (!relative(await realpath(homedir()), real).startsWith('../')) throw new Error(`the temporary folder is inside the home folder: ${path}`)
+  return real
 }
-/** The cache folder macOS keeps for this user, outside the home folder; undefined when it names none, and elsewhere. */
-export const userCache = async (signal?: AbortSignal) => (process.platform !== 'darwin' ? undefined
-  : ownFolder(await new Promise<string>((done) => execProgram('/usr/bin/getconf', ['DARWIN_USER_CACHE_DIR'], { cwd: '/', timeout: 5000, signal }, (e, out) => done(e ? '' : String(out).trim())))))

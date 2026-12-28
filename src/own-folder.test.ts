@@ -2,22 +2,27 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { ownFolder } from './own-folder'
+import { ownTemp } from './own-folder'
 
-test('only an absolute path to a real folder of this user counts', async () => {
+test('the temporary folder must be a real folder of this user outside the home folder', async () => {
   if (process.platform === 'win32') return
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'verdict-own-')))
-  const getuid = process.getuid
+  const was = { getuid: process.getuid, HOME: process.env.HOME }
   try {
-    await mkdir(join(dir, 'real'))
+    for (const d of ['temp', 'home/temp', 'home-2']) await mkdir(join(dir, d), { recursive: true })
     await writeFile(join(dir, 'file'), '')
-    await symlink(join(dir, 'real'), join(dir, 'link'))
-    assert.equal(await ownFolder(`${dir}/real/`), join(dir, 'real'))
-    for (const odd of ['', '.', 'src', join(dir, 'none'), join(dir, 'file'), join(dir, 'link'), `${dir}/link/`]) assert.equal(await ownFolder(odd), undefined, odd)
+    await symlink(join(dir, 'temp'), join(dir, 'link'))
+    await symlink(join(dir, 'home'), join(dir, 'way'))
+    process.env.HOME = join(dir, 'home')
+    assert.equal(await ownTemp(join(dir, 'temp')), join(dir, 'temp'))
+    assert.equal(await ownTemp(join(dir, 'home-2')), join(dir, 'home-2'))
+    for (const [odd, why] of [['temp', /not an absolute path/], [join(dir, 'none'), /ENOENT/], [join(dir, 'file'), /not a folder of this user/], [join(dir, 'link'), /not a folder of this user/],
+      [join(dir, 'home'), /inside the home folder/], [join(dir, 'way/temp'), /inside the home folder/]] as const) await assert.rejects(ownTemp(odd), why)
     process.getuid = () => 4_000_000_000 // now it is another's
-    assert.equal(await ownFolder(join(dir, 'real')), undefined)
+    await assert.rejects(ownTemp(join(dir, 'temp')), /not a folder of this user/)
   } finally {
-    process.getuid = getuid
+    process.getuid = was.getuid
+    process.env.HOME = was.HOME
     await rm(dir, { recursive: true, force: true })
   }
 })
