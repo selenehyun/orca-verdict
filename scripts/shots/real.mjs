@@ -516,6 +516,10 @@ if (process.argv[5] === 'pr-launcher') {
     await wait("!document.querySelector('.gh-pick-row')?.hidden")
     await key('Tab', 'Tab')
     await wait("document.activeElement?.matches('.gh-pick')")
+    await sleep(150)
+    if (Number(process.env.W) === 320) {
+      assert.equal(await ev("getComputedStyle(document.querySelector('.gh-open .gh-url')).fontSize"), '13px')
+    }
     await capture('project')
     if (await ev("document.activeElement instanceof HTMLSelectElement")) {
       // Headless Chrome on macOS delegates the native select menu out of the page.
@@ -561,6 +565,9 @@ if (process.argv[5] === 'pr-launcher') {
     await wait("!document.querySelector('#welcome-agent-recheck')?.hidden")
     await ev("document.querySelector('#welcome-agent-recheck').click()")
     await wait("!document.querySelector('.welcome input').disabled && !document.querySelector('.welcome .agent-picker-toggle').disabled")
+    if (Number(process.env.W) === 320) {
+      assert.equal(await ev("getComputedStyle(document.querySelector('.welcome .gh-url')).fontSize"), '13px')
+    }
     await capture('welcome')
     await ev(`(() => {
       const model = { id: 'sample', label: 'Sample', efforts: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }] }
@@ -575,6 +582,18 @@ if (process.argv[5] === 'pr-launcher') {
     await wait(`!!document.querySelector('${slider}')`)
     await wait("document.activeElement?.matches('.agent-picker input[type=search]')")
     await sleep(200)
+    assert.deepEqual(await ev(`(() => {
+      const rail = document.querySelector('.agent-picker-rail [aria-pressed=true]')
+      const model = document.querySelector('[data-pick="model:claude:sample"]')
+      const hint = model.querySelector('.agent-chip-effort')
+      const color = (el) => getComputedStyle(el).color
+      return [
+        getComputedStyle(rail).boxShadow,
+        getComputedStyle(rail).outlineStyle,
+        color(model) === color(document.querySelector('.agent-picker-name')),
+        color(hint) !== color(model)
+      ]
+    })()`), ['none', 'none', true, true], 'only the search has a focus ring and only the model hint is muted')
     await capture('picker')
     await ev(`document.querySelector('${slider}').focus()`)
     await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
