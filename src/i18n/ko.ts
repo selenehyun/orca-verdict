@@ -181,6 +181,7 @@ export const ko: Catalog = {
   'symbols.noPreview': "파일을 읽을 수 없어요.",
   'symbols.language': "{file}: 아직 지원하지 않는 언어예요. 정의와 사용처는 TypeScript와 JavaScript에서 찾을 수 있어요.",
   'symbols.failed': "찾지 못했어요: {error}",
+  'symbols.noNode': "이 컴퓨터에서 Node.js 22 이상을 찾지 못했어요.",
   'symbols.stopped': "검색을 멈췄어요.",
   'symbols.back': "뒤로",
   'symbols.leave': "보던 줄로 돌아가기",

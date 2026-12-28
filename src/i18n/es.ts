@@ -181,6 +181,7 @@ export const es: Catalog = {
   'symbols.noPreview': "No se pudo leer este archivo.",
   'symbols.language': "{file}: este lenguaje aún no es compatible. Las definiciones y los usos funcionan en TypeScript y JavaScript.",
   'symbols.failed': "No se pudo buscar: {error}",
+  'symbols.noNode': "No se encontró Node.js 22 o posterior en este equipo.",
   'symbols.stopped': "Búsqueda detenida.",
   'symbols.back': "Atrás",
   'symbols.leave': "Volver a la línea donde estabas",

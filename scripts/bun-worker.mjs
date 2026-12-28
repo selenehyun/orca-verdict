@@ -26,9 +26,13 @@ if (!process.versions.bun) {
     // A Node that ends before it hears anything.
     mkdirSync(join(dir, 'broken'))
     const broken = join(dir, 'broken/node')
-    writeFileSync(broken, `#!/bin/sh\n[ "$1" = -p ] && echo '${broken}' || exit 3\n`)
+    writeFileSync(broken, `#!/bin/sh\n[ "$1" = -p ] && echo '24.0.0 ${broken}' || exit 3\n`)
     chmodSync(broken, 0o755)
-    execFileSync(join(dir, 'host'), [fileURLToPath(import.meta.url), repo, join(dir, 'broken')], { stdio: 'inherit', env: { PATH: process.env.PATH, HOME: dir } })
+    // And, before the real one, a Node too old for the engine.
+    mkdirSync(join(dir, 'old'))
+    writeFileSync(join(dir, 'old/node'), `#!/bin/sh\n[ "$1" = -p ] && echo '16.13.0 ${dir}/old/node' || exit 4\n`)
+    chmodSync(join(dir, 'old/node'), 0o755)
+    execFileSync(join(dir, 'host'), [fileURLToPath(import.meta.url), repo, join(dir, 'broken')], { stdio: 'inherit', env: { PATH: `${join(dir, 'old')}:${process.env.PATH}`, HOME: dir } })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

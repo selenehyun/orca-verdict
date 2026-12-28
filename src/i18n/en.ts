@@ -185,6 +185,7 @@ export const en = {
   'symbols.noPreview': "This file couldn't be read.",
   'symbols.language': "{file}: this language isn't supported yet. Definitions and usages work in TypeScript and JavaScript.",
   'symbols.failed': "Couldn't search: {error}",
+  'symbols.noNode': "Node.js 22 or later was not found on this computer.",
   'symbols.stopped': "Search stopped.",
   'symbols.back': "Back",
   'symbols.leave': "Back to the line you were on",

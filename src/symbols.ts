@@ -215,16 +215,19 @@ const sent = (texts: (string | null | undefined)[]) => texts.map((x) => (x === n
 type Answer = SymbolAnswer | { state: 'forms'; same: boolean[] }
 type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: object; send?: (x: SymbolRows) => void; done(a: Answer): void; fail(e: Error): void }
 
+/** The engine uses what came with this one. */
+const NODE_MAJOR = 22
 /** What runs the engine's script: this process's own program, or Node where that is Orca's Bun, which runs only what is built into it.
  *  Never one of the reviewed checkout. Node says itself where it is: a version manager's `node` is a script that needs the environment. */
 export async function nodeProgram(checkout?: string): Promise<string> {
   if (!process.versions.bun) return process.execPath
   const avoid = checkout ? [checkout] : []
   for (const file of findPrograms('node', pathOr(process.env.PATH), ['/opt/homebrew/bin', '/usr/local/bin'], avoid)) {
-    const real = await new Promise<string>((ok) => execFile(file, ['-p', 'process.execPath'], { cwd: homedir(), timeout: 5000 }, (e, out) => ok(e ? '' : String(out).trim())))
-    if (usable(real, avoid)) return real
+    const said = await new Promise<string>((ok) => execFile(file, ['-p', 'process.versions.node + " " + process.execPath'], { cwd: homedir(), timeout: 5000 }, (e, out) => ok(e ? '' : String(out).trim())))
+    const real = said.slice(said.indexOf(' ') + 1)
+    if (parseInt(said) >= NODE_MAJOR && usable(real, avoid)) return real
   }
-  throw new Error(coded('make.failed.node'))
+  throw new Error(coded('symbols.noNode'))
 }
 
 /** One process with TypeScript in it, and the searches it is asked for. `hovers`: they are given up all the time, so one that does
@@ -356,7 +359,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     /** Before `find` and `prove`: they start the process at once. */
     async ready(source: Source) {
       if (!thread) program = await nodeProgram(source.disk).catch((e: Error) => {
-        orca.log('symbols process: no Node.js found to run it')
+        orca.log(`symbols process: no Node.js ${NODE_MAJOR} or later found to run it`)
         throw e
       })
     },
