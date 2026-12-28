@@ -164,7 +164,10 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       const head = ['taxFor(cart.region)', 'taxFor']
       const next = ['coupon.apply(cart.total)', 'apply']
       await ev(`window.__requests = []; window.__announced = []; window.__painted = [];
-        __handlers['symbols.find'] = (request) => new Promise((done) => __requests.push({ request, done }));
+        __handlers['symbols.find'] = (request) => new Promise((done) => {
+          __requests.push({ request, done });
+          if (request.spot.word === 'apply') done({ state: 'type', signature: 'newer type', docs: '' });
+        });
         const watch = (records, out) => {
           for (const { addedNodes } of records) for (const node of addedNodes)
             if (node.textContent.includes('타입을 확인하고 있어요')) out.push(node.textContent)
@@ -176,30 +179,72 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       const answer = (i, signature) => ev(`__requests[${i}].done(${JSON.stringify(signature ? { state: 'type', signature, docs: '' } : { state: 'unknown' })})`)
       const leaveFrame = () => ev(`document.body.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }))`)
       await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-      if (mode === 'unified') {
-        await rest(...old)
+      // Advance only browser timers under test. CDP delays cannot move these deadlines.
+      await ev(`{
+        const set = window.setTimeout, clear = window.clearTimeout, queue = new Map();
+        let now = 0, id = 0;
+        window.setTimeout = (fn, ms, ...args) => {
+          if (!(ms >= 100 && ms <= 1000)) return set(fn, ms, ...args);
+          queue.set(--id, { at: now + ms, run: () => fn(...args) });
+          return id;
+        };
+        window.clearTimeout = (key) => key < 0 ? queue.delete(key) : clear(key);
+        window.__stepHover = async (ms) => {
+          const end = now + ms;
+          for (;;) {
+            const next = [...queue].filter(([, task]) => task.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+            if (!next) break;
+            const [key, task] = next;
+            queue.delete(key); now = task.at; task.run();
+            await new Promise((done) => set(done, 0));
+          }
+          now = end;
+        };
+        window.__realHoverTime = () => { window.setTimeout = set; window.clearTimeout = clear };
+      }`)
+      const step = (ms) => ev(`__stepHover(${ms})`)
+      for (const nameAt of mode === 'unified' ? [head, old] : [head]) {
+        await ev(`{
+          const row = document.querySelector('.section.files button');
+          row.focus();
+          window.__fileEsc = 0;
+          row.addEventListener('keydown', (e) => { if (e.key === 'Escape') __fileEsc++ }, { once: true });
+        }`)
+        assert.ok(await ev("document.activeElement.closest('.section.files')"))
+        await rest(...nameAt)
+        await step(149)
+        assert.equal(await count(), 0, 'the provider has not started')
         await key('Escape', 'Escape')
-        await sleep(700)
-        assert.equal(await count(), 0, 'Esc cancels a reserved removed-line hover')
+        assert.equal(await ev('__fileEsc'), 1, 'Esc still reaches the file list')
+        await step(701)
+        assert.equal(await count(), 0, 'Esc cancels the reserved hover')
+        assert.equal(await ev(shown), '')
         await away()
       }
       await rest(...head)
+      await step(150)
       await waitRequest(1)
       await key('Escape', 'Escape')
       await answer(0, 'cancelled type')
-      await sleep(700)
+      await step(700)
       assert.equal(await ev(shown), '', 'Esc closes a request before it has a widget')
       await away()
       await rest(...old)
+      await step(150)
       await waitRequest(2)
-      await wait(loading)
+      await step(499)
+      assert.equal(await ev(loading), false, 'no note at 499 ms')
+      assert.equal(await ev('__painted.length'), 0)
+      await step(1)
+      assert.equal(await ev(loading), true, 'the note appears at 500 ms with no answer')
       assert.equal(await ev("getComputedStyle(document.querySelector('.monaco-hover .codicon-loading')).animationName"), 'none')
       assert.equal(await ev('__announced.length'), 1)
       await rest(...next)
+      await step(650)
       await waitRequest(3)
-      await answer(2, 'newer type')
       await wait(`${shown}.includes('newer type')`)
       assert.equal(await ev('__painted.length'), 1, 'no loading box was drawn for the fast response')
+      await ev('__realHoverTime()')
       await answer(1, 'older type')
       await sleep(450)
       assert.equal(await ev(shown), 'newer type')

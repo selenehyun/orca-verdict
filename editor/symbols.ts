@@ -435,18 +435,18 @@ function overRemoved(target: Element | null) {
     if (!hover?.showContentHover) return releaseRemoved(me)
     const box = hover._getOrCreateContentWidget?.()?.getDomNode()
     hover.shouldKeepOpenOnEditorMouseMoveOrLeave = true
-    const resize = new ResizeObserver(() => {
-      if (removed !== me || !box || !hover.isHoverVisible) return
+    const resize = box && new ResizeObserver(() => {
+      if (removed !== me || !hover.isHoverVisible) return
       box.style.translate = ''
       const [name, now] = [at.range.getBoundingClientRect(), box.getBoundingClientRect()]
       box.style.translate = `${Math.max(8, Math.min(name.left, innerWidth - now.width - 8)) - now.left}px ${(side === 'above' && name.top >= now.height ? name.top - now.height : name.bottom) - now.top}px`
     })
     me.releaseBox = () => {
-      resize.disconnect()
+      resize?.disconnect()
       hover.shouldKeepOpenOnEditorMouseMoveOrLeave = false
       if (box) box.style.translate = ''
     }
-    if (box) resize.observe(box)
+    if (box) resize?.observe(box)
     hover.showContentHover(new monaco.Range(line, 1, line, 1), 1, 0, false)
   }, HOVER_MS / 2) }
 }
@@ -997,6 +997,10 @@ export function wireSymbols() {
     const plainHoverKey = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
     const hoverVisible = hovered?.isHoverVisible && !document.querySelector(SPEAKS)
     if (plainHoverKey && e.key === 'Escape') {
+      const node = document.elementFromPoint(pointer.x, pointer.y)?.closest('.monaco-editor')
+      const editor = node && [...previewView(), ...codeViews()].find((v) => v.editor.getDomNode() === node)?.editor
+      const pointed = editor && editor.getContribution<HoverController>('editor.contrib.contentHover')
+      if (pointed && pointed !== hovered) pointed.hideContentHover?.()
       hideTypeHover()
       if (hoverVisible) return stop(e)
     }
