@@ -5,7 +5,7 @@ import type { CSSProperties } from '../vendor/react/react.js'
 import { fixAnswers, isStructured, looseHunks, needsDecision, reasonLabel, statusLine } from '../src/decisions'
 import { answersOf, type Check, choiceLabel, CHOICES, claimOf, openRequests, questionLabel, questionOrigin, requestSteps, type Stop, verdictLabel, visibleRequests, walkStops } from '../src/explain'
 import { type Answer, DISMISS_REASONS, type ExplainRequest, type Finding, type Hunk, placeRef } from '../src/format'
-import { type Action, ariaKey, type Key, keyOf, t, text as textOf } from '../src/i18n'
+import { type Action, ariaKey, clause, type Key, keyOf, t, text as textOf } from '../src/i18n'
 import { agentQuestionError, listTitle, waitingForAgent } from '../src/panel-model'
 import { isUsageLimit } from '../src/usage-limit'
 import { keyLabel } from '../src/cursor/geometry'
@@ -350,7 +350,7 @@ const Again = ({ f, l }: { f: Finding; l: Live }) => <>
   <button type="button" className="link" onClick={() => { setLive(undefined); render() }}>{t('action.close')}</button>
 </>
 const LiveError = ({ f, l }: { f: Finding; l: Live }) =>
-  <span className="live-error" role="alert">{isUsageLimit(l.error) ? textOf(l.error) : t(l.investigate ? 'live.failedCheck' : 'live.failedExplain', { error: textOf(l.error) })}<Again f={f} l={l} /></span>
+  <span className="live-error" role="alert">{isUsageLimit(l.error) ? textOf(l.error) : t(l.investigate ? 'live.failedCheck' : 'live.failedExplain', { error: clause(l.error) })}<Again f={f} l={l} /></span>
 
 /** A question still being answered, before anything landed: what it is doing now, and 취소. */
 function LiveRow({ l }: { l: Live }) {

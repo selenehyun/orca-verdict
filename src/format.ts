@@ -3,7 +3,7 @@
 import { MCP_NAME } from './build.mjs'
 import { type AgentUsage, agentUsageOf } from './cost'
 import { liftLiveSteps } from './explain'
-import { coded, codeOf, paramsOf } from './i18n'
+import { coded, codeOf, paramsOf, t } from './i18n'
 import { parseSkillList, parseSkillRun, type SkillList, type SkillRun } from './skills'
 
 export type LineType = 'add' | 'del' | 'ctx'
@@ -233,6 +233,9 @@ export const uniqueSelectionMarks = (entries: SelectionExplanation[]) =>
 export const SENDS = 10
 /** Text for one line of the screen: no control or formatting characters, at most `max` characters. */
 export const label = (value: unknown, max: number) => typeof value === 'string' ? value.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, max) : ''
+/** How many decisions and comments of a review came with the branch, in its file. */
+export type Came = { decisions: number; comments: number }
+export const cameText = (c: Came) => t('head.came', { ...c, both: c.decisions && c.comments ? 'yes' : 'no' })
 export type LeftOut = { title: string; file: string; line: number; from: string }
 export type Review = {
   version: 4
@@ -397,6 +400,19 @@ export function isPrForm(text: string): boolean {
     return false
   }
 }
+
+/** What a file says it is when it opens a commit of the line history in a tab (src/history-tab.ts). */
+export const COMMIT_TAB = 'line-history'
+export function isCommitTab(text: string): boolean {
+  try {
+    const o: unknown = JSON.parse(text)
+    return isObj(o) && o.verdict === COMMIT_TAB && isObj(o.row) // a review's own `verdict` is free text
+  } catch {
+    return false
+  }
+}
+/** A file of Verdict's own with the extension of a review: whoever looks for reviews passes it over. */
+export const notReview = (text: string): boolean => isPrForm(text) || !!welcomeWorkspace(text) || isCommitTab(text)
 
 /** Parses v1 (no `version`), v2, v3 or v4 text into a v4 review. A v1 file loads as status `open` with no decisions. */
 export function parseReview(text: string): ParseResult {

@@ -2,7 +2,7 @@
 // 마지막으로 본 이후.
 import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, checkSummary, type ProjectCheck, textTag } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, citationRef, type CitationRead, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
-import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
+import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newMarks, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { zoneAnchors } from '../src/diff-model'
 import { diffSource } from '../src/gh-model'
 import type { InvestigateResult } from '../src/investigator'
@@ -97,9 +97,11 @@ function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Re
 }
 /** Reuse the same pinned source and in-flight reads as the walkthrough. */
 export function diffText(ref: CodeRef, path: string, source: Review) {
+  const load = () => fileText(ref, path, false, source)
   return {
     key: JSON.stringify([sourceKey(ref, path, source), citationRef(source, ref)]),
-    read: () => fileText(ref, path, false, source).then((file) => file.text)
+    load,
+    read: () => load().then((file) => file.text)
   }
 }
 
@@ -672,12 +674,13 @@ async function investigateLive(asked: Live, ask: ExplainAsk, cost: string) {
     const answer: Answer = { ...newAnswer(l), ...staleCitations(l), answer: r.answer, verdict: r.verdict, ...(r.agentId ? { agentId: r.agentId } : {}), ...(r.limitNotice ? { limitNotice: r.limitNotice } : {}), ...(r.evidence.length ? { evidence: r.evidence } : {}) }
     const request = { ...l.request, answeredLive: now() }
     if (shown) live = undefined // before setReview, which draws
-    setReview({
+    const next = {
       ...review!,
       findings: review!.findings.map((x) =>
         x.id === l.id ? { ...x, explain: { steps: x.explain?.steps ?? [], requests: [...(x.explain?.requests ?? []).filter((q) => q.id !== requestId), request], answers: [...answersOf(x), answer] } } : x
       )
-    })
+    }
+    setReview(next, newMarks(review!, next))
   })
 }
 export function cancelAgentQuestion(id: string, requestId: string) {
@@ -762,7 +765,8 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
       const requests = x.explain?.requests.some((q) => q.id === requestId) ? x.explain.requests.map((q) => (q.id === requestId ? { ...q, answeredLive: request.answeredLive } : q)) : [...(x.explain?.requests ?? []), request]
       return { ...x, explain: { steps: x.explain?.steps ?? [], requests, answers: answers.some((a) => a.id === l.answerId) ? answers.map((a) => (a.id === l.answerId ? next : a)) : [...answers, next] } }
     }
-    setReview({ ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) })
+    const next = { ...review, findings: review.findings.map((x) => (x.id === f.id ? update(x) : x)) }
+    setReview(next, newMarks(review, next))
     // Content is arriving: it is the answer now, so the cursor's busy label goes.
     if (shown && first) cursor?.thinking(false)
     // Only when the person is still on that card and not already walking: never move them.
