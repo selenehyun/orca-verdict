@@ -244,7 +244,7 @@ export const ko: Catalog = {
   'history.fileReading': "파일을 읽는 중…",
   'history.fileFailed': "파일을 읽지 못했어요: {error}",
   'history.binary': "바이너리 파일이라 비교할 텍스트가 없어요.",
-  'history.large': "파일이 1MB를 넘어 여기에 보여줄 수 없어요.",
+  'history.large': "파일이 1MB를 넘어 여기에 표시할 수 없어요.",
   'history.order': "넘겨 볼 커밋",
   'history.order.line': "이 줄을 바꾼 커밋",
   'history.order.file': "이 파일을 바꾼 커밋",
