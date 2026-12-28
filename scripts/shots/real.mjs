@@ -16148,10 +16148,16 @@ if (process.argv[5] === 'gh') {
     // What the editor asks of the worker, from its first request on.
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, '__handlers', { configurable: true, set(all) {
       window.__looks = []
+      const rules = all['review.rules']
+      all['review.rules'] = async (input) => {
+        if (sessionStorage.getItem('progress-hold-rules')) await new Promise((resolve) => { window.__releaseProgressRules = resolve })
+        return rules(input)
+      }
       const draft = all['skills.draft']
       all['skills.draft'] = async (input) => {
         if (input.look) window.__looks.push(input.look)
         const out = await draft(input)
+        window.__draftRead = true
         if (out.look?.unread && input.look?.seen === out.look.at) {
           delete out.look.unread
           sessionStorage.setItem('draft-answer', JSON.stringify(out))
@@ -16160,17 +16166,25 @@ if (process.argv[5] === 'gh') {
       }
       Object.defineProperty(window, '__handlers', { value: all })
     } })` })
+    const wait = async (expr) => {
+      const end = Date.now() + 12_000
+      while (!(await ev(expr))) {
+        if (Date.now() >= end) throw new Error('Timed out: ' + expr)
+        await sleep(50)
+      }
+    }
     const load = async (rules, draft) => {
       await ev(`(sessionStorage.setItem('rules-answer', ${JSON.stringify(JSON.stringify(rules))}), sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(draft))}))`)
       await cdp('Page.reload')
-      for (let i = 0; i < 80 && !await ev("!!document.querySelector('header .skills-btn') && document.querySelectorAll('.diff .file').length > 0"); i++) await sleep(100)
-      await sleep(1500)
+      await wait("!!document.querySelector('header .skills-btn') && document.querySelectorAll('.diff .file').length > 0 && window.__draftRead")
+      if (scene !== 'review-md-progress') await sleep(1500)
     }
     /** The row: its title, its lines below what it does, its buttons, and the choice. */
     const menu = () => ev("(() => { const m = document.querySelector('.skills-pop .skills-md'), all = (s) => [...m.querySelectorAll(s)].map((x) => x.textContent); return m && [m.querySelector('b').textContent, all('.hint:not(#skills-md-why), .skills-now'), all('.skills-foot .btn'), m.querySelector('[role=radio][aria-checked=true]').textContent] })()")
-    const said = async (answer) => {
+    const said = async (answer, drawn) => {
       await ev(`(sessionStorage.setItem('draft-answer', ${JSON.stringify(JSON.stringify(answer))}), window.__pon['skills.draftChanged'].forEach((f) => f({})))`)
-      await sleep(400)
+      if (drawn) await wait(drawn)
+      else await sleep(400)
     }
     const line = () => ev("[...document.querySelectorAll('.draft-ready')].map((x) => [x.firstChild.textContent, [...x.querySelectorAll('button')].map((b) => b.textContent)])")
     const fits = async (outer, inner) => assert.equal(await ev(`(() => { const p = document.querySelector('${outer}').getBoundingClientRect(); return p.left >= 0 && p.right <= innerWidth && [...document.querySelectorAll('${outer} ${inner}')].every((x) => { const r = x.getBoundingClientRect(); return r.left >= p.left && r.right <= p.right }) })()`), true, `${outer} holds ${inner}`)
@@ -16190,32 +16204,38 @@ if (process.argv[5] === 'gh') {
       await load(there, { local: true, look: { mode } })
       const header = 'header .skills-btn'
       const button = () => ev(`[!!document.querySelector('${header} .spin'), !!document.querySelector('${header} .skills-unread')]`)
+      const clockShows = (value) => `document.querySelector('.skills-look-clock')?.textContent === '${value}'`
+      const has = (selector) => `!!document.querySelector(${JSON.stringify(selector)})`
+      const closed = "!document.querySelector('.skills-pop')"
+      const rowSays = (value) => `document.querySelector('.skills-md')?.textContent.includes(${JSON.stringify(value)})`
       const bounds = (selector) => ev(`(() => { const { x, y, width, height } = document.querySelector('${selector}').getBoundingClientRect(); return [x, y, width, height] })()`)
       const steps = () => ev("[...document.querySelectorAll('.skills-look-steps li')].map((el) => [el.dataset.step, el.querySelector('.skills-look-clock')?.textContent ?? null])")
       const say = () => ev("document.querySelector('.question-status [data-kind=drawn]')?.textContent")
       const progress = (phase, more = {}) => look({ result: 'running', phase, ...more })
       const stillRunning = { ...progress('search', { read: 23 }), draft: { ...kept, kind: 'writing' } }
       const ready = { ...look({ result: 'found', found: 1, read: 23, elapsed: 122_000, unread: true }), draft: { ...kept, kind: 'ready' } }
+      await wait(has('[data-anchor="header.github"]'))
       const bar = await bounds(header)
-      await press(header); await sleep(300)
+      await press(header)
+      await wait(`${rowSays(title)} && ${has('.skills-list')} && ${has('.skills-pop > .skills-head .link')}`)
       await pictured('review-md-progress-00-idle')
       await ev(`window.__handlers['skills.draftReviewMd'] = () => new Promise((resolve) => { window.__launched = resolve })`)
       await press(row)
       await clock(3)
-      await said(progress('collect'))
+      await said(progress('collect'), clockShows('0:03'))
       await pictured('review-md-progress-01-collect')
       assert.deepEqual(await button(), [true, false])
       assert.deepEqual(await steps(), [['now', '0:03'], ['next', null], ['next', null]])
       const box = await bounds('.skills-pop')
       const actions = await bounds('.skills-md .skills-foot')
       await clock(12)
-      await said(progress('open', { read: 23 }))
+      await said(progress('open', { read: 23 }), clockShows('0:12'))
       assert.deepEqual(await steps(), [['done', null], ['now', '0:12'], ['next', null]])
       assert.match(await ev("document.querySelector('.skills-look-steps').textContent"), /PR 23개/)
       await pictured('review-md-progress-02-open')
       await clock(48)
-      await said(stillRunning)
-      await ev("window.__launched({ workspace: 'review-md' })"); await sleep(300)
+      await said(stillRunning, clockShows('0:48'))
+      await ev("window.__launched({ workspace: 'review-md' })")
       assert.deepEqual(await steps(), [['done', null], ['done', null], ['now', '0:48']])
       assert.deepEqual((await menu())[2], ['터미널 보기'])
       assert.deepEqual(await bounds('.skills-pop'), box)
@@ -16224,34 +16244,44 @@ if (process.argv[5] === 'gh') {
       assert.equal(await say(), '에이전트가 반복한 지적을 찾고 있어요')
       await pictured('review-md-progress-03-search')
       const speech = await ev("window.__spokenLook = document.querySelector('.question-status [data-kind=drawn]'); !!window.__spokenLook")
-      await clock(61); await sleep(300)
+      await clock(61); await wait(clockShows('1:01'))
       assert.equal((await steps()).at(-1)[1], '1:01')
       assert.equal(await ev("window.__spokenLook === document.querySelector('.question-status [data-kind=drawn]')"), speech)
-      await press(header); await sleep(300)
+      await press(header); await wait(closed)
       assert.deepEqual(await button(), [true, false], 'the menu can be closed while the search runs')
       await shot('review-md-progress-04-closed')
       await clock(75)
+      await ev("sessionStorage.setItem('progress-hold-rules', '1')")
       await load(there, stillRunning)
+      await wait("!!window.__releaseProgressRules")
+      assert.deepEqual(await button(), [false, false], 'rules have not answered yet')
+      await ev("sessionStorage.removeItem('progress-hold-rules'); window.__releaseProgressRules()")
+      await wait(has(header + ' .spin'))
       assert.deepEqual(await button(), [true, false], 'the spinner is restored before opening the menu')
-      await press(header); await sleep(300)
+      await press(header); await wait(clockShows('1:15'))
       assert.equal((await steps()).at(-1)[1], '1:15')
       await ev("(() => { const r = JSON.parse(window.__text); r.id = 'seed-other-review'; r.title = 'Second review'; r.github.number++; sessionStorage.setItem('review-document', JSON.stringify(r)) })()")
       await clock(90)
       await load(there, { ...stillRunning, look: { ...stillRunning.look, started: true } })
+      await wait(has(header + ' .spin'))
       assert.equal(await ev('JSON.parse(window.__text).id'), 'seed-other-review')
       assert.deepEqual(await button(), [true, false], 'automatic search in a second review of the same repository')
-      await press(header); await sleep(300)
+      await press(header); await wait(clockShows('1:30'))
       assert.equal((await steps()).at(-1)[1], '1:30')
       await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
       assert.equal(await ev("getComputedStyle(document.querySelector('.skills-btn .spin')).animationName"), 'none')
       await cdp('Emulation.setEmulatedMedia', { features: [] })
       await pictured('review-md-progress-05-returned')
-      await press(header); await sleep(300)
       await clock(122)
-      await said(ready)
+      await ev("window.__progressWidth = Object.getOwnPropertyDescriptor(window, 'innerWidth'); void Object.defineProperty(window, 'innerWidth', { configurable: true, value: 0 })")
+      await said(ready, rowSays('소요 시간 2:02'))
+      assert.equal(await ev("window.__looks.some((x) => x.seen !== undefined)"), false, 'a hidden open menu does not see the proposal')
+      await ev("void Object.defineProperty(window, 'innerWidth', window.__progressWidth)")
+      await press(header); await wait(closed)
+      await wait(has(header + ' .skills-unread'))
       assert.deepEqual(await button(), [false, true])
       await shot('review-md-progress-06-dot')
-      await press(header); await sleep(350)
+      await press(header); await wait(rowSays('소요 시간 2:02')); await wait(`window.__looks.some((x) => x.seen === ${at})`)
       assert.deepEqual(await button(), [false, false])
       assert.equal(await ev('window.__looks.find((x) => x.seen)?.seen'), at)
       const [heading, lines, buttons] = await menu()
@@ -16259,7 +16289,8 @@ if (process.argv[5] === 'gh') {
       assert.equal(lines[0], '제안 1개 · PR 23개 확인 · 소요 시간 2:02')
       assert.deepEqual(buttons, ['제안 보기'])
       await pictured('review-md-progress-07-ready')
-      await said({ ...stillRunning, draft: { ...kept, kind: 'writing', asks: 'codex' } })
+      await said({ ...ready, look: { ...ready.look, elapsed: undefined, unread: undefined } }, "document.querySelector('.skills-md .hint')?.textContent === '제안 1개 · PR 23개 확인'")
+      await said({ ...stillRunning, draft: { ...kept, kind: 'writing', asks: 'codex' } }, has('.skills-now'))
       assert.deepEqual([await button(), await steps(), (await menu())[2]], [[false, false], [], ['터미널 보기']])
       assert.equal(await ev("!!document.querySelector('.skills-now')"), true)
       await pictured('review-md-progress-waiting')
@@ -16268,12 +16299,25 @@ if (process.argv[5] === 'gh') {
         ['stopped', true, '결과 없이 종료됨', 'stopped'],
         ['stopped', false, '결과 없이 종료됨', 'closed-terminal']
       ]) {
-        await said({ ...look({ result, read: 23, elapsed: 122_000 }), ...(result === 'stopped' ? { draft: { kind: 'stopped', project: kept.project, ...(terminal ? kept : {}) } } : {}) })
+        await said({ ...look({ result, read: 23, elapsed: 122_000 }), ...(result === 'stopped' ? { draft: { kind: 'stopped', project: kept.project, ...(terminal ? kept : {}) } } : {}) }, `${rowSays(message)} && document.querySelectorAll('${row}').length === ${terminal ? 2 : 1}`)
         assert.deepEqual([await button(), await steps()], [[false, false], []])
         assert.match((await menu())[1].join(' '), new RegExp(message))
         assert.deepEqual((await menu())[2], terminal ? ['터미널 보기', find] : [find])
         await pictured(`review-md-progress-${name}`)
       }
+      await said({ ...stillRunning, look: { ...stillRunning.look, result: 'stopped', phase: undefined } }, rowSays('에이전트가 반복한 지적을 찾고 있어요'))
+      assert.deepEqual(await button(), [true, false], 'an agent writing again is running in both places')
+      await said({ ...stillRunning, look: { ...stillRunning.look, localOnly: true, read: undefined } }, "document.querySelectorAll('.skills-look-steps li').length === 2")
+      assert.deepEqual(await steps(), [['done', null], ['now', '2:02']])
+      await press(header); await wait(closed)
+      await ev("(() => { const r = JSON.parse(window.__text); r.files.push({ ...r.files[0], path: 'REVIEW.md' }); window.__replace(JSON.stringify(r)) })()")
+      await wait("!document.querySelector('header .skills-btn .spin')")
+      assert.deepEqual(await button(), [false, false], 'the changed REVIEW.md hides the search')
+      await ev("window.__draftRead = false")
+      await said(ready, "window.__draftRead")
+      await press(header); await wait(has('.skills-pop'))
+      assert.equal(await menu(), null)
+      assert.equal(await ev("JSON.parse(sessionStorage.getItem('draft-answer')).look.unread"), true, 'the menu has no proposal to mark seen')
       console.log('PASS review-md-progress')
     }
     if (scene === 'review-md-add') {

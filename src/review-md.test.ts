@@ -547,8 +547,9 @@ test('a look keeps its confirmed steps, original start and unread suggestion in 
   assert.equal((await ask()).draft?.asks, 'codex')
   agent('working')
   await added()
+  hours(1)
   const ready = (await ask()).look
-  assert.deepEqual([ready.phase, ready.result, typeof ready.elapsed, ready.found, ready.read, ready.unread], [undefined, 'found', 'number', 1, 12, true])
+  assert.deepEqual([ready.phase, ready.result, ready.elapsed, ready.found, ready.read, ready.unread], [undefined, 'found', undefined, 1, 12, true])
   await restart()
   assert.equal((await ask({ seen: start - 1 })).look.unread, true, 'an older menu cannot clear this suggestion')
   assert.equal((await ask({ seen: start })).look.unread, undefined)
@@ -556,15 +557,42 @@ test('a look keeps its confirmed steps, original start and unread suggestion in 
   assert.equal((await ask()).look.elapsed, ready.elapsed, 'opening the suggestion keeps the search details')
 })
 
-test('a reported stop and a closed terminal end the running look without a suggestion', async () => {
-  for (const stopped of [false, true]) {
-    const { start, at, state, current } = await withReviewMd()
-    await start()
-    if (stopped) at.agents = [{ terminalId: 't-draft', title: null, agent: 'codex', state: 'done', stateStartedAt: Date.now() }]
-    assert.equal((await state()).draft?.kind, 'stopped')
-    const look = (await current().request('skills.draft', {})).look
-    assert.deepEqual([look?.result, look?.phase, look?.unread], ['stopped', undefined, undefined])
-  }
+test('only a done agent already seen working stops a look during startup', async () => {
+  const { start, at, agent, state, current } = await withReviewMd()
+  at.terminals = [{ id: 't-draft' }]
+  await start()
+  const look = async () => (await current().request('skills.draft', {})).look
+  assert.equal((await look())?.localOnly, true)
+  const done = () => { at.agents = [{ terminalId: 't-draft', title: null, agent: 'codex', state: 'done', stateStartedAt: Date.now() }] }
+  done()
+  assert.equal((await state()).draft?.starting, true)
+  assert.equal((await look())?.result, 'running')
+  agent('working')
+  assert.equal((await state()).draft?.starting, undefined)
+  done()
+  assert.equal((await state()).draft?.kind, 'stopped')
+  assert.equal((await look())?.result, 'stopped')
+  agent('working')
+  assert.equal((await look())?.result, 'running')
+  agent()
+  at.terminals = []
+  assert.equal((await state()).draft?.kind, 'stopped', 'a closed terminal ends the search')
+})
+
+test('an unlisted agent in an open terminal can come back after startup expires', async () => {
+  const { ask, current, at, agent, draft } = await onGitHub(others(12))
+  await current().request('skills.draftReviewMd', { github: { owner: 'o', repo: 'app' }, adds: true })
+  at.terminals = [{ id: 't-draft' }]
+  agent('working')
+  const before = (await ask()).look
+  agent()
+  hours(1)
+  const stopped = await ask()
+  assert.deepEqual([stopped.look.result, stopped.draft], ['stopped', { kind: 'stopped', project: at.project, terminalId: 't-draft' }])
+  assert.match(await readFile(join(draft, '.orca', 'reviews', 'own-remarks.txt'), 'utf8'), /Check the null case/)
+  agent('working')
+  const resumed = (await ask()).look
+  assert.deepEqual([resumed.at, resumed.result, resumed.phase], [before.at, 'running', 'search'])
 })
 
 test('a look that finds nothing is told with how much it read, and takes the worktree it made away', async () => {

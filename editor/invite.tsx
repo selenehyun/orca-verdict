@@ -16,7 +16,7 @@ export const LookSpin = () => <span className="spin" aria-hidden="true" style={{
 function LookClock({ at }: { at: number }) {
   const [time, setTime] = useState(() => elapsed(at))
   useEffect(() => {
-    const tick = setInterval(() => setTime(elapsed(at)), 250)
+    const tick = setInterval(() => setTime(elapsed(at)), 1_000)
     return () => clearInterval(tick)
   }, [at])
   return <span className="skills-look-clock" aria-hidden="true">{time}</span>

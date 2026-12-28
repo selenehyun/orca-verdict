@@ -71,7 +71,7 @@ export type ReviewMdLook = {
   /** The last look (none: never), how it ended, how many suggestions it made, and how many pull requests were looked through. */
   at?: number; result?: 'running' | 'found' | 'none' | 'stopped'; found?: number; read?: number
   /** A stage confirmed by the worker, and the elapsed milliseconds when a result was recorded. */
-  phase?: 'collect' | 'open' | 'search'; elapsed?: number
+  phase?: 'collect' | 'open' | 'search'; elapsed?: number; localOnly?: true
   /** A suggestion the person has not yet seen in the menu or opened. */
   unread?: true
   /** Why it stopped, as a coded message, when it did before an agent worked. */
