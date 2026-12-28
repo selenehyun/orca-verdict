@@ -34,6 +34,7 @@ export function Bar() {
   const sign = hub.startSign()
   const same = blocked() === 'same' && !again()
   const ready = done && !same && !again()
+  const send = sendLabel(t('finish'))
   return (
     <footer className="bar-wrap" data-anchor="bar">
       {mode.kind === 'dismiss' && (
@@ -57,8 +58,8 @@ export function Bar() {
           }}>{t('summary.nextUnchecked')}</Button>
         )}
         <span className={`st${picked ? ' picked' : ''}`}>{status.slice(0, picked)}<span>{status.slice(picked)}</span></span>
-        <Button type="button" variant={ready ? 'default' : 'outline-strong'} size="toolbar" className={ready ? 'send primary' : 'send'} aria-keyshortcuts={modEnter()} data-anchor="bar.send" disabled={same || handoffBusy()} onClick={() => openMode({ kind: 'finish' })}>
-          {sendLabel(t('finish'))}<ShortcutKeyCombo keys={[keyLabel('⌘↵')]} size="compact" onFill={ready} />
+        <Button type="button" variant={ready ? 'default' : 'outline-strong'} size="toolbar" className={ready ? 'send primary' : 'send'} aria-label={send.ariaLabel} aria-keyshortcuts={modEnter()} data-anchor="bar.send" disabled={same || handoffBusy()} onClick={() => openMode({ kind: 'finish' })}>
+          {send.text}<ShortcutKeyCombo keys={[keyLabel('⌘↵')]} size="compact" onFill={ready} />
         </Button>
       </div>
     </footer>

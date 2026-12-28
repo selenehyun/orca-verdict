@@ -9,10 +9,10 @@ import { progress } from '../src/decisions'
 import type { CheckStatus, Review } from '../src/format'
 import { ariaKey, t, text as textOf, withKey } from '../src/i18n'
 import { appear } from './appear'
-import { againBusy, requestAgain, offersAgain, sentChip, statusPill } from './cards'
+import { againBusy, requestAgain, offersAgain, sentState } from './cards'
 import { FailNote, StateChip } from './controls'
 import { agentMark } from './github'
-import { DraftRow } from './invite'
+import { DraftRow, LookSpin } from './invite'
 import { cursor, hub, openMode, skills, slots, toggleList } from './main'
 import { Btn, BusyBtn } from './ui'
 import { checksPill } from './walk'
@@ -51,7 +51,7 @@ type Parts = {
 function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
   const p = progress(r)
   const listLabel = folded ? t('list.expand') : t('list.collapse')
-  const status = statusPill(r)
+  const { sent, pill, done } = sentState(r)
   return (
     // The gear is one element, never drawn again: it goes before the meter.
     <header className="top" data-anchor="header" ref={(el) => void (el && gear && el.insertBefore(gear, el.lastChild))}>
@@ -61,19 +61,20 @@ function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
       {session && <Session {...session} />}
       {menu && <SkillsMenu {...menu} />}
       {chips && <Chips {...chips} />}
-      {offersAgain(r) && <button type="button" className="btn cta" title={t(againBusy ? 'again.busyHow' : 'again.offerHow')} disabled={againBusy} data-anchor="header.again" onClick={() => requestAgain(r)}>{againBusy ? t('again.busy') : t('again.offer')}</button>}
-      <Progress sent={sentChip(r)} done={!!p.total && p.decided === p.total} text={p.text} />
+      {(againBusy || done) && <button type="button" className="btn cta" title={t(againBusy ? 'again.busyHow' : 'again.offerHow')} disabled={againBusy || !offersAgain(r)} data-anchor="header.again" onClick={() => requestAgain(r)}>{againBusy ? t('again.busy') : t('again.offer')}</button>}
+      <Progress sent={sent} done={!!p.total && p.decided === p.total} text={p.text} />
       {checks && <Checks {...checks} />}
-      {status && <span className="st" aria-label={t('header.status', { status })}><span className="dot" style={{ background: 'var(--add)' }} aria-hidden="true" />{status}</span>}
+      {pill && <span className="st" aria-label={t('header.status', { status: pill })}><span className="dot" style={{ background: 'var(--add)' }} aria-hidden="true" />{pill}</span>}
       <div className="meter" role="progressbar" aria-label={t('meter.aria')} aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.decided}><span style={{ width: `${p.total ? (100 * p.decided) / p.total : 0}%` }} /></div>
     </header>
   )
 }
 
-/** How far the decisions are, the way to finish, or who has them and how many changed since. */
-function Progress({ sent, done, text }: { sent: ReturnType<typeof sentChip>; done: boolean; text: string }) {
+/** How far the decisions are, the way to finish, or who has them and how many changed since. Nothing once the agent is done: the pill says it. */
+function Progress({ sent, done, text }: { sent: ReturnType<typeof sentState>['sent']; done: boolean; text: string }) {
   if (sent?.changed || (!sent && done))
     return <button type="button" className="btn primary cta" aria-keyshortcuts={modEnter()} data-anchor="header.status" onClick={() => openMode({ kind: 'finish' })}>{sent ? t('handoff.resend', { n: sent.changed }) : t('finish')}<kbd>{keyLabel('⌘↵')}</kbd></button>
+  if (sent && !sent.text) return null
   return <span className="progress" data-say="" data-anchor="header.status">{sent ? sent.text : text}</span>
 }
 
@@ -105,7 +106,7 @@ export function Merge({ note, role, queue, method, off, menuOpen, merge, pick, o
   const main = method && <Btn className="btn primary cta" data-anchor="btn.ghMerge" aria-haspopup="dialog" aria-disabled={off || undefined} aria-describedby={note ? 'gh-merge-why' : undefined} onClick={merge}>{t(`gh.merge.${method}`)}</Btn>
   return (
     <span className="gh-merge-line">
-      {pick ? <span className="gh-merge-split">{main}<Btn className="btn primary gh-merge-toggle" data-anchor="btn.ghMergeMenu" aria-label={t('gh.merge.choose')} title={t('gh.merge.choose')} aria-haspopup="menu" aria-expanded={menuOpen} disabled={off} onClick={(e) => pick(e.currentTarget)}><Chevron /></Btn></span> : main}
+      {pick ? <span className="btn-group">{main}<Btn className="btn primary icon gh-merge-toggle" data-anchor="btn.ghMergeMenu" aria-label={t('gh.merge.choose')} title={t('gh.merge.choose')} aria-haspopup="menu" aria-expanded={menuOpen} disabled={off} onClick={(e) => pick(e.currentTarget)}><Chevron /></Btn></span> : main}
       {note && <span className="gh-merge-why" id="gh-merge-why" role={role}>{note}</span>}
     </span>
   )
@@ -119,14 +120,14 @@ function AgentIcon({ agent }: { agent: string }) {
 function Session({ icon, dot, label, chosen, effort, title, opening, open, needs, problem, note, picking, pick, drawn }: Shown<Parts['session']>) {
   const go = (press: () => void) => () => { if (!needs?.refuses()) press() }
   return (
-    <div className="agent-picker-control">
+    <div className="agent-picker-control btn-group">
       <BusyBtn className="btn agent-chip" title={title} data-anchor="header.agent" busy={opening} {...needs?.look} onClick={go(open)}>
         {icon !== undefined && <AgentIcon agent={icon} />}
         {dot !== undefined && <span className={`agent-dot ${dot}`} aria-hidden="true" />}
         <span className="agent-chip-label" data-say={opening && dot === undefined ? label : undefined}>{label}{chosen}</span>
         {effort && <span className="agent-chip-effort">{effort}</span>}
       </BusyBtn>
-      <Btn ref={drawn} className="btn agent-picker-toggle" aria-label={t('agent.choose')} title={t('agent.choose')} aria-haspopup="dialog" aria-expanded={picking} {...needs?.look}
+      <Btn ref={drawn} className="btn icon agent-picker-toggle" aria-label={t('agent.choose')} title={t('agent.choose')} aria-haspopup="dialog" aria-expanded={picking} {...needs?.look}
         onClick={(e) => { const at = e.currentTarget; go(() => pick(at))() }}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) (e.preventDefault(), e.currentTarget.click()) }}><Chevron /></Btn>
       {problem && <span className="agent-picker-error" data-say="" title={problem}>{problem}</span>}
@@ -135,9 +136,13 @@ function Session({ icon, dot, label, chosen, effort, title, opening, open, needs
   )
 }
 
-const SkillsMenu = ({ open, press }: Shown<Parts['menu']>) => (
+const SkillsMenu = ({ open, running, unread, step, press }: Shown<Parts['menu']>) => (
   <span className="skills-wrap">
-    <Btn className="btn skills-btn" aria-haspopup="dialog" aria-expanded={!!open} title={t('skills.title')} onClick={press}>{t('skills.button')}{' ▾'}</Btn>
+    <Btn className="btn skills-btn" aria-haspopup="dialog" aria-expanded={!!open} aria-description={unread ? t('skills.draftReady') : step} data-say={step} title={t('skills.title')} onClick={press}>
+      <span className="skills-indicator" aria-hidden="true">{running && <LookSpin />}</span>
+      {t('skills.button')}<Chevron />
+      <span className="skills-indicator" aria-hidden="true">{unread && <span className="skills-unread" />}</span>
+    </Btn>
     {open && <SkillsPopover {...open} />}
   </span>
 )
@@ -208,7 +213,7 @@ const Chips = ({ say, shows, note, queued, cancel, presses, terminal }: Shown<Pa
 const CHECK_GLYPH: Record<CheckStatus, string> = { pass: '✓', fail: '✕', pending: '◌', skipped: '–' }
 const Checks = ({ state, label, open, toggle, groups, noGh }: Shown<Parts['checks']>) => (
   <span className="checks-wrap" data-anchor="header.checks">
-    <button type="button" className={`checks ${state}`} aria-expanded={open} aria-haspopup="dialog" title={t('checks.aria')} onClick={toggle}><span className={`cdot ${state}`} aria-hidden="true" />{label}</button>
+    <button type="button" className={`btn checks ${state}`} aria-expanded={open} aria-haspopup="dialog" title={t('checks.aria')} onClick={toggle}><span className={`cdot ${state}`} aria-hidden="true" />{label}</button>
     {open && (
       <div className="checks-pop" role="dialog" tabIndex={-1} aria-label={t('checks.aria')}>
         <div className="cost-head"><b>{label}</b><button type="button" className="link" onClick={toggle}>{t('action.close')}</button></div>

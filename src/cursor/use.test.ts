@@ -21,6 +21,13 @@ test('usage record: a kind, an outcome or a text that is not one of its own neve
   assert.deepEqual(addUse(asUse(null), events, NOON).days, { '2026-12-27': { names: [0, 2, 0, 0, 60_000] } })
 })
 
+test('selection answers count by the agent that answered without changing cue totals', () => {
+  const kept = addUse(asUse(null), [{ kind: 'drag', outcome: 'shown' }, { agentId: 'codex' }, { agentId: 'claude' }, { agentId: 'codex' }], NOON)
+  assert.deepEqual(kept.selectionAnswers, { '2026-12-27': { claude: 1, codex: 2 } })
+  assert.deepEqual(kept.days['2026-12-27'].drag, [1, 0, 0, 0, 0])
+  assert.equal(addUse(kept, [], new Date(2027, 0, 26, 12)).selectionAnswers, undefined)
+})
+
 test('usage record: a mark and the guide it turns into count apart; what the person started counts as nothing', () => {
   const evidence = { feature: 'evidence' } as const
   assert.equal(kindOf(cue({ ...evidence, form: 'highlight' })), 'evidence.mark')

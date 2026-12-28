@@ -3,7 +3,7 @@
 import childProcess, { type ChildProcess } from 'node:child_process'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { syncBuiltinESMExports } from 'node:module'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { mock } from 'node:test'
@@ -12,6 +12,7 @@ import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/test
 import { REVIEW_EXT } from './build.mjs'
 import { shownOf } from './form-spans'
 import { type Hunk, textTag } from './format'
+import { excludeReviews } from './ledger-io'
 import { symbolRequests } from './symbols'
 import type { SymbolAnswer, SymbolRows, SymbolWhere } from './protocol'
 import { hostedTest } from './test-jail'
@@ -72,6 +73,7 @@ async function open(review: object = {}, files: Record<string, string> = FILES) 
     } })
   })
   await worker.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: [textTag(text)] })
+  await excludeReviews(root) // begun by the bind, which does not wait for it: a test may remove the folder
   return repo
 }
 /** Asks about the `nth` place `word` is written on a line of the text the person sees. */
@@ -118,6 +120,21 @@ test('lines of a commit are told apart by what they mean: formatting, a change, 
   ], shown: shownOf([hunk(name)]) })).same
   assert.deepEqual(await prove('name'), [true, false])
   assert.deepEqual(await prove('other'), [false, false], 'the file is another one than the review shows')
+})
+
+test('which exports changed for their users is told, and a search nobody asked for finds their usages', async () => {
+  const { git } = await open()
+  await git('checkout', '-q', '-b', 'dated')
+  await writeFile(join(root, 'src/tax.ts'), FILES['src/tax.ts'].replace('region: string', 'region: string, date: Date'))
+  await git('commit', '-qam', 'dated')
+  const sides = { was: { ref: 'feature', path: 'src/tax.ts' }, now: { ref: 'dated', path: 'src/tax.ts' } }
+  const { changes } = await worker!.request('symbols.changed', sides)
+  assert.deepEqual(changes?.map((x) => [x.word, x.side, x.line, x.what]), [['taxFor', 'new', 2, 'added']])
+  const spot = { path: 'src/tax.ts', line: 2, col: 17, word: 'taxFor' }
+  const byItself = () => worker!.request('symbols.find', { id: 'quiet', want: 'usages', where: { ref: 'dated' }, spot, quiet: true })
+  const from = worker!.posts.length
+  assert.equal((await byItself()).state, 'found')
+  assert.ok(worker!.posts.slice(from).flatMap((p) => (p.payload as SymbolRows).rows).some((r) => `${r.path}:${r.line}` === 'src/cart.ts:5'))
 })
 
 test('pointing at a name gets an answer only from code a search has loaded', async () => {
@@ -239,7 +256,7 @@ function engine(files: Record<string, string>, options: { disk?: string; remote?
   const finder = new Finder({
     more: async () => false,
     tree: async () => paths(), read: async (list: string[]) => list.map((p) => files[p]),
-    grep: async (names: string[], within?: string | string[]) => paths().filter((p) => /\.[cm]?[jt]sx?$/.test(p) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))))
+    grep: async (names: string[], within?: string | string[] | false) => paths().filter((p) => /\.[cm]?[jt]sx?$/.test(p) === (within !== false) && names.some((n) => files[p].includes(n)) && (!within || (Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))))
   }, options)
   /** `word` in the first line that holds `text`. */
   const spot = (path: string, text: string, word: string) => {
@@ -355,6 +372,24 @@ test('a default export is found under every name an import can give its file', a
   }
   const { rows, unsure } = await engine(files).usages(['packages/tax-lib/src/index.ts', 'taxFor', 'taxFor'])
   assert.deepEqual([[...new Set(rows.map((r) => r.replace(/:\d+$/, '')))], unsure], [['app/alias.ts', 'app/package.ts', 'app/part.ts', 'app/star.ts', 'packages/tax-lib/own.ts', 'packages/tax-lib/src/near.ts'], 0])
+})
+
+test('a name that stands in a file of a kind that is not searched is not said to have no usages', async () => {
+  const files = { 'tax.ts': 'export function taxFor() {}\n', 'Cart.vue': "<script>import { taxFor } from './tax'</script>" }
+  const end = async (all: Record<string, string>) => {
+    const { finder, spot } = engine(all)
+    return (await take(finder.usages(spot('tax.ts', 'taxFor', 'taxFor')), () => {})).elsewhere
+  }
+  assert.equal(await end({ 'tax.ts': files['tax.ts'], 'Cart.vue': files['Cart.vue'] }), true)
+  assert.equal(await end({ 'tax.ts': files['tax.ts'], 'Cart.vue': '<script></script>' }), undefined)
+  // And from git: only what no search reads.
+  const { git } = await open({}, { 'src/tax.ts': files['tax.ts'], 'src/Cart.vue': files['Cart.vue'] })
+  const found = (await find('usages', 'src/tax.ts', 1, 'taxFor')).answer
+  assert.equal(found.state === 'found' && found.elsewhere, true)
+  await writeFile(join(root, 'src/Cart.vue'), '<script>taxForm()</script>')
+  await git('commit', '-qam', 'none')
+  const none = (await find('usages', 'src/tax.ts', 1, 'taxFor')).answer
+  assert.equal(none.state === 'found' && none.elsewhere, undefined)
 })
 
 test('a file too large to read is counted as one that could not be told', async () => {
@@ -624,6 +659,302 @@ test('usages through files that export others are found', async () => {
   assert.deepEqual((await engine(renamed).usages(['lib/tax.ts', 'taxFor', 'taxFor'], ['app/use.ts'])).rows, ['app/two.ts:1', 'app/two.ts:2', 'app/use.ts:2', 'app/use.ts:3', 'lib/index.ts:1', 'lib/index.ts:1'])
 })
 
+test('usages through require are found, however the file exports the name', async () => {
+  const uses = {
+    'u.js': "const { tax } = require('./lib')\ntax()\n", 'v.js': "const lib = require('./lib')\nlib.tax()\n",
+    'r.js': "const { tax: levy } = require('./lib')\nlevy()\n", 'n.js': "const duty = require('./lib').tax\nduty()\n",
+    'other.js': 'exports.tax = () => 2\n', 'no.js': "const { tax } = require('./other')\ntax()\n" // another one of that name
+  }
+  const all = ['n.js:1', 'n.js:1', 'n.js:2', 'r.js:1', 'r.js:1', 'r.js:2', 'u.js:1', 'u.js:2', 'v.js:2']
+  for (const [lib, word, own] of [
+    ['exports.tax = () => 1', 'tax', []],
+    ['module.exports = { tax() {} }', 'tax', []],
+    ['function tax() {}\nmodule.exports = { tax }', 'tax', ['lib.js:2']],
+    ['function own() {}\nmodule.exports = { tax: own }', 'own', ['lib.js:2', 'lib.js:2']],
+    ['class own {}\nexports.tax = own', 'own', ['lib.js:2', 'lib.js:2']]
+  ] as [string, string, string[]][]) {
+    const files = { ...uses, 'lib.js': `${lib}\n` }
+    const rows = [...own, ...all].sort()
+    assert.deepEqual(await engine(files).usages(['lib.js', word, word]), { rows, unsure: 0 }, lib)
+    // From the other end: the place that was asked from is in the list, the definition is not.
+    assert.deepEqual(await engine(files).usages(['r.js', 'levy()', 'levy']), { rows, unsure: 0 }, `${lib}, from a use`)
+    assert.deepEqual(await engine(files).usages(['u.js', '{ tax', 'tax']), { rows, unsure: 0 }, `${lib}, from its require`)
+  }
+})
+
+test('usages of what a file exports as a whole are found under each name require gives it, also where another file passes it on', async () => {
+  const files = { 'deep.js': 'function tax() {}\nmodule.exports = tax\n', 'a.js': "const levy = require('./deep')\nlevy()\n", 'b.js': "use(require('./deep'))\nfunction use() {}\n" }
+  const near = ['a.js:1', 'a.js:2', 'b.js:1', 'deep.js:2']
+  assert.deepEqual(await engine(files).usages(['deep.js', 'tax()', 'tax']), { rows: near, unsure: 0 })
+  assert.deepEqual(await engine(files).usages(['a.js', 'levy =', 'levy']), { rows: near, unsure: 0 })
+  assert.deepEqual(await engine({ ...files, 'index.js': "exports.duty = require('./deep')\n", 'c.js': "const { duty } = require('./index')\nduty()\n" }).usages(['deep.js', 'tax()', 'tax']), { rows: [...near.slice(0, 3), 'c.js:1', 'c.js:2', 'deep.js:2', 'index.js:1', 'index.js:1'], unsure: 0 })
+  assert.deepEqual(await engine({ ...files, 'index.js': "module.exports = require('./deep')\n", 'c.js': "const duty = require('./index')\nduty()\n" }).usages(['deep.js', 'tax()', 'tax']), { rows: [...near.slice(0, 3), 'c.js:1', 'c.js:2', 'deep.js:2', 'index.js:1'], unsure: 0 })
+  // All it exports has no name of its own.
+  const whole = { 'lib.js': 'exports.x = 1\n', 'a.js': "const lib = require('./lib')\nlib.x\n", 'b.js': "const other = require('./lib')\nother.x\n" }
+  assert.deepEqual(await engine(whole).usages(['a.js', 'lib =', 'lib']), { rows: ['a.js:1', 'a.js:2', 'b.js:1', 'b.js:2'], unsure: 0 })
+})
+
+test('a list of usages is said to be short where require may give something else', async () => {
+  const of = async (lib: string, use: string) => engine({ 'lib.js': lib, 'u.js': use }).usages(['lib.js', 'tax', 'tax'])
+  assert.deepEqual(await of('function tax() {}\nfunction duty() {}\nif (globalThis.x) module.exports = tax\nelse module.exports = duty\n', "const levy = require('./lib')\nlevy()\n"), { rows: ['lib.js:3'], unsure: 2 })
+  assert.deepEqual(await of('exports.tax = () => 1\n', "const lib = require('./' + process.argv[2])\nlib.tax()\n"), { rows: [], unsure: 1 })
+})
+
+test('types written in JSDoc lead to where they are declared, at a tag of JSX too', async () => {
+  const files = {
+    'shape.ts': 'export interface Shape { width: number }\n',
+    'a.js': "/** @typedef {{ id: string }} Row */\n/** @type {Row} */\nconst row = { id: 'a' }\nrow.id\n/** @param {import('./shape').Shape} s */\nexport const area = (s) => s.width\n",
+    'b.jsx': '/** @param {{ label: string }} props */\nexport function Button({ label }) {\n  return label\n}\n',
+    'c.jsx': "import { Button } from './b'\nexport const App = () => <Button label=\"hi\" />\n"
+  }
+  const { definition, usages } = engine(files)
+  assert.equal(await definition('a.js', 'row.id', 'id'), 'a.js:1')
+  assert.equal(await definition('a.js', '@type {Row}', 'Row'), 'a.js:1')
+  assert.equal(await definition('a.js', 's.width', 'width'), 'shape.ts:1')
+  assert.equal(await definition('c.jsx', 'label=', 'label'), 'b.jsx:1')
+  assert.deepEqual(await usages(['shape.ts', 'width', 'width']), { rows: ['a.js:6'], unsure: 0 })
+})
+
+test('JavaScript that nobody wrote a type for has a hover, but not where something missing could say more', async () => {
+  const { finder, spot } = engine({
+    'package.json': '{ "dependencies": { "gone": "1", "react": "18" } }',
+    'a.js': [
+      "import Base, { part } from 'gone'", "const fs = require('fs')",
+      'function plain(a) { return [a] }', 'const next = (a) => plain(a)',
+      'const far = (a) => part(a)', 'const further = (a) => far(a)', 'const read = (a) => fs.read(a)', 'const node = (a) => process.cwd(a)',
+      'class Own { run(a) { return this.mine(a) } mine(a) { return a } }', 'class Sub extends Base { go(a) { return this.base(a) } }',
+      "part('x', (event) => event)", ''
+    ].join('\n'),
+    'card.jsx': 'export const Card = (props) => <b>{props.t}</b>\nexport const size = (a) => a\n'
+  }, { types: true })
+  const type = async (path: string, text: string, word: string) => {
+    const a = (await finder.type(spot(path, text, word))) as SymbolAnswer
+    return a.state === 'type' ? a.signature : a.state
+  }
+  assert.equal(await type('a.js', 'plain(a) {', 'plain'), 'function plain(a: any): any[]')
+  assert.equal(await type('a.js', 'next =', 'next'), 'const next: (a: any) => any[]')
+  assert.equal(await type('a.js', 'run(a)', 'run'), '(method) Own.run(a: any): any')
+  assert.equal(await type('card.jsx', 'size =', 'size'), 'const size: (a: any) => any')
+  for (const [text, word] of [['far =', 'far'], ['further =', 'further'], ['read =', 'read'], ['node =', 'node'], ['go(a)', 'go'], ['(event)', 'event']]) assert.equal(await type('a.js', text, word), 'unknown', word)
+  assert.equal(await type('card.jsx', 'Card =', 'Card'), 'unknown') // React's types say what a tag is
+})
+
+test('JavaScript has no hover where an installed package leads to one that is missing', async () => {
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-half-'))
+  try {
+    await mkdir(join(disk, 'node_modules/half'), { recursive: true })
+    await writeFile(join(disk, 'node_modules/half/package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+    await writeFile(join(disk, 'node_modules/half/i.d.ts'), "import { X } from 'gone'\nexport declare const lost: X\nexport declare const kept: number\n")
+    const { finder, spot } = engine({
+      'package.json': '{ "dependencies": { "half": "1" } }',
+      'a.js': "const { lost, kept } = require('half')\nconst one = (a) => a + lost\nconst two = (a) => a + kept\n"
+    }, { types: true, disk })
+    assert.equal(((await finder.type(spot('a.js', 'one =', 'one'))) as SymbolAnswer).state, 'unknown') // a string, if `lost` is one
+    assert.equal(((await finder.type(spot('a.js', 'two =', 'two'))) as { signature?: string }).signature, 'const two: (a: any) => any')
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
+})
+
+test('JavaScript has no hover where a missing import has the name of a global, or missing global types may add to the library', async () => {
+  const told = async (files: Record<string, string>, text: string, word: string) => {
+    const { finder, spot } = engine(files, { types: true })
+    const a = (await finder.type(spot('a.js', text, word))) as SymbolAnswer
+    return a.state === 'type' ? a.signature : a.state
+  }
+  for (const name of ['module', 'require', 'exports'])
+    assert.equal(await told({ 'package.json': '{ "dependencies": { "gone": "1" } }', 'a.js': `import { value as ${name} } from 'gone'\nconst add = (a) => a + ${name}\n` }, 'add =', 'add'), 'unknown', name) // a string, if `value` is one
+  const files = { 'tsconfig.json': '{ "compilerOptions": { "allowJs": true, "strict": true, "types": ["node"] }, "include": ["*.js"] }', 'package.json': '{ "devDependencies": { "@types/node": "24" } }', 'a.js': 'export const choose = (x) => [x].slice()\nexport const own = (x) => [x]\n' }
+  assert.equal(await told(files, 'choose =', 'choose'), 'unknown') // a package may give Array another `slice`
+  assert.equal(await told(files, 'own =', 'own'), 'const own: (x: any) => any[]')
+})
+
+test('JavaScript has no hover where missing global types may add a form or a member to what the repository itself declares', async () => {
+  const config = { 'tsconfig.json': '{ "compilerOptions": { "allowJs": true, "strict": true, "types": ["extra"] }, "include": ["*"] }', 'package.json': '{ "devDependencies": { "@types/extra": "1" } }' }
+  const lib = 'export function choose(x: any): number\nexport function choose(x: any): any { return x }\nexport class Till { take(x: any): number { return 1 } }\nexport const one = (x: any) => 1\n'
+  for (const [files, text, word, said] of [
+    // Such a package holds `declare module './lib' { export function choose(x: any): string }`.
+    [{ 'lib.ts': lib, 'a.js': "import { choose } from './lib'\nexport const pick = (x) => choose(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'lib.ts': lib, 'a.js': "import * as lib from './lib'\nexport const pick = (x) => lib.choose(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'lib.ts': lib, 'a.js': "const { choose } = require('./lib')\nconst pick = (x) => choose(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'lib.ts': lib, 'a.js': "import { Till } from './lib'\nexport const pick = (x) => new Till().take(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'all.d.ts': 'declare function choose(x: any): number\n', 'a.js': 'export const pick = (x) => choose(x)\n' }, 'pick =', 'pick', 'unknown'],
+    [{ 'a.js': 'export function choose(x) { return [x] }\nexport const pick = (x) => choose(x)\n' }, 'pick =', 'pick', 'unknown'],
+    [{ 'a.js': 'export class Till { take(x) { return [x] } pick(x) { return this.take(x) } }\n' }, 'pick(x)', 'pick', 'unknown'],
+    // Through a file that passes the whole of another one on.
+    [{ 'lib.js': 'module.exports = make\nfunction make(x) { return [x].slice() }\n', 'mid.js': "module.exports = require('./lib')\n", 'a.js': "const make = require('./mid')\nconst pick = (x) => make(x)\n" }, 'pick =', 'pick', 'unknown'],
+    // Nothing can be added to these.
+    [{ 'lib.ts': lib, 'a.js': "import { one } from './lib'\nexport const pick = (x) => one(x)\n" }, 'pick =', 'pick', 'const pick: (x: any) => number'],
+    [{ 'a.js': 'function choose(x) { return [x] }\nexport const pick = (x) => choose(x)\n' }, 'pick =', 'pick', 'const pick: (x: any) => any[]'],
+    [{ 'a.js': 'export function pick(x) { return [x] }\n' }, 'pick(x)', 'pick', 'function pick(x: any): any[]'],
+    [{ 'a.js': '/** @returns {number} */\nexport function pick(x) { return Math.abs(x) }\n' }, 'pick(x)', 'pick', 'function pick(x: any): number'],
+    [{ 'a.js': '/** @returns {number} */\nexport function pick(x, y = [x].slice()) { return Math.abs(x) }\n' }, 'pick(x', 'pick', 'unknown']
+  ] as [Record<string, string>, string, string, string][]) {
+    const { finder, spot } = engine({ ...config, ...files }, { types: true })
+    const a = (await finder.type(spot('a.js', text, word))) as SymbolAnswer
+    assert.equal(a.state === 'type' ? a.signature : a.state, said, files['a.js'])
+  }
+})
+
+test('a usage is sure through a plain export and a plain require, and counted as not checked where the files on the way write something else', async () => {
+  const lib = 'function tax() {}\n'
+  const plain = "const { tax } = require('./lib')\ntax()\n"
+  const whole = "const levy = require('./lib')\nlevy()\n"
+  for (const [why, files, sure, unsure] of [
+    ['a plain one', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': plain }, ['u.js:1', 'u.js:2'], 0],
+    ['a literal key', { 'lib.js': `${lib}module.exports = { ['levy']: tax }\n`, 'u.js': "const { levy } = require('./lib')\nlevy()\n" }, ['u.js:1', 'u.js:2'], 0],
+    ['exports of a compiler', { 'lib.js': `Object.defineProperty(exports, '__esModule', { value: true })\nexports.tax = void 0\n${lib}exports.tax = tax\n`, 'u.js': plain }, ['u.js:1', 'u.js:2'], 0],
+    // require
+    ['a file that puts another module in the cache', { 'lib.js': `${lib}module.exports = tax\n`, 'u.js': "require.cache[require.resolve('./lib')] = { exports: () => 1 }\nrequire('./lib')()\n" }, [], 1],
+    ['a file that hands the cache on', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': `globalThis.swap(require.cache)\n${plain}` }, [], 2],
+    ['a cache by another name', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': `const { cache } = require\ncache[require.resolve('./lib')] = {}\n${plain}` }, [], 2],
+    ['the loader itself', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': `require('module')._load = () => ({})\n${plain}` }, [], 2],
+    ['a cache changed by the file between', { 'lib.js': `${lib}module.exports = tax\n`, 'mid.js': "require.cache[require.resolve('./lib')] = {}\nmodule.exports = require('./lib')\n", 'u.js': "require('./mid')()\n" }, [], 1],
+    ['a require of its own in the file between', { 'lib.js': `${lib}exports.tax = tax\n`, 'mid.js': "const require = globalThis.r\nconst { tax } = require('./lib')\nexports.tax = tax\n", 'u.js': "require('./mid').tax()\n" }, [], 1],
+    ['a cache changed in TypeScript', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.ts': "require.cache[require.resolve('./lib')] = {} as any\nimport lib = require('./lib')\nlib.tax()\n" }, [], 1],
+    ['a require that only finds files', { 'lib.js': `${lib}module.exports = tax\n`, 'u.js': "require.resolve('./lib')\nif (require.main === module) require('./lib')()\n" }, ['u.js:2'], 0],
+    ['a member given another value', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': "const lib = require('./lib')\nlib.tax = () => 1\nlib.tax()\n" }, [], 2],
+    ['a member given another value by the file between', { 'lib.js': `${lib}exports.tax = tax\n`, 'mid.js': "const lib = require('./lib')\nlib.tax = () => 1\nmodule.exports = lib\n", 'u.js': "require('./mid').tax()\n" }, [], 2],
+    ['every member given another value', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': "const lib = require('./lib')\nfor (const k in lib) lib[k] = () => 1\nlib.tax()\n" }, [], 1],
+    ['a member handed on by name', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': "const lib = require('./lib')\nObject.defineProperty(lib, 'tax', { value: 1 })\nlib.tax()\n" }, [], 1],
+    ['a member of an object put over it', { 'lib.js': `${lib}exports.tax = tax\n`, 'u.js': "const lib = require('./lib')\nObject.assign(lib, { tax: 1 })\nlib.tax()\n" }, [], 1],
+    ['a require that is a parameter', { 'lib.js': `${lib}module.exports = tax\n`, 'u.js': "function f(require) { return require('./lib')() }\n" }, [], 1],
+    ['one of two files', { 'lib.js': `${lib}module.exports = tax\n`, 'two.js': 'module.exports = 1\n', 'u.js': "const f = globalThis.x ? require('./lib') : require('./two')\nf()\n" }, [], 1],
+    ['a variable that changes', { 'lib.js': `${lib}module.exports = tax\n`, 'u.js': "let f = require('./lib')\nf = () => 1\nf()\n" }, [], 3],
+    // exports
+    ['one emptied later', { 'lib.js': `${lib}exports.tax = tax\nexports.tax = void 0\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['one of several emptied later', { 'lib.js': `${lib}exports.tax = tax\nexports.b = exports.tax = void 0\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['a computed one emptied later', { 'lib.js': `${lib}exports.tax = tax\nexports[globalThis.x] = void 0\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['all of it emptied later', { 'lib.js': `${lib}module.exports = tax\nmodule.exports = void 0\n`, 'u.js': "require('./lib')()\n" }, [], 1],
+    ['exports of a function', { 'lib.js': `${lib}function f(exports) { exports.tax = tax }\nexports.real = 1\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['exports that is another object', { 'lib.js': `${lib}exports.real = 1\nexports = {}\nexports.tax = tax\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['one replaced later', { 'lib.js': `${lib}exports.tax = tax\nmodule.exports = { other: 1 }\n`, 'u.js': "require('./lib').tax()\n" }, [], 1],
+    ['one another object may replace', { 'lib.js': `${lib}module.exports = { tax, ...globalThis.more }\n`, 'u.js': plain }, [], 2],
+    ['one of two values', { 'lib.js': `${lib}if (globalThis.x) module.exports = tax\nelse module.exports = 1\n`, 'u.js': "require('./lib')()\n" }, [], 1],
+    ['one of two values, passed on', { 'lib.js': `${lib}if (globalThis.x) module.exports = tax\nelse module.exports = 1\n`, 'mid.js': "module.exports = require('./lib')\n", 'u.js': "require('./mid')()\n" }, [], 1],
+    ['a value or another', { 'lib.js': `${lib}module.exports = globalThis.x || tax\n`, 'u.js': whole }, [], 2],
+    ['a key that is computed', { 'lib.js': `${lib}module.exports = { [globalThis.x]: tax }\n`, 'u.js': "require('./lib').levy()\n" }, [], 1],
+    // A file that starts before the one it needs has ended.
+    ['a circle', { 'lib.js': `${lib}module.exports = tax\n`, 'a.js': "module.exports = require('./b')\n", 'b.js': "const early = require('./a')\nearly()\nmodule.exports = require('./lib')\n", 'u.js': "require('./a')\n" }, ['b.js:3'], 1]
+  ] as [string, Record<string, string>, string[], number][]) {
+    const found = await engine(files).usages(['lib.js', 'function tax', 'tax'])
+    assert.deepEqual(found.rows.filter((r) => !r.startsWith('lib.js')), sure, why)
+    assert.ok(unsure ? found.unsure! >= unsure : !found.unsure, `${why}: ${found.unsure}`)
+  }
+})
+
+test('a namespace of an ES module is still the one of its file', async () => {
+  const files = { 'lib.ts': 'export const tax = 1\n', 'u.ts': "import * as lib from './lib'\nlib.tax\n", 'v.ts': "import * as other from './lib'\nother.tax\n" }
+  assert.deepEqual(await engine(files).usages(['u.ts', 'as lib', 'lib']), { rows: [], unsure: 0 })
+  assert.deepEqual(await engine(files).usages(['lib.ts', 'tax', 'tax']), { rows: ['u.ts:2', 'v.ts:2'], unsure: 0 })
+})
+
+test('a file that requires very often comes in parts', async () => {
+  const n = 1500
+  const { finder, spot } = engine({ 'lib.js': 'function tax() {}\nmodule.exports = tax\n', 'u.js': Array.from({ length: n }, (_, i) => `const t${i} = require('./lib')\n`).join('') })
+  const rows: string[] = []
+  const search = finder.usages(spot('lib.js', 'tax', 'tax'))
+  let parts = 0
+  for (let end: SymbolAnswer | undefined; !end || ('more' in end && end.more); parts++) end = (await take(search, (b: SymbolRows) => rows.push(...b.rows.map((r) => `${r.path}:${r.line}`)), { maxRows: Infinity, maxMs: 0 })) as SymbolAnswer
+  assert.equal(new Set(rows).size, n + 1)
+  assert.equal(rows.length, n + 1)
+  assert.ok(parts > 3, `${parts} parts`) // what is there after each is shown, and the next goes on
+})
+
+test('the path of an imported file that is no code leads to that file', async () => {
+  const { definition } = engine({
+    'a.js': "import './look/card.css'\nimport logo from './logo.svg?url'\nconst page = require('./page.html')\nimport('./lazy.css')\nimport shot from './shot.png'\nimport './gone.css'\nlog('./look/card.css')\nimport 'pkg/own.css'\nimport typed from './typed.css'\nimport './odd#1.css'\n",
+    'own.js': "function f(require) { return require('./lazy.css') }\n", 'odd#1.css': '',
+    'look/card.css': '.a {}\n', 'logo.svg': '<svg/>\n', 'page.html': '<p>\n', 'lazy.css': '', 'shot.png': '\x89PNG\0', 'pkg/own.css': '', 'typed.css': '', 'typed.css.d.ts': 'declare const x: 1\nexport default x\n',
+    'any.d.ts': "declare module '*.css' { const all: Record<string, string>; export default all }\n" // says less than the file
+  })
+  assert.equal(await definition('a.js', "import './look/card", 'card'), 'look/card.css:1')
+  assert.equal(await definition('a.js', './logo', 'logo'), 'logo.svg:1')
+  assert.equal(await definition('a.js', './page', 'page'), 'page.html:1')
+  assert.equal(await definition('a.js', './odd', 'odd'), 'odd#1.css:1')
+  assert.ok(!/css:/.test(await definition('own.js', './lazy', 'lazy')))
+  assert.notEqual(await definition('a.js', './typed', 'typed'), 'typed.css:1') // its own declarations say what the import is
+  for (const [text, word] of [['./shot', 'shot'], ["log('./look/card", 'card']]) assert.ok(!/:/.test(await definition('a.js', text, word)), word)
+  for (const [text, word] of [['./gone', 'gone'], ["'pkg/own", 'own']]) assert.ok(!/css:/.test(await definition('a.js', text, word)), word)
+})
+
+test('a class of a CSS module leads to its rules, all of them, or nowhere', async () => {
+  const sheet = [
+    '/* .card { */ .card { color: red; background: url(a.card{) }', '.card:hover, .card b { color: blue }', '@media (width > 1px) { .list > .card { top: 0 } }',
+    '.card-title, .a\\.card, .card\\:x { top: 0 }', '.x:not(.card) { top: 0 }', ':global(.card), :global(.free) { top: 0 }', '@layer a.card { .one { content: ".card {" } }', ''
+  ].join('\n')
+  const files = {
+    'a.jsx': "import styles from './a.module.css'\nimport * as all from './b.module.scss'\nimport plain from './plain.css'\nconst one = [styles.card, styles['card-title'], styles.free, styles.none, styles.one]\nconst two = [all.item, all.wide, all.box, all['box-top'], all.late]\nconst f = (styles) => styles.inner\nconst p = plain.card\n",
+    'a.module.css': `${sheet}.inner {}\n`, 'plain.css': '.card {}\n',
+    'b.module.scss': '// .item {\n.item { .wide & { top: 0 } }\n@mixin m { top: 0 }\n.box { &-top { top: 0 } }\n.box-top { top: 0 }\n@at-root .late { top: 0 }\n',
+    'c.jsx': "import a from './c.module.scss'\nimport b from './d.module.css'\nimport c from './e.module.less'\nimport d from './f.module.scss'\nconst x = [a.card, b.card, c.card, d.box__a]\n",
+    'c.module.scss': '.card { top: 0 }\n.#{$name} { top: 0 }\n', 'd.module.css': ':global .card { top: 0 }\n', 'e.module.less': '.card() { top: 0 }\n', 'f.module.scss': '.box__a { top: 0 }\n.box { $self: &; #{$self}__a { top: 0 } }\n',
+    'any.d.ts': "declare module '*.css' { const all: Record<string, string>; export default all }\n"
+  }
+  const { definition } = engine(files)
+  for (const [path, text, word, want] of [
+    ['a.jsx', 'styles.card', 'card', 'a.module.css:1,a.module.css:2,a.module.css:3'], ['a.jsx', "'card-title'", 'title', 'a.module.css:4'], ['a.jsx', 'styles.one', 'one', 'a.module.css:7'],
+    ['a.jsx', 'all.item', 'item', 'b.module.scss:2'], ['a.jsx', 'all.wide', 'wide', 'b.module.scss:2'], ['a.jsx', 'all.box,', 'box', 'b.module.scss:4'], ['a.jsx', 'all.late', 'late', 'b.module.scss:6'],
+    ['a.jsx', 'styles.free', 'free', 'unknown'], ['a.jsx', 'styles.none', 'none', 'unknown'], ['a.jsx', "'box-top'", 'top', 'unknown'],
+    ['c.jsx', 'a.card', 'card', 'unknown'], ['c.jsx', 'b.card', 'card', 'unknown'], ['c.jsx', 'c.card', 'card', 'unknown'], ['c.jsx', 'd.box__a', 'box__a', 'unknown']
+  ]) assert.equal(await definition(path, text, word), want, `${path} ${text}`)
+  for (const [text, word] of [['=> styles.inner', 'inner'], ['plain.card', 'card']]) assert.ok(!/css:/.test(await definition('a.jsx', text, word)), text)
+})
+
+test('a stylesheet that cannot be read for certain gives no rule', async () => {
+  const rule = '.card { top: 0 }\n'
+  const sheets: [string, string, string][] = [
+    ['css', '.a { content: "x\\\n.card { text }"; }\n', 'unknown'], ['css', `.a { content: "x\\\n.card { text }"; }\n${rule}`, '3'], ['css', '.a { content: "x\n.card { text }\n', 'unknown'],
+    ['css', '.other { --data: { .card { color: red } }; }\n', 'unknown'], ['css', `@keyframes k { 50% { top: 0 } }\n@layer a { @media (width > 1px) { ${rule}} }\n.a\\{b { ${rule}}\n`, '2,4'],
+    ['css', '.x:not(:is(:where(.card))) { top: 0 }\n', 'unknown'], ['css', `// it's */ no comment\n${rule}`, 'unknown'], ['css', `} ${rule}`, 'unknown'],
+    ['scss', `@mixin unused { ${rule}}\n`, 'unknown'], ['scss', `${rule}@include wide { ${rule}}\n`, 'unknown'], ['scss', `@if $a { ${rule}}\n`, 'unknown'], ['scss', `%x { ${rule}}\n`, 'unknown'],
+    ['scss', `// it's\n@mixin m { top: 0 }\n@media #{$wide} { ${rule}}\n.a { @include m { top: 0 } &:hover { ${rule}} }\n`, '3,5'], ['scss', `.a { content: "#{f(".card { }")}" }\n`, 'unknown'],
+    ['less', `.unused() { ${rule}}\n`, 'unknown'], ['less', `.m(@a; @b) { ${rule}}\n`, 'unknown'], ['less', `.a when (@b) { ${rule}}\n`, 'unknown'], ['less', '.x:extend(.card all) { top: 0 }\n', 'unknown'], ['less', `@rules: { ${rule}}\n`, 'unknown'], ['less', `.m() { top: 0 }\n@media @phone { ${rule}}\n`, '2'],
+    ['css', '.card {}\n'.repeat(200), Array.from({ length: 200 }, (_, i) => i + 1).join()], ['css', '.card {}\n'.repeat(201), 'unknown']
+  ]
+  for (const [kind, sheet, want] of sheets) {
+    const { definition } = engine({ 'a.js': `import styles from './a.module.${kind}'\nstyles.card\n`, [`a.module.${kind}`]: sheet })
+    assert.equal((await definition('a.js', 'styles.card', 'card')).replaceAll(`a.module.${kind}:`, ''), want, sheet.slice(0, 200))
+  }
+  const { finder, spot } = engine({ 'a.js': "import styles from './a.module.css'\nstyles.card\n", 'a.module.css': '.a {}\n.card { color: red }' })
+  const last = (await finder.definition(spot('a.js', 'styles.card', 'card'))) as SymbolAnswer
+  assert.deepEqual(last.state === 'found' && last.places, [{ path: 'a.module.css', line: 2, col: 2, name: 'card', text: '.card { color: red }' }])
+})
+
+test('a rule counts only when every bracket before it is closed', async () => {
+  for (const [kind, sheet, want] of [
+    ['css', '.card:is(.x, :is(.y)) { top: 0 }\n.a:has(> .card) { top: 0 }\n.card[data-x="("] { top: 0 }\n', '1,2,3'], ['less', '.m(@a; @b) { top: 0 }\n.card { .m(1; 2); }\n', '2'],
+    ['css', '.card:is(.x { color: red }\n', 'unknown'], ['css', '.card[data-x { color: red }\n', 'unknown'], ['css', '.card:is([data-x) { color: red }\n', 'unknown'], ['css', '.card:is(.x)) { color: red }\n', 'unknown'],
+    ['css', '.card:is(.x { color: red }\n.b) { top: 0 }\n', 'unknown'], ['css', '.card:not(.x { color: red }\n.b) { top: 0 }\n', 'unknown'], ['css', '.a { color: rgb(1; }\n.card { top: 0 }\n', 'unknown'],
+    // Also in what is no class of the module.
+    ['css', '.card:not([data-x]) { top: 0 }\n:global(.a[data-x]) .card { top: 0 }\n', '1,2'], ['scss', '.card:not(#{f([1])}) { top: 0 }\n', '1'],
+    ['css', '.card:not([data-x) { color: red }\n', 'unknown'], ['css', '.card:global([data-x) { color: red }\n', 'unknown'], ['css', '.card:not(.x}) { color: red }\n', 'unknown'],
+    ['css', '.card:not(") { color: red }\n', 'unknown'], ['scss', '.card:not(#{[}) { color: red }\n', 'unknown']
+  ]) {
+    const { definition } = engine({ 'a.js': `import styles from './a.module.${kind}'\nstyles.card\n`, [`a.module.${kind}`]: sheet })
+    assert.equal((await definition('a.js', 'styles.card', 'card')).replaceAll(`a.module.${kind}:`, ''), want, sheet)
+  }
+})
+
+test('an import leads to no file that could not be read or may be no text', async () => {
+  const files: Record<string, string> = { 'a.js': "import './gone.css'\nimport './shot.ppm'\nimport './empty.css'\n", 'gone.css': '', 'shot.ppm': 'P6 1 1 255 abc', 'empty.css': '' }
+  const { finder, definition } = engine(files)
+  const { read } = finder.io
+  finder.io.read = async (paths: string[]) => (await read(paths)).map((x: string, i: number) => (paths[i] === 'gone.css' ? undefined : x))
+  assert.equal(await definition('a.js', './gone', 'gone'), 'unknown')
+  assert.equal(await definition('a.js', './shot', 'shot'), 'unknown')
+  assert.equal(await definition('a.js', './empty', 'empty'), 'empty.css:1')
+})
+
+test('an import leads to no link of git: its text is only a path', async () => {
+  const { git } = await open({}, { 'a.js': "import './card.css'\nimport './real.css'\n", 'real.css': '.card {}\n' })
+  await symlink('../outside.css', join(root, 'card.css'))
+  await git('add', 'card.css')
+  await git('commit', '-q', '-m', 'link')
+  assert.deepEqual((await find('definition', 'a.js', 1, 'card')).answer, { state: 'unknown' })
+  assert.deepEqual((await find('definition', 'a.js', 2, 'real')).places, ['real.css:1:1'])
+})
+
 test('two usages on a line are two', async () => {
   assert.deepEqual((await engine({ 'a.ts': 'export function f() {}\nf(); f()\n' }).usages(['a.ts', 'f() {', 'f'])).rows, ['a.ts:2', 'a.ts:2'])
 })
@@ -791,6 +1122,52 @@ test('a larger process that ends before its first word leaves the search to one 
     syncBuiltinESMExports()
   }
 })
+
+for (const hears of [true, false])
+  test(`a search nobody asked for ends as cancelled when somebody asks${hears ? '' : ', also when the process has to end for it: then none starts by itself there again'}`, async () => {
+    await open()
+    const life = new AbortController()
+    let started!: () => void
+    const running = new Promise<void>((ok) => { started = ok })
+    let forks = 0
+    // In place of the process, so the order is certain: it is on the first search until it hears that somebody asked, or for good.
+    const mocked = mock.method(childProcess, 'fork', () => {
+      forks++
+      const on: Record<string, (x: unknown) => void> = {}
+      let first = false
+      return {
+        unref() {},
+        on: (event: string, fn: () => void) => { on[event] = fn },
+        send: (m: { type: string; id: number }) => setTimeout(() => {
+          const answer = (id: number, state: string) => on.message({ type: 'done', id, answer: { state } })
+          if (m.type === 'cancel') return hears && (answer(m.id, 'cancelled'), first = false)
+          if (m.id === 1) (on.message({ type: 'turn', id: 1 }), started())
+          else if (!first) (on.message({ type: 'turn', id: m.id }), answer(m.id, 'found'))
+          first ||= m.id === 1
+        }, 0)
+      }
+    })
+    syncBuiltinESMExports()
+    try {
+      const on: Record<string, (input: object, context: object) => Promise<unknown>> = {}
+      symbolRequests({ log() {}, panels: { post() {}, handle: (name: string, answer: (typeof on)[string]) => { on[name] = answer } } } as never, { tabWs: async () => ({ path: root }), tabText: async () => '' }, life.signal)
+      const context = { panel: { id: 'p' }, signal: life.signal }
+      const find = (quiet?: true) => on['symbols.find']({ id: 'x', want: 'usages', where: { ref: 'feature' }, spot: { path: 'src/tax.ts', line: 2, col: 17, word: 'taxFor' }, ...(quiet ? { quiet } : {}) }, context)
+      const quiet = find(true)
+      await running
+      assert.deepEqual(await find(), { state: 'found' })
+      assert.deepEqual(await quiet, { state: 'cancelled' })
+      assert.deepEqual(await find(true), { state: hears ? 'found' : 'gone' })
+      const side = { ref: 'feature', path: 'src/tax.ts' }
+      if (!hears) assert.deepEqual(await on['symbols.changed']({ was: side, now: side }, context), { changes: null })
+      assert.deepEqual(await find(), { state: 'found' }, 'one that is asked for still runs')
+      assert.equal(forks, hears ? 1 : 2)
+    } finally {
+      life.abort()
+      mocked.mock.restore()
+      syncBuiltinESMExports()
+    }
+  })
 
 /** The system refuses the next process with this error number; Node does the rest. */
 const refuseNext = (errno: number) => subscribe('child_process', function made({ process: child }) {

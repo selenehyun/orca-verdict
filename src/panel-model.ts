@@ -1,6 +1,6 @@
 /** The left panel as data: sections, same-cause groups, counts, the bulk line of `batch` levels and the finding-free files.
  *  Pure: no DOM, no `orca`. The editor's panel (editor/panel/) only draws this. */
-import { findingState, orderFindings, byAction, needsDecision, sectionOf, type ActionSection } from './decisions'
+import { findingState, orderFindings, byAction, needsDecision, sectionOf, workOwed, type ActionSection } from './decisions'
 import { fileStatus, label, type ExplainRequest, type Finding, type Review, type ReviewFile, type Severity, scaleOf, type Level } from './format'
 import { coded, type Locale, t } from './i18n'
 import { AGENT_WAIT_S } from './explain'
@@ -13,16 +13,16 @@ export const waitingForAgent = (q: ExplainRequest) => !q.answeredAt && !q.answer
 
 /** Whose turn a finding is: `todo`/`verify` are mine, `agent` waits on the agent, `draft`/`closed` are decided. */
 export type Turn = 'todo' | 'verify' | 'agent' | 'draft' | 'closed'
-export function turnOf(f: Finding): Turn {
-  if (f.explain?.requests.some((q) => q.agent && waitingForAgent(q))) return 'agent'
+export function turnOf(f: Finding, handedQuestion = false): Turn {
+  if (handedQuestion || f.explain?.requests.some((q) => q.agent && waitingForAgent(q))) return 'agent'
   if (f.decision) return f.decision.submitted ? 'closed' : 'draft'
-  if (findingState(f) === 'question' || f.explain?.requests.some(waitingForAgent)) return 'agent'
+  if (f.explain?.requests.some(waitingForAgent)) return 'agent'
   return f.fix ? 'verify' : 'todo'
 }
 export const TURN_GLYPH: Record<Turn, string> = { todo: '○', verify: '◐', agent: '⋯', draft: '●', closed: '✓' }
-export const isMine = (f: Finding) => {
-  const t = turnOf(f)
-  return t === 'todo' || t === 'verify'
+export function panelTurns(r: Review, last = r.handoff): (f: Finding) => Turn {
+  const questions = new Set(last && workOwed(r, last).questions)
+  return (f) => turnOf(f, f.thread.some((e) => questions.has(e)))
 }
 /** The list's title: the agent's short title in the person's language, else the full one. */
 export const listTitle = (f: Finding) => f.shortTitle?.trim() || f.title
@@ -76,8 +76,8 @@ export const actionOf = (f: Finding): keyof typeof ACTION_LEVELS | 'outside' => 
   return s === 'fix' && f.reach === 'hypothetical' ? 'together' : s
 }
 
-export function panelModel(r: Review): PanelModel {
-  if (byAction(r)) return actionModel(r)
+export function panelModel(r: Review, turn = panelTurns(r)): PanelModel {
+  if (byAction(r)) return actionModel(r, turn)
   const order = orderFindings(r)
   const open = order.filter((f) => !f.decision)
   const section = (level: Level): SevSection => {
@@ -93,7 +93,7 @@ export function panelModel(r: Review): PanelModel {
   for (const f of open) left[f.severity] = (left[f.severity] ?? 0) + 1
   const decided = order.filter((f) => f.decision)
   return {
-    counts: { open: open.length, agent: open.filter((f) => turnOf(f) === 'agent').length, done: decided.length, total: order.length, left },
+    counts: { open: open.length, agent: open.filter((f) => turn(f) === 'agent').length, done: decided.length, total: order.length, left },
     first: scale.filter((l) => !l.batch).map(section),
     batch: scale.filter((l) => l.batch).map(section),
     decided,
@@ -103,7 +103,7 @@ export function panelModel(r: Review): PanelModel {
 }
 
 /** Sections by what the person does. Inside one: verified first, then severity, then file and line. */
-function actionModel(r: Review): PanelModel {
+function actionModel(r: Review, turn: (f: Finding) => Turn): PanelModel {
   const rank = (f: Finding) => (f.confidence === 'plausible' ? 1 : 0)
   const order = orderFindings(r).sort((a, b) => rank(a) - rank(b))
   const own = order.filter(needsDecision)
@@ -118,7 +118,7 @@ function actionModel(r: Review): PanelModel {
   const left: Record<Severity, number> = {}
   for (const f of open) left[f.severity] = (left[f.severity] ?? 0) + 1
   return {
-    counts: { open: open.length, agent: open.filter((f) => turnOf(f) === 'agent').length, done: own.length - open.length, total: own.length, left },
+    counts: { open: open.length, agent: open.filter((f) => turn(f) === 'agent').length, done: own.length - open.length, total: own.length, left },
     first: [section('fix'), section('decide'), section('note')],
     batch: [section('together')],
     decided: own.filter((f) => f.decision),
@@ -161,8 +161,8 @@ export function undecidedAfter(m: PanelModel, id: string | undefined): Finding[]
 
 /** What a batch level's "accept all / dismiss all" acts on: its undecided findings that are the person's
  *  turn (one handed to the agent waits for its answer), every member of each row. */
-export function bulkIds(s: SevSection): string[] {
-  return s.groups.flatMap((g) => g.members).filter(isMine).map((f) => f.id)
+export function bulkIds(s: SevSection, turn = (f: Finding) => turnOf(f)): string[] {
+  return s.groups.flatMap((g) => g.members).filter((f) => { const t = turn(f); return t === 'todo' || t === 'verify' }).map((f) => f.id)
 }
 
 // ---- files without findings: the list's last section and the bottom line ----

@@ -100,7 +100,9 @@ function show(me: Note, row: HistoryRow) {
   // A label of the agent cursor on this line comes first. It moves by its style alone.
   const cursor = new MutationObserver(yieldNote)
   for (const el of document.querySelectorAll('.ac, .ac-cap, .ac-det')) cursor.observe(el, { attributeFilter: ['style', 'class', 'hidden'] })
-  const off = 'at' in place ? atCaret(place, text, box) : atRemoved(place.row, text, box)
+  const { anchor } = place
+  // The diff may be another by now.
+  const off = 'at' in place ? atLine('line-note', place.ed, place.at, () => place.s.sides[place.view === 'new' ? 'newNos' : 'oldNos'][place.at - 1] === anchor.line, text, box) : void atRemoved(place.row, text, box)
   me.clear = () => {
     clearTimeout(timer)
     removeEventListener('scroll', scrolled, true)
@@ -109,15 +111,16 @@ function show(me: Note, row: HistoryRow) {
     box.remove()
   }
   yieldNote()
+  requestAnimationFrame(yieldNote) // Monaco gives it its place with the next frame
 }
 
-function atCaret({ s, ed, view, at, anchor }: Extract<Place, { at: number }>, text: HTMLElement, box: HTMLElement) {
+/** Puts `text` in `box` at the end of a line of an editor, for as long as it is `still` that line. Gives what takes it away. */
+export function atLine(id: string, ed: monaco.editor.ICodeEditor, at: number, still: () => boolean, text: HTMLElement, box: HTMLElement) {
   const widget: monaco.editor.IContentWidget = {
-    getId: () => 'line-note', getDomNode: () => box,
+    getId: () => id, getDomNode: () => box,
     getPosition: () => {
       const model = ed.getModel()
-      // The diff may be another by now.
-      if (!model || s.sides[view === 'new' ? 'newNos' : 'oldNos'][at - 1] !== anchor.line) return null
+      if (!model || !still()) return null
       const position = { lineNumber: at, column: model.getLineMaxColumn(at) }
       const left = ed.getScrolledVisiblePosition(position)?.left
       const room = left === undefined ? 0 : ed.getLayoutInfo().contentLeft + ed.getLayoutInfo().contentWidth - left - GAP - 8
@@ -133,7 +136,7 @@ function atCaret({ s, ed, view, at, anchor }: Extract<Place, { at: number }>, te
   }
 }
 /** In the zone Monaco draws them in. It makes a new one with the next diff, and the text goes with the old. */
-function atRemoved(row: HTMLElement, text: HTMLElement, box: HTMLElement) {
+export function atRemoved(row: HTMLElement, text: HTMLElement, box: HTMLElement) {
   const zone = row.parentElement
   if (!zone) return
   const code = document.createRange()
@@ -152,17 +155,20 @@ function atRemoved(row: HTMLElement, text: HTMLElement, box: HTMLElement) {
 
 /** What has the end of a line before this: the agent's words, and the other labels of a line. */
 const FIRST = '.ac:is(.lbl, .go, .ac-answer):not([hidden]), .ac-cap.in, .ac-det.in, .ac-selection:not([hidden]), .changed-behavior-inline, .moved-title'
+/** Then where the export of the line is used (reach.ts), and this last. */
+const REACH = '.reach-note'
 export function yieldNote() {
-  const text = note?.box?.isConnected && (note.box.firstElementChild as HTMLElement)
-  if (!text) return
-  const at = text.getBoundingClientRect()
-  if (!at.height) return
-  const taken = [...document.querySelectorAll(FIRST)].some((el) => {
-    const b = el.getBoundingClientRect()
-    return b.height && b.top < at.bottom - 2 && b.bottom > at.top + 2
-  })
-  if (taken) closeCard(note!)
-  text.style.visibility = taken ? 'hidden' : ''
+  const own = note?.box?.isConnected && (note.box.firstElementChild as HTMLElement)
+  for (const text of [...document.querySelectorAll<HTMLElement>(REACH), ...(own ? [own] : [])]) {
+    const at = text.getBoundingClientRect()
+    if (!at.height) continue
+    const taken = [...document.querySelectorAll<HTMLElement>(text === own ? `${FIRST}, ${REACH}` : FIRST)].some((el) => {
+      const b = el.getBoundingClientRect()
+      return b.height && el.style.visibility !== 'hidden' && b.top < at.bottom - 2 && b.bottom > at.top + 2 && (!el.matches(REACH) || el.closest('.editor') === text.closest('.editor'))
+    })
+    if (taken && text === own) closeCard(note!)
+    text.style.visibility = taken ? 'hidden' : ''
+  }
 }
 
 type Diff = { hunks: Hunk[]; path: string } | { error: string }
