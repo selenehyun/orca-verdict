@@ -54,6 +54,8 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     // With indentation off the Python block is a change like any other, and the rest still folds.
     assert.deepEqual(rows, hide ? [] : [...table, ...(indent ? [['form.jobs/clean_up.py:7', 'Only indentation changed']] : []), ['form.config/jobs.yaml:3', 'Only spaces changed']])
     assert.equal(await ev('(window.__asked ?? []).length'), 0)
+    // Dashes that came with the wider table are said.
+    if (!hide) assert.deepEqual(await ev(`[3, 8].map((no) => document.querySelector('[data-anchor="form.docs/settings.md:' + no + '"]').ariaDescription.includes('dashes'))`), [true, false])
     // Of the table one row changed.
     assert.equal((await seen('retry_statuses')).changed, true)
     assert.deepEqual(await counts('docs/settings.md'), hide ? ['+1', '−0'] : ['+7', '−6'])
@@ -70,6 +72,27 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
       if (!indent) assert.equal((await seen('store.compact()')).changed, true)
     }
     await capture(hide ? 'hidden' : indent ? 'folded' : 'indent-off')
+    if (!hide && indent) {
+      // An opened row shows what moved in its colours.
+      const row = async (sel) => { await wait(`!!document.querySelector('${sel}')`); await ev(`document.querySelector('${sel}').click()`); await sleep(700) }
+      const { top } = await seen('kept += 1')
+      await row('[data-anchor="form.jobs/clean_up.py:7"]')
+      assert.ok(Math.abs((await seen('kept += 1')).top - top) <= 1, 'the code above the row stood still')
+      assert.equal((await seen('store.compact()')).changed, true)
+      await capture('opened')
+      // Opened while it was still checked, a block stays open when the answer is no: its white-space lines do not fold again by themselves.
+      await ev(`(() => {
+        const r = JSON.parse(window.__text), was = ['  one()', '  two()', '  three()', '  send(b, c)'], now = ['one()', 'two()', 'three()', 'send(', '  b,', '  c', ')']
+        r.files.unshift({ path: 'src/mix.ts', status: 'modified', hunks: [{ header: '@@ -1 +1 @@', lines: [...was.map((text, i) => ({ type: 'del', oldNo: i + 1, text })), ...now.map((text, i) => ({ type: 'add', newNo: i + 1, text }))] }] })
+        window.__replace(JSON.stringify(r))
+      })()`)
+      await row('[data-anchor="form.src/mix.ts:1"]')
+      await wait('window.__asked?.length')
+      await ev('__asked[0].done({ same: [false] })')
+      await sleep(700)
+      assert.equal(await ev(`document.querySelectorAll('[data-anchor^="form.src/mix.ts"]').length`), 0)
+      assert.equal((await seen('three()')).changed, true)
+    }
     // A finding on such a line keeps it a change.
     await ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'f1', file: 'config/jobs.yaml', line: 3, severity: 'warning', title: 'Too early', message: 'Seeded.', thread: [] }); window.__replace(JSON.stringify(r)) })()`)
     await wait(`!document.querySelector('[data-anchor="form.config/jobs.yaml:3"]') && !${turn('config/jobs.yaml')}`)
@@ -138,16 +161,27 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     assert.deepEqual(await counts('src/send.ts'), is ? ['+5', '−3'] : ['+22', '−17'])
     assert.deepEqual(await listed('src/send.ts'), is ? ['+5', '−3'] : ['+22', '−17'])
   }
+  /** A line that only moved sideways, further down: it has the colours of a change once it is shown. */
+  const sideways = async (changed) => {
+    await scrollTo('const due = dueDate', 300)
+    assert.equal((await seen('const due = dueDate')).changed, changed, 'a line that only moved sideways')
+    if (!changed) assert.ok((await nos('modified')).includes('28') && (await nos('original')).includes('23'))
+    await capture(changed ? 'shown' : 'hidden-below')
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(500)
+  }
   await hidden(true)
+  assert.equal(await ev(`${turn('src/send.ts')}.title`), 'Only indentation, line breaks, commas, semicolons changed. Show them in this file')
   assert.equal((await seen('RETRIES = 5')).changed, true)
   assert.equal(await gone('RETRIES = 3'), true)
   // The numbers are those of the file: a line that is one line on both sides keeps its old one.
   const nos = (side) => ev(`[...${section('src/send.ts')}.querySelectorAll('.editor.${side} .line-numbers')].map((x) => x.textContent)`)
-  for (const no of ['8', '9', '11', '28']) assert.ok((await nos('modified')).includes(no), no)
-  assert.ok((await nos('original')).includes('23') && !(await nos('original')).includes('8'))
+  for (const no of ['8', '9', '11']) assert.ok((await nos('modified')).includes(no), no)
+  assert.equal((await nos('original')).includes('8'), false)
   // In Split both sides stand level.
   if (split) for (const text of ['currency: invoice.currency,', 'const sent', 'const due = dueDate']) assert.equal((await seen(text, 'original')).top, (await seen(text)).top, text)
   await capture('hidden')
+  await sideways(false)
 
   // The history of a hidden line is that of the changed line it is.
   await ev("window.__of = []; window.__handlers['history.find'] = async (input) => (__of.push([input.path, input.line, input.endLine]), { rows: [] })")
@@ -177,7 +211,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   assert.match(await ev(`${turn('src/labels.ts')}?.textContent ?? 'not near yet'`), /hidden|not near yet/)
   await history('locale: invoice.locale,')
   assert.deepEqual(...await ev('__of'), 'the same question')
-  await capture('shown')
+  await sideways(true)
   await ev(`${turn('src/send.ts')}.click()`)
   await wait(`${turn('src/send.ts')}?.textContent === '31 formatting lines hidden'`)
   await sleep(500)

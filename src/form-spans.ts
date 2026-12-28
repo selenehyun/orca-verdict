@@ -2,8 +2,9 @@
  *  for white space are sure here, in any language, as with `git diff -w`. The rest is a guess: src/forms.mjs proves it over the whole files. */
 import { fileStatus, type Hunk, type ReviewFile, textTag } from './format'
 
-/** Lines that are the same but for white space, by their real numbers. */
-type SpacedLine = { old: number; new: number; kinds: FormKind[] }
+/** Lines that are the same but for white space, by their real numbers. `end`: another end of the line (CRLF or LF), which has no name in a row;
+ *  `dashes`: also other dashes under a table's header. */
+type SpacedLine = { old: number; new: number; kinds: FormKind[]; end: boolean; dashes: boolean }
 /** Real line numbers, first and last, on each side. `id`: tells it from the others of its file, those with the same text too, also after a
  *  refresh moved its lines. `text`: both sides' lines. `spaced`: its lines that differ only in white space; `sure`: that is all of them, so
  *  nothing is left to prove. `table`: rows of a Markdown table. */
@@ -19,6 +20,7 @@ const NEAR = 3
 const MAX_PAIRS = 1_000_000
 const MAX_FILE_PAIRS = 4_000_000
 
+const WORD = /[\p{L}\p{N}]/u
 const bare = (line: string) => line.replace(/^[ \t]+|[ \t\r]+$/g, '')
 /** Without the white space that `git diff -w` leaves out. */
 const tight = (line: string) => line.replace(/[ \t\r\v\f]+/g, '')
@@ -114,7 +116,7 @@ function spansOf(path: string, hunks: Hunk[], hide: boolean): FormSpan[] {
       const same = pairs(del.map(key), add.map(key), spend)
       /** Lines `a` to `b` of the old ones and `c` to `d` of the new ones, the ends not included, with the pairs of `same` in them. */
       const put = (a: number, b: number, c: number, d: number, sure: boolean, within: typeof same) => {
-        const spaced = within.map(([o, n]) => ({ old: del[o].oldNo!, new: add[n].newNo!, kinds: spacedKinds(del[o].text, add[n].text) }))
+        const spaced = within.map(([o, n]) => ({ old: del[o].oldNo!, new: add[n].newNo!, kinds: spacedKinds(del[o].text, add[n].text), end: del[o].text.endsWith('\r') !== add[n].text.endsWith('\r'), dashes: tight(del[o].text) !== tight(add[n].text) }))
         units.push({ run: runs.length - 1, old: [del[a].oldNo!, del[b - 1].oldNo!], now: [add[c].newNo!, add[d - 1].newNo!], spaced, sure, table: markdown && del.slice(a, b).every((l) => /^\s*\|/.test(l.text)) })
       }
       if (script && same.length < Math.max(del.length, add.length)) {
@@ -156,16 +158,19 @@ function spansOf(path: string, hunks: Hunk[], hide: boolean): FormSpan[] {
     const lines = (side: 'old' | 'now', [from, to]: [number, number]) => Array.from({ length: to - from + 1 }, (_, i) => text[side].get(from + i)!)
     const [was, is] = [lines('old', old), lines('now', now)]
     const whole = was.length === runs[run].old[1] - runs[run].old[0] + 1 && is.length === runs[run].now[1] - runs[run].now[0] + 1
-    if (!close(part) && ((!whole && Math.min(was.length, is.length) < MIN_PART) || !is.some((x) => /[\p{L}\p{N}]/u.test(x)))) return []
+    if (!close(part) && ((!whole && Math.min(was.length, is.length) < MIN_PART) || !is.some((x) => WORD.test(x)))) return []
     const tag = textTag([...was, '', ...is].map((line) => line.replace(/\r$/, '')).join('\n'))
     seen.set(tag, (seen.get(tag) ?? 0) + 1)
     return [{ old, new: now, id: `${tag}#${seen.get(tag)}`, text: [was.join('\n'), is.join('\n')], spaced, sure, table }]
   })
 }
 
+/** What the proof of a span is kept under: its place. An `id` counts the same text among the spans of its list, and those to fold and to hide are two lists. */
+export const placeOf = (span: FormSpan) => [span.old, span.new].join()
 const partsOf = new WeakMap<FormSpan, Map<string, FormSpan[]>>()
 /** The parts of a span that still fold or hide when it does not as a whole: its lines with only such changes of white space that are not `off`. */
 export function spacedParts(span: FormSpan, off: ReadonlySet<FormKind>, hide: boolean): FormSpan[] {
+  if (span.sure && !span.spaced.some((line) => line.kinds.some((kind) => off.has(kind)))) return [span]
   const known = partsOf.get(span) ?? new Map<string, FormSpan[]>()
   partsOf.set(span, known)
   const key = [hide, ...off].join()
@@ -179,7 +184,7 @@ export function spacedParts(span: FormSpan, off: ReadonlySet<FormKind>, hide: bo
     else groups.push([line])
   }
   const [was, now] = span.text.map((x) => x.split('\n'))
-  const parts = groups.filter((x) => hide || span.table || x.length >= MIN_PART).map((lines): FormSpan => {
+  const parts = groups.filter((x) => hide || span.table || (x.length >= MIN_PART && x.some((line) => WORD.test(now[line.new - span.new[0]])))).map((lines): FormSpan => {
     const [a, b, n] = [lines[0].old - span.old[0], lines[0].new - span.new[0], lines.length]
     return { old: [lines[0].old, lines[n - 1].old], new: [lines[0].new, lines[n - 1].new], id: `${span.id}+${a}`, text: [was.slice(a, a + n).join('\n'), now.slice(b, b + n).join('\n')], spaced: lines, sure: true, table: span.table }
   })
@@ -194,6 +199,7 @@ const MARKS: Record<string, FormKind> = { ',': 'commas', ';': 'semicolons', '(':
 /** What changed in the lines of a span; nothing when that is not sure. */
 export function spanKinds(span: FormSpan) {
   if (!span.sure) return formKinds(...span.text)
+  if (span.spaced.some((line) => line.end)) return
   const kinds = KINDS.filter((kind) => span.spaced.some((line) => line.kinds.includes(kind)))
   return kinds.length ? kinds : undefined
 }

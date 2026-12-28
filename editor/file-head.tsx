@@ -30,7 +30,7 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
     {previousPath && <span className="file-status renamed" title={previousPath}>{t('file.renamedFrom', { path: previousPath })}</span>}
     {status !== 'modified' && note !== 'emptied' && <span className={`file-status ${status}`}>{t(`file.${status}`)}</span>}
     {note === 'rebuilt' && <span className="file-status" title={t('file.note.rebuiltTitle')}>{t('file.note.rebuilt')}</span>}
-    {hidden ? <button type="button" className="file-status forms-turn" data-anchor={`forms.turn.${path}`} title={t(hidden.plus ? 'forms.show' : 'forms.hide')} onClick={() => turnHidden(file)}>{t(!hidden.plus ? 'forms.shown' : only ? 'forms.fileHidden' : 'forms.hidden', { n: hidden.all })}</button>
+    {hidden ? <button type="button" className="file-status forms-turn" data-anchor={`forms.turn.${path}`} title={[whyOnly(file, hidden.of), t(hidden.plus ? 'forms.show' : 'forms.hide')].filter(Boolean).join('. ')} onClick={() => turnHidden(file)}>{t(!hidden.plus ? 'forms.shown' : only ? 'forms.fileHidden' : 'forms.hidden', { n: hidden.all })}</button>
       : only && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
     {!away && <><span className="plus">{`+${plus}`}</span><span className="minus">{`−${minus}`}</span><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
     <span className="gh-pair">
