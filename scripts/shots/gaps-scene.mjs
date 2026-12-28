@@ -75,6 +75,10 @@ export function seed(github) {
     ? { github: { url: 'https://github.com/selenehyun/verdict-sandbox/pull/1', owner: 'selenehyun', repo: 'verdict-sandbox', number: 1, headSha: 'b2b6a19efede89fc0a0c473b46cc38c4828a4d1b', baseSha: 'be5bdf9b0471079676c50ed16a21e412bd9c4fe4' } }
     : { repo: { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40), mergeBase: 'b'.repeat(40) } }) }
   return `${github ? `sessionStorage.setItem('seed', '{"hold":true}')` : ''}
+  { // Monaco compares in a worker: with __slow its answers come so many milliseconds later
+    const own = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')
+    Object.defineProperty(Worker.prototype, 'onmessage', { ...own, set(f) { own.set.call(this, (e) => (window.__slow ? setTimeout(() => f(e), __slow) : f(e))) } })
+  }
   sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify(review))})
   window.__texts = ${JSON.stringify(Object.fromEntries(files.map((x) => [x.file.path, [x.base, x.head]])))}
   window.__reads = []
@@ -160,6 +164,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   row = await ev(`document.querySelector('.gap-btn[data-anchor]').offsetHeight`)
   await sleep(1500)
 
+  const type = async (code) => { for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: code, code, windowsVirtualKeyCode: { PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowUp: 38, ArrowDown: 40 }[code] }); await sleep(250) }
   if (github) {
     // No checkout: the review file has the hunks, so the buttons are there while the pull request is read, after it, and with other hunks.
     const all = async () => [await buttons(file, 0), await buttons(file, 1), await buttons(file, 2)]
@@ -222,6 +227,50 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     assert.equal(await ev(`${section(file)}.querySelector('.gh-top .gh-compose textarea')?.value`), 'Why is this logged?')
     await press(file, 1)
     assert.equal(await ev(`${section(file)}.querySelector('.track .gh-compose textarea')?.value`), 'Why is this logged?')
+    // An edge does the same, while it is dragged and by every way it comes to rest: the box is there once, on its line or under the header.
+    const box = (path = file) => ev(`[...${section(path)}.querySelectorAll('.gh-compose textarea')].filter((x) => x.checkVisibility()).map((x) => [x.closest('.gh-top') ? 'header' : 'line', x.value])`)
+    const [onLine, inHeader] = ['line', 'header'].map((x) => [[x, 'Why is this logged?']])
+    await ev(`addEventListener('pointerdown', (e) => (window.__pointer = e.pointerId), true)`)
+    await press(file, 1)
+    assert.deepEqual(await box(), inHeader)
+    const out = await pull(file, 1, 'bottom', -6, { hold: true }) // over the box too: a line opens once its half is passed
+    assert.deepEqual(await box(), onLine, 'dragged over its line')
+    await letGo(out)
+    assert.deepEqual(await box(), onLine, 'let go there')
+    const back = await pull(file, 1, 'bottom', 20, { hold: true })
+    assert.deepEqual(await box(), inHeader, 'dragged back over it')
+    await letGo(back)
+    assert.deepEqual(await box(), inHeader, 'let go there')
+    await capture('ask-hidden')
+    await ev(`document.querySelector('[data-anchor="gap.${file}.1.bottom"]').focus()`)
+    for (const [code, where] of [['ArrowUp', onLine], ['ArrowDown', inHeader], ['ArrowUp', onLine]]) {
+      await type(code)
+      assert.deepEqual(await box(), where, code)
+      assert.equal(await ev('document.activeElement.dataset.anchor'), `gap.${file}.1.bottom`, 'the edge keeps the focus')
+    }
+    const lost = await pull(file, 1, 'bottom', 20, { hold: true })
+    await ev(`document.querySelector('.gap-edge.dragging > :hover').releasePointerCapture(window.__pointer)`)
+    await move(lost[0], lost[1] + 2, true) // the browser tells of it with the next event
+    await sleep(300)
+    assert.equal(await ev(`document.querySelectorAll('.gap-edge.dragging').length`), 0, 'the pointer is lost')
+    assert.deepEqual(await box(), inHeader, 'the pointer is lost')
+    await letGo(lost)
+    assert.deepEqual(await box(), inHeader)
+    // Asked on a line whose text is still read: when that fails, the line goes and the box stays.
+    await ev(`window.__failRead = 'Orca is busy'; window.__late = new Promise((r) => (window.__arrive = r)); 0`)
+    await tall(2600)
+    await sleep(700)
+    await ev(`document.querySelector('[data-anchor="gap.${plain}.1.top"]').focus()`)
+    await type('ArrowDown')
+    const six = await ev(`(() => { const x = [...${section(plain)}.querySelectorAll('.editor.modified .margin .line-numbers')].find((x) => x.textContent === '6').getBoundingClientRect(); return [x.right + 30, x.top + x.height / 2] })()`)
+    await move(...six)
+    await click(...await wait(`(() => { const b = ${section(plain)}.querySelector('.editor.modified .gh-plus')?.getBoundingClientRect(); return b && Math.abs(b.top + b.height / 2 - ${six[1]}) < 8 && [b.left + b.width / 2, b.top + b.height / 2] })()`))
+    await wait(`!!${section(plain)}.querySelector('.track .gh-compose textarea')`)
+    await ev(`${section(plain)}.querySelector('.gh-compose textarea').focus()`)
+    await cdp('Input.insertText', { text: 'And this?' })
+    await ev(`__arrive()`)
+    await wait(`${section(plain)}.textContent.replaceAll('\\u00a0', ' ').includes('Lines not shown')`)
+    assert.deepEqual(await box(plain), [['header', 'And this?']], 'a read that fails')
     assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])
     console.log(`PASS gaps ${name} github`)
     process.exit(0)
@@ -405,6 +454,13 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   assert.ok((await fits())[0] >= 3)
   await follow('upper edge, fast', 'top', [25, 3, 30, 0].map((x) => x * row), { pause: 130 })
   await fits()
+  // A comparison that began before the drag ends in the middle of it: it knows nothing of the lines since.
+  await ev('window.__slow = 400')
+  await ev(`document.querySelector('[data-anchor="gap.${file}.2.top"]').focus()`)
+  await type('ArrowDown')
+  await follow('a late comparison', 'top', steps(9))
+  await ev('window.__slow = 0')
+  await sleep(700)
   await follow('upper edge, back over the start', 'top', steps(-20, 2, -20))
   assert.deepEqual(await fits(), [0, 0])
   // The lower edge leaves the code below it where it is: the page scrolls instead, also where it has nothing left to scroll.
@@ -460,11 +516,10 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   await press(file, 0)
 
   // By keyboard, one set of stops for both columns: the edge keeps the focus while it moves, and the button takes it once all is open.
-  const type = async (code) => { for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: code, code, windowsVirtualKeyCode: { PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowUp: 38, ArrowDown: 40 }[code] }); await sleep(250) }
   assert.equal(await ev(`[...document.querySelector('[data-anchor="gap.${file}.2.all"]').parentElement.querySelectorAll('*')].filter((x) => x.tabIndex >= 0 && x.checkVisibility()).length`), 3)
   const on = () => ev(`(({ dataset, ariaValueNow, ariaValueMax }) => [dataset.anchor?.split('.').at(-1), Number(ariaValueNow), Number(ariaValueMax)])(document.activeElement)`)
   await ev(`document.querySelector('[data-anchor="gap.${file}.2.top"]').focus()`)
-  assert.equal(await ev('document.activeElement.ariaLabel'), 'Drag or click to show skipped lines from the top')
+  assert.equal(await ev('document.activeElement.ariaLabel'), 'Drag, click or use the arrow keys to show skipped lines from the top')
   for (const [code, n] of [['ArrowDown', 1], ['PageDown', 21], ['ArrowUp', 20], ['PageUp', 0], ['ArrowDown', 1], ['Home', 0]]) {
     await type(code)
     assert.deepEqual(await on(), ['top', n, 53], code)
@@ -478,6 +533,42 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   assert.equal(await ev('document.activeElement.ariaLabel'), 'Fold 53 lines')
   await enter()
   await sleep(700)
+  assert.deepEqual(await numbers(file), shut)
+
+  // A screen reader's press comes without a pointer: 20 lines, as a press by mouse.
+  await ev(`document.querySelector('[data-anchor="gap.${file}.2.top"]').click()`)
+  await sleep(300)
+  assert.deepEqual(await open(), [20, 0])
+  await ev(`document.querySelector('[data-anchor="gap.${file}.2.top"]').focus()`)
+  await type('Home')
+
+  // In Focus view the lines are quiet ones that Monaco folds again after each diff: an edge that is held still leaves the code and the page as they are.
+  await tall(1600)
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await key('f', 'KeyF')
+  await sleep(900)
+  for (let i = 0; i < 6 && !(await buttons(file, 2)).length; i++) {
+    await click(...await ev(`(() => { const a = [...${section(file)}.querySelectorAll('.editor.modified .diff-hidden-lines .center a')].at(-1).getBoundingClientRect(); return [a.x + a.width / 2, a.y + a.height / 2] })()`))
+    await sleep(500)
+  }
+  const still = async () => [await open(), await ev(`document.querySelector('main.diff').scrollTop`), Math.round((await edge(file, 2, 'top'))[1])]
+  const kept = await pull(file, 2, 'top', 5, { hold: true })
+  const rest = await still()
+  assert.ok(rest[0][0] >= 3, `lines open in Focus view: ${rest}`)
+  await sleep(1000)
+  assert.deepEqual(await still(), rest, 'after a second of rest in Focus view: lines open, scroll place, edge')
+  await letGo(kept)
+  assert.deepEqual(await still(), rest)
+  await ev(`document.querySelector('[data-anchor="gap.${file}.2.top"]').focus()`)
+  await type('ArrowDown')
+  await sleep(500)
+  assert.deepEqual((await still()).slice(0, 2), [[rest[0][0] + 1, 0], rest[1]], 'a key moves the edge alone')
+  await capture('focus-drag')
+  await type('Home')
+  await key('f', 'KeyF')
+  await sleep(900)
+  await tall(2600)
+  await sleep(500)
   assert.deepEqual(await numbers(file), shut)
 
   // A press on an edge without a drag shows 20 lines, until what is left opens at once. The old side is one line behind there.

@@ -1214,7 +1214,7 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
   .host .monaco-diff-editor.side-by-side .editor.modified { border-left: 1px solid; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
-  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .host [class*='form-edge'], .moved-bar, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
   .host .form-row code span { color: inherit; }
 }
 `

@@ -100,8 +100,10 @@ export type Section = {
   diffed?: boolean
   /** Its text changed since that diff: the next one moves its lines once more. */
   stale?: boolean
-  /** What Monaco shows of that diff moved along with the text (moveDiff). */
-  along?: boolean
+  /** That diff, moved along with the text (moveDiff). */
+  along?: ShownDiff
+  /** What Focus view folded when lines came or went: Monaco's diff of them folds no more. */
+  folds?: [number, number][]
   /** The text was replaced: fold its unchanged lines anew once its diff is in, but not those that were unfolded, `lines` of `sides`. */
   refold?: { sides: Sides; lines: number[] }
   /** The height it had at the last visit, held until its diff is in. */
@@ -319,6 +321,7 @@ export function redrawFile(path: string) {
   const [s, file] = [sections.get(path), review && filesShown(review).find((f) => f.path === path)]
   if (!s || !file) return
   const changes = delta()
+  drawIn(s.top, underHead(screensShown(review!, path) ? path : undefined, hub.fileThreads(path))) // a box goes there while its line is hidden
   drawFile(s, file, review!, new Set(changes.fixed), new Set(changes.answered))
   refreshBehaviorWidgets()
 }
@@ -474,28 +477,52 @@ type Lines = { startLineNumber: number; endLineNumberExclusive: number; delta(by
 type Span = { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }
 type Mapped = { original: Lines; modified: Lines; innerChanges?: { originalRange: Span; modifiedRange: Span }[]; constructor: Function }
 type ShownDiff = { mappings: { lineRangeMapping: Mapped; constructor: Function }[]; movedTexts: unknown[]; identical: boolean; quitEarly: boolean; constructor: Function }
+const diffState = (ed: monaco.editor.IStandaloneDiffEditor) => (ed as unknown as { _diffModel: { get(): { _diff: { get(): ShownDiff | undefined; set(to: ShownDiff, tx: undefined): void } } } })._diffModel.get()._diff
 /** Shared lines came or went: the changes below move along in the same frame. Monaco itself leaves its colours, blank rows and removed lines at
  *  their old line numbers until its next diff, 200 ms after the last edit: while an edge of skipped lines is dragged they would never fit.
- *  It has no API for that, so this reaches into the vendored Monaco, here only. Where another version has other names, it says false and those 200 ms
+ *  It has no API for that, so this reaches into the vendored Monaco, here only. Where another version has other names, it moves nothing and those 200 ms
  *  are back; the scene `gaps` fails then. */
-function moveDiff(ed: monaco.editor.IStandaloneDiffEditor, old: ReturnType<typeof replaceLines>, now: ReturnType<typeof replaceLines>): boolean {
+function moveDiff(s: Section, ed: monaco.editor.IStandaloneDiffEditor, old: ReturnType<typeof replaceLines>, now: ReturnType<typeof replaceLines>) {
   try {
-    const state = (ed as unknown as { _diffModel: { get(): { _diff: { get(): ShownDiff | undefined; set(to: ShownDiff, tx: undefined): void } } } })._diffModel.get()._diff
+    const state = diffState(ed)
     const diff = state.get()
     const above = (x: Mapped) => x.original.endLineNumberExclusive <= old.from && x.modified.endLineNumberExclusive <= now.from
     const below = (x: Mapped) => x.original.startLineNumber > old.last && x.modified.startLineNumber > now.last
     // Rows of formatting changes open with changed lines: those need a real diff.
-    if (!diff?.mappings.every((m) => above(m.lineRangeMapping) || below(m.lineRangeMapping))) return false
+    if (!diff?.mappings.every((m) => above(m.lineRangeMapping) || below(m.lineRangeMapping))) return
     const make = <T,>(like: T & { constructor: Function }, ...args: unknown[]) => Reflect.construct(like.constructor, args) as T
     const shift = (r: Span, by: number) => new monaco.Range(r.startLineNumber + by, r.startColumn, r.endLineNumber + by, r.endColumn)
-    state.set(make(diff, diff.mappings.map((m) => {
+    s.along = make(diff, diff.mappings.map((m) => {
       const x = m.lineRangeMapping
       return above(x) ? m : make(m, make(x, x.original.delta(old.by), x.modified.delta(now.by), x.innerChanges?.map((c) => make(c, shift(c.originalRange, old.by), shift(c.modifiedRange, now.by)))))
-    }), diff.movedTexts, diff.identical, diff.quitEarly), undefined)
-    return true
+    }), diff.movedTexts, diff.identical, diff.quitEarly)
+    state.set(s.along, undefined)
   } catch {
-    return false
+    s.along = undefined
   }
+}
+/** Whether the moved diff is what shows until the real one comes. A comparison that began before the last lines came or went ends with the changes at
+ *  their old lines (Monaco does not make up for that): some lines it calls the same are not, and the moved diff goes back. */
+function keepMoved(s: Section, ed: monaco.editor.IStandaloneDiffEditor): boolean {
+  if (!s.along) return false
+  const state = diffState(ed)
+  const now = state.get()
+  if (now === s.along) return true
+  const [original, modified] = [s.sides.original.split('\n'), s.sides.modified.split('\n')]
+  let [o, m] = [1, 1]
+  const same = (oldEnd: number, newEnd: number) => {
+    if (oldEnd - o !== newEnd - m) return false
+    for (; o < oldEnd; o++, m++) if (original[o - 1]?.trim() !== modified[m - 1]?.trim()) return false
+    return true
+  }
+  const fits = now?.mappings.every(({ lineRangeMapping: x }) => {
+    const ok = same(x.original.startLineNumber, x.modified.startLineNumber)
+    ;[o, m] = [x.original.endLineNumberExclusive, x.modified.endLineNumberExclusive]
+    return ok
+  }) && same(original.length + 1, modified.length + 1)
+  if (fits) return false
+  state.set(s.along, undefined)
+  return true
 }
 
 /** The numbers of folded lines, for their row: the last one too when there is room. */
@@ -560,8 +587,9 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     ed.getOriginalEditor().onDidLayoutChange(positionBehavior)
     ed.getOriginalEditor().onDidScrollChange(positionBehavior)
     ed.onDidUpdateDiff(() => {
+      s.stale = keepMoved(s, ed) // until the real one, what holds the code in place (main.ts) waits
+      if (!s.stale) s.along = undefined
       s.diffed = true
-      s.stale = false
       if (s.refold) {
         const { sides, lines } = s.refold
         s.refold = undefined
@@ -570,6 +598,9 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
         if (focusMode) unfold(ed, sameShared(sides, s.sides, lines))
         syncScroll(s) // folded, the code was too short for its place
       }
+      // At once, not in the next frame: an edge that is dragged would be measured with its lines folded away.
+      if (focusMode && s.folds) unfold(ed, foldedBeyond(ed, s.folds))
+      if (!s.stale) s.folds = undefined
       layTwins(s)
       positionBehavior()
       requestAnimationFrame(() => { if (s.editor === ed) revealAnchors(s, file.path) })
@@ -610,16 +641,17 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     plusGutter(s, file.path, ed.getOriginalEditor(), 'old')
   }
   const ed = s.editor
+  const sameHunks = s.key !== key && s.drawn === file.hunks
   if (s.key !== key) {
     s.key = key
     const right = !s.stale || s.along
     s.stale = true
-    s.along = false
-    if (s.drawn === file.hunks) {
+    s.along = s.folds = undefined
+    if (sameHunks) {
       // Only rows or gaps opened or closed, or code found moved: the code around them keeps its colours meanwhile.
       s.sides = buildSides(shownFile(file))
       const [old, now] = [replaceLines(s.models!.original, s.sides.original), replaceLines(s.models!.modified, s.sides.modified)]
-      s.along = right && moveDiff(ed, old, now)
+      if (right) moveDiff(s, ed, old, now)
     } else {
       s.refold ??= { sides: s.sides, lines: focusMode ? unfolded(ed) : [] }
       s.sides = buildSides(shownFile(file))
@@ -632,6 +664,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   colorDiff(s, file, r)
   ed.updateOptions({ ...editorOptions(file), renderSideBySide: split, compactMode: narrow })
   revealAnchors(s, file.path)
+  if (sameHunks && focusMode && s.diffed && !s.refold) s.folds = foldsOf(ed)
   ed.getOriginalEditor().updateOptions({ lineNumbers: numbers(s, 'old', sides.oldNos), tabIndex: split ? 0 : -1 }) // unified hides it
   ed.getModifiedEditor().updateOptions({ lineNumbers: numbers(s, 'new', sides.newNos) })
   s.split = split
@@ -1364,13 +1397,19 @@ function unfold(ed: monaco.editor.IStandaloneDiffEditor, lines: number[]) {
 function foldAll(ed: monaco.editor.IStandaloneDiffEditor) {
   for (const on of focusMode ? [false, true] : [true, false]) ed.updateOptions({ hideUnchangedRegions: { enabled: on } })
 }
+const inside = (folds: [number, number][]) => (n: number) => folds.some(([from, to]) => n >= from && n < to)
+/** The lines that are folded now, but not in `folds`. */
+function foldedBeyond(ed: monaco.editor.IStandaloneDiffEditor, folds: [number, number][]) {
+  const was = inside(folds)
+  return foldsOf(ed).flatMap(([from, to]) => Array.from({ length: to - from }, (_, i) => from + i)).filter((n) => !was(n))
+}
 /** The lines Focus view would fold but that were unfolded, with the ones it leaves next to them. Folds them: only for a text that is replaced next. */
 function unfolded(ed: monaco.editor.IStandaloneDiffEditor) {
   const was = ed.saveViewState()
   const still = foldsOf(ed)
   foldAll(ed)
-  const folded = (n: number) => still.some(([from, to]) => n >= from && n < to)
-  const open = foldsOf(ed).flatMap(([from, to]) => Array.from({ length: to - from }, (_, i) => from + i)).filter((n) => !folded(n))
+  const folded = inside(still)
+  const open = foldedBeyond(ed, still)
   ed.restoreViewState(was) // the rows "N hidden lines" would move the code until the new diff is in
   return [...new Set(open.flatMap((n) => [n - 2, n - 1, n, n + 1, n + 2]))].filter((n) => !folded(n))
 }

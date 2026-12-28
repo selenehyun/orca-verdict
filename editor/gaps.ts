@@ -284,6 +284,10 @@ function rowOf(path: string, k: number): Omit<Row, 'gap' | 'line'> {
     const el = h('div', { class: `gap-edge ${edge}`, role: 'separator', tabindex: '0', 'aria-orientation': 'horizontal', 'aria-valuemin': '0', 'data-anchor': `gap.${path}.${k}.${edge}` }, h('i', {}), h('i', {}), h('i', {}), h('i', {})) /* own-control: it lies on the edge of a row of code, beside its buttons in both columns, and Orca's divider only sets widths */
     el.addEventListener('pointerdown', (e) => drag(e, path, k, edge, el))
     el.addEventListener('keydown', (e) => slide(e, path, k, edge))
+    el.addEventListener('click', (e) => { // a screen reader's press has no pointer
+      const on = !e.detail && !dragged && edgeAt(path, k, edge)
+      if (on) on.show(on.fits(on.from + STEP))
+    })
     return el
   }
   const press1 = (attrs: Record<string, string>) => {
