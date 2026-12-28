@@ -1,7 +1,7 @@
 // "Verdict: open latest review" picks up a self-review report (10_report.json) newer than every
 // review: imported once, again as its own review when the report changed, then opened.
 import { DATA_DIR, REVIEW_EXT } from './build.mjs'
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
@@ -225,13 +225,18 @@ test('a pull that brings decisions into an open tab is counted, also while git s
 
 test('a tab is bound without waiting for git', async () => {
   if (process.platform === 'win32') return // the late git is a shell script
-  const { write, open } = await reviewed()
+  const { root, write, open } = await reviewed()
   await write(finding)
   const bin = await mkdtemp(join(tmpdir(), 'late-git-')) // not in the checkout: a program there is never started
-  const go = join(bin, 'go')
-  await writeFile(join(bin, 'git'), `#!/bin/sh\nuntil [ -e '${go}' ]; do sleep 0.05; done\nPATH='${env.PATH}'\nexec git "$@"\n`, { mode: 0o755 })
+  const [go, waits] = [join(bin, 'go'), join(bin, 'waits')]
+  // It gives up by itself after 25 s, later than `ends` does: one that still waits keeps the test run open.
+  await writeFile(join(bin, 'git'), `#!/bin/sh\nn=0\nuntil [ -e '${go}' ]; do\n  : > '${waits}'\n  n=$((n + 1))\n  [ $n -gt 50 ] && exit 1\n  sleep 0.5\ndone\nPATH='${env.PATH}'\nexec git "$@"\n`, { mode: 0o755 })
   process.env.PATH = `${bin}:${env.PATH}`
-  const { came } = await ends(open()).finally(() => writeFile(go, ''))
+  const { came } = await ends(open())
+  await until(() => access(waits).then(() => true, () => false), 'git is asked', 5000)
+  await writeFile(go, '')
   assert.equal(await came(), undefined)
+  // What it was asked in the bind is still done; only then is `go` taken away.
+  await until(async () => (await readFile(join(root, '.git', 'info', 'exclude'), 'utf8')).includes('.orca/reviews/'), 'the late git ends its work', 5000)
   await rm(bin, { recursive: true, force: true })
 })
