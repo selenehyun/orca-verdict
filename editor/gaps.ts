@@ -197,8 +197,9 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   bar.classList.add('dragging')
   const row = lineHeight()
   let [n, pointer, moved, frame] = [on.from, e.clientY, false, 0]
-  /** The next line, where it is higher than a row and stays closed as the edge is nearer without it. */
-  let next: { n: number; height: number; width: number } | undefined
+  /** The next line, where it is higher than a row and stays closed as the edge is nearer without it. `columns`: how many characters Monaco then had
+   *  in a row, which it finds out later than the page has another width or the font is there. */
+  let next: { n: number; height: number; columns: number } | undefined
   /** Where the edge is on screen with the first `m` of the open lines. */
   const edgeOf = (m: number) => yOf(s, s.sides.headers[k]! + (way > 0 ? m - n : n - m + 1))
   const grip = pointer - edgeOf(n)
@@ -207,10 +208,10 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     if (!moved) return
     const { top, height } = roomIn(s, true)
     const goal = Math.max(top, Math.min(top + height, pointer - grip))
-    const width = s.host.clientWidth
+    const columns = s.editor!.getModifiedEditor().getLayoutInfo().viewportColumn
     const short = way * (goal - edgeOf(n))
     // Enough lines, as each is a row at least; then those of them that fit.
-    if (n < most && short > (next?.n === n && next.width === width ? next.height : row) / 2 && !on.show((n = on.fits(n + Math.ceil(short / row))), true)) return end()
+    if (n < most && short > (next?.n === n && next.columns === columns ? next.height : row) / 2 && !on.show((n = on.fits(n + Math.ceil(short / row))), true)) return end()
     let [fit, over] = [0, n]
     while (fit < over) {
       const mid = (fit + over + 1) >> 1
@@ -220,7 +221,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     if (fit < n) {
       const [gone, height] = [way * (goal - edgeOf(fit)), Math.abs(edgeOf(fit + 1) - edgeOf(fit))]
       if (gone > height / 2) fit++
-      else next = { n: fit, height, width }
+      else next = { n: fit, height, columns }
     }
     if (fit !== n && !on.show((n = fit), true)) end()
   }

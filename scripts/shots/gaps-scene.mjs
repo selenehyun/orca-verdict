@@ -420,16 +420,30 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await sleep(100)
     await letGo(before)
     assert.deepEqual(await open(1, plain), [3, 0], 'its lines stay open')
-    // With another width the edge goes on to the pointer, as that line is no longer high.
+    // With another width the edge goes on to the pointer, as that line is no longer high. Monaco learns of the width some frames after the drag.
     await wrap('on')
     await sleep(500)
     await home(plain, 1)
     const wide = await pull(plain, 1, 'top', 3 + 0.375 * wrapped / row, { hold: true })
     assert.deepEqual(await open(1, plain), [3, 0])
+    await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+      const held = editor.getDiffEditors().map((ed) => { // all of them, as a file above would move the edge
+        const { layout } = ed
+        let last
+        ed.layout = (size) => void (last = size)
+        return { own: ${section(plain)}.contains(ed.getContainerDomNode()), go() { ed.layout = layout; if (last) ed.layout(last) } }
+      })
+      window.__layOut = (own) => held.forEach((x) => x.own === own && x.go())
+    })`)
     await cdp('Emulation.setDeviceMetricsOverride', { width: 3800, height: 3000, deviceScaleFactor: 1, mobile: false })
     await sleep(600)
     assert.equal(await dragging(), 1)
-    assert.ok((await open(1, plain))[0] > 3, `a wide window: ${await open(1, plain)}`)
+    assert.deepEqual(await open(1, plain), [3, 0], 'wide, but Monaco still wraps the line')
+    await ev(`__layOut(true)`)
+    await sleep(300)
+    const off = Math.abs((await edge(plain, 1, 'top'))[1] - wide[1])
+    assert.ok(off <= row / 2 + 1, `a wide window: the edge is ${off} px from the pointer, ${await open(1, plain)} open`)
+    await ev(`__layOut(false)`)
     await tall(3000)
     await letGo(wide)
     await wrap('off')
