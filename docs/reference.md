@@ -404,7 +404,7 @@ A wrong fold would hide a real change, so each one is proven over the two whole 
 - White space inside a string, a template or a comment over several lines is text, so it stays visible. So does a file that cannot be read for sure, such as one with a syntax error.
 - Lines with a finding, comment, thread, note, explanation or changed behavior never fold.
 
-The hunks tell which lines may fold, so the row is there from the first draw. It says **Checking 12 changed lines for more than formatting…** until the search thread has read both files, which it does once a file is near the screen. What it can't prove opens, and the code you are reading stays where it is. The three lines on each side of a real change stay open, as they explain it, and a part of a larger change folds only from 3 lines up. Added, deleted and renamed files don't fold, nor does a review with neither a repository nor a PR.
+The hunks tell which lines may fold, so the row is there from the first draw. It says **Checking 12 changed lines for more than formatting…** until the search thread has read both files, which it does once a file is near the screen. What it can't prove, or has no answer for after 40 seconds, opens, and the code you are reading stays where it is. The three lines on each side of a real change stay open, as they explain it, and a part of a larger change folds only from 3 lines up. Added, deleted and renamed files don't fold, nor does a review with neither a repository nor a PR.
 
 Line counts, **Viewed** and line numbers are those of the plain diff.
 

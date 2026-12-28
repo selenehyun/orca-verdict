@@ -550,6 +550,7 @@ if (process.argv[5] === 'hint-line') await cdp('Page.addScriptToEvaluateOnNewDoc
 if (process.argv[5] === 'formatting') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []; Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
   Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
   handlers['forms.prove'] = (input) => new Promise((done) => __asked.push({ input, done }))
+  if (${process.argv[6] === 'again'}) handlers['review.bind'] = () => new Promise((done) => (window.__bind = done))
 } })` })
 if (process.argv[5] === 'keys') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__refuseSettings = true' })
 // A review of 300 files, 25 of them open with a finding, the first one far down. The page's clock goes on by its frames and by each time the

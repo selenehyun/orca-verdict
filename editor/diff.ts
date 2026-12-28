@@ -86,6 +86,8 @@ export type Section = {
   /** Its lines that show as one row each (forms.tsx), and what those rows were drawn for. */
   forms?: FormSpan[]
   formRows?: { key: unknown[]; clear(): void }
+  /** What some of those rows are still to be proven for. */
+  unproven?: string
   split: boolean
   /** Beside files in Split: a file with one side has no empty column for the numbers of the other, so its code starts where their left side does. */
   narrow?: boolean
