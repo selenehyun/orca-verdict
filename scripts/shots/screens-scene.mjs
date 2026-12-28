@@ -6,16 +6,14 @@ import { join } from 'node:path'
 const BASE = 'b'.repeat(40)
 /** Runs in the page before anything else: answers file.picture. `__asked`: what was read; `__held`: a promise the answers wait for; `__broken`: the paths that fail. */
 function pictures(BASE) {
-  const draw = (w, h, paint) => {
+  const draw = (w, h, paint, ground = '#f6f6f7') => {
     const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d')
-    g.fillStyle = '#f6f6f7'
+    g.fillStyle = ground
     g.fillRect(0, 0, w, h)
     paint(g)
     return { data: c.toDataURL('image/png') }
   }
-  const order = (rows, h, ground = '#f6f6f7') => draw(640, h, (g) => {
-    g.fillStyle = ground
-    g.fillRect(0, 0, 640, h)
+  const order = (rows, h, ground) => draw(640, h, (g) => {
     g.fillStyle = '#fff'
     g.fillRect(120, 30, 400, h - 60)
     g.font = '600 20px sans-serif'
@@ -31,7 +29,7 @@ function pictures(BASE) {
     g.fillRect(144, h - 84, 352, 36)
     g.fillStyle = '#fff'
     g.fillText('Pay now', 286, h - 60)
-  })
+  }, ground)
   const icon = (color) => draw(96, 96, (g) => { g.fillStyle = color; g.fillRect(24, 24, 48, 48) })
   const rows = (vip) => [['2 items', '$48.00'], ...(vip ? [['VIP discount', '-$4.80', '#1a7f37']] : []), ['Shipping', '$4.00'], ['Total', vip ? '$47.20' : '$52.00']]
   const of = {
@@ -122,7 +120,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
           g.drawImage(x, 0, 0)
           return g.getImageData(0, 0, x.width, x.height)
         }))
-        // Without a GPU, Chrome draws a scaled picture up to 4 steps of 255 off under a clip; the two pictures differ by 15 and more.
+        // Without a GPU, Chrome draws a scaled picture some steps of 255 off under a clip; the grounds of the default pair differ by 27 in red.
         const near = (a, b, i) => [0, 1, 2].every((c) => Math.abs(a.data[i + c] - b.data[i + c]) <= 8)
         const line = now.width * ${percent / 100}, beside = 3 * now.width / ${width}
         const sides = { left: { wrong: 0, differ: 0 }, right: { wrong: 0, differ: 0 } }
@@ -204,15 +202,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await press(`${box} [data-anchor^="screens.wide"]`)
   await wait(`!document.querySelector('.wide').hidden && document.querySelectorAll('.wide .screens-area').length === 2`)
   await shot('wide')
-  // The line of Swipe has its arrows; every other key is the review's.
   await press('.wide [data-anchor^="screens.full.swipe"]')
-  await ev(`document.querySelector('.wide input[type="range"]').focus(); true`)
-  await key('ArrowRight', 'ArrowRight')
-  assert.equal(await ev(`document.querySelector('.wide input[type="range"]').value`), '41')
   await swipes('.wide', 'vip-1-snap.png')
   await press('.wide [data-anchor^="screens.full.previous"]')
   await swipes('.wide', 'default-1-snap.png')
   await press('.wide [data-anchor^="screens.full.next"]')
+  // The line of Swipe has its arrows; every other key is the review's.
+  await ev(`document.querySelector('.wide input[type="range"]').focus(); true`)
+  await key('ArrowRight', 'ArrowRight')
+  assert.equal(await ev(`document.querySelector('.wide input[type="range"]').value`), '41')
   await key('Escape', 'Escape')
   await wait(`document.querySelector('.wide').hidden && document.activeElement.dataset.anchor === 'screens.wide:src/ui/OrderSummary.tsx'`)
   await press(`${box} [data-anchor^="screens.changes"]`)
