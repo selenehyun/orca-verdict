@@ -137,7 +137,7 @@ else api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: { i
   } finally {
     await worker.deactivate()
     process.env.PATH = path
-    await Promise.all([root, ...dirs].map((dir) => rm(dir, { recursive: true, force: true })))
+    await Promise.all([root, ...dirs].map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 5 })))
   }
 }
 const card = (id: string, proposal?: Any) => ({ review: { id: 'approval-round' }, path: 'src/a.ts', title: 'a', context: 'c', turns: [{ id, q: 'q', since: 1, ...(proposal ? { proposal } : {}) }] })

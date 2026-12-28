@@ -289,7 +289,7 @@ else { const m = ${JSON.stringify(meta())}; Object.assign(m.repository.pullReque
   } finally {
     process.env.PATH = path
     await cliGone()
-    await Promise.all([root, bin].map((x) => rm(x, { recursive: true, force: true })))
+    await Promise.all([root, bin].map((x) => rm(x, { recursive: true, force: true, maxRetries: 5 })))
   }
 }
 
