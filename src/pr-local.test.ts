@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { codeOf, paramsOf } from './i18n'
 import { holdAutoOpen, openPrLocally, prInfo, run, type Run } from './pr-local'
-import { hostedTest } from './test-jail'
 import { ends, makeRepo, until } from './test-repo'
 
 const ref = { owner: 'selenehyun', repo: 'verdict-sandbox', number: 1 }
@@ -262,7 +261,7 @@ test('a fetch still bringing data when the time of the press is over goes on, an
   }
 })
 
-hostedTest('a fetch whose server says nothing for 90 seconds is ended, and the next press starts a new one', async () => {
+test('a fetch whose server says nothing for 90 seconds is ended, and the next press starts a new one', async () => {
   let asked = 0
   const server = createServer(() => void asked++)
   await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready))
