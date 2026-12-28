@@ -755,6 +755,42 @@ test('the larger heap is for one process at a time, started when a search needs 
     life.abort()
   }
 })
+test('a larger process that ends before its first word leaves the search to one with the first heap', async () => {
+  await open()
+  const life = new AbortController()
+  const heaps: string[] = []
+  // In place of the processes, so nothing is started or ended. The first heap asks for more, and else has its answer.
+  const mocked = mock.method(childProcess, 'fork', (_file: string, [heap = 'first']: string[]) => {
+    heaps.push(heap)
+    const on: Record<string, (...x: unknown[]) => void> = {}
+    let id: number | undefined
+    return {
+      unref() {},
+      on: (event: string, fn: () => void) => { on[event] = fn },
+      send: (m: { type: string; id: number; source: string }) => setTimeout(() => {
+        if (heap === 'large') return on.exit(1, null)
+        if (m.type === 'told') return on.message({ type: 'done', id, answer: { state: 'unknown', cause: 'limit' } })
+        if (m.type !== 'find') return
+        id = m.id
+        on.message({ type: 'turn', id })
+        on.message({ type: 'ask', id, n: 1, source: m.source, what: 'more', args: [8e9] })
+      }, 0)
+    }
+  })
+  syncBuiltinESMExports()
+  try {
+    const search = await handler(life.signal)
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual(await search('src/cart.ts', 6, 33, 'apply'), { state: 'unknown', cause: 'limit' })
+      assert.deepEqual(heaps, ['first', 'large', 'first'])
+    }
+  } finally {
+    life.abort()
+    mocked.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
+
 /** The system refuses the next process with this error number; Node does the rest. */
 const refuseNext = (errno: number) => subscribe('child_process', function made({ process: child }) {
   unsubscribe('child_process', made)
@@ -1004,6 +1040,31 @@ test('more room for declarations is asked for only where that is why a name is n
     assert.equal(await type(name, { larger: true }), second, name)
   }
 }))
+
+test('declarations that earlier names read are let go before more room is asked for', async () => {
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-turns-'))
+  try {
+    for (const [folder, text] of [['one', 'export declare const one: 1'], ['two', 'export declare const two: 2'], ['@types/tool', 'declare const tool: 3']]) {
+      const at = join(disk, 'node_modules', folder)
+      await mkdir(at, { recursive: true })
+      await writeFile(join(at, 'package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+      await writeFile(join(at, 'i.d.ts'), `${text}\n${'//'.padEnd(8e6)}\n`)
+    }
+    const files = { 'a.ts': "import { one } from 'one'\nexport const a = one\n", 'b.ts': "import { two } from 'two'\nexport const b = two\n", 'c.ts': 'export const c = tool\n' }
+    for (const [types, ...names] of [[[], 'a', 'b', 'a'], [['tool'], 'a', 'c']] as [string[], ...string[]][]) {
+      const { finder, spot } = engine({ 'package.json': '{ "dependencies": { "one": "1", "two": "1", "@types/tool": "1" } }', 'tsconfig.json': JSON.stringify({ compilerOptions: { types } }), ...files }, { types: true, disk })
+      let asked = 0
+      Object.assign(finder.io, { more: async () => (asked++, false) })
+      for (const name of names) {
+        const a = (await finder.type(spot(`${name}.ts`, `${name} = `, name))) as SymbolAnswer
+        assert.equal(a.state === 'type' && a.signature, `const ${name}: ${'abc'.indexOf(name) + 1}`, `${names} ${name} ${asked}`)
+      }
+      assert.equal(asked, 0)
+    }
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
+})
 
 test('the other commit is let go before the larger room is called full', () => crowded(async (type) => {
   let finder: Finder | undefined

@@ -318,8 +318,16 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     for (const job of jobs.values()) post(job)
     heard()
   }
-  /** A thread that ended by itself, out of memory: that is the search it was on, too. */
-  const fell = (w: ChildProcess) => w === thread && (tooMuch(), turn === undefined ? drop() : stuck())
+  /** A thread that ended by itself, out of memory: that is the search it was on, too. One with the larger heap that took none up
+   *  leaves them to another with the first. */
+  const fell = (w: ChildProcess) => {
+    if (w !== thread) return
+    const first = wide === undefined
+    tooMuch()
+    if (turn !== undefined) stuck()
+    else if (first) drop()
+    else end(), again()
+  }
   /** Ends the thread; a search still in it ends as cut short. */
   const drop = () => {
     end()
@@ -394,7 +402,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     w.on('exit', (code, signal) => {
       const why = `symbols process ended: ${signal ?? code}`
       if (w === thread) orca.log(why)
-      if (w === thread && !spoke) fail(why)
+      if (w === thread && !spoke && wide === undefined) fail(why)
       fell(w)
     })
     return w

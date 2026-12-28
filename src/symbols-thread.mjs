@@ -563,11 +563,6 @@ export class Finder {
     return ROOMS[Number(this.larger)]
   }
 
-  /** Whether declarations had no room and there may be more of it. */
-  narrow() {
-    return this.libFull && !this.larger
-  }
-
   /** Too much is loaded: the next read starts over with an empty project. */
   reset(keep = []) {
     this.dispose()
@@ -920,7 +915,12 @@ export class Finder {
     }
     let before = await begin()
     let fresh = false
-    let asked = false
+    /** Declarations earlier clicks read fill their room, or the other commit the heap: once more with this one's alone. */
+    const alone = () => {
+      fresh = true
+      if (this.tight) this.others?.()
+      this.start()
+    }
     for (let round = 0; ; round++) {
       this.check()
       const file = this.source(path)
@@ -966,11 +966,8 @@ export class Finder {
         // Everything of the repository it takes is read and something is still missing: installed declarations may have it.
         this.libs = true
         this.start()
-      } else if ((met.apart || open) && this.libFull && !fresh && (asked || !this.narrow())) {
-        // Declarations earlier clicks read fill their room, or the other commit the heap: once more with this one's alone.
-        fresh = true
-        if (this.tight) this.others?.()
-        this.start()
+      } else if ((met.apart || open) && this.libFull && !fresh) {
+        alone()
       } else {
         const places = ({ defs, info }) => defs.map((d) => `${d.fileName}:${d.textSpan.start}`).sort().join() + ts.displayPartsToString(info?.displayParts)
         const moves = () => this.otherwise([node.text], () => ({ ...look(), forked: this.forked(node) }), this.types ? path : undefined).some((x) => x.forked || places(x) !== places(met))
@@ -996,11 +993,13 @@ export class Finder {
         if (!open && !(this.types ? met.lost || vague() || moves() : met.apart && moves())) return { state: 'found', defs: met.defs, info: met.info }
         const due = (only) => this.otherwise([node.text], look, undefined, only).some((x) => places(x) !== places(met))
         // What had no room can also be a global, which no import asks for. An import that leads to nothing is another reason. Given
-        // more, this process is gone and another looks again; else this one makes room for the name alone.
-        if (this.narrow() && !asked && !this.still) {
-          asked = true
-          if (!due(() => true)) await this.io.more(spare())
-          continue
+        // more, this process is gone and another looks again.
+        if (this.libFull && !this.still && !(fresh && this.larger) && !due(() => true)) {
+          if (!fresh) {
+            alone()
+            continue
+          }
+          await this.io.more(spare())
         }
         // Why, only where it is certain: a declaration there was no room for, and no import on the way that leads to nothing as well;
         // or a package whose own types would change the answer.
