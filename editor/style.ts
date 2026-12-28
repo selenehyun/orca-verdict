@@ -403,7 +403,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens { --screens-h: 300px; container-type: inline-size; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--orca-foreground); font: 13px/1.5 var(--orca-font-sans); }
 .screens-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 /* One line each: what arrives late makes nothing taller. */
-.screens-name { flex: 1 1 200px; min-width: 0; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
+.screens-name { line-height: 20px; flex: 1 1 200px; min-width: 0; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; }
 .screens-name > b { overflow: hidden; text-overflow: ellipsis; }
 .screens-name > .gh-hint { flex: 0 .01 auto; overflow: hidden; text-overflow: ellipsis; }
 /* Beside a size, which is shown whole, the name and the note share what is left. */
@@ -416,8 +416,24 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens figcaption { display: flex; justify-content: space-between; gap: 8px; height: 20px; overflow: hidden; white-space: nowrap; margin-bottom: 4px; font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
 .screens-shot { display: grid; place-items: center; height: var(--screens-h); border-radius: 4px; background: var(--well); overflow: hidden; }
 .screens-shot > p { margin: 0; padding: 12px; text-align: center; }
-.screens-make { box-sizing: border-box; height: calc(var(--screens-h) + 44px); padding: 12px; overflow: auto; }
+/* A press on Stop never lands on the button that runs, which can come in that very moment: Stop alone is always at the right end of
+   the first row. The buttons of the other states are one block: all in that row, the run first of them, or all below it. */
+.screens-box .screens-name { line-height: var(--ctl-h); }
+.screens-box .screens-name:has(+ .btn) { flex-basis: 0; }
+.screens-do { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+/* One height for every state: how many rows the buttons take moves no code. */
+.screens-box { display: flex; flex-direction: column; height: calc(var(--screens-h) + 85px); }
+.screens-make { flex: 1; box-sizing: border-box; min-height: 0; padding: 12px; overflow: auto; }
 .screens-make p { max-width: 72ch; margin: 0 0 8px; }
+/* How the Storybook is built: what is allowed to run is shown whole. */
+.screens-build { max-width: 760px; margin: 4px 0 12px; border: 1px solid var(--line); border-radius: 6px; }
+.screens-build > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 8px; padding: 6px 12px; }
+.screens-build > div + div { border-top: 1px solid var(--line); }
+.screens-build dt { color: var(--orca-muted-foreground); }
+.screens-build dd { margin: 0; font-family: var(--code-font); font-size: var(--ctl-font); line-height: 20px; overflow-wrap: anywhere; }
+.screens-make label { display: block; max-width: 760px; margin: 0 0 12px; }
+.screens-make label > span { display: block; margin-bottom: 4px; font-size: var(--ctl-font); }
+.screens-make .gh-url { height: var(--ctl-h); font-family: var(--code-font); font-size: var(--ctl-font); }
 /* Reversed, it opens at its end: the error is there. */
 .screens-make > pre { display: flex; flex-direction: column-reverse; max-height: 160px; overflow: auto; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--orca-radius); background: var(--well); font: 11px/1.5 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .screens-frame { background: repeating-conic-gradient(#fff 0 25%, #d0d0d4 0 50%) 0 0 / 16px 16px; /* style-ok: under the clear parts of a picture, the same in both themes, as GitHub has it */ position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
@@ -433,7 +449,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .wide .screens { margin: 16px 0 0; }
 .wide .screens-shot { height: auto; min-height: 200px; }
 .wide .screens-frame { width: min(100%, var(--w)); }
-@container (max-width: 560px) { .screens-make { height: 448px; } .screens-pair { grid-template-columns: minmax(0, 1fr); } .screens-pair .screens-shot { height: 180px; } .screens-pair .screens-frame { width: min(100%, var(--w), calc(180px * var(--ratio))); } .wide .screens-pair .screens-shot { height: auto; } .wide .screens-pair .screens-frame { width: min(100%, var(--w)); } }
+@container (max-width: 560px) { .screens-box { height: 513px; } .screens-build > div { grid-template-columns: minmax(0, 1fr); gap: 0; } .screens-pair { grid-template-columns: minmax(0, 1fr); } .screens-pair .screens-shot { height: 180px; } .screens-pair .screens-frame { width: min(100%, var(--w), calc(180px * var(--ratio))); } .wide .screens-pair .screens-shot { height: auto; } .wide .screens-pair .screens-frame { width: min(100%, var(--w)); } }
 /* New and deleted files: one full-width editor and a label; a deleted file's lines are its old lines, so
    they read as removed (Monaco draws them as inserted: the colours swap and the + goes). */
 .file-status { border: 1px solid currentColor; }
