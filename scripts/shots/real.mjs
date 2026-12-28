@@ -512,7 +512,10 @@ if (process.argv[5] === 'pr-launcher') {
     await wait("!document.querySelector('.gh-pick-row')?.hidden")
     await key('Tab', 'Tab')
     await wait("document.activeElement?.matches('.gh-pick')")
-    await key('ArrowDown', 'ArrowDown')
+    if (await ev("document.activeElement instanceof HTMLSelectElement")) {
+      // Headless Chrome on macOS delegates the native select menu out of the page.
+      await ev("document.activeElement.value = 'two'; document.activeElement.dispatchEvent(new Event('change', { bubbles: true }))")
+    } else await key('ArrowDown', 'ArrowDown')
     await ev("document.querySelector('.gh-actions button:last-child').click()")
     await wait("window.__localProject === 'two'")
     const firstPaint = (selector) => cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
@@ -553,6 +556,7 @@ if (process.argv[5] === 'pr-launcher') {
     await capture('welcome')
     await ev("document.querySelector('.welcome .agent-picker-toggle').click()")
     await wait("document.activeElement?.matches('.agent-picker input[type=search]')")
+    await sleep(200)
     await capture('picker')
     await cdp('Input.insertText', { text: 'Claude' })
     await key('ArrowDown', 'ArrowDown')

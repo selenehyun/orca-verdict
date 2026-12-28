@@ -1013,7 +1013,8 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .welcome footer { justify-content: space-between; flex-wrap: wrap; margin-top: 12px; }
 /* The dialog that opens a PR hangs from a fixed place: its height changes while an address is typed. */
 .gh-modal { place-items: start center; padding-top: 14vh; }
-.gh-open { max-height: calc(86dvh - 16px); }
+.gh-modal > .gh-open-scrim { display: none; }
+.gh-modal > .gh-open { position: relative; inset: auto; translate: none; animation: none; max-height: calc(86dvh - 16px); max-width: none; }
 .gh-open .gh-preview { margin: 0; min-height: 1.5em; font-size: 12px; overflow-wrap: anywhere; }
 .gh-open p { margin: 0; }
 .gh-open .gh-actions { margin-top: 8px; }

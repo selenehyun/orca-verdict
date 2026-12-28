@@ -18,7 +18,7 @@ import { appear } from './appear'
 import { diskTags, held } from './sync'
 import { drawOver, Own, type ReactElement, type ReactNode } from './ui'
 import { createElement as jsx } from '../vendor/react/react.js'
-import { createPortal } from '../vendor/react/react-dom.js'
+import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
 import { AgentDisclosure, Effort, LaunchButton, Launcher, PickerLoading, PickerRow, PickerView, WelcomeAgent, WelcomeGitHub, WelcomeKeys } from './launcher'
 import { askedCard, behaviorNote, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
@@ -3708,6 +3708,11 @@ const isLauncher = (text: string) => {
   }
 }
 let launcherStep: ((text: string) => void) | undefined
+let closeLauncher: (() => void) | undefined
+export function closeOpenForm() {
+  closeLauncher?.()
+  closeLauncher = undefined
+}
 onFrame('gh.localStep', ({ step }) => launcherStep?.(t(`gh.local.step.${step}`)))
 const lookUp = (url: string) => frameRequest('gh.prInfo', { url })
 type PrInfo = Awaited<ReturnType<typeof lookUp>>
@@ -3718,6 +3723,15 @@ function openForm(text: string): HTMLElement {
   const { which, workspacePath } = launcher(text)
   const welcome = welcomeWorkspace(text)
   const el = h('div', welcome ? { style: 'display: contents' } : { class: 'overlay gh-modal' })
+  const root = createRoot(el)
+  closeLauncher = () => {
+    clearTimeout(timer)
+    if (welcome) {
+      pickerPanel?.hidePopover()
+      pickerPage = welcomePicker = undefined
+    }
+    root.unmount()
+  }
   let input: HTMLInputElement | null = null
   let info: PrInfo | undefined
   let mode: 'local' | 'remote' = 'local'
@@ -3740,8 +3754,8 @@ function openForm(text: string): HTMLElement {
   })
 
   function paint() {
-    drawOver(el, jsx(Launcher, {
-      welcome,
+    flushSync(() => root.render(jsx(Launcher, {
+      container: el, welcome,
       field: {
         ref: (node: HTMLInputElement | null) => { input = node },
         placeholder: welcome ? t('welcome.prInput') : 'owner/repo#123 · https://github.com/owner/repo/pull/123 · 123',
@@ -3767,7 +3781,7 @@ function openForm(text: string): HTMLElement {
       keys: welcome && jsx(WelcomeKeys, { keys: [[keyOf('accept'), t('action.accept')], [keyOf('dismiss'), t('action.dismiss')], [keyOf('comment'), t('keys.comment')], [keyOf('ask'), t('agent.ask')], [keyLabel('⌘↵'), t('finish')]] }),
       picker: welcome && pickerPage,
       docs: () => void orca.shell?.openExternal('https://github.com/selenehyun/orca-verdict#readme').catch(() => null)
-    }))
+    })))
   }
 
   function changed() {

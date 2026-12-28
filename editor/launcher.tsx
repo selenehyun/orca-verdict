@@ -1,5 +1,5 @@
 /** @jsxImportSource ../vendor/react */
-import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Slider } from '../vendor/orca-ui/orca-ui.js'
+import { Button, Dialog, DialogContent, Input, PortalContainerContext, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Slider } from '../vendor/orca-ui/orca-ui.js'
 import { useEffect, useRef, useState, type ReactNode } from '../vendor/react/react.js'
 import { t, text } from '../src/i18n'
 import { type PrChoice } from '../src/gh-model'
@@ -9,7 +9,8 @@ export function LaunchButton({ primary, small, className, onClick, ...props }: P
   return <Button type="button" variant={primary ? 'default' : 'outline-strong'} size={small ? 'xs' : 'toolbar'} className={['btn', primary && 'primary', small && 'sm', className].filter(Boolean).join(' ')} {...props} onClick={(e) => { e.stopPropagation(); onClick?.(e) }} />
 }
 
-export function Launcher({ welcome, field, preview, note, projects, remote, local, status, alert, options, candidates, choose, github, agent, keys, picker, docs }: {
+export function Launcher({ container, welcome, field, preview, note, projects, remote, local, status, alert, options, candidates, choose, github, agent, keys, picker, docs }: {
+  container: HTMLElement
   welcome?: string
   field: Parameters<typeof Input>[0]
   preview: string
@@ -44,7 +45,11 @@ export function Launcher({ welcome, field, preview, note, projects, remote, loca
     <footer><span>{t('welcome.reopen', { command: `${STATUS_PREFIX}Verdict: get started` })}</span><a href="https://github.com/selenehyun/orca-verdict#readme" onClick={(e) => { e.preventDefault(); docs() }}>{t('welcome.docs')}</a></footer>
     {picker}
   </main>
-  return <div className="gh gh-submit gh-open" role="dialog" aria-modal="true" aria-labelledby="gh-open-title">
+  return <PortalContainerContext value={container}><Dialog open><DialogContent
+    className="gh gh-submit gh-open" surface="opaque-panel" overlayClassName="gh-open-scrim" showCloseButton={false}
+    aria-modal="true" aria-labelledby="gh-open-title" aria-describedby={undefined}
+    onOpenAutoFocus={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}
+  >
     <h1 id="gh-open-title">{t('gh.openTitle')}</h1>
     <div className="gh-choices" role="group" aria-label={t('gh.changePr')} hidden={!candidates.length}>
       {!!candidates.length && <p>{text(options)}</p>}
@@ -70,7 +75,7 @@ export function Launcher({ welcome, field, preview, note, projects, remote, loca
       </Select>
     </label>
     <div className="gh-row gh-actions">{remote}{local}</div>{statusNode}
-  </div>
+  </DialogContent></Dialog></PortalContainerContext>
 }
 
 export function WelcomeKeys({ keys }: { keys: [string | undefined, string][] }) {

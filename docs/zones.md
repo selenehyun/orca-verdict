@@ -116,7 +116,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Drawn by:** one React tree for either launcher document, in `editor/launcher.tsx`. A picker opened from Get Started uses a portal in that tree. In the review it has its own root. The browser popover keeps its anchor even if the review header moves.
 - **Keys:** Enter uses the current open mode, or opens on GitHub when no local project fits. Esc clears the address. The project chooser moves with arrow keys and the selected project is sent to the worker. The picker keeps search focus as results come in, moves through the current rail or model rows with the up/down arrows, and gives focus back to its trigger on Esc. An effort change waits for key or pointer release before it is saved.
 - **Kept:** an in-flight lookup cannot replace the preview of a newer address. A response or a change to the picker list keeps the field, selection and input composition. A new document starts with its own form state.
-- **Scenes:** `pr-launcher`, `pr-launcher input`, `welcome`, `agent-picker`, `agent-choice`, `agent-picker-pr` and `gh dialog`.
+- **Scenes:** `pr-launcher`, `pr-launcher input`, `welcome`, `agent-picker`, `agent-choice` and `agent-picker-pr`.
 
 ## Code
 
