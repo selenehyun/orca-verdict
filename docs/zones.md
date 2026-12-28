@@ -44,7 +44,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Header
 
-- **Drawn by:** React, `showHeader` in `header.tsx`, with new elements each time. What it shows comes from `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `sentState` (`cards.ts`, one state of a sent review: working, done, or changed since) and `checksPill` (`walk.ts`). Put in as given: the gear with its menu (`cursor.controls`). The REVIEW.md row of the skills popover is `DraftRow` of `invite.tsx`, shared with the box above the file list. The agent picker (shared with the Open PR form) and the merge menu are popovers of their own on the page, drawn by `github.ts` when they open.
+- **Drawn by:** React, `showHeader` in `header.tsx`, with new elements each time. What it shows comes from `hub.header` and `hub.sessionChip` (`github.ts`), `skills.button` and `skills.chips`, `sentState` (`cards.ts`, one state of a sent review: working, done, or changed since) and `checksPill` (`walk.ts`). Put in as given: the gear with its menu (`cursor.controls`). The REVIEW.md row of the skills popover is `DraftRow` of `invite.tsx`, shared with the box above the file list. The shared agent picker and the merge method menu draw in their own React roots when opened by `github.ts`. The merge menu uses Orca buttons in the browser popover, which keeps its positioning, key handling and focus return.
 - **Keys:** `B` (list), `⌘↵` (finish). In the merge menu and the agent picker the arrows, `Enter` and `Esc`; in View settings `S`, `F`, `M`, `L`, `H`. `Esc` closes any open popover and the focus returns to its button.
 - **Focus:** while GitHub is read again, the focused PR button keeps it, else the PR number gets it.
 - **Kept:** the gear and the View settings menu (React, `cursor/settings.tsx`) are one element, which each draw of the header puts back in its place. Picker, skills and checks popovers stay open over a redraw.
@@ -66,7 +66,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Left list
 
-- **Drawn by:** React: `editor/panel/panel.tsx`, with the REVIEW.md box (`editor/invite.tsx`), and the review order's steps, map and file groups (`mountReviewOrder` in `editor/order.tsx`). The panel, the list with its scroll, the handle, the map and its toggle stay; the rows, tabs and boxes in them are made anew at each draw. The lines of the map go by where its boxes are on the page (`drawArrows`).
+- **Drawn by:** React: `editor/panel/panel.tsx`, with the REVIEW.md box (`editor/invite.tsx`), and the review order's steps, map and file groups (`mountReviewOrder` in `editor/order.tsx`). The conversation’s PR read status is drawn in React. The panel, the list with its scroll, the handle, the map and its toggle stay; the rows, tabs and boxes in them are made anew at each draw. The lines of the map go by where its boxes are on the page (`drawArrows`).
 - **Keys:** arrows, `Home` and `End` on the tabs and on the resize handle; `Enter` folds a group, or resets the handle; `Tab` from the page goes to the current card.
 - **Focus:** a tab chosen by key keeps it, as does a clicked checkbox. In the files tab `J` and `K` step through files.
 - **Kept:** the list stays attached, so its scroll stays, also when the REVIEW.md box above the files (`invited` in `skills.ts`) comes or goes. The tab the person picked stays (`tabPicked`). Same-cause groups and the outside, decided and clean lines stay open while the tab is open; the review order's groups and the width are saved.
@@ -98,7 +98,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Dialogs
 
-- **Drawn by:** React, `finishDialog` in `finish.tsx` (finish; each draw makes its elements anew, as before the move), `overlay` in `pr-dialogs.tsx` (submit and merge, a new dialog in a new overlay each draw), and the Open PR form (`openForm`), which runs without a review.
+- **Drawn by:** React, `finishDialog` in `finish.tsx` (finish; each draw makes its elements anew, as before the move), `overlay` in `pr-dialogs.tsx` (submit and merge, a new dialog in a new overlay each draw), and the Open PR form (`openForm`), which runs without a review. The load failure alert also runs without a review and draws its errors and optional Retry button in React.
 - **Keys:** finish: `Enter` only on the main button (hand over, also with files unchecked; the next finding while one is undecided), `↑` and `↓` in the file list, `Esc`, `⌘↵`. Submit: `⌘↵`, `Esc`. Merge: `⌘↵`, `Esc`.
 - **Focus:** merge opens on **Cancel**, so the `Enter` that opened it, still held down, does not merge; it does not close while the merge is on its way. Finish opens on its next step (`data-autofocus`) and gives the focus back on close. `Tab` stays inside.
 - **Unsent:** the submit dialog counts the comments, replies and edits that were written but not sent; **View comment** closes it, keeps its text and verdict, and goes to the first one.
