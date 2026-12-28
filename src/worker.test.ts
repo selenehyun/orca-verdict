@@ -131,6 +131,21 @@ test('openFile of a text on screen opens the file only when the disk holds that 
   assert.equal(host.callsOf('editor.open').length, 1)
 })
 
+test('openFile follows a link only inside the workspace', async () => {
+  const { root } = await makeRepo()
+  cleanup = root
+  const host = hostFor(join(root, 'src'))
+  worker = await mountWorker(main, { host })
+  await bindIn(worker, join(root, 'src'))
+  await writeFile(join(root, 'outside.css'), '.card {}\n')
+  await symlink('../outside.css', join(root, 'src/out.css'))
+  await symlink('a.ts', join(root, 'src/in.ts'))
+  await assert.rejects(worker.request('review.openFile', { path: 'src/out.css' }), /error\.outsideWorkspace/)
+  await assert.rejects(worker.request('review.openFile', { path: 'src/out.css', shown: textTag('.card {}\n') }), /error\.outsideWorkspace/)
+  assert.deepEqual(await worker.request('review.openFile', { path: 'src/in.ts' }), { opened: true })
+  assert.equal(host.callsOf('editor.open').length, 1)
+})
+
 test('openFile in a workspace below the repo’s top: a review’s path opens from the workspace; a file outside it says so', async () => {
   const { root } = await makeRepo()
   cleanup = root

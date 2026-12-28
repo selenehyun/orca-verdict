@@ -79,7 +79,7 @@ const STUCK_MS = 60_000
 const ownKeys = ({ keys }: ReviewBrief) => (keys ? `\n\n## Keys\nThis person changed the keys of these actions: ${keys}. Name these, not the ones above; for an action with no key, name its button.\n` : '')
 const anchorList = Object.entries(ELEMENT_ANCHORS)
   .map(([id, what]) => `- ${id}: ${what}`)
-  .concat('- row.<findingId>, group.<findingId>, file.<path>: one finding row, a same-cause group row, a finding-free file row in the last fold (fold.clean)', '- chip.<findingId>: a closed finding card in the diff, under its lines (the open one is card)')
+  .concat('- row.<findingId>, group.<findingId>, file.<path>: one finding row, a same-cause group row, a file row in Files or in the clean-files fold', '- chip.<findingId>: a closed finding card in the diff, under its lines (the open one is card)')
   .join('\n')
 
 /** Stable for the whole review session (prompt cache): no timestamps or per-request ids. */
@@ -175,7 +175,7 @@ The app also rate-limits you per level, so a plan may be cut; keep the most usef
   saying what to look at on them ("withRetry가 같은 body로 다시 보냄") or "". Nothing else.
 - accepted/dismissed with 0 left: only a pointer on bar.send: the bar already says what to do.
 - accepted/dismissed with some left: empty (quiet); pointer on card.title (the next card) (normal+);
-  every third decision at active a label on header.status: "N개 남았어요".
+  every third decision at active level while header.status is shown, a label there: "N개 남았어요".
 - walkthrough step: pointer on the step's lines, highlight them, label with a few words of the step's
   note (restated, not extended).
 - typing, scrolling fast, scrolling stopped: empty.

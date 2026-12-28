@@ -10,6 +10,7 @@ test('targets parse from the director syntax and refuse anything outside the cat
   assert.deepEqual(parseTarget('L3', 'a.ts', 'old'), { kind: 'lines', path: 'a.ts', side: 'old', line: 3, endLine: 3 })
   assert.deepEqual(parseTarget('bottom', undefined), { kind: 'viewport', edge: 'bottom' })
   assert.match(parseTarget('btn.delete', 'a.ts') as string, /unknown anchor/)
+  assert.match(parseTarget('panel.count', 'a.ts') as string, /unknown anchor/)
   assert.match(parseTarget('#card-1', 'a.ts') as string, /unknown anchor/)
   assert.match(parseTarget('L9-3', 'a.ts') as string, /bad line range/)
   assert.match(parseTarget('L0', 'a.ts') as string, /bad line range/)

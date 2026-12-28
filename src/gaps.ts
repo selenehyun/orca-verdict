@@ -8,7 +8,8 @@ export const STEP = 20
 /** The first line skipped on each side, and how many. */
 export type Gap = { old: number; new: number; size: number }
 /** How many lines of a gap are open: under the hunk above it, and over the hunk below. */
-export type Opened = { top: number; bottom: number }
+export type Opened = { top: number; bottom: number; /** An edge of its row is being dragged: the row stays between the two parts, all open or not. */ held?: true }
+export const allOpen = ({ size }: Gap, { top, bottom, held }: Opened) => !held && top + bottom >= size
 
 /** Where a hunk starts on one side and where the code goes on after it. A side without lines there has only its header, which then names the line before. */
 function span({ header, lines }: Hunk, side: 'oldNo' | 'newNo'): [number, number] {
@@ -41,9 +42,10 @@ export function openGaps(file: ReviewFile, text: string[], side: 'old' | 'new', 
   const cut = (gap: Gap, from: number, to: number): Hunk['lines'] =>
     Array.from({ length: to - from }, (_, i) => ({ type: 'ctx', oldNo: gap.old + from + i, newNo: gap.new + from + i, text: text[gap[side] + from + i - 1] ?? '' }))
   const parts = gaps.map((gap, k) => {
-    const { top, bottom } = opened.get(k) ?? { top: 0, bottom: 0 }
+    const open = opened.get(k) ?? { top: 0, bottom: 0 }
+    const { top, bottom } = open
     if (!gap) return { above: [], below: [] }
-    return top + bottom >= gap.size ? { above: [], below: cut(gap, 0, gap.size) } : { above: cut(gap, 0, top), below: cut(gap, gap.size - bottom, gap.size) }
+    return allOpen(gap, open) ? { above: [], below: cut(gap, 0, gap.size) } : { above: cut(gap, 0, top), below: cut(gap, gap.size - bottom, gap.size) }
   })
   return { ...file, hunks: file.hunks!.map((hunk, k) => ({
     ...hunk,

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
-import { choose, jobs, parse, split } from './scenes.mjs'
+import { elsewhere } from '../../src/hosted.mjs'
+import { choose, jobs, parse, runScene, runScenes, sceneBudget, split } from './scenes.mjs'
 
 test('every scene is in exactly one shard, for any number of shards', () => {
   const lines = readFileSync(new URL('./scenes.txt', import.meta.url), 'utf8').split('\n').filter((line) => line.includes('real.mjs '))
-  const commands = lines.map((line) => line.replace(/^\d+ /, '')).sort()
+  const commands = lines.map((line) => line.replace(/^\d+!?@? /, '')).sort()
   assert.equal(new Set(commands).size, commands.length)
   for (const shards of [1, 5, 12, 20]) {
     assert.deepEqual(split(parse(lines.join('\n')), shards).flat().map((scene) => scene.command).sort(), commands)
@@ -37,6 +40,56 @@ test('shards are balanced by the measured seconds', () => {
   assert.throws(() => parse('node a.mjs'), /measured seconds/)
 })
 
+test('a solo scene runs alone and the remaining scenes share the workers', async () => {
+  const active = new Set()
+  const overlaps = new Map()
+  const scenes = parse('9 a\n8! b\n7 c\n6 d')
+  const results = await runScenes(scenes, 2, async ({ command }) => {
+    active.add(command)
+    await Promise.resolve()
+    overlaps.set(command, [...active].sort())
+    active.delete(command)
+    return command
+  })
+  assert.deepEqual(results, ['a', 'b', 'c', 'd'])
+  assert.deepEqual([...overlaps], [['b', ['b']], ['a', ['a', 'c']], ['c', ['c']], ['d', ['d']]])
+})
+
+test('a shard deadline must fit in a Node timer', () => {
+  assert.equal(sceneBudget('2147483648', 1), 2147483647)
+  assert.throws(() => sceneBudget('2147483649', 1), /exceeds the maximum timer delay/)
+})
+
+test('an expired shard starts neither its solo nor its queued scenes', async () => {
+  const results = await runScenes(parse('9! solo\n8 queued'), 2, () => assert.fail('started after the cutoff'), 0)
+  assert.deepEqual(results, [])
+})
+
+test('an exit failure and a handled timeout keep their own logs and the shard goes on', { skip: elsewhere }, async () => {
+  const output = mkdtempSync(join(tmpdir(), 'verdict-scene-results-'))
+  try {
+    writeFileSync(join(output, 'main.js'), '')
+    const scenes = parse([
+      `1 node -e 'console.log("expired"); process.on("SIGTERM", () => process.exit(0)); setInterval(() => {}, 100)'`,
+      `1 node -e 'console.error("broken"); process.exit(1)'`,
+      `1 node -e 'console.log("passed")'`
+    ].join('\n'))
+    const results = await runScenes(scenes, 1, (scene, i) => runScene(scene, String(i), output, 1000))
+    assert.deepEqual(results.map((result) => result.ok), [false, false, true])
+    const log = (i) => readFileSync(join(output, 'failed', String(i), 'log.txt'), 'utf8')
+    assert.match(log(0), /^expired\n[\s\S]+\(timeout\)\n$/)
+    assert.match(log(1), /^broken\n[\s\S]+\(1\)\n$/)
+    assert.equal(existsSync(join(output, 'failed', '2')), false)
+    const deadline = Date.now() + 1000
+    const cutoff = await runScenes(scenes.slice(0, 2), 1, (scene, i) => runScene(scene, String(i + 3), output, 10_000, deadline), deadline)
+    assert.deepEqual(cutoff.map((result) => result.ok), [false])
+    assert.match(log(3), /^expired\n[\s\S]+\(shard deadline\)\n$/)
+    assert.equal(existsSync(join(output, 'failed', '4')), false)
+  } finally {
+    rmSync(output, { recursive: true, force: true })
+  }
+})
+
 test('a choice takes the matching scenes once, and fails when any pattern matches nothing', () => {
   const scenes = parse('9 a ask\n5 a ask-delete\n4 b viewed')
   const names = (patterns) => choose(scenes, patterns).map((scene) => scene.command)
@@ -45,6 +98,12 @@ test('a choice takes the matching scenes once, and fails when any pattern matche
   assert.deepEqual(names('ask,delete'), ['a ask', 'a ask-delete'])
   assert.throws(() => names('ask,typo'), /matches: typo/)
   for (const empty of ['ask,', ' ', ',']) assert.throws(() => names(empty), /empty scene pattern/)
+})
+
+test('anchored choices see explicit HOME and do not see the execution-only marker', () => {
+  const scenes = parse('7@ GH=checkout node example.mjs\n6 HOME=$SCENE_HOME GH=remote node example.mjs')
+  assert.deepEqual(choose(scenes, '^GH=checkout'), [{ seconds: 7, command: 'GH=checkout node example.mjs', solo: false, ownHome: true }])
+  assert.deepEqual(choose(scenes, '^HOME=\\$SCENE_HOME '), [{ seconds: 6, command: 'HOME=$SCENE_HOME GH=remote node example.mjs', solo: false, ownHome: false }])
 })
 
 test('a choice gets only the jobs its seconds need', () => {

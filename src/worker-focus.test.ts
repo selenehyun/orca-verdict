@@ -1134,6 +1134,29 @@ test('asking again waits for the first agent while it works, also in another fol
   assert.deepEqual(sent, [])
 })
 
+test('a worker starting with a handed-over question asks again only once the agent stopped', async () => {
+  const at = '2026-01-01T00:00:00Z'
+  const f = { id: 'f1', severity: 'major', file: 'src/a.ts', line: 2, title: 'T', message: 'M', thread: [{ id: 'q', from: 'human', text: 'Why?', at, handoff: true }] }
+  const { file, sent, live: seats } = await prReview({
+    live: { pr: [{ terminalId: 't-pr', state: 'working' }] },
+    review: { status: 'done', findings: [f], handoff: { at, path: 'live', agent: 'claude', terminalId: 't-pr', workspace: 'cart', key: 'v6;f1:open:ask@q', send: 'first' } }
+  })
+  const retry = async () => {
+    const before = worker!.posts.length
+    await worker!.request('review.handoff', { tags: await tagsOf(file), again: true, of: { id: 'rev-7', title: 'PR 7' } as never })
+    const done = () => worker!.posts.slice(before).find((p) => p.event === 'handoff.done')
+    await until(() => !!done(), 'the question hand-off ends', 8000)
+    return done()!.payload as { error?: string; result?: { already?: boolean } }
+  }
+  assert.match((await retry()).error ?? '', /handoff\.working/)
+  assert.equal(sent.length, 0)
+  seats.pr = [live('t-pr')]
+  const done = await retry()
+  assert.equal(done.error, undefined)
+  assert.equal(done.result?.already, undefined)
+  assert.deepEqual(sent.map((s) => s.terminalId), ['t-pr'])
+})
+
 test('the status item asks the PR’s agent for the next round, and tells it which folder the earlier one is in', async () => {
   const at = '2026-01-01T00:00:00Z'
   const { root, file, sent } = await prReview({ live: { main: [live('t-other-pr')], pr: [live('t-pr')] }, review: { status: 'done', findings: [], handoff: { at, path: 'launch', agent: 'claude', terminalId: 't-gone', workspace: 'main folder', key: '' } } })

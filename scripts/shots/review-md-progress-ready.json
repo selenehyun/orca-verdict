@@ -1,0 +1,6 @@
+{
+  "draft": { "kind": "ready", "project": "p", "terminalId": "t-draft" },
+  "look": { "mode": "auto", "at": 1798426800000, "result": "found", "found": 1, "read": 12, "reviewed": 0, "elapsed": 122000, "unread": true },
+  "notice": { "project": "p", "found": 1 },
+  "local": true
+}

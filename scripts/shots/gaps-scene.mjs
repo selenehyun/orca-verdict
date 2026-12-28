@@ -1,6 +1,7 @@
-// The lines a diff skips, opened from the `@@` row (PERSIST=1 node scripts/shots/real.mjs off sample unified|split gaps, and GH=remote with quiet sandbox-pr1 for what a
-// pull request takes no comment on): invented code. src/checkout.ts skips 8 lines before its first hunk, then 3, then 53, with a line more on the new
+// The lines a diff skips, opened by the edges and the button of the `@@` row (PERSIST=1 node scripts/shots/real.mjs off sample unified|split gaps, and GH=remote with quiet sandbox-pr1 for a
+// pull request without a checkout: while it loads, and what it takes no comment on): invented code. src/checkout.ts skips 8 lines before its first hunk, then 3, then 53, with a line more on the new
 // side from the second hunk on; docs/notes.txt is below the screen, where the colours of the code do not read it yet.
+// With late behind it: what Monaco's comparisons do in an order set by hand, and a drag that begins too early or ends too soon. There the last line on show is an empty one.
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -67,22 +68,32 @@ function change(path, base) {
   }
   return { file: { path, status: 'modified', hunks }, base: base.join('\n'), head: head.join('\n') }
 }
-const files = [change('src/checkout.ts', checkout), change('docs/limits.txt', limits), change('docs/notes.txt', Array.from({ length: 40 }, (_, i) => `Note ${i + 1}`))]
+const files = [change('src/checkout.ts', checkout), change('docs/limits.txt', limits), change('docs/notes.txt', Array.from({ length: 40 }, (_, i) => `Note ${i + 1}${i === 8 ? ' is long, and says at some length what the others leave out'.repeat(3) : ''}`))]
 
 /** The review the page opens with, and what the worker reads of its files. */
-export function seed(github) {
-  const review = { version: 3, title: 'Charge the tax with the order', summary: '', status: 'open', files: files.map((x) => x.file), findings: [], notes: [], ...(github
+export function seed(github, late) {
+  const shown = late ? structuredClone(files) : files
+  if (late) for (const text of ['base', 'head']) shown[2][text] = shown[2][text].replace(/^Note 39$/m, '')
+  if (late) shown[2].file.hunks.at(-1).lines.at(-1).text = ''
+  const review = { version: 3, title: 'Charge the tax with the order', summary: '', status: 'open', files: shown.map((x) => x.file), findings: late ? [{ id: 'f', file: 'src/checkout.ts', line: 82, kind: 'pre-existing', severity: 'warning', title: 'Nothing tells why it failed', message: 'Seeded.', thread: [] }] : [], notes: [], ...(github
     ? { github: { url: 'https://github.com/selenehyun/verdict-sandbox/pull/1', owner: 'selenehyun', repo: 'verdict-sandbox', number: 1, headSha: 'b2b6a19efede89fc0a0c473b46cc38c4828a4d1b', baseSha: 'be5bdf9b0471079676c50ed16a21e412bd9c4fe4' } }
     : { repo: { base: 'b'.repeat(40), head: 'a'.repeat(40), headSha: 'a'.repeat(40), mergeBase: 'b'.repeat(40) } }) }
-  return `sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify(review))})
-  window.__texts = ${JSON.stringify(Object.fromEntries(files.map((x) => [x.file.path, [x.base, x.head]])))}
+  return `${github ? `sessionStorage.setItem('seed', '{"hold":true}')` : ''}
+  { // Monaco compares in a worker: while __held is a list, its answers wait there for the scene to call them
+    const own = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage'), send = Worker.prototype.postMessage, asked = new Set()
+    Worker.prototype.postMessage = function (x, ...more) { if (x.method === '$computeDiff' || x.args?.[0] === '$computeDiff') asked.add(x.req); return send.call(this, x, ...more) }
+    Object.defineProperty(Worker.prototype, 'onmessage', { ...own, set(f) { own.set.call(this, (e) => (asked.delete(e.data.seq) && window.__held ? void __held.push(() => f(e)) : f(e))) } })
+  }
+  sessionStorage.setItem('review-document', ${JSON.stringify(JSON.stringify(review))})
+  window.__texts = ${JSON.stringify(Object.fromEntries(shown.map((x) => [x.file.path, [x.base, x.head]])))}
   window.__reads = []
   Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
     Object.defineProperty(window, '__handlers', { value: handlers, writable: true, configurable: true })
     handlers['file.read'] = async ({ path, ref }) => {
       __reads.push(path)
+      if (path === 'docs/notes.txt') await window.__late
       if (window.__failRead && path === 'docs/notes.txt') throw new Error(__failRead)
-      return { text: __texts[path][ref.includes('...') || /^(b{40}|d{40}|be5b)/.test(ref) ? 0 : 1] }
+      return { text: __texts[path][ref.includes('...') || /^(b{40}|d{40}|9{40}|be5b)/.test(ref) ? 0 : 1] }
     }
     handlers['history.open'] = async () => (sessionStorage.commitOpened = '1', { ok: true })
     handlers['history.find'] = async ({ line }) => {
@@ -92,7 +103,7 @@ export function seed(github) {
   } })`
 }
 
-export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs, github }) {
+export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs, github, late }) {
   const split = name.includes('split')
   const wait = async (expr) => {
     for (let i = 0; i < 80; i++) {
@@ -105,15 +116,43 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   const capture = async (stage) => writeFileSync(join(OUT, `gaps-${name}-${stage}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
   const section = (path) => `[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === '${path}')`
   const file = 'src/checkout.ts', plain = 'docs/notes.txt'
-  /** The names of the buttons of a gap, those that show and take a press. */
-  const buttons = (path, k) => ev(`[...${section(path)}.querySelectorAll('.gap-btn')].filter((b) => b.dataset.anchor.startsWith('gap.${path}.${k}.')).filter((b) => { const at = b.getBoundingClientRect(); return document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)?.closest('button') === b }).map((b) => b.ariaLabel)`)
-  const press = async (path, k, what) => {
-    const sel = `[data-anchor="gap.${path}.${k}.${what}"]`
-    const at = await wait(`(() => { const b = document.querySelector('${sel}')?.getBoundingClientRect(); return b?.width && { x: b.x + b.width / 2, y: b.y + b.height / 2 } })()`)
-    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at })
-    await click(at.x, at.y)
+  /** The names of the buttons of a gap, those that show and take a press. In Split both sides have them. */
+  const own = (path, k) => ev(`[...${section(path)}.querySelectorAll('.gap-btn[data-anchor]')].filter((b) => b.dataset.anchor.startsWith('gap.${path}.${k}.')).filter((b) => { const at = b.getBoundingClientRect(); return document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)?.closest('button') === b }).map((b) => b.ariaLabel)`)
+  /** The same of the old side: only the new side's button is for the keyboard and a screen reader. */
+  const beside = (path, k) => ev(`[...${section(path)}.querySelectorAll('[data-anchor="gap.${path}.${k}.all"] + .gap-btn')].filter((b) => { const at = b.getBoundingClientRect(); return at.width && at.right < innerWidth / 2 + 120 && b.tabIndex < 0 && b.ariaHidden === 'true' && document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)?.closest('button') === b }).map((b) => b.ariaLabel)`)
+  const buttons = async (path, k) => {
+    const names = await own(path, k)
+    if (split) assert.deepEqual(await beside(path, k), names, `the same button on both sides of gap ${k}`)
+    return names
+  }
+  const move = (x, y, down) => cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: down ? 'left' : 'none', buttons: down ? 1 : 0 })
+  const hand = (type, [x, y]) => cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 })
+  const press = async (path, k, side = 'modified') => {
+    const at = await wait(`(() => { const b = document.querySelector('[data-anchor="gap.${path}.${k}.all"]${side === 'original' ? ' + .gap-btn' : ''}')?.getBoundingClientRect(); return b?.width && [b.x + b.width / 2, b.y + b.height / 2] })()`)
+    await move(...at)
+    await click(...at)
     await sleep(700)
   }
+  /** Where an edge of a gap's row takes the pointer, over the code of a side. */
+  const edge = async (path, k, which, side = 'modified') => {
+    const at = await ev(`(() => { const bar = document.querySelector('[data-anchor="gap.${path}.${k}.${which}"]')?.getBoundingClientRect(), code = ${section(path)}.querySelector('.editor.${side} .lines-content > .view-lines').getBoundingClientRect(); return bar?.width && [code.x + 200, bar.y + bar.height / 2] })()`)
+    assert.ok(at, `gap ${k} has its ${which} edge`)
+    const hit = await ev(`(() => { const x = document.elementFromPoint(${at}); return x?.closest('[role=separator]')?.dataset.anchor ?? x?.outerHTML.slice(0, 200) })()`)
+    assert.equal(hit, `gap.${path}.${k}.${which}`, `${at} is on ${hit}`)
+    return at
+  }
+  let row // the height of a line
+  /** Drags an edge by so many rows, a few at a time, and lets go unless told not to. Gives where the pointer is. */
+  const pull = async (path, k, which, rows, { side, hold } = {}) => {
+    const [x, y] = await edge(path, k, which, side)
+    await move(x, y)
+    await hand('mousePressed', [x, y])
+    for (let i = 1; i <= 8; i++) { await move(x, y + rows * row * i / 8, true); await sleep(40) }
+    await sleep(100)
+    if (!hold) await letGo([x, y + rows * row])
+    return [x, y + rows * row]
+  }
+  const letGo = async (at) => { await hand('mouseReleased', at); await sleep(400) }
   /** What a side shows, top to bottom: each line's number and text. */
   const lines = (path, side = 'modified') => ev(`(() => {
     const on = ${section(path)}.querySelector('.editor.${side}')
@@ -127,11 +166,33 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   const tall = (height) => cdp('Emulation.setDeviceMetricsOverride', { width: 1400, height, deviceScaleFactor: 1, mobile: false })
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   await wait(`document.querySelectorAll('.gap-btn').length > 4`)
+  row = await ev(`document.querySelector('.gap-btn[data-anchor]').offsetHeight`)
   await sleep(1500)
 
+  const type = async (code) => { for (const type of ['rawKeyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: code, code, windowsVirtualKeyCode: { PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowUp: 38, ArrowDown: 40 }[code] }); await sleep(250) }
   if (github) {
+    // No checkout: the review file has the hunks, so the buttons are there while the pull request is read, after it, and with other hunks.
+    const all = async () => [await buttons(file, 0), await buttons(file, 1), await buttons(file, 2)]
+    const three = [['Show 8 skipped lines'], ['Show 3 skipped lines'], ['Show 53 skipped lines']]
+    const loading = `document.body.innerText.includes('loading the PR')`
+    assert.equal(await ev(loading), true, 'still loading')
+    assert.deepEqual(await all(), three, 'while the pull request loads')
+    await ev('__loadPr()')
+    await wait(`!${loading}`)
+    await sleep(500)
+    assert.deepEqual(await all(), three, 'once it is loaded')
+    await ev(`(() => { window.__first = __text; const r = JSON.parse(__text); r.files[0].hunks.shift(); __replace(JSON.stringify(r)) })()`)
+    await sleep(900)
+    assert.deepEqual([await buttons(file, 0), await buttons(file, 1)], [['Show 18 skipped lines'], three[2]], 'with other hunks')
+    await ev('__replace(__first)')
+    await sleep(900)
+    assert.deepEqual(await all(), three)
+    // Its lines open under the pointer too.
+    await pull(file, 2, 'top', 2)
+    assert.deepEqual(await numbers(file), [0, ...range(9, 15), 0, ...range(19, 28), 0, ...range(80, 86)])
+    await pull(file, 2, 'top', -2)
     // GitHub takes no comment on an opened line: none is offered, the "+" says why, and a question can still be asked.
-    await press(file, 1, 'all')
+    await press(file, 1)
     const select = async (from, to) => {
       await drag(await at(from), [(await at(to))[0] + 60, (await at(to))[1]])
       await wait(`document.querySelector('.gh-sel button')?.checkVisibility()`)
@@ -167,12 +228,286 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await sleep(300)
     await capture('ask')
     // Folded under the box, its text stays at hand under the file's header.
-    await press(file, 1, 'all')
+    await press(file, 1)
     assert.equal(await ev(`${section(file)}.querySelector('.gh-top .gh-compose textarea')?.value`), 'Why is this logged?')
-    await press(file, 1, 'all')
+    await press(file, 1)
     assert.equal(await ev(`${section(file)}.querySelector('.track .gh-compose textarea')?.value`), 'Why is this logged?')
+    // An edge does the same, while it is dragged and by every way it comes to rest: the box is there once, on its line or under the header.
+    const box = (path = file) => ev(`[...${section(path)}.querySelectorAll('.gh-compose textarea')].filter((x) => x.checkVisibility()).map((x) => [x.closest('.gh-top') ? 'header' : 'line', x.value])`)
+    const [onLine, inHeader] = ['line', 'header'].map((x) => [[x, 'Why is this logged?']])
+    await ev(`addEventListener('pointerdown', (e) => (window.__pointer = e.pointerId), true)`)
+    await press(file, 1)
+    assert.deepEqual(await box(), inHeader)
+    const out = await pull(file, 1, 'bottom', -6, { hold: true }) // over the box too: a line opens once its half is passed
+    assert.deepEqual(await box(), onLine, 'dragged over its line')
+    await letGo(out)
+    assert.deepEqual(await box(), onLine, 'let go there')
+    const back = await pull(file, 1, 'bottom', 20, { hold: true })
+    assert.deepEqual(await box(), inHeader, 'dragged back over it')
+    await letGo(back)
+    assert.deepEqual(await box(), inHeader, 'let go there')
+    await capture('ask-hidden')
+    await ev(`document.querySelector('[data-anchor="gap.${file}.1.bottom"]').focus()`)
+    for (const [code, where] of [['ArrowUp', onLine], ['ArrowDown', inHeader], ['ArrowUp', onLine]]) {
+      await type(code)
+      assert.deepEqual(await box(), where, code)
+      assert.equal(await ev('document.activeElement.dataset.anchor'), `gap.${file}.1.bottom`, 'the edge keeps the focus')
+    }
+    const lost = await pull(file, 1, 'bottom', 20, { hold: true })
+    await ev(`document.querySelector('.gap-edge.dragging > :hover').releasePointerCapture(window.__pointer)`)
+    await move(lost[0], lost[1] + 2, true) // the browser tells of it with the next event
+    await sleep(300)
+    assert.equal(await ev(`document.querySelectorAll('.gap-edge.dragging').length`), 0, 'the pointer is lost')
+    assert.deepEqual(await box(), inHeader, 'the pointer is lost')
+    await letGo(lost)
+    assert.deepEqual(await box(), inHeader)
+    // Asked on a line whose text is still read: when that fails, the line goes and the box stays.
+    await ev(`window.__failRead = 'Orca is busy'; window.__late = new Promise((r) => (window.__arrive = r)); 0`)
+    await tall(2600)
+    await sleep(700)
+    await ev(`document.querySelector('[data-anchor="gap.${plain}.1.top"]').focus()`)
+    await type('ArrowDown')
+    const six = await ev(`(() => { const x = [...${section(plain)}.querySelectorAll('.editor.modified .margin .line-numbers')].find((x) => x.textContent === '6').getBoundingClientRect(); return [x.right + 30, x.top + x.height / 2] })()`)
+    await move(...six)
+    await click(...await wait(`(() => { const b = ${section(plain)}.querySelector('.editor.modified .gh-plus')?.getBoundingClientRect(); return b && Math.abs(b.top + b.height / 2 - ${six[1]}) < 8 && [b.left + b.width / 2, b.top + b.height / 2] })()`))
+    await wait(`!!${section(plain)}.querySelector('.track .gh-compose textarea')`)
+    await sleep(300) // the press still draws
+    await ev(`${section(plain)}.querySelector('.gh-compose textarea').focus()`)
+    await cdp('Input.insertText', { text: 'And this?' })
+    assert.deepEqual(await box(plain), [['line', 'And this?']])
+    await ev(`__arrive()`)
+    await wait(`${section(plain)}.textContent.replaceAll('\\u00a0', ' ').includes('Lines not shown')`)
+    assert.deepEqual(await box(plain), [['header', 'And this?']], 'a read that fails')
+    // A new commit closes the gaps, also of a file it leaves as it was: the same hunks from the same merge base.
+    const commit = async (sha) => {
+      await ev(`(() => { const r = JSON.parse(__first); r.github.mergeBase = 'd'.repeat(40); r.github.headSha = '${sha}'.repeat(40); r.files[1].hunks[0].lines[0].text += '${sha}'; __replace(JSON.stringify(r)) })()`)
+      await sleep(900)
+    }
+    await commit('a')
+    await press(file, 1)
+    assert.deepEqual(await buttons(file, 1), ['Fold 3 lines'])
+    await commit('c')
+    assert.deepEqual(await buttons(file, 1), ['Show 3 skipped lines'], 'a commit that changes another file')
     assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])
     console.log(`PASS gaps ${name} github`)
+    process.exit(0)
+  }
+
+  if (late) {
+    const scrolled = () => ev(`document.querySelector('main.diff').scrollTop`)
+    const open = (k, path = file) => ev(`['top', 'bottom'].map((x) => Number(document.querySelector('[data-anchor="gap.${path}.${k}.' + x + '"]').ariaValueNow))`)
+    // The review has just opened and still goes to its finding while cards settle. An edge that is held ends that.
+    await tall(900)
+    await ev(`(() => { const r = JSON.parse(__text); r.title = 'Another review'; r.findings[0].id = 'g'; document.querySelector('.card').id = 'old'; __replace(JSON.stringify(r)) })()`)
+    await wait(`document.querySelector('.card:not(#old)') && document.querySelector('[data-anchor="gap.${file}.2.top"]')?.getBoundingClientRect().top > 100`)
+    let early
+    for (let last; !early || `${early}` !== last;) (last = `${early}`, early = await edge(file, 2, 'top').catch(() => undefined)) // the first draws move it
+    await hand('mousePressed', early)
+    await move(early[0], early[1] + 5 * row, true)
+    const held = []
+    for (let i = 0; i < 8; i++) { await sleep(100); held.push([await scrolled(), ...await open(2), Math.round((await edge(file, 2, 'top'))[1] - early[1])]) }
+    await letGo([early[0], early[1] + 5 * row])
+    assert.deepEqual(held, held.map(() => held[0]), 'held while the opening settles: scroll place, lines open, way of the edge')
+    assert.ok(Math.abs(held[0][3] - 5 * row) <= row, `the edge is at the pointer: ${held[0]}`)
+    await sleep(1500)
+
+    /** How far the green row, and the red one in Split, is from the line it belongs to. */
+    const colours = async (when) => {
+      await sleep(200)
+      const off = await ev(`(() => {
+        const s = ${section(file)}
+        return [['modified', 'close failed', 'insert'], ...(${split} ? [['original', "Error('close')", 'delete']] : [])].map(([side, text, kind]) => {
+          const top = [...s.querySelectorAll('.editor.' + side + ' .lines-content > .view-lines > .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(text)).getBoundingClientRect().top
+          return Math.min(...[...s.querySelectorAll('.editor.' + side + ' .line-' + kind)].map((x) => Math.abs(x.getBoundingClientRect().top - top)))
+        })
+      })()`)
+      assert.ok(off.every((x) => x < 2), `${when}: the coloured rows are ${off} px from their lines`)
+    }
+    const answers = (n) => wait(`__held.length === ${n}`)
+    const answer = (i) => ev(`__held.splice(${i}, 1)[0]()`)
+    const focus = (which, k = 2) => ev(`document.querySelector('[data-anchor="gap.${file}.${k}.${which}"]').focus()`)
+    await tall(2600)
+    await sleep(700)
+    await colours('at rest')
+    // Two comparisons, and the older one ends last.
+    await ev('window.__held = []')
+    await focus('top')
+    await type('ArrowDown')
+    await answers(1)
+    await type('ArrowDown')
+    await answers(2)
+    await answer(1)
+    await colours('the newer comparison is in')
+    await answer(0)
+    await colours('the older one after it')
+    // The same over a new commit, which gives the editor another text.
+    await type('ArrowDown')
+    await answers(1)
+    await ev(`(() => { window.__first = __text; const r = JSON.parse(__text); r.repo.headSha = r.repo.head = 'f'.repeat(40); r.files[0].hunks.shift(); __replace(JSON.stringify(r)) })()`)
+    await answers(2)
+    await answer(1)
+    await colours('the comparison of a new commit')
+    await answer(0)
+    await colours('that of the commit before, after it')
+    await ev('window.__held = undefined; __replace(__first)')
+    await sleep(900)
+    await capture('late')
+
+    // In Focus view the person folds other lines while a comparison is on its way: they stay folded.
+    await key('f', 'KeyF')
+    await sleep(900)
+    const folded = () => ev(`${section(file)}.querySelectorAll('.editor.modified .diff-hidden-lines .center').length`)
+    for (let i = 0; i < 8 && await folded(); i++) {
+      await click(...await ev(`(() => { const a = ${section(file)}.querySelector('.editor.modified .diff-hidden-lines .center a').getBoundingClientRect(); return [a.x + a.width / 2, a.y + a.height / 2] })()`))
+      await sleep(400)
+    }
+    assert.equal(await folded(), 0)
+    await ev('window.__held = []')
+    await focus('top')
+    await type('ArrowDown')
+    await answers(1)
+    await click(...await ev(`(() => { const b = ${section(file)}.querySelector('.editor.modified .fold-unchanged').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`))
+    await sleep(300)
+    assert.equal(await folded(), 1, 'folded by hand')
+    await answer(0)
+    await sleep(400)
+    assert.equal(await folded(), 1, 'still folded once the comparison is in')
+    await ev('window.__held = undefined')
+    await type('Home')
+    await key('f', 'KeyF')
+    await sleep(900)
+
+    // The text of the files is shorter than the page. The room that a drag made to scroll goes with it, however it ends, and another finger is not its pointer.
+    await ev(`(() => { const r = JSON.parse(__first); r.findings = []; __replace(JSON.stringify(r)) })()`) // all files are open then
+    await tall(3000)
+    await sleep(900)
+    const room = () => ev(`(({ scrollTop, scrollHeight, clientHeight, style }) => [scrollTop, scrollHeight - clientHeight, style.paddingBottom, style.marginTop])(document.querySelector('main.diff'))`)
+    await ev(`addEventListener('pointerdown', (e) => (window.__pointer = e.pointerId), true)`)
+    await ev(`(() => { const d = document.querySelector('main.diff'); d.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); d.style.paddingBottom = '' })()`) // files that opened hold the page, with room of their own
+    await sleep(100)
+    const bare = await room()
+    assert.deepEqual(bare.slice(0, 2), [0, 0], 'nothing to scroll')
+    const lost = await pull(plain, 1, 'bottom', -4, { hold: true })
+    assert.ok((await room())[1] > 0, 'room to scroll while it is dragged')
+    await ev(`document.querySelector('.gap-edge.dragging > :hover').dispatchEvent(new PointerEvent('pointerup', { pointerId: __pointer + 7 }))`)
+    assert.equal(await ev(`document.querySelectorAll('.gap-edge.dragging').length`), 1, 'another finger lets go')
+    await ev(`document.querySelector('.gap-edge.dragging > :hover').releasePointerCapture(__pointer)`)
+    await move(lost[0], lost[1] + 2, true)
+    await sleep(300)
+    assert.equal(await ev(`document.querySelectorAll('.gap-edge.dragging').length`), 0)
+    assert.deepEqual(await room(), bare, 'a lost pointer leaves no room behind')
+    await letGo(lost)
+    assert.deepEqual(await open(1, plain), [0, 4])
+    await pull(plain, 1, 'bottom', -2)
+    assert.deepEqual(await open(1, plain), [0, 6], 'the next drag')
+
+    // What the lines look like changes while an edge is held in front of a line that wraps. With word wrap switched, the drag ends and its lines stay.
+    const wrap = (on) => ev(`window.__on['editor.typography.changed'].forEach((f) => f({ cssFontFamily: 'Menlo, monospace', fontSize: 13, lineHeight: 20, fontLigatures: false, wordWrap: '${on}' }))`)
+    const dragging = () => ev(`document.querySelectorAll('.gap-edge.dragging').length`)
+    const home = async (path, k) => { for (const which of ['top', 'bottom']) { await ev(`document.querySelector('[data-anchor="gap.${path}.${k}.${which}"]').focus()`); await type('Home') } }
+    await wrap('on')
+    await home(plain, 1)
+    await press(plain, 1)
+    const wrapped = await ev(`(() => { const y = (no) => [...${section(plain)}.querySelectorAll('.editor.modified .margin .line-numbers')].find((x) => x.textContent === no).getBoundingClientRect().top; return y('10') - y('9') })()`)
+    assert.ok(wrapped >= 2 * row, `the ninth note wraps: ${wrapped}`)
+    await press(plain, 1)
+    const before = await pull(plain, 1, 'top', 3 + 0.375 * wrapped / row, { hold: true })
+    assert.deepEqual(await open(1, plain), [3, 0], 'nearer without the high line')
+    await wrap('off')
+    await sleep(300)
+    assert.equal(await dragging(), 0, 'word wrap ends the drag')
+    await move(before[0], before[1] + 3 * row, true)
+    await sleep(100)
+    await letGo(before)
+    assert.deepEqual(await open(1, plain), [3, 0], 'its lines stay open')
+    // With another width the edge goes on to the pointer, as that line is no longer high. Monaco learns of the width some frames after the drag.
+    await wrap('on')
+    await sleep(500)
+    await home(plain, 1)
+    const wide = await pull(plain, 1, 'top', 3 + 0.375 * wrapped / row, { hold: true })
+    assert.deepEqual(await open(1, plain), [3, 0])
+    await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+      const held = editor.getDiffEditors().map((ed) => { // all of them, as a file above would move the edge
+        const { layout } = ed
+        let last
+        ed.layout = (size) => void (last = size)
+        return { own: ${section(plain)}.contains(ed.getContainerDomNode()), go() { ed.layout = layout; if (last) ed.layout(last) } }
+      })
+      window.__layOut = (own) => held.forEach((x) => x.own === own && x.go())
+    })`)
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 3800, height: 3000, deviceScaleFactor: 1, mobile: false })
+    await sleep(600)
+    assert.equal(await dragging(), 1)
+    assert.deepEqual(await open(1, plain), [3, 0], 'wide, but Monaco still wraps the line')
+    await ev(`__layOut(true)`)
+    await sleep(300)
+    const off = Math.abs((await edge(plain, 1, 'top'))[1] - wide[1])
+    assert.ok(off <= row / 2 + 1, `a wide window: the edge is ${off} px from the pointer, ${await open(1, plain)} open`)
+    await ev(`__layOut(false)`)
+    await tall(3000)
+    await letGo(wide)
+    if (split) {
+      // One pixel more can go to the old side alone. Where the line wraps once less there, it is lower on both sides.
+      const high = await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+        const ed = editor.getDiffEditors().find((x) => ${section(plain)}.contains(x.getContainerDomNode())), host = ed.getContainerDomNode()
+        const size = (width) => ed.layout({ width, height: host.clientHeight })
+        const [old, now] = [ed.getOriginalEditor(), ed.getModifiedEditor()].map((x) => {
+          const no = x.getModel().getLinesContent().findIndex((text) => text.startsWith('Note 9 ')) + 1
+          return () => [x.getLayoutInfo().viewportColumn, x.getBottomForLineNumber(no) - x.getTopForLineNumber(no)]
+        })
+        for (let width = host.clientWidth; width > 600; width--) {
+          size(width)
+          const [low, columns] = [old()[1], now()[0]]
+          size(width - 1)
+          if (old()[1] === low || now()[0] !== columns) continue
+          host.style.width = width - 1 + 'px'
+          window.__pixel = () => { host.style.width = width + 'px'; size(width) }
+          return old()[1]
+        }
+      })`)
+      assert.ok(high, 'a width where one pixel changes the old side alone')
+      await sleep(500)
+      await home(plain, 1)
+      const pixel = await pull(plain, 1, 'top', 3 + (high / 2 - 5) / row, { hold: true })
+      assert.deepEqual(await open(1, plain), [3, 0])
+      await ev(`__pixel()`)
+      await sleep(300)
+      assert.deepEqual(await open(1, plain), [4, 0], 'one pixel more for the old side')
+      await letGo(pixel)
+      await ev(`${section(plain)}.querySelector('.monaco-diff-editor').parentElement.style.width = ''`)
+    }
+    await wrap('off')
+    await sleep(500)
+    // Focus view folds the held row away.
+    const hiding = await pull(file, 1, 'top', 1, { hold: true })
+    assert.deepEqual(await open(1), [1, 0])
+    await key('f', 'KeyF')
+    await sleep(400)
+    assert.equal(await dragging(), 0, 'Focus view ends the drag')
+    assert.equal(await ev(`document.querySelector('[data-anchor="gap.${file}.1.top"]').checkVisibility()`), false, 'its row is folded away')
+    await move(hiding[0], hiding[1] + 3 * row, true)
+    await sleep(100)
+    await letGo(hiding)
+    await key('f', 'KeyF')
+    await sleep(900)
+    assert.deepEqual(await open(1), [1, 0], 'its line stays open')
+
+    // Held until its comparison is in and then let go, the text stays the same: Monaco compares nothing, so nothing may wait for it. While the
+    // code on screen is not settled, a press on a gap would hold the page where it is, for ten seconds.
+    const resting = await pull(plain, 1, 'top', 2, { hold: true })
+    await sleep(900)
+    await letGo(resting)
+    await tall(1500)
+    await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop = d.scrollHeight })()`)
+    await sleep(500)
+    await press('docs/limits.txt', 3)
+    await sleep(1500)
+    const from = await scrolled()
+    await ev(`document.querySelector('main.diff').scrollTop -= 60`)
+    await sleep(300)
+    assert.equal(await scrolled(), from - 60, 'the page scrolls again after a press')
+    assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])
+    console.log(`PASS gaps ${name} late`)
     process.exit(0)
   }
 
@@ -183,25 +518,60 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
 
   const shut = [0, ...range(9, 15), 0, ...range(19, 26), 0, ...range(80, 86)]
   // Closed: the row is as it was, and nothing was read for it.
-  assert.equal(await ev(`${section(plain)}.querySelectorAll('.gap-btn').length`), 2, 'drawn a screen ahead')
+  assert.equal(await ev(`${section(plain)}.querySelectorAll('.gap-btn[data-anchor]').length`), 2, 'drawn a screen ahead')
   assert.equal(await readsOf(plain), 0, 'nothing is read for the buttons')
   await ev(`window.__failRead = 'git merge-base failed: Command failed: git merge-base ${'b'.repeat(40)} ${'a'.repeat(40)}\\nfatal: Not a valid commit name ${'b'.repeat(40)}'`)
   await tall(2600)
   await sleep(700)
   assert.deepEqual(await buttons(file, 0), ['Show 8 skipped lines'])
   assert.deepEqual(await buttons(file, 1), ['Show 3 skipped lines'])
-  assert.deepEqual(await buttons(file, 2), ['Show the first 20 skipped lines', 'Show the last 20 skipped lines', 'Show 53 skipped lines'])
+  assert.deepEqual(await buttons(file, 2), ['Show 53 skipped lines'])
   assert.deepEqual(await buttons(plain, 1), ['Show 11 skipped lines'])
   assert.deepEqual(await numbers(file), shut)
   const reads = await readsOf(file)
   assert.equal(reads, 2, 'each side once, for its colours')
   await capture('closed')
 
+  // The row of skipped lines is one band over both columns and their numbers. A row that skips nothing stays grey, and only at its code.
+  /** The colours at the left end of the numbers, and at the right end of the code, of the row with this text on a side, and at the numbers above and below it. */
+  const painted = async (path, text, side) => {
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
+    return ev(`(async () => {
+      const on = ${section(path)}.querySelector('.editor.${side}'), box = on.getBoundingClientRect()
+      const row = [...on.querySelectorAll('.lines-content > .view-lines > .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').startsWith(${JSON.stringify(text)})).getBoundingClientRect()
+      const image = await createImageBitmap(await (await fetch('data:image/png;base64,${data}')).blob())
+      const pen = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')
+      pen.drawImage(image, 0, 0)
+      const at = (x, y) => [...pen.getImageData(x, y, 1, 1).data].slice(0, 3)
+      const y = row.top + 3
+      return { numbers: at(box.left + 4, y), code: at(box.right - 12, y), above: at(box.left + 4, row.top - 5), below: at(box.left + 4, row.bottom + 5) }
+    })()`)
+  }
+  const light = (rgb) => rgb.map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+  const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05)
+  const colour = (sel) => ev(`getComputedStyle(document.querySelector('${sel}')).color.match(/\\d+/g).slice(0, 3).map(Number)`)
+  const icon = `[data-anchor="gap.${file}.1.all"]`
+  const BAND = 1.15, ICON = 7, TEXT = 4.5 // the least contrast: of the band with the code around it (the grey row had 1.1), and on the band
+  const band = async (text) => {
+    for (const side of split ? ['original', 'modified'] : ['modified']) {
+      const { numbers, code, above } = await painted(file, text, side)
+      assert.deepEqual(numbers, code, `${side}: one band from the numbers to the end of the code`)
+      assert.ok(contrast(numbers, above) >= BAND, `${side}: the band shows: ${contrast(numbers, above)}`)
+      assert.ok(numbers[2] > numbers[0], `${side}: it is blue: ${numbers}`)
+      assert.ok(contrast(await colour(icon), numbers) >= ICON, `the icon on it: ${contrast(await colour(icon), numbers)}`)
+      assert.ok(contrast(await colour('.hunk-text'), numbers) >= TEXT, `the words on it: ${contrast(await colour('.hunk-text'), numbers)}`)
+    }
+  }
+  await band('@@ -19,7')
+  const none = await painted(plain, '@@ -1,', 'modified')
+  assert.deepEqual(none.numbers, none.below, 'no band where nothing is skipped')
+  assert.notDeepEqual(none.code, (await painted(file, '@@ -19,7', 'modified')).code, 'that row stays grey')
+
   // Focus view folds most rows away, and their buttons with them. They come back with the hidden lines.
   const astray = () => ev(`[...document.querySelectorAll('.gap-btn')].filter((b) => b.getBoundingClientRect().width).filter((b) => {
     const y = b.getBoundingClientRect().top + b.offsetHeight / 2
-    return ![...b.closest('.editor').querySelectorAll('.view-line')].some((x) => /^(@@|Fold|Lines not)/.test(x.textContent) && Math.abs(x.getBoundingClientRect().top + 10 - y) < 8)
-  }).map((b) => b.dataset.anchor)`)
+    return ![...b.closest('section').querySelectorAll('.view-line')].some((x) => /^(@@|Fold|Lines not)/.test(x.textContent) && Math.abs(x.getBoundingClientRect().top + 10 - y) < 8)
+  }).map((b) => b.ariaLabel)`)
   assert.deepEqual(await astray(), [])
   await key('f', 'KeyF')
   await sleep(900)
@@ -219,33 +589,242 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   assert.deepEqual(await astray(), [], 'nor once hidden lines are shown')
   await key('f', 'KeyF')
   await sleep(900)
-  assert.deepEqual(await buttons(file, 2), ['Show the first 20 skipped lines', 'Show the last 20 skipped lines', 'Show 53 skipped lines'])
+  assert.deepEqual(await buttons(file, 2), ['Show 53 skipped lines'])
 
   // One gap opens under its row, with the numbers of both sides, and closes again. The text read for the colours is used.
-  await press(file, 1, 'all')
+  await press(file, 1, split ? 'original' : 'modified')
   assert.deepEqual(await numbers(file), [0, ...range(9, 15), 0, ...range(16, 26), 0, ...range(80, 86)])
+  assert.equal(await ev(`!!document.activeElement.closest('[aria-hidden=true]')`), false, 'the old side takes no focus')
   assert.equal(await rowOf(file, 'Fold'), 'Fold 3 lines')
   assert.deepEqual(await buttons(file, 1), ['Fold 3 lines'])
   assert.deepEqual((await lines(file)).find(([no]) => no === '17'), ['17', '  const coupon = cart.coupon ?? none'])
+  await band('Fold 3')
+  const opened = await painted(file, 'Fold 3', 'modified')
+  assert.notDeepEqual(opened.below, opened.above, 'the opened lines are tinted')
   await capture('opened')
-  await press(file, 1, 'all')
+  await press(file, 1)
   assert.deepEqual(await numbers(file), shut)
 
-  // Steps come from both ends until what is left opens at once. The old side is one line behind there.
-  await press(file, 2, 'down')
-  await press(file, 2, 'up')
-  const open = [0, ...range(9, 15), 0, ...range(19, 46), 0, ...range(60, 86)]
-  assert.deepEqual(await numbers(file), open)
+  // An edge is dragged line by line, from either side in Split, and back. In every frame all of it fits together: the row and the rest of the
+  // code in both columns, and the red, green and blank rows below. Monaco leaves those behind for 200 ms (moveDiff in editor/diff.ts, which
+  // reaches into it): with a new Monaco that names its parts otherwise, frames are torn. And the edge stays with the pointer, to half a line.
+  const mid = (top, bottom) => [0, ...range(9, 15), 0, ...range(19, 26 + top), 0, ...range(80 - bottom, 86)]
+  const open = (k = 2, path = file) => ev(`['top', 'bottom'].map((x) => Number(document.querySelector('[data-anchor="gap.${path}.${k}.' + x + '"]').ariaValueNow))`)
+  const fits = async () => { const now = await open(), seen = (await numbers(file)).join(); assert.ok(seen && `,${mid(...now).join()},`.includes(`,${seen},`), `${now} open, but shown: ${seen}`); return now } // a small window has a part of the lines
+  const view = () => ev(`(() => { const d = document.querySelector('main.diff').getBoundingClientRect(), head = ${section(file)}.querySelector('.file-head').getBoundingClientRect(); return [Math.max(d.top, head.bottom), d.bottom] })()`)
+  await ev(`addEventListener('pointermove', (e) => (window.__at = e.clientY), true)`)
+  /** The frames of a drag as they are painted. */
+  const watch = (path, k, which) => ev(`(() => {
+    const s = ${section(path)}, frames = (window.__frames = []), d = document.querySelector('main.diff')
+    const all = (side) => [...s.querySelectorAll('.editor.' + side + ' .view-line')]
+    const top = (side, text) => all(side).find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(text))?.getBoundingClientRect().top
+    const near = (sel, y) => y === undefined || [...s.querySelectorAll(sel)].some((x) => Math.abs(x.getBoundingClientRect().top - y) < 2)
+    const box = s.querySelector('[data-anchor="gap.${path}.${k}.all"]').parentElement
+    const bar = (x) => Number(s.querySelector('[data-anchor="gap.${path}.${k}.' + x + '"]').ariaValueNow)
+    const look = () => {
+      if (window.__frames !== frames) return
+      const at = window.__at
+      setTimeout(() => { // after the paint of this frame, before the pointer moves on
+        if (window.__at !== at) return
+        const { top: y, bottom } = box.getBoundingClientRect(), head = s.querySelector('.file-head').getBoundingClientRect().bottom, end = d.getBoundingClientRect().bottom
+        const row = ${path === file} ? top('modified', '@@ -79,7') : undefined, old = top('original', '@@ -79,7'), last = top('modified', 'close failed'), lastOld = top('original', "Error('close')")
+        const seen = y > head && y < end - 60
+        frames.push({ at, edge: ${which === 'top'} ? y : bottom, n: bar('${which}'), below: top('modified', "log('close again'"), view: [head, end],
+          torn: seen && row !== undefined && (Math.abs(row - y) > 2 || ${split} && old !== undefined && Math.abs(row - old) > 2 || last < end - 60 && !near('.editor.modified .line-insert', last) || ${split} && lastOld < end - 60 && !near('.editor.original .line-delete', lastOld)) })
+      })
+      requestAnimationFrame(look)
+    }
+    look()
+  })()`)
+  /** The rows each opened line takes, a card under it too, by its place in the gap. */
+  const heights = new Map()
+  const distances = []
+  /** A drag by way of these places, in pixels from its start, one move each. In every frame the edge is where the pointer has it, to half the
+   *  height of the line beside it, unless nothing is left to open or fold, or the pointer is out of the code. Gives the frames. */
+  const follow = async (name, which, places, { path = file, k = 2, side, pause = 40, hold, during } = {}) => {
+    const [x, y] = await edge(path, k, which, side)
+    await move(x, y)
+    await sleep(60)
+    await watch(path, k, which)
+    await hand('mousePressed', [x, y])
+    let i = 0
+    for (const by of places) { await move(x, y + by, true); await sleep(pause); await during?.(i++) }
+    await sleep(120)
+    const frames = await ev('(() => { const x = __frames; window.__frames = 0; return x })()')
+    if (!hold) await letGo([x, y + places.at(-1)])
+    assert.deepEqual(frames.filter((x) => x.torn), [], `${name}: torn frames`)
+    const [grip, other] = [frames[0].at - frames[0].edge, (await open(k, path))[which === 'top' ? 1 : 0]]
+    const high = heights.get(path + k) ?? []
+    const size = high.length
+    const far = frames.map(({ at, edge, n, view }) => {
+      const goal = at - grip, off = Math.abs(goal - edge), away = which === 'top' ? goal - edge : edge - goal
+      if (goal < view[0] || goal > view[1] || (n === 0 && away < 0) || (n === size - other && away > 0)) return [0, 1]
+      const beside = which === 'top' ? [high[n - 1], high[n]] : [high[size - n], high[size - n - 1]]
+      return [off, Math.max(row, ...beside.filter(Boolean)), n]
+    })
+    const worst = far.reduce((a, b) => (b[0] > a[0] ? b : a))
+    distances.push(`${name}: ${Math.round(worst[0] * 10) / 10} px`)
+    const bad = far.filter(([off, height]) => off > height / 2 + 1)
+    assert.deepEqual(bad, [], `${name}: the edge left the pointer (${bad.length} of ${far.length} frames; distance, height of the line, lines open)`)
+    return frames
+  }
+  /** Notes how high each line of a gap is, while all of it is open. */
+  const measure = async (path, k, from, size) => {
+    await press(path, k)
+    heights.set(path + k, await ev(`(() => { const y = new Map([...${section(path)}.querySelectorAll('.editor.modified .margin .line-numbers')].map((x) => [Number(x.textContent), x.getBoundingClientRect().top])); return Array.from({ length: ${size} }, (_, i) => y.get(${from} + i + 1) - y.get(${from} + i)) })()`))
+    assert.ok(heights.get(path + k).every((x) => x >= row), 'every line measured')
+    await press(path, k)
+  }
+  const steps = (...ends) => ends.flatMap((to, i) => { const from = ends[i - 1] ?? 0; return Array.from({ length: 12 }, (_, j) => from + (to - from) * (j + 1) / 12) }).map((x) => x * row)
+  const rowTo = async (height, y, k = 2) => { // the row of a gap at a height of the window
+    await tall(height)
+    await sleep(300)
+    for (let i = 0; i < 3; i++) { await ev(`(() => { const d = document.querySelector('main.diff'); d.scrollTop += document.querySelector('[data-anchor="gap.${file}.${k}.all"]').getBoundingClientRect().top - ${y} })()`); await sleep(150) }
+  }
+  await measure(file, 2, 27, 53)
+  if (split) assert.ok(heights.get(file + 2).some((x) => x > row), 'some lines wrap')
+  const down = await follow('upper edge, slow, down and back', 'top', steps(9, 2, 6), { side: split ? 'original' : 'modified' })
+  assert.ok(new Set(down.map((x) => x.n)).size >= 6, 'line by line')
+  if (split) assert.deepEqual((await numbers(file, 'original')).filter((n) => n > 25 && n < 79), range(26, 25 + (await open())[0]))
+  assert.ok((await fits())[0] >= 3)
+  await follow('upper edge, fast', 'top', [25, 3, 30, 0].map((x) => x * row), { pause: 130 })
+  await fits()
+  // A comparison that began before the drag ends in the middle of it: it knows nothing of the lines since.
+  await ev('window.__held = []')
+  await ev(`document.querySelector('[data-anchor="gap.${file}.2.top"]').focus()`)
+  await type('ArrowDown')
+  await wait('__held.length === 1')
+  await follow('a late comparison', 'top', steps(9), { during: async (i) => { if (i === 6) await ev('__held.shift()()') } })
+  await ev('(__held.forEach((x) => x()), window.__held = undefined)')
+  await sleep(500)
+  await follow('upper edge, back over the start', 'top', steps(-20, 2, -20))
+  assert.deepEqual(await fits(), [0, 0])
+  // The lower edge leaves the code below it where it is: the page scrolls instead, also where it has nothing left to scroll.
+  await rowTo(900, 600)
+  const up = await follow('lower edge, slow, up and back', 'bottom', steps(-9, -2, -6))
+  assert.equal(new Set(up.map((x) => Math.round(x.below))).size, 1, 'the code below stands still')
+  await fits()
+  await follow('lower edge, fast', 'bottom', [-15, 2, -18, 3].map((x) => x * row), { pause: 130 })
+  await fits()
+  await press(file, 2)
+  await press(file, 2)
+  // Over the whole gap: the edge waits at the end for the pointer. The row stays between until it is let go; then it stands above its lines, which stay.
+  await tall(2600)
+  await sleep(500)
+  const all = heights.get(file + 2).reduce((a, b) => a + b, 0) / row
+  await follow('past the end and back', 'top', steps(all + 12, all - 6, all + 12), { hold: true })
+  assert.deepEqual(await numbers(file), mid(53, 0))
+  const [ex, ey] = await edge(file, 2, 'top')
+  const lastLine = () => ev(`[...${section(file)}.querySelectorAll('.editor.modified .margin .line-numbers')].find((x) => x.textContent === '79').getBoundingClientRect().top`)
+  const stood = await lastLine()
+  await letGo([ex, ey + 12 * row])
+  assert.ok(Math.abs(await lastLine() - stood) <= 1, 'the lines stay when the row goes above them')
+  assert.deepEqual(await numbers(file), [0, ...range(9, 15), 0, ...range(19, 26), 0, ...range(27, 86)])
+  assert.deepEqual(await buttons(file, 2), ['Fold 53 lines'])
+  assert.equal(await ev(`[...document.querySelectorAll('[data-anchor^="gap.${file}.2."][role=separator]')].some((x) => x.checkVisibility())`), false, 'no edge once all is open')
+  await press(file, 2)
+  assert.deepEqual(await numbers(file), shut)
+  // At the end of the view the code scrolls along and lines keep coming, then go again.
+  await rowTo(700, 400)
+  const [head, foot] = await view()
+  const [, gy] = await edge(file, 2, 'top')
+  await follow('at the bottom of the view', 'top', [(foot - 8 - gy) / 2, foot - 8 - gy], { pause: 500 })
+  assert.ok((await fits())[0] > (foot - gy) / row, 'more lines than the view had room for')
+  await rowTo(700, 400)
+  const [, hy] = await edge(file, 2, 'top')
+  await follow('at the top of the view', 'top', [(head + 8 - hy) / 2, head + 8 - hy], { pause: 500 })
+  if ((await open())[0]) await follow('back', 'top', steps(-60))
+  assert.deepEqual(await fits(), [0, 0])
+  // The wheel turns meanwhile: the lines make up for it.
+  await rowTo(700, 400)
+  await follow('the wheel during a drag', 'top', steps(8), { during: async (i) => { if (i % 3 === 2) { await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 900, y: 400, deltaX: 0, deltaY: i % 2 ? 45 : -30, buttons: 1 }); await sleep(120) } } })
+  await fits()
+  await follow('back', 'top', steps(-60))
+  // Before the first hunk there is nothing above to go on from. A press on the edge shows 20 lines, here all.
+  await tall(2600)
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await sleep(500)
+  assert.deepEqual(await numbers(file), shut)
+  assert.equal(await ev(`document.querySelector('[data-anchor="gap.${file}.0.top"]').checkVisibility()`), false)
+  await click(...await edge(file, 0, 'bottom'))
+  await sleep(500)
+  assert.deepEqual((await numbers(file)).slice(0, 10), [0, ...range(1, 9)])
+  await press(file, 0)
+
+  // By keyboard, one set of stops for both columns: the edge keeps the focus while it moves, and the button takes it once all is open.
+  assert.equal(await ev(`[...document.querySelector('[data-anchor="gap.${file}.2.all"]').parentElement.querySelectorAll('*')].filter((x) => x.tabIndex >= 0 && x.checkVisibility()).length`), 3)
+  const on = () => ev(`(({ dataset, ariaValueNow, ariaValueMax }) => [dataset.anchor?.split('.').at(-1), Number(ariaValueNow), Number(ariaValueMax)])(document.activeElement)`)
+  await ev(`document.querySelector('[data-anchor="gap.${file}.2.top"]').focus()`)
+  assert.ok(await ev('document.activeElement.ariaLabel'), 'the edge has a name')
+  for (const [code, n] of [['ArrowDown', 1], ['PageDown', 21], ['ArrowUp', 20], ['PageUp', 0], ['ArrowDown', 1], ['Home', 0]]) {
+    await type(code)
+    assert.deepEqual(await on(), ['top', n, 53], code)
+    assert.deepEqual(await numbers(file), mid(n, 0), code)
+  }
+  await ev(`document.querySelector('[data-anchor="gap.${file}.2.bottom"]').focus()`)
+  await type('ArrowUp')
+  assert.deepEqual(await on(), ['bottom', 1, 53])
+  assert.deepEqual(await numbers(file), mid(0, 1))
+  await type('End')
+  assert.equal(await ev('document.activeElement.ariaLabel'), 'Fold 53 lines')
+  await enter()
+  await sleep(700)
+  assert.deepEqual(await numbers(file), shut)
+
+  // A screen reader's press comes without a pointer: 20 lines, as a press by mouse.
+  await ev(`document.querySelector('[data-anchor="gap.${file}.2.top"]').click()`)
+  await sleep(300)
+  assert.deepEqual(await open(), [20, 0])
+  await ev(`document.querySelector('[data-anchor="gap.${file}.2.top"]').focus()`)
+  await type('Home')
+
+  // In Focus view the lines are quiet ones that Monaco folds again after each diff: an edge that is held still leaves the code and the page as they are.
+  await tall(1600)
+  await ev(`document.querySelector('main.diff').scrollTop = 0`)
+  await key('f', 'KeyF')
+  await sleep(900)
+  for (let i = 0; i < 6 && !(await buttons(file, 2)).length; i++) {
+    await click(...await ev(`(() => { const a = [...${section(file)}.querySelectorAll('.editor.modified .diff-hidden-lines .center a')].at(-1).getBoundingClientRect(); return [a.x + a.width / 2, a.y + a.height / 2] })()`))
+    await sleep(500)
+  }
+  const still = async () => [await open(), await ev(`document.querySelector('main.diff').scrollTop`), Math.round((await edge(file, 2, 'top'))[1])]
+  const kept = await pull(file, 2, 'top', 5, { hold: true })
+  const rest = await still()
+  assert.ok(rest[0][0] >= 3, `lines open in Focus view: ${rest}`)
+  await sleep(1000)
+  assert.deepEqual(await still(), rest, 'after a second of rest in Focus view: lines open, scroll place, edge')
+  await letGo(kept)
+  assert.deepEqual(await still(), rest)
+  await ev(`document.querySelector('[data-anchor="gap.${file}.2.top"]').focus()`)
+  await type('ArrowDown')
+  await sleep(500)
+  assert.deepEqual((await still()).slice(0, 2), [[rest[0][0] + 1, 0], rest[1]], 'a key moves the edge alone')
+  await capture('focus-drag')
+  await type('Home')
+  await key('f', 'KeyF')
+  await sleep(900)
+  await tall(2600)
+  await sleep(500)
+  assert.deepEqual(await numbers(file), shut)
+
+  // A press on an edge without a drag shows 20 lines, until what is left opens at once. The old side is one line behind there.
+  for (const which of ['top', 'bottom']) {
+    const at = await edge(file, 2, which)
+    await click(...at)
+    await sleep(500)
+  }
+  const twenty = [0, ...range(9, 15), 0, ...range(19, 46), 0, ...range(60, 86)]
+  assert.deepEqual(await numbers(file), twenty)
   if (split) assert.deepEqual(await numbers(file, 'original'), [0, ...range(9, 15), 0, ...range(19, 45), 0, ...range(59, 85)])
   assert.deepEqual(await buttons(file, 2), ['Show 13 skipped lines'])
   assert.equal(await readsOf(file), reads, 'a version is read once')
   await capture('steps')
 
   // The review is written again, as for an answer: the lines stay open. The change itself is what it was.
-  await ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'f', file: '${file}', line: 22, severity: 'warning', title: 'The tax is charged twice', message: 'Seeded.', thread: [] }); window.__replace(JSON.stringify(r)) })()`)
+  await ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'f', file: '${file}', line: 31, kind: 'pre-existing', severity: 'warning', title: 'Nothing tells which step failed', message: 'Seeded.', thread: [] }); window.__replace(JSON.stringify(r)) })()`)
   await wait(`!!document.querySelector('.card')`)
   await sleep(700)
-  assert.deepEqual(await numbers(file), open)
+  assert.deepEqual(await numbers(file), twenty)
   assert.deepEqual(await ev(`[...${section(file)}.querySelectorAll('.plus, .minus')].slice(0, 2).map((x) => x.textContent).sort()`), ['+4', '−3'])
   // Its history is asked about by the number the line had.
   await ev("window.__of = []; window.__handlers['history.find'] = async (input) => (__of.push(input.line), { rows: [] })")
@@ -257,6 +836,17 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   }
   assert.deepEqual(await ev('__of'), [28])
   await key('Escape', 'Escape')
+
+  // A card stands on a line of the gap: the edge passes it as one high line, and it is under the pointer again behind it.
+  for (let i = 0; i < 2; i++) { await ev(`document.querySelector('[data-anchor="gap.${file}.2.${i ? 'bottom' : 'top'}"]').focus()`); await type('Home') }
+  await measure(file, 2, 27, 53)
+  assert.ok(heights.get(file + 2)[4] > 3 * row, 'the card counts with its line')
+  const card = heights.get(file + 2).slice(0, 9).reduce((a, b) => a + b, 0) / row
+  await follow('upper edge over a card and back', 'top', steps(card, 0.5, card))
+  assert.ok((await fits())[0] > 6)
+  await ev(`document.querySelector('[data-anchor="gap.${file}.2.top"]').focus()`)
+  await type('Home')
+  for (const which of ['top', 'bottom']) { await click(...await edge(file, 2, which)); await sleep(500) }
 
   // Focus view keeps what the person opened, and the row moves over the lines when all are open: the code being read stands still.
   await key('f', 'KeyF')
@@ -270,26 +860,52 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   await sleep(700)
   const place = await ev(`(() => { const x = [...document.querySelectorAll('.editor.modified .view-line')].map((x) => [x.textContent, x.getBoundingClientRect().top]).filter(([, y]) => y > 200).sort((a, b) => a[1] - b[1])[0]; return x })()`)
   assert.ok(place)
-  await press(file, 2, 'all')
+  await press(file, 2)
   const now = await ev(`[...document.querySelectorAll('.editor.modified .view-line')].filter((x) => x.textContent === ${JSON.stringify(place[0])}).map((x) => x.getBoundingClientRect().top)`)
   assert.ok(now.some((y) => Math.abs(y - place[1]) <= 1), `the code being read stood still: ${place} ${now}`)
 
   // Without a finding all files are open again.
   await ev(`(() => { const r = JSON.parse(window.__text); r.findings = []; window.__replace(JSON.stringify(r)) })()`)
 
+  // The file is read once an edge is pressed. Until then the lines have their numbers alone; the text comes in under the pointer.
+  await tall(2600)
+  await sleep(500)
+  const shutPlain = [...range(1, 5), ...range(17, 23), ...range(33, 39)]
+  const note = () => ev(`${section(plain)}.querySelector('.view-lines').textContent.includes('Note\\u00a07')`)
+  await ev(`window.__late = new Promise((r) => (window.__arrive = r)); 0`)
+  const failed = await pull(plain, 1, 'top', 3, { hold: true })
+  assert.deepEqual((await numbers(plain)).slice(0, 9), [0, ...range(1, 8)])
+  assert.equal(await note(), false)
+  await ev(`__arrive()`)
+  await wait(`${section(plain)}.textContent.replaceAll('\\u00a0', ' ').includes('Lines not shown')`)
+  assert.deepEqual((await numbers(plain)).filter(Boolean), shutPlain, 'a read that fails ends the drag')
+  await move(failed[0], failed[1] + 40, true)
+  await sleep(150)
+  await letGo(failed)
+  assert.deepEqual((await numbers(plain)).filter(Boolean), shutPlain)
+  await ev(`window.__wasFailing = __failRead; window.__failRead = undefined; window.__late = new Promise((r) => (window.__arrive = r)); 0`)
+  heights.set(plain + 1, Array(11).fill(row).map((x, i) => (i === 3 && split ? 4 * x : x))) // the ninth note wraps, once its text is there
+  await follow('the text comes in late', 'top', [1, 2, 3, 4, 5, 6, 6, 6, 6, 5].map((x) => x * row), { path: plain, k: 1, pause: 80, during: async (i) => {
+    if (i === 5) { assert.equal(await note(), false); assert.equal((await open(1, plain))[0], 6) }
+    if (i === 6) await ev(`__arrive()`)
+    if (i === 8) assert.equal(await note(), true, 'under the pointer')
+  } })
+  // Another commit: closed, and to be read again.
+  await ev(`(() => { window.__failRead = __wasFailing; const r = JSON.parse(window.__text); r.repo.headSha = r.repo.head = 'e'.repeat(40); r.repo.base = r.repo.mergeBase = '9'.repeat(40); window.__replace(JSON.stringify(r)) })()`)
+  await sleep(900)
+
   // Why a gap does not open stands in its row, and another press tries again. A text of another version never shows.
   await tall(2600)
   await sleep(500)
-  await press(plain, 1, 'all')
-  const closed = [0, ...range(1, 5), 0, ...range(17, 23), 0, ...range(33, 39)]
-  assert.deepEqual(await numbers(plain), closed)
+  await press(plain, 1)
+  assert.deepEqual((await numbers(plain)).filter(Boolean), shutPlain)
   assert.match(await rowOf(plain, 'Lines not shown'), /^Lines not shown: commit not found here\. /) // the rest can be on a wrapped line
   assert.match(await ev(`(({ title, ariaDescription }) => title || ariaDescription)(document.querySelector('[data-anchor="gap.${plain}.1.all"]'))`), /^Show 11 skipped lines\nLines not shown: commit not found here\. Run git fetch\.\ngit merge-base failed: .*\nfatal: Not a valid commit name b+$/)
   await capture('failed')
   await ev(`window.__failRead = undefined; window.__kept = __texts['${plain}']; __texts['${plain}'] = __kept.map((x) => 'One more\\n' + x)`)
-  await press(plain, 1, 'all')
+  await press(plain, 1)
   assert.match(await rowOf(plain, 'Lines not shown'), /another file version/)
-  assert.deepEqual(await numbers(plain), closed)
+  assert.deepEqual((await numbers(plain)).filter(Boolean), shutPlain)
 
   // By keyboard: Tab reaches the button, Enter opens, and the first opened line has the focus. A later commit closes everything.
   await ev(`${section(plain)}.querySelector('.file-head button:last-of-type').focus()`)
@@ -300,8 +916,8 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   assert.deepEqual(await numbers(file), shut, 'a new commit closes the gaps')
   // A file that can't be read says so once, at both of its gaps. Once it is read for one of them, neither says so.
   const cannot = async () => (await lines(plain)).filter(([, x]) => x.startsWith('Lines not shown')).length
-  await press(plain, 2, 'all')
-  await press(plain, 1, 'all')
+  await press(plain, 2)
+  await press(plain, 1)
   assert.equal(await cannot(), 2)
   assert.deepEqual(await ev(`[...document.querySelectorAll('.question-status > *')].map((x) => x.textContent).filter((x) => x.includes('not shown'))`), ["Lines not shown: Couldn't read the file. Try again."])
   await ev(`window.__failRead = undefined`)
@@ -317,7 +933,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   for (const [no, below] of [[83, -20], [50, 60]]) {
     await tall(2600)
     await sleep(500)
-    await press(file, 2, 'all')
+    await press(file, 2)
     assert.deepEqual((await numbers(file)).slice(-60), range(27, 86))
     await sleep(1200) // the press holds the code where it is for a while
     await ev(`document.querySelector('main.diff').scrollTop = 0`)
@@ -345,7 +961,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   for (const [text, skipped, asked] of [['const paid = await pay', false, 22], ["post('/reserve'", true, 28]]) {
     await tall(2600)
     await sleep(500)
-    if (skipped) await press(file, 2, 'all')
+    if (skipped) await press(file, 2)
     await sleep(1200)
     await ev(`sessionStorage.removeItem('historyOf'), sessionStorage.removeItem('commitOpened')`)
     await click(...await at(text))
@@ -367,6 +983,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     if (!skipped) await key('Escape', 'Escape')
   }
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])
+  console.log(`The farthest the edge was from the pointer (a line is ${row} px): ${distances.join('; ')}`)
   console.log(`PASS gaps ${name}`)
   process.exit(0)
 }

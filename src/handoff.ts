@@ -8,7 +8,7 @@ import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { type Handoff, type HandoffResult, notReview, parseReview, type Review, SENDS, serializeReview, textTag } from './format'
 import { coded, codeOf } from './i18n'
-import { execProgram } from './git'
+import { execProgram, isFullPath } from './git'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, Grows, InstalledAgent, Uploaded } from './protocol'
 import { QUOTED, quoted } from './pr-digest'
 import { ASKS, IDLE, typable } from './skills'
@@ -26,7 +26,7 @@ export const FIX_PROMPT = (file: string, id?: string, at?: { workspace: string; 
     `Call the ${MCP_NAME} MCP tool review_get_decisions with { path${id ? `, review: "${id}"` : ''}${at ? `, workspace: ${quoted(at.workspace)}` : ''} } for that file. ${id ? `Pass the same path${at ? ', workspace' : ''} and review to every other Verdict tool you call for it. ` : ''}${at ? `The review is in another folder than the code: make the fixes in your own checkout, ${quoted(at.checkout)}, and pass checkout: ${quoted(at.checkout)} to review_attach_fix. ` : ''}If one says the file holds another review now, stop and tell the human.`,
     'Fix only the findings whose state is "accepted" (a suggestion is the proposed change; for a decide finding apply the option in decision.choice); leave dismissed ones, unless their suggestion says what dismissing them changes. Leave one that already has "fixed" alone, unless its fixVerdict is "reopened": the owner sent that fix back or changed the decision since, so answer it again.',
     'Ask the human before you act on a decision, comment or note that has "tracked": it came with the branch. Read every comment: answer questions with review_answer; apply instructions and notes when you fix that finding.',
-    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass read: the read value review_get_decisions returned. Pass status "done" with the last one, or with fixes [] when nothing is accepted.',
+    'Run the project’s checks (tests, types, lint), then report each fix with review_attach_fix without a commit (it records your uncommitted diff), explain every changed hunk in changes (the finding it serves, or a one-line reason) and pass checks: [{ name, status }] for what you ran. An accepted finding that needs no change is reported too, with noChange: one line why (the owner reads it). For a finding with decision.choice pass choice with the fix or the noChange: the option you applied, verbatim. Pass read: the read value review_get_decisions returned. Pass status "done" with the last one.',
     'Do not commit, push or post to GitHub: the owner reviews the changes first.'
   ].join(' ')
 
@@ -400,19 +400,20 @@ const FILE_TOOLS = new Set(['grok', 'cursor', 'droid', 'antigravity'])
 const workspaceSelector = (id: string) => /^(identity|folder):/.test(id) ? id : `id:${id}`
 const agentName = (choice: AgentChoice, agents?: InstalledAgent[]) => agents?.find((a) => a.id === choice.id)?.name ?? (choice.id === 'claude' ? 'Claude' : choice.id)
 
-const orcaAgent = (command: string, workspaceId: string, args: string[], timeout: number) =>
-  orcaCli(['agent', command, '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json', ...args], timeout)
+const orcaAgent = (orca: OrcaWorkerApi, command: string, workspaceId: string, args: string[], timeout: number) =>
+  orcaCli(['agent', command, '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json', ...args], timeout,
+    () => localWorkspaces(orca).then((all) => all.find((w) => w.id === workspaceId)?.path, () => undefined))
 /** Orca refuses it while the worktree has changes that are not committed, and keeps its branch. */
-export const removeWorktree = (workspaceId: string) => orcaCli(['worktree', 'rm', '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json'], 60_000)
+export const removeWorktree = (workspaceId: string, checkout: string) => orcaCli(['worktree', 'rm', '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json'], 60_000, async () => checkout)
 
-function orcaCli(flags: string[], timeout: number): Promise<Record<string, unknown>> {
+function orcaCli(flags: string[], timeout: number, checkoutOf: () => Promise<string | undefined>): Promise<Record<string, unknown>> {
   const resources = (process as typeof process & { resourcesPath?: string }).resourcesPath
   const bundled = resources ?? (process.platform === 'darwin' ? '/Applications/Orca.app/Contents/Resources' : undefined)
   const name = process.platform === 'linux' ? 'orca-ide' : process.platform === 'win32' ? 'orca.exe' : 'orca'
   const cli = process.env.ORCA_CLI_COMMAND || (bundled && join(bundled, 'bin', process.platform === 'win32' ? name : 'orca'))
   return new Promise((resolve, reject) => {
-    const run = (program: string) => execProgram(program, flags, { timeout, maxBuffer: 256 * 1024 }, (error, out) => {
-      if (program !== name && (error as { code?: string } | null)?.code === 'ENOENT') return run(name)
+    const run = (program: string, checkout?: string) => execProgram(program, flags, { timeout, maxBuffer: 256 * 1024, avoid: checkout ? [checkout] : [] }, (error, out) => {
+      if (program !== name && (error as { code?: string } | null)?.code === 'ENOENT') return search()
       try {
         const response = JSON.parse(String(out))
         if (response.ok === true && response.result && typeof response.result === 'object') return resolve(response.result)
@@ -422,7 +423,9 @@ function orcaCli(flags: string[], timeout: number): Promise<Record<string, unkno
       }
       reject(error ?? new Error('Invalid Orca agent response'))
     })
-    run(cli || name)
+    const search = (program = name) => void checkoutOf().then((checkout) => run(program, checkout), reject)
+    if (cli && isFullPath(cli)) run(cli)
+    else search(cli || name)
   })
 }
 
@@ -495,7 +498,7 @@ function briefly<T extends unknown[]>(orca: OrcaWorkerApi, kind: string, read: (
 
 function installedAgents(orca: OrcaWorkerApi, id: string, restore?: true) {
   return briefly(orca, 'installed list', async () => {
-    const result = await orcaAgent('installed', id, [], 8000)
+    const result = await orcaAgent(orca, 'installed', id, [], 8000)
     const list = result?.agents
     if (!Array.isArray(list) || !list.every((a) => a && typeof a.id === 'string' && a.id && typeof a.name === 'string' && a.name && typeof a.default === 'boolean')) throw new Error('Invalid installed list')
     return list.map(({ id, name, default: preferred }): InstalledAgent => ({
@@ -515,7 +518,7 @@ export async function agentModels(orca: OrcaWorkerApi, id: string, agent: string
 
 export function modelCatalog(orca: OrcaWorkerApi, id: string, agent: string, restore?: true) {
   return briefly(orca, 'model list', async () => {
-    const result = await orcaAgent('models', id, [`--agent=${agent}`], 95_000)
+    const result = await orcaAgent(orca, 'models', id, [`--agent=${agent}`], 95_000)
     const rows = result?.models
     if (!Array.isArray(rows) || !rows.every((m) => m && typeof m.id === 'string' && m.id && typeof m.label === 'string')) throw new Error('Invalid model list')
     return rows.map((m): AgentModel => {
@@ -583,7 +586,7 @@ export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: s
     const models = cached?.value
     if (models && !models.some((m) => m.id === choice.model)) return refused('agent.modelUnavailable')
     await before?.().catch(nothingTyped)
-    const out = await orcaAgent('launch', workspaceId, [
+    const out = await orcaAgent(orca, 'launch', workspaceId, [
       `--agent=${choice.id}`, `--model=${choice.model}`, ...(choice.effort ? [`--effort=${choice.effort}`] : []),
       '--surface=terminal', `--prompt=${typable(prompt)}`
     ], 110_000).catch((e: Error) => {
