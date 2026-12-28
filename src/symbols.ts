@@ -544,11 +544,8 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (loaded && (!ready || ready.scope)) return { state: 'gone' as const }
     const source = loaded ? ready! : await kept(panel.id, where)
     if (quiet && searches.leaves(source)) return { state: 'gone' as const }
-    const manifests = resume === undefined && PACKAGE_JSON.test(spot.path) ? (where.was?.files ?? []).filter((x) => x.every(isTreePath)) : []
-    const texts = manifests.length ? await (await kept(panel.id, { ref: where.was!.ref, github: where.github })).read(manifests.map(([, was]) => was), stop) : []
-    const before = manifests.map(([now], i) => [now, texts[i] ?? null])
     await searches.ready(source)
-    return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), before, resume, loaded }, stop,
+    return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,
       source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }), quiet && new AbortController())
   })
   /** The exports of a file that changed for the code that uses them. Null: without a clone only the review's own files can be searched, or a

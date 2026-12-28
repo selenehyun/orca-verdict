@@ -1,6 +1,8 @@
 import { assert, test } from 'orca/testing'
 import ts from '../vendor/typescript/typescript.cjs'
 import { changedPackages } from './changed-packages.mjs'
+import type { ReviewFile } from './format'
+import { droppedOnlyAt } from './gh-model'
 import { Finder, take } from './symbols-thread.mjs'
 
 const json = (x: object) => JSON.stringify(x, null, 2)
@@ -20,15 +22,15 @@ test('a package in another version or no longer asked for is a change, at its li
   assert.deepEqual(of(was, '{ "dependencies": {'), [], 'a file that cannot be read says nothing')
 })
 
-/** `path:line what is written` of each import found, and how many places could not be told. `lost`: files that can't be read. `last`: the review's. `before`: its package.json files on the old side. */
-async function imports(files: Record<string, string>, path: string, word: string, { lost = [], last = [], before = [] }: { lost?: string[]; last?: string[]; before?: [string, string | null][] } = {}) {
+/** `path:line what is written` of each import found, and how many places could not be told. `lost`: files that can't be read. `last`: the review's. */
+async function imports(files: Record<string, string>, path: string, word: string, { lost = [], last = [] }: { lost?: string[]; last?: string[] } = {}) {
   const finder = new Finder({
     more: async () => false, tree: async () => Object.keys(files), read: async (list: string[]) => list.map((p) => (lost.includes(p) ? undefined : files[p])),
     // Files with uncommitted lines come whatever their kind (`over` in symbols.ts).
     grep: async (names: string[]) => Object.keys(files).filter((p) => /\.([cm]?[jt]sx?|md)$/.test(p) && names.some((n) => files[p].includes(n)))
   })
   const rows: string[] = []
-  const end = await take(finder.usages({ path, line: 1, col: 1, word }, last, before), (x: { rows: { path: string; line: number; name: string }[] }) => rows.push(...x.rows.map((r) => `${r.path}:${r.line} ${r.name}`)))
+  const end = await take(finder.usages({ path, line: 1, col: 1, word }, last), (x: { rows: { path: string; line: number; name: string }[] }) => rows.push(...x.rows.map((r) => `${r.path}:${r.line} ${r.name}`)))
   return { rows: rows.sort(), unsure: end.unsure ?? 0, state: end.state }
 }
 
@@ -71,22 +73,6 @@ test('a package that went to another package.json is gone only for the files tha
   assert.deepEqual((await imports({ ...files, 'apps/web/package.json': named('web') }, 'package.json', 'kit')).rows, ['apps/api/b.ts:1 kit'], 'one workspace has it now')
 })
 
-test('an import goes with one line when the package is gone from two package.json files', async () => {
-  const use = "import 'kit'\n"
-  const files = { 'package.json': '{}', 'a.ts': use, 'web/package.json': '{}', 'web/b.ts': use, 'api/package.json': '{}', 'api/c.ts': use }
-  const kit = json({ dependencies: { kit: '1' } })
-  const before: [string, string | null][] = [['package.json', kit], ['web/package.json', kit], ['api/package.json', '{}'], ['new/package.json', null]]
-  assert.deepEqual(await imports(files, 'package.json', 'kit', { before }), { rows: ['a.ts:1 kit', 'api/c.ts:1 kit'], unsure: 0, state: 'found' })
-  assert.deepEqual(await imports(files, 'web/package.json', 'kit', { before }), { rows: ['web/b.ts:1 kit'], unsure: 0, state: 'found' })
-  const { 'web/package.json': _, ...without } = files
-  assert.deepEqual((await imports(without, 'web/package.json', 'kit', { before })).rows, ['web/b.ts:1 kit'], 'the file is gone')
-  assert.deepEqual((await imports(without, 'package.json', 'kit', { before })).rows, ['a.ts:1 kit', 'api/c.ts:1 kit'])
-  const { 'package.json': __, ...rootless } = files
-  assert.deepEqual((await imports(rootless, 'package.json', 'kit', { before })).rows, ['a.ts:1 kit', 'api/c.ts:1 kit'], 'the root one is gone')
-  assert.deepEqual(await imports(files, 'package.json', 'kit', { before: [['web/package.json', '{']] }), { rows: ['a.ts:1 kit', 'api/c.ts:1 kit'], unsure: 1, state: 'found' }, 'one that could not be read')
-  assert.deepEqual((await imports({ ...files, 'package.json': kit }, 'package.json', 'kit', { before })).rows, ['a.ts:1 kit', 'api/c.ts:1 kit', 'web/b.ts:1 kit'], 'another version at the root, which has them all now')
-})
-
 test('what cannot be read leaves the number too low and never too high', async () => {
   const use = "import 'kit'\n"
   const kit = json({ dependencies: { kit: '1' } })
@@ -119,4 +105,20 @@ test("the review's own files don't take the room of the others, and only code is
   const { rows } = await imports(files, 'package.json', 'kit', { last: ['a.ts'] })
   assert.deepEqual([rows.length, rows.at(-1)], [200, 'z.ts:1 kit'])
   assert.deepEqual(await imports({ 'package.json': files['package.json'], 'notes.md': files['z.ts'] }, 'package.json', 'kit'), { rows: [], unsure: 0, state: 'found' })
+})
+
+test('a removal is only told when no other package.json of the review can have owned the import', () => {
+  const github = { url: 'https://github.com/acme/shop/pull/1', owner: 'acme', repo: 'shop', number: 1, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40) }
+  const drops = (path: string, name = 'kit', more: Partial<ReviewFile> = {}): ReviewFile => ({ path, hunks: [{ header: '@@ -3,2 +3,1 @@', lines: [{ type: 'ctx', oldNo: 3, newNo: 3, text: '  "dependencies": {' }, { type: 'del', oldNo: 4, text: `    "${name}": "1"` }] }], ...more })
+  const root = drops('package.json')
+  const told = (files: ReviewFile[], from: Partial<Parameters<typeof droppedOnlyAt>[0]> = { github }) => droppedOnlyAt({ files, ...from }, 'package.json', 'kit')
+  assert.equal(told([root, drops('web/package.json', 'kit-extra'), drops('web/a.ts')]), true, 'a plain removal')
+  assert.equal(told([root, drops('web/package.json')]), false, 'two drop it')
+  assert.equal(told([root, drops('apps/client/package.json', 'other', { previousPath: 'apps/web/package.json' })]), false, 'a workspace folder is moved')
+  assert.equal(told([root, drops('web/old.json', 'other', { previousPath: 'web/package.json' })]), false, 'one has another name now')
+  assert.equal(told([root, drops('web/package.json', 'other', { status: 'deleted' })]), false, 'one is deleted')
+  assert.equal(told([root, { path: 'web/package.json', hunks: [], note: 'missing' }]), false, 'one is shown without its lines')
+  assert.equal(told([root], { github: { ...github, filesCapped: 3000 } }), false, 'GitHub sent only some files')
+  assert.equal(told([root], { repo: { base: 'main', head: 'feature', headSha: 'a'.repeat(40) } }), true)
+  assert.equal(told([root], { repo: { base: 'main', head: 'feature', readAt: 'a'.repeat(40) } }), false, 'the review may have only some files')
 })

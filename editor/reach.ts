@@ -3,7 +3,7 @@
 // at a time; one that the person asks for ends it (src/symbols.ts), and leaving the file does. Shown only when there is something to show.
 import type { Review, ReviewFile } from '../src/format'
 import { featureSetting } from '../src/cursor/cue'
-import { anchorLine, oldAnchor } from '../src/gh-model'
+import { anchorLine, droppedOnlyAt, oldAnchor } from '../src/gh-model'
 import { modelLine } from '../src/diff-model'
 import { PACKAGE_JSON } from '../src/changed-packages.mjs'
 import { t } from '../src/i18n'
@@ -110,6 +110,7 @@ function reachesOf(r: Review, file: ReviewFile): Reach[] {
   const at = on && sidesOf(r, file)
   const out = new Map<string, Reach>()
   for (const [change, { list, what }] of (at && known.get(at.key)?.lists) || []) {
+    if (what === 'unlisted' && !droppedOnlyAt(r, file.path, change.word)) continue
     const n = list.places.filter((p) => !inReview(r, list.spot.ref, p.path)).length
     const place = n ? lineOf(file, change) : undefined
     if (!place) continue
