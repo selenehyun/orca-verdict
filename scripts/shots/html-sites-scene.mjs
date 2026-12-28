@@ -479,6 +479,19 @@ addEventListener('message', ({ data }) => {
   await ev('window.__releaseReply()')
   await wait(`${parsed} && window.__said.includes('details')`)
   assert.ok(!(await ev('window.__said')).includes('chat') && !(await page()).includes("log('chat')"), 'the completed reply cannot put a stopped file in the new page')
+
+  // One element used these bytes, even though the other still lists an integrity failure.
+  await ev(`localStorage.setItem('allowed', JSON.stringify({ ...JSON.parse(localStorage.getItem('allowed')), sites: ['widget.example'] }))`)
+  await commit('3', draft.replace('<title>Draft board</title>', '<title>Updated draft board</title>') + `<script src="${REJECTED}"></script>`)
+  await wait(`${parsed} && window.__said.includes('widget')`)
+  await wait(query(at('page.takeBack:widget.example')))
+  await ev(`window.__was = ${frame}; window.__hold = new Promise((go) => { window.__go = go })`)
+  await take('widget.example')
+  assert.equal(await ev('window.__was.contentWindow === null'), true, 'the accepted use ends when its permission is taken back')
+  await wait('!!window.__holding')
+  await ev('window.__hold = window.__holding = undefined; window.__go()')
+  await wait(parsed)
+  assert.ok(!(await ev('window.__said')).includes('widget'))
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS html-sites')
 }

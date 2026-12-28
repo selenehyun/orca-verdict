@@ -46,7 +46,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   let has = sidesWith(file)
   const title = id.slice(id.lastIndexOf('/') + 1)
   /** `of`: the commits a page is made of. */
-  const made: Partial<Record<Side, Page & { of: typeof commits; needs: Set<string> } | Empty>> = {}
+  const made: Partial<Record<Side, Page & { of: typeof commits } | Empty>> = {}
   /** Of each side: the last build started. A newer one ends it. */
   const last: Partial<Record<Side, { end: AbortController; pending?: { of: Of; letNow?: Letting } }>> = {}
   let view: View = has.head ? 'after' : 'before'
@@ -193,12 +193,8 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     if (of.stop.aborted) return
     if (mine.end.signal.aborted) return last[side] === mine ? undefined : builds[side]
     // What the page did not take is not kept.
-    const needs = new Set<string>()
     if (typeof page === 'object') {
-      for (const [key, file, address] of got) if (!page.asked.some((x) => x.not && x.address === address)) {
-        of.had.set(key, file)
-        for (const name of file.needs ?? []) needs.add(name)
-      }
+      for (const [key, file, address] of got) if (!page.asked.some((x) => x.not && x.address === address)) of.had.set(key, file)
       if (choice && letNow) {
         for (const address of choice.came) letNow.came.add(address)
         letNow.notKept ||= choice.notKept
@@ -207,7 +203,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     const was = made[side]
     // The same page runs on, so what it was refused meanwhile stays in the list.
     if (typeof page === 'object' && typeof was === 'object' && was.html === page.html) page.asked.push(...was.asked.filter(refused))
-    made[side] = typeof page === 'object' ? { ...page, of, needs } : page
+    made[side] = typeof page === 'object' ? { ...page, of } : page
     heard = 0
     draw()
   }

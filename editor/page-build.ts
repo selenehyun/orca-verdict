@@ -8,7 +8,7 @@ export const KINDS = ['image', 'style', 'font', 'script', 'module', 'video', 'so
 export type Kind = (typeof KINDS)[number]
 /** An address the page asks for: the package it came from, or why it is not there. `why`: the error of a module that `failed`. */
 export type Asked = Omit<PageFile, 'data' | 'via' | 'needs'> & { address: string; kinds?: Kind[]; why?: string }
-export type Page = { html: string; asked: Asked[] }
+export type Page = { html: string; asked: Asked[]; needs: Set<string> }
 /** `room`: the most bytes it may have, as base64 like all that is sent. `take`: asked with the length of a large answer before it comes; undefined: there is no room for it.
  *  `within`: the file from outside that names the address, and the version of its package that was read. `sites`: the person let what the address
  *  belongs to load, from these; so may what the file it gives asks of its own `sites`. */
@@ -56,6 +56,7 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
   const versions = new Map<string, string>()
   /** In the order of the page, whichever comes first. */
   const asked = new Map<string, Asked | undefined>()
+  const needs = new Set<string>()
   /** All it is used as. */
   const kinds = new Map<string, Set<Kind>>()
   const reads = new Map<string, { file: Promise<Came | undefined>; used?: true }>()
@@ -79,7 +80,7 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
   }
 
   /** The file at `address`, named in a file at `base`, which came from `sites`. Undefined: it is not loaded, and `asked` says why. */
-  function data(address: string, base: string, kind: Kind, sites: string[] = [], isModule = false): Promise<Got | undefined> | undefined {
+  function data(address: string, base: string, kind: Kind, sites: string[] = [], isModule = false, el?: HTMLElement): Promise<Got | undefined> | undefined {
     if (!address.trim() || /^\s*(?:#|(?:data|blob|about|javascript):)/i.test(address)) return
     if (!URL.canParse(address, base)) return out(address, 'address')
     const at = new URL(address, base)
@@ -110,16 +111,19 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
       }) }
       reads.set(key, one)
     }
-    return one.file.then((file) => {
+    return one.file.then(async (file) => {
       if (!file) return
-      const { data, at: moved, type, sites = [], via: _, needs: _needs, ...from } = file
+      const { data, at: moved, type, sites = [], via: _, needs: permissions, ...from } = file
       const there = moved ? new URL(moved) : at
       if (from.version) versions.set(there.href, from.version)
       const counted = one.used ? 0 : data!.length
       if (!counted && !isModule && !take(data!.length)) return out(name, 'large')
       one.used = true
       if (from.name && !asked.get(name)?.not) asked.set(name, { ...from, address: name }) // what one of two lacks stays in the list
-      return { at: there, data: data!, counted, type, sites }
+      const got = { at: there, data: data!, counted, type, sites }
+      if (el?.hasAttribute('integrity') && !(await right(el, got))) return
+      for (const name of permissions ?? []) needs.add(name)
+      return got
     })
   }
   /** Whether a file is the one its element names by `integrity`, where it names one: the strongest kind counts, as in a browser. */
@@ -198,8 +202,8 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
 
   for (const el of all(doc, 'iframe[src], object[data], embed[src]')) out(el.getAttribute('src') ?? el.getAttribute('data')!, 'kind')
   const sheets = all<HTMLLinkElement>(doc, 'link[rel~="stylesheet" i][href]').map(async (el) => {
-    const got = await data(el.getAttribute('href')!, here, 'style')
-    if (!got || !(await right(el, got))) return
+    const got = await data(el.getAttribute('href')!, here, 'style', [], false, el)
+    if (!got) return
     const style = doc.createElement('style')
     if (el.media) style.media = el.media
     style.textContent = safeStyle(await css(await text(got.data), got.at.href, got.sites, [got.at.href]))
@@ -230,8 +234,8 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
     const isModule = /^module$/i.test(el.type.trim())
     if (src === null && !isModule) return
     if (/^\s*data:/i.test(src ?? '')) out(src!, 'address')
-    const got = src === null || el.noModule ? undefined : await data(src, here, isModule ? 'module' : 'script', [], isModule)
-    if (src !== null && !(got && await right(el, got))) return el.remove()
+    const got = src === null || el.noModule ? undefined : await data(src, here, isModule ? 'module' : 'script', [], isModule, el)
+    if (src !== null && !got) return el.remove()
     if (doc.contains(el) && (isModule || el.defer || el.async)) late.add(el) // one in a template runs where the page puts it
     for (const name of ['src', 'integrity', 'crossorigin', 'defer', 'async', ...(isModule ? ['type'] : [])]) el.removeAttribute(name)
     if (!isModule) return void (el.textContent = safeScript(await text(got!.data)))
@@ -260,7 +264,7 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
     if (sizeOf(made) > MOST.bytes) throw new Error('the page is too large')
     now = parse(made)
     const [own, ...rest] = all(now, 'meta[http-equiv]') // Verdict's two are the first
-    if (own && rest.length === 1 && !all(now, gone.replace(', meta[http-equiv]', '')).length) return { html: made, asked: [...asked.values()].filter((x) => x !== undefined).map((x) => ({ ...x, kinds: [...kinds.get(x.address) ?? []] })) }
+    if (own && rest.length === 1 && !all(now, gone.replace(', meta[http-equiv]', '')).length) return { html: made, needs, asked: [...asked.values()].filter((x) => x !== undefined).map((x) => ({ ...x, kinds: [...kinds.get(x.address) ?? []] })) }
     for (const el of all(now, 'meta[http-equiv]')) el.remove()
     now.querySelector('script')?.remove() // `guard`: the next round has its own
   }
