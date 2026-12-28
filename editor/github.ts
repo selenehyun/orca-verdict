@@ -17,7 +17,7 @@ import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
 import { appear } from './appear'
 import { diskTags, held } from './sync'
-import { drawOver, elementOf, Own, type ReactElement, type ReactNode } from './ui'
+import { drawOver, Own, type ReactElement, type ReactNode } from './ui'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
 import { Button } from '../vendor/orca-ui/orca-ui.js'
@@ -2815,8 +2815,8 @@ function banners() {
 }
 
 /** The conversation tab: its count once the PR is read, and its list. None for a review without a PR. */
-function conversation(): { count?: number; el(): HTMLElement } | undefined {
-  if (!active()) return remote() ? { el: () => elementOf(jsx('p', { className: 'gh-sub', 'data-say': true }, t(status === 'error' ? 'gh.failed' : 'gh.loading'))) } : undefined
+function conversation(): { status: string; count?: never } | { el(): HTMLElement; count: number } | undefined {
+  if (!active()) return remote() ? { status: t(status === 'error' ? 'gh.failed' : 'gh.loading') } : undefined
   const rows = conversationOf(threads, posts)
   return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author }) }
 }

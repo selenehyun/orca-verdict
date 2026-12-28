@@ -20,7 +20,7 @@ import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { ReviewLoadError } from './launcher'
-import { elementOf } from './ui'
+import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { drawWindow, dropWindow, windowDialog } from './window'
 import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
 import { css, reviewOrderCss } from './style'
@@ -2440,11 +2440,19 @@ setInterval(() => {
 }, 30_000)
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && tickCommentTimes())
 
+let reviewLoadError: Root | undefined
+function closeReviewLoadError() {
+  reviewLoadError?.unmount()
+  reviewLoadError = undefined
+}
 function renderError(errors: string[], retry?: () => void) {
   closeOpenForm()
   clearHeader()
   clearBar()
-  slots.overlay.replaceChildren(elementOf(jsx(ReviewLoadError, { errors, retry })))
+  closeReviewLoadError()
+  slots.overlay.replaceChildren()
+  reviewLoadError = createRoot(slots.overlay)
+  flushSync(() => reviewLoadError!.render(jsx(ReviewLoadError, { errors, retry })))
 }
 
 /** The files' lines when the review has none (an agent wrote it without hunks): each file head says
@@ -2782,6 +2790,7 @@ function show(result: ParseResult, same = false) {
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)
       closeOpenForm()
+      closeReviewLoadError()
       if (isCommit) {
         const tab = commitTab(text)
         return void (tab.isConnected || slots.overlay.replaceChildren(tab))
@@ -2794,6 +2803,7 @@ function show(result: ParseResult, same = false) {
     return void (waitsForText(error) || error())
   }
   closeOpenForm()
+  closeReviewLoadError()
   for (let i = later.length - 1; i >= 0; i--) {
     const x = later[i]
     if (x.unknown && sameReview(x.of, result.review) && result.review.findings.some((f) =>
