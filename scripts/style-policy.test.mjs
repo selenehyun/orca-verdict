@@ -50,6 +50,28 @@ test('what the guide does not have fails', () => {
   ]) assert.deepEqual(found(line), keys.map((key) => `1 ${key}`), line)
 })
 
+test('a control that is not the guide\'s fails, by the class of its own tag', () => {
+  for (const [line, ...keys] of [
+    ['<button type="button" className="gap-btn" onClick={() => go()}>', 'control .gap-btn'],
+    ["  h('button', { type: 'button', class: 'dot' }, 'L4')", 'control .dot'],
+    ["  btn([h('b', { class: 'btn' }), name], { class: `mine ${state}` }, () => go())", 'control .mine'],
+    ['<span className="hintbar"><Btn className={open ? \'btn\' : \'btn primary\'} /></span>'],
+    ['<Btn className={`btn${open ? " primary" : ""}`}>'],
+    ['<Btn onClick={() => go()}><span className="label" /></Btn>'],
+    ["  btn(h('span', { class: 'label' }, name), { class: 'btn sm' }, go)"],
+    ['<Btn className="btn">{t("more")}{" ▾"}</Btn>', 'icon ▾'],
+    [".a::before { content: '▸'; }", 'icon ▸'],
+    ["  t('size', `${w} × ${h}`)"],
+    ['<select className="gh-pick">', 'control select'],
+    ["  h('input', { type: 'range', min: '0' })", 'control range'],
+    ['<input type="checkbox" />'],
+    ['<div className="resize" role="separator" tabIndex={0} />', 'control separator'],
+    ['<button className="dot"> {/* own-control: a mark between two lines of code */}'],
+    ['<button className="dot"> {/* own-control: */}', 'control .dot'],
+    ['<button className="dot"> {/* style-ok: not the word for this */}', 'control .dot']
+  ]) assert.deepEqual(found(line), keys.map((key) => `1 ${key}`), line)
+})
+
 test('an exception needs a reason', () => {
   assert.deepEqual(found('.a { font-size: 9px; } /* style-ok: a dot drawn as text */'), [])
   assert.deepEqual(found('  const theme = "#dd7dda" // style-ok: Monaco takes no variable'), [])
@@ -85,6 +107,10 @@ test('only what the branch adds fails, with the line, the step and the section',
   const second = policy(base)
   assert.equal(second.status, 1)
   assert.equal(second.stderr, 'editor/style.ts:4: 9px is not a text size here. Use 10px. See docs/styleguide.md#steps.\nIf it has to stay, say why on the line: /* style-ok: <reason> */\n')
+
+  // A control says its own word.
+  commit({ 'editor/style.ts': `${old}.a { gap: 8px; }\n.b { gap: 4px; }\n`, 'editor/new.tsx': '<button className="gap-btn">\n' })
+  assert.equal(policy(base).stderr, 'editor/new.tsx:1: .gap-btn is a button of its own. Use .btn, .icon-btn or .link. See docs/styleguide.md#buttons.\nIf it has to stay, say why on the line: /* own-control: <reason> */\n')
 
   // Once main has it, a branch that merged main is not asked about it, also from the older base.
   git('update-ref', 'refs/remotes/origin/main', 'HEAD')

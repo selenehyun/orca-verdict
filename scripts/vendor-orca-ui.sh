@@ -43,7 +43,7 @@ build() {
 }
 build entry.js orca-ui.js
 # The parts whose look editor/style.ts has: only the scenes load them, to compare (scripts/shots/real.mjs, controls and menus).
-parts="components/ui/menu-surface.ts components/ui/checkbox.tsx components/ui/switch.tsx components/ui/radio-group.tsx components/ui/dialog.tsx components/ui/dialog-layout-context.ts \
+parts="components/ui/menu-surface.ts components/ui/button-group.tsx components/ui/checkbox.tsx components/ui/switch.tsx components/ui/radio-group.tsx components/ui/dialog.tsx components/ui/dialog-layout-context.ts \
   components/ui/dropdown-menu.tsx components/ui/menu-item.ts components/ui/menu-item-focus-guard.ts components/ui/menu-pointer-highlight.ts \
   components/ui/security-surface.tsx components/settings/form-controls/SettingsSegmentedControl.tsx"
 fetch $parts
@@ -59,6 +59,7 @@ CSS
 } > compare-in.css
 npx tailwindcss -i compare-in.css -o compare.css --minify 2>/dev/null
 cat > compare-entry.js <<'JS'
+export { ButtonGroup } from '@/components/ui/button-group'
 export { Checkbox } from '@/components/ui/checkbox'
 export { Dialog, DialogContent } from '@/components/ui/dialog'
 export { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'

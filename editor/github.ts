@@ -3641,7 +3641,7 @@ function chevron() {
   return el
 }
 function agentToggle() {
-  const toggle = btn(chevron(), { class: 'btn agent-picker-toggle', 'aria-label': t('agent.choose'), title: t('agent.choose'), 'aria-haspopup': 'dialog', 'aria-expanded': String(!!pickerPanel) }, () => pickAgent(toggle))
+  const toggle = btn(chevron(), { class: 'btn icon agent-picker-toggle', 'aria-label': t('agent.choose'), title: t('agent.choose'), 'aria-haspopup': 'dialog', 'aria-expanded': String(!!pickerPanel) }, () => pickAgent(toggle))
   toggle.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.repeat) return
     e.preventDefault()
@@ -3924,7 +3924,7 @@ function welcomeAgent(workspacePath: string) {
   const agentStatus = h('div', { class: 'welcome-state' }, status, retry)
   const start = btn('', { class: 'btn primary agent-chip' }, () => void check(state?.state === 'ready' ? 'open' : 'start')) as HTMLButtonElement
   const toggle = agentToggle()
-  const controls = h('div', { class: 'agent-picker-control' }, start, toggle)
+  const controls = h('div', { class: 'agent-picker-control btn-group' }, start, toggle)
   let state: Awaited<ReturnType<typeof request>> | undefined
   const request = (action?: 'start' | 'open') => frameRequest('welcome.review', { workspacePath, ...(action ? { action } : {}) }, LONG)
   let checking = false
