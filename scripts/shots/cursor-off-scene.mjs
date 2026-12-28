@@ -265,6 +265,16 @@ async function settingsWindow({ ev, cdp, mouse, click, key, sleep, wait, shot, s
   assert.equal(await ev('__stage.innerHTML'), left, 'a closed window draws no more')
   assert.deepEqual(await ev("[!!document.querySelector('.cur-set'), document.activeElement.className]"), [false, await ev("document.querySelector('.ac-gear').className")], 'Esc closes it, and the focus is on the gear')
 
+  // The agent's cursor rests on the finding's card, under the window, and goes while that is open. Not at the first opening: as a review
+  // opens, a timer of the cursor's own would hide it anyway.
+  const cursor = "[...document.querySelectorAll('.ac')].some((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))"
+  await wait(cursor, 'the cursor is back once the window is closed')
+  await sleep(1000)
+  await open()
+  await wait(`!${cursor}`, 'the cursor leaves the window')
+  await key('Escape', 'Escape')
+  await wait(cursor, 'and is back again')
+
   // Narrow, with less motion.
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
   for (const [width, height] of [[500, 800], [360, 560]]) {

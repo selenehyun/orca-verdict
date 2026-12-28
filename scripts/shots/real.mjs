@@ -6057,6 +6057,15 @@ if (process.argv[5] === 'menus') {
     assert.deepEqual(await comesIn(click(button), box), ['150 0 0.95 0px -8px'], `how ${box} comes in`)
     await sleep(300)
     assert.deepEqual(await styleOf(box, frame), orca, `${box} looks as Orca's popover`)
+    assert.ok(await ev(`(() => {
+      const pop = document.querySelector('${box}'), r = pop.getBoundingClientRect(), dot = document.createElement('div')
+      dot.className = 'ac'
+      dot.style.cssText = \`position: fixed; left: \${r.x + 20}px; top: \${r.y + 10}px; width: 20px; height: 20px; pointer-events: auto\`
+      document.body.append(dot)
+      const top = document.elementFromPoint(r.x + 30, r.y + 20)
+      dot.remove()
+      return pop.contains(top)
+    })()`), `the agent's cursor stays under ${box}`)
     assert.deepEqual(await comesIn(redraw, box), [''], `${box} does not come in again when it is drawn anew`)
     if (box === '.ac-menu') {
       const control = '#orca-parts [data-slot="segmented-control"]'
@@ -11863,6 +11872,30 @@ if (process.argv[5] === 'gh') {
     await measure('list')
     await scrollTo('.gh-c', 'kept range'); await sleep(500)
     await measure('card')
+  }
+  // LOCAL=merge: the agent's cursor rests on the finding, and goes while a GitHub dialog is open.
+  if (scene === 'dialog-cursor') {
+    const until = async (what, expr) => {
+      for (let i = 0; i < 100; i++) {
+        if (await ev(expr)) return
+        await sleep(50)
+      }
+      throw new Error(what)
+    }
+    const cursor = "[...document.querySelectorAll('.ac')].some((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))"
+    await sleep(2000) // past the first guide, which goes by itself
+    for (const [button, dialog] of [['btn.ghMerge', '.gh-merge'], ['btn.ghSubmit', '.gh-submit:not(.gh-merge)']]) {
+      await until(`no cursor before ${dialog}`, cursor)
+      await press(`[data-anchor="${button}"]`)
+      await until(`no ${dialog}`, `!!document.querySelector('${dialog}')`)
+      await until(`the cursor stays over ${dialog}`, `!${cursor}`)
+      await shot(`cursor-under${dialog.split(':')[0]}`)
+      await key('Escape', 'Escape')
+      await until(`${dialog} stays`, `!document.querySelector('${dialog}')`)
+    }
+    await until('the cursor does not come back', cursor)
+    console.log('PASS the cursor goes under the GitHub dialogs')
+    process.exit(0)
   }
   // LOCAL=merge: an approved PR merged from the header, and every state in which it is not.
   if (scene === 'merge') {

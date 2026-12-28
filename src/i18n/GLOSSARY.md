@@ -1,6 +1,6 @@
 # Glossary
 
-One word per concept in each language; a catalog never uses another word for the same thing. English (`en.ts`) is the source; Korean follows `design/copy-v1.md`. Japanese, Chinese, Spanish, French and Portuguese are machine-drafted: a native speaker should review them before release.
+One word per concept in each language; a catalog never uses another word for the same thing. English (`en.ts`) is the source; Korean follows `design/copy-v1.md`. How to write is in the [style guide](../../docs/styleguide.md#words). Japanese, Chinese, Spanish, French and Portuguese are machine-drafted: a native speaker should review them before release.
 
 Severity names are not here: each review declares its own scale (`scale[].label`, written by the agent in the user's language).
 
@@ -36,7 +36,9 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | focus view | Focus view | 집중 보기 | 集中表示 | 专注视图 | Vista de enfoque | Vue concentrée | Visão em foco |
 | moved code, at each end | Moved to {place} / Moved from {place} | 이동한 위치: {place} / 원래 위치: {place} | 移動先: {place} / 移動元: {place} | 移至 {place} / 移自 {place} | Movido a {place} / Movido desde {place} | Déplacé vers {place} / Déplacé depuis {place} | Movido para {place} / Movido de {place} |
 | cursor guide level | Off / Minimal / Normal / Detailed | 끔 / 최소 / 보통 / 자세히 | オフ / 最小 / 標準 / 詳しく | 关闭 / 最少 / 标准 / 详细 | Apagada / Mínima / Normal / Detallada | Désactivé / Minimal / Normal / Détaillé | Desligado / Mínimo / Normal / Detalhado |
-| what became of a cue (usage record) | Shown / Followed / Closed / Passed by | 나옴 / 따라감 / 닫음 / 지나침 | 表示 / 利用 / 閉じた / 見送り | 出现 / 跟随 / 关闭 / 略过 | Mostrado / Seguido / Cerrado / Pasado por alto | Affiché / Suivi / Fermé / Ignoré | Exibido / Seguido / Fechado / Ignorado |
+| what became of a cue (usage record) | Shown / Used / Closed / Ignored | 표시 / 사용 / 닫기 / 무시 | 表示 / 利用 / 閉じる / 無視 | 显示 / 使用 / 关闭 / 忽略 | Mostradas / Usadas / Cerradas / Ignoradas | Affichées / Utilisées / Fermées / Ignorées | Exibidas / Usadas / Fechadas / Ignoradas |
+| usage record of the cursor | Usage record | 사용 기록 | 使用記録 | 使用记录 | Registro de uso | Relevé d'utilisation | Registro de uso |
+| the window with the cursor's switches | Cursor features | 커서 기능 | カーソルの機能 | 光标功能 | Funciones del cursor | Fonctions du curseur | Recursos do cursor |
 | evidence (a finding's lines; the cursor's words never name a file or line number, the header and gutter show both) | evidence | 근거 | 根拠 | 依据 | evidencia | lignes concernées | evidência |
 | tutorial | Guide | 사용법 | 使い方 | 使用说明 | Guía | Guide | Guia |
 | agent | Agent | 에이전트 | エージェント | 智能体 | Agente | Agent | Agente |
@@ -73,19 +75,26 @@ Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; f
 | ko | 고정, 고정 해제 | `꺼내 두`, `꺼내 뒀`, `치우기`, `치웠` | `prs.*` | |
 | ko | 판정 | `판단` | | `cue.unsure`: what a person finds hard, not the decision itself |
 | ko | 줄 히스토리, 히스토리 | `이력` | | |
-| ko | 표시해요 | `보여줘`, `보여 줘`, `보여줄`, `보여 줄`, `보여 드려` | | `cursorSet.names.about`: PR 436 has the new text, remove this once it is merged |
+| ko | 표시해요 | `보여줘`, `보여 줘`, `보여줄`, `보여 줄`, `보여 드려` | | |
 | ko | 질문하세요 | `물어보세요` | | |
 | ko | 생성 | `엶` | | |
-| ko | 다시 시도하세요, 다시 질문하세요 | `다시 시도해 주세요`, `다시 질문해 주세요` | | `cursorSet.notSaved`: PR 436 changes this text too, put the new ending there once it is merged |
+| ko | 다시 시도하세요, 다시 질문하세요 | `다시 시도해 주세요`, `다시 질문해 주세요` | | |
 | ko | 수정 | `고치기`, `고쳤어요` | | |
 | ko | 삭제 | `없애기` | | |
 | ko | 드래그해서 | `끌어서` | | |
 | ko | 지적 카드 | `지적 박스` | | |
 | ko | 사용처 | `사용하는 코드` | | |
+| ko | 강조해요 | `칠하`, `칠해`, `마킹` | | |
+| ko | 커서 기능 | `커서 상세` | | |
+| ko | 사용 | `따라감` | | |
+| ko | 무시 | `지나침` | | |
 | en | image | `picture` | | |
 | en | Images | `Screens` | `screens.*`, `make.*` | |
-| en | Explanations | `Explains`, `# explain` | | the button and the verb stay Explain |
+| en | explanation, Explanations | `explains`, `# explain`, `an explain`, `the explain` | | the button and the verb stay Explain; `tut.drag`: the verb, the agent explains it; `explainModel description`: the verb, the model explains a finding |
 | en | Line history | `Code history` | | |
 | en | Suggested change | `Exact edit` | | |
 | en | color | `colour` | | |
 | en | labeled | `labelled` | | |
+| en | Cursor features | `Cursor details` | | |
+| en | Used | `Followed` | `cursorSet.*` | |
+| en | Ignored | `Passed by` | `cursorSet.*` | |
