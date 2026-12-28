@@ -1765,6 +1765,7 @@ if (process.argv[5] === 'changed-behavior') {
     // Closed, the note is back with its button; asked again, the card follows its line onto the next head.
     await press('.changed-behavior-row')
     await sleep(500)
+    assert.deepEqual(await ev(`(({ width, height }) => [width, height])(document.querySelector('${card} header [data-anchor^="close."]').getBoundingClientRect())`), [28, 24], 'the close button keeps its room')
     // On the icon itself: Monaco hears every press in the code, and an SVG element as its target is an error there (finish).
     await press(`${card} header [data-anchor^="close."] svg`)
     await focused(button)
@@ -9850,6 +9851,12 @@ if (process.argv[5] === 'gh') {
     await key(' ', 'Space')
     await sleep(400)
     assert.equal(await ev(`[...document.querySelectorAll('${md} details')][1].open`), false, 'Space closes the initially open details')
+    assert.deepEqual(await ev(`[...document.querySelectorAll('${md} details')].map((x) => [x.querySelector('summary')?.textContent, !!x.querySelector('summary > .fold-arrow')])`),
+      [['More about the fixture', true], ['Fixture defaults', true], ['Details', true]], 'every fold has the same arrow, also one without a title')
+    await ev(`[...document.querySelectorAll('${md} summary')][2].focus()`)
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' && { text: '\r' }) })
+    await sleep(400)
+    assert.equal(await ev(`[...document.querySelectorAll('${md} details')][2].open`), true, 'Enter opens the one without a title')
     const documentNode = await cdp('DOM.getDocument')
     const inputs = await cdp('DOM.querySelectorAll', { nodeId: documentNode.root.nodeId, selector: `${md} input[type=checkbox]` })
     const names = []
@@ -9864,7 +9871,7 @@ if (process.argv[5] === 'gh') {
       redrawn: window.__detailsBeforeAsk !== document.querySelector('${md} details'),
       open: [...document.querySelectorAll('${md} details')].map(item => item.open)
     })`)
-    assert.deepEqual({ ...stateAfterAsk, names }, { redrawn: true, open: [true, false], names: ['Measured', 'Compare again'] },
+    assert.deepEqual({ ...stateAfterAsk, names }, { redrawn: true, open: [true, false, true], names: ['Measured', 'Compare again'] },
       'Ask keeps both details states and checkbox names exclude nested items')
     await ev(`document.querySelector('${card} .gh-reply textarea').scrollIntoView({ block: 'nearest' })`)
     await sleep(300)
@@ -17837,7 +17844,10 @@ if (process.argv[5] === 'list-toggle') {
     assert.match((await is(false, 'a narrow window folds the list by itself')).hint, /\bB|B를/)
     assert.deepEqual(await ev(`(() => { const d = (x) => x.querySelector('path').getAttribute('d'), hint = document.querySelector('.hintbar [role="img"]'); return [d(hint) === d(${button}), hint.ariaLabel === ${button}.ariaLabel] })()`), [true, true], "the line shows the button's icon, under the button's name")
     await shot('narrow')
+    const told = () => ev(`document.querySelector('.hintbar:has(.narrow-icon)').dataset.say`)
+    assert.equal(await told(), '창이 좁아 목록을 접었어요. “지적 목록 펼치기” 버튼 또는 B를 눌러 다시 여세요.', 'the button is told by its name')
     await b()
+    assert.equal(await told(), '창이 좁아요. “지적 목록 접기” 버튼 또는 B로 목록을 접거나 S로 통합 보기로 바꾸세요.', 'and while the list is open')
     assert.equal((await is(true, 'B opens the list a narrow window folded')).saved, false)
     await b()
     assert.equal((await is(false, 'B folds it again')).saved, true)
