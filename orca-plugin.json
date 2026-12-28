@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "verdict",
   "name": "Verdict",
-  "version": "0.15.2",
+  "version": "0.16.0",
   "description": "Review GitHub pull requests in Orca with everything you need on one screen: the diff, its history, types, images and comments.",
   "author": { "name": "selenehyun", "url": "https://github.com/selenehyun" },
   "repository": "https://github.com/selenehyun/orca-verdict",

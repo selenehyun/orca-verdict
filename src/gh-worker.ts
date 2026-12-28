@@ -1242,8 +1242,13 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const { store, repo } = await placeOf(panel.id, at, github, of.commits, stop)
     at.repo = repo // before the choices are read, so none is taken back unseen
     const mine = await allowedIn(repo)
+    let permission: string | undefined
     const got = await library(address, {
-      allowed: async (id) => (!!allow && id.endsWith(`@${allow}`)) || mine.versions.includes(id),
+      allowed: async (id) => {
+        if (!((allow && id.endsWith(`@${allow}`)) || mine.versions.includes(id))) return false
+        permission = id
+        return true
+      },
       async named(name) {
         const key = JSON.stringify([from.cwd, github?.owner, github?.repo, ref])
         const names = named.get(key) ?? namesOf((path) => bytesAt(from, path, ref, 16 * 1024 * 1024, true, stop).then((b) => b && b !== 'link' ? new TextDecoder().decode(b) : null, () => null))
@@ -1253,10 +1258,15 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         return (await names).has(name)
       }
     }, stop, { within, sites: [...(sites ?? []), ...mine.sites] })
-    if (got.data !== undefined && !take(got.data.length)) return { name: got.name, version: got.version, not: 'large' }
-    if (!allow || got.data === undefined || got.version !== allow) return got
-    const kept = repo && await changeAllowed(repo, { versions: [`${got.name}@${got.version}`] }, store).catch((e: Error) => orca.log(`version not kept: ${e.message}`))
-    return kept && !kept.full ? got : { ...got, notKept: true }
+    if (got.data === undefined) return got
+    if (!take(got.data.length)) return { name: got.name, version: got.version, not: 'large' }
+    if (allow && got.version === allow) {
+      const kept = repo && await changeAllowed(repo, { versions: [`${got.name}@${got.version}`] }, store).catch((e: Error) => orca.log(`version not kept: ${e.message}`))
+      if (!kept || kept.full) return { ...got, notKept: true }
+    }
+    // A plain Load can authorize each host it names, even when the repository also allows it.
+    const needs = got.version ? (permission ? [permission] : undefined) : got.name ? got.via?.filter((host) => !sites?.includes(host)) : undefined
+    return needs?.length ? { ...got, needs } : got
   }))
 
   // Re-reads only the threads and Viewed states (after a write), keeping the key, and keeps them for the tab's next draw.
