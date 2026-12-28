@@ -9,6 +9,15 @@ export function LaunchButton({ primary, small, className, onClick, ...props }: P
   return <Button type="button" variant={primary ? 'default' : 'outline-strong'} size={small ? 'xs' : 'toolbar'} className={['btn', primary && 'primary', small && 'sm', className].filter(Boolean).join(' ')} {...props} onClick={(e) => { e.stopPropagation(); onClick?.(e) }} />
 }
 
+export function ReviewLoadError({ errors, retry }: { errors: string[]; retry?: () => void }) {
+  return <div className="error" role="alert">
+    <h1>{t('error.cantShow')}</h1>
+    {!retry && <p>{t('error.fixInSource')}</p>}
+    <ul>{errors.map((error, i) => <li key={i}>{error}</li>)}</ul>
+    {retry && <LaunchButton onClick={retry}>{t('action.retry')}</LaunchButton>}
+  </div>
+}
+
 export function Launcher({ container, welcome, field, preview, note, projects, remote, local, status, alert, options, candidates, choose, github, agent, keys, picker, docs }: {
   container: HTMLElement
   welcome?: string

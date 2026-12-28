@@ -118,9 +118,11 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const enter = () => real('Enter', 13, '\r')
   const down = () => real('ArrowDown', 40)
   const linked = `document.querySelector('.goto-definition-link')?.textContent`
-  const lit = `!!document.querySelector('.symbolHighlight')`
 
-  if (process.argv[6] === 'types') {
+  const progress = process.argv[6] === 'types-progress'
+  const fetched = process.argv[6] === 'types-fetch'
+  const lifecycle = process.argv[6] === 'types-lifecycle'
+  if (process.argv[6] === 'types' || progress || lifecycle || fetched) {
     // Each editor has a box of its own.
     const open = `[...document.querySelectorAll('.monaco-resizable-hover')].find((x) => x.checkVisibility({ visibilityProperty: true }) && !x.querySelector('.monaco-hover.hidden'))`
     const shown = `(${open}?.innerText.replaceAll('\\u00a0', ' ') ?? '')`
@@ -132,6 +134,216 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       assert.ok(b.x >= 0 && b.x + b.width <= await ev('innerWidth') && x >= b.x - 40 && x <= b.x + b.width + 40 && (Math.abs(b.y + b.height - y) < 20 || Math.abs(b.y - y) < 20), `${what}: the box ${JSON.stringify(b)} is at the name ${x},${y}`)
     }
     const away = async () => { await press('mouseMoved', [5, 5]); await wait(`!${shown}`) }
+    if (fetched) {
+      assert.deepEqual(await asked(), [], 'opening a review does not look up a type')
+      await capture('fetch-open')
+      await ev(`__handlers['symbols.find'] = () => new Promise((done) => { window.__missing = done })`)
+      const point = await rest('taxFor(cart.region)', 'taxFor')
+      await wait(`${shown}.includes('타입을 확인하고 있어요')`)
+      await beside(point, 'the pending lookup')
+      await sleep(250)
+      await capture('fetch-pending')
+      await ev("__missing({ state: 'unknown', cause: 'fetch' })")
+      await wait(`${shown}.includes('리뷰할 커밋을 GitHub에서 가져오지 못함')`)
+      await beside(point, 'the fetch failure')
+      await sleep(250)
+      await capture('fetch-unavailable')
+      await away()
+      await ev(`__handlers['symbols.find'] = async () => ({ state: 'unknown', limit: true, cause: 'fetchLimit' })`)
+      const capped = await rest('coupon.apply(cart.total)', 'apply')
+      await wait(`${shown}.includes('Orca에서 이 저장소의 로컬 클론을 여세요')`)
+      await beside(capped, 'the local clone suggestion')
+      await sleep(250)
+      await capture('fetch-limit')
+      return console.log(`PASS type fetch ${name}`)
+    }
+    if (lifecycle) {
+      const loading = `${shown}.includes('타입을 확인하고 있어요')`
+      const old = ['flatTax(cart.total)', 'flatTax']
+      const head = ['taxFor(cart.region)', 'taxFor']
+      const next = ['coupon.apply(cart.total)', 'apply']
+      await ev(`window.__requests = []; window.__announced = []; window.__painted = [];
+        __handlers['symbols.find'] = (request) => new Promise((done) => {
+          __requests.push({ request, done });
+          if (request.spot.word === 'apply') done({ state: 'type', signature: 'newer type', docs: '' });
+        });
+        const watch = (records, out) => {
+          for (const { addedNodes } of records) for (const node of addedNodes)
+            if (node.textContent.includes('타입을 확인하고 있어요')) out.push(node.textContent)
+        };
+        new MutationObserver((rs) => watch(rs, __announced)).observe(document.querySelector('.symbols-said'), { childList: true });
+        new MutationObserver((rs) => watch(rs.filter((r) => r.target.closest?.('.monaco-hover, .monaco-resizable-hover')), __painted)).observe(document.body, { childList: true, subtree: true }); true`)
+      const count = () => ev('__requests.length')
+      const waitRequest = (n) => wait(`__requests.length === ${n}`)
+      const answer = (i, signature) => ev(`__requests[${i}].done(${JSON.stringify(signature ? { state: 'type', signature, docs: '' } : { state: 'unknown' })})`)
+      const leaveFrame = () => ev(`document.body.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }))`)
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+      // Advance only browser timers under test. CDP delays cannot move these deadlines.
+      await ev(`{
+        const set = window.setTimeout, clear = window.clearTimeout, queue = new Map();
+        let now = 0, id = 0;
+        window.setTimeout = (fn, ms, ...args) => {
+          if (!(ms >= 100 && ms <= 1000)) return set(fn, ms, ...args);
+          queue.set(--id, { at: now + ms, run: () => fn(...args) });
+          return id;
+        };
+        window.clearTimeout = (key) => key < 0 ? queue.delete(key) : clear(key);
+        window.__stepHover = async (ms) => {
+          const end = now + ms;
+          for (;;) {
+            const next = [...queue].filter(([, task]) => task.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+            if (!next) break;
+            const [key, task] = next;
+            queue.delete(key); now = task.at; task.run();
+            await new Promise((done) => set(done, 0));
+          }
+          now = end;
+        };
+        window.__realHoverTime = () => { window.setTimeout = set; window.clearTimeout = clear };
+      }`)
+      const step = (ms) => ev(`__stepHover(${ms})`)
+      for (const nameAt of mode === 'unified' ? [head, old] : [head]) {
+        await ev(`{
+          const row = document.querySelector('.section.files button');
+          row.focus();
+          window.__fileEsc = 0;
+          row.addEventListener('keydown', (e) => { if (e.key === 'Escape') __fileEsc++ }, { once: true });
+        }`)
+        assert.ok(await ev("document.activeElement.closest('.section.files')"))
+        await rest(...nameAt)
+        await step(149)
+        assert.equal(await count(), 0, 'the provider has not started')
+        await key('Escape', 'Escape')
+        assert.equal(await ev('__fileEsc'), 1, 'Esc still reaches the file list')
+        await step(701)
+        assert.equal(await count(), 0, 'Esc cancels the reserved hover')
+        assert.equal(await ev(shown), '')
+        await away()
+      }
+      await rest(...head)
+      await step(150)
+      await waitRequest(1)
+      await key('Escape', 'Escape')
+      await answer(0, 'cancelled type')
+      await step(700)
+      assert.equal(await ev(shown), '', 'Esc closes a request before it has a widget')
+      await away()
+      await rest(...old)
+      await step(150)
+      await waitRequest(2)
+      await step(499)
+      assert.equal(await ev(loading), false, 'no note at 499 ms')
+      assert.equal(await ev('__painted.length'), 0)
+      await step(1)
+      assert.equal(await ev(loading), true, 'the note appears at 500 ms with no answer')
+      assert.equal(await ev("getComputedStyle(document.querySelector('.monaco-hover .codicon-loading')).animationName"), 'none')
+      assert.equal(await ev('__announced.length'), 1)
+      await rest(...next)
+      await step(650)
+      await waitRequest(3)
+      await wait(`${shown}.includes('newer type')`)
+      assert.equal(await ev('__painted.length'), 1, 'no loading box was drawn for the fast response')
+      await ev('__realHoverTime()')
+      await answer(1, 'older type')
+      await sleep(450)
+      assert.equal(await ev(shown), 'newer type')
+      await away()
+      const sticky = `(async () => (await import('/vendor/monaco/monaco.js')).editor.getEditors().some((ed) => ed.getContribution('editor.contrib.contentHover')?.shouldKeepOpenOnEditorMouseMoveOrLeave))()`
+      if (mode === 'unified') {
+        // A quiet result releases the virtual anchor before another hover can use its widget.
+        for (const [n, end] of [[4, () => answer(3)], [5, leaveFrame], [6, async () => {
+          await ev(`window.__width = Object.getOwnPropertyDescriptor(window, 'innerWidth'); Object.defineProperty(window, 'innerWidth', { value: 0, configurable: true }); document.body.style.width = '1px'; true`)
+        }]]) {
+          await rest(...old)
+          await waitRequest(n)
+          await wait(loading)
+          assert.equal(await ev(sticky), true)
+          await end()
+          await wait(`!${shown}`)
+          assert.equal(await ev(sticky), false)
+          if (n !== 4) await answer(n - 1, 'old type after leaving')
+          if (n === 6) await ev(`if (__width) Object.defineProperty(window, 'innerWidth', __width); else delete window.innerWidth; document.body.style.width = ''; true`)
+          await away()
+        }
+      }
+      // Keep Monaco's own hover operation functional while taking away the extension's private add-on.
+      await ev(`(async () => {
+        const { editor } = await import('/vendor/monaco/monaco.js')
+        for (const ed of editor.getEditors()) {
+          const hover = ed.getContribution('editor.contrib.contentHover')
+          if (!hover?._getOrCreateContentWidget) continue
+          const get = hover._getOrCreateContentWidget.bind(hover)
+          hover._getOrCreateContentWidget = () => new Proxy(get(), {
+            get(target, key) {
+              if (key === '_hoverOperation') return { options: target._hoverOperation.options }
+              const value = target[key]
+              return typeof value === 'function' ? value.bind(target) : value
+            }
+          })
+        }
+      })()`)
+      const n = await count()
+      await rest('const mode = Mode.live', 'mode')
+      await waitRequest(n + 1)
+      await sleep(1050)
+      assert.equal(await ev(shown), '', 'no note without the private scheduler')
+      await answer(n, 'plain type')
+      await wait(`${shown}.includes('plain type')`)
+      if (mode === 'unified') {
+        await away()
+        await rest(...old)
+        await waitRequest(n + 2)
+        assert.equal(await ev(sticky), true)
+        await ev(`(async () => {
+          const { editor } = await import('/vendor/monaco/monaco.js')
+          editor.getEditors().find((ed) => ed.getContribution('editor.contrib.contentHover')?.shouldKeepOpenOnEditorMouseMoveOrLeave).setModel(null)
+        })()`)
+        assert.equal(await ev(sticky), false, 'replacing the editor model releases the virtual anchor')
+        await answer(n + 1, 'stale model type')
+        assert.equal(await ev(shown), '')
+      }
+      return console.log(`PASS type hover lifecycle ${name}`)
+    }
+    if (progress) {
+      const loading = `${shown}.includes('타입을 확인하고 있어요')`
+      await ev('window.__hold = true')
+      for (const [line, word, side] of [['taxFor(cart.region)', 'taxFor', 'a:taxFor'], ['flatTax(cart.total)', 'flatTax', 'b:flatTax']]) {
+        const point = await rest(line, word)
+        await wait('!!window.__go')
+        assert.equal((await asked()).at(-1), side)
+        await wait(loading)
+        assert.equal(await ev("document.querySelector('.symbols-said').textContent"), '타입을 확인하고 있어요…')
+        await beside(point, 'the type hint')
+        await sleep(250)
+        await capture(`progress-${word}`)
+        await ev('__go(); window.__go = undefined')
+        await wait(`${shown}.includes(${JSON.stringify(word + '(')})`)
+        await beside(point, 'the type answer')
+        await away()
+      }
+      await rest('coupon.apply(cart.total)', 'cart')
+      await wait('!!window.__go')
+      await wait(loading)
+      await key('Escape', 'Escape')
+      assert.equal(await ev(shown), '')
+      await ev('__go(); window.__go = undefined')
+      await press('mouseMoved', [5, 5])
+      await sleep(300)
+      assert.equal(await ev(shown), '')
+      await ev(`__handlers['symbols.find'] = () => new Promise((done) => { window.__noType = () => done({ state: 'unknown' }) })`)
+      await rest('coupon.apply(cart.total)', 'total')
+      await wait(loading)
+      await ev('__noType()')
+      await wait(`!${shown}`)
+      await away()
+      await ev(`__handlers['symbols.find'] = async () => { throw Object.assign(new Error('Request timed out'), { code: 'timeout' }) }`)
+      await rest('const mode = Mode.live', 'mode')
+      await wait(`${shown}.includes('파일, 메모리 또는 시간 한도에 도달함')`)
+      assert.ok(!await ev(loading), 'a fast answer does not show the hint')
+      await capture('progress-timeout')
+      await away()
+      return console.log(`PASS type progress ${name}`)
+    }
     // A pointer that only passes asks nothing.
     await press('mouseMoved', await at('taxFor(cart.region)', 'taxFor'))
     await press('mouseMoved', [5, 5])
@@ -331,13 +543,57 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
 
   // One definition outside the review: straight there, near the middle, lit for a moment. Back, forward, and Esc to the start.
   const top = await ev(`document.querySelector('.diff').scrollTop`)
+  await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js')
+    const frames = window.__symbolLight = []
+    let opened, subscription
+    const stop = () => { observe.disconnect(); subscription?.dispose() }
+    const check = (changes) => {
+      const walk = document.querySelector('.walk:not([hidden])')
+      const host = walk?.querySelector('.walk-host')
+      const reader = editor.getEditors().find((e) => host?.contains(e.getDomNode()))
+      const model = reader?.getModel()
+      const node = reader?.getDomNode()
+      if (opened) {
+        if (opened.walk !== walk || opened.node !== node || opened.model !== model ||
+          changes.some((change) => change.target === walk && change.attributeName === 'hidden')) return stop()
+        if (!node.querySelector('.symbolHighlight') && !model.getAllDecorations().some((d) => d.options.className === 'symbolHighlight')) {
+          frames.push([Math.round(performance.now()), false])
+          stop()
+        }
+        return
+      }
+      if (!walk?.querySelector('.trail .where')?.textContent.startsWith('src/billing/tax.ts:65') || !(model?.getLineCount() >= 65)) return
+      const text = model.getLineContent(65)
+      const column = text.indexOf('taxFor') + 1
+      if (!column) return
+      const range = reader.getScrolledVisiblePosition({ lineNumber: 65, column: column + 2 })
+      if (!range) return
+      const box = node.getBoundingClientRect()
+      const x = box.left + range.left, y = box.top + range.top + range.height / 2
+      const line = document.elementFromPoint(x, y)?.closest('.view-line')
+      if (!line || !node.contains(line) || line.textContent.replaceAll('\\u00a0', ' ') !== text) return
+      if ([...node.querySelectorAll('.symbolHighlight')].some((mark) => {
+        const r = mark.getBoundingClientRect()
+        return mark.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && r.left <= x && x < r.right && r.top <= y && y < r.bottom
+      })) {
+        opened = { walk, node, model }
+        frames.push([Math.round(performance.now()), true])
+        subscription = model.onDidChangeDecorations(() => check([]))
+      }
+    }
+    const observe = new MutationObserver(check)
+    observe.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] })
+  })()`)
   await follow(await at('taxFor(cart.region)', 'taxFor'))
   await reader('src/billing/tax.ts:65')
-  await wait(lit)
+  await wait('window.__symbolLight.length > 0')
   await capture('reader')
   assert.deepEqual(await list(), listed, 'the file list stays as it was in the reader')
   await onName('taxFor')
-  await wait(`!${lit}`)
+  const highlight = await wait('window.__symbolLight.length === 2 && window.__symbolLight')
+  assert.deepEqual(highlight.map(([, lit]) => lit), [true, false])
+  console.log('Definition highlight', JSON.stringify(highlight))
   const [, y] = await at('export function taxFor', 'taxFor')
   const [from, tall] = await ev(`(({ top, height }) => [top, height])(document.querySelector('.walk-host').getBoundingClientRect())`)
   assert.ok(y > from + tall * 0.25 && y < from + tall * 0.9, `the definition is in view, at ${y} of ${from}+${tall}`)

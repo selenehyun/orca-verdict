@@ -5,9 +5,10 @@
 // PR head first; a refused or unsure write keeps the text the person wrote.
 import { shownFile } from './forms'
 import { openedFile } from './gaps'
+import { syntaxLanguage } from './diff'
 import type { AgentChoice, AgentModel, AgentPicker, ChangeDelivery, ChangeStep, ChangeTarget, GhQuestion as Asked, GhSending, GhTurn as Turn, GhView } from '../src/protocol'
 import { MCP_NAME } from '../src/build.mjs'
-import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
+import { anchorLine, ASKS_DESK, carryReview, changedFiles, codeLink, diffKey, diffSource, editSpan, replyRequest, samePr, showsAnchor, commentTime, conversationOf, fitted, hunkTail, lineNow, usedPaths, whichPrs, carryAnchor, carryReturnLine, diffAt, diffDiffers, findingDraft, isOwn, joinThreads, jsonSize, sideText, hunkView, oldAnchor, parsePrInput, placeThread, rangeEnds, threadLines, unsentComments, type GhComment, type GhLoad, type GhThread, type LineAnchor, type Placement, type DiffSide, type PostsFailed, type LostMerge, type MergeInfo, type MergeMethod, type PrChoice, type ThreadState, type ViewedState, withSaved, isAsk } from '../src/gh-model'
 import type { Applied, Mutation } from '../src/github'
 import { routeMode, answerPlaces as blockPlaces, answerRefs, citationPlace, type CitationOrigin, type CitationPlace, citationRevision, diagramRefs, mermaidSourceRefs } from '../src/explain'
 import { diagramSource } from '../src/diagram-source'
@@ -17,8 +18,8 @@ import { nameOf, sameReview } from '../src/merge'
 import { ledgerKey } from '../src/cost'
 import { appear } from './appear'
 import { diskTags, held } from './sync'
-import { drawOver, Own, type ReactElement, type ReactNode } from './ui'
-import { createElement as jsx } from '../vendor/react/react.js'
+import { Btn, drawOver, Own, type ReactElement, type ReactNode } from './ui'
+import { cloneElement, createElement as jsx, Fragment, isValidElement, type MouseEvent as ReactMouseEvent, type ToggleEvent } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
 import { Button } from '../vendor/orca-ui/orca-ui.js'
 import { AgentDisclosure, Effort, LaunchButton, Launcher, PickerLoading, PickerRow, PickerView, WelcomeAgent, WelcomeGitHub, WelcomeKeys } from './launcher'
@@ -26,7 +27,7 @@ import { askedCard, behaviorNote, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
 import { fileCards, threadCard } from './thread'
 import type { LostText } from './hint'
-import { closeWide, conversationEl, drawWide, drawWideScreens, markEntry, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
+import { closeWide, CodeRow, conversationEl, drawWide, drawWideScreens, markEntry, obsoleteEntries, redrawEntries, shownWhole, wideEl, wideId } from './conversation'
 import { onFrame, frameRequest, answered, ofTab, pendingActions, type Pending, sent, tab, whole, why, store } from './pending'
 import { promptPath } from '../src/pr-digest'
 import { rangeCode, selectionBase, selectionHead, type Quote } from '../src/cursor/interact'
@@ -69,8 +70,9 @@ export type HubHost = {
   hasSection(path: string): boolean
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
-  /** Scrolls the diff by the least that shows it all. False: it is not on the diff. */
-  showInZone(el: Element): boolean
+  /** Scrolls the diff by the least that shows all of a box that just opened. */
+  showOpened(find: () => Element | null, wait?: number): void
+  scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
   showConversation(): void
@@ -96,7 +98,7 @@ export type HubHost = {
   /** An outdated thread's own hunk as a small read-only diff editor, kept by thread across renders. */
   snippet(id: string, view: NonNullable<ReturnType<typeof hunkView>>): HTMLElement
   /** Colours a code block as its fence's language (`tag`), in place, and gives that language's name. */
-  paint(code: HTMLElement, tag: string): string
+  colour(code: HTMLElement): Promise<void>
   /** Each session lookup ended (with or without one; `pressed`: 에이전트 열기): 리뷰 스킬 asks the session, or the background call, for its skills. */
   sessionLooked?(pressed: boolean): void
   /** The review of a pull request was submitted (`pr`: its address, when it is someone else's). */
@@ -182,16 +184,19 @@ export function copyText(text: string) {
 
 // ---- Markdown, built from text nodes only (src/gh-model.ts): no raw HTML; links open outside, https only ----
 type Jump = (path: string, line: number, pathHint?: string) => void
-function refNodes(text: string, jump: Jump | undefined, refs: ReturnType<typeof diagramRefs>): (Node | string)[] {
-  if (!jump) return [text]
-  const nodes: (Node | string)[] = []
+function refParts<T>(text: string, refs: ReturnType<typeof diagramRefs>, link: (ref: ReturnType<typeof diagramRefs>[number]) => T): (T | string)[] {
+  const parts: (T | string)[] = []
   let at = 0
   for (const ref of refs) {
-    nodes.push(text.slice(at, ref.at), btn(ref.text, { class: 'link answer-ref' }, () => jump(ref.path, ref.line, ref.pathHint)))
+    parts.push(text.slice(at, ref.at), link(ref))
     at = ref.at + ref.text.length
   }
-  return [...nodes, text.slice(at)]
+  return [...parts, text.slice(at)]
 }
+const answerRef = (text: string, jump: () => void, title?: string) => jsx(Btn, { className: 'link answer-ref', title, onClick: jump }, text)
+const answerWords = (text: string, code: boolean, jump?: Jump, paths?: ReadonlySet<string>) => jump
+  ? refParts(text, answerRefs(text, code, paths), ref => answerRef(ref.text, () => jump(ref.path, ref.line, ref.pathHint)))
+  : [text]
 /** Attached pictures by asset, for as long as the tab is open: null is one that stays a link (it can never show, or moves where the
  *  person wants less motion). Kept decoded, so one shown once is there in the very draw that makes its comment again. */
 const pictures = new Map<string, HTMLImageElement | null>()
@@ -276,45 +281,43 @@ function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id
 }
 /** `said`: the GitHub comment the text is of, whose pictures show in place. */
 type DocumentLinks = {
-  link(part: Extract<Inline, { t: 'link' }>, children: (Node | string)[], old: boolean): (Node | string)[]
-  footnote(id: string): HTMLElement
+  link(part: Extract<Inline, { t: 'link' }>, children: ReactNode[], old: boolean): ReactNode[]
+  footnote(id: string): ReactElement
 }
 function changeMark(mark?: MarkdownMark) {
-  return mark && mark !== 'edited' ? h('span', { class: 'symbols-said' }, t(`preview.${mark}`), ' ') : null
+  return mark && mark !== 'edited' ? jsx('span', { className: 'symbols-said' }, t(`preview.${mark}`), ' ') : null
 }
-function changed(mark: MarkdownMark | undefined, children: (Node | string)[], label = true) {
+function changed(mark: MarkdownMark | undefined, children: ReactNode[], label = true) {
   return !mark || mark === 'edited' ? children : [
-    h(mark === 'added' ? 'ins' : 'del', { 'data-md-word': mark }, label ? changeMark(mark) : null, ...children),
+    jsx(mark === 'added' ? 'ins' : 'del', { 'data-md-word': mark }, label ? changeMark(mark) : null, ...children),
   ]
 }
-function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, said?: string, doc?: DocumentLinks, old = false): (Node | string)[] {
-  return parts.flatMap((p): (Node | string)[] => {
-    if (p.t === 'br') return [h('br')]
+function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, said?: string, doc?: DocumentLinks, old = false): ReactNode[] {
+  return parts.flatMap((p): ReactNode[] => {
+    if (p.t === 'br') return [jsx('br')]
     if ('text' in p) {
       const { file } = p
-      if (jump && file && isRepoPath(file.path)) return [btn(file.label, { class: 'link answer-ref', title: file.path }, () => jump(file.path, file.line))]
-      const contents = jump ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
-      return p.t === 'code' ? [h('code', {}, ...contents)] : contents
+      if (jump && file && isRepoPath(file.path)) return [answerRef(file.label, () => jump(file.path, file.line), file.path)]
+      const contents = answerWords(p.text, p.t === 'code', jump, paths)
+      return p.t === 'code' ? [jsx('code', {}, ...contents)] : contents
     }
     if (p.t === 'footnote') return doc ? [doc.footnote(p.id)] : []
     if (p.t !== 'link') {
       const contents = inlineNodes(p.children, jump, paths, said, doc, old || p.t === 'removed')
       if (p.t === 'added' || p.t === 'removed') return changed(p.t, contents)
-      return [h(p.t === 'b' ? 'strong' : p.t === 'i' ? 'em' : p.t, {}, ...contents)]
+      return [jsx(p.t === 'b' ? 'strong' : p.t === 'i' ? 'em' : p.t, {}, ...contents)]
     }
-    if (doc) return doc.link(p, inlineNodes(p.children), old)
-    const a = markdownLink(p.href, p.title, inlineNodes(p.children))
-    if (p.picture && said) showPicture(a, p.picture, said)
-    return [a]
+    const contents = inlineNodes(p.children)
+    if (doc) return doc.link(p, contents, old)
+    const picture = p.picture
+    return [markdownLink(p.href, p.title, contents, picture && said ? (a) => { if (a) showPicture(a, picture, said) } : undefined)]
   })
 }
-export function markdownLink(href: string, title: string | undefined, children: (Node | string)[]) {
-  const a = h('a', { href, title: title ?? href, rel: 'noreferrer' }, ...children)
-  a.addEventListener('click', (e) => {
+export function markdownLink(href: string, title: string | undefined, children: ReactNode[], ref?: (el: HTMLAnchorElement | null) => void) {
+  return jsx('a', { href, title: title ?? href, rel: 'noreferrer', ref, onClick: (e: ReactMouseEvent<HTMLAnchorElement>) => {
     e.preventDefault()
     void placeOfLink(href).then(async (to) => to ? host.showCode(to.path, to) : void (await orca.shell?.openExternal(href))).catch(() => null)
-  })
-  return a
+  } }, ...children)
 }
 /** The line of the diff on screen a GitHub link names: only at the very commit the diff shows, where its line numbers hold. */
 async function placeOfLink(href: string) {
@@ -329,12 +332,26 @@ async function placeOfLink(href: string) {
   }
   return file && anchorLine(file, link.side, link.line) ? { path: file.path, side: link.side, line: link.line } : undefined
 }
-type DocumentLink = Omit<DocumentLinks, 'footnote'>['link']
-export function markdownView(jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string, link?: DocumentLink) {
+type DocumentLink = DocumentLinks['link']
+function wordsOf(node: ReactNode, heading = false): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(child => wordsOf(child, heading)).join('')
+  if (!isValidElement<{ children?: ReactNode; 'data-md-word'?: string; className?: string }>(node)) return ''
+  if (heading && (node.props['data-md-word'] === 'removed' || node.props.className === 'symbols-said')) return ''
+  return wordsOf(node.props.children, heading)
+}
+export function markdownView({ jump, diagrams, paths, cardId, link, compact, summary }: {
+  jump?: Jump
+  diagrams?: boolean
+  paths?: ReadonlySet<string>
+  cardId?: string
+  link?: DocumentLink
+  compact?: boolean
+  summary?: boolean
+} = {}) {
   let [detailIndex, codeIndex] = [0, 0]
   const scope = desk.scope
   const said = /^comment:(.+)$/s.exec(cardId ?? '')?.[1]
-  const box = h('div', { class: 'md' })
   const prefix = link ? `document-${nextId++}-` : ''
   const headings = new Set<string>()
   const notes = new Map<string, number>()
@@ -343,69 +360,78 @@ export function markdownView(jump?: Jump, diagrams = false, paths?: ReadonlySet<
     if (!notes.has(id)) notes.set(id, notes.size + 1)
     return notes.get(id)!
   }
-  const go = (target: string, ...children: (Node | string)[]) => {
-    const a = h('a', { href: '#' + encodeURIComponent(target) }, ...children)
-    a.addEventListener('click', (event) => {
+  const go = (target: string, children: ReactNode[], label?: string) =>
+    jsx('a', { href: '#' + encodeURIComponent(target), 'aria-label': label, onClick: (event: ReactMouseEvent<HTMLAnchorElement>) => {
       event.preventDefault()
-      const el = box.querySelector<HTMLElement>(`#${CSS.escape(target)}`)
+      const el = event.currentTarget.closest('.md')?.querySelector<HTMLElement>(`#${CSS.escape(target)}`)
       el?.focus({ preventScroll: true })
       el?.scrollIntoView({ block: 'start' })
-    })
-    return a
-  }
+    } }, ...children)
   const doc: DocumentLinks | undefined = link ? {
     link: (part, children, old) => part.relative && part.href.startsWith('#') && !part.image
-      ? [go(prefix + (markdownRelative(part.href, 'file.md')?.hash ?? ''), ...children)]
+      ? [go(prefix + (markdownRelative(part.href, 'file.md')?.hash ?? ''), children)]
       : link(part, children, old),
     footnote: (id) => {
       const number = noteNumber(id)
       const first = !seenNotes.has(id)
       seenNotes.add(id)
-      return h('sup', { id: first ? `${prefix}ref:${number}` : undefined, tabindex: first ? '-1' : undefined },
-        go(`${prefix}note:${number}`, String(number)))
+      return jsx('sup', { id: first ? `${prefix}ref:${number}` : undefined, tabIndex: first ? -1 : undefined },
+        go(`${prefix}note:${number}`, [String(number)]))
     },
   } : undefined
-  function render(b: Block, old = false): HTMLElement {
+  function render(b: Block, old = false): ReactElement<any> {
     const el = block(b, old || b.mark === 'removed')
     if (!b.mark) return el
-    if (b.mark === 'edited') { el.dataset.mdChange = b.mark; return el }
-    return h('div', { 'data-md-change': b.mark }, ...changed(b.mark, [el]))
+    if (b.mark === 'edited') return cloneElement(el, { 'data-md-change': b.mark })
+    return jsx('div', { 'data-md-change': b.mark }, ...changed(b.mark, [el]))
   }
-  function block(b: Block, old: boolean): HTMLElement {
+  function block(b: Block, old: boolean): ReactElement<any> {
     const inline = (nodes: Inline[]) => inlineNodes(nodes, jump, paths, said, doc, old)
     const sub = (nested: Block) => render(nested, old)
     const mermaid = b.kind === 'code' && b.lang.toLowerCase() === 'mermaid'
     if (mermaid && diagrams && !doc) return renderDiagram(b.text, jump, paths)
     if (b.kind === 'code') {
-      const code = h('code', {}, ...(jump ? refNodes(b.text, jump, answerRefs(b.text, false, paths)) : [b.text]))
       const key = cardId && `${cardId}.${codeIndex++}`
-      const el = h('div', { class: 'md-code' },
-        h('div', { class: 'md-code-head' }, h('span', { class: 'lang' }, b.lang === 'suggestion' ? t('gh.suggestion') : host.paint(code, b.lang)), btn(t('gh.copy'), { class: 'btn sm', 'data-anchor': key && `copy.${key}` }, () => copyText(b.text))),
-        h('pre', {}, code))
-      return mermaid && (said || doc) && (!doc || diagramSource(b.text, true))
-        ? renderDiagram(b.text, undefined, undefined, { key: key ?? `${prefix}${codeIndex++}`, code: el }) : el
+      const syntax = b.lang === 'suggestion' || compact ? undefined : syntaxLanguage(b.lang)
+      const label = b.lang === 'suggestion' ? t('gh.suggestion') : syntax?.aliases?.[0] ?? syntax?.id ?? b.lang
+      const code = jsx('code', { 'data-lang': syntax?.id, ref: syntax && !summary ? ((el: HTMLElement | null) => { if (el) void host.colour(el) }) : undefined }, ...answerWords(b.text, false, jump, paths))
+      const el = compact ? jsx(CodeRow, { lines: b.text.replace(/\n$/, '').split('\n').length })
+        : jsx('div', { className: 'md-code' },
+          jsx('div', { className: 'md-code-head' }, jsx('span', { className: 'lang' }, label),
+            summary ? null : jsx(Btn, { className: 'btn sm', 'data-anchor': key && `copy.${key}`, onClick: () => copyText(b.text) }, t('gh.copy'))),
+          jsx('pre', {}, code))
+      if (!mermaid || !(said || doc) || (doc && !diagramSource(b.text, true))) return el
+      const slot = h('div')
+      const diagram = renderDiagram(b.text, undefined, undefined, { key: key ?? `${prefix}${codeIndex++}`, code: slot, compact })
+      return jsx(Fragment, null, diagram, createPortal(el, slot))
     }
-    if (b.kind === 'literal') return h('p', { class: 'md-literal' }, b.text)
-    if (b.kind === 'frontMatter') return h('pre', { class: 'md-front-matter' }, h('code', {}, b.text))
-    if (b.kind === 'alert') return h('aside', { class: 'md-alert', 'data-alert': b.alert },
-      h('p', { class: 'md-alert-title' }, t(`preview.alert.${b.alert}`)), ...b.blocks.map(sub))
-    if (b.kind === 'footnotes') return h('section', { class: 'md-footnotes', 'aria-label': t('preview.footnotes') },
-      h('ol', {}, ...b.items.map(({ id, blocks, mark }) => {
+    if (b.kind === 'literal') return jsx('p', { className: 'md-literal' }, b.text)
+    if (b.kind === 'frontMatter') return jsx('pre', { className: 'md-front-matter' }, jsx('code', {}, b.text))
+    if (b.kind === 'alert') return jsx('aside', { className: 'md-alert', 'data-alert': b.alert },
+      jsx('p', { className: 'md-alert-title' }, t(`preview.alert.${b.alert}`)), ...b.blocks.map(sub))
+    if (b.kind === 'footnotes') return jsx('section', { className: 'md-footnotes', 'aria-label': t('preview.footnotes') },
+      jsx('ol', {}, ...b.items.map(({ id, blocks, mark }) => {
         const number = noteNumber(id)
-        const back = go(`${prefix}ref:${number}`, '↩')
-        back.setAttribute('aria-label', t('preview.footnoteBack'))
-        return h('li', { id: `${prefix}note:${number}`, tabindex: '-1', value: number.toString(), 'data-md-change': mark },
+        const back = go(`${prefix}ref:${number}`, ['↩'], t('preview.footnoteBack'))
+        return jsx('li', { id: `${prefix}note:${number}`, tabIndex: -1, value: number.toString(), 'data-md-change': mark },
           ...changed(mark, blocks.map(child => render(child, old || mark === 'removed'))), back)
       })))
-    if (b.kind === 'hr') return h('hr')
-    if (b.kind === 'list') return h(b.ordered ? 'ol' : 'ul', { start: b.start?.toString() }, ...b.items.map(it => {
+    if (b.kind === 'hr') return jsx('hr')
+    if (b.kind === 'list') return jsx(b.ordered ? 'ol' : 'ul', { start: b.start?.toString() }, ...b.items.map(it => {
       const content = it.blocks.map(child => render(child, old || it.mark === 'removed'))
       const attrs = { 'data-md-change': it.mark }
-      if (it.checked === undefined) return h('li', attrs, ...changed(it.mark, content))
-      const label = content.find(el => el.tagName === 'P' && el.textContent?.trim())
-      if (label) label.id = `md-task-${nextId++}`
-      return h('li', { ...attrs, class: 'md-task' },
-        h('input', { type: 'checkbox', disabled: true, checked: it.checked, 'aria-labelledby': label?.id }), ...changed(it.mark, content))
+      if (it.checked === undefined) return jsx('li', attrs, ...changed(it.mark, content))
+      const labelTask = (item: HTMLLIElement | null) => {
+        if (!item) return
+        // The picture refs have already replaced cached attachments with their images.
+        const label = [...item.querySelectorAll<HTMLElement>(':scope > p, :scope > :is(ins, del) > p')].find(p => p.textContent?.trim())
+        if (label) {
+          label.id = `md-task-${nextId++}`
+          item.querySelector('input')!.setAttribute('aria-labelledby', label.id)
+        }
+      }
+      return jsx('li', { ...attrs, className: 'md-task', ref: labelTask },
+        jsx('input', { type: 'checkbox', disabled: true, defaultChecked: it.checked }), ...changed(it.mark, content))
     }))
     if (b.kind === 'details') {
       const key = cardId && `${scope}:${cardId}:${detailIndex++}`
@@ -413,10 +439,9 @@ export function markdownView(jump?: Jump, diagrams = false, paths?: ReadonlySet<
       const content = b.raw.trimEnd()
       if (key && saved && saved.content !== content) openMarkdownDetails.delete(key)
       let open = saved?.content === content ? saved.open : b.open
-      const el = h('details', { open },
-        b.summary ? h('summary', {}, ...inline(b.summary)) : null, ...b.blocks.map(sub))
-      if (key) el.addEventListener('toggle', () => {
-        if (!el.isConnected || open === el.open) return
+      const onToggle = key ? (event: ToggleEvent<HTMLDetailsElement>) => {
+        const el = event.currentTarget
+        if (event.target !== el || !el.isConnected || open === el.open) return
         open = el.open
         openMarkdownDetails.delete(key)
         if (open !== b.open) openMarkdownDetails.set(key, { content, open })
@@ -424,43 +449,50 @@ export function markdownView(jump?: Jump, diagrams = false, paths?: ReadonlySet<
           const oldest = openMarkdownDetails.keys().next()
           if (!oldest.done) openMarkdownDetails.delete(oldest.value)
         }
-      })
-      return el
+      } : undefined
+      return jsx('details', { open, onToggle }, b.summary ? jsx('summary', {}, ...inline(b.summary)) : null, ...b.blocks.map(sub))
     }
     if (b.kind === 'table') {
-      const row = (cells: Inline[][], tag: 'th' | 'td', mark?: MarkdownMark) => h('tr', { 'data-md-change': mark }, ...cells.map((cell, col) =>
-        h(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined },
+      const row = (cells: Inline[][], tag: 'th' | 'td', mark?: MarkdownMark) => jsx('tr', { 'data-md-change': mark }, ...cells.map((cell, col) =>
+        jsx(tag, { scope: tag === 'th' ? 'col' : undefined, 'data-align': b.align[col] ?? undefined },
           ...changed(mark, inlineNodes(cell, jump, paths, said, doc, old || mark === 'removed'), col === 0))))
-      return h('div', { class: 'md-table' }, h('table', {},
-        h('thead', {}, row(b.header, 'th', b.rowMarks?.[0])),
-        b.rows.length ? h('tbody', {}, ...b.rows.map((cells, i) => row(cells, 'td', b.rowMarks?.[i + 1]))) : null))
+      return jsx('div', { className: 'md-table' }, jsx('table', {},
+        jsx('thead', {}, row(b.header, 'th', b.rowMarks?.[0])),
+        b.rows.length ? jsx('tbody', {}, ...b.rows.map((cells, i) => row(cells, 'td', b.rowMarks?.[i + 1]))) : null))
     }
-    if (b.kind === 'quote') return h('blockquote', {}, ...b.blocks.map(sub))
-    const el = h(b.kind === 'h' ? doc ? `h${b.depth as 1 | 2 | 3 | 4 | 5 | 6}` : 'h4' : 'p', {}, ...inline(b.inline))
+    if (b.kind === 'quote') return jsx('blockquote', {}, ...b.blocks.map(sub))
+    const words = inline(b.inline)
+    const props: { id?: string; tabIndex?: number } = {}
     if (doc && b.kind === 'h' && !old) {
-      const title = el.cloneNode(true) as HTMLElement
-      for (const gone of title.querySelectorAll('[data-md-word="removed"], .symbols-said')) gone.remove()
-      const slug = title.textContent!.trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}_ -]/gu, '').replaceAll(' ', '-')
+      const slug = wordsOf(words, true).trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}_ -]/gu, '').replaceAll(' ', '-')
       let id = slug
       for (let n = 1; headings.has(id); n++) id = `${slug}-${n}`
       headings.add(id)
-      el.id = prefix + id
-      el.tabIndex = -1
+      props.id = prefix + id
+      props.tabIndex = -1
     }
-    return el
+    return jsx(b.kind === 'h' ? doc ? `h${b.depth}` : 'h4' : 'p', props, ...words)
   }
-  return { box, node: render }
+  return render
 }
-export function markdown(src: string, jump?: Jump, diagrams = false, paths?: ReadonlySet<string>, cardId?: string): HTMLElement {
-  const { box, node } = markdownView(jump, diagrams, paths, cardId)
-  for (const b of parseMarkdown(src)) box.append(node(b))
-  return box
+let markdownDraw = 0
+export function markdown(src: string, options?: Parameters<typeof markdownView>[0]) {
+  const node = markdownView(options)
+  // Decoded pictures and Monaco colouring belong to this draw. A redraw makes fresh text as before.
+  return jsx('div', { className: 'md', key: ++markdownDraw }, ...parseMarkdown(src).map(b => node(b)))
+}
+export function markdownSummary(src: string) {
+  const node = markdownView({ summary: true })
+  return wordsOf(parseMarkdown(src).map(b => node(b)))
 }
 export function answerPlaces(text: string, files: ReviewFile[], steps: Step[] = [], origin?: CitationOrigin) {
   return steps.length ? steps : blockPlaces(parseMarkdown(text), files, [], origin)
 }
 export function answerMarkdown(src: string, steps: Step[] = [], source: Review | null | undefined = r(), origin?: CitationOrigin, cardId?: string) {
-  return markdown(src, source ? (path, line, pathHint) => host.jump(citationPlace(path, line, source.files, steps, origin, pathHint), source) : undefined, true, source ? new Set(source.files.map((file) => file.path)) : undefined, cardId)
+  return markdown(src, {
+    jump: source ? (path, line, pathHint) => host.jump(citationPlace(path, line, source.files, steps, origin, pathHint), source) : undefined,
+    diagrams: true, paths: source ? new Set(source.files.map((file) => file.path)) : undefined, cardId
+  })
 }
 
 let nextId = 0
@@ -511,13 +543,17 @@ async function drawDiagram(key: string, source: string, theme: 'dark' | 'default
 }
 
 /** `said`: the diagram is in a GitHub comment, with its code as other code there. It is drawn once near the screen; what cannot be is plain code. */
-function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>, said?: { key: string; code: HTMLElement }) {
-  const code = said ? h('div', {}, said.code) : h('pre', {}, h('code', {}, ...(jump ? refNodes(source, jump, mermaidSourceRefs(source, paths)) : [source])))
+function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>, said?: { key: string; code: HTMLElement; compact?: boolean }) {
+  const code = said ? said.code : h('pre', {}, h('code', {}, ...(jump
+    ? refParts(source, mermaidSourceRefs(source, paths), ref => btn(ref.text, { class: 'link answer-ref' }, () => jump(ref.path, ref.line, ref.pathHint)))
+    : [source])))
   const image = h('div', { class: 'diagram-image', hidden: true })
   const toggle = h('button', { type: 'button', class: 'btn sm', hidden: true, 'data-anchor': said && `diagram.${said.key}` }, t('diagram.source'))
   const box = h('figure', { class: 'answer-diagram' }, image, code, toggle)
   const error = h('figcaption', { role: 'status', hidden: true }, t('diagram.error'))
   box.append(error)
+  if (said?.compact) toggle.remove()
+  let retired = false
   let showSource = !!said && sourceShown.has(said.key)
   const display = () => {
     box.classList.toggle('drawn', !toggle.hidden)
@@ -531,6 +567,7 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
     display()
   }
   const fail = () => {
+    if (retired) return
     error.hidden = !!said
     toggle.hidden = true
     display()
@@ -582,6 +619,7 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
     return { theme, key: `${theme} ${!!said} ${source}` }
   }
   const place = () => {
+    if (retired) return
     const svg = drawings.get(now().key)
     if (svg !== undefined) svg ? show(svg) : fail() // undefined: the theme changed meanwhile, and that draws again
   }
@@ -592,10 +630,12 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
   if (said) nearPicture.set(box, () => {
     queue = queue.then(async () => {
       await new Promise((go) => setTimeout(go)) // presses and scrolling go first
+      if (retired) return
       const { top, bottom } = box.getBoundingClientRect()
       // Pictures drawn above have moved it away, or its card is gone.
       if (!box.getClientRects().length || bottom < -400 || top > innerHeight + 400) return pictureSeen.observe(box)
       await draw()
+      if (retired) return
       if (!drawings.has(now().key)) return pictureSeen.observe(box)
       drawings.get(now().key) ? drawLate(box, place) : place()
     }).catch(() => {}) // quiet: the code is there
@@ -605,20 +645,26 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
     if (drawings.has(now().key)) place()
     else if (said) pictureSeen.observe(box)
     else queue = queue.then(async () => {
-      if (!box.isConnected) return
+      if (retired || !box.isConnected) return
       if (drawingBoard.getClientRects().length) await draw() // not the box: Monaco hides a card outside its visible part too
-      drawings.has(now().key) ? place() : pictureSeen.observe(box)
+      if (!retired) drawings.has(now().key) ? place() : pictureSeen.observe(box)
     }).catch(fail)
   }
   redrawDiagrams.set(box, redraw)
   redraw()
-  return box
+  return jsx(Own, { el: box, onRemove: () => {
+    retired = true
+    pictureSeen.unobserve(box)
+    nearPicture.delete(box)
+    redrawDiagrams.delete(box)
+  } })
 }
 
 // ---- state ----
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
 type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: Quote; selection?: SelectionRange; inlineSelection?: true; /** The guide's question: in the box until the person types, never a draft. */ example?: string }
+export const composerReturns = new WeakMap<Composer, Pick<LineAnchor, 'side' | 'line'> & { shown?: ReviewFile }>()
 const textareaText = (text: string) => text.replace(/\r\n?/g, '\n')
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
@@ -1526,6 +1572,7 @@ const savedPlaces = new Map<Review, Map<string, Review>>()
 function adopted(was: Review, next: Review) {
   const same = sameReview(was, next)
   if (!same) {
+    obsoleteEntries()
     provisional = false
     source = ''
     viewedWrites.clear()
@@ -1680,6 +1727,8 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
   }
   if (open && movedOpen) {
     if (focusKey === openKey) focusKey = composerKey(movedOpen)
+    const place = composerReturns.get(open)
+    if (place && movedOpen !== open) composerReturns.set(open, { side: place.side, line: movedOpen.anchor?.line ?? carryReturnLine(was, next, open.path, place) })
     // The same box (a write or question on its way closes it by identity). Its quoted lines are the same code; their numbers may not be.
     if (movedOpen !== open) Object.assign(open, movedOpen, movedOpen.quote ? { quote: { text: movedOpen.quote.text, where: placeOf(movedOpen), origin: lineOrigin(movedOpen.path, movedOpen.anchor) } } : {})
     if (gone(movedOpen.path, movedOpen.gh)) desk.composer = undefined
@@ -2334,10 +2383,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   host.openFiles([path], 'inPlace', !!anchor)
   host.render()
   // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
-  setTimeout(() => {
-    const box = document.querySelector('.gh-compose')
-    if (box && !host.showInZone(box)) box.scrollIntoView({ block: 'nearest' })
-  }, 150)
+  host.showOpened(() => document.querySelector('.gh-compose'), 150)
 }
 
 function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {
@@ -2486,7 +2532,12 @@ export function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
     return focusSoon(() => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`copy.away:${on.scope}:${key}`)}"]`)?.focus())
   }
   const input = () => document.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"][data-box-scope="${on.scope}"]`)
-  const arrive = () => (input()?.focus({ preventScroll: true }), input()?.scrollIntoView({ block: 'nearest' }))
+  const arrive = () => {
+    const box = input()
+    if (!box) return
+    box.focus({ preventScroll: true })
+    host.scrollIntoDiffView(box, { block: 'nearest' })
+  }
   if (x?.isResolved) openResolved.add(x.id)
   const edited = x?.comments.find((c) => key === `edit:${c.id}`)
   if (edited && desk.editing !== edited.id) {
@@ -2736,7 +2787,7 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   if (mergeMenu) return mergeMenu.hidePopover()
   const on = desk
   const now = mergeMethod(info)
-  const menu = h('div', { class: 'gh-merge-menu', role: 'menu', 'aria-label': t('gh.merge.choose'), popover: 'auto' })
+  const menu = mergeMenu = h('div', {})
   drawOver(menu, info.methods.map((x) => jsx(Button, {
     key: x, type: 'button', variant: 'ghost-muted', size: 'xs',
     className: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': x === now, tabIndex: -1,
@@ -2748,15 +2799,23 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
       focusMerge()
     }
   }, jsx('span', null, t(`gh.merge.${x}`)))))
+  dropDown(button, t('gh.merge.choose'), menu, Math.max(0, info.methods.indexOf(now!)), () => {
+    drawOver(menu, null)
+    if (mergeMenu === menu) mergeMenu = undefined
+  })
+}
+/** Shows `menu`, which has its rows, as Orca's DropdownMenu under `button`, which has a `data-anchor`: whatever draws it again meanwhile, it gets the
+ *  focus back. `first`: the row that has it first. */
+export function dropDown(button: HTMLButtonElement, label: string, menu: HTMLElement, first: number, closed: () => void) {
+  Object.assign(menu, { className: 'gh-merge-menu', role: 'menu', ariaLabel: label, popover: 'auto' })
   const rows = [...menu.querySelectorAll('button')]
-  const at = button.getBoundingClientRect()
+  const at = button.getBoundingClientRect(), { anchor } = button.dataset
   menu.style.top = `${at.bottom + 6}px`
   menu.addEventListener('toggle', () => {
     if (menu.matches(':popover-open')) return
-    drawOver(menu, null)
     menu.remove()
-    if (mergeMenu === menu) mergeMenu = undefined
-    const toggle = document.querySelector<HTMLElement>('[data-anchor="btn.ghMergeMenu"]')
+    closed()
+    const toggle = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(anchor!)}"]`)
     toggle?.setAttribute('aria-expanded', 'false')
     if (!document.activeElement || document.activeElement === document.body) toggle?.focus()
   })
@@ -2771,13 +2830,12 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
     else return
     e.preventDefault()
   })
-  mergeMenu = menu
   document.body.append(menu)
   menu.showPopover()
   appear(menu, 0.98)
   menu.style.left = `${Math.max(8, at.right - menu.offsetWidth)}px`
   button.setAttribute('aria-expanded', 'true')
-  rows[Math.max(0, info.methods.indexOf(now!))]!.focus()
+  rows[first]!.focus()
 }
 /** The header's PR line (header.tsx): number, state, review decision, pending count and submit. */
 function header() {
@@ -2815,8 +2873,8 @@ function banners() {
 }
 
 /** The conversation tab: its count once the PR is read, and its list. None for a review without a PR. */
-function conversation(): { count?: number; el(): HTMLElement } | undefined {
-  if (!active()) return remote() ? { el: () => h('p', { class: 'gh-sub', 'data-say': true }, t(status === 'error' ? 'gh.failed' : 'gh.loading')) } : undefined
+function conversation(): { status: string; count?: never } | { el(): HTMLElement; count: number } | undefined {
+  if (!active()) return remote() ? { status: t(status === 'error' ? 'gh.failed' : 'gh.loading') } : undefined
   const rows = conversationOf(threads, posts)
   return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author }) }
 }
@@ -2862,8 +2920,8 @@ function sig(path: string): string {
 }
 
 // ---- questions about selected lines, answered in place ----
-export const elapsed = (since: number) => {
-  const s = Math.max(0, Math.floor((Date.now() - since) / 1000))
+export const elapsed = (since: number, now = Date.now()) => {
+  const s = Math.max(0, Math.floor((now - since) / 1000))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 // shortcut: a longer conversation can lose its oldest answers to the prompt's 4,096 characters, so the box no longer says it is sent; hand it over in the review file when that matters.

@@ -8,16 +8,31 @@ import { locale, t, text as textOf } from '../src/i18n'
 import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResolved, picked, placementOf, threadSig, writtenOn } from './github'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
-import { Btn, drawIn, elementOf, Own } from './ui'
+import { Btn, drawIn, dropDraw, elementOf, Own, type ReactNode } from './ui'
 
 /** What the person opened: a comment (by id), a thread's whole code (`code:<id>`), the resolved threads. */
 export const shownWhole = new Set<string>()
 const RESOLVED = 'resolved'
 type Draw = { busy: boolean; retry(): void; draw(): void; /** The PR's author: a comment of theirs says so. */ by?: string }
-type Entry = { el: HTMLElement; sig: string }
+type Entry = { el: HTMLElement; sig?: string }
 const entries = new Map<string, Entry>()
 /** The next draw makes every entry again: unsent texts and opened comments were just put back, and no entry's signature tells. */
-export const redrawEntries = () => entries.clear()
+export const redrawEntries = () => { for (const entry of entries.values()) entry.sig = undefined }
+
+function dropEntry({ el }: Entry) {
+  const old = el.querySelector('.wide-old')
+  if (old) dropDraw(old)
+  dropDraw(el)
+  el.remove()
+}
+let obsolete = false
+export const obsoleteEntries = () => { obsolete = true }
+export function dropObsoleteEntries() {
+  if (!obsolete) return
+  obsolete = false
+  for (const entry of entries.values()) dropEntry(entry)
+  entries.clear()
+}
 let root: HTMLElement | undefined
 let draw = () => {}
 
@@ -29,7 +44,7 @@ const cuts = new ResizeObserver((seen) => {
   }
 })
 /** A comment in the list (`words`, its markdown), and the button for the rest of it. Opened in place: nothing is drawn for it. */
-export function Cut({ c, words }: { c: GhComment; words: HTMLElement }) {
+export function Cut({ c, words }: { c: GhComment; words: ReactNode }) {
   const isOpen = shownWhole.has(c.id)
   const show = (box: HTMLElement, on: boolean) => {
     const button = box.nextElementSibling!
@@ -41,30 +56,27 @@ export function Cut({ c, words }: { c: GhComment; words: HTMLElement }) {
   const watch = (box: HTMLElement | null) => {
     if (!box) return
     cuts.observe(box)
-    cuts.observe(words) // a picture that arrives makes only the text taller
+    const text = box.firstElementChild!
+    cuts.observe(text) // a picture that arrives makes only the text taller
     // Tab went on to a link in the part that is cut off.
-    box.addEventListener('focusin', () => box.scrollTop && (box.scrollTop = 0, show(box, true)))
+    const entered = () => { if (box.scrollTop) { box.scrollTop = 0; show(box, true) } }
+    box.addEventListener('focusin', entered)
+    return () => {
+      cuts.unobserve(box)
+      cuts.unobserve(text)
+      box.removeEventListener('focusin', entered)
+    }
   }
   return <>
-    <div className={`conv-cut${c.bot ? ' bot' : ''}${isOpen ? ' open' : ''}`} ref={watch}><Own el={words} /></div>
+    <div className={`conv-cut${c.bot ? ' bot' : ''}${isOpen ? ' open' : ''}`} ref={watch}>{words}</div>
     <Btn className="link conv-more" aria-expanded={isOpen} onClick={(e) => show(e.currentTarget.previousElementSibling as HTMLElement, !shownWhole.has(c.id))}>{t(isOpen ? 'gh.fold' : 'card.more')}</Btn>
   </>
 }
 
 const codeKey = (id: string) => `code:${id}`
 /** A part with code, as one row that says how long it is: the entry's own button opens it. */
-function codeRow(lines: number): HTMLElement {
-  const icon = h('span', { class: 'ic', 'aria-hidden': 'true' })
-  icon.innerHTML = '<svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="m5 4.5-3.5 3.5L5 11.5m6-7L14.5 8 11 11.5"/></svg>'
-  return h('div', { class: 'conv-code' }, icon, t('gh.codeLines', { n: lines }))
-}
-/** The code blocks of a comment, each as a row: done to its markdown before that is drawn. A diagram is a picture as wide as the list; its source is read at full width. */
-export function foldCode(said: HTMLElement) {
-  said.querySelectorAll('.answer-diagram > button').forEach((toggle) => toggle.remove())
-  said.querySelectorAll('pre').forEach((pre) => {
-    const lines = pre.querySelector('code')!.textContent!.replace(/\n$/, '').split('\n').length
-    pre.parentElement!.replaceWith(codeRow(lines))
-  })
+export function CodeRow({ lines }: { lines: number }) {
+  return <div className="conv-code"><span className="ic" aria-hidden="true"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" d="m5 4.5-3.5 3.5L5 11.5m6-7L14.5 8 11 11.5" /></svg></span>{t('gh.codeLines', { n: lines })}</div>
 }
 
 /** What an entry is called where its own words are not on screen. */
@@ -91,7 +103,7 @@ function Item({ x }: { x: GhThread | GhComment }) {
   const kind = what(`${t('gh.kind.thread')}, ${t(`gh.state.${stateOf(x)}`)}`)
   if (p.kind === 'apart' && !open) {
     const code = writtenOn(x, shownWhole.has(codeKey(x.id)))
-    return <>{threadCard(x, { reason: p.reason, code: code && <Own el={codeRow(code.lines)} />, open: button })}{!unnamed(x) && kind}</>
+    return <>{threadCard(x, { reason: p.reason, code: code && <CodeRow lines={code.lines} />, open: button })}{!unnamed(x) && kind}</>
   }
   if (!x.comments.length) return open && <div className="gh-hint">{t('gh.wideHere')}</div>
   return <>{threadStart(x, button)}{x.comments.length > 1 && !open && <div className="gh-hint">{t('gh.replies', { n: x.comments.length - 1 })}</div>}{kind}</>
@@ -107,7 +119,7 @@ function item(x: GhThread | GhComment): HTMLElement {
   return el
 }
 
-/** Puts `next` in `box`, moving no element that is there already: a moved one loses its focus and scroll. */
+/** Puts `next` in `box`, moving no element that is there already: a moved one loses its focus and scroll. The caches own disposal. */
 function fill(box: HTMLElement, next: HTMLElement[]) {
   const keep = new Set(next)
   for (const el of [...box.children]) if (!keep.has(el as HTMLElement)) el.remove()
@@ -126,6 +138,7 @@ function entry(x: GhThread | GhComment, o: Draw): HTMLElement {
     return old.el
   }
   const el = item(x)
+  if (old) dropEntry(old)
   entries.set(x.id, { el, sig })
   return el
 }
@@ -173,7 +186,10 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
   done!.setAttribute('aria-label', t('gh.state.resolved'))
   const shown = showDone ? rows.resolved : []
   const live = new Set([...rows.open, ...shown].map((x) => x.id))
-  for (const id of entries.keys()) if (!live.has(id)) entries.delete(id)
+  for (const [id, entry] of entries) if (!live.has(id)) {
+    dropEntry(entry)
+    entries.delete(id)
+  }
   fill(open!, rows.open.map((x) => entry(x, o)))
   const label = `${t('gh.state.resolved')} ${rows.resolved.length}`
   const toggle = fold!.querySelector('button')
@@ -206,24 +222,26 @@ export function markEntry(id: string | undefined, show = false) {
 // ---- One entry at full width, over the diff: that stays as it is below, only out of reach (main.ts render) ----
 export const wideEl = h('main', { class: 'wide', hidden: true, tabindex: '-1' })
 /** The entry shown there; `go`: pressed just now, so the next draw goes there. */
-let wideAt: { id: string; go?: boolean; /** The id is a file's path. */ screens?: true } | undefined
+let wideAt: { id: string; go?: boolean; /** The id is a file's path, and this draws it. */ screens?: (path: string, wide: true) => HTMLElement | undefined; /** Takes that element out again. */ back?: () => void } | undefined
 export const wideId = () => wideAt?.screens ? undefined : wideAt?.id
 /** The entries shown there since it opened, by id, and what the button under a thread's old code (`more`) goes by. Each is drawn again only when
  *  it changed: the places in long lines and what is unfolded stay, also when another entry was shown meanwhile. */
 const wides = new Map<string, Entry & { more?: string }>()
 
-/** The pictures of a file (screens.tsx) at full width, in the same place. */
-export function wideScreens(path: string) {
+/** The pictures of a file (screens.tsx), or the page it is (page.tsx), at full width, in the same place. */
+export function wideScreens(path: string, screens: NonNullable<typeof wideAt>['screens'] = screensEl, back?: () => void) {
   closeWide()
-  wideAt = { id: path, screens: true, go: true }
+  wideAt = { id: path, screens, back, go: true }
 }
 /** True while they are what is open there. */
 export function drawWideScreens(): boolean {
   if (!wideAt?.screens) return false
-  const { id, go } = wideAt
-  const el = screensEl(id, true)
+  const { id, go, screens } = wideAt
+  const el = screens(id, true)
   if (!el) return closeWide(), true
   wideAt.go = false
+  // A page that is moved any other way starts again.
+  if (el.isConnected && el.parentElement !== wideEl) wideEl.moveBefore(el, null)
   fill(wideEl, [el])
   wideEl.setAttribute('aria-label', el.getAttribute('aria-label')!)
   wideEl.hidden = false
@@ -240,12 +258,14 @@ export function closeWide(back = false) {
   if (!wideAt) return
   const button = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`convwide.${wideAt.id}`)}"]`)
   const inside = back || wideEl.contains(document.activeElement)
-  const { id, screens } = wideAt
+  const { id, screens, back: takeOut } = wideAt
   wideAt = undefined
+  takeOut?.()
   wideEl.hidden = true
   delete wideEl.dataset.now
-  wideEl.replaceChildren()
+  for (const entry of wides.values()) dropEntry(entry)
   wides.clear()
+  wideEl.replaceChildren()
   markEntry(picked)
   if (!inside) return
   if (screens) focusAnchor(`screens.wide:${id}`, `screens:${id}`) // after the draw, which gives the code back
@@ -276,6 +296,7 @@ export function drawWide(rows: ReturnType<typeof conversationOf>, busy: boolean,
     const el = elementOf(isThread
       ? threadCard(x, { reason: placed && placed.kind === 'apart' ? placed.reason : undefined, code: <div className="wide-old" />, close })
       : commentCard(x, true, { twice: true, wide: true, end: close }))
+    if (kept) dropEntry(kept)
     wides.set(id, kept = { el, sig })
   }
   fill(wideEl, [kept.el])

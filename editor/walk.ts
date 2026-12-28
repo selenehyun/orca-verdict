@@ -1,9 +1,9 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
-import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, checkSummary, type ProjectCheck, textTag } from '../src/format'
+import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, sidesOf, agentItems, checkSummary, type ProjectCheck, textTag } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, citationRef, type CitationRead, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newMarks, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
-import { zoneAnchors } from '../src/diff-model'
+import { modelLine, zoneAnchors } from '../src/diff-model'
 import { diffSource } from '../src/gh-model'
 import type { InvestigateResult } from '../src/investigator'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -12,8 +12,8 @@ import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
-import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
+import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
+import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, scrollFor, sections, syncScroll } from './diff'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
 import { drawIn } from './ui'
 import type { AnswerOrigin } from '../src/protocol'
@@ -38,14 +38,8 @@ function sourceOf(ref: CodeRef, path: string, r = review!): { content?: ReviewFi
 export function whereOf(ref: CodeRef, path: string, r: Review, file = r.files.find((f) => f.path === path)): { where?: Where } {
   // A renamed file's base side is under its old path.
   const at = ref === 'base' ? (file?.previousPath ?? path) : path
-  if (!r.repo) {
-    if (!r.github) return {}
-    const { owner, repo, number, headSha, baseSha, mergeBase } = r.github
-    return { where: { ...inWorkspace(r), ref: ref === 'base' ? mergeBase ?? `${baseSha}...${headSha}` : headSha, path: at, github: { owner, repo, number } } }
-  }
-  // The checkout diff's base side is read at the merge base and its head at the recorded commit.
-  const head = readHead(r.repo) ?? r.repo.head
-  return { where: { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.mergeBase ?? r.repo.base}...${head}` : head, path: at } }
+  const sides = sidesOf(r)
+  return sides ? { where: { ...inWorkspace(r), ref: sides[ref], path: at, ...(sides.github ? { github: sides.github } : {}) } } : {}
 }
 const contentIds = new WeakMap<object, number>()
 let contentCount = 0
@@ -351,7 +345,10 @@ export function closeWalk(understood = false) {
   render()
   requestAnimationFrame(() => {
     if (from) {
-      if (shows(from.review) && !walk) diffEl.scrollTop = from.scrollTop
+      if (shows(from.review) && !walk) {
+        cancelFarTravel()
+        diffEl.scrollTop = from.scrollTop
+      }
     } else scrollToCurrent('auto')
   })
 }
@@ -779,6 +776,10 @@ export function renderWalk() {
   const stops = f ? walkStops(f, walk!.track, review!.files.find((x) => x.path === f.file)) : []
   if (!f || !stops.length) {
     endWalk()
+    if (!walkEl.hidden) {
+      const narration = walkEl.querySelector('.narration')
+      if (narration) drawIn(narration, null)
+    }
     walkEl.hidden = true
     if (!diffEl.hidden) return
     diffEl.hidden = false
@@ -1087,15 +1088,20 @@ export function focusCurrent(): boolean {
   return document.activeElement === card()
 }
 
-export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), card = false) {
+export function scrollToCurrent(behavior?: ScrollBehavior, card = false, far = false) {
   const f = current()
   const s = f && sections.get(f.file)
   if (!f || !s) return
-  const scrollFrom = (target: number, cardHeight = 0) => scrollDiffTo(s, target, behavior, card || s.host.hidden ? cardHeight : undefined)
+  const scrollFrom = (target: number, cardHeight = 0) => scrollDiffTo(s, target, behavior ?? scrollBehavior(), card || s.host.hidden ? cardHeight : undefined)
   if (!s.editor || s.host.hidden) {
-    const box = s.loose.querySelector(`#card-${CSS.escape(f.id)}`)
+    const boxAt = () => s.loose.querySelector(`#card-${CSS.escape(f.id)}`)?.getBoundingClientRect()
+    const box = boxAt()
     if (box) {
-      const { top, height } = box.getBoundingClientRect()
+      if (far && !card && glideFar(() => {
+        const at = boxAt()
+        if (at) return scrollFor(s, at.top, at.height)
+      })) return
+      const { top, height } = box
       scrollFrom(top, height)
     }
     return
@@ -1106,6 +1112,11 @@ export function scrollToCurrent(behavior: ScrollBehavior = scrollBehavior(), car
   const offset = card
     ? ed.getBottomForLineNumber(after)
     : ed.getTopForLineNumber(after)
+  const destination = () => scrollFor(s, s.track.getBoundingClientRect().top + ed.getTopForLineNumber(zoneAnchors(s.sides, [f])[0].afterLine))
+  if (far && !card && glideFar(() => s.diffed && !s.stale && s.editor?.getModifiedEditor() === ed && !s.host.hidden ? destination() : undefined, () => {
+    const line = modelLine(s.sides, f.endLine ?? f.line)
+    if (line) markLine(ed, line)
+  }, undefined, destination)) return
   scrollFrom(s.track.getBoundingClientRect().top + offset)
   if (card) {
     syncScroll(s)

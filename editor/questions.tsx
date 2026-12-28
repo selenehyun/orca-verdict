@@ -190,7 +190,7 @@ function changeBox(card: Asked, turn: Turn): ReactElement | null {
     <ChangeGroup turn={turn} className="gh-change" label={delivery.workspace}>
       <div>{delivery.workspace}</div>
       {turn.workAnswer === undefined && <ul>{changes}{going(delivery)}</ul>}
-      {turn.workAnswer !== undefined ? <div><Own el={answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review, undefined, `thread-work:${turn.id}`)} /></div>
+      {turn.workAnswer !== undefined ? <div>{answerMarkdown(turn.workAnswer, [], turnSources.get(turn)?.review, undefined, `thread-work:${turn.id}`)}</div>
         : delivery.state === 'sending' ? <div data-say="">{t('agent.launchUnconfirmed', { agent: displayAgent(delivery.agent) })}</div>
           // The clock is outside: inside, a screen reader would read it out every second.
           : <div><span data-say="">{t('ask.changeDone.send')}{' · '}{displayAgent(delivery.agent)}{' '}{t(turn.late ? 'ask.late' : 'ask.changeWorking')}</span>{' '}<span data-since={delivery.since}>{elapsed(delivery.since)}</span></div>}
@@ -343,7 +343,7 @@ function AskedCard({ a }: { a: Asked }) {
       <div key={x.id} className="gh-turn">
         <div className="msg human"><span className="who">{t('who.me')}</span><span className="gh-q">{x.q}</span></div>
         <div className="msg agent">
-          {x.answer !== undefined ? <><Own el={agentWho(x.agentId)} /><Own el={answerMarkdown(x.answer, x.steps, source, origin, `thread-answer:${x.id}`)} /></>
+          {x.answer !== undefined ? <><Own el={agentWho(x.agentId)} />{answerMarkdown(x.answer, x.steps, source, origin, `thread-answer:${x.id}`)}</>
             : x.late
               ? <div className="gh-late"><Own el={agentWho(x.recipientId)} /><span data-say="">{t(a.stale ? 'ask.lateRestart' : 'ask.late')}</span>{terminalId && !work && toSession()}</div>
               : <div className="gh-waiting" data-say={`${answerAgentName(x.recipientId)} · ${t('ask.waitingReply')}`}><Own el={agentWho(x.recipientId)} /><span className="spin" aria-hidden="true" />{t('ask.waitingReply')}<span className="gh-elapsed" data-since={x.since}>{elapsed(x.since)}</span></div>}

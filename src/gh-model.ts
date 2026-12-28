@@ -83,6 +83,8 @@ export type PrMeta = {
   id: string
   owner: string
   repo: string
+  /** GitHub's number of the repository: it stays when the repository gets another name. */
+  repoId?: number
   number: number
   url: string
   title: string
@@ -650,27 +652,54 @@ export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000,
 }
 
 /** An answer too big for one (a whole review, a diff) crosses as parts of its JSON text: the worker keeps the text
- *  under a token until its last part is read, or 32 newer ones came (a walkthrough reads many files at once); the editor joins them (editor/pending.ts whole). */
-export type Parts = { parts: string }
-const kept = new Map<string, string>()
+ *  under a token until its last part is read, or 32 newer ones came (a walkthrough reads many files at once); the editor joins them (editor/pending.ts whole).
+ *  `size`: how long the text is. */
+export type Parts = { parts: string; size: number }
+type Owner = { panel: string; end: AbortSignal; still: () => Promise<unknown>; lost: () => void }
+const kept = new Map<string, { text: string; owner?: Owner }>()
 let made = 0
-export function partsOf<T>(value: T): T | Parts {
+/** Once: whatever drops an answer that did not come whole says so to its owner here. */
+function drop(token: string) {
+  const { owner } = kept.get(token) ?? {}
+  if (kept.delete(token)) owner?.lost()
+}
+/** `owner`: only this panel may read the rest, until `end`, or until `still` rejects. `lost`: it did not come whole. */
+export function partsOf<T>(value: T, owner?: Owner): T | Parts {
   // Orca's two limits (jsonSize): a diff of many short lines passes 10,000 values long before 1 MiB.
   const size = jsonSize(value)
   if (size.bytes <= 900_000 && size.values <= 9_000) return value
   const { text } = size
   const token = `p${++made}-${Date.now()}`
-  kept.set(token, text)
-  if (kept.size > 32) kept.delete(kept.keys().next().value!)
-  return { parts: token }
+  kept.set(token, { text, owner })
+  owner?.end.addEventListener('abort', () => drop(token), { once: true })
+  if (kept.size > 32) {
+    const done = [...kept].find(([, { text }]) => !text)?.[0] // came whole, and waits only for word that its last part did not
+    if (done) kept.delete(done)
+    else drop(kept.keys().next().value!)
+  }
+  return { parts: token, size: text.length }
 }
+/** The next part for `panel`, where what it is of may still be read. */
+export async function partNow(token: string, offset: number, panel: string) {
+  const owner = kept.get(token)?.owner
+  if (owner && owner.panel !== panel) throw gone(token)
+  try {
+    await owner?.still()
+  } catch (e) {
+    drop(token)
+    throw e
+  }
+  return partOf(token, offset)
+}
+const gone = (token: string) => new Error(`answer ${token} is gone: ask again`)
 /** 300,000 UTF-16 units are at most 900 kB as UTF-8 (JSON text has no raw control characters to escape). */
 export function partOf(token: string, offset: number): { text: string; next?: number } {
-  const text = kept.get(token)
-  if (text === undefined) throw new Error(`answer ${token} is gone: ask again`)
+  const { text, owner } = kept.get(token) ?? {}
+  if (text === undefined) throw gone(token)
   let end = Math.min(offset + 300_000, text.length)
   if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end-- // a surrogate pair stays whole
-  if (end >= text.length) kept.delete(token)
+  if (offset >= text.length) drop(token) // the editor gives it up, maybe as the last part did not reach it
+  else if (end >= text.length) owner ? kept.set(token, { text: '', owner }) : kept.delete(token)
   return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }
 
@@ -1278,6 +1307,56 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
   // A box goes on a line only where follow is sure: else it waits on the file, its text kept.
   const at = follow(sides, from, a.line)
   return at?.sure ? { ...a, line: at.at + a.line - from, ...(a.startLine !== undefined ? { startLine: at.at } : {}) } : undefined
+}
+
+/** The keyboard returns beside a lost anchor. Follow a nearby line with context away from the deletion. */
+export function carryReturnLine(old: Review, fresh: Review, path: string, { side, line, shown }: Pick<LineAnchor, 'side' | 'line'> & { shown?: ReviewFile }): number {
+  const left = side === 'LEFT'
+  if ((left || !(old.repo?.readAt || fresh.repo?.readAt)) && sameCode(old, fresh, path, left ? 'base' : 'head')) return line
+  const was = shownLines(shown ?? old.files.find((f) => f.path === path), left)
+  const now = shownLines(fresh.files.find((f) => f.path === path), left)
+  const pairsOf = (step: -1 | 1) => {
+    const pairs = new Map<string, Map<string, number | undefined>>()
+    // Count appearances in overlapping hunks as follow does, even at the same line number.
+    for (const { no, text } of now.list) {
+      const neighbour = now.byNo.get(no + step)
+      if (neighbour === undefined || now.byNo.get(no) !== text) continue
+      let at = pairs.get(text)
+      if (!at) pairs.set(text, (at = new Map()))
+      at.set(neighbour, at.has(neighbour) ? undefined : no)
+    }
+    return pairs
+  }
+  const abovePairs = pairsOf(-1), belowPairs = pairsOf(1)
+  // shortcut: only the displayed diff can place a lost line here, use a commit-to-commit diff if invisible changes need to be followed.
+  const nearby = (no: number, text: string, beside: 'above' | 'below') => {
+    const above = beside === 'above'
+    const neighbour = was.byNo.get(no + (above ? -1 : 1))
+    if (neighbour !== undefined) {
+      const lineText = was.byNo.get(no)
+      if (!lineText?.trim()) return undefined
+      return (above ? abovePairs : belowPairs).get(lineText)?.get(neighbour)
+    }
+    const matches = now.byText.get(text)
+    if (matches?.length === 1 && was.byText.get(text)?.length === 1) return matches[0]!.no
+  }
+  const text = was.byNo.get(line)
+  if (text !== undefined) {
+    const here = nearby(line, text, 'above') ?? nearby(line, text, 'below')
+    if (here !== undefined) return here
+  }
+  let before: number | undefined
+  for (let i = was.list.length - 1; i >= 0; i--) {
+    const { no, text } = was.list[i]!
+    const at = no < line ? nearby(no, text, 'above') : undefined
+    if (at !== undefined) { before = at - no; break }
+  }
+  for (const { no, text } of was.list) {
+    const at = no > line ? nearby(no, text, 'below') : undefined
+    // When the gap kept its length, keep the offset within it.
+    if (at !== undefined) return before === at - no ? line + before : at
+  }
+  return line + (before ?? 0)
 }
 
 /** A draft key of a question, not of a GitHub comment (editor/github.ts composerKey, editor/questions.tsx AskBox). */

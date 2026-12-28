@@ -13,6 +13,7 @@ import { DATA_DIR } from './build.mjs'
 import { endsGroup, execProgram, findPrograms, pathOr } from './git'
 import { PICTURE_BYTES } from './github'
 import { began, type Ended, type Jail, jailed } from './jail'
+import { ownTemp } from './own-folder'
 import type { MadeScreen, Making, ScreenBuild } from './protocol'
 
 const LIMIT_MS = 20 * 60_000
@@ -338,12 +339,10 @@ async function removeRun(dir: string) {
 }
 /** What cannot be removed now (a process still writes there) goes the next time. */
 async function removeOld(dir: string) {
-  for (const name of await readdir(dir).catch(() => [])) if (name.startsWith('run-old-')) {
-    const old = join(dir, name)
-    // Folders the code took its own rights from.
-    await rm(old, { recursive: true, force: true }).catch(async () => (await run('/bin/chmod', ['-R', 'u+rwx', old]).catch(() => ''), rm(old, { recursive: true, force: true }).catch(() => undefined)))
-  }
+  for (const name of await readdir(dir).catch(() => [])) if (name.startsWith('run-old-')) await clear(join(dir, name))
 }
+/** Also with folders in it that the code took its own rights from. */
+const clear = (path: string) => rm(path, { recursive: true, force: true }).catch(async () => (await run('/bin/chmod', ['-R', 'u+rwx', path]).catch(() => ''), rm(path, { recursive: true, force: true }).catch(() => undefined)))
 type Owner = { pid: number; began?: string }
 /** Whether a run goes on, here or in another Verdict of this computer. The folder of one left by a crash is removed; no process is ended for it. */
 async function busy(dir: string) {
@@ -408,10 +407,16 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
   const late = new AbortController()
   const timer = setTimeout(() => late.abort(new MakeError('time')), LIMIT_MS)
   const signal = AbortSignal.any([o.signal, late.signal])
+  let temp: string | undefined
   try {
     const run = realpathSync.native(lockOf(dir))
-    // Another name each time: on macOS a process that stayed may still reach the one of its own run.
-    const work = await mkdtemp(join(run, 'work-'))
+    // On macOS the tools work outside the home folder: one that looks for its settings in every folder up would see there that the
+    // person's .yarnrc.yml or package.json exists, may not read it and fail. The jail of Linux does not show that it exists.
+    // Another name each time: a process that stayed may still reach the one of its own run. Short ones: a socket's path has room for 103 bytes.
+    if (MAC) temp = await ownTemp().then((t) => mkdtemp(join(t, 'vd-'))).catch((e: Error) => { throw new MakeError('files', e.message) })
+    const place = temp ?? run
+    const work = join(place, 'w')
+    await mkdir(work)
     await writeFile(join(run, 'run.json'), JSON.stringify({ pid: process.pid, began: await began(process.pid) } satisfies Owner))
     for (const d of ['home', 'tmp', 'before', 'after', 'bin', 'manager']) await mkdir(join(work, d))
     // Storybook looks for one in every folder up and stops at the first; above this one the sandbox lets it read none.
@@ -476,7 +481,7 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
       if (code) throw new MakeError(/EPERM|Unknown system error 1\b|operation not permitted|ENOTFOUND|EAI_AGAIN|Read-only file system/i.test(out) ? 'refused' : 'build', out, s.name)
     }
     // Under another name, what was built is out of reach of a process that stayed.
-    const built = join(run, 'built')
+    const built = join(place, 'built')
     await rename(work, built)
     const builds = await Promise.all(placed.map(async ({ name }) => {
       const out = join(built, name, o.build.output)
@@ -515,11 +520,13 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
     // What changed is what the person came for.
     shots.sort((a, b) => o.stories.indexOf(a.path) - o.stories.indexOf(b.path) || rank(a) - rank(b))
     await writeFile(join(fresh, 'made.json'), JSON.stringify(shots))
+    signal.throwIfAborted()
     await rm(join(dir, 'made', o.key), { recursive: true, force: true })
     await rename(fresh, join(dir, 'made', o.key))
     return shots
   } finally {
     clearTimeout(timer)
+    if (temp) await clear(temp) // what a crash leaves there, macOS may clear later
     await removeRun(dir)
   }
 }

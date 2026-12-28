@@ -129,11 +129,17 @@ export function keepMoves(s: Section, path: string) {
   } })
 }
 
+/** The numbers of a side for `codeOf`: a line hidden as formatting has no number on the old side, and is code all the same. */
+export function codeNos({ sides: { oldNos, newNos, pairs } }: Section, old: boolean) {
+  if (!old) return newNos
+  const stayed = new Set(pairs.map(([o]) => o))
+  return oldNos.map((no, i) => (no === 0 && stayed.has(i + 1) ? undefined : no))
+}
 /** What is selected in a code editor, without what is no line of its file. */
 export function codeIn(ed: monaco.editor.ICodeEditor, sel: Span) {
   const model = ed.getModel()!
   const s = [...sections.values()].find((x) => x.models?.original === model || x.models?.modified === model)
-  const nos = s?.models!.original === model ? s.sides.oldNos : s?.sides.newNos
+  const nos = s && codeNos(s, s.models!.original === model)
   return nos?.includes(0) ? codeOf(model.getLinesContent(), nos, sel) : model.getValueInRange(sel)
 }
 // A title or a dropped line in what the person copies is no code of the file. Monaco fills the clipboard for a cut too, though nothing here can be cut.
@@ -141,7 +147,7 @@ for (const type of ['copy', 'cut'] as const) addEventListener(type, (e) => {
   const host = (e.target as Element | null)?.closest?.('.host')
   const s = host && e.clipboardData?.getData('text/plain') ? [...sections.values()].find((x) => x.host === host) : undefined
   const ed = s?.editor && [s.editor.getOriginalEditor(), s.editor.getModifiedEditor()].find((x) => x.hasTextFocus())
-  const nos = ed && (ed.getModel() === s!.models!.original ? s!.sides.oldNos : s!.sides.newNos)
+  const nos = ed && codeNos(s!, ed.getModel() === s!.models!.original)
   // Without a selection Monaco copies the whole line.
   const sels = ed?.getSelections()?.map((x): Span => (x.isEmpty() ? { startLineNumber: x.startLineNumber, startColumn: 1, endLineNumber: x.startLineNumber + 1, endColumn: 1 } : x))
   if (!nos || !sels?.some((x) => nos.slice(x.startLineNumber - 1, x.endLineNumber).includes(0))) return

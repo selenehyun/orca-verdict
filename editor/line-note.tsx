@@ -14,7 +14,7 @@ import { hasHistory, LinesDiff, openHistory, PullChip, repoOf, subjectOf } from 
 import { lineNotes, review } from './main'
 import { whole, why } from './pending'
 import { removedLine } from './symbols'
-import { Btn, drawOver, Own } from './ui'
+import { Btn, drawOver, dropDraw, Own } from './ui'
 import { whereOf } from './walk'
 
 /** How long the caret stays on a line before it is asked about. */
@@ -82,9 +82,11 @@ const nameOf = (row: HistoryRow) => `${row.author}, ${agoTime(row.date)} · ${su
 function show(me: Note, row: HistoryRow) {
   const { place } = me
   me.row = row
-  const text = h('button', { type: 'button', class: 'line-note', 'aria-label': `${t('history.title')}: ${nameOf(row)}`, 'aria-expanded': 'false', 'aria-keyshortcuts': ariaKey('lineHistory') }, nameOf(row))
+  const name = nameOf(row)
   const card = me.card = h('div', { class: 'line-card', popover: 'manual', role: 'group', 'aria-label': t('history.title') })
-  const box = me.box = h('div', { class: 'line-note-box', style: `--row: ${lineHeight()}px` }, text, card)
+  const box = me.box = h('div', { class: 'line-note-box', style: `--row: ${lineHeight()}px` })
+  drawOver(box, <><button type="button" className="line-note" aria-label={`${t('history.title')}: ${name}`} aria-expanded="false" aria-keyshortcuts={ariaKey('lineHistory')}>{name}</button><Own el={card} /></>)
+  const text = box.querySelector('button')!
   let timer: ReturnType<typeof setTimeout> | undefined
   const soon = (go: () => void) => (clearTimeout(timer), (timer = setTimeout(() => note === me && go(), HOVER_MS)))
   text.addEventListener('click', openNoted)
@@ -109,6 +111,8 @@ function show(me: Note, row: HistoryRow) {
     cursor.disconnect()
     off?.()
     box.remove()
+    dropDraw(card)
+    dropDraw(box)
   }
   yieldNote()
   requestAnimationFrame(yieldNote) // Monaco gives it its place with the next frame

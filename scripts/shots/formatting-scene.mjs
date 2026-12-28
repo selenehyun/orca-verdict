@@ -1,7 +1,7 @@
 // Changes of form only on the real screen (node scripts/shots/real.mjs off formatting unified|split formatting), answered by the real
-// comparison (src/forms.mjs): invented code in the review `formatting`, with a reformatted call, a body indented for a new `if`, which shows, one with another
+// comparison (src/forms.mjs): invented code in the review `formatting`, with a reformatted call, a body indented for a new `if`, which stands beside it and shows, one with another
 // indentation beside a real change, the same line under a changed condition and under an unchanged one, a file with nothing but formatting and a
-// note on it, a query whose white space is text, and YAML.
+// note on it, a query whose white space is text, and YAML. White space alone folds in all of them, without a proof.
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -71,7 +71,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await ev(`{ const later = window.setTimeout; window.setTimeout = (f, ms, ...a) => later(f, ms === 40_000 ? 1500 : ms, ...a) }`)
     await commit('e')
     await checking()
-    await wait(`!document.querySelector('.form-row')`)
+    await wait(`!document.querySelector('${call}')`)
     assert.match(await code('src/send.ts'), /currency: invoice\.currency,/)
     assert.deepEqual(logs.filter((x) => x.startsWith('EXC')), [])
     console.log(`PASS formatting again ${name}`)
@@ -101,7 +101,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.equal((await box(body)).top, before.top, 'the code stood still')
   assert.match(await code('src/send.ts'), /RETRIES = 5/, 'a real change shows')
   assert.match(await code('src/send.ts'), /if \(!invoice\.paid\)/)
-  assert.match(await code('src/send.ts'), /daysLate/, 'so do lines that stand under a condition now')
+  assert.match(await code('src/send.ts'), /daysLate/, 'so do lines beside a new condition')
   assert.match(await code('src/send.ts'), /'planned'/, 'and the three lines beside a real change')
   assert.doesNotMatch(await code('src/send.ts'), /dueDate|currency/)
   // Told without colours too: the name, the numbers, the signs.
@@ -120,30 +120,30 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   // Focus view folds the unchanged lines around the rows and never a row.
   const focusView = async () => { for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, ...(type === 'keyDown' ? { text: 'f' } : {}) }); await sleep(900) }
   const height = async (px) => { await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: px, deviceScaleFactor: 1, mobile: false }); await sleep(300) }
-  await height(1600) // room for all three rows, also at 320 px
+  await height(1600) // room for all four rows, also at 320 px
   await focusView()
   assert.ok(await ev(`document.querySelectorAll('section.file .editor.modified .diff-hidden-lines').length > 0`), 'unchanged lines are folded')
-  assert.deepEqual((await rows('src/send.ts')).map(([, whole]) => whole), [true, true, true])
+  assert.deepEqual((await rows('src/send.ts')).map(([, whole]) => whole), [true, true, true, true])
   await capture('focus')
   await focusView()
   await height(900)
   await ev(`[...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/labels.ts').scrollIntoView({ block: 'end', behavior: 'instant' })`)
   await wait(`document.querySelector('${twin}')?.textContent.endsWith('Only indentation changed')`)
-  assert.equal(await ev(`!!document.querySelector('[data-anchor="form.src/send.ts:42"]')`), false, 'the same line under a changed condition shows')
+  assert.equal(await ev(`!!document.querySelector('[data-anchor="form.src/send.ts:42"]')`), true, 'the same line under a changed condition too')
   await capture('twins')
-  // A file is asked about once it is near the screen.
+  // A file is asked about once it is near the screen, and never for white space alone.
   await ev(`document.querySelector('main.diff').scrollTop = 1e6`)
-  await wait('__asked.length === 3')
+  await wait('__asked.length === 2')
   await answer()
   await sleep(500)
-  assert.deepEqual(paths.sort(), ['src/labels.ts', 'src/query.ts', 'src/send.ts'], 'only files with such lines, once')
+  assert.deepEqual(paths.sort(), ['src/labels.ts', 'src/send.ts'], 'only files with such lines, once')
   await ev(`document.querySelector('main.diff').scrollTop = 0`)
   await sleep(300)
   assert.deepEqual(await rows('src/labels.ts'), [[`${split ? '' : '−1'}+5Only line breaks, commas, semicolons, other formatting changed`, true]], 'lines with a note never fold')
   assert.match(await code('src/labels.ts'), /return labels\[state\];/)
-  assert.deepEqual(await rows('src/query.ts'), [], 'white space inside a text is a change')
-  assert.deepEqual(await rows('config/mail.yaml'), [], 'so it is in YAML')
-  assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => x.querySelector('.file-status')?.textContent ?? '')`), ['', 'Only formatting changes', '', ''])
+  assert.deepEqual(await rows('src/query.ts'), [[`${split ? '' : '−2'}+2Only indentation changed`, true]], 'white space inside a text folds')
+  assert.deepEqual(await rows('config/mail.yaml'), [[`${split ? '' : '−1'}+1Only indentation changed`, true]], 'so it does in YAML')
+  assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => x.querySelector('.file-status')?.textContent ?? '')`), ['', ...Array(3).fill('Only formatting changes')])
   assert.equal(await ev(`document.querySelector('.file-head .file-status').title`), 'Only line breaks, commas, semicolons, quotes changed')
   const counts = files.map((f) => ['add', 'del'].map((type) => f.hunks.flatMap((h) => h.lines).filter((l) => l.type === type).length))
   assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => [Number(x.querySelector('.plus').textContent.slice(1)), Number(x.querySelector('.minus').textContent.slice(1))])`), counts, 'the counts stay')
@@ -163,16 +163,22 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.match(await code('src/send.ts'), /dueDate/)
   assert.equal(await ev(`document.activeElement.closest('section.file')?.ariaLabel`), 'src/send.ts')
 
-  // The switch in View settings: off shows every line, on again folds them all, also what was opened.
-  const flip = async (to) => { await ev(`document.querySelector('[data-anchor="settings.forms.${to}"]').click()`); await sleep(500) }
-  await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+  // Editor settings: as they are shows every line, on again folds them all, also what was opened.
+  const choose = async (anchor) => { await ev(`document.querySelector('[data-anchor="${anchor}"]').click()`); await sleep(500) }
+  const flip = async (to) => {
+    if (to !== 'off') await choose('settings.forms.fold')
+    await choose(`settings.forms.${to}`)
+  }
+  const openSettings = () => choose('editorSet.open')
+  const closeSettings = async () => { await ev(`document.querySelector('[data-key="editor-set.close"]').click()`); await sleep(300) }
+  await openSettings()
   await wait(`document.querySelector('[data-anchor="settings.forms.lines"]')?.ariaChecked === 'true'`)
   await capture('settings')
-  // The code below the rows stays where it is on screen.
+  // The code below the rows stays where it is on screen, here right under the file's header, with a row above it.
   const low = `(() => { const l = [...document.querySelectorAll('.editor.modified .view-line')].find((x) => x.textContent.includes('limit')); return Math.round(l.getBoundingClientRect().top) })()`
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 420, deviceScaleFactor: 1, mobile: false })
   await sleep(300)
-  await ev(`(() => { const d = document.querySelector('main.diff'), l = ${low}; d.scrollTop += l - d.getBoundingClientRect().top - 90 })()`)
+  await ev(`(() => { const d = document.querySelector('main.diff'), l = ${low}; d.scrollTop += l - d.getBoundingClientRect().top - [...document.querySelectorAll('section.file')].find((x) => x.ariaLabel === 'src/query.ts').querySelector('.file-head').offsetHeight - 2 })()`)
   await sleep(700)
   const still = await ev(low)
   await flip('off')
@@ -188,11 +194,11 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     await flip('code')
     await ev(`document.querySelector('main.diff').scrollTop = 0`)
     await sleep(300)
-    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+    await closeSettings()
     await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
     await sleep(700)
     assert.deepEqual((await rows('src/send.ts')).slice(0, 2), [['  const body = render(invoice, {4 lines · Only line breaks, commas, semicolons changed', true], ['  const due = dueDate(invoice)3 lines · Only indentation changed', true]])
-    assert.equal(await ev(`document.querySelector('${body}').getAttribute('aria-description')`), 'Removed lines: 3, added lines: 3. Folded because the code does the same. Press to open.')
+    assert.equal(await ev(`document.querySelector('${body}').getAttribute('aria-description')`), 'Removed lines: 3, added lines: 3. Folded because only white space changed. Press to open.')
     if (split) assert.deepEqual(await ev(`[...document.querySelectorAll('.editor.original .form-row')].slice(0, 2).map((x) => x.textContent)`), ['  const body = render(invoice, { currency: invoice.currency, locale: invoice.locale })', '    const due = dueDate(invoice)'])
     const [indent, ...same] = await ev(`(() => {
       const row = document.querySelector('${body}'), word = [...row.querySelectorAll('code [class^="mtk"]')].find((x) => x.textContent.includes('const'))
@@ -203,11 +209,11 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     assert.ok(Math.abs(indent - 2 * 7.83) < 1, `two letters in, as the code around: ${indent}`)
     assert.deepEqual(same, [true, true, true])
     await capture('code')
-    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+    await openSettings()
   }
 
   // A selection over a row, by drag or by key, opens it and goes on over the code in it. The end that was moved stays where it is.
-  await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+  await closeSettings()
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
   const point = (text, end = false, side = 'modified') => wait(`(() => {
     const l = [...document.querySelectorAll('.editor.${side} .view-line')].find((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)}) && x.checkVisibility())
@@ -216,11 +222,11 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     return [${end} ? Math.min(spans.at(-1).right, innerWidth - 24) : Math.max(spans[0].left + 1, l.closest('.editor-scrollable').getBoundingClientRect().left + 1), spans[0].top + spans[0].height / 2]
   })()`)
   const refold = async () => {
-    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+    await openSettings()
     await wait(`document.querySelector('[data-anchor="settings.forms.off"]')`)
     await flip('off')
     await flip(look)
-    await ev(`document.querySelector('[data-anchor="header.settings"]').click()`)
+    await closeSettings()
     await ev(`document.querySelector('main.diff').scrollTop = 0`)
     await wait(`document.querySelector('${call}')`)
     await sleep(400)
@@ -438,7 +444,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await wait("/\\b32\\b/.test(document.querySelector('.gh-compose .gh-where')?.textContent)")
   await backOn(32, 'export function schedule')
   await close('.gh-compose', 'textarea')
-  // One that takes line 39 away leaves the box on the file: closing it goes to the line that has the number now.
+  // One that takes line 39 away leaves the box on the file: closing it goes to the line now in its place.
   await goTo('if (invoice.late)')
   for (const [key, code] of [['ArrowDown', 40], ['ArrowUp', 38]]) await press(key, key, code)
   await press('c', 'KeyC', 67)
@@ -447,11 +453,11 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   await commit('d', 7, [], 39)
   await onFile()
   await backOn(39, 'export function close')
-  // With nine more above, 39 is in a row: to the next line that shows.
+  // With nine more above, the old number is in a row. Return past it to the replacement line.
   await commit('e', 7, Array.from({ length: 9 }, (_, i) => `const MOST${i} = ${i}`), 48)
   await onFile()
   assert.ok(await ev(`!!document.querySelector('[data-anchor="form.src/send.ts:38"]')`), 'line 39 is in a row')
-  await backOn(41, 'export function close')
+  await backOn(48, 'export function close')
   await close('.gh-compose', 'textarea')
   // Monaco's own note, when a part it shows whole gets shorter than it was: it goes on with the right number.
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])

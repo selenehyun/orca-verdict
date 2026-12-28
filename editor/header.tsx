@@ -6,13 +6,14 @@ import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { MCP_NAME } from '../src/build.mjs'
 import { keyLabel, modEnter } from '../src/cursor/geometry'
 import { progress } from '../src/decisions'
+import { panelTurns, waitingCount } from '../src/panel-model'
 import type { CheckStatus, Review } from '../src/format'
 import { ariaKey, t, text as textOf, withKey } from '../src/i18n'
 import { appear } from './appear'
-import { againBusy, requestAgain, offersAgain, sentChip, statusPill } from './cards'
+import { againBusy, lastHandoff, requestAgain, offersAgain, sentState } from './cards'
 import { FailNote, StateChip } from './controls'
 import { agentMark } from './github'
-import { DraftRow } from './invite'
+import { DraftRow, LookSpin } from './invite'
 import { cursor, hub, openMode, skills, slots, toggleList } from './main'
 import { Btn, BusyBtn } from './ui'
 import { checksPill } from './walk'
@@ -50,36 +51,49 @@ type Parts = {
 }
 function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
   const p = progress(r)
+  const waiting = waitingCount(r, panelTurns(r, lastHandoff(r)))
+  const waitingText = waiting ? t('progress.waiting', { n: waiting }) : ''
+  const decided = p.decided ? t('progress.decided', { decided: p.decided, total: p.total }) : ''
+  const blocking = p.blockingLeft ? t('progress.left', { label: p.mustLabel, n: p.blockingLeft }) : ''
+  const text = [decided, blocking, waitingText].filter(Boolean).join(' · ')
   const listLabel = folded ? t('list.expand') : t('list.collapse')
-  const status = statusPill(r)
+  const { sent, pill, done: roundDone } = sentState(r)
+  const done = p.total > 0 && p.decided === p.total
   return (
     // The gear is one element, never drawn again: it goes before the meter.
     <header className="top" data-anchor="header" ref={(el) => void (el && gear && el.insertBefore(gear, el.lastChild))}>
       <button type="button" className="icon-btn" data-anchor="header.list" aria-label={listLabel} title={withKey(listLabel, 'list')} aria-keyshortcuts={ariaKey('list')} aria-expanded={!folded} onClick={toggleList}>≡</button>
-      <h1 title={r.summary || r.title} data-anchor="header.title">{r.title}</h1>
+      <div className="top-title">
+        <h1 title={r.summary || r.title} data-anchor="header.title">{r.title}</h1>
+        {text && <span className="review-numbers" title={text} data-say="" data-anchor={sent || done ? undefined : 'header.status'}>
+          {decided && <span className="decided">{decided}</span>}
+          {blocking && <span className="blocking">{blocking}</span>}
+          {waitingText && <span className="waiting">{waitingText}</span>}
+        </span>}
+      </div>
       {gh && <Pr {...gh} />}
       {session && <Session {...session} />}
       {menu && <SkillsMenu {...menu} />}
       {chips && <Chips {...chips} />}
-      {offersAgain(r) && <button type="button" className="btn cta" title={t(againBusy ? 'again.busyHow' : 'again.offerHow')} disabled={againBusy} data-anchor="header.again" onClick={() => requestAgain(r)}>{againBusy ? t('again.busy') : t('again.offer')}</button>}
-      <Progress sent={sentChip(r)} done={!!p.total && p.decided === p.total} text={p.text} />
+      {(againBusy || roundDone) && <button type="button" className="btn cta" title={t(againBusy ? 'again.busyHow' : 'again.offerHow')} disabled={againBusy || !offersAgain(r)} data-anchor="header.again" onClick={() => requestAgain(r)}>{againBusy ? t('again.busy') : t('again.offer')}</button>}
+      <Progress sent={sent} done={!!p.total && p.decided === p.total} />
       {checks && <Checks {...checks} />}
-      {status && <span className="st" aria-label={t('header.status', { status })}><span className="dot" style={{ background: 'var(--add)' }} aria-hidden="true" />{status}</span>}
-      <div className="meter" role="progressbar" aria-label={t('meter.aria')} aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.decided}><span style={{ width: `${p.total ? (100 * p.decided) / p.total : 0}%` }} /></div>
+      {pill && <span className="st" aria-label={t('header.status', { status: pill })}><span className="dot" style={{ background: 'var(--add)' }} aria-hidden="true" />{pill}</span>}
+      <div className="meter" role={p.total ? 'progressbar' : undefined} aria-label={p.total ? t('meter.aria') : undefined} aria-valuemin={p.total ? 0 : undefined} aria-valuemax={p.total || undefined} aria-valuenow={p.total ? p.decided : undefined}>{p.total > 0 && <span style={{ width: `${(100 * p.decided) / p.total}%` }} />}</div>
     </header>
   )
 }
 
 /** How far the decisions are, the way to finish, or who has them and how many changed since. */
-function Progress({ sent, done, text }: { sent: ReturnType<typeof sentChip>; done: boolean; text: string }) {
+function Progress({ sent, done }: { sent: ReturnType<typeof sentState>['sent']; done: boolean }) {
   if (sent?.changed || (!sent && done))
     return <button type="button" className="btn primary cta" aria-keyshortcuts={modEnter()} data-anchor="header.status" onClick={() => openMode({ kind: 'finish' })}>{sent ? t('handoff.resend', { n: sent.changed }) : t('finish')}<kbd>{keyLabel('⌘↵')}</kbd></button>
-  return <span className="progress" data-say="" data-anchor="header.status">{sent ? sent.text : text}</span>
+  return sent?.text ? <span className="progress" data-say="" data-anchor="header.status">{sent.text}</span> : null
 }
 
 /** Octicons link-external-16 (MIT). The host only opens the default browser (shell.openExternal); it has no built-in-browser call. */
 export const ExtIcon = () => <span className="ic" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2Zm6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03 9.28 7.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.75-3.75-1.543-1.543A.25.25 0 0 1 10.604 1Z" /></svg></span>
-const Chevron = () => <span aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span>
+export const Chevron = () => <span aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg></span>
 
 function Pr(gh: Shown<Parts['gh']>) {
   if (gh.wait !== undefined) return <span className="gh-pr muted" data-say="">{gh.wait}</span>
@@ -135,9 +149,13 @@ function Session({ icon, dot, label, chosen, effort, title, opening, open, needs
   )
 }
 
-const SkillsMenu = ({ open, press }: Shown<Parts['menu']>) => (
+const SkillsMenu = ({ open, running, unread, step, press }: Shown<Parts['menu']>) => (
   <span className="skills-wrap">
-    <Btn className="btn skills-btn" aria-haspopup="dialog" aria-expanded={!!open} title={t('skills.title')} onClick={press}>{t('skills.button')}<Chevron /></Btn>
+    <Btn className="btn skills-btn" aria-haspopup="dialog" aria-expanded={!!open} aria-description={unread ? t('skills.draftReady') : step} data-say={step} title={t('skills.title')} onClick={press}>
+      <span className="skills-indicator" aria-hidden="true">{running && <LookSpin />}</span>
+      {t('skills.button')}<Chevron />
+      <span className="skills-indicator" aria-hidden="true">{unread && <span className="skills-unread" />}</span>
+    </Btn>
     {open && <SkillsPopover {...open} />}
   </span>
 )
