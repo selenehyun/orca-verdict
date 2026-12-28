@@ -683,6 +683,8 @@ export const zh: Catalog = {
   'gh.err.notFound': "在 GitHub 上找不到，或 gh 账号无权查看: {detail}",
   'gh.err.rateLimited': "GitHub 速率限制已用完。请在 {at} 之后重试。",
   'gh.err.network': "无法连接 GitHub: {detail}",
+  'gh.late': "{command} 未能及时完成，已停止。请检查网络连接后重试。",
+  'gh.fetching': "Git 仍在获取数据，并会在后台继续。请几分钟后重试。",
   'gh.err.invalid': "GitHub 拒绝了请求: {detail}",
   'gh.err.graphql': "GitHub 错误: {detail}",
   'gh.err.stale': "PR 有新提交 (head {detail})。写入前请先刷新；你写的内容会保留。",

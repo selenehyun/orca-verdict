@@ -683,6 +683,8 @@ export const es: Catalog = {
   'gh.err.notFound': "No está en GitHub, o la cuenta de gh no puede verlo: {detail}",
   'gh.err.rateLimited': "Se agotó el límite de peticiones de GitHub. Vuelve a intentarlo después de las {at}.",
   'gh.err.network': "No se pudo conectar con GitHub: {detail}",
+  'gh.late': "{command} no terminó a tiempo y se detuvo. Comprueba tu conexión e inténtalo de nuevo.",
+  'gh.fetching': "Git todavía está descargando datos y sigue en segundo plano. Inténtalo de nuevo en unos minutos.",
   'gh.err.invalid': "GitHub rechazó la petición: {detail}",
   'gh.err.graphql': "Error de GitHub: {detail}",
   'gh.err.stale': "El PR tiene commits nuevos (head {detail}). Actualiza antes de escribir; tu texto se conserva.",

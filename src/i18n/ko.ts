@@ -683,6 +683,8 @@ export const ko: Catalog = {
   'gh.err.notFound': "GitHub에 없거나 gh 계정이 볼 수 없어요: {detail}",
   'gh.err.rateLimited': "GitHub 요청 한도를 다 썼어요. {at} 이후에 다시 시도하세요.",
   'gh.err.network': "GitHub에 연결하지 못했어요: {detail}",
+  'gh.late': "{command} 명령이 제시간에 끝나지 않아 멈췄어요. 네트워크 연결을 확인하고 다시 시도하세요.",
+  'gh.fetching': "Git이 아직 데이터를 받고 있어요. 뒤에서 계속 받으니 몇 분 뒤에 다시 시도하세요.",
   'gh.err.invalid': "GitHub가 요청을 거부했어요: {detail}",
   'gh.err.graphql': "GitHub 오류: {detail}",
   'gh.err.stale': "PR에 새 커밋({detail})이 있어요. 작성한 글은 남아 있으니 새로고침한 뒤 다시 시도하세요.",

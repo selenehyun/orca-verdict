@@ -691,6 +691,8 @@ var en = {
   "gh.err.notFound": "Not found on GitHub, or gh's account can't see it: {detail}",
   "gh.err.rateLimited": "GitHub's rate limit is used up. Try again after {at}.",
   "gh.err.network": "Couldn't reach GitHub: {detail}",
+  "gh.late": "{command} did not finish in time, so it was stopped. Check your connection and try again.",
+  "gh.fetching": "Git is still fetching. It goes on in the background: try again in a few minutes.",
   "gh.err.invalid": "GitHub refused the request: {detail}",
   "gh.err.graphql": "GitHub error: {detail}",
   "gh.err.stale": "The PR has new commits (head {detail}). Refresh before you write; your text is kept.",
@@ -1938,6 +1940,8 @@ var es = {
   "gh.err.notFound": "No est\xE1 en GitHub, o la cuenta de gh no puede verlo: {detail}",
   "gh.err.rateLimited": "Se agot\xF3 el l\xEDmite de peticiones de GitHub. Vuelve a intentarlo despu\xE9s de las {at}.",
   "gh.err.network": "No se pudo conectar con GitHub: {detail}",
+  "gh.late": "{command} no termin\xF3 a tiempo y se detuvo. Comprueba tu conexi\xF3n e int\xE9ntalo de nuevo.",
+  "gh.fetching": "Git todav\xEDa est\xE1 descargando datos y sigue en segundo plano. Int\xE9ntalo de nuevo en unos minutos.",
   "gh.err.invalid": "GitHub rechaz\xF3 la petici\xF3n: {detail}",
   "gh.err.graphql": "Error de GitHub: {detail}",
   "gh.err.stale": "El PR tiene commits nuevos (head {detail}). Actualiza antes de escribir; tu texto se conserva.",
@@ -3185,6 +3189,8 @@ var fr = {
   "gh.err.notFound": "Introuvable sur GitHub, ou invisible pour le compte gh : {detail}",
   "gh.err.rateLimited": "La limite de requ\xEAtes GitHub est atteinte. R\xE9essayez apr\xE8s {at}.",
   "gh.err.network": "Impossible de joindre GitHub : {detail}",
+  "gh.late": "{command} n'a pas abouti \xE0 temps et a \xE9t\xE9 arr\xEAt\xE9. V\xE9rifiez votre connexion, puis r\xE9essayez.",
+  "gh.fetching": "Git r\xE9cup\xE8re encore des donn\xE9es et continue en arri\xE8re-plan. R\xE9essayez dans quelques minutes.",
   "gh.err.invalid": "GitHub a refus\xE9 la requ\xEAte : {detail}",
   "gh.err.graphql": "Erreur GitHub : {detail}",
   "gh.err.stale": "La PR a de nouveaux commits (head {detail}). Actualisez avant d'\xE9crire ; votre texte est conserv\xE9.",
@@ -4432,6 +4438,8 @@ var ja = {
   "gh.err.notFound": "GitHub \u306B\u898B\u3064\u304B\u3089\u306A\u3044\u304B\u3001gh \u306E\u30A2\u30AB\u30A6\u30F3\u30C8\u304B\u3089\u898B\u3048\u307E\u305B\u3093: {detail}",
   "gh.err.rateLimited": "GitHub \u306E\u30EC\u30FC\u30C8\u5236\u9650\u306B\u9054\u3057\u307E\u3057\u305F\u3002{at} \u4EE5\u964D\u306B\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "gh.err.network": "GitHub \u306B\u63A5\u7D9A\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F: {detail}",
+  "gh.late": "{command} \u304C\u6642\u9593\u5185\u306B\u7D42\u308F\u3089\u306A\u304B\u3063\u305F\u305F\u3081\u505C\u6B62\u3057\u307E\u3057\u305F\u3002\u63A5\u7D9A\u3092\u78BA\u8A8D\u3057\u3066\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
+  "gh.fetching": "Git \u304C\u307E\u3060\u30C7\u30FC\u30BF\u3092\u53D6\u5F97\u3057\u3066\u3044\u307E\u3059\u3002\u30D0\u30C3\u30AF\u30B0\u30E9\u30A6\u30F3\u30C9\u3067\u7D9A\u304F\u306E\u3067\u3001\u6570\u5206\u5F8C\u306B\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "gh.err.invalid": "GitHub \u304C\u30EA\u30AF\u30A8\u30B9\u30C8\u3092\u62D2\u5426\u3057\u307E\u3057\u305F: {detail}",
   "gh.err.graphql": "GitHub \u30A8\u30E9\u30FC: {detail}",
   "gh.err.stale": "PR \u306B\u65B0\u3057\u3044\u30B3\u30DF\u30C3\u30C8\u304C\u3042\u308A\u307E\u3059 (head {detail})\u3002\u66F8\u304D\u8FBC\u3080\u524D\u306B\u66F4\u65B0\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u5165\u529B\u3057\u305F\u6587\u306F\u6B8B\u3063\u3066\u3044\u307E\u3059\u3002",
@@ -5679,6 +5687,8 @@ var ko = {
   "gh.err.notFound": "GitHub\uC5D0 \uC5C6\uAC70\uB098 gh \uACC4\uC815\uC774 \uBCFC \uC218 \uC5C6\uC5B4\uC694: {detail}",
   "gh.err.rateLimited": "GitHub \uC694\uCCAD \uD55C\uB3C4\uB97C \uB2E4 \uC37C\uC5B4\uC694. {at} \uC774\uD6C4\uC5D0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "gh.err.network": "GitHub\uC5D0 \uC5F0\uACB0\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694: {detail}",
+  "gh.late": "{command} \uBA85\uB839\uC774 \uC81C\uC2DC\uAC04\uC5D0 \uB05D\uB098\uC9C0 \uC54A\uC544 \uBA48\uCDC4\uC5B4\uC694. \uB124\uD2B8\uC6CC\uD06C \uC5F0\uACB0\uC744 \uD655\uC778\uD558\uACE0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
+  "gh.fetching": "Git\uC774 \uC544\uC9C1 \uB370\uC774\uD130\uB97C \uBC1B\uACE0 \uC788\uC5B4\uC694. \uB4A4\uC5D0\uC11C \uACC4\uC18D \uBC1B\uC73C\uB2C8 \uBA87 \uBD84 \uB4A4\uC5D0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "gh.err.invalid": "GitHub\uAC00 \uC694\uCCAD\uC744 \uAC70\uBD80\uD588\uC5B4\uC694: {detail}",
   "gh.err.graphql": "GitHub \uC624\uB958: {detail}",
   "gh.err.stale": "PR\uC5D0 \uC0C8 \uCEE4\uBC0B({detail})\uC774 \uC788\uC5B4\uC694. \uC791\uC131\uD55C \uAE00\uC740 \uB0A8\uC544 \uC788\uC73C\uB2C8 \uC0C8\uB85C\uACE0\uCE68\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
@@ -6926,6 +6936,8 @@ var pt = {
   "gh.err.notFound": "N\xE3o est\xE1 no GitHub, ou a conta do gh n\xE3o consegue v\xEA-lo: {detail}",
   "gh.err.rateLimited": "O limite de requisi\xE7\xF5es do GitHub acabou. Tente de novo depois das {at}.",
   "gh.err.network": "N\xE3o foi poss\xEDvel acessar o GitHub: {detail}",
+  "gh.late": "{command} n\xE3o terminou a tempo e foi interrompido. Verifique sua conex\xE3o e tente de novo.",
+  "gh.fetching": "O Git ainda est\xE1 baixando dados e continua em segundo plano. Tente de novo em alguns minutos.",
   "gh.err.invalid": "O GitHub recusou a requisi\xE7\xE3o: {detail}",
   "gh.err.graphql": "Erro do GitHub: {detail}",
   "gh.err.stale": "O PR tem commits novos (head {detail}). Atualize antes de escrever; seu texto foi mantido.",
@@ -8173,6 +8185,8 @@ var zh = {
   "gh.err.notFound": "\u5728 GitHub \u4E0A\u627E\u4E0D\u5230\uFF0C\u6216 gh \u8D26\u53F7\u65E0\u6743\u67E5\u770B: {detail}",
   "gh.err.rateLimited": "GitHub \u901F\u7387\u9650\u5236\u5DF2\u7528\u5B8C\u3002\u8BF7\u5728 {at} \u4E4B\u540E\u91CD\u8BD5\u3002",
   "gh.err.network": "\u65E0\u6CD5\u8FDE\u63A5 GitHub: {detail}",
+  "gh.late": "{command} \u672A\u80FD\u53CA\u65F6\u5B8C\u6210\uFF0C\u5DF2\u505C\u6B62\u3002\u8BF7\u68C0\u67E5\u7F51\u7EDC\u8FDE\u63A5\u540E\u91CD\u8BD5\u3002",
+  "gh.fetching": "Git \u4ECD\u5728\u83B7\u53D6\u6570\u636E\uFF0C\u5E76\u4F1A\u5728\u540E\u53F0\u7EE7\u7EED\u3002\u8BF7\u51E0\u5206\u949F\u540E\u91CD\u8BD5\u3002",
   "gh.err.invalid": "GitHub \u62D2\u7EDD\u4E86\u8BF7\u6C42: {detail}",
   "gh.err.graphql": "GitHub \u9519\u8BEF: {detail}",
   "gh.err.stale": "PR \u6709\u65B0\u63D0\u4EA4 (head {detail})\u3002\u5199\u5165\u524D\u8BF7\u5148\u5237\u65B0\uFF1B\u4F60\u5199\u7684\u5185\u5BB9\u4F1A\u4FDD\u7559\u3002",
@@ -10333,6 +10347,7 @@ var run = (cwd, args, ok = [0]) => new Promise(
     else resolve3(stdout);
   })
 );
+var FETCH_MOST_MS = 30 * 6e4;
 var literal2 = (path) => `:(top,literal)${path}`;
 var gitTop = (cwd) => run(cwd, ["rev-parse", "--show-toplevel"]).then((x) => x.replace(/\r?\n$/, ""), () => cwd);
 var gitPrefix = (cwd) => run(cwd, ["rev-parse", "--show-prefix"]).then((x) => x.replace(/\r?\n$/, ""), () => "");
