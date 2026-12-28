@@ -9,12 +9,12 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, foldForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, foldForms, formKindsOff, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
 import { fileHead, noLines, underHead } from './file-head'
-import { formLook, hiddenIn, holdForms, openNew, openRows, rowsIn, shownFile, showForms, standIns } from './forms'
+import { formLook, hiddenIn, holdForms, keptForm, openNew, openRows, rowsIn, shownFile, showForms, standIns } from './forms'
 import { copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
 import { type End, withoutTitles } from '../src/moved'
@@ -333,7 +333,7 @@ function sectionSig(file: ReviewFile, r: Review, fixed: Set<string>, news: Set<s
     pickedBehavior?.path === file.path ? pickedBehavior : null,
     split,
     focusMode,
-    look.rows.map((x) => [x.id, foldForms]), look.hidden.map((x) => x.id), look.wait,
+    [...formKindsOff], look.rows.map((x) => [x.id, foldForms]), look.hidden.map((x) => x.id), look.wait,
     endsIn(file.path),
     typography,
     locale(),
@@ -398,6 +398,8 @@ export const editorOptions = (file: ReviewFile): monaco.editor.IDiffEditorOption
   enableSplitViewResizing: false,
   lineDecorationsWidth: 8,
   diffWordWrap: 'inherit',
+  // Monaco's own default leaves lines that only moved sideways without colours: not for a person who wants to see just that.
+  ignoreTrimWhitespace: !(['indent', 'spaces'] as const).some(keptForm),
   // Focus view folds quiet context; lines with a finding and rows of changed lines stay (see revealAnchors).
   hideUnchangedRegions: { enabled: focusMode, contextLineCount: 2, minimumLineCount: 3, revealLineCount: 20 }
 })

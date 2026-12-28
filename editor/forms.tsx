@@ -37,6 +37,9 @@ function sidesOf(r: Review, file: ReviewFile) {
 }
 const touches = (x: FormSpan, side: 'old' | 'new', from: number, to = from) => from <= x[side][1] && to >= x[side][0]
 
+/** The person wants to see changes of this kind like any other. */
+export const keptForm = (kind: FormKind) => (foldForms !== 'off' || hideForms) && formKindsOff.has(kind)
+
 type Look = { /** Those that show as a row. */ rows: FormSpan[]; /** Those that show as unchanged lines. */ hidden: FormSpan[]; /** Those that may be hidden, also while the person looks at them. */ able: FormSpan[]; /** Some are not proven yet. */ wait: boolean }
 const PLAIN: Look = { rows: [], hidden: [], able: [], wait: false }
 /** How the lines of a file that may differ only in form show now. */
@@ -63,11 +66,11 @@ export function formLook(file: ReviewFile): Look {
   return { rows: [], hidden: shownAll.has(file.path) ? [] : able.filter(closed), able, wait: able.length < free.length }
 }
 const sum = (spans: FormSpan[], side: 'old' | 'new') => spans.reduce((n, x) => n + x[side][1] - x[side][0] + 1, 0)
-/** How many changed lines of a file show as unchanged ones; nothing while none can. */
+/** How many changed lines of a file show as unchanged ones (`all`: old and new; would, while the person looks at them); nothing while none can. */
 export function hiddenLines(file: ReviewFile) {
   if (!hideForms || !askedOf.has(file.path)) return
   const { hidden, able } = formLook(file)
-  if (able.length) return { minus: sum(hidden, 'old'), plus: sum(hidden, 'new'), all: sum(able, 'old') + sum(able, 'new') }
+  if (able.length) return { minus: sum(hidden, 'old'), plus: sum(hidden, 'new'), all: (['old', 'new'] as const).reduce((n, side) => n + sum(hidden.length ? hidden : able, side), 0) }
 }
 /** Shows them in this file only, or hides them again. */
 export function turnHidden(file: ReviewFile) {

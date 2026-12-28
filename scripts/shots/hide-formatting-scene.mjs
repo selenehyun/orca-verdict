@@ -43,22 +43,30 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   const counts = (path) => ev(`[...${section(path)}.querySelector('.file-head').querySelectorAll('.plus, .minus')].map((x) => x.textContent)`)
   const turn = (path) => `document.querySelector('[data-anchor="forms.turn.${path}"]')`
   const listed = (path) => ev(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.plus, .minus, .form)')].map((x) => x.textContent)`)
-  await wait('window.__asked?.length')
+  // With indentation off too, nothing is left that may fold.
+  if (!process.env.FORMS.includes('indent')) await wait('window.__asked?.length')
+  else await seen('currency: invoice.currency,')
   await sleep(700)
 
   if (kind === 'kinds') {
-    // Commas are off: the call with a new trailing comma is a change like any other from the first draw on, the lines below it fold.
+    // Commas are off: the call with a new trailing comma is a change like any other from the first draw on, the lines below it fold. In the
+    // scenes with indentation off too, those are one as well, in colours.
+    const indent = !process.env.FORMS.includes('indent')
     const call = () => ev(`!!document.querySelector('[data-anchor="form.src/send.ts:8"]')`)
     assert.equal(await call(), false)
     const before = await seen('export function schedule')
     await answer()
-    await wait(`document.querySelector('[data-anchor="form.src/send.ts:28"] .form-why')?.textContent === 'Only indentation changed'`)
+    if (indent) await wait(`document.querySelector('[data-anchor="form.src/send.ts:28"] .form-why')?.textContent === 'Only indentation changed'`)
     await sleep(500)
+    if (!indent) {
+      assert.equal(await ev(`document.querySelectorAll('.form-row').length`), 0)
+      assert.equal((await seen('const due = dueDate')).changed, true)
+    }
     assert.equal(await call(), false)
     assert.equal((await seen('currency: invoice.currency,')).changed, true)
     assert.equal(await gone('render(invoice, { currency'), true)
     assert.equal((await seen('export function schedule')).top, before.top, 'the code stood still')
-    assert.deepEqual(await counts('src/send.ts'), ['+19', '−16'])
+    assert.deepEqual(await counts('src/send.ts'), ['+22', '−17'])
     await capture('commas')
     console.log(`PASS formatting kinds ${name}`)
     process.exit(0)
@@ -67,7 +75,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   // Not proven yet: a normal change.
   assert.equal((await seen('currency: invoice.currency,')).changed, true)
   assert.equal(await ev(`!!${turn('src/send.ts')}`), false)
-  assert.deepEqual(await counts('src/send.ts'), ['+19', '−16'])
+  assert.deepEqual(await counts('src/send.ts'), ['+22', '−17'])
   // Read below the first of them: its old line goes above the screen's top, and the code stays.
   const scrollTo = async (text, to = 90) => {
     for (let i = 0; i < 40; i++) {
@@ -79,12 +87,12 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     await sleep(400)
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 500, deviceScaleFactor: 1, mobile: false })
-  await scrollTo('export function remind', 160)
-  const read = await seen('export function remind')
+  await scrollTo('daysLate(', 300) // below the headers at 320 px too
+  const read = await seen('daysLate(')
   await answer()
   await wait(`${turn('src/send.ts')}?.textContent === '13 formatting lines hidden'`)
   await sleep(700)
-  assert.ok(Math.abs((await seen('export function remind')).top - read.top) <= 1, 'the code being read stood still when the proof came')
+  assert.ok(Math.abs((await seen('daysLate(')).top - read.top) <= 1, 'the code being read stood still when the proof came')
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 900, deviceScaleFactor: 1, mobile: false })
   await ev(`document.querySelector('main.diff').scrollTop = 0`)
   await sleep(500)
@@ -93,8 +101,8 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   const hidden = async (is) => {
     assert.equal((await seen('currency: invoice.currency,')).changed, !is)
     assert.equal(await gone('render(invoice, { currency'), !is)
-    assert.deepEqual(await counts('src/send.ts'), is ? ['+11', '−11'] : ['+19', '−16'])
-    assert.deepEqual(await listed('src/send.ts'), is ? ['+11', '−11'] : ['+19', '−16'])
+    assert.deepEqual(await counts('src/send.ts'), is ? ['+14', '−12'] : ['+22', '−17'])
+    assert.deepEqual(await listed('src/send.ts'), is ? ['+14', '−12'] : ['+22', '−17'])
   }
   await hidden(true)
   assert.equal((await seen('RETRIES = 5')).changed, true)
@@ -108,7 +116,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   await capture('hidden')
 
   // The history of a hidden line is that of the changed line it is.
-  await ev("window.__of = []; window.__handlers['history.find'] = async (input) => (__of.push(input), { rows: [] })")
+  await ev("window.__of = []; window.__handlers['history.find'] = async (input) => (__of.push([input.path, input.line, input.endLine]), { rows: [] })")
   const history = async (text) => {
     const at = await seen(text)
     await click(at.x, at.y)
@@ -147,19 +155,21 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   await sleep(700)
   assert.equal((await seen('currency: invoice.currency,')).changed, true)
   assert.equal(await gone('render(invoice, { currency'), true)
-  assert.equal((await seen('const due = dueDate')).changed, false)
   await capture('finding')
+  await edit('(r) => (r.findings = [])')
+  await wait(`${turn('src/send.ts')}?.textContent === '13 formatting lines hidden'`)
+  await sleep(700)
 
   // A question on a hidden line is asked about the line itself, which stays in its place and is a change from then on.
-  const due = await seen('const early')
-  await drag([due.x, due.y], [due.x + 60, due.y])
+  const asked = await seen('locale: invoice.locale,')
+  await drag([asked.x, asked.y], [asked.x + 60, asked.y])
   await wait(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)
   await ev(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]').click()`)
-  await wait(`/\\b29\\b/.test(document.querySelector('.gh-compose .gh-where')?.textContent)`)
+  await wait(`/\\b10\\b/.test(document.querySelector('.gh-compose .gh-where')?.textContent)`)
   await sleep(700)
-  const now = await seen('const early')
+  const now = await seen('locale: invoice.locale,')
   assert.equal(now.changed, true)
-  assert.ok(Math.abs(now.top - due.top) <= 1, 'the line stood still')
+  assert.ok(Math.abs(now.top - asked.top) <= 1, `the line stood still: ${asked.top} ${now.top}`)
   await wait("document.activeElement.closest('.gh-compose textarea')")
   await press('Escape', 'Escape', 27)
   await wait("!document.querySelector('.gh-compose')")
@@ -182,10 +192,9 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   }
 
   // A file with nothing else says so, in its title and in the list, and still shows its code.
-  await edit(`(r) => { r.findings = []; r.notes = []; r.files.find((f) => f.path === 'src/labels.ts').hunks[0].lines.splice(6, 5) }`)
+  await edit(`(r) => { r.findings = []; r.notes = []; r.files.find((f) => f.path === 'src/labels.ts').hunks[0].lines.splice(7) }`)
   await ev(`${section('src/labels.ts')}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
   await sleep(500)
-  files.find((f) => f.path === 'src/labels.ts').content.base = files[1].content.base // the seed's own files prove it
   await answer()
   await wait(`${turn('src/labels.ts')}?.textContent === 'Only formatting changes · 6 lines hidden'`)
   await sleep(500)

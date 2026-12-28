@@ -406,7 +406,7 @@
 12 PERSIST=1 FORMS='{"hideForms":true}' LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting hide
 12 PERSIST=1 FORMS='{"hideForms":true}' LOC=en THEME=light W=320 node scripts/shots/real.mjs off formatting unified formatting hide
 4 PERSIST=1 FORMS='{"formKindsOff":["commas"]}' LOC=en THEME=dark node scripts/shots/real.mjs off formatting unified formatting kinds
-4 PERSIST=1 FORMS='{"formKindsOff":["commas"]}' LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting kinds
+4 PERSIST=1 FORMS='{"formKindsOff":["commas","indent"]}' LOC=en THEME=light node scripts/shots/real.mjs off formatting split formatting kinds
 14 PERSIST=1 GH=remote LOCAL=screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh screens
 14 PERSIST=1 GH=remote LOCAL=screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh screens
 14 PERSIST=1 GH=remote LOCAL=make-screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh make-screens

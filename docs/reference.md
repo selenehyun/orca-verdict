@@ -407,7 +407,7 @@ The hunks tell which lines may fold, so the row is there from the first draw. It
 
 Line counts, **Viewed** and line numbers are those of the plain diff.
 
-**By kind.** Each of the seven kinds can be off. Lines fold or hide only when what changed in them can be told and every kind of it is on; with one kind off they are a normal change from the first draw. All are on by default. Kinds are told for a whole block: a line break and a trailing comma changed in one statement are one block.
+**By kind.** Each of the seven kinds can be off. Lines fold or hide only when what changed in them can be told and every kind of it is on; with one kind off they are a normal change from the first draw. All are on by default. With indentation or spaces off, lines that only moved sideways also get the colours of a change, which the code view leaves out by itself. Kinds are told for a whole block: a line break and a trailing comma changed in one statement are one block.
 
 **Hidden.** Instead of a row, the new lines stand as unchanged ones, as with GitHub's **Hide whitespace**: no colours, no old lines, and not in the line counts on screen.
 
