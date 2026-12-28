@@ -134,6 +134,26 @@ function members(root, globs, dirs) {
   })
 }
 
+const keyOf = (d) => `${d.fileName.slice(ROOT.length)}:${d.textSpan.start}`
+const exportsOf = (e) => !!e && ts.isPropertyAccessExpression(e) && e.name.text === 'exports' && ts.isIdentifier(e.expression) && e.expression.text === 'module'
+/** Under which name a CommonJS file exports the value `node` names, or the file whose path in `require` it is: that name, or
+ *  'default' for `module.exports = node`. */
+function exportedBy(node) {
+  const isExports = (e) => (ts.isIdentifier(e) && e.text === 'exports') || exportsOf(e)
+  const holds = (n) => ts.isBinaryExpression(n.parent) && n.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && n.parent.right === n
+  let at = (ts.isFunctionExpression(node.parent) || ts.isClassExpression(node.parent) || ts.isPropertyAccessExpression(node.parent)) && node.parent.name === node || ts.isStringLiteralLike(node) ? node.parent : node
+  let name
+  if (ts.isShorthandPropertyAssignment(at.parent) || (ts.isPropertyAssignment(at.parent) && at.parent.initializer === at)) {
+    name = at.parent.name
+    at = at.parent.parent
+  }
+  for (; holds(at); at = at.parent) {
+    const { left } = at.parent
+    if (isExports(left)) return name ?? 'default'
+    if (!name && ts.isPropertyAccessExpression(left) && isExports(left.expression)) return left.name
+  }
+}
+
 /** `io`: tree() lists the commit's paths, read(paths) gives their texts, grep(names, within) the files that
  *  hold one of the names: in `within` (a folder, or a list of files), else anywhere.
  *  read gives null for a file it may not read any more in this search.
@@ -1220,16 +1240,28 @@ export class Finder {
   async *usages(spot, first = []) {
     const pos = await this.at(spot)
     if (pos === undefined) return this.nowhere(spot)
-    const met = await this.places(spot.path, pos, true)
+    let met = await this.places(spot.path, pos, true)
     if (met.state !== 'found') return met
     if (met.module) return { state: 'none' }
-    const defs = met.defs.filter((d) => d.fileName.startsWith(ROOT) && this.tree.has(d.fileName.slice(ROOT.length)))
+    const here = () => met.defs.filter((d) => d.fileName.startsWith(ROOT) && this.tree.has(d.fileName.slice(ROOT.length)))
+    // An export of CommonJS is no more than another name for what it exports.
+    for (let i = 0; i < 10; i++) {
+      const next = here().map((d) => this.behind(d)).find(Boolean)
+      const then = next && (await this.places(...next, true))
+      if (then?.state !== 'found' || then.module || String(then.defs.map(keyOf)) === String(met.defs.map(keyOf))) break
+      met = then
+    }
+    const defs = here()
     if (!defs.length) return this.definition(spot)
     // One definition: search from there, so little else has to stay loaded.
     const from = defs.length === 1 ? { path: defs[0].fileName.slice(ROOT.length), pos: defs[0].textSpan.start } : { path: spot.path, pos }
     const kept = defs.length === 1 ? [from.path] : [...this.texts.keys()]
-    const names = new Set([spot.word, ...defs.map((d) => d.name).filter((n) => /^#?[\w$]+$/.test(n))])
-    const declared = new Set(defs.map((d) => `${d.fileName.slice(ROOT.length)}:${d.textSpan.start}`))
+    /** All a file exports has no name there, only the one each importer gives it: the file, or the `module.exports` something is assigned to. */
+    const exported = ts.getTouchingPropertyName(this.source(from.path), from.pos).parent
+    const whole = defs.length === 1 && (defs[0].kind === 'module' || exportsOf(exported))
+    const names = new Set([spot.word, ...(whole ? this.specs(from.path) : defs.map((d) => d.name).filter((n) => /^#?[\w$]+$/.test(n)))])
+    const declared = new Set(defs.map(keyOf))
+    if (whole && exportsOf(exported)) for (const n of [exported, exported.name]) declared.add(`${from.path}:${n.getStart()}`)
     /** A global of a declaration file: only code of projects that include that file sees it. */
     const global = this.ambient.includes(from.path) && (!ts.isExternalModule(this.source(from.path)) || !!ts.findAncestor(ts.getTouchingPropertyName(this.source(from.path), from.pos), (n) => n.flags & ts.NodeFlags.GlobalAugmentation))
     const near = (p) => {
@@ -1243,7 +1275,9 @@ export class Finder {
     /** Each file looked at, and how many of the names were known then. */
     const done = new Map()
     const files = new Set()
-    const carriers = new Set()
+    const carriers = new Set(whole ? [from.path] : [])
+    /** `a` of each `exports.a = b` and `module.exports = { a: b }` met, a name of its own to TypeScript, and the files that are it as a whole. */
+    const given = new Set(whole ? [from.path] : [])
     const rows = new Set()
     const unsure = new Set()
     const self = this
@@ -1262,7 +1296,7 @@ export class Finder {
       for (const group of groups) {
         const known = names.size
         await self.configure(group[0])
-        const found = await self.confirm(group, { from, kept, names, declared, carriers, rows, unsure, mine })
+        const found = await self.confirm(group, { from, kept, names, declared, whole, given, carriers, rows, unsure, mine })
         for (const p of group) done.set(p, known)
         yield { rows: found, searched: done.size, files: files.size, unsure: unsure.size }
         await new Promise((ok) => setImmediate(ok))
@@ -1296,7 +1330,7 @@ export class Finder {
   }
 
   /** The places in `group` that mean the symbol at `from`. */
-  async confirm(group, { from, kept, names, declared, carriers, rows, unsure, mine }) {
+  async confirm(group, { from, kept, names, declared, whole, given, carriers, rows, unsure, mine }) {
     if (this.full() || this.texts.size > MAX_FILES * 2) this.reset()
     this.roots = new Set([from.path, ...this.ambient, ...carriers, ...group])
     this.version++
@@ -1308,7 +1342,8 @@ export class Finder {
     const look = (paths) => () => {
       const places = paths.flatMap((p) => [...this.occurrences(p, names)].map((node) => ({ p, node, ...this.meaning(node) })))
       const through = this.svc.getProgram().getSourceFiles().filter((f) => f.fileName.startsWith(ROOT) && this.tree.has(f.fileName.slice(ROOT.length)) && f.statements.some((x) => ts.isExportDeclaration(x))).map((f) => f.fileName)
-      return { met: places, found: this.svc.getDocumentHighlights(ROOT + from.path, from.pos, [...new Set([...[from.path, ...carriers, ...paths].map((p) => ROOT + p), ...through])]) ?? [] }
+      const found = whole ? [] : this.svc.getDocumentHighlights(ROOT + from.path, from.pos, [...new Set([...[from.path, ...carriers, ...paths].map((p) => ROOT + p), ...through])]) ?? []
+      return { met: places, found: [...found, ...this.required(paths, { places, had: sureOf({ found }), declared, given })] }
     }
     const sureOf = ({ found }) => new Set(found.flatMap((f) => f.highlightSpans.map((h) => `${f.fileName.slice(ROOT.length)}:${h.textSpan.start}`)))
     let now
@@ -1361,10 +1396,99 @@ export class Finder {
     return out.sort((a, b) => group.indexOf(a.path) - group.indexOf(b.path) || a.line - b.line || a.col - b.col)
   }
 
+  /** Where the value is that a name of CommonJS stands for: `b` of `exports.a = b`, or the name `require` gives something. */
+  behind({ fileName, textSpan }) {
+    const at = (file, node) => [file.fileName.slice(ROOT.length), node.getStart(file)]
+    const file = this.source(fileName.slice(ROOT.length))
+    if (!file?.commonJsModuleIndicator) return
+    const node = ts.getTouchingPropertyName(file, textSpan.start)
+    const { parent } = node
+    if (!ts.isIdentifier(node)) return
+    if (ts.isShorthandPropertyAssignment(parent)) return at(file, node)
+    if ((ts.isBindingElement(parent) || ts.isVariableDeclaration(parent)) && parent.name === node) return this.svc.getProgram().getTypeChecker().getSymbolAtLocation(node)?.flags & ts.SymbolFlags.Alias ? at(file, node) : undefined
+    const from = (value, file, left = 5) => {
+      while (value && ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.EqualsToken) value = value.right
+      if (!value) return
+      const spec = ts.isCallExpression(value) && file.imports.find((x) => x.parent === value)
+      if (spec && left) {
+        const to = this.source(this.resolve(spec.text, file.fileName)?.resolvedFileName.slice(ROOT.length))
+        const whole = to?.statements.filter((x) => ts.isExpressionStatement(x) && ts.isBinaryExpression(x.expression) && [x.expression.left, x.expression.right.left].some(exportsOf)) ?? []
+        return whole.length === 1 ? from(whole[0].expression, to, left - 1) : undefined
+      }
+      const name = ts.isIdentifier(value) ? value : ts.isPropertyAccessExpression(value) || ts.isFunctionExpression(value) || ts.isClassExpression(value) ? value.name : undefined
+      return name && exportedBy(name) ? at(file, name) : undefined
+    }
+    const left = exportsOf(parent) ? parent : ts.isPropertyAccessExpression(parent) && parent.name === node ? parent : undefined
+    return from(ts.isPropertyAssignment(parent) && parent.name === node ? parent.initializer : left && ts.isBinaryExpression(left.parent) && left.parent.left === left ? left.parent.right : undefined, file)
+  }
+
+  /** Usages TypeScript leaves out: it goes from what `require` gives to the `exports.a` or `module.exports = { a }` behind it, not back.
+   *  So each name that may be one is asked from its own side, together with what else means the same in its file. */
+  required(paths, { places, had, declared, given }) {
+    const fileOf = (key) => key.slice(0, key.lastIndexOf(':'))
+    const files = new Set([...declared].map(fileOf))
+    const old = (p) => !!this.source(p)?.commonJsModuleIndicator
+    const either = new Set()
+    const pass = (key) => {
+      const p = fileOf(key)
+      const name = old(p) && exportedBy(ts.getTouchingPropertyName(this.source(p), +key.slice(p.length + 1)))
+      if (!name) return
+      const all = this.source(p).symbol?.exports?.get(name === 'default' ? 'export=' : name.text)?.declarations
+      // `if (x) exports.a = b; else exports.a = c`: either of them. The `void 0` a compiler writes first is none.
+      if (all?.filter((d) => !/=\s*void 0$/.test(d.parent?.getText() ?? '')).length > 1) either.add(p)
+      given.add(name === 'default' ? p : `${p}:${name.getStart()}`)
+    }
+    for (const key of [...had, ...declared]) pass(key)
+    const loose = (p) => !files.has(p) && either.size > 0 && !!this.source(p)?.imports.some((x) => either.has(this.resolve(x.text, ROOT + p)?.resolvedFileName.slice(ROOT.length)))
+    for (const key of had) if (loose(fileOf(key))) places.push({ p: fileOf(key), node: ts.getTouchingPropertyName(this.source(fileOf(key)), +key.slice(fileOf(key).length + 1)), open: true })
+    const out = []
+    const add = (p, start, length) => {
+      const key = `${p}:${start}`
+      if (had.has(key)) return
+      had.add(key)
+      pass(key)
+      out.push({ fileName: ROOT + p, highlightSpans: [{ textSpan: { start, length } }] })
+    }
+    /** Places of a name whose others in the file were added with it. */
+    const alike = new Set()
+    const ask = (p, node, from) => {
+      const start = node.getStart()
+      if (alike.has(`${p}:${start}`)) return
+      const to = (this.svc.getDefinitionAtPosition(ROOT + p, start) ?? []).map(keyOf)
+      const ours = to.some((key) => declared.has(key) || given.has(key) || (fileOf(key) === from && given.has(from)))
+      if (!ours && !to.some((key) => files.has(fileOf(key)))) return
+      const look = (all) => (this.svc.getDocumentHighlights(ROOT + p, start, all.map((x) => ROOT + x)) ?? []).flatMap((f) => f.highlightSpans.map((h) => ({ fileName: f.fileName, textSpan: h.textSpan })))
+      if (!ours && !look([...new Set([p, ...files])]).some((d) => declared.has(keyOf(d)))) return
+      if (loose(p)) return void places.push({ p, node, open: true })
+      add(p, start, node.getEnd() - start)
+      for (const { textSpan } of look([p])) if (!ts.isStringLiteralLike(ts.getTouchingPropertyName(this.source(p), textSpan.start))) add(p, textSpan.start, textSpan.length), alike.add(`${p}:${textSpan.start}`)
+    }
+    // `module.exports = a`: whoever requires the file gives it a name, or takes it without one.
+    for (const p of paths) for (const spec of this.source(p)?.imports ?? []) {
+      const from = this.resolve(spec.text, ROOT + p)?.resolvedFileName.slice(ROOT.length)
+      if (!given.has(from)) continue
+      const by = spec.parent
+      const name = ts.isImportDeclaration(by) ? (by.importClause?.name ?? by.importClause?.namedBindings?.name) : ts.isCallExpression(by) && ts.isVariableDeclaration(by.parent) ? by.parent.name : undefined
+      if (name && ts.isIdentifier(name)) ask(p, name, from)
+      else if (ts.isCallExpression(by) && !ts.isExpressionStatement(by.parent)) add(p, spec.getStart() + 1, spec.text.length)
+    }
+    for (const { p, node, open } of [...places]) {
+      if (open || !(old(p) || [...files].some(old))) continue
+      const { parent } = node
+      ask(p, node)
+      // `const { a: b } = require('./x')`, `const b = require('./x').a`: `b` is another name for it.
+      const to = ts.isBindingElement(parent) ? parent.name : ts.isVariableDeclaration(parent.parent) && parent.parent.initializer === parent ? parent.parent.name : undefined
+      if (to && had.has(`${p}:${node.getStart()}`) && ts.isIdentifier(to)) ask(p, to)
+    }
+    return out
+  }
+
   /** A file that exports the symbol under another name: files that use that name can hold it too. */
   follow(path, file, start, names, carriers) {
     const { parent } = ts.getTouchingPropertyName(file, start)
-    const isDefault = ts.isExportAssignment(parent) || (ts.isDeclaration(parent) && ts.getCombinedModifierFlags(parent) & ts.ModifierFlags.Default)
+    const given = exportedBy(ts.getTouchingPropertyName(file, start))
+    if (given && given !== 'default') return void names.add(given.text)
+    const isDefault = given || ts.isExportAssignment(parent) || (ts.isDeclaration(parent) && ts.getCombinedModifierFlags(parent) & ts.ModifierFlags.Default)
     if (!ts.isExportSpecifier(parent) && !isDefault) return
     carriers.add(path)
     if (!isDefault && parent.name.text !== 'default') return void names.add(parent.name.text)
