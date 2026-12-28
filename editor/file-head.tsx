@@ -1,21 +1,24 @@
 /** @jsxImportSource ../vendor/react */
 // The head of each file in the diff, and the line in place of code that is not there. diff.ts draws both (renderDiff), all heads at each draw.
+import { Fragment } from '../vendor/react/react.js'
 import { fileStatus, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { ariaKey, keyOf, t } from '../src/i18n'
 import { selectionChanged } from '../src/cursor/interact'
 import { onlyForm, whyOnly } from './forms'
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
-import { canComment, headMatches, refused, startReason, viewed, viewedToggle, waitsFor } from './github'
+import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
 import { foldFile, hub, lineCounts, openFileSection, openInOrca, render } from './main'
 import { screensEl, ScreensButton } from './screens'
 import { Own, type ReactElement } from './ui'
 
-/** `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
+/** Drawn over the last one (drawOver): new elements for every file at each draw made the browser lay out the whole page again. The key gives
+ *  new ones where a press means something else than before: a click that comes with a draw then still does what it was pressed for.
+ *  `away`: outside the change, with no line counts and nothing on GitHub to mark viewed. `marks`: the explanations that have no line on screen. */
 export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[]) {
   const { path, previousPath, note } = file
   const status = fileStatus(file)
   const { plus, minus } = lineCounts(file)
-  return <>
+  return <Fragment key={JSON.stringify([collapsed, snapshotHead, viewed[path]])}>
     <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" aria-expanded={!collapsed} onClick={() => {
       foldFile(path, !collapsed)
       if (collapsed) openFileSection(path)
@@ -39,7 +42,7 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
       return <button key={x.id} type="button" className={`selection-mark-dot in-file${selectionChanged(r, x) ? ' changed' : ''}`} title={title} aria-label={`${t('selectionMarks.count', { n: 1 })} · ${title}`} data-line={x.line}
         onMouseDown={(e) => e.stopPropagation()} onClick={(e) => pressMark(x, e.currentTarget)}>{`L${x.line}`}</button>
     })}
-  </>
+  </Fragment>
 }
 
 /** The Viewed checkbox (set only by this explicit check). */
@@ -55,7 +58,9 @@ function Viewed({ path }: { path: string }) {
       <input type="checkbox" data-anchor={`header.viewed.${path}`} disabled={!state || stuck} defaultChecked={state === 'VIEWED'} {...held} onClick={(e) => {
         e.stopPropagation()
         if (held && refused('pr')) return e.preventDefault()
-        toggle(e.currentTarget.checked)
+        const box = e.currentTarget
+        toggle(box.checked)
+        box.checked = viewed[path] === 'VIEWED' // refused: back to what it is
       }} />
       <span>{t('gh.viewed')}</span>
     </label>
