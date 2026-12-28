@@ -4,7 +4,7 @@ import { FOLDED, foldSpans, type FormKind, formKinds, formSpans, KINDS } from '.
 import type { Hunk } from '../src/format'
 import { agoTime } from '../src/gh-model'
 import { actionOf, ariaKey, locale, t } from '../src/i18n'
-import { type ReactNode, useState } from '../vendor/react/react.js'
+import { Fragment, type ReactNode, useState } from '../vendor/react/react.js'
 import { type FORMS, MARKS } from './cursor/index'
 import { Kbd, moveRadio, Radios, Row } from './cursor/settings'
 import { RowText, why } from './forms'
@@ -142,7 +142,7 @@ function Settings({ host }: { host: Host }) {
               {mode !== 'off' && <div role="group" aria-labelledby="ed-kinds">
                 <small id="ed-kinds">{t(`forms.which.${mode}`)}</small>
                 <div className="ed-kinds">
-                  {KINDS.map((kind) => <label key={kind}><input type="checkbox" data-key={`form.${kind}`} aria-describedby={kind === 'indent' ? 'ed-indent' : undefined} checked={!view.kindsOff.has(kind)} onChange={(e) => setKind(kind, e.target.checked)} /><span>{t(`forms.kind.${kind}`)}</span>{SIGNS[kind] && <code aria-hidden="true">{SIGNS[kind]}</code>}{kind === 'indent' && <small id="ed-indent">{t('forms.indentNote')}</small>}</label>)}
+                  {KINDS.map((kind) => <Fragment key={kind}><label><input type="checkbox" data-key={`form.${kind}`} aria-describedby={kind === 'indent' ? 'ed-indent' : undefined} checked={!view.kindsOff.has(kind)} onChange={(e) => setKind(kind, e.target.checked)} /><span>{t(`forms.kind.${kind}`)}</span>{SIGNS[kind] && <code aria-hidden="true">{SIGNS[kind]}</code>}</label>{kind === 'indent' && <small id="ed-indent">{t('forms.indentNote')}</small>}</Fragment>)}
                 </div>
               </div>}
             </>)}

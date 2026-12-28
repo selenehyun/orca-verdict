@@ -43,6 +43,15 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   const counts = (path) => ev(`[...${section(path)}.querySelector('.file-head').querySelectorAll('.plus, .minus')].map((x) => x.textContent)`)
   const turn = (path) => `document.querySelector('[data-anchor="forms.turn.${path}"]')`
   const listed = (path) => ev(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.plus, .minus, .form)')].map((x) => x.textContent)`)
+  const scrollTo = async (text, to = 90) => {
+    for (let i = 0; i < 40; i++) {
+      const at = await line(text)
+      await ev(`document.querySelector('main.diff').scrollTop += ${at ? at.top - to : 120}`)
+      await sleep(80)
+      if (at && Math.abs(at.top - to) < 2) break
+    }
+    await sleep(400)
+  }
   if (kind === 'window') {
     const real = async (sel) => { const [x, y] = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'nearest' }); const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`); await click(x, y); await sleep(300) }
     const anchor = (name) => `[data-anchor="${name}"]`
@@ -87,6 +96,10 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     await sleep(300)
     assert.deepEqual(await stage(), ['forms.off', 0, 8, 5])
     assert.equal(await ev("document.querySelectorAll('.ed-set input').length"), 0)
+    // The code behind the window, too: a line that only moved sideways is a change like any other.
+    await scrollTo('const due = dueDate', 300)
+    assert.equal((await seen('const due = dueDate')).changed, true)
+    await capture('as-is')
     await press('ArrowRight', 'ArrowRight', 39)
     assert.deepEqual(await stored(), ['code', false, ['commas']], 'the look from before')
     await real(anchor('settings.forms.hide'))
@@ -149,15 +162,6 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   assert.equal(await ev(`!!${turn('src/send.ts')}`), false)
   assert.deepEqual(await counts('src/send.ts'), ['+22', '−17'])
   // Read below the first of them: its old line goes above the screen's top, and the code stays.
-  const scrollTo = async (text, to = 90) => {
-    for (let i = 0; i < 40; i++) {
-      const at = await line(text)
-      await ev(`document.querySelector('main.diff').scrollTop += ${at ? at.top - to : 120}`)
-      await sleep(80)
-      if (at && Math.abs(at.top - to) < 2) break
-    }
-    await sleep(400)
-  }
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 500, deviceScaleFactor: 1, mobile: false })
   await scrollTo('daysLate(', 300) // below the headers at 320 px too
   const read = await seen('daysLate(')
@@ -176,16 +180,27 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     assert.deepEqual(await counts('src/send.ts'), is ? ['+14', '−12'] : ['+22', '−17'])
     assert.deepEqual(await listed('src/send.ts'), is ? ['+14', '−12'] : ['+22', '−17'])
   }
+  /** A line that only moved sideways, further down: it has the colours of a change once it is shown. */
+  const sideways = async (changed) => {
+    await scrollTo('const due = dueDate', 300)
+    assert.equal((await seen('const due = dueDate')).changed, changed, 'a line that only moved sideways')
+    if (!changed) assert.ok((await nos('modified')).includes('28') && (await nos('original')).includes('23'))
+    await capture(changed ? 'shown' : 'hidden-below')
+    await ev(`document.querySelector('main.diff').scrollTop = 0`)
+    await sleep(500)
+  }
   await hidden(true)
+  assert.equal(await ev(`${turn('src/send.ts')}.title`), 'Only indentation, line breaks, commas, semicolons changed. Show them in this file')
   assert.equal((await seen('RETRIES = 5')).changed, true)
   assert.equal(await gone('RETRIES = 3'), true)
   // The numbers are those of the file: a line that is one line on both sides keeps its old one.
   const nos = (side) => ev(`[...${section('src/send.ts')}.querySelectorAll('.editor.${side} .line-numbers')].map((x) => x.textContent)`)
-  for (const no of ['8', '9', '11', '28']) assert.ok((await nos('modified')).includes(no), no)
-  assert.ok((await nos('original')).includes('23') && !(await nos('original')).includes('8'))
+  for (const no of ['8', '9', '11']) assert.ok((await nos('modified')).includes(no), no)
+  assert.equal((await nos('original')).includes('8'), false)
   // In Split both sides stand level.
   if (split) for (const text of ['currency: invoice.currency,', 'const sent', 'const due = dueDate']) assert.equal((await seen(text, 'original')).top, (await seen(text)).top, text)
   await capture('hidden')
+  await sideways(false)
 
   // The history of a hidden line is that of the changed line it is.
   await ev("window.__of = []; window.__handlers['history.find'] = async (input) => (__of.push([input.path, input.line, input.endLine]), { rows: [] })")
@@ -215,7 +230,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   assert.match(await ev(`${turn('src/labels.ts')}?.textContent ?? 'not near yet'`), /hidden|not near yet/)
   await history('locale: invoice.locale,')
   assert.deepEqual(...await ev('__of'), 'the same question')
-  await capture('shown')
+  await sideways(true)
   await ev(`${turn('src/send.ts')}.click()`)
   await wait(`${turn('src/send.ts')}?.textContent === '13 formatting lines hidden'`)
   await sleep(500)

@@ -418,7 +418,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 /* New and deleted files: one full-width editor and a label; a deleted file's lines are its old lines, so
    they read as removed (Monaco draws them as inserted: the colours swap and the + goes). */
 .file-status { border: 1px solid currentColor; }
-.forms-turn { position: relative; background: none; color: var(--orca-muted-foreground); cursor: pointer; } .forms-turn:hover { color: var(--orca-foreground); background: var(--ctl-hover); }
+.forms-turn { background: none; color: var(--orca-muted-foreground); cursor: pointer; } .forms-turn:hover { color: var(--orca-foreground); background: var(--ctl-hover); }
 .file-status.added, .file-status.untracked { color: var(--add); }
 .file-status.deleted { color: var(--del); }
 .file.deleted .monaco-editor {
@@ -956,9 +956,9 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .ed-part .ac-row:hover { background: none; }
 .ed-part small { display: block; margin: 4px 8px 0; font-size: 11px; color: var(--orca-muted-foreground); }
 .ed-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 8px 6px; }
-.ed-kinds label { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 28px; cursor: pointer; }
-.ed-kinds label:has(small) { grid-column: 1 / -1; }
-.ed-kinds small { flex-basis: 100%; margin: 0; padding: 0 0 4px 24px; }
+.ed-kinds label { display: flex; align-items: center; column-gap: 8px; min-height: 28px; cursor: pointer; }
+.ed-kinds label:has(+ small), .ed-kinds small { grid-column: 1 / -1; }
+.ed-kinds small { margin: -9px 0 0; padding: 0 0 4px 24px; }
 .ed-kinds span::first-letter { text-transform: uppercase; }
 .ed-kinds span { display: inline-block; }
 .ed-kinds code { color: var(--orca-muted-foreground); font: 12px var(--code-font); }
