@@ -118,7 +118,6 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const enter = () => real('Enter', 13, '\r')
   const down = () => real('ArrowDown', 40)
   const linked = `document.querySelector('.goto-definition-link')?.textContent`
-  const lit = `!!document.querySelector('.symbolHighlight')`
 
   const progress = process.argv[6] === 'types-progress'
   const lifecycle = process.argv[6] === 'types-lifecycle'
@@ -520,13 +519,57 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
 
   // One definition outside the review: straight there, near the middle, lit for a moment. Back, forward, and Esc to the start.
   const top = await ev(`document.querySelector('.diff').scrollTop`)
+  await ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js')
+    const frames = window.__symbolLight = []
+    let opened, subscription
+    const stop = () => { observe.disconnect(); subscription?.dispose() }
+    const check = (changes) => {
+      const walk = document.querySelector('.walk:not([hidden])')
+      const host = walk?.querySelector('.walk-host')
+      const reader = editor.getEditors().find((e) => host?.contains(e.getDomNode()))
+      const model = reader?.getModel()
+      const node = reader?.getDomNode()
+      if (opened) {
+        if (opened.walk !== walk || opened.node !== node || opened.model !== model ||
+          changes.some((change) => change.target === walk && change.attributeName === 'hidden')) return stop()
+        if (!node.querySelector('.symbolHighlight') && !model.getAllDecorations().some((d) => d.options.className === 'symbolHighlight')) {
+          frames.push([Math.round(performance.now()), false])
+          stop()
+        }
+        return
+      }
+      if (!walk?.querySelector('.trail .where')?.textContent.startsWith('src/billing/tax.ts:65') || !(model?.getLineCount() >= 65)) return
+      const text = model.getLineContent(65)
+      const column = text.indexOf('taxFor') + 1
+      if (!column) return
+      const range = reader.getScrolledVisiblePosition({ lineNumber: 65, column: column + 2 })
+      if (!range) return
+      const box = node.getBoundingClientRect()
+      const x = box.left + range.left, y = box.top + range.top + range.height / 2
+      const line = document.elementFromPoint(x, y)?.closest('.view-line')
+      if (!line || !node.contains(line) || line.textContent.replaceAll('\\u00a0', ' ') !== text) return
+      if ([...node.querySelectorAll('.symbolHighlight')].some((mark) => {
+        const r = mark.getBoundingClientRect()
+        return mark.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && r.left <= x && x < r.right && r.top <= y && y < r.bottom
+      })) {
+        opened = { walk, node, model }
+        frames.push([Math.round(performance.now()), true])
+        subscription = model.onDidChangeDecorations(() => check([]))
+      }
+    }
+    const observe = new MutationObserver(check)
+    observe.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] })
+  })()`)
   await follow(await at('taxFor(cart.region)', 'taxFor'))
   await reader('src/billing/tax.ts:65')
-  await wait(lit)
+  await wait('window.__symbolLight.length > 0')
   await capture('reader')
   assert.deepEqual(await list(), listed, 'the file list stays as it was in the reader')
   await onName('taxFor')
-  await wait(`!${lit}`)
+  const highlight = await wait('window.__symbolLight.length === 2 && window.__symbolLight')
+  assert.deepEqual(highlight.map(([, lit]) => lit), [true, false])
+  console.log('Definition highlight', JSON.stringify(highlight))
   const [, y] = await at('export function taxFor', 'taxFor')
   const [from, tall] = await ev(`(({ top, height }) => [top, height])(document.querySelector('.walk-host').getBoundingClientRect())`)
   assert.ok(y > from + tall * 0.25 && y < from + tall * 0.9, `the definition is in view, at ${y} of ${from}+${tall}`)

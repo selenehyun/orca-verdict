@@ -1,6 +1,6 @@
 // Explanations (whole-file text, checks, the walkthrough E, 묻기 ?) and the indicators: 예상 비용, 검사 and
 // 마지막으로 본 이후.
-import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, agentItems, checkSummary, type ProjectCheck, textTag } from '../src/format'
+import { type Answer, type CodeRef, type ExplainRequest, type Finding, type Review, type ReviewFile, type Step, answerAgentId, fileStatus, hopOrigin, hopStopKey, readHead, sidesOf, agentItems, checkSummary, type ProjectCheck, textTag } from '../src/format'
 import { answerOf, answersOf, type Check, type CitationPlace, citationRef, type CitationRead, choiceLabel, claimOf, type ExplainAsk, type ExplainChoice, type ExplainFile, fileWindows, questionOrigin, rankMatches, routeMode, type Stop, verifyPlace, walkStops } from '../src/explain'
 import { fixAnswers, orderFindings, type Delta, type DeltaItem, deltaItems, deltaOf, isEmpty, markSeen, newMarks, newReply, type OutsideChange, type Seen, snapshot } from '../src/decisions'
 import { modelLine, zoneAnchors } from '../src/diff-model'
@@ -38,14 +38,8 @@ function sourceOf(ref: CodeRef, path: string, r = review!): { content?: ReviewFi
 export function whereOf(ref: CodeRef, path: string, r: Review, file = r.files.find((f) => f.path === path)): { where?: Where } {
   // A renamed file's base side is under its old path.
   const at = ref === 'base' ? (file?.previousPath ?? path) : path
-  if (!r.repo) {
-    if (!r.github) return {}
-    const { owner, repo, number, headSha, baseSha, mergeBase } = r.github
-    return { where: { ...inWorkspace(r), ref: ref === 'base' ? mergeBase ?? `${baseSha}...${headSha}` : headSha, path: at, github: { owner, repo, number } } }
-  }
-  // The checkout diff's base side is read at the merge base and its head at the recorded commit.
-  const head = readHead(r.repo) ?? r.repo.head
-  return { where: { ...inWorkspace(r), ref: ref === 'base' ? `${r.repo.mergeBase ?? r.repo.base}...${head}` : head, path: at } }
+  const sides = sidesOf(r)
+  return sides ? { where: { ...inWorkspace(r), ref: sides[ref], path: at, ...(sides.github ? { github: sides.github } : {}) } } : {}
 }
 const contentIds = new WeakMap<object, number>()
 let contentCount = 0
