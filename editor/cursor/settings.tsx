@@ -96,20 +96,24 @@ export const Kbd = ({ a }: { a: Action }) => keyOf(a) && <kbd aria-hidden="true"
 export const Row = ({ label, a, children }: { label: string; a?: Action; children: ReactNode }) => <div className="ac-row"><span>{label}{a && <Kbd a={a} />}</span>{children}</div>
 
 /** One choice of several: Tab reaches the chosen one, the arrows, Home and End move the choice. */
+/** Goes to another choice of the radio group that has the keyboard. A window calls it itself, as no element in it hears a key (window.tsx). */
+export function moveRadio(e: { key: string; target: EventTarget | null; preventDefault(): void }) {
+  const at = e.target as HTMLElement
+  const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0
+  if (at.role !== 'radio' || (!step && e.key !== 'Home' && e.key !== 'End')) return false
+  e.preventDefault()
+  const items = [...at.parentElement!.children] as HTMLElement[]
+  const next = step ? items.at((items.indexOf(at) + step) % items.length)! : items.at(e.key === 'Home' ? 0 : -1)!
+  next.focus()
+  next.click()
+  return true
+}
 export function Radios<T extends string>({ className, id, hidden, label, about, keys, values, chosen, choose, item }: {
   className: string; id?: string; hidden?: boolean; label: string; /** The id of its description. */ about?: string; keys?: string
   values: readonly T[]; chosen(): T; choose(v: T): void; item(v: T): ComponentProps<'button'>
 }) {
   return (
-    <div role="radiogroup" className={className} id={id} hidden={hidden} aria-label={label} aria-describedby={about} aria-keyshortcuts={keys} onKeyDown={(e) => {
-      const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0
-      if (!step && e.key !== 'Home' && e.key !== 'End') return
-      e.preventDefault()
-      const items = [...e.currentTarget.children] as HTMLElement[]
-      const next = step ? items.at((items.indexOf(e.target as HTMLElement) + step) % items.length)! : items.at(e.key === 'Home' ? 0 : -1)!
-      next.focus()
-      next.click()
-    }}>
+    <div role="radiogroup" className={className} id={id} hidden={hidden} aria-label={label} aria-describedby={about} aria-keyshortcuts={keys} onKeyDown={moveRadio}>
       {values.map((v) => <button key={v} type="button" {...item(v)} role="radio" aria-checked={v === chosen()} tabIndex={v === chosen() ? 0 : -1} onClick={() => v !== chosen() && choose(v)} />)}
     </div>
   )

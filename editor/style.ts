@@ -943,7 +943,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .ed-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 8px 6px; }
 .ed-kinds label { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 28px; cursor: pointer; }
 .ed-kinds label:has(small) { grid-column: 1 / -1; }
-.ed-kinds small { flex-basis: 100%; padding: 0 0 4px 24px; }
+.ed-kinds small { flex-basis: 100%; margin: 0; padding: 0 0 4px 24px; }
 .ed-kinds span::first-letter { text-transform: uppercase; }
 .ed-kinds span { display: inline-block; }
 .ed-kinds code { color: var(--orca-muted-foreground); font: 12px var(--code-font); }

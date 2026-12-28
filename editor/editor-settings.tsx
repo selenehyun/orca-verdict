@@ -5,8 +5,8 @@ import type { Hunk } from '../src/format'
 import { agoTime } from '../src/gh-model'
 import { actionOf, ariaKey, locale, t } from '../src/i18n'
 import { type ReactNode, useState } from '../vendor/react/react.js'
-import { type FORMS, MARKS } from './cursor'
-import { Kbd, Radios, Row } from './cursor/settings'
+import { type FORMS, MARKS } from './cursor/index'
+import { Kbd, moveRadio, Radios, Row } from './cursor/settings'
 import { RowText, why } from './forms'
 import { openWindow, Window } from './window'
 
@@ -28,6 +28,7 @@ export function openEditorSettings(host: Host) {
   openWindow({
     draw: () => <Settings key={locale()} host={host} />,
     key: (e) => {
+      if (moveRadio(e)) return true
       const action = actionOf(e)
       if (action !== 'focusView' && action !== 'marks') return false
       e.preventDefault()

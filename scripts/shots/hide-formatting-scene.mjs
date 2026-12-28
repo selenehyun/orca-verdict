@@ -62,7 +62,8 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     await capture('fold')
     const fits = () => ev(`(() => { const w = document.querySelector('.keys-win'), b = w.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && [w, ...w.querySelectorAll('.cur-set, .cur-list, .cur-show, .ed-stage')].every((x) => x.scrollWidth <= x.clientWidth) })()`)
     assert.equal(await fits(), true, 'nothing is cut off')
-    const at = () => ev(`document.querySelector('${anchor('settings.forms.fold')}').getBoundingClientRect().top`)
+    // Against the sample: at 320 px the window scrolls.
+    const at = () => ev(`document.querySelector('${anchor('settings.forms.fold')}').getBoundingClientRect().top - document.querySelector('.ed-stage').getBoundingClientRect().top`)
     const top = await at()
     // Without commas the block with one is a normal change, in the sample and in the code.
     const rows = await ev("document.querySelectorAll('.host .form-row').length")
@@ -84,7 +85,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     await ev(`document.querySelector('${anchor('settings.forms.hide')}').focus()`)
     await press('Home', 'Home', 36)
     await sleep(300)
-    assert.deepEqual(await stage(), ['forms.off', 0, 9, 5])
+    assert.deepEqual(await stage(), ['forms.off', 0, 8, 5])
     assert.equal(await ev("document.querySelectorAll('.ed-set input').length"), 0)
     await press('ArrowRight', 'ArrowRight', 39)
     assert.deepEqual(await stored(), ['code', false, ['commas']], 'the look from before')
