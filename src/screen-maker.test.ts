@@ -73,7 +73,7 @@ hostedTest('a commit is taken from a checkout without touching it, and a link in
   }
 })
 
-hostedTest('filters and hooks of the checkout do not run', async () => {
+test('filters and hooks of the checkout do not run', async () => {
   const dir = await folder()
   const top = join(dir, 'repo')
   const git = (...args: string[]) => run('git', '-C', top, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args)

@@ -17,7 +17,7 @@ import { fileHead, noLines, underHead } from './file-head'
 import { formLook, hiddenIn, holdForms, keptForm, openNew, openRows, rowsIn, shownFile, showForms, standIns } from './forms'
 import { copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan, lineForLine } from '../src/form-spans'
-import { type End, withoutTitles } from '../src/moved'
+import { codeOf, type End } from '../src/moved'
 import { screensShown } from './screens'
 import { hasHistory, HISTORY, historySig, historyZone, keepHistoryScroll, openHistory } from './line-history'
 import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
@@ -82,7 +82,7 @@ export type Section = {
   marks?: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IGlyphMarginWidget }[]
   /** The moved code it shows (moved.tsx), and what that was drawn for. */
   moved?: End[]
-  moves?: { key: unknown[]; clear(): void }
+  moves?: { key: unknown[]; paint(): void; clear(): void }
   /** Its lines that show as one row each (forms.tsx), and what those rows were drawn for. */
   forms?: FormSpan[]
   /** Those that show as unchanged lines, and whether some wait for their proof to do so. */
@@ -683,7 +683,7 @@ export const lineHistory = () => {
 export const lineComment = () => (keyed && !walk && keyed.at === currentId && keyed.ed.hasTextFocus() ? keyed.comment : undefined)
 const lastLine = (sel: monaco.editor.ISelection) => (sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber)
 
-/** The last line of a selection that is one of the file: the title of moved code has no number (0). */
+/** The last line of a selection that is one of the file: the title of moved code and a line dropped on its way have none (0). */
 const lastCode = (sel: monaco.editor.ISelection, nos: Nos) => {
   let end = lastLine(sel)
   while (end > sel.startLineNumber && nos[end - 1] === 0) end--
@@ -830,8 +830,8 @@ const hub_canAsk = () => !!(walk ? review?.findings.some((x) => x.id === walk!.i
 function openBox(s: Section, path: string, view: 'new' | 'old', from: number, to: number, anchor: LineAnchor, action?: 'ask', extend = false) {
   const model = view === 'new' ? s.models!.modified : s.models!.original
   const nos = view === 'new' ? s.sides.newNos : s.sides.oldNos
-  while (nos[to - 1] === 0) to-- // the title of moved code
-  const text = withoutTitles(Array.from({ length: to - from + 1 }, (_, i) => model.getLineContent(from + i)).join('\n'))
+  while (nos[to - 1] === 0) to-- // the title of moved code, or a line dropped on its way
+  const text = codeOf(model.getLinesContent(), nos, { startLineNumber: from, startColumn: 1, endLineNumber: to, endColumn: model.getLineMaxColumn(to) })
   const side = anchor.side === 'LEFT' ? 'old' : 'new'
   const line = anchor.startLine ?? anchor.line
   const endLine = anchor.line
@@ -1051,9 +1051,13 @@ function roomIn(s: Section, head: boolean) {
 }
 
 export function scrollDiffTo(s: Section, target: number, behavior: ScrollBehavior, cardHeight?: number) {
+  diffEl.scrollTo({ top: scrollFor(s, target, cardHeight), behavior })
+}
+/** The page's scroll that shows what is at `target` on screen in a good place. */
+export function scrollFor(s: Section, target: number, cardHeight?: number) {
   const { top, height } = roomIn(s, cardHeight !== undefined)
   const margin = Math.max(0, Math.min(height / 3, height - (cardHeight ?? 0)))
-  diffEl.scrollTo({ top: Math.max(0, diffEl.scrollTop + target - top - margin), behavior })
+  return Math.max(0, diffEl.scrollTop + target - top - margin)
 }
 
 const zoneOf = new WeakMap<Element, { editor: monaco.editor.ICodeEditor; line: number; node: HTMLElement; preceding?: () => number }>()
