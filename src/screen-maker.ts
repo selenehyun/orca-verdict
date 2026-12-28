@@ -526,7 +526,7 @@ export async function make(o: Order, dir = screensDir()): Promise<MadeScreen[]> 
     return shots
   } finally {
     clearTimeout(timer)
-    if (temp) await clear(temp) // after a crash it stays until macOS clears its temporary folders
+    if (temp) await clear(temp) // what a crash leaves there, macOS may clear later
     await removeRun(dir)
   }
 }
