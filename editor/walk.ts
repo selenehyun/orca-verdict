@@ -12,7 +12,7 @@ import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
+import { act, bound, boundIn, cancelAnswerJump, cancelFarTravel, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, glideFar, heldQuestion, hub, intoReview, inWorkspace, listFile, markLine, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
 import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, scrollFor, sections, syncScroll } from './diff'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
 import { drawIn } from './ui'
@@ -350,7 +350,10 @@ export function closeWalk(understood = false) {
   render()
   requestAnimationFrame(() => {
     if (from) {
-      if (shows(from.review) && !walk) diffEl.scrollTop = from.scrollTop
+      if (shows(from.review) && !walk) {
+        cancelFarTravel()
+        diffEl.scrollTop = from.scrollTop
+      }
     } else scrollToCurrent('auto')
   })
 }

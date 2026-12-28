@@ -67,6 +67,7 @@ export type HubHost = {
   chooseBox(box: string): void
   /** Scrolls the diff by the least that shows it all. False: it is not on the diff. */
   showInZone(el: Element): boolean
+  scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
   showConversation(): void
@@ -2244,7 +2245,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
   setTimeout(() => {
     const box = document.querySelector('.gh-compose')
-    if (box && !host.showInZone(box)) box.scrollIntoView({ block: 'nearest' })
+    if (box && !host.showInZone(box)) host.scrollIntoDiffView(box, { block: 'nearest' })
   }, 150)
 }
 
@@ -2394,7 +2395,12 @@ export function goToUnsent({ on, key }: ReturnType<typeof unsentHere>[number]) {
     return focusSoon(() => document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`copy.away:${on.scope}:${key}`)}"]`)?.focus())
   }
   const input = () => document.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"][data-box-scope="${on.scope}"]`)
-  const arrive = () => (input()?.focus({ preventScroll: true }), input()?.scrollIntoView({ block: 'nearest' }))
+  const arrive = () => {
+    const box = input()
+    if (!box) return
+    box.focus({ preventScroll: true })
+    host.scrollIntoDiffView(box, { block: 'nearest' })
+  }
   if (x?.isResolved) openResolved.add(x.id)
   const edited = x?.comments.find((c) => key === `edit:${c.id}`)
   if (edited && desk.editing !== edited.id) {

@@ -127,9 +127,22 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   assert.ok(await top() < end - 80, 'the wheel ends the glide before it lands')
 
   await start(0)
-  await press(row(0))
-  await wait(`${diff}.style.overflowAnchor === 'none'`)
-  await key('b', 'KeyB')
+  assert.ok(await ev(`(() => {
+    const pane = ${diff};
+    document.querySelector('${row(0)}').click();
+    if (pane.style.overflowAnchor !== 'none' || pane.scrollTop !== 0) return false;
+    pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -160 }));
+    return pane.style.overflowAnchor === 'none';
+  })()`), 'the first wheel reaches a glide that has not begun and leaves it running')
+  await wait(`${diff}.style.overflowAnchor === '' && Math.abs(${diff}.scrollTop - ${end}) <= 2`)
+
+  await start(0)
+  assert.ok(await ev(`(() => {
+    document.querySelector('${row(0)}').click();
+    if (${diff}.style.overflowAnchor !== 'none') return false;
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', bubbles: true }));
+    return true;
+  })()`), 'B reaches an active glide')
   await wait(`document.body.classList.contains('list-collapsed') && ${diff}.style.overflowAnchor === ''`)
   await wait(`document.querySelector('#card-move-0')?.getBoundingClientRect().top < ${diff}.getBoundingClientRect().bottom`)
   await key('b', 'KeyB')
@@ -143,9 +156,12 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await wait(`${diff}.style.overflowAnchor === '' && Math.abs(${diff}.scrollTop - ${end}) <= 2`)
 
   await start(0)
-  await press(row(0))
-  await wait(`${diff}.style.overflowAnchor === 'none'`)
-  for (let i = 0; i < 3; i++) await key('j', 'KeyJ')
+  assert.ok(await ev(`(() => {
+    document.querySelector('${row(0)}').click();
+    if (${diff}.style.overflowAnchor !== 'none') return false;
+    for (let i = 0; i < 3; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', code: 'KeyJ', bubbles: true }));
+    return true;
+  })()`), 'J reaches an active glide')
   await wait(`document.querySelector('${row(3)}')?.ariaCurrent === 'true'`)
   assert.equal(await ev(`${diff}.style.overflowAnchor`), '')
   await sleep(600)
@@ -174,6 +190,32 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   assert.equal(await ev("!!document.querySelector('.shown-line')"), false, 'a removed row in Unified must not mark its anchor')
   await shot('deleted-landed')
 
+  const otherLine = '#list-panel a[href$="#L120"]'
+  const thread = '[data-anchor="ghrow.seed-thread"]'
+  await start(0)
+  assert.ok(await ev(`new Promise(done => {
+    const pane = ${diff};
+    document.querySelector('${otherLine}').click();
+    const until = performance.now() + 5000;
+    const observe = () => {
+      if (pane.style.overflowAnchor === 'none') {
+        document.querySelector('${thread}').click();
+        return done(true);
+      }
+      if (performance.now() >= until) return done(false);
+      requestAnimationFrame(observe);
+    };
+    observe();
+  })`), 'the thread is chosen as soon as the cited line starts to glide')
+  const withinDiff = (where) => `(() => {
+    const el = document.querySelector(${JSON.stringify(where)});
+    if (!el) return false;
+    const box = el.getBoundingClientRect(), pane = ${diff}.getBoundingClientRect();
+    return box.height > 0 && box.top >= pane.top - 1 && box.bottom <= pane.bottom + 1;
+  })()`
+  await wait(`${diff}.style.overflowAnchor === ''`)
+  assert.ok(await ev(withinDiff('#ght-seed-thread .gh-th-head')), 'the thread wins over the earlier jump to a different file')
+
   await press('#tab-files')
   const fileRow = '[data-anchor="file.src/widget-01.tsx"] .fname'
   for (let i = 0; i < 10 && !await ev(`!!document.querySelector('${fileRow}')`); i++) {
@@ -183,5 +225,18 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await pressGlide(fileRow)
   assert.ok(await ev(`document.querySelector('.file[aria-label="src/widget-01.tsx"] .file-head').getAnimations().length > 0`))
   await shot('file-landed')
+
+  const fileHead = '.file[aria-label="src/widget-01.tsx"] .file-head'
+  const farFile = '[data-anchor="file.src/widget-24.tsx"] .fname'
+  const fileTop = await top()
+  await start(fileTop + 160)
+  assert.deepEqual(await ev(`(() => {
+    const pane = ${diff};
+    document.querySelector('${farFile}').click();
+    const began = pane.style.overflowAnchor === 'none';
+    document.querySelector('${fileRow}').click();
+    return [began, pane.style.overflowAnchor];
+  })()`), [true, ''], 'the nearby file cancels the preceding far file before taking over')
+  await wait(`Math.abs(${diff}.scrollTop - ${fileTop}) <= 2 && ${withinDiff(fileHead)}`)
   console.log('PASS far-targets')
 }

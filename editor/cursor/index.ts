@@ -19,7 +19,7 @@ import { diffSource } from '../../src/gh-model'
 import { type Action, actionOf, changedKeys, coded, codeOf, locale, t, text as textOf } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
-import { drawButtons, h, keyTag, newId, showInZone } from '../diff'
+import { drawButtons, h, keyTag, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { onFrame, paced, sent, tab, store } from '../pending'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
@@ -629,7 +629,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (row && !inSight(row)) {
       const body = row.closest('.card-body')
       if (body) body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top
-      if (!showInZone(row)) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+      if (!showInZone(row)) scrollIntoDiffView(row, { block: 'nearest', inline: 'nearest', behavior: 'instant' })
     }
     const finish = () => {
       questionFlight = undefined

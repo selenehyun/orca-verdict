@@ -90,7 +90,9 @@ if (mode === 'far-targets') {
   recording.threads[0].isResolved = false
   recording.threads[0].comments[0].body = `[Compare the widget](https://github.com/fixture/widgets/blob/${github.headSha}/${path(24)}#L175)
 
-[Compare the removed line](https://github.com/fixture/widgets/pull/42/files#diff-7ad9daada777ccb698d39d571acf07c454b631488fcecbfcbbbcfd051a226d3bL157)`
+[Compare the removed line](https://github.com/fixture/widgets/pull/42/files#diff-7ad9daada777ccb698d39d571acf07c454b631488fcecbfcbbbcfd051a226d3bL157)
+
+[Compare another file](https://github.com/fixture/widgets/blob/${github.headSha}/${path(12)}#L120)`
 }
 if (mode === 'markdown') {
   files.splice(1)

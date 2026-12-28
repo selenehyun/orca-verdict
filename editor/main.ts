@@ -28,7 +28,7 @@ import { anchorLine, diffKey, type DiffSide, diffSource, fitted, jsonSize, oldAn
 import { ledgerKey } from '../src/cost'
 import { NOTED_MS } from '../src/storage'
 import { type ReviewOrder, latestAgentAnswer } from '../src/panel-model'
-import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollFor, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
+import { refreshBehaviorWidgets, applyTheme, backToBox, button, DIFF_PAD, fileFolded, filesShown, fitHeight, focusUnseen, h, inView, layOut, newId, now, offPlace, outOfView, paint, renderDiff, scrollDiffTo, scrollFor, scrollIntoDiffView, scrollToZone, showFirst, showInZone, type Section, sections, snippet, snipsShown, sweepSnips, syncScroll, wireDiff, zoneIsDrawn } from './diff'
 import { foldAgain, openForm, rowsIn, shownFile } from './forms'
 import { addLive, askLive, cachedFileText, fixPending, focusCurrent, costKey, keepRemovedAgentQuestions, hasStop, layoutWalk, leaveReview, leaveWalk, delta, pendingAgentRequests, questionOf, dropFailedChecks, gh, listenExplain, live, type Live, loadCost, loadSeen, lookAt, refreshChanges, refreshChecks, renderWalk, requestMore, scrollToCurrent, sendMore, setLive, stopKey, stopNow, trailFile, walk, openAnswerWalk, readCitation, walkAtShownStop, walkFinding, walkEditor, walkHost, walkStop, wireIndicators } from './walk'
 import { drawRest, drawSeen, undrawn } from './diff'
@@ -314,12 +314,12 @@ let travelling: (() => void) | undefined
 let finishFarTravel: (() => boolean) | undefined
 let resumeFarTravel: (() => void) | undefined
 export const farTravelActive = () => !!finishFarTravel
-const cancelFarTravel = () => { if (farTravelActive()) travelling?.() }
+export const cancelFarTravel = () => { if (farTravelActive()) travelling?.() }
 const jumping = () => !!travelling || performance.now() - jumpedAt < 1600
 const TRAVEL_MS = 420
 /** Takes the page to `place` so that a person sees which way it goes: from afar only the last part of the way is travelled. It starts once the
- *  place holds still, as a file just opened has not its heights yet, so nothing is put right after it. A key, a press or the wheel takes over
- *  at once. `arriving`: the page is near, or there with reduced motion. */
+ *  place holds still, as a file just opened has not its heights yet. Input takes over at once, except that a key that does not scroll
+ *  the diff finishes a far jump. `arriving`: the page is near, or there with reduced motion. */
 export function glideTo(place: () => number | undefined, arriving: () => void, done?: () => void, far = false) {
   travelling?.()
   if (!far || restore) endRestore()
@@ -363,7 +363,7 @@ export function glideTo(place: () => number | undefined, arriving: () => void, d
     addEventListener(type, (e) => {
       // A wheel can still be running out from before the press.
       if (e.type === 'wheel' && begun === undefined && performance.now() - pressed <= 300) return
-      if (scrollsDiff(e) || (e.type === 'pointerdown' && diffEl.contains(e.target as Node))) end()
+      if (!far || scrollsDiff(e) || (e.type === 'pointerdown' && diffEl.contains(e.target as Node))) end()
       else if (e.type === 'keydown') finish()
     }, { capture: true, passive: true, signal: taken.signal })
   }
@@ -408,7 +408,7 @@ export function glideFar(place: () => number | undefined, mark?: () => void, don
   glideTo(() => review && source && sameReview(source, review) && (review.github?.headSha ?? readHead(review.repo)) === head ? place() : undefined, () => mark?.(), done, true)
   return true
 }
-export function markPlace(el: Element) {
+function markPlace(el: Element) {
   const backgroundColor = 'color-mix(in srgb, var(--focus) 28%, var(--surface))'
   el.animate([{ backgroundColor }, { backgroundColor }], 3000)
 }
@@ -1892,8 +1892,9 @@ export const hub = mountGithub({
   chooseBox,
   revealZone: revealDiffZone,
   showInZone,
+  scrollIntoDiffView,
   zoneIsDrawn,
-  keepZonePosition: (target, y) => (cancelAnswerJump(), restoreScroll({
+  keepZonePosition: (target, y) => (cancelFarTravel(), cancelAnswerJump(), restoreScroll({
     diff: diffEl.scrollTop, list: listPlace(), at: Date.now(),
     anchor: () => {
       const thread = target()
@@ -2722,6 +2723,7 @@ function drawOpen(another: boolean) {
   // A tab left a while ago: the agent may have moved things since, so the current finding is shown instead.
   const kept = !!prefs.scroll && Date.now() - prefs.scroll.at < RESTORE_MAX_MS
   if (first || another) {
+    cancelFarTravel()
     returned = returning || !!prefs.scroll
     const fixes = orderFindings(review).filter(fixPending) // these still wait for the person
     if (!current() && returning && !undecided() && fixes.length && !fixes.some((f) => prefs.fixShown?.[fixKey(f)] !== undefined)) {
@@ -3164,6 +3166,7 @@ export function markLine(ed: monaco.editor.ICodeEditor, m: number, size = 1) {
   setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
 }
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, then?: () => void) {
+  cancelFarTravel()
   cancelAnswerJump()
   const jump = answerJump
   const source = review
