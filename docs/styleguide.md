@@ -77,7 +77,7 @@ Use these and nothing between them. A variable, where there is one, comes before
 | Radius | 4px | Small things inside a box: key chips, inline code |
 |  | 6px | Boxes and rows |
 |  | 10px | Cards that float over the page |
-|  | `--btn-radius` | Buttons, text fields, popovers and the rows of a menu |
+|  | `--btn-radius` | Buttons, text fields, popovers and the rows of a menu or of the left list |
 |  | `--ctl-radius` | Tabs and links |
 |  | `--orca-radius` | Code blocks and tables |
 |  | `--chip-radius` | Chips |
