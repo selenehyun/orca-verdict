@@ -20,6 +20,7 @@ import { diskTags, held } from './sync'
 import { drawOver, Own, type ReactElement, type ReactNode } from './ui'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
+import { Button } from '../vendor/orca-ui/orca-ui.js'
 import { AgentDisclosure, Effort, LaunchButton, Launcher, PickerLoading, PickerRow, PickerView, WelcomeAgent, WelcomeGitHub, WelcomeKeys } from './launcher'
 import { askedCard, behaviorNote, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
@@ -2741,18 +2742,24 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   if (mergeMenu) return mergeMenu.hidePopover()
   const on = desk
   const now = mergeMethod(info)
-  const rows = info.methods.map((x) => btn(h('span', {}, t(`gh.merge.${x}`)),
-    { class: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': String(x === now), tabindex: '-1' }, () => {
+  const menu = h('div', { class: 'gh-merge-menu', role: 'menu', 'aria-label': t('gh.merge.choose'), popover: 'auto' })
+  drawOver(menu, info.methods.map((x) => jsx(Button, {
+    key: x, type: 'button', variant: 'ghost-muted', size: 'xs',
+    className: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': x === now, tabIndex: -1,
+    onClick(e) {
+      e.stopPropagation()
       on.mergeMethod = x
       menu.hidePopover()
       host.render()
       focusMerge()
-    }))
-  const menu = h('div', { class: 'gh-merge-menu', role: 'menu', 'aria-label': t('gh.merge.choose'), popover: 'auto' }, ...rows)
+    }
+  }, jsx('span', null, t(`gh.merge.${x}`)))))
+  const rows = [...menu.querySelectorAll('button')]
   const at = button.getBoundingClientRect()
   menu.style.top = `${at.bottom + 6}px`
   menu.addEventListener('toggle', () => {
     if (menu.matches(':popover-open')) return
+    drawOver(menu, null)
     menu.remove()
     if (mergeMenu === menu) mergeMenu = undefined
     const toggle = document.querySelector<HTMLElement>('[data-anchor="btn.ghMergeMenu"]')
@@ -2814,8 +2821,8 @@ function banners() {
 }
 
 /** The conversation tab: its count once the PR is read, and its list. None for a review without a PR. */
-function conversation(): { count?: number; el(): HTMLElement } | undefined {
-  if (!active()) return remote() ? { el: () => h('p', { class: 'gh-sub', 'data-say': true }, t(status === 'error' ? 'gh.failed' : 'gh.loading')) } : undefined
+function conversation(): { status: string; count?: never } | { el(): HTMLElement; count: number } | undefined {
+  if (!active()) return remote() ? { status: t(status === 'error' ? 'gh.failed' : 'gh.loading') } : undefined
   const rows = conversationOf(threads, posts)
   return { count: rows.count, el: () => conversationEl(rows, postsFailed, { busy: !!busy, retry: () => void readNow(), draw: host.render, by: load?.pr.author }) }
 }
