@@ -120,7 +120,8 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const linked = `document.querySelector('.goto-definition-link')?.textContent`
   const lit = `!!document.querySelector('.symbolHighlight')`
 
-  if (process.argv[6] === 'types') {
+  const lateTypes = process.argv[6] === 'types-late'
+  if (process.argv[6] === 'types' || lateTypes) {
     // Each editor has a box of its own.
     const open = `[...document.querySelectorAll('.monaco-resizable-hover')].find((x) => x.checkVisibility({ visibilityProperty: true }) && !x.querySelector('.monaco-hover.hidden'))`
     const shown = `(${open}?.innerText.replaceAll('\\u00a0', ' ') ?? '')`
@@ -132,6 +133,23 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       assert.ok(b.x >= 0 && b.x + b.width <= await ev('innerWidth') && x >= b.x - 40 && x <= b.x + b.width + 40 && (Math.abs(b.y + b.height - y) < 20 || Math.abs(b.y - y) < 20), `${what}: the box ${JSON.stringify(b)} is at the name ${x},${y}`)
     }
     const away = async () => { await press('mouseMoved', [5, 5]); await wait(`!${shown}`) }
+    if (lateTypes) {
+      await ev('window.__hold = true')
+      const lookups = [['taxFor(cart.region)', 'taxFor', 'a:taxFor'], ['flatTax(cart.total)', 'flatTax', 'b:flatTax']]
+      for (const [line, word, side] of lookups) {
+        await rest(line, word)
+        await wait('!!window.__go')
+        assert.equal((await asked()).at(-1), side)
+        assert.equal(await ev(shown), '')
+        await capture(`pending-${word}`)
+        await ev('__go(); window.__go = undefined')
+        await wait(`${shown}.includes(${JSON.stringify(word + '(')})`)
+        await sleep(300)
+        await capture(`ready-${word}`)
+        await away()
+      }
+      return console.log(`PASS delayed types ${name}`)
+    }
     // A pointer that only passes asks nothing.
     await press('mouseMoved', await at('taxFor(cart.region)', 'taxFor'))
     await press('mouseMoved', [5, 5])

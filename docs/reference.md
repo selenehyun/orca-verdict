@@ -496,7 +496,7 @@ A type is told under the project's own compiler options and global types:
 
 What it costs:
 
-- Nothing is asked when a review opens or while the pointer passes over code. The search starts once the pointer has rested for 150 ms, as VSCode's does, and moving to another name cancels it. An answer is kept as long as the diff is the same.
+- Nothing is asked when a review opens or while the pointer passes over code. The search starts once the pointer has rested for 150 ms, as VSCode's does, and moving to another name cancels it. A local file read in progress can finish so the next hover can use those files. An answer is kept as long as the diff is the same.
 - Hovers have a TypeScript process of their own, with the same limits as the one for searches. `F12` and usages never wait for a hover, and what they loaded stays loaded. While both are in use, that is twice the memory, up to about 3 GB; each ends after 5 minutes without use.
 - With a local clone it reads what it needs from git. On a large repository the first hover takes a second or two.
 - Of installed packages it reads at most 1,500 declaration files and 12 MB. What earlier names read is let go first when it fills them. Only when the limit is still why a name isn't known, a new process with a larger heap looks again, with up to 4,500 files and 45 MB, or until its heap holds 1,000 MB, and answers then: the box comes later, not twice. The checkout keeps the larger limit until that process ends. Definitions are looked up the same way.

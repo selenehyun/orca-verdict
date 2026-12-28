@@ -459,7 +459,6 @@ export class Finder {
     if (this.still) throw new Unread()
     this.check()
     const got = await this.io.read(want)
-    this.check()
     want.forEach((p, i) => {
       if (got[i] === null) return (this.spent = true)
       const long = (got[i]?.length ?? 0) > MAX_TEXT
@@ -467,6 +466,7 @@ export class Finder {
       this.texts.set(p, long ? '' : (got[i] ?? ''))
     })
     this.version++
+    this.check()
     return true
   }
 

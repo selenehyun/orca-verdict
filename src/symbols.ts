@@ -362,7 +362,9 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
         heard()
         const { signal, room } = jobs.get(m.id) ?? {}
         const from = sources.get(m.source)
-        const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'more' ? Promise.resolve(false) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], signal, room).then(sent) : from.grep(m.args[0] as string[], (m.args[1] ?? undefined) as string | undefined, signal, room)
+        // Let an in-flight local hover read finish so the next name can use its files.
+        const readSignal = m.what === 'read' && hovers && from?.disk ? AbortSignal.any([life, AbortSignal.timeout(SILENT_MS)]) : signal
+        const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'more' ? Promise.resolve(false) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], readSignal, room).then(sent) : from.grep(m.args[0] as string[], (m.args[1] ?? undefined) as string | undefined, signal, room)
         const tell = (told: object) => {
           if (w !== thread) return
           owed--
