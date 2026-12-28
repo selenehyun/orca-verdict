@@ -56,6 +56,8 @@ export async function scene(o) {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${clip})()` })
   const { shot, wait, query, press, rows, commit, page, preview } = await stage(o, 'html-sites', { 'design/board.html': PAGE }, SITES)
   const at = (name) => `[data-anchor="${name}"]`
+  const frame = query('.page-frames iframe')
+  const parsed = `window.__speaking === ${frame}?.contentWindow && window.__said.includes('parsed')`
   /** What the person let load since the last question. */
   const let_ = async () => {
     const all = await ev('window.__asked.splice(0)')
@@ -227,9 +229,11 @@ export async function scene(o) {
   await idle()
   assert.ok(!(await page()).includes("log('board')") && !(await page()).includes('grid-template-columns'))
   await wait(`document.activeElement.dataset.anchor === 'page.takeBack:chat.example'`)
+  await ev(`window.__was = ${frame}`)
   await press(at('page.takeBack:old.example'))
   await wait(`!${query(at('page.takeBack:old.example'))}`)
   await idle()
+  assert.equal(await ev(`window.__was === ${frame}`), true, 'the page did not use this permission')
   await press(at('page.takeBack:acme-scale@1.0.3'))
   await wait(query(at('page.load:acme-scale 1.0.3')))
   await idle()
@@ -245,10 +249,40 @@ export async function scene(o) {
   await press(at('page.load:fonts.gstatic.com'))
   await wait(`!${query(at('page.load:fonts.gstatic.com'))}`)
   await idle()
-  await ev(`{ window.__said = []; const now = JSON.parse(localStorage.getItem('allowed')); localStorage.setItem('allowed', JSON.stringify({ ...now, sites: ['fonts.googleapis.com'] })); window.__tell() }`)
+  await wait(`${parsed} && ${frame}.srcdoc.includes('data:font/woff2')`)
+  await ev(`{
+    window.__was = ${frame}
+    const now = JSON.parse(localStorage.getItem('allowed'))
+    localStorage.setItem('allowed', JSON.stringify({ ...now, sites: [...now.sites, 'fonts.gstatic.com'] }))
+    window.__tell()
+  }`)
+  await wait(query(at('page.takeBack:fonts.gstatic.com')))
+  await ev(`{
+    const now = JSON.parse(localStorage.getItem('allowed'))
+    localStorage.setItem('allowed', JSON.stringify({ ...now, sites: now.sites.filter((x) => x !== 'fonts.gstatic.com') }))
+    window.__tell('fonts.gstatic.com')
+  }`)
+  await wait(`!${query(at('page.takeBack:fonts.gstatic.com'))}`)
+  assert.equal(await ev(`window.__was === ${frame}`), true, 'the file loaded once does not depend on the site permission')
+  // Keep the replacement waiting. The old page must lose its browsing context as soon as the stop is read.
+  await press(at('screens.wide:design/board.html'))
+  await wait(query('.page-wide iframe'))
+  await ev(`{
+    window.__was.focus()
+    window.__hold = new Promise((go) => { window.__go = go })
+    const now = JSON.parse(localStorage.getItem('allowed'))
+    localStorage.setItem('allowed', JSON.stringify({ ...now, sites: ['fonts.googleapis.com'] }))
+    window.__tell('chat.example')
+  }`)
+  await wait('!!window.__holding')
+  await shot('taking-back')
+  assert.deepEqual(await ev(`[window.__was.isConnected, window.__was.contentWindow === null, !!${query('.page-wide .page-frames [role="status"]')}, document.activeElement.dataset.anchor]`),
+    [false, true, true, 'wide.close'], 'the frame cannot run scripts while the replacement waits')
+  await ev('window.__hold = window.__holding = undefined; window.__go()')
   await wait(query(at('page.load:chat.example')))
-  await wait(`window.__said.includes('parsed')`)
+  await wait(parsed)
   assert.ok(!(await ev('window.__said')).includes('chat') && (await page()).includes('data:font/woff2'))
+  await press(at('wide.close'))
   // It came by way of another site: when that one is taken back, it is asked for again.
   const allow = (sites) => ev(`{ window.__said = []; window.__asked = []; localStorage.setItem('allowed', JSON.stringify({ loads: [], versions: [], sites: ${JSON.stringify(sites)} })); window.__tell() }`)
   await allow(['fonts.googleapis.com', 'chat.example', 'middle.example'])
@@ -258,7 +292,7 @@ export async function scene(o) {
   // Told of a change, and what is stored can't be read: nothing is always allowed any more.
   await ev(`{ window.__said = []; window.__unread = true; window.__tell() }`)
   await wait(query(at('page.load:chat.example')))
-  await wait(`window.__said.includes('parsed')`)
+  await wait(parsed)
   assert.ok(!(await ev('window.__said')).includes('chat') && !(await page()).includes('Acme Mono\';'))
   // The repository is not known: a package loads, and it says that it asks again.
   await ev(`{ window.__unread = false; window.__unknown = true }`)
@@ -323,6 +357,7 @@ export async function scene(o) {
     }, sha, title, other)
     await says(text)
     await idle()
+    await wait(parsed)
     // Together: what was done, and how it stands by the new list.
     assert.deepEqual([await told(), await ev(`['page.load:cdn.example', 'page.takeBack:cdn.example'].filter((x) => document.querySelector('[data-anchor="' + x + '"]'))`), await ev(`window.__said.includes('board')`)], [text, [now], now === 'page.takeBack:cdn.example'])
     assert.equal(await ev(`document.body.innerText.includes('${again}')`), false)
@@ -339,14 +374,33 @@ export async function scene(o) {
   await cdp('Page.reload')
   await sleep(300)
   await wait(query('.file .view-lines'))
-  await ev('window.__unlisted = true')
+  await ev(`{
+    const doc = JSON.parse(window.__text), read = window.__handlers['page.file']
+    doc.files[0].status = 'modified'
+    window.__handlers['page.file'] = (input) => input.ref === doc.github.baseSha && input.path === 'design/board.html'
+      ? { data: btoa('<title>Earlier board</title><p>Earlier board</p>') } : read(input)
+    window.__unlisted = true
+    window.__replace(JSON.stringify(doc))
+  }`)
   await preview()
   await wait(`window.__said.includes('chat')`)
   await idle()
-  await ev(`{ window.__said = []; const now = JSON.parse(localStorage.getItem('allowed')); localStorage.setItem('allowed', JSON.stringify({ ...now, sites: now.sites.filter((x) => x !== 'chat.example') })); window.__tell('chat.example') }`)
+  const before = query('.page-frames iframe[data-side="base"]'), after = query('.page-frames iframe[data-side="head"]')
+  await press(at('page.side:design/board.html'))
+  await wait(before)
+  await ev(`{
+    window.__before = ${before}
+    window.__after = ${after}
+    window.__hold = new Promise((go) => { window.__go = go })
+    const now = JSON.parse(localStorage.getItem('allowed'))
+    localStorage.setItem('allowed', JSON.stringify({ ...now, sites: now.sites.filter((x) => x !== 'chat.example') }))
+    window.__tell('chat.example')
+  }`)
+  await wait('!!window.__holding')
+  assert.deepEqual(await ev(`[${before} === window.__before, window.__after.contentWindow === null]`), [true, true])
+  await ev('window.__hold = window.__holding = undefined; window.__go()')
   await wait(query(at('page.load:chat.example')))
-  await wait(`window.__said.includes('parsed')`)
-  assert.ok(!(await page()).includes("log('chat')"))
+  assert.deepEqual(await ev(`[${before} === window.__before, ${after}.srcdoc.includes("log('chat')")]`), [true, false])
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS html-sites')
 }

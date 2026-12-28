@@ -7,7 +7,7 @@ import { type Compiled, runtime } from './page-modules'
 export const KINDS = ['image', 'style', 'font', 'script', 'module', 'video', 'sound'] as const
 export type Kind = (typeof KINDS)[number]
 /** An address the page asks for: the package it came from, or why it is not there. `why`: the error of a module that `failed`. */
-export type Asked = Omit<PageFile, 'data' | 'via'> & { address: string; kinds?: Kind[]; why?: string }
+export type Asked = Omit<PageFile, 'data' | 'via' | 'needs'> & { address: string; kinds?: Kind[]; why?: string }
 export type Page = { html: string; asked: Asked[] }
 /** `room`: the most bytes it may have, as base64 like all that is sent. `take`: asked with the length of a large answer before it comes; undefined: there is no room for it.
  *  `within`: the file from outside that names the address, and the version of its package that was read. `sites`: the person let what the address
@@ -112,7 +112,7 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
     }
     return one.file.then((file) => {
       if (!file) return
-      const { data, at: moved, type, sites = [], via: _, ...from } = file
+      const { data, at: moved, type, sites = [], via: _, needs: _needs, ...from } = file
       const there = moved ? new URL(moved) : at
       if (from.version) versions.set(there.href, from.version)
       const counted = one.used ? 0 : data!.length
