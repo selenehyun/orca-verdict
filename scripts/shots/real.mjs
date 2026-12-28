@@ -484,6 +484,10 @@ if (process.argv[5] === 'pr-launcher') {
   writeFileSync(join(OUT, `pr-launcher-${theme}.png`), Buffer.from(data, 'base64'))
   const url = 'https://github.com/sample/test/pull/42'
   if (process.argv[6] === 'input') {
+    const capture = async (name) => {
+      const { data } = await cdp('Page.captureScreenshot')
+      writeFileSync(join(OUT, `${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+    }
     await ev(`(() => {
       window.__launcherReads = []
       window.__handlers['gh.prInfo'] = ({ url }) => new Promise((done) => window.__launcherReads.push({ url, done }))
@@ -512,6 +516,7 @@ if (process.argv[5] === 'pr-launcher') {
     await wait("!document.querySelector('.gh-pick-row')?.hidden")
     await key('Tab', 'Tab')
     await wait("document.activeElement?.matches('.gh-pick')")
+    await capture('project')
     if (await ev("document.activeElement instanceof HTMLSelectElement")) {
       // Headless Chrome on macOS delegates the native select menu out of the page.
       await ev("document.activeElement.value = 'two'; document.activeElement.dispatchEvent(new Event('change', { bubbles: true }))")
@@ -526,10 +531,6 @@ if (process.argv[5] === 'pr-launcher') {
       });
       observer.observe(document, { subtree: true, childList: true });
     }` })
-    const capture = async (name) => {
-      const { data } = await cdp('Page.captureScreenshot')
-      writeFileSync(join(OUT, `${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
-    }
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__prWorkerReady = true' })
     const shots = []
     for (const [name, selector, page] of [
@@ -561,10 +562,27 @@ if (process.argv[5] === 'pr-launcher') {
     await ev("document.querySelector('#welcome-agent-recheck').click()")
     await wait("!document.querySelector('.welcome input').disabled && !document.querySelector('.welcome .agent-picker-toggle').disabled")
     await capture('welcome')
-    await ev("document.querySelector('.welcome .agent-picker-toggle').click()")
+    await ev(`(() => {
+      const model = { id: 'sample', label: 'Sample', efforts: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }] }
+      window.__handlers['agent.models'] = () => ({ models: [model] })
+      window.__handlers['agent.picker'] = ({ choice }) => {
+        if (choice) window.__launcherChoice = choice
+        return { agents: [{ id: 'claude', name: 'Claude', default: true }], choice: choice ?? { id: 'claude', model: model.id } }
+      }
+      document.querySelector('.welcome .agent-picker-toggle').click()
+    })()`)
+    const slider = '.agent-picker-effort :is(input[type=range], [role=slider])'
+    await wait(`!!document.querySelector('${slider}')`)
     await wait("document.activeElement?.matches('.agent-picker input[type=search]')")
     await sleep(200)
     await capture('picker')
+    await ev(`document.querySelector('${slider}').focus()`)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    await wait(`document.querySelector('${slider}').getAttribute('aria-valuetext') === 'Low'`)
+    assert.equal(await ev('window.__launcherChoice'), undefined)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    await wait("window.__launcherChoice?.effort === 'low'")
+    await ev("document.querySelector('.agent-picker input[type=search]').focus()")
     await cdp('Input.insertText', { text: 'Claude' })
     await key('ArrowDown', 'ArrowDown')
     await wait("document.activeElement?.matches('.agent-picker-row')")
