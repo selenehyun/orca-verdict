@@ -4,7 +4,7 @@
   "id": "verdict",
   "name": "Verdict",
   "version": "0.15.1",
-  "description": "Review GitHub pull requests and decide which findings an agent should fix, right on the diff in Orca.",
+  "description": "Review GitHub pull requests in Orca with everything you need on one screen: the diff, its history, types, pictures and comments.",
   "author": { "name": "selenehyun", "url": "https://github.com/selenehyun" },
   "repository": "https://github.com/selenehyun/orca-verdict",
   "license": "MIT",
