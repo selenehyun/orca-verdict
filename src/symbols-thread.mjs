@@ -970,7 +970,8 @@ export class Finder {
       if (!outside.has(file)) outside.set(file, new Set(own().flatMap((x) => (x.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(x) : x).declarations ?? [])))
       return outside.get(file)
     }
-    /** Whether a package that is missing may give it another form or another member: `declare module './lib' { function a(): string }`. */
+    /** Whether a package that is missing may give it another form or another member: `declare module './lib' { function a(): string }`.
+     *  Not seen through `lib['a']` or `const { a } = lib`. */
     const grows = (n, symbol) => !(symbol.flags & (ts.SymbolFlags.BlockScopedVariable | ts.SymbolFlags.TypeAlias)) && (symbol.declarations ?? []).some((d) => {
       if (d.name === n) return false // it says what itself is
       const all = seenOutside(d.getSourceFile())
@@ -1345,7 +1346,7 @@ export class Finder {
     }
   }
 
-  /** What VSCode's hover says of a name: its signature and its JSDoc as Markdown. Only one that nothing missing here could change. */
+  /** What VSCode's hover says of a name: its signature and its JSDoc as Markdown. Only one that nothing missing here could change, but for what `untold` does not see. */
   async type(spot) {
     const pos = await this.at(spot)
     if (pos !== undefined && !(await this.project(spot.path)).sure) return { state: 'unknown', ...(this.spent ? { limit: true } : {}) }
