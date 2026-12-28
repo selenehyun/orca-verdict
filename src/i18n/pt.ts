@@ -651,7 +651,7 @@ export const pt: Catalog = {
   'head.whatItDoes': "O que esta mudança faz",
   'head.verdict': "Veredito",
   'head.notChecked': "Não verificado",
-  'head.leftOut': "{n, plural, one {# apontamento omitido} other {# apontamentos omitidos}}: a decisão veio com o branch em {file}",
+  'head.leftOut': "{n, plural, one {# apontamento omitido: já decidido} other {# apontamentos omitidos: já decididos}} em {file}, que veio com o branch",
   'head.aria': "Resumo da revisão",
   'welcome.title': "O que você quer revisar primeiro?",
   'welcome.desc': "Abra um PR do GitHub ou peça a um agente para revisar suas alterações.",

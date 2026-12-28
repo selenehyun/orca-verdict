@@ -651,7 +651,7 @@ export const es: Catalog = {
   'head.whatItDoes': "Qué hace este cambio",
   'head.verdict': "Veredicto",
   'head.notChecked': "Sin comprobar",
-  'head.leftOut': "{n, plural, one {# hallazgo omitido} other {# hallazgos omitidos}}: la decisión venía con la rama en {file}",
+  'head.leftOut': "{n, plural, one {# hallazgo omitido: ya decidido} other {# hallazgos omitidos: ya decididos}} en {file}, que venía con la rama",
   'head.aria': "Resumen de la revisión",
   'welcome.title': "¿Qué quieres revisar primero?",
   'welcome.desc': "Abre un PR de GitHub o pide a un agente que revise tus cambios.",

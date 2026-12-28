@@ -661,7 +661,7 @@ export const en = {
   'head.whatItDoes': "What this change does",
   'head.verdict': "Verdict",
   'head.notChecked': "Not checked",
-  'head.leftOut': "{n, plural, one {# finding} other {# findings}} left out: the decision came with the branch in {file}",
+  'head.leftOut': "{n, plural, one {# finding} other {# findings}} left out: already decided in {file}, which came with the branch",
   'head.aria': "Review summary",
 
   // GitHub PR sync (src/github.ts errors cross from the worker as coded text)

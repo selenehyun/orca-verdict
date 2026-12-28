@@ -687,7 +687,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 #gh-away > .fold-toggle b, .left-out > .fold-toggle b { color: var(--orca-foreground); }
 .left-out { overflow-wrap: anywhere; }
 .left-out b { min-width: 0; }
-.left-out ul { margin: 0; padding: 0 0 4px 32px; font-size: 12px; line-height: 1.5; }
+.left-out ul { margin: 0; padding: 4px 0 4px 32px; font-size: 12px; line-height: 1.5; }
 .gh-apart-list { max-height: 50vh; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .gh-apart-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .gh-snip { position: relative; margin: 8px 0; }

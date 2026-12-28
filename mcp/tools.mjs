@@ -658,7 +658,7 @@ var en = {
   "head.whatItDoes": "What this change does",
   "head.verdict": "Verdict",
   "head.notChecked": "Not checked",
-  "head.leftOut": "{n, plural, one {# finding} other {# findings}} left out: the decision came with the branch in {file}",
+  "head.leftOut": "{n, plural, one {# finding} other {# findings}} left out: already decided in {file}, which came with the branch",
   "head.aria": "Review summary",
   // GitHub PR sync (src/github.ts errors cross from the worker as coded text)
   "welcome.title": "What would you like to review first?",
@@ -1905,7 +1905,7 @@ var es = {
   "head.whatItDoes": "Qu\xE9 hace este cambio",
   "head.verdict": "Veredicto",
   "head.notChecked": "Sin comprobar",
-  "head.leftOut": "{n, plural, one {# hallazgo omitido} other {# hallazgos omitidos}}: la decisi\xF3n ven\xEDa con la rama en {file}",
+  "head.leftOut": "{n, plural, one {# hallazgo omitido: ya decidido} other {# hallazgos omitidos: ya decididos}} en {file}, que ven\xEDa con la rama",
   "head.aria": "Resumen de la revisi\xF3n",
   "welcome.title": "\xBFQu\xE9 quieres revisar primero?",
   "welcome.desc": "Abre un PR de GitHub o pide a un agente que revise tus cambios.",
@@ -3151,7 +3151,7 @@ var fr = {
   "head.whatItDoes": "Ce que fait ce changement",
   "head.verdict": "Verdict",
   "head.notChecked": "Non v\xE9rifi\xE9",
-  "head.leftOut": "{n, plural, one {# remarque \xE9cart\xE9e} other {# remarques \xE9cart\xE9es}} : la d\xE9cision est arriv\xE9e avec la branche dans {file}",
+  "head.leftOut": "{n, plural, one {# remarque \xE9cart\xE9e : d\xE9j\xE0 tranch\xE9e} other {# remarques \xE9cart\xE9es : d\xE9j\xE0 tranch\xE9es}} dans {file}, arriv\xE9 avec la branche",
   "head.aria": "R\xE9sum\xE9 de la revue",
   "welcome.title": "Que souhaitez-vous examiner en premier ?",
   "welcome.desc": "Ouvrez une PR GitHub ou demandez \xE0 un agent de relire vos modifications.",
@@ -6889,7 +6889,7 @@ var pt = {
   "head.whatItDoes": "O que esta mudan\xE7a faz",
   "head.verdict": "Veredito",
   "head.notChecked": "N\xE3o verificado",
-  "head.leftOut": "{n, plural, one {# apontamento omitido} other {# apontamentos omitidos}}: a decis\xE3o veio com o branch em {file}",
+  "head.leftOut": "{n, plural, one {# apontamento omitido: j\xE1 decidido} other {# apontamentos omitidos: j\xE1 decididos}} em {file}, que veio com o branch",
   "head.aria": "Resumo da revis\xE3o",
   "welcome.title": "O que voc\xEA quer revisar primeiro?",
   "welcome.desc": "Abra um PR do GitHub ou pe\xE7a a um agente para revisar suas altera\xE7\xF5es.",
@@ -10525,16 +10525,17 @@ async function cameWithBranch(root, dir) {
 }
 var LEDGER_EXT = ".decisions.json";
 async function marker(root, unread = []) {
+  const names = await folderNames(reviewsDirOf(root));
   const came = await cameWithBranch(root, ".orca/reviews").catch((e) => {
     unread.push(`git does not say which decisions came with the branch: ${e.message}`);
     return () => void 0;
   });
   const key = (e) => JSON.stringify([e.findingId, e.state, e.at]);
   const from = /* @__PURE__ */ new Map();
-  await Promise.all((await folderNames(reviewsDirOf(root))).filter((name) => name.endsWith(LEDGER_EXT) || name.endsWith(REVIEW_EXT9)).map(async (name) => {
+  await Promise.all(names.filter((name) => name.endsWith(LEDGER_EXT) || name.endsWith(REVIEW_EXT9)).map(async (name) => {
     const path = came(`.orca/reviews/${name}`);
     if (!path) return;
-    const text2 = await run(root, ["show", `:./${path}`]).catch(() => readFile3(join3(reviewsDirOf(root), name), "utf8")).catch(() => "");
+    const text2 = await run(root, ["cat-file", "--filters", `:./${path}`]).catch(() => readFile3(join3(reviewsDirOf(root), name), "utf8")).catch(() => "");
     const entries = () => {
       if (name.endsWith(LEDGER_EXT)) return JSON.parse(text2).entries.filter((e) => !!e);
       const p = parseReview(text2);
@@ -11477,7 +11478,7 @@ ${errors.join("\n")}`);
     if (raw !== void 0) return void findings.push(raw);
     const e = decided[k]?.entry;
     if (e && decided[k].match === "same") {
-      if (e.tracked) leftOut.push({ title: probe.title, file: probe.file, line: probe.line, from: e.tracked });
+      if (e.tracked) leftOut.push({ title: label(probe.title, 300), file: probe.file, line: probe.line, from: e.tracked });
       return void dropped.push({ id: String(f.id), why: `decided before (${e.state === "chosen" ? `chose "${e.choice}"` : `dismissed${e.reason ? ` as ${e.reason}` : ""}`}${e.text ? `: ${e.text}` : ""}) at ${e.commit.slice(0, 7)}; ledger ${e.id}${e.tracked ? `, which came with the branch in the file ${JSON.stringify(label(e.tracked, 300))}: the review tells the person` : ""}` });
     }
     if (!linked.has(k) && typeof f.id === "string" && used(f.id)) {
@@ -12053,7 +12054,7 @@ var GUIDE = `# Verdict: the review loop
 Verdict is a code review inbox in Orca. Use the ${MCP_NAME7} MCP server for this review. You write findings on a diff, the person decides on each one in Orca, and you answer their questions and fix what they accepted. The tools that read or change a review take it as id (in <workspace>/.orca/reviews) or path (any ${EXT} inside the workspace); review_reply's id is the question's id instead. workspace defaults to your working directory.
 
 ## 1. Write the review
-- Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again; review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
+- Call review_get_ledger first: what the person already dismissed or decided on this branch. Do not raise those again, except an entry with \`tracked\`, which came with the branch: raise it, and the review tells the person it was left out. review_create drops a match anyway unless its place changed since (then it comes back as "decide again").
 - review_create the review. Each finding needs:
   - basis: a guide rule quoted verbatim, a requirement with its id, or a scenario (concrete input or state \u2192 wrong result); ref accepts a file path, path:line[-end], a same-repo GitHub blob URL with line anchors, or a text citation;
   - reach (observed / reachable / hypothetical), and the flagged line copied verbatim in quote (checked against the file);

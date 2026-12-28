@@ -129,18 +129,19 @@ export async function cameWithBranch(root: string, dir: string): Promise<(path: 
 }
 const LEDGER_EXT = '.decisions.json'
 /** Marks the entries whose decision came with the branch (LedgerEntry.tracked): one a ledger or a review file in the reviews folder holds
- *  as git has that file. What the person decided in such a file since is theirs. When git cannot say, `unread` gets why and nothing is marked. */
+ *  as git writes that file on checkout. What the person decided in such a file since is theirs. When git cannot say, `unread` gets why and nothing is marked. */
 async function marker(root: string, unread: string[] = []): Promise<(entries: LedgerEntry[]) => LedgerEntry[]> {
+  const names = await folderNames(reviewsDirOf(root)) // before git is asked: a ledger saved after that is not taken for the branch's
   const came = await cameWithBranch(root, '.orca/reviews').catch((e: Error) => {
     unread.push(`git does not say which decisions came with the branch: ${e.message}`)
     return () => undefined
   })
   const key = (e: LedgerEntry) => JSON.stringify([e.findingId, e.state, e.at])
   const from = new Map<string, string>()
-  await Promise.all((await folderNames(reviewsDirOf(root))).filter((name) => name.endsWith(LEDGER_EXT) || name.endsWith(REVIEW_EXT)).map(async (name) => {
+  await Promise.all(names.filter((name) => name.endsWith(LEDGER_EXT) || name.endsWith(REVIEW_EXT)).map(async (name) => {
     const path = came(`.orca/reviews/${name}`)
     if (!path) return
-    const text = await git(root, ['show', `:./${path}`]).catch(() => readFile(join(reviewsDirOf(root), name), 'utf8')).catch(() => '')
+    const text = await git(root, ['cat-file', '--filters', `:./${path}`]).catch(() => readFile(join(reviewsDirOf(root), name), 'utf8')).catch(() => '')
     const entries = (): LedgerEntry[] => {
       if (name.endsWith(LEDGER_EXT)) return (JSON.parse(text) as Ledger).entries.filter((e) => !!e)
       const p = parseReview(text)

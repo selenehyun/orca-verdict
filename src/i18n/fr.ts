@@ -651,7 +651,7 @@ export const fr: Catalog = {
   'head.whatItDoes': "Ce que fait ce changement",
   'head.verdict': "Verdict",
   'head.notChecked': "Non vérifié",
-  'head.leftOut': "{n, plural, one {# remarque écartée} other {# remarques écartées}} : la décision est arrivée avec la branche dans {file}",
+  'head.leftOut': "{n, plural, one {# remarque écartée : déjà tranchée} other {# remarques écartées : déjà tranchées}} dans {file}, arrivé avec la branche",
   'head.aria': "Résumé de la revue",
   'welcome.title': "Que souhaitez-vous examiner en premier ?",
   'welcome.desc': "Ouvrez une PR GitHub ou demandez à un agent de relire vos modifications.",

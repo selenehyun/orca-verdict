@@ -444,6 +444,8 @@ test('review_guide returns the full guide, and it names every other tool', async
   for (const t of TOOLS) if (t.name !== 'review_guide') assert.match(guide, new RegExp(`\\b${t.name}\\b`), t.name)
   const terminal = guide.split('\n').find((line) => line.startsWith('- A finding question sent to your terminal')) ?? ''
   assert.match(terminal, /"trace"[^.]*review_add_explain_steps[^.]*requestId in answers/)
+  const decided = guide.split('\n').find((line) => line.startsWith('- Call review_get_ledger first')) ?? ''
+  assert.match(decided, /except[^.]*`tracked`[^.]*raise/)
   assert.deepEqual(await callTool('review_guide', { topic: null }, { cwd: '/' }), { guide })
 })
 
@@ -629,6 +631,23 @@ test('a finding left out for a decision that came with the branch is told in the
   const { path: into } = await create('d5', { findings: [] })
   await create('', { into })
   assert.deepEqual((await create('', { into })).review.leftOut, told(names.ledger))
+  assert.deepEqual((await create('', { into, findings: [{ ...FINDINGS[0], title: 'Why  caps?' }] })).review.leftOut, told(names.ledger))
+  // Git changes the ledger on checkout (here `ident` fills in the id): it is still the one that came.
+  const [{ tracked: _, ...entry }] = JSON.parse(await readFile(ledger, 'utf8')).entries
+  const write = (more: object) => writeFile(ledger, JSON.stringify({ schema: 'orca-review-decisions/1', branch: 'feature', entries: [{ ...entry, ...more }] }))
+  await write({ findingId: '$Id$' })
+  await writeFile(join(root, '.gitattributes'), '*.json ident\n')
+  await git('add', '-f', names.ledger, '.gitattributes')
+  await git('commit', '-q', '-m', 'the ledger again')
+  await rm(ledger)
+  await git('checkout', '-q', '--', names.ledger)
+  const { findingId } = JSON.parse(await readFile(ledger, 'utf8')).entries[0]
+  assert.match(findingId, /^\$Id: [0-9a-f]+ \$$/)
+  assert.deepEqual((await create('d6')).review.leftOut, told(names.ledger))
+  // The person decides again in that file: theirs, though git has the file.
+  await write({ findingId, at: '2030-01-01T00:00:00.000Z' })
+  const again = (await create('d7')).review
+  assert.deepEqual([again.findings, again.leftOut], [[], undefined])
 })
 
 test('a new round in another folder follows the earlier one, and a fix is not read from another repository', async () => {
