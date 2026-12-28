@@ -858,7 +858,7 @@ const sidesOf = (old: Review, fresh: Review, path: string, left?: boolean): Side
  *  may be another function's). `sure` only for the diff's own text with a neighbour line kept and one such place; else
  *  `at` is the nearest, a guess to mark unconfirmed. Undefined when it is not there (the old number would point at other
  *  code), null when there is no text to follow. */
-function follow({ was: { byNo: was }, now: { list: now, byNo, byText } }: Sides, line: number, end: number, quote?: string, beside?: 'above' | 'below'): { at: number; sure: boolean } | undefined | null {
+function follow({ was: { byNo: was }, now: { list: now, byNo, byText } }: Sides, line: number, end: number, quote?: string): { at: number; sure: boolean } | undefined | null {
   // A range longer than the lines shown is not all shown (and a huge one is never built).
   const text = end - line < was.size ? Array.from({ length: end - line + 1 }, (_, k) => was.get(line + k)) : [undefined]
   const shown = text.every((x) => x !== undefined)
@@ -866,8 +866,7 @@ function follow({ was: { byNo: was }, now: { list: now, byNo, byText } }: Sides,
   const norm = shown ? (s: string) => s : (s: string) => s.trim()
   const want = shown ? (text as string[]) : quote?.split('\n').map(norm)
   if (!want?.some((w) => w.trim())) return null
-  const above = beside === 'below' ? undefined : was.get(line - 1)
-  const below = beside === 'above' ? undefined : was.get(line + want.length)
+  const [above, below] = [was.get(line - 1), was.get(line + want.length)]
   const hits = (shown ? (byText.get(want[0]!) ?? []) : now)
     .filter((l) => want.every((w, k) => byNo.has(l.no + k) && norm(byNo.get(l.no + k)!) === w))
     .filter((l) => (above === undefined || byNo.get(l.no - 1) === above) && (below === undefined || byNo.get(l.no + want.length) === below))
@@ -1279,30 +1278,40 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
 export function carryReturnLine(old: Review, fresh: Review, path: string, { side, line, shown }: Pick<LineAnchor, 'side' | 'line'> & { shown?: ReviewFile }): number {
   const left = side === 'LEFT'
   if ((left || !(old.repo?.readAt || fresh.repo?.readAt)) && sameCode(old, fresh, path, left ? 'base' : 'head')) return line
-  const sides = sidesOf(old, fresh, path, left)
-  if (shown) sides.was = shownLines(shown, left)
+  const was = shownLines(shown ?? old.files.find((f) => f.path === path), left)
+  const now = shownLines(fresh.files.find((f) => f.path === path), left)
+  const pairs = new Map<string, number | undefined>()
+  for (const [no, text] of now.byNo) {
+    const below = now.byNo.get(no + 1)
+    if (below === undefined) continue
+    const key = JSON.stringify([text, below])
+    pairs.set(key, pairs.has(key) ? undefined : no)
+  }
   // shortcut: only the displayed diff can place a lost line here, use a commit-to-commit diff if invisible changes need to be followed.
   const nearby = (no: number, text: string, beside: 'above' | 'below') => {
-    const outside = no + (beside === 'above' ? -1 : 1)
-    if (sides.was.byNo.has(outside)) {
-      const hit = follow(sides, no, no, undefined, beside)
-      return hit?.sure ? hit.at : undefined
+    const above = beside === 'above'
+    const neighbour = was.byNo.get(no + (above ? -1 : 1))
+    if (neighbour !== undefined) {
+      if (!text.trim()) return undefined
+      const at = pairs.get(JSON.stringify(above ? [neighbour, text] : [text, neighbour]))
+      if (at !== undefined) return above ? at + 1 : at
+      return undefined
     }
-    const matches = sides.now.byText.get(text)
-    if (matches?.length === 1 && sides.was.byText.get(text)?.length === 1) return matches[0]!.no
+    const matches = now.byText.get(text)
+    if (matches?.length === 1 && was.byText.get(text)?.length === 1) return matches[0]!.no
   }
-  const text = sides.was.byNo.get(line)
+  const text = was.byNo.get(line)
   if (text !== undefined) {
     const here = nearby(line, text, 'above') ?? nearby(line, text, 'below')
     if (here !== undefined) return here
   }
   let before: number | undefined
-  for (let i = sides.was.list.length - 1; i >= 0; i--) {
-    const { no, text } = sides.was.list[i]!
+  for (let i = was.list.length - 1; i >= 0; i--) {
+    const { no, text } = was.list[i]!
     const at = no < line ? nearby(no, text, 'above') : undefined
     if (at !== undefined) { before = at - no; break }
   }
-  for (const { no, text } of sides.was.list) {
+  for (const { no, text } of was.list) {
     const at = no > line ? nearby(no, text, 'below') : undefined
     // When the gap kept its length, keep the offset within it.
     if (at !== undefined) return before === at - no ? line + before : at

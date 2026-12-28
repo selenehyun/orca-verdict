@@ -355,6 +355,17 @@ test('the keyboard follows a repeated line when its neighbour identifies it', ()
   assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 2 }), 4)
 })
 
+test('ambiguous neighbouring lines in a large diff keep the old keyboard position', () => {
+  const review = (lines: string[]) => ({ files: parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', `@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => '+' + line)].join('\n')) }) as Review
+  const lines = Array.from({ length: 8000 }, (_, i) => i % 2 ? 'finish();' : 'step();')
+  const was = review(lines)
+  const fresh = review(['extra();', 'more();', ...lines.slice(0, 3999), ...lines.slice(4000)])
+  const start = performance.now()
+  assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 4000 }), 4000)
+  const ms = performance.now() - start
+  assert.ok(ms < 1000, `The repeated 8,000-line diff took ${ms.toFixed(0)} ms`)
+})
+
 test('a draft edit verifies the known replacement range', () => {
   assert.deepEqual(editSpan('one two', 'one more two', [4, 4]), { start: 4, end: 4, added: 5 })
   assert.deepEqual(editSpan('fix this', 'fix that', [0, 8]), { start: 0, end: 8, added: 8 })
