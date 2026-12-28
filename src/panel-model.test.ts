@@ -154,3 +154,10 @@ test('focus and J/K follow the rows as drawn: by action in a v4 review, from a d
   assert.deepEqual(undecidedAfter(panelModel(all), 'fix'), [])
   assert.equal(stepRow(panelModel(all), 'fix', 1), 'note', 'all decided: through the decided rows')
 })
+
+test('a handed-over question stays waiting on a decided finding after an inline answer', () => {
+  const f = load(`sample-30${REVIEW_EXT}`).findings[0]
+  const question = { id: 'q', from: 'human' as const, text: 'Why?', at: '2026-12-17T10:00:00Z', handoff: true }
+  const inline = { id: 'a', from: 'agent' as const, text: 'Two callers.', at: '2026-12-17T11:00:00Z', requestId: 'inline' }
+  assert.equal(turnOf({ ...f, thread: [question, inline], decision: { state: 'dismissed', at: question.at, submitted: true } }), 'agent')
+})

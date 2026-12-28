@@ -5,7 +5,7 @@ import { assert, test } from 'orca/testing'
 import { checkSummary, checksOf, ghChecks, parseReview, serializeReview, type Review, type ReviewFile } from './format'
 import { reduce } from './decisions'
 import { deltaItems, deltaOf, isEmpty, markSeen, snapshot } from './decisions'
-import { canAskAgain, resend, roundDone, roundState, stillToSend, submissionKey, unfixed } from './decisions'
+import { canAskAgain, resend, roundDone, roundState, sendBlocked, stillToSend, submissionKey, unfixed } from './decisions'
 
 const load = (): Review => {
   const r = parseReview(readFileSync(new URL(`../examples/sample-30${REVIEW_EXT}`, import.meta.url), 'utf8'))
@@ -196,7 +196,17 @@ test('a reply on another finding does not finish the question sent in this round
   const asked = reduce({ ...fixed, handoff, status: 'done' }, { type: 'ask', id: 'b2', entryId: 'new', text: 'Why?', at: later, handoff: true }).review
   const next = { ...asked, status: 'submitted' as const, handoff: { ...handoff, at: later, key: submissionKey(asked), send: 'second' } }
   const late = withFinding(next, 'b1', (f) => ({ ...f, thread: [{ id: 'old', from: 'agent', at: '2026-12-17T12:00:00Z', text: 'An old reply.' }] }))
-  assert.equal(roundState({ ...late, status: 'done' })?.now, 'working')
+  assert.deepEqual(roundState(late), { changed: 0, now: 'working' })
+})
+
+test('withdrawing the last delivered question leaves a finished round and nothing to resend', () => {
+  const asked = reduce(withoutQuestions(load()), { type: 'ask', id: 'b1', entryId: 'q', text: 'Why?', at, handoff: true }).review
+  const sent = reduce(asked, { type: 'submit', at }).review
+  const key = submissionKey(sent)
+  const withdrawn = withFinding({ ...sent, handoff: { at, path: 'live', agent: 'claude', terminalId: 't', workspace: 'w', key, send: 'first' } }, 'b1', (f) => ({ ...f, thread: [] }))
+  assert.deepEqual(roundState(withdrawn), { changed: 0, now: 'done' })
+  assert.equal(sendBlocked(withdrawn, key, false), 'same')
+  assert.equal(stillToSend(withdrawn, key), undefined)
 })
 
 test('after a restart a question still owed can go through the same retry path as a fix', () => {

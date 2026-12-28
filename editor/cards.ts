@@ -224,14 +224,14 @@ function handoffEnded(done: { of?: Named; result?: HandoffResult; error?: string
 const sentText = (last: { agent: string; at: string }) => t('handoff.sentChip', { agent: last.agent, time: new Date(last.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })
 /** A sent review's one state in the header (roundState): `sent` in the place of the progress (who has it and since when, or how many
  *  decisions changed since), else `pill`. While a send is on its way or unchecked, only an earlier one that still runs is told. */
-export function sentState(r: Review): { pill?: string; sent?: { changed: number; text?: string } } {
+export function sentState(r: Review): { pill?: string; sent?: { changed: number; text?: string }; done?: boolean } {
   const last = lastHandoff(r)
   const state = roundState(r, last)
   if (!last || !state) return r.status === 'open' ? {} : { pill: t(`reviewStatus.${r.status}`) }
   const { changed, now } = state
-  const text = now === 'working' ? sentText(last) : now && t('reviewStatus.done')
-  if (handoffBusy() || unsure) return changed ? { pill: text } : {}
-  return now === 'working' && !changed ? { sent: { changed, text } } : { pill: text, sent: { changed } }
+  if (now === 'working') return { sent: { changed: 0, text: sentText(last) } }
+  if (handoffBusy() || unsure) return {}
+  return { pill: now && t('reviewStatus.done'), sent: { changed }, done: now === 'done' }
 }
 // ---- 다시 리뷰 요청: a finished round asks the same agent session for the next one ----
 export let againBusy = false
@@ -243,8 +243,9 @@ function againEnded(error?: string) {
   if (error) flash(textOf(error), 12_000)
   render()
 }
-export const offersAgain = (r: Review) => againBusy || roundDone(r, lastHandoff(r))
+export const offersAgain = (r: Review) => lastHandoff(r) === r.handoff && roundDone(r)
 export function requestAgain(r: Review) {
+  if (againBusy || !offersAgain(r)) return
   againBusy = true
   render()
   ofReview(r, (tags, of) => sent('review.again', { tags, of }, LONG))

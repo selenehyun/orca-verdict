@@ -1,5 +1,5 @@
 /** What a human does to a review, as a pure reducer, plus the counts the UI and status bar show. */
-import { SENDS, type Decision, type DiffLine, DISMISS_REASONS, type DismissReason, type ExplainRequest, type Finding, type FindingKind, type Fix, type FixVerdict, type Handoff, levelOf, mustLevels, type Note, type Review, type ReviewFile, textTag } from './format'
+import { SENDS, type Decision, type DiffLine, DISMISS_REASONS, type DismissReason, type ExplainRequest, type Finding, type FindingKind, type Fix, type FixVerdict, type Handoff, levelOf, mustLevels, type Note, type Review, type ReviewFile, textTag, type ThreadEntry } from './format'
 import { visibleRequests } from './explain'
 import { t } from './i18n'
 
@@ -196,9 +196,17 @@ export function reduce(review: Review, action: Action): Result {
 }
 
 export type FindingState = 'undecided' | 'accepted' | 'dismissed' | 'question' | 'answered'
+// shortcut: a late unlinked reply to an older question on this finding can count, until review_answer identifies the question.
+export const commentAnswered = (thread: ThreadEntry[], index: number): boolean =>
+  thread.slice(index + 1).some((e) => e.from === 'agent' && !e.requestId && e.at >= thread[index].at)
+
 /** The newest question handed to the agent with no answer after it, on a decided finding too; a note written since does not hide it. */
-export const openQuestion = (f: Pick<Finding, 'thread'>) =>
-  f.thread.slice(f.thread.map((e) => e.from).lastIndexOf('agent') + 1).filter((e) => e.from === 'human' && e.handoff !== false).at(-1)
+export function openQuestion({ thread }: Pick<Finding, 'thread'>): ThreadEntry | undefined {
+  for (let i = thread.length - 1; i >= 0; i--) {
+    const e = thread[i]
+    if (e.from === 'human' && e.handoff !== false && !commentAnswered(thread, i)) return e
+  }
+}
 export function findingState(f: Finding): FindingState {
   if (f.decision) return f.decision.state
   if (openQuestion(f)) return 'question'
@@ -318,8 +326,7 @@ export const submissionKey = (r: Review) =>
 export function stillToSend(r: Review, was: string, again?: boolean): string | undefined {
   const { delivering: _d, ...now } = r
   const key = submissionKey(now)
-  const newNotes = now.notes.some((note) => !r.handoff || note.at > r.handoff.at)
-  return (again ? !!r.handoff && workOwed(now, r.handoff).count > 0 : newNotes || (key !== KEY_V && (key === was || !r.handoff || compareSubmission(now, r.handoff.key).changed))) ? key : undefined
+  return (again ? !!r.handoff && workOwed(now, r.handoff).count > 0 : hasNewNotes(now) || (key !== KEY_V && (key === was || !r.handoff || compareSubmission(now, r.handoff.key).changed))) ? key : undefined
 }
 
 /** The entries of a hand-off's key `sent`, or undefined when an older key reads more than one way. A reopened fix that
@@ -395,6 +402,7 @@ export function settled(r: Review, only?: string): Review {
 export function resend(r: Review, sent: string | undefined): { key: string; changed: number } {
   return compareSubmission(reduce(r, { type: 'submit', at: '' }).review, sent)
 }
+const hasNewNotes = (r: Review): boolean => r.notes.some((note) => !r.handoff || note.at > r.handoff.at)
 function compareSubmission(next: Review, sent: string | undefined): { key: string; changed: number } {
   const key = submissionKey(next)
   if (sent === undefined) return { key, changed: 0 }
@@ -416,6 +424,7 @@ function compareSubmission(next: Review, sent: string | undefined): { key: strin
   // An older key that reads more than one way: every finding counts as changed, so nothing goes out or ends on its own
   // (ask again, a finished round), and a press sends it all.
   if (!entries) return { key, changed: Math.max(1, new Set(ours.map((x) => x[0])).size) }
+  if (key === KEY_V && !hasNewNotes(next)) return { key, changed: 0 }
   const was = entries.filter((x) => !outside.has(x[0]))
   const pair = (x: Entry) => JSON.stringify(x)
   const [nowSet, wasSet] = [new Set(ours.map(pair)), new Set(was.map(pair))]
@@ -460,9 +469,7 @@ export function workOwed(r: Review, last: LastHandoff) {
     if (id === undefined) return []
     const index = f.thread.findIndex((e) => e.from === 'human' && e.handoff !== false && encode(e.id) === id)
     if (index < 0) return []
-    const q = f.thread[index]
-    // shortcut: a late unlinked reply to an older question on this finding can count, until review_answer identifies the question.
-    return f.thread.slice(index + 1).some((e) => e.from === 'agent' && !e.requestId && e.at >= q.at) ? [] : [q]
+    return commentAnswered(f.thread, index) ? [] : [f.thread[index]]
   })
   return { fixes, questions, count: fixes + questions.length }
 }

@@ -10151,7 +10151,13 @@ var decidedAt = (f) => time(f.undoneAt) > time(f.decision?.at) ? f.undoneAt : f.
 var unchanged = (now, made) => compareSaid(now, made) === 0;
 var fixAnswers = (fix, d) => d.state === "accepted" && (fix.choice === void 0 || fix.choice === (d.choice ?? "")) && (d.sentAt === void 0 || fix.read !== void 0 && fix.read >= d.sentAt);
 var newestSent = (r) => r.findings.reduce((m, f) => f.decision?.sentAt && (m === void 0 || f.decision.sentAt > m) ? f.decision.sentAt : m, void 0);
-var openQuestion = (f) => f.thread.slice(f.thread.map((e) => e.from).lastIndexOf("agent") + 1).filter((e) => e.from === "human" && e.handoff !== false).at(-1);
+var commentAnswered = (thread, index) => thread.slice(index + 1).some((e) => e.from === "agent" && !e.requestId && e.at >= thread[index].at);
+function openQuestion({ thread }) {
+  for (let i = thread.length - 1; i >= 0; i--) {
+    const e = thread[i];
+    if (e.from === "human" && e.handoff !== false && !commentAnswered(thread, i)) return e;
+  }
+}
 function findingState(f) {
   if (f.decision) return f.decision.state;
   if (openQuestion(f)) return "question";
@@ -12049,11 +12055,11 @@ async function reviewGetDecisions(args, ctx) {
       const q = openQuestion(f);
       return q ? [{ findingId: f.id, question: q.text }] : [];
     }),
-    // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
+    // Every comment the person wrote that no answer follows yet. One box for questions and notes:
     // the agent decides which each one is.
     comments: r.findings.flatMap(
       (f) => f.thread.flatMap(
-        (e, i) => e.from === "human" && !f.thread.slice(i + 1).some((x) => x.from === "agent") ? [{ findingId: f.id, entryId: e.id, text: e.text, at: e.at, handedOver: e.handoff !== false }] : []
+        (e, i) => e.from === "human" && !commentAnswered(f.thread, i) ? [{ findingId: f.id, entryId: e.id, text: e.text, at: e.at, handedOver: e.handoff !== false }] : []
       )
     ),
     notes: r.notes

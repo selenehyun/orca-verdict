@@ -160,7 +160,9 @@ test('the whole loop: create from git, human decides, read back, answer, attach 
   human = reduce(human, { type: 'ask', handoff: false, id: 'caps', entryId: 'c1', text: '소문자로 바꿔 주세요', at: now() }).review
   human = reduce(human, { type: 'accept', ids: ['caps'], at: now() }).review
   human = reduce(human, { type: 'submit', at: now() }).review
+  human = reduce(human, { type: 'request', id: 'four', request: { id: 'inline', kind: 'question', text: 'Any callers?', at: now() } }).review
   await writeFile(file, serializeReview(human))
+  await call(root, 'review_answer', { path: file, findingId: 'four', requestId: 'inline', text: 'Two callers.' })
 
   const got = await call(root, 'review_get_decisions', { path: file })
   assert.equal(got.status, 'submitted')

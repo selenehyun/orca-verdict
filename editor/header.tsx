@@ -51,7 +51,7 @@ type Parts = {
 function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
   const p = progress(r)
   const listLabel = folded ? t('list.expand') : t('list.collapse')
-  const { sent, pill } = sentState(r)
+  const { sent, pill, done } = sentState(r)
   return (
     // The gear is one element, never drawn again: it goes before the meter.
     <header className="top" data-anchor="header" ref={(el) => void (el && gear && el.insertBefore(gear, el.lastChild))}>
@@ -61,7 +61,7 @@ function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
       {session && <Session {...session} />}
       {menu && <SkillsMenu {...menu} />}
       {chips && <Chips {...chips} />}
-      {offersAgain(r) && <button type="button" className="btn cta" title={t(againBusy ? 'again.busyHow' : 'again.offerHow')} disabled={againBusy} data-anchor="header.again" onClick={() => requestAgain(r)}>{againBusy ? t('again.busy') : t('again.offer')}</button>}
+      {(againBusy || done) && <button type="button" className="btn cta" title={t(againBusy ? 'again.busyHow' : 'again.offerHow')} disabled={againBusy || !offersAgain(r)} data-anchor="header.again" onClick={() => requestAgain(r)}>{againBusy ? t('again.busy') : t('again.offer')}</button>}
       <Progress sent={sent} done={!!p.total && p.decided === p.total} text={p.text} />
       {checks && <Checks {...checks} />}
       {pill && <span className="st" aria-label={t('header.status', { status: pill })}><span className="dot" style={{ background: 'var(--add)' }} aria-hidden="true" />{pill}</span>}
