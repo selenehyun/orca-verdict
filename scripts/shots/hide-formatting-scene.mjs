@@ -164,6 +164,19 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
         await wait(`!!document.querySelector('[data-anchor="form.jobs/clean_up.py:7"]')`)
         await sleep(700)
       }
+      // All of it fits: the list folds and opens (B) without a scrollbar on any frame. From the top, as a place that was scrolled to comes back with room below it.
+      await ev(`document.querySelector('main.diff').scrollTop = 0`)
+      await sleep(500)
+      await fresh(1000)
+      for (let i = 0; i < 2; i++) {
+        await press('b', 'KeyB', 66, 'b')
+        const over = await ev(`new Promise((done) => {
+          const pane = document.querySelector('main.diff'), seen = []
+          const look = () => (seen.push(pane.scrollHeight - pane.clientHeight), seen.length < 60 ? requestAnimationFrame(look) : done(seen))
+          requestAnimationFrame(look)
+        })`)
+        assert.equal(over.join(' '), Array(60).fill(0).join(' '), 'a review that fits has no scrollbar after B')
+      }
       for (const height of [960, 1000, 1100]) {
         await fresh(height)
         const { top } = await seen('kept += 1')

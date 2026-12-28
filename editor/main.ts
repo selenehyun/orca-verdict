@@ -1149,7 +1149,8 @@ export function holdDiff(place?: { s: Section; view: 'old' | 'new'; line: number
     if (!s.section.isConnected || diffEl.hidden) return
     const folded = line && s.host.hidden // the file folded meanwhile: its head stays instead, as in keepTopFile
     const top = diffEl.scrollTop + (folded ? head() - headWas : at() - was)
-    roomBelow(top)
+    // Only where there is too little: asked on every frame, a page that fits would get and lose a scrollbar in turn.
+    if (folded || top > diffEl.scrollHeight - diffEl.clientHeight) roomBelow(top)
     return { scroller: diffEl, top }
   } })
 }
