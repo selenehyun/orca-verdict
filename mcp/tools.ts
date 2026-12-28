@@ -7,7 +7,7 @@ import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type AnswerAgentId, type Finding, type Fix, type FixNote, type Hunk, type Review, type ReviewFile, type ReviewStatus, type Step, checksOf } from '../src/format'
 import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
-import { branchOf, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, importReview, ledgerBranch, ledgerPath, onBranch, ownRemarks, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
+import { branchOf, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, importReview, ledgerBranch, ledgerPath, NO_ADDITIONS, onBranch, ownRemarks, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { fitted, isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { sameReview } from '../src/merge'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
@@ -644,6 +644,11 @@ async function reviewSkillsReport(args: Obj, ctx: Context) {
 }
 
 async function reviewSkillDone(args: Obj, ctx: Context) {
+  // This skill has no review when it finds nothing: Verdict hears of that from a file beside where one would be (src/pr-local.ts).
+  if (args.name === 'init-review-md' && args.path === undefined && args.id === undefined && args.review === undefined) {
+    if ((args.status ?? 'done') === 'done') await writeFile(join((await reviewsDir(args, ctx, true)).dir, NO_ADDITIONS), '')
+    return { next: null, message: 'Stop here.' }
+  }
   const { file, update } = await locate(args, ctx)
   const name = text(args, 'name', { max: 120 })!
   const status = args.status ?? 'done'
@@ -1468,7 +1473,7 @@ export const TOOLS = [
   {
     name: 'review_skill_done',
     description:
-      'A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). With done, also give verdict and notChecked: the person reads them on the review, not your terminal. The result names the next skill to run with its instruction, or says to stop.',
+      'A review skill Verdict asked you to run has finished (status done, or failed with a reason when it could not run: never substitute earlier results); call it after its findings went into the review (review_import / review_create with into and skill). After init-review-md found nothing to add, give only the name. With done, also give verdict and notChecked: the person reads them on the review, not your terminal. The result names the next skill to run with its instruction, or says to stop.',
     inputSchema: {
       type: 'object',
       properties: { ...LOCATE, name: { type: 'string' }, run: { type: 'string', description: 'The run id given with name; required when one was.' }, status: { enum: ['done', 'failed'] }, reason: { type: 'string', description: 'With failed: why, one line (e.g. it is not a skill you can invoke). Shown to the person.' }, verdict: { type: 'string', description: `With done: the skill's conclusion, one or two sentences in the user's language (at most ${SAID_MAX} characters). Anything worth knowing that is not a finding belongs here.` }, notChecked: { type: 'string', description: `With done: what it could not check, one or two sentences in the user's language (at most ${SAID_MAX} characters).` } },

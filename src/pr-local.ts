@@ -3,17 +3,23 @@
 // through Orca's own create (hooks, setup), started at the fetched PR head. Orca's create always makes a
 // branch of its own, so gh pr checkout then puts the worktree on the PR branch (tracking the PR, forks
 // included) and the branch Orca made, now unused, is deleted.
-import type { HiddenRepo, PluginRequestOutput, PrOrder, PrPart, PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
+import type { HiddenRepo, PluginRequestInput, PluginRequestOutput, PrOrder, PrPart, PrProject, PrResult, PrListKey, PrSnapshot, PrView, SidebarPr } from 'orca'
 import type { OrcaWorkerApi } from 'orca/worker'
+import { lstat, readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { ReviewMdLook } from './protocol'
 import { fetchRemotes } from './agent-session'
 import { MCP_NAME } from './build.mjs'
-import { inWorkspace, launch, reviewMdDraft, sessionIn, STARTING_MS } from './handoff'
+import { agentPicker, inWorkspace, launch, nothingTyped, removeWorktree, reviewMdDraft, sessionIn, STARTING_MS } from './handoff'
 import { execProgram, lineOf } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
 import { searchOf, validSet } from './pr-filters'
 import { byName, rehide, withoutMerged } from './pr-labels'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
+import { parseReview } from './format'
+import { NO_ADDITIONS, reviewsDirOf } from './ledger-io'
+import { collectRemarks, EVERY, isDue, lookStore, REMARKS_FILE, reviewedPrs, reviewedSince, writeRemarks } from './review-md-looks'
 
 export type Run = (bin: 'git' | 'gh', args: string[], cwd: string, /** For git. */ timeout?: number) => Promise<string>
 export const run: Run = async (bin, args, cwd, timeout) => {
@@ -184,25 +190,31 @@ export async function openPrLocally(
 }
 
 type Ws = { id: string; name: string; path: string }
-type DraftProject = Omit<WorktreeProject, 'remote'> & { remote?: string }
+/** `repo`: its GitHub repository, owner/repo in lower case. */
+type DraftProject = Omit<WorktreeProject, 'remote'> & { remote?: string; repo?: string }
 /** The Orca project on this machine a REVIEW.md can be drafted in: one of the PR's repository (the tab's own first), else the
  *  tab's. None for an SSH project, a plain folder or a repository Orca does not know. */
 export async function reviewMdProject(orca: OrcaWorkerApi, tab: { id: string }, github?: { owner: string; repo: string }, exec: Run = run): Promise<DraftProject | undefined> {
   const own = (await orca.host.call('workspace.list')).workspaces.find((w) => w.id === tab.id)?.projectId
   if (github) {
     const found = await projectsFor(orca, `${github.owner}/${github.repo}`, exec)
-    return found.find((p) => p.id === own) ?? found[0]
+    const p = found.find((p) => p.id === own) ?? found[0]
+    return p && { ...p, repo: `${github.owner}/${github.repo}`.toLowerCase() }
   }
   const p = own && (await orca.host.call('project.list')).projects.find((x) => x.id === own && x.kind === 'git' && local(x.hostId))
   if (!p) return
-  const remotes = fetchRemotes(await exec('git', ['remote', '-v'], p.path)).map(([name]) => name!)
-  return { id: p.id, name: p.name, path: p.path, remote: remotes.find((name) => name === 'origin') ?? remotes[0] }
+  const remotes = fetchRemotes(await exec('git', ['remote', '-v'], p.path))
+  const [remote, url] = remotes.find(([name]) => name === 'origin') ?? remotes[0] ?? []
+  const repo = url && repoOfRemote(url)
+  return { id: p.id, name: p.name, path: p.path, remote, ...(repo ? { repo } : {}) }
 }
 
 /** Fixed text: nothing from the repository or the PR goes into it. */
-const reviewMdPrompt = (adds?: true) => [
+const reviewMdPrompt = (adds?: true, collected?: boolean) => [
   `${adds ? 'Suggest additions to the REVIEW.md in this worktree from the person’s own past reviews, and nothing else.' : 'Draft a REVIEW.md for the repository in this worktree.'} Verdict made the worktree for this, from the default branch.`,
   `Call the ${MCP_NAME} MCP tool review_guide with { topic: "init-review-md" } and follow the skill it returns. If you do not have that tool, stop and tell the person.`,
+  ...(collected ? [`The person’s own remarks are in .orca/reviews/${REMARKS_FILE}: read that file to its end, and ask neither GitHub nor review_get_ledger for them.`] : []),
+  ...(adds ? ['If there is no habit, call review_skill_done with { name: "init-review-md" } and end your turn.'] : []),
   `Hand the ${adds ? 'additions' : 'draft'} over as a Verdict review, as its last section says: Verdict opens it for the person once your turn ends.`,
   'Commit, push or open a pull request only when the person asks for it.'
 ].join(' ')
@@ -211,10 +223,13 @@ type ReviewMdDraft = NonNullable<PluginRequestOutput<'skills.draft'>['draft']>
 const DRAFTS_KEY = 'reviewMd.drafts'
 /** The projects whose file list no longer suggests a REVIEW.md. */
 const AWAY_KEY = 'reviewMd.away'
+/** Opening the menu counts the reviews again only after so long. */
+const COUNTED_MS = 600_000
 /** The worktree of a project's draft: when an agent was started there and its terminal, when that is certain; the file opened
  *  for the person (`opened`), and that they went there or put the notice away (`seen`). `adds`: it only adds to the REVIEW.md of
- *  that commit. */
-type Draft = { adds?: string; project: DraftProject; id: string; at?: number; terminalId?: string; opened?: string; seen?: true }
+ *  that commit. `made`: Verdict made the worktree, on this `branch`. `auto`: a look that started by itself, whose review is not opened
+ *  until the person asks for it. `stays`: Orca would not remove the worktree. */
+type Draft = { made?: true; branch?: string; auto?: true; stays?: true; adds?: string; project: DraftProject; id: string; at?: number; terminalId?: string; opened?: string; seen?: true }
 /** Every project's draft, kept in the plugin's storage. A worktree of a build that stored none is found by its name. */
 export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<string>; quietly: (ws: Ws, rel: string) => Promise<void>; show: (ws: Ws, rel: string) => Promise<void> }, exec: Run = run) {
   const drafts = new Map<string, Draft>()
@@ -224,6 +239,8 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
   const keep = (d: Draft) => (drafts.set(d.project.id, d), save())
   const forget = (id: string) => drafts.delete(id) && save()
   const failed = (e: unknown) => void orca.log(`REVIEW.md draft: ${String(e)}`)
+  const looks = lookStore(orca)
+  const keyOf = (p: DraftProject) => p.repo ?? p.id
 
   /** Merged, as far as this clone knows (no fetch): what the draft was for is done. */
   const onDefault = async (p: DraftProject, args = (ref: string) => ['ls-tree', '--full-tree', ref]) => {
@@ -269,6 +286,7 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     const as = (kind: ReviewMdDraft['kind'], more: Partial<ReviewMdDraft> = {}) => ({ ...at, state: { kind, project: p.id, ...(terminalId ? { terminalId } : {}), ...more } })
     // Handed over as a review: finished, though its agent may go on to poll for the decisions. A bare file may still grow.
     if (file && file !== 'REVIEW.md') return as('ready')
+    if (d.adds && await lstat(join(reviewsDirOf(ws!.path), NO_ADDITIONS)).catch(() => undefined)) return as('none')
     if (agent && agent.state !== 'done') return as('writing', agent.state === 'working' ? {} : { asks: agent.agent ?? 'agent' })
     if (file) return as('ready')
     if (d.opened || !d.at) return at
@@ -278,11 +296,58 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     // A closed terminal is no way there.
     return { ...at, state: { kind: 'stopped', project: p.id, ...(agent?.terminalId ? { terminalId: agent.terminalId } : {}) } }
   }
-  /** `look`, and a finished draft opens behind what the person is doing: once, and again when its review comes after the file. */
-  async function settle(p: DraftProject) {
+  /** How many additions the review in `file` suggests. */
+  const foundIn = async (ws: Ws, file: string) => {
+    const r = parseReview(await readFile(join(ws.path, file), 'utf8'))
+    return r.ok ? r.review.findings.length : undefined
+  }
+  /** The look's result, once the draft shows one. A look nobody works on any more (a restart, a worktree that is gone) has none. */
+  async function record(p: DraftProject, found: Awaited<ReturnType<typeof look>>) {
+    const now = await looks.get(keyOf(p))
+    if (drafting.has(p.id)) return
+    const { d, ws, file, state } = found ?? {}
+    const mine = d?.adds && (d.at ?? 0) >= (now.at ?? 0)
+    const result = mine ? ({ ready: 'found', none: 'none', stopped: 'stopped', writing: undefined } as const)[state?.kind ?? 'stopped'] : now.result === 'running' ? 'stopped' as const : undefined
+    if (!result || result === now.result) return
+    const n = result === 'found' ? await foundIn(ws!, file!) : undefined
+    await looks.change(keyOf(p), (l) => ({ result, why: undefined, found: n, at: l.at ?? d?.at, ...(result === 'stopped' ? {} : { done: l.at ?? d?.at }) }))
+  }
+  const removing = new Map<string, Promise<boolean>>()
+  /** Removes the worktree of a look that found nothing: only one Verdict made, with nothing in it but the agent that is done. */
+  function tidy({ d, ws }: { d: Draft; ws: Ws }): Promise<boolean> {
+    const job = removing.get(d.id) ?? (async () => {
+      const [{ agents }, focus] = await Promise.all([orca.host.call('agents.list', { workspaceId: d.id }), orca.host.call('workspace.readContext')])
+      // Not under the person's eyes, nor while a new look takes it over: the next look at the draft does it.
+      if (drafting.has(d.project.id) || agents.some((a) => a.state !== 'done') || focus?.workspaceId === d.id || focus?.displayName === ws.name) return false
+      const [dirty, own, head, branch] = (await Promise.all([['status', '--porcelain'], ['rev-list', '-1', `${d.adds}..HEAD`], ['rev-parse', 'HEAD'], ['branch', '--show-current']].map((args) => exec('git', args, ws.path)))).map((x) => x.trim())
+      // Git does not show the reviews folder: one the person made there is theirs.
+      const others = (await readdir(reviewsDirOf(ws.path))).some((name) => name !== NO_ADDITIONS && name !== REMARKS_FILE)
+      if (!d.made || d.stays || dirty || own || others) return true
+      try {
+        await removeWorktree(d.id)
+      } catch (e) {
+        d.stays = true
+        await save()
+        failed(e)
+        return true
+      }
+      // Only the branch made with the worktree, and only while it is where it was seen just now.
+      if (branch && branch === d.branch) await exec('git', ['update-ref', '-d', `refs/heads/${branch}`, head!], d.project.path).catch(failed)
+      await forget(d.project.id)
+      return false
+    })().finally(() => removing.delete(d.id))
+    removing.set(d.id, job)
+    return job
+  }
+  /** `look`, and a finished draft opens behind what the person is doing: once, and again when its review comes after the file.
+   *  `left`: the worktree of a look without suggestions stays. */
+  async function settle(p: DraftProject): Promise<(NonNullable<Awaited<ReturnType<typeof look>>> & { left?: true }) | undefined> {
     const found = await look(p)
     const { d, ws, file, state } = found ?? {}
-    if (d && ws && file && state?.kind === 'ready' && !d.seen && d.opened !== file) {
+    await record(p, found)
+    if (found && d?.adds && state?.kind === 'stopped') return { ...found, left: true }
+    if (found && state?.kind === 'none') return await tidy(found) ? { ...found, left: true } : drafts.has(p.id) ? found : undefined
+    if (d && ws && file && state?.kind === 'ready' && !d.auto && !d.seen && d.opened !== file) {
       const before = d.opened
       d.opened = file // at once: another look meanwhile opens no second one
       await deps.quietly(ws, file).then(save, (e: unknown) => (d.opened = before, failed(e)))
@@ -290,6 +355,10 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     return found
   }
   const changed = () => orca.panels.post('skills.draftChanged', {})
+  const lookOf = async (p: DraftProject, left?: string): Promise<ReviewMdLook> => {
+    const [mode, { at, result, why, found, read, reviewed, due, started, noAgent }] = await Promise.all([looks.mode(), looks.get(keyOf(p))])
+    return JSON.parse(JSON.stringify({ mode, at, result, why, found, read, reviewed, started, left, ...(mode === 'auto' ? { noAgent } : { due }) }))
+  }
   let loading: Promise<void> | undefined
   /** Read once; a failed read is an error and is tried again, since a save over it would lose the drafts. */
   const load = () => (loading ??= Promise.all([orca.storage.get(DRAFTS_KEY), orca.storage.get(AWAY_KEY)]).then(([v, ids]) => {
@@ -298,8 +367,9 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
   }).catch((e: unknown) => ((loading = undefined), Promise.reject(e))))
   const settleAll = (which: (d: Draft) => boolean) => load().then(() => Promise.all([...drafts.values()].filter(which).map((d) => settle(d.project).catch(failed).then(changed)))).catch(failed)
 
-  const drafting = new Map<string, Promise<{ workspace: string; ready?: true }>>()
-  async function draftIn(p: DraftProject, adds?: true): Promise<{ workspace: string; ready?: true }> {
+  type Started = PluginRequestOutput<'skills.draftReviewMd'>
+  const drafting = new Map<string, Promise<Started>>()
+  async function draftIn(p: DraftProject, adds?: true, auto?: true): Promise<Started> {
     await load()
     const found = await settle(p)
     let ws = found?.ws
@@ -309,6 +379,22 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     if (state?.kind === 'writing') {
       if (!state.starting || (state.terminalId && Date.now() - found!.d.at! < STARTING_MS)) return { workspace: ws!.name }
       throw left(new Error(coded('skills.draftStarting'))) // never a second agent beside it
+    }
+    let remarks: string | undefined
+    if (adds) {
+      // Stored before anything is asked or started: a look that is cut off counts as one, and does not start again by itself.
+      const { done } = await looks.get(keyOf(p))
+      await looks.change(keyOf(p), () => ({ at: Date.now(), result: 'running', why: undefined, found: undefined, read: undefined, reviewed: 0, counted: Date.now(), due: undefined }))
+      const own = p.repo ? await collectRemarks(ghExec(p.path), p.path, p.repo, done).catch((e: unknown) => {
+        if (auto) throw e
+        failed(e) // the agent reads what it can, and says what it could not
+      }) : undefined
+      await looks.change(keyOf(p), () => ({ read: own?.read }))
+      if (own && (!own.enough || (auto && !own.fresh))) {
+        await looks.change(keyOf(p), (l) => ({ result: 'none', done: l.at }))
+        return { none: true }
+      }
+      remarks = own?.text
     }
     // The remote's default branch as it is now, in a place of Verdict's own. Without a remote Orca picks the base.
     let base: string | undefined
@@ -324,18 +410,22 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     if (!adds && there) throw (forget(p.id), new Error(coded('skills.draftExists')))
     // Tried again: on the REVIEW.md of now. One the agent already changed stays.
     if (ws && adds) await exec('git', ['merge', '--ff-only', base!], ws.path).catch(failed)
-    const kind = adds ? { adds: base! } : {}
+    const kind = { ...(adds ? { adds: base! } : {}), ...(auto ? { auto } : {}), ...(found?.d.made ? { made: true as const, branch: found.d.branch } : {}) }
     if (!ws) {
       const create = orca.host.call('workspace.create', { projectId: p.id, name: 'review-md', ...(base ? { baseBranch: base } : {}) }).then(({ workspaceId }) => (deps.autoOpened.add(workspaceId), workspaceId))
       holdAutoOpen.add(create)
       const id = await create.finally(() => holdAutoOpen.delete(create))
       keep({ project: p, id, ...kind })
+      kind.made = true
       ws = (await orca.host.call('workspace.list')).workspaces.find((w) => w.id === id)
       if (!ws) throw new Error(coded('gh.local.lost'))
+      kind.branch = (ws as { branch?: string | null }).branch?.replace(/^refs\/heads\//, '')
     }
     const { id, name } = ws
     try {
-      const { terminalId } = await launch(orca, id, reviewMdPrompt(adds))
+      if (adds) await writeRemarks(ws.path, remarks).catch(nothingTyped)
+      const { terminalId } = await launch(orca, id, reviewMdPrompt(adds, remarks !== undefined))
+      if (auto) await looks.change(keyOf(p), (l) => (l.told ? {} : { told: true, started: true }))
       await keep({ project: p, id, ...kind, at: Date.now(), terminalId })
     } catch (e) {
       // Refused outright: the next press starts one here. Otherwise it may be running.
@@ -344,25 +434,62 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     }
     return { workspace: name }
   }
+  function start(p: DraftProject, adds?: true, auto?: true) {
+    const running = drafting.get(p.id)
+    if (running) return running
+    const job = draftIn(p, adds, auto).catch(async (e: unknown) => {
+      if (adds) await looks.change(keyOf(p), (l) => (l.result === 'running' ? { result: 'stopped', why: (e as Error).message } : {})).catch(failed)
+      throw e
+    }).finally(() => (drafting.delete(p.id), changed()))
+    drafting.set(p.id, job)
+    changed()
+    return job
+  }
+  let checks: Promise<unknown> = Promise.resolve()
+  /** Counts the reviews since the last look, one check after another. After a review was handed over (`reviewed`) a look that is due starts. */
+  const check = (p: DraftProject, ws: string, reviewed?: true, pr?: string) => (checks = checks.catch(() => {}).then(async () => {
+    if (!p.repo) return
+    await load()
+    const l = await looks.change(p.repo, () => ({})) // stored, so a clock that was set back is put right once
+    if (!reviewed && l.counted !== undefined && Date.now() - l.counted < COUNTED_MS) return
+    const auto = await looks.mode() === 'auto'
+    const prs = await reviewedPrs(ghExec(p.path), p.repo, l.at)
+    // GitHub's search may not know of the review that was sent just now.
+    const since = (t?: number) => new Set([...reviewedSince(prs, t), ...(pr ? [pr] : [])]).size
+    const n = since(l.at)
+    const offer = since(Math.max(l.at ?? 0, l.away ?? 0)) >= EVERY
+    const picker = auto ? await agentPicker(orca, ws) : undefined
+    const noAgent = picker?.agents && !picker.agents.some((a) => a.id === picker.choice?.id) ? true as const : undefined
+    // A look that started meanwhile has its own count.
+    const now = await looks.change(p.repo, (x) => (x.at === l.at ? { reviewed: n, counted: Date.now(), due: offer ? true : undefined, noAgent } : {}))
+    if (!reviewed || !auto || noAgent || !picker?.agents || now.at !== l.at || !isDue(l, n, Date.now())) return
+    if (['ready', 'writing'].includes((await look(p))?.state?.kind ?? '')) return
+    void start(p, true, true).catch(failed)
+  }))
   const seen = (d: Draft | undefined) => void (d && !d.seen && ((d.seen = true), save(), changed()))
   return {
     /** Opens the chosen agent on the draft in a new worktree, in the background. A press meanwhile, from any tab, gets the same one. */
-    start(p: DraftProject, adds?: true) {
-      const running = drafting.get(p.id)
-      if (running) return running
-      const job = draftIn(p, adds).finally(() => (drafting.delete(p.id), changed()))
-      drafting.set(p.id, job)
-      return job
+    start,
+    /** What the person did about the looks: chose what happens, put the line away, or opened the menu or handed a review over, after
+     *  which the reviews are counted in the background. */
+    async onLook(p: DraftProject, ws: string, { mode, later, count, reviewed, pr }: NonNullable<PluginRequestInput<'skills.draft'>['look']>) {
+      if (mode) await looks.setMode(mode)
+      if (later) await looks.change(keyOf(p), (l) => (l.started ? { started: undefined } : { due: undefined, away: Date.now() }))
+      if (mode || later) changed()
+      if (count || reviewed) void check(p, ws, reviewed, pr).catch(failed).then(changed)
     },
     /** The draft of the tab's project, and the first finished one of any project the person has not been told of. */
     async state(p: DraftProject | undefined, here?: string): Promise<PluginRequestOutput<'skills.draft'>> {
       await load()
-      const draft = p && (await settle(p))?.state
-      const own = { ...(draft ? { draft } : {}), ...(p && away.has(p.id) ? { away: true as const } : {}) }
+      const found = p && await settle(p)
+      const draft = found?.state
+      const own = { ...(draft ? { draft } : {}), ...(p && away.has(p.id) ? { away: true as const } : {}), ...(p ? { look: await lookOf(p, found?.left && found.ws.name) } : {}) }
       for (const d of [...drafts.values()]) {
         if (d.seen || d.id === here) continue
-        const state = d.project.id === p?.id ? draft : (await settle(d.project).catch(failed))?.state
-        if (state?.kind === 'ready') return { ...own, notice: { project: d.project.id, ...(d.project.id === p?.id ? {} : { name: d.project.name }) } }
+        const at = d.project.id === p?.id ? found : await settle(d.project).catch(failed)
+        if (at?.state?.kind !== 'ready') continue
+        const n = d.adds ? await foundIn(at.ws, at.file!).catch(failed) : undefined
+        return { ...own, notice: { project: d.project.id, ...(d.project.id === p?.id ? {} : { name: d.project.name }), ...(n ? { found: n } : {}) } }
       }
       return own
     },
@@ -385,7 +512,7 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
       seen(d)
     },
     /** The person is on a review in this workspace. */
-    visited: (workspace: string) => seen([...drafts.values()].find((d) => d.id === workspace && d.opened)),
+    visited: (workspace: string) => seen([...drafts.values()].find((d) => d.id === workspace && (d.opened || d.auto))),
     /** The worker started: a draft may have been finished while none ran. */
     resume: () => settleAll(() => true),
     /** An agent changed status. */

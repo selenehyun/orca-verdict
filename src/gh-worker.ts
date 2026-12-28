@@ -952,11 +952,12 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     if (!project) throw new Error(coded('skills.draftNoProject'))
     return drafts.start(project, adds)
   })
-  orca.panels.handle('skills.draft', async ({ github, away }, { panel }) => {
+  orca.panels.handle('skills.draft', async ({ github, away, look }, { panel }) => {
     const ws = await deps.tabWs(panel.id)
     const project = await reviewMdProject(orca, ws, github)
     if (away && !project) throw new Error(coded('skills.draftNoProject'))
     if (away) await drafts.putAway(project!)
+    if (look && project) await drafts.onLook(project, ws.id, look)
     return { ...await drafts.state(project, ws.id), ...(project ? { local: true as const } : {}) }
   })
   orca.panels.handle('skills.draftSeen', async ({ project, open }) => (await drafts.tell(project, open), { ok: true as const }))

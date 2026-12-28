@@ -48,10 +48,10 @@ function Brief({ r }: { r: Review }) {
   return lines.length ? <section className="brief" data-anchor="header.brief" aria-label={t('head.aria')}>{lines.map(([cls, k, v], i) => <p key={i} className={cls}><b>{t(k)}</b><span>{v}</span></p>)}</section> : null
 }
 
-/** A finished draft of REVIEW.md the person has not been told of, until they go there or put it away. */
+/** The one line about REVIEW.md (skills.ts notice), until the person presses its button or puts it away. */
 function DraftReady() {
   const n = skills.notice()
-  return n && <div className="hintbar draft-ready" data-say={n.said}>{n.said}{' '}<BusyBtn className="btn sm" busy={n.busy} onClick={n.view}>{t('skills.viewDraft')}</BusyBtn><Close onClick={n.close} /></div>
+  return n && <div className="hintbar draft-ready" data-say={n.said}>{n.said}{' '}<BusyBtn className="btn sm" busy={n.busy} onClick={n.press}>{n.label}</BusyBtn><Close onClick={n.close} /></div>
 }
 
 const Close = ({ onClick }: { onClick: () => void }) => <Btn className="icon-btn" aria-label={t('action.close')} onClick={onClick}>×</Btn>

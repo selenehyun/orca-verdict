@@ -2,14 +2,16 @@
 import { MCP_NAME, REVIEW_EXT } from './build.mjs'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { afterEach, assert, hostError, mountWorker, test } from 'orca/testing'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { run } from './git'
+import { forgetSnapshots } from './handoff'
 import { paramsOf, text } from './i18n'
 import { callTool } from '../mcp/tools'
 import { reviewMdProject } from './pr-local'
-import { makeRepo, strict, tagsOf, until, usedVerdictHost as mockHost } from './test-repo'
+import { cliGone, makeRepo, strict, tagsOf, until, usedVerdictHost as mockHost } from './test-repo'
 import * as main from './worker'
 
 const PROMPT = 'Draft a REVIEW.md for the repository in this worktree. Verdict made the worktree for this, from the default branch. ' +
@@ -21,7 +23,7 @@ const cleanups: (() => unknown)[] = []
 afterEach(async () => {
   for (const undo of cleanups.splice(0).reverse()) await undo()
 })
-const rest = ({ local: _, ...more }: { local?: true } & Record<string, unknown>) => more as { draft?: { kind: string; starting?: true }; notice?: object; away?: true }
+const rest = ({ local: _, look: __, ...more }: { local?: true; look?: object } & Record<string, unknown>) => more as { draft?: { kind: string; starting?: true }; notice?: object; away?: true }
 let n = 0
 /** A tab on a local review of `feature`; its project's remote has one commit more on `main` than the clone knows. */
 async function rig(project: { kind?: string; hostId?: string } | null = {}) {
@@ -64,6 +66,8 @@ async function rig(project: { kind?: string; hostId?: string } | null = {}) {
   const agent = (state?: string) => { at.agents = state ? [{ terminalId: 't-draft', title: null, agent: 'codex', state, stateStartedAt: 1 }] : [] }
   return {
     worker, id, agent,
+    /** The one that runs, also after a restart. */
+    current: () => worker,
     /** The draft's worktree on disk, with a REVIEW.md in it. */
     write: async () => {
       at.path = join(far, 'draft')
@@ -152,9 +156,9 @@ async function withReviewMd() {
       ] }, { cwd: r.at.path })
     },
     start: async () => {
-      assert.deepEqual(await r.add(), { workspace: 'review-md-1' })
       r.at.path = join(r.far, 'draft')
       await r.git('clone', '-q', '-b', 'main', join(r.far, 'origin.git'), r.at.path)
+      assert.deepEqual(await r.add(), { workspace: 'review-md-1' })
     }
   }
 }
@@ -168,7 +172,7 @@ test('additions start at the REVIEW.md of the default branch, ready only once th
   await status('working')
   assert.deepEqual([(await state()).draft?.kind, opened()], ['writing', []], 'the file that was there is no draft')
   await added()
-  assert.deepEqual(await state(), { draft: { kind: 'ready', project: id, terminalId: 't-draft' }, notice: { project: id } })
+  assert.deepEqual(await state(), { draft: { kind: 'ready', project: id, terminalId: 't-draft' }, notice: { project: id, found: 1 } })
   assert.deepEqual(opened(), [{ workspaceId: 'draft-1', path: join('.orca', 'reviews', `draft${REVIEW_EXT}`) }])
 })
 
@@ -437,4 +441,232 @@ test('a suggestion that could not be put away is still there', async () => {
   host.respond('storage.set', () => { throw new Error('storage unavailable') })
   await assert.rejects(putAway(), /storage unavailable/)
   assert.deepEqual(await state(), {})
+})
+
+type Pr = { n: number; /** Reviewed so long ago. */ ago: number; author?: string; repo?: string; said?: string }
+const HOUR = 3_600_000
+/** `n` pull requests of someone else, reviewed one minute apart, the newest `ago` ms ago. */
+const others = (n: number, ago = 60_000, said: string | undefined = 'Check the null case.', from = 1): Pr[] => Array.from({ length: n }, (_, i) => ({ n: from + i, ago: ago + i * 60_000, ...(said ? { said } : {}) }))
+/** `withReviewMd` whose repository is o/app on a GitHub that has these pull requests, with real worktrees. */
+async function onGitHub(prs: Pr[], agents = [{ id: 'codex', name: 'Codex', default: true }]) {
+  const r = await withReviewMd()
+  const { far, root, git, host, at } = r
+  forgetSnapshots(() => true) // the agents another test had
+  await writeFile(join(far, 'ssh.sh'), `#!/bin/sh\n[ "$1" = -G ] && exit 1\nexec git upload-pack '${join(far, 'origin.git')}'\n`, { mode: 0o755 })
+  await git('config', 'core.sshCommand', join(far, 'ssh.sh'))
+  await git('remote', 'set-url', 'origin', 'git@github.com:o/app.git')
+  const draft = join(far, 'draft')
+  await writeFile(join(far, 'orca'), `#!/bin/sh
+if [ "$1" = worktree ]; then git -C '${root}' worktree remove '${draft}' 2>/dev/null && echo '{"ok":true,"result":{"removed":true}}' || { echo '{"ok":false,"error":{"code":"worktree_dirty"}}'; exit 1; }
+else echo '${JSON.stringify({ ok: true, result: { agents } })}'; fi\n`, { mode: 0o755 })
+  const row = (id: string, name: string, path: string) => ({ id, kind: 'worktree', name, path, branch: name, hostId: 'local', projectId: r.id })
+  host.respond('workspace.list', () => ({ workspaces: [row('reviewed', 'feature', root), ...(existsSync(draft) ? [row(`draft-${at.made}`, 'review-md-1', draft)] : [])], truncated: false }))
+  host.respond('workspace.create', async ({ baseBranch }: { baseBranch: string }) => {
+    await git('worktree', 'add', '-q', '-b', 'review-md-1', draft, baseBranch)
+    at.path = draft
+    return { workspaceId: `draft-${++at.made}` }
+  })
+  host.respond('workspace.readContext', () => ({ workspaceId: 'reviewed', displayName: 'feature', branch: 'feature', terminals: [] }))
+  // GitHub's search, as far as the queries use it.
+  const bin = join(far, 'bin')
+  await mkdir(bin)
+  const set = (list: Pr[]) => writeFile(join(bin, 'prs.json'), JSON.stringify(list.map((p) => ({ ...p, at: new Date(Date.now() - p.ago).toISOString() }))))
+  await set(prs)
+  await writeFile(join(bin, 'gh'), `#!${process.execPath}
+const fs = require('fs'), args = process.argv.slice(2)
+if (args[0] === 'config') return console.log('me')
+const { query, variables: { q } } = JSON.parse(fs.readFileSync(0, 'utf8'))
+fs.appendFileSync(${JSON.stringify(join(bin, 'asked'))}, q + '\\n')
+if (fs.existsSync(${JSON.stringify(join(bin, 'down'))}) && query.includes('body')) { console.error('no network'); process.exit(1) }
+const after = Date.parse(/updated:>=(\\S+)/.exec(q)?.[1] ?? 0)
+const nodes = JSON.parse(fs.readFileSync(${JSON.stringify(join(bin, 'prs.json'))}, 'utf8')).filter((p) => q.includes('repo:' + (p.repo ?? 'o/app') + ' ') && !(q.includes('-author:@me') && p.author === 'me') && Date.parse(p.at) >= after).map((p) => {
+  const url = 'https://github.com/' + (p.repo ?? 'o/app') + '/pull/' + p.n
+  return { url, headRefName: 'b' + p.n, reviews: { nodes: [{ submittedAt: p.at, body: '', comments: { nodes: p.said ? [{ url: url + '#r1', path: 'src/a.ts', body: p.said, replyTo: null }] : [] } }] } }
+})
+process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data: { search: { nodes } } }))
+`.replaceAll('\\\\', '\\'), { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  cleanups.push(async () => {
+    process.env.PATH = path
+    await cliGone()
+  })
+  const github = { owner: 'o', repo: 'app' }
+  const ask = (look?: object) => r.current().request('skills.draft', { github, ...(look ? { look } : {}) }) as Promise<{ draft?: { kind: string }; notice?: object; look: Record<string, unknown> }>
+  const asked = () => readFile(join(bin, 'asked'), 'utf8').then((x) => x.trim().split('\n'), () => [])
+  const stored = () => (host.data() as { storage: Record<string, Record<string, Record<string, unknown>>> }).storage['reviewMd.looks']?.['o/app'] ?? {}
+  /** Hands a review over, and waits for the count behind it. */
+  const reviewed = async (pr?: string) => {
+    const before = (await asked()).length
+    const was = stored().counted
+    await ask({ reviewed: true, ...(pr ? { pr } : {}) })
+    await until(async () => (await asked()).length > before && stored().counted !== was, 'the reviews are counted')
+  }
+  /** The agent's turn ends; `none`: it said that nothing repeats. */
+  const end = async (none?: true) => {
+    if (none) await callTool('review_skill_done', { name: 'init-review-md' }, { cwd: draft })
+    r.agent('done')
+  }
+  return { ...r, ask, asked, set, stored, reviewed, end, draft, bin, launched: (n: number) => until(() => r.launches().length === n, `${n} agents started`) }
+}
+/** Nothing more comes: what a look would start has had its time. */
+const quiet = () => new Promise((ok) => setTimeout(ok, 300))
+
+test('a look that finds nothing is told with how much it read, and takes the worktree it made away', async () => {
+  const { ask, reviewed, launched, end, draft, git, launches, opened, host } = await onGitHub(others(12))
+  assert.deepEqual((await ask()).look, { mode: 'auto' }, 'never looked, and nothing asked')
+  await reviewed()
+  await launched(1)
+  const { prompt } = launches()[0] as { prompt: string }
+  assert.match(prompt, /own-remarks\.txt.*review_skill_done/)
+  const remarks = await readFile(join(draft, '.orca', 'reviews', 'own-remarks.txt'), 'utf8')
+  assert.equal(remarks.match(/^== /gm)?.length, 12)
+  assert.match(remarks, /^== https:\/\/github\.com\/o\/app\/pull\/1 b1\n#r1 src\/a\.ts: Check the null case\.$/m)
+  await end(true)
+  const { look, draft: left } = await ask()
+  assert.deepEqual([look.result, look.read, look.reviewed, look.left, look.started, left], ['none', 12, 0, undefined, true, undefined])
+  assert.equal(existsSync(draft), false)
+  assert.equal(await git('branch', '--list', 'review-md-1'), '')
+  assert.deepEqual([opened(), host.callsOf('workspace.open'), host.callsOf('terminal.focus')], [[], [], []])
+  await ask({ later: true })
+  assert.equal((await ask()).look.started, undefined, 'told once')
+})
+
+test('a look starts by itself at ten pull requests of others in this repository, not at nine', async () => {
+  const nine = [...others(9), ...others(3, 60_000, 'Mine.', 20).map((p) => ({ ...p, author: 'me' })), ...others(5, 60_000, 'Elsewhere.', 30).map((p) => ({ ...p, repo: 'o/other' }))]
+  const { reviewed, set, launched, launches, ask } = await onGitHub(nine)
+  await reviewed()
+  await quiet()
+  assert.deepEqual([launches().length, (await ask()).look.reviewed], [0, 9])
+  await set([...nine, ...others(1, 0, 'Tenth.', 10)])
+  await reviewed()
+  await launched(1)
+})
+
+test('the review just sent counts though GitHub’s search does not have it yet', async () => {
+  const { reviewed, launched } = await onGitHub(others(9))
+  await reviewed('https://github.com/o/app/pull/99')
+  await launched(1)
+})
+
+test('two tabs at once start one look, and the next needs ten more and another day', async () => {
+  const { ask, asked, launched, launches, end, set, reviewed } = await onGitHub(others(10))
+  await Promise.all([ask({ reviewed: true }), ask({ reviewed: true })])
+  await launched(1)
+  await until(async () => (await asked()).filter((q) => q.includes('repo:')).length >= 2, 'both are counted')
+  await end(true)
+  assert.equal((await ask()).look.result, 'none')
+  const now = Date.now
+  cleanups.push(() => { Date.now = now })
+  Date.now = () => now() + 2 * HOUR
+  await set(others(10))
+  await reviewed()
+  await quiet()
+  assert.deepEqual([launches().length, (await ask()).look.reviewed], [1, 10], 'the same day')
+  Date.now = () => now() + 25 * HOUR
+  await reviewed()
+  await launched(2)
+})
+
+test('a look cut off by a restart ends without a result and does not start again by itself', async () => {
+  const { ask, reviewed, launched, launches, restart, agent } = await onGitHub(others(10))
+  await reviewed()
+  agent('working')
+  await launched(1)
+  await until(async () => (await ask()).draft?.kind === 'writing', 'it is kept')
+  agent()
+  await restart()
+  const { look } = await ask()
+  assert.deepEqual([look.result, look.left], ['stopped', 'review-md-1'])
+  await reviewed()
+  await quiet()
+  assert.equal(launches().length, 1)
+})
+
+test('after a failure nothing is tried again before ten more', async () => {
+  const { bin, ask, reviewed, launches, creates, asked } = await onGitHub(others(10))
+  await writeFile(join(bin, 'down'), '')
+  await ask({ reviewed: true })
+  await until(async () => (await ask()).look.result === 'stopped', 'the failure is told')
+  assert.match(text((await ask()).look.why as string), /no network/)
+  await rm(join(bin, 'down'))
+  await reviewed()
+  await quiet()
+  assert.deepEqual([launches(), creates(), (await asked()).length], [[], [], 3])
+})
+
+test('a clock that was set back holds back no look for longer than a day', async () => {
+  const { set, reviewed, launched, ask } = await onGitHub(others(10))
+  const later = Date.now() + 1000 * HOUR
+  const now = Date.now
+  cleanups.push(() => { Date.now = now })
+  Date.now = () => later
+  await reviewed()
+  await launched(1)
+  Date.now = now
+  await ask({ count: true })
+  assert.ok((await ask()).look.at as number <= now())
+  Date.now = () => now() + 25 * HOUR
+  await set(others(10))
+  await reviewed()
+  assert.equal((await ask()).look.reviewed, 10)
+})
+
+test('told only: the line offers a look at ten, nothing runs, and put away it waits for ten more', async () => {
+  const { ask, reviewed, set, launches, creates } = await onGitHub(others(10))
+  await ask({ mode: 'tell' })
+  await reviewed()
+  assert.deepEqual([(await ask()).look.due, (await ask()).look.mode], [true, 'tell'])
+  await ask({ later: true })
+  await reviewed()
+  assert.deepEqual([(await ask()).look.due, (await ask()).look.reviewed], [undefined, 10])
+  const now = Date.now
+  cleanups.push(() => { Date.now = now })
+  Date.now = () => now() + HOUR
+  await set([...others(10, 2 * HOUR), ...others(9, 60_000, 'New.', 20)])
+  await reviewed()
+  assert.equal((await ask()).look.due, undefined)
+  await set([...others(10, 2 * HOUR), ...others(10, 60_000, 'New.', 20)])
+  await reviewed()
+  assert.equal((await ask()).look.due, true)
+  assert.deepEqual([launches(), creates()], [[], []])
+})
+
+test('without own remarks in three pull requests, or without an agent, no agent and no worktree is made', async () => {
+  const silent = await onGitHub([...others(8, 60_000, ''), ...others(2, 60_000, 'Twice.', 20)])
+  await silent.reviewed()
+  await until(async () => (await silent.ask()).look.result === 'none', 'it ends at once')
+  assert.deepEqual([(await silent.ask()).look.read, silent.launches(), silent.creates()], [10, [], []])
+  const alone = await onGitHub(others(10), [])
+  await alone.reviewed()
+  await quiet()
+  const { look } = await alone.ask()
+  assert.deepEqual([look.noAgent, look.at, alone.launches(), alone.creates()], [true, undefined, [], []])
+})
+
+test('a worktree with work in it, or with the person in it, is not removed', async () => {
+  for (const [work, left] of [['file', 'review-md-1'], ['commit', 'review-md-1'], ['review', 'review-md-1'], ['person', undefined]] as const) {
+    const { ask, reviewed, launched, end, draft, git, host } = await onGitHub(others(10))
+    await reviewed()
+    await launched(1)
+    if (work === 'file') await writeFile(join(draft, 'notes.txt'), 'mine')
+    if (work === 'review') await writeFile(join(draft, '.orca', 'reviews', `mine${REVIEW_EXT}`), '{}')
+    if (work === 'commit') await git('-C', draft, 'commit', '-q', '--allow-empty', '-m', 'mine')
+    if (work === 'person') host.respond('workspace.readContext', () => ({ workspaceId: 'draft-1', displayName: 'review-md-1', branch: 'review-md-1', terminals: [] }))
+    await end(true)
+    const { look } = await ask()
+    assert.deepEqual([look.result, look.left, existsSync(draft)], ['none', left, true], work)
+  }
+})
+
+test('suggestions found by a look that started by itself are told with their number, and open only when the person goes there', async () => {
+  const { ask, reviewed, launched, added, end, opened, seen, id } = await onGitHub(others(10))
+  await reviewed()
+  await launched(1)
+  await added()
+  await end()
+  const { notice, look } = await ask()
+  assert.deepEqual([notice, look.result, look.found, opened()], [{ project: id, found: 1 }, 'found', 1, []])
+  await seen(true)
+  assert.equal(opened().length, 1)
 })
