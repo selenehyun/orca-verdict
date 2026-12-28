@@ -458,3 +458,5 @@
 9 THEME=dark W=760 node scripts/shots/real.mjs off sample unified finding-send
 9 THEME=light LOC=ko W=320 node scripts/shots/real.mjs off sample unified finding-send
 9 THEME=light LOC=fr W=320 node scripts/shots/real.mjs off sample unified finding-send
+5 THEME=light node scripts/shots/real.mjs quiet sample unified first-background
+5 THEME=dark node scripts/shots/real.mjs quiet sample unified first-background
