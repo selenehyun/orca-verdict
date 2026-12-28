@@ -1054,7 +1054,7 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .agent-picker-rail button { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--btn-radius); }
 .agent-picker .agent-picker-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-height: var(--ctl-h); width: 100%; padding: 4px 8px; text-align: start; border-radius: var(--btn-radius); overflow-wrap: anywhere; }
 .agent-picker button:is(:hover, [aria-pressed=true]) { background: var(--orca-accent); }
-.agent-picker :is(button, input):focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
+.agent-picker :is(button, input):focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; box-shadow: none; }
 .agent-picker-content p { margin: 8px 10px; color: var(--orca-muted-foreground); overflow-wrap: anywhere; }
 .agent-picker-rows { min-width: 0; max-height: 224px; overflow: auto; padding: 6px; }
 .agent-picker-rows .agent-picker-name { color: inherit; font-weight: 600; }
