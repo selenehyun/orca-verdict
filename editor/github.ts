@@ -168,7 +168,7 @@ export function busyBtn(label: Child | Child[], attrs: Record<string, string | b
 /** Why the last run under `key` failed, with a retry unless a button beside it is one; nothing while it runs or after it worked. */
 export function failNote(p: Pending, key: string, retry?: () => void): HTMLElement | null {
   const e = p.busy(key) ? undefined : p.error(key)
-  return e ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(e), ...(retry ? [' ', btn(t('action.retry'), { class: 'link' }, retry)] : [])) : null
+  return e ? h('span', { class: 'hint fail-note', role: 'alert' }, textOf(e), ...(retry ? [' ', btn(t('action.retry'), { class: 'link inline' }, retry)] : [])) : null
 }
 
 /** The frame may not use navigator.clipboard; a copy the person pressed for goes through. */
@@ -187,7 +187,7 @@ function refNodes(text: string, jump: Jump | undefined, refs: ReturnType<typeof 
   const nodes: (Node | string)[] = []
   let at = 0
   for (const ref of refs) {
-    nodes.push(text.slice(at, ref.at), btn(ref.text, { class: 'link answer-ref' }, () => jump(ref.path, ref.line, ref.pathHint)))
+    nodes.push(text.slice(at, ref.at), btn(ref.text, { class: 'link inline answer-ref' }, () => jump(ref.path, ref.line, ref.pathHint)))
     at = ref.at + ref.text.length
   }
   return [...nodes, text.slice(at)]
@@ -292,7 +292,7 @@ function inlineNodes(parts: Inline[], jump?: Jump, paths?: ReadonlySet<string>, 
     if (p.t === 'br') return [h('br')]
     if ('text' in p) {
       const { file } = p
-      if (jump && file && isRepoPath(file.path)) return [btn(file.label, { class: 'link answer-ref', title: file.path }, () => jump(file.path, file.line))]
+      if (jump && file && isRepoPath(file.path)) return [btn(file.label, { class: 'link inline answer-ref', title: file.path }, () => jump(file.path, file.line))]
       const contents = jump ? refNodes(p.text, jump, answerRefs(p.text, p.t === 'code', paths)) : [p.text]
       return p.t === 'code' ? [h('code', {}, ...contents)] : contents
     }

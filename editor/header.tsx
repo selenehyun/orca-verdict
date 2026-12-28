@@ -220,7 +220,7 @@ const Checks = ({ state, label, open, toggle, groups, noGh }: Shown<Parts['check
               {items.map((c, i) => (
                 <li key={i} className={`ck ${c.status}`}>
                   <span className="g" aria-hidden="true">{CHECK_GLYPH[c.status]}</span>
-                  {c.url ? <button type="button" className="link" title={c.url} onClick={() => void orca.shell?.openExternal(c.url!)}>{c.name}</button> : <span>{c.name}</span>}
+                  {c.url ? <button type="button" className="link inline" title={c.url} onClick={() => void orca.shell?.openExternal(c.url!)}>{c.name}</button> : <span>{c.name}</span>}
                   <span className="st">{t(`checks.st.${c.status}`)}</span>
                 </li>
               ))}

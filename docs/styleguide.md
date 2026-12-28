@@ -149,7 +149,7 @@ The looks are those of Orca's `Button`: `outline-strong`, and `default` for `.pr
 
 - `.btn.primary`: the single affirmative action. A screen or dialog has one.
 - `.btn`: every other action. All have the same weight.
-- `.link`: actions inside text and in the head of a comment (Ask, Edit, Fold).
+- `.link`: the quiet action beside text or in the head of a comment (Ask, Edit, Fold), as Orca's `ghost-muted` `xs`; `.link.inline` is one inside a sentence (Retry after an error), without a box. In the **Conversation** tab and the wide view it is blue.
 - `.icon-btn`: an icon alone, always with a [tooltip](#tooltips). Inside a `.btn-group` it is `.btn.icon`, with a tooltip too.
 - `.danger` on `.btn` or `.link`: delete and discard of written text.
 - **The way back stays quiet.** Cancel, Close and Dismiss lose nothing, so they are a `.link`, or a plain `.btn` beside another one: no colour, no fill. `Esc` does the same.

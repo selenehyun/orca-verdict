@@ -6226,6 +6226,7 @@ if (process.argv[5] === 'controls') {
       const id = 'icon ' + (disabled ? 'disabled' : 'enabled')
       pair(id, e(Button, { key: 'o' + id, 'data-look': 'o' + id, variant: 'ghost-muted', size: 'icon-toolbar', disabled }, cross(16)), e('button', { key: 'v' + id, 'data-look': 'v' + id, type: 'button', className: 'icon-btn', disabled }, cross(16)))
     }
+    pair('text', e(Button, { key: 'otext', 'data-look': 'otext', variant: 'ghost-muted', size: 'xs' }, 'Edit'), e('button', { key: 'vtext', 'data-look': 'vtext', type: 'button', className: 'link' }, 'Edit'))
     for (const checked of [false, true]) for (const disabled of [false, true]) {
       const id = ['box', checked ? 'checked' : 'unchecked', disabled ? 'disabled' : 'enabled'].join(' ')
       pair(id, e(Checkbox, { key: 'o' + id, 'data-look': 'o' + id, checked, disabled }), e('input', { key: 'v' + id, 'data-look': 'v' + id, type: 'checkbox', checked, disabled, readOnly: true }))
@@ -18828,7 +18829,7 @@ async function looks(check) {
     }
   })()`)
   check(Object.values(handles).every(Boolean), `the two resize handles take presses 24px wide and leave the rows and buttons alone: ${JSON.stringify(handles)}`)
-  const more = await ev(`(() => { const e = document.querySelector('.card .more, .more-row .link'), r = e.getBoundingClientRect(); return [r.top - 2, r.bottom + 2].every(y => __at(e, r.left + r.width / 2, y)) })()`)
+  const more = await ev(`(() => { const e = document.querySelector('.card .more, .more-row .link'), r = e.getBoundingClientRect(), mid = (r.top + r.bottom) / 2; return [mid - 11.5, mid + 11.5].every(y => __at(e, r.left + r.width / 2, y)) })()`)
   check(more, 'a small text button takes presses 24px high')
 
   await weak('the place in a list row', '.panel .row .m > span')

@@ -87,7 +87,7 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
       if (signal.aborted) return
       el.querySelector('.preview-error')?.remove()
       const error = h('p', { class: 'preview-status preview-error', role: 'alert' },
-        t('preview.failed'), ' ', button(t('action.retry'), { class: 'link' }, load))
+        t('preview.failed'), ' ', button(t('action.retry'), { class: 'link inline' }, load))
       if (mounted.drawn) el.prepend(error)
       else el.replaceChildren(error)
     }).finally(() => clearTimeout(timer))
