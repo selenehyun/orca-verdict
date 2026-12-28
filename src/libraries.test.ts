@@ -10,7 +10,7 @@ import { gzipSync } from 'node:zlib'
 import { REVIEW_EXT } from './build.mjs'
 import { githubRequests } from './gh-worker'
 import type { outside } from './outside'
-import type { PageFile } from './protocol'
+import type { PageAllowed, PageFile } from './protocol'
 import { libraries, libraryAt, namesOf, type Trust } from './libraries'
 import { partNow, partOf, partsOf } from './gh-model'
 import { makeRepo, until } from './test-repo'
@@ -348,7 +348,7 @@ test('a lock file names what comes from npm, not what has that name elsewhere', 
 })
 
 /** The page's requests, of the reviews of these repositories, and all that was asked of npm. */
-async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void; held: { get?: () => Promise<void>; path?: () => void; ws?: () => void } }) => Promise<void>) {
+async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; /** As the page `design/board.html`. */ choose: (change?: object) => Promise<Omit<PageAllowed, 'repo'> & { repo: boolean; full?: true }>; /** Which list its answer is of. */ listOf: (change?: object) => Promise<string | undefined>; /** What every preview was told. */ told: object[]; loadPr: (input: object) => Promise<unknown>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void; restart: () => void; held: { get?: () => Promise<void>; path?: () => void; ws?: () => unknown; set?: () => void; /** The review the tab shows, in place of its repository's. */ file?: string } }) => Promise<void>) {
   const repos = [await makeRepo(), await makeRepo()]
   const asked: string[] = []
   const { fetch } = globalThis
@@ -361,21 +361,28 @@ async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { a
     const show = (more: object) => writeFile(join(repos[now]!.root, `r${REVIEW_EXT}`), JSON.stringify({ title: 'T', files: [{ path: 'src/a.ts' }], findings: [], ...more }))
     for (now = 1; now >= 0; now--) await show({ repo: { base: 'main', head: 'feature' } })
     now = 0
-    const kept: Record<string, unknown> = {}, held: { get?: () => Promise<void>; path?: () => void; ws?: () => void } = {}
+    const told: object[] = []
+    const kept: Record<string, unknown> = {}, held: { get?: () => Promise<void>; path?: () => void; ws?: () => unknown; set?: () => void; /** The review the tab shows, in place of its repository's. */ file?: string } = {}
     let previews = 0
-    const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string; parts?: string }>> = {}
-    githubRequests({
-      log: () => {}, storage: { get: async (key: string) => { const was = kept[key]; await held.get?.(); return was }, set: async (key: string, value: unknown) => void (kept[key] = value) },
-      panels: { handle: (name: string, fn: never) => void (handlers[name] = fn) }
-    } as unknown as OrcaWorkerApi, { tabWs: async () => (held.ws?.(), { path: repos[now]!.root }), tabPath: async () => (held.path?.(), join(repos[now]!.root, `r${REVIEW_EXT}`)) } as never)
+    const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string; parts?: string; notKept?: true }>> = {}
+    const start = () => githubRequests({
+      log: () => {}, storage: { get: async (key: string) => { const was = kept[key]; await held.get?.(); return was }, set: async (key: string, value: unknown) => (kept[key] = value, held.set?.()) },
+      panels: { handle: (name: string, fn: never) => void (handlers[name] = fn), post: (name: string, more: object) => void (name === 'page.allowedNow' && told.push(more)) }
+    } as unknown as OrcaWorkerApi, { tabWs: async () => (await held.ws?.(), { path: repos[now]!.root }), tabPath: async () => (held.path?.(), held.file ?? join(repos[now]!.root, `r${REVIEW_EXT}`)) } as never)
+    start()
     /** Of a preview of its own, or of one for each `page` that is named. */
     const ask = async (name: string, input: object) => {
       previews++
-      const { not, data, parts } = await handlers[name]!({ page: `p${previews}`, preview: `of ${(input as { page?: string }).page ?? previews}`, commits: { base: 'main...feature', head: 'feature' }, room: 1e7, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
-      return not ?? parts ?? text(data)
+      const { not, data, parts, notKept } = await handlers[name]!({ page: `p${previews}`, preview: `of ${(input as { page?: string }).page ?? previews}`, commits: { base: 'main...feature', head: 'feature' }, room: 1e7, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
+      return `${not ?? parts ?? text(data)}${notKept ? ', asks again' : ''}`
     }
+    const from = { panel: { id: 'p' }, signal: new AbortController().signal }
+    const allowed = (change: object) => handlers['page.allowed']!({ preview: `choice ${++previews}`, commits: { base: 'main...feature', head: 'feature' }, path: 'design/board.html', ...change }, from) as Promise<object> as Promise<PageAllowed>
     await body({
-      ask, show, asked, kept, held, repos, turn: (i) => void (now = i),
+      told, loadPr: (input) => handlers['gh.load']!(input, from),
+      choose: async (change = {}) => { const got = await allowed(change); return { ...got, repo: !!got.repo } },
+      listOf: async (change = {}) => (await allowed(change)).repo,
+      ask, show, asked, kept, held, repos, restart: start, turn: (i) => void (now = i),
       load: (name, more = {}) => ask('page.library', { address: `https://unpkg.com/${name}@1.0.0/lib/a.js`, ...more }),
       file: (input) => ask('page.file', input)
     })
@@ -401,7 +408,7 @@ test('only the base branch and the person let a little used package load, the pe
     assert.equal(await load('base-kit'), 'main')
     assert.equal(await load('head-kit'), 'little')
     assert.equal(await load('head-kit', { address: 'https://unpkg.com/head-kit@1.0.0/none.js', allow: '1.0.0' }), 'missing')
-    assert.equal(kept['libraries.allowed'], undefined, 'nothing is let before it loads')
+    assert.equal(kept['pages.allowed'], undefined, 'nothing is let before it loads')
     assert.equal(await load('head-kit', { allow: '1.0.1' }), 'little', 'another version than the one the person saw')
     assert.equal(await load('head-kit', { allow: '1.0.0' }), 'main')
     assert.equal(await load('head-kit'), 'main')
@@ -427,31 +434,296 @@ test('a page reads the files of the review’s two commits, and no links', () =>
   assert.deepEqual(asked, [])
 }))
 
+/** One repository's entry of what is always allowed. */
+const entries = (kept: Record<string, unknown>) => (kept['pages.allowed'] as { sites: string[]; versions: string[] }[]).map(({ sites, versions }) => [...sites, ...versions])
+test('a site that is always allowed is one host, in one repository, also after a restart, until it is taken back', () => pages(
+  { kit: npm('kit', { '1.0.0': { files: js } }, 10) },
+  async ({ ask, choose, load, show, kept, told, turn, restart, repos: [one] }) => {
+    // No name under `.invalid` is found: `offline` says that the site was asked for.
+    const from = (host: string) => ask('page.library', { address: `https://${host}/a.png` })
+    assert.equal(await from('files.invalid'), 'site')
+    await choose({ always: ['files.invalid', 'more.invalid', 'localhost', '192.168.0.10', '[::1]', 'https://b.invalid', 'b.invalid/a', 'me@b.invalid', '*.b.invalid/', ''] })
+    assert.deepEqual(entries(kept), [['files.invalid', 'more.invalid']])
+    assert.deepEqual([await from('files.invalid'), await from('cdn.files.invalid'), await from('b.invalid')], ['offline', 'site', 'site'])
+    turn(1)
+    assert.equal(await from('files.invalid'), 'site')
+    await choose({ takeBack: 'files.invalid' })
+    turn(0)
+    restart()
+    assert.equal(await from('files.invalid'), 'offline')
+    assert.equal(await load('kit', { allow: '1.0.0' }), 'main')
+    told.length = 0
+    assert.deepEqual(await choose({ takeBack: 'files.invalid' }), { loads: [], sites: ['more.invalid'], versions: ['kit@1.0.0'], repo: true })
+    await choose({ takeBack: 'kit@1.0.0' })
+    assert.deepEqual(told, [{ takenBack: 'files.invalid' }, { takenBack: 'kit@1.0.0' }])
+    assert.deepEqual([await from('files.invalid'), await from('more.invalid'), await load('kit')], ['site', 'offline', 'little'])
+    // Another worktree of a repository without a remote is the same one.
+    const beside = `${one!.root}-beside`
+    await one!.git('worktree', 'add', '-q', '--detach', beside, 'feature')
+    const { root } = one!
+    try {
+      one!.root = beside
+      await show({ repo: { base: 'main', head: 'feature' } })
+      assert.deepEqual((await choose()).sites, ['more.invalid'])
+    } finally {
+      one!.root = root
+      await rm(beside, { recursive: true, force: true })
+    }
+    await show({ repo: { base: 'main', head: 'later' } })
+    await assert.rejects(choose({ always: ['files.invalid'] }), /gh\.err\.invalid/)
+  }))
+
+test('what is taken back ends what other pages of that repository read', () => {
+  let waiting = 0
+  const slow = { ...npm('slow', {}), get: (_: string, { signal }: RequestInit) => new Promise<never>((_, no) => { waiting++; signal!.addEventListener('abort', () => { waiting--; no(signal!.reason as Error) }) }) }
+  return pages({ slow }, async ({ choose, load, turn }) => {
+    for (const i of [1, 0]) {
+      turn(i)
+      await choose({ always: ['a.example'] })
+    }
+    const mine = load('slow', { page: 'other tab' })
+    await until(() => waiting === 1, 'it reads')
+    turn(1)
+    await choose({ takeBack: 'a.example' })
+    assert.equal(waiting, 1, 'another repository')
+    turn(0)
+    await choose({ takeBack: 'a.example' })
+    assert.equal(await mine, 'offline')
+    assert.equal(waiting, 0)
+  })
+})
+
+test('a choice is added to what is stored now, is refused when the list is full, and leaves all it can’t read', () => pages({}, async ({ choose, kept }) => {
+  // Two open tabs of one page, neither of which knows the other's choice.
+  const [one, two, three] = ['one', 'two', 'three'].map((x) => `https://files.example/${x}.png`)
+  await Promise.all([choose({ load: [one] }), choose({ load: [two, one] }), choose({ always: ['a.example'] }), choose({ always: ['files.example'] }), choose({ path: 'other.html', load: [three] })])
+  const left = await choose({ takeBack: 'files.example' })
+  assert.deepEqual({ ...left, loads: [...left.loads].sort() }, { loads: [one, two], sites: ['a.example'], versions: [], repo: true }, 'what was loaded once stays')
+  assert.deepEqual((await choose({ path: 'other.html' })).loads, [three])
+
+  const many = Array.from({ length: 199 }, (_, i) => `s${i}.example`)
+  assert.equal((await choose({ always: many })).full, undefined)
+  const before = JSON.stringify(kept)
+  assert.equal((await choose({ always: ['b.example'] })).full, true)
+  assert.equal((await choose({ load: Array.from({ length: 199 }, (_, i) => `https://b.example/${i}`) })).full, true)
+  assert.equal((await choose({ always: ['a.example', 's7.example'] })).full, undefined, 'they are there')
+  assert.equal(JSON.stringify(kept), before)
+  await choose({ takeBack: 's7.example' })
+  assert.equal((await choose({ always: ['b.example'] })).full, undefined)
+
+  const other = { name: 'acme/other', sites: ['c.example'], versions: [] }, [{ dir }] = kept['pages.allowed'] as [{ dir: string }]
+  for (const odd of [null, 7, 'x', { dir }, { dir, sites: 'evil.example', versions: [] }, { dir, sites: [1], versions: [] }, { dir, sites: [], versions: null }]) {
+    kept['pages.allowed'] = [odd, other]
+    kept['pages.loads'] = { other: odd }
+    assert.deepEqual(await choose(), { loads: [], sites: [], versions: [], repo: true })
+    await choose({ always: ['d.example'], load: [one] })
+    assert.deepEqual(kept['pages.allowed'], [odd, other, { dir, sites: ['d.example'], versions: [] }])
+    assert.deepEqual((await choose()).loads, [one])
+  }
+
+  // As a whole in another form: it lets nothing load, and stays.
+  for (const odd of [7, 'x', { dir, sites: ['d.example'], versions: [] }]) {
+    kept['pages.allowed'] = odd
+    kept['pages.loads'] = [one]
+    assert.deepEqual(await choose(), { loads: [], sites: [], versions: [], repo: true })
+    for (const change of [{ always: ['d.example'] }, { takeBack: 'd.example' }, { load: [two] }]) await assert.rejects(choose(change), /another form/)
+    assert.deepEqual([kept['pages.allowed'], kept['pages.loads']], [odd, [one]])
+  }
+}))
+
+test('what was let once is kept for 200 pages, and one more changes nothing', () => pages({}, async ({ choose, kept }) => {
+  const [one, two] = ['one', 'two'].map((x) => `https://files.example/${x}.png`)
+  await choose({ load: [one] })
+  const [key] = Object.keys(kept['pages.loads'] as object)
+  kept['pages.loads'] = { odd: 7, ...Object.fromEntries(Array.from({ length: 198 }, (_, i) => [`other ${i}`, [one]])), [key!]: [one] }
+  const before = JSON.stringify(kept)
+  assert.deepEqual(await choose({ path: 'new.html', load: [one] }), { loads: [], sites: [], versions: [], repo: true, full: true })
+  assert.equal(JSON.stringify(kept), before)
+  assert.deepEqual(await choose({ load: [two] }), { loads: [one, two], sites: [], versions: [], repo: true })
+  // Its own entry in another form is not written over.
+  kept['pages.loads'] = { [key!]: 'x' }
+  await assert.rejects(choose({ load: [two] }), /another form/)
+  assert.deepEqual(kept['pages.loads'], { [key!]: 'x' })
+}))
+
+test('what was stored is answered so, also when nothing can be read after it', () => pages({}, async ({ choose, kept, held }) => {
+  const before = (now: unknown) => { held.get = async () => { if (JSON.stringify(kept) !== now) throw new Error('not readable') } }
+  before(JSON.stringify(kept))
+  assert.deepEqual(await choose({ always: ['a.example'] }), { loads: [], sites: ['a.example'], versions: [], repo: true })
+  before(JSON.stringify(kept))
+  assert.deepEqual(await choose({ takeBack: 'a.example' }), { loads: [], sites: [], versions: [], repo: true })
+}))
+
+test('a choice that waits is not stored once the review shows other commits, or its repository is another one', () => pages({ kit: npm('kit', { '1.0.0': { files: js } }, 10) }, async ({ choose, load, show, kept, held, repos: [one] }) => {
+  await choose({ always: ['a.example'] })
+  const before = JSON.stringify(kept)
+  /** It has read what is stored, for the last time before it writes. */
+  const meanwhile = (reads: number, act: () => Promise<unknown>) => { held.get = async () => { if (!--reads) await act() } }
+  for (const change of [{ always: ['b.example'] }, { takeBack: 'a.example' }, { load: ['https://b.example/a.png'] }]) {
+    await show({ repo: { base: 'main', head: 'feature' } })
+    meanwhile(3, () => show({ repo: { base: 'feature', head: 'main' } }))
+    await assert.rejects(choose(change), /gh\.err\.invalid/)
+    assert.equal(JSON.stringify(kept), before)
+  }
+  await show({ repo: { base: 'main', head: 'feature' } })
+  meanwhile(2, () => show({ repo: { base: 'feature', head: 'main' } }))
+  await assert.rejects(load('kit', { allow: '1.0.0' }), /gh\.err\.invalid/)
+  assert.equal(JSON.stringify(kept), before)
+  await show({ repo: { base: 'main', head: 'feature' } })
+  meanwhile(3, () => one!.git('remote', 'add', 'origin', 'https://github.com/acme/kit.git'))
+  await assert.rejects(choose({ always: ['b.example'] }), /gh\.err\.invalid/)
+  assert.equal(JSON.stringify(kept), before)
+}))
+
+test('nothing is stored for what the tab shows no more, up to the last look at the checkout before that', () => pages({ kit: npm('kit', { '1.0.0': { files: js } }, 10) }, async ({ ask, choose, load, show, kept, held, repos: [one] }) => {
+  await choose({ always: ['a.example'] })
+  const before = JSON.stringify(kept), review = { repo: { base: 'main', head: 'feature' } }, other = join(one!.root, `other${REVIEW_EXT}`)
+  await writeFile(other, await readFile(join(one!.root, `r${REVIEW_EXT}`)))
+  const mine = { preview: '', page: '' }
+  let count = 0
+  for (const [name, act, says] of [
+    ['other commits', () => show({ repo: { base: 'feature', head: 'main' } }), /gh\.err\.invalid/],
+    ['another review of the same commits', async () => { held.file = other }, /gh\.err\.invalid|asks again/],
+    ['closed', () => ask('page.stop', { preview: mine.preview, page: undefined }), /abort|offline/]
+  ] as const) {
+    // The checkout is asked for once when the choice comes in, and once more before it is stored; a library asks for it first of all too.
+    for (const [looks, choice] of [
+      ...[{ always: ['b.example'] }, { takeBack: 'a.example' }, { load: ['https://b.example/a.png'] }].map((change) => [2, () => choose({ ...mine, ...change })] as const),
+      [3, () => load('kit', { ...mine, allow: '1.0.0' }).then((x) => { if (x !== 'main') throw new Error(x) })]
+    ] as const) {
+      let left: number = looks
+      held.file = undefined
+      await show(review)
+      held.ws = async () => { if (!--left) await act() }
+      mine.preview = mine.page = `mine ${++count}`
+      await assert.rejects(choice(), says)
+      assert.equal(left, 0)
+      assert.equal(JSON.stringify(kept), before, name)
+    }
+  }
+}))
+
+test('a write that fails is answered by what is stored', () => pages({}, async ({ choose, kept, held }) => {
+  held.set = () => { throw new Error('no answer in time') }
+  assert.deepEqual((await choose({ always: ['a.example'] })).sites, ['a.example'])
+  held.set = () => { delete kept['pages.allowed']; throw new Error('storage is full') }
+  await assert.rejects(choose({ always: ['b.example'] }), /storage is full/)
+}))
+
+test('the rest of a large answer ends when something is taken back', () => pages({ 'large-kit': large }, async ({ choose, load }) => {
+  await choose({ always: ['a.example'] })
+  const parts = (await load('large-kit'))!
+  assert.equal((await partNow(parts, 0, 'p')).next, 300_000)
+  await choose({ takeBack: 'a.example' })
+  await assert.rejects(partNow(parts, 300_000, 'p'), /is gone/)
+}))
+
 test('two packages that are let at once are both kept', () => pages(
   Object.fromEntries(['one-kit', 'two-kit'].map((name) => [name, npm(name, { '1.0.0': { files: js } }, 10)])),
   async ({ load, kept, held }) => {
-    // The first has read what is kept, and writes only once the second had its turn: npm was read for it, and for two more after it, one by one.
+    // The first has read what is kept, to add to it, and writes only once the second had its turn: npm was read for it, and for two more after it.
     let go = () => {}, reads = 0
-    held.get = () => ++reads === 1 ? new Promise<void>((ok) => { go = ok }) : Promise.resolve()
+    held.get = () => ++reads === 2 ? new Promise<void>((ok) => { go = ok }) : Promise.resolve()
     const first = load('one-kit', { allow: '1.0.0' })
-    await until(() => reads === 1, 'the first reads what is kept')
+    await until(() => reads === 2, 'the first reads what is kept')
     const second = load('two-kit', { allow: '1.0.0' })
     for (let i = 0; i < 2; i++) assert.equal(await load('two-kit'), 'little')
     go()
     assert.deepEqual(await Promise.all([first, second]), ['main', 'main'])
-    assert.deepEqual(Object.values(kept['libraries.allowed'] as Record<string, string[]>).flat().sort(), ['one-kit@1.0.0', 'two-kit@1.0.0'])
+    assert.deepEqual(entries(kept), [['one-kit@1.0.0', 'two-kit@1.0.0']])
     assert.deepEqual([await load('one-kit'), await load('two-kit')], ['main', 'main'])
   }))
 
 test('what the person let is not kept once the page is closed, also while it waits for its turn', () => pages({ kit: npm('kit', { '1.0.0': { files: js } }, 10) }, async ({ ask, load, kept, held }) => {
-  held.get = async () => { held.get = undefined; await ask('page.stop', { page: 'mine' }) }
+  let reads = 0
+  held.get = async () => { if (++reads === 2) await ask('page.stop', { page: 'mine' }) }
   assert.equal(await load('kit', { page: 'mine', allow: '1.0.0' }), 'offline')
-  assert.deepEqual(kept, {})
-  // Closed while the review is looked at once more, right before it is stored.
-  held.get = async () => { held.path = () => { held.path = undefined; setImmediate(() => void ask('page.stop', { page: 'other' })) } }
-  assert.equal(await load('kit', { page: 'other', allow: '1.0.0' }), 'offline')
+  assert.equal(reads, 2)
   assert.deepEqual(kept, {})
 }))
+
+test('of a pull request, the repository that counts is the one GitHub says it goes to, also under another name and from a fork’s checkout', () => inDir((bin) => pages({ kit: npm('kit', { '1.0.0': { files: js } }, 10) }, async ({ ask, choose, listOf, load, loadPr, show, kept, repos: [one] }) => {
+  const [base, head] = ['b', 'a'].map((x) => x.repeat(40))
+  const at = join(bin, 'github.json')
+  const github = (id: number, repo: string, headRefOid = head) => writeFile(at, JSON.stringify({ id, repo, headRefOid }))
+  await writeFile(join(bin, 'gh') /* a gh in the checkout is never run */, `#!${process.execPath}
+const { id, repo, headRefOid } = JSON.parse(require('fs').readFileSync(${JSON.stringify(at)}, 'utf8')), args = process.argv.slice(2), url = 'https://github.com/' + repo + '/pull/7'
+const none = { nodes: [], pageInfo: { hasNextPage: false, hasPreviousPage: false } }
+if (args[0] === 'pr') process.stdout.write(JSON.stringify({ url, state: 'OPEN', title: 'T' }))
+else if (args[0] === 'api') process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data: { viewer: { login: 'me' }, repository: { databaseId: id, pullRequest: { id: 'P', number: 7, url, title: 'T', state: 'OPEN', isDraft: false, reviewDecision: null, author: null, baseRefOid: '${base}', headRefOid, reviews: none, reviewThreads: none, files: none, comments: none } } } }))
+else process.exitCode = 1
+`, { mode: 0o755 })
+  const { PATH } = process.env
+  process.env.PATH = `${bin}:${PATH}`
+  try {
+    /** The pull request, opened by its address, before and after the header read it. */
+    const open = async (repo: string, headSha = head) => {
+      const of = { github: { owner: 'acme', repo, number: 7 }, commits: { base, head: headSha } }
+      await show({ files: [{ path: 'a.css', hunks: [{ header: '@@ -1 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'hi' }] }] }], github: { ...of.github, url: `https://github.com/acme/${repo}/pull/7`, baseSha: base, headSha, mergeBase: base } })
+      return { of, read: () => loadPr({ review: 'r', github: { ...of.github, headSha, baseSha: base } }) }
+    }
+    await github(1, 'acme/app')
+    const { of, read } = await open('app')
+    assert.equal((await choose(of)).repo, false)
+    await assert.rejects(choose({ ...of, always: ['files.invalid'] }), /gh\.err\.invalid/)
+    assert.equal(await load('kit', { ...of, allow: '1.0.0' }), 'main, asks again')
+    await read()
+    assert.equal(await load('kit', { ...of, allow: '1.0.0' }), 'main')
+    await choose({ ...of, takeBack: 'kit@1.0.0' })
+    assert.deepEqual(await choose({ ...of, always: ['files.invalid'] }), { loads: [], sites: ['files.invalid'], versions: [], repo: true })
+    const from = (x: object) => ask('page.library', { address: 'https://files.invalid/a.png', ...x })
+    assert.equal(await from(of), 'offline')
+
+    // A review that only says it is of that pull request: GitHub has another commit there.
+    const other = await open('app', 'c'.repeat(40))
+    await other.read()
+    assert.deepEqual([(await choose(other.of)).repo, await from(other.of)], [false, 'site'])
+
+    // The repository has another name now; and later another one has its old name.
+    await github(1, 'acme/board')
+    const renamed = await open('board')
+    await renamed.read()
+    assert.deepEqual((await choose(renamed.of)).sites, ['files.invalid'])
+    await github(2, 'acme/app')
+    const taken = await open('app')
+    await taken.read()
+    assert.deepEqual(await choose(taken.of), { loads: [], sites: [], versions: [], repo: true })
+
+    // In a fork's checkout: the same pull request counts for the repository it goes to, a branch without one for the fork.
+    const feature = (await one!.git('rev-parse', 'feature')).trim()
+    await github(1, 'acme/board', feature)
+    await one!.git('remote', 'add', 'origin', 'https://github.com/me/board.git')
+    await one!.git('remote', 'add', 'upstream', 'https://github.com/acme/board.git')
+    await show({ repo: { base: 'main', head: 'feature' } })
+    assert.deepEqual((await choose()).sites, [])
+    await one!.git('config', 'branch.feature.remote', 'upstream')
+    await one!.git('config', 'branch.feature.merge', 'refs/pull/7/head')
+    await loadPr({ review: 'r', repo: { base: 'main', head: 'feature' } })
+    assert.deepEqual((await choose({ preview: 'open' })).sites, ['files.invalid'])
+    assert.equal((kept['pages.allowed'] as object[]).length, 1)
+    // A commit that is not in the pull request does not count for it. A preview that was open before stays at its own.
+    await one!.git('commit', '-q', '--allow-empty', '-m', 'mine')
+    assert.deepEqual((await choose({ preview: 'open' })).sites, ['files.invalid'])
+    assert.deepEqual((await choose()).sites, [])
+    const [before, mine] = [await listOf({ preview: 'open' }), await listOf()]
+    await one!.git('reset', '-q', '--hard', 'HEAD~')
+    assert.deepEqual((await choose()).sites, ['files.invalid'])
+    assert.ok(before && mine && before !== mine, 'the answer says which list it is')
+    assert.equal(await listOf(), before)
+    // Known by its name only, it neither uses nor changes what was let for the repository GitHub gave.
+    await one!.git('remote', 'set-url', 'origin', 'https://github.com/acme/board.git')
+    await one!.git('branch', '-q', 'other', 'feature')
+    await show({ repo: { base: 'main', head: 'other' } })
+    const byName = { commits: { base: 'main...other', head: 'other' } }
+    assert.deepEqual((await choose(byName)).sites, [])
+    await choose({ ...byName, always: ['name.example'] })
+    await choose({ ...byName, takeBack: 'files.invalid' })
+    assert.deepEqual(kept['pages.allowed'], [{ id: 1, sites: ['files.invalid'], versions: [] }, { name: 'acme/board', sites: ['name.example'], versions: [] }])
+  } finally {
+    if (PATH === undefined) delete process.env.PATH
+    else process.env.PATH = PATH
+  }
+})))
 
 test('a preview of a branch keeps the commits it was opened at', () => pages({}, async ({ ask, file, repos: [one] }) => {
   const read = (preview: string, ref = 'feature') => file({ preview, ref, path: 'src/a.ts' })

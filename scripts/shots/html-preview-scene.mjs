@@ -6,6 +6,7 @@ import dgram from 'node:dgram'
 import { writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
+import { presser, rowsOf } from './html-modules-scene.mjs'
 
 const ORCA = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 const BASE = 'b'.repeat(40)
@@ -188,9 +189,10 @@ function worker(files, libraries, sketch, BASE) {
         if (!address.includes('acme-sketch')) return { name: new URL(address).host, not: 'site', ask: true }
         const of = { name: 'acme-sketch', version: '1.0.0' }
         if (allow && window.__offline) return { ...of, not: 'offline' }
-        if (allow === '1.0.0' && !window.__stops.includes(page)) allowed.add(address) // nothing is kept for a page that is closed
+        if (allow === '1.0.0' && !window.__stops.includes(page) && !allowed.has(address)) (allowed.add(address), window.__pon['page.allowedNow'].forEach((tell) => tell({}))) // nothing is kept for a page that is closed
         return allowed.has(address) ? { ...of, data: btoa(sketch) } : { ...of, not: 'little', ask: true }
       }),
+      'page.allowed': async () => ({ loads: [], sites: [], versions: allowed.size ? ['acme-sketch@1.0.0'] : [], repo: 'one' }),
       'page.stop': async ({ page }) => (window.__stopped++, window.__stops.push(page), {}),
       'answer.part': async ({ token, offset }) => { // as src/gh-model.ts partOf
         window.__parts.push(offset)
@@ -241,13 +243,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   }
   const query = (selector) => `document.querySelector(${JSON.stringify(selector)})`
   const at = (path) => `.file[aria-label="design/${path}"]`
-  const press = async (selector) => {
-    await wait(query(selector))
-    await ev(`${query(selector)}.scrollIntoView({ block: 'nearest' })`)
-    await sleep(100)
-    await click(...await ev(`(() => { const r = ${query(selector)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`))
-    await sleep(100)
-  }
+  const press = presser({ ev, click, sleep, shot, wait, query })
   const show = (path, view) => press(`[data-anchor="file-view:${view}:design/${path}"]`)
   const frame = `${at('checkout.html')} iframe`
   const text = (selector) => ev(`${query(selector)}?.innerText.replace(/\\s+/g, ' ').trim()`)
@@ -316,9 +312,18 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     'head design/checkout.html', 'head design/checkout.js', 'head design/data.js', 'head design/old.js', 'head design/order.css'
   ].toSorted(), 'the files of the side that shows are read, and only the addresses in the page are asked for')
   await ev(`${query(at('checkout.html'))}.scrollIntoView()`)
-  assert.equal(await text(`${at('checkout.html')} .file-preview .screens-name .gh-hint`), 'acme-ui 2.1.0 · acme-ui-money 1.4.2')
-  const rows = () => ev(`[...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('code').textContent, !!x.querySelector('button')])`)
-  assert.deepEqual((await rows()).toSorted(), [['design/old.js', false], ['https://commit.invalid/design/secret.png', false], ['https://fonts.googleapis.com/css2?family=Inter', true], ['https://unpkg.com/acme-other@1.0.0/other.css', false], ['https://unpkg.com/acme-sketch@1.0.0/sketch.js', true]])
+  const rows = () => rowsOf(ev)
+  /** What loaded from elsewhere, with what can be taken back. */
+  const loaded = async (taken) => {
+    const fold = () => ev(`${query(`${at('checkout.html')} .page-in .page-fold`)}.click()`)
+    await fold()
+    if (taken) await wait(query(`[data-anchor="page.takeBack:${taken}"]`))
+    const list = await ev(`[...document.querySelectorAll('.page-in > ul > li')].map((x) => [x.querySelector('b').textContent, !!x.querySelector('button')])`)
+    await fold()
+    return list
+  }
+  assert.deepEqual(await loaded(), [['acme-ui 2.1.0', false], ['acme-ui-money 1.4.2', false]])
+  assert.deepEqual((await rows()).toSorted(), [['acme-sketch 1.0.0', true], ['css2?family=Inter', true], ['design/old.js', false], ['https://commit.invalid/design/secret.png', false], ['https://unpkg.com/acme-other@1.0.0/other.css', false]])
   await sleep(300)
   await shot('not-loaded')
 
@@ -326,28 +331,27 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   // old one shows, drawn once more too: a press in its list does nothing. Both are said.
   const commit = (sha) => ev(`{ const doc = JSON.parse(window.__text); doc.github.headSha = '${sha}'; window.__gh.pr.headSha = '${sha}'; window.__replace(JSON.stringify(doc)) }`)
   const sketches = () => ev(`window.__asked.filter((x) => x.includes('acme-sketch'))`)
-  const sketch = '[data-anchor="page.load:https://unpkg.com/acme-sketch@1.0.0/sketch.js"]'
+  const load = '[data-anchor="page.load:acme-sketch 1.0.0"]'
   const told = `document.body.innerText.includes('리뷰가 바뀌었어요. 다시 눌러 주세요.')`
   await ev('window.__asked = []; window.__readers = []; window.__own = new Promise((go) => { window.__give = go }); 0')
   await gate(true)
-  await press(sketch)
+  await press(load)
   await wait('window.__asked.filter((x) => x.includes("acme-sketch")).length === 1')
   await commit('c'.repeat(40))
   await wait('window.__readers.length === 1')
   await gate(false)
   await wait(told)
   await wait(`!${told}`)
-  await press(sketch)
+  await press(load)
   await wait(told)
   await ev('window.__own = undefined; window.__give()')
   await wait(`window.__asked.filter((x) => x.includes('acme-sketch')).length === 2`)
-  await wait(`document.querySelector('${sketch}:not(:disabled)')`)
+  await wait(`document.querySelector('${load}:not(:disabled)')`)
   await sleep(300)
   assert.deepEqual(await sketches(), ['base https://unpkg.com/acme-sketch@1.0.0/sketch.js let 1.0.0', 'base https://unpkg.com/acme-sketch@1.0.0/sketch.js'])
-  assert.ok(await ev(query(sketch)))
+  assert.ok(await ev(query(load)))
 
   // The person lets the package load. Without npm the row says so and keeps its button; then the package draws.
-  const load = '[data-anchor="page.load:https://unpkg.com/acme-sketch@1.0.0/sketch.js"]'
   await ev('window.__offline = true')
   await press(load)
   await wait(`document.querySelector('${load}:not(:disabled)')`)
@@ -355,8 +359,9 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.equal((await rows()).filter(([, ask]) => ask).length, 2)
   await ev('window.__offline = false')
   await press(load)
-  await wait('window.__said.some((x) => x.sketch > 0)')
-  assert.equal(await text(`${at('checkout.html')} .file-preview .screens-name .gh-hint`), 'acme-ui 2.1.0 · acme-ui-money 1.4.2 · acme-sketch 1.0.0')
+  // It draws in a frame that shows: the open list is above it.
+  await wait(`(${query(frame)}?.scrollIntoView({ block: 'nearest' }), window.__said.some((x) => x.sketch > 0))`)
+  assert.deepEqual(await loaded('acme-sketch@1.0.0'), [['acme-ui 2.1.0', false], ['acme-ui-money 1.4.2', false], ['acme-sketch 1.0.0', true]])
   assert.equal((await rows()).length, 4)
   await sleep(300)
 
@@ -481,7 +486,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.equal(await ev('window.__most'), 6)
   assert.equal(await ev('window.__asked.length') - 8, 150, // without the seven before, and the page itself
     'the files of a page have an end')
-  assert.ok(await ev(`document.querySelectorAll('.page-out li').length`) <= 450, 'the list has an end')
+  assert.ok((await rows()).length <= 450, 'the list has an end')
   assert.ok((await rows()).some(([what]) => what === 'design/big.css'), 'a style sheet over 2 MiB is not searched')
   console.log('longest stop', Math.round(await ev('window.__stop')), 'ms')
   await show('heavy.html', 'code')
@@ -504,7 +509,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.ok(hits.length <= 1, `one connection at most, not ${hits.length}`)
   console.log('connections of the page that moves:', hits.length)
   assert.match(await ev('location.pathname'), /\/index\.html$/)
-  assert.equal(await ev(`[...document.querySelectorAll('.page-out code')].filter((x) => /^flood/.test(x.textContent)).length <= 20`), true)
+  assert.equal((await rows()).filter(([what]) => /^flood/.test(what)).length <= 20, true)
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   for (const server of servers) server.close()
   udp.close()
