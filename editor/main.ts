@@ -336,7 +336,10 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 /** When and where the last smooth jump started. */
 let jumpedAt = -Infinity
 let jumpedFrom = 0
+/** How many moves to a place were begun: what waits to scroll for an earlier one looks here first (showOpened). */
+export let movesBegun = 0
 export const scrollBehavior = (): ScrollBehavior => {
+  movesBegun++
   cancelFarTravel()
   if (reduceMotion.matches) return 'auto'
   jumpedAt = performance.now()
@@ -355,6 +358,7 @@ const TRAVEL_MS = 420
  *  place holds still, as a file just opened has not its heights yet. Input takes over at once, except that a key that does not scroll
  *  the diff finishes a far jump. `arriving`: the page is near, or there with reduced motion. */
 export function glideTo(place: () => number | undefined, arriving: () => void, done?: () => void, far = false) {
+  movesBegun++
   travelling?.()
   if (!far || restore) endRestore()
   const taken = new AbortController()
@@ -3234,6 +3238,7 @@ export function markLine(ed: monaco.editor.ICodeEditor, m: number, size = 1) {
   setTimeout(() => line.clear(), 3000) // a far file takes over a second to scroll to
 }
 function revealDiffZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, then?: () => void) {
+  movesBegun++
   cancelFarTravel()
   cancelAnswerJump()
   const jump = answerJump
