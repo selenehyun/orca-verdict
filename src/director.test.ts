@@ -332,7 +332,8 @@ hostedTest('a request that waited behind the turn that answered it takes that an
   assert.deepEqual(said(await again), ['이 범위가 지적 대상', '근거 줄은 여기예요 (turn 1)'])
 })
 
-test('the CLI is found from the setting, then PATH', async () => {
+// With a second CLI on the computer findCli starts the first one, and ends its group.
+hostedTest('the CLI is found from the setting, then PATH', async () => {
   dir = await mkdtemp(join(tmpdir(), 'cli-'))
   const { writeFile, mkdir } = await import('node:fs/promises')
   await mkdir(join(dir, 'bin'))

@@ -10,7 +10,6 @@ import type { ReviewFile } from './format'
 import { agoTime, changedWords, type GhThread, historyLines, stayed, threadOn } from './gh-model'
 import { historyRequests, hunksWith } from './line-history'
 import type { HistoryAnswer, HistoryAsk, HistoryCommits, HistoryRow, HistorySide } from './protocol'
-import { hostedTest } from './test-jail'
 import { cliGone, makeRepo } from './test-repo'
 
 const line = (type: 'add' | 'del' | 'ctx', text: string, oldNo?: number, newNo?: number) => ({ type, text, ...(oldNo ? { oldNo } : {}), ...(newNo ? { newNo } : {}) })
@@ -89,7 +88,7 @@ const handlersAt = (path: string, live: (rows: HistoryRow[]) => void = () => {})
   return (ask: Omit<HistoryAsk, 'id'>, signal = new AbortController().signal, name = 'history.find') => handlers[name]!({ id: 'h', ...ask }, { panel: { id: 'tab' }, signal })
 }
 
-hostedTest('a clone tells every commit of the lines, through a rename, ten at a time; a shallow one says where it ends', async () => {
+test('a clone tells every commit of the lines, through a rename, ten at a time; a shallow one says where it ends', async () => {
   const { root, git } = await makeRepo()
   const shallow = await mkdtemp(join(tmpdir(), 'shallow-'))
   try {
