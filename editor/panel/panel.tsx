@@ -10,7 +10,7 @@ import { type countsOf, type Finding, type Review, levelOf } from '../../src/for
 import { inPopup } from '../../src/cursor/geometry'
 import { t, text as textOf } from '../../src/i18n'
 import { store } from '../pending'
-import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, rowAt, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
+import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, panelTurns, rowAt, stepRow, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection, type Turn } from '../../src/panel-model'
 
 // The left panel's CSS (v5). Colours from --orca-* and the editor's --sev-* / --focus; the 3px severity
 // stripe on each row is the same colour as the open card's left rail.
@@ -110,6 +110,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .frow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--orca-font-mono); }
 .frow .sp { flex: 1; }
 .frow .plus { color: #1a7f37; font-size: 11px; } .frow .minus { color: var(--orca-destructive); font-size: 11px; }
+.frow .form { flex: 0 1 auto; min-width: 5ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--orca-muted-foreground); }
 .frow :is(.bin, .zero) { color: var(--orca-muted-foreground); font-size: 11px; }
 .frow .plus, .frow .minus { font-variant-numeric: tabular-nums; white-space: nowrap; }
 html.dark .frow .plus { color: #3fb950; }
@@ -145,7 +146,7 @@ export type PanelHost = {
   mode(): string
   render(): void
   /** The PR's comments and threads, when the review is linked to one: how many once it is read, and the list. */
-  conversation?(): { count?: number; el(): HTMLElement } | undefined
+  conversation?(): { status: string; count?: never } | { el(): HTMLElement; count: number } | undefined
   /** GitHub's Viewed files, when linked: then they, not the opened files, count as seen. */
   fileGroups?(rows: FileRow[], tree: (rows: FileRow[], directories?: boolean) => ReactNode): ReactNode
   /** What the box above the files says, for a repository without a REVIEW.md. */
@@ -162,7 +163,7 @@ export type PanelHost = {
   needsPr?(el: HTMLElement): void
 }
 export type ListTab = 'findings' | 'files' | 'conversation'
-export type FileRow = { path: string; counts: ReturnType<typeof countsOf>; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
+export type FileRow = { path: string; counts: ReturnType<typeof countsOf> | /** All its changes are hidden as formatting. */ 'form'; status?: string; threads: number; viewed?: 'VIEWED' | 'UNVIEWED' | 'DISMISSED'; seen: boolean; current: boolean }
 
 const levelFor = (f: Finding) => (host?.review() ? levelOf(host.review()!, f.severity) : { id: f.severity, label: f.severity, rank: 0, tone: 'neutral' as const })
 const sev = (tone: string) => ({ '--sev': `var(--tone-${tone})` }) as CSSProperties
@@ -240,9 +241,10 @@ function after(id: string | undefined): Finding[] {
 // ---- drawing ----
 
 /** Only the rows follow a skill chip's filter; counts and coverage stay the review's. */
-function paint(r: Review) {
+function paint(r: Review, handoff = r.handoff) {
   const rows = host!.filtered(r)
-  const m = panelModel(r)
+  const turn = panelTurns(r, handoff)
+  const m = panelModel(r, turn)
   const talk = host!.conversation?.()
   const tab = host!.tab()
   const files = host!.files()
@@ -257,7 +259,10 @@ function paint(r: Review) {
   let kept: HTMLElement | undefined
   let settle = () => {}
   // The same element each time, its entries too: only what changed is drawn, and the browser keeps the place around it.
-  if (tab === 'conversation' && talk) kept = talk.el()
+  if (tab === 'conversation' && talk) {
+    if ('status' in talk) content = <p className="gh-sub" data-say="">{talk.status}</p>
+    else kept = talk.el()
+  }
   else if (tab === 'files') {
     const was = shownTab === tab ? inviteRoom() : inviteLeft
     const wanted = host!.invite?.()
@@ -281,7 +286,7 @@ function paint(r: Review) {
       if (onRows || scroll > was || inviteRoom() < was) scroll += inviteRoom() - was
     }
   } else content = <Fragment key={draw}>
-    <Findings m={rows === r ? m : panelModel(rows)} cur={host!.currentId()} />
+    <Findings m={rows === r ? m : panelModel(rows, turn)} turn={turn} cur={host!.currentId()} />
     {(places.length > 0 || behaviorReason) && (
       <div className="section changed-behavior-list">
         <div className="changed-behavior-head" role="heading" aria-level={2}>{t('behavior.title')}</div>
@@ -361,8 +366,9 @@ function Tabs({ r, cur, talk }: { r: Review; cur: ListTab; talk: ReturnType<NonN
   )
 }
 
-/** A file's line counts, GitHub's own word for a binary file, read out in full, or 0; nothing where they are not known. */
-export function Counts({ of }: { of: ReturnType<typeof countsOf> }) {
+/** A file's line counts, GitHub's own word for a binary file, read out in full, or 0; nothing where they are not known. A file whose changes are all hidden as formatting says so instead. */
+export function Counts({ of }: { of: FileRow['counts'] }) {
+  if (of === 'form') return <span className="form" title={t('forms.file')}>{t('forms.file')}</span>
   if (of === 'binary') return <span className="bin" role="img" aria-label={t('file.binary')} title={t('file.binary')}>BIN</span>
   if (!of) return null
   return of.plus || of.minus ? <><span className="plus">{`+${of.plus}`}</span><span className="minus">{`−${of.minus}`}</span></> : <span className="zero">0</span>
@@ -404,27 +410,27 @@ function ViewedBox({ f, toggle }: { f: FileRow; toggle: (checked: boolean) => vo
 /** Octicons comment-16 (MIT): an SVG sized to the line box, where the 💬 emoji sat on its own baseline. */
 const CommentIcon = () => <span className="ic" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z" /></svg></span>
 
+type Turns = (f: Finding) => Turn
 type Badge = { cls: string; text: string }
 /** Handed over: a badge in place (no section of its own); answered: a badge, and the section puts it first. */
-function badgeOf(x: Finding): Badge | undefined {
-  const turn = turnOf(x)
+function badgeOf(x: Finding, turn: Turn): Badge | undefined {
   if (turn === 'agent') return { cls: 'badge waiting', text: t('row.waiting') }
   const answer = latestAgentAnswer(x)
   if (host?.newAnswer(x.id) || (answer && !answer.requestId && !x.decision)) return { cls: 'badge answered', text: t('row.answered') }
   return turn === 'verify' ? { cls: 'verify', text: t('row.verify') } : undefined
 }
-function Row({ f, cur, group }: { f: Finding; cur: string | undefined; group?: Group }) {
+function Row({ f, cur, group, turn }: { f: Finding; cur: string | undefined; group?: Group; turn: Turns }) {
   const g = group && group.members.length > 1 ? group : undefined
   const isCur = g ? g.members.some((x) => x.id === cur) : f.id === cur
   const open = !!g && openGroups.has(g.key)
-  const badges = (g?.members ?? [f]).map(badgeOf).filter((b, i, all): b is Badge => !!b && all.findIndex((x) => x?.text === b.text) === i)
+  const badges = (g?.members ?? [f]).map((x) => badgeOf(x, turn(x))).filter((b, i, all): b is Badge => !!b && all.findIndex((x) => x?.text === b.text) === i)
   return (
     <>
       <button type="button" className={`row${g ? ' dup' : ''}${f.decision ? ' mute' : ''}`} style={sev(levelFor(f).tone)} aria-current={isCur} data-now-row={isCur ? `card:${cur}` : undefined} aria-expanded={g ? open : undefined} aria-description={g ? levelFor(f).label : `${levelFor(f).label}, ${f.file}`} data-anchor={g ? `group.${g.lead.id}` : `row.${f.id}`} onClick={() => {
         if (g && isCur) toggleGroup(g.key)
         host!.focus(f.id)
       }}>
-        <span className="g" aria-hidden="true">{TURN_GLYPH[turnOf(f)]}</span>
+        <span className="g" aria-hidden="true">{TURN_GLYPH[turn(f)]}</span>
         <span className="t" title={f.title} data-anchor={isCur ? 'list.current' : undefined}>{listTitle(f)}</span>
         <span className="x">{g ? `×${g.members.length}` : ''}</span>
         <span className="m">
@@ -449,7 +455,7 @@ function toggleGroup(key: string) {
 }
 
 /** A level's rows under its heading, or one line once all of it is decided. */
-function Level({ s, cur, bulk }: { s: SevSection; cur: string | undefined; bulk?: boolean }) {
+function Level({ s, cur, bulk, turn }: { s: SevSection; cur: string | undefined; bulk?: boolean; turn: Turns }) {
   if (!s.total) return null
   if (!s.open) return <div className="done-line" data-anchor={`section.${s.sev}`}>{t('sec.allDone', { level: s.level.label, n: s.total })}</div>
   return (
@@ -461,8 +467,8 @@ function Level({ s, cur, bulk }: { s: SevSection; cur: string | undefined; bulk?
         <span className="sp" />
         {s.decided > 0 && <span>{t('sec.done', { n: s.decided })}</span>}
       </div>
-      {bulk && <BulkLine s={s} />}
-      {s.groups.map((g) => <Row key={g.lead.id} f={g.lead} cur={cur} group={g} />)}
+      {bulk && <BulkLine s={s} turn={turn} />}
+      {s.groups.map((g) => <Row key={g.lead.id} f={g.lead} cur={cur} group={g} turn={turn} />)}
     </>
   )
 }
@@ -473,8 +479,8 @@ function isOpen(key: string): boolean {
 }
 /** A batch level's one line: what accepting or dismissing all of it does, with the count, before any click.
  *  Dismiss opens the card's usual reason choice for all of them; U undoes either at once. */
-function BulkLine({ s }: { s: SevSection }) {
-  const ids = bulkIds(s)
+function BulkLine({ s, turn }: { s: SevSection; turn: Turns }) {
+  const ids = bulkIds(s, turn)
   if (ids.length < 2) return null
   const pick = () => {
     host!.focus(ids[0])
@@ -500,13 +506,13 @@ function Fold({ id, label, n, desc }: { id: string; label: string; n: number; de
   )
 }
 
-function Findings({ m, cur }: { m: PanelModel; cur: string | undefined }) {
+function Findings({ m, cur, turn }: { m: PanelModel; cur: string | undefined; turn: Turns }) {
   const drafts = m.decided.filter((f) => !f.decision?.submitted).length
   return (
     <>
-      <div className="section" data-anchor="section.first">{m.first.map((s) => <Level key={s.sev} s={s} cur={cur} />)}</div>
+      <div className="section" data-anchor="section.first">{m.first.map((s) => <Level key={s.sev} s={s} cur={cur} turn={turn} />)}</div>
       {/* `batch` levels: the same rows, after the others, each headed by its accept-all / dismiss-all line. */}
-      {m.batch.some((s) => s.total) && <div className="section" data-anchor="section.batch">{m.batch.map((s) => <Level key={s.sev} s={s} cur={cur} bulk />)}</div>}
+      {m.batch.some((s) => s.total) && <div className="section" data-anchor="section.batch">{m.batch.map((s) => <Level key={s.sev} s={s} cur={cur} turn={turn} bulk />)}</div>}
       {/* Seen outside the change: listed for the record, never decided. */}
       {m.outside.length > 0 && (
         <div className="section" data-anchor="section.outside">
@@ -519,7 +525,7 @@ function Findings({ m, cur }: { m: PanelModel; cur: string | undefined }) {
       {m.decided.length > 0 && (
         <div className="section" data-anchor="section.decided">
           <Fold id="decided" label={t('fold.decided')} n={m.decided.length} desc={drafts ? t('fold.drafts', { n: drafts }) : ''} />
-          {isOpen('decided') && m.decided.map((f) => <Row key={f.id} f={f} cur={cur} />)}
+          {isOpen('decided') && m.decided.map((f) => <Row key={f.id} f={f} cur={cur} turn={turn} />)}
         </div>
       )}
     </>

@@ -26,6 +26,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | walkthrough | Step-by-step | 단계별 설명 | ステップ説明 | 分步讲解 | Paso a paso | Pas à pas | Passo a passo |
 | ask box (question or check) | Ask | 질문 | 質問 | 提问 | Preguntar | Demander | Perguntar |
 | ask about a selection (opens the ask box quoting it) | Ask about the selection | 선택한 코드로 질문하기 | 選択したコードで質問 | 就所选代码提问 | Preguntar sobre la selección | Demander sur la sélection | Perguntar sobre a seleção |
+| a code name’s type | type | 타입 | 型 | 类型 | tipo | type | tipo |
 | check (investigate) | check | 확인 | 確認 | 核实 | comprobación | vérification | verificação |
 | verdict | True / Not true / Couldn't tell | 사실 / 사실 아님 / 확인 불가 | 事実 / 事実ではない / 判定不能 | 属实 / 不属实 / 无法判断 | Cierto / No es cierto / No se pudo saber | Vrai / Faux / Impossible à dire | Verdadeiro / Falso / Não deu para saber |
 | verification failed | Verification failed | 검증 실패 | 検証失敗 | 校验失败 | Verificación fallida | Vérification échouée | Falha na verificação |
@@ -33,10 +34,18 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | same cause | Same cause | 같은 원인 | 同じ原因 | 同一原因 | Misma causa | Même cause | Mesma causa |
 | diff modes | Unified / Split | 통합 / 분할 | 統合 / 並列 | 合并 / 并排 | Unificada / Dividida | Unifiée / Côte à côte | Unificada / Lado a lado |
 | file views | Code / Preview | 코드 / 미리보기 | コード / プレビュー | 代码 / 预览 | Código / Vista previa | Code / Aperçu | Código / Prévia |
+| what a page of an HTML preview did not get | Not loaded: {n} / Load | 불러오지 않은 항목 {n}개 / 불러오기 | 読み込まなかった項目: {n} / 読み込む | 未加载：{n} / 加载 | Sin cargar: {n} / Cargar | Non chargés : {n} / Charger | Não carregados: {n} / Carregar |
+| what a page of an HTML preview did get | Loaded: {list} | 불러온 항목: {list} | 読み込んだ項目: {list} | 已加载：{list} | Cargados: {list} | Chargés : {list} | Carregados: {list} |
+| a site whose files a preview loads without asking | Load and always allow / Always allowed / Stop allowing | 불러오고 항상 허용 / 항상 허용 / 허용 취소 | 読み込んで常に許可 / 常に許可 / 許可を取り消す | 加载并始终允许 / 始终允许 / 取消允许 | Cargar y permitir siempre / Siempre permitido / Dejar de permitir | Charger et toujours autoriser / Toujours autorisé / Ne plus autoriser | Carregar e sempre permitir / Sempre permitido / Deixar de permitir |
+| all that waits, and what cannot load | Load all / Can’t be loaded: {n} | 모두 불러오기 / 불러올 수 없는 항목 {n}개 | すべて読み込む / 読み込めない項目: {n} | 全部加载 / 无法加载：{n} | Cargar todo / No se pueden cargar: {n} | Tout charger / Impossibles à charger : {n} | Carregar tudo / Não é possível carregar: {n} |
+| the page's list of module names and addresses | import map | import map | インポートマップ | 导入映射 | mapa de importación | carte d’importation | mapa de importação |
 | the gear menu in the header | View settings | 보기 설정 | 表示設定 | 视图设置 | Ajustes de vista | Paramètres d'affichage | Configurações de visualização |
+| the window of the diff's look | Editor settings | 에디터 설정 | エディター設定 | 编辑器设置 | Ajustes del editor | Paramètres de l’éditeur | Configurações do editor |
+| changes of form only: how they show | Formatting changes: As is / Fold / Hide | 서식 변경: 그대로 / 접기 / 숨기기 | 書式の変更：そのまま / 折りたたむ / 隠す | 格式更改：原样 / 折叠 / 隐藏 | Cambios de formato: Tal cual / Plegar / Ocultar | Mise en forme : Telle quelle / Replier / Masquer | Mudanças de formatação: Como estão / Recolher / Ocultar |
 | focus view | Focus view | 집중 보기 | 集中表示 | 专注视图 | Vista de enfoque | Vue concentrée | Visão em foco |
 | moved code, at each end | Moved to {place} / Moved from {place} | 이동한 위치: {place} / 원래 위치: {place} | 移動先: {place} / 移動元: {place} | 移至 {place} / 移自 {place} | Movido a {place} / Movido desde {place} | Déplacé vers {place} / Déplacé depuis {place} | Movido para {place} / Movido de {place} |
 | what changed in moved code on the way | {n} removed / {n} added / {n} edited / Unchanged | {n}줄 삭제됨 / {n}줄 추가됨 / {n}줄 수정됨 / 변경 없음 | {n} 行削除 / {n} 行追加 / {n} 行変更 / 変更なし | 删除 {n} 行 / 新增 {n} 行 / 修改 {n} 行 / 无变化 | Eliminadas: {n} / Añadidas: {n} / Editadas: {n} / Sin cambios | Supprimées : {n} / Ajoutées : {n} / Modifiées : {n} / Inchangé | Removidas: {n} / Adicionadas: {n} / Editadas: {n} / Sem alterações |
+| where a changed export is used outside the pull request | Used in {n} places outside this PR | 이 PR 밖 {n}곳에서 사용 | この PR の外の {n}か所で使用 | 在此 PR 之外有 {n} 处使用 | Se usa en {n} lugares fuera de este PR | Utilisé à {n} endroits hors de cette PR | Usado em {n} lugares fora deste PR |
 | cursor guide level | Off / Minimal / Normal / Detailed | 끔 / 최소 / 보통 / 자세히 | オフ / 最小 / 標準 / 詳しく | 关闭 / 最少 / 标准 / 详细 | Apagada / Mínima / Normal / Detallada | Désactivé / Minimal / Normal / Détaillé | Desligado / Mínimo / Normal / Detalhado |
 | what became of a cue (usage record) | Shown / Used / Closed / Ignored | 표시 / 사용 / 닫기 / 무시 | 表示 / 利用 / 閉じる / 無視 | 显示 / 使用 / 关闭 / 忽略 | Mostradas / Usadas / Cerradas / Ignoradas | Affichées / Utilisées / Fermées / Ignorées | Exibidas / Usadas / Fechadas / Ignoradas |
 | usage record of the cursor | Usage record | 사용 기록 | 使用記録 | 使用记录 | Registro de uso | Relevé d'utilisation | Registro de uso |

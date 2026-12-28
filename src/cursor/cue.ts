@@ -17,7 +17,7 @@ export const ELEMENT_ANCHORS = {
   header: 'the header row',
   'header.title': 'the review title',
   'header.status': 'the review progress or the action to finish or send decisions again',
-  'header.settings': 'the gear button (View settings) at the right end of the header; its menu has Unified / Split (S), Focus view (F: dims and folds what is not under review; off until the person turns it on), Explanations (M), Cursor guide level (L) and color, and Show the guide again (H)',
+  'header.settings': 'the gear button (View settings) at the right end of the header; its menu has Unified / Split (S), Editor settings (a window with how formatting changes show, Focus view (F: dims and folds what is not under review; off until the person turns it on), who last changed a line, and Explanations (M)), Cursor guide level (L) and color, and Show the guide again (H)',
   list: 'the finding list on the left',
   'list.current': 'the current finding in the list',
   'panel.progress': 'the button at the bottom of the list that opens Files and shows overall file coverage',

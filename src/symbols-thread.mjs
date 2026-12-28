@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { getHeapStatistics, setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
+import { changedExports } from './changed-exports.mjs'
 import { sameForm } from './forms.mjs'
 import { installed } from './installed-typescript.mjs'
 
@@ -276,8 +277,54 @@ function placesOf(node, checker) {
   return by.get(node.text)?.get(symbolOf(node)) ?? [node]
 }
 
+/** Files that are text, by their name: what another one holds cannot be told. */
+const TEXT = /\.(css|scss|sass|less|styl|html?|svg|vue|svelte|astro|mdx?|txt|json5?|ya?ml|toml|xml|csv|graphql|gql|glsl|sql)$/i
+
+/** Where the rules of a CSS module name `.word`, the first place in each. None where that is not certain: a name put together (`&-title`,
+ *  `.#{$name}`), a string or a bracket without its end, or a rule for the name in a block that may give none (a mixin, `@if`, a value). */
+function rulesOf(sheet, word, nested) {
+  const blank = (x) => x.replace(/[^\n]/g, ' ')
+  let open = false
+  const quiet = /\/\*[^]*?(?:\*\/|$)|(["'])(?:\\(?:\r\n|[^])|(?!\1)[^\\\n\r\f])*\1|(?<![\w-])url\((?!\s*["'])(?:\\[^]|[^\\)])*(?:\)|$)|\\./.source
+  // Comments, strings and addresses say nothing here, nor does what is escaped.
+  const plain = sheet.replace(new RegExp(nested ? `${quiet}|//[^\\n\\r]*` : quiet, 'gi'), (x) => {
+    if (/^["']/.test(x) && /#\{[^}]*$/.test(x)) open = true // `"#{f("a")}"`: it goes on after the next quote
+    return x[0] === '\\' ? '\\_' : blank(x)
+  })
+  // Nor a class that is not the module's own, or one the rule is not for. What opens and closes in there still counts.
+  const text = plain.replace(/:(?:global|not|extend)\((?:[^()]|\([^()]*\))*\)/gi, blank)
+  if (open || /["'`]/.test(plain) || /:(?:global|not|extend)\b|[.&][\w-]*[#@]\{|[#@]\{[^{}]*\}[\w-][^;{}]*\{/i.test(text) || !/^-?[_a-zA-Z][\w-]*$/.test(word) || (nested && [...text.matchAll(/&([\w-]+)/g)].some((m) => word.endsWith(m[1])))) return []
+  const named = new RegExp(`\\.${word}(?![\\w\\\\-]|[^\\0-\\x7f]|\\s*\\()`)
+  const out = []
+  /** What is open: the end of a bracket, and for a block whether its rules are rules of the sheet. */
+  const blocks = []
+  let from = 0
+  for (const { 0: mark, index } of plain.matchAll(/[#@]\{|[{}()[\];]/g)) {
+    const inside = typeof blocks.at(-1) === 'string'
+    const end = { '(': ')', '[': ']', '#{': '}', '@{': '}' }[mark]
+    if (end) blocks.push(end)
+    else if (mark === blocks.at(-1)) blocks.pop()
+    else if (/[)\]]/.test(mark) || (inside && mark !== ';')) return []
+    if (inside || end) continue
+    const head = text.slice(from, index)
+    if (mark === '{') {
+      const group = /^\s*@(media|supports|layer|container|starting-style)\b/i.test(head)
+      // Not a selector: another at-rule, a value (`--data: {`), a placeholder (`%x`), a mixin of Less (`.m(@a; @b) when (@a)`).
+      const sure = blocks.at(-1) !== false && (group || !/^\s*(?:$|@(?!at-root\b|nest\b)|--|\$)|:(?:\s|$)|%[\w-]|[.#][\w-]+\s*\(|\swhen\b/i.test(head))
+      const at = group ? -1 : head.search(named)
+      if (at >= 0 && !sure) return []
+      if (at >= 0 && out.push(from + at + 1) > MAX_ROWS) return out
+      blocks.push(sure)
+    } else if (mark === '}' && !blocks.length) return []
+    else if (mark === '}') blocks.pop()
+    from = index + 1
+  }
+  return blocks.length ? [] : out
+}
+
 /** `io`: tree() lists the commit's paths, read(paths) gives their texts, grep(names, within) the files that
- *  hold one of the names: in `within` (a folder, or a list of files), else anywhere.
+ *  hold one of the names: in `within` (a folder, or a list of files), else anywhere. In tree() a `/` ends the path of what is no file
+ *  of its own: a link, a submodule.
  *  read gives null for a file it may not read any more in this search.
  *  `disk`: the workspace folder whose installed declaration files may be read. `remote`: every read is a request, and few are
  *  allowed: nothing is read ahead. */
@@ -297,6 +344,8 @@ export class Finder {
     this.texts = new Map()
     /** Files too large to read: what they hold cannot be told. */
     this.big = new Set()
+    /** Files that could not be read, for another reason than room. */
+    this.unreadable = new Set()
     /** This search may read nothing more. */
     this.spent = false
     this.roots = new Set()
@@ -332,7 +381,9 @@ export class Finder {
   async open() {
     if (this.ready) return
     if (this.still) throw new Unread()
-    this.tree = new Set(await this.io.tree())
+    const paths = await this.io.tree()
+    this.links = new Set(paths.filter((p) => p.endsWith('/')).map((p) => p.slice(0, -1)))
+    this.tree = new Set(paths.map((p) => p.replace(/\/$/, '')))
     this.dirs = new Set(['/r'])
     for (const p of this.tree) for (let d = posix.dirname(ROOT + p); !this.dirs.has(d); d = posix.dirname(d)) this.dirs.add(d)
     const depth = (p) => p.split('/').length
@@ -606,6 +657,7 @@ export class Finder {
       if (got[i] === null) return (this.spent = true)
       const long = (got[i]?.length ?? 0) > MAX_TEXT
       if (long) this.big.add(p)
+      if (got[i] === undefined) this.unreadable.add(p)
       this.texts.set(p, long ? '' : (got[i] ?? ''))
     })
     this.version++
@@ -1307,8 +1359,7 @@ export class Finder {
     }
   }
 
-  place(fileName, start, length) {
-    const file = fileName === this.alone?.file.fileName ? this.alone.file : this.svc.getProgram().getSourceFile(fileName)
+  place(fileName, start, length, file = fileName === this.alone?.file.fileName ? this.alone.file : this.svc.getProgram().getSourceFile(fileName)) {
     const { line, character } = file.getLineAndCharacterOfPosition(start)
     const [from, to] = [file.getPositionOfLineAndCharacter(line, 0), file.getLineEndOfPosition(start)]
     return { path: fileName.slice(ROOT.length), line: line + 1, col: character + 1, name: file.text.slice(start, start + length), text: file.text.slice(from, to).trim().slice(0, 200) }
@@ -1379,9 +1430,47 @@ export class Finder {
     return own && (met.state === 'found' || (met.state === 'unknown' && !(own.alias && met.limit))) ? { ...own, ...met, state: 'found' } : met
   }
 
+  /** Where a path leads to a file of the repository that TypeScript does not read (`'./card.css'`, `'./logo.svg?url'`), and the class of a
+   *  CSS module to its rules (`styles.card`): the import names that one file. Undefined for everything else. */
+  async sheet(path, pos) {
+    this.bound(path, pos)
+    const { file, checker } = this.alone
+    const node = ts.getTouchingPropertyName(file, pos)
+    const { parent } = node
+    if (!parent) return // in a comment it is the whole file
+    const at = (spec) => {
+      if (!/^\.\.?\//.test(spec) || this.resolve(spec, ROOT + path)) return
+      return [spec, spec.replace(/[?#].*/, '')].map((x) => posix.join(posix.dirname(path), x)).find((x) => this.tree.has(x))
+    }
+    /** The places `startsOf` finds in the text of a file that is no code, all of them or none. TypeScript only counts its lines: to
+     *  parse it as code takes seconds for a large one. */
+    const answer = async (to, startsOf, length) => {
+      if (this.links.has(to) || !TEXT.test(to)) return { state: 'unknown' }
+      await this.load([to])
+      if (this.big.has(to) || !this.texts.has(to)) return { state: 'unknown', limit: true }
+      const text = this.texts.get(to)
+      const starts = this.unreadable.has(to) || text.includes('\0') ? [] : startsOf(text)
+      if (!starts.length || starts.length > MAX_ROWS) return { state: 'unknown', ...(starts.length ? { limit: true } : {}) }
+      const plain = Object.assign(ts.createSourceFile(ROOT + to, '', ts.ScriptTarget.ESNext), { text, end: text.length })
+      return { state: 'found', places: starts.map((i) => this.place(ROOT + to, i, length, plain)) }
+    }
+    if (file.imports.includes(node)) {
+      if (ts.isCallExpression(parent) && ts.isIdentifier(parent.expression) && shapeOf(file).own.has('require')) return
+      const to = at(node.text)
+      return to && answer(to, () => [0], 0)
+    }
+    const of = ts.isPropertyAccessExpression(parent) ? parent.name === node && parent.expression : ts.isElementAccessExpression(parent) && parent.argumentExpression === node && ts.isStringLiteralLike(node) && parent.expression
+    if (!of || !ts.isIdentifier(of)) return
+    const by = checker.getSymbolAtLocation(of)?.declarations?.map((d) => (ts.isImportClause(d) ? d.parent : ts.isNamespaceImport(d) ? d.parent.parent : undefined))[0]
+    const to = by && /\.module\.(css|scss|less)$/.test(by.moduleSpecifier.text) && at(by.moduleSpecifier.text)
+    return to ? answer(to, (text) => rulesOf(text, node.text, !to.endsWith('.css')), node.text.length) : undefined
+  }
+
   async define(spot) {
     const pos = await this.at(spot)
     if (pos === undefined) return this.nowhere(spot)
+    const sheet = await this.sheet(spot.path, pos)
+    if (sheet) return sheet
     const met = await this.places(spot.path, pos)
     if (met.state !== 'found') return met
     if (met.module) return { state: 'found', places: [this.place(ROOT + met.module, 0, 0)] }
@@ -1502,7 +1591,8 @@ export class Finder {
       yield* search(r.sort((a, b) => near(a) - near(b)))
       yield* late()
     }
-    return { state: 'found' }
+    // A component of another kind, or a page: not read, so nobody can say that there is none.
+    return { state: 'found', ...(!rows.size && (await this.io.grep([...names], false)).length ? { elsewhere: true } : {}) }
   }
 
   /** The places in `group` that mean the symbol at `from`; in parts, where a file requires very often. */
@@ -1817,10 +1907,11 @@ if (!isMainThread && workerData?.verdictSymbols) {
     if (finders.size > 2) letGo(finders.keys().next().value)
     return f
   }
-  const forms = ({ id, path, was, now, spans }) => {
+  /** From the texts alone. */
+  const compare = ({ type, id, path, was, now, spans }) => {
     parentPort.postMessage({ type: 'turn', id })
     if (cancelled.has(id)) throw new Cancelled()
-    return { state: 'forms', same: sameForm(() => OWN.ts, path, was, now, spans) }
+    return type === 'changed' ? { state: 'changed', changes: changedExports(OWN.ts, was, now) } : { state: 'forms', same: sameForm(() => OWN.ts, path, was, now, spans) }
   }
   const find = async ({ id, source, disk, remote, larger, want, spot, first, resume, loaded }) => {
     running = id
@@ -1851,7 +1942,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
       return m.error === undefined ? w?.ok(m.value) : w?.no(new Error(m.error))
     }
     if (m.type === 'cancel') return void cancelled.add(m.id)
-    turn = turn.then(() => (m.type === 'forms' ? forms(m) : find(m))).then(
+    turn = turn.then(() => (m.type === 'find' ? find(m) : compare(m))).then(
       (answer) => parentPort.postMessage({ type: 'done', id: m.id, answer }),
       (e) => parentPort.postMessage({ type: 'done', id: m.id, ...(e instanceof Unread ? { answer: { state: 'gone' } } : e instanceof Cancelled ? { answer: { state: 'cancelled' } } : { error: e instanceof Error ? e.message : String(e) }) })
     ).finally(() => cancelled.delete(m.id))

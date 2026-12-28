@@ -173,9 +173,8 @@ export function mountReviewOrder(slot: HTMLElement, host: {
     // Unread, or read without an answer from the agent: the order stays, and the next open asks again.
     if (at !== key) return
     const can = read?.draftable ? 'new' : read?.text ? 'add' : undefined
-    // Only the box in the list and an open menu show it.
-    const shows = [draftable, can].includes('new') || !!document.querySelector('.skills-pop')
-    if (draftable !== can) (draftable = can), shows && host.draw()
+    // The header also shows a search while its menu is closed.
+    if (draftable !== can) (draftable = can), host.draw()
     if (!read || !files) return
     const same = () => (order.review ?? '') === read.hash
     const early = fresh && !touched && (drawnAt === undefined || performance.now() - drawnAt < SETTLE_MS)
@@ -241,7 +240,21 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   let pendingScroll: string | undefined
   let lastCurrent: string | undefined
   let visibleFile: string | undefined
-  const storeMap = (next: boolean) => host.storeMap(next, open ? clip.current!.scrollTop : host.map()?.scroll ?? 0)
+  /** The open map's scroll as last drawn or seen. */
+  let mapTop: number | undefined
+  /** Stores a scroll of the person's, also before its event. One that only went down to the end of a map that got shorter is the
+   *  browser's: the stored place stays, for when the map is longer again. */
+  function keepMapScroll() {
+    if (!open || mapTop === undefined) return
+    const { scrollTop, scrollHeight, clientHeight } = clip.current!
+    const theirs = scrollTop > mapTop || (scrollTop < mapTop && scrollTop < scrollHeight - clientHeight - 1)
+    mapTop = scrollTop
+    if (theirs) host.storeMap(true, scrollTop)
+  }
+  const storeMap = (next: boolean) => {
+    keepMapScroll()
+    host.storeMap(next, host.map()?.scroll ?? 0)
+  }
 
   function endGuide() {
     done = true
@@ -377,7 +390,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
           <button ref={toggle} type="button" className="btn sm" data-order-focus="toggle" aria-controls="review-order-map" aria-expanded={open} onClick={() => changeMap(!open)}>{open ? t('order.collapse') : t('order.expand')}</button>
         </div>
         <div className={`review-order-map${animate ? ' animate' : ''}${open ? ' open' : ''}`} id="review-order-map" inert={!open}>
-          <div ref={clip} className="review-order-clip" onScroll={() => { if (open && clip.current!.scrollTop !== host.map()?.scroll) storeMap(true) }}>
+          <div ref={clip} className="review-order-clip" onScroll={keepMapScroll}>
             <div ref={graph} className="review-order-grid review-order-graph" onPointerOver={() => { pointerPreview = true; arrowsSoon() }} onPointerOut={arrowsSoon} onFocus={(e) => {
               if (e.target.matches(':focus-visible')) pointerPreview = false
               arrowsSoon()
@@ -395,6 +408,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
   }
 
   function draw() {
+    keepMapScroll()
     const focused = document.activeElement instanceof HTMLElement && slot.contains(document.activeElement) ? document.activeElement.dataset.orderFocus : undefined
     const current = currentPath()
     if (lastCurrent !== current) visibleFile = undefined
@@ -492,10 +506,12 @@ export function mountReviewOrder(slot: HTMLElement, host: {
       </Fragment>
     )
     show(false)
+    mapTop = undefined
     if (open) {
       const mapScroll = host.map()?.scroll ?? 0
       drawArrows()
       if (clip.current!.scrollTop !== mapScroll) clip.current!.scrollTop = mapScroll
+      mapTop = clip.current!.scrollTop
     }
     if (tip) {
       guidePoint = (offer ? toggle.current : mapBoxes.get(path))!
@@ -544,6 +560,7 @@ export function mountReviewOrder(slot: HTMLElement, host: {
         files = undefined
         open = host.map()?.open === true
         animate = false
+        mapTop = undefined
         visibleFile = undefined
         guide = undefined
       }
