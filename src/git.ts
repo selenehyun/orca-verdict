@@ -316,7 +316,7 @@ export const gitShow = (cwd: string, ref: string, path: string) =>
 
 /** A file's bytes at a ref, as gitFileAt names it: null when it is larger than `max`, `link` when it is one. */
 export async function gitBytesAt(cwd: string, ref: string, path: string, max: number, signal?: AbortSignal): Promise<Uint8Array | 'link' | null> {
-  const entry = await run(cwd, ['ls-tree', '-l', '-z', '--full-tree', await commitAt(cwd, ref, path), '--', literal(path)])
+  const entry = await run(cwd, ['ls-tree', '-l', '-z', '--full-tree', await commitAt(cwd, ref, path, signal), '--', literal(path)], [0], signal)
   const [, mode, sha, size] = /^(\d+) blob ([0-9a-f]+) +(\d+)\t/.exec(entry) ?? []
   if (!mode) throw new Error(coded('git.noPath', { path, ref }))
   if (mode === '120000') return 'link'
@@ -324,11 +324,11 @@ export async function gitBytesAt(cwd: string, ref: string, path: string, max: nu
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => execProgram('git', ['-C', cwd, 'cat-file', 'blob', sha!], { maxBuffer: max, encoding: 'buffer', signal }, (error, out) => error ? reject(error) : resolve(out as unknown as Uint8Array)))
 }
-async function commitAt(cwd: string, ref: string, path: string) {
+async function commitAt(cwd: string, ref: string, path: string, signal?: AbortSignal) {
   const refs = ref.split('...')
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
   if (!isTreePath(path)) throw new Error('path must be inside the repository')
-  return refs.length === 2 ? (await run(cwd, ['merge-base', ...refs])).trim() : ref
+  return refs.length === 2 ? (await run(cwd, ['merge-base', ...refs], [0], signal)).trim() : ref
 }
 
 /** `resolveSuffix`: where nothing has that exact path, the one file whose path ends with it, or all of them as `matches`. */
@@ -385,15 +385,16 @@ export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--
 /** What one git may print. */
 const MOST = 16 * 1024 * 1024
 const tooMuch = (e: Error) => /maxBuffer/.test(e.message)
-/** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`. */
-export const run = (cwd: string, args: string[], ok = [0]) =>
-  new Promise<string>((resolve, reject) =>
-    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: MOST }, (error, stdout) => {
+/** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`, and starts nothing once `signal` has ended. */
+export const run = (cwd: string, args: string[], ok = [0], signal?: AbortSignal) =>
+  new Promise<string>((resolve, reject) => {
+    signal?.throwIfAborted()
+    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: MOST, signal }, (error, stdout) => {
       const code = (error as { code?: unknown } | null)?.code
       if (error && (typeof code !== 'number' || !ok.includes(code))) reject(new Error(`git ${args[0]} failed: ${error.message}`))
       else resolve(stdout)
     })
-  )
+  })
 
 /** How long a fetch is waited for, counted from the press or read it is for: under the editor's own 120 s, so the person reads
  *  why, and nothing is made from a fetch that ends after they were told. */

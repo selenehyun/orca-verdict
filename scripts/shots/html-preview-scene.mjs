@@ -14,7 +14,7 @@ const sri = (text, kind = 'sha384') => `${kind}-${createHash(kind).update(text).
 /** One is large and comes last, though the others need it: `defer` keeps the order they have in the page. */
 const LIBRARIES = {
   'https://unpkg.com/acme-ui@2.1.0/ui.js': { name: 'acme-ui', version: '2.1.0', text: `window.ui = (tag, set = {}, ...kids) => { const el = Object.assign(document.createElement(tag), set); el.append(...kids); return el } // ${'-'.repeat(1_200_000)}` },
-  'https://unpkg.com/acme-ui@2.1.0/ui.css': { name: 'acme-ui', version: '2.1.0', text: '@import "more.css"; @import "https://unpkg.com/acme-other@1.0.0/other.css";' },
+  'https://unpkg.com/acme-ui@2.1.0/ui.css': { name: 'acme-ui', version: '2.1.0', text: '@import "more.css"; @import "https://unpkg.com/acme-other@1.0.0/other.css"; .x { background: url(https://commit.invalid/design/secret.png) }' },
   'https://unpkg.com/acme-ui@2.1.0/more.css': { name: 'acme-ui', version: '2.1.0', text: '.code { gap: 9px }' },
   'https://unpkg.com/acme-ui-money@1.4.2/money.js': { name: 'acme-ui-money', version: '1.4.2', text: 'ui.money = (n) => `$${n.toFixed(2)}`' }
 }
@@ -57,9 +57,11 @@ document.body.append(ui('form', { onsubmit: (e) => { e.preventDefault(); off = c
   ${now ? "ui('div', { className: 'code' }, code, apply), note," : ''} ui('div', { className: 'row total' }, 'Total', total), ui('button', { type: 'button', className: 'pay', textContent: 'Pay now' })))
 draw()`
 
-/** What a browser loads by itself from `loadsPage`, each from an address of its own. (Of a frame no icon, and no track or `use` of another site.) */
+/** What a browser loads by itself from `loadsPage`, each from an address of its own. Not among them, as the frame below shows nothing of them: an icon
+ *  of a frame, a track or `use` of another site, and `dns-prefetch`, which no server sees. */
 const LOADS = ['img', 'srcset', 'picture', 'input', 'poster', 'video', 'audio', 'svg', 'sheet', 'import', 'back', 'attr', 'font', 'preload', 'module', 'prefetch', 'script', 'frame', 'object', 'embed']
-const loadsPage = (O) => `<!doctype html><html><head><link rel="stylesheet" href="${O}/sheet"><link rel="preload" as="image" href="${O}/preload"><link rel="modulepreload" href="${O}/module"><link rel="prefetch" href="${O}/prefetch"><link rel="icon" href="${O}/icon"><link rel="preconnect" href="${O}"><link rel="dns-prefetch" href="${O}">
+/** `P`: only connected to. */
+const loadsPage = (O, P) => `<!doctype html><html><head><link rel="stylesheet" href="${O}/sheet"><link rel="preload" as="image" href="${O}/preload"><link rel="modulepreload" href="${O}/module"><link rel="prefetch" href="${O}/prefetch"><link rel="icon" href="${O}/icon"><link rel="preconnect" href="${P}"><link rel="dns-prefetch" href="${P}">
 <style>@import "${O}/import"; @font-face { font-family: f; src: url(${O}/font) } body { font-family: f; background: url(${O}/back) }</style><script src="${O}/script"></script></head><body>text<img src="${O}/img"><img srcset="${O}/srcset 1x"><picture><source srcset="${O}/picture"><img></picture><input type="image" src="${O}/input"><video poster="${O}/poster"></video><video src="${O}/video" preload="auto"><track default src="${O}/track"></video><audio src="${O}/audio" preload="auto"></audio>
 <svg><image href="${O}/svg"/><use href="${O}/use#a"/></svg><p style="background: url(${O}/attr)">x</p><iframe src="${O}/frame"></iframe><object data="${O}/object"></object><embed src="${O}/embed"></body></html>`
 
@@ -143,7 +145,7 @@ const heavy = {
 
 /** In the page before anything else: answers for the worker. `__asked` has what they were asked, with the side of a file. */
 function worker(files, libraries, sketch, BASE) {
-  Object.assign(window, { __asked: [], __said: [], __parts: [], __stopped: 0, __most: 0, __gate: undefined })
+  Object.assign(window, { __asked: [], __said: [], __parts: [], __ended: 0, __stopped: 0, __most: 0, __gate: undefined })
   let now = 0
   const allowed = new Set()
   addEventListener('message', (e) => { if (e.data?.at) window.__at = e.data.at; if (['got', 'total', 'refused', 'reached', 'sketch'].some((x) => e.data?.[x] !== undefined)) window.__said.push(e.data) })
@@ -167,7 +169,7 @@ function worker(files, libraries, sketch, BASE) {
         if (text?.length > 1_000_000) return (libraries[path] = { text }, { parts: path, size: JSON.stringify({ data: btoa(text) }).length })
         return text === undefined ? { not: 'missing' } : { data: base64(text) }
       }),
-      'page.library': ({ address, allow, base, within }) => answer(`${side(base.ref)} ${address}${within ? ` for ${within}` : ''}`, async () => {
+      'page.library': ({ address, allow, commits, within }) => answer(`${side(commits.base)} ${address}${within ? ` for ${within.address} ${within.version}` : ''}`, async () => {
         if (within && !address.includes('acme-ui@2.1.0')) return { not: 'sheet' }
         if (libraries[address]) {
           const { text, ...of } = libraries[address]
@@ -214,8 +216,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     ...heavy,
     'design/tries.html': triesPage(O, mine, wide ? `location.href = '${moved}/moved'` : `box.innerHTML = '<form action="${moved}/form2" method="post"></form>'; box.firstChild.submit()`)
   }
-  const [loads, live] = await Promise.all(['loads', 'live'].map(address))
-  files['design/loads.html'] = loadsPage(loads)
+  const [loads, joined, live, liveJoined] = await Promise.all(['loads', 'loads joined', 'live', 'live joined'].map(address))
+  files['design/loads.html'] = loadsPage(loads, joined)
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${worker})(${JSON.stringify(files)}, ${JSON.stringify(LIBRARIES)}, ${JSON.stringify(SKETCH)}, ${JSON.stringify(BASE)})` })
   await cdp('Page.reload')
 
@@ -266,10 +268,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.deepEqual([hits, await ev(`document.querySelectorAll('iframe').length`)], [[], 0], 'the first reading loads nothing')
   await show('loads.html', 'code')
   await gate(false)
-  await ev(`{ const f = document.createElement('iframe'); f.srcdoc = ${JSON.stringify(loadsPage(live))}; f.id = 'live'; f.style.cssText = 'position: fixed; inset: 0; width: 400px; height: 400px; z-index: 99'; document.body.append(f) }`)
-  const seen = () => LOADS.filter((x) => !hits.some((hit) => hit.startsWith(`live /${x}`)))
-  for (let i = 0; i < 60 && seen().length; i++) await sleep(50)
-  assert.deepEqual(seen(), [], 'where a page may load, all of it does')
+  await ev(`{ const f = document.createElement('iframe'); f.srcdoc = ${JSON.stringify(loadsPage(live, liveJoined))}; f.id = 'live'; f.style.cssText = 'position: fixed; inset: 0; width: 400px; height: 400px; z-index: 99'; document.body.append(f) }`)
+  const unseen = () => [...LOADS.map((x) => `live /${x}`), 'live joined'].filter((x) => !hits.some((hit) => hit.startsWith(x)))
+  for (let i = 0; i < 60 && unseen().length; i++) await sleep(50)
+  assert.deepEqual(unseen(), [], 'where a page may load, all of it does, and the address that is only connected to is')
   await ev(`document.getElementById('live').remove()`)
   hits.length = 0
   await ev(`${query(at('checkout.html'))}.scrollIntoView()`)
@@ -301,14 +303,14 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   assert.equal(await total(), 48)
   const asked = await ev('window.__asked')
   assert.deepEqual(asked.toSorted(), [
-    'base design/checkout.html', 'base https://fonts.googleapis.com/css2?family=Inter', 'base https://unpkg.com/acme-sketch@1.0.0/sketch.js', 'base https://unpkg.com/acme-ui-money@1.4.2/money.js', 'base https://unpkg.com/acme-ui@2.1.0/more.css for https://unpkg.com/acme-ui@2.1.0/ui.css', 'base https://unpkg.com/acme-ui@2.1.0/ui.css', 'base https://unpkg.com/acme-ui@2.1.0/ui.js',
-    'base https://unpkg.com/acme-other@1.0.0/other.css for https://unpkg.com/acme-ui@2.1.0/ui.css',
+    'base design/checkout.html', 'base https://fonts.googleapis.com/css2?family=Inter', 'base https://unpkg.com/acme-sketch@1.0.0/sketch.js', 'base https://unpkg.com/acme-ui-money@1.4.2/money.js', 'base https://unpkg.com/acme-ui@2.1.0/more.css for https://unpkg.com/acme-ui@2.1.0/ui.css 2.1.0', 'base https://unpkg.com/acme-ui@2.1.0/ui.css', 'base https://unpkg.com/acme-ui@2.1.0/ui.js',
+    'base https://unpkg.com/acme-other@1.0.0/other.css for https://unpkg.com/acme-ui@2.1.0/ui.css 2.1.0',
     'head design/checkout.html', 'head design/checkout.js', 'head design/data.js', 'head design/old.js', 'head design/order.css'
   ].toSorted(), 'the files of the side that shows are read, and only the addresses in the page are asked for')
   await ev(`${query(at('checkout.html'))}.scrollIntoView()`)
   assert.equal(await text(`${at('checkout.html')} .file-preview .screens-name .gh-hint`), 'acme-ui 2.1.0 · acme-ui-money 1.4.2')
   const rows = () => ev(`[...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('code').textContent, !!x.querySelector('button')])`)
-  assert.deepEqual((await rows()).toSorted(), [['<script type="module">', false], ['design/old.js', false], ['https://fonts.googleapis.com/css2?family=Inter', false], ['https://unpkg.com/acme-other@1.0.0/other.css', false], ['https://unpkg.com/acme-sketch@1.0.0/sketch.js', true]])
+  assert.deepEqual((await rows()).toSorted(), [['<script type="module">', false], ['design/old.js', false], ['https://commit.invalid/design/secret.png', false], ['https://fonts.googleapis.com/css2?family=Inter', false], ['https://unpkg.com/acme-other@1.0.0/other.css', false], ['https://unpkg.com/acme-sketch@1.0.0/sketch.js', true]])
   await sleep(300)
   await shot('not-loaded')
 
@@ -323,7 +325,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await press('.page-out li button')
   await wait('window.__said.some((x) => x.sketch > 0)')
   assert.equal(await text(`${at('checkout.html')} .file-preview .screens-name .gh-hint`), 'acme-ui 2.1.0 · acme-ui-money 1.4.2 · acme-sketch 1.0.0')
-  assert.equal((await rows()).length, 4)
+  assert.equal((await rows()).length, 5)
   await sleep(300)
 
   // The wireframe is worked with: its form and its state. A redraw of the review leaves it as it is, and so does full width.
@@ -387,10 +389,13 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await show('checkout.html', 'code')
   assert.equal(await ev(`document.querySelectorAll('iframe').length`), 0, 'Code ends the page')
   // Closed while a large library comes in parts: no part more is asked for, and the worker is told to keep the rest no longer.
+  // The request for one that is on its way ends too, as Orca ends it by its signal.
+  await ev(`{ const { request } = orca.plugin; orca.plugin.request = (name, input, o) => name !== 'answer.part' || !o?.signal ? request(name, input, o) : Promise.race([request(name, input, o), new Promise((_, no) => o.signal.addEventListener('abort', () => (window.__ended++, no(o.signal.reason))))]) }`)
   await ev('window.__parts = []; window.__hold = new Promise((go) => { window.__go = go }); 0')
   await show('checkout.html', 'preview')
   await wait('window.__parts.length')
   await show('checkout.html', 'code')
+  await wait('window.__ended === 1 && window.__parts.length === 2')
   await ev('window.__go(); window.__hold = undefined')
   await sleep(300)
   assert.deepEqual(await ev('window.__parts'), [0, JSON.stringify({ name: 'acme-ui', version: '2.1.0', data: Buffer.from(LIBRARIES['https://unpkg.com/acme-ui@2.1.0/ui.js'].text).toString('base64') }).length])
@@ -442,6 +447,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   // One is known: a page that sends itself to another address. Chrome opens an empty connection to it before it asks the policy whether the frame
   // may go there, and no request follows (`moved /…` would be one). docs/reference.md says so.
   assert.deepEqual([hits.filter((x) => x !== 'moved'), calls], [[], []], 'nothing but the empty connection of a page that moves left the frame')
+  assert.ok(hits.length <= 1, `one connection at most, not ${hits.length}`)
   console.log('connections of the page that moves:', hits.length)
   assert.match(await ev('location.pathname'), /\/index\.html$/)
   assert.equal(await ev(`[...document.querySelectorAll('.page-out code')].filter((x) => /^flood/.test(x.textContent)).length <= 20`), true)

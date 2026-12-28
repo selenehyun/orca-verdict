@@ -10767,11 +10767,11 @@ function parseUnifiedDiff(diff) {
   return one.filter((f) => f.path).map(bothSides);
 }
 var gitShow = (cwd, ref, path) => gitFileAt(cwd, ref, path).then((file) => file.text);
-async function commitAt(cwd, ref, path) {
+async function commitAt(cwd, ref, path, signal) {
   const refs = ref.split("...");
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error("ref must be a plain git ref");
   if (!isTreePath(path)) throw new Error("path must be inside the repository");
-  return refs.length === 2 ? (await run(cwd, ["merge-base", ...refs])).trim() : ref;
+  return refs.length === 2 ? (await run(cwd, ["merge-base", ...refs], [0], signal)).trim() : ref;
 }
 async function gitFileAt(cwd, ref, path, resolveSuffix = false) {
   const at2 = await commitAt(cwd, ref, path);
@@ -10800,13 +10800,14 @@ function gitDiff(cwd, base, head) {
 var DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
 var MOST = 16 * 1024 * 1024;
 var tooMuch = (e) => /maxBuffer/.test(e.message);
-var run = (cwd, args, ok = [0]) => new Promise(
-  (resolve3, reject) => execProgram("git", ["-C", cwd, "-c", "diff.relative=false", ...args], { maxBuffer: MOST }, (error, stdout) => {
+var run = (cwd, args, ok = [0], signal) => new Promise((resolve3, reject) => {
+  signal?.throwIfAborted();
+  execProgram("git", ["-C", cwd, "-c", "diff.relative=false", ...args], { maxBuffer: MOST, signal }, (error, stdout) => {
     const code = error?.code;
     if (error && (typeof code !== "number" || !ok.includes(code))) reject(new Error(`git ${args[0]} failed: ${error.message}`));
     else resolve3(stdout);
-  })
-);
+  });
+});
 var FETCH_MOST_MS = 30 * 6e4;
 var literal2 = (path) => `:(top,literal)${path}`;
 var gitTop = (cwd) => run(cwd, ["rev-parse", "--show-toplevel"]).then((x) => x.replace(/\r?\n$/, ""), () => cwd);

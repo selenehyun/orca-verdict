@@ -645,21 +645,32 @@ export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000,
  *  under a token until its last part is read, or 32 newer ones came (a walkthrough reads many files at once); the editor joins them (editor/pending.ts whole).
  *  `size`: how long the text is. */
 export type Parts = { parts: string; size: number }
-const kept = new Map<string, string>()
+const kept = new Map<string, { text: string; still?: () => Promise<unknown> }>()
 let made = 0
-export function partsOf<T>(value: T): T | Parts {
+/** `still`: rejects once the rest may not be read any more. */
+export function partsOf<T>(value: T, still?: () => Promise<unknown>): T | Parts {
   // Orca's two limits (jsonSize): a diff of many short lines passes 10,000 values long before 1 MiB.
   const size = jsonSize(value)
   if (size.bytes <= 900_000 && size.values <= 9_000) return value
   const { text } = size
   const token = `p${++made}-${Date.now()}`
-  kept.set(token, text)
+  kept.set(token, { text, still })
   if (kept.size > 32) kept.delete(kept.keys().next().value!)
   return { parts: token, size: text.length }
 }
+/** The next part, where what it is of may still be read. */
+export async function partNow(token: string, offset: number) {
+  try {
+    await kept.get(token)?.still?.()
+  } catch (e) {
+    kept.delete(token)
+    throw e
+  }
+  return partOf(token, offset)
+}
 /** 300,000 UTF-16 units are at most 900 kB as UTF-8 (JSON text has no raw control characters to escape). */
 export function partOf(token: string, offset: number): { text: string; next?: number } {
-  const text = kept.get(token)
+  const text = kept.get(token)?.text
   if (text === undefined) throw new Error(`answer ${token} is gone: ask again`)
   let end = Math.min(offset + 300_000, text.length)
   if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end-- // a surrogate pair stays whole

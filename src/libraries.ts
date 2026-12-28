@@ -31,7 +31,7 @@ const CDNJS: Record<string, [name: string, folder: string]> = {
   'react': ['react', ''], 'react-dom': ['react-dom', ''], 'three.js': ['three', 'build/'], 'vue': ['vue', 'dist/']
 }
 
-export type Wanted = { name: string; /** '' for none: the newest. */ spec: string; /** In the package; none: the one it names for `by`. */ file?: string; by?: 'jsdelivr' | 'unpkg' }
+export type Wanted = { name: string; /** '' for none: the newest. */ spec: string; /** In the package; none: the one it names for `by`. */ file?: string; by?: 'jsdelivr' | 'unpkg'; /** This version of those that fit `spec`. */ version?: string }
 /** The package, version and file an address of jsDelivr, unpkg, cdnjs or jQuery means, or why it means none. */
 export function libraryAt(address: string): Wanted | 'tailwind' | { not: NotLoaded } {
   const no = { not: 'address' as const }
@@ -212,12 +212,12 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
   }
 
   /** The version that runs, as npm has it now. */
-  async function pick({ name, spec }: Wanted, trust: Trust): Promise<Pick> {
+  async function pick({ name, spec, version: one = EXACT.test(spec) ? spec : undefined }: Wanted, trust: Trust): Promise<Pick> {
     const about = await json<About>(`https://registry.npmjs.org/${name.replace('/', '%2f')}`)
     const { versions = {}, time = {}, 'dist-tags': tags } = about ?? {}
     const old = (v: string) => Date.parse(time[v] ?? '') <= Date.now() - DAYS * 24 * 3600_000
     let version: string | undefined
-    if (EXACT.test(spec)) version = Object.hasOwn(versions, spec) ? spec : undefined
+    if (one) version = Object.hasOwn(versions, one) ? one : undefined
     else {
       const newest = ['', '*', 'latest'].includes(spec) && /^\d+\.\d+\.\d+$/.test(tags?.latest ?? '') ? numbers(tags!.latest!) : undefined
       const all = Object.keys(versions).filter((v) => fits(spec, v) && (!newest || compare(numbers(v), newest) <= 0)).sort((a, b) => compare(numbers(b), numbers(a)))
@@ -248,7 +248,7 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
       const got = await pick(want, trust).catch(async (e: unknown) => {
         const was = e instanceof Not && e.not === 'offline' ? (JSON.parse(await readFile(saved, 'utf8').catch(() => 'null')) as Pick | null) : null
         // That it was widely used then says nothing of now.
-        if (!was || !(await trust.named(name) || await trust.allowed(`${name}@${was.version}`))) throw e
+        if (!was || (want.version && was.version !== want.version) || !(await trust.named(name) || await trust.allowed(`${name}@${was.version}`))) throw e
         return was
       })
       version = got.version
@@ -272,13 +272,14 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
   /** One at a time: a package is held whole while its file is looked for. What waits for a closed page is not started. */
   let last: Promise<unknown> = Promise.resolve()
   let waiting = 0
-  /** `within`: the file from outside that names the address. Only its own package may come with it. */
-  return (address: string, trust: Trust, signal?: AbortSignal, within?: string): Promise<PageFile> => {
+  /** `within`: the file from outside that names the address, and the version of its package that was read. Only files of that one may come with it. */
+  return (address: string, trust: Trust, signal?: AbortSignal, within?: { address: string; version: string }): Promise<PageFile> => {
     const want = libraryAt(address)
     if (typeof want === 'object' && 'not' in want) return Promise.resolve(want)
     if (within !== undefined) {
-      const own = libraryAt(within)
-      if (typeof want !== 'object' || typeof own !== 'object' || 'not' in own || own.name !== want.name || own.spec !== want.spec) return Promise.resolve({ not: 'sheet' })
+      const own = libraryAt(within.address)
+      if (typeof want !== 'object' || typeof own !== 'object' || 'not' in own || own.name !== want.name || own.spec !== want.spec || !EXACT.test(within.version)) return Promise.resolve({ not: 'sheet' })
+      want.version = within.version
     }
     waiting++
     const next = last.then((): PageFile | Promise<PageFile> => {

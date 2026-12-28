@@ -1,7 +1,7 @@
 /** @jsxImportSource ../vendor/react */
 // Preview of an HTML file: the page itself, before and after, running in a frame that reaches nothing (page-guard.ts), and what it asked for
 // and did not get. preview.ts draws it in the place of the file's code.
-import type { Review, ReviewFile } from '../src/format'
+import { type Review, type ReviewFile, sidesOf as commitsOf } from '../src/format'
 import { t } from '../src/i18n'
 import type { PageFile } from '../src/protocol'
 import { closeWide, wideScreens } from './conversation'
@@ -37,8 +37,8 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   /** Of each side: the last build started. A newer one ends it. */
   const last: Partial<Record<Side, AbortController>> = {}
   let view: View = next === undefined ? 'before' : 'after'
-  /** The address whose package the person just let load. */
-  let letting = ''
+  /** The row whose package the person just let load. */
+  let letting: Asked | undefined
   let wide = false
   let heard = 0
   el.setAttribute('role', 'group')
@@ -48,46 +48,40 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   let had = new Map<string, PageFile>()
   /** Ends all that is read at the commits that show. */
   let commits = new AbortController()
-  /** Ends when the preview closes, the review shows another commit, `also` does, or the time is over; `done`: the work is, before that. */
-  function limit(...also: AbortSignal[]) {
-    const time = new AbortController()
-    const timer = setTimeout(() => time.abort(), READ_MS)
-    return { stop: AbortSignal.any([signal, commits.signal, time.signal, ...also]), done: () => clearTimeout(timer) }
-  }
   /** Reads for a page, until `stop`; then the worker drops what still waits. `keep`: gets what was read, by its key and address. */
   function reader(stop: AbortSignal, keep: (key: string, file: PageFile, address: string) => void) {
-    const page = crypto.randomUUID()
+    const page = crypto.randomUUID(), letNow = letting
+    const { base, head, github } = commitsOf(r)!
+    const of = { page, commits: { base, head }, ...(github ? { github } : {}) }
     stop.addEventListener('abort', () => void frameRequest('page.stop', { page }).catch(() => {}), { once: true })
     const o = { ...LONG, signal: stop }
-    async function once(key: string, address: string, take: Take | undefined, ask: (take: Take) => Promise<PageFile>): Promise<PageFile> {
+    async function once(key: string, address: string, take: Take, ask: (take: Take) => Promise<PageFile>): Promise<PageFile> {
       const was = had.get(key)
       if (was) return was
       let full = false
-      const file = await ask((size) => !(full = !!take && !take(size))).catch((): PageFile => ({ not: full ? 'large' : 'offline' }))
+      const file = await ask((size) => !(full = !take(size))).catch((): PageFile => ({ not: full ? 'large' : 'offline' }))
       if (file.data !== undefined && !stop.aborted) keep(key, file, address)
       return file
     }
     return {
-      library(address: string, take?: Take, within?: string, allow?: string) {
-        const { ref, github } = whereOf('base', 'package.json', r).where!
-        return once(within ? `${address} ${within}` : address, address, take, (take) => whole('page.library', { page, address, base: { ref, ...(github ? { github } : {}) }, ...(allow ? { allow } : {}), ...(within ? { within } : {}) }, o, take))
-      },
-      file: (side: Side, path: string, take: Take) => {
-        const { ref, github } = whereOf(side, id, r).where!
-        return once(`${side} ${path}`, path, take, (take) => whole('page.file', { page, path, ref, ...(github ? { github } : {}) }, o, take))
-      }
+      library: (address: string, room: number, take: Take, within?: { address: string; version: string }) =>
+        once(within ? `${address} ${within.address} ${within.version}` : address, address, take, (take) => whole('page.library', { ...of, address, room, ...(letNow?.address === address ? { allow: letNow.version } : {}), ...(within ? { within } : {}) }, o, take)),
+      file: (side: Side, path: string, room: number, take: Take) => once(`${side} ${path}`, path, take, (take) => whole('page.file', { ...of, path, ref: of.commits[side], room }, o, take))
     }
   }
   async function build(side: Side) {
     last[side]?.abort()
     const mine = last[side] = new AbortController()
-    const { stop, done } = limit(mine.signal)
+    // Ends when the preview closes, the review shows another commit, a newer build starts, or the time is over.
+    const time = new AbortController()
+    const timer = setTimeout(() => time.abort(), READ_MS)
+    const stop = AbortSignal.any([signal, commits.signal, mine.signal, time.signal])
     const got: [key: string, file: PageFile, address: string][] = []
     const read = reader(stop, (...x) => got.push(x))
     made[side] ??= 'reading'
-    const page = await buildPage(text[side]!, whereOf(side, id, r).where!.path, { library: read.library, file: (path, take) => read.file(side, path, take) }, stop)
+    const page = await buildPage(text[side]!, whereOf(side, id, r).where!.path, { library: read.library, file: (...x) => read.file(side, ...x) }, stop)
       .catch((e: unknown) => (console.warn('page not built', e), 'failed' as const))
-    done()
+    clearTimeout(timer)
     if (signal.aborted || mine.signal.aborted) return
     // What the page did not take is not kept.
     if (typeof page === 'object') for (const [key, file, address] of got) if (!page.asked.some((x) => x.not && x.address === address)) had.set(key, file)
@@ -105,21 +99,19 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     for (const side of sidesOf(v)) if (!made[side]) void build(side)
     draw()
   }
-  async function allow({ address, version }: Asked) {
-    letting = address
+  /** The page is made again with it, by the rules and within the limits of any other file. */
+  async function allow(x: Asked) {
+    letting = x
     draw()
     const now = commits
-    const { stop, done } = limit()
-    const got = await reader(stop, (key, file) => had.set(key, file)).library(address, undefined, undefined, version)
-    done()
-    if (got.data !== undefined && !now.signal.aborted) await again()
+    await again()
     if (signal.aborted) return
-    letting = ''
+    letting = undefined
     if (now.signal.aborted) return draw() // the page of the new commit says what it waits for
     // Not loaded: the row says why, and has the button again where another press can help.
-    if (got.not) for (const page of pagesOn()) page.asked = page.asked.map((x) => x.address === address ? { ...x, ...got, ask: got.ask ?? (got.not === 'offline' || undefined) } : x)
+    for (const page of pagesOn()) page.asked = page.asked.map((y) => y.address === x.address && y.not ? { ...x, ...y, ask: y.ask ?? (y.not === 'offline' || undefined) } : y)
     draw()
-    const row = pagesOn().flatMap((page) => page.asked).find((x) => x.address === address)
+    const row = pagesOn().flatMap((page) => page.asked).find((y) => y.address === x.address)
     announce(row?.not ? t(`page.not.${row.not}`) : t('page.libraries', { list: usedBy(pagesOn()).join(', ') }))
     if (document.activeElement === document.body) el.querySelector<HTMLElement>('summary, .btn')?.focus({ preventScroll: true })
   }
@@ -166,7 +158,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
           const of = [x.name, x.version].filter(Boolean).join(' ')
           return <li key={x.address}>
             {of && <b>{of}</b>}
-            {x.ask && <BusyBtn busy={letting === x.address} disabled={!!letting} className="btn sm" aria-label={t('page.load', { name: of })} data-anchor={`page.load:${x.address}`} onClick={() => void allow(x)}>{t('page.loadIt')}</BusyBtn>}
+            {x.ask && <BusyBtn busy={letting?.address === x.address} disabled={!!letting} className="btn sm" aria-label={t('page.load', { name: of })} data-anchor={`page.load:${x.address}`} onClick={() => void allow(x)}>{t('page.loadIt')}</BusyBtn>}
             <code>{x.address}</code>
             <span>{t(`page.not.${x.not!}`)}</span>
           </li>

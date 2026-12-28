@@ -6,8 +6,9 @@ import { BARRED, HEAD } from './page-guard'
 /** An address the page asks for: the package it came from, or why it is not there. */
 export type Asked = Omit<PageFile, 'data'> & { address: string }
 export type Page = { html: string; asked: Asked[] }
-/** `take`: asked with the length of a large answer before it comes; false: there is no room for it. `within`: the file from outside that names the address. */
-export type Read = { file(path: string, take: Take): Promise<PageFile>; library(address: string, take: Take, within?: string): Promise<PageFile> }
+/** `room`: the most characters it may have. `take`: asked with the length of a large answer before it comes; false: there is no room for it.
+ *  `within`: the file from outside that names the address, and the version of its package that was read. */
+export type Read = { file(path: string, room: number, take: Take): Promise<PageFile>; library(address: string, room: number, take: Take, within?: { address: string; version: string }): Promise<PageFile> }
 export type Take = (size: number) => boolean
 
 /** Of one page: how many addresses are read, how many of them at once, how many the list of what is out has, how many characters of files
@@ -29,6 +30,8 @@ const URLS = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s"'();]+))\s*\)?
 export async function buildPage(html: string, path: string, read: Read, stop: AbortSignal): Promise<Page> {
   const doc = parse(html)
   const here = COMMIT + path.split('/').map(encodeURIComponent).join('/')
+  /** Of each file of a package: the version it is from. */
+  const versions = new Map<string, string>()
   /** In the order of the page, whichever comes first. */
   const asked = new Map<string, Asked | undefined>()
   const reads = new Map<string, { file: Promise<PageFile | undefined>; used?: true }>()
@@ -60,19 +63,22 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     const at = new URL(address, base)
     at.hash = ''
     const own = at.href.startsWith(COMMIT)
+    if (own && !base.startsWith(COMMIT)) return out(address, 'sheet')
     if (own || !base.startsWith(COMMIT)) at.search = '' // `icons.woff?v=4.7`: a package has the file without it
     const name = nameOf(at)
-    const within = own || base.startsWith(COMMIT) ? undefined : base
-    const key = `${at.href} ${within ?? ''}`
+    const within = base.startsWith(COMMIT) ? undefined : { address: base, version: versions.get(base)! }
+    const key = `${at.href} ${within?.address ?? ''}`
     let one = reads.get(key)
     if (!one) {
       if (reads.size >= MOST.asked) return out(address, 'large')
       if (!asked.has(name)) asked.set(name, undefined)
       one = { file: inTurn(async () => {
         if (stop.aborted) return out(name, 'offline')
+        const room = MOST.chars - chars - EACH
+        if (room <= 0) return out(name, 'large')
         let taken = false
         const once = (size: number) => (taken = take(size))
-        const file = await (own ? read.file(name, once) : read.library(name, once, within))
+        const file = await (own ? read.file(name, room, once) : read.library(name, room, once, within))
         if (stop.aborted) return out(name, 'offline')
         if (file.data === undefined) return void asked.set(name, { ...file, address: name })
         return taken || take(file.data.length) ? file : out(name, 'large')
@@ -82,6 +88,7 @@ export async function buildPage(html: string, path: string, read: Read, stop: Ab
     return { at, got: one.file.then((file) => {
       if (!file) return
       const { data, ...from } = file
+      if (from.version) versions.set(at.href, from.version)
       if (one.used && !take(data!.length)) return out(name, 'large')
       one.used = true
       if (from.name && !asked.get(name)?.not) asked.set(name, { ...from, address: name }) // what one of two lacks stays in the list

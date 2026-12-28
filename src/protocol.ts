@@ -140,6 +140,8 @@ export type ScreenProject = { key: string; project: string; files: Record<string
 export type NotLoaded = 'address' | 'module' | 'plugins' | 'sheet' | 'version' | 'missing' | 'link' | 'integrity' | 'large' | 'offline' | 'new' | 'little' | 'kind' | 'network' | 'eval'
 /** A file for an HTML page: its bytes in base64, or why it is `not` loaded. `name` and `version`: the package it is from. `ask`: the person may let it load. */
 export type PageFile = { data?: string; not?: NotLoaded; name?: string; version?: string; ask?: true }
+/** `commits`: both sides of the review the page is of. `room`: the most characters of base64 the page still takes. */
+type PageRead = { commits: { base: string; head: string }; room: number }
 
 declare module 'orca' {
   interface PluginRequests {
@@ -285,11 +287,11 @@ declare module 'orca' {
     /** One side of a changed picture file (src/github.ts pictureFile), answered as gh.picture is. `ref` as in file.read. */
     'file.picture': { input: { ref: string; path: string; github?: { owner: string; repo: string; number: number } }; output: { data?: string; moves?: true; never?: true } | Parts }
     /** A file of a commit that an HTML page shown in the review needs, in base64. `ref`: one of the open review's two. `page`: who asks; `page.stop` ends all it waits for. */
-    'page.file': { input: { page: string; ref: string; path: string; github?: { owner: string; repo: string; number: number } }; output: PageFile | Parts }
-    /** A library an HTML page asks for by `address` (src/libraries.ts). `base`: the base side, for the packages its lock file names.
+    'page.file': { input: { page: string; ref: string; path: string; github?: { owner: string; repo: string; number: number } } & PageRead; output: PageFile | Parts }
+    /** A library an HTML page asks for by `address` (src/libraries.ts).
      *  `allow`: this version of the package, which the person lets load in this repository from now on.
-     *  `within`: the file from outside that names the address. It gets no other package than its own. */
-    'page.library': { input: { page: string; address: string; base: { ref: string; github?: { owner: string; repo: string; number: number } }; allow?: string; within?: string }; output: PageFile | Parts }
+     *  `within`: the file from outside that names the address, and the version of its package that was read. It gets files of that one only. */
+    'page.library': { input: { page: string; address: string; github?: { owner: string; repo: string; number: number }; allow?: string; within?: { address: string; version: string } } & PageRead; output: PageFile | Parts }
     'page.stop': { input: { page: string }; output: Record<string, never> }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
