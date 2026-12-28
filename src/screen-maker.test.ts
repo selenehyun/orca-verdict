@@ -2,49 +2,111 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
 import { hostedTest, jailTest, MAC, NODE } from './test-jail'
-import { fromCheckout, keyOf, lacks, make, MakeError, managerOf, tidy } from './screen-maker'
+import { fromCheckout, lacks, make, MakeError, managerOf, tidy } from './screen-maker'
 
 const folder = async () => realpath(await mkdtemp(join(tmpdir(), 'verdict-screens-')))
 const run = async (file: string, ...args: string[]) => (await promisify(execFile)(file, args)).stdout as string
 
-/** Where a run of `at` works: on macOS in the folder the system keeps for this user, outside the home folder. */
-const workOf = async (at: string) => (MAC ? join((await run('/usr/bin/getconf', 'DARWIN_USER_CACHE_DIR')).trim(), `vd-${keyOf(at).slice(0, 8)}`) : join(at, 'run'))
-/** What is in `at`, and what a run of it left where it worked. */
-const kept = async (at: string) => {
-  const work = await workOf(at)
-  return [...await readdir(at), ...(MAC ? (await readdir(dirname(work))).filter((n) => n.startsWith(basename(work))) : [])]
-}
+/** The cache folder macOS keeps for this user, by its real path: a program is listed by that one. */
+const cacheFolder = async () => realpath((await run('/usr/bin/getconf', 'DARWIN_USER_CACHE_DIR')).trim())
+/** What is in `at`, and what a run left where the tools worked. */
+const kept = async (at: string) => [...await readdir(at), ...(MAC ? (await readdir(await cacheFolder())).filter((n) => n.startsWith('vd-')) : [])]
 /** The programs of the runs of `at`, by their command lines. */
 const programs = async (at: string) => {
-  const work = await workOf(at)
-  return (await run('/bin/ps', '-axo', 'command=')).split('\n').filter((l) => l.includes(`${work}/`))
+  const places = [`${await realpath(at)}/`, ...(MAC ? [`${await cacheFolder()}/vd-`] : [])]
+  return (await run('/bin/ps', '-axo', 'command=')).split('\n').filter((l) => places.some((p) => l.includes(p)))
 }
+const startOf = async (pid: number) => (await run('ps', '-o', 'lstart=', '-p', String(pid))).trim()
+/** An order that ends before any command runs. */
+const none = { key: 'k', base: { files: [], write: async () => {} }, head: { files: [], write: async () => {} }, project: '', stories: [], build: { command: 'false', output: 'out' }, scripts: true, checkouts: [], signal: new AbortController().signal, say() {} }
 
-test('the folder of a run that a crash left is removed, also where earlier versions had it; that of one that goes on is not', async () => {
+test('the folder of a run that a crash left is removed; that of one that goes on is not', async () => {
   const dir = await folder()
-  for (const lock of new Set([await workOf(dir), join(dir, 'run')])) {
-    const left = async (began: string) => {
-      await mkdir(join(lock, 'work'), { recursive: true })
-      await writeFile(join(lock, 'run.json'), JSON.stringify({ pid: process.pid, began }))
-    }
-    try {
-      await left((await run('ps', '-o', 'lstart=', '-p', String(process.pid))).trim())
-      await tidy(dir)
-      assert.equal(existsSync(join(lock, 'work')), true)
-      // The same number, begun at another time: not that process.
-      await left('Thu Jan  1 00:00:00 1970')
-      await mkdir(`${lock}-old-1-1`) // one that could not be removed before
-      await tidy(dir)
-      assert.deepEqual(await kept(dir), [])
-    } finally {
-      for (const d of [lock, `${lock}-old-1-1`]) await rm(d, { recursive: true, force: true })
-    }
+  const left = async (began: string) => {
+    await mkdir(join(dir, 'run/work'), { recursive: true })
+    await writeFile(join(dir, 'run/run.json'), JSON.stringify({ pid: process.pid, began }))
   }
-  await rm(dir, { recursive: true, force: true })
+  try {
+    await left(await startOf(process.pid))
+    await tidy(dir)
+    assert.equal(existsSync(join(dir, 'run/work')), true)
+    // The same number, begun at another time: not that process.
+    await left('Thu Jan  1 00:00:00 1970')
+    await mkdir(join(dir, 'run-old-1-1')) // one that could not be removed before
+    await tidy(dir)
+    assert.deepEqual(await readdir(dir), [])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('in the cache folder only the recorded folder of a run that is over is removed', async () => {
+  if (!MAC) return // the tools work beside the lock there
+  const dir = await folder()
+  const cache = await cacheFolder()
+  const [gone, foreign, link] = [0, 1, 2].map((n) => join(cache, `vd-${String(process.pid).padStart(7, '0')}${n}`)) as [string, string, string]
+  const other = join(dir, 'made/other')
+  const record = async (work: string, began = 'Thu Jan  1 00:00:00 1970') => {
+    await mkdir(join(dir, 'run'))
+    await writeFile(join(dir, 'run/run.json'), JSON.stringify({ pid: process.pid, began, work }))
+  }
+  try {
+    for (const d of [join(gone, 'w'), foreign, other]) await mkdir(d, { recursive: true })
+    await symlink(other, link)
+    await record(gone, await startOf(process.pid))
+    await tidy(dir)
+    assert.equal(existsSync(gone), true, 'its run goes on')
+    await rm(join(dir, 'run'), { recursive: true })
+    // Another's cache folder, as far as this process can tell: the record stays until it is known again.
+    const getuid = process.getuid
+    process.getuid = () => 4_000_000_000
+    try {
+      await record(gone)
+      await tidy(dir)
+      assert.deepEqual([existsSync(gone), existsSync(join(dir, 'run')), (await readdir(dir)).length], [true, false, 2])
+    } finally {
+      process.getuid = getuid
+    }
+    await tidy(dir)
+    assert.deepEqual([existsSync(gone), await readdir(dir)], [false, ['made']])
+    for (const odd of [link, other, `${cache}/.`]) {
+      await record(odd)
+      await tidy(dir)
+      assert.deepEqual([existsSync(foreign), existsSync(link), existsSync(other), await readdir(dir)], [true, true, true, ['made']], odd)
+    }
+  } finally {
+    for (const d of [gone, foreign, link, dir]) await rm(d, { recursive: true, force: true })
+  }
+})
+
+hostedTest('a run of an earlier version keeps this one out', async () => {
+  const dir = await folder()
+  try {
+    await mkdir(join(dir, 'run/work-abc123'), { recursive: true })
+    await writeFile(join(dir, 'run/run.json'), JSON.stringify({ pid: process.pid, began: await startOf(process.pid) }))
+    await assert.rejects(make(none, dir), (e) => e instanceof MakeError && e.why === 'busy')
+    assert.deepEqual(await readdir(join(dir, 'run')), ['run.json', 'work-abc123'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+hostedTest('without a cache folder of this user nothing is made, and it says so', async () => {
+  if (!MAC) return
+  const dir = await folder()
+  const getuid = process.getuid
+  process.getuid = () => 4_000_000_000
+  try {
+    await assert.rejects(make(none, dir), (e) => e instanceof MakeError && e.why === 'files' && e.out.includes('DARWIN_USER_CACHE_DIR'))
+    assert.deepEqual(await kept(dir), ['made'])
+  } finally {
+    process.getuid = getuid
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test('pictures nobody looked at for two weeks go, and the oldest past 200 MB', async () => {
@@ -109,13 +171,11 @@ test('filters and hooks of the checkout do not run', async () => {
 })
 
 hostedTest('a folder that cannot be written to is not called another run', async () => {
-  if (MAC) return // the lock is in another folder there
   const dir = await folder()
-  const none = { files: [], write: async () => {} }
   try {
     await mkdir(join(dir, 'made'))
     await chmod(dir, 0o555)
-    await assert.rejects(make({ key: 'k', base: none, head: none, project: '', stories: [], build: { command: 'false', output: 'out' }, scripts: true, checkouts: [], signal: new AbortController().signal, say() {} }, dir), (e) => (e as { code?: string }).code === 'EACCES')
+    await assert.rejects(make(none, dir), (e) => (e as { code?: string }).code === 'EACCES')
   } finally {
     await chmod(dir, 0o755)
     await rm(dir, { recursive: true, force: true })
@@ -227,7 +287,7 @@ export default async (out) => {
   }
   const [base, head] = [await commit('before'), await commit('after')]
   const at = join(dir, 'screens')
-  return { dir, top, at, make: (checkouts: string[] = []) => make({ key: 'k', base, head, project: '', stories: ['Card.stories.js'], build: { command: 'node node_modules/storybook/bin.mjs', output: o.output ?? 'out' }, scripts: false, checkouts, signal: AbortSignal.timeout(150_000), say: (s) => console.log(s.step, s.side ?? '') }, at) }
+  return { dir, top, at, make: (checkouts: string[] = [], key = 'k') => make({ key, base, head, project: '', stories: ['Card.stories.js'], build: { command: 'node node_modules/storybook/bin.mjs', output: o.output ?? 'out' }, scripts: false, checkouts, signal: AbortSignal.timeout(150_000), say: (s) => console.log(s.step, s.side ?? '') }, at) }
 }
 const plain = () => ({ plain: `document.body.textContent = 'card'` })
 const failure = (e: unknown) => (e instanceof MakeError ? { why: e.why, side: e.side, out: e.out } : Promise.reject(e))
@@ -446,6 +506,16 @@ jailTest('the browser takes neither its profile nor its home from the build', as
   } finally {
     await rm(p.dir, { recursive: true, force: true })
     await rm(place, { recursive: true, force: true })
+  }
+})
+jailTest('pictures that cannot be put in their place leave nothing behind', async () => {
+  const p = await madeUp({ story: plain })
+  try {
+    // They are written by then; the folder this name is in does not exist.
+    await assert.rejects(p.make([], 'none/k'), (e) => (e as { code?: string }).code === 'ENOENT')
+    assert.deepEqual([await kept(p.at), await readdir(join(p.at, 'made'))], [['made'], []])
+  } finally {
+    await rm(p.dir, { recursive: true, force: true })
   }
 })
 jailTest('a process that stayed does not reach the next run', async () => {
