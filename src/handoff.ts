@@ -399,12 +399,16 @@ const FILE_TOOLS = new Set(['grok', 'cursor', 'droid', 'antigravity'])
 const workspaceSelector = (id: string) => /^(identity|folder):/.test(id) ? id : `id:${id}`
 const agentName = (choice: AgentChoice, agents?: InstalledAgent[]) => agents?.find((a) => a.id === choice.id)?.name ?? (choice.id === 'claude' ? 'Claude' : choice.id)
 
-function orcaAgent(command: string, workspaceId: string, args: string[], timeout: number): Promise<Record<string, unknown>> {
+const orcaAgent = (command: string, workspaceId: string, args: string[], timeout: number) =>
+  orcaCli(['agent', command, '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json', ...args], timeout)
+/** Orca refuses it while the worktree has changes that are not committed, and keeps its branch. */
+export const removeWorktree = (workspaceId: string) => orcaCli(['worktree', 'rm', '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json'], 60_000)
+
+function orcaCli(flags: string[], timeout: number): Promise<Record<string, unknown>> {
   const resources = (process as typeof process & { resourcesPath?: string }).resourcesPath
   const bundled = resources ?? (process.platform === 'darwin' ? '/Applications/Orca.app/Contents/Resources' : undefined)
   const name = process.platform === 'linux' ? 'orca-ide' : process.platform === 'win32' ? 'orca.exe' : 'orca'
   const cli = process.env.ORCA_CLI_COMMAND || (bundled && join(bundled, 'bin', process.platform === 'win32' ? name : 'orca'))
-  const flags = ['agent', command, '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json', ...args]
   return new Promise((resolve, reject) => {
     const run = (program: string) => execProgram(program, flags, { timeout, maxBuffer: 256 * 1024 }, (error, out) => {
       if (program !== name && (error as { code?: string } | null)?.code === 'ENOENT') return run(name)

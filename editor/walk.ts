@@ -35,8 +35,7 @@ function sourceOf(ref: CodeRef, path: string, r = review!): { content?: ReviewFi
   return whereOf(ref, path, r)
 }
 /** Where git or GitHub has it, whatever text the review embeds. */
-export function whereOf(ref: CodeRef, path: string, r: Review): { where?: Where } {
-  const file = r.files.find((f) => f.path === path)
+export function whereOf(ref: CodeRef, path: string, r: Review, file = r.files.find((f) => f.path === path)): { where?: Where } {
   // A renamed file's base side is under its old path.
   const at = ref === 'base' ? (file?.previousPath ?? path) : path
   if (!r.repo) {

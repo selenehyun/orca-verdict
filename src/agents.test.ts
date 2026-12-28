@@ -10,6 +10,7 @@ import { codexArgs, CodexProcess, dropNulls, strictSchema } from './agents'
 import { cliProblem, Explainer, STEPS_SCHEMA } from './explainer'
 import type { ExplainAsk } from './explain'
 import { Investigator, VERDICT_SCHEMA } from './investigator'
+import { hostedTest } from './test-jail'
 
 /** The start of a shell stand-in for codex ($0 is its first argument): a version Verdict takes. */
 const NEW = '[ "$0" = --version ] && echo codex-cli 0.180.0 && exit; '
@@ -50,7 +51,7 @@ test('migration: a model never changed (empty or the old default) becomes recomm
   assert.equal(migrateModel('investigate', RECOMMENDED), RECOMMENDED)
 })
 
-test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schema as a file, tokens to the cost meter', async () => {
+hostedTest('codex runner: one `codex exec --json` per turn, prompt on stdin, the schema as a file, tokens to the cost meter', async () => {
   assert.deepEqual(codexArgs({ effort: 'low' }, '/s.json', []).filter((a) => a === '--model'), [], 'recommended: no --model, codex picks')
   assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/' }, '/s.json', []).join(' ').endsWith(`--output-schema /s.json --cd ${resolve('/')} -`))
   assert.ok(codexArgs({ model: 'gpt-x', effort: 'high', cwd: '/' }, '/s.json', []).join(' ').includes('--model gpt-x -c model_reasoning_effort="high"'))
@@ -90,7 +91,7 @@ test('codex runner: one `codex exec --json` per turn, prompt on stdin, the schem
   assert.deepEqual([c.raw, c.error], [{ ok: 1 }, undefined])
 })
 
-test('codex runner: every folder of the checkout is untrusted, by its real path, its skills are not listed, and commands still run without asking', async () => {
+hostedTest('codex runner: every folder of the checkout is untrusted, by its real path, its skills are not listed, and commands still run without asking', async () => {
   const win = process.platform === 'win32'
   const root = await realpath(await mkdtemp(join(tmpdir(), 'verdict-codex-')))
   try {
@@ -116,7 +117,7 @@ test('codex runner: every folder of the checkout is untrusted, by its real path,
   }
 })
 
-test('codex runner: no MCP server, app, plugin, rule or program of the person runs in a turn; their names not read, no turn', async () => {
+hostedTest('codex runner: no MCP server, app, plugin, rule or program of the person runs in a turn; their names not read, no turn', async () => {
   const stub = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url))
   const run = (command: string[], cwd?: string) => new Promise<{ raw?: unknown; error?: string }>((done) => new CodexProcess(command, { system: 'S', schema: { type: 'object' }, effort: 'low', cwd }).send('q', done))
   const { args } = (await run([process.execPath, stub], tmpdir())).raw as { args: string[] }
@@ -135,7 +136,7 @@ test('codex runner: no MCP server, app, plugin, rule or program of the person ru
   assert.equal(quoted.error, '\u2063i18n:cli.mcpList{"error":"codex mcp list: exit 1"}')
 })
 
-test('codex runner: a check always searches the cached index only, an explanation never searches', async () => {
+hostedTest('codex runner: a check always searches the cached index only, an explanation never searches', async () => {
   const stub = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url))
   const dir = await mkdtemp(join(tmpdir(), 'verdict-codex-'))
   const searches = async (log: string) =>
@@ -155,7 +156,7 @@ test('codex runner: a check always searches the cached index only, an explanatio
   }
 })
 
-test('codex runner: a codex whose own config could win over the switches is refused, by the version it needs', async () => {
+hostedTest('codex runner: a codex whose own config could win over the switches is refused, by the version it needs', async () => {
   const run = (version: string) =>
     new Promise<{ raw?: unknown; error?: string }>((done) =>
       new CodexProcess(['/bin/sh', '-c', `[ "$0" = --version ] && echo "${version}" && exit; [ "$0" = mcp ] && echo '[]' && exit; printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"ok\\":1}"}}' '{"type":"turn.completed"}'`], { system: 'S', schema: { type: 'object' }, effort: 'low' }).send('q', done))
@@ -165,7 +166,7 @@ test('codex runner: a codex whose own config could win over the switches is refu
   for (const fine of ['codex-cli 0.180.0', 'codex-cli 0.181.0-alpha.1', 'codex-cli 1.0.0']) assert.deepEqual((await run(fine)).raw, { ok: 1 }, fine)
 })
 
-test('codex runner: a server added as the turn starts stops the turn, also one that answered first, and nothing of the answer shows', async () => {
+hostedTest('codex runner: a server added as the turn starts stops the turn, also one that answered first, and nothing of the answer shows', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'verdict-codex-'))
   const started = `echo '{"type":"thread.started"}'; `
   const answer = `echo '{"type":"item.started","item":{"type":"command_execution","command":"ls"}}'; echo '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"cues\\":[{\\"a\\":1}]}"}}'; echo '{"type":"turn.completed"}'`
@@ -198,7 +199,7 @@ test('codex runner: a server added as the turn starts stops the turn, also one t
   }
 })
 
-test('codex runner: a cancel, a timeout or a gone wrapper during the listing ends the turn once, starts no turn, and ends what a wrapper started', async () => {
+hostedTest('codex runner: a cancel, a timeout or a gone wrapper during the listing ends the turn once, starts no turn, and ends what a wrapper started', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'verdict-codex-'))
   const wait = setTimeout
   const until = async (what: () => boolean | Promise<boolean>) => {
@@ -243,7 +244,7 @@ test('codex runner: a cancel, a timeout or a gone wrapper during the listing end
   }
 })
 
-test('codex runner: a schema file the disk had no room for is not taken for whole by the next turn', async () => {
+hostedTest('codex runner: a schema file the disk had no room for is not taken for whole by the next turn', async () => {
   // Node's own hook for it: an ES import of a built-in follows a change to the module once synced.
   const builtin = (process as unknown as { getBuiltinModule(name: string): Record<string, (...a: unknown[]) => unknown> }).getBuiltinModule
   const [fs, sync] = [builtin('fs'), () => builtin('module').syncBuiltinESMExports()]

@@ -105,7 +105,7 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
 
 **Go to a definition or its usages.** Hold `⌘` (`Ctrl` on Windows and Linux) and click a name in the diff, or click the name and press `F12`. Verdict goes straight to the definition: to its line in the diff, or in the whole file at the reviewed commit when the PR doesn't change it. On the definition itself, and on any name with `⇧F12`, it opens the confirmed usages under the line as VSCode does, this PR's first. In the whole file, `Esc` returns you to the line where you started, and `O` opens the file in Orca's editor. It works for TypeScript and JavaScript; other languages aren't supported yet. See [what it can and can't find](docs/reference.md#definitions-and-usages).
 
-**See what only moved.** Code cut in one place and pasted in another is blue instead of red and green, with a bar at its left, and only the lines changed on the way keep their colours. A title above it, at both ends, says what moved, where to or where from, and how many of its lines changed. **View new place** and **View old place** take you to the other end. Verdict marks only [moves it is sure of](docs/reference.md#moved-code).
+**See what only moved.** Code cut in one place and pasted in another is blue instead of red and green, with a bar at its left, and only the lines changed on the way keep their colours. A title above it, at both ends, says what moved, where to or where from, which lines it is here, and how many were removed, added or edited on the way: press that to go through them. A line dropped on the way shows in red at the new place too. **View new place** and **View old place** take you to the other end. Verdict marks only [moves it is sure of](docs/reference.md#moved-code).
 
 **Skip what a formatter did.** Changed lines that differ only in white space, line breaks, quotes and the like fold into one row in the diff's colours that says what changed, such as **−1 +4 Only line breaks, commas, semicolons changed**. Press it to see them. Verdict folds only [what it can prove](docs/reference.md#formatting-changes), and never a line with a finding, comment, note, explanation or changed behavior. **Fold formatting changes** in View settings shows the first line of the code in place of the line counts, or turns it off.
 
@@ -122,7 +122,7 @@ A project can decide that order in a `REVIEW.md` at the top of its repository, [
   <img src="assets/readme/explain-dark.png" alt="Two selected lines of code with a short explanation open beside them">
 </picture>
 
-The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). **Cursor details…** in View settings shows each thing it does with a short animation and [a switch to turn it off](docs/reference.md#six-switches); all are on by default. It also shows how often each came up in the last 30 days and what you did with it: only these [counts and times](docs/reference.md#usage-record) are kept, on this computer, until you turn that off. The gear at the right end of the review header opens **View settings**: Unified or Split, Focus view, Fold formatting changes, Explains, how often the cursor guides, its colour, and the guide. **Change shortcuts…** there lets you [change the review's keys](docs/reference.md#changing-keys): press an action's key, then the new one. **Changed behavior** is on by default: after a GitHub PR’s review opens, its Findings tab lists up to three AI-suggested changes in behavior. Open one to read it beside the code, or move through the entries with J/K. Press **Ask** on an open one to ask the agent about that change; the answer appears under the same line, across both columns in split view. It uses your own Claude login and tokens for each PR and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict.
+The **agent cursor** can suggest where to start and summarize the diff. Select code to get a saved explanation. See [cursor controls](docs/reference.md#the-agent-cursor). **Cursor features…** in View settings shows each thing it does with a short animation and [a switch to turn it off](docs/reference.md#six-switches); all are on by default. It also shows how often each came up in the last 30 days and what you did with it: only these [counts and times](docs/reference.md#usage-record) are kept, on this computer, until you turn that off. The gear at the right end of the review header opens **View settings**: Unified or Split, Focus view, Fold formatting changes, Explains, how often the cursor guides, its colour, and the guide. **Change shortcuts…** there lets you [change the review's keys](docs/reference.md#changing-keys): press an action's key, then the new one. **Changed behavior** is on by default: after a GitHub PR’s review opens, its Findings tab lists up to three AI-suggested changes in behavior. Open one to read it beside the code, or move through the entries with J/K. Press **Ask** on an open one to ask the agent about that change; the answer appears under the same line, across both columns in split view. It uses your own Claude login and tokens for each PR and can miss important changes. To stop it, turn off **Changed behavior** in Settings → Plugins → Verdict.
 
 With **Agent for the plugin's own calls** set to **Auto**, a signed-in Codex CLI can explain a selection or finding and run a check when Claude reaches its usage limit. The answer shows which agent took over, and Verdict goes back to Claude after the reset. A specific agent choice turns off automatic switching.
 
@@ -138,7 +138,12 @@ With **Agent for the plugin's own calls** set to **Auto**, a signed-in Codex CLI
   npx skills add selenehyun/orca-verdict --skill init-review-md
   ```
 
-If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree. **Review skills** then ends with **Suggest additions from my reviews**: your agent looks for remarks you made in at least three separate PRs, in your reviews of other people’s PRs on GitHub or in Verdict in this repository’s worktrees, and writes each as a sentence in a new worktree. You accept or dismiss each one beside its evidence, and only what you accept stays in the file. With too little to go on, it suggests nothing. Both buttons use your agent’s tokens, and nothing starts until you press one. [How it works](docs/reference.md#reviewmd).
+If the repository already has a `REVIEW.md`, the agent proposes changes and leaves the file alone until you agree. **Review skills** then ends with **Suggested sentences for REVIEW.md**: your agent looks for the same remark in at least three PRs, in your reviews of other people’s PRs on GitHub or in Verdict in this repository’s worktrees, and writes each as a sentence in a new worktree. You accept or dismiss each one beside its evidence, and only what you accept stays in the file. The row says when it last looked and what came of it, also when nothing repeats.
+
+- **It searches by itself, and that uses your agent’s tokens:** by default after you reviewed 10 more PRs of other people in that repository, once you submit or finish a review, and at most once a day. You hear of it over the review when there is a suggestion, and once when the first automatic search starts.
+- **To be asked first,** choose **Notify only** in that row. The line then offers **Find repeated remarks**, and nothing runs until you press it.
+
+Drafting a new `REVIEW.md` never starts by itself. [How it works](docs/reference.md#reviewmd).
 
 ## Commands
 
@@ -183,14 +188,14 @@ Find these under Settings → Plugins → Verdict. The [reference](docs/referenc
 | Default diff layout | `unified` | `unified`, `split` |
 | Before/after pictures | `press` | `press`, `automatic` |
 | Agent cursor: how often it steps in | `active` | `off`, `quiet`, `normal`, `active` |
-| Agent cursor: explain a selection | on | on, off |
-| Agent cursor: usages and definition of a name | on | on, off |
-| Agent cursor: show answers as they come | on | on, off |
-| Agent cursor: lines a finding is about | on | on, off |
-| Agent cursor: one-line summary of a change | on | on, off |
-| Agent cursor: where to look next | on | on, off |
+| Agent cursor: selection explanations | on | on, off |
+| Agent cursor: usages and definition | on | on, off |
+| Agent cursor: answer bubbles | on | on, off |
+| Agent cursor: evidence location | on | on, off |
+| Agent cursor: change summaries | on | on, off |
+| Agent cursor: next location | on | on, off |
 | Changed behavior | on | on, off |
-| Agent cursor: keep a usage record | on | on, off |
+| Agent cursor: usage record | on | on, off |
 | Agent cursor: colour | `purple` | `purple`, `blue`, `teal`, `green`, `amber`, `orange`, `pink`, `accent` |
 | Agent for the plugin's own calls | `auto` | `auto`, `claude`, `codex` |
 | Agent cursor: director model | `recommended` | text |

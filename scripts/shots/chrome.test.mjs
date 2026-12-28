@@ -1,27 +1,25 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { elsewhere } from '../../src/hosted.mjs'
 
-const binary = process.env.CHROME ?? '/Applications/Google Chrome.app'
-
-test('a stopped Chrome leaves no process behind on macOS', { skip: process.platform !== 'darwin' || !existsSync(binary) }, async (t) => {
+test('a stopped Chrome leaves no process behind on macOS', { skip: elsewhere || (process.platform !== 'darwin' && 'only on macOS') }, async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'verdict-chrome-test-'))
   // A process group and a crash folder of its own tell its processes from those of every other Chrome.
   const chrome = spawn('sh', ['scripts/shots/chrome.sh', '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'],
     { stdio: 'ignore', detached: true, env: { ...process.env, BREAKPAD_DUMP_LOCATION: join(profile, 'crash') } })
   const exited = once(chrome, 'exit')
-  process.on('exit', () => chrome.kill())
-  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130))
+  // Only looked at, never signalled: the crash handler and the updater leave the group, so nothing but a list shows them.
   const own = () => execFileSync('ps', ['-axww', '-o', 'pid=,pgid=,stat=,command='], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n')
     .map((line) => /^ *(\d+) +(\d+) +(\S+) +(.*)$/.exec(line))
     .filter((p) => p && !p[3].startsWith('Z') && (Number(p[2]) === chrome.pid || p[4].includes(profile)))
   t.after(() => {
-    for (const [, pid] of own()) try { process.kill(Number(pid), 'SIGKILL') } catch {}
+    chrome.kill('SIGKILL') // does nothing once it has ended
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
   })
   await sleep(21_000) // Chrome wakes the updater 19 s after its start
