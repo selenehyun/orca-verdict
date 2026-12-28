@@ -13,7 +13,9 @@ function pictures(BASE) {
     paint(g)
     return { data: c.toDataURL('image/png') }
   }
-  const order = (rows, h) => draw(640, h, (g) => {
+  const order = (rows, h, ground = '#f6f6f7') => draw(640, h, (g) => {
+    g.fillStyle = ground
+    g.fillRect(0, 0, 640, h)
     g.fillStyle = '#fff'
     g.fillRect(120, 30, 400, h - 60)
     g.font = '600 20px sans-serif'
@@ -33,12 +35,13 @@ function pictures(BASE) {
   const icon = (color) => draw(96, 96, (g) => { g.fillStyle = color; g.fillRect(24, 24, 48, 48) })
   const rows = (vip) => [['2 items', '$48.00'], ...(vip ? [['VIP discount', '-$4.80', '#1a7f37']] : []), ['Shipping', '$4.00'], ['Total', vip ? '$47.20' : '$52.00']]
   const of = {
-    'vip-1-snap.png': (old) => order(rows(!old), 320), 'default-1-snap.png': (old) => order(rows(false), old ? 320 : 352), 'default-chromium-linux.png': () => order(rows(false), 320),
+    'vip-1-snap.png': (old) => order(rows(!old), 320), 'default-1-snap.png': (old) => old ? order(rows(false), 320) : order(rows(false), 352, '#dbe7ff'), 'default-chromium-linux.png': () => order(rows(false), 320),
     'empty-cart.png': () => icon('#8250df'), 'old-logo.png': () => icon('#bf3989'), 'poster.png': () => ({ never: true }),
     // Two frames, only the second differs; and a grey anyone can see, within what a JPEG may differ.
     'spinner.gif': (old) => ({ data: `data:image/gif;base64,R0lGODlhKAAoAPAAAP///wAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAMgAAACwAAAAAKAAoAAACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQAh+QQAMgAAACwAAAAAKAAoA${old ? 'AACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQA7' : 'ID/AAAAAAACJ4SPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gvH8kzX9o3n+s4jBQA7'}`, moves: true }),
     'photo.jpg': (old) => { const c = Object.assign(document.createElement('canvas'), { width: 96, height: 96 }), g = c.getContext('2d'); g.fillStyle = old ? '#f6f6f7' : '#e4e4e7'; g.fillRect(0, 0, 96, 96); return { data: c.toDataURL('image/jpeg', 1) } }
   }
+  window.__picture = (end, old) => of[end](old).data
   window.__asked = []
   window.__broken = JSON.parse(sessionStorage.getItem('broken') ?? '[]')
   let handlers
@@ -81,6 +84,60 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
       if ((await focused())?.startsWith(name)) return
     }
     throw new Error(`Tab does not reach ${name}: ${await focused()}`)
+  }
+
+  /** Drags the line of Swipe by hand: left of it are the pixels of the old picture, right of it those of the new one. Leaves it at 40 %. */
+  const swipes = async (where, end) => {
+    const frame = `document.querySelector('${where} .swipe')`
+    const [x, y, width, height] = await ev(`(() => { const r = ${frame}.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`)
+    const picture = async () => `data:image/png;base64,${(await cdp('Page.captureScreenshot', { clip: { x, y, width, height, scale: 1 } })).data}`
+    const mouse = (type, percent) => cdp('Input.dispatchMouseEvent', { type, x: x + (width * percent) / 100, y: y + height / 2, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
+    // What to expect: each picture alone, from its source and not from the product's sides.
+    const alone = []
+    for (const old of [true, false]) {
+      await ev(`(async () => {
+        const [all, one] = await Promise.all([[true, false], [${old}]].map((sides) => Promise.all(sides.map(async (old) => { const x = new Image(); x.src = window.__picture('${end}', old); await x.decode(); return x }))))
+        const cover = Object.assign(document.createElement('div'), { className: 'screens-frame', id: 'alone' })
+        cover.style.cssText = 'position: absolute; inset: 0; z-index: 2; width: auto; aspect-ratio: auto; clip-path: none'
+        one[0].style.cssText = 'width: 100%; height: ' + one[0].naturalHeight / Math.max(...all.map((x) => x.naturalHeight)) * 100 + '%'
+        cover.append(one[0])
+        ${frame}.append(cover)
+      })()`)
+      await sleep(100)
+      alone.push(await picture())
+      await ev(`document.getElementById('alone').remove()`)
+    }
+    let from = await ev(`${frame}.querySelector('input').valueAsNumber`)
+    for (const percent of [10, 50, 95, 40]) {
+      await mouse('mousePressed', from)
+      for (let i = 1; i <= 5; i++) await mouse('mouseMoved', from + ((percent - from) * i) / 5)
+      await mouse('mouseReleased', percent)
+      await sleep(100)
+      from = percent
+      const found = await ev(`(async () => {
+        const [now, old, late] = await Promise.all(${JSON.stringify([await picture(), ...alone])}.map(async (src) => {
+          const x = new Image(); x.src = src; await x.decode()
+          const g = Object.assign(document.createElement('canvas'), { width: x.width, height: x.height }).getContext('2d')
+          g.drawImage(x, 0, 0)
+          return g.getImageData(0, 0, x.width, x.height)
+        }))
+        const near = (a, b, i) => [0, 1, 2].every((c) => Math.abs(a.data[i + c] - b.data[i + c]) <= 2)
+        const line = now.width * ${percent / 100}, beside = 3 * now.width / ${width}
+        const sides = { left: { wrong: 0, differ: 0 }, right: { wrong: 0, differ: 0 } }
+        for (let i = 0; i < now.data.length; i += 4) {
+          const x = i / 4 % now.width
+          if (Math.abs(x - line) <= beside) continue
+          const side = x < line ? sides.left : sides.right
+          side.wrong += !near(now, x < line ? old : late, i)
+          side.differ += !near(old, late, i)
+        }
+        return sides
+      })()`)
+      if (percent !== 40) await shot(`swipe-${where.startsWith('.wide') ? 'wide-' : ''}${end.split('-')[0]}-${percent}`)
+      assert.deepEqual([found.left.wrong, found.right.wrong], [0, 0], `${where} ${end} at ${percent} %: ${JSON.stringify(found)}`)
+      // Only one of the pairs differs over its whole width.
+      if (end.startsWith('default')) assert.ok(found.left.differ && found.right.differ, `nothing to tell the sides by at ${percent} %: ${JSON.stringify(found)}`)
+    }
   }
 
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${pictures})(${JSON.stringify(BASE)})` })
@@ -129,6 +186,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   for (let i = 0; i < 10; i++) await key('ArrowLeft', 'ArrowLeft')
   assert.deepEqual(await ev(`[document.querySelector('${box} input').value, document.querySelector('${box} .swipe').style.getPropertyValue('--split')]`), ['40', '40%'])
   await shot('swipe')
+  await swipes(box, 'vip-1-snap.png')
+  await press(`${box} [data-anchor^="screens.previous"]`)
+  await swipes(box, 'default-1-snap.png') // of two sizes
+  await press(`${box} [data-anchor^="screens.next"]`)
   await press(`${box} [data-anchor^="screens.changes"]`)
   await wait(`document.querySelectorAll('${box} .screens-area').length === 2`)
   // The discount row and what moved below it, then the total: inside the card, not all of it.
@@ -144,6 +205,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev(`document.querySelector('.wide input[type="range"]').focus(); true`)
   await key('ArrowRight', 'ArrowRight')
   assert.equal(await ev(`document.querySelector('.wide input[type="range"]').value`), '41')
+  await swipes('.wide', 'vip-1-snap.png')
+  await press('.wide [data-anchor^="screens.full.previous"]')
+  await swipes('.wide', 'default-1-snap.png')
+  await press('.wide [data-anchor^="screens.full.next"]')
   await key('Escape', 'Escape')
   await wait(`document.querySelector('.wide').hidden && document.activeElement.dataset.anchor === 'screens.wide:src/ui/OrderSummary.tsx'`)
   await press(`${box} [data-anchor^="screens.changes"]`)
