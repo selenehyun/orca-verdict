@@ -665,6 +665,102 @@ test('a list of usages is said to be short where require may give something else
   assert.deepEqual(await of('exports.tax = () => 1\n', "const lib = require('./' + process.argv[2])\nlib.tax()\n"), { rows: [], unsure: 1 })
 })
 
+test('types written in JSDoc lead to where they are declared, at a tag of JSX too', async () => {
+  const files = {
+    'shape.ts': 'export interface Shape { width: number }\n',
+    'a.js': "/** @typedef {{ id: string }} Row */\n/** @type {Row} */\nconst row = { id: 'a' }\nrow.id\n/** @param {import('./shape').Shape} s */\nexport const area = (s) => s.width\n",
+    'b.jsx': '/** @param {{ label: string }} props */\nexport function Button({ label }) {\n  return label\n}\n',
+    'c.jsx': "import { Button } from './b'\nexport const App = () => <Button label=\"hi\" />\n"
+  }
+  const { definition, usages } = engine(files)
+  assert.equal(await definition('a.js', 'row.id', 'id'), 'a.js:1')
+  assert.equal(await definition('a.js', '@type {Row}', 'Row'), 'a.js:1')
+  assert.equal(await definition('a.js', 's.width', 'width'), 'shape.ts:1')
+  assert.equal(await definition('c.jsx', 'label=', 'label'), 'b.jsx:1')
+  assert.deepEqual(await usages(['shape.ts', 'width', 'width']), { rows: ['a.js:6'], unsure: 0 })
+})
+
+test('JavaScript that nobody wrote a type for has a hover, but not where something missing could say more', async () => {
+  const { finder, spot } = engine({
+    'package.json': '{ "dependencies": { "gone": "1", "react": "18" } }',
+    'a.js': [
+      "import Base, { part } from 'gone'", "const fs = require('fs')",
+      'function plain(a) { return [a] }', 'const next = (a) => plain(a)',
+      'const far = (a) => part(a)', 'const further = (a) => far(a)', 'const read = (a) => fs.read(a)', 'const node = (a) => process.cwd(a)',
+      'class Own { run(a) { return this.mine(a) } mine(a) { return a } }', 'class Sub extends Base { go(a) { return this.base(a) } }',
+      "part('x', (event) => event)", ''
+    ].join('\n'),
+    'card.jsx': 'export const Card = (props) => <b>{props.t}</b>\nexport const size = (a) => a\n'
+  }, { types: true })
+  const type = async (path: string, text: string, word: string) => {
+    const a = (await finder.type(spot(path, text, word))) as SymbolAnswer
+    return a.state === 'type' ? a.signature : a.state
+  }
+  assert.equal(await type('a.js', 'plain(a) {', 'plain'), 'function plain(a: any): any[]')
+  assert.equal(await type('a.js', 'next =', 'next'), 'const next: (a: any) => any[]')
+  assert.equal(await type('a.js', 'run(a)', 'run'), '(method) Own.run(a: any): any')
+  assert.equal(await type('card.jsx', 'size =', 'size'), 'const size: (a: any) => any')
+  for (const [text, word] of [['far =', 'far'], ['further =', 'further'], ['read =', 'read'], ['node =', 'node'], ['go(a)', 'go'], ['(event)', 'event']]) assert.equal(await type('a.js', text, word), 'unknown', word)
+  assert.equal(await type('card.jsx', 'Card =', 'Card'), 'unknown') // React's types say what a tag is
+})
+
+test('JavaScript has no hover where an installed package leads to one that is missing', async () => {
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-half-'))
+  try {
+    await mkdir(join(disk, 'node_modules/half'), { recursive: true })
+    await writeFile(join(disk, 'node_modules/half/package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+    await writeFile(join(disk, 'node_modules/half/i.d.ts'), "import { X } from 'gone'\nexport declare const lost: X\nexport declare const kept: number\n")
+    const { finder, spot } = engine({
+      'package.json': '{ "dependencies": { "half": "1" } }',
+      'a.js': "const { lost, kept } = require('half')\nconst one = (a) => a + lost\nconst two = (a) => a + kept\n"
+    }, { types: true, disk })
+    assert.equal(((await finder.type(spot('a.js', 'one =', 'one'))) as SymbolAnswer).state, 'unknown') // a string, if `lost` is one
+    assert.equal(((await finder.type(spot('a.js', 'two =', 'two'))) as { signature?: string }).signature, 'const two: (a: any) => any')
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
+})
+
+test('JavaScript has no hover where a missing import has the name of a global, or missing global types may add to the library', async () => {
+  const told = async (files: Record<string, string>, text: string, word: string) => {
+    const { finder, spot } = engine(files, { types: true })
+    const a = (await finder.type(spot('a.js', text, word))) as SymbolAnswer
+    return a.state === 'type' ? a.signature : a.state
+  }
+  for (const name of ['module', 'require', 'exports'])
+    assert.equal(await told({ 'package.json': '{ "dependencies": { "gone": "1" } }', 'a.js': `import { value as ${name} } from 'gone'\nconst add = (a) => a + ${name}\n` }, 'add =', 'add'), 'unknown', name) // a string, if `value` is one
+  const files = { 'tsconfig.json': '{ "compilerOptions": { "allowJs": true, "strict": true, "types": ["node"] }, "include": ["*.js"] }', 'package.json': '{ "devDependencies": { "@types/node": "24" } }', 'a.js': 'export const choose = (x) => [x].slice()\nexport const own = (x) => [x]\n' }
+  assert.equal(await told(files, 'choose =', 'choose'), 'unknown') // a package may give Array another `slice`
+  assert.equal(await told(files, 'own =', 'own'), 'const own: (x: any) => any[]')
+})
+
+test('JavaScript has no hover where missing global types may add a form or a member to what the repository itself declares', async () => {
+  const config = { 'tsconfig.json': '{ "compilerOptions": { "allowJs": true, "strict": true, "types": ["extra"] }, "include": ["*"] }', 'package.json': '{ "devDependencies": { "@types/extra": "1" } }' }
+  const lib = 'export function choose(x: any): number\nexport function choose(x: any): any { return x }\nexport class Till { take(x: any): number { return 1 } }\nexport const one = (x: any) => 1\n'
+  for (const [files, text, word, said] of [
+    // Such a package holds `declare module './lib' { export function choose(x: any): string }`.
+    [{ 'lib.ts': lib, 'a.js': "import { choose } from './lib'\nexport const pick = (x) => choose(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'lib.ts': lib, 'a.js': "import * as lib from './lib'\nexport const pick = (x) => lib.choose(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'lib.ts': lib, 'a.js': "const { choose } = require('./lib')\nconst pick = (x) => choose(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'lib.ts': lib, 'a.js': "import { Till } from './lib'\nexport const pick = (x) => new Till().take(x)\n" }, 'pick =', 'pick', 'unknown'],
+    [{ 'all.d.ts': 'declare function choose(x: any): number\n', 'a.js': 'export const pick = (x) => choose(x)\n' }, 'pick =', 'pick', 'unknown'],
+    [{ 'a.js': 'export function choose(x) { return [x] }\nexport const pick = (x) => choose(x)\n' }, 'pick =', 'pick', 'unknown'],
+    [{ 'a.js': 'export class Till { take(x) { return [x] } pick(x) { return this.take(x) } }\n' }, 'pick(x)', 'pick', 'unknown'],
+    // Through a file that passes the whole of another one on.
+    [{ 'lib.js': 'module.exports = make\nfunction make(x) { return [x].slice() }\n', 'mid.js': "module.exports = require('./lib')\n", 'a.js': "const make = require('./mid')\nconst pick = (x) => make(x)\n" }, 'pick =', 'pick', 'unknown'],
+    // Nothing can be added to these.
+    [{ 'lib.ts': lib, 'a.js': "import { one } from './lib'\nexport const pick = (x) => one(x)\n" }, 'pick =', 'pick', 'const pick: (x: any) => number'],
+    [{ 'a.js': 'function choose(x) { return [x] }\nexport const pick = (x) => choose(x)\n' }, 'pick =', 'pick', 'const pick: (x: any) => any[]'],
+    [{ 'a.js': 'export function pick(x) { return [x] }\n' }, 'pick(x)', 'pick', 'function pick(x: any): any[]'],
+    [{ 'a.js': '/** @returns {number} */\nexport function pick(x) { return Math.abs(x) }\n' }, 'pick(x)', 'pick', 'function pick(x: any): number'],
+    [{ 'a.js': '/** @returns {number} */\nexport function pick(x, y = [x].slice()) { return Math.abs(x) }\n' }, 'pick(x', 'pick', 'unknown']
+  ] as [Record<string, string>, string, string, string][]) {
+    const { finder, spot } = engine({ ...config, ...files }, { types: true })
+    const a = (await finder.type(spot('a.js', text, word))) as SymbolAnswer
+    assert.equal(a.state === 'type' ? a.signature : a.state, said, files['a.js'])
+  }
+})
+
 test('a usage is sure through a plain export and a plain require, and counted as not checked where the files on the way write something else', async () => {
   const lib = 'function tax() {}\n'
   const plain = "const { tax } = require('./lib')\ntax()\n"

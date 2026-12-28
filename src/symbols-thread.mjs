@@ -745,7 +745,7 @@ export class Finder {
   }
 
   jsDoc() {
-    return this.types ? ts.JSDocParsingMode.ParseAll : ts.JSDocParsingMode.ParseNone // JavaScript's is still read
+    return this.types ? ts.JSDocParsingMode.ParseAll : ts.JSDocParsingMode.ParseForTypeErrors // JavaScript's, whose types stand there
   }
 
   dispose() {
@@ -956,6 +956,55 @@ export class Finder {
       out += `declare namespace ${root} { ${inner(0)}}\n`
     }
     return out
+  }
+
+  /** Whether an `any` in what JavaScript code says of a name is all TypeScript would ever know, as for a parameter nobody wrote a type
+   *  for: every name in its declaration, and in those of the names there, is known. */
+  untold(node) {
+    if (!/\.[cm]?jsx?$/.test(node.getSourceFile().fileName)) return false
+    const checker = this.svc.getProgram().getTypeChecker()
+    const seen = new Set()
+    const outside = new Map()
+    /** What other files can see of a file, and so add to. */
+    const seenOutside = (file) => {
+      const own = () => (ts.isExternalModule(file) || file.commonJsModuleIndicator ? checker.getExportsOfModule(file.symbol) : [...(file.locals?.values() ?? [])])
+      if (!outside.has(file)) outside.set(file, new Set(own().flatMap((x) => (x.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(x) : x).declarations ?? [])))
+      return outside.get(file)
+    }
+    /** Whether a package that is missing may give it another form or another member: `declare module './lib' { function a(): string }`.
+     *  Not seen through `lib['a']` or `const { a } = lib`. */
+    const grows = (n, symbol) => !(symbol.flags & (ts.SymbolFlags.BlockScopedVariable | ts.SymbolFlags.TypeAlias)) && (symbol.declarations ?? []).some((d) => {
+      if (d.name === n) return false // it says what itself is
+      const all = seenOutside(d.getSourceFile())
+      return all.has(d) || (!!d.parent && (ts.isClassLike(d.parent) || ts.isInterfaceDeclaration(d.parent)) && all.has(d.parent))
+    })
+    const known = (d) => {
+      const file = d.getSourceFile()
+      // What is missing may add to TypeScript's own declarations.
+      if (!file.fileName.startsWith(ROOT)) return false
+      const top = ts.isSourceFile(d) ? d : ts.findAncestor(d, (n) => ts.isStatement(n) || ts.isClassElement(n)) ?? d
+      if (seen.has(top)) return true
+      seen.add(top)
+      // shortcut: 300 declarations of one name; more stay unknown.
+      return seen.size <= 300 && (ts.isSourceFile(d) ? (d.symbol?.exports?.get('export=')?.declarations ?? []).every(known) : walk(top)) && (!ts.isClassElement(top) || (top.parent.heritageClauses ?? []).every(walk))
+    }
+    const walk = (n) => {
+      // What a file exports as a whole has no name to ask.
+      if (ts.isStringLiteralLike(n)) return !n.getSourceFile().imports.includes(n) || (!!this.resolve(n.text, n.getSourceFile().fileName) && (checker.getSymbolAtLocation(n)?.declarations ?? []).every(known))
+      if (ts.isJsxOpeningLikeElement(n) || ts.isJsxFragment(n)) if (this.tagless(n.getSourceFile())) return false
+      if (ts.isJSDocLinkLike(n)) return true
+      // Its result is written, and nothing around it gives its parameters a type.
+      if (ts.isFunctionDeclaration(n) && ts.getJSDocReturnType(n)) return ![...(n.jsDoc ?? []), ...n.parameters].some((x) => !walk(x))
+      if (!ts.isIdentifier(n)) return (n.jsDoc ?? []).every(walk) && !ts.forEachChild(n, (x) => !walk(x))
+      const { parent } = n
+      if ((ts.isJSDocTag(parent) && parent.tagName === n) || (ts.isJSDocParameterTag(parent) && parent.name === n)) return true
+      let symbol = ts.isShorthandPropertyAssignment(parent) ? checker.getShorthandAssignmentValueSymbol(parent) : checker.getSymbolAtLocation(n)
+      if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol)
+      // A member of an `any`: what that is of is asked too.
+      if (!symbol) return (ts.isPropertyAccessExpression(parent) && parent.name === n) || /^(require|module|exports)$/.test(n.text)
+      return !checker.isUnknownSymbol(symbol) && !grows(n, symbol) && (symbol.declarations ?? []).every(known)
+    }
+    return walk(node)
   }
 
   /** Whether nothing read here says what `<div>` takes: that comes with a package too (React's types), but no import has to name it. */
@@ -1193,7 +1242,7 @@ export class Finder {
         }
         // What a tag takes is not here: only the attribute itself says something, the type of what it is given.
         const given = () => ts.isJsxAttribute(node.parent) && met.defs.some((d) => d.fileName === ROOT + path && d.textSpan.start === node.getStart(file))
-        const vague = () => (met.apart || this.absent.length > 0) && (/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) || given() || guessed())
+        const vague = () => (met.apart || this.absent.length > 0) && ((/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) && !this.untold(node)) || given() || guessed())
         if (!open && !(this.types ? met.lost || vague() || moves() : met.apart && moves())) return { state: 'found', defs: met.defs, info: met.info }
         const due = (only) => this.otherwise([node.text], look, undefined, only).some((x) => places(x) !== places(met))
         // What had no room can also be a global, which no import asks for. An import that leads to nothing is another reason. Given
@@ -1298,7 +1347,7 @@ export class Finder {
     }
   }
 
-  /** What VSCode's hover says of a name: its signature and its JSDoc as Markdown. Only one that nothing missing here could change. */
+  /** What VSCode's hover says of a name: its signature and its JSDoc as Markdown. Only one that nothing missing here could change, but for what `untold` does not see. */
   async type(spot) {
     const pos = await this.at(spot)
     if (pos !== undefined && !(await this.project(spot.path)).sure) return { state: 'unknown', ...(this.spent ? { limit: true } : {}) }
