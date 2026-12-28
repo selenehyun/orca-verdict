@@ -45,10 +45,11 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   el.setAttribute('aria-label', title)
 
   /** What was read at the commits that show, by address and side: a page that is made again asks only for what it did not get. */
-  const had = new Map<string, PageFile>()
+  let had = new Map<string, PageFile>()
   async function once(key: string, ask: () => Promise<PageFile>): Promise<PageFile> {
-    const file = had.get(key) ?? await ask().catch((): PageFile => ({ not: 'offline' }))
-    if (file.data !== undefined) had.set(key, file)
+    const mine = had // a late answer is of the commit it was asked at
+    const file = mine.get(key) ?? await ask().catch((): PageFile => ({ not: 'offline' }))
+    if (file.data !== undefined) mine.set(key, file)
     return file
   }
   /** Reads for a page, until `stop`; then the worker drops what still waits. */
@@ -192,7 +193,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   return async (now: Review, old?: string, next?: string) => {
     r = now
     text = { base: old, head: next }
-    had.clear()
+    had = new Map()
     if (old === undefined || next === undefined) view = next === undefined ? 'before' : 'after'
     for (const side of ['base', 'head'] as const) if (text[side] === undefined) last[side]?.abort(), delete made[side]
     for (const side of sidesOf(view)) made[side] ??= 'reading'

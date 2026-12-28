@@ -253,6 +253,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev(`${query(line)}.scrollIntoView({ block: 'center' })`)
   await sleep(400)
   const y = () => ev(`${query(line)}.getBoundingClientRect().y`)
+  // Without the browser's own way to do so, which it leaves out at times.
+  await ev(`document.querySelector('.diff').style.overflowAnchor = 'none'`)
   const [read, tall] = [await y(), await ev(`${query(at('checkout.html'))}.offsetHeight`)]
   await gate(false)
   await wait(query(frame))
