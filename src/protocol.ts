@@ -1,5 +1,5 @@
 // The editor <-> worker contract, declared once: editor/main.ts and src/worker.ts both read it.
-import type { AnswerAgentId, CitedFile, Hunk, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
+import type { AnswerAgentId, Came, CitedFile, Hunk, Repo, Review, ReviewFile, SelectionRange, Step, ProjectCheck, HandoffResult, ExplainRequest, GithubSource } from './format'
 import type { FormSpan, Shown } from './form-spans'
 import type { Skill } from './skills'
 import type { ExplainAsk, ExplainResult } from './explain'
@@ -20,11 +20,12 @@ export const FRAME_KEY = 'verdictFrame'
 
 /** A request input too big for one frame message, sent in pieces (editor/pending.ts sent, src/handoff.ts unpack). */
 export type Uploaded = { upload: string }
+export type AnswerOrigin = { agentId?: AnswerAgentId; limitNotice?: string }
 /** A file that holds a tab's review: its full path, its path in its workspace, and the workspace's name. */
 export type Candidate = { file: string; rel: string; ws: string }
 /** Requests whose input can pass Orca's frame message limits (64 KiB, 10,000 values): the editor sends those in pieces and
  *  the handler joins them (unpack), whatever the input's declared type says. */
-export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'gh.view' | 'gh.changeApply' | 'review.bind' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
+export type Grows = 'review.reload' | 'review.handoff' | 'review.again' | 'explain.ask' | 'explain.investigate' | 'agent.ask' | 'gh.view' | 'gh.changeApply' | 'review.bind' | 'review.own' | 'review.status' | 'gh.mutate' | 'gh.fresh' | 'gh.lines' | 'skills.run' | 'review.order' | 'director.open' | 'director.plan' | 'cursor.trace' | 'explain.changedBehavior'
 /** A PR opened by URL: its repo, head branch and number (src/agent-session.ts workspaceForPr). */
 export type PrWhere = { owner: string; repo: string; headRef?: string; number?: number }
 /** Where the session and the review are: agent.attach's place, the review's identity, and its own workspace. */
@@ -123,6 +124,10 @@ export type HistorySide = { shas: string[]; path: string } & ({ text: string } |
 /** The commits that changed a file, newest first: all from the first one on, each time. Their PRs come with `history.file`. `more`: there are older ones. */
 export type HistoryCommits = { rows: HistoryRow[]; more?: true } & Pick<HistoryAnswer, 'cut' | 'older'>
 
+/** A commit of the line history in a tab of its own (src/history-tab.ts): the lines and the commit asked for. `at`: when; a later one goes
+ *  before where the tab was left. `split`: as the review showed the file. */
+export type CommitTab = { id: string; at: number; split: boolean; lines: Omit<HistoryAsk, 'id' | 'skip'>; row: Pick<HistoryRow, 'sha' | 'path' | 'author' | 'date' | 'subject'> }
+
 /** A story's pictures before and after, made by src/screen-maker.ts: `base` and `head` name the files, one alone for a story the other
  *  side does not have. `unstable`: two pictures of one commit differ, so what differs between the commits says nothing. */
 export type MadeScreen = { /** The story's file. */ path: string; name: string; base?: string; head?: string; same?: true; unstable?: true }
@@ -132,9 +137,14 @@ export type Making =
   | { state: 'running'; step: 'files' | 'install' | 'scripts' | 'build' | 'pictures'; side?: 'before' | 'after'; done?: number; of?: number }
   | { state: 'made'; screens: MadeScreen[] }
   | { state: 'stopped' }
-  | { state: 'failed'; why: 'busy' | 'browser' | 'node' | 'files' | 'lock' | 'tool' | 'corepack' | 'install' | 'scripts' | 'build' | 'refused' | 'storybook' | 'stories' | 'time' | 'memory' | 'other'; side?: 'before' | 'after'; /** What the project's tools printed last. */ out?: string }
+  | { state: 'failed'; why: 'busy' | 'browser' | 'node' | 'files' | 'lock' | 'tool' | 'corepack' | 'install' | 'scripts' | 'build' | 'refused' | 'output' | 'stories' | 'time' | 'memory' | 'other'; side?: 'before' | 'after'; /** What the project's tools printed last. */ out?: string; /** The most memory a run may use on this computer, in GB. */ gb?: number; /** What was run. */ build?: ScreenBuild }
+/** How a repository builds a Storybook: a line of shell, run in its root, and the folder that then holds the build. */
+export type ScreenBuild = { command: string; output: string }
+/** What is known of it on this computer (src/screen-setup.ts). `ran`: the person has run it by hand. `found`: an agent's answer, beside what
+ *  the person typed. `finding`: an agent looks for it. `failed`: why the last one found nothing, with its own words or Orca's. */
+export type ScreenSetup = { id: string; build?: ScreenBuild & { ran?: true }; found?: ScreenBuild; finding?: { terminalId?: string }; failed?: { why: 'ended' | 'answer' | 'checkout' | 'start'; out?: string } }
 /** A Storybook of the reviewed repository: the changed UI files with a story in it, each with its story files. */
-export type ScreenProject = { key: string; project: string; files: Record<string, string[]>; making: Making }
+export type ScreenProject = { key: string; project: string; files: Record<string, string[]>; making: Making; setup: ScreenSetup }
 
 declare module 'orca' {
   interface PluginRequests {
@@ -180,6 +190,10 @@ declare module 'orca' {
     /** The whole file before and after a commit, `path` as the commit has it. `from`: lines as another commit has them, whose numbers on each
      *  side are `lines`; one that is not there as it was has none. `pull`: also the PR it came with, unless that takes long. */
     'history.file': { input: { github?: HistoryAsk['github']; sha: string; path: string; from?: { sha: string; path: string; lines: number[] }; pull?: true }; output: { before: HistorySide; after: HistorySide; lines?: { old: number[]; new: number[] }; pull?: HistoryPull } | Parts }
+    /** Opens that commit in a tab of its own, or in the one these lines of the review have already. `read`: the file's name in that commit, where it is known: it is read meanwhile. */
+    'history.open': { input: Omit<CommitTab, 'id' | 'at'> & { read?: string }; output: { ok: true } }
+    /** Such a tab, by the text Orca gave it: what its file says now. */
+    'history.tab': { input: { text: string }; output: CommitTab }
     'history.threads': { input: { github?: HistoryAsk['github']; number: number; path: string }; output: { threads: GhThread[] } | Parts }
     'review.orderStatus': { input: { reason: 'cursor_off' | 'workspace_pending' | 'diff_pending' | 'empty_diff' | 'restored'; files: number; ms: number }; output: { ok: true } }
     /** The project's REVIEW.md at the tip of the base branch: its hash ('' when there is none), its text, and the order rules an
@@ -196,13 +210,13 @@ declare module 'orca' {
     }
     'director.plan': {
       input: { screen: ScreenState; key: string; prefetch?: boolean; selectionId?: string; context?: string; /** The PR loaded in the tab, whatever its head. */ pr?: PrIntent & { url: string }; turn?: [string, number]; cost?: string }
-      output: { cues: Cue[]; source: PlanSource; ms: number; firstCueMs?: number; dropped: string[]; reason?: string }
+      output: AnswerOrigin & { cues: Cue[]; source: PlanSource; ms: number; firstCueMs?: number; dropped: string[]; reason?: string; answer?: string }
     }
     /** Starts this editor's explainer process early (the person opened the "이해 안 됨" question). */
     'explain.warm': { input: { cost?: string }; output: { ok: boolean; reason?: string } }
     /** Answers "이해 안 됨" on the spot; the answer and each step also arrive as `explain.live` while they stream. */
-    'explain.changedBehavior': { input: { url: string; head: string; title: string; locale?: string; hunks: CheckHunk[]; omitted: number; cost?: string } | Uploaded; output: { checks?: PrCheck[] } }
-    'explain.ask': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: ExplainResult & { model: string } }
+    'explain.changedBehavior': { input: { url: string; head: string; title: string; locale?: string; hunks: CheckHunk[]; omitted: number; cost?: string } | Uploaded; output: { checks?: PrCheck[]; reason?: string; retryIn?: number } }
+    'explain.ask': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: ExplainResult & AnswerOrigin & { model: string } }
     /** 확인을 맡기기: starts a read-only check in the review's workspace. It can outlast a request, so it
      *  streams `explain.live` progress lines and ends as `explain.done`. */
     'explain.investigate': { input: { ask: ExplainAsk; cost?: string } | Uploaded; output: { started: boolean; error?: string; /** The worker generation running it (worker.started). */ gen?: string } }
@@ -210,6 +224,10 @@ declare module 'orca' {
     'explain.cancel': { input: { requestId: string; finding?: { id: string; tags: string[] } }; output: { ok: boolean } }
     /** Binds the tab to its review file: the one local file that holds the review with the tab's text. Several: `choose`. */
     'review.bind': { input: { title: string; findingIds: string[]; workspacePath?: string; id?: string; tags?: string[]; /** The file the tab was bound to before it lost the binding (handoff.rebind): that file or nothing. */ rebound?: string; /** The file the person picked from `choose`. */ chosen?: string; /** The tab's frame and the number of this bind in it. */ turn?: [string, number] }; output: { workspacePath?: string; /** The worker generation answering (worker.started). */ gen?: string; /** The file it bound (kept by the editor for a rebind). */ file?: string; diskTag?: string; /** Nothing bound: these files all hold the review, and the person picks one (`rel` in workspace `ws`). */ choose?: Candidate[] } }
+    /** How many decisions and comments in the tab's bound file came with the branch; none: no `came`. */
+    'review.came': { input: Record<string, never>; output: { came?: Came } }
+    /** What the person just decided, wrote or asked (decisions.ts ownMarks): remembered on this machine as theirs. */
+    'review.own': { input: { marks: string[] } | Uploaded; output: { ok: true } }
     /** 다시 리뷰 요청: the agent session that made this review reviews HEAD again; the new round opens by itself. */
     'review.again': { input: { tags?: string[]; /** The review it was pressed on: refused when the file holds another by now. */ of?: Named } | Uploaded; output: { ok: true; gen: string } }
     /** The text of the tab's bound file on disk, once the tab has it (tags). */
@@ -273,8 +291,14 @@ declare module 'orca' {
      *  `lacks`: what this computer has not got to make pictures; `mac`: what its sandbox does is said by system. */
     'screens.find': { input: { base: string; where: SymbolWhere; paths: string[] }; output: { projects: ScreenProject[]; lacks?: 'sandbox' | 'browser' | 'node'; mac?: true } }
     /** Runs the project's code in the jail to make its pictures; it goes on when the tab is closed, and is told as `screens.live`.
-     *  `auto`: no person pressed. It then runs only where the setting allows it and the PR is not from a fork. */
-    'screens.make': { input: { base: string; where: SymbolWhere; paths: string[]; key: string; auto?: true }; output: { making: Making } }
+     *  `build`: the one on the screen; when another is kept by now, nothing runs. `auto`: no person pressed. It then runs only where the
+     *  setting allows it, the PR is not from a fork, and the person has run this build by hand before. */
+    'screens.make': { input: { base: string; where: SymbolWhere; paths: string[]; key: string; build: ScreenBuild; auto?: true }; output: { making: Making } }
+    /** Keeps how a Storybook is built, as the person typed it. `refused`: not a command and a folder of the repository. */
+    'screens.build': { input: { id: string; build: ScreenBuild }; output: ScreenSetup & { refused?: true } }
+    /** Has an agent look for it, in a checkout of the repository; ends as `screens.setup`. */
+    'screens.search': { input: { id: string; project: string; where: SymbolWhere }; output: ScreenSetup }
+    'screens.stopSearch': { input: { id: string }; output: ScreenSetup }
     'screens.stop': { input: { key: string }; output: { ok: true } }
     'screens.picture': { input: { key: string; name: string }; output: { data?: string; never?: true } | Parts }
     /** One side of a changed picture file (src/github.ts pictureFile), answered as gh.picture is. `ref` as in file.read. */
@@ -351,6 +375,7 @@ declare module 'orca' {
      *  passed the format and no-repeat checks. */
     'cursor.selectionAnswer': { id: string; text: string }
     'screens.live': { key: string; making: Making }
+    'screens.setup': ScreenSetup
     'symbols.live': SymbolRows & { id: string }
     'history.live': { id: string; rows: HistoryRow[] }
     'explain.live': { requestId: string; answer?: string; step?: Step; progress?: string }

@@ -64,7 +64,7 @@ test('after a decision: the end points at send, otherwise the cursor goes along 
 test('hesitation: 8 s highlights the evidence with its words beside it; 20 s suggests Q from normal up', () => {
   assert.deepEqual(plan(rulesFor({ kind: 'dwell', seconds: 8 }, ctx('quiet'))), ['highlight@L8-10 "이 줄이 근거예요. 수락은 A, 기각은 D를 누르세요."'])
   assert.deepEqual(rulesFor({ kind: 'dwell', seconds: 20 }, ctx('quiet')), [])
-  assert.deepEqual(plan(rulesFor({ kind: 'dwell', seconds: 20 }, ctx('normal'))), ['pointer@btn.ask', 'label@card.actions "확실하지 않으면 C로 댓글을 남겨 물어보세요"'])
+  assert.deepEqual(plan(rulesFor({ kind: 'dwell', seconds: 20 }, ctx('normal'))), ['pointer@btn.ask', 'label@card.actions "판단하기 어려우면 C로 댓글을 남기세요"'])
   assert.deepEqual(rulesFor({ kind: 'dwell', seconds: 8 }, { level: 'quiet' }), [])
 })
 

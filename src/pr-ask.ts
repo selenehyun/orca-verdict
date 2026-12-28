@@ -137,8 +137,7 @@ export function changesOf(answer: unknown, filters: PrFilter[], newId = () => `o
   return applied(filters, out) && out
 }
 
-/** One question to the person's agent, in a process of its own. Claude gets no tools. Codex cannot be started without its
- *  shell: its sandbox lets it read this computer's files and change nothing, and the rest is off (src/agents.ts). */
+/** One question to the person's agent, in a process of its own without shell or file tools. */
 async function askAgent(orca: OrcaWorkerApi, prompt: string, signal: AbortSignal): Promise<unknown> {
   const chosen = await runnerOf(orca, 'explain')
   // No review names an agent here, so `auto` is Claude, or Codex on a computer without it. A runner or a Claude path the person

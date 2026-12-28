@@ -200,7 +200,7 @@ hostedTest('no verdict, the time limit and cancel each end with a reason', async
   const p = c.inv.run(ask, dir, () => progressed())
   await running // it is checking something: cancel it mid-run
   c.inv.cancel()
-  assert.equal(text((await p).error), '취소')
+  assert.equal(text((await p).error), '취소했어요')
 })
 
 test('verdict parsing: bad verdicts, non-http urls and long evidence', () => {

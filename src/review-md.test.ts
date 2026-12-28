@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { run } from './git'
 import { forgetSnapshots } from './handoff'
 import { paramsOf, text } from './i18n'
+import { excludeReviews } from './ledger-io'
 import { callTool } from '../mcp/tools'
 import { reviewMdProject } from './pr-local'
 import { cliGone, makeRepo, strict, tagsOf, until, usedVerdictHost as mockHost } from './test-repo'
@@ -64,6 +65,7 @@ async function rig(project: { kind?: string; hostId?: string } | null = {}) {
   await writeFile(file, JSON.stringify({ version: 4, id: 't', title: 'T', files: [{ path: 'src/a.ts', hunks: [] }], findings: [] }))
   const bind = async () => worker.request('review.bind', { title: 'T', findingIds: [], id: 't', tags: await tagsOf(file) })
   await bind()
+  await excludeReviews(root) // begun by the bind, which does not wait for it: git status changes as it ends
   const agent = (state?: string) => { at.agents = state ? [{ terminalId: 't-draft', title: null, agent: 'codex', state, stateStartedAt: 1 }] : [] }
   return {
     worker, id, agent,

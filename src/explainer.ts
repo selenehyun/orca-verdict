@@ -9,6 +9,7 @@ import { parseExplain, type Step } from './format'
 import { codeLine, fitCode, intentText, PATH_NOTE, promptPath, realPath } from './pr-digest'
 import { withQuote } from './cursor/interact'
 import { codeOf, coded, LANGUAGE_NAME, resolveLocale } from './i18n'
+import { isUsageLimit, usageLimit } from './usage-limit'
 
 export const EXPLAIN_MODEL = 'claude-sonnet-5-5'
 /** No step by then: the person is told and can retry. */
@@ -184,7 +185,7 @@ export function toStep(raw: unknown, id: string, shown?: (path: string) => boole
 }
 
 /** Coded errors after which a fresh process would fail the same way. */
-const CLI_GONE: (string | undefined)[] = ['cli.notFound', 'cli.signedOut']
+const CLI_GONE: (string | undefined)[] = ['cli.notFound', 'cli.signedOut', 'cli.usageLimit', 'cli.usageLimitUntil']
 
 /** Why the CLI cannot answer, as coded text (src/i18n). */
 export function cliProblem(error: string, cli: string): string {
@@ -209,7 +210,7 @@ const WARM_UP = 'warm-up turn, no request yet: answer {"steps": []}'
  *  ends, so each answer meets a ready CLI and a clean context. A new question cancels a running one. */
 export class Explainer {
   private proc: CliProcess | CodexProcess | null = null
-  private ready: Promise<void> = Promise.resolve()
+  private ready: Promise<string | undefined> = Promise.resolve(undefined)
   private stop: ((why?: string) => void) | null = null
   private asking = ''
   private closed = false
@@ -224,7 +225,7 @@ export class Explainer {
         ? new CodexProcess(o.command, { system: EXPLAIN_SYSTEM, schema: STEPS_SCHEMA, model: o.model || undefined, effort: o.effort, checkout: o.checkout })
         : new CliProcess(o.command, explainArgs(o.model || EXPLAIN_MODEL, o.effort), () => {}, { checkout: o.checkout })
     this.proc = proc
-    this.ready = new Promise((done) => proc.send(WARM_UP, () => done(), undefined, undefined, true, onUsage))
+    this.ready = new Promise((done) => proc.send(WARM_UP, ({ error }) => done(error && isUsageLimit(error) ? error : undefined), undefined, undefined, true, onUsage))
   }
 
   /** `onLive` gets the answer sentence once it is complete, then each step that passes the checks. `onUsage` hears the question's
@@ -281,14 +282,16 @@ export class Explainer {
         resolve({ ...(answer ? { answer } : {}), steps, dropped, ms: since(), ...(sentMs !== undefined ? { sentMs } : {}), ...(firstPieceMs !== undefined ? { firstPieceMs } : {}), ...(firstStepMs !== undefined ? { firstStepMs } : {}), ...(error ? { error } : {}) })
         // A fresh process for the next question, its start-up overlapping the person's reading.
         proc.kill()
-        if (!this.closed && (!error || !CLI_GONE.includes(codeOf(error)!))) this.warm(onUsage)
+        if (!this.closed && !usageLimit(this.opts.agent ?? 'claude') && (!error || !CLI_GONE.includes(codeOf(error)!))) this.warm(onUsage)
       }
       const timeout = (key: 'live.timeout' | 'live.unfinished') => () => end(coded(key, { s: Math.round((performance.now() - t0) / 1000) }))
       const first = setTimeout(() => !steps.length && answer === undefined && timeout('live.timeout')(), this.opts.firstStepMs ?? FIRST_STEP_MS)
       const total = setTimeout(timeout('live.unfinished'), this.opts.totalMs ?? TOTAL_MS)
       this.stop = (why = coded('live.superseded')) => end(why)
-      void ready.then(() => {
+      void ready.then((limit) => {
         if (over) return
+        const blocked = limit ?? usageLimit(this.opts.agent ?? 'claude')
+        if (blocked) return end(blocked)
         if (proc.exit) return end(cliProblem(proc.exit.error ?? `claude exited ${proc.exit.code}: ${proc.stderr.trim().slice(-200)}`, this.opts.command[0]))
         sentMs = since()
         send()
