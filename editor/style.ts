@@ -446,8 +446,10 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .page-out { padding: 6px 12px; border-bottom: 1px solid var(--line); font: 13px/1.5 var(--orca-font-sans); }
 .page-out > summary { min-height: 24px; align-content: center; cursor: pointer; }
 .page-out > ul { max-height: 240px; overflow: auto; margin: 4px 0; padding: 0; list-style: none; }
-.page-out li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 4px 0; }
+.page-out li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 8px 0; }
+.page-out li + li { border-top: 1px solid var(--line); }
 .page-out :is(b, code) { min-width: 0; overflow-wrap: anywhere; }
+.page-out li > b { flex: 0 1 auto; max-width: calc(100% - 96px); }
 .page-out code { font: 12px/1.5 var(--code-font); }
 .page-out li > :is(code, span) { flex: 1 1 100%; }
 .page-out li > span { color: var(--orca-muted-foreground); }

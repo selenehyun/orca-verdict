@@ -1121,7 +1121,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   const ALLOWED = 'libraries.allowed'
   /** One is kept after the other: each reads what the last one wrote. */
   let keeping: Promise<unknown> = Promise.resolve()
-  orca.panels.handle('page.library', async ({ github, address, allow, within, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (at, stop, take) => {
+  orca.panels.handle('page.library', async ({ github, address, allow, within, sites, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (at, stop, take) => {
     if (typeof address !== 'string' || address.length > 2000) return { not: 'address' }
     const from = await commitOf(panel.id, { github, ref: of.commits.base, path: 'package.json' }, stop)
     const { base: ref } = github ? of.commits : await pairOf(at, from.cwd!, of.commits)
@@ -1142,7 +1142,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         if (!(await names).size || stop.aborted) named.delete(key) // maybe they could not all be read just now
         return (await names).has(name)
       }
-    }, stop, within)
+    }, stop, { within, sites })
     if (got.data !== undefined && !take(got.data.length)) return { name: got.name, version: got.version, not: 'large' }
     if (allow && got.data !== undefined && got.version === allow) await (keeping = keeping.catch(() => {}).then(async () => {
       const { all, mine } = await allowed()

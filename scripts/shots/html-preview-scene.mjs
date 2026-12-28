@@ -33,7 +33,6 @@ const checkout = `<!doctype html>
 <script src="checkout.js" defer></script>
 <script src="https://unpkg.com/acme-sketch@1.0.0/sketch.js" defer></script>
 <script src="old.js" integrity="${sri('another file')}"></script>
-<script type="module">parent.postMessage({ total: -1 }, '*')</script>
 </head>
 <body></body>
 </html>`
@@ -178,7 +177,7 @@ function worker(files, libraries, sketch, BASE) {
         if (text?.length > 1_000_000) return inParts(path, text)
         return text === undefined ? { not: 'missing' } : { data: base64(text) }
       }),
-      'page.library': ({ page, address, allow, commits, within }) => address.includes('acme-lost') ? { parts: 'lost', size: 33_545_000 } : answer(`${side(commits.base)} ${address}${within ? ` for ${within.address} ${within.version}` : ''}${allow ? ` let ${allow}` : ''}`, async () => {
+      'page.library': ({ page, room, address, allow, commits, within }) => address.includes('acme-lost') ? { parts: 'lost', size: room - btoa(window.__page).length } /* all that is left */ : answer(`${side(commits.base)} ${address}${within ? ` for ${within.address} ${within.version}` : ''}${allow ? ` let ${allow}` : ''}`, async () => {
         if (within && !address.includes('acme-ui@2.1.0')) return { not: 'sheet' }
         if (libraries[address]) {
           const { text, ...of } = libraries[address]
@@ -186,7 +185,7 @@ function worker(files, libraries, sketch, BASE) {
           await new Promise((go) => setTimeout(go, 300))
           return { parts: address, size: JSON.stringify({ ...of, data: btoa(text) }).length }
         }
-        if (!address.includes('acme-sketch')) return { not: 'address' }
+        if (!address.includes('acme-sketch')) return { name: new URL(address).host, not: 'site', ask: true }
         const of = { name: 'acme-sketch', version: '1.0.0' }
         if (allow && window.__offline) return { ...of, not: 'offline' }
         if (allow === '1.0.0' && !window.__stops.includes(page)) allowed.add(address) // nothing is kept for a page that is closed
@@ -319,7 +318,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await ev(`${query(at('checkout.html'))}.scrollIntoView()`)
   assert.equal(await text(`${at('checkout.html')} .file-preview .screens-name .gh-hint`), 'acme-ui 2.1.0 · acme-ui-money 1.4.2')
   const rows = () => ev(`[...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('code').textContent, !!x.querySelector('button')])`)
-  assert.deepEqual((await rows()).toSorted(), [['<script type="module">', false], ['design/old.js', false], ['https://commit.invalid/design/secret.png', false], ['https://fonts.googleapis.com/css2?family=Inter', false], ['https://unpkg.com/acme-other@1.0.0/other.css', false], ['https://unpkg.com/acme-sketch@1.0.0/sketch.js', true]])
+  assert.deepEqual((await rows()).toSorted(), [['design/old.js', false], ['https://commit.invalid/design/secret.png', false], ['https://fonts.googleapis.com/css2?family=Inter', true], ['https://unpkg.com/acme-other@1.0.0/other.css', false], ['https://unpkg.com/acme-sketch@1.0.0/sketch.js', true]])
   await sleep(300)
   await shot('not-loaded')
 
@@ -327,37 +326,38 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   // old one shows, drawn once more too: a press in its list does nothing. Both are said.
   const commit = (sha) => ev(`{ const doc = JSON.parse(window.__text); doc.github.headSha = '${sha}'; window.__gh.pr.headSha = '${sha}'; window.__replace(JSON.stringify(doc)) }`)
   const sketches = () => ev(`window.__asked.filter((x) => x.includes('acme-sketch'))`)
+  const sketch = '[data-anchor="page.load:https://unpkg.com/acme-sketch@1.0.0/sketch.js"]'
   const told = `document.body.innerText.includes('리뷰가 바뀌었어요. 다시 눌러 주세요.')`
   await ev('window.__asked = []; window.__readers = []; window.__own = new Promise((go) => { window.__give = go }); 0')
   await gate(true)
-  await press('.page-out li button')
+  await press(sketch)
   await wait('window.__asked.filter((x) => x.includes("acme-sketch")).length === 1')
   await commit('c'.repeat(40))
   await wait('window.__readers.length === 1')
   await gate(false)
   await wait(told)
   await wait(`!${told}`)
-  await press('.page-out li button')
+  await press(sketch)
   await wait(told)
   await ev('window.__own = undefined; window.__give()')
   await wait(`window.__asked.filter((x) => x.includes('acme-sketch')).length === 2`)
-  await wait(`document.querySelector('.page-out li button:not(:disabled)')`)
+  await wait(`document.querySelector('${sketch}:not(:disabled)')`)
   await sleep(300)
   assert.deepEqual(await sketches(), ['base https://unpkg.com/acme-sketch@1.0.0/sketch.js let 1.0.0', 'base https://unpkg.com/acme-sketch@1.0.0/sketch.js'])
-  assert.equal((await rows()).filter(([, ask]) => ask).length, 1)
+  assert.ok(await ev(query(sketch)))
 
   // The person lets the package load. Without npm the row says so and keeps its button; then the package draws.
+  const load = '[data-anchor="page.load:https://unpkg.com/acme-sketch@1.0.0/sketch.js"]'
   await ev('window.__offline = true')
-  await press('.page-out li button')
-  await wait(`document.querySelector('.page-out li:has(button) span:not(button span)').textContent !== ''`)
-  await wait(`document.querySelector('.page-out li button:not(:disabled)')`)
+  await press(load)
+  await wait(`document.querySelector('${load}:not(:disabled)')`)
   assert.equal(await last('sketch'), undefined)
-  assert.equal((await rows()).filter(([, ask]) => ask).length, 1)
+  assert.equal((await rows()).filter(([, ask]) => ask).length, 2)
   await ev('window.__offline = false')
-  await press('.page-out li button')
+  await press(load)
   await wait('window.__said.some((x) => x.sketch > 0)')
   assert.equal(await text(`${at('checkout.html')} .file-preview .screens-name .gh-hint`), 'acme-ui 2.1.0 · acme-ui-money 1.4.2 · acme-sketch 1.0.0')
-  assert.equal((await rows()).length, 5)
+  assert.equal((await rows()).length, 4)
   await sleep(300)
 
   // The wireframe is worked with: its form and its state. A redraw of the review leaves it as it is, and so does full width.

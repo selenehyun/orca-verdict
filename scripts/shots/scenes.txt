@@ -135,6 +135,8 @@
 8 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview
 15 GH=remote REC=html-preview.rec.json node scripts/shots/real.mjs off html-preview unified html-preview
 12 GH=remote REC=html-preview.rec.json THEME=light W=320 node scripts/shots/real.mjs off html-preview unified html-preview
+6 GH=remote REC=html-modules.rec.json node scripts/shots/real.mjs off html-modules unified html-modules
+6 GH=remote REC=html-modules.rec.json THEME=light W=320 node scripts/shots/real.mjs off html-modules unified html-modules
 7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 5 GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
