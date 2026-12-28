@@ -1091,18 +1091,27 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .welcome footer { justify-content: space-between; flex-wrap: wrap; margin-top: 12px; }
 /* The dialog that opens a PR hangs from a fixed place: its height changes while an address is typed. */
 .gh-modal { place-items: start center; padding-top: 14vh; }
-.gh-open { max-height: calc(86dvh - 16px); }
+.gh-modal > .gh-open-scrim { display: none; }
+.gh-modal > .gh-open { position: relative; inset: auto; translate: none; animation: none !important; width: min(560px, calc(100vw - 32px)); max-height: calc(86dvh - 16px); max-width: none; padding: 24px; display: flex; flex-direction: column; gap: 8px; }
 .gh-open .gh-preview { margin: 0; min-height: 1.5em; font-size: 12px; overflow-wrap: anywhere; }
 .gh-open p { margin: 0; }
 .gh-open .gh-actions { margin-top: 8px; }
+.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick) { border: 1px solid color-mix(in oklab, var(--orca-muted-foreground) 75%, transparent); border-radius: var(--btn-radius); background: transparent; }
+html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: color-mix(in oklab, var(--orca-input) 30%, transparent); }
 /* An empty live region stays in the tree (so its next text is announced) but gives back the gap above it. */
 .gh-open :is([role=status], [role=alert]):empty { margin-top: -8px; }
 .gh-actions { justify-content: flex-end; }
 .gh-pick-row:not([hidden]) { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .gh-pick { flex: 1; width: auto; height: 34px; }
+.gh-open .gh-pick { height: auto; min-width: 0; min-height: var(--ctl-h); padding-block: 2px; text-align: start; }
+.gh-open .gh-pick > [data-slot=select-value], .gh-project-list [data-slot=select-item] > span:last-child { display: block; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.gh-project-list[data-slot=select-content] { max-width: var(--radix-select-content-available-width); }
+.gh-open .gh-pick[data-slot=select-trigger] > svg { color: var(--orca-foreground); opacity: 1; }
 .gh-open [role=alert] { color: var(--orca-destructive); }
 .gh-open h1 { margin: 0; font-size: 16px; }
 .gh-url { flex: none; height: 34px; }
+:is(.gh-open, .welcome) .gh-url { font: 13px/1.5 var(--orca-font-sans); }
+.welcome .gh-url:disabled { opacity: 1; }
 .agent-picker-control { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
 .agent-picker-control .agent-chip { gap: var(--ctl-gap); min-width: 0; max-width: 220px; border-radius: 99px 0 0 99px; border-inline-end: 0; }
 .agent-chip-label, .agent-picker-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1119,19 +1128,25 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .agent-picker-error.note { color: var(--orca-muted-foreground); }
 .agent-picker { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 112px); overflow: auto; padding: 0; border: 1px solid var(--floating-border); border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-popover-foreground); box-shadow: var(--pop-shadow); font-size: 12px; }
 .agent-picker > input { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--orca-border); background: transparent; color: inherit; font: inherit; }
-.agent-picker-grid { display: grid; grid-template-columns: 52px minmax(0, 1fr); min-height: min(220px, 40vh); }
+.agent-picker-grid { display: grid; grid-template-columns: 44px minmax(0, 1fr); min-height: min(220px, 40vh); }
 .agent-picker-rail { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-inline-end: 1px solid var(--orca-border); }
-.agent-picker-rail button, .agent-picker-row { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.agent-picker-rail button { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 7px; }
-.agent-picker-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-height: 40px; width: 100%; padding: 8px 12px; text-align: start; border-radius: 6px; overflow-wrap: anywhere; }
+.agent-picker :is(.agent-picker-rail button, .agent-picker-row) { border: 0; background: transparent; color: var(--orca-popover-foreground); font: inherit; cursor: pointer; }
+.agent-picker :is(.agent-picker-rail button, .agent-picker-row):not(:focus-visible) { box-shadow: none; outline: none; }
+.agent-picker-rail button { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--btn-radius); }
+.agent-picker .agent-picker-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-height: var(--ctl-h); width: 100%; padding: 4px 8px; text-align: start; border-radius: var(--btn-radius); overflow-wrap: anywhere; }
 .agent-picker button:is(:hover, [aria-pressed=true]) { background: var(--orca-accent); }
-.agent-picker :is(button, input):focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; }
+.agent-picker :is(button, input):focus-visible { outline: 1px solid var(--focus); outline-offset: -2px; box-shadow: none; }
 .agent-picker-content p { margin: 8px 10px; color: var(--orca-muted-foreground); overflow-wrap: anywhere; }
-.agent-picker-rows { min-width: 0; max-height: 360px; overflow: auto; padding: 6px; }
+.agent-picker-rows { min-width: 0; max-height: 224px; overflow: auto; padding: 6px; }
 .agent-picker-rows .agent-picker-name { color: inherit; font-weight: 600; }
 .agent-picker-effort { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--orca-border); }
-.agent-picker-effort span { flex: none; }
-.agent-picker-effort input { width: min(62%, 208px); min-width: 0; margin: 0; accent-color: var(--orca-popover-foreground); }
+.agent-picker-effort > span { flex: none; }
+.agent-picker-scale { display: grid; gap: 4px; width: min(62%, 208px); min-width: 0; }
+.agent-picker-scale [data-slot=slider-track] { background: color-mix(in oklab, var(--orca-muted-foreground) 40%, transparent); }
+.agent-picker-scale [role=slider] { background: var(--orca-popover-foreground); }
+.agent-picker-scale [role=slider]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.agent-picker-stops { display: flex; justify-content: space-between; margin-inline: 8px; }
+.agent-picker-stops i { width: 2px; height: 4px; background: var(--orca-popover-foreground); }
 .agent-picker-content [role=alert] { color: var(--orca-destructive); }
 .agent-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--orca-muted-foreground); }
 .agent-dot.working { background: var(--focus); } .agent-dot.blocked, .agent-dot.waiting { background: var(--tone-caution); } .agent-dot.done { background: var(--add); }

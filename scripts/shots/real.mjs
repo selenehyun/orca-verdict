@@ -489,12 +489,228 @@ if (process.argv[5] === 'pr-launcher') {
   await ev(`new MutationObserver((_, o) => { if (!document.querySelector('.gh-open')) return; o.disconnect(); setTimeout(() => { window.__how = ['.overlay', '.gh-open'].map(${HOW}) }) }).observe(document.body, { childList: true, subtree: true })`)
   await click(...point)
   await wait("document.activeElement?.matches('.gh-url')")
-  assert.deepEqual(await ev('window.__how'), DIALOG_IN, 'how the dialog comes in')
+  if (!process.env.TRACE) assert.deepEqual(await ev('window.__how'), DIALOG_IN, 'how the dialog comes in')
   await sleep(300)
+  assert.equal(await ev("!!document.querySelector('.question-status[role=status]:not([aria-hidden=true])') && !document.querySelector('.question-status').closest('[aria-hidden=true], [inert]')"), true, 'the shared status stays exposed while the launcher is open')
   await empty()
   const { data } = await cdp('Page.captureScreenshot')
   writeFileSync(join(OUT, `pr-launcher-${theme}.png`), Buffer.from(data, 'base64'))
   const url = 'https://github.com/sample/test/pull/42'
+  if (process.argv[6] === 'input') {
+    const capture = async (name) => {
+      const { data } = await cdp('Page.captureScreenshot')
+      writeFileSync(join(OUT, `${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+    }
+    assert.equal(await ev(`(() => {
+      const { left, right } = document.querySelector('.gh-open').getBoundingClientRect()
+      return left >= 15 && innerWidth - right >= 15
+    })()`), true, 'the dialog keeps gutters at every width')
+    await capture('pr')
+    const slider = '.agent-picker-effort :is(input[type=range], [role=slider])'
+    const checkFocus = async (selector, highlight = false) => {
+      assert.deepEqual(await ev(`(() => {
+        const el = document.activeElement
+        if (!el.matches(${JSON.stringify(selector)})) return ['focused ' + el.outerHTML.slice(0, 180)]
+        const style = getComputedStyle(el)
+        const box = el.getBoundingClientRect()
+        const pad = [0, 0, 0, 0]
+        let marked = false
+        if (style.outlineStyle !== 'none' && !['transparent', 'rgba(0, 0, 0, 0)'].includes(style.outlineColor)) {
+          marked = true
+          pad.fill(Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)))
+        }
+        for (const shadow of style.boxShadow.split(/,(?![^()]*\\))/)) {
+          const lengths = [...shadow.matchAll(/(-?[\\d.]+)px/g)].map((m) => Number(m[1]))
+          if (!lengths.length || shadow.startsWith('rgba(0, 0, 0, 0)')) continue
+          marked = true
+          if (shadow.includes('inset')) continue
+          const [x, y, blur = 0, spread = 0] = lengths
+          const radius = blur + spread
+          ;[radius - x, radius - y, radius + x, radius + y].forEach((value, side) => { pad[side] = Math.max(pad[side], value) })
+        }
+        const issues = []
+        if (!marked && !(${highlight} && style.backgroundColor !== 'rgba(0, 0, 0, 0)')) issues.push('no focus mark')
+        const left = box.left - pad[0], top = box.top - pad[1], right = box.right + pad[2], bottom = box.bottom + pad[3]
+        if (left < -.5 || top < -.5 || right > innerWidth + .5 || bottom > innerHeight + .5) issues.push('viewport clips focus')
+        for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+          const p = getComputedStyle(parent), r = parent.getBoundingClientRect()
+          const clipLeft = r.left + parent.clientLeft, clipTop = r.top + parent.clientTop
+          const x = p.overflowX !== 'visible' && (left < clipLeft - .5 || right > clipLeft + parent.clientWidth + .5)
+          const y = p.overflowY !== 'visible' && (top < clipTop - .5 || bottom > clipTop + parent.clientHeight + .5)
+          if (x || y) issues.push((parent.className || parent.tagName) + ' clips focus on ' + (x && y ? 'both axes' : x ? 'x' : 'y'))
+        }
+        return issues
+      })()`), [], selector + ' has a visible, unclipped focus mark')
+    }
+    const checkPicker = async () => {
+      await checkFocus('.agent-picker input[type=search]')
+      for (const selector of ['.agent-picker-rail button', '.agent-picker-rows .agent-picker-row', '.agent-picker-rows .agent-picker-row', slider]) {
+        await key('Tab', 'Tab')
+        await sleep(130)
+        await checkFocus(selector)
+      }
+      await key('Tab', 'Tab', 8)
+      await checkFocus('.agent-picker-rows .agent-picker-row')
+    }
+    await ev(`(() => {
+      window.__launcherReads = []
+      window.__handlers['gh.prInfo'] = ({ url }) => new Promise((done) => window.__launcherReads.push({ url, done }))
+    })()`)
+    await cdp('Input.insertText', { text: 'sample/test#41' })
+    await wait('window.__launcherReads.length === 1')
+    await key('Escape', 'Escape')
+    await cdp('Input.insertText', { text: url })
+    await checkFocus('.gh-open .gh-url')
+    await wait('window.__launcherReads.length === 2')
+    const info = { github: { owner: 'sample', repo: 'test', number: 42 }, title: 'Seeded PR', headRef: 'feature/login', projects: [] }
+    await ev(`window.__launcherReads[1].done(${JSON.stringify(info)})`)
+    await wait("document.querySelector('.gh-preview')?.textContent.includes('Seeded PR')")
+    await ev(`window.__launcherReads[0].done(${JSON.stringify({ ...info, title: 'Older PR' })})`)
+    assert.deepEqual(await ev(`(() => { const input = document.activeElement; return [input.value, input.selectionStart, document.querySelector('.gh-preview').textContent] })()`), [url, url.length, 'sample/test#42 · Seeded PR · feature/login'])
+    await key('Tab', 'Tab')
+    await wait("document.activeElement?.matches('.gh-actions button:not(:disabled)')")
+    await ev("document.querySelector('.gh-url').focus()")
+    await key('Enter', 'Enter')
+    await wait('!!window.__openedPr')
+    assert.deepEqual(await ev('window.__openedPr'), { url, focused: true })
+    await ev(`window.__handlers['gh.openLocal'] = (input) => (window.__localProject = input.projectId, { file: 'local' + ${JSON.stringify(REVIEW_EXT)} })`)
+    await key('Escape', 'Escape')
+    await cdp('Input.insertText', { text: url })
+    await wait('window.__launcherReads.length === 3')
+    await ev(`window.__launcherReads[2].done(${JSON.stringify({ ...info, projects: [{ id: 'one', name: 'First' }, { id: 'two', name: 'Second' }] })})`)
+    await wait("!document.querySelector('.gh-pick-row')?.hidden")
+    await key('Tab', 'Tab')
+    await wait("document.activeElement?.matches('.gh-pick')")
+    await sleep(150)
+    if (Number(process.env.W) === 320) {
+      assert.equal(await ev("getComputedStyle(document.querySelector('.gh-open .gh-url')).fontSize"), '13px')
+    }
+    await capture('project')
+    await checkFocus('.gh-pick')
+    if (await ev("document.activeElement.matches('[role=combobox]')")) {
+      await key(' ', 'Space')
+      await wait("document.activeElement?.matches('[role=option]')")
+      await sleep(220)
+      await checkFocus('[role=option]', true)
+      await capture('project-list')
+      await key('ArrowDown', 'ArrowDown')
+      await wait("document.activeElement?.matches('[role=option]:last-child')")
+      await checkFocus('[role=option]:last-child', true)
+      await key('Escape', 'Escape')
+      await wait("document.activeElement?.matches('.gh-pick')")
+    }
+    await key('Tab', 'Tab')
+    await checkFocus('.gh-actions button:first-child')
+    await key('Tab', 'Tab')
+    await checkFocus('.gh-actions button:last-child')
+    await key('Tab', 'Tab', 8)
+    await key('Tab', 'Tab', 8)
+    if (await ev("document.activeElement instanceof HTMLSelectElement")) {
+      // Headless Chrome on macOS delegates the native select menu out of the page.
+      await ev("document.activeElement.value = 'two'; document.activeElement.dispatchEvent(new Event('change', { bubbles: true }))")
+    } else await key('ArrowDown', 'ArrowDown')
+    await ev("document.querySelector('.gh-actions button:last-child').click()")
+    await wait("window.__localProject === 'two'")
+    if (Number(process.env.W) === 320 && await ev("!!document.querySelector('.gh-pick[role=combobox]')")) {
+      const longName = 'Sample Project With A Long Name For A Worktree'
+      await ev("document.querySelector('.gh-url').focus()")
+      await key('Escape', 'Escape')
+      await cdp('Input.insertText', { text: url })
+      await wait('window.__launcherReads.length === 4')
+      await ev(`window.__launcherReads[3].done(${JSON.stringify({ ...info, projects: [{ id: 'one', name: longName }, { id: 'two', name: 'Second' }] })})`)
+      await key('Tab', 'Tab')
+      await wait("document.activeElement?.matches('.gh-pick')")
+      await sleep(150)
+      await capture('project-long')
+      await key(' ', 'Space')
+      await wait("document.activeElement?.matches('[role=option]')")
+      await sleep(220)
+      await capture('project-list-long')
+      assert.deepEqual(await ev(`['.gh-open .gh-pick', '.gh-project-list', '[role=option]'].map((selector) => {
+        const el = document.querySelector(selector)
+        const r = el.getBoundingClientRect()
+        return r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth
+      })`), [true, true, true], 'the project name fits in the trigger and the open list at 320px')
+      await key('Escape', 'Escape')
+    }
+    const seedPicker = `(() => {
+      const model = { id: 'sample', label: 'Sample', efforts: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }] }
+      window.__handlers['agent.models'] = () => ({ models: [model] })
+      window.__handlers['agent.picker'] = ({ choice }) => {
+        if (choice) window.__launcherChoice = choice
+        return { agents: [{ id: 'claude', name: 'Claude', default: true }], choice: choice ?? { id: 'claude', model: model.id } }
+      }
+    })()`
+    await ev(seedPicker)
+    const sample = readFileSync(join(here, 'sample' + REVIEW_EXT), 'utf8')
+    await wait("!!document.querySelector('.gh-open')")
+    await ev(`window.__replace(${JSON.stringify(sample)})`)
+    await wait("!!document.querySelector('.agent-picker-toggle:not(:disabled)')")
+    const toggle = await ev(`(() => {
+      const r = document.querySelector('.agent-picker-toggle').getBoundingClientRect()
+      return [r.x + r.width / 2, r.y + r.height / 2]
+    })()`)
+    await click(...toggle)
+    await wait(`!!document.querySelector('${slider}')`)
+    await wait("document.activeElement?.matches('.agent-picker input[type=search]')")
+    await sleep(220)
+    await capture('picker-header')
+    await checkPicker()
+
+    await cdp('Page.navigate', { url: `${site}/index.html?theme=${theme}&locale=en&file=get-started${REVIEW_EXT}` })
+    await wait('typeof window.__checkWelcome === "function"')
+    await ev('window.__welcomeReady(); window.__checkWelcome()')
+    await wait("!document.querySelector('#welcome-agent-recheck')?.hidden")
+    await ev("document.querySelector('#welcome-agent-recheck').click()")
+    await wait("!document.querySelector('.welcome input').disabled && !document.querySelector('.welcome .agent-picker-toggle').disabled")
+    if (Number(process.env.W) === 320) {
+      assert.equal(await ev("getComputedStyle(document.querySelector('.welcome .gh-url')).fontSize"), '13px')
+    }
+    await capture('welcome')
+    await ev("document.querySelector('.welcome .gh-url').focus()")
+    await checkFocus('.welcome .gh-url')
+    await cdp('Input.insertText', { text: '42' })
+    for (const selector of ['.welcome-actions button', '.welcome .agent-chip', '.welcome .agent-picker-toggle']) {
+      await key('Tab', 'Tab')
+      await sleep(130)
+      await checkFocus(selector)
+    }
+    await ev("document.querySelector('.welcome .gh-url').focus()")
+    await key('Escape', 'Escape')
+    await ev(seedPicker)
+    await ev("document.querySelector('.welcome .agent-picker-toggle').click()")
+    await wait(`!!document.querySelector('${slider}')`)
+    await wait("document.activeElement?.matches('.agent-picker input[type=search]')")
+    await sleep(200)
+    assert.deepEqual(await ev(`(() => {
+      const rail = document.querySelector('.agent-picker-rail [aria-pressed=true]')
+      const model = document.querySelector('[data-pick="model:claude:sample"]')
+      const hint = model.querySelector('.agent-chip-effort')
+      const color = (el) => getComputedStyle(el).color
+      return [
+        getComputedStyle(rail).boxShadow,
+        getComputedStyle(rail).outlineStyle,
+        color(model) === color(document.querySelector('.agent-picker-name')),
+        color(hint) !== color(model)
+      ]
+    })()`), ['none', 'none', true, true], 'only the search has a focus ring and only the model hint is muted')
+    await capture('picker')
+    await checkPicker()
+    await ev(`document.querySelector('${slider}').focus()`)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    await wait(`document.querySelector('${slider}').getAttribute('aria-valuetext') === 'Low'`)
+    assert.equal(await ev('window.__launcherChoice'), undefined)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    await wait("window.__launcherChoice?.effort === 'low'")
+    await ev("document.querySelector('.agent-picker input[type=search]').focus()")
+    await cdp('Input.insertText', { text: 'Claude' })
+    await key('ArrowDown', 'ArrowDown')
+    await wait("document.activeElement?.matches('.agent-picker-row')")
+    await key('Escape', 'Escape')
+    await wait("document.activeElement?.matches('.agent-picker-toggle') && !document.querySelector('.agent-picker:popover-open')")
+    console.log('PASS pr-launcher input')
+    process.exit(0)
+  }
   await cdp('Input.insertText', { text: url })
   await wait("document.querySelector('.gh-preview')?.textContent.includes('sample/test#42 · Seeded PR')")
   await key('Enter', 'Enter')
@@ -2798,8 +3014,13 @@ if (process.argv[5] === 'welcome') {
   }
   const pr = '.welcome-card:first-child'
   const agent = '.welcome-card:last-child'
+  const disabledAddress = () => ev(`(() => {
+    const input = document.querySelector('${pr} .gh-url')
+    return [input.disabled, getComputedStyle(input).opacity]
+  })()`)
   await wait('typeof window.__checkWelcome === "function"')
   assert.match(await ev(`document.querySelector('${pr} [role=status]:not(:empty)').textContent`), /확인 중/)
+  assert.deepEqual(await disabledAddress(), [true, '1'], 'the address stays opaque while checking GitHub')
   const url = new URL(await ev('location.href'))
   const retry = `${pr} .welcome-state button`
   const status = `${pr} .welcome-state [role=status]`
@@ -2810,6 +3031,7 @@ if (process.argv[5] === 'welcome') {
     await wait(`document.documentElement.lang === '${locale}' && typeof window.__checkWelcome === 'function'`)
     await ev('window.__checkWelcome()')
     await wait(`document.querySelector('${status} code')?.textContent === 'gh auth login'`)
+    assert.deepEqual(await disabledAddress(), [true, '1'], 'the address stays opaque before GitHub sign-in')
     if (locale === 'en' || locale === 'ko') await shot(`blocked-${locale}`)
     const check = async (error) => {
       const label = await ev(`document.querySelector('${retry}').textContent`)
@@ -3159,9 +3381,13 @@ if (process.argv[5] === 'agent-choice') {
   await answer('start', REASON, true)
   await failed()
   await press('.agent-picker-toggle')
-  await wait("!!document.querySelector('[data-pick=effort]')")
-  await ev("(() => { const s = document.querySelector('[data-pick=effort]'); s.value = '0'; s.dispatchEvent(new Event('change')) })()")
+  const slider = '.agent-picker:popover-open .agent-picker-effort :is([role=slider], input[type=range])'
+  await wait(`document.querySelector('${slider}')?.getAttribute('aria-valuetext') === 'High'`)
+  await ev(`document.querySelector('${slider}').focus()`)
+  await type('ArrowLeft', undefined, 37)
   await wait('window.__held.save?.length === 1')
+  assert.deepEqual(await held('save'), [{ id: 'codex', model: 'codex1' }])
+  assert.deepEqual(await held('start'), [])
   await answer('save', 'The setting could not be written', true)
   await wait("document.querySelector('.agent-picker-error')?.textContent === 'Codex: The setting could not be written'")
   // With an agent attached the slider changes nothing for it, and says so.
@@ -3173,7 +3399,7 @@ if (process.argv[5] === 'agent-choice') {
   await ev('window.__opens()')
   await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
   await press('.agent-picker-toggle')
-  await wait("!!document.querySelector('.agent-picker:popover-open [data-pick=effort]')")
+  await wait(`!!document.querySelector('${slider}')`)
   assert.equal(await ev(NEXT_ONE), true, 'said at the slider')
   await key('keyDown', 'Escape', undefined, 27)
   // The chosen model lost its level: it opens as its row says.
@@ -3253,23 +3479,25 @@ if (process.argv[5] === 'agent-picker') {
   // The press closed the menu and opened the agent. The effort is set where the menu opens again.
   const reopen = async () => { await sleep(150); assert.equal(await ev("!!document.querySelector('.agent-picker')"), false); await pressKey('Enter', 13); await sleep(150) }
   await reopen()
-  await ev("document.querySelector('.agent-picker-effort input[type=range]').focus()")
+  const effortThumb = '.agent-picker-effort :is([role=slider], input[type=range])'
+  await ev(`document.querySelector('${effortThumb}').focus()`)
   const rangeKey = (type, repeat = false) => cdp('Input.dispatchKeyEvent', {
     type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, autoRepeat: repeat
   })
   await rangeKey('keyDown')
   await rangeKey('keyDown', true)
   assert.equal(await ev("window.__choice.effort"), undefined)
-  assert.equal(await ev("document.querySelector('.agent-picker-effort input').getAttribute('aria-valuetext')"), 'Medium')
+  assert.equal(await ev(`document.querySelector('${effortThumb}').getAttribute('aria-valuetext')`), 'Medium')
   await rangeKey('keyUp')
   await sleep(150)
   assert.equal(await ev("window.__choice.effort"), 'medium')
   assert.equal(await ev("document.querySelector('.agent-picker-effort span').textContent"), 'Medium')
-  await ev(`document.querySelector('[data-pick="agent:codex"]').click()
-    document.querySelector('[data-pick="agent:claude"]').click()`)
+  await ev(`document.querySelector('[data-pick="agent:codex"]').click()`)
+  assert.equal(await ev("document.activeElement.matches('.agent-picker input[type=search]')"), true, 'removing the focused slider returns focus to search')
+  await ev(`document.querySelector('[data-pick="agent:claude"]').click()`)
   const end = await ev(`(() => {
-    window.__dragSlider = document.querySelector('.agent-picker-effort input')
-    const rect = window.__dragSlider.getBoundingClientRect()
+    window.__dragSlider = document.querySelector('${effortThumb}')
+    const rect = (window.__dragSlider.closest('[data-slot=slider]') ?? window.__dragSlider).getBoundingClientRect()
     return [rect.right - 2, (rect.top + rect.bottom) / 2]
   })()`)
   await mouse('mousePressed', ...end)

@@ -14,7 +14,7 @@ import type { AnchorRef } from '../src/cursor/cue'
 import { invite } from './invite'
 import { mountReviewOrder } from './order'
 import { inviteRoom, mountPanel } from './panel/panel'
-import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, welcomeKeys } from './github'
+import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, closeOpenForm, focusAnchor, focusSoon, keepOn, mountGithub, tickCommentTimes, refreshWelcomeKeys } from './github'
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
@@ -415,7 +415,7 @@ let keysRead: Record<string, unknown> | undefined
 /** On their way to Orca: over what was read until it answers, so two quick changes never undo each other. */
 const keysSaving: Record<string, string> = {}
 function applyKeys() {
-  if (setKeys(keysRead && { ...keysRead, ...keysSaving })) (cursor?.keysChanged(), document.querySelector('.welcome-keys')?.replaceWith(welcomeKeys()), render())
+  if (setKeys(keysRead && { ...keysRead, ...keysSaving })) (cursor?.keysChanged(), refreshWelcomeKeys(), render())
 }
 async function readKeys() {
   const asked = ++keysAsked
@@ -2438,6 +2438,7 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && tickCommentTimes())
 
 function renderError(errors: string[], retry?: () => void) {
+  closeOpenForm()
   clearHeader()
   clearBar()
   slots.overlay.replaceChildren(
@@ -2781,17 +2782,19 @@ function show(result: ParseResult, same = false) {
       clearBar()
       // The form covers the page, whose own <main> is still there: render() gives it back.
       coverPage(true)
+      closeOpenForm()
       if (isCommit) {
         const tab = commitTab(text)
         return void (tab.isConnected || slots.overlay.replaceChildren(tab))
       }
       const form = hub.openForm(emptyLauncher ? '{}' : text), was = slots.overlay.firstElementChild?.className
       slots.overlay.replaceChildren(form)
-      if (form.matches('.overlay') && form.className !== was) appearDialog(form)
+      if (form.matches('.overlay') && form.className !== was) appearDialog(form, form.querySelector<HTMLElement>('.gh-open') ?? undefined)
       return
     }
     return void (waitsForText(error) || error())
   }
+  closeOpenForm()
   for (let i = later.length - 1; i >= 0; i--) {
     const x = later[i]
     if (x.unknown && sameReview(x.of, result.review) && result.review.findings.some((f) =>
