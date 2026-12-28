@@ -134,7 +134,7 @@ function Handoff({ r }: { r: Review }) {
         <ShowTerminal id={done.terminalId} />
         {/* The worker wrote the file and the tab reloaded it: nothing to save. */}
         <span className="who">{t('handoff.noSave')}</span>
-        {last?.unrecorded && done === last.result && <span className="warn" data-say="">{t('handoff.unrecorded')}</span>}
+        {last?.unrecorded && done.at === last.result?.at && <span className="warn" data-say="">{t('handoff.unrecorded')}</span>}
       </div>
     )
   const code = codeOf(last?.error)
