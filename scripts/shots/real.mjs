@@ -20419,7 +20419,7 @@ if (process.argv[5] === 'tabswitch') {
 function at(has, tok, end = false, side = 'modified') { return ev(`(() => { for (const l of document.querySelectorAll('.editor.${side} .view-line')) { const t = l.textContent.replace(/\u00a0/g, ' '); if (!t.includes(${JSON.stringify(has)})) continue; const b0 = l.getBoundingClientRect(); if (b0.top < 110 || b0.bottom > innerHeight - 60) continue; const tw = document.createTreeWalker(l, NodeFilter.SHOW_TEXT); for (let n; (n = tw.nextNode());) { const i = n.data.indexOf(${JSON.stringify(tok)}); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${tok.length}); const b = r.getBoundingClientRect(); return [${end} ? b.right - 1 : b.left + 1, b.top + b.height / 2] } } return null })()`) }
 const d1 = await at("method: 'POST'", 'method'), d2 = await at("method: 'POST'", "'POST'", true)
 await step('drag', () => drag(d1, d2))
-await step('copy', () => key('c', 'KeyC', 4))
+await step('copy', () => key('c', 'KeyC', MOD))
 // 1b. split: a drag on the old side too (the original editor)
 if (mode === 'split') {
   const o1 = await at("const res = await fetch(this.baseUrl + path, {", 'fetch', false, 'original'), o2 = await at("const res = await fetch(this.baseUrl + path, {", 'path', true, 'original')
