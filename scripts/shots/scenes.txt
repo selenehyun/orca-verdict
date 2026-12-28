@@ -460,3 +460,4 @@
 9 THEME=light LOC=fr W=320 node scripts/shots/real.mjs off sample unified finding-send
 5 THEME=light node scripts/shots/real.mjs quiet sample unified first-background
 5 THEME=dark node scripts/shots/real.mjs quiet sample unified first-background
+8 GH=remote LOC=en node scripts/shots/real.mjs off sandbox-pr1-finding unified review-numbers

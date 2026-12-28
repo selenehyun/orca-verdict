@@ -48,9 +48,9 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 - **Keys:** `B` (list), `⌘↵` (finish). In the merge menu and the agent picker the arrows, `Enter` and `Esc`; in View settings `S`, `F`, `M`, `L`, `H`. `Esc` closes any open popover and the focus returns to its button.
 - **Focus:** while GitHub is read again, the focused PR button keeps it, else the PR number gets it.
 - **Kept:** the gear and the View settings menu (React, `cursor/settings.tsx`) are one element, which each draw of the header puts back in its place. Picker, skills and checks popovers stay open over a redraw.
-- **Said:** progress, loading and failure of the PR read, the merge state, how each review skill ended (`data-say`, `role=alert`). The meter is a `progressbar`.
+- **Said:** progress, loading and failure of the PR read, the merge state, how each review skill ended (`data-say`, `role=alert`). When there are findings to decide, the header gives their progress and the meter is a `progressbar`. The waiting count appears only when positive.
 - **State:** reads `review`, `prefs`, `cursor`, GitHub's `load`, `status`, `desk`, `session`, `merge`, and `gh` and `checksOpen` in `walk.ts`. Writes `mode`, `desk.submitOpen` and its own open popover.
-- **Scenes:** `agent-picker`, `agent-choice`, `agent-picker-pr`, `view-settings`, `gh merge`, `gh merge-ends`, `popup`, `self-review-github`, `gh refresh`, `refresh-pinned`, `gh skill-none`, `gh review-md-draft`, `gh review-md-add`, `header`.
+- **Scenes:** `agent-picker`, `agent-choice`, `agent-picker-pr`, `view-settings`, `gh merge`, `gh merge-ends`, `popup`, `self-review-github`, `gh refresh`, `refresh-pinned`, `gh skill-none`, `gh review-md-draft`, `gh review-md-add`, `header`, `review-numbers`.
 - **No scene:** none found.
 
 ## Hint line
@@ -88,7 +88,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## Bottom bar
 
-- **Drawn by:** React, `Bar` in `bar.tsx`; `drawBar` draws it alone. Its controls are [Orca's components](reference.md#orcas-components). It holds the dismiss note and the cost popover (`Cost`). Its elements stay from draw to draw, but for the note's field: new ones would open the popover again. A button pressed there with the mouse gives the focus up at the next draw (`leftFocus`), as in the zones that are drawn anew.
+- **Drawn by:** React, `Bar` in `bar.tsx`; `drawBar` draws it alone. Its controls are [Orca's components](reference.md#orcas-components). It holds the dismiss note, the picked count when present, and the cost popover (`Cost`) when a record exists. Its elements stay from draw to draw, but for the note's field: new ones would open the popover again. A button pressed there with the mouse gives the focus up at the next draw (`leftFocus`), as in the zones that are drawn anew.
 - **Keys:** `Enter` in the note dismisses; `1`, `2`, `3` choose the reason; `Esc` closes.
 - **Focus:** **Next unchecked file** keeps the focus over its own press; when it is gone, the finish button gets it.
 - **Kept:** the note's text, caret and draft record.

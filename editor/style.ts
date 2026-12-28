@@ -332,8 +332,10 @@ body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: 
 
 /* Header */
 header.top { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; min-width: 0; min-height: 48px; }
-.top h1 { margin: 0; font-size: 13px; font-weight: 600; flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-title { display: flex; align-items: center; gap: 12px; flex: 1 1 160px; min-width: 0; }
+.top h1 { margin: 0; font-size: 13px; font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top .progress { font-size: var(--ctl-font); color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.top .review-numbers { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .top .progress b { color: var(--orca-foreground); }
 .meter { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--orca-border); }
 .meter span { display: block; height: 100%; background: var(--focus); transition: width .3s; }
@@ -723,7 +725,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 @media (max-width: 520px) {
   .summary { padding: 16px; }
   .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
-  .bar :is(.keys, .st:not(.picked), .st > span) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
+  .bar .keys { display: none; }
 }
 .summary [role="alert"] { overflow-wrap: anywhere; }
 /* A hand-off on its way: the spinner, the text, then the way to the terminal of an agent that asks for input at the right. */

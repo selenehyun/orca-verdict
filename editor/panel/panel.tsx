@@ -27,9 +27,6 @@ body.list-collapsed .invite { width: calc(var(--panel-w, 340px) - 1px); }
 .panel kbd { height: 16px; min-width: 16px; font-size: 10px; }
 
 .ph { padding: 14px 16px 12px; box-shadow: 0 1px 0 var(--orca-border); }
-.ph .big { display: flex; align-items: baseline; gap: 8px; }
-.ph .big b { font-size: 26px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
-.ph .big span { color: var(--orca-muted-foreground); }
 
 .plist { flex: 1; min-height: 0; overflow: auto; padding: 4px 0 8px; }
 .plist.with-changed-behavior { overflow-x: hidden; }
@@ -77,7 +74,7 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .pfoot { flex: none; }
 .cov { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 16px; box-shadow: 0 -1px 0 var(--orca-border); text-align: left; }
 .cov:hover { background: var(--ctl-hover); }
-.cov .tx { font-size: 12px; color: var(--orca-muted-foreground); white-space: nowrap; }
+.cov .tx { font-size: 12px; color: var(--focus); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cov .covbar { flex: 1; height: 4px; min-width: 24px; border-radius: 2px; background: var(--orca-muted); overflow: hidden; display: block; }
 .cov .covbar i { display: block; height: 100%; background: var(--add); }
 .resize { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
@@ -91,9 +88,10 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .bulk .d { flex: 1 1 100%; font-size: 12px; color: var(--orca-muted-foreground); }
 /* Sub-headings under a section (a folder) and the conversation's own words: one size, on the rows' left edge. */
 .conv .gh-sub, .plist > .gh-sub, .files .dir { padding: 8px 16px 2px; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 /* Orca's Tabs, its line variant. The chosen one has the same weight, so that no tab moves. */
-.tab { position: relative; display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; color: var(--orca-muted-foreground); }
+.tab { position: relative; display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); }
+.tab.no-count::before { content: ' 0'; white-space: pre; visibility: hidden; order: 1; }
 .tab:hover { color: var(--orca-foreground); }
 .tab[aria-selected="true"] { color: var(--orca-foreground); }
 .tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0 -4px; border-bottom: 2px solid; }
@@ -245,6 +243,7 @@ function paint(r: Review) {
   const m = panelModel(r)
   const talk = host!.conversation?.()
   const tab = host!.tab()
+  const files = host!.files()
   // Each list keeps its own place while another one shows.
   if (shownTab && shownTab !== tab) scrolls[shownTab] = list.current!.scrollTop
   if (shownTab === 'files' && shownTab !== tab) inviteLeft = inviteRoom()
@@ -267,7 +266,6 @@ function paint(r: Review) {
     const hold = shownTab === tab && scroll <= was && list.current!.matches(':hover') && (!!wanted || !onBox)
     const onRows = hold && !onBox
     inviteWaits = hold && !was && !!wanted
-    const files = host!.files()
     content = <Fragment key={draw}>
       {(hold ? was > 0 : wanted) && <div className="invite">{wanted}</div>}
       {host!.fileGroups?.(files, fileTree) ?? fileTree(files)}
@@ -296,7 +294,7 @@ function paint(r: Review) {
     <CleanFiles r={r} />
   </Fragment>
   root ??= createRoot(at)
-  flushSync(() => root!.render(<Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<><Count m={m} /><Tabs r={r} cur={tab} talk={talk} /></>} foot={<Coverage r={r} />}>{content}</Panel>))
+  flushSync(() => root!.render(<Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<Tabs r={r} cur={tab} talk={talk} />} foot={<Coverage files={files} />}>{content}</Panel>))
   settle()
   if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
   shownTab = tab
@@ -325,35 +323,28 @@ function Panel({ draw, tab, changed, kept, top, foot, children }: { draw: number
     </aside>
   )
 }
-function Coverage({ r }: { r: Review }) {
-  const cov = cleanFiles(r, seenPaths())
-  return cov.total > 0 && (
-    <button type="button" className="cov" data-anchor="panel.progress" title={t('panel.cleanOpen')} onClick={() => {
-      openFolds.clean = true
-      host?.render()
-      requestAnimationFrame(() => list.current!.querySelector('[data-anchor="fold.clean"]')?.scrollIntoView({ block: 'nearest' }))
-    }}>
-      <span className={cov.seen < cov.total ? 'tx unseen' : 'tx'}>{t('panel.seenFiles', { seen: cov.seen, total: cov.total })}</span>
-      <span className="covbar" aria-hidden="true"><i style={{ width: `${(100 * cov.seen) / cov.total}%` }} /></span>
+function Coverage({ files }: { files: FileRow[] }) {
+  const viewed = host?.viewed?.()
+  const total = files.length
+  const count = files.filter((f) => f.viewed ? f.viewed === 'VIEWED' : f.seen).length
+  return total > 0 && (
+    <button type="button" className="cov" data-anchor="panel.progress" onClick={() => host?.setTab('files')}>
+      <span className="tx">{viewed ? `${t('gh.viewed')} ${count}/${total}` : t('panel.seenFiles', { seen: count, total })}</span>
+      <span className="covbar" aria-hidden="true"><i style={{ width: `${(100 * count) / total}%` }} /></span>
     </button>
   )
 }
 
-function Count({ m }: { m: PanelModel }) {
-  const { open, agent, done } = m.counts
-  return <div className="big" data-anchor="panel.count"><b>{open}</b><span>{t('panel.count', { agent, done })}</span></div>
-}
-
 /** 지적 n | 파일 n | 대화 n: the lists. */
 function Tabs({ r, cur, talk }: { r: Review; cur: ListTab; talk: ReturnType<NonNullable<PanelHost['conversation']>> }) {
-  const tab = (id: ListTab, label: string) => (
-    <button type="button" className="tab" role="tab" id={`tab-${id}`} aria-controls="list-panel" tabIndex={cur === id ? 0 : -1} aria-selected={cur === id} data-anchor={`tab.${id}`} onClick={() => host!.setTab(id)}>{label}</button>
+  const tab = (id: ListTab, label: string, count?: number) => (
+    <button type="button" className={count ? 'tab' : 'tab no-count'} role="tab" id={`tab-${id}`} aria-controls="list-panel" tabIndex={cur === id ? 0 : -1} aria-selected={cur === id} data-anchor={`tab.${id}`} onClick={() => host!.setTab(id)}>{label}</button>
   )
   return (
     <div className="tabs" role="tablist" aria-label={t('tabs.aria')}>
-      {tab('findings', t('tabs.findings', { n: r.findings.length }))}
-      {tab('files', t('tabs.files', { n: r.files.length }))}
-      {talk && tab('conversation', talk.count === undefined ? t('gh.conversation') : t('tabs.conversation', { n: talk.count }))}
+      {tab('findings', t('tabs.findings', { n: r.findings.length }), r.findings.length)}
+      {tab('files', t('tabs.files', { n: r.files.length }), r.files.length)}
+      {talk && tab('conversation', !talk.count ? t('gh.conversation') : t('tabs.conversation', { n: talk.count }), talk.count)}
     </div>
   )
 }

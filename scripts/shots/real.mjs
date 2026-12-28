@@ -926,6 +926,10 @@ if (process.argv[5] === 'margin') {
   await (await import('./margin-scene.mjs')).scene({ ev, cdp, click, mouse, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode].join('-') })
   process.exit(0)
 }
+if (process.argv[5] === 'review-numbers') {
+  await (await import('./review-numbers-scene.mjs')).scene({ ev, cdp, sleep, OUT })
+  process.exit(0)
+}
 if (process.argv[5] === 'file-heads') {
   await (await import('./file-heads-scene.mjs')).scene({ ev, cdp, mouse, key, sleep, logs })
   process.exit(0)
@@ -5949,6 +5953,8 @@ if (process.argv[5] === 'bottom-bar') {
     assert.equal(await ev(`document.querySelector('.top h1').title`), summary, 'drawn again')
   }
 
+  await ev(`window.__replace(JSON.stringify({ ...JSON.parse(window.__ackBuffer()), agentUsage: { review: { model: 'fixture-model', costUsd: 0 } } }))`)
+  await sleep(400)
   // First, as a message may lie over the button on a narrow screen.
   const cost = () => ev(`[!!document.querySelector('.cost-pop'), document.activeElement.matches('.cost') ? 'cost' : document.activeElement.localName]`)
   await press('[data-anchor="bar.cost"] button')
@@ -6300,7 +6306,7 @@ if (process.argv[5] === 'controls') {
   await ev(`window.__on.theme.forEach((fn) => fn())`)
   await sleep(900)
   assert.equal(await tip(), null, 'a key closes it, and it stays away while the pointer rests there')
-  await to('.bar .st')
+  await to('.bar .send')
   await to(file)
   await sleep(900)
   assert.equal(await tip(), path, 'it is back once the pointer comes again')
@@ -6317,7 +6323,7 @@ if (process.argv[5] === 'controls') {
   }
 
   // The keyboard: from another control, not when the focus is given back.
-  await to('.bar .st')
+  await to('.bar .send')
   await ev(`document.querySelector('[data-anchor="btn.ghMergeMenu"]').focus()`)
   await tab()
   assert.equal(await tip(), name, 'Tab brings it')
@@ -10960,7 +10966,7 @@ if (process.argv[5] === 'gh') {
     const marked = () => ev(`[...document.querySelectorAll('.conv [aria-current]')].map((e) => e.dataset.id)`)
     const focused = () => ev(`document.activeElement.dataset.anchor ?? document.activeElement.className`)
     const place = () => ev("document.querySelector('.diff').scrollTop")
-    const decided = () => ev("document.querySelector('.bar .st').textContent")
+    const decided = () => ev("JSON.parse(window.__ackBuffer()).findings.map((f) => f.decision?.state ?? null).join()")
     await ev(`sessionStorage.setItem('seed', '{"finding":true}')`)
     await cdp('Page.reload'); await sleep(2500)
     await wait("!!document.querySelector('[data-anchor=\"tab.conversation\"]')")
@@ -19560,7 +19566,7 @@ if (process.argv[5] === 'starting') {
   const answer = (name) => ev(`(window.__open.${name}(), new Promise((ok) => setTimeout(ok, 350)))`)
   const due = () => ev("(window.__due(), new Promise((ok) => setTimeout(ok, 50)))")
   // Where everything else is: the page above the bar, the counts and the button.
-  const places = () => ev(`['.diff', '.bar', '.bar .st', '.bar .send'].map((x) => { const { x: left, y, width, height } = document.querySelector(x).getBoundingClientRect(); return [left, y, width, height].map(Math.round).join() })`)
+  const places = () => ev(`['.diff', '.bar', '.bar .send'].map((x) => { const { x: left, y, width, height } = document.querySelector(x).getBoundingClientRect(); return [left, y, width, height].map(Math.round).join() })`)
   const AGENT = '[data-anchor="header.agent"]', PICK = '.top .agent-picker-toggle', VIEWED = '.gh-viewed input', LIST = '.frow .cb input', RESOLVE = '.gh-thread .gh-foot > .gh-row [data-write]', REPLY = '.gh-reply [data-write]'
   /** Each control as [off, how it looks]. */
   const looks = (...at) => ev(`${JSON.stringify(at)}.map((x) => { const el = document.querySelector(x); return [el.getAttribute('aria-disabled'), getComputedStyle(el.closest('label') ?? el).opacity] })`)
