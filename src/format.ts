@@ -21,6 +21,17 @@ export const FILE_NOTES: readonly FileNote[] = ['binary', 'missing', 'rebuilt', 
  *  `note` (a PR opened by URL; `binary` also from git): why a file shows no lines (binary, no patch from GitHub, a pure rename) or that its
  *  diff was rebuilt from the base and head blobs. `previousPath`: a renamed file's old path. */
 export type ReviewFile = { path: string; status?: FileStatus; hunks?: Hunk[]; content?: Partial<Record<CodeRef, string>>; note?: FileNote; previousPath?: string }
+/** Its lines are not here: listed by ref only, or with none from GitHub (no patch, too big). */
+export const unread = (f: ReviewFile | undefined) => !!f && (!f.hunks || (f.note === 'missing' && !f.hunks.length))
+/** The changed lines of a file as far as they are known. Undefined: they were not read, or GitHub only said that a renamed file has none, which it also
+ *  says of a binary one that changed. `same`: whether both sides of its picture, once read, are the same bytes. */
+export function countsOf(f: ReviewFile, same?: boolean): { plus: number; minus: number } | 'binary' | undefined {
+  if (same) return { plus: 0, minus: 0 }
+  if (f.note === 'binary' || same === false) return 'binary'
+  if (unread(f) || (f.note === 'renamed' && !f.hunks!.length)) return
+  const lines = f.hunks!.flatMap((h) => h.lines)
+  return { plus: lines.filter((l) => l.type === 'add').length, minus: lines.filter((l) => l.type === 'del').length }
+}
 /** A review of a GitHub PR opened by URL (no checkout): the diff is GitHub's at `headSha`. */
 export type GithubSource = { url: string; owner: string; repo: string; number: number; headSha: string; baseSha: string; /** The merge base the diff was built on (GitHub's old side). */ mergeBase?: string; baseRef?: string; filesCapped?: number }
 export type DismissReason = 'false-positive' | 'intended' | 'out-of-scope'

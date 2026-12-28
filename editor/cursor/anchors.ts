@@ -1,7 +1,6 @@
 // Where cue targets are on screen: `data-anchor` elements, code line ranges in the Monaco editors
 // (getScrolledVisiblePosition, so editor scroll and view zones count), and the code view's edges.
 // Watches scroll, resize and editor layout, and tells the controller when targets moved.
-import { withoutTitles } from '../../src/moved'
 import type { AnchorRef, Side } from '../../src/cursor/cue'
 import type { UserKind } from '../../src/cursor/engine'
 import type { CursorEvent } from '../../src/cursor/screen'
@@ -9,6 +8,7 @@ import { selectionExcerpt, selKey, Settle, type Selected } from '../../src/curso
 import { edgeOf, linesRect, modKey, type Rect } from '../../src/cursor/geometry'
 import { PrClock, type HunkInView } from '../../src/cursor/pr-signals'
 import { offPlace } from '../diff'
+import { codeIn } from '../moved'
 import * as monaco from '../../vendor/monaco/monaco.js'
 
 /** One editor showing code the cursor may point at, with its model-line ↔ file-line mapping. */
@@ -478,7 +478,7 @@ export class Signals {
       if (w) end.column = w.endColumn
       if (w && line) next = { how: this.clicks >= 2 ? 'double' : 'click', text: w.word, where: 'code', path: cv.path, side: cv.side, line, endLine: line, col: w.startColumn, endCol: w.endColumn }
     } else {
-      const excerpt = selectionExcerpt(withoutTitles(model.getValueInRange(sel)))
+      const excerpt = selectionExcerpt(codeIn(ed, sel))
       const { text } = excerpt
       // A drag that ends at column 1 does not take that line.
       const last = sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber

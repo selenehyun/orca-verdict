@@ -58,8 +58,8 @@ A **habit** is one remark that the person made in their own words in at least th
 
 ### Only additions
 
-1. Read REVIEW.md, the rules, the machine checks and the person's own remarks. Leave the rest of step 1.
-2. List the habits, up to five, the most frequent first. **With none, stop here**: leave REVIEW.md as it is, make no review, and say how many remarks in how many pull requests you read. Call them too few only when every source could be read; otherwise name the one that could not.
+1. Read REVIEW.md, the rules, the machine checks and the person's own remarks. Leave the rest of step 1. When the prompt names a file with their remarks, read that file to its end and skip both commands for them: it holds what they would print.
+2. List the habits, up to five, the most frequent first. **With none, stop here**: leave REVIEW.md as it is, make no review, and say how many remarks in how many pull requests you read. Call them too few only when every source could be read; otherwise name the one that could not. In a worktree that Verdict made for this, also call `review_skill_done` with `{ "name": "init-review-md" }`: Verdict then tells the person that nothing repeats.
 3. Write each habit as one sentence or entry under the heading of REVIEW.md where it belongs. Every line that is there stays word for word.
 4. Go on with steps 3 to 5 for the added lines only.
 

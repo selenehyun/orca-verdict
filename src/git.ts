@@ -370,7 +370,7 @@ export function gitDiff(cwd: string, base: string, head: string): Promise<Review
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error('base and head must be plain git refs'))
   const span = [`${base}...${head}`]
   return run(cwd, [...DIFF, '-U3', ...span, '--']).then(parseUnifiedDiff, (e: Error) =>
-    tooMuch(e) ? fileByFile(cwd, '-U3', span, ({ path, previousPath, status }) => ({ path, ...(previousPath ? { previousPath } : {}), ...(status ? { status } : {}), hunks: [], note: 'missing' }), MOST) : Promise.reject(e))
+    tooMuch(e) ? fileByFile(cwd, '-U3', span, ({ path, previousPath, status, binary }) => ({ path, ...(previousPath ? { previousPath } : {}), ...(status ? { status } : {}), hunks: [], note: binary ? 'binary' : 'missing' }), MOST) : Promise.reject(e))
 }
 
 /** `git diff` as parseUnifiedDiff reads it, whatever the user's color, external tool, text converter, prefix or rename
@@ -502,7 +502,7 @@ export async function gitSnapshot(cwd: string): Promise<string> {
 export const lineOf = (out: string) => out.replace(/\r?\n$/, '')
 export const gitHead = (cwd: string) => run(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => '')
 
-type Cut = { path: string; previousPath?: string; status?: 'added' | 'deleted'; adds: number; dels: number; blob: string; size: number }
+type Cut = { path: string; previousPath?: string; status?: 'added' | 'deleted'; adds: number; dels: number; binary?: true; blob: string; size: number }
 /** The files of `git diff <span>`, each read alone, six at a time and the smallest first: for a diff over run's 16 MiB. A file too
  *  large alone, one whose path cannot be asked for again (bytes that are not UTF-8 read as U+FFFD), and one that
  *  does not fit in `most` with those kept before it, are what `cut` makes of them. */
@@ -522,7 +522,7 @@ async function fileByFile(cwd: string, context: '-U0' | '-U3', span: string[], c
     if (previousPath !== undefined) i += 2
     const n = all.length
     const { blob, kind } = raw[n]!
-    all.push({ path, ...(previousPath !== undefined ? { previousPath } : {}), ...(kind === 'A' ? { status: 'added' as const } : kind === 'D' ? { status: 'deleted' as const } : {}), adds: Number(adds) || 0, dels: Number(dels) || 0, blob, size: sizes[2 * n]! + sizes[2 * n + 1]! })
+    all.push({ path, ...(previousPath !== undefined ? { previousPath } : {}), ...(kind === 'A' ? { status: 'added' as const } : kind === 'D' ? { status: 'deleted' as const } : {}), adds: Number(adds) || 0, dels: Number(dels) || 0, ...(adds === '-' ? { binary: true as const } : {}), blob, size: sizes[2 * n]! + sizes[2 * n + 1]! })
   }
   const read = ({ path, previousPath }: Cut) => {
     const paths = [...(previousPath !== undefined ? [previousPath] : []), path]
