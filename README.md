@@ -25,7 +25,7 @@ Open **Verdict** in Orca's right sidebar and pick a pull request, or press **⌘
 
 ### 3. Comment and submit
 
-Select a line and press `C` to comment on it. Mark a file **Viewed** to fold it away. **Submit review** sends your comments with an approval or a request for changes. Verdict only posts or merges when you tell it to.
+Drag to select code, then click **Comment** beside the selection. Mark a file **Viewed** to fold it away. **Submit review** sends your pending comments on their own, or with an approval or a request for changes. Verdict only posts or merges when you tell it to.
 
 Do you want to judge what an agent found in your own branch instead? See [Judge an agent's review](#judge-an-agents-review).
 
