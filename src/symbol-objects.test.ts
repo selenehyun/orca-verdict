@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DATA_DIR } from './build.mjs'
 import { findPrograms, pathOr, run } from './git'
 import type { SymbolAnswer, SymbolSpot, SymbolWhere } from './protocol'
+import { objectStores } from './symbol-objects'
 import { symbolRequests } from './symbols'
 import { hostedTest } from './test-jail'
 import { until } from './test-repo'
@@ -19,7 +20,7 @@ async function filesAt(dir: string): Promise<unknown[]> {
   }))
 }
 
-async function prove(cloned: boolean, held: boolean) {
+async function prove({ cloned = false, held = false, partial = false, present = false, limit = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pinned-symbols-'))
   const seed = join(root, 'seed')
   const clone = join(root, 'clone')
@@ -38,30 +39,51 @@ async function prove(cloned: boolean, held: boolean) {
     await git(seed, 'add', 'total.ts')
     await git(seed, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'seed')
     if (cloned) {
-      await git(root, 'clone', '-q', '--no-local', seed, clone)
-      await git(clone, 'remote', 'set-url', 'origin', 'https://github.com/demo/shop.git')
+      if (partial) {
+        const origin = join(root, 'origin.git')
+        await git(root, 'clone', '-q', '--bare', '--no-local', seed, origin)
+        await git(origin, 'config', 'uploadpack.allowFilter', 'true')
+        await git(root, 'clone', '-q', '--no-checkout', '--filter=blob:none', 'file://' + origin, clone)
+        await git(clone, 'remote', 'add', 'github', 'https://github.com/demo/shop.git')
+      } else {
+        await git(root, 'clone', '-q', '--no-local', seed, clone)
+        await git(clone, 'remote', 'set-url', 'origin', 'https://github.com/demo/shop.git')
+      }
     }
-    const before = cloned ? await filesAt(clone) : undefined
     await writeFile(join(seed, 'total.ts'), 'export const total = 42\n')
     await git(seed, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qam', 'change')
     const ref = await git(seed, 'rev-parse', 'HEAD')
+    if (present) {
+      await git(seed, 'config', 'uploadpack.allowFilter', 'true')
+      await git(clone, 'remote', 'set-url', 'origin', 'file://' + seed)
+      await git(clone, 'fetch', '-q', '--filter=blob:none', 'origin', ref)
+      const blob = await git(seed, 'rev-parse', `${ref}:total.ts`)
+      assert.ok((await git(clone, 'rev-list', '--objects', '--missing=print', ref)).split('\n').includes(`?${blob}`))
+    }
+    const before = cloned ? await filesAt(clone) : undefined
     await writeFile(join(bin, 'gh'), `#!${process.execPath}
 const path = process.argv.at(-1)
 const responses = {
   ['repos/demo/shop/git/commits/' + ${JSON.stringify(ref)}]: { tree: { sha: 'tree' } },
-  'repos/demo/shop/git/trees/tree?recursive=1': { tree: [{ type: 'blob', path: 'sure.ts' }] }
+  'repos/demo/shop/git/trees/tree?recursive=1': { tree: [{ type: 'blob', path: 'sure.ts' }, { type: 'blob', path: 'total.ts' }] }
 }
 const raw = path.startsWith('repos/demo/shop/contents/sure.ts?ref=')
 if (raw || responses[path]) process.stdout.write('HTTP/2.0 200 OK\\nX-Test: yes\\n\\n' + (raw ? 'export const sure = 1\\n' : JSON.stringify(responses[path])))
 else process.exitCode = 1
 `, { mode: 0o755 })
     await writeFile(join(bin, 'git'), `#!${process.execPath}
-const { appendFileSync, existsSync } = require('node:fs')
+const { appendFileSync, existsSync, writeFileSync, truncateSync } = require('node:fs')
 const { spawnSync } = require('node:child_process')
 const args = process.argv.slice(2)
 const url = args.indexOf('https://github.com/demo/shop.git')
 if (url >= 0) {
   appendFileSync(${JSON.stringify(activity)}, JSON.stringify([process.cwd(), args.slice(url + 1), process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES]) + '\\n')
+  if (${limit} && !process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES) {
+    const file = 'objects/pack/pack-size-check';
+    writeFileSync(file, '');
+    truncateSync(file, 65 * 1024 * 1024);
+    process.exit(0);
+  }
   args[url] = ${JSON.stringify('file://' + seed)}
 }
 const run = () => {
@@ -77,6 +99,17 @@ if (url >= 0 && ${held}) {
 } else run()
 `, { mode: 0o755 })
     process.env.PATH = `${bin}:${parent}`
+    if (limit) {
+      const stores = objectStores(stop.signal, () => false)
+      const get = (top?: string) => stores.start('demo/shop', ref, top, async () => undefined, async () => {})
+      assert.equal(await get(), 'limit')
+      assert.equal(await get(), 'limit')
+      const borrowed = await get(clone)
+      assert.equal(typeof borrowed, 'object')
+      const calls = (await readFile(activity, 'utf8')).trim().split('\n')
+      assert.equal(calls.length, 2)
+      return
+    }
     type Find = (input: { want: string; id: string; where: SymbolWhere; spot: SymbolSpot; loaded?: true }, context: { panel: { id: string }; signal: AbortSignal }) => Promise<SymbolAnswer>
     let find!: Find
     const host = { log() {}, panels: { post() {}, handle(name: string, fn: Find) { if (name === 'symbols.find') find = fn } } }
@@ -93,9 +126,14 @@ if (url >= 0 && ${held}) {
       moved.abort()
       await first
       assert.deepEqual(await find({ ...input, want: 'type', spot: { path: 'sure.ts', line: 1, col: 14, word: 'sure' } }, context), { state: 'type', signature: 'const sure: 1', docs: '' })
+      assert.deepEqual(await find({ ...input, want: 'type', spot: { path: 'absent.ts', line: 1, col: 1, word: 'absent' } }, context), { state: 'none' })
       await writeFile(release, '')
     }
     assert.deepEqual(await find({ ...input, want: 'type' }, context), { state: 'type', signature: 'const total: 42', docs: '' })
+    if (present) {
+      assert.equal(await readFile(activity, 'utf8').catch(() => ''), '', 'the reader already has the commit')
+      return
+    }
     const calls = (await readFile(activity, 'utf8')).trim().split('\n').map((line) => JSON.parse(line))
     assert.equal(calls.length, 1)
     const [[path, refs, alternate]] = calls
@@ -103,7 +141,7 @@ if (url >= 0 && ${held}) {
     assert.deepEqual(refs, [ref])
     assert.deepEqual(await readdir(join(path, 'refs', 'heads')), [])
     if (cloned) {
-      assert.equal(alternate, join(clone, '.git', 'objects'))
+      assert.equal(alternate, partial ? null : join(clone, '.git', 'objects'))
       assert.deepEqual(await filesAt(clone), before)
     }
     if (held) {
@@ -129,5 +167,9 @@ if (url >= 0 && ${held}) {
   }
 }
 
-hostedTest('the pinned commit borrows from a clone without changing its files', () => prove(true, false))
-hostedTest('moving off a name leaves one fetch for the next lookup and worker shutdown removes it', () => prove(false, true))
+hostedTest('the pinned commit borrows from a clone without changing its files', () => prove({ cloned: true }))
+hostedTest('moving off a name leaves one fetch for the next lookup and worker shutdown removes it', () => prove({ held: true }))
+
+hostedTest('a partial clone reads a pinned commit it already has', () => prove({ cloned: true, partial: true, present: true }))
+hostedTest('a partial clone fetches a missing pinned commit without borrowing objects', () => prove({ cloned: true, partial: true }))
+hostedTest('a remembered size limit allows a new lookup with a clone', () => prove({ cloned: true, limit: true }))

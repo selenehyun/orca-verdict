@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, lstat, readFile, readdir, rm, stat, utimes, writeFile }
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DATA_DIR } from './build.mjs'
-import { endsGroup, execProgram, findPrograms, pathOr, programEnv } from './git'
+import { endsGroup, execProgram, findPrograms, pathOr, programEnv, run } from './git'
 
 const DELIMITER = process.platform === 'win32' ? ';' : ':'
 const PACKS = 4
@@ -20,18 +20,18 @@ export const storeEnv = (alternate?: string, avoid?: string) => programEnv(avoid
   GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_CONFIG_NOSYSTEM: '1'
 })
 
-const git = (path: string, args: string[], alternate?: string) => new Promise<string>((resolve, reject) =>
-  execProgram('git', ['-C', path, ...args], { maxBuffer: 64_000, timeout: 1000, env: storeEnv(alternate) }, (error, out) => error ? reject(error) : resolve(String(out).trim())))
+const git = (path: string, args: string[], alternate: string | undefined, avoid: string | undefined) => new Promise<string>((resolve, reject) =>
+  execProgram('git', ['-C', path, ...args], { maxBuffer: 64_000, timeout: 1000, env: storeEnv(alternate, avoid) }, (error, out) => error ? reject(error) : resolve(String(out).trim())))
 
 async function borrowed(top: string | undefined, slug: string) {
   if (!top) return
   const name = slug.replaceAll('.', '[.]').replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`)
   const urls = `^(https://github[.]com/|git@github[.]com:|ssh://git@github[.]com/)${name}([.]git)?/?$`
-  const matches = await git(top, ['config', '--local', '--get-regexp', '^remote[.].*[.]url$', urls]).catch(() => '')
+  const matches = await run(top, ['config', '--local', '--get-regexp', '^remote[.].*[.]url$', urls]).catch(() => '')
   if (!matches) return
-  if (await git(top, ['config', '--local', '--name-only', '--get-regexp', '^remote[.].*[.]promisor$']).catch(() => '')) return {}
-  const alternate = await git(top, ['rev-parse', '--path-format=absolute', '--git-path', 'objects']).catch(() => '')
-  const shallow = await git(top, ['rev-parse', '--path-format=absolute', '--git-path', 'shallow']).catch(() => '')
+  if (await run(top, ['config', '--local', '--name-only', '--get-regexp', '^remote[.].*[.]promisor$']).catch(() => '')) return {}
+  const alternate = await run(top, ['rev-parse', '--path-format=absolute', '--git-path', 'objects']).then((path) => path.trim()).catch(() => '')
+  const shallow = await run(top, ['rev-parse', '--path-format=absolute', '--git-path', 'shallow']).then((path) => path.trim()).catch(() => '')
   return { alternate: alternate && !alternate.includes(DELIMITER) ? alternate : undefined, shallow }
 }
 
@@ -118,6 +118,7 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
   const start = async (slug: string, sha: string, top: string | undefined, identify: () => Promise<string | undefined>, verify: (account?: string) => Promise<void>): Promise<FetchResult> => {
     if (!/^[a-f0-9]{40}$/.test(sha)) return 'fetch'
     const key = keyOf(slug, sha, top)
+    const limitKey = JSON.stringify([slug, top])
     for (const [k, until] of failed) if (until <= Date.now()) failed.delete(k)
     const had = await ready(slug, sha, top)
     if (had) return had
@@ -129,7 +130,7 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
       if (stored) return stored
     }
     if (life.aborted) return
-    if (limited.has(slug)) return 'limit'
+    if (limited.has(limitKey)) return 'limit'
     if ((failed.get(key) ?? 0) > Date.now()) return 'fetch'
     const run = (async (): Promise<FetchResult> => {
       if (stores.size + running.size >= PACKS) {
@@ -146,7 +147,7 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
       const account = await identify()
       const path = await mkdtemp(join(root, 'pack-'))
       try {
-        await git(path, ['init', '--bare', '--template='])
+        await git(path, ['init', '--bare', '--template='], undefined, top)
         if (alternate && clone?.shallow) {
           const file = await lstat(clone.shallow).catch(() => undefined)
           if (file?.isFile() && file.size <= 1_000_000) {
@@ -159,8 +160,8 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
         if (result !== true) return result
         if (await bytes(join(path, 'objects')) > PACK_BYTES) return 'limit'
         // Git only promotes a complete pack. The store is reusable only once the requested commit and its tree are readable.
-        if (await git(path, ['cat-file', '-t', sha], alternate) !== 'commit') return
-        const tree = await git(path, ['rev-parse', '--verify', `${sha}^{tree}`], alternate)
+        if (await git(path, ['cat-file', '-t', sha], alternate, top) !== 'commit') return
+        const tree = await git(path, ['rev-parse', '--verify', `${sha}^{tree}`], alternate, top)
         if (!/^[a-f0-9]{40}$/.test(tree) || life.aborted) return 'fetch'
         await verify(account)
         life.throwIfAborted()
@@ -171,7 +172,7 @@ export function objectStores(life: AbortSignal, inUse: (path: string) => boolean
       }
     })().catch(() => 'fetch' as const)
     const settled = run.then((store) => {
-      if (store === 'limit') limited.add(slug)
+      if (store === 'limit') limited.add(limitKey)
       if (store === 'fetch' && !life.aborted) failed.set(key, Date.now() + 60_000)
       return store
     }).finally(() => { running.delete(slug) })

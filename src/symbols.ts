@@ -59,8 +59,9 @@ type Deps = { tabWs(panel: string, tell?: boolean): Promise<{ path: string }>; t
 type Bytes = Uint8Array & { toString(encoding: 'utf8', from?: number, to?: number): string }
 const git = (cwd: string, args: string[], signal?: AbortSignal, stdin?: string, ok = [0], store?: ObjectStore) =>
   new Promise<Bytes>((resolve, reject) =>
-    execProgram('git', ['-C', cwd, ...args], { maxBuffer: 128 * 1024 * 1024, encoding: 'buffer', signal, ...(store ? { env: storeEnv(store.alternate, store.avoid) } : {}) }, (error, out) => {
-      if (error && !ok.includes((error as { code?: unknown }).code as number)) reject(new Error(`git ${args[0]} failed: ${error.message}`))
+    execProgram('git', ['-C', cwd, ...args], { maxBuffer: 128 * 1024 * 1024, encoding: 'buffer', signal, ...(store ? { env: storeEnv(store.alternate, store.avoid) } : {}) }, (error, out, stderr) => {
+      if (store && args[0] === 'grep' && stderr.length) reject(new Error(`git grep failed: ${stderr.toString()}`))
+      else if (error && !ok.includes((error as { code?: unknown }).code as number)) reject(new Error(`git ${args[0]} failed: ${error.message}`))
       else resolve(out as unknown as Bytes)
     }, stdin)
   )
@@ -80,10 +81,11 @@ async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSi
     if (size[1] === 'blob') found.set(path, out.toString('utf8', at, at + Number(size[2])))
     at += Number(size[2]) + 1
   }
-  if (store?.alternate) {
+  if (store) {
     const missing = asked.filter((p) => !found.has(p))
-    if (missing.length && (await git(cwd, ['ls-tree', '-r', '-z', '--name-only', sha, '--', ...missing.map((p) => `:(literal)${p}`)], signal, undefined, [0], store)).length) {
-      throw new Error(coded('symbols.why.fetch'))
+    if (missing.length) {
+      const tracked = await git(cwd, ['ls-tree', '-r', '-z', '--name-only', sha, '--', ...missing.map((p) => `:(literal)${p}`)], signal, undefined, [0], store)
+      if (tracked.length) throw new Error(coded('git.notFile', { path: tracked.toString('utf8').split('\0')[0] }))
     }
   }
   return paths.map((p) => found.get(p))
@@ -483,13 +485,12 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const top = ws && await gitTop(ws.path)
     if (top) {
       const args = refs.length === 2 ? ['merge-base', ...refs] : ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]
-      const at = github ? git(top, args, undefined, undefined, [0], { path: top }).then((out) => out.toString('utf8')) : run(top, args)
-      const sha = await at.then((x) => x.trim(), (e: unknown) => {
+      const sha = await run(top, args).then((x) => x.trim(), (e: unknown) => {
         if (!github) throw e
         return undefined
       })
       if (sha) {
-        const source = fromGit(top, sha, github ? { path: top, disk: top } : undefined)
+        const source = fromGit(top, sha)
         if (github || refs.length === 2) return source
         const parsed = parseReview(await deps.tabText(panel))
         if (!parsed.ok) return source
@@ -549,18 +550,21 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     return keep(await sourceOf(panel, where, follow))
   }
 
-  async function afterFetch(answer: SymbolAnswer, pending: Promise<Source | 'limit' | 'fetch' | undefined> | undefined, signal: AbortSignal, read: (source: Source) => Promise<SymbolAnswer>): Promise<SymbolAnswer> {
-    if (!pending || ['type', 'found', 'library'].includes(answer.state) || signal.aborted) return answer
+  async function afterFetch(initial: Promise<SymbolAnswer>, pending: Promise<Source | 'limit' | 'fetch' | undefined> | undefined, signal: AbortSignal, read: (source: Source) => Promise<SymbolAnswer>): Promise<SymbolAnswer> {
+    if (!pending) return initial
+    const original = await initial.then((answer) => ({ answer }), (error: unknown) => ({ error }))
+    const answer = 'answer' in original ? original.answer : undefined
+    if (answer && ['type', 'found', 'library', 'none'].includes(answer.state)) return answer
     const result = await new Promise<Source | 'limit' | 'fetch' | undefined>((done, fail) => {
       const cancel = () => done(undefined)
       if (signal.aborted) return cancel()
       signal.addEventListener('abort', cancel, { once: true })
       void pending.then(done, fail).finally(() => signal.removeEventListener('abort', cancel))
     })
-    if (signal.aborted) return answer
-    if (typeof result === 'object') return read(keep(result))
-    if (result && answer.state === 'unknown' && answer.cause === 'remote') return { ...answer, cause: result === 'limit' ? 'fetchLimit' : 'fetch' }
-    return answer
+    if (!signal.aborted && typeof result === 'object') return read(keep(result))
+    if ('error' in original) throw original.error
+    if (result && original.answer.state === 'unknown' && original.answer.cause === 'remote') return { ...original.answer, cause: result === 'limit' ? 'fetchLimit' : 'fetch' }
+    return original.answer
   }
   const validSpot = (s: SymbolSpot) => isTreePath(s?.path) && [s.line, s.col].every((n) => Number.isSafeInteger(n) && n > 0) && typeof s.word === 'string' && /^#?[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]{0,199}$/u.test(s.word)
 
@@ -570,10 +574,6 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     const stop = AbortSignal.any([signal, life])
     let pending: Promise<Source | 'limit' | 'fetch' | undefined> | undefined
     const follow = (result: NonNullable<typeof pending>) => { pending = result }
-    const ifReadFails = (error: unknown): SymbolAnswer => {
-      if (!pending || stop.aborted) throw error
-      return { state: 'unknown', cause: 'remote' }
-    }
     const explicit = !loaded && (want === 'type' || want === 'definition')
     if (explicit) {
       retry?.abort()
@@ -591,7 +591,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         return hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
       }
       const source = await kept(panel.id, where, follow)
-      return afterFetch(await read(source).catch(ifReadFails), pending, waiting, read)
+      return afterFetch(read(source), pending, waiting, read)
     }
     const ready = searches.loaded(commit)
     // The link under the pointer starts nothing and asks GitHub nothing.
@@ -602,7 +602,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }))
     }
     const source = loaded ? ready! : await kept(panel.id, where, explicit ? follow : undefined)
-    return afterFetch(await read(source).catch(ifReadFails), pending, waiting, read)
+    return afterFetch(read(source), pending, waiting, read)
   })
   orca.panels.handle('forms.prove', async ({ was, now, spans, shown }, { panel, signal }) => {
     if (!isTreePath(was?.path) || !isTreePath(now?.path)) throw new Error('path must be inside the repository')
