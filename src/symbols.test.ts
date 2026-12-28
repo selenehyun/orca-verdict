@@ -659,6 +659,26 @@ for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file d
     }
   })
 
+test('a process that ends before it says anything is no limit, also when its channel fails first', async () => {
+  await open()
+  const life = new AbortController()
+  const search = await handler(life.signal)
+  try {
+    subscribe('child_process', function made({ process: child }) {
+      queueMicrotask(() => {
+        if (!child.spawnargs.some((a) => a.endsWith('symbols-process.mjs'))) return
+        unsubscribe('child_process', made)
+        const ended = child as unknown as { emit(event: string, ...told: unknown[]): void }
+        ended.emit('error', new Error('channel closed'))
+        ended.emit('exit', 3, null)
+      })
+    })
+    await assert.rejects(search('src/cart.ts', 6, 33, 'apply'), /symbols process ended: 3/)
+  } finally {
+    life.abort()
+  }
+})
+
 test('a search that takes all the memory ends alone', async () => {
   const huge = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`huge/h${i}.ts`, `export const n = 1\n${'n;'.repeat(700_000)}`]))
   await open({}, { ...FILES, ...huge, 'huge/all.ts': `${Object.keys(huge).map((_, i) => `import './h${i}'\n`).join('')}export const a = 1\n` })
