@@ -1,5 +1,6 @@
 // Definitions and usages by meaning, for TypeScript and JavaScript: the TypeScript service over files read from the reviewed
-// commit, in a thread of a process of its own (src/symbols.ts starts it on first use). Nothing here runs or loads code of the checkout:
+// commit, in a thread of a process of its own (src/symbols.ts starts it on first use). Nothing here runs or loads code of the checkout
+// but a TypeScript whose bytes are published ones (src/installed-typescript.mjs):
 // sources, tsconfig and package.json are text, and only declaration files and the configs one extends are read from the disk.
 // Plain JavaScript: a thread does not go through Orca's transpiler.
 import { existsSync, readFileSync, realpathSync, readdirSync, statSync } from 'node:fs'
@@ -10,10 +11,18 @@ import { getHeapStatistics, setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { sameForm } from './forms.mjs'
+import { installed } from './installed-typescript.mjs'
 
 const VENDOR = fileURLToPath(new URL('../vendor/typescript/', import.meta.url))
+/** Verdict's own TypeScript, loaded on first use, and the declarations of the language that belong to it. */
+const OWN = {
+  get ts() {
+    return createRequire(import.meta.url)('../vendor/typescript/typescript.cjs')
+  },
+  lib: { has: (name) => existsSync(VENDOR + name), get: (name) => readFileSync(VENDOR + name, 'utf8') }
+}
+/** The one of the search that runs now: only one does at a time. */
 let ts
-const service = () => (ts ??= createRequire(import.meta.url)('../vendor/typescript/typescript.cjs'))
 
 const ROOT = '/r/'
 const LIB = '/lib/'
@@ -87,8 +96,10 @@ function fits(glob, name) {
   }
   return name.length - tail.length >= at && name.endsWith(tail)
 }
-/** What TypeScript 5 takes for a `target` and a way to find modules that no config writes. The one here is a 6, which takes others. */
-function five({ target, module }) {
+/** What TypeScript 5 takes for a `target` and a way to find modules that no config writes. Verdict's own is a 6, which takes others. */
+function five(options) {
+  if (ts.versionMajorMinor < '6') return { target: ts.getEmitScriptTarget(options), resolution: ts.getEmitModuleResolutionKind(options) }
+  const { target, module } = options
   const { CommonJS, ES2015, Node16, Node20, NodeNext } = ts.ModuleKind
   const { ES5, ES2022, ES2023, ESNext } = ts.ScriptTarget
   const kind = module ?? (target >= ts.ScriptTarget.ES2015 ? ES2015 : CommonJS)
@@ -142,6 +153,10 @@ export class Finder {
     this.libFiles = new Map()
     /** By package folder: installed in another version than asked for. */
     this.versions = new Map()
+    /** By folder of an installed TypeScript: what runs for it. */
+    this.compilers = new Map()
+    /** @type {any} */
+    this.compiler = undefined
     /** The declaration files the project holds now. */
     this.libTexts = new Map()
     this.libBytes = 0
@@ -160,7 +175,6 @@ export class Finder {
   async open() {
     if (this.ready) return
     if (this.still) throw new Unread()
-    service()
     this.tree = new Set(await this.io.tree())
     this.dirs = new Set(['/r'])
     for (const p of this.tree) for (let d = posix.dirname(ROOT + p); !this.dirs.has(d); d = posix.dirname(d)) this.dirs.add(d)
@@ -216,8 +230,6 @@ export class Finder {
       folder(posix.dirname(at)).files.push(posix.basename(at))
       while ((at = posix.dirname(at)) !== '/r') folder(posix.dirname(at)).directories.add(posix.basename(at))
     }
-    this.projects = new Map()
-    this.registry = registry(this.jsDoc())
     const inTree = (f) => (f.startsWith(ROOT) ? f.slice(ROOT.length) : undefined)
     /** An import of a package of this repository reads its folder, as an installed workspace link would. */
     const real = (f) => {
@@ -234,7 +246,7 @@ export class Finder {
         return on ? ROOT + posix.normalize(on.slice(this.disk.length + 1).replaceAll('\\', '/')) : at
       },
       fileExists: (f) => {
-        if (f.startsWith(LIB)) return existsSync(VENDOR + f.slice(LIB.length))
+        if (f.startsWith(LIB)) return this.compiler.lib.has(f.slice(LIB.length))
         const at = real(f)
         const p = inTree(at)
         return p !== undefined && (this.tree.has(p) || (at === f && !!(this.onDisk(f) ?? this.setting(f))))
@@ -246,7 +258,7 @@ export class Finder {
         return (this.typing(at) || (!!this.libs && at.includes('/node_modules'))) && at.startsWith(ROOT) && !!statSync(join(this.folder, at.slice(ROOT.length)), { throwIfNoEntry: false })?.isDirectory()
       },
       readFile: (f) => {
-        if (f.startsWith(LIB)) return readFileSync(VENDOR + f.slice(LIB.length), 'utf8')
+        if (f.startsWith(LIB)) return this.compiler.lib.get(f.slice(LIB.length))
         const p = inTree(real(f))
         if (p === undefined) return
         if (this.tree.has(p)) {
@@ -268,6 +280,33 @@ export class Finder {
       onUnRecoverableConfigFileDiagnostic() {}
     }
     this.ready = true
+  }
+
+  /** Goes on with the TypeScript installed nearest to the file if it is a published one, in the version the commit asks for; else with
+   *  Verdict's own. */
+  compile(path) {
+    let compiler
+    for (let dir = posix.dirname(ROOT + path); !compiler && this.folder && dir.startsWith('/r'); dir = posix.dirname(dir)) {
+      const at = `${dir}/node_modules/typescript`
+      if (!this.versionAt(at)) continue
+      if (!this.compilers.has(at)) {
+        const found = installed(join(this.folder, at.slice(ROOT.length)))
+        if (!found) this.io.log?.("the project's TypeScript is not one Verdict knows the bytes of: Verdict's own is used")
+        this.compilers.set(at, found ?? OWN)
+      }
+      compiler = this.compilers.get(at)
+      ts = compiler.ts
+      if (this.other(`${at}/`)) compiler = OWN
+    }
+    compiler ??= OWN
+    ts = compiler.ts
+    if (compiler === this.compiler) return
+    if (this.still) throw new Unread()
+    this.dispose()
+    this.compiler = compiler
+    this.projects = new Map()
+    this.registry = registry(this.jsDoc())
+    this.optionsKey = undefined
   }
 
   typing(f) {
@@ -292,8 +331,12 @@ export class Finder {
 
   /** Whether the package a file is in is installed in another version than the commit asks for: its types are not the project's. */
   stale(f) {
+    return this.types && this.other(f)
+  }
+
+  other(f) {
     const [, dir, name] = /^(.*?)\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(f) ?? []
-    if (!this.types || !name) return false
+    if (!name) return false
     const key = `${dir}/node_modules/${name}`
     if (!this.versions.has(key)) {
       const own = this.ranges.get(dir)?.[name]
@@ -321,7 +364,7 @@ export class Finder {
   }
 
   /** The major version of the TypeScript nearest to the file, which decides what a setting that is not written means. `old`: before
-   *  5.5 it told other types for the same code (a filter's callback did not narrow). */
+   *  5.5 it told other types for the same code (a filter's callback did not narrow), so only itself can tell them. */
   compilerOf(path) {
     for (let dir = posix.dirname(ROOT + path); dir.startsWith('/r'); dir = posix.dirname(dir)) {
       const asked = this.ranges.get(dir)?.typescript
@@ -348,7 +391,7 @@ export class Finder {
       // Where its packages of global types are looked for.
       ...(this.libs ? { configFilePath: options.configFilePath } : {}),
       ...(six && !options.types ? { types: [] } : {}), strict: both || (options.strict ?? six), target,
-      lib: lib.filter((name) => existsSync(VENDOR + name)) // a name of one that is not here is missing, like any other
+      lib: lib.filter((name) => this.compiler.lib.has(name)) // a name of one that is not here is missing, like any other
     }
     const every = !set.types || set.types.includes('*')
     const wanted = [...(set.types ?? []).filter((n) => n !== '*'), ...(every ? [...this.dependencies].filter((n) => n.startsWith('@types/')).map((n) => n.slice(7)) : [])]
@@ -358,7 +401,7 @@ export class Finder {
     // Without it TypeScript 5 goes by `module`, 6 as a bundler does.
     const kind = options.moduleResolution ?? (major && !six && !guess ? five(options).resolution : undefined)
     const reset = this.dependencies.has(RESET) && !ts.resolveModuleName(RESET, from, { moduleResolution: ts.ModuleResolutionKind.Bundler }, this.fs).resolvedModule
-    return { set, kind, sure: sure && !old && !reset, both, absent }
+    return { set, kind, sure: sure && !(old && this.compiler === OWN) && !reset, both, absent }
   }
 
   /** Whether the package of global types is not here. */
@@ -402,7 +445,7 @@ export class Finder {
         ...(options.paths ? { paths: options.paths, pathsBasePath: options.pathsBasePath } : {}), ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
         ...(options.customConditions ? { customConditions: options.customConditions } : {}), ...(options.rootDirs ? { rootDirs: options.rootDirs } : {}),
         strict: options.strict ?? true, jsx: ts.JsxEmit.Preserve, allowJs: true, noEmit: true, skipLibCheck: true, allowImportingTsExtensions: true, resolveJsonModule: true, esModuleInterop: true,
-        types: ['*'], // all that is installed, as TypeScript 5 does when no config says; 6 takes none (`told`)
+        ...(ts.versionMajorMinor < '6' ? {} : { types: ['*'] }), // all that is installed, as TypeScript 5 does when no config says; 6 takes none (`told`)
         target: ts.ScriptTarget.ESNext, lib: ['lib.esnext.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'], libReplacement: false,
         module: kind >= ts.ModuleResolutionKind.Node16 && kind <= NodeNext ? ts.ModuleKind.NodeNext : ts.ModuleKind.ESNext,
         moduleResolution: kind === undefined || kind === Classic ? Bundler : kind,
@@ -942,6 +985,7 @@ export class Finder {
   /** The offset of `word` at a line and column of the text the person sees; undefined when the file says something else there. */
   async at({ path, line, col, word }) {
     await this.open()
+    this.compile(path)
     if (!this.tree.has(path)) return
     if (!this.still && this.full()) this.reset()
     await this.load([path])
@@ -987,7 +1031,8 @@ export class Finder {
       if (name === 'example' && said && !said.includes('```')) return `*@${name}*\n\`\`\`typescript\n${said}\n\`\`\``
       return `*@${name}*${said ? ` — ${said}` : ''}`
     }
-    return { state: 'type', signature: ts.displayPartsToString(info.displayParts), docs: [text(info.documentation), ...(info.tags ?? []).map(tag)].filter(Boolean).join('\n\n').slice(0, MAX_DOCS) }
+    // TypeScript 5 names a module by its path, which starts with a folder only this search has.
+    return { state: 'type', signature: ts.displayPartsToString(info.displayParts).replace(`module "${ROOT}`, 'module "'), docs: [text(info.documentation), ...(info.tags ?? []).map(tag)].filter(Boolean).join('\n\n').slice(0, MAX_DOCS) }
   }
 
   async define(spot) {
@@ -1249,7 +1294,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
   }
   const finderOf = (source, disk, remote, types) => {
     let f = finders.get(source)
-    if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]) }, { disk, remote, types })
+    if (!f) f = new Finder({ tree: () => ask(source, 'tree', []), read: async (paths) => (await ask(source, 'read', [paths])).map((x) => (x === 0 ? null : x ?? undefined)), grep: (names, within) => ask(source, 'grep', [names, within]), log: (text) => parentPort.postMessage({ type: 'log', text }) }, { disk, remote, types })
     f.others = () => [...finders].forEach(([key, other]) => other !== f && letGo(key))
     finders.delete(source)
     finders.set(source, f)
@@ -1259,7 +1304,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
   const forms = ({ id, path, was, now, spans }) => {
     parentPort.postMessage({ type: 'turn', id })
     if (cancelled.has(id)) throw new Cancelled()
-    return { state: 'forms', same: sameForm(service, path, was, now, spans) }
+    return { state: 'forms', same: sameForm(() => OWN.ts, path, was, now, spans) }
   }
   const find = async ({ id, source, disk, remote, want, spot, first, resume, loaded }) => {
     running = id
@@ -1276,6 +1321,7 @@ if (!isMainThread && workerData?.verdictSymbols) {
     const search = resume !== undefined ? paused.search : finderOf(source, disk, remote).usages(spot, first)
     const f = resume !== undefined ? paused.finder : finders.get(source)
     paused = undefined
+    if (resume !== undefined) ts = f.compiler.ts // another search ran since
     f.stopped = stopped
     f.spent = false
     const end = await take(search, (batch) => parentPort.postMessage({ type: 'rows', id, ...batch }))

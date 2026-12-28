@@ -304,9 +304,10 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     let spoke = false
     w.unref()
     w.channel?.unref?.() // Bun has none
-    w.on('message', (m: { type: 'turn'; id: number } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: Answer; error?: string }) => {
+    w.on('message', (m: { type: 'turn'; id: number } | { type: 'log'; text: string } | { type: 'ask'; n: number; source: string; what: 'tree' | 'read' | 'grep'; args: unknown[]; id: number } | ({ type: 'rows'; id: number } & Omit<SymbolRows, 'id'>) | { type: 'done'; id: number; answer?: Answer; error?: string }) => {
       spoke = true
       if (w !== thread) return
+      if (m.type === 'log') return orca.log(`symbols: ${m.text}`)
       if (m.type === 'turn') return (turn = m.id), heard()
       if (m.type === 'ask') {
         owed++
