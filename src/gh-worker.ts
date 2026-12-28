@@ -1020,28 +1020,35 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     return { cwd: ws?.path, ...(github ? { gh: { gh: githubCom(ghExec(undefined, undefined, undefined, signal)), pr: github } } : {}) }
   }
 
-  /** Each HTML page that is being put together: what ends it, and how much base64 it was handed over. The editor gives one a minute: it ends here
-   *  after two, and never because others came. Until then one that was ended stays, so that what comes late for it does not open it again. */
-  const pages = new Map<string, { end: AbortController; sent: number; since: number }>()
-  const madeFor = (panel: string, page: string) => {
-    const key = `${panel} ${page}`, now = Date.now()
-    for (const [old, { end, since }] of pages) if (now - since > 120_000) (end.abort(), pages.delete(old))
-    const at = pages.get(key) ?? { end: new AbortController(), sent: 0, since: now }
-    pages.set(key, at)
+  /** An open HTML preview at one pair of commits, by its panel and its own id. All that is of it hangs here: its pages, each with what it was handed over
+   *  in base64, and what its two sides are, as they were when it was opened. So ending it ends them all, and what comes late finds it ended. It stays
+   *  until the editor ends it, and then two minutes more. */
+  type Open = { end: AbortController; ended?: number; pages: Map<string, { end: AbortController; stop: AbortSignal; sent: number }>; pair?: Promise<Commits> }
+  const previews = new Map<string, Open>()
+  function previewOf(panel: string, preview: string) {
+    const key = `${panel} ${preview}`
+    for (const [old, { ended }] of previews) if (ended && Date.now() - ended > 120_000) previews.delete(old)
+    const at: Open = previews.get(key) ?? { end: new AbortController(), pages: new Map() }
+    previews.set(key, at)
     return at
   }
-  /** What the two sides of an open preview are, by its panel and its own id: as they were when it was opened, until it is closed. */
-  const pins = new Map<string, Commits>()
-  async function pin(key: string, cwd: string, commits: Commits, stop: AbortSignal) {
-    const now = pins.get(key) ?? await pinned(cwd, commits, stop)
-    stop.throwIfAborted()
-    if (!pins.has(key)) pins.set(key, now) // of two that ask at once, the first
-    return pins.get(key)!
+  function pageIn({ end: { signal }, pages }: Open, page: string) {
+    const end = new AbortController()
+    const at = pages.get(page) ?? { end, stop: AbortSignal.any([signal, end.signal]), sent: 0 }
+    pages.set(page, at)
+    return at
   }
-  /** `page`: also a whole preview. */
-  orca.panels.handle('page.stop', async ({ page }, { panel }) => {
-    madeFor(panel.id, page).end.abort()
-    pins.delete(`${panel.id} ${page}`)
+  const pairOf = (at: Open, cwd: string, commits: Commits) => at.pair ??= pinned(cwd, commits, at.end.signal).catch((e: unknown) => {
+    at.pair = undefined
+    throw e
+  })
+  orca.panels.handle('page.stop', async ({ preview, page }, { panel }) => {
+    const at = previewOf(panel.id, preview)
+    if (page !== undefined) pageIn(at, page).end.abort()
+    else {
+      at.ended = Date.now()
+      at.end.abort()
+    }
     return {}
   })
   /** The two commits of each open review, as long as its file is the one they were read from. */
@@ -1073,30 +1080,30 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   /** One answer for a page: read and handed over, in all its parts, only while the review shows the page's commits and the page is open.
    *  `room`: how much it may be handed over in all; `take` counts an answer in it, before it is stored or sent, and so also between those that are read
    *  at once. One that then does not come gives its room back. */
-  async function forPage({ page, room, github, commits }: { page: string; room: number; github?: PrRef; commits: Commits }, panel: string, signal: AbortSignal, read: (stop: AbortSignal, take: (size: number) => boolean, left: number) => Promise<PageFile>): Promise<PageFile | Parts> {
-    const mine = madeFor(panel, page)
-    const stop = AbortSignal.any([signal, mine.end.signal])
+  async function forPage({ preview, page, room, github, commits }: { preview: string; page: string; room: number; github?: PrRef; commits: Commits }, panel: string, signal: AbortSignal, read: (at: Open, stop: AbortSignal, take: (size: number) => boolean, left: number) => Promise<PageFile>): Promise<PageFile | Parts> {
+    const at = previewOf(panel, preview), mine = pageIn(at, page)
+    const stop = AbortSignal.any([signal, mine.stop])
     let took = 0
     const take = (size: number) => mine.sent + size <= room && !!(mine.sent += took = size)
     const lost = () => void (mine.sent -= took)
     const still = () => ofReview(panel, github, commits, stop)
     try {
       await still()
-      const got = await read(stop, take, room - mine.sent)
+      const got = await read(at, stop, take, room - mine.sent)
       await still()
       // The signal of a request ends with it, so what comes later in parts goes by the page's own.
-      return partsOf(got, { panel, still: () => ofReview(panel, github, commits, mine.end.signal), lost })
+      return partsOf(got, { panel, end: mine.stop, still: () => ofReview(panel, github, commits, mine.stop), lost })
     } catch (e) {
       lost()
       if (stop.aborted) return { not: 'offline' }
       throw e
     }
   }
-  orca.panels.handle('page.file', async ({ github, ref, path, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (stop, take, left) => {
+  orca.panels.handle('page.file', async ({ github, ref, path, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (at, stop, take, left) => {
     if (![of.commits.base, of.commits.head].includes(ref)) throw new Error(coded('gh.err.invalid', { detail: 'expected a commit of the open review' }))
     const from = await commitOf(panel.id, { github, ref, path }, stop)
     try {
-      const { base, head } = github ? of.commits : await pin(`${panel.id} ${of.preview}`, from.cwd!, of.commits, stop)
+      const { base, head } = github ? of.commits : await pairOf(at, from.cwd!, of.commits)
       const bytes = await bytesAt(from, path, ref === of.commits.base ? base : head, left > 0 ? Math.min(PICTURE_BYTES, Math.floor(left / 4) * 3) : 0, true, stop)
       if (bytes === 'link') return { not: 'link' }
       const data = bytes ? base64(bytes) : undefined
@@ -1114,10 +1121,10 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   const ALLOWED = 'libraries.allowed'
   /** One is kept after the other: each reads what the last one wrote. */
   let keeping: Promise<unknown> = Promise.resolve()
-  orca.panels.handle('page.library', async ({ github, address, allow, within, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (stop, take) => {
+  orca.panels.handle('page.library', async ({ github, address, allow, within, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (at, stop, take) => {
     if (typeof address !== 'string' || address.length > 2000) return { not: 'address' }
     const from = await commitOf(panel.id, { github, ref: of.commits.base, path: 'package.json' }, stop)
-    const { base: ref } = github ? of.commits : await pin(`${panel.id} ${of.preview}`, from.cwd!, of.commits, stop)
+    const { base: ref } = github ? of.commits : await pairOf(at, from.cwd!, of.commits)
     const remotes = github || !from.cwd ? [] : await remotesOf(from.cwd, stop)
     stop.throwIfAborted()
     const repo = github ? `${github.owner}/${github.repo}`.toLowerCase() : repoOfRemote((remotes.find(([name]) => name === 'origin') ?? remotes[0])?.[1] ?? '') ?? from.cwd!

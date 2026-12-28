@@ -647,10 +647,15 @@ export function pageOf<T>(items: readonly T[], offset: number, budget = 450_000,
  *  under a token until its last part is read, or 32 newer ones came (a walkthrough reads many files at once); the editor joins them (editor/pending.ts whole).
  *  `size`: how long the text is. */
 export type Parts = { parts: string; size: number }
-type Owner = { panel: string; still: () => Promise<unknown>; lost: () => void }
+type Owner = { panel: string; end: AbortSignal; still: () => Promise<unknown>; lost: () => void }
 const kept = new Map<string, { text: string; owner?: Owner }>()
 let made = 0
-/** `owner`: only this panel may read the rest, until `still` rejects. `lost`: it did not come whole. */
+/** Once: whatever drops an answer that did not come whole says so to its owner here. */
+function drop(token: string) {
+  const { owner } = kept.get(token) ?? {}
+  if (kept.delete(token)) owner?.lost()
+}
+/** `owner`: only this panel may read the rest, until `end`, or until `still` rejects. `lost`: it did not come whole. */
 export function partsOf<T>(value: T, owner?: Owner): T | Parts {
   // Orca's two limits (jsonSize): a diff of many short lines passes 10,000 values long before 1 MiB.
   const size = jsonSize(value)
@@ -658,10 +663,11 @@ export function partsOf<T>(value: T, owner?: Owner): T | Parts {
   const { text } = size
   const token = `p${++made}-${Date.now()}`
   kept.set(token, { text, owner })
+  owner?.end.addEventListener('abort', () => drop(token), { once: true })
   if (kept.size > 32) {
-    const [old, { text, owner }] = kept.entries().next().value!
-    kept.delete(old)
-    if (text) owner?.lost()
+    const done = [...kept].find(([, { text }]) => !text)?.[0] // came whole, and waits only for word that its last part did not
+    if (done) kept.delete(done)
+    else drop(kept.keys().next().value!)
   }
   return { parts: token, size: text.length }
 }
@@ -672,7 +678,7 @@ export async function partNow(token: string, offset: number, panel: string) {
   try {
     await owner?.still()
   } catch (e) {
-    kept.delete(token)
+    drop(token)
     throw e
   }
   return partOf(token, offset)
@@ -684,7 +690,7 @@ export function partOf(token: string, offset: number): { text: string; next?: nu
   if (text === undefined) throw gone(token)
   let end = Math.min(offset + 300_000, text.length)
   if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end-- // a surrogate pair stays whole
-  if (offset >= text.length) (kept.delete(token), owner?.lost()) // the editor gives it up, maybe as the last part did not reach it
+  if (offset >= text.length) drop(token) // the editor gives it up, maybe as the last part did not reach it
   else if (end >= text.length) owner ? kept.set(token, { text: '', owner }) : kept.delete(token)
   return { text: text.slice(offset, end), ...(end < text.length ? { next: end } : {}) }
 }

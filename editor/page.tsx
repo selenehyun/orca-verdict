@@ -8,7 +8,7 @@ import { closeWide, wideScreens } from './conversation'
 import { Radios } from './cursor/settings'
 import { h } from './diff'
 import { announce, LONG } from './github'
-import { keepRead, render } from './main'
+import { flash, keepRead, render } from './main'
 import { type Asked, buildPage, type Page, type Take } from './page-build'
 import { SANDBOX } from './page-guard'
 import { frameRequest, whole } from './pending'
@@ -39,7 +39,8 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   const { path: id } = file
   let has = sidesWith(file)
   const title = id.slice(id.lastIndexOf('/') + 1)
-  const made: Partial<Record<Side, Page | Empty>> = {}
+  /** `of`: the commits a page is made of. */
+  const made: Partial<Record<Side, Page & { of: typeof commits } | Empty>> = {}
   /** Of each side: the last build started. A newer one ends it. */
   const last: Partial<Record<Side, AbortController>> = {}
   let view: View = has.head ? 'after' : 'before'
@@ -48,28 +49,29 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   el.setAttribute('role', 'group')
   el.setAttribute('aria-label', title)
 
-  /** All that belongs to the commits that show. A newer review gets a new one, so nothing of the old one reaches its pages. */
-  function fresh() {
+  /** All that belongs to the commits of `review`. A newer one gets a new one, so nothing of the old one reaches its pages. What the person presses
+   *  belongs to the one its button was drawn for. */
+  function fresh(review: Review) {
+    const { base, head, github } = commitsOf(review)!
     const end = new AbortController(), preview = crypto.randomUUID()
     /** Ends all that is read at them. */
     const stop = AbortSignal.any([signal, end.signal])
-    stopped(stop, preview)
+    stopped(stop, { preview })
     return {
-      end, stop, /** Their name for the worker. */ preview,
+      review, end, stop, /** What they are for the worker. */ asks: { preview, commits: { base, head }, ...(github ? { github } : {}) },
       /** What was read, by address and side: a page that is made again asks only for what it did not get. */
       had: new Map<string, PageFile>(),
       /** The row whose button is busy. What it lets load goes only to the builds it starts. */
       letting: undefined as Asked | undefined
     }
   }
-  let commits = fresh()
+  let commits = fresh(r)
   /** Reads for a page, until `stop`; then the worker drops what still waits. `letNow`: what the person lets load in it. `keep`: gets what was read, by its
    *  key and address. */
-  function reader({ had, preview }: typeof commits, stop: AbortSignal, letNow: Asked | undefined, keep: (key: string, file: PageFile, address: string) => void) {
+  function reader({ had, asks }: typeof commits, stop: AbortSignal, letNow: Asked | undefined, keep: (key: string, file: PageFile, address: string) => void) {
     const page = crypto.randomUUID()
-    const { base, head, github } = commitsOf(r)!
-    const of = { page, preview, commits: { base, head }, ...(github ? { github } : {}) }
-    stopped(stop, page)
+    const of = { page, ...asks }
+    stopped(stop, { preview: asks.preview, page })
     const o = { ...LONG, signal: stop }
     /** How much came from the worker for this page: `room` is what is left with that. */
     let came = 0
@@ -95,9 +97,9 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       file: (side: Side, path: string, room: number, take: Take) => once(`${side} ${path}`, path, room, take, (room, take) => whole('page.file', { ...of, path, ref: of.commits[side], room }, o, take))
     }
   }
-  async function build(side: Side, letNow?: Asked) {
+  async function build(of: typeof commits, side: Side, letNow?: Asked) {
     last[side]?.abort()
-    const mine = last[side] = new AbortController(), of = commits
+    const mine = last[side] = new AbortController(), r = of.review
     // Ends when the preview closes, the review shows another commit, a newer build starts, or the time is over.
     const time = new AbortController()
     const timer = setTimeout(() => time.abort(), READ_MS)
@@ -114,26 +116,25 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     const was = made[side]
     // The same page runs on, so what it was refused meanwhile stays in the list.
     if (typeof page === 'object' && typeof was === 'object' && was.html === page.html) page.asked.push(...was.asked.filter(refused))
-    made[side] = page
+    made[side] = typeof page === 'object' ? { ...page, of } : page
     heard = 0
     draw()
   }
   const sidesOf = (v: View): Side[] => v === 'side' ? ['base', 'head'] : v === 'before' ? ['base'] : ['head']
-  const again = (letNow?: Asked) => Promise.all((['base', 'head'] as const).filter((side) => made[side]).map((side) => build(side, letNow)))
+  const again = (of: typeof commits, letNow?: Asked) => Promise.all((['base', 'head'] as const).filter((side) => made[side]).map((side) => build(of, side, letNow)))
   function show(v: View) {
     view = v
-    for (const side of sidesOf(v)) if (!made[side]) void build(side)
+    for (const side of sidesOf(v)) if (!made[side]) void build(commits, side)
     draw()
   }
   /** The page is made again with it, by the rules and within the limits of any other file. */
-  async function allow(x: Asked) {
-    const now = commits
-    now.letting = x
+  async function allow(of: typeof commits, x: Asked) {
+    of.letting = x
     draw()
-    await again(x)
-    now.letting = undefined
+    await again(of, x)
+    of.letting = undefined
     if (signal.aborted) return
-    if (now.stop.aborted) return draw() // the page of the new commit says what it waits for
+    if (of.stop.aborted) return (draw(), late())
     // Not loaded: the row says why, and has the button again where another press can help.
     for (const page of pagesOn()) page.asked = page.asked.map((y) => y.address === x.address && y.not ? { ...x, ...y, ask: y.ask ?? (y.not === 'offline' || undefined) } : y)
     draw()
@@ -141,6 +142,8 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     announce(row?.not ? t(`page.not.${row.not}`) : t('page.libraries', { list: usedBy(pagesOn()).join(', ') }))
     if (document.activeElement === document.body) el.querySelector<HTMLElement>('summary, .btn')?.focus({ preventScroll: true })
   }
+  /** The review shows another commit by now, so nothing came of the press: the page of that one says what it waits for. */
+  const late = () => flash(t('toast.pressAgain'), 4000)
   /** At full width it is the same element in another place, so the page runs on as it was left. */
   function widen() {
     const place = h('div')
@@ -158,7 +161,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     render()
     draw()
   }
-  const pagesOn = () => sidesOf(view).map((side) => made[side]).filter((x): x is Page => typeof x === 'object')
+  const pagesOn = () => sidesOf(view).map((side) => made[side]).filter((x) => typeof x === 'object')
   function draw() {
     const now = () => drawOver(el, <Body />)
     if (wide) now()
@@ -170,6 +173,9 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     const out = [...new Map(pages.flatMap((x) => x.asked).filter((x) => x.not).map((x) => [x.address, x])).values()]
     const used = usedBy(pages)
     const sides = sidesOf(view)
+    // Whose buttons these are. While one page is still of the commits before, all of them are.
+    const of = pages.find((x) => x.of.stop.aborted)?.of ?? commits
+    const act = (go: () => unknown) => () => void (of.stop.aborted ? late() : go())
     return <>
       <div className="screens-head">
         <span className="screens-name"><b title={title}>{title}</b>{!!used.length && <span className="gh-hint" title={t('page.libraries', { list: used.join(', ') })}>{used.join(' · ')}</span>}</span>
@@ -181,15 +187,15 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       {!!out.length && <details className="page-out" open={out.some((x) => x.ask)}>
         <summary>{t('page.out', { n: out.length })}</summary>
         <ul>{out.map((x) => {
-          const of = [x.name, x.version].filter(Boolean).join(' ')
+          const name = [x.name, x.version].filter(Boolean).join(' ')
           return <li key={x.address}>
-            {of && <b>{of}</b>}
-            {x.ask && <BusyBtn busy={commits.letting?.address === x.address} disabled={!!commits.letting} className="btn sm" aria-label={t('page.load', { name: of })} data-anchor={`page.load:${x.address}`} onClick={() => void allow(x)}>{t('page.loadIt')}</BusyBtn>}
+            {name && <b>{name}</b>}
+            {x.ask && <BusyBtn busy={of.letting?.address === x.address} disabled={!!of.letting} className="btn sm" aria-label={t('page.load', { name })} data-anchor={`page.load:${x.address}`} onClick={act(() => allow(of, x))}>{t('page.loadIt')}</BusyBtn>}
             <code>{x.address}</code>
             <span>{t(`page.not.${x.not!}`)}</span>
           </li>
         })}</ul>
-        {out.some((x) => x.not === 'offline') && <Btn className="btn sm" onClick={() => void again()}>{t('gh.retry')}</Btn>}
+        {out.some((x) => x.not === 'offline') && <Btn className="btn sm" onClick={act(() => again(of))}>{t('gh.retry')}</Btn>}
       </details>}
       <div className="page-frames">
         {/* A side seen once stays where the person left it while the other one shows. */}
@@ -203,7 +209,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
               draw()
             }} />
               : page === 'reading' ? <p className="gh-hint" role="status">{t('preview.loading')}</p>
-              : <p role="alert">{t(page === 'left' ? 'page.left' : 'preview.failed')}{' '}<Btn className="link" onClick={() => void build(side)}>{t('action.retry')}</Btn></p>}
+              : <p role="alert">{t(page === 'left' ? 'page.left' : 'preview.failed')}{' '}<Btn className="link" onClick={act(() => build(of, side))}>{t('action.retry')}</Btn></p>}
           </figure>
         })}
       </div>
@@ -221,21 +227,21 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     page.asked.push({ address, not: /eval$/.test(address) ? 'eval' : 'network' })
     draw()
   }, { signal })
+  addEventListener('pagehide', () => commits.end.abort(), { signal })
 
-  await build(sidesOf(view)[0]!)
+  await build(commits, sidesOf(view)[0]!)
   return async (now: Review, file: ReviewFile) => {
     commits.end.abort()
-    commits = fresh()
-    r = now
+    commits = fresh(now)
     has = sidesWith(file)
     if (!has.base || !has.head) view = has.head ? 'after' : 'before'
     for (const side of ['base', 'head'] as const) if (!has[side]) last[side]?.abort(), delete made[side]
     for (const side of sidesOf(view)) made[side] ??= 'reading'
-    await again()
+    await again(commits)
   }
 }
 /** Tells the worker once `stop` ends a page, or a preview with all that is of it. */
-const stopped = (stop: AbortSignal, page: string) => stop.addEventListener('abort', () => void frameRequest('page.stop', { page }).catch(() => {}), { once: true })
+const stopped = (stop: AbortSignal, of: { preview: string; page?: string }) => stop.addEventListener('abort', () => void frameRequest('page.stop', of).catch(() => {}), { once: true })
 /** The frames whose page has come: one more is another page. */
 const loaded = new WeakSet<HTMLIFrameElement>()
 const refused = (x: Asked) => x.not === 'network' || x.not === 'eval'

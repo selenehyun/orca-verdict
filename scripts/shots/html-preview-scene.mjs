@@ -323,16 +323,23 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await sleep(300)
   await shot('not-loaded')
 
-  // A new commit comes while what the person let is on its way: for its page they let nothing yet, and the row asks again.
+  // A new commit comes while what the person let is on its way: for its page they let nothing yet, and the row asks again. Until that page is there the
+  // old one shows, drawn once more too: a press in its list does nothing. Both are said.
   const commit = (sha) => ev(`{ const doc = JSON.parse(window.__text); doc.github.headSha = '${sha}'; window.__gh.pr.headSha = '${sha}'; window.__replace(JSON.stringify(doc)) }`)
   const sketches = () => ev(`window.__asked.filter((x) => x.includes('acme-sketch'))`)
-  await ev('window.__asked = []')
+  const told = `document.body.innerText.includes('리뷰가 바뀌었어요. 다시 눌러 주세요.')`
+  await ev('window.__asked = []; window.__readers = []; window.__own = new Promise((go) => { window.__give = go }); 0')
   await gate(true)
   await press('.page-out li button')
   await wait('window.__asked.filter((x) => x.includes("acme-sketch")).length === 1')
   await commit('c'.repeat(40))
-  await wait(`window.__asked.includes('head design/checkout.html') && window.__asked.at(-1) === 'head design/data.js'`) // six files of the new page wait
+  await wait('window.__readers.length === 1')
   await gate(false)
+  await wait(told)
+  await wait(`!${told}`)
+  await press('.page-out li button')
+  await wait(told)
+  await ev('window.__own = undefined; window.__give()')
   await wait(`window.__asked.filter((x) => x.includes('acme-sketch')).length === 2`)
   await wait(`document.querySelector('.page-out li button:not(:disabled)')`)
   await sleep(300)
