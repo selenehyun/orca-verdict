@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { parseMarkdown, safeHref } from './markdown'
+import { markdownRelative, parseMarkdown, safeHref } from './markdown'
 
 const table = '| A |\n| --- |\n| item |'
 const image = '<img alt="Before | After" src="https://example.com/shot.png" />'
@@ -295,4 +295,40 @@ test('mixed content, deep lists and long token runs keep source words once', () 
   const overflow = parseMarkdown(long)
   assert.equal(overflow.at(-1)?.kind, 'literal')
   assert.deepEqual(visible(overflow).match(/Word\d{4}/g), long.match(/Word\d{4}/g))
+})
+test('documents render headings, metadata, alerts, footnotes and harmless inline tags', () => {
+  const doc = parseMarkdown([
+    '---', 'title: Shipping', '---', '', '## Pack', '',
+    '> [!NOTE]', '> Bring **a label**.', '', 'Press <kbd>Enter</kbd><br>H<sub>2</sub>O and m<sup>2</sup>.[^label]',
+    '', '[^label]: Printable label.',
+  ].join('\n'), true)
+  assert.deepEqual(doc.map(b => b.kind), ['frontMatter', 'h', 'alert', 'p', 'footnotes'])
+  assert.ok(doc[1].kind === 'h' && doc[1].depth === 2)
+  assert.ok(doc[2].kind === 'alert' && doc[2].blocks[0].kind === 'p')
+  assert.deepEqual(doc[2].blocks[0].inline, [
+    { t: 'text', text: 'Bring ' }, { t: 'b', children: [{ t: 'text', text: 'a label' }] }, { t: 'text', text: '.' },
+  ])
+  assert.ok(doc[3].kind === 'p')
+  assert.deepEqual(doc[3].inline.map(p => p.t), ['text', 'kbd', 'br', 'text', 'sub', 'text', 'sup', 'text', 'footnote'])
+  assert.ok(doc[4].kind === 'footnotes')
+  assert.deepEqual(doc[4].items[0].blocks, [{ kind: 'p', inline: [{ t: 'text', text: 'Printable label.' }] }])
+})
+
+test('document URLs resolve inside the repository and executable markup stays text', () => {
+  assert.deepEqual(markdownRelative('../assets/box%20icon.png', 'guides/pack.md'), { path: 'assets/box icon.png', hash: '' })
+  assert.deepEqual(markdownRelative('#포장', 'guides/pack.md'), { path: 'guides/pack.md', hash: '포장' })
+  for (const href of ['javascript:void(0)', 'data:image/png,contents', '//example.com/a.png', '..%2fsecret']) {
+    assert.equal(markdownRelative(href, 'guides/pack.md'), undefined, href)
+  }
+  const doc = parseMarkdown([
+    '<script>sample()</script>', '', '<style>p {color:red}</style>', '', '<iframe src="https://example.com"></iframe>', '',
+    '[link](javascript:void(0)) ![picture](data:image/png,contents)', '',
+    '<img src="https://example.com/box.png" onerror="sample()" alt="Box">',
+  ].join('\n'), true)
+  assert.deepEqual(doc.slice(0, 3).map(b => b.kind), ['literal', 'literal', 'literal'])
+  assert.ok(doc[3].kind === 'p' && doc[3].inline.every(p => p.t === 'text'))
+  assert.ok(doc[4].kind === 'p')
+  assert.deepEqual(doc[4].inline, [{
+    t: 'link', href: 'https://example.com/box.png', title: undefined, children: [{ t: 'text', text: 'Box' }], image: true,
+  }])
 })

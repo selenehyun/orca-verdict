@@ -95,6 +95,8 @@ Where a comment box has the GitHub mark, a question box has the icon of the agen
 
 The **Conversation** tab lists the PR's comments, review summaries and threads, each in its own box. A thread ends with its reply box, **Ask** and **Resolve**, here and on the diff. Press a thread's file and line to see it in the code while the list keeps your place. Press **Open wide** on an entry to read it at full width over the diff; in a thread you can also ask and reply there. `Esc` goes back to the code where you left it.
 
+Choose **Preview** in a Markdown file's header to read its formatted changes. Added and removed text appear in the same document. Jump to a finding or line comment to return to **Code**.
+
 You can open a PR in a worktree to work on it locally. You can also ask for an edit in a PR question card: when the agent proposes one, approve it there. A new agent does the work in the PR's workspace while your review stays where it is, and its result appears in the card. Verdict can also open a branch's PR when Orca creates its workspace. See [threads, refresh and other PR actions](docs/reference.md#github-pull-requests).
 
 When you return to a recently opened review, Verdict can show the last PR and agent details while it reconnects to the review file. It restores unsent reply drafts once it confirms the file. When you come back to an open one, it reads the PR again by itself if the last read failed or is over a minute old.

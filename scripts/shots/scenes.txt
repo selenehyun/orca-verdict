@@ -124,6 +124,7 @@
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 6 GH=checkout HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1 unified file-heads
+8 GH=remote node scripts/shots/real.mjs off markdown-preview unified markdown-preview
 7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 5 GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr

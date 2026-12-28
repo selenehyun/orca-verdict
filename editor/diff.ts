@@ -9,11 +9,12 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, foldForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, render, foldForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
-import { fileHead, noLines, underHead } from './file-head'
+import { fileHead, noLines, underHead, type FileView } from './file-head'
+import { hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
 import { foldedSpans, openRows, rowsIn, shownFile, showForms } from './forms'
 import { copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
 import { foldSpans, type FormSpan } from '../src/form-spans'
@@ -103,6 +104,7 @@ export type Section = {
   sig?: string
   syntaxContent?: ReviewFile['content']
   drawn?: Hunk[]
+  preview?: ReturnType<typeof mountPreview>
 }
 export const sections = new Map<string, Section>()
 /** Open files without their editor yet: a return draws the ones on screen first (drawSeen), the others once those show (drawRest). */
@@ -180,6 +182,7 @@ export const fileFolded = (r: Review, path: string) => foldKept(r, path) ?? !(op
 
 /** `first`: a return's first draw, given the heights the files had. Only what is on screen gets its editor. */
 export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number>) {
+  previewReview(r)
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
   const files = filesShown(r)
@@ -209,17 +212,27 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       const sides = s.drawn === file.hunks ? s.sides : buildSides(foldSpans(file, foldedSpans(file)))
       marks = marks.filter((x) => !markRows(r, sides, file, room && isSplit(file.path), x).some(([no]) => no === x.line))
     }
-    drawOver(s.head, fileHead(r, file, collapsed, away, marks))
+    const canPreview = !away && hasPreview(file.path)
+    const preview = canPreview && previewsFile(file.path)
+    drawOver(s.head, fileHead(r, file, collapsed, away, marks, canPreview ? {
+      view: preview ? 'preview' : 'code', choose: (view) => switchFileView(file.path, view),
+    } : undefined))
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
-    s.track.hidden = s.host.hidden = collapsed || !file.hunks || !!note
+    const showPreview = !collapsed && preview
+    s.track.hidden = s.host.hidden = collapsed || showPreview || !file.hunks || !!note
+    if (showPreview) s.preview = mountPreview(s.preview, s.track, r, file)
+    else if (s.preview) {
+      removePreview(s.preview)
+      s.preview = undefined
+    }
     const pictures = !collapsed && !away && screensShown(r, file.path)
     drawIn(s.top, collapsed ? null : underHead(pictures ? file.path : undefined, hub.fileThreads(file.path)))
-    drawIn(s.loose, collapsed ? null
+    drawIn(s.loose, collapsed || showPreview ? null
       : note ? [!pictures && noLines(note), ...cards()]
       : !file.hunks ? [noLines(), ...cards()] : null)
-    if (!collapsed && file.hunks && !note) {
+    if (!collapsed && !showPreview && file.hunks && !note) {
       if (first && !s.editor) {
         undrawn.add(file.path)
         s.tall = first[r.files.indexOf(file)]
@@ -230,6 +243,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   })
   for (const [path, s] of sections)
     if (!files.some((f) => f.path === path)) {
+      removePreview(s.preview)
       s.editor?.dispose()
       s.models?.original.dispose()
       s.models?.modified.dispose()
@@ -249,6 +263,24 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     layOut(card)
     card.querySelector<HTMLElement>('.card-resize')?.focus({ preventScroll: true })
   }
+}
+
+/** Keep the title in place when a long editor gives way to a shorter document. */
+function switchFileView(path: string, view: FileView) {
+  const s = sections.get(path)
+  if (!s) return
+  const top = s.head.getBoundingClientRect().top
+  const inBody = s.section.getBoundingClientRect().top < top
+  if (view === 'preview') showFilePreview(path)
+  else showFileCode(path)
+  foldFile(path, false)
+  openFileSection(path)
+  undrawn.delete(path)
+  cancelAnswerJump()
+  endRestore()
+  render()
+  const newTop = (inBody ? s.section : s.head).getBoundingClientRect().top
+  if (newTop !== top) diffEl.scrollTop += newTop - top
 }
 
 /** Draws an open file: its editor is only redone when something it shows changed (each redo relays its zones). */

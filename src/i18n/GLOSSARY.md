@@ -32,6 +32,7 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | accept / dismiss all of a level | Accept all {n} / Dismiss all {n}… | {n}개 모두 수락 / {n}개 모두 기각… | {n} 件すべて承認 / {n} 件すべて却下… | 全部接受 / 全部驳回 | Aceptar las {n} / Descartar las {n}… | Accepter les {n} / Rejeter les {n}… | Aceitar os {n} / Descartar os {n}… |
 | same cause | Same cause | 같은 원인 | 同じ原因 | 同一原因 | Misma causa | Même cause | Mesma causa |
 | diff modes | Unified / Split | 통합 / 분할 | 統合 / 並列 | 合并 / 并排 | Unificada / Dividida | Unifiée / Côte à côte | Unificada / Lado a lado |
+| file views | Code / Preview | 코드 / 미리보기 | コード / プレビュー | 代码 / 预览 | Código / Vista previa | Code / Aperçu | Código / Prévia |
 | the gear menu in the header | View settings | 보기 설정 | 表示設定 | 视图设置 | Ajustes de vista | Paramètres d'affichage | Configurações de visualização |
 | focus view | Focus view | 집중 보기 | 集中表示 | 专注视图 | Vista de enfoque | Vue concentrée | Visão em foco |
 | moved code, at each end | Moved to {place} / Moved from {place} | 이동한 위치: {place} / 원래 위치: {place} | 移動先: {place} / 移動元: {place} | 移至 {place} / 移自 {place} | Movido a {place} / Movido desde {place} | Déplacé vers {place} / Déplacé depuis {place} | Movido para {place} / Movido de {place} |

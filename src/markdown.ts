@@ -1,22 +1,32 @@
 import { Lexer, Marked, type Token } from '../vendor/marked/marked.js'
 
+export type MarkdownChange = 'added' | 'removed'
+export type MarkdownMark = MarkdownChange | 'edited'
+export type ListItem = { checked?: boolean; blocks: Block[]; mark?: MarkdownMark }
+export type FootnoteItem = { id: string; blocks: Block[]; mark?: MarkdownChange }
 export type Inline =
   /** `file`: the text is a link to a line of a file, by a relative address, which may leave the repository (isRepoPath). */
   | { t: 'text' | 'code' | 'br'; text: string; file?: { path: string; line: number; label: string } }
-  | { t: 'b' | 'i' | 'del'; children: Inline[] }
-  | { t: 'link'; href: string; title?: string; children: Inline[]; picture?: Picture }
+  | { t: 'b' | 'i' | 'del' | 'kbd' | 'sub' | 'sup'; children: Inline[] }
+  | { t: MarkdownChange; children: Inline[] }
+  | { t: 'link'; href: string; title?: string; children: Inline[]; picture?: Picture; relative?: true; image?: true }
+  | { t: 'footnote'; id: string; children: Inline[] }
 /** A picture attached on GitHub, with the size its comment gives it. */
 export type Picture = { asset: string; width?: number; height?: number }
-export type Block =
+export type Block = { mark?: MarkdownMark } & (
   | { kind: 'p'; inline: Inline[] }
   | { kind: 'h'; depth: number; inline: Inline[] }
   | { kind: 'quote'; blocks: Block[] }
   | { kind: 'details'; raw: string; open: boolean; summary?: Inline[]; blocks: Block[] }
-  | { kind: 'list'; ordered: boolean; start?: number; items: { checked?: boolean; blocks: Block[] }[] }
+  | { kind: 'alert'; alert: 'note' | 'tip' | 'important' | 'warning' | 'caution'; blocks: Block[] }
+  | { kind: 'footnotes'; items: FootnoteItem[] }
+  | { kind: 'frontMatter'; text: string }
+  | { kind: 'list'; ordered: boolean; start?: number; items: ListItem[] }
   | { kind: 'code'; lang: string; text: string }
   | { kind: 'literal'; text: string }
   | { kind: 'hr' }
-  | { kind: 'table'; align: ('left' | 'center' | 'right' | null)[]; header: Inline[][]; rows: Inline[][][] }
+  | { kind: 'table'; align: ('left' | 'center' | 'right' | null)[]; header: Inline[][]; rows: Inline[][][]; rowMarks?: (MarkdownMark | undefined)[] }
+)
 
 export function safeHref(raw: string): string | undefined {
   try {
@@ -75,8 +85,12 @@ function pictureToken(raw: string, wrappers: string, img: string): Token | undef
   return { type: 'image', raw, href: link && safeHref(decode(link)) ? link : src, text: attribute(img, 'alt')?.trim() || 'image', picture: attached(decode(src), img) }
 }
 
+const noteRef = /^\[\^([^\]\s]{1,128})\]/
+const inlineTag = /^(?:<(kbd|sub|sup)>([^<\n\r]*)<\/\1>|<br\s*\/?>)/i
+type Extension = ConstructorParameters<typeof Marked>[0]['extensions'][number] & { start?(source: string): number | undefined }
+
 // Recognize only pictures and simple details containers; all other HTML stays text.
-const markdown = /* @__PURE__ */ new Marked({ extensions: [{
+const shared: Extension[] = [{
   name: 'picture',
   level: 'inline',
   tokenizer(source) {
@@ -115,7 +129,33 @@ const markdown = /* @__PURE__ */ new Marked({ extensions: [{
       open: !!start[1], summary, tokens
     }
   }
-}] })
+}]
+const markdown = /* @__PURE__ */ new Marked({ extensions: shared })
+const documentExtensions: Extension[] = [{
+  name: 'footnoteDefinition',
+  level: 'block',
+  start(source) { return /(?:^|\n) {0,3}\[\^[^\]\s]{1,128}\]:/m.exec(source)?.index },
+  tokenizer(source) {
+    const match = /^ {0,3}\[\^([^\]\s]{1,128})\]:[ \t]*([^\n]*)(?:\n|$)((?: {4}[^\n]*(?:\n|$))*)/.exec(source)
+    if (match) return { type: 'footnoteDefinition', raw: match[0], href: match[1], tokens: this.lexer.blockTokens(match[2] + '\n' + match[3].replace(/^ {4}/gm, '')) }
+  }
+}, {
+  name: 'documentInline',
+  level: 'inline',
+  start(source) {
+    const index = source.search(/\[\^|<(?:kbd>|sub>|sup>|br[\s/>])/i)
+    return index < 0 ? undefined : index
+  },
+  tokenizer(source) {
+    if (this.lexer.state.inRawBlock) return
+    const note = noteRef.exec(source)
+    if (note?.index === 0 && !this.lexer.state.inLink) return { type: 'footnoteRef', raw: note[0], href: note[1] }
+    const tag = inlineTag.exec(source)
+    if (tag?.index !== 0) return
+    return { type: tag[1]?.toLowerCase() ?? 'br', raw: tag[0], tokens: tag[1] ? this.lexer.inlineTokens(tag[2]) : undefined }
+  }
+}]
+let documentMarkdown: Marked | undefined
 
 const literal = (text: string): Block => ({ kind: 'literal', text })
 const overflow = Symbol('markdown output budget')
@@ -138,6 +178,7 @@ function hasVisibleText(parts: Inline[]): boolean {
 
 class ReviewLexer extends Lexer {
   private inlineCost = 0
+  constructor(document: boolean) { super({ ...(document ? (documentMarkdown ??= new Marked({ extensions: [...shared, ...documentExtensions] })) : markdown).defaults }) }
 
   override inlineTokens(source: string, tokens: Token[] = []): Token[] {
     // Marked scans emphasis delimiters within an inline run; fenced code never enters this path.
@@ -152,17 +193,36 @@ class ReviewLexer extends Lexer {
   }
 }
 
-export function parseMarkdown(src: string): Block[] {
+/** Relative targets are resolved against a repository, never the plugin's frame URL. */
+export function markdownRelative(href: string, from: string): { path: string; hash: string } | undefined {
+  if (!href || /^[\s/]*\/\/|^[\s]*[a-z][a-z\d+.-]*:|[\\\x00-\x1f\x7f]/i.test(href)) return
+  try {
+    const root = 'https://repository.invalid/'
+    const source = new URL(from.split('/').map(encodeURIComponent).join('/'), root)
+    const to = new URL(href, source)
+    if (to.origin !== source.origin || /%2f|%5c/i.test(to.pathname)) return
+    const path = decodeURIComponent(to.pathname.slice(1)).replace(/\/$/, '')
+    const hash = decodeURIComponent(to.hash.slice(1))
+    if (/[\\\x00-\x1f\x7f]/.test(path) || path.split('/').some(part => part === '..' || part === '.')) return
+    return { path, hash }
+  } catch { return undefined }
+}
+
+export function parseMarkdown(src: string, document = false): Block[] {
   // Leave room for a full GitHub comment even when its characters use two UTF-16 units.
   if (src.length > 98_304 && (src.length > 131_072 || [...src].length > 98_304)) return [literal(src)]
-  const lines = src.split(/\r\n?|\n/)
+  const frontMatter = document ? /^(?:\uFEFF)?---[ \t]*\r?\n((?=[\w-]+[ \t]*:)[^]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(src) : null
+  const body = frontMatter ? src.slice(frontMatter[0].length) : src
+  const lines = body.split(/\r\n?|\n/)
   let width = 1
   for (const line of lines) width = Math.max(width, line.split('|').length)
   // Marked pads short table rows before exposing their tokens.
   if (width * lines.length > 80_000) return [literal(src)]
   let tokens: Token[]
   // A failed lexer must still leave the answer readable.
-  try { tokens = new ReviewLexer({ ...markdown.defaults }).lex(src) } catch { return [literal(src)] }
+  try { tokens = new ReviewLexer(document).lex(body) } catch { return [literal(src)] }
+  const definitions = new Map(tokens.filter(token => token.type === 'footnoteDefinition').map(token => [token.href!, token]))
+  const notes = new Set<string>()
 
   // Leave room for text in 10,000 cells as well as the surrounding comment.
   let nodes = 16_000
@@ -177,23 +237,31 @@ export function parseMarkdown(src: string): Block[] {
       useNode()
       const { type, raw, text = raw } = part
       if (depth >= maxDepth) out.push({ t: 'text', text: raw })
-      else if (type === 'strong' || type === 'em' || type === 'del') {
+      else if (type === 'kbd' || type === 'sub' || type === 'sup') out.push({ t: type, children: inlines(part.tokens, depth + 1, label) })
+      else if (type === 'footnoteRef' && part.href && definitions.has(part.href) && !label) {
+        notes.add(part.href)
+        out.push({ t: 'footnote', id: part.href, children: [] })
+      } else if (type === 'strong' || type === 'em' || type === 'del') {
         out.push({ t: type === 'strong' ? 'b' : type === 'em' ? 'i' : 'del', children: inlines(part.tokens, depth + 1, label) })
       } else if (type === 'link' || type === 'image') {
         if (label) {
           out.push({ t: 'text', text: decode(text) })
           continue
         }
-        const href = safeHref(part.autolink ? part.href ?? '' : decode(part.href ?? ''))
-        if (href) {
+        const rawHref = part.autolink ? part.href ?? '' : decode(part.href ?? '')
+        const href = safeHref(rawHref)
+        const relative = !href && document && markdownRelative(rawHref, 'file.md')
+        if (href || relative) {
           const children: Inline[] = type === 'link' && !part.autolink && part.tokens
             ? inlines(part.tokens, depth + 1, true)
             : [{ t: 'text', text: part.autolink ? text : decode(text) }]
           const image = type === 'image' ? part : part.tokens?.length === 1 && part.tokens[0].type === 'image' ? part.tokens[0] : undefined
           const picture = image && ('picture' in image ? image.picture : attached(decode(image.href ?? '')))
           out.push({
-            t: 'link', href, title: part.title ? decode(part.title) : undefined,
-            children: hasVisibleText(children) ? children : [{ t: 'text', text: href }],
+            t: 'link', href: href ?? rawHref, title: part.title ? decode(part.title) : undefined,
+            children: hasVisibleText(children) ? children : [{ t: 'text', text: href ?? rawHref }],
+            ...(relative ? { relative: true } : {}),
+            ...(document && type === 'image' ? { image: true } : {}),
             ...(picture ? { picture } : {})
           })
         } else {
@@ -211,7 +279,18 @@ export function parseMarkdown(src: string): Block[] {
     for (const token of parts) {
       useNode()
       if (depth >= maxDepth) out.push(literal(token.raw))
-      else if (token.type === 'blockquote') out.push({ kind: 'quote', blocks: blocks(token.tokens ?? [], depth + 1) })
+      else if (token.type === 'blockquote') {
+        const alert = document ? /^ {0,3}>[ \t]*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i.exec(token.raw) : null
+        if (alert) {
+          const first = token.tokens?.[0]
+          const label = first?.tokens?.[0]
+          const rest = first?.type === 'paragraph' && label?.type === 'text' && label.text ? label.text.replace(/^\[!\w+\][ \t]*(?:\n|$)/, '') : undefined
+          const tail = rest === undefined ? token.tokens ?? [] : rest || first!.tokens!.length > 1
+            ? [{ ...first!, tokens: [{ ...label!, text: rest }, ...first!.tokens!.slice(1)] }, ...token.tokens!.slice(1)]
+            : token.tokens!.slice(1)
+          out.push({ kind: 'alert', alert: alert[1].toLowerCase() as Extract<Block, { kind: 'alert' }>['alert'], blocks: blocks(tail, depth + 1) })
+        } else out.push({ kind: 'quote', blocks: blocks(token.tokens ?? [], depth + 1) })
+      }
       else if (token.type === 'details') {
         const summary = inlines(token.summary)
         out.push({
@@ -261,6 +340,10 @@ export function parseMarkdown(src: string): Block[] {
       }
       else if (token.type === 'hr') out.push({ kind: 'hr' })
       else if (token.type === 'html') {
+        if (document && !pictureStart.test(token.raw)) {
+          out.push(literal(token.raw))
+          continue
+        }
         let at = 0
         for (const match of token.raw.matchAll(pictureInHtml)) {
           const image = match[3] ? pictureToken(match[0], match[2], match[3]) : undefined
@@ -273,13 +356,13 @@ export function parseMarkdown(src: string): Block[] {
         const rest = token.raw.slice(at)
         if (!at || rest.trim()) out.push(literal(at ? rest.trim() : rest))
       }
-      else if (token.type !== 'space' && token.type !== 'checkbox') out.push(literal(token.raw))
+      else if (!['space', 'checkbox', 'footnoteDefinition'].includes(token.type)) out.push(literal(token.raw))
     }
     return out
   }
 
   // Keep the unconverted source once if a single block would exhaust the DOM budget.
-  const result: Block[] = []
+  const result: Block[] = frontMatter ? [{ kind: 'frontMatter', text: frontMatter[1] }] : []
   for (let i = 0; i < tokens.length; i++) {
     const start = result.length
     try { blocks([tokens[i]], 0, result) } catch (error) {
@@ -288,6 +371,17 @@ export function parseMarkdown(src: string): Block[] {
       result.push(literal(tokens.slice(i).map(token => token.raw).join('')))
       break
     }
+  }
+  if (notes.size && nodes > 0) {
+    const items = []
+    for (const id of notes) {
+      try { items.push({ id, blocks: blocks(definitions.get(id)?.tokens ?? [], 1) }) } catch (error) {
+        if (error !== overflow) throw error
+        items.push({ id, blocks: [literal(definitions.get(id)!.raw)] })
+        break
+      }
+    }
+    result.push({ kind: 'footnotes', items })
   }
   return result
 }
