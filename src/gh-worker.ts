@@ -10,7 +10,7 @@ import type { ChangeDelivery, ChangePlan, ChangeStep, GhQuestion, GhView } from 
 import { IDLE, typable } from './skills'
 import { GhError, GitHub, buildRemoteReview, diffTexts, fetchAvatar, fetchPicture, fileAt, pictureFile, forgetPosts, ghExec, githubAccount, githubCom, githubRepoAt, listPosts, listThreads, listViewed, mergeBaseOf, mutate, prMeta, prOfHead, readMerge, repoOf, viewerNow, type Applied, type Picture, type PrChoiceGuard, type PrRef } from './github'
 import { ASKS_DESK, changedFiles, checkoutBase, type LostMerge, pageOf, splitThreads, parsePrInput, type Maps, partsOf, samePr, type Versions, type GhComment, type GhThread, type PostsFailed, type PrMeta, type ViewedState, isAsk } from './gh-model'
-import { execProgram, FETCH_MS, gitShow, isSafeRef, run, timeLeft } from './git'
+import { execProgram, FETCH_MS, gitFetch, gitShow, isSafeRef, run, timeLeft } from './git'
 import { excludeReviews, realReviewsDir } from './ledger-io'
 import { save as saveReview, ToolError, updateReview } from '../mcp/tools'
 import { isPrForm, isRepoSlug, isTreePath, welcomeWorkspace, parseReview, readHead, serializeReview, type Review } from './format'
@@ -74,8 +74,9 @@ async function ensureCommits(cwd: string, pr: PrRef, shas: (string | undefined)[
   }
   let failed: Error | undefined
   for (const remote of new Set((own.length ? own : remotes.filter((r) => r.unknown)).map((r) => r.name))) {
-    await run(cwd, ['fetch', '--quiet', '--no-tags', remote, pullSpec(remote, pr.number)], undefined, timeLeft(until)).catch((e: Error) => (failed ??= e))
+    await gitFetch(cwd, ['--no-tags', remote, pullSpec(remote, pr.number)], timeLeft(until)).catch((e: Error) => (failed ??= e))
     if (!(left = await missing())) return
+    if (codeOf(failed?.message) === 'gh.fetching') throw failed
   }
   if (failed) throw new GhError('network', failed.message)
   const unread = !own.length && remotes.find((r) => r.unread)

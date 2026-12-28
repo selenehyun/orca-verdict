@@ -375,24 +375,56 @@ export function gitDiff(cwd: string, base: string, head: string): Promise<Review
  *  A converter (textconv) may decrypt, and the review file and the agents would hold that text; diff.submodule=diff runs
  *  a nested diff that does not pass --no-textconv on. */
 export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/', '-M']
-/** When a fetch is ended, counted from the press or read it is for: under the editor's own 120 s, so the person reads why, and
- *  nothing is made from a fetch that ends after they were told it failed. */
-export const FETCH_MS = 100_000
-/** What is left of the time until `until`, as execFile takes it (0 is no limit). */
-export const timeLeft = (until: number) => Math.max(1, until - Date.now())
-/** execFile ended the program at its `timeout` (too much output ends it too, with a code in words). */
-export const timedOut = (e: Error | null) => !!(e as { killed?: boolean } | null)?.killed && typeof (e as { code?: unknown }).code !== 'string'
-export const tooLate = (command: string) => new Error(coded('gh.late', { command }))
-/** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`, and when it was still running after `timeout` ms. */
-export const run = (cwd: string, args: string[], ok = [0], timeout?: number) =>
+/** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`. */
+export const run = (cwd: string, args: string[], ok = [0]) =>
   new Promise<string>((resolve, reject) =>
-    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024, timeout }, (error, stdout) => {
-      if (timedOut(error)) return reject(tooLate(`git ${args[0]}`))
+    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
       const code = (error as { code?: unknown } | null)?.code
       if (error && (typeof code !== 'number' || !ok.includes(code))) reject(new Error(`git ${args[0]} failed: ${error.message}`))
       else resolve(stdout)
     })
   )
+
+/** How long a fetch is waited for, counted from the press or read it is for: under the editor's own 120 s, so the person reads
+ *  why, and nothing is made from a fetch that ends after they were told. */
+export const FETCH_MS = 100_000
+/** What is left of the time until `until`. */
+export const timeLeft = (until: number) => Math.max(1, until - Date.now())
+export const tooLate = (command: string) => new Error(coded('gh.late', { command }))
+const SILENT_MS = 90_000
+const FETCH_MOST_MS = 30 * 60_000
+const PROGRESS = /^(remote: )?[A-Z][a-z ]+: +\d+(%|, done)/
+const fetches = new Map<string, Promise<string>>()
+/** `git fetch …args`, waited for `ms`. One that still brings data then goes on by itself, as git keeps nothing of one that is
+ *  ended: the same fetch asked again waits for it, or finds its commits. One that says nothing for SILENT_MS is ended: with
+ *  --progress git talks while data moves, over HTTP and SSH alike.
+ *  shortcut: ends git, not its ssh or git-remote-http, which waits on the dead connection; end the group if they pile up. */
+export function gitFetch(cwd: string, args: string[], ms = FETCH_MS): Promise<string> {
+  const key = JSON.stringify([cwd, args])
+  let going = fetches.get(key)
+  if (!going) {
+    going = new Promise((resolve, reject) => {
+      const silent = new AbortController()
+      const listen = () => setTimeout(() => silent.abort(), SILENT_MS)
+      let timer = listen()
+      const child = execProgram('git', ['fetch', '--progress', ...args], { cwd, timeout: FETCH_MOST_MS, signal: silent.signal }, (error, out, err) => {
+        clearTimeout(timer)
+        if (!error) return resolve(out)
+        if (silent.signal.aborted || (error as { killed?: boolean }).killed) return reject(tooLate('git fetch'))
+        reject(new Error(String(err).split(/[\r\n]+/).filter((line) => line.trim() && !PROGRESS.test(line)).join('\n') || error.message))
+      })
+      child?.stderr?.on('data', () => (clearTimeout(timer), (timer = listen())))
+    })
+    fetches.set(key, going)
+    const end = () => void fetches.delete(key)
+    going.then(end, end)
+  }
+  const fetch = going
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(coded('gh.fetching'))), ms)
+    fetch.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
 
 /** A pathspec naming exactly this file: `src/[id]/page.ts` is not a glob. From the repo's top, as review paths are. */
 export const literal = (path: string) => `:(top,literal)${path}`

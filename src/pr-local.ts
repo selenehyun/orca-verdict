@@ -8,14 +8,14 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { fetchRemotes } from './agent-session'
 import { MCP_NAME } from './build.mjs'
 import { inWorkspace, launch, reviewMdDraft, sessionIn, STARTING_MS } from './handoff'
-import { execProgram, FETCH_MS, lineOf, timedOut, timeLeft, tooLate } from './git'
+import { execProgram, FETCH_MS, gitFetch, lineOf, timeLeft, tooLate } from './git'
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
 import { searchOf, validSet } from './pr-filters'
 import { byName, rehide, withoutMerged } from './pr-labels'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
 
-export type Run = (bin: 'git' | 'gh', args: string[], cwd: string, /** For git. */ timeout?: number) => Promise<string>
+export type Run = (bin: 'git' | 'gh', args: string[], cwd: string, /** For git fetch: how long it is waited for. */ timeout?: number) => Promise<string>
 export const run: Run = async (bin, args, cwd, timeout) => {
   if (bin === 'gh') {
     const r = await ghExec(cwd)(args)
@@ -24,7 +24,8 @@ export const run: Run = async (bin, args, cwd, timeout) => {
     if (r.code !== 0) throw new Error(r.stderr.trim() || `gh ${args.slice(0, 2).join(' ')} failed`)
     return r.stdout
   }
-  return new Promise((ok, no) => execProgram('git', args, { cwd, timeout }, (e, out, err) => (e ? no(timedOut(e) ? tooLate(`git ${args[0]}`) : new Error(String(err).trim() || e.message)) : ok(String(out)))))
+  if (args[0] === 'fetch') return gitFetch(cwd, args.slice(1), timeout)
+  return new Promise((ok, no) => execProgram('git', args, { cwd }, (e, out, err) => (e ? no(new Error(String(err).trim() || e.message)) : ok(String(out)))))
 }
 
 type WorktreeProject = { id: string; name: string; path: string; remote: string }
@@ -103,7 +104,7 @@ export async function openPrLocally(
   seen: Set<string>,
   exec: Run = run,
   retry?: LocalCheckout,
-  /** When the fetch has to be done. */
+  /** How long the fetch is waited for. */
   until = Date.now() + FETCH_MS
 ): Promise<{ file: string; workspaceId: string; created: boolean }> {
   const info = await prInfo(orca, ref, exec)
@@ -322,7 +323,7 @@ export function reviewMdDrafts(orca: OrcaWorkerApi, deps: { autoOpened: Set<stri
     if (p.remote) {
       const into = `refs/verdict/default/${p.remote}`
       // Under the press's own 120 s, so it says why, and a stuck fetch does not hold up the next press.
-      await exec('git', ['fetch', '--no-tags', p.remote, `+HEAD:${into}`], p.path, FETCH_MS)
+      await exec('git', ['fetch', '--no-tags', p.remote, `+HEAD:${into}`], p.path)
       base = (await exec('git', ['rev-parse', '--verify', `${into}^{commit}`], p.path)).trim()
     } else if (adds) base = (await exec('git', ['rev-parse', 'HEAD'], p.path)).trim()
     // The row went by the review's base branch as this clone last saw it.

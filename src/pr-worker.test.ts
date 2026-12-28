@@ -1020,6 +1020,11 @@ test('a server that never answers git: a refresh says why within its time, and t
   const { root, git } = await makeRepo()
   const server = createServer(() => {})
   const held: { destroy(): void }[] = []
+  /** The fetch goes on after its answer: it ends with its connection. */
+  const drop = async () => {
+    await until(() => held.length > 0, 'git asked the server')
+    for (const socket of held.splice(0)) socket.destroy()
+  }
   server.on('connect', (_, socket) => void held.push(socket))
   await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready))
   const now = Date.now
@@ -1038,7 +1043,8 @@ test('a server that never answers git: a refresh says why within its time, and t
   try {
     await withGh(prApi('o', head, 'b'.repeat(40)), async () => {
       const e = await late('gh.fresh', { github: { owner: 'o', repo: 'app', number: 3 }, checkout: true }).catch((x: Error) => x) as Error
-      assert.equal(text(e.message), "Couldn't reach GitHub: git fetch did not finish in time, so it was stopped. Check your connection and try again.")
+      assert.equal(text(e.message), 'Git is still fetching. It goes on in the background: try again in a few minutes.')
+      await drop()
     })
     await withGh(`if (args[0] === 'pr') return [0, JSON.stringify([{ url: 'https://github.com/o/app/pull/3', state: 'OPEN', isCrossRepository: false }])]
 if (args.at(-1) !== 'graphql') return api({ merge_base_commit: { sha: 'c' } })
@@ -1046,6 +1052,7 @@ const none = { nodes: [], pageInfo: {} }
 return api({ data: { viewer: { login: 'me' }, repository: { pullRequest: { id: 'P', number: 3, state: 'OPEN', headRefOid: '${head}', baseRefOid: 'b', reviews: none, reviewThreads: none, files: none } } } })`, async () => {
       const got = await late('gh.load', { repo: { head: 'feature', base: 'main' } })
       assert.deepEqual([got.pr.headSha, got.unpushed], [head, undefined])
+      await drop()
     })
   } finally {
     for (const socket of held) socket.destroy()

@@ -46,7 +46,7 @@ else if (path) st.permFail ? api({ message: 'x' }, 500) : api({ permissions: { p
 else api({ data: { viewer: { login: 'reviewer' }, repository: { pullRequest: { id: 'PR', number: 3, title: 'T', url: '${url}', state: 'OPEN', headRefName: 'feature', baseRefOid: '${baseSha}', headRefOid: st.pr, reviews: none, reviewThreads: none, files: none } } } })
 `)
   await chmod(join(bin, 'gh'), 0o755)
-  await writeFile(join(bin, 'git'), '#!/bin/sh\nif [ "$1" = fetch ]; then [ -e "$0.stuck" ] && exec sleep 40; exit 0; fi\nexec /usr/bin/git "$@"\n', { mode: 0o755 })
+  await writeFile(join(bin, 'git'), '#!/bin/sh\nif [ "$1" = fetch ]; then while [ -e "$0.stuck" ]; do sleep 0.1; done; exit 0; fi\nexec /usr/bin/git "$@"\n', { mode: 0o755 })
   await writeFile(join(bin, 'ssh'), '#!/bin/sh\necho "hostname $2"\n', { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${bin}:${path}`
@@ -157,13 +157,13 @@ test('approval without a worktree makes one in the background and leaves the rev
   assert.equal(await readFile(x.file, 'utf8'), serializeReview(x.review))
   assert.deepEqual(await readdir(join(x.root, '.orca', 'reviews')).catch(() => []), [])
 }))
-test('a fetch that never ends gives up in the time of the press: no worktree, and the next press goes through', () => rig({}, async (x) => {
+test('a fetch still going when the time of the press is over: no worktree, and the next press goes through', () => rig({}, async (x) => {
   const { token } = await x.prepare(await x.answer())
   const now = Date.now
   await writeFile(join(x.bin, 'git.stuck'), '')
   x.onList = () => { Date.now = () => now() + 99_500 }
   try {
-    await refused(ends(x.apply(token)), 'gh.late')
+    await refused(ends(x.apply(token)), 'gh.fetching')
   } finally {
     Date.now = now
     x.onList = undefined
