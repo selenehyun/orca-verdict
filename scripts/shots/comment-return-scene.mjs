@@ -38,7 +38,7 @@ export async function scene({ ev, cdp, click, key, sleep, logs, mode, side }) {
     const line = [...document.querySelectorAll('${pane} .view-line')].find((el) => el.textContent.replaceAll('\u00a0', ' ') === 'const ${name} = 1' && el.checkVisibility())
     const rect = line?.querySelector('span span')?.getBoundingClientRect()
     if (!rect) return
-    const x = rect.left + 8, y = rect.top + rect.height / 2
+    const x = rect.left + 15, y = rect.top + rect.height / 2
     return line.contains(document.elementFromPoint(x, y)) && [x, y]
   })()`)
   const focused = "document.activeElement.matches('.gh-compose textarea')"
@@ -48,10 +48,10 @@ export async function scene({ ev, cdp, click, key, sleep, logs, mode, side }) {
     return Number((await ev(where)).match(/\d+$/)?.[0])
   }
   await wait(`!document.body.innerText.includes('loading the PR')`)
+  await point('target')
+  await sleep(1600) // The opening can still scroll to its finding while Monaco lays out both sides.
   await click(...await point('target'))
-  for (const [arrow, windowsVirtualKeyCode] of [['ArrowDown', 40], ['ArrowUp', 38]]) {
-    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: arrow, code: arrow, windowsVirtualKeyCode })
-  }
+  for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
   await wait(`document.activeElement.closest('[data-caret]')`)
   await key('c', 'KeyC')
   assert.equal(await about(), 4)
