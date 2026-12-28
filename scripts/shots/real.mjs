@@ -598,7 +598,7 @@ if (process.argv[5] === 'pr-launcher') {
     } else await key('ArrowDown', 'ArrowDown')
     await ev("document.querySelector('.gh-actions button:last-child').click()")
     await wait("window.__localProject === 'two'")
-    if (Number(process.env.W) === 320) {
+    if (Number(process.env.W) === 320 && await ev("!!document.querySelector('.gh-pick[role=combobox]')")) {
       const longName = 'Sample Project With A Long Name For A Worktree'
       await ev("document.querySelector('.gh-url').focus()")
       await key('Escape', 'Escape')
