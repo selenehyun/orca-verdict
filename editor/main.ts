@@ -1600,11 +1600,11 @@ diffEl.addEventListener('scrollend', () => {
   mapArrival?.()
 })
 const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']
-/** Input that scrolls the diff: the wheel, a finger, the middle button or the scrollbar (a press on the scroller itself), and the keys for it. */
+/** Input that scrolls the diff: the wheel, a finger, the middle button or the scrollbar (a press on the scroller itself), an edge of skipped lines, and the keys for it. */
 function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
   const at = e.target as Node
   if (e instanceof KeyboardEvent) return SCROLL_KEYS.includes(e.key) && (at === document.body || diffEl.contains(at))
-  return diffEl.contains(at) && (e.type === 'wheel' || at === diffEl || e.button === 1 || (e as PointerEvent).pointerType === 'touch')
+  return diffEl.contains(at) && (e.type === 'wheel' || at === diffEl || e.button === 1 || !!(at as Element).closest?.('.gap-edge') || (e as PointerEvent).pointerType === 'touch')
 }
 /** The newest key or press ended a hold: lines may still be on their way in. */
 export let endedHold = false

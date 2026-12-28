@@ -17,7 +17,7 @@ const failure = (error: string) => t('gap.failed', { error: plainReason(error) }
 /** The side to read, the same text in a gap: the old one is always a commit. A review that brings its text may have the new one only. */
 const sideOf = ({ content }: ReviewFile) => (content && content.base === undefined && content.head !== undefined ? 'new' : 'old')
 const sourceOf = (file: ReviewFile) => diffText(sideOf(file) === 'old' ? 'base' : 'head', file.path, review!)
-const versionOf = (file: ReviewFile) => JSON.stringify([whereOf('base', file.path, review!).where, shownOf(file.hunks!)])
+const versionOf = (file: ReviewFile) => JSON.stringify([whereOf('base', file.path, review!).where, whereOf('head', file.path, review!).where, shownOf(file.hunks!)])
 
 /** What is open in this file. A new commit closes its gaps. */
 export function lookOf(file: ReviewFile): Look | undefined {
@@ -177,7 +177,7 @@ function edgeAt(path: string, k: number, edge: Edge) {
     void read(path, k, at, hunk)
     return true
   }
-  return { s, from, most, way: below ? -1 : 1, show, fits: (n: number) => Math.max(0, Math.min(most, n)) }
+  return { s, at, from, most, way: below ? -1 : 1, show, fits: (n: number) => Math.max(0, Math.min(most, n)) }
 }
 /** As Monaco has it between unchanged regions: line by line with the pointer, and 20 lines for a press without a drag. But Monaco counts rows
  *  from where the drag began, and its edge leaves the pointer at the first line that wraps. Here every frame measures where the edge is and shows
@@ -187,8 +187,10 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   if (!on) return
   e.preventDefault()
   e.stopPropagation()
-  const { s, most, way } = on
+  const { s, at, most, way } = on
   const held = e.target as HTMLElement
+  const [top, page] = [diffEl.firstElementChild as HTMLElement, diffEl.style.paddingBottom]
+  let shown = review
   held.setPointerCapture(e.pointerId) // keeps the cursor of the edge too
   bar.classList.add('dragging')
   const row = lineHeight()
@@ -227,22 +229,33 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     if (opens ? n === most : !n || (out < 0 ? !diffEl.scrollTop : diffEl.scrollTop + diffEl.clientHeight >= diffEl.scrollHeight - 1)) return
     scrollBy(s, Math.sign(out) * Math.ceil(Math.min(row / 2, Math.abs(out) / 8)))
   }
+  /** Still the same row of the same version: the page can be drawn anew under the pointer. */
+  const here = () => {
+    if (!bar.isConnected || sections.get(path) !== s) return false
+    const file = shown !== review && fileOf(path)
+    if (file && file.hunks && versionOf(file) === at) shown = review
+    return shown === review
+  }
   const tick = () => {
+    if (!here()) return end()
     frame = requestAnimationFrame(tick)
     along()
     settle()
   }
   const stop = new AbortController()
+  /** However the drag ends: nothing of it stays, neither the pointer nor the room it made above and below the files. */
   const end = () => {
     stop.abort()
     cancelAnimationFrame(frame)
+    if (held.hasPointerCapture(e.pointerId)) held.releasePointerCapture(e.pointerId)
     bar.classList.remove('dragging')
-    ;(diffEl.firstElementChild as HTMLElement).style.marginTop = ''
+    top.style.marginTop = ''
+    diffEl.style.paddingBottom = page
     dragged = undefined
   }
   dragged = { path, room: 0, settle: () => ((next = undefined), settle()), end }
   frame = requestAnimationFrame(tick)
-  const listen = (type: 'pointermove' | 'pointerup' | 'lostpointercapture', then: (e: PointerEvent) => void) => held.addEventListener(type, then, { signal: stop.signal })
+  const listen = (type: 'pointermove' | 'pointerup' | 'lostpointercapture', then: (e: PointerEvent) => void) => held.addEventListener(type, (to) => { if (to.pointerId === e.pointerId) then(to) }, { signal: stop.signal })
   listen('pointermove', (to) => {
     pointer = to.clientY
     moved ||= Math.abs(pointer - e.clientY) > 2
@@ -278,7 +291,7 @@ const icon = (fold: boolean) => `<svg viewBox="0 0 24 24" aria-hidden="true"><pa
 /** What stands on the row of a gap, over the code of both columns: its two edges, and its button in each column of line numbers. The elements
  *  stay while lines open under the pointer or the keyboard. `twin`: the button of the old side, for the pointer alone. */
 type Row = { gap: Gap; line: number; box: HTMLElement; bars: Record<Edge, HTMLElement>; own: HTMLElement; twin: HTMLElement; said?: string }
-export type GapRows = { key: unknown[]; rows: Map<number, Row>; bands: monaco.editor.IEditorDecorationsCollection[]; fold(): void }
+export type GapRows = { key: unknown[]; rows: Map<number, Row>; /** Only in a file that skips lines. */ on?: { bands: monaco.editor.IEditorDecorationsCollection[]; fold(): void } }
 function rowOf(path: string, k: number): Omit<Row, 'gap' | 'line'> {
   const bar = (edge: Edge) => {
     const el = h('div', { class: `gap-edge ${edge}`, role: 'separator', tabindex: '0', 'aria-orientation': 'horizontal', 'aria-valuemin': '0', 'data-anchor': `gap.${path}.${k}.${edge}` }, h('i', {}), h('i', {}), h('i', {}), h('i', {})) /* own-control: it lies on the edge of a row of code, beside its buttons in both columns, and Orca's divider only sets widths */
@@ -337,10 +350,9 @@ const near = () => observer ??= new IntersectionObserver((entries) => {
   if (came.length) showGaps()
 }, { root: diffEl, rootMargin: '100% 0px' })
 
-function rowsFor(s: Section): GapRows {
+function follow(s: Section, rows: GapRows['rows']): NonNullable<GapRows['on']> {
   const editor = s.editor!
   const [old, now] = [editor.getOriginalEditor(), editor.getModifiedEditor()]
-  const rows: GapRows['rows'] = new Map()
   const place = () => {
     for (const { box, line } of rows.values()) {
       if (line > now.getModel()!.getLineCount()) continue // the text is being replaced: showGaps comes after it
@@ -360,7 +372,7 @@ function rowsFor(s: Section): GapRows {
   now.onDidLayoutChange(place)
   now.onDidContentSizeChange(place)
   now.onDidChangeViewZones(place)
-  return { key: [], rows, bands: [old, now].map((side) => side.createDecorationsCollection()), fold }
+  return { bands: [old, now].map((side) => side.createDecorationsCollection()), fold }
 }
 
 /** Draws the row of each gap: its band, its edges and its buttons. Cheap when nothing changed. */
@@ -373,9 +385,10 @@ export function showGaps() {
       continue
     }
     const key = [s.sides, s.split, locale(), typography]
-    if (s.gapRows?.key.every((x, i) => x === key[i]) && s.gapRows.key.length) continue
-    const { rows, bands, fold } = s.gapRows ??= rowsFor(s)
-    s.gapRows.key = key
+    const drawn: GapRows = s.gapRows ??= { key: [], rows: new Map() }
+    if (key.every((x, i) => x === drawn.key[i])) continue
+    drawn.key = key
+    const { rows } = drawn
     const hunks = fileOf(path)?.hunks ?? []
     const gaps = gapsOf(hunks)
     for (const [k, { box }] of rows) if (!gaps[k] || !s.sides.headers[k]) (box.remove(), rows.delete(k))
@@ -386,11 +399,13 @@ export function showGaps() {
       if (!rows.has(k)) (rows.set(k, row), s.host.append(row.box))
       label(row, k, s.gaps, s.split)
     })
+    if (!rows.size && !drawn.on) continue
+    const { bands, fold } = drawn.on ??= follow(s, rows)
     // Over the grey of every `@@` row.
-    const lines = [...rows.values()].map((x) => x.line)
+    const lines = new Set([...rows.values()].map((x) => x.line))
     const band = (line: number) => ({ range: new monaco.Range(line, 1, line, 1), options: { isWholeLine: true, className: 'gap-row', marginClassName: 'gap-row', zIndex: 1 } })
-    bands[0].set(s.split ? lines.map((line) => band(s.sides.pairs.find(([, now]) => now === line)![0])) : [])
-    bands[1].set(lines.map(band))
+    bands[0].set(s.split ? s.sides.pairs.filter(([, now]) => lines.has(now)).map(([was]) => band(was)) : [])
+    bands[1].set([...lines].map(band))
     fold()
   }
 }

@@ -128,7 +128,8 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .host .monaco-editor .gap-row { background: color-mix(in srgb, var(--tone-info) 13%, var(--orca-background)); }
 /* On such a row: its button at the end of the line numbers of each column, and its two edges to drag, which leave the buttons free.
    The line on an edge is as Monaco draws it between unchanged regions; what takes the pointer lies on the row, not on the code beside it. */
-.gap-row-on { position: absolute; z-index: 4; top: 0; left: 0; right: 0; pointer-events: none; --new-code: calc(var(--code-left) + var(--new-x)); --new-side: calc(var(--code-left) + var(--old-w)); }
+/* A file can have hundreds of them: those out of view cost no layout. The edges reach 2 px over the row. */
+.gap-row-on { position: absolute; z-index: 4; top: 0; left: 0; right: 0; pointer-events: none; content-visibility: auto; overflow-clip-margin: 2px; --new-code: calc(var(--code-left) + var(--new-x)); --new-side: calc(var(--code-left) + var(--old-w)); }
 .gap-btn { position: absolute; top: 0; left: calc(var(--new-code) - 24px); display: grid; place-items: center; width: 24px; height: var(--row); padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-foreground); cursor: pointer; pointer-events: auto; }
 .gap-btn.old { left: calc(var(--code-left) - 24px); }
 .gap-btn[hidden] { display: none; }

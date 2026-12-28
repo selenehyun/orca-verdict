@@ -14,6 +14,7 @@ export declare namespace editor {
     readonly tokenization: { forceTokenization(line: number): void }
     setValue(value: string): void
     getValue(): string
+    getVersionId(): number
     getLinesContent(): string[]
     isDisposed(): boolean
     applyEdits(edits: { range: Range; text: string }[]): void
