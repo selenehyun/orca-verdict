@@ -108,6 +108,8 @@ export function runtime(table: Record<string, Record<string, string>>) {
       throw why
     }
   }
+  // shortcut: two modules that import each other, are both scripts of the page and need one that waits at its top wait for ever. Follow the language's
+  // own order (cycle roots) if a page needs it.
   const run = (m: Module, within: Module[]): Promise<void> => m.done ??= (async () => {
     for (const from of m.needs) if (!within.includes(from) && from !== m) await run(from, [...within, m])
     await m.execute!.call(undefined)
