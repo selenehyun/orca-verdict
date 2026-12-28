@@ -134,7 +134,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .gap-btn:hover { background: var(--ctl-hover); color: var(--orca-foreground); }
 .gap-btn:focus-visible { outline-offset: -2px; }
 .gap-btn[aria-busy="true"] { opacity: .5; }
-.gap-btn svg { pointer-events: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.gap-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* The handles of Focus view's "N hidden lines": Monaco sizes them without their borders, and places the row by that. */
 .host .diff-hidden-lines :is(.top, .bottom) { box-sizing: content-box; }
 .host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); }

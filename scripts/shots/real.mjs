@@ -1773,10 +1773,25 @@ if (process.argv[5] === 'changed-behavior') {
     await focused(input)
     await cdp('Input.insertText', { text: '테스트는 있어?' })
     const again = /review_reply \{ id: "([^"]+)"/.exec(await send())[1]
-    await ev(`window.__replies = { ${JSON.stringify(again)}: '아직 없어요.\\n\\n<details><summary>근거</summary>\\n\\n찾은 테스트가 없어요.\\n\\n</details>' }`)
+    await ev(`window.__replies = { ${JSON.stringify(again)}: '아직 없어요.\\n\\n<details><summary>근거</summary>\\n\\n찾은 테스트가 없어요.\\n\\n</details>\\n\\n\`\`\`mermaid\\nflowchart LR\\n A[src/cart.ts:40] --> B[확인]\\n\`\`\`' }`)
     await wait(`document.querySelector('${card}').innerText.includes('아직 없어요')`)
     await press(`${card} summary .fold-arrow`)
     assert.equal(await ev(`document.querySelector('${card} details').open`), true, 'a press on the arrow opens the fold')
+    // A name in a diagram there is an SVG element that is pressed itself: with the pointer and with Enter.
+    const name = `${card} .diagram-ref`
+    await wait(`!!document.querySelector('${name}')`)
+    assert.equal(await ev(`!!document.querySelector('${name}').closest('.monaco-editor .view-zones')`), mode === 'unified', 'in a unified diff the card is a part of Monaco, in split it lies over it')
+    const opens = async (how) => {
+      await wait(`!document.querySelector('.walk').hidden && !!document.querySelector('.walk-location')?.textContent.includes('src/cart.ts:40')`)
+      await key('Escape', 'Escape')
+      await wait(`document.querySelector('.walk').hidden && !!document.querySelector('${name}')`)
+      console.log('PASS a name in a diagram inside the code:', how)
+    }
+    await press(name)
+    await opens('the pointer')
+    await ev(`document.querySelector('${name}').focus()`)
+    await key('Enter', 'Enter')
+    await opens('Enter')
     await ev(`(() => {
       const doc = JSON.parse(window.__text)
       window.__gh.pr.headSha = doc.github.headSha = 'f'.repeat(40)
@@ -17845,8 +17860,18 @@ if (process.argv[5] === 'list-toggle') {
     await shot('narrow')
     const told = () => ev(`document.querySelector('.hintbar:has(.narrow-icon)').dataset.say`)
     assert.equal(await told(), '창이 좁아 목록을 접었어요. “지적 목록 펼치기” 버튼 또는 B를 눌러 다시 여세요.', 'the button is told by its name')
+    // Without a key for the list, the button is told all the same, on the screen and in speech.
+    const noKey = async (screen, speech, what) => {
+      await ev(`orca.settings.set('keyList', 'none')`)
+      await sleep(600)
+      assert.deepEqual([await ev(`document.querySelector('.hintbar:has(.narrow-icon)').textContent`), await told()], [screen, speech], what)
+      await ev(`orca.settings.set('keyList', '')`)
+      await sleep(600)
+    }
+    await noKey('창이 좁아 목록을 접었어요. 을 눌러 다시 여세요.', '창이 좁아 목록을 접었어요. “지적 목록 펼치기” 버튼을 눌러 다시 여세요.', 'no key, the list folded')
     await b()
     assert.equal(await told(), '창이 좁아요. “지적 목록 접기” 버튼 또는 B로 목록을 접거나 S로 통합 보기로 바꾸세요.', 'and while the list is open')
+    await noKey('창이 좁아요. 으로 목록을 접거나 S로 통합 보기로 바꾸세요.', '창이 좁아요. “지적 목록 접기” 버튼으로 목록을 접거나 S로 통합 보기로 바꾸세요.', 'no key, the list open')
     assert.equal((await is(true, 'B opens the list a narrow window folded')).saved, false)
     await b()
     assert.equal((await is(false, 'B folds it again')).saved, true)
