@@ -1,4 +1,5 @@
 # Real runs of a project's code in the jail (src/jail.ts), on a Mac and on Linux, among programs that are not ours and must live.
+# Each runs in Node and in Bun, which is what Orca runs a plugin's worker in.
 # The only place where they run: never on a person's computer. Started by hand for a change of src/jail.ts, src/screen-maker.ts or endsGroup.
 name: jail
 on:
@@ -15,11 +16,11 @@ jobs:
       matrix:
         os: [macos-26, macos-15, ubuntu-24.04] # `cp` and the sandbox differ between the two of macOS
         run:
-          - sh scripts/jail-test.sh src/jail.test.ts
+          - sh scripts/jail-test.sh src/jail.test.ts src/git.test.ts
           - sh scripts/jail-test.sh src/screen-maker.test.ts
           - sh scripts/jail-broken.sh
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,6 +38,18 @@ jobs:
           tar -xf orca.deb 2>/dev/null || ar x orca.deb # a Mac's ar does not know the format, its tar does
           tar -xf data.tar.*
           echo "ORCA_TEST_REGISTER=$(find "$PWD" -name orca-test-register.mjs | head -1)" >> "$GITHUB_ENV"
+      - name: Take Bun, in the version Orca is built with
+        # `strings orca-runtime | grep '1\.5\.0+'` in Orca 1.4.324 says 1.5.0+9749a871a. That program itself runs no other script.
+        run: |
+          case "$RUNNER_OS" in
+            macOS) f=bun-darwin-aarch64 sum=f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67 ;;
+            *) f=bun-linux-x64 sum=a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e ;;
+          esac
+          mkdir "$RUNNER_TEMP/bun" && cd "$RUNNER_TEMP/bun"
+          curl -fsSL --retry 3 -o bun.zip "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/$f.zip"
+          echo "$sum  bun.zip" | shasum -a 256 -c
+          unzip -q bun.zip
+          echo "JAIL_BUN=$PWD/$f/bun" >> "$GITHUB_ENV"
       - name: Install bubblewrap
         if: runner.os == 'Linux'
         # Ubuntu 24.04 lets no program make a user namespace unless a profile of AppArmor allows it.

@@ -250,15 +250,15 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   for (const path of ['data/prices.csv', 'assets/badge-new.png', 'assets/seal-new.png']) assert.equal(await inHead(path), '', path)
   const unsized = await headTall('assets/poster.png')
   const unknown = await headTall('assets/badge-new.png')
-  assert.equal(await text(button), '화면 2')
+  assert.equal(await text(button), '이미지 2')
   assert.deepEqual([await ev(`document.querySelectorAll('.screens').length > 0 && !document.querySelector('${box}')`), (await asked()).filter((x) => /snap|chromium/.test(x))], [true, []], 'the pictures of a UI file wait for its button')
 
   // Its box opens above the code at once, in the room its pictures will take.
   await ev('window.__held = new Promise((go) => { window.__letGo = go }); true')
   await press(button)
-  await wait(`document.querySelector('${box}').innerText.includes('그림을 읽는 중')`)
+  await wait(`document.querySelector('${box}').innerText.includes('이미지를 읽는 중')`)
   // Another redraw does not make the line blink.
-  await ev(`window.__blinks = 0; (function look() { if (!document.querySelector('${box}')?.innerText.includes('그림을 읽는 중')) window.__blinks++; window.__look = requestAnimationFrame(look) })(); true`)
+  await ev(`window.__blinks = 0; (function look() { if (!document.querySelector('${box}')?.innerText.includes('이미지를 읽는 중')) window.__blinks++; window.__look = requestAnimationFrame(look) })(); true`)
   for (let i = 0; i < 2; i++) await ev(`document.querySelector('${file('src/ui/Receipt.tsx')} [data-anchor^="screens:"]').click(); true`), await sleep(60)
   await sleep(400)
   assert.equal(await ev('cancelAnimationFrame(window.__look), window.__blinks'), 0)
@@ -350,17 +350,17 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   const added = 'src/ui/Receipt.spec.tsx-snapshots/default-chromium-linux.png'
   await go(added)
   await wait(`document.querySelectorAll('${file(added)} img').length === 1`)
-  assert.match(await text(`${file(added)} .screens`), /새 그림이라 이전 그림이 없어요/)
+  assert.match(await text(`${file(added)} .screens`), /새 이미지라 이전 이미지가 없어요/)
   await isSized(added, '+245 KB')
   await shot('added')
   assert.equal(await ev(`document.querySelector('${file(added)} [role="radio"]')`), null)
   await go('assets/old-logo.png')
-  assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 그림이라 이후 그림이 없어요/)
+  assert.match(await text(`${file('assets/old-logo.png')} .screens`), /삭제된 이미지라 이후 이미지가 없어요/)
   await wait(`document.querySelectorAll('${file('assets/old-logo.png')} img').length === 1`)
   await isSized('assets/old-logo.png', '−18.5 KB')
   await shot('deleted')
   await go('assets/poster.png')
-  await wait(`document.querySelector('${file('assets/poster.png')} .screens').innerText.includes('여기에 표시할 수 없는 그림')`)
+  await wait(`document.querySelector('${file('assets/poster.png')} .screens').innerText.includes('여기에 표시할 수 없는 이미지')`)
   // A size that never comes leaves no room: BIN stands right before what follows it, in as many lines as a text file has.
   assert.deepEqual([await inHead('assets/poster.png'), await headTall('assets/poster.png')], ['BIN', unsized])
   const emptyRoom = (path) => ev(`document.querySelector('${file(path)} .counts').getBoundingClientRect().width - document.querySelector('${file(path)} .bin').getBoundingClientRect().width`)
@@ -396,7 +396,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await sleep(1600) // an opening holds its place for 1.5 s
   // One side can never be shown, the other failed this time: Retry can't bring the size either.
   await wait(`!!document.querySelector('${file('assets/poster.png')} .screens [role="alert"] button')`)
-  assert.match(await text(`${file('assets/poster.png')} .screens`), /여기에 표시할 수 없는 그림/)
+  assert.match(await text(`${file('assets/poster.png')} .screens`), /여기에 표시할 수 없는 이미지/)
   assert.ok(await emptyRoom('assets/poster.png') < 4, 'no empty room beside a side that failed')
   await ev(`document.querySelector('.diff').scrollTop = 0; true`)
   await wait(`document.querySelectorAll('${box} img').length === 1`)

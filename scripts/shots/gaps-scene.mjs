@@ -84,6 +84,11 @@ export function seed(github) {
       if (window.__failRead && path === 'docs/notes.txt') throw new Error(__failRead)
       return { text: __texts[path][ref.includes('...') || /^(b{40}|d{40}|be5b)/.test(ref) ? 0 : 1] }
     }
+    handlers['history.open'] = async () => (sessionStorage.commitOpened = '1', { ok: true })
+    handlers['history.find'] = async ({ line }) => {
+      sessionStorage.historyOf = JSON.stringify([...JSON.parse(sessionStorage.historyOf ?? '[]'), line])
+      return { rows: [{ sha: '1f'.repeat(20), author: 'Mina Park', date: '2026-11-18T09:12:00Z', subject: 'Add checkout', path: 'src/checkout.ts', hunks: [{ header: '@@ -0,0 +1 @@', lines: [{ type: 'add', newNo: 1, text: 'x' }] }] }] }
+    }
   } })`
 }
 
@@ -332,6 +337,34 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     const now = (n) => top().then((all) => all.find((x) => x[0] === n)?.[1])
     if (no === 83) assert.ok(Math.abs(await now(83) - was) <= 1, `line 83 is where it was: ${await now(83)} ${was}`)
     else assert.ok(await now(80) < was && await now(80) >= was - below, `line 80 is where the first line on screen was: ${await now(80)} ${was}`)
+  }
+
+  // Back from a commit's tab, the history of a line in the diff is open again. That of an opened line is not: its line is folded, and it would be asked about as a new line of this change.
+  // After the reloads above: they put the first review back, and a history of the later commit would stay closed for that reason.
+  const historyOf = () => ev(`JSON.parse(sessionStorage.historyOf ?? '[]')`)
+  for (const [text, skipped, asked] of [['const paid = await pay', false, 22], ["post('/reserve'", true, 28]]) {
+    await tall(2600)
+    await sleep(500)
+    if (skipped) await press(file, 2, 'all')
+    await sleep(1200)
+    await ev(`sessionStorage.removeItem('historyOf'), sessionStorage.removeItem('commitOpened')`)
+    await click(...await at(text))
+    await sleep(400)
+    await key('t', 'KeyT')
+    await wait(`!!document.querySelector('.line-history .lh-commit')`)
+    assert.deepEqual(await historyOf(), [asked])
+    await wait(`document.querySelector('.line-history .lh-file')?.checkVisibility()`)
+    await sleep(500)
+    await click(...await ev(`(() => { const b = document.querySelector('.line-history .lh-file').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`))
+    await wait('sessionStorage.commitOpened')
+    await ev(`sessionStorage.removeItem('historyOf'), window.__left = true`)
+    await cdp('Page.reload')
+    await wait(`!window.__left && document.querySelectorAll('.gap-btn').length > 1`)
+    await sleep(2000)
+    await capture(`history-${skipped ? 'skipped' : 'diff'}`)
+    assert.deepEqual(await historyOf(), skipped ? [] : [asked], skipped ? 'asks nothing' : 'asks about the same line')
+    assert.equal(await ev(`!!document.querySelector('.line-history')`), !skipped)
+    if (!skipped) await key('Escape', 'Escape')
   }
   assert.deepEqual(logs.filter((x) => x.startsWith('EXC') && !x.startsWith('EXC Error: Soft Assertion Failed')), [])
   console.log(`PASS gaps ${name}`)

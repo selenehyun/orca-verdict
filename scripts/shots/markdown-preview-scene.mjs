@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
+  const query = (selector) => `document.querySelector(${JSON.stringify(selector)})`
+  const file = (path) => `.file[aria-label="docs/${path}"]`
+  const control = (path, view) => `[data-anchor="file-view:${view}:docs/${path}"]`
+  const box = (path) => `${file(path)} .md-preview`
+  const wait = async (expr) => {
+    for (let i = 0; i < 160; i++) {
+      const value = await ev(expr)
+      if (value) return value
+      await sleep(50)
+    }
+    assert.fail(`Timed out: ${expr}\n${logs.slice(-8).join('\n')}`)
+  }
+  const press = async (selector) => {
+    const el = query(selector)
+    await wait(el)
+    await ev('window.__previewPoint = undefined')
+    const at = `(() => {
+      const target = ${el};
+      if (!target) return false;
+      const r = target.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      if (!target.contains(document.elementFromPoint(x, y))) { target.scrollIntoView({ block: 'center' }); return false }
+      const previous = String(window.__previewPoint);
+      window.__previewPoint = [x, y];
+      return previous === String(window.__previewPoint) && window.__previewPoint;
+    })()`
+    await click(...await wait(at))
+  }
+  const shot = async (what) => {
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
+    writeFileSync(join(OUT, `markdown-${what}-${name}.png`), Buffer.from(data, 'base64'))
+  }
+  const packing = 'packing.md', delivery = 'delivery.markdown'
+  const select = (path, view) => press(control(path, view))
+  const preview = (path) => query(box(path))
+  const aria = (path, view) => `${query(control(path, view))}.getAttribute('aria-checked')`
+  const nextHead = async (letter) => {
+    const sha = letter.repeat(40)
+    await ev(`{
+      const doc = JSON.parse(window.__text);
+      doc.github.headSha = '${sha}';
+      window.__gh.pr.headSha = '${sha}';
+      window.__replace(JSON.stringify(doc));
+    }`)
+    return sha
+  }
+  await wait(query(`${file(packing)} .gh-pair [data-anchor^="comment-file:"]`))
+  await wait(query(`${file(packing)} .view-lines`))
+  assert.equal(await ev(aria(packing, 'code')), 'true')
+  assert.deepEqual(await ev('window.__markdownReads ?? []'), [], 'no preview reads when Code opens')
+  assert.equal(await ev(`!!${preview(packing)}`), false, 'no preview DOM when Code opens')
+  const head = query(`${file(packing)} .file-head`)
+  const headerHeight = await ev(`${head}.offsetHeight`)
+  const headerTop = await ev(`${head}.getBoundingClientRect().top`)
+  await shot('code')
+  await ev(`${query(control(packing, 'code'))}.focus()`)
+  await key('ArrowRight', 'ArrowRight')
+  await wait(query(`${box(packing)} .md-alert`))
+  assert.equal(await ev(aria(packing, 'preview')), 'true')
+  assert.equal(await ev(`${head}.offsetHeight`), headerHeight)
+  assert.ok(Math.abs((await ev(`${head}.getBoundingClientRect().top`)) - headerTop) <= 1, 'switch keeps the header in place')
+  assert.deepEqual(await ev(`[...document.querySelectorAll('${box(packing)} > p :is(del, ins)')].map(el => el.lastChild.textContent)`), ['outside', 'inside'])
+  assert.equal(await ev(`!${query(`${file(packing)} .track`)}.checkVisibility()`), true)
+  assert.equal(await ev(`${preview(packing)}.scrollWidth <= ${preview(packing)}.clientWidth`), true)
+  await shot('changed')
+  await ev('window.__on.theme.forEach(fn => fn())')
+  assert.equal(await ev(aria(packing, 'preview')), 'true', 'theme redraw keeps the view')
+  if (name.endsWith('-1400')) {
+    const next = await nextHead('c')
+    const link = query(`${box(packing)} a[href$="/docs/checklist.md"]`)
+    await wait(link)
+    assert.equal(await ev(`${link}.href`), `https://github.com/fixture/packing/blob/${next}/docs/checklist.md`)
+    assert.equal(await ev(aria(packing, 'preview')), 'true', 'a new commit keeps the view and reloads its document')
+    await press(`${box(packing)} a[href$="-packing-guide"]`)
+    assert.equal(await ev('document.activeElement.tagName'), 'H1')
+    await ev(`${query(`${box(packing)} a[href$="/docs/label.png"]`)}.scrollIntoView()`)
+    await wait(query(`${box(packing)} img[alt="Label"]`))
+    assert.deepEqual(await ev('window.__markdownPictures'), [[next, 'docs/label.png']])
+    assert.equal(await ev(`${preview(packing)}.querySelectorAll('img').length`), 1)
+    assert.equal(await ev(`${preview(packing)}.querySelectorAll('script, iframe, [onerror], a[href^="javascript:"], img[src^="http"]').length`), 0)
+    const noteLink = `${box(packing)} sup a`
+    await press(noteLink)
+    assert.equal(await ev('document.activeElement.tagName'), 'LI')
+    assert.match(await ev('document.activeElement.textContent'), /Save one copy.*Check its number/s)
+    assert.equal(await ev(`!!${query(`${box(packing)} .md-code pre code`)} && [...document.querySelectorAll('${box(packing)} .md-code pre code')].some(el => el.textContent.startsWith('flowchart LR'))`), true)
+    assert.equal(await ev(`!!${query(`${box(packing)} .answer-diagram`)}`), false, 'an oversized Mermaid diagram stays code')
+    const picture = query(`${box(packing)} a[href$="/docs/label.png"]`)
+    const reading = query(`${box(packing)} .md-footnotes li`)
+    await ev(`${picture}.focus({ preventScroll: true }); ${reading}.scrollIntoView({ block: 'center' })`)
+    await ev(`window.__keptPreview = ${preview(packing)}; window.__keptTop = document.querySelector('.diff').scrollTop;
+      window.__keptTextY = ${reading}.getBoundingClientRect().top; window.__keptImage = ${picture}.firstElementChild; window.__keptSrc = window.__keptImage.src;
+      window.__markdownHold = new Promise(resolve => { window.__releaseMarkdown = resolve }); true`)
+    const unchanged = await nextHead('d')
+    await wait(`window.__markdownReads.some(read => read.ref === '${unchanged}' && read.path === 'docs/packing.md')`)
+    assert.equal(await ev(`${preview(packing)} === window.__keptPreview`), true, 'previous document stays on screen during a read')
+    await ev('window.__releaseMarkdown()')
+    await wait('window.__releasePicture')
+    assert.equal(await ev(`${picture}.firstElementChild === window.__keptImage`), true, 'the old picture keeps its room until the new one is read')
+    assert.equal(await ev(`${reading}.getBoundingClientRect().top - window.__keptTextY`), 0)
+    await ev('window.__releasePicture()')
+    await wait(`${picture}.firstElementChild?.src && ${picture}.firstElementChild.src !== window.__keptSrc`)
+    assert.equal(await ev(`${picture}.firstElementChild.alt`), 'Label')
+    assert.deepEqual(await ev('window.__markdownPictures'), [[next, 'docs/label.png'], [unchanged, 'docs/label.png']])
+    const place = await ev(`({
+      scroll: document.querySelector('.diff').scrollTop - window.__keptTop,
+      text: Math.round(${reading}.getBoundingClientRect().top - window.__keptTextY),
+      focused: document.activeElement === ${picture}
+    })`)
+    assert.deepEqual(place, { scroll: 0, text: 0, focused: true })
+    console.log('Markdown picture refresh', place)
+    const deleted = await nextHead('8')
+    await wait(`${picture}?.href.includes('/blob/${deleted}/')`)
+    await ev(`${picture}.scrollIntoView({ block: 'center' })`)
+    await wait(`window.__markdownPictures.some(([ref, path]) => ref === '${deleted}' && path === 'docs/label.png')`)
+    await wait(`!${picture}.querySelector('img') && ${picture}.textContent === 'Label'`)
+    await press('[data-anchor="row.label-location"]')
+    await wait(`${aria(packing, 'code')} === 'true'`)
+    await select(packing, 'preview')
+    await wait(query(`${box(packing)} .md-alert`))
+    await press('[data-anchor="tab.conversation"]')
+    await press('[data-anchor="ghrow.label-thread"]')
+    await wait(`${aria(packing, 'code')} === 'true'`)
+  }
+  await press(`${file(packing)} .name[aria-expanded="true"]`)
+  await select(delivery, 'preview')
+  await wait(query(`${box(delivery)} .md-alert`))
+  await ev(`${query(file(delivery))}.scrollIntoView({ block: 'start' })`)
+  assert.equal(await ev(`${preview(delivery)}.querySelectorAll('ins, del').length`), 0, 'a wholly new file keeps its plain document')
+  await shot('new')
+
+  const long = 'labels.md'
+  const last = query(`${box(long)} p:last-child`)
+  const measure = async (all) => {
+    const want = `Label ${all ? 'batch' : 'number'} 2500.`
+    await ev(`window.__previewTimes = null;
+      document.addEventListener('click', () => {
+        const start = performance.now();
+        let previous = start, maxGap = 0;
+        const tick = now => {
+          maxGap = Math.max(maxGap, now - previous);
+          previous = now;
+          const p = ${last};
+          if (p && (${all} ? p.querySelector('ins')?.lastChild?.textContent === 'batch' : p.textContent.includes('${want}'))) requestAnimationFrame(settled => {
+          window.__previewTimes = { completeMs: Math.round(settled - start), maxFrameGapMs: Math.round(Math.max(maxGap, settled - now)) };
+        });
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }, { once: true, capture: true })`)
+    await select(long, 'preview')
+    const timings = await wait('window.__previewTimes')
+    assert.equal(await ev(`${preview(long)}.querySelectorAll('p').length`), 2500)
+    assert.equal(await ev(`${preview(long)}.querySelectorAll('p[data-md-change="edited"]').length`), all ? 2500 : 2)
+    assert.ok(timings.maxFrameGapMs < 1000, 'rendering a manual must not leave the review stalled for seconds')
+    console.log('Markdown preview 5,000 lines', all ? 'all paragraphs changed' : 'two changed lines', timings)
+  }
+  await measure(false)
+  if (name.endsWith('-1400')) {
+    await select(long, 'code')
+    await nextHead('e')
+    await measure(true)
+    await nextHead('f')
+    const limit = `${file(long)} .preview-status .link`
+    await wait(query(limit))
+    await press(limit)
+    await wait(`${aria(long, 'code')} === 'true'`)
+    await select('spacing.md', 'preview')
+    const banner = query(`${file('spacing.md')} .preview-status`)
+    await wait(banner)
+    assert.match(await ev(`${banner}.textContent`), /코드 보기에서만|only in Code/)
+    await ev(`window.__keptSpacing = ${preview('spacing.md')}; window.__markdownFail = 'docs/spacing.md'`)
+    await nextHead('7')
+    const retry = `${file('spacing.md')} .preview-error button`
+    await wait(query(retry))
+    await ev('window.__markdownFail = undefined')
+    await press(retry)
+    await wait(`!${query(retry)}`)
+    assert.equal(await ev(`${preview('spacing.md')} === window.__keptSpacing`), true, 'successful retry clears the error without replacing identical text')
+
+  }
+  assert.deepEqual(logs.filter(line => line.startsWith('EXC ')), [])
+  console.log('PASS markdown-preview')
+}

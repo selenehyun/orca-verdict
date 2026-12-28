@@ -707,19 +707,19 @@ test('the open list has every filter with its count, turns them on and off, and 
     assert.deepEqual(names(), [])
     await view.press(funnel)
     assert.deepEqual(names(), [['Review requested', true], ['Mine', false], ['Not approved yet', false], ['Hide work in progress', true]])
-    assert.deepEqual(texts(), ['PRs to show · several are joined', '4', '0', '1', 'Narrow down'])
+    assert.deepEqual(texts(), ['PRs to show · matching any of these', '4', '0', '1', 'More conditions'])
     await view.toggle(checkbox('Not approved yet'))
     assert.ok(view.find(unrequested))
     // Nothing on in the first group: every open PR, still without the labelled ones.
     await view.toggle(checkbox('Not approved yet'))
     await view.toggle(checkbox('Review requested'))
-    assert.equal(texts()[0], 'PRs to show · none is on, so every open PR')
+    assert.equal(texts()[0], 'PRs to show · none is on, so all open PRs')
     assert.equal(view.find({ type: 'ListItem' }), null)
     assert.equal(view.findAll({ type: 'Collapsible' }).length, 3)
     assert.deepEqual(reads, ['review', 'needsReview', 'all'])
 
-    await view.press({ type: 'IconButton', label: 'Put Not approved yet above the list' })
-    await view.press({ type: 'IconButton', label: 'Take Mine away from above the list' })
+    await view.press({ type: 'IconButton', label: 'Pin Not approved yet above the list' })
+    await view.press({ type: 'IconButton', label: 'Unpin Mine' })
     assert.deepEqual(buttonsIn(now()), [['Review requested 4', false], ['Not approved yet 1', false], ['Hide work in progress', true]])
     assert.deepEqual(names(), [['Review requested', false], ['Mine', false], ['Not approved yet', false], ['Hide work in progress', true]])
     assert.equal(reads.length, 3)
@@ -765,7 +765,7 @@ test('the pencil changes the name and description of a filter without a new read
     assert.equal(view.find({ type: 'Checkbox' }), null)
     assert.ok(view.find(retryRow))
     assert.equal(view.valueOf(field(/^Name$/)), 'Hide work in progress')
-    assert.equal(view.valueOf(field(/^Description/)), 'Hides PRs labelled WIP, DMG')
+    assert.equal(view.valueOf(field(/^Description/)), 'Hides PRs labeled WIP, DMG')
     assert.ok(view.find({ type: 'Text', text: 'It has none of these labels: WIP, DMG' }))
     await view.type(field(/^Name$/), 'Something else', { replace: true })
     await view.press(button(/^Cancel$/))
@@ -822,7 +822,7 @@ test('the form tells the real condition of each built-in filter', async () => {
     ] as const) {
       await view.press(pencil(name))
       const texts = nodes(now(), 'Text').map(({ props }) => props.children)
-      const from = texts.indexOf('What it really checks') + 1
+      const from = texts.indexOf('Conditions') + 1
       assert.deepEqual(texts.slice(from, from + lines.length), [...lines])
       await view.press(button(/^Cancel$/))
     }
@@ -934,7 +934,7 @@ test('words change several filters in one go while everything else works, and on
     pressNow(/^Hide work/)
     for (let i = 0; i < 20; i++) await turn()
     assert.equal(asks.length, 1)
-    assert.deepEqual([asks[0]!.text, asks[0]!.filters[3]], ['Over two days, and drop mine', { ...filtersOn('wip')[3], name: 'Hide work in progress', description: 'Hides PRs labelled WIP, DMG', kept: true }])
+    assert.deepEqual([asks[0]!.text, asks[0]!.filters[3]], ['Over two days, and drop mine', { ...filtersOn('wip')[3], name: 'Hide work in progress', description: 'Hides PRs labeled WIP, DMG', kept: true }])
     assert.equal(nodes(now(), 'Spinner').at(-1)!.props.label, 'Working on the filters…')
     assert.equal(nodes(now(), 'Input')[1]!.props.value, 'Over two days, and drop mine')
     assert.ok(nodes(now(), 'ListItem').length > 2)
@@ -943,7 +943,7 @@ test('words change several filters in one go while everything else works, and on
     await view.settled()
     assert.deepEqual(ids(), ['unapproved', 'requested on', 'wip', 'own-1 on'])
     assert.equal(view.valueOf(box), '')
-    for (const line of ['Added “Over two days”, on and above the list. Only PRs opened more than two days ago', '“Mine” deleted', 'Changed the order', 'PRs left: 4'])
+    for (const line of ['Added “Over two days”, turned it on and pinned it above the list. Only PRs opened more than two days ago', '“Mine” deleted', 'Changed the order', 'PRs left: 4'])
       assert.ok(view.find(says(line)), line)
     await view.press(pencil('Over two days'))
     assert.ok(view.find(says('Opened longer ago than 2 days')))
@@ -980,7 +980,7 @@ test('a request that needs no change says so, and the Undo of the change before 
 test("new conditions: the built-in words do not become the person's own, and 0 PRs left names a label to check", async () => {
   const label = [{ field: 'label' as const, values: ['hotfixx'] }]
   const { host } = countedHost({ requests: {
-    'prs.ask': { ok: true, value: { changes: [{ id: 'wip', change: { description: 'Hides PRs labelled WIP, DMG', terms: label } }] } },
+    'prs.ask': { ok: true, value: { changes: [{ id: 'wip', change: { description: 'Hides PRs labeled WIP, DMG', terms: label } }] } },
     'prs.read': ({ filters }) => asked(filters) === 'review' ? answer({ review: samples.review }) : answer({ [asked(filters)]: { ...samples.review, projects: [] } })
   } })
   const view = await mount(sidebar, { host, locale: 'en' })
