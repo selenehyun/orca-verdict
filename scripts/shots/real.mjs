@@ -489,8 +489,9 @@ if (process.argv[5] === 'pr-launcher') {
   await ev(`new MutationObserver((_, o) => { if (!document.querySelector('.gh-open')) return; o.disconnect(); setTimeout(() => { window.__how = ['.overlay', '.gh-open'].map(${HOW}) }) }).observe(document.body, { childList: true, subtree: true })`)
   await click(...point)
   await wait("document.activeElement?.matches('.gh-url')")
-  assert.deepEqual(await ev('window.__how'), DIALOG_IN, 'how the dialog comes in')
+  if (!process.env.TRACE) assert.deepEqual(await ev('window.__how'), DIALOG_IN, 'how the dialog comes in')
   await sleep(300)
+  assert.equal(await ev("!!document.querySelector('.question-status[role=status]:not([aria-hidden=true])') && !document.querySelector('.question-status').closest('[aria-hidden=true], [inert]')"), true, 'the shared status stays exposed while the launcher is open')
   await empty()
   const { data } = await cdp('Page.captureScreenshot')
   writeFileSync(join(OUT, `pr-launcher-${theme}.png`), Buffer.from(data, 'base64'))
@@ -3013,8 +3014,13 @@ if (process.argv[5] === 'welcome') {
   }
   const pr = '.welcome-card:first-child'
   const agent = '.welcome-card:last-child'
+  const disabledAddress = () => ev(`(() => {
+    const input = document.querySelector('${pr} .gh-url')
+    return [input.disabled, getComputedStyle(input).opacity]
+  })()`)
   await wait('typeof window.__checkWelcome === "function"')
   assert.match(await ev(`document.querySelector('${pr} [role=status]:not(:empty)').textContent`), /확인 중/)
+  assert.deepEqual(await disabledAddress(), [true, '1'], 'the address stays opaque while checking GitHub')
   const url = new URL(await ev('location.href'))
   const retry = `${pr} .welcome-state button`
   const status = `${pr} .welcome-state [role=status]`
@@ -3025,6 +3031,7 @@ if (process.argv[5] === 'welcome') {
     await wait(`document.documentElement.lang === '${locale}' && typeof window.__checkWelcome === 'function'`)
     await ev('window.__checkWelcome()')
     await wait(`document.querySelector('${status} code')?.textContent === 'gh auth login'`)
+    assert.deepEqual(await disabledAddress(), [true, '1'], 'the address stays opaque before GitHub sign-in')
     if (locale === 'en' || locale === 'ko') await shot(`blocked-${locale}`)
     const check = async (error) => {
       const label = await ev(`document.querySelector('${retry}').textContent`)
@@ -3485,8 +3492,9 @@ if (process.argv[5] === 'agent-picker') {
   await sleep(150)
   assert.equal(await ev("window.__choice.effort"), 'medium')
   assert.equal(await ev("document.querySelector('.agent-picker-effort span').textContent"), 'Medium')
-  await ev(`document.querySelector('[data-pick="agent:codex"]').click()
-    document.querySelector('[data-pick="agent:claude"]').click()`)
+  await ev(`document.querySelector('[data-pick="agent:codex"]').click()`)
+  assert.equal(await ev("document.activeElement.matches('.agent-picker input[type=search]')"), true, 'removing the focused slider returns focus to search')
+  await ev(`document.querySelector('[data-pick="agent:claude"]').click()`)
   const end = await ev(`(() => {
     window.__dragSlider = document.querySelector('${effortThumb}')
     const rect = (window.__dragSlider.closest('[data-slot=slider]') ?? window.__dragSlider).getBoundingClientRect()
