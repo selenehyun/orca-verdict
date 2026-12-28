@@ -486,8 +486,14 @@ if (process.argv[5] === 'pr-launcher') {
   await navigate(review, 'review')
   await wait("!!document.querySelector('.error[role=alert]')")
   assert.equal(await ev("!!document.querySelector('.gh-url')"), false)
+  const loadFailure = async (name) => {
+    const { data } = await cdp('Page.captureScreenshot')
+    writeFileSync(join(OUT, `${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+  }
+  await loadFailure('review-invalid')
   await navigate(launcher, 'launcher')
   await wait("document.querySelector('.error')?.textContent.includes('Worker unavailable') && !!document.querySelector('.error button')")
+  await loadFailure('review-retry')
   await ev('window.__prWorkerReady = true')
   const point = await ev("(() => { const r = document.querySelector('.error button').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()")
   await ev(`new MutationObserver((_, o) => { if (!document.querySelector('.gh-open')) return; o.disconnect(); setTimeout(() => { window.__how = ['.overlay', '.gh-open'].map(${HOW}) }) }).observe(document.body, { childList: true, subtree: true })`)
@@ -834,8 +840,45 @@ if (process.argv[5] === 'failed-read') await cdp('Page.addScriptToEvaluateOnNewD
   } })
 }` })
 if (process.argv[5] === 'cursor-off' && process.argv[6] === 'drag') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: turnedOff(AI) })
+if (process.argv[5] === 'pr-read-state') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+  Object.defineProperty(window, '__handlers', { configurable: true, set(handlers) {
+    Object.defineProperty(window, '__handlers', { value: handlers })
+    Object.defineProperty(handlers, 'gh.load', {
+      get: () => () => new Promise((_, reject) => { window.__failPr = reject }),
+      set() {}
+    })
+  } })
+` })
 if (limitFixture) await cdp('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Seoul' })
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (process.argv[5] === 'pr-read-state') {
+  const assert = (await import('node:assert/strict')).default
+  const until = async (expression) => {
+    for (let i = 0; i < 200; i++) {
+      if (await ev(expression)) return
+      await sleep(30)
+    }
+    assert.fail(expression)
+  }
+  const tab = '[data-anchor="tab.conversation"]'
+  const status = '#list-panel .gh-sub[data-say]'
+  await until(`!!window.__failPr && !!document.querySelector('${tab}')`)
+  await ev(`document.querySelector('${tab}').click()`)
+  await until(`!!document.querySelector('${status}')`)
+  const loading = await ev(`document.querySelector('${status}').textContent`)
+  const shot = async (name) => {
+    const { data } = await cdp('Page.captureScreenshot')
+    writeFileSync(join(OUT, `${name}-${process.env.THEME ?? 'dark'}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+  }
+  if (await ev("document.body.classList.contains('list-collapsed')")) await key('b', 'KeyB')
+  await until(`document.querySelector('${status}').checkVisibility()`)
+  await shot('pr-reading')
+  await ev("window.__failPr(new Error('\\u2063i18n:gh.err.auth'))")
+  await until(`document.querySelector('${status}')?.textContent && document.querySelector('${status}').textContent !== ${JSON.stringify(loading)}`)
+  await shot('pr-read-failed')
+  console.log('PASS pr-read-state')
+  process.exit(0)
+}
 if (limitFixture) {
   const path = join(OUT, `usage-limit-${process.env.LIMIT_BEFORE ? `before-${process.argv[6] ?? 'fallback'}` : process.argv[6] ?? 'fallback'}-${process.env.THEME ?? 'dark'}-${process.env.W ?? '1400'}.png`)
   await limitScene.scene({ ev, cdp, at, drag, key, sleep, path, fixture: limitFixture,
