@@ -67,6 +67,7 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
         images.set(key, imageReads)
       }
       void images.get(key)!.then(img => {
+        if (!img && !signal.aborted) a.replaceChildren(...children)
         if (img && !signal.aborted) {
           const copy = img.cloneNode() as HTMLImageElement
           copy.alt = alt
