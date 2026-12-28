@@ -24,8 +24,8 @@ import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../gith
 import { onFrame, paced, sent, tab, store } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
 import { AnswerAgent, limitNoticeText } from '../agent-limit'
-import { drawIn } from '../ui'
-import { createElement } from '../../vendor/react/react.js'
+import { drawIn, dropDraw, Own } from '../ui'
+import { createElement, Fragment } from '../../vendor/react/react.js'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
 import { viewSettings } from './settings'
@@ -476,6 +476,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     renderer.el.style.visibility = ''
     const { x, y } = renderer.box()
     renderer.releaseSelection({ ...shapeFor('pointer', renderer.box(), windowRect()), x, y }, true)
+    if (response) dropDraw(response)
     response = undefined
     unsettle()
     seenRequest = false
@@ -537,7 +538,7 @@ export function mountCursor(host: CursorHost): CursorApi {
           const source = review && !selectionChanged(review, saved) && saved.diffTag === textTag(diffSource(review)) ? review : null
           const { path, side, line, endLine } = saved
           const origin = { path, ref: side === 'old' ? 'base' as const : 'head' as const, line, endLine }
-          response.append(question, answerMarkdown(saved.text, saved.steps, source, origin, `selection-reply:${saved.id}`))
+          const words = [createElement(Own, { el: question }), answerMarkdown(saved.text, saved.steps, source, origin, `selection-reply:${saved.id}`)]
           const places = source && answerPlaces(saved.text, source.files, saved.steps, origin)
           if (source && places && (saved.steps?.length || places.length >= 2)) {
             const follow = document.createElement('button')
@@ -549,8 +550,9 @@ export function mountCursor(host: CursorHost): CursorApi {
               closeQuestion()
               host.followSelectionAnswer(saved.id, text, places, source)
             }
-            response.append(follow)
+            words.push(createElement(Own, { el: follow }))
           }
+          drawIn(response, createElement(Fragment, null, ...words))
         }
       }
       if (!response && q.finding && (!f || (request ? !waitingForAgent(request) : seenRequest))) {
@@ -576,10 +578,12 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     if (response && inSight(answerRow(q.id)) && !inBubble()) {
       if (document.hasFocus()) return closeQuestion(), true
+      dropDraw(response)
       response = undefined // the person is in another window: the dots stay, and it lands when they are back
     }
     if (response && q.finding && response.parentElement !== bubble && settle !== -1) {
       settle ||= window.setTimeout(() => ((settle = -1), draw()), 200)
+      dropDraw(response)
       response = undefined // made again as it opens: a diagram is drawn only on the page
       return true
     }
@@ -675,6 +679,11 @@ export function mountCursor(host: CursorHost): CursorApi {
   card.setAttribute('aria-label', t('select.explanation'))
   const meaning = document.createElement('div')
   meaning.setAttribute('role', 'status')
+  const meaningText = (text: string) => {
+    diagramSize.disconnect()
+    dropDraw(meaning)
+    meaning.textContent = text
+  }
   const attribution = document.createElement('div')
   const limitNotice = document.createElement('p')
   limitNotice.className = 'ac-selection-stale'
@@ -712,9 +721,9 @@ export function mountCursor(host: CursorHost): CursorApi {
       const source = saved
         ? current && (saved.side === 'new' || saved.baseRevision) && !selectionChanged(current, saved) ? current : null
         : answer?.source ?? current
-      meaning.replaceChildren(answerMarkdown(text, undefined, source, answer?.origin, `selection-meaning:${saved?.id ?? answer?.id}`))
+      drawIn(meaning, answerMarkdown(text, undefined, source, answer?.origin, `selection-meaning:${saved?.id ?? answer?.id}`))
       diagramSize.observe(meaning)
-    } else meaning.textContent = text
+    } else meaningText(text)
   }
   retry.onclick = () => {
     if (answer?.phase === 'done' && !handsFull()) {
@@ -796,6 +805,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     answer = undefined
     cardBox = undefined
     card.hidden = true
+    diagramSize.disconnect()
+    dropDraw(meaning)
     if (answerRenderer) {
       answerRenderer.el.style.visibility = ''
       if (answerDot) answerRenderer.releaseSelection(answerDot, answerRenderer !== renderer)
@@ -942,7 +953,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const near = a.event.near
     const finding = near?.overlaps ? a.source?.findings.find((f) => f.id === near.id) : undefined
     const hunk = studied(a.event)
-    meaning.textContent = textOf(reason) || finding?.title || (hunk && summaryOf(hunk.key)) || t('select.noAnswer')
+    meaningText(textOf(reason) || finding?.title || (hunk && summaryOf(hunk.key)) || t('select.noAnswer'))
     meaning.setAttribute('aria-busy', 'false')
     retry.hidden = isUsageLimit(reason)
     placeSelection()
@@ -996,7 +1007,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     a.agentId = undefined
     showAgent()
     partial.hidden = true
-    meaning.textContent = waiting
+    meaningText(waiting)
     meaning.setAttribute('aria-busy', 'true')
     retry.hidden = true
     placeSelection()

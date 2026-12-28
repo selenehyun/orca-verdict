@@ -76,7 +76,6 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
       const top = scroller?.scrollTop
       const controls = 'a, button, [tabindex]'
       const focused = sameText ? [...el.querySelectorAll(controls)].indexOf(document.activeElement!) : -1
-      was?.cancel.abort()
       if (sameText) {
         const old = el.querySelectorAll('[data-preview-picture]')
         stage.querySelectorAll('[data-preview-picture]').forEach((picture, i) => {
@@ -84,6 +83,7 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
           if (image) picture.replaceChildren(image)
         })
       }
+      was?.cancel.abort()
       el.replaceChildren(...stage.childNodes)
       if (scroller && top !== undefined) scroller.scrollTop = top
       if (focused >= 0) el.querySelectorAll<HTMLElement>(controls)[focused]?.focus({ preventScroll: true })
