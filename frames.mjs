@@ -9,4 +9,6 @@ titles.forEach((t, i) => {
   const a = Math.min(...moves.map((m) => m[0])), b = Math.max(...moves.map((m) => m[1]))
   writeFileSync(`frames/${String(i + 1).padStart(2, '0')}.txt`, pick(Array.from({ length: 10 }, (_, k) => a + (b - a) * k / 9)))
 })
-writeFileSync('frames/holds.txt', pick(F.titles.map((x, i) => (F.titles[i + 1]?.[0] ?? F.end[0]) - .35).concat(39)))
+writeFileSync('frames/holds.txt', pick(F.titles.map((x, i) => (F.titles[i + 1]?.[0] ?? F.end[0]) - .35).concat(39, F.agent.visits[1].out[0] - .1, 35.1).sort((a, b) => a - b)))
+// From the hand-off to the end card, closely.
+for (const [i, from] of [31.8, 33.5, 35.2].entries()) writeFileSync(`frames/end-${i + 1}.txt`, pick(Array.from({ length: 10 }, (_, k) => from + k * .17)))
