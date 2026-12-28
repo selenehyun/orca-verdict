@@ -20,8 +20,6 @@ export async function answering({ ev, sleep, wait, logs, head, base }) {
   await ev(`(() => {
     const files = ${JSON.stringify({ a: head, b: base })}
     window.__asked = []
-    const look = () => [...document.querySelectorAll('.view-line')].some((x) => x.textContent.includes('taxFor(region:')) ? (window.__drawn = performance.now()) : requestAnimationFrame(look)
-    look()
     window.__hold = () => true
     window.__handlers['file.read'] = async ({ ref, path }) => ({ text: (files[ref[0]] ?? files.a)[path] })
     const request = orca.plugin.request
@@ -73,6 +71,10 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, mode, name }) {
     throw new Error(`Timed out: ${expr}\nasked: ${await ev(`__asked.map((x) => (x.input.want ?? 'changed') + ' ' + (x.input.spot?.word ?? x.input.now.path)).join()`)}\n${await ev('document.body.innerText.slice(0, 1500)')}\n${logs.join('\n')}`)
   }
   const capture = async (stage) => writeFileSync(join(OUT, `reach-${name}-${stage}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+  await ev(`(() => {
+    const look = () => [...document.querySelectorAll('.view-line')].some((x) => x.textContent.includes('taxFor(region:')) ? (window.__drawn = performance.now()) : requestAnimationFrame(look)
+    look()
+  })()`)
   await answering({ ev, sleep, wait, logs, head, base })
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
 

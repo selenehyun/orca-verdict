@@ -40,6 +40,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   // Not at the new package, nor at the one that only a tool uses: nothing says that nobody uses that.
   assert.deepEqual((await ev(texts)).sort(), ['버전 변경 · 이 PR 밖 4곳에서 import', '패키지 삭제 · 이 PR 밖 1곳에서 import'])
   assert.deepEqual(await ev(`__asked.filter((x) => x.input.spot?.path === 'package.json').map((x) => [x.input.spot.word, x.input.where.ref[0]].join(' ')).sort()`), ['date-kit a', 'lint-kit a', 'slugs a'], 'all at the new side')
+  assert.ok(await ev(`__asked.filter((x) => x.input.spot?.path === 'package.json').every((x) => x.input.where.files.includes('src/checkout.ts'))`), 'told which files come last')
   assert.deepEqual(await places(), before, 'no line changed its height or place')
   assert.ok((await lineOf('버전 변경')).includes('"date-kit": "^4.0.0",'))
   assert.ok((await lineOf('패키지 삭제')).includes('"slugs": "^1.4.0"'), 'at the removed line')
@@ -77,7 +78,7 @@ export async function scene({ ev, cdp, key, sleep, OUT, logs, name }) {
   await wait(`__asked.every((x) => !x.open)`)
   await open('버전 변경', 4)
   await ev(`document.querySelector('${peek} .peek-note button').click(), true`)
-  await wait('__asked.at(-1).input.resume === 7 && !__asked.at(-1).open')
+  await wait('__asked.some((x) => x.input.resume === 7 && !x.open)') // the next file may be looked at by now
   await wait(`!document.querySelector('${peek} .peek-note button')`)
   assert.equal(await ev(`${files}.length`), 4)
   console.log(`PASS packages ${name}`)

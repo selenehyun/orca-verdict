@@ -5,6 +5,7 @@
 import { type CodeRef, type Review } from '../src/format'
 import { stillness } from '../src/diff-model'
 import { anchorLine } from '../src/gh-model'
+import { PACKAGE_JSON } from '../src/changed-packages.mjs'
 import type { CodeView } from './cursor/anchors'
 import { SPEAKS } from './cursor/renderer'
 import { historyKey, inPopup, modKey } from '../src/cursor/geometry'
@@ -429,8 +430,8 @@ async function runSearch(l: Listing, signal: AbortSignal, { resume, quiet }: { r
   const where = whereFor(source, spot)
   if (!where) return { state: 'failed', error: t('error.noSource') }
   const had = l.places.length
-  // By itself the review's files are not looked at first: a limit would leave the others out.
-  const end = await tab('symbols.find', { id: l.id, want: l.want, where: quiet ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
+  // By itself the review's files are not looked at first: a limit would leave the others out. For a package they come last.
+  const end = await tab('symbols.find', { id: l.id, want: l.want, where: quiet && !PACKAGE_JSON.test(spot.path) ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
     .catch((e: unknown) => ({ state: 'failed' as const, error: textOf(why(e)) }))
   // The answer can overtake the rows, and "nothing found" must not be said of rows on their way.
   const sent = end.state === 'found' ? end.sent ?? 0 : 0

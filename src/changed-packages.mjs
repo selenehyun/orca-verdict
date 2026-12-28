@@ -2,7 +2,7 @@
 // syntax alone, with the TypeScript of the search (src/symbols-thread.mjs). Plain JavaScript, as that runs it.
 
 export const PACKAGE_JSON = /(^|\/)package\.json$/
-const SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
+export const SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
 
 /** As `changedExports`: `version` where another one stands at the name now, `unlisted` for a name that no section has any more. A package that
  *  is new, or in another section with its version, is no change. */
@@ -27,20 +27,20 @@ export function changedPackages(ts, [oldPath, was], [newPath, now]) {
 }
 
 /** The names in quotes that bring in the package or a path below it: `import`, `export … from`, `import()`, `require()`, `import x = require()`
- *  and the type `import('a').B`, in JavaScript also in its JSDoc. */
+ *  and the type `import('a').B`, in JavaScript also in its JSDoc. `local`: by a `require` that the file declares itself. */
 export function importsOf(ts, path, text, name) {
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
   const js = /\.[cm]?jsx?$/.test(path)
+  const required = (n) => ts.isCallExpression(n.parent) && ts.isIdentifier(n.parent.expression) && n.parent.expression.text === 'require'
   const brings = (n) => {
     const by = n.parent
     if (n.flags & ts.NodeFlags.JSDoc && !js) return false
     return by.moduleSpecifier === n || ts.isExternalModuleReference(by) || (ts.isLiteralTypeNode(by) && ts.isImportTypeNode(by.parent) && by.parent.argument === by) ||
-      (ts.isCallExpression(by) && by.arguments[0] === n && (by.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(by.expression) && by.expression.text === 'require')))
+      (ts.isCallExpression(by) && by.arguments[0] === n && (by.expression.kind === ts.SyntaxKind.ImportKeyword || required(n)))
   }
-  const quoted = new RegExp(`(['"\`])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/[^'"\`\\n]*)?\\1`, 'g')
-  const found = [...text.matchAll(quoted)].filter((m) => {
-    const n = ts.getTokenAtPosition(file, m.index)
-    return n.getStart(file) === m.index && ts.isStringLiteralLike(n) && brings(n)
-  })
-  return { file, found: found.map((m) => ({ start: m.index + 1, length: m[0].length - 2 })) }
+  const quoted = new RegExp(`['"\`]${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=['"\`/])`, 'g')
+  const found = [...text.matchAll(quoted)].map((m) => [ts.getTokenAtPosition(file, m.index), m.index])
+    .filter(([n, at]) => n.getStart(file) === at && ts.isStringLiteralLike(n) && (n.text === name || n.text.startsWith(`${name}/`)) && brings(n)).map(([n]) => n)
+  if (found.some(required)) ts.bindSourceFile(file, {}) // gives each scope its `locals`
+  return { file, found: found.map((n) => ({ start: n.getStart(file) + 1, length: n.getWidth(file) - 2, local: required(n) && !!ts.findAncestor(n, (x) => x.locals?.has('require')) })) }
 }

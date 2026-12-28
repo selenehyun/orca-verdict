@@ -90,7 +90,7 @@ test('a parameter is only called added or removed when the others stay, and its 
 })
 
 // Each takes well under a second. Without what makes it so, they take many times their limit; a long search ends the process.
-const quick = (name: string, run: () => void) => test(name, () => runInNewContext('run()', { run }, { timeout: 10_000 }))
+const quick = (name: string, run: () => void) => test(name, () => runInNewContext('run()', { run }, { timeout: 4_000 }))
 const rows = (n: number, one: (i: number) => string, between = '') => Array.from({ length: n }, (_, i) => one(i)).join(between)
 
 quick('a generated file with every name replaced', () => {
