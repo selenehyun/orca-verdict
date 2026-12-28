@@ -692,6 +692,8 @@ export const en = {
   'gh.err.notFound': "Not found on GitHub, or gh's account can't see it: {detail}",
   'gh.err.rateLimited': "GitHub's rate limit is used up. Try again after {at}.",
   'gh.err.network': "Couldn't reach GitHub: {detail}",
+  'gh.late': "{command} did not finish in time, so it was stopped. Check your connection and try again.",
+  'gh.fetching': "Git is still fetching. It goes on in the background: try again in a few minutes.",
   'gh.err.invalid': "GitHub refused the request: {detail}",
   'gh.err.graphql': "GitHub error: {detail}",
   'gh.err.stale': "The PR has new commits (head {detail}). Refresh before you write; your text is kept.",

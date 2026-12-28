@@ -18,16 +18,40 @@ function json(value, seen = new Set()) {
   return valid
 }
 
-export function requestBody(input) {
+const utf8 = new TextEncoder()
+
+/** What the worker stores. */
+export function jsonBody(input) {
   if (!json(input)) throw Object.assign(new Error('input: Invalid input'), { code: 'invalid_params' })
   return JSON.stringify(input)
+}
+
+/** What a frame sends (a request's input, a stored value): Orca's frame transport refuses over 64 KiB or 10,000 values. */
+export function requestBody(input) {
+  const body = jsonBody(input)
+  let bytes = 0
+  let values = 0
+  const measure = (item) => {
+    values++
+    if (typeof item === 'string') bytes += utf8.encode(item).length
+    else if (item === null || typeof item !== 'object') bytes += 8
+    else {
+      if (Array.isArray(item)) bytes += 8
+      for (const [key, value] of Object.entries(item)) {
+        if (!Array.isArray(item)) bytes += key.length
+        measure(value)
+      }
+    }
+  }
+  measure(input)
+  if (bytes > 64 * 1024 || values > 10_000) throw Object.assign(new Error('message too large'), { code: 'too_large' })
+  return body
 }
 
 // Orca's installed app.asar, PluginPanelBridge.request and measureStructuredCloneMessage.
 const ANSWER_BYTES = 1024 * 1024
 const MAX_OBJECTS = 10_000
 const MAX_DEPTH = 100
-const utf8 = new TextEncoder()
 
 function answerLimit(value) {
   const seen = new WeakSet()

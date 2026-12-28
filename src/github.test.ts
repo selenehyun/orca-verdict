@@ -771,6 +771,33 @@ test('a PR by URL: REST patches, blobs rebuilt where the patch is missing, binar
   assert.equal(parseReview(serializeReview({ ...r, github: { ...r.github!, owner: '..', repo: 'x/../../user' } })).ok, false)
 })
 
+test('files without a patch are read six at a time, and pictures not at all: many of them take no place of a code file', async () => {
+  let [now, most] = [0, 0]
+  const read: string[] = []
+  const picture = (i: number) => ({ filename: `shot-${i}.png`, status: 'modified', additions: 0, deletions: 0, changes: 0 })
+  const code = (i: number) => ({ filename: `code-${i}.ts`, status: 'modified', additions: 1, deletions: 1, changes: 2 })
+  const { exec } = fake((c) => {
+    if (c.path === 'repos/o/r/pulls/7') return http(200, { title: 'T', body: null, html_url: 'https://github.com/o/r/pull/7', changed_files: 77, head: { sha: 'a'.repeat(40) }, base: { sha: 'b'.repeat(40) } })
+    if (c.path.includes('/files')) return http(200, [...Array.from({ length: 70 }, (_, i) => picture(i)), ...Array.from({ length: 7 }, (_, i) => code(i))])
+    if (c.path.includes('/compare/')) return http(200, { merge_base_commit: { sha: 'c'.repeat(40) } })
+    read.push(/contents\/(.*)\?/.exec(c.path)![1]!)
+    return http(200, c.path.endsWith('c'.repeat(40)) ? 'x\n' : 'y\n')
+  })
+  const r = await buildRemoteReview(new GitHub(async (...args) => {
+    const contents = args[0].at(-1)!.includes('/contents/')
+    if (contents) most = Math.max(most, ++now)
+    await new Promise((go) => setTimeout(go, 5))
+    try {
+      return await exec(...args)
+    } finally {
+      if (contents) now--
+    }
+  }), ref)
+  assert.deepEqual([...new Set(r.files.map((f) => f.note))], ['binary', 'rebuilt'])
+  assert.deepEqual([r.files.length, r.files[70]!.path, r.files[76]!.path], [77, 'code-0.ts', 'code-6.ts'])
+  assert.deepEqual([[...new Set(read)].length, read.length, most], [7, 14, 12])
+})
+
 test('a base tip that moves the merge base while the file list is read reads the list again, at the new base', async () => {
   let reads = 0
   const { exec, calls } = fake((c) => {
