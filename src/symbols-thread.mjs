@@ -322,8 +322,9 @@ export class Finder {
     return {}
   }
 
-  /** The settings a type is told under; `sure`: they could be read, `both`: only a type that is the same strict and loose is. */
-  told({ options, sure = true, guess = false }, path) {
+  /** The settings a type is told under; `sure`: they could be read, `both`: only a type that is the same strict and loose is.
+   *  `unread`: some stand in a config that is not here, as before a package is installed. What those could say is left open. */
+  told({ options, sure = true, guess = false, unread = false }, path) {
     const { major, old } = this.compilerOf(path)
     const six = major >= 6
     const both = guess || (!major && options.strict === undefined)
@@ -336,18 +337,21 @@ export class Finder {
       ...Object.fromEntries(CHECKS.filter((k) => options[k] !== undefined && !(both && STRICT.includes(k))).map((k) => [k, options[k]])),
       // Where its packages of global types are looked for.
       ...(this.libs ? { configFilePath: options.configFilePath } : {}),
-      ...(six && !options.types ? { types: [] } : {}), strict: both || (options.strict ?? six), target,
+      ...(unread ? { noUncheckedIndexedAccess: options.noUncheckedIndexedAccess ?? true } : {}),
+      ...(six && !unread && !options.types ? { types: [] } : {}), strict: both || (options.strict ?? six), target,
       lib: lib.filter((name) => existsSync(VENDOR + name)) // a name of one that is not here is missing, like any other
     }
     const every = !set.types || set.types.includes('*')
     const wanted = [...(set.types ?? []).filter((n) => n !== '*'), ...(every ? [...this.dependencies].filter((n) => n.startsWith('@types/')).map((n) => n.slice(7)) : [])]
     const absent = wanted.filter((n) => this.untyped(n, from, set))
-    // Packages bring Node's types along, which only the installed ones tell.
-    if (every && !this.libs && (this.dependencies.size || this.partial)) absent.push('node')
+    // Packages bring Node's types along, which only the installed ones tell. A config that is not here may leave them out.
+    if (every && (unread || !this.libs) && (this.dependencies.size || this.partial)) absent.push('node')
     // Without it TypeScript 5 goes by `module`, 6 as a bundler does.
-    const kind = options.moduleResolution ?? (major && !six && !guess ? ts.getEmitModuleResolutionKind(options) : undefined)
+    // shortcut: with a config that is not here, as a bundler does unless the project's own `module` decides it; matters where a package has other types for each way.
+    const decides = !guess || (unread && (options.module === ts.ModuleKind.CommonJS || options.module >= ts.ModuleKind.Node16))
+    const kind = options.moduleResolution ?? (major && !six && decides ? ts.getEmitModuleResolutionKind(options) : undefined)
     const reset = this.dependencies.has(RESET) && !ts.resolveModuleName(RESET, from, { moduleResolution: ts.ModuleResolutionKind.Bundler }, this.fs).resolvedModule
-    return { set, kind, sure: sure && !old && !reset, both, absent }
+    return { set, kind, sure: sure && !old && !reset, both, absent, unread }
   }
 
   /** Whether the package of global types is not here. */
@@ -398,7 +402,7 @@ export class Finder {
       }
       // shortcut: 200 declaration files of a project, 10 without a clone; a global of the others stays unknown.
       const ambient = found.ambient.slice(0, this.remote ? 10 : 200)
-      const project = { options: next, ambient, optionsKey: JSON.stringify(next), key: JSON.stringify([next, ambient]), both: told?.both, absent: told?.absent, sure: told?.sure && ambient.length === found.ambient.length }
+      const project = { options: next, ambient, optionsKey: JSON.stringify(next), key: JSON.stringify([next, ambient]), both: told?.both, absent: told?.absent, unread: told?.unread, sure: told?.sure && ambient.length === found.ambient.length }
       // Not all of its settings could be read: the next search may read more.
       if (this.missing.size) return project
       this.projects.set(path, project)
@@ -408,8 +412,8 @@ export class Finder {
 
   /** Reads names as the project of the file does. */
   async configure(path) {
-    const { options, ambient, optionsKey, both, absent } = await this.project(path)
-    Object.assign(this, { ambient, both, absent })
+    const { options, ambient, optionsKey, both, absent, unread } = await this.project(path)
+    Object.assign(this, { ambient, both, absent, unread })
     if (optionsKey === this.optionsKey) return
     this.optionsKey = optionsKey
     this.options = options
@@ -438,8 +442,11 @@ export class Finder {
         this.configs = false
       }
     }
-    // An error is a setting that could not be read, of a config it extends or a newer TypeScript; "no inputs" (18002, 18003) is none.
-    const as = ({ options, fileNames, errors }, guess = false) => ({ options, guess, sure: errors.every((e) => e.code === 18002 || e.code === 18003), ambient: fileNames.map((f) => f.slice(ROOT.length)).filter((p) => (AMBIENT.test(p) || (this.adding.has(p) && p !== path)) && this.tree.has(p)) })
+    // An error is a setting of a newer TypeScript that could not be read; "no inputs" (18002, 18003) and a config that is not here (5083, 6053) are none.
+    const as = ({ options, fileNames, errors }, more = false) => {
+      const unread = errors.some((e) => e.code === 5083 || e.code === 6053)
+      return { options, guess: more || unread, unread, sure: errors.every((e) => [18002, 18003, 5083, 6053].includes(e.code)), ambient: fileNames.map((f) => f.slice(ROOT.length)).filter((p) => (AMBIENT.test(p) || (this.adding.has(p) && p !== path)) && this.tree.has(p)) }
+    }
     let nearest
     for (let dir = posix.dirname(file); dir.startsWith('/r'); dir = posix.dirname(dir)) {
       const name = ['tsconfig.json', 'jsconfig.json'].map((n) => `${dir}/${n}`).find(this.fs.fileExists)
@@ -588,14 +595,14 @@ export class Finder {
   /** What `look` finds, and what TypeScript asked for on the way and did not get: `unread` files of the repository (an answer is
    *  only trusted without any), `apart` when an import leads to nothing that can be read here. A checker keeps what it once
    *  found missing without asking again, so each look has its own. `stand`: a file in place of an import that leads to nothing;
-   *  `loose`: with the strict settings off. */
-  asking(look, stand, files = [], loose = false) {
+   *  `other`: settings to look with instead of the program's. */
+  asking(look, stand, files = [], other) {
     const program = this.svc.getProgram()
     const unread = new Set()
     const met = { unread, apart: false, lost: false }
     const checker = ts.createTypeChecker({
       ...program,
-      ...(loose ? { getCompilerOptions: () => ({ ...program.getCompilerOptions(), ...LOOSE }) } : {}),
+      ...(other ? { getCompilerOptions: () => ({ ...program.getCompilerOptions(), ...other }) } : {}),
       // Ahead of the others: of two values with one name the first counts.
       ...(stand ? { getSourceFiles: () => [...files, ...program.getSourceFiles().filter((f) => !this.gone?.dom || !DOM.test(f.fileName))] } : {}),
       getSourceFile: (f) => {
@@ -659,7 +666,9 @@ export class Finder {
       const [module, assigned] = [`${[...(passed ? all : lost)].filter(word).map((n) => `${type(n)}export declare const ${n}: $Any\n`).join('')}export default $Default\n`, 'export = $Default\n']
         .map((rest, i) => Object.assign(ts.createSourceFile(`/apart${i}.d.ts`, any + rest, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] }))
       const jsx = tagless ? 'declare namespace JSX { interface IntrinsicElements { [tag: string]: $Any } interface IntrinsicAttributes { key: $Any } interface IntrinsicClassAttributes<T> { ref: $Any } }\n' : ''
-      return this.asking(look, (name) => (required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', any + jsx + strays, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])], this.both && i === 1)
+      return this.asking(look, (name) => (required.has(name) ? assigned : module), [module, assigned, ...(jsx || strays ? [Object.assign(ts.createSourceFile('/apart2.d.ts', any + jsx + strays, ts.ScriptTarget.ESNext, true), { imports: [], moduleAugmentations: [], ambientModuleNames: [] })] : [])],
+        // Strict without the one for indexes is a third way: `list[0] ?? 'x'` has another type there than in both others.
+        this.both && i === 1 ? LOOSE : this.unread ? { noUncheckedIndexedAccess: false } : undefined)
     })
   }
 
@@ -682,7 +691,7 @@ export class Finder {
     // There was no room for all that is installed.
     if (this.libFull) absent.add('node')
     // Of the packages of global types only Node's, Bun's and those that are no `@types/` one say anything about what the DOM has.
-    this.gone = { dom: [...absent].some((n) => n === 'bun' || (n !== 'node' && !this.dependencies.has(`@types/${n}`))) }
+    this.gone = { dom: this.unread || [...absent].some((n) => n === 'bun' || (n !== 'node' && !this.dependencies.has(`@types/${n}`))) }
     const { Value, Type, Namespace } = ts.SymbolFlags
     const free = (n, meaning) => {
       if (ts.stringToToken(n)) return false
@@ -914,7 +923,9 @@ export class Finder {
           const takes = parameters.filter((x) => x.name.text !== 'this').map((x) => !!x.type && own(x.type))
           return !!call.arguments?.some((x, i) => takes[Math.min(i, takes.length - 1)] && checker.getTypeAtLocation(x).flags & ts.TypeFlags.Any)
         }
-        const vague = () => (met.apart || this.absent.length > 0) && (/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) || guessed())
+        // What a tag takes is not here: only the attribute itself says something, the type of what it is given.
+        const given = () => ts.isJsxAttribute(node.parent) && met.defs.some((d) => d.fileName === ROOT + path && d.textSpan.start === node.getStart(file))
+        const vague = () => (met.apart || this.absent.length > 0) && (/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) || given() || guessed())
         return open || (this.types ? met.lost || vague() || moves() : met.apart && moves()) ? { state: 'unknown' } : { state: 'found', defs: met.defs, info: met.info }
       }
     }

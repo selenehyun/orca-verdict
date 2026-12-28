@@ -2840,7 +2840,7 @@ const diffResize = new ResizeObserver(() => {
     if (!innerWidth) return void ((wasHidden = true), composed(), released())
     const roomy = splitRoom()
     if (review && (listState().collapsed !== document.body.classList.contains('list-collapsed') ||
-      [...sections].some(([path, s]) => s.editor && !s.host.hidden && s.split !== (roomy && isSplit(path))))) render()
+      [...sections].some(([path, s]) => s.editor && !s.host.hidden && (s.split || !!s.narrow) !== (roomy && prefersSplit(path))))) render()
     for (const s of sections.values()) fitHeight(s)
     if (!walkEl.hidden) layoutWalk()
     if (wasHidden) {
