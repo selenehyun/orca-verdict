@@ -120,6 +120,7 @@
 1 node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned worker
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 GH=remote HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
+6 GH=checkout HOME_WS=1 node scripts/shots/real.mjs off sandbox-pr1 unified file-heads
 7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned small
 7 GH=checkout HOME_WS=1 DIRECTOR=off node scripts/shots/real.mjs quiet sandbox-pr1 unified refresh-pinned large
 5 GH=checkout W=760 node scripts/shots/real.mjs off sandbox-pr1 unified agent-picker-pr
@@ -205,6 +206,8 @@
 9 GH=remote MOVED=1 LOCAL=intent node scripts/shots/real.mjs quiet sandbox-pr1 unified pr-intent
 29 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-marks
 9 GH=remote PERSIST=marks node scripts/shots/real.mjs quiet sandbox-pr1 unified gh selection-mark-group
+15 node scripts/shots/real.mjs active sample unified focus j
+16 node scripts/shots/real.mjs active sample unified focus row
 26 node scripts/shots/real.mjs active sample unified remark-keys
 16 node scripts/shots/real.mjs active sample unified remark-keys finish
 16 node scripts/shots/real.mjs active sample unified remark-keys bare

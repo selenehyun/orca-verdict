@@ -421,6 +421,9 @@ test('the refinement of one change reads REVIEW.md too, and asks again when it c
   assert.equal(await calls(), 1)
   await order('Skim nothing.')
   assert.equal(await calls(), 2)
+  const input = [{ path: 'a.md', step: 1, excerpt: 'add: <!-- toc' }, { path: 'b.ts', step: 1, excerpt: 'x' }, { path: 'c.md', step: 4, excerpt: 'add: -->' }]
+  await w.request('review.order', { key: 'comments', language: 'en', files: input, relations: [] })
+  assert.ok((await behaviorTurns()).at(-1)!.includes(JSON.stringify(input)), 'comment marks in the code take no file out')
 })
 
 test('a tab hears that an agent works on its REVIEW.md order only when a call really starts, also one it joins', async () => {

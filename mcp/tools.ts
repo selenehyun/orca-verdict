@@ -12,7 +12,7 @@ import { fitted, isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { sameReview } from '../src/merge'
 import { DIFF, gitDiff, gitHead, gitShow, gitPrefix, gitSnapshot, gitTop, gitWorkingDiff, isSafeRef, parseUnifiedDiff, run as gitRun, topPaths } from '../src/git'
 import { addAgentUsage, agentUsageOf } from '../src/cost'
-import { ASK_ID_RE as ID_RE, writeAtomic, changeContextFile, changeProposal, suggestedReply, writeReply } from '../src/ask-reply'
+import { ASK_ID_RE as ID_RE, SAVE_TRIES, writeOver, changeContextFile, changeProposal, suggestedReply, writeReply } from '../src/ask-reply'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { finishSkill, holdSkill, isSession, runningSkill, runSkillPrompt, SAID_HOW, SAID_MAX, sentFindings, skillsOf } from '../src/skills'
@@ -79,7 +79,8 @@ async function locate(args: Obj, ctx: Context) {
   return {
     ...at,
     review,
-    update: (change: ReviewChange, read?: Read) => updateReview(at.file, (r) => change(check(r)), read ?? { review })
+    update: (change: ReviewChange, read?: Read) => updateReview(at.file, (r) => change(check(r)), read ?? { review }).catch((e: Error) =>
+      codeOf(e.message) === 'save.busy' ? fail('nothing was saved: other programs are saving this review at the same time. Wait a few seconds, call review_get_decisions and send again what still holds') : Promise.reject(e))
   }
 }
 async function locateFile(args: Obj, ctx: Context): Promise<{ root: string; file: string; id: string }> {
@@ -113,22 +114,22 @@ const parsed = (raw: string): Review => {
 }
 const load = async (file: string): Promise<Review> => parsed(await readRaw(file))
 
-/** Write next to the target, then rename: a reader never sees half a file. */
-export async function save(file: string, review: Review, exclusive = false): Promise<void> {
+/** The text a review is written as, checked. */
+const written = (review: Review): string => {
   const text = serializeReview(review)
   const check = parseReview(text)
   if (!check.ok) fail(`refusing to write an invalid review:\n${check.errors.join('\n')}`)
   // The same cap load() reads with, so a review that is written can be read again.
   if (bytes(text) > MAX_REVIEW_BYTES) fail('review is too large to write (8 MiB at most)')
-  if (exclusive) {
-    await writeFile(file, text, { flag: 'wx' }).catch(async (e: Error & { code?: string; syscall?: string }) => {
-      if (e.code === 'EEXIST') return fail(`${basename(file)} already exists`)
-      if (e.syscall !== 'open') await rm(file, { force: true }).catch(() => undefined) // ours, half written: it would block the id
-      fail(`${basename(file)} could not be written: ${e.message}`)
-    })
-    return
-  }
-  await writeAtomic(file, text)
+  return text
+}
+/** Writes a new review, never over a file: one that exists is changed through updateReview only. */
+export async function save(file: string, review: Review): Promise<void> {
+  await writeFile(file, written(review), { flag: 'wx', mode: 0o600 }).catch(async (e: Error & { code?: string; syscall?: string }) => {
+    if (e.code === 'EEXIST') return fail(`${basename(file)} already exists`)
+    if (e.syscall !== 'open') await rm(file, { force: true }).catch(() => undefined) // ours, half written: it would block the id
+    fail(`${basename(file)} could not be written: ${e.message}`)
+  })
 }
 
 const pick = (o: Obj, keys: string[]) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]))
@@ -521,7 +522,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   const bare = fromGit ? review.files.filter((f) => !f.hunks || f.note === 'missing').map((f) => f.path) : []
   if (bare.length) warnings.push(`the diff is too large for one review (8 MiB), so it does not hold the lines of ${bare.length} file(s): ${bare.slice(0, 20).join(', ')}${bare.length > 20 ? ', …' : ''}`)
   const file = join(dir, `${id}${EXT}`)
-  await save(file, review, true)
+  await save(file, review)
   const revisits = parsed.review.findings.filter((f) => f.revisit).map((f) => f.id)
   return { id, path: file, files: parsed.review.files.length, findings: parsed.review.findings.length, ...(warnings.length ? { warnings } : {}), ...(dropped.length ? { dropped } : {}), ...(revisits.length ? { revisits } : {}), ledger: { ...(branch !== undefined ? { branch } : {}), entries: ledger.entries.length } }
 }
@@ -591,17 +592,18 @@ const writing = new Map<string, Promise<unknown>>()
 type ReviewChange = (r: Review) => Review | string | undefined | Promise<Review | string | undefined>
 /** Reads a review, changes it and writes it back: every write to an existing review goes through here (the
  *  worker's 리뷰 스킬 start and cancel and its hand-off record too). Writes to one file run one at a time in this
- *  process (an agent's parallel tool calls), and the file is read again just before the rename: when another
- *  process wrote it meanwhile, `change` runs again on that text, so neither write is lost. `change` may run more than once.
+ *  process (an agent's parallel tool calls), and it is replaced only while it still holds the text that was read, under a
+ *  lock between processes (writeOver): when another process wrote it meanwhile, `change` runs again on that text, so neither
+ *  write is lost. `change` runs without the lock, may take long and may run more than once.
+ *  A lock that stays taken, or a file that is another one at each of SAVE_TRIES tries, rejects with the code save.busy: nothing is written.
  *  A review without an id (written by hand or by an older build) gets one with the first such write, so another that takes its
  *  file later is told apart (src/merge.ts sameReview). A submitted review's earlier ledger entries
  *  go along from its file name to its new id. Returning undefined skips the write.
- *  The read target is checked again on retries before change runs.
- *  shortcut: a write from another process inside the last few ms (re-read to rename), or one that keeps changing the file past 5 retries, can still be lost; take a lock file if that is ever seen. */
-export function updateReview(file: string, change: ReviewChange, read?: Read, written?: (before: string, after: Review) => void): Promise<Review> {
+ *  The read target is checked again on retries before change runs. */
+export function updateReview(file: string, change: ReviewChange, read?: Read, saved?: (before: string, after: Review) => void): Promise<Review> {
   const fresh = newReviewId()
   const run = async () => {
-    for (let tries = 0; ; tries++) {
+    for (let tries = 0; tries < SAVE_TRIES; tries++) {
       const raw = await readRaw(file)
       const was = parsed(raw)
       const changed = (read && movedOn(read, was)) ?? (await change(was))
@@ -618,11 +620,11 @@ export function updateReview(file: string, change: ReviewChange, read?: Read, wr
         ledgerFrom = { name, marks: Object.fromEntries(marks) }
       }
       const next = { ...changed, id, ...(ledgerFrom ? { ledgerFrom } : {}) }
-      if (tries < 5 && (await readRaw(file)) !== raw) continue
-      await save(file, next)
-      written?.(raw, next)
-      return next
+      const end = await writeOver(file, raw, written(next))
+      if (end === 'saved') return saved?.(raw, next), next
+      if (end === 'held') break
     }
+    throw new Error(coded('save.busy'))
   }
   const done = (writing.get(file) ?? Promise.resolve()).then(run, run)
   const tail = done.catch(() => undefined)
