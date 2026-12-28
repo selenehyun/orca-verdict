@@ -1,18 +1,18 @@
-// Runs the scenes of scenes.txt one after another: node scripts/shots/scenes.mjs [shard/shards]
+// Runs the scenes of scenes.txt: node scripts/shots/scenes.mjs [shard/shards] [--parallel]
 // SCENES='last-decision,viewed' takes only the scenes whose command matches one of these regular expressions.
 // `node scripts/shots/scenes.mjs plan` runs nothing: it lists the scenes, and tells the GitHub workflow how many jobs they need.
 // Goes on after a failure and keeps each failed scene's log and pictures in .shots/failed/.
-import { execFileSync, spawnSync } from 'node:child_process'
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { execFile, execFileSync } from 'node:child_process'
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const root = join(import.meta.dirname, '..', '..')
 
 export const parse = (text) => text.split('\n').filter((line) => line.trim() && !line.startsWith('#')).map((line) => {
-  const [, seconds, command] = /^(\d+) (.+)$/.exec(line) ?? []
+  const [, seconds, solo, command] = /^(\d+)(!?) (.+)$/.exec(line) ?? []
   if (!command) throw new Error(`scenes.txt: put the measured seconds before the command: ${line}`)
-  return { seconds: Number(seconds), command }
+  return { seconds: Number(seconds), command, solo: Boolean(solo) }
 })
 
 /** The scenes that match one of the comma-separated patterns, or all without any. Each pattern must match, so a typo never passes as a green run. */
@@ -39,29 +39,48 @@ export function split(scenes, shards) {
   return all.map((shard) => shard.scenes)
 }
 
-function run({ command }, name) {
+export async function runScenes(scenes, workers, run) {
+  const results = []
+  const queued = scenes.entries().filter(([, scene]) => !scene.solo)
+  for (const [i, scene] of scenes.entries()) {
+    if (workers === 1 || scene.solo) results[i] = await run(scene, i)
+  }
+  if (workers === 1) return results
+  await Promise.all(Array.from({ length: workers }, async () => {
+    for (const [i, scene] of queued) results[i] = await run(scene, i)
+  }))
+  return results
+}
+
+async function run({ command }, name) {
   const temp = mkdtempSync(join(tmpdir(), 'verdict-scene-'))
   const home = join(temp, 'home')
+  const shots = join(temp, 'shots')
   mkdirSync(home)
-  const start = Date.now()
-  const { status, signal, stdout } = spawnSync('sh', ['-c', `exec env ${command} 2>&1`], {
-    cwd: root, encoding: 'utf8', timeout: 300_000, maxBuffer: Infinity,
-    env: { ...process.env, SHOTS_DIR: '.shots', TMPDIR: temp, SCENE_HOME: home }
-  })
-  const line = `${status === 0 ? 'PASS' : 'FAIL'} ${Math.ceil((Date.now() - start) / 1000)} ${command}`
-  console.log(`${stdout}${line}${signal ? ` (${signal})` : ''}\n`)
-  if (status !== 0) {
-    const out = join(root, '.shots/failed', name)
-    mkdirSync(out, { recursive: true })
-    writeFileSync(join(out, 'log.txt'), stdout + line)
-    for (const file of readdirSync(join(root, '.shots'))) {
-      const path = join(root, '.shots', file)
-      if (file.endsWith('.png') && statSync(path).mtimeMs >= start) copyFileSync(path, join(out, file))
+  mkdirSync(shots)
+  try {
+    copyFileSync(join(root, '.shots/main.js'), join(shots, 'main.js'))
+    const start = Date.now()
+    const { error, stdout, stderr } = await new Promise((done) => execFile('sh', ['-c', `exec env ${command} 2>&1`], {
+      cwd: root, encoding: 'utf8', timeout: 300_000, maxBuffer: Infinity,
+      env: { ...process.env, SHOTS_DIR: shots, TMPDIR: temp, SCENE_HOME: home }
+    }, (error, stdout, stderr) => done({ error, stdout, stderr })))
+    const line = `${error ? 'FAIL' : 'PASS'} ${Math.ceil((Date.now() - start) / 1000)} ${command}`
+    const log = `${stdout}${stderr}${line}${error ? ` (${error.signal ?? error.code})` : ''}`
+    console.log(`${log}\n`)
+    if (error) {
+      const out = join(root, '.shots/failed', name)
+      mkdirSync(out, { recursive: true })
+      writeFileSync(join(out, 'log.txt'), log)
+      for (const file of readdirSync(shots)) {
+        if (file.endsWith('.png')) copyFileSync(join(shots, file), join(out, file))
+      }
     }
+    return { line, ok: !error }
+  } finally {
+    // shortcut: Chrome may still be writing here as it dies, so this can leave the temp folder behind.
+    try { rmSync(temp, { recursive: true, force: true }) } catch {}
   }
-  // shortcut: Chrome may still be writing here as it dies, so this can leave the temp folder behind.
-  try { rmSync(temp, { recursive: true, force: true }) } catch {}
-  return { line, ok: status === 0 }
 }
 
 if (import.meta.main === undefined) throw new Error('scenes.mjs needs Node 24.2 or later')
@@ -78,11 +97,11 @@ if (import.meta.main) {
     process.exit()
   }
   const [, shard, shards] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(process.argv[2] ?? '1/1') ?? []
-  if (!shard || Number(shard) > Number(shards)) throw new Error('Usage: node scripts/shots/scenes.mjs [shard/shards | plan]')
+  if (!shard || Number(shard) > Number(shards)) throw new Error('Usage: node scripts/shots/scenes.mjs [shard/shards | plan] [--parallel]')
   const scenes = split(chosen, Number(shards))[shard - 1]
   rmSync(join(root, '.shots/failed'), { recursive: true, force: true })
   execFileSync('sh', ['scripts/shots/build.sh'], { cwd: root, stdio: 'inherit', env: { ...process.env, SHOTS_DIR: '.shots' } })
-  const results = scenes.map((scene, i) => run(scene, `${shard}-${i + 1}`))
+  const results = await runScenes(scenes, process.argv[3] === '--parallel' ? 3 : 1, (scene, i) => run(scene, `${shard}-${i + 1}`))
   console.log(results.map((r) => r.line).join('\n'))
   const failed = results.filter((r) => !r.ok)
   console.log(`${results.length - failed.length} of ${results.length} scenes passed`)

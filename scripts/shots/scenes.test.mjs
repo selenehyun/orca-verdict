@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { choose, jobs, parse, split } from './scenes.mjs'
+import { choose, jobs, parse, runScenes, split } from './scenes.mjs'
 
 test('every scene is in exactly one shard, for any number of shards', () => {
   const lines = readFileSync(new URL('./scenes.txt', import.meta.url), 'utf8').split('\n').filter((line) => line.includes('real.mjs '))
-  const commands = lines.map((line) => line.replace(/^\d+ /, '')).sort()
+  const commands = lines.map((line) => line.replace(/^\d+!? /, '')).sort()
   assert.equal(new Set(commands).size, commands.length)
   for (const shards of [1, 5, 12, 20]) {
     assert.deepEqual(split(parse(lines.join('\n')), shards).flat().map((scene) => scene.command).sort(), commands)
@@ -35,6 +35,21 @@ test('shards are balanced by the measured seconds', () => {
   const scenes = parse('# note\n\n9 a\n5 b\n4 c\n3 d\n3 e')
   assert.deepEqual(split(scenes, 2).map((shard) => shard.map((scene) => scene.command)), [['a', 'd'], ['b', 'c', 'e']])
   assert.throws(() => parse('node a.mjs'), /measured seconds/)
+})
+
+test('a solo scene runs alone and the remaining scenes share the workers', async () => {
+  const active = new Set()
+  const overlaps = new Map()
+  const scenes = parse('9 a\n8! b\n7 c\n6 d')
+  const results = await runScenes(scenes, 2, async ({ command }) => {
+    active.add(command)
+    await Promise.resolve()
+    overlaps.set(command, [...active].sort())
+    active.delete(command)
+    return command
+  })
+  assert.deepEqual(results, ['a', 'b', 'c', 'd'])
+  assert.deepEqual([...overlaps], [['b', ['b']], ['a', ['a', 'c']], ['c', ['c']], ['d', ['d']]])
 })
 
 test('a choice takes the matching scenes once, and fails when any pattern matches nothing', () => {
