@@ -1686,6 +1686,8 @@ export function applyTheme() {
   for (const rows of document.querySelectorAll<HTMLElement>('.rows[data-lang]')) void colourRows(rows)
 }
 
+// HTML inside and out: Monaco has no grammar of its own for them.
+monaco.languages.register({ id: 'html', extensions: ['.vue', '.svg'] })
 const langOf = (tag: string) => {
   const name = tag.toLowerCase()
   return name ? monaco.languages.getLanguages().find((l) => [l.id, ...(l.aliases ?? [])].some((x) => x.toLowerCase() === name) || l.extensions?.includes(`.${name}`)) : undefined

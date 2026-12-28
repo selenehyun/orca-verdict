@@ -253,7 +253,10 @@ export default function activate(host: OrcaWorkerApi): void {
     if (!isRepoPath(path)) throw new Error('path must be relative to the workspace')
     const ws = await tabWs(panel.id)
     const inside = await pathInWorkspace(ws.path, path)
-    if (!inside) throw new Error(coded('error.outsideWorkspace', { path, workspace: ws.name }))
+    // A link may lead out of it. What is not there is told below, or by Orca.
+    const [top, real] = await Promise.all([ws.path, join(ws.path, inside ?? '')].map((x) => realpath(x).catch(() => undefined)))
+    const way = top && real && relative(top, real)
+    if (!inside || (way && (way.split(/[\\/]/)[0] === '..' || isAbsolute(way)))) throw new Error(coded('error.outsideWorkspace', { path, workspace: ws.name }))
     if (shown !== undefined) {
       // The checkout may be on another commit, or this may be a workspace without the reviewed code at all.
       const text = await readFile(join(ws.path, inside), 'utf8').catch((e: { code?: string }) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? undefined : Promise.reject(e)))

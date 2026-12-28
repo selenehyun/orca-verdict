@@ -3,7 +3,7 @@
 import childProcess, { type ChildProcess } from 'node:child_process'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { syncBuiltinESMExports } from 'node:module'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { mock } from 'node:test'
@@ -863,6 +863,45 @@ test('a class of a CSS module leads to its rules, all of them, or nowhere', asyn
     ['c.jsx', 'a.card', 'card', 'unknown'], ['c.jsx', 'b.card', 'card', 'unknown'], ['c.jsx', 'c.card', 'card', 'unknown'], ['c.jsx', 'd.box__a', 'box__a', 'unknown']
   ]) assert.equal(await definition(path, text, word), want, `${path} ${text}`)
   for (const [text, word] of [['=> styles.inner', 'inner'], ['plain.card', 'card']]) assert.ok(!/css:/.test(await definition('a.jsx', text, word)), text)
+})
+
+test('a stylesheet that cannot be read for certain gives no rule', async () => {
+  const rule = '.card { top: 0 }\n'
+  const sheets: [string, string, string][] = [
+    ['css', '.a { content: "x\\\n.card { text }"; }\n', 'unknown'], ['css', `.a { content: "x\\\n.card { text }"; }\n${rule}`, '3'], ['css', '.a { content: "x\n.card { text }\n', 'unknown'],
+    ['css', '.other { --data: { .card { color: red } }; }\n', 'unknown'], ['css', `@keyframes k { 50% { top: 0 } }\n@layer a { @media (width > 1px) { ${rule}} }\n.a\\{b { ${rule}}\n`, '2,4'],
+    ['css', '.x:not(:is(:where(.card))) { top: 0 }\n', 'unknown'], ['css', `// it's */ no comment\n${rule}`, 'unknown'], ['css', `} ${rule}`, 'unknown'],
+    ['scss', `@mixin unused { ${rule}}\n`, 'unknown'], ['scss', `${rule}@include wide { ${rule}}\n`, 'unknown'], ['scss', `@if $a { ${rule}}\n`, 'unknown'], ['scss', `%x { ${rule}}\n`, 'unknown'],
+    ['scss', `// it's\n@mixin m { top: 0 }\n@media #{$wide} { ${rule}}\n.a { @include m { top: 0 } &:hover { ${rule}} }\n`, '3,5'], ['scss', `.a { content: "#{f(".card { }")}" }\n`, 'unknown'],
+    ['less', `.unused() { ${rule}}\n`, 'unknown'], ['less', `.m(@a; @b) { ${rule}}\n`, 'unknown'], ['less', `.a when (@b) { ${rule}}\n`, 'unknown'], ['less', '.x:extend(.card all) { top: 0 }\n', 'unknown'], ['less', `@rules: { ${rule}}\n`, 'unknown'], ['less', `.m() { top: 0 }\n@media @phone { ${rule}}\n`, '2'],
+    ['css', '.card {}\n'.repeat(200), Array.from({ length: 200 }, (_, i) => i + 1).join()], ['css', '.card {}\n'.repeat(201), 'unknown']
+  ]
+  for (const [kind, sheet, want] of sheets) {
+    const { definition } = engine({ 'a.js': `import styles from './a.module.${kind}'\nstyles.card\n`, [`a.module.${kind}`]: sheet })
+    assert.equal((await definition('a.js', 'styles.card', 'card')).replaceAll(`a.module.${kind}:`, ''), want, sheet.slice(0, 200))
+  }
+  const { finder, spot } = engine({ 'a.js': "import styles from './a.module.css'\nstyles.card\n", 'a.module.css': '.a {}\n.card { color: red }' })
+  const last = (await finder.definition(spot('a.js', 'styles.card', 'card'))) as SymbolAnswer
+  assert.deepEqual(last.state === 'found' && last.places, [{ path: 'a.module.css', line: 2, col: 2, name: 'card', text: '.card { color: red }' }])
+})
+
+test('an import leads to no file that could not be read or may be no text', async () => {
+  const files: Record<string, string> = { 'a.js': "import './gone.css'\nimport './shot.ppm'\nimport './empty.css'\n", 'gone.css': '', 'shot.ppm': 'P6 1 1 255 abc', 'empty.css': '' }
+  const { finder, definition } = engine(files)
+  const { read } = finder.io
+  finder.io.read = async (paths: string[]) => (await read(paths)).map((x: string, i: number) => (paths[i] === 'gone.css' ? undefined : x))
+  assert.equal(await definition('a.js', './gone', 'gone'), 'unknown')
+  assert.equal(await definition('a.js', './shot', 'shot'), 'unknown')
+  assert.equal(await definition('a.js', './empty', 'empty'), 'empty.css:1')
+})
+
+test('an import leads to no link of git: its text is only a path', async () => {
+  const { git } = await open({}, { 'a.js': "import './card.css'\nimport './real.css'\n", 'real.css': '.card {}\n' })
+  await symlink('../outside.css', join(root, 'card.css'))
+  await git('add', 'card.css')
+  await git('commit', '-q', '-m', 'link')
+  assert.deepEqual((await find('definition', 'a.js', 1, 'card')).answer, { state: 'unknown' })
+  assert.deepEqual((await find('definition', 'a.js', 2, 'real')).places, ['real.css:1:1'])
 })
 
 test('two usages on a line are two', async () => {

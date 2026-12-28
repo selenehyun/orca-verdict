@@ -194,6 +194,7 @@ export declare namespace editor {
 }
 
 export declare namespace languages {
+  function register(language: { id: string; extensions?: string[] }): void
   type Location = { uri: Uri; range: editor.IRange }
   type CancellationToken = { onCancellationRequested(listener: () => void): unknown }
   type Provided<T> = T | undefined | Promise<T | undefined>
