@@ -18046,7 +18046,7 @@ if (process.argv[5] === 'view-settings') {
   await shot('levels')
   await press('.ac-levels > :nth-child(2)')
   await press('[aria-label="커서 색"] > :nth-child(4)')
-  assert.deepEqual(await saved(), ['split', null, null, 'quiet', 'green'], 'each choice is saved')
+  assert.deepEqual(await saved(), ['split', false, null, 'quiet', 'green'], 'each choice is saved')
   assert.deepEqual([await chosen('변경 내용'), await chosen('커서 안내'), await chosen('커서 색')], ['분할', '최소', '초록'])
   assert.ok(await isOpen(), 'choosing keeps the menu open')
 

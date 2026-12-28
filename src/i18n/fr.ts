@@ -523,7 +523,7 @@ export const fr: Catalog = {
   'selectionMarks.off': 'Désactivées',
   'selectionMarks.dot': 'Points',
   'selectionMarks.highlight': 'Surlignage',
-  'selectionMarks.guide': "Le marquage des explications se change ici, dans Paramètres de l’éditeur ({key.marks}).",
+  'selectionMarks.guide': "Marquer les explications : Paramètres de l’éditeur ({key.marks}).",
   'selectionMarks.changed': 'Code modifié',
   'help.again': 'Revoir le guide',
   'level.label': 'Guide du curseur',

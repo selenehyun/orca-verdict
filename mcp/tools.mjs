@@ -3065,7 +3065,7 @@ var fr = {
   "selectionMarks.off": "D\xE9sactiv\xE9es",
   "selectionMarks.dot": "Points",
   "selectionMarks.highlight": "Surlignage",
-  "selectionMarks.guide": "Le marquage des explications se change ici, dans Param\xE8tres de l\u2019\xE9diteur ({key.marks}).",
+  "selectionMarks.guide": "Marquer les explications : Param\xE8tres de l\u2019\xE9diteur ({key.marks}).",
   "selectionMarks.changed": "Code modifi\xE9",
   "help.again": "Revoir le guide",
   "level.label": "Guide du curseur",
