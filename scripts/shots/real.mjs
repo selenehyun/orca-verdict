@@ -6455,6 +6455,16 @@ if (process.argv[5] === 'menus') {
   assert.deepEqual(await comesIn(click('[data-anchor="btn.ghMergeMenu"]'), '.gh-merge-menu'), ['150 0 0.98 0px -8px'], 'how the menu comes in')
   await sleep(300)
   await same('the menu', ['#orca-menu'], ['.gh-merge-menu'], ['border', 'borderRadius', 'backgroundColor', 'boxShadow', 'padding', 'minWidth'])
+  // The comparison also plays main, where these rows can still be side by side.
+  if (!process.env.TRACE) assert.equal(await ev(`(() => {
+    const menu = document.querySelector('.gh-merge-menu')
+    const style = getComputedStyle(menu)
+    const left = menu.getBoundingClientRect().left + menu.clientLeft + parseFloat(style.paddingLeft)
+    const width = menu.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    const rows = [...menu.querySelectorAll('button')].map((row) => row.getBoundingClientRect())
+    return rows.length === 3 && rows.every((row, i) =>
+      row.left === left && row.width === width && (i === 0 || row.top >= rows[i - 1].bottom))
+  })()`), true, 'the merge methods stack and fill the menu')
   assert.deepEqual(await styleOf('.gh-merge-menu [aria-checked="true"]', text), lit, "its row with the focus looks as Orca's")
   await same('another row', ['#orca-menu [aria-checked="false"]'], ['.gh-merge-menu [aria-checked="false"]'], text)
   // The mark of the chosen one: the drawing is the check box's, which the scene controls compares as it is drawn.
@@ -6469,6 +6479,15 @@ if (process.argv[5] === 'menus') {
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
   await sleep(300)
   assert.notEqual((await styleOf(mark, ['backgroundColor'], '::before'))[0], (await styleOf('.gh-merge-menu', ['backgroundColor']))[0], 'the mark shows in high contrast')
+  await key('End', 'End')
+  if (!process.env.TRACE) {
+    assert.deepEqual(await styleOf('.gh-merge-menu button:focus-visible', ['outlineWidth']), ['4px'])
+    assert.deepEqual(await styleOf(mark, ['outlineWidth']), ['2px'])
+    assert.deepEqual(await ev(`[...document.querySelectorAll('.gh-merge-menu button')].map((row) => {
+      const style = getComputedStyle(row)
+      return [style.height, style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth]
+    })`), Array.from({ length: 3 }, () => ['26px', '0px', '0px', '0px', '0px']), 'the high-contrast outlines keep the row size')
+  }
   await cdp('Emulation.setEmulatedMedia', { features: [] })
   await key('Escape', 'Escape')
   // Many checks: the popover stays in the window, under its button and in line with it wherever the header wraps, and scrolls.

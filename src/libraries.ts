@@ -53,9 +53,9 @@ export function libraryAt(address: string): Wanted | 'tailwind' | 'trusted' | { 
   if (host === 'cdn.tailwindcss.com') return search ? { not: 'plugins' } : /^\/(?:3(?:\.4(?:\.17)?)?)?$/.test(pathname) ? 'tailwind' : no
   let name: string | undefined, spec = '', file: string | undefined, by: Wanted['by'], cdn: Wanted['cdn'], own: true | undefined
   if (host === 'esm.sh') {
-    if (/^\/(?:v\d+\/)?node\/\w+\.mjs$/.test(pathname)) return 'trusted'
     // What has the CDN put other packages into it, or leave some out, is no build of this package: `?deps=`, `*`, `&…`, `/X-…/`, `.bundle.mjs`.
     if ((search && !/^\?target=\w+$/.test(search)) || /&|\/X-[^/]*\/|\.bundle\b/.test(pathname)) return no
+    if (/^\/(?:v\d+\/)?node\/\w+\.mjs$/.test(pathname)) return 'trusted'
     const m = /^(\/(?:v\d+\/|stable\/)?)((?:@[^/@]+\/)?[^/@]+)(?:@([^/]+))?(\/.*)?$/.exec(pathname)
     if (m && !['gh', 'jsr', 'pr'].includes(m[2]!)) [name, spec] = [m[2], m[3] ?? '']
     // For this browser, not for one it does not know.
@@ -178,6 +178,8 @@ class Not extends Error {
 
 /** `dir`: where checked packages are kept, by their integrity value. */
 export function libraries(dir: string, log: (text: string) => void, get: (url: string, init: RequestInit) => Promise<Response> = fetch, from: typeof outside = outside) {
+  /** Asked after each wait, before something is written: a closed page (`stop`) writes nothing more. */
+  const still = (stop?: AbortSignal) => { if (stop?.aborted) throw new Not('offline') }
   /** The answer's bytes; undefined: there is none by that name. Throws `offline` when the server could not be asked, or the page that asked is closed (`stop`). */
   async function ask(url: string, most: number, stop?: AbortSignal): Promise<Uint8Array | undefined> {
     let r: Response
@@ -222,6 +224,7 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
     const path = join(dir, file)
     const had = await stat(path).then(({ size }) => size <= most ? readFile(path) : undefined).catch(() => undefined)
     if (had && right(had)) {
+      still(stop)
       const now = new Date()
       await utimes(path, now, now).catch(() => {})
       return had
@@ -229,13 +232,15 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
     const bytes = await ask(url, most, stop)
     if (!bytes) throw new Not('version')
     if (!right(bytes)) throw new Not('integrity')
-    await keep(path, bytes).catch((e: Error) => log(`library not kept: ${e.message}`))
+    await keep(path, bytes, stop).catch((e: Error) => { if (!(e instanceof Not)) log(`library not kept: ${e.message}`) })
+    still(stop)
     return bytes
   }
-  async function keep(path: string, bytes: Uint8Array | string) {
+  async function keep(path: string, bytes: Uint8Array | string, stop?: AbortSignal) {
     await mkdir(dir, { recursive: true, mode: 0o700 })
+    still(stop)
     const tmp = `${path}.${crypto.randomUUID()}.tmp`
-    await writeFile(tmp, bytes, { flag: 'wx', mode: 0o600 }).then(() => rename(tmp, path)).catch(async (e: unknown) => {
+    await writeFile(tmp, bytes, { flag: 'wx', mode: 0o600 }).then(() => (still(stop), rename(tmp, path))).catch(async (e: unknown) => {
       await rm(tmp, { force: true })
       throw e
     })
@@ -288,7 +293,7 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
       version = got.version
       if (cdn) {
         const file = await made(cdn(version), stop)
-        await keep(saved, JSON.stringify(got)).catch(() => {})
+        await keep(saved, JSON.stringify(got), stop).catch(() => {})
         return { name, version, ...file }
       }
       if (open?.integrity !== got.integrity) {
@@ -300,7 +305,7 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
       const file = fileIn(tar, named === undefined ? mainOf(tar, by) : [named])
       if (!file) throw new Not('missing')
       if (file.body.length > MOST.file) throw new Not('large')
-      await keep(saved, JSON.stringify(got)).catch(() => {})
+      await keep(saved, JSON.stringify(got), stop).catch(() => {})
       return { name, version, data: base64(file.body), ...(by ? { at: `https://${by === 'unpkg' ? 'unpkg.com' : 'cdn.jsdelivr.net/npm'}/${name}@${version}/${file.path}` } : {}) }
     } catch (e) {
       if (!(e instanceof Not)) log(`library ${name}@${spec}: ${(e as Error).message}`)
@@ -316,7 +321,7 @@ export function libraries(dir: string, log: (text: string) => void, get: (url: s
     const { bytes, ...file } = await from(address, { sites: [new URL(address).host], stop }, log)
     if (!bytes) throw new Not(file.not === 'site' ? 'integrity' : file.not ?? 'offline') // it speaks for itself alone
     const got = { ...file, data: base64(bytes) }
-    await keep(path, JSON.stringify(got)).catch((e: Error) => log(`module not kept: ${e.message}`))
+    await keep(path, JSON.stringify(got), stop).catch((e: Error) => { if (!(e instanceof Not)) log(`module not kept: ${e.message}`) })
     return got
   }
   /** One at a time: a package is held whole while its file is looked for. What waits for a closed page is not started. */

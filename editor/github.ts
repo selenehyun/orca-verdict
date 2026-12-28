@@ -20,6 +20,7 @@ import { diskTags, held } from './sync'
 import { drawOver, Own, type ReactElement, type ReactNode } from './ui'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
+import { Button } from '../vendor/orca-ui/orca-ui.js'
 import { AgentDisclosure, Effort, LaunchButton, Launcher, PickerLoading, PickerRow, PickerView, WelcomeAgent, WelcomeGitHub, WelcomeKeys } from './launcher'
 import { askedCard, behaviorNote, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
@@ -2735,15 +2736,22 @@ function pickMethod(button: HTMLButtonElement, info: MergeInfo) {
   if (mergeMenu) return mergeMenu.hidePopover()
   const on = desk
   const now = mergeMethod(info)
-  const rows = info.methods.map((x) => btn(h('span', {}, t(`gh.merge.${x}`)),
-    { class: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': String(x === now), tabindex: '-1' }, () => {
+  const menu = mergeMenu = h('div', {})
+  drawOver(menu, info.methods.map((x) => jsx(Button, {
+    key: x, type: 'button', variant: 'ghost-muted', size: 'xs',
+    className: 'agent-picker-row', role: 'menuitemradio', 'aria-checked': x === now, tabIndex: -1,
+    onClick(e) {
+      e.stopPropagation()
       on.mergeMethod = x
       menu.hidePopover()
       host.render()
       focusMerge()
-    }))
-  const menu = mergeMenu = h('div', {}, ...rows)
-  dropDown(button, t('gh.merge.choose'), menu, Math.max(0, info.methods.indexOf(now!)), () => { if (mergeMenu === menu) mergeMenu = undefined })
+    }
+  }, jsx('span', null, t(`gh.merge.${x}`)))))
+  dropDown(button, t('gh.merge.choose'), menu, Math.max(0, info.methods.indexOf(now!)), () => {
+    drawOver(menu, null)
+    if (mergeMenu === menu) mergeMenu = undefined
+  })
 }
 /** Shows `menu`, which has its rows, as Orca's DropdownMenu under `button`, which has a `data-anchor`: whatever draws it again meanwhile, it gets the
  *  focus back. `first`: the row that has it first. */

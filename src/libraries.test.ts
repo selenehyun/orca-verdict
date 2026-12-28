@@ -12,7 +12,7 @@ import { githubRequests } from './gh-worker'
 import type { outside } from './outside'
 import type { PageAllowed, PageFile } from './protocol'
 import { libraries, libraryAt, namesOf, type Trust } from './libraries'
-import { partNow } from './gh-model'
+import { partNow, partsOf } from './gh-model'
 import { makeRepo, until } from './test-repo'
 
 const bytes = (s: string) => new TextEncoder().encode(s)
@@ -90,14 +90,14 @@ test('an address means a package, a version and a file, or nothing', () => {
   }
   assert.deepEqual([
     'https://esm.sh/react', 'https://esm.sh/react-dom@18.3.1/client', 'https://esm.sh/react@18.3.1/es2022/react.mjs', 'https://esm.sh/scheduler@^0.23.2?target=es2022', 'https://esm.sh/v135/@acme/kit@1/a',
-    'https://esm.sh/node/process.mjs', 'https://esm.sh/gh/acme/kit', 'https://cdn.jsdelivr.net/npm/lit@3/+esm', 'https://cdn.jsdelivr.net/npm/@acme/kit/a.js/+esm', 'https://unpkg.com/lit@3/a.js?module'
+    'https://esm.sh/node/process.mjs', 'https://esm.sh/v135/node/process.mjs?target=es2022', 'https://esm.sh/gh/acme/kit', 'https://cdn.jsdelivr.net/npm/lit@3/+esm', 'https://cdn.jsdelivr.net/npm/@acme/kit/a.js/+esm', 'https://unpkg.com/lit@3/a.js?module'
   ].map(made), [
     ['react', '', 'https://esm.sh/react@9.9.9?target=es2022'], ['react-dom', '18.3.1', 'https://esm.sh/react-dom@9.9.9/client?target=es2022'], ['react', '18.3.1', 'https://esm.sh/react@9.9.9/es2022/react.mjs'],
     ['scheduler', '^0.23.2', 'https://esm.sh/scheduler@9.9.9?target=es2022'], ['@acme/kit', '1', 'https://esm.sh/v135/@acme/kit@9.9.9/a?target=es2022'],
-    'trusted', { not: 'site' }, ['lit', '3', 'https://cdn.jsdelivr.net/npm/lit@9.9.9/+esm'], ['@acme/kit', '', 'https://cdn.jsdelivr.net/npm/@acme/kit@9.9.9/a.js/+esm'], ['lit', '3', 'https://unpkg.com/lit@9.9.9/a.js?module']
+    'trusted', 'trusted', { not: 'site' }, ['lit', '3', 'https://cdn.jsdelivr.net/npm/lit@9.9.9/+esm'], ['@acme/kit', '', 'https://cdn.jsdelivr.net/npm/@acme/kit@9.9.9/a.js/+esm'], ['lit', '3', 'https://unpkg.com/lit@9.9.9/a.js?module']
   ])
   // Other packages come in with these, or stay out: no build of the one that is named.
-  for (const x of ['kit@1?deps=react@17', 'kit@1?external=react', 'kit@1?alias=react:evil', 'kit@1?bundle', 'kit@1?target=es2022&deps=evil@1', 'kit@1?target=es2022&target=x', '*kit@1', 'kit@1&deps=evil@1/es2022/kit.mjs', 'kit@1/X-ZXZpbA/es2022/kit.mjs', 'kit@1/es2022/kit.bundle.mjs'])
+  for (const x of ['kit@1?deps=react@17', 'kit@1?external=react', 'kit@1?alias=react:evil', 'kit@1?bundle', 'kit@1?target=es2022&deps=evil@1', 'kit@1?target=es2022&target=x', '*kit@1', 'kit@1&deps=evil@1/es2022/kit.mjs', 'kit@1/X-ZXZpbA/es2022/kit.mjs', 'kit@1/es2022/kit.bundle.mjs', 'node/process.mjs?deps=evil@1'])
     assert.deepEqual(libraryAt(`https://esm.sh/${x}`), { not: 'site' }, x)
   assert.deepEqual(['', '/3', '/3.4', '/3.4.17'].map((x) => libraryAt(`https://cdn.tailwindcss.com${x}`)), Array(4).fill('tailwind'))
   assert.deepEqual(['/3.4.1', '/3.1', '/4.0.0', '/3.4.17?plugins=forms'].map((x) => libraryAt(`https://cdn.tailwindcss.com${x}`)), [...Array(3).fill({ not: 'site' }), { not: 'plugins' }], 'an exact version is no other one')
@@ -233,6 +233,16 @@ test('a page that is closed ends the download it waits for', () => inDir(async (
   assert.equal((await got).not, 'offline')
 }))
 
+test('a page that is closed once its package came writes nothing more', () => inDir(async (dir) => {
+  const { get } = npm('kit', { '1.0.0': { files: js } }), closed = new AbortController()
+  const load = libraries(dir, () => {}, async (url, init) => {
+    const r = await get(url, init)
+    return url.endsWith('.tgz') ? new Response(r.body!.pipeThrough(new TransformStream({ flush: () => closed.abort() }))) : r
+  })
+  assert.equal((await load('https://unpkg.com/kit@1.0.0/lib/a.js', yes, closed.signal)).not, 'offline')
+  assert.deepEqual(await readdir(dir), [])
+}))
+
 test('an answer that sends the request elsewhere is not followed', () => inDir(async (dir) => {
   const seen: string[] = []
   const server = createServer((q, r) => (seen.push(q.url!), q.url === '/there' ? r.writeHead(200).end(bytes('{}')) : r.writeHead(302, { location: '/there' }).end()))
@@ -338,7 +348,7 @@ test('a lock file names what comes from npm, not what has that name elsewhere', 
 })
 
 /** The page's requests, of the reviews of these repositories, and all that was asked of npm. */
-async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; /** As the page `design/board.html`. */ choose: (change?: object) => Promise<PageAllowed & { full?: true }>; /** How often every preview was told that it changed. */ told: string[]; loadPr: (input: object) => Promise<unknown>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void; restart: () => void; held: { get?: () => Promise<void> } }) => Promise<void>) {
+async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { ask: (name: string, input: object) => Promise<string | undefined>; /** As the page `design/board.html`. */ choose: (change?: object) => Promise<PageAllowed & { full?: true }>; /** How often every preview was told that it changed. */ told: string[]; loadPr: (input: object) => Promise<unknown>; show: (more: object) => Promise<void>; load: (name: string, more?: object) => Promise<string | undefined>; file: (input: object) => Promise<string | undefined>; asked: string[]; kept: Record<string, unknown>; repos: Awaited<ReturnType<typeof makeRepo>>[]; turn: (i: number) => void; restart: () => void; held: { get?: () => Promise<void>; path?: () => void } }) => Promise<void>) {
   const repos = [await makeRepo(), await makeRepo()]
   const asked: string[] = []
   const { fetch } = globalThis
@@ -352,13 +362,13 @@ async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { a
     for (now = 1; now >= 0; now--) await show({ repo: { base: 'main', head: 'feature' } })
     now = 0
     const told: string[] = []
-    const kept: Record<string, unknown> = {}, held: { get?: () => Promise<void> } = {}
+    const kept: Record<string, unknown> = {}, held: { get?: () => Promise<void>; path?: () => void } = {}
     let previews = 0
     const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string; parts?: string; notKept?: true }>> = {}
     const start = () => githubRequests({
       log: () => {}, storage: { get: async (key: string) => { const was = kept[key]; await held.get?.(); return was }, set: async (key: string, value: unknown) => void (kept[key] = value) },
       panels: { handle: (name: string, fn: never) => void (handlers[name] = fn), post: (name: string) => void told.push(name) }
-    } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: repos[now]!.root }), tabPath: async () => join(repos[now]!.root, `r${REVIEW_EXT}`) } as never)
+    } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: repos[now]!.root }), tabPath: async () => (held.path?.(), join(repos[now]!.root, `r${REVIEW_EXT}`)) } as never)
     start()
     const ask = async (name: string, input: object) => {
       const { not, data, parts, notKept } = await handlers[name]!({ page: `p${++previews}`, preview: `v${previews}`, commits: { base: 'main...feature', head: 'feature' }, room: 1e7, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
@@ -591,6 +601,10 @@ test('what the person let is not kept once the page is closed, also while it wai
   assert.equal(await load('kit', { page: 'mine', allow: '1.0.0' }), 'offline')
   assert.equal(reads, 2)
   assert.deepEqual(kept, {})
+  // Closed while the review is looked at once more, right before it is stored.
+  held.get = async () => { held.path = () => { held.path = undefined; setImmediate(() => void ask('page.stop', { page: 'other' })) } }
+  assert.equal(await load('kit', { page: 'other', allow: '1.0.0' }), 'offline')
+  assert.deepEqual(kept, {})
 }))
 
 test('of a pull request, the repository that counts is the one GitHub says it goes to, also under another name and from a fork’s checkout', () => inDir((bin) => pages({ kit: npm('kit', { '1.0.0': { files: js } }, 10) }, async ({ ask, choose, load, loadPr, show, kept, repos: [one] }) => {
@@ -667,17 +681,22 @@ else process.exitCode = 1
     await choose({ ...byName, takeBack: 'files.invalid' })
     assert.deepEqual(kept['pages.allowed'], [{ id: 1, sites: ['files.invalid'], versions: [] }, { name: 'acme/board', sites: ['name.example'], versions: [] }])
   } finally {
-    process.env.PATH = PATH
+    if (PATH === undefined) delete process.env.PATH
+    else process.env.PATH = PATH
   }
 })))
 
-test('a preview of a branch keeps the commits it was opened at', () => pages({}, async ({ file, repos: [one] }) => {
+test('a preview of a branch keeps the commits it was opened at', () => pages({}, async ({ ask, file, repos: [one] }) => {
   const read = (preview: string, ref = 'feature') => file({ preview, ref, path: 'src/a.ts' })
   assert.equal(await read('open'), 'one\nTWO\nthree\nfour\n')
   await writeFile(join(one!.root, 'src/a.ts'), 'later\n')
   await one!.git('commit', '-qam', 'later')
   await one!.git('branch', '-f', 'main', 'feature')
   assert.deepEqual([await read('open'), await read('open', 'main...feature'), await read('new')], ['one\nTWO\nthree\nfour\n', 'one\ntwo\nthree\n', 'later\n'])
+  for (let i = 0; i < 60; i++) await read(`another${i}`)
+  assert.equal(await read('open'), 'one\nTWO\nthree\nfour\n', 'also once many others came')
+  await ask('page.stop', { page: 'open' })
+  assert.equal(await read('open'), 'later\n', 'until it is closed')
 }))
 
 test('once the review shows other commits, a page of the earlier ones gets nothing', () => pages({ kit: npm('kit', { '1.0.0': { files: js } }) }, async ({ file, load, show, asked }) => {
@@ -701,6 +720,28 @@ test('an answer with more than the page still takes is not handed over', () => p
 
 /** Its files are large enough to come in parts. */
 const large = npm('large-kit', { '1.0.0': { files: [['package/lib/a.js', 'x'.repeat(1_000_000)]] } })
+test('an answer that does not come whole gives its room back', () => pages({ 'large-kit': large }, async ({ load, show, held }) => {
+  const one = { page: 'one', room: 1_400_000 } // for one of them
+  const take = async () => (await load('large-kit', one))!
+  const first = await take()
+  assert.equal(await take(), 'large')
+  assert.equal((await partNow(first, 0, 'p')).next, 300_000)
+  await partNow(first, 2_000_000, 'p') // the editor gives it up
+  const second = await take()
+  for (let at: number | undefined = 0; at !== undefined;) at = (await partNow(second, at, 'p')).next
+  assert.equal(await take(), 'large', 'it came whole')
+  await partNow(second, 2_000_000, 'p') // its last part did not arrive
+  const third = await take()
+  for (let i = 0; i < 32; i++) partsOf('x'.repeat(900_001))
+  await assert.rejects(partNow(third, 0, 'p'), /is gone/)
+  const fourth = await take()
+  assert.notEqual(fourth, 'large', 'newer answers took its place')
+  await partNow(fourth, 2_000_000, 'p')
+  held.get = async () => { held.get = undefined; await show({ repo: { base: 'main', head: 'later' } }) }
+  await assert.rejects(take(), /gh\.err\.invalid/)
+  await show({ repo: { base: 'main', head: 'feature' } })
+  assert.notEqual(await take(), 'large', 'the review showed other commits for a moment')
+}))
 /** npm waits here, so that a test can change the review meanwhile. */
 const during: { npm?: () => Promise<void> } = {}
 test('of a pull request, a page reads the files of its two commits from GitHub, and no links; and nothing once the review shows others', () => pages({ 'large-kit': { ...large, get: async (...x) => (await during.npm?.(), large.get(...x)) } }, async ({ file, load, ask, show, repos: [one] }) => {
@@ -751,12 +792,14 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(input
     await show(review(later!))
     await assert.rejects(partNow(parts, 300_000, 'p'), /gh\.err\.invalid/)
     await assert.rejects(partNow(parts, 300_000, 'p'), /is gone/)
-    // 50 newer pages have come since: nothing could end it any more, so it ended.
+    // Its page is closed once many newer ones came: they did not take its place, so that ends the rest of the answer too.
     await show(review(head!))
     const old = (await load('large-kit', { github, commits, page: 'old' }))!
     for (let i = 0; i < 51; i++) await ask('page.stop', { page: `newer${i}` })
+    await ask('page.stop', { page: 'old' })
     await assert.rejects(partNow(old, 0, 'p'), /abort/i)
   } finally {
-    process.env.PATH = PATH
+    if (PATH === undefined) delete process.env.PATH
+    else process.env.PATH = PATH
   }
 }))
