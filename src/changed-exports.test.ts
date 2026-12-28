@@ -1,3 +1,5 @@
+// @ts-expect-error node builtin, types not shipped with the plugin SDK
+import { runInNewContext } from 'node:vm'
 import { assert, test } from 'orca/testing'
 import ts from '../vendor/typescript/typescript.cjs'
 import { changedExports } from './changed-exports.mjs'
@@ -87,10 +89,57 @@ test('a parameter is only called added or removed when the others stay, and its 
   assert.deepEqual(of('export class C { get a(): number { return 1 } set a(v: number) {} }', 'export class C { a: number = 1 }'), ['C ?'])
 })
 
-test('a generated file with every name replaced is compared long before the search process is ended for its silence', () => {
-  const [was, now] = ['Old', 'New'].map((p) => Array.from({ length: 1600 }, (_, i) => `export interface ${p}Model${i} { id: string; f${i}: number; name?: string; items: string[] }`).join('\n'))
-  const from = performance.now()
+// Each takes well under a second. Without what makes it so, they take many times their limit; a long search ends the process.
+const quick = (name: string, run: () => void) => test(name, () => runInNewContext('run()', { run }, { timeout: 4_000 }))
+const rows = (n: number, one: (i: number) => string, between = '') => Array.from({ length: n }, (_, i) => one(i)).join(between)
+
+quick('a generated file with every name replaced', () => {
+  const [was, now] = ['Old', 'New'].map((p) => rows(1600, (i) => `export interface ${p}Model${i} { id: string; f${i}: number; name?: string; items: string[] }\n`))
   const all = of(was!, now!)
-  assert.ok(performance.now() - from < 10_000)
   assert.deepEqual([all.length, all[0], all[1599]], [1600, '-OldModel0 renamed', '-OldModel1599 renamed'])
+})
+
+quick('a long chain of calls', () => {
+  const chain = (n: number, last: string) => `export const app = make()${rows(400, (i) => `\n  .command('name${i}', 'what it does ${i + n}')`)}.${last}()`
+  assert.deepEqual(of(chain(0, 'run'), chain(1, 'run')), [])
+  assert.deepEqual(of(chain(0, 'run'), chain(1, 'stop')), ['app ?'])
+})
+
+quick('a text in many parts', () => {
+  const text = (first: number, last: string) => `export const DATA = ${rows(1200, (i) => `'${String(i || first).padStart(76, 'x')}'`, ' +\n  ')} + ${last}`
+  assert.deepEqual(of(text(0, "'a'"), text(1, "'b'")), [])
+  assert.deepEqual(of(text(0, "'a'"), text(1, 'a')), ['DATA ?'])
+})
+
+quick('a table of rows in another order, each with another value', () => {
+  const table = (order: (i: number) => number, v: number) => `export const TABLE = [${rows(3000, (i) => `{ a${order(i)}: ${v}, name: 'n' }`, ',\n')}]`
+  assert.deepEqual(of(table((i) => i, 1), table((i) => 2999 - i, 2)), [])
+})
+
+quick('arrays in arrays', () => {
+  const tree = (v: number, end: string) => `export const ROUTES = ${'['.repeat(300)}${end}${rows(300, () => `, { at: ${v}, name: '${'n'.repeat(300)}' }]`)}`
+  assert.deepEqual(of(tree(1, '1'), tree(2, '2')), [])
+})
+
+test('code nested too deep for TypeScript leaves out its own export alone', () => {
+  const rest = ["export const MAX = 1\nexport function gone() {}", "export const MAX = '1'"]
+  const both = (deep: (v: number) => string) => of(`${deep(1)}\n${rest[0]}`, `${deep(2)}\n${rest[1]}`)
+  assert.deepEqual(both((v) => `export const app = make()${rows(5000, (i) => `.x(${i + v})`)}`), ['MAX type', '-gone gone'])
+  assert.deepEqual(both((v) => `const app = make()${rows(5000, (i) => `.x(${i + v})`)}\nexport { app as own }`), ['MAX type', '-gone gone'])
+  assert.deepEqual(both((v) => `export const DATA = ${rows(9000, (i) => `'${i + v}'`, ' + ')}`), ['MAX type', '-gone gone'])
+  assert.deepEqual(of(`export const app = make()${'.x()'.repeat(5000)}`, 'export const app = 1'), [], 'nor is it said to be another one')
+  assert.deepEqual(of('export const app = 1', `export const app = make()${'.x()'.repeat(5000)}`), [])
+})
+
+test('an export too deep to be printed does not make the next one read wrong', () => {
+  // Which depth that is depends on the machine, so the printer gives up at a name, with half a text written.
+  const { createPrinter } = ts as { createPrinter(options: object, handlers: object): object }
+  const stops = { ...ts, createPrinter: (options: object) => createPrinter(options, { substituteNode(_: unknown, node: { text?: string }) {
+    if (node.text === 'tooDeep') throw new RangeError('Maximum call stack size exceeded')
+    return node
+  } }) }
+  const file = (more: string) => `export const deep = [tooDeep${more}]\nexport type Same = Rate\nexport const MAX = ${more ? "'1'" : '1'}`
+  const said = (was: string, now: string) => changedExports(stops, ['a.ts', was], ['a.ts', now]).map((x: { word: string; what?: string }) => `${x.word} ${x.what ?? '?'}`)
+  assert.deepEqual(said(file(''), file(', 1')), ['MAX type'])
+  assert.deepEqual(said('export const old = 1', 'export const deep = [tooDeep]'), ['old ?'], 'nor is one that is gone said to be removed or renamed')
 })

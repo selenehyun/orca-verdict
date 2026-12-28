@@ -93,7 +93,7 @@ function fromGit(top: string, sha: string): Source {
     grep: async (names, within, signal) => {
       const files = within === false ? [':(top)', ...CODE.map((e) => `:(top,exclude,glob)**/*.${e}`)] : Array.isArray(within) ? within.map((p) => `:(top,literal)${p}`) : CODE.map((e) => `:(top,glob)${within === undefined ? '' : `${within.replace(/[\\*?[\]]/g, '\\$&')}/`}**/*.${e}`)
       // The name is an argument of its own and a fixed string, never a pattern nor a flag. Exit 1: no file holds it.
-      const out = await git(top, ['grep', '-l', '-z', '-I', '-F', '--full-name', ...names.flatMap((n) => ['-e', n]), sha, '--', ...files], signal, undefined, [0, 1])
+      const out = await git(top, ['grep', '-l', '-z', '-I', '-F', ...(within === false ? ['-w'] : []), '--full-name', ...names.flatMap((n) => ['-e', n]), sha, '--', ...files], signal, undefined, [0, 1])
       return out.toString('utf8').split('\0').filter(Boolean).map((p) => p.slice(sha.length + 1))
     }
   }

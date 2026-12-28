@@ -373,7 +373,7 @@ When an exported function, type, class or constant changed for the code that use
 - **When it looks:** once the diff has been still for a second, for the file at the top of the screen and then the others on it, one search at a time. It stops when you scroll the file away or ask for a definition or usages, and goes on after the next rest. What you asked for can wait for that up to 3 seconds; a search that hasn't stopped by then is ended with its process, and yours starts in a new one. Verdict then doesn't look by itself in those commits again. The numbers are kept for the same commits until the tab closes, and after a failure it looks again a minute later.
 - **What it costs:** the search process starts by itself in a review with a changed TypeScript or JavaScript file, with the memory told above, and ends after 5 minutes without a search. It never gets the larger heap for this. No model is called.
 - **What goes first at the end of a line:** the agent cursor's label, a **Changed behavior** note, the title of moved code and the buttons of a selection, then this text, then who last changed the line. Where it doesn't fit, what changed is cut before the number is, and the pointer shows it all. With less than 72 px left there, as with a long line in the split view, there is no text.
-- **When there is none:** in files the pull request adds, without the commit in a local clone, and with **Agent cursor: usages and definition of a name** off.
+- **When there is none:** at an export whose code is nested too deep for TypeScript to read, in files the pull request adds, without the commit in a local clone, and with **Agent cursor: usages and definition of a name** off.
 
 ### Moved code
 

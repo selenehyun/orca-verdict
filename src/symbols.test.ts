@@ -383,7 +383,7 @@ test('a name that stands in a file of a kind that is not searched is not said to
   const { git } = await open({}, { 'src/tax.ts': files['tax.ts'], 'src/Cart.vue': files['Cart.vue'] })
   const found = (await find('usages', 'src/tax.ts', 1, 'taxFor')).answer
   assert.equal(found.state === 'found' && found.elsewhere, true)
-  await writeFile(join(root, 'src/Cart.vue'), '<script></script>')
+  await writeFile(join(root, 'src/Cart.vue'), '<script>taxForm()</script>')
   await git('commit', '-qam', 'none')
   const none = (await find('usages', 'src/tax.ts', 1, 'taxFor')).answer
   assert.equal(none.state === 'found' && none.elsewhere, undefined)
