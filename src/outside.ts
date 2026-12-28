@@ -68,6 +68,8 @@ export async function outside(address: string, { sites, stop }: { sites: string[
   const signal = AbortSignal.any([AbortSignal.timeout(WAIT_MS), ...(stop ? [stop] : [])])
   const late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason)))
   late.catch(() => {})
+  /** Every host that was asked, the first one first. */
+  const via: string[] = []
   async function get(from: string, moves: number): Promise<PageFile & { bytes?: Uint8Array }> {
     const url = siteAt(from)
     if (!(url instanceof URL)) throw new Not(url.not)
@@ -75,6 +77,7 @@ export async function outside(address: string, { sites, stop }: { sites: string[
     const name = url.hostname.replace(/^\[|\]$/g, '')
     const ips = isIP(name) ? [name] : await find(name)
     if (ips.some(isLocal)) throw new Not('local')
+    if (!via.includes(url.host)) via.push(url.host)
     let answer: Answer | undefined, last: unknown = new Error('no address')
     for (const ip of ips.sort((a, b) => isIP(a) - isIP(b)).slice(0, 4)) {
       try {
@@ -103,7 +106,7 @@ export async function outside(address: string, { sites, stop }: { sites: string[
     let at = 0
     for (const part of parts) (bytes.set(part, at), (at += part.length))
     const type = /^[\w.+-]+\/[\w.+-]+/.exec(one('content-type'))?.[0].toLowerCase()
-    return { at: url.href, bytes, ...(type ? { type } : {}) }
+    return { at: url.href, via, bytes, ...(type ? { type } : {}) }
   }
   try {
     return await Promise.race([get(address, MOVES), late])

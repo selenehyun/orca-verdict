@@ -324,6 +324,8 @@ export async function gitBytesAt(cwd: string, ref: string, path: string, max: nu
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => execProgram('git', ['-C', cwd, 'cat-file', 'blob', sha!], { maxBuffer: max, encoding: 'buffer', signal }, (error, out) => error ? reject(error) : resolve(out as unknown as Uint8Array)))
 }
+/** The folder that all worktrees of a repository share. */
+export const commonDir = async (cwd: string, signal?: AbortSignal) => realpathSync.native((await run(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'], [0], signal)).trim())
 /** The two sides of a local review as commits, which stay what they are while its branches move on. A base that has no commit stays as it was. */
 export async function pinned(cwd: string, { base, head }: { base: string; head: string }, signal?: AbortSignal): Promise<{ base: string; head: string }> {
   if (!isSafeRef(head)) throw new Error('ref must be a plain git ref')
