@@ -5,7 +5,7 @@ import { appendFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 if (process.env.FAKE_CODEX_LOG) appendFileSync(process.env.FAKE_CODEX_LOG, JSON.stringify(args) + '\n')
 if (args[0] === '--version') {
-  console.log('codex-cli 0.145.0')
+  console.log('codex-cli 0.180.0')
   process.exit()
 }
 if (args[0] === 'mcp') {

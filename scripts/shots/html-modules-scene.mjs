@@ -134,7 +134,7 @@ function worker(files, sites) {
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
     handlers = Object.assign(v, {
       'file.read': async ({ path }) => ({ text: files[path] ?? '' }),
-      'page.file': async ({ path }) => (window.__asked.push(path), files[path]) === undefined ? { not: 'missing' } : files[path].length > 1_000_000 ? { parts: path, size: files[path].length * 4 } : { data: base64(files[path]) },
+      'page.file': async ({ path }) => (window.__asked.push(path), files[path]) === undefined ? { not: 'missing' } : files[path].length > 700_000 ? { parts: path, size: files[path].length * 2 } : { data: base64(files[path]) },
       'answer.part': async ({ token, offset }) => { // as src/gh-model.ts partOf
         const text = JSON.stringify({ data: base64(files[token]) }), next = offset + 500_000
         return { text: text.slice(offset, next), ...(next < text.length ? { next } : {}) }
@@ -257,7 +257,7 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
   // The limits of one page: 150 files, and 32 MB with what a module of JSON becomes in the page. A module of 5 MB is one by its bytes.
   const parsed = `<script>window.said = []; window.log = (what) => { said.push(what); parent.postMessage({ said }, '*') }; log('parsed')</script>`
   await commit('f', `<title>Many</title>${Array.from({ length: 151 }, (_, i) => `<img src="p/${i + 1}.png">`).join('')}${parsed}`)
-  assert.equal(await ev('new Set(window.__asked).size'), 150)
+  assert.equal(await ev('new Set(window.__asked).size'), 151, 'the page itself, and 150 files')
   assert.deepEqual((await rows()).filter(([, address]) => /\/1(?:49|5\d)\.png/.test(address)).map(([, address]) => address), ['design/p/149.png', 'design/p/150.png', 'design/p/151.png'].map((x) => x.replace('design/p/151', 'p/151')))
   await ev(`for (let i = 0; i < 34; i++) window.__files['design/big' + i + '.json'] = JSON.stringify('"'.repeat(370_000))`)
   await commit('9', `<title>Big</title>${parsed}${Array.from({ length: 34 }, (_, i) => module(`import x from './big${i}.json' with { type: 'json' }; log(x.length)`)).join('')}`)

@@ -316,7 +316,8 @@ if (['refined', 'retry', 'model-pr'].includes(q.get('order'))) handlers['review.
   return output
 }
 if (q.get('selection')) {
-  const names = ['cursor.selectionTrace', ...(q.get('selection') === 'live' ? ['director.open', 'director.plan', 'explain.warm', 'explain.ask'] : [])]
+  const names = q.get('selection') === 'limit' ? ['director.open', 'director.plan', ...(q.has('behavior') ? ['explain.changedBehavior'] : [])] :
+    ['cursor.selectionTrace', ...(q.get('selection') === 'live' ? ['director.open', 'director.plan', 'explain.warm', 'explain.ask'] : [])]
   for (const name of names) handlers[name] = async (input) => {
     const response = await fetch(`/selection/${name}`, { method: 'POST', body: JSON.stringify(input) })
     let pending = ''

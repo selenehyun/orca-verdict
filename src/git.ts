@@ -324,6 +324,14 @@ export async function gitBytesAt(cwd: string, ref: string, path: string, max: nu
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => execProgram('git', ['-C', cwd, 'cat-file', 'blob', sha!], { maxBuffer: max, encoding: 'buffer', signal }, (error, out) => error ? reject(error) : resolve(out as unknown as Uint8Array)))
 }
+/** The two sides of a local review as commits, which stay what they are while its branches move on. A base that has no commit stays as it was. */
+export async function pinned(cwd: string, { base, head }: { base: string; head: string }, signal?: AbortSignal): Promise<{ base: string; head: string }> {
+  if (!isSafeRef(head)) throw new Error('ref must be a plain git ref')
+  const at = (await run(cwd, ['rev-parse', '--verify', `${head}^{commit}`], [0], signal)).trim()
+  const from = await commitAt(cwd, `${base.split('...')[0]}...${at}`, '.', signal).catch(() => base)
+  signal?.throwIfAborted()
+  return { base: from, head: at }
+}
 async function commitAt(cwd: string, ref: string, path: string, signal?: AbortSignal) {
   const refs = ref.split('...')
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')

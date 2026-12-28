@@ -27,7 +27,7 @@ type Mounted = {
   drawn?: { cancel: AbortController; before?: string; after?: string; path: string; /** A page (page.tsx) takes a newer review in itself. */ update?: Awaited<ReturnType<typeof drawPage>> }
 }
 
-/** The format chooses its own body. Only an open preview reads or renders it. */
+/** The format chooses its own body. Only an open preview reads or renders it. A page reads its own. */
 function previewBody(review: Review, file: ReviewFile) {
   const status = fileStatus(file)
   const before = status !== 'added' && status !== 'untracked' ? diffText('base', file.path, review) : undefined
@@ -62,21 +62,14 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
     const timer = window.setTimeout(() => {
       if (!signal.aborted && !el.hasChildNodes()) el.append(h('p', { class: 'preview-status', role: 'status' }, t('preview.loading')))
     }, 400)
+    if (isPage(file.path)) return void loadPage(signal).finally(() => clearTimeout(timer))
     void body.read().then(async next => {
       if (signal.aborted) return
       el.querySelector('.preview-error')?.remove()
       const was = mounted.drawn
-      if (was?.update) return was.update(review, next.before, next.after) // also when its text is the same: what it loads may not be
       const sameText = was && next.before === was.before && next.after === was.after && next.path === was.path
       if (sameText && !/!\[|<img\b/i.test((next.before ?? '') + (next.after ?? ''))) return
       const stage = h('div')
-      if (isPage(file.path)) {
-        const update = await drawPage(stage, signal, review, file, next.before, next.after)
-        if (signal.aborted) return
-        keepRead(() => el.replaceChildren(stage))
-        mounted.drawn = { ...next, cancel, update }
-        return
-      }
       await drawMarkdownPreview(stage, signal, review, file, next.before, next.after)
       if (signal.aborted) return
       const scroller = el.closest('.diff')
@@ -103,6 +96,14 @@ export function mountPreview(on: Mounted | undefined, beside: HTMLElement, revie
       if (mounted.drawn) el.prepend(error)
       else el.replaceChildren(error)
     }).finally(() => clearTimeout(timer))
+  }
+  async function loadPage(signal: AbortSignal) {
+    if (mounted.drawn?.update) return mounted.drawn.update(review, file) // at once: what the old commit still reads ends here
+    const stage = h('div')
+    const update = await drawPage(stage, signal, review, file)
+    if (signal.aborted) return
+    keepRead(() => el.replaceChildren(stage))
+    mounted.drawn = { path: file.path, cancel: mounted.cancel, update }
   }
   load()
   return mounted

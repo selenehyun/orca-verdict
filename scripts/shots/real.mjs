@@ -74,11 +74,15 @@ async function realDirector() {
 // Selection proof: the seeded review is shown in Chrome, but trace and optional model requests
 // go through the real worker handlers, scoped to a local verdict-sandbox checkout.
 const sandbox = process.env.SELECTION_SANDBOX
+const limitScene = process.argv[5] === 'usage-limit' ? await import('./usage-limit-scene.mjs') : null
+const limitFixture = limitScene?.fixture(process.argv[6])
+const sceneStorage = new Map()
+let checkDone
 const selectionRequests = new Map()
 const orderRetry = process.argv[6] === 'retry'
 const orderModel = process.argv[5] === 'order' && ['retry', 'refined', 'model-pr'].includes(process.argv[6])
 let orderCalls = 0
-if (sandbox || orderModel) {
+if (sandbox || orderModel || limitFixture) {
   if (sandbox) {
     const remote = execFileSync('git', ['-C', sandbox, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim()
     if (!/^(?:git@github\.com:|https:\/\/github\.com\/)selenehyun\/verdict-sandbox(?:\.git)?$/.test(remote)) throw new Error('Selection shots require the verdict-sandbox checkout')
@@ -106,21 +110,28 @@ readline.createInterface({ input: process.stdin }).once('line', () => {
   }
   bundle('src/agent-session.ts')
   const { directorRequests } = await import(join(OUT, 'rd', 'agent-session.mjs'))
-  const storage = new Map()
+  const storage = sceneStorage
   directorRequests({
-    panels: { handle: (name, fn) => selectionRequests.set(name, fn), post: (name, data) => selectionEvents?.(name, data) },
-    settings: { get: async (key) => key.endsWith('CliPath') ? orderCli ?? process.env.SHOT_CLAUDE : undefined, onDidChange: () => ({ dispose() {} }) },
+    panels: { handle: (name, fn) => selectionRequests.set(name, fn), post: (name, data) => {
+      if (limitFixture && name === 'explain.done') checkDone?.(data.result)
+      return selectionEvents?.(name, data)
+    } },
+    settings: { get: async (key) => limitFixture
+      ? ({ directorCliPath: limitFixture.claude, codexCliPath: limitFixture.codex, agentRunner: limitFixture.choice, changedBehavior: true })[key]
+      : key.endsWith('CliPath') ? orderCli ?? process.env.SHOT_CLAUDE : undefined, onDidChange: () => ({ dispose() {} }) },
     storage: { get: async (key) => storage.get(key), set: async (key, value) => { storage.set(key, value); if (key.startsWith('cost:')) selectionEvents?.('storage', { key, value }) } },
     log: (message) => {
       if (/^review order: (?:ok|cli_error) /.test(message)) orderCalls++
       console.log('WORKER', message)
     }
   }, { tabWs: async () => {
+    if (limitFixture) return { path: limitFixture.checkout, name: 'fixture' }
     if (!sandbox && !(orderModel && process.env.GH === 'checkout')) throw new Error('No checkout')
     return { path: sandbox ?? root, name: 'verdict-sandbox' }
   }, shares: () => {} })
 }
 let selectionEvents
+const selectionRequest = (name, input) => selectionRequests.get(name)(input, { panel: { id: 'shot' }, signal: new AbortController().signal })
 // The page loads only these (stub.js, .shots/main.js from build.sh, Monaco's css/worker); the rest of the checkout
 // (.git, .env, src) stays unserved, and the Host check refuses DNS-rebound pages that resolve to 127.0.0.1.
 const SERVED = [...['scripts/shots', 'vendor', 'examples'].map((d) => join(root, d) + sep), OUT + sep]
@@ -185,8 +196,9 @@ const server = createServer(async (req, res) => {
   }
   const selectionName = req.url?.slice('/selection/'.length)
   const trace = selectionName === 'cursor.selectionTrace'
-  const models = process.env.SELECTION_LIVE && ['director.open', 'director.plan', 'explain.warm', 'explain.ask'].includes(selectionName)
-  if (req.method === 'POST' && req.url.startsWith('/selection/') && ((sandbox && (trace || models)) || (orderModel && ['review.order', 'review.orderStatus'].includes(selectionName)))) {
+  const models = (process.env.SELECTION_LIVE || limitFixture) && (['director.open', 'director.plan', 'explain.warm', 'explain.ask'].includes(selectionName) ||
+    (limitFixture?.mode === 'behavior' && selectionName === 'explain.changedBehavior'))
+  if (req.method === 'POST' && req.url.startsWith('/selection/') && ((sandbox && (trace || models)) || (limitFixture && models) || (orderModel && ['review.order', 'review.orderStatus'].includes(selectionName)))) {
     if (req.headers.origin !== `http://${self}`) return res.writeHead(403).end()
     let input = ''
     for await (const c of req) {
@@ -198,7 +210,7 @@ const server = createServer(async (req, res) => {
     try {
       const payload = JSON.parse(input)
       requestBody(payload)
-      const output = hostAnswer(selectionName, await selectionRequests.get(selectionName)(payload, { panel: { id: 'shot' } }))
+      const output = hostAnswer(selectionName, await selectionRequest(selectionName, payload))
       res.end(JSON.stringify({ output }) + '\n')
     } catch (e) {
       res.end(JSON.stringify({ error: String(e) }) + '\n')
@@ -441,6 +453,10 @@ const lowWindow = async (selector, then = '', width = 900) => {
   await sleep(300)
   return ev(`(() => { const d = document.querySelector('${selector}'), b = [...d.querySelectorAll('button:not(:disabled)')].at(-1); b.focus(); ${then}; return [document.querySelector('${selector}'), document.activeElement].map((x) => { const r = x.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight }) })()`)
 }
+if (process.argv[5] === 'first-background') {
+  await (await import('./first-background-scene.mjs')).scene({ root, OUT, site, ws, cdp, ev, sleep })
+  process.exit(0)
+}
 if (process.argv[5] === 'pr-launcher') {
   const assert = (await import('node:assert/strict')).default
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -477,12 +493,232 @@ if (process.argv[5] === 'pr-launcher') {
   await ev(`new MutationObserver((_, o) => { if (!document.querySelector('.gh-open')) return; o.disconnect(); setTimeout(() => { window.__how = ['.overlay', '.gh-open'].map(${HOW}) }) }).observe(document.body, { childList: true, subtree: true })`)
   await click(...point)
   await wait("document.activeElement?.matches('.gh-url')")
-  assert.deepEqual(await ev('window.__how'), DIALOG_IN, 'how the dialog comes in')
+  if (!process.env.TRACE) assert.deepEqual(await ev('window.__how'), DIALOG_IN, 'how the dialog comes in')
   await sleep(300)
+  assert.equal(await ev("!!document.querySelector('.question-status[role=status]:not([aria-hidden=true])') && !document.querySelector('.question-status').closest('[aria-hidden=true], [inert]')"), true, 'the shared status stays exposed while the launcher is open')
   await empty()
   const { data } = await cdp('Page.captureScreenshot')
   writeFileSync(join(OUT, `pr-launcher-${theme}.png`), Buffer.from(data, 'base64'))
   const url = 'https://github.com/sample/test/pull/42'
+  if (process.argv[6] === 'input') {
+    const capture = async (name) => {
+      const { data } = await cdp('Page.captureScreenshot')
+      writeFileSync(join(OUT, `${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from(data, 'base64'))
+    }
+    assert.equal(await ev(`(() => {
+      const { left, right } = document.querySelector('.gh-open').getBoundingClientRect()
+      return left >= 15 && innerWidth - right >= 15
+    })()`), true, 'the dialog keeps gutters at every width')
+    await capture('pr')
+    const slider = '.agent-picker-effort :is(input[type=range], [role=slider])'
+    const checkFocus = async (selector, highlight = false) => {
+      assert.deepEqual(await ev(`(() => {
+        const el = document.activeElement
+        if (!el.matches(${JSON.stringify(selector)})) return ['focused ' + el.outerHTML.slice(0, 180)]
+        const style = getComputedStyle(el)
+        const box = el.getBoundingClientRect()
+        const pad = [0, 0, 0, 0]
+        let marked = false
+        if (style.outlineStyle !== 'none' && !['transparent', 'rgba(0, 0, 0, 0)'].includes(style.outlineColor)) {
+          marked = true
+          pad.fill(Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)))
+        }
+        for (const shadow of style.boxShadow.split(/,(?![^()]*\\))/)) {
+          const lengths = [...shadow.matchAll(/(-?[\\d.]+)px/g)].map((m) => Number(m[1]))
+          if (!lengths.length || shadow.startsWith('rgba(0, 0, 0, 0)')) continue
+          marked = true
+          if (shadow.includes('inset')) continue
+          const [x, y, blur = 0, spread = 0] = lengths
+          const radius = blur + spread
+          ;[radius - x, radius - y, radius + x, radius + y].forEach((value, side) => { pad[side] = Math.max(pad[side], value) })
+        }
+        const issues = []
+        if (!marked && !(${highlight} && style.backgroundColor !== 'rgba(0, 0, 0, 0)')) issues.push('no focus mark')
+        const left = box.left - pad[0], top = box.top - pad[1], right = box.right + pad[2], bottom = box.bottom + pad[3]
+        if (left < -.5 || top < -.5 || right > innerWidth + .5 || bottom > innerHeight + .5) issues.push('viewport clips focus')
+        for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+          const p = getComputedStyle(parent), r = parent.getBoundingClientRect()
+          const clipLeft = r.left + parent.clientLeft, clipTop = r.top + parent.clientTop
+          const x = p.overflowX !== 'visible' && (left < clipLeft - .5 || right > clipLeft + parent.clientWidth + .5)
+          const y = p.overflowY !== 'visible' && (top < clipTop - .5 || bottom > clipTop + parent.clientHeight + .5)
+          if (x || y) issues.push((parent.className || parent.tagName) + ' clips focus on ' + (x && y ? 'both axes' : x ? 'x' : 'y'))
+        }
+        return issues
+      })()`), [], selector + ' has a visible, unclipped focus mark')
+    }
+    const checkPicker = async () => {
+      await checkFocus('.agent-picker input[type=search]')
+      for (const selector of ['.agent-picker-rail button', '.agent-picker-rows .agent-picker-row', '.agent-picker-rows .agent-picker-row', slider]) {
+        await key('Tab', 'Tab')
+        await sleep(130)
+        await checkFocus(selector)
+      }
+      await key('Tab', 'Tab', 8)
+      await checkFocus('.agent-picker-rows .agent-picker-row')
+    }
+    /** What a screen reader hears on the button besides its name. */
+    const localSays = async () => (await cdp('Accessibility.getFullAXTree')).nodes.find((n) => !n.ignored && n.role?.value === 'button' && n.name?.value === 'Open as local worktree').description?.value ?? ''
+    await ev(`(() => {
+      window.__launcherReads = []
+      window.__handlers['gh.prInfo'] = ({ url }) => new Promise((done) => window.__launcherReads.push({ url, done }))
+    })()`)
+    await cdp('Input.insertText', { text: 'sample/test#41' })
+    await wait('window.__launcherReads.length === 1')
+    await key('Escape', 'Escape')
+    await cdp('Input.insertText', { text: url })
+    await checkFocus('.gh-open .gh-url')
+    await wait('window.__launcherReads.length === 2')
+    const info = { github: { owner: 'sample', repo: 'test', number: 42 }, title: 'Seeded PR', headRef: 'feature/login', projects: [] }
+    await ev(`window.__launcherReads[1].done(${JSON.stringify(info)})`)
+    await wait("document.querySelector('.gh-preview')?.textContent.includes('Seeded PR')")
+    await ev(`window.__launcherReads[0].done(${JSON.stringify({ ...info, title: 'Older PR' })})`)
+    assert.deepEqual(await ev(`(() => { const input = document.activeElement; return [input.value, input.selectionStart, document.querySelector('.gh-preview').textContent] })()`), [url, url.length, 'sample/test#42 · Seeded PR · feature/login'])
+    assert.equal(await localSays(), "No Orca project has sample/test as a remote, so it can't open as a local worktree. You can view it without checkout.", 'the button says why it is unavailable')
+    await key('Tab', 'Tab')
+    await wait("document.activeElement?.matches('.gh-actions button:not(:disabled)')")
+    await ev("document.querySelector('.gh-url').focus()")
+    await key('Enter', 'Enter')
+    await wait('!!window.__openedPr')
+    assert.deepEqual(await ev('window.__openedPr'), { url, focused: true })
+    await ev(`window.__handlers['gh.openLocal'] = (input) => (window.__localProject = input.projectId, { file: 'local' + ${JSON.stringify(REVIEW_EXT)} })`)
+    await key('Escape', 'Escape')
+    await cdp('Input.insertText', { text: url })
+    await wait('window.__launcherReads.length === 3')
+    await ev(`window.__launcherReads[2].done(${JSON.stringify({ ...info, projects: [{ id: 'one', name: 'First' }, { id: 'two', name: 'Second' }] })})`)
+    await wait("!document.querySelector('.gh-pick-row')?.hidden")
+    assert.equal(await localSays(), '', 'nothing to explain once a project matches')
+    await key('Tab', 'Tab')
+    await wait("document.activeElement?.matches('.gh-pick')")
+    await sleep(150)
+    if (Number(process.env.W) === 320) {
+      assert.equal(await ev("getComputedStyle(document.querySelector('.gh-open .gh-url')).fontSize"), '13px')
+    }
+    await capture('project')
+    await checkFocus('.gh-pick')
+    if (await ev("document.activeElement.matches('[role=combobox]')")) {
+      await key(' ', 'Space')
+      await wait("document.activeElement?.matches('[role=option]')")
+      await sleep(220)
+      await checkFocus('[role=option]', true)
+      await capture('project-list')
+      await key('ArrowDown', 'ArrowDown')
+      await wait("document.activeElement?.matches('[role=option]:last-child')")
+      await checkFocus('[role=option]:last-child', true)
+      await key('Escape', 'Escape')
+      await wait("document.activeElement?.matches('.gh-pick')")
+    }
+    await key('Tab', 'Tab')
+    await checkFocus('.gh-actions button:first-child')
+    await key('Tab', 'Tab')
+    await checkFocus('.gh-actions button:last-child')
+    await key('Tab', 'Tab', 8)
+    await key('Tab', 'Tab', 8)
+    if (await ev("document.activeElement instanceof HTMLSelectElement")) {
+      // Headless Chrome on macOS delegates the native select menu out of the page.
+      await ev("document.activeElement.value = 'two'; document.activeElement.dispatchEvent(new Event('change', { bubbles: true }))")
+    } else await key('ArrowDown', 'ArrowDown')
+    await ev("document.querySelector('.gh-actions button:last-child').click()")
+    await wait("window.__localProject === 'two'")
+    if (Number(process.env.W) === 320 && await ev("!!document.querySelector('.gh-pick[role=combobox]')")) {
+      const longName = 'Sample Project With A Long Name For A Worktree'
+      await ev("document.querySelector('.gh-url').focus()")
+      await key('Escape', 'Escape')
+      await cdp('Input.insertText', { text: url })
+      await wait('window.__launcherReads.length === 4')
+      await ev(`window.__launcherReads[3].done(${JSON.stringify({ ...info, projects: [{ id: 'one', name: longName }, { id: 'two', name: 'Second' }] })})`)
+      await key('Tab', 'Tab')
+      await wait("document.activeElement?.matches('.gh-pick')")
+      await sleep(150)
+      await capture('project-long')
+      await key(' ', 'Space')
+      await wait("document.activeElement?.matches('[role=option]')")
+      await sleep(220)
+      await capture('project-list-long')
+      assert.deepEqual(await ev(`['.gh-open .gh-pick', '.gh-project-list', '[role=option]'].map((selector) => {
+        const el = document.querySelector(selector)
+        const r = el.getBoundingClientRect()
+        return r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth
+      })`), [true, true, true], 'the project name fits in the trigger and the open list at 320px')
+      await key('Escape', 'Escape')
+    }
+    const seedPicker = `(() => {
+      const model = { id: 'sample', label: 'Sample', efforts: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }] }
+      window.__handlers['agent.models'] = () => ({ models: [model] })
+      window.__handlers['agent.picker'] = ({ choice }) => {
+        if (choice) window.__launcherChoice = choice
+        return { agents: [{ id: 'claude', name: 'Claude', default: true }], choice: choice ?? { id: 'claude', model: model.id } }
+      }
+    })()`
+    await ev(seedPicker)
+    const sample = readFileSync(join(here, 'sample' + REVIEW_EXT), 'utf8')
+    await wait("!!document.querySelector('.gh-open')")
+    await ev(`window.__replace(${JSON.stringify(sample)})`)
+    await wait("!!document.querySelector('.agent-picker-toggle:not(:disabled)')")
+    const toggle = await ev(`(() => {
+      const r = document.querySelector('.agent-picker-toggle').getBoundingClientRect()
+      return [r.x + r.width / 2, r.y + r.height / 2]
+    })()`)
+    await click(...toggle)
+    await wait(`!!document.querySelector('${slider}')`)
+    await wait("document.activeElement?.matches('.agent-picker input[type=search]')")
+    await sleep(220)
+    await capture('picker-header')
+    await checkPicker()
+
+    await cdp('Page.navigate', { url: `${site}/index.html?theme=${theme}&locale=en&file=get-started${REVIEW_EXT}` })
+    await wait('typeof window.__checkWelcome === "function"')
+    await ev('window.__welcomeReady(); window.__checkWelcome()')
+    await wait("!document.querySelector('#welcome-agent-recheck')?.hidden")
+    await ev("document.querySelector('#welcome-agent-recheck').click()")
+    await wait("!document.querySelector('.welcome input').disabled && !document.querySelector('.welcome .agent-picker-toggle').disabled")
+    if (Number(process.env.W) === 320) {
+      assert.equal(await ev("getComputedStyle(document.querySelector('.welcome .gh-url')).fontSize"), '13px')
+    }
+    await capture('welcome')
+    await ev("document.querySelector('.welcome .gh-url').focus()")
+    await checkFocus('.welcome .gh-url')
+    await cdp('Input.insertText', { text: '42' })
+    for (const selector of ['.welcome-actions button', '.welcome .agent-chip', '.welcome .agent-picker-toggle']) {
+      await key('Tab', 'Tab')
+      await sleep(130)
+      await checkFocus(selector)
+    }
+    await ev("document.querySelector('.welcome .gh-url').focus()")
+    await key('Escape', 'Escape')
+    await ev(seedPicker)
+    await ev("document.querySelector('.welcome .agent-picker-toggle').click()")
+    await wait(`!!document.querySelector('${slider}')`)
+    await wait("document.activeElement?.matches('.agent-picker input[type=search]')")
+    await sleep(200)
+    assert.deepEqual(await ev(`(() => {
+      const rail = document.querySelector('.agent-picker-rail [aria-pressed=true]')
+      const model = document.querySelector('[data-pick="model:claude:sample"]')
+      const hint = model.querySelector('.agent-chip-effort')
+      const color = (el) => getComputedStyle(el).color
+      return [
+        getComputedStyle(rail).boxShadow,
+        getComputedStyle(rail).outlineStyle,
+        color(model) === color(document.querySelector('.agent-picker-name')),
+        color(hint) !== color(model)
+      ]
+    })()`), ['none', 'none', true, true], 'only the search has a focus ring and only the model hint is muted')
+    await capture('picker')
+    await checkPicker()
+    await ev(`document.querySelector('${slider}').focus()`)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    await wait(`document.querySelector('${slider}').getAttribute('aria-valuetext') === 'Low'`)
+    assert.equal(await ev('window.__launcherChoice'), undefined)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 })
+    await wait("window.__launcherChoice?.effort === 'low'")
+    await ev("document.querySelector('.agent-picker input[type=search]').focus()")
+    await cdp('Input.insertText', { text: 'Claude' })
+    await key('ArrowDown', 'ArrowDown')
+    await wait("document.activeElement?.matches('.agent-picker-row')")
+    await key('Escape', 'Escape')
+    await wait("document.activeElement?.matches('.agent-picker-toggle') && !document.querySelector('.agent-picker:popover-open')")
+    console.log('PASS pr-launcher input')
+    process.exit(0)
+  }
   await cdp('Input.insertText', { text: url })
   await wait("document.querySelector('.gh-preview')?.textContent.includes('sample/test#42 · Seeded PR')")
   await key('Enter', 'Enter')
@@ -573,6 +809,7 @@ if (process.argv[5] === 'large-open') {
   }` })
 }
 if (process.argv[5] === 'margin') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./margin-scene.mjs')).seed())})` })
+if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH) })
 if (process.argv[5] === 'reading-place') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
@@ -597,7 +834,14 @@ if (process.argv[5] === 'failed-read') await cdp('Page.addScriptToEvaluateOnNewD
   } })
 }` })
 if (process.argv[5] === 'cursor-off' && process.argv[6] === 'drag') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: turnedOff(AI) })
-await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (limitFixture) await cdp('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Seoul' })
+await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
+if (limitFixture) {
+  const path = join(OUT, `usage-limit-${process.env.LIMIT_BEFORE ? `before-${process.argv[6] ?? 'fallback'}` : process.argv[6] ?? 'fallback'}-${process.env.THEME ?? 'dark'}-${process.env.W ?? '1400'}.png`)
+  await limitScene.scene({ ev, cdp, at, drag, key, sleep, path, fixture: limitFixture,
+    request: selectionRequest, waitForCheck: () => new Promise((resolve) => { checkDone = resolve }), storage: sceneStorage })
+  process.exit(0)
+}
 if (process.argv[5] === 'parts') {
   await (await import('./parts-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, theme: process.env.THEME ?? 'dark', only: process.argv[6] })
   process.exit(0)
@@ -705,6 +949,9 @@ if (process.argv[5] === 'opening-press') {
 if (process.argv[5] === 'moved') {
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
+if (process.argv[5] === 'gaps') {
+  await (await import('./gaps-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, github: !!process.env.GH, name: [process.env.THEME ?? 'dark', mode].join('-') })
+}
 if (process.argv[5] === 'formatting') {
   await (await import('./formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
@@ -714,6 +961,10 @@ if (process.argv[6] === 'screens') {
 }
 if (process.argv[6] === 'make-screens') {
   await (await import('./make-screens-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
+if (process.argv[6] === 'make-setup') {
+  await (await import('./make-setup-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
 }
 if (process.argv[5] === 'symbols') {
@@ -2373,9 +2624,9 @@ if (process.argv[5] === 'order') {
 
       // A key, or a wheel turn over the left list, ends the restore before the lines are in: the line that was read is still kept, and the list's own new place.
       const listTop = "Math.round(document.querySelector('.plist').scrollTop)"
-      for (const what of ['a key while the lines load', 'B opens the list while the lines load', 'the list scrolled while the lines load']) {
+      for (const what of ['a key while the lines load', 'B opens the list while the lines load', 'B in a taller window, where the file ends on screen', 'the list scrolled while the lines load']) {
         // B with the list folded, in a high window: elsewhere its new width scrolls the page by itself, and a scrolled page has a new place.
-        await size(what.startsWith('B') ? 900 : 300)
+        await size(what.startsWith('B in') ? 1000 : what.startsWith('B') ? 900 : 300)
         await start(80)
         if (what.startsWith('B')) await key('b', 'KeyB')
         await scrollTo(fileTop, -900)
@@ -2448,7 +2699,7 @@ if (process.argv[5] === 'order') {
       process.exit(0)
     }
     // Stored rules: there from the start, the cursor off and no agent asked.
-    assert.deepEqual(await steps(), ['먼저 볼 것', '핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것'])
+    assert.deepEqual(await steps(), ['먼저 볼 것', '핵심 로직', '사용처', '테스트', '훑어봐도 되는 것'])
     assert.deepEqual(await ev('({ ask: __rulesAsked.ask, base: __rulesAsked.base ?? null, pr: !!__rulesAsked.github })'), { ask: false, base: process.env.GH ? null : 'main', pr: !!process.env.GH })
     assert.deepEqual([(await diffOrder())[0], (await diffOrder()).slice(-3)], [domain, [...routes, 'yarn.lock']])
     await open(-1)
@@ -2521,7 +2772,7 @@ if (process.argv[5] === 'order') {
     await size(900)
     // Rules that come late, `at` the state a reader is in. The files to read first (`first`) go to the front unless being read, and what is read stays put.
     const url = await ev('location.href')
-    const all = ['먼저 볼 것', '핵심 로직', '사용하는 코드', '테스트', '훑어봐도 되는 것']
+    const all = ['먼저 볼 것', '핵심 로직', '사용처', '테스트', '훑어봐도 되는 것']
     const group = "document.querySelector('[data-order-group=\"step:-1\"] > button')"
     const late = async (height, first, reader, rest = true) => {
       await cdp('Page.navigate', { url: `${site}/wire.mjs` }) // the page saves as it leaves: cleared after it
@@ -2551,7 +2802,7 @@ if (process.argv[5] === 'order') {
     }
     // Next unchecked file goes to a file to read first that came in above the one being read, then on from there.
     await late(900, domain, readSecond)
-    for (const step of [/먼저 볼 것.*order\.ts/, /사용하는 코드.*OrderList\.tsx/]) {
+    for (const step of [/먼저 볼 것.*order\.ts/, /사용처.*OrderList\.tsx/]) {
       await press('[data-anchor="bar.nextUnchecked"]')
       await sleep(900)
       assert.match(await ev("document.querySelector('.review-order-step[aria-current=step]').textContent"), step, 'next unchecked file')
@@ -2779,8 +3030,13 @@ if (process.argv[5] === 'welcome') {
   }
   const pr = '.welcome-card:first-child'
   const agent = '.welcome-card:last-child'
+  const disabledAddress = () => ev(`(() => {
+    const input = document.querySelector('${pr} .gh-url')
+    return [input.disabled, getComputedStyle(input).opacity]
+  })()`)
   await wait('typeof window.__checkWelcome === "function"')
   assert.match(await ev(`document.querySelector('${pr} [role=status]:not(:empty)').textContent`), /확인 중/)
+  assert.deepEqual(await disabledAddress(), [true, '1'], 'the address stays opaque while checking GitHub')
   const url = new URL(await ev('location.href'))
   const retry = `${pr} .welcome-state button`
   const status = `${pr} .welcome-state [role=status]`
@@ -2791,6 +3047,7 @@ if (process.argv[5] === 'welcome') {
     await wait(`document.documentElement.lang === '${locale}' && typeof window.__checkWelcome === 'function'`)
     await ev('window.__checkWelcome()')
     await wait(`document.querySelector('${status} code')?.textContent === 'gh auth login'`)
+    assert.deepEqual(await disabledAddress(), [true, '1'], 'the address stays opaque before GitHub sign-in')
     if (locale === 'en' || locale === 'ko') await shot(`blocked-${locale}`)
     const check = async (error) => {
       const label = await ev(`document.querySelector('${retry}').textContent`)
@@ -3140,9 +3397,13 @@ if (process.argv[5] === 'agent-choice') {
   await answer('start', REASON, true)
   await failed()
   await press('.agent-picker-toggle')
-  await wait("!!document.querySelector('[data-pick=effort]')")
-  await ev("(() => { const s = document.querySelector('[data-pick=effort]'); s.value = '0'; s.dispatchEvent(new Event('change')) })()")
+  const slider = '.agent-picker:popover-open .agent-picker-effort :is([role=slider], input[type=range])'
+  await wait(`document.querySelector('${slider}')?.getAttribute('aria-valuetext') === 'High'`)
+  await ev(`document.querySelector('${slider}').focus()`)
+  await type('ArrowLeft', undefined, 37)
   await wait('window.__held.save?.length === 1')
+  assert.deepEqual(await held('save'), [{ id: 'codex', model: 'codex1' }])
+  assert.deepEqual(await held('start'), [])
   await answer('save', 'The setting could not be written', true)
   await wait("document.querySelector('.agent-picker-error')?.textContent === 'Codex: The setting could not be written'")
   // With an agent attached the slider changes nothing for it, and says so.
@@ -3154,7 +3415,7 @@ if (process.argv[5] === 'agent-choice') {
   await ev('window.__opens()')
   await wait(`document.querySelector('${CHIP}').innerText.trim() === 'Codex · 작업 중'`)
   await press('.agent-picker-toggle')
-  await wait("!!document.querySelector('.agent-picker:popover-open [data-pick=effort]')")
+  await wait(`!!document.querySelector('${slider}')`)
   assert.equal(await ev(NEXT_ONE), true, 'said at the slider')
   await key('keyDown', 'Escape', undefined, 27)
   // The chosen model lost its level: it opens as its row says.
@@ -3234,23 +3495,25 @@ if (process.argv[5] === 'agent-picker') {
   // The press closed the menu and opened the agent. The effort is set where the menu opens again.
   const reopen = async () => { await sleep(150); assert.equal(await ev("!!document.querySelector('.agent-picker')"), false); await pressKey('Enter', 13); await sleep(150) }
   await reopen()
-  await ev("document.querySelector('.agent-picker-effort input[type=range]').focus()")
+  const effortThumb = '.agent-picker-effort :is([role=slider], input[type=range])'
+  await ev(`document.querySelector('${effortThumb}').focus()`)
   const rangeKey = (type, repeat = false) => cdp('Input.dispatchKeyEvent', {
     type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, autoRepeat: repeat
   })
   await rangeKey('keyDown')
   await rangeKey('keyDown', true)
   assert.equal(await ev("window.__choice.effort"), undefined)
-  assert.equal(await ev("document.querySelector('.agent-picker-effort input').getAttribute('aria-valuetext')"), 'Medium')
+  assert.equal(await ev(`document.querySelector('${effortThumb}').getAttribute('aria-valuetext')`), 'Medium')
   await rangeKey('keyUp')
   await sleep(150)
   assert.equal(await ev("window.__choice.effort"), 'medium')
   assert.equal(await ev("document.querySelector('.agent-picker-effort span').textContent"), 'Medium')
-  await ev(`document.querySelector('[data-pick="agent:codex"]').click()
-    document.querySelector('[data-pick="agent:claude"]').click()`)
+  await ev(`document.querySelector('[data-pick="agent:codex"]').click()`)
+  assert.equal(await ev("document.activeElement.matches('.agent-picker input[type=search]')"), true, 'removing the focused slider returns focus to search')
+  await ev(`document.querySelector('[data-pick="agent:claude"]').click()`)
   const end = await ev(`(() => {
-    window.__dragSlider = document.querySelector('.agent-picker-effort input')
-    const rect = window.__dragSlider.getBoundingClientRect()
+    window.__dragSlider = document.querySelector('${effortThumb}')
+    const rect = (window.__dragSlider.closest('[data-slot=slider]') ?? window.__dragSlider).getBoundingClientRect()
     return [rect.right - 2, (rect.top + rect.bottom) / 2]
   })()`)
   await mouse('mousePressed', ...end)
@@ -3296,7 +3559,7 @@ if (process.argv[5] === 'explanation-toggle-copy') {
   const { writeFileSync } = await import('node:fs')
   const en = process.env.LOC === 'en'
   const labels = en ? ['Dots', 'Highlight', 'Off'] : ['점', '형광펜', '끔']
-  const title = en ? 'Choose how to show explains on code you dragged (M)' : '드래그해서 받은 설명을 코드에 어떻게 표시할지 (M)'
+  const title = en ? 'Choose how to show explanations on code you dragged (M)' : '드래그해서 받은 설명을 코드에 어떻게 표시할지 (M)'
   for (const label of labels) {
     const actual = await ev(`(() => {
       const group = document.querySelector('[role="radiogroup"][aria-keyshortcuts="M"]')
@@ -3344,7 +3607,7 @@ if (process.argv[5] === 'explanation-dot-stack') {
     assert.equal(await ev(`${input}.getAttribute('aria-label')`), `${name}, ${before}`)
   }
   for (const count of [1, 2, 4]) {
-    const label = process.env.LOC === 'en' ? `${count} ${count === 1 ? 'explain' : 'explains'}` : `설명 ${count}개`
+    const label = process.env.LOC === 'en' ? `${count} ${count === 1 ? 'explanation' : 'explanations'}` : `설명 ${count}개`
     await ev(`(() => {
       const review = JSON.parse(window.__text)
       const path = 'src/cart.ts'
@@ -5831,6 +6094,42 @@ if (process.argv[5] === 'left-list') {
   await sleep(300)
   assert.equal((await width())[0], 340, 'a double-click takes the width back')
 
+  // The look of the grip, the tabs and the file rows, at rest and under the pointer.
+  {
+    await withMouse()
+    const style = (selector, names, pseudo = '') => ev(`(() => { const c = getComputedStyle(document.querySelector('${selector}'), '${pseudo}'); return ${JSON.stringify(names)}.map((x) => c[x]) })()`)
+    const colour = (value) => ev(`(() => { const x = document.body.appendChild(document.createElement('i')); x.style.color = '${value}'; const c = getComputedStyle(x).color; x.remove(); return c })()`)
+    const point = async (selector) => (await mouse('mouseMoved', ...await middle(selector), 0, 0), await sleep(200))
+    const place = (selector) => ev(`[...document.querySelectorAll('${selector}')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })`)
+    const line = () => style('.resize', ['height', 'borderLeftWidth', 'borderLeftColor'], '::after')
+    await point('.top h1')
+    const full = `${await ev(`document.querySelector('.panel').clientHeight`)}px`
+    assert.deepEqual(await line(), [full, '1px', 'rgba(0, 0, 0, 0)'], 'the grip is the edge of the list')
+    await point('.resize')
+    assert.deepEqual(await line(), [full, '1px', await colour('color-mix(in oklab, var(--focus) 50%, transparent)')], 'the whole edge under the pointer')
+    const tabs = await place('.tab')
+    const tab = async (id) => [...await style(`#tab-${id}`, ['backgroundColor', 'fontWeight', 'color']), ...await style(`#tab-${id}`, ['content', 'borderBottomWidth'], '::after')]
+    const chosen = ['rgba(0, 0, 0, 0)', '500', await colour('var(--orca-foreground)'), '""', '2px'], other = ['rgba(0, 0, 0, 0)', '500', await colour('var(--orca-muted-foreground)'), 'none', '0px']
+    assert.deepEqual([await tab('findings'), await tab('files')], [chosen, other], 'a line under the chosen tab')
+    await press('#tab-files')
+    await point('.top h1')
+    assert.deepEqual([await tab('findings'), await tab('files')], [other, chosen], 'and under the next one')
+    assert.deepEqual(await place('.tab'), tabs, 'no tab moves')
+    const file = '.plist .frow:not(.cur)'
+    const rows = await place('.plist .frow, .plist .frow *')
+    await point(`${file} .t`)
+    assert.deepEqual(await style(file, ['backgroundColor']), [await colour('var(--ctl-hover)')], 'a file row under the pointer')
+    assert.deepEqual(await place('.plist .frow, .plist .frow *'), rows, 'and nothing in the list moves')
+    // Frame by frame: a redraw makes the row anew under a pointer that stays.
+    await ev(`(() => { window.__frames = []; const see = () => { window.__frames.push(getComputedStyle(document.querySelector('${file}')).backgroundColor); if (window.__frames.length < 40) requestAnimationFrame(see) }; requestAnimationFrame(see) })()`)
+    await redraw('Under the pointer on a file')
+    await sleep(500)
+    assert.deepEqual([await drawn('Under the pointer on a file'), await ev('[...new Set(window.__frames)]')], [true, [await colour('var(--ctl-hover)')]], 'the row keeps its look while the list is drawn anew')
+    await ev(`document.querySelector('${file}').classList.add('cur')`) // as a walkthrough marks its file
+    assert.deepEqual(await style('.plist .frow.cur', ['backgroundColor']), [await colour('var(--orca-accent)')], 'the current file keeps its mark under the pointer')
+    await press('#tab-findings')
+  }
+
   await redraw('Grouped', "for (const f of r.findings) if (['abort-listener-leak', 'sleep-already-aborted'].includes(f.id)) f.groupId = 'one'")
   const group = '.plist .row.dup'
   const open = () => ev(`[document.querySelector('${group}').getAttribute('aria-expanded'), document.querySelectorAll('.plist .sub .loc').length]`)
@@ -5918,7 +6217,7 @@ if (process.argv[5] === 'controls') {
   await sleep(300)
   // Beside Orca's own components, at rest and under the pointer.
   const pairs = await ev(`(async () => {
-    const [{ createElement: e }, { createRoot }, { Button, ShortcutKeyCombo }, { Checkbox, compareCss }] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/orca-ui.js', 'orca-ui/compare.js'].map((x) => import('/vendor/' + x)))
+    const [{ createElement: e }, { createRoot }, { Button, ShortcutKeyCombo }, { ButtonGroup, Checkbox, compareCss }] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/orca-ui.js', 'orca-ui/compare.js'].map((x) => import('/vendor/' + x)))
     const box = document.createElement('div')
     box.id = 'looks'
     box.style.cssText = 'position: fixed; inset: 0; z-index: 99; display: grid; grid-template-columns: 140px 140px; gap: 8px 24px; padding: 20px; place-content: start; place-items: start; background: var(--orca-background)'
@@ -5938,6 +6237,19 @@ if (process.argv[5] === 'controls') {
       const id = ['box', checked ? 'checked' : 'unchecked', disabled ? 'disabled' : 'enabled'].join(' ')
       pair(id, e(Checkbox, { key: 'o' + id, 'data-look': 'o' + id, checked, disabled }), e('input', { key: 'v' + id, 'data-look': 'v' + id, type: 'checkbox', checked, disabled, readOnly: true }))
     }
+    // Joined: icons, and a button with its menu arrow. Each button of a group is a pair of its own.
+    // Orca's filled ones are in no ButtonGroup, which would take their line away: these are the classes it writes on them.
+    const arrow = (key) => e('svg', { key, width: 14, height: 14, className: 'size-3.5' })
+    for (const [group, variant, size, ours, parts] of [
+      ['icons', 'outline-strong', 'icon-toolbar', 'btn icon', [arrow, arrow, arrow]], ['small icons', 'outline-strong', 'icon-xs', 'btn sm icon', [arrow, arrow, arrow]],
+      ['split', 'outline-strong', 'toolbar', 'btn', ['Session', arrow]], ['main split', 'default', 'toolbar', 'btn primary', ['Merge', arrow]]
+    ]) {
+      const ids = parts.map((part, i) => [part === arrow ? 'icon' : 'text', 'of the group', group, i + 1].join(' '))
+      pairs.push(...ids)
+      const filled = variant === 'default'
+      rows.push(e(filled ? 'div' : ButtonGroup, { key: 'o' + group, ...(filled && { style: { display: 'flex' } }) }, parts.map((part, i) => e(Button, { key: i, 'data-look': 'o' + ids[i], variant, size: part === arrow && size === 'toolbar' ? 'icon-toolbar' : size, className: !filled ? undefined : i ? 'rounded-l-none border-l border-primary-foreground/20' : 'rounded-r-none' }, part === arrow ? arrow() : part))),
+        e('div', { key: 'v' + group, className: 'btn-group' }, parts.map((part, i) => e('button', { key: i, 'data-look': 'v' + ids[i], type: 'button', className: ours + (part === arrow && size === 'toolbar' ? ' icon' : '') }, part === arrow ? arrow() : part))))
+    }
     createRoot(box).render(rows)
     await new Promise((done) => setTimeout(done, 300))
     return pairs
@@ -5948,7 +6260,7 @@ if (process.argv[5] === 'controls') {
     return ev(`(() => {
       const el = document.querySelector('[data-look="${id}"]'), c = getComputedStyle(el), key = el.querySelector('kbd, span > span'), k = key && getComputedStyle(key)
       const of = (c, names) => Object.fromEntries(names.map((x) => [x, c[x]]))
-      return { ...of(c, ['width', 'height', 'borderRadius', 'borderColor', 'backgroundColor', 'color', 'font', 'gap', 'opacity']), shadow: c.boxShadow.replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?|, $/g, '') || 'none', ...(k && { key: { ...of(k, ['height', 'borderRadius', 'backgroundColor', 'color', 'font']), border: k.borderWidth === '0px' ? 'none' : k.border } }) }
+      return { ...of(c, ['width', 'height', 'borderRadius', 'borderWidth', 'borderColor', 'backgroundColor', 'color', 'font', 'gap', 'opacity']), shadow: c.boxShadow.replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?|, $/g, '') || 'none', ...(k && { key: { ...of(k, ['height', 'borderRadius', 'backgroundColor', 'color', 'font']), border: k.borderWidth === '0px' ? 'none' : k.border } }) }
     })()`)
   }
   for (const id of pairs) for (const hover of [false, true]) {
@@ -6237,6 +6549,7 @@ if (process.argv[5] === 'menus') {
 }
 // The hint line. news: N through what is new since the last look, and a change outside every finding. pr (GH=remote): the capped
 // file list, and choosing one of several PRs. left-out: the findings a decision that came with the branch left out.
+// came: how many decisions and comments of the review itself came with the branch.
 if (process.argv[5] === 'hint-line') {
   const assert = (await import('node:assert/strict')).default
   const until = async (test, what) => {
@@ -6271,6 +6584,61 @@ if (process.argv[5] === 'hint-line') {
     await press('.delta .link')
     await until(`!document.querySelector('.delta')`, 'Clear leaves the line')
     console.log('PASS N through the new things')
+  } else if (process.argv[6] === 'came') {
+    const theme = process.env.THEME ?? 'dark'
+    const line = () => ev(`document.querySelector('.hintbar.came')?.innerText ?? null`)
+    // What the worker says of the file from now on; `late`: not yet.
+    const says = (came, late = false) => ev(`window.__handlers['review.came'] = () => ${late ? 'new Promise((ok) => (window.__came = ok))' : `Promise.resolve(${JSON.stringify(came)})`}`)
+    const outside = (change) => replace(`(doc) => { ${change} }`)
+    await says({})
+    await ev(`{ const file = '/ws/.orca/reviews/feature__retry${REVIEW_EXT}'; window.__handlers['review.bind'] = async () => ({ workspacePath: '/ws', file }); window.__pon['review.rebind'].forEach((f) => f()) }`)
+    await sleep(500)
+    assert.equal(await line(), null, 'nothing came, nothing said')
+    // A pull writes the file of the open tab.
+    await says({ came: { decisions: 3, comments: 1 } })
+    await outside(`doc.id = 'this-review'; doc.summary = 'Pulled.'`) // with an id, as the next review is told by its own
+    await until(`!!document.querySelector('.hintbar.came')`, 'what a pull brought is not said')
+    assert.match(await line(), /3.*1/, 'how many decisions and comments')
+    assert.equal(await ev(`document.querySelector('.hintbar.came').getBoundingClientRect().right > innerWidth + 1`), false, 'it fits the window')
+    writeFileSync(join(OUT, `came-${theme}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
+    await says({}, true)
+    await outside(`doc.summary = 'Pulled again.'`)
+    await until(`!!window.__came`, 'the numbers are not asked for again')
+    assert.match(await line(), /3.*1/, 'the numbers of before stay until the new ones are there')
+    await ev(`window.__came({ came: { decisions: 0, comments: 1 } })`)
+    await sleep(300)
+    assert.match(await line(), /^[^0-9]*1[^0-9]*$/, 'no number for what did not come')
+    await says({})
+    await outside(`doc.summary = 'Nothing left.'`)
+    await until(`!document.querySelector('.hintbar.came')`, 'the line stays when nothing came')
+    // Another review takes the file: gone before its own numbers are there. So for a refused bind.
+    await says({ came: { decisions: 2, comments: 0 } })
+    await outside(`doc.summary = 'Again.'`)
+    await until(`!!document.querySelector('.hintbar.came')`, 'the line is not back')
+    await ev(`window.__bind = window.__handlers['review.bind']; window.__handlers['review.bind'] = async () => { throw new Error('refused') }; window.__pon['review.rebind'].forEach((f) => f())`)
+    await until(`!document.querySelector('.hintbar.came')`, 'the line stays over a refused bind')
+    await ev(`window.__handlers['review.bind'] = window.__bind; window.__pon['review.rebind'].forEach((f) => f())`)
+    await until(`!!document.querySelector('.hintbar.came')`, 'the line is not back once bound')
+    await says({}, true)
+    await outside(`doc.id = 'next-review'; doc.title = 'The next review'`)
+    await until(`!document.querySelector('.hintbar.came')`, 'the line of the review before stays')
+    await ev(`window.__came({})`)
+    // What the person decides is told to the worker, for a commit later.
+    await ev(`window.__handlers['review.own'] = async ({ marks }) => ((window.__own ??= []).push(...marks), { ok: true })`)
+    await sleep(500)
+    await key('a', 'KeyA')
+    await until(`(window.__own ?? []).some((m) => m.includes('accepted'))`, 'a decision is not remembered as made here')
+    // The same decision pressed on a finding that came with it: remembered too, and the numbers are asked for again.
+    await says({ came: { decisions: 9, comments: 0 } })
+    await outside(`doc.findings.forEach((f) => { f.decision = { state: 'accepted', at: '2026-12-20T10:00:00.000Z' } })`)
+    await until(`!!document.querySelector('.hintbar.came')`, 'the decisions that came are not said')
+    await says({})
+    await ev(`window.__own.length = 0; document.querySelector('.row[data-anchor^="row."]').click()`)
+    await sleep(500)
+    await key('a', 'KeyA')
+    await until(`window.__own.length === 1 && window.__own[0].includes('2026-12-20T10:00:00.000Z')`, 'the same decision pressed is not remembered')
+    await until(`!document.querySelector('.hintbar.came')`, 'the line stays after the press')
+    console.log('PASS what came with the branch in the review')
   } else if (process.argv[6] === 'left-out') {
     const theme = process.env.THEME ?? 'dark'
     const shot = async (name) => writeFileSync(join(OUT, `left-out-${name}-${theme}-${process.env.W ?? 1400}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
@@ -6579,9 +6947,9 @@ if (process.argv[5] === 'finish-command') {
   await bind('other', 0, 'third')
   const ambiguous = await launch(['reopened', 'other'])
   assert.deepEqual([one.dialogs, two.dialogs, ambiguous.dialogs], [[1], [1, 0], [0, 0]])
-  assert.equal(empty.notice, '열린 리뷰가 없습니다')
+  assert.equal(empty.notice, '열린 리뷰가 없어요')
   assert.match(empty.tooltip, /Verdict: open latest review/)
-  assert.match(empty.result, /^열린 리뷰가 없습니다/)
+  assert.match(empty.result, /^열린 리뷰가 없어요/)
   assert.match(ambiguous.notice, /리뷰 탭/)
   console.log('PASS finish-command')
   process.exit(0)
@@ -18048,7 +18416,7 @@ if (process.argv[5] === 'keys-window') {
   await ev(`orca.settings.set = async () => { throw new Error('refused') }`)
   await tap(chip('layout'))
   await press('z', 'KeyZ')
-  assert.deepEqual(await row('layout'), ['S', false, '키를 저장하지 못했어요. 다시 시도해 주세요.'])
+  assert.deepEqual(await row('layout'), ['S', false, '키를 저장하지 못했어요. 다시 시도하세요.'])
   assert.equal(await ev(`document.querySelector('.ac-menu [aria-keyshortcuts]').getAttribute('aria-keyshortcuts')`), 'S', 'the key in force')
   await shot('failed')
   // T is refused after Y took its place: Y is saved, and the row does not say otherwise.
@@ -18698,6 +19066,11 @@ if (process.argv[5] === 'popup') {
   await ask('이 테스트를 다시 실행해서 확인해줘')
   await sleep(500)
   check((await liveError()).includes('다시 시작돼서'), 'a restart that came before the start answer ends the check too')
+  // A reason with its own full stop goes into a sentence that ends it.
+  await ev(`window.__handlers['explain.investigate'] = async () => ({ started: false, error: '\\u2063i18n:cli.signedOut{"agent":"claude"}' })`)
+  await ask('이 테스트를 한 번 더 실행해서 확인해줘')
+  await sleep(500)
+  check((await liveError()).includes('로그인하지 않았어요. 에이전트에게는'), `one full stop after the reason: ${await liveError()}`)
   // Keys: a dismiss ends when J moves to a file without findings (1 then dismisses nothing); a number while a fix waits for
   // its verdict changes no choice; Tab goes to the card only from the page, not from a control.
   const ids = () => ev(`(window.__doc?.review ?? window.__doc).findings.map((f) => f.id + ':' + (f.decision?.state ?? '') + (f.decision?.choice ?? '')).join()`)
@@ -20441,7 +20814,7 @@ if (process.argv[5] === 'tutorial-once') {
     }
     return [...seen].join('\n')
   }
-  const guide = /\d+\/\d+$/m, pointer = /톱니바퀴\(보기 설정\)/
+  const guide = /\d+\/\d+$/m, pointer = /커서 안내 빈도는 보기 설정에서/
   // `hand`: a guide started with H is seen too, however it was left, and does not go along into another review.
   if (process.argv[6] === 'hand') {
     const label = () => ev(`[...document.querySelectorAll('.ac.lbl .ac-txt.in')].map((e) => e.textContent).join()`)
