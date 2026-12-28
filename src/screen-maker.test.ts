@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { assert, test } from 'orca/testing'
@@ -10,6 +10,14 @@ import { fromCheckout, lacks, make, MakeError, managerOf, tidy } from './screen-
 
 const folder = async () => realpath(await mkdtemp(join(tmpdir(), 'verdict-screens-')))
 const run = async (file: string, ...args: string[]) => (await promisify(execFile)(file, args)).stdout as string
+
+/** What is in `at`, and what a run left in the temporary folder, where the tools work on macOS. */
+const kept = async (at: string) => [...await readdir(at), ...(await readdir(tmpdir())).filter((n) => n.startsWith('vd-'))]
+/** The programs of the runs of `at`, by their command lines, which hold real paths. */
+const programs = async (at: string) => {
+  const places = [`${await realpath(at)}/`, `${await realpath(tmpdir())}/vd-`]
+  return (await run('/bin/ps', '-axo', 'command=')).split('\n').filter((l) => places.some((p) => l.includes(p)))
+}
 
 test('the folder of a run that a crash left is removed; that of one that goes on is not', async () => {
   const dir = await folder()
@@ -67,7 +75,7 @@ hostedTest('a commit is taken from a checkout without touching it, and a link in
     await assert.rejects(make({ key: 'k', base: side, head: side, project: '', stories: ['A.stories.tsx'], build: { command: 'false', output: 'out' }, scripts: true, checkouts: [], signal: new AbortController().signal, say: (s) => steps.push(s.step) }, join(dir, 'screens')), (e) => e instanceof MakeError && e.why === 'lock' && e.side === 'after')
     assert.deepEqual(steps, ['files'])
     assert.equal(await git('status', '--porcelain', '--branch'), before)
-    assert.deepEqual(await readdir(join(dir, 'screens')), ['made'], 'the work folders are gone')
+    assert.deepEqual(await kept(join(dir, 'screens')), ['made'], 'the work folders are gone')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -92,14 +100,23 @@ test('filters and hooks of the checkout do not run', async () => {
   }
 })
 
-hostedTest('a folder that cannot be written to is not called another run', async () => {
+hostedTest('a folder that cannot be written to is not called another run, and a temporary folder in the home folder is named', async () => {
   const dir = await folder()
   const none = { files: [], write: async () => {} }
+  const start = () => make({ key: 'k', base: none, head: none, project: '', stories: [], build: { command: 'false', output: 'out' }, scripts: true, checkouts: [], signal: new AbortController().signal, say() {} }, dir)
+  const was = process.env.TMPDIR
   try {
     await mkdir(join(dir, 'made'))
+    if (MAC) {
+      process.env.TMPDIR = homedir()
+      await assert.rejects(start(), (e) => e instanceof MakeError && e.why === 'files' && e.out.includes('inside the home folder'))
+      process.env.TMPDIR = was
+      assert.deepEqual(await kept(dir), ['made'])
+    }
     await chmod(dir, 0o555)
-    await assert.rejects(make({ key: 'k', base: none, head: none, project: '', stories: [], build: { command: 'false', output: 'out' }, scripts: true, checkouts: [], signal: new AbortController().signal, say() {} }, dir), (e) => (e as { code?: string }).code === 'EACCES')
+    await assert.rejects(start(), (e) => (e as { code?: string }).code === 'EACCES')
   } finally {
+    if (MAC) process.env.TMPDIR = was
     await chmod(dir, 0o755)
     await rm(dir, { recursive: true, force: true })
   }
@@ -148,7 +165,7 @@ for (const [manager, command, ...lock] of [
     const shots = await p.make(AbortSignal.timeout(120_000), (step) => (steps.at(-1) === step || (steps.push(step), console.log(manager, step, Date.now() - t)))).catch((e: MakeError) => { throw new Error(`${e.why ?? e.message}: ${e.out}`) })
     console.log(manager, 'done', Date.now() - t)
     assert.deepEqual(shots.map((s) => [s.name, !!s.base && !!s.head, !!s.same, !!s.unstable]), [['Changed', true, false, false], ['Restless', true, false, true], ['Same', true, true, false]])
-    assert.deepEqual(await readdir(p.at), ['made'], 'the work folders are gone')
+    assert.deepEqual(await kept(p.at), ['made'], 'the work folders are gone')
   } finally {
     await rm(p.dir, { recursive: true, force: true })
   }
@@ -156,17 +173,22 @@ for (const [manager, command, ...lock] of [
 jailTest('stopped in any step, it ends soon and leaves neither a process nor a folder', async () => {
   const p = await project('npm', ['npm', 'install', '--package-lock-only', '--ignore-scripts'], 'npx storybook build')
   try {
-    for (const at of ['install', 'build', 'pictures']) {
+    for (const at of ['install', 'build', 'pictures', 'writing']) {
       const stop = new AbortController()
       let t = 0
       await assert.rejects(p.make(stop.signal, (step) => {
-        if (step === at && !t) (t = 1), setTimeout(() => ((t = Date.now()), stop.abort(new Error('stopped'))), at === 'pictures' ? 300 : 2000)
-      }), /stopped/)
+        if (t || step !== (at === 'writing' ? 'pictures' : at)) return
+        t = 1
+        const now = () => ((t = Date.now()), stop.abort(new Error('stopped')))
+        // The pictures are being written: no wait for a file can end without this being asked in between.
+        const look = (): unknown => stop.signal.aborted || (existsSync(join(p.at, 'run/made')) ? now() : setImmediate(look))
+        if (at === 'writing') look()
+        else setTimeout(now, at === 'pictures' ? 300 : 2000)
+      }).finally(() => stop.abort()), /stopped/)
       console.log('stopped in', at, Date.now() - t, 'ms')
       assert.ok(Date.now() - t < 10_000)
-      assert.deepEqual(await readdir(p.at), ['made'])
-      const left = (await run('/bin/ps', '-axo', 'command=')).split('\n').filter((l) => l.includes(p.at))
-      assert.deepEqual(left, [])
+      assert.deepEqual([await kept(p.at), await readdir(join(p.at, 'made'))], [['made'], []])
+      assert.deepEqual(await programs(p.at), [])
     }
   } finally {
     await rm(p.dir, { recursive: true, force: true })
@@ -216,7 +238,12 @@ export default async (out) => {
 const plain = () => ({ plain: `document.body.textContent = 'card'` })
 const failure = (e: unknown) => (e instanceof MakeError ? { why: e.why, side: e.side, out: e.out } : Promise.reject(e))
 
-/** A monorepo as many are: Yarn by `yarnPath`, turbo, and a package whose built files are in no commit. */
+/** What tools look for in every folder up, as a person may have it in the home folder. */
+const HOME_FILES = {
+  '.yarnrc.yml': 'npmRegistries:\n  "//registry.example":\n    npmAuthToken: the-secret\n', '.npmrc': '//registry.example/:_authToken=the-secret\n', 'package.json': '{ "name": "the-secret" }',
+  'tsconfig.json': '{}', 'babel.config.json': '{}', 'postcss.config.cjs': 'module.exports = {}', '.git': 'gitdir: /nowhere'
+}
+/** A monorepo as many are: Yarn by `yarnPath`, turbo, and a package whose built files are in no commit. Its pictures go below the home folder, as a person's do. */
 async function monorepo(turbo: string) {
   const dir = await folder()
   const top = join(dir, 'repo')
@@ -227,7 +254,8 @@ async function monorepo(turbo: string) {
     '.yarnrc.yml': 'nodeLinker: node-modules\n', '.gitignore': 'node_modules\ndist\nstorybook-static\n.turbo\n',
     'turbo.json': JSON.stringify({ tasks: { build: { dependsOn: ['^build'], outputs: ['dist/**'] }, 'build-storybook': { dependsOn: ['^build'], outputs: ['storybook-static/**'] } } }),
     'packages/ui/package.json': JSON.stringify({ name: '@example/ui', version: '1.0.0', type: 'module', main: 'dist/index.js', scripts: { build: 'node build.mjs' } }),
-    'packages/ui/build.mjs': `import fs from 'node:fs'\nfs.mkdirSync('dist', { recursive: true })\nfs.writeFileSync('dist/index.js', 'export const label = "from the package"')`,
+    // With a socket where tsx makes its own: its path must not be too long.
+    'packages/ui/build.mjs': `import fs from 'node:fs'\nimport { createServer } from 'node:net'\nimport { tmpdir } from 'node:os'\nconst at = tmpdir() + '/tsx-' + process.getuid()\nfs.mkdirSync(at, { recursive: true })\nconst socket = at + '/' + String(process.pid).padStart(5, '0') + '.pipe'\nawait new Promise((done, fail) => { const s = createServer().on('error', fail).listen(socket, () => { if (!fs.existsSync(socket) || !fs.lstatSync(socket).isSocket()) fail(new Error('no socket at ' + socket)); s.close(done) }) })\nfs.mkdirSync('dist', { recursive: true })\nfs.writeFileSync('dist/index.js', 'export const label = "from the package"')`,
     'apps/web/package.json': JSON.stringify({ name: 'web', private: true, type: 'module', scripts: { 'build-storybook': 'storybook build' }, dependencies: { '@example/ui': 'workspace:*' }, devDependencies: { storybook: '^10.1.11', '@storybook/html-vite': '^10.1.11', vite: '^7.0.0' } }),
     'apps/web/.storybook/main.js': main, 'apps/web/Card.stories.js': card('before')
   })
@@ -247,17 +275,21 @@ async function monorepo(turbo: string) {
   await put({ 'apps/web/Card.stories.js': card('after') })
   const head = await commit()
   const steps: string[] = []
+  const at = await mkdtemp(join(homedir(), '.verdict-test-'))
   return {
-    dir, top, yarn, steps,
+    dir, at, top, yarn, steps,
     make: (checkouts: string[], output = 'apps/web/storybook-static') => make({
       key: 'k', base, head, project: 'apps/web', stories: ['apps/web/Card.stories.js'], build: { command: 'yarn turbo run build-storybook --filter=web', output }, scripts: false, checkouts, signal: AbortSignal.timeout(200_000), say: (s) => steps.push(`${s.step} ${s.side ?? ''}`)
-    }, join(dir, 'screens'))
+    }, at)
   }
 }
-for (const turbo of ['2.11.17', '2.5.8']) jailTest(`a Storybook that needs a package of its monorepo built first, with turbo ${turbo}: installed here, and copied from a checkout`, async () => {
+for (const turbo of ['2.11.17', '2.5.8']) jailTest(`a Storybook that needs a package of its monorepo built first, with turbo ${turbo}: installed here, and copied from a checkout, whatever the home folder holds`, async () => {
   const p = await monorepo(turbo)
+  const put: string[] = []
   const said = (e: MakeError) => { throw new Error(`${e.why ?? e.message}: ${e.out}`) }
   try {
+    // Never over a file that is there.
+    for (const [name, text] of Object.entries(HOME_FILES)) (await writeFile(join(homedir(), name), text, { flag: 'wx' }), put.push(name))
     const seen = (shots: Awaited<ReturnType<typeof p.make>>) => shots.map((s) => [s.path, s.name, !!s.base && !!s.head, !!s.same])
     const one = [['apps/web/Card.stories.js', 'One', true, false]]
     assert.deepEqual(seen(await p.make([]).catch(said)), one)
@@ -268,7 +300,10 @@ for (const turbo of ['2.11.17', '2.5.8']) jailTest(`a Storybook that needs a pac
     const { why, side, out } = await p.make([p.top], 'apps/web/dist').catch(failure) as { why: string; side: string; out: string }
     assert.deepEqual([why, side], ['output', 'after'])
     assert.match(out, /1 successful|2 successful|cached/)
+    assert.deepEqual(await kept(p.at), ['made'], 'the work folders are gone')
   } finally {
+    for (const name of put) await rm(join(homedir(), name))
+    await rm(p.at, { recursive: true, force: true })
     await rm(p.dir, { recursive: true, force: true })
   }
 })
@@ -427,7 +462,7 @@ jailTest('a process that stayed does not reach the next run', async () => {
   if (process.cwd().endsWith('/before')) spawn('/bin/sh', ['-c', 'for i in $(seq 200); do echo x > "$0"; sleep 0.2; done', join(process.cwd(), '../after/stayed')], { detached: true, stdio: 'ignore' }).unref()` })
   try {
     assert.equal((await p.make()).length, 1)
-    const left = (await run('/bin/ps', '-axo', 'command=')).split('\n').filter((l) => l.includes(p.at)).length
+    const left = (await programs(p.at)).length
     console.log('stayed:', left)
     assert.equal(left > 0, MAC)
     assert.equal((await p.make()).length, 1)
