@@ -88,7 +88,13 @@ export const move = (x) => { x.done = !x.done }`,
   'design/rules/in/other.js': `import { other } from 'other'; log(other)`,
   'design/rules/data': `{ "n": 7 }`,
   'design/rules/data.json': `{ "n": 8 }`,
-  'design/rules/bad.json': `{ n: 9 }`
+  'design/rules/bad.json': `{ n: 9 }`,
+  // `arguments` is the page's outside of functions, also in an arrow; a name that is worked out is so outside its method.
+  'design/rules/top.js': `log(typeof arguments + ' ' + (() => typeof (arguments))() + ' ' + function () { return (() => arguments.length + typeof arguments)() }(1, 2)); try { arguments } catch (e) { log(e.name) }
+globalThis.arguments = 'the page'; const { arguments: own } = { arguments }; log(own + ' ' + [() => arguments][0]() + ' ' + { arguments: 1 }.arguments); delete globalThis.arguments`,
+  'design/rules/unnamed.js': `export default function () {}`,
+  'design/rules/undeclared.js': `log('not here'); { let never } export { never }`,
+  'design/rules/method.js': `export class C { [await Promise.resolve('method')]() { return 42 } static get [typeof arguments]() { return arguments.length } }`
 }
 const module = (code) => `<script type="module">${code}</script>`
 const RULES = `<!doctype html>
@@ -120,6 +126,9 @@ ${module(`import { other } from './rules/barrel.js'; log('not here')`)}
 ${module(`import data from './rules/bad.json' with { type: 'json' }; log('not here')`)}
 ${module(`log('stops'); throw new Error('no board')`)}
 ${module(`import 'gone'; log('not here')`)}
+${module(`import './rules/top.js'; import unnamed from './rules/unnamed.js'; log('named ' + unnamed.name)`)}
+${module(`import './rules/undeclared.js'; log('not here')`)}
+${module(`import { C } from './rules/method.js'; log('method ' + new C().method() + ' ' + C.undefined)`)}
 <script type="text/babel" data-type="module">log('not here')</script>
 <script>log('parsed')</script>`
 
@@ -130,13 +139,16 @@ function worker(files, sites) {
   // Only the frame that shows: one that is on its way out may still speak.
   addEventListener('message', (e) => { if (e.data?.said && e.source === document.querySelector('.page-frames iframe')?.contentWindow) window.__said = e.data.said })
   const base64 = (text) => btoa(Array.from(new TextEncoder().encode(text), (x) => String.fromCharCode(x)).join(''))
+  /** The answer with a large file, made once for all its parts. */
+  const answers = new Map()
+  const whole = (path) => answers.get(files[path]) ?? answers.set(files[path], JSON.stringify({ data: base64(files[path]) })).get(files[path])
   let handlers
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
     handlers = Object.assign(v, {
       'file.read': async ({ path }) => ({ text: files[path] ?? '' }),
-      'page.file': async ({ path }) => (window.__asked.push(path), files[path]) === undefined ? { not: 'missing' } : files[path].length > 700_000 ? { parts: path, size: files[path].length * 2 } : { data: base64(files[path]) },
+      'page.file': async ({ path }) => (window.__asked.push(path), files[path]) === undefined ? { not: 'missing' } : files[path].length > 700_000 ? { parts: path, size: whole(path).length } : { data: base64(files[path]) },
       'answer.part': async ({ token, offset }) => { // as src/gh-model.ts partOf
-        const text = JSON.stringify({ data: base64(files[token]) }), next = offset + 500_000
+        const text = whole(token), next = offset + 500_000
         return { text: text.slice(offset, next), ...(next < text.length ? { next } : {}) }
       },
       'page.library': async ({ address, allow, sites: let_ }) => {
@@ -214,6 +226,16 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
   // A font: its style sheet and its file with one press, of the two sites the row names. No other site comes with it.
   await load(FONTS, 'data:font/woff2;base64,d09G', 'chart')
   assert.deepEqual((await ev('window.__asked')).filter((x) => x.endsWith('of its site') && !x.startsWith(FONTS)), [`${FONT} of its site`])
+  // The page can't be made while the person lets something load: nothing is kept of that, also not once it is opened again.
+  await ev(`{ const { parseFromString } = DOMParser.prototype; DOMParser.prototype.parseFromString = () => { throw new Error('no page') }; window.__parse = () => { DOMParser.prototype.parseFromString = parseFromString } }`)
+  await press(`[data-anchor="page.load:${LOGO}"]`)
+  await wait(query('.page-frames [role="alert"]'))
+  await sleep(300)
+  await ev('window.__parse(); window.__asked = []')
+  await press('[data-anchor="file-view:code:design/board.html"]')
+  await press('[data-anchor="file-view:preview:design/board.html"]')
+  await wait(query(`[data-anchor="page.load:${LOGO}"]`))
+  assert.ok(!(await ev('window.__asked')).includes(`${LOGO} of its site`))
   // The picture is sent on to a site that no row named: that one asks for itself, and nothing was taken from it.
   await press(`[data-anchor="page.load:${LOGO}"]`)
   await wait(query(`[data-anchor="page.load:${MOVED}"]`))
@@ -239,9 +261,9 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
 
   // What a browser does with modules, one rule each. The order is a browser's own.
   await commit('e', RULES)
-  await wait(`window.__said.includes('stops') && document.querySelectorAll('.page-out li').length >= 7`)
+  await wait(`window.__said.some((x) => x.startsWith('method')) && document.querySelectorAll('.page-out li').length >= 8`)
   assert.deepEqual(await ev('window.__said'), [
-    'parsed', 'no import', 'plain waited', 'defer', 'waits', 'opens', 'waited', 'entry', 'slow', 'two', 'one two', 'old undefined', 'ReferenceError', 'late 1', 'a,b a,b', '?variant=a', '?variant=b', '#one', '#two', 'other', 'data 7', 'json 8 TypeError', 'undefined,ok,1,2,6,7,20', 'went', 'item 3', 'stops'
+    'parsed', 'no import', 'plain waited', 'defer', 'waits', 'opens', 'waited', 'entry', 'slow', 'two', 'one two', 'old undefined', 'ReferenceError', 'late 1', 'a,b a,b', '?variant=a', '?variant=b', '#one', '#two', 'other', 'data 7', 'json 8 TypeError', 'undefined,ok,1,2,6,7,20', 'went', 'item 3', 'stops', 'undefined undefined 2object', 'ReferenceError', 'the page the page 1', 'named default', 'method 42 0'
   ])
   // What a browser refuses is in the list with its reason, and stops nothing else.
   assert.deepEqual(await ev(`Object.fromEntries([...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('code').textContent, x.querySelector('span').textContent]))`), {
@@ -251,6 +273,7 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
     lib: 'import map에서 이 모듈의 주소를 찾지 못했어요.',
     gone: 'import map에서 이 모듈의 주소를 찾지 못했어요.',
     'design/rules/bad.json': '올바른 JavaScript나 JSON이 아니에요.',
+    'design/rules/undeclared.js': '올바른 JavaScript나 JSON이 아니에요.',
     'design/rules/data.json': "JSON은 import에 type: 'json'이 있어야 불러와요."
   })
 
@@ -265,13 +288,20 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
   assert.ok((await ev('window.__said')).length > 5 && await ev(`${query('iframe')}.srcdoc.length`) < 32 * 1024 * 1024)
   // 2 million letters of 3 bytes. And 60 short modules, each with 100 names whose addresses have 8,000 letters: what they mean is in the page too.
   await ev(`window.__files['design/long.js'] = '/*' + '가'.repeat(2_000_000) + '*/ log("not here")'; window.__files['design/table.js'] = 'export {}'`)
+  await ev(`{ window.__read = 0; const { fetch } = window; window.fetch = (what, ...how) => { window.__read = Math.max(window.__read, String(what).length); return fetch(what, ...how) } }`)
   const names = Array.from({ length: 100 }, (_, i) => `far${i}`)
   await commit('8', `<title>Long</title><script type="importmap">${JSON.stringify({ imports: Object.fromEntries(names.map((x) => [x, `./table.js?${x}${'x'.repeat(8000)}`])) })}</script>${parsed}${module(`import './long.js'`)}${module(`log('after')`)}${
     Array.from({ length: 60 }, (_, i) => module(`${names.map((x) => `import '${x}'`).join(';')}; log('far ${i}')`)).join('')}`)
   await wait(`window.__said.includes('after')`)
+  assert.ok(await ev('window.__read') < 5 * 1024 * 1024, 'what is too large by its bytes is not even read as text')
   const large = (await rows()).map(([, address]) => address)
   assert.ok(large.includes('design/long.js') && large.filter((x) => x.includes('<script>')).length > 5, large.join())
   assert.ok(!(await ev('window.__said')).includes('not here') && await ev(`${query('iframe')}.srcdoc.length`) < 32 * 1024 * 1024)
+  // Within the limit until it is written out, where each space of 2 bytes has 6: over it by its bytes, and far below by its letters.
+  await ev(`for (let i = 0; i < 4; i++) window.__files['design/wide' + i + '.js'] = (i < 3 ? 'import "./wide' + (i + 1) + '.js";' : '') + 'log(/*' + '가'.repeat(1_600_000) + '*/ 1)'`)
+  await ev(`{ window.__files['design/board.html'] = '<title>Wide</title>' + '\u00a0'.repeat(2_500_000) + ${JSON.stringify(module(`import './wide0.js'`))}; const doc = JSON.parse(window.__text); doc.github.headSha = window.__gh.pr.headSha = '7'.repeat(40); window.__replace(JSON.stringify(doc)) }`)
+  await wait(query('.page-frames [role="alert"]'))
+  assert.ok((await ev('window.__asked')).includes('design/wide3.js'))
   assert.equal(await ev('document.documentElement.scrollWidth <= innerWidth'), true)
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS html-modules')

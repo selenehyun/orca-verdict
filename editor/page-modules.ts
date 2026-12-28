@@ -21,16 +21,27 @@ function serve(ts: any) {
     const said: Compiled = { names: [], needs: [], takes: [], own: [], on: [], stars: [] }
     /** What `runtime` gives it, by a name that is nowhere in the module. */
     let it = '__verdict'
+    /** It exports a name it has not: no browser takes it. */
+    let undeclared = false
     const keyOf = (name: string, given?: any[]): Key => `${given?.some((x) => x.name?.text === 'type' && (x.value ?? x.initializer)?.text === 'json') ? 'json' : 'js'} ${name}`
     const before = (context: any) => (file: any) => {
       const { factory } = context, { SyntaxKind } = ts
       while (file.identifiers.has(it)) it += '_'
       const its = (what: string) => factory.createPropertyAccessExpression(factory.createIdentifier(it), what)
       const constant = (name: any, value: any) => factory.createVariableStatement(undefined, factory.createVariableDeclarationList([factory.createVariableDeclaration(name, undefined, undefined, value)], ts.NodeFlags.Const))
-      const visit = (top: boolean) => (node: any): any => {
+      const isArguments = (x: any) => ts.isIdentifier(x) && x.text === 'arguments'
+      /** What the page means by `arguments`, not the function the module becomes. */
+      const page = (what: 'arguments' | 'typeofArguments') => factory.createCallExpression(its(what), undefined, [])
+      /** `top`: an `await` here is the module's own. `out`: no function around it has `arguments`. */
+      const visit = (top: boolean, out: boolean) => (node: any): any => {
         if (top && (node.kind === SyntaxKind.AwaitExpression || node.awaitModifier || (node.flags & ts.NodeFlags.AwaitUsing) === ts.NodeFlags.AwaitUsing)) said.waits = true
         if (node.kind === SyntaxKind.MetaProperty && node.keywordToken === SyntaxKind.ImportKeyword) return its('meta')
-        const inside = ts.visitEachChild(node, visit(top && !ts.isFunctionLike(node)), context)
+        if (out && isArguments(node)) return page('arguments')
+        if (out && ts.isTypeOfExpression(node) && isArguments(ts.skipParentheses(node.expression))) return page('typeofArguments')
+        if (out && ts.isShorthandPropertyAssignment(node) && isArguments(node.name)) return factory.createPropertyAssignment('arguments', page('arguments'))
+        const here = visit(top, out), within = ts.isFunctionLike(node) ? visit(false, out && ts.isArrowFunction(node)) : here
+        // A name that is worked out is so outside its function; any other says nothing by itself.
+        const inside = ts.visitEachChild(node, (x: any) => ![node.name, node.propertyName, node.label].includes(x) ? within(x) : ts.isIdentifier(x) ? x : here(x), context)
         if (node.kind !== SyntaxKind.CallExpression || node.expression.kind !== SyntaxKind.ImportKeyword) return inside
         const [name, how] = node.arguments
         if (name && ts.isStringLiteralLike(name)) names.add(keyOf(name.text, how?.properties?.find((x: any) => x.name?.text === 'with')?.initializer?.properties))
@@ -57,12 +68,14 @@ function serve(ts: any) {
       }
       said.takes = [...imported.values()].filter(([, what]) => what !== '*')
       const reads = new Map<string, any>()
-      const own = (name: string, local: string, value: any = factory.createIdentifier(local)) => {
+      const own = (name: string, local: string, value?: any) => {
+        if (!value && !file.locals.has(ts.escapeLeadingUnderscores(local))) undeclared = true
         said.own.push([name, local])
-        reads.set(local, factory.createGetAccessorDeclaration(undefined, factory.createStringLiteral(local), [], undefined, factory.createBlock([factory.createReturnStatement(value)])))
+        reads.set(local, factory.createGetAccessorDeclaration(undefined, factory.createStringLiteral(local), [], undefined, factory.createBlock([factory.createReturnStatement(value ?? factory.createIdentifier(local))])))
       }
       const bound = (name: any): string[] => ts.isIdentifier(name) ? [name.text] : name.elements.flatMap((x: any) => x.name ? bound(x.name) : [])
       const unnamed = factory.createUniqueName('default')
+      let isFunction = false
       const body = file.statements.flatMap((x: any) => {
         if (ts.isImportDeclaration(x)) return []
         if (ts.isExportDeclaration(x)) {
@@ -76,11 +89,12 @@ function serve(ts: any) {
           }
           return []
         }
-        const now = visit(true)(x), is = (kind: number) => x.modifiers?.some((y: any) => y.kind === kind)
+        const now = visit(true, true)(x), is = (kind: number) => x.modifiers?.some((y: any) => y.kind === kind)
         const isDefault = ts.isExportAssignment(x) || is(SyntaxKind.DefaultKeyword)
         const modifiers = now.modifiers?.filter((y: any) => y.kind !== SyntaxKind.ExportKeyword && y.kind !== SyntaxKind.DefaultKeyword)
         if (isDefault && !x.name) {
           if (ts.isFunctionDeclaration(x)) {
+            isFunction = true
             own('default', '*default*', unnamed)
             return factory.updateFunctionDeclaration(now, modifiers, now.asteriskToken, unnamed, undefined, now.parameters, undefined, now.body)
           }
@@ -95,7 +109,7 @@ function serve(ts: any) {
       })
       // Up to the `yield` it is linked: its functions are there, and its variables not yet, as in a module.
       return factory.updateSourceFile(file, [...head,
-        factory.createExpressionStatement(factory.createCallExpression(its('give'), undefined, [factory.createObjectLiteralExpression([...reads.values()])])),
+        factory.createExpressionStatement(factory.createCallExpression(its('give'), undefined, [factory.createObjectLiteralExpression([...reads.values()]), ...(isFunction ? [unnamed] : [])])),
         factory.createExpressionStatement(factory.createYieldExpression()), ...body])
     }
     const after = (context: any) => (context.onSubstituteNode = own(context.onSubstituteNode), (file: any) =>
@@ -111,7 +125,7 @@ function serve(ts: any) {
       fileName: 'a name no import has.js', reportDiagnostics: true, transformers: { before: [before], after: [after] },
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ESNext, allowJs: true, verbatimModuleSyntax: true, moduleDetection: ts.ModuleDetectionKind.Force }
     })
-    const wrong = diagnostics.some((x: any) => x.file && x.category === ts.DiagnosticCategory.Error)
+    const wrong = undeclared || diagnostics.some((x: any) => x.file && x.category === ts.DiagnosticCategory.Error)
     postMessage({ ...said, ...(wrong ? {} : { code: `${said.waits ? 'async ' : ''}function* (${it}) {${outputText}\n}` }), names: [...names], needs: [...needs] } satisfies Compiled)
   }
   postMessage('ready')
@@ -161,9 +175,11 @@ export function compiler(done: Map<string, Compiled>, stop: AbortSignal) {
   }
 }
 
-/** What the modules of a page run by, given to it as text. The names in brackets are the language's own. */
-export function runtime() {
-  type It = { give(now: object): void; from(key: Key): object; meta: object; import(name: unknown, how?: { with?: { type?: string } }): Promise<object> }
+/** What the modules of a page run by, given to it as text. The names in brackets are the language's own. `args`, `typeofArguments`: what
+ *  `arguments` is outside all functions of the page, and its `typeof`. */
+export function runtime(args: () => unknown, typeofArguments: () => string) {
+  /** `unnamed`: its default function without a name, whose name is `default`. */
+  type It = { give(now: object, unnamed?: Function): void; arguments: () => unknown; typeofArguments: () => string; from(key: Key): object; meta: object; import(name: unknown, how?: { with?: { type?: string } }): Promise<object> }
   type Module = Placed & {
     /** `now`: reads its variables. `steps`: it, stopped before its first line. */
     run: (it: It) => Generator | AsyncGenerator; now: Record<string, unknown>; steps?: Generator | AsyncGenerator; all?: object; deps: Module[]
@@ -231,7 +247,11 @@ export function runtime() {
     }
     await Promise.all([...found].map((m) => {
       m.steps = m.run.call(undefined, {
-        give: (now) => { m.now = now as Module['now'] },
+        give: (now, unnamed) => {
+          m.now = now as Module['now']
+          if (unnamed) Object.defineProperty(unnamed, 'name', { value: 'default' })
+        },
+        arguments: args, typeofArguments,
         from: (key) => all(find(key, m.means)),
         meta: { url: m.url },
         import: async (name, how) => {

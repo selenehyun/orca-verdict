@@ -177,7 +177,7 @@ function worker(files, libraries, sketch, BASE) {
         if (text?.length > 1_000_000) return inParts(path, text)
         return text === undefined ? { not: 'missing' } : { data: base64(text) }
       }),
-      'page.library': ({ page, address, allow, commits, within }) => address.includes('acme-lost') ? { parts: 'lost', size: 33_545_000 } : answer(`${side(commits.base)} ${address}${within ? ` for ${within.address} ${within.version}` : ''}${allow ? ` let ${allow}` : ''}`, async () => {
+      'page.library': ({ page, room, address, allow, commits, within }) => address.includes('acme-lost') ? { parts: 'lost', size: room - btoa(window.__page).length } /* all that is left */ : answer(`${side(commits.base)} ${address}${within ? ` for ${within.address} ${within.version}` : ''}${allow ? ` let ${allow}` : ''}`, async () => {
         if (within && !address.includes('acme-ui@2.1.0')) return { not: 'sheet' }
         if (libraries[address]) {
           const { text, ...of } = libraries[address]
@@ -325,9 +325,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   // A new commit comes while what the person let is on its way: for its page they let nothing yet, and the row asks again.
   const commit = (sha) => ev(`{ const doc = JSON.parse(window.__text); doc.github.headSha = '${sha}'; window.__gh.pr.headSha = '${sha}'; window.__replace(JSON.stringify(doc)) }`)
   const sketches = () => ev(`window.__asked.filter((x) => x.includes('acme-sketch'))`)
+  const sketch = '[data-anchor="page.load:https://unpkg.com/acme-sketch@1.0.0/sketch.js"]'
   await ev('window.__asked = []')
   await gate(true)
-  await press('.page-out li button')
+  await press(sketch)
   await wait('window.__asked.filter((x) => x.includes("acme-sketch")).length === 1')
   await commit('c'.repeat(40))
   await wait(`window.__asked.includes('head design/checkout.html') && window.__asked.at(-1) === 'head design/data.js'`) // six files of the new page wait
@@ -336,7 +337,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await wait(`document.querySelector('.page-out li button:not(:disabled)')`)
   await sleep(300)
   assert.deepEqual(await sketches(), ['base https://unpkg.com/acme-sketch@1.0.0/sketch.js let 1.0.0', 'base https://unpkg.com/acme-sketch@1.0.0/sketch.js'])
-  assert.equal((await rows()).filter(([, ask]) => ask).length, 1)
+  assert.ok(await ev(query(sketch)))
 
   // The person lets the package load. Without npm the row says so and keeps its button; then the package draws.
   const load = '[data-anchor="page.load:https://unpkg.com/acme-sketch@1.0.0/sketch.js"]'

@@ -1,5 +1,5 @@
 /** @jsxImportSource ../vendor/react */
-// Preview of an HTML file: the page itself, before and after, running in a frame that reaches nothing (page-guard.ts), and what it asked for
+// Preview of an HTML file: the page itself, before and after, running in a frame that may request nothing (page-guard.ts), and what it asked for
 // and did not get. preview.ts draws it in the place of the file's code.
 import { fileStatus, type Review, type ReviewFile, sidesOf as commitsOf } from '../src/format'
 import { t } from '../src/i18n'

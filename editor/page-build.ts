@@ -37,7 +37,7 @@ const URLS = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^\s"'();]+))\s*\)?
 
 /** `stop`: the page is closed, or its time is over. `shown`: the text the review itself has for the file, which may not be its commit's. */
 export async function buildPage(path: string, read: Read, stop: AbortSignal, shown?: string): Promise<Page> {
-  const linker = `{ const __name = (f) => f; window[Symbol.for('verdict')] = (${runtime})() }`
+  const linker = `{ const __name = (f) => f; window[Symbol.for('verdict')] = (${runtime})(() => arguments, () => typeof arguments) }`
   let bytes = sizeOf(linker) + sizeOf(shown ?? '')
   const take: Take = (size) => {
     if (bytes + size + EACH > MOST.bytes) return
@@ -158,10 +158,11 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
   /** The script of each module that is in the page, by its type and where it is, also by what stands after `#`: that makes two of one file. */
   const modules = new Map<string, string | undefined>()
   /** `size`: its bytes; `counted`: those that `bytes` has already. */
-  async function module(id: string, url: string, name: string, source: string, { size, counted, sites }: { size: number; counted: number; sites: string[] }): Promise<void> {
+  async function module(id: string, url: string, name: string, given: () => string | Promise<string>, { size, counted, sites }: { size: number; counted: number; sites: string[] }): Promise<void> {
     if (modules.has(id)) return
     modules.set(id, undefined)
     if (size > MOST.module) return out(name, 'large')
+    const source = await given()
     const made = await (id.startsWith('json ') ? ofJson(source) : read.compile(source).catch(() => undefined))
     if (!made) return out(name, 'offline')
     const { code, names, running, ...says } = made
@@ -184,7 +185,7 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
   const whereIs = ({ at }: Got, address: string) => at.href + new URL(address, here).hash
   const idOf = (type: string, got: Got, address: string) => `${type} ${whereIs(got, address)}`
   const fromFile = async (id: string, got: Got, address: string) => modules.has(id) ? undefined
-    : module(id, whereIs(got, address), nameOf(got.at), await text(got.data), { size: atob(got.data.slice(-4)).length + (got.data.length / 4 - 1) * 3, counted: got.counted, sites: got.sites })
+    : module(id, whereIs(got, address), nameOf(got.at), () => text(got.data), { size: atob(got.data.slice(-4)).length + (got.data.length / 4 - 1) * 3, counted: got.counted, sites: got.sites })
 
   for (const el of all(doc, 'iframe[src], object[data], embed[src], video[src], audio[src], video source[src], audio source[src]')) out(el.getAttribute('src') ?? el.getAttribute('data')!, 'kind')
   const sheets = all<HTMLLinkElement>(doc, 'link[rel~="stylesheet" i][href]').map(async (el) => {
@@ -218,7 +219,7 @@ export async function buildPage(path: string, read: Read, stop: AbortSignal, sho
     if (!isModule) return void (el.textContent = safeScript(await text(got!.data)))
     const id = got ? idOf('js', got, src!) : `page ${i}`, name = got ? nameOf(got.at) : `${path}: <script> ${i + 1}`
     if (got) await fromFile(id, got, src!)
-    else await module(id, here, name, el.textContent!, { size: sizeOf(el.textContent!), counted: sizeOf(el.textContent!), sites: [] })
+    else await module(id, here, name, () => el.textContent!, { size: sizeOf(el.textContent!), counted: sizeOf(el.textContent!), sites: [] })
     el.textContent = safeScript(`window[Symbol.for('verdict')].start(${JSON.stringify(id)}, ${JSON.stringify(name)})`)
   })
   await Promise.all([...sheets, ...styles, ...inlines, ...images, ...scripts])

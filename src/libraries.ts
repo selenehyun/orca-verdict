@@ -53,9 +53,9 @@ export function libraryAt(address: string): Wanted | 'tailwind' | 'trusted' | { 
   if (host === 'cdn.tailwindcss.com') return search ? { not: 'plugins' } : /^\/(?:3(?:\.4(?:\.17)?)?)?$/.test(pathname) ? 'tailwind' : no
   let name: string | undefined, spec = '', file: string | undefined, by: Wanted['by'], cdn: Wanted['cdn'], own: true | undefined
   if (host === 'esm.sh') {
-    if (/^\/(?:v\d+\/)?node\/\w+\.mjs$/.test(pathname)) return 'trusted'
     // What has the CDN put other packages into it, or leave some out, is no build of this package: `?deps=`, `*`, `&…`, `/X-…/`, `.bundle.mjs`.
     if ((search && !/^\?target=\w+$/.test(search)) || /&|\/X-[^/]*\/|\.bundle\b/.test(pathname)) return no
+    if (/^\/(?:v\d+\/)?node\/\w+\.mjs$/.test(pathname)) return 'trusted'
     const m = /^(\/(?:v\d+\/|stable\/)?)((?:@[^/@]+\/)?[^/@]+)(?:@([^/]+))?(\/.*)?$/.exec(pathname)
     if (m && !['gh', 'jsr', 'pr'].includes(m[2]!)) [name, spec] = [m[2], m[3] ?? '']
     // For this browser, not for one it does not know.
