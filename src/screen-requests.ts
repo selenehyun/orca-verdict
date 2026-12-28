@@ -15,7 +15,7 @@ import type { Source } from './symbols'
 
 export const SCREENS_SETTING = 'screenPictures'
 
-export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, where: SymbolWhere) => Promise<Source>, life: AbortSignal) {
+export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, where: SymbolWhere) => Promise<Source>, life: AbortSignal, checkoutOf?: (panel: string) => Promise<string | undefined>) {
   /** The runs of this worker, by key; one goes on at a time. */
   const runs = new Map<string, { making: Making; stop: AbortController }>()
   /** The end of the last run. One that was stopped can take some seconds more to end what it started. */
@@ -42,9 +42,9 @@ export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, wh
     return screens ? { state: 'made', screens } : now ?? { state: 'none' }
   }
   /** A pull request of the repository's own branch, at the commit under review. Unknown is a fork. */
-  const isOwn = async ({ ref, github }: SymbolWhere) => {
+  const isOwn = async ({ ref, github }: SymbolWhere, checkout?: string) => {
     if (!github) return false
-    const pr = await githubCom(ghExec()).rest<{ head: { sha: string; repo: { full_name: string } | null }; base: { repo: { full_name: string } } }>(`repos/${github.owner}/${github.repo}/pulls/${github.number}`)
+    const pr = await githubCom(ghExec([checkout])).rest<{ head: { sha: string; repo: { full_name: string } | null }; base: { repo: { full_name: string } } }>(`repos/${github.owner}/${github.repo}/pulls/${github.number}`)
     return pr.head.sha === ref && !!pr.head.repo && pr.head.repo.full_name === pr.base.repo.full_name
   }
   /** Where packages of this repository may be installed: its worktrees, and Orca's other checkouts of it. */
@@ -69,11 +69,12 @@ export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, wh
     if (process.platform === 'win32') return { projects: [] } // no sandbox there
     const found = await look(panel.id, base, where, paths)
     const projects: ScreenProject[] = await Promise.all(found.map(async ({ key, project, files, head }) => ({ key, project, files, making: await making(key), setup: await setups.now(await setupId(head.disk, where.github, project)) })))
-    const lack = !projects.length ? undefined : (await canJail()) ? await lacks() : 'sandbox' as const
+    const checkouts = [...new Set(found.flatMap(({ head, old }) => [head.disk ?? head.top, old.disk ?? old.top]).filter((path) => path !== undefined))]
+    const lack = !projects.length ? undefined : (await canJail(checkouts)) ? await lacks(checkouts) : 'sandbox' as const
     return { projects, ...(lack ? { lacks: lack } : {}), ...(process.platform === 'darwin' ? { mac: true as const } : {}) }
   })
   orca.panels.handle('screens.make', async ({ base, where, paths, key, build, auto }, { panel }): Promise<{ making: Making }> => {
-    if (auto && !((await orca.settings.get(SCREENS_SETTING).catch(() => undefined)) === 'automatic' && (await isOwn(where)))) return { making: await making(key) }
+    if (auto && !((await orca.settings.get(SCREENS_SETTING).catch(() => undefined)) === 'automatic' && (await isOwn(where, await checkoutOf?.(panel.id))))) return { making: await making(key) }
     if (auto && (await making(key)).state !== 'none') return { making: await making(key) }
     const now = runs.get(key)
     if (now?.making.state === 'running') return { making: now.making }
@@ -100,7 +101,7 @@ export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, wh
           orca.panels.post('screens.setup', known)
           return { making: await making(key) }
         }
-        if (!(await canJail())) throw new Error('no sandbox')
+        if (!(await canJail([p.head.disk ?? p.head.top].filter((path) => path !== undefined)))) throw new Error('no sandbox')
       }
     } catch (e) {
       runs.delete(key)
@@ -108,12 +109,15 @@ export function screenRequests(orca: OrcaWorkerApi, sourceOf: (panel: string, wh
     }
     if (!p || stop.signal.aborted) return { making: mine.making }
     const github = where.github
-    const from = (s: Source) => (s.disk ? fromCheckout(s.disk, s.sha!) : fromGithub(`${github!.owner}/${github!.repo}`, s.sha!))
     const before = ending
     ending = (async () => {
       await before
       stop.signal.throwIfAborted()
-      const order = { key, project: p.project, build: { command: build.command, output: build.output }, stories: [...new Set(Object.values(p.files).flat())], scripts: !auto, checkouts: await checkoutsOf(p.head.disk, github), signal: AbortSignal.any([stop.signal, life]), say }
+      const checkouts = await checkoutsOf(p.head.disk, github)
+      const workspace = p.head.top ?? p.old.top
+      const avoid = workspace ? [...new Set([...checkouts, workspace])] : checkouts
+      const from = (s: Source) => (s.disk ? fromCheckout(s.disk, s.sha!, avoid) : fromGithub(`${github!.owner}/${github!.repo}`, s.sha!, avoid))
+      const order = { key, project: p.project, build: { command: build.command, output: build.output }, stories: [...new Set(Object.values(p.files).flat())], scripts: !auto, checkouts, workspace, signal: AbortSignal.any([stop.signal, life]), say }
       return make({ ...order, head: { files: p.tree, write: from(p.head) }, base: { files: await p.old.tree(), write: from(p.old) } })
     })().then((screens) => {
       if (runs.get(key) === mine) runs.delete(key) // they are on the disk

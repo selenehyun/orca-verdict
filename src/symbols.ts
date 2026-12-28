@@ -1,7 +1,7 @@
 // Go to definition, usages and the type in a hover: starts the TypeScript service (src/symbols-thread.mjs, in a process of its own) on the first search,
 // answers its reads from the reviewed commit through git or GitHub, and lets it go when nobody searches. Results come from what the code
 // means; `git grep` only says which files to look at.
-import { execFile, fork, type ChildProcess } from 'node:child_process'
+import { fork, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -227,11 +227,11 @@ type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; mes
 const NODE_MAJOR = 22
 /** What runs the engine's script: this process's own program, or Node where that is Orca's Bun, which runs only what is built into it.
  *  Never one of the reviewed checkout. Node says itself where it is: a version manager's `node` is a script that needs the environment. */
-export async function nodeProgram(checkout?: string): Promise<string> {
+export async function nodeProgram(checkout?: string | string[]): Promise<string> {
   if (!process.versions.bun) return process.execPath
-  const avoid = checkout ? [checkout] : []
+  const avoid = Array.isArray(checkout) ? checkout : checkout ? [checkout] : []
   for (const file of findPrograms('node', pathOr(process.env.PATH), ['/opt/homebrew/bin', '/usr/local/bin'], avoid)) {
-    const said = await new Promise<string>((ok) => execFile(file, ['-p', 'process.versions.node + " " + process.execPath'], { cwd: homedir(), timeout: 5000 }, (e, out) => ok(e ? '' : String(out).trim())))
+    const said = await new Promise<string>((ok) => execProgram(file, ['-p', 'process.versions.node + " " + process.execPath'], { cwd: homedir(), timeout: 5000, avoid }, (e, out) => ok(e ? '' : String(out).trim())))
     const real = said.slice(said.indexOf(' ') + 1)
     if (parseInt(said) >= NODE_MAJOR && usable(real, avoid)) return real
   }
@@ -344,7 +344,9 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   }
   life.addEventListener('abort', () => (clearTimeout(idle), drop()), { once: true })
 
-  function start() {
+  const checkouts = (source?: Source) => [...new Set([...sources.values(), ...[...jobs.values()].map((job) => job.source), source].flatMap((s) => s?.disk ?? s?.top ?? []))]
+  function start(source?: Source) {
+    if (process.versions.bun && !usable(program, checkouts(source))) throw new Error(coded('symbols.noNode'))
     // Nothing of this process: no flags, no environment but what makes Orca's program run as Node. The thread only computes;
     // every read is asked for here. JSON: Bun and Node cannot read each other's other form.
     const w = fork(fileURLToPath(new URL('./symbols-process.mjs', import.meta.url)), wide === undefined ? [] : ['large'], { execPath: program, execArgv: [], env: { ELECTRON_RUN_AS_NODE: '1' }, serialization: 'json', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
@@ -423,7 +425,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   return {
     /** Before `find` and `prove`: they start the process at once. */
     async ready(source: Source) {
-      if (!thread) program = await nodeProgram(source.disk ?? source.top).catch((e: Error) => {
+      if (!thread) program = await nodeProgram(checkouts(source)).catch((e: Error) => {
         orca.log(`symbols process: no Node.js ${NODE_MAJOR} or later found to run it`)
         throw e
       })
@@ -435,7 +437,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     find(commit: string, source: Source, what: object, stop: AbortSignal, room?: Room, send?: Job['send']): Promise<SymbolAnswer> {
       stop.throwIfAborted()
       clearTimeout(idle)
-      thread ??= start()
+      thread ??= start(source)
       inThread.set(commit, source.key)
       const n = ++count
       const message = { type: 'find', id: n, source: source.key, disk: source.disk, remote: !!source.scope, ...what }
@@ -444,7 +446,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     prove(what: object, source: Source, stop: AbortSignal) {
       stop.throwIfAborted()
       clearTimeout(idle)
-      thread ??= start()
+      thread ??= start(source)
       return begin({ type: 'forms', id: ++count, ...what }, { source, signal: stop })
     }
   }
@@ -489,7 +491,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         return over(source, await unsaved(top, review, sha, base))
       }
     }
-    const exec = ghExec()
+    const exec = ghExec([top])
     // A bound tab reads as the account it was opened with, as file.read does.
     const account = ws ? await githubAccount(exec) : undefined
     const gh = account ? githubCom(exec) : new GitHub(exec)
@@ -498,17 +500,17 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     }
     await same()
     const pr = { owner: github!.owner, repo: github!.repo, number: github!.number }
-    return { ...fromGithub(gh, pr, refs[1] ? await mergeBaseOf(gh, pr, refs[0], refs[1]) : ref, (files ?? []).filter(isTreePath), same), top }
+    const source = fromGithub(gh, pr, refs[1] ? await mergeBaseOf(gh, pr, refs[0], refs[1]) : ref, (files ?? []).filter(isTreePath), same)
+    return { ...source, key: JSON.stringify([source.key, top]), top }
   }
   async function kept(panel: string, where: SymbolWhere) {
     const source = await sourceOf(panel, where)
-    const had = sources.get(source.key)
-    if (had && source.top) had.top = source.top // a tab without a checkout may have read it, before or since
+    const had = sources.get(source.key) ?? source
     sources.delete(source.key)
-    sources.set(source.key, had ?? source)
+    sources.set(source.key, had)
     // The thread keeps two sides loaded; a search still running holds its own.
     for (const key of [...sources.keys()].slice(0, -4)) if (!searches.reads(key) && !hovers.reads(key)) sources.delete(key)
-    return had ?? source
+    return had
   }
   const validSpot = (s: SymbolSpot) => isTreePath(s?.path) && [s.line, s.col].every((n) => Number.isSafeInteger(n) && n > 0) && typeof s.word === 'string' && /^#?[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]{0,199}$/u.test(s.word)
 

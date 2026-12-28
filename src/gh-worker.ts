@@ -29,10 +29,11 @@ type Deps = {
   /** The verified workspace of the file a review tab is bound to (worker.ts): a tab's requests run there only. */
   tabWs: (panel: string, tell?: boolean) => Promise<Workspace>
   tabPath?: (panel: string) => Promise<string>
+  peekWorkspace?: (review?: string, tag?: string) => string | undefined
   /** A PR was opened, whichever way. */
   opened?: (ref: PrRef) => void
 }
-type Entry = { ref: PrRef; cwd?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard; scope?: string; workspace?: string; account?: string; viewer?: string; unpushed?: number }
+type Entry = { ref: PrRef; cwd?: string; checkout?: string; head?: string; pinned?: boolean; choice?: PrChoiceGuard; scope?: string; workspace?: string; account?: string; viewer?: string; unpushed?: number }
 type Lists = { threads: GhThread[]; viewed: [string, ViewedState][]; posts: GhComment[]; postsFailed?: PostsFailed }
 
 /** What a page shows, by its PR scope; with none, its questions alone (`unread`: kept without a load of the PR; `blind`: under
@@ -164,7 +165,7 @@ const refreshing = new Set<string>()
 /** Builds the PR's review file from GitHub (no checkout) in the workspace's .orca/reviews and opens it. `as`: pressed in the sidebar
  *  by that account; the review kept for it opens at once and GitHub is read behind it. */
 export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRef, workspacePath?: string, as?: { account: string; verify: () => Promise<void> }): Promise<string> {
-  const [ws, account] = await Promise.all([deps.resolveWorkspace(workspacePath), githubAccount(ghExec())])
+  const ws = await deps.resolveWorkspace(workspacePath)
   // Opens of one PR in one folder (a URL, a local worktree, the auto-open) overlap: a build started earlier that lands after a later
   // one was written is older GitHub, so the later one's file is opened instead of being refreshed back.
   const slot = `${ws.path}\0${`${ref.owner}/${ref.repo}`.toLowerCase()}#${ref.number}`
@@ -172,11 +173,14 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
   const exec = ghExec(ws.path)
   const newer = () => ((written.get(slot)?.no ?? 0) > no ? written.get(slot) : undefined)
   const build = async () => {
-    const building = buildRemoteReview(as ? githubCom(exec) : new GitHub(exec), ref)
+    const building = buildRemoteReview(as ? githubCom(exec) : new GitHub(exec), ref, [], ws.path)
     building.catch(() => {}) // another account is the reason to give, whatever its build failed on
     await as?.verify()
     return building
   }
+  const opening = as ? undefined : build()
+  opening?.catch(() => {})
+  const account = await githubAccount(ghExec([ws.path]))
   const kept = as && account === as.account ? await keptReview(orca, ws, slot, ref, account) : undefined
   if (kept) {
     await deps.openInEditor(ws, kept.rel)
@@ -200,7 +204,7 @@ export async function openPullRequest(orca: OrcaWorkerApi, deps: Deps, ref: PrRe
     }
     return kept.rel
   }
-  const review = await build()
+  const review = await (opening ?? build())
   // gh switched to another account meanwhile: whose review this is, is not known.
   const same = account && (await githubAccount(exec)) === account
   const dir = await realReviewsDir(ws.path)
@@ -646,7 +650,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const warmScope = (account: string) => `github:warm:${JSON.stringify([github, repo, review, tag, account])}`
       if (peek && review && tag) {
         if (!github && !repo?.workspacePath) return miss('workspace_unknown')
-        const account = await githubAccount(ghExec())
+        const account = await githubAccount(ghExec([deps.peekWorkspace?.(review, tag)]))
         if (!account) return miss('account_unknown')
         const scope = cachedSnapshot<string>(warmScope(account), true)?.value
         const result = scope && cachedSnapshot<Read>(scope, true)
@@ -660,7 +664,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const ws = await deps.tabWs(panel, false).catch(() => undefined)
       if (peek && !ws) return miss('unbound')
       const cwd = repo || !github || pick || ask ? (ws ?? await deps.tabWs(panel)).path : undefined
-      const exec = ghExec(cwd)
+      const exec = ghExec(cwd ?? [ws?.path])
       if (pick) {
         repicked = ++clock
         forgetSnapshots((key) => key.startsWith('github:'))
@@ -680,7 +684,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
         const localHead = !github && cwd && repo ? await revParse(cwd, readHead(repo) ?? repo.head) : undefined
         const unpushed = localHead && localHead !== pr.headSha ? await unpushedOf(cwd!, repo!.head, pr.headSha, ref, t0 + FETCH_MS) : 0
         orca.log(`gh.load ${count} threads, ${lists.viewed.length} files in ${Date.now() - t0} ms`)
-        return { binding: { ref, cwd, head: repo?.head, pinned, choice }, lists, key, pr, count, unpushed }
+        return { binding: { ref, cwd, checkout: ws?.path, head: repo?.head, pinned, choice }, lists, key, pr, count, unpushed }
       }
 
       // The default GitHub.com context is the only one whose credential can be checked locally here.
@@ -797,7 +801,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const began = Date.now()
     if (lost && !lostMerges.has(lock)) lostMerges.set(lock, lost)
     try {
-      const info = await readMerge(new GitHub(ghExec(e.cwd)), e.ref, viewer)
+      const info = await readMerge(new GitHub(ghExec(e.cwd ?? [e.checkout])), e.ref, viewer)
       if (typeof info === 'string') {
         if ((info === 'merged' || info === 'closed') && lostMerges.delete(lock)) reviewed?.(e.ref, viewer, info === 'merged')
         return info === 'unapproved' ? { unapproved: true } : {}
@@ -831,7 +835,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const e = entry(key)
     const write = async () => {
       const choice = await recheck(e)
-      return mutate(new GitHub(ghExec(e.cwd, undefined, choice?.check)), e.ref, { expectedHead, diff, pending, viewer }, mutation)
+      return mutate(new GitHub(ghExec(e.cwd ?? [e.checkout], undefined, choice?.check)), e.ref, { expectedHead, diff, pending, viewer }, mutation)
     }
     // Viewed is independent of the pending review and review-thread writes.
     if (mutation.op === 'viewed') {
@@ -892,9 +896,10 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
       const { github, checkout, keep, key } = unpack(input, panel.id, 'gh.fresh')
       const ref = { owner: github.owner, repo: github.repo, number: github.number }
       const check = refreshChoice(key, ref)
-      const review = await buildRemoteReview(new GitHub(ghExec()), ref, keep)
+      const ws = await deps.tabWs(panel.id, checkout).catch((e: unknown) => { if (checkout) throw e })
+      const review = await buildRemoteReview(new GitHub(ghExec([ws?.path])), ref, keep, ws?.path)
       if (checkout) {
-        const { path } = await deps.tabWs(panel.id)
+        const { path } = ws!
         check?.()
         await ensureCommits(path, ref, [review.github!.headSha, review.github!.mergeBase], until)
       }
@@ -910,8 +915,9 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   orca.panels.handle('gh.lines', async (input, { panel }) => {
     const { github, checkout, asks, key } = unpack(input, panel.id, 'gh.lines')
     const check = refreshChoice(key, github)
-    const gh = new GitHub(ghExec())
-    const cwd = checkout && (await deps.tabWs(panel.id)).path
+    const ws = await deps.tabWs(panel.id, checkout).catch((e: unknown) => { if (checkout) throw e })
+    const gh = new GitHub(ghExec([ws?.path]))
+    const cwd = checkout && ws?.path
     const read = ({ sha, path }: Versions['from']) => {
       const remote = () => fileAt(gh, github, path, sha)
       return cwd ? gitShow(cwd, sha, path).catch(remote) : remote()
@@ -920,7 +926,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const one = async ([key, { from, to }]: [string, Versions]) => {
       try {
         const [a, b] = await Promise.all([read(from), read(to)])
-        maps[key] = { path: to.path, hunks: await diffTexts(a, b) }
+        maps[key] = { path: to.path, hunks: await diffTexts(a, b, ws?.path) }
       } catch (e) {
         orca.log(`gh.lines ${key}: ${(e as Error).message}`)
       }
@@ -1004,11 +1010,14 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     }
     return partsOf(got)
   }
-  orca.panels.handle('gh.picture', ({ id, asset }) => pictureOf(`${id} ${asset}`, () => fetchPicture(githubCom(ghExec(undefined, 20_000)), id, asset)))
+  orca.panels.handle('gh.picture', ({ id, asset }, { panel }) => pictureOf(`${id} ${asset}`, async () => {
+    const ws = await deps.tabWs(panel.id, false).catch(() => undefined)
+    return fetchPicture(githubCom(ghExec([ws?.path], 20_000)), id, asset)
+  }))
   orca.panels.handle('file.picture', async ({ github, ref, path }, { panel }) => {
     if (!isTreePath(path) || typeof ref !== 'string' || (github && (!isRepoSlug(github.owner, github.repo) || !/^[0-9a-f]{40}(?:\.\.\.[0-9a-f]{40})?$/.test(ref)))) throw new Error(coded('gh.err.invalid', { detail: 'expected a commit and a file path' }))
     const ws = github ? await deps.tabWs(panel.id, false).catch(() => undefined) : await deps.tabWs(panel.id)
-    return pictureOf(JSON.stringify([ws?.path, github?.owner, github?.repo, ref, path]), () => pictureFile({ cwd: ws?.path, ...(github ? { gh: { gh: githubCom(ghExec()), pr: github } } : {}) }, path, ref).catch((e: unknown) => {
+    return pictureOf(JSON.stringify([ws?.path, github?.owner, github?.repo, ref, path]), () => pictureFile({ cwd: ws?.path, ...(github ? { gh: { gh: githubCom(ghExec([ws?.path])), pr: github } } : {}) }, path, ref).catch((e: unknown) => {
       orca.log(`file.picture ${path}: ${(e as Error).message}`)
       return undefined
     }))
@@ -1020,7 +1029,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     try {
       const began = clock
       if (!e.pinned) await recheck(e)
-      const gh = new GitHub(ghExec(e.cwd))
+      const gh = new GitHub(ghExec(e.cwd ?? [e.checkout]))
       // With the description in the same query: a new head may come with a new one, and one query beats a second round trip.
       const { pr: meta, lists, count } = listed(await readPr(gh, e.ref))
       const pr = await movedBase(gh, e.ref, meta, since)

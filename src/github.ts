@@ -24,11 +24,13 @@ export class GhError extends Error {
 }
 
 const GH_PATHS = process.platform === 'win32' ? ['gh'] : ['gh', '/opt/homebrew/bin/gh', '/usr/local/bin/gh']
-/** Runs `gh` (on PATH, then where Homebrew puts it: Orca started from the Dock has a short PATH). */
-export function ghExec(cwd?: string, timeout = 60_000, beforeWrite?: () => void, signal?: AbortSignal): Exec {
+/** Runs `gh` (on PATH, then where Homebrew puts it). A list excludes checkouts without changing the working folder. */
+export function ghExec(at?: string | (string | undefined)[], timeout = 60_000, beforeWrite?: () => void, signal?: AbortSignal): Exec {
+  const cwd = typeof at === 'string' ? at : undefined
   const once = (bin: string, args: string[], stdin: string | undefined, write: boolean | undefined) =>
     new Promise<ExecResult & { failed?: string }>((resolve, reject) => {
-      execProgram(bin, args, { cwd, maxBuffer: 64 * 1024 * 1024, timeout, signal, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
+      const avoid = Array.isArray(at) ? at.filter((path) => path !== undefined) : undefined
+      execProgram(bin, args, { cwd, avoid, maxBuffer: 64 * 1024 * 1024, timeout, signal, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1', GH_PAGER: '' } }, (error, stdout, stderr) => {
         if (error instanceof GhError) return reject(error)
         const code = (error as { code?: unknown } | null)?.code
         const failed = (error as { syscall?: string } | null)?.syscall?.startsWith('spawn') ? error!.message : undefined // gh is there and did not start
@@ -891,13 +893,13 @@ export function patchHunks(patch: string) {
 }
 
 /** Two texts → hunks, with git's own diff on temp files (no repository needed). */
-export async function diffTexts(base: string, head: string) {
+export async function diffTexts(base: string, head: string, checkout?: string) {
   const dir = await mkdtemp(join(tmpdir(), 'verdict-'))
   try {
     await writeFile(join(dir, 'a'), base)
     await writeFile(join(dir, 'b'), head)
     // Exit 1 is "they differ"; anything else is git failing, never an empty diff.
-    const out = await new Promise<string>((resolve, fail) => execProgram('git', [...DIFF, '--no-index', '-U3', '--', join(dir, 'a'), join(dir, 'b')], { maxBuffer: 16 * 1024 * 1024 }, (e, stdout) => (e && (e as { code?: unknown }).code !== 1 ? fail(e) : resolve(String(stdout)))))
+    const out = await new Promise<string>((resolve, fail) => execProgram('git', [...DIFF, '--no-index', '-U3', '--', join(dir, 'a'), join(dir, 'b')], { maxBuffer: 16 * 1024 * 1024, avoid: checkout ? [checkout] : [] }, (e, stdout) => (e && (e as { code?: unknown }).code !== 1 ? fail(e) : resolve(String(stdout)))))
     const hunks = parseUnifiedDiff(out)[0]?.hunks ?? []
     // Texts that differ with no hunk: git failed (exit 1 with nothing printed) or called them binary; never "equal".
     if (base !== head && !hunks.length) throw new Error('no text diff')
@@ -953,7 +955,7 @@ export async function citedFileAt(gh: GitHub, ref: PrRef, path: string, sha: str
 const stopsAll = (e: unknown) => e instanceof GhError && ['auth', 'sso', 'rateLimited'].includes(e.code)
 
 /** `keep`: files whose lines are kept before others' when not all fit (fitted); those a review that takes this diff has something on. */
-export async function buildRemoteReview(gh: GitHub, ref: PrRef, keep: string[] = []): Promise<Review> {
+export async function buildRemoteReview(gh: GitHub, ref: PrRef, keep: string[] = [], checkout?: string): Promise<Review> {
   type Pull = { title: string; body: string | null; html_url: string; changed_files: number; head: { sha: string }; base: { sha: string; ref?: string } }
   const at = `repos/${ref.owner}/${ref.repo}/pulls/${ref.number}`
   // GitHub's PR diff is against the merge base, not base's tip: rebuilt files read their old side there (unknown:
@@ -998,7 +1000,7 @@ export async function buildRemoteReview(gh: GitHub, ref: PrRef, keep: string[] =
       try {
         const [a, b] = await Promise.all([status === 'added' ? '' : contents(f.previous_filename ?? f.filename, mergeBase!), status === 'deleted' ? '' : contents(f.filename, pull.head.sha)])
         if (a.includes('\0') || b.includes('\0')) files[i] = { ...base, hunks: [], note: 'binary' }
-        else if (a.length <= REBUILD_BYTES && b.length <= REBUILD_BYTES) files[i] = { ...base, hunks: await diffTexts(a, b), note: 'rebuilt' }
+        else if (a.length <= REBUILD_BYTES && b.length <= REBUILD_BYTES) files[i] = { ...base, hunks: await diffTexts(a, b, checkout), note: 'rebuilt' }
       } catch (e) {
         if (stopsAll(e)) throw e
       }
