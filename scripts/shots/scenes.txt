@@ -421,6 +421,8 @@
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample split comment-return right
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample unified comment-return left
 5 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample split comment-return left
+7 LOC=en PERSIST=1 GH=remote node scripts/shots/real.mjs off sample unified comment-return github
+7 LOC=en PERSIST=1 node scripts/shots/real.mjs off sample unified comment-return gap
 14 PERSIST=1 GH=remote LOCAL=screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh screens
 14 PERSIST=1 GH=remote LOCAL=screens THEME=light W=320 node scripts/shots/real.mjs off thread-scroll unified gh screens
 14 PERSIST=1 GH=remote LOCAL=make-screens THEME=dark node scripts/shots/real.mjs off thread-scroll unified gh make-screens

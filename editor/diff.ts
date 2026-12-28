@@ -890,7 +890,12 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
     const end = lastCode(sel, nos())
     const no = nos()[end - 1]
     const anchor = box?.anchor
-    if (box && no) composerReturns.set(box, { side: side(), line: box.anchor?.line ?? no })
+    if (box && no) {
+      const file = anchor && review?.files.find((f) => f.path === path)
+      // Opened gaps close on a new diff, so remember their lines while the question is on them.
+      const shown = file && anchor && !showsAnchor(file, anchor) ? openedFile(file) : undefined
+      composerReturns.set(box, { side: side(), line: anchor?.line ?? no, shown })
+    }
     return () => {
       if (!ed.getModel()) return
       const fallback = (box && composerReturns.get(box)?.line) ?? no

@@ -348,6 +348,13 @@ test('the keyboard follows the last visible line after a deletion and a shift', 
   assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 1 }), 3)
 })
 
+test('the keyboard follows a repeated line when its neighbour identifies it', () => {
+  const review = (...lines: string[]) => ({ files: parseUnifiedDiff(['--- a/a.ts', '+++ b/a.ts', `@@ -0,0 +1,${lines.length} @@`, ...lines.map((line) => '+' + line)].join('\n')) }) as Review
+  const was = review('start', 'target', 'next', 'witness', 'next', 'different')
+  const fresh = review('start', 'extra', 'more', 'next', 'witness', 'next', 'different')
+  assert.equal(carryReturnLine(was, fresh, 'a.ts', { side: 'RIGHT', line: 2 }), 4)
+})
+
 test('a draft edit verifies the known replacement range', () => {
   assert.deepEqual(editSpan('one two', 'one more two', [4, 4]), { start: 4, end: 4, added: 5 })
   assert.deepEqual(editSpan('fix this', 'fix that', [0, 8]), { start: 0, end: 8, added: 8 })

@@ -521,7 +521,7 @@ function renderDiagram(source: string, jump?: Jump, paths?: ReadonlySet<string>,
 /** The one inline box under the selected lines (or a file comment). What it is stays as it opened, whatever the PR does
  *  meanwhile: with `gh` a GitHub comment (its send waits while none can go), else a question to the agent about `quote`. */
 type Composer = { path: string; gh?: true; action?: 'ask'; finding?: string; suggestedFinding?: string; suggestionPlace?: string | null; anchor?: LineAnchor; quote?: Quote; selection?: SelectionRange; inlineSelection?: true; /** The guide's question: in the box until the person types, never a draft. */ example?: string }
-export const composerReturns = new WeakMap<Composer, Pick<LineAnchor, 'side' | 'line'>>()
+export const composerReturns = new WeakMap<Composer, Pick<LineAnchor, 'side' | 'line'> & { shown?: ReviewFile }>()
 const textareaText = (text: string) => text.replace(/\r\n?/g, '\n')
 let host: HubHost
 let status: 'off' | 'loading' | 'ready' | 'error' = 'off'
@@ -1590,7 +1590,7 @@ function carryFrom(was: Review, next: Review, changed: string[]) {
   if (open && movedOpen) {
     if (focusKey === openKey) focusKey = composerKey(movedOpen)
     const place = composerReturns.get(open)
-    if (place && movedOpen !== open) composerReturns.set(open, { ...place, line: movedOpen.anchor?.line ?? carryReturnLine(was, next, open.path, place) })
+    if (place && movedOpen !== open) composerReturns.set(open, { side: place.side, line: movedOpen.anchor?.line ?? carryReturnLine(was, next, open.path, place) })
     // The same box (a write or question on its way closes it by identity). Its quoted lines are the same code; their numbers may not be.
     if (movedOpen !== open) Object.assign(open, movedOpen, movedOpen.quote ? { quote: { text: movedOpen.quote.text, where: placeOf(movedOpen), origin: lineOrigin(movedOpen.path, movedOpen.anchor) } } : {})
     if (gone(movedOpen.path, movedOpen.gh)) desk.composer = undefined

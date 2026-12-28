@@ -1276,34 +1276,38 @@ export function carryAnchor(old: Review, fresh: Review, path: string, a: LineAnc
 }
 
 /** The keyboard returns beside a lost anchor. Follow a nearby line with context away from the deletion. */
-export function carryReturnLine(old: Review, fresh: Review, path: string, { side, line }: Pick<LineAnchor, 'side' | 'line'>): number {
+export function carryReturnLine(old: Review, fresh: Review, path: string, { side, line, shown }: Pick<LineAnchor, 'side' | 'line'> & { shown?: ReviewFile }): number {
   const left = side === 'LEFT'
   if ((left || !(old.repo?.readAt || fresh.repo?.readAt)) && sameCode(old, fresh, path, left ? 'base' : 'head')) return line
   const sides = sidesOf(old, fresh, path, left)
+  if (shown) sides.was = shownLines(shown, left)
   // shortcut: only the displayed diff can place a lost line here, use a commit-to-commit diff if invisible changes need to be followed.
-  const nearby = ({ no, text }: Shown['list'][number], beside: 'above' | 'below') => {
-    if (sides.now.byText.get(text)?.length !== 1) return false
+  const nearby = (no: number, text: string, beside: 'above' | 'below') => {
     const outside = no + (beside === 'above' ? -1 : 1)
-    return sides.was.byNo.has(outside) ? follow(sides, no, no, undefined, beside)?.sure : sides.was.byText.get(text)?.length === 1
+    if (sides.was.byNo.has(outside)) {
+      const hit = follow(sides, no, no, undefined, beside)
+      return hit?.sure ? hit.at : undefined
+    }
+    const matches = sides.now.byText.get(text)
+    if (matches?.length === 1 && sides.was.byText.get(text)?.length === 1) return matches[0]!.no
   }
   const text = sides.was.byNo.get(line)
-  const to = (l: Shown['list'][number]) => sides.now.byText.get(l.text)![0]!.no
   if (text !== undefined) {
-    const here = { no: line, text }
-    if (nearby(here, 'above') || nearby(here, 'below')) return to(here)
+    const here = nearby(line, text, 'above') ?? nearby(line, text, 'below')
+    if (here !== undefined) return here
   }
-  let before: Shown['list'][number] | undefined
+  let before: number | undefined
   for (let i = sides.was.list.length - 1; i >= 0; i--) {
-    const l = sides.was.list[i]!
-    if (l.no < line && nearby(l, 'above')) { before = l; break }
+    const { no, text } = sides.was.list[i]!
+    const at = no < line ? nearby(no, text, 'above') : undefined
+    if (at !== undefined) { before = at - no; break }
   }
-  const after = sides.was.list.find((l) => l.no > line && nearby(l, 'below'))
-  if (after) {
-    const at = to(after)
+  for (const { no, text } of sides.was.list) {
+    const at = no > line ? nearby(no, text, 'below') : undefined
     // When the gap kept its length, keep the offset within it.
-    return before && to(before) - before.no === at - after.no ? line + at - after.no : at
+    if (at !== undefined) return before === at - no ? line + before : at
   }
-  return before ? line + to(before) - before.no : line
+  return line + (before ?? 0)
 }
 
 /** A draft key of a question, not of a GitHub comment (editor/github.ts composerKey, editor/questions.tsx AskBox). */
