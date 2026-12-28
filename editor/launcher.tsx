@@ -85,7 +85,7 @@ export function WelcomeKeys({ keys }: { keys: [string | undefined, string][] }) 
 export function WelcomeAgent({ start, toggle, status, retry, blocked }: { start: ReactNode; toggle: ReactNode; status: string; retry: ReactNode; blocked: boolean }) {
   return <section className="welcome-card" aria-labelledby="welcome-agent">
     <h2 id="welcome-agent">{t('welcome.agent')}</h2><p>{t('welcome.agentDesc')}</p>
-    <div className="agent-picker-control">{start}{toggle}</div>
+    <div className="agent-picker-control btn-group">{start}{toggle}</div>
     <div className={`welcome-state${blocked ? ' blocked' : ''}`}><p role="status">{status}</p>{retry}</div>
   </section>
 }

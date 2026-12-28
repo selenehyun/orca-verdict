@@ -6165,7 +6165,7 @@ if (process.argv[5] === 'controls') {
   await sleep(300)
   // Beside Orca's own components, at rest and under the pointer.
   const pairs = await ev(`(async () => {
-    const [{ createElement: e }, { createRoot }, { Button, ShortcutKeyCombo }, { Checkbox, compareCss }] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/orca-ui.js', 'orca-ui/compare.js'].map((x) => import('/vendor/' + x)))
+    const [{ createElement: e }, { createRoot }, { Button, ShortcutKeyCombo }, { ButtonGroup, Checkbox, compareCss }] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/orca-ui.js', 'orca-ui/compare.js'].map((x) => import('/vendor/' + x)))
     const box = document.createElement('div')
     box.id = 'looks'
     box.style.cssText = 'position: fixed; inset: 0; z-index: 99; display: grid; grid-template-columns: 140px 140px; gap: 8px 24px; padding: 20px; place-content: start; place-items: start; background: var(--orca-background)'
@@ -6185,6 +6185,19 @@ if (process.argv[5] === 'controls') {
       const id = ['box', checked ? 'checked' : 'unchecked', disabled ? 'disabled' : 'enabled'].join(' ')
       pair(id, e(Checkbox, { key: 'o' + id, 'data-look': 'o' + id, checked, disabled }), e('input', { key: 'v' + id, 'data-look': 'v' + id, type: 'checkbox', checked, disabled, readOnly: true }))
     }
+    // Joined: icons, and a button with its menu arrow. Each button of a group is a pair of its own.
+    // Orca's filled ones are in no ButtonGroup, which would take their line away: these are the classes it writes on them.
+    const arrow = (key) => e('svg', { key, width: 14, height: 14, className: 'size-3.5' })
+    for (const [group, variant, size, ours, parts] of [
+      ['icons', 'outline-strong', 'icon-toolbar', 'btn icon', [arrow, arrow, arrow]], ['small icons', 'outline-strong', 'icon-xs', 'btn sm icon', [arrow, arrow, arrow]],
+      ['split', 'outline-strong', 'toolbar', 'btn', ['Session', arrow]], ['main split', 'default', 'toolbar', 'btn primary', ['Merge', arrow]]
+    ]) {
+      const ids = parts.map((part, i) => [part === arrow ? 'icon' : 'text', 'of the group', group, i + 1].join(' '))
+      pairs.push(...ids)
+      const filled = variant === 'default'
+      rows.push(e(filled ? 'div' : ButtonGroup, { key: 'o' + group, ...(filled && { style: { display: 'flex' } }) }, parts.map((part, i) => e(Button, { key: i, 'data-look': 'o' + ids[i], variant, size: part === arrow && size === 'toolbar' ? 'icon-toolbar' : size, className: !filled ? undefined : i ? 'rounded-l-none border-l border-primary-foreground/20' : 'rounded-r-none' }, part === arrow ? arrow() : part))),
+        e('div', { key: 'v' + group, className: 'btn-group' }, parts.map((part, i) => e('button', { key: i, 'data-look': 'v' + ids[i], type: 'button', className: ours + (part === arrow && size === 'toolbar' ? ' icon' : '') }, part === arrow ? arrow() : part))))
+    }
     createRoot(box).render(rows)
     await new Promise((done) => setTimeout(done, 300))
     return pairs
@@ -6195,7 +6208,7 @@ if (process.argv[5] === 'controls') {
     return ev(`(() => {
       const el = document.querySelector('[data-look="${id}"]'), c = getComputedStyle(el), key = el.querySelector('kbd, span > span'), k = key && getComputedStyle(key)
       const of = (c, names) => Object.fromEntries(names.map((x) => [x, c[x]]))
-      return { ...of(c, ['width', 'height', 'borderRadius', 'borderColor', 'backgroundColor', 'color', 'font', 'gap', 'opacity']), shadow: c.boxShadow.replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?|, $/g, '') || 'none', ...(k && { key: { ...of(k, ['height', 'borderRadius', 'backgroundColor', 'color', 'font']), border: k.borderWidth === '0px' ? 'none' : k.border } }) }
+      return { ...of(c, ['width', 'height', 'borderRadius', 'borderWidth', 'borderColor', 'backgroundColor', 'color', 'font', 'gap', 'opacity']), shadow: c.boxShadow.replaceAll(/rgba\\(0, 0, 0, 0\\) 0px 0px 0px 0px(, )?|, $/g, '') || 'none', ...(k && { key: { ...of(k, ['height', 'borderRadius', 'backgroundColor', 'color', 'font']), border: k.borderWidth === '0px' ? 'none' : k.border } }) }
     })()`)
   }
   for (const id of pairs) for (const hover of [false, true]) {

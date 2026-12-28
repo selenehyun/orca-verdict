@@ -727,7 +727,7 @@ const SEL_ICONS = {
 }
 export const selIcon = (icon: keyof typeof SEL_ICONS) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEL_ICONS[icon]}</svg>`
 function selButton(icon: keyof typeof SEL_ICONS, attrs: Record<string, string | undefined>, onClick: () => void) {
-  const b = button([], { class: 'btn sm', ...attrs }, onClick)
+  const b = button([], { class: 'btn sm icon', ...attrs }, onClick)
   b.innerHTML = selIcon(icon)
   return b
 }
@@ -828,7 +828,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
         openBox(s, path, view, sel.startLineNumber, end, anchor, action)
       }
       const ask = t('select.askAgent')
-      drawButtons = () => node.replaceChildren(
+      drawButtons = () => node.replaceChildren(h('div', { class: 'btn-group' },
         ...(hub.active() && inDiff(path, anchor) ? [selButton('comment', { 'aria-label': t('gh.comment'), title: t('gh.commentTitle') }, open())] : []),
         selButton('ask', { 'aria-label': ask, title: withKey(ask, 'ask'), 'aria-keyshortcuts': ariaKey('ask') }, open('ask')),
         ...(hasHistory(path) ? [selButton('history', { 'aria-label': t('history.title'), title: withKey(t('history.title'), 'lineHistory'), 'aria-keyshortcuts': ariaKey('lineHistory') }, () => {
@@ -836,7 +836,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
           shown = false
           historyFrom.get(ed)?.()
         })] : [])
-      )
+      ))
       drawButtons()
     }
     // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.

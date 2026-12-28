@@ -96,15 +96,17 @@ Use these and nothing between them. A variable, where there is one, comes before
 
 `scripts/style-policy.mjs`, part of `scripts/check-ci.sh`, fails when a branch adds a raw colour, a text size or radius that is not a step, or an inline `style` that sets one of these. When a value has to stay, say why on its line: `/* style-ok: <reason> */`.
 
+It also fails when a branch adds a control that is not one of the [parts](#parts): a button whose own tag names only other classes, on the same line; an icon written as text (`×`, `▾`); a native `select` without `.gh-pick`, a range or a separator. When none of the parts fits, such as for a mark between two lines of code, say why on its line, in JSX inside the tag: `/* own-control: <reason> */`.
+
 These stay outside the steps for a reason:
 
 - **Code** in the diff and in a finding's rows is `var(--code-size)` in `var(--code-font)`, from the person's editor settings.
 - **The welcome page's** headings (17px, and 23px to 35px) and **the list's count** (26px) are the only big text.
 - **A finding's claim** (14px) is the one sentence the person decides on.
-- **Marks drawn as text** (`●`, `▸`, `+`, `•`) take the size at which they look right.
+- **Marks drawn as text** (`●`, `+`, `•`) take the size at which they look right.
 - **Dialogs** have Orca's own radius (`.gh-submit`, `.summary`). A `.gh-submit` title is 14px; in the one that opens a PR (`.gh-open`) it is 16px.
 - **The address field** `.gh-url` on Get Started and in the dialog that opens a PR uses Orca's 36px input.
-- **A joined pair**, such as a button and its menu arrow, is round on its outer side only.
+- **Joined buttons** (`.btn-group`), such as a button and its menu arrow, are round on their outer sides only, with one line between them: their border, or in filled ones 20% of the text's colour.
 
 Orca's radius is 10px by default and can change with a theme, so `--ctl-radius` is not the same as 6px. The seeded shots use 6px.
 
@@ -122,6 +124,7 @@ Two levels, no third:
 | You want | Use | Not |
 | --- | --- | --- |
 | A button | `.btn`, small `.btn.sm`; the one main action `.btn.primary`. [Buttons](#buttons) | A styled `div`, a second filled button |
+| Buttons that belong together, a button and its menu arrow | `.btn-group` around `.btn`s, with `.icon` on each that is only an icon | A pill, a line of your own between them |
 | A button that waits | `busyBtn`, and `failNote` beside it for why it failed | A button that stays pressable |
 | A chip | `.gh-badge` with `.ok`, `.warn` or `.pending`; a PR's state `.gh-state` | A new pill |
 | A question and its answer | `.msg.human` and `.msg.agent`, the name first in `.who` or from `agentWho` | A card inside a card |
@@ -147,7 +150,7 @@ The looks are those of Orca's `Button`: `outline-strong`, and `default` for `.pr
 - `.btn.primary`: the single affirmative action. A screen or dialog has one.
 - `.btn`: every other action. All have the same weight.
 - `.link`: actions inside text and in the head of a comment (Ask, Edit, Fold).
-- `.icon-btn`: an icon alone, always with a [tooltip](#tooltips).
+- `.icon-btn`: an icon alone, always with a [tooltip](#tooltips). Inside a `.btn-group` it is `.btn.icon`, with a tooltip too.
 - `.danger` on `.btn` or `.link`: delete and discard of written text.
 - **The way back stays quiet.** Cancel, Close and Dismiss lose nothing, so they are a `.link`, or a plain `.btn` beside another one: no colour, no fill. `Esc` does the same.
 
@@ -157,7 +160,7 @@ A tooltip (`title`, with the same words in `aria-label`) names a control that ha
 
 ### Icons
 
-- Octicons (MIT) or the marks already used nearby (`↻`, `×`, `▾`), as inline SVG with `fill: currentColor`. No icon library.
+- Octicons (MIT) or the SVG already used nearby, inline and with `currentColor`. No icon library, and no new icon written as text (`↻`, `×`, `▾`).
 - 16px, or 14px beside 12px text. The colour comes from the text around it.
 - `aria-hidden="true"` when words stand beside it.
 

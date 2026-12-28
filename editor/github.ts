@@ -3985,7 +3985,7 @@ function openForm(text: string): HTMLElement {
         onClick: () => void checkAgent(agent?.state === 'ready' ? 'open' : 'start')
       }),
       toggle: jsx(LaunchButton, {
-        className: 'agent-picker-toggle', 'aria-label': t('agent.choose'), title: t('agent.choose'), 'aria-haspopup': 'dialog', 'aria-expanded': !!pickerPanel,
+        className: 'icon agent-picker-toggle', 'aria-label': t('agent.choose'), title: t('agent.choose'), 'aria-haspopup': 'dialog', 'aria-expanded': !!pickerPanel,
         disabled: checkingAgent || !!agent?.state || !agent?.count,
         onClick: (e) => pickAgent(e.currentTarget),
         onKeyDown: (e) => {

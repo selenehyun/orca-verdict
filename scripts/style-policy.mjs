@@ -1,4 +1,4 @@
-// Fails on a look the style guide does not have, only where the branch adds it: node scripts/style-policy.mjs [base] [head]
+// Fails on a look or a control the style guide does not have, only where the branch adds it: node scripts/style-policy.mjs [base] [head]
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
@@ -31,6 +31,46 @@ const FUNCTION = /(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\((?!\s
 const COLOUR_PROPERTY = /^(?:(?:[\w-]+-)?color|background(?:-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|outline|fill|stroke|(?:box|text)-shadow|filter|text-decoration|column-rule)$/
 const RADIUS_PROPERTY = /^border-(?:[\w-]+-)?radius$/
 
+// What a button may be: a look of the guide's Parts, or a row of a list or menu.
+const BUTTONS = new Set('btn icon-btn link seg tab more fold-toggle row ac-row agent-picker-row fname'.split(' '))
+const CONTROL = /<(?:button|Btn|BusyBtn|KeyButton|select|input|summary|div|span)\b|(?<![\w.])(?:h|btn|button|busyBtn)\((?!\))/g
+const ICON = /([>'"`])\s*([×≡↻‹›▾▸▴])\s*(?=['"`<])/g
+
+/** The own words of the tag or call that starts here: of `<button …>` up to its end, of `btn(label, { … })` without what is nested. */
+function ownTag(text) {
+  const jsx = text[0] === '<'
+  let own = ''
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    const string = /^(["'`])(?:\\.|(?!\1).)*\1/.exec(text.slice(i))?.[0]
+    if (string) {
+      if (jsx || depth <= 2) own += string
+      i += string.length - 1
+      continue
+    }
+    if (jsx && !depth && c === '>') break
+    if ('({['.includes(c)) depth++
+    if (jsx || depth <= 2) own += c
+    if (')}]'.includes(c) && --depth <= 0 && !jsx) break
+  }
+  return own
+}
+/** The controls a line makes that are not the guide's. */
+function ownControls(line) {
+  const out = [...line.matchAll(ICON)].map(([, , icon]) => [`icon ${icon}`, `${icon} is an icon written as text. Use an inline SVG.`, 'icons'])
+  for (const { index, 0: start } of line.matchAll(CONTROL)) {
+    const tag = ownTag(line.slice(index))
+    const name = start[0] === '<' ? start.slice(1) : start === 'h(' ? /^h\(\s*['"](\w+)/.exec(tag)?.[1] : 'button'
+    const native = name === 'select' ? 'select' : name === 'input' && /\btype['"]?\s*[=:]\s*\{?['"]range/.test(tag) ? 'range' : /\brole['"]?\s*[=:]\s*\{?['"]separator/.test(tag) ? 'separator' : ''
+    const classes = /\bclass(?:Name)?['"]?\s*[=:]\s*\{?[^"'`{},]*["'`]([^"'`]*)/.exec(tag)?.[1].trim().split(/\s+|\$\{/)
+    if (native === 'select' && classes?.includes('gh-pick')) continue
+    if (native) out.push([`control ${native}`, `A ${native} of its own does not look like Orca's. Use a part of the guide.`, 'parts'])
+    else if (/^(?:button|Btn|BusyBtn|KeyButton|summary)$/.test(name) && classes?.[0] && !classes.some((x) => BUTTONS.has(x))) out.push([`control .${classes[0]}`, `.${classes[0]} is a button of its own. Use .btn, .icon-btn or .link.`, 'buttons'])
+  }
+  return out
+}
+
 /** The step a value should have been: its neighbours on the list, with their variables. */
 function near(list, value) {
   if (!/(?:px|r?em)$/.test(value)) return `one of its steps, such as ${list[2][0]}`
@@ -59,11 +99,15 @@ export function findings(text) {
   code.forEach((full, i) => {
     const line = full.replace(/(^|\s)\/\/.*$/, '')
     if (/^\S/.test(line)) selector = line
-    const reason = /(?:\/\*|\/\/)\s*style-ok:(.*?)(?:\*\/|$)/.exec(lines[i])
-    if (reason?.[1].trim()) return
-    const add = (key, say, section) => {
-      if (!out.some((x) => x.line === i + 1 && x.key === key)) out.push({ line: i + 1, key, say: `${say} See ${GUIDE}#${section}.${reason ? ' "style-ok:" needs a reason after it.' : ''}` })
+    const why = (mark) => new RegExp(`(?:/\\*|//)\\s*${mark}:(.*?)(?:\\*/|$)`).exec(lines[i])?.[1].trim()
+    const mark = (mark, reason) => (key, say, section) => {
+      if (!out.some((x) => x.line === i + 1 && x.key === key)) out.push({ line: i + 1, key, mark, say: `${say} See ${GUIDE}#${section}.${reason === '' ? ` "${mark}:" needs a reason after it.` : ''}` })
     }
+    const own = why('own-control')
+    if (!own) for (const x of ownControls(line)) mark('own-control', own)(...x)
+    const reason = why('style-ok')
+    if (reason) return
+    const add = mark('style-ok', reason)
     const colour = (name, value) => /^#(?:0{4}|0{8})$/.test(value) || add(`colour ${value.toLowerCase()}`, `${value} is a raw colour. ${/shadow/.test(name) ? 'Use var(--shadow).' : 'Use a variable, or a color-mix() of one.'}`, /shadow/.test(name) ? 'elevation' : 'colour')
     const inline = /\bstyle\s*[:=]\s*[`'"{]/.exec(line)?.index ?? Infinity
     const declarations = [
@@ -131,7 +175,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const all = added(from, head)
   for (const x of all) console.error(`${x.path}:${x.line}: ${x.say}`)
   if (all.length) {
-    console.error('If it has to stay, say why on the line: /* style-ok: <reason> */')
+    for (const mark of new Set(all.map((x) => x.mark))) console.error(`If it has to stay, say why on the line${mark === 'own-control' ? ' (in JSX, inside the tag)' : ''}: /* ${mark}: <reason> */`)
     process.exitCode = 1
   }
 }
