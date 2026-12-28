@@ -19,14 +19,14 @@ import { diffSource } from '../../src/gh-model'
 import { type Action, actionOf, changedKeys, coded, codeOf, locale, t, text as textOf } from '../../src/i18n'
 import type { DirectorStatus, SelectionTrace } from '../../src/protocol'
 import type { DiffMode } from '../../src/diff-model'
-import { drawButtons, h, keyTag, newId, showInZone } from '../diff'
+import { drawButtons, h, keyTag, newId, scrollIntoDiffView, showInZone } from '../diff'
 import { announce, answerPlaces, answerAgentName, answerMarkdown } from '../github'
 import { FoldArrow, Icon } from '../icons'
 import { onFrame, paced, sent, tab, store } from '../pending'
 import { isUsageLimit } from '../../src/usage-limit'
 import { AnswerAgent, limitNoticeText } from '../agent-limit'
-import { drawIn } from '../ui'
-import { createElement } from '../../vendor/react/react.js'
+import { drawIn, dropDraw, Own } from '../ui'
+import { createElement, Fragment } from '../../vendor/react/react.js'
 import { Anchors, DWELL_S, Signals, toRect, type AnchorHost } from './anchors'
 import { CursorRenderer, cursorCss } from './renderer'
 import { viewSettings } from './settings'
@@ -50,15 +50,15 @@ export type CursorHost = AnchorHost & {
   review(): Review | undefined
   cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined
   saveExplanation(entry: SelectionExplanation, source: Review): void
-  /** The view settings the header's menu shows beside the cursor's own. */
-  view(): { layout: DiffMode; focus: boolean; forms: (typeof FORMS)[number]; notes: boolean; marks: (typeof MARKS)[number] }
+  /** What the header's menu and the key of the marks go by. */
+  view(): { layout: DiffMode; marks: (typeof MARKS)[number] }
   toggleLayout(): void
   toggleFocus(): void
-  setForms(next: (typeof FORMS)[number]): void
-  toggleNotes(): void
   setMarks(next: (typeof MARKS)[number]): void
   /** The window that changes the review's keys (editor/keys.tsx). */
   openKeys(): void
+  /** The window with how the diff shows the code (editor/editor-settings.tsx). */
+  openEditor(): void
   /** The window with a switch for each thing the cursor does (editor/cursor-settings.tsx). */
   openSettings(settings: CursorSettings): void
   /** What it shows changed. */
@@ -477,6 +477,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     renderer.el.style.visibility = ''
     const { x, y } = renderer.box()
     renderer.releaseSelection({ ...shapeFor('pointer', renderer.box(), windowRect()), x, y }, true)
+    if (response) dropDraw(response)
     response = undefined
     unsettle()
     seenRequest = false
@@ -538,7 +539,7 @@ export function mountCursor(host: CursorHost): CursorApi {
           const source = review && !selectionChanged(review, saved) && saved.diffTag === textTag(diffSource(review)) ? review : null
           const { path, side, line, endLine } = saved
           const origin = { path, ref: side === 'old' ? 'base' as const : 'head' as const, line, endLine }
-          response.append(question, answerMarkdown(saved.text, saved.steps, source, origin, `selection-reply:${saved.id}`))
+          const words = [createElement(Own, { el: question }), answerMarkdown(saved.text, saved.steps, source, origin, `selection-reply:${saved.id}`)]
           const places = source && answerPlaces(saved.text, source.files, saved.steps, origin)
           if (source && places && (saved.steps?.length || places.length >= 2)) {
             const follow = document.createElement('button')
@@ -550,8 +551,9 @@ export function mountCursor(host: CursorHost): CursorApi {
               closeQuestion()
               host.followSelectionAnswer(saved.id, text, places, source)
             }
-            response.append(follow)
+            words.push(createElement(Own, { el: follow }))
           }
+          drawIn(response, createElement(Fragment, null, ...words))
         }
       }
       if (!response && q.finding && (!f || (request ? !waitingForAgent(request) : seenRequest))) {
@@ -577,10 +579,12 @@ export function mountCursor(host: CursorHost): CursorApi {
     }
     if (response && inSight(answerRow(q.id)) && !inBubble()) {
       if (document.hasFocus()) return closeQuestion(), true
+      dropDraw(response)
       response = undefined // the person is in another window: the dots stay, and it lands when they are back
     }
     if (response && q.finding && response.parentElement !== bubble && settle !== -1) {
       settle ||= window.setTimeout(() => ((settle = -1), draw()), 200)
+      dropDraw(response)
       response = undefined // made again as it opens: a diagram is drawn only on the page
       return true
     }
@@ -634,7 +638,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     if (row && !inSight(row)) {
       const body = row.closest('.card-body')
       if (body) body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top
-      if (!showInZone(row)) row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+      if (!showInZone(row)) scrollIntoDiffView(row, { block: 'nearest', inline: 'nearest', behavior: 'instant' })
     }
     const finish = () => {
       questionFlight = undefined
@@ -676,6 +680,11 @@ export function mountCursor(host: CursorHost): CursorApi {
   card.setAttribute('aria-label', t('select.explanation'))
   const meaning = document.createElement('div')
   meaning.setAttribute('role', 'status')
+  const meaningText = (text: string) => {
+    diagramSize.disconnect()
+    dropDraw(meaning)
+    meaning.textContent = text
+  }
   const attribution = document.createElement('div')
   const limitNotice = document.createElement('p')
   limitNotice.className = 'ac-selection-stale'
@@ -713,9 +722,9 @@ export function mountCursor(host: CursorHost): CursorApi {
       const source = saved
         ? current && (saved.side === 'new' || saved.baseRevision) && !selectionChanged(current, saved) ? current : null
         : answer?.source ?? current
-      meaning.replaceChildren(answerMarkdown(text, undefined, source, answer?.origin, `selection-meaning:${saved?.id ?? answer?.id}`))
+      drawIn(meaning, answerMarkdown(text, undefined, source, answer?.origin, `selection-meaning:${saved?.id ?? answer?.id}`))
       diagramSize.observe(meaning)
-    } else meaning.textContent = text
+    } else meaningText(text)
   }
   retry.onclick = () => {
     if (answer?.phase === 'done' && !handsFull()) {
@@ -797,6 +806,8 @@ export function mountCursor(host: CursorHost): CursorApi {
     answer = undefined
     cardBox = undefined
     card.hidden = true
+    diagramSize.disconnect()
+    dropDraw(meaning)
     if (answerRenderer) {
       answerRenderer.el.style.visibility = ''
       if (answerDot) answerRenderer.releaseSelection(answerDot, answerRenderer !== renderer)
@@ -943,7 +954,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     const near = a.event.near
     const finding = near?.overlaps ? a.source?.findings.find((f) => f.id === near.id) : undefined
     const hunk = studied(a.event)
-    meaning.textContent = textOf(reason) || finding?.title || (hunk && summaryOf(hunk.key)) || t('select.noAnswer')
+    meaningText(textOf(reason) || finding?.title || (hunk && summaryOf(hunk.key)) || t('select.noAnswer'))
     meaning.setAttribute('aria-busy', 'false')
     retry.hidden = isUsageLimit(reason)
     placeSelection()
@@ -997,7 +1008,7 @@ export function mountCursor(host: CursorHost): CursorApi {
     a.agentId = undefined
     showAgent()
     partial.hidden = true
-    meaning.textContent = waiting
+    meaningText(waiting)
     meaning.setAttribute('aria-busy', 'true')
     retry.hidden = true
     placeSelection()

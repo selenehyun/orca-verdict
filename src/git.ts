@@ -42,18 +42,21 @@ function checkoutsOf(avoid: string[]): string[] {
       if (dirname(d) === d) return from
     }
   }
-  const tops = avoid.flatMap((dir) => [fullPath(dir), realOr(dir)]).map(top).flatMap((t) => [t, realOr(t)])
+  const paths = new Set(avoid.flatMap((dir) => [fullPath(dir), realOr(dir)]))
+  const tops = [...new Set([...paths].map(top))].flatMap((t) => [t, realOr(t)])
   return [...new Set(tops.map(trim))].filter((t) => !own(t))
 }
 /** `file` (a program or a folder) lies in one of the checkouts `tops`, where it is named or where it really is. */
 const within = (file: string, tops: string[]) => {
+  if (!tops.length) return false
   const at = [fullPath(file), realOr(file)]
   return tops.some((t) => at.some((f) => same(f.slice(0, t.length + 1), t + sep) || same(f, t)))
 }
 /** `file` lies outside the checkout `dir` is in, both where it is named and where it really is: a checkout's own files
  *  never run as a program of ours. */
-export const outside = (file: string, dir: string) => !within(file, checkoutsOf([dir]))
-const fits = (file: string, tops: string[]) => isFullPath(file) && isProgram(file) && !within(file, tops)
+export const outside = (file: string, dir: string) => outsideProgram(file, checkoutsOf([dir]))
+const outsideProgram = (file: string, tops: string[]) => !within(file, tops) && !within(dirname(file), tops)
+const fits = (file: string, tops: string[]) => isFullPath(file) && isProgram(file) && outsideProgram(file, tops)
 /** One rule for every program we start, found or given: named in full, executable, outside each checkout in `avoid`. */
 export const usable = (file: string, avoid: string[] = []) => fits(file, checkoutsOf(avoid))
 /** `env` for a program started in the checkouts `avoid`: PATH keeps only folders named in full and outside them, so what
@@ -108,15 +111,15 @@ const unstartable = (e: Error | null): e is Error => !!e && !!(e as { syscall?: 
 /** Where a bare name is looked up with no PATH, as Node does. */
 export const pathOr = (path: string | undefined) => path ?? (WIN ? '' : '/usr/bin:/bin')
 /** execFile for git and gh; every call of them goes through here. A bare name is looked up as findPrograms does, away from
- *  the folders the call works in (its cwd, else this process's, and git's -C), and the full path is started; a program not
+ *  the folders the call works in (its cwd, else this process's, and git's -C) and any extra checkouts in `avoid`. A program not
  *  found is the ENOENT it always was. PATH unset searches /usr/bin:/bin, as Node does. Looked up on each call (a few stats),
  *  so a PATH folder that gains the program wins at once; one that cannot start (a script whose interpreter is gone, a binary
  *  for another machine) gives way to the next, as execvp does; none starts: why the first did not. A full path given (gh's Homebrew ones) passes the same rule. `stdin` goes to each. */
-export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2], done: Parameters<typeof execFile>[3], stdin?: string, beforeStart?: () => void) {
-  const avoid = [fullPath(options.cwd ?? '.'), ...(args[0] === '-C' && args[1] ? [fullPath(options.cwd ?? '.', args[1])] : [])]
-  const tops = checkoutsOf(avoid)
-  const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((options.env ?? process.env).PATH), [], tops)
-  const env = envFor(tops, options.env)
+export function execProgram(name: string, args: string[], options: Parameters<typeof execFile>[2] & { avoid?: string[] }, done: Parameters<typeof execFile>[3], stdin?: string, beforeStart?: () => void) {
+  const { avoid = [], ...exec } = options
+  const tops = checkoutsOf([...new Set([fullPath(exec.cwd ?? '.'), ...(args[0] === '-C' && args[1] ? [fullPath(exec.cwd ?? '.', args[1])] : []), ...avoid])])
+  const files = isAbsolute(name) ? [name].filter((f) => fits(f, tops)).values() : programs(name, pathOr((exec.env ?? process.env).PATH), [], tops)
+  const env = envFor(tops, exec.env)
   const start = (failed?: Error): ReturnType<typeof execFile> | undefined => {
     const file = files.next().value
     if (!file) return void done(failed ?? Object.assign(new Error(`spawn ${name} ENOENT`), { code: 'ENOENT' }), '', '')
@@ -127,7 +130,7 @@ export function execProgram(name: string, args: string[], options: Parameters<ty
     }
     let child: ReturnType<typeof execFile>
     try {
-      child = execFile(file, args, { ...options, env }, (e, out, err) => (unstartable(e) ? start(failed ?? e) : done(e, out, err)))
+      child = execFile(file, args, { ...exec, env }, (e, out, err) => (unstartable(e) ? start(failed ?? e) : done(e, out, err)))
     } catch (e) {
       // Node reports some of them (a bad executable format) by throwing.
       return unstartable(e as Error) ? start(failed ?? (e as Error)) : void done(e as Error, '', '')
@@ -183,7 +186,7 @@ export function endsGroup(child: Pick<ReturnType<typeof spawn>, 'pid' | 'kill' |
 export function spawnCli(command: string[], args: string[], o: { cwd?: string; checkout?: string }): ReturnType<typeof spawn> {
   const tops = checkoutsOf([o.cwd ?? '.', ...(o.checkout ? [o.checkout] : [])])
   let why = new Error(coded('cli.inCheckout', { cli: command[0] }))
-  if (!within(command[0], tops))
+  if (outsideProgram(command[0], tops))
     try {
       const child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: envFor(tops), detached: !WIN, ...(o.cwd ? { cwd: o.cwd } : {}) })
       endsGroup(child)
@@ -314,17 +317,31 @@ export function parseUnifiedDiff(diff: string): ReviewFile[] {
 export const gitShow = (cwd: string, ref: string, path: string) =>
   gitFileAt(cwd, ref, path).then((file) => file.text)
 
-/** A file's bytes at a ref, as gitFileAt names it: null when it is larger than `max`. */
-export async function gitBytesAt(cwd: string, ref: string, path: string, max: number): Promise<Uint8Array | null> {
-  const name = `${await commitAt(cwd, ref, path)}:${path}`
-  if (Number(await run(cwd, ['cat-file', '-s', name])) > max) return null
-  return new Promise((resolve, reject) => execProgram('git', ['-C', cwd, 'cat-file', 'blob', name], { maxBuffer: max, encoding: 'buffer' }, (error, out) => error ? reject(error) : resolve(out as unknown as Uint8Array)))
+/** A file's bytes at a ref, as gitFileAt names it: null when it is larger than `max`, `link` when it is one. */
+export async function gitBytesAt(cwd: string, ref: string, path: string, max: number, signal?: AbortSignal): Promise<Uint8Array | 'link' | null> {
+  const entry = await run(cwd, ['ls-tree', '-l', '-z', '--full-tree', await commitAt(cwd, ref, path, signal), '--', literal(path)], [0], signal)
+  const [, mode, sha, size] = /^(\d+) blob ([0-9a-f]+) +(\d+)\t/.exec(entry) ?? []
+  if (!mode) throw new Error(coded('git.noPath', { path, ref }))
+  if (mode === '120000') return 'link'
+  if (Number(size) > max) return null
+  signal?.throwIfAborted()
+  return new Promise((resolve, reject) => execProgram('git', ['-C', cwd, 'cat-file', 'blob', sha!], { maxBuffer: max, encoding: 'buffer', signal }, (error, out) => error ? reject(error) : resolve(out as unknown as Uint8Array)))
 }
-async function commitAt(cwd: string, ref: string, path: string) {
+/** The folder that all worktrees of a repository share. */
+export const commonDir = async (cwd: string, signal?: AbortSignal) => realpathSync.native((await run(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'], [0], signal)).trim())
+/** The two sides of a local review as commits, which stay what they are while its branches move on. A base that has no commit stays as it was. */
+export async function pinned(cwd: string, { base, head }: { base: string; head: string }, signal?: AbortSignal): Promise<{ base: string; head: string }> {
+  if (!isSafeRef(head)) throw new Error('ref must be a plain git ref')
+  const at = (await run(cwd, ['rev-parse', '--verify', `${head}^{commit}`], [0], signal)).trim()
+  const from = await commitAt(cwd, `${base.split('...')[0]}...${at}`, '.', signal).catch(() => base)
+  signal?.throwIfAborted()
+  return { base: from, head: at }
+}
+async function commitAt(cwd: string, ref: string, path: string, signal?: AbortSignal) {
   const refs = ref.split('...')
   if (refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
   if (!isTreePath(path)) throw new Error('path must be inside the repository')
-  return refs.length === 2 ? (await run(cwd, ['merge-base', ...refs])).trim() : ref
+  return refs.length === 2 ? (await run(cwd, ['merge-base', ...refs], [0], signal)).trim() : ref
 }
 
 /** `resolveSuffix`: where nothing has that exact path, the one file whose path ends with it, or all of them as `matches`. */
@@ -381,15 +398,16 @@ export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--
 /** What one git may print. */
 const MOST = 16 * 1024 * 1024
 const tooMuch = (e: Error) => /maxBuffer/.test(e.message)
-/** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`. */
-export const run = (cwd: string, args: string[], ok = [0]) =>
-  new Promise<string>((resolve, reject) =>
-    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: MOST }, (error, stdout) => {
+/** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`, and starts nothing once `signal` has ended. */
+export const run = (cwd: string, args: string[], ok = [0], signal?: AbortSignal) =>
+  new Promise<string>((resolve, reject) => {
+    signal?.throwIfAborted()
+    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: MOST, signal }, (error, stdout) => {
       const code = (error as { code?: unknown } | null)?.code
       if (error && (typeof code !== 'number' || !ok.includes(code))) reject(new Error(`git ${args[0]} failed: ${error.message}`))
       else resolve(stdout)
     })
-  )
+  })
 
 /** How long a fetch is waited for, counted from the press or read it is for: under the editor's own 120 s, so the person reads
  *  why, and nothing is made from a fetch that ends after they were told. */

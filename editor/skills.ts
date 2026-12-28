@@ -3,9 +3,10 @@
 // the run live in the review file (the MCP tools and the worker write them); this module only reads them.
 import type { Finding, Review } from '../src/format'
 import { mergeSkills, runActive, runningSkill, type Skill, type SkillSaid, type SkillStatus } from '../src/skills'
+import type { PluginRequestInput } from 'orca'
 import type { ReviewMdDraft, ReviewMdLook, SkillsWhere } from '../src/protocol'
 import { codeOf, coded, locale, t, text as textOf } from '../src/i18n'
-import { focusSoon } from './github'
+import { elapsed, focusSoon } from './github'
 import type { hub } from './main'
 import { focusTerminal, ofTab, onFrame, pendingActions, sent, tab, why, store } from './pending'
 
@@ -52,6 +53,8 @@ let filter: string | undefined
 /** Why the last ask did not reach the session, by askOf; shown instead of the endless 받는 중. */
 const askFailed = new Map<string, string>()
 
+const draftVisible = () => document.visibilityState === 'visible' && innerWidth > 0
+
 let presses = pendingActions(() => {})
 export function mountSkills(next: SkillsHost) {
   host = next
@@ -61,9 +64,18 @@ export function mountSkills(next: SkillsHost) {
   })
   onFrame('skills.draftChanged', () => void lookDraft())
   // Orca may miss an agent's last status (its terminal was closed): asked again while the draft is being written.
-  setInterval(() => {
-    if (drafts?.draft?.kind === 'writing' && document.visibilityState === 'visible' && innerWidth > 0) void lookDraft()
-  }, 15_000)
+  const refreshDraft = () => {
+    const known = draftKnown()
+    if ((known?.draft?.kind === 'writing' || known?.look?.result === 'running') && draftVisible()) void lookDraft()
+  }
+  setInterval(refreshDraft, 15_000)
+  addEventListener('resize', () => { if (open) readSuggestion() })
+  document.addEventListener('visibilitychange', () => {
+    if (draftVisible()) {
+      if (open) readSuggestion()
+      void lookDraft()
+    }
+  })
   return { button, chips, said, filtered, sessionLooked: (pressed?: boolean) => (void lookDraft(), sessionLooked(pressed)), notice, reviewed }
 }
 
@@ -239,7 +251,13 @@ const draftRepo = () => {
 /** How the REVIEW.md draft of the review `of` stands. Undefined: not known, so the row says nothing. */
 let drafts: { of: string; draft?: ReviewMdDraft; notice?: { project: string; name?: string; found?: number }; away?: true; local?: true; look?: ReviewMdLook } | undefined
 let draftLooks = 0
-type LookInput = { mode?: ReviewMdLook['mode']; later?: true; count?: true; reviewed?: true; pr?: string }
+type LookInput = NonNullable<PluginRequestInput<'skills.draft'>['look']>
+function readSuggestion(known = draftKnown()) {
+  const look = known?.look
+  if (!draftVisible() || !draftState('skills-md', known)?.unread || look?.at === undefined) return
+  look.unread = undefined
+  void tab('skills.draft', { ...draftRepo(), look: { seen: look.at } }).catch(() => {})
+}
 async function lookDraft(look?: LookInput) {
   const of = host.cost()
   const turn = ++draftLooks
@@ -247,6 +265,7 @@ async function lookDraft(look?: LookInput) {
   const out = await tab('skills.draft', { ...draftRepo(), ...(look ? { look } : {}) }).catch(() => undefined)
   if (turn !== draftLooks || !out) return // a read that failed changes nothing that is known
   const now = of === host.cost() ? { of, ...out } : undefined
+  if (open && now) readSuggestion(now)
   if (JSON.stringify(now) === JSON.stringify(drafts)) return
   drafts = now
   host.render()
@@ -271,12 +290,14 @@ export function draft(id: RowId) {
   if (presses.busy(key)) return
   draftIn.set(key, id)
   const inList = !!document.querySelector('.invite :focus-visible') // after a click the next key is the review's (backOn)
+  const adds = host.draftable() === 'add'
   void presses.run(key, async () => {
-    const { workspace, ready, none } = await tab('skills.draftReviewMd', { ...draftRepo(), ...(host.draftable() === 'add' ? { adds: true } : {}) }, { timeoutMs: 120_000 })
+    const { workspace, ready, none } = await tab('skills.draftReviewMd', { ...draftRepo(), ...(adds ? { adds: true } : {}) }, { timeoutMs: 120_000 })
     await lookDraft()
     if (ready || none) return none && !open ? host.flash(t('skills.lookResult.none')) : undefined // the row says so, and for one that is ready the notice
+    if (adds && open && still(at)) return
     host.flash(t('skills.draftStarted', { workspace: workspace! }))
-    if (!open || !still(at)) return
+    if (adds || !open || !still(at)) return
     open = false
     focusSoon(() => document.querySelector<HTMLElement>('.skills-btn')?.focus())
   }).then((ok) => {
@@ -311,6 +332,7 @@ function notice() {
 /** Opens the menu at the choice of what happens after ten more reviews. */
 function showLook() {
   open = true
+  readSuggestion()
   host.render()
   focusSoon(() => {
     const at = document.querySelector<HTMLElement>('.skills-md [role=radio][aria-checked=true]')
@@ -341,13 +363,15 @@ export function putAway() {
 }
 const dayOf = (at: number) => new Date(at).toLocaleDateString(locale(), { month: 'long', day: 'numeric' })
 /** The row where the repository has a REVIEW.md: what a look finds and costs, how the last one ended, and what happens by itself. */
-function lookState(look: ReviewMdLook | undefined, running: boolean) {
-  const { mode, at, result, why, found, read, reviewed, noAgent, left } = look ?? { mode: 'auto' as const }
+function lookState(look: ReviewMdLook | undefined, running: boolean, ready: boolean) {
+  const { mode, at, result, why, found, read, reviewed, noAgent, left, elapsed: took } = look ?? { mode: 'auto' as const }
   const ended = result === 'found' && found ? t('skills.lookResult.found', { n: found }) : result === 'none' ? t('skills.lookResult.none') : result === 'stopped' ? t('skills.lookResult.stopped') : ''
+  const checked = at !== undefined && read !== undefined ? t('skills.lookRead', { n: read }) : ''
+  const since = reviewed === undefined ? '' : t(at === undefined ? 'skills.lookReviewed' : 'skills.lookSince', { n: reviewed })
   return {
-    lines: running ? [] : [
+    lines: running ? [] : ready ? [[ended, checked, took === undefined ? '' : t('skills.lookTook', { time: elapsed(0, took) })].filter(Boolean).join(' · '), since].filter(Boolean) : [
       at === undefined ? t('skills.lookNever') : [t('skills.lookLast', { day: dayOf(at) }), ended].filter(Boolean).join(' · '),
-      [at !== undefined && read !== undefined ? t('skills.lookRead', { n: read }) : '', reviewed === undefined ? '' : t(at === undefined ? 'skills.lookReviewed' : 'skills.lookSince', { n: reviewed })].filter(Boolean).join(' · '),
+      [checked, since].filter(Boolean).join(' · '),
       result === 'stopped' && why ? textOf(why) : '',
       left ? t('skills.lookLeft', { workspace: left }) : '',
       noAgent ? t('skills.lookNoAgent') : ''
@@ -355,28 +379,47 @@ function lookState(look: ReviewMdLook | undefined, running: boolean) {
     mode: { chosen: () => mode, choose: (mode: ReviewMdLook['mode']) => tellLook({ mode }) }
   }
 }
+function lookProgress(look?: ReviewMdLook, draft?: ReviewMdDraft) {
+  if (look?.at === undefined || look.result !== 'running' || !look.phase || draft?.asks) return
+  const { at, phase, read } = look
+  const current = phase === 'collect' ? 0 : phase === 'open' ? 1 : 2
+  const steps = [
+    [t('skills.lookCollect'), read === undefined ? t('skills.lookNoCount') : t('skills.lookCollected', { n: read })],
+    [t('skills.lookOpenNext'), t('skills.lookOpened'), t('skills.lookOpen')],
+    [t('skills.addReviewMd'), '', t('skills.lookRunning')]
+  ]
+  return { at, current: current - Number(!!look.localOnly), steps: steps.flatMap(([next, done, now], i) => i === 0 && look.localOnly ? [] : [{
+    state: i > current ? 'next' : i === current ? 'now' : i === 0 && read === undefined ? 'unavailable' : 'done',
+    label: i > current ? next : i === current ? now ?? next : done
+  }]) }
+}
 /** How the draft row stands: not where the change under review touches REVIEW.md. */
-export function draftState(id: RowId) {
-  const known = draftKnown()
+export function draftState(id: RowId, known = draftKnown()) {
   const adds = host.draftable() === 'add'
   if (!known || !host.draftable() || (adds && !known.local) || host.review()?.files.some((f) => f.path === 'REVIEW.md')) return
   const { kind, project, terminalId, asks, starting } = known.draft ?? {}
   // Only while it can be true: an agent that works after all is no failure.
   const fails = (!kind || kind === 'stopped' || starting) && draftIn.get(draftKey()) === id
-  const running = kind === 'writing' || (adds && known.look?.result === 'running')
+  const running = adds ? known.look?.result === 'running' || (kind === 'writing' && !starting) : kind === 'writing'
+  const progress = adds ? lookProgress(known.look, known.draft) : undefined
+  const ready = kind === 'ready' && !progress
   const failed = fails && !presses.busy(draftKey()) ? textOf(presses.error(draftKey()) ?? '') : ''
   return {
-    title: adds ? t('skills.addTitle') : asks ? t('agent.blocked', { agent: asks }) : t(kind === 'writing' ? 'skills.draftWriting' : kind === 'ready' ? 'skills.draftReady' : kind === 'stopped' ? 'skills.draftStopped' : 'skills.noReviewMd'),
-    look: adds ? lookState(known.look, running) : undefined,
+    title: adds ? t(ready ? 'skills.draftReady' : 'skills.addTitle') : asks ? t('agent.blocked', { agent: asks }) : t(kind === 'writing' ? 'skills.draftWriting' : kind === 'ready' ? 'skills.draftReady' : kind === 'stopped' ? 'skills.draftStopped' : 'skills.noReviewMd'),
+    look: adds ? lookState(known.look, running, ready) : undefined,
+    progress,
+    running: adds && running && !asks,
+    unread: adds && ready && !!known.look?.unread,
+    step: progress?.steps[progress.current]?.label,
     /** Where the title stays the same: what the agent does now. */
-    now: !adds ? '' : asks ? t('agent.blocked', { agent: asks }) : running ? t('skills.lookRunning') : '',
-    why: adds ? t('skills.addWhy') : !kind ? t('skills.noReviewMdWhy') : starting && !failed.includes(t('skills.draftStarting')) ? t('skills.draftStarting') : '',
+    now: !adds || progress ? '' : asks ? t('agent.blocked', { agent: asks }) : running ? t('skills.lookRunning') : '',
+    why: adds ? (!running && !ready ? t('skills.addWhy') : '') : !kind ? t('skills.noReviewMdWhy') : starting && !failed.includes(t('skills.draftStarting')) ? t('skills.draftStarting') : '',
     fails, presses, key: draftKey(),
     /** The failure has a Retry of its own. */
     again: !!starting,
-    showTerminal: terminalId && kind !== 'ready' ? () => focusTerminal(terminalId, host.flash) : undefined,
+    showTerminal: terminalId && !ready && (!progress || known.look?.phase === 'search') ? () => focusTerminal(terminalId, host.flash) : undefined,
     /** The finished draft, to go to. */
-    ready: kind === 'ready' ? { project: project!, busy: presses.busy(`draft ${project}`) } : undefined,
+    ready: ready ? { project: project!, busy: presses.busy(`draft ${project}`) } : undefined,
     /** The button that asks for a draft. */
     make: adds ? (running || kind === 'ready' ? undefined : t('skills.addReviewMd')) : kind === 'stopped' ? t('action.retry') : kind ? undefined : t('skills.draftReviewMd'),
     busy: presses.busy(draftKey())
@@ -401,9 +444,11 @@ function popover(r: Review) {
 function button() {
   const r = host.review()
   if (!r) return
-  return { open: open ? popover(r) : undefined, press() {
+  if (open) readSuggestion()
+  const draft = draftState('skills-md')
+  return { open: open ? popover(r) : undefined, running: draft?.running, unread: !open && draft?.unread, step: draft?.step, press() {
     open = !open
-    if (open) void lookDraft(host.draftable() === 'add' ? { count: true } : undefined), sessionLooked()
+    if (open) readSuggestion(), void lookDraft(host.draftable() === 'add' ? { count: true } : undefined), sessionLooked()
     host.render()
     const field = open && document.querySelector<HTMLElement>('.skills-pop input, .skills-pop button')
     if (field) focusSoon(() => { if (field.isConnected && host.review() === r) field.focus() })

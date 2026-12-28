@@ -1,7 +1,7 @@
 // Go to definition, usages and the type in a hover: starts the TypeScript service (src/symbols-thread.mjs, in a process of its own) on the first search,
 // answers its reads from the reviewed commit through git or GitHub, and lets it go when nobody searches. Results come from what the code
 // means; `git grep` only says which files to look at.
-import { execFile, fork, type ChildProcess } from 'node:child_process'
+import { fork, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -9,10 +9,12 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { showsThese } from './form-spans'
 import { fileStatus, isRepoSlug, isTreePath, parseReview, type Hunk, type Review } from './format'
 import { partsOf } from './gh-model'
+import { PACKAGE_JSON } from './changed-packages.mjs'
 import { execProgram, findPrograms, gitTop, isSafeRef, pathOr, run, usable } from './git'
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
 import { coded } from './i18n'
-import type { SymbolAnswer, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
+import { objectStores, storeEnv, type FetchResult, type ObjectStore } from './symbol-objects'
+import type { SymbolAnswer, SymbolChange, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
 
 /** Typical 300 to 800 MB, and up to 2 GB in the one with the larger heap: given back once nobody has searched for this long. */
 const IDLE_MS = 5 * 60_000
@@ -46,27 +48,31 @@ export type Source = {
   /** The tab's checkout, also where the commit is read from GitHub: no program of it is run. */
   top?: string
   scope?: 'pr'
+  storePath?: string
+  /** Every path of it; one that is no file of its own (a link, a submodule) ends in `/`. */
   tree(signal?: AbortSignal): Promise<string[]>
   /** Null: there is no room to read it. */
   read(paths: string[], signal?: AbortSignal, room?: Room): Promise<(string | null | undefined)[]>
-  grep(names: string[], within: string | string[] | undefined, signal?: AbortSignal, room?: Room): Promise<string[]>
+  /** `within`: false for the files of other kinds than are read. */
+  grep(names: string[], within: string | string[] | false | undefined, signal?: AbortSignal, room?: Room): Promise<string[]>
 }
 type Deps = { tabWs(panel: string, tell?: boolean): Promise<{ path: string }>; tabText(panel: string): Promise<string> }
 
 /** What git printed, as bytes: `cat-file --batch` counts in them. */
 type Bytes = Uint8Array & { toString(encoding: 'utf8', from?: number, to?: number): string }
-const git = (cwd: string, args: string[], signal?: AbortSignal, stdin?: string, ok = [0]) =>
+const git = (cwd: string, args: string[], signal?: AbortSignal, stdin?: string, ok = [0], store?: ObjectStore) =>
   new Promise<Bytes>((resolve, reject) =>
-    execProgram('git', ['-C', cwd, ...args], { maxBuffer: 128 * 1024 * 1024, encoding: 'buffer', signal }, (error, out) => {
-      if (error && !ok.includes((error as { code?: unknown }).code as number)) reject(new Error(`git ${args[0]} failed: ${error.message}`))
+    execProgram('git', ['-C', cwd, ...args], { maxBuffer: 128 * 1024 * 1024, encoding: 'buffer', signal, ...(store ? { env: storeEnv(store.alternate, store.avoid), avoid: store.avoid ? [store.avoid] : [] } : {}) }, (error, out, stderr) => {
+      if (store && args[0] === 'grep' && stderr.length) reject(new Error(`git grep failed: ${stderr.toString()}`))
+      else if (error && !ok.includes((error as { code?: unknown }).code as number)) reject(new Error(`git ${args[0]} failed: ${error.message}`))
       else resolve(out as unknown as Bytes)
     }, stdin)
   )
 
 /** `git cat-file --batch`: one process for a level of imports, however many files. */
-async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSignal): Promise<(string | undefined)[]> {
+async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSignal, store?: ObjectStore): Promise<(string | undefined)[]> {
   const asked = paths.filter((p) => !p.includes('\n'))
-  const out = await git(cwd, ['cat-file', '--batch'], signal, asked.map((p) => `${sha}:${p}\n`).join(''))
+  const out = await git(cwd, ['cat-file', '--batch'], signal, asked.map((p) => `${sha}:${p}\n`).join(''), [0], store)
   const found = new Map<string, string>()
   let at = 0
   for (const path of asked) {
@@ -78,21 +84,28 @@ async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSi
     if (size[1] === 'blob') found.set(path, out.toString('utf8', at, at + Number(size[2])))
     at += Number(size[2]) + 1
   }
+  if (store) {
+    const missing = asked.filter((p) => !found.has(p))
+    if (missing.length) {
+      const tracked = await git(cwd, ['ls-tree', '-r', '-z', '--name-only', sha, '--', ...missing.map((p) => `:(literal)${p}`)], signal, undefined, [0], store)
+      if (tracked.length) throw new Error(coded('git.notFile', { path: tracked.toString('utf8').split('\0')[0] }))
+    }
+  }
   return paths.map((p) => found.get(p))
 }
 
-function fromGit(top: string, sha: string): Source {
+function fromGit(top: string, sha: string, store?: ObjectStore): Source {
   return {
     key: JSON.stringify([top, sha]),
     commit: JSON.stringify([top, sha]),
     sha,
-    disk: top,
-    tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', sha], signal)).toString('utf8').split('\0').filter(Boolean),
-    read: (paths, signal) => blobs(top, sha, paths, signal),
+    disk: store ? store.disk : top,
+    tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--full-tree', sha], signal, undefined, [0], store)).toString('utf8').split('\0').filter(Boolean).map((x) => x.slice(x.indexOf('\t') + 1) + (x.startsWith('100') ? '' : '/')),
+    read: (paths, signal) => blobs(top, sha, paths, signal, store),
     grep: async (names, within, signal) => {
-      const files = Array.isArray(within) ? within.map((p) => `:(top,literal)${p}`) : CODE.map((e) => `:(top,glob)${within === undefined ? '' : `${within.replace(/[\\*?[\]]/g, '\\$&')}/`}**/*.${e}`)
+      const files = within === false ? [':(top)', ...CODE.map((e) => `:(top,exclude,glob)**/*.${e}`)] : Array.isArray(within) ? within.map((p) => `:(top,literal)${p}`) : CODE.map((e) => `:(top,glob)${within === undefined ? '' : `${within.replace(/[\\*?[\]]/g, '\\$&')}/`}**/*.${e}`)
       // The name is an argument of its own and a fixed string, never a pattern nor a flag. Exit 1: no file holds it.
-      const out = await git(top, ['grep', '-l', '-z', '-I', '-F', '--full-name', ...names.flatMap((n) => ['-e', n]), sha, '--', ...files], signal, undefined, [0, 1])
+      const out = await git(top, ['grep', '-l', '-z', '-I', '-F', ...(within === false ? ['-w'] : []), '--full-name', ...names.flatMap((n) => ['-e', n]), sha, '--', ...files], signal, undefined, [0, 1], store)
       return out.toString('utf8').split('\0').filter(Boolean).map((p) => p.slice(sha.length + 1))
     }
   }
@@ -134,12 +147,13 @@ function fromGithub(gh: GitHub, ref: PrRef, sha: string, own: string[], same: ()
       const repo = `repos/${ref.owner}/${ref.repo}/git`
       const commit = await gh.rest<{ tree: { sha: string } }>(`${repo}/commits/${sha}`)
       // shortcut: a tree GitHub cuts (over 100,000 files) leaves some imports unresolved; read it folder by folder then.
-      const { tree } = await gh.rest<{ tree: { path: string; type: string }[] }>(`${repo}/trees/${encodeURIComponent(commit.tree.sha)}?recursive=1`)
+      const { tree } = await gh.rest<{ tree: { path: string; type: string; mode?: string }[] }>(`${repo}/trees/${encodeURIComponent(commit.tree.sha)}?recursive=1`)
       await same()
-      return tree.filter((x) => x.type === 'blob').map((x) => x.path)
+      return tree.filter((x) => x.type === 'blob').map((x) => (x.mode === '120000' ? `${x.path}/` : x.path))
     },
     read,
-    grep: async (names, _within, signal, room) => {
+    grep: async (names, within, signal, room) => {
+      if (within === false) return [] // `scope` says already that not everything is searched
       const files = own.filter((p) => CODE.includes(p.slice(p.lastIndexOf('.') + 1)))
       const got = await read(files, signal, room, KEEP_REMOTE_FILES)
       return files.filter((_, i) => names.some((n) => got[i]?.includes(n)))
@@ -200,12 +214,12 @@ async function unsaved(top: string, review: Review, head: string, base: string |
 function over(source: Source, texts: Map<string, string | null>): Source {
   if (!texts.size) return source
   const id = createHash('sha256').update(JSON.stringify([...texts])).digest('hex')
-  const under = (p: string, within: string | string[] | undefined) => within === undefined || (Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))
+  const under = (p: string, within: string | string[] | false | undefined) => within === undefined || (within === false ? !CODE.includes(p.slice(p.lastIndexOf('.') + 1)) : Array.isArray(within) ? within.includes(p) : p.startsWith(`${within}/`))
   return {
     ...source,
     sha: undefined,
     key: `${source.key} ${id}`,
-    tree: async (signal) => [...new Set([...(await source.tree(signal)), ...texts.keys()])].filter((p) => texts.get(p) !== null),
+    tree: async (signal) => [...new Set([...(await source.tree(signal)), ...texts.keys()])].filter((p) => texts.get(p.replace(/\/$/, '')) !== null),
     read: async (paths, signal) => {
       const rest = paths.filter((p) => !texts.has(p))
       const got = new Map((await source.read(rest, signal)).map((t, i) => [rest[i], t]))
@@ -220,18 +234,19 @@ function over(source: Source, texts: Map<string, string | null>): Source {
 
 /** JSON has no undefined: a file that is not there goes as null, and one there was no room for as 0 (src/symbols-thread.mjs). */
 const sent = (texts: (string | null | undefined)[]) => texts.map((x) => (x === null ? 0 : x ?? null))
-type Answer = SymbolAnswer | { state: 'forms'; same: boolean[] }
-type Job = { source: Source; room?: Room; signal: AbortSignal; rows: number; message: { id: number }; send?: (x: SymbolRows) => void; done(a: Answer): void; fail(e: Error): void }
+type Answer = SymbolAnswer | { state: 'forms'; same: boolean[] } | { state: 'changed'; changes: SymbolChange[] }
+/** `yields`: nobody asked for it. It ends as cancelled for the next one that somebody did, and never gets the larger heap. */
+type Job = { source: Source; yields?: AbortController; room?: Room; signal: AbortSignal; rows: number; message: { id: number }; send?: (x: SymbolRows) => void; done(a: Answer): void; fail(e: Error): void }
 
 /** The engine uses what came with this one. */
 const NODE_MAJOR = 22
 /** What runs the engine's script: this process's own program, or Node where that is Orca's Bun, which runs only what is built into it.
  *  Never one of the reviewed checkout. Node says itself where it is: a version manager's `node` is a script that needs the environment. */
-export async function nodeProgram(checkout?: string): Promise<string> {
+export async function nodeProgram(checkout?: string | string[]): Promise<string> {
   if (!process.versions.bun) return process.execPath
-  const avoid = checkout ? [checkout] : []
+  const avoid = Array.isArray(checkout) ? checkout : checkout ? [checkout] : []
   for (const file of findPrograms('node', pathOr(process.env.PATH), ['/opt/homebrew/bin', '/usr/local/bin'], avoid)) {
-    const said = await new Promise<string>((ok) => execFile(file, ['-p', 'process.versions.node + " " + process.execPath'], { cwd: homedir(), timeout: 5000 }, (e, out) => ok(e ? '' : String(out).trim())))
+    const said = await new Promise<string>((ok) => execProgram(file, ['-p', 'process.versions.node + " " + process.execPath'], { cwd: homedir(), timeout: 5000, avoid }, (e, out) => ok(e ? '' : String(out).trim())))
     const real = said.slice(said.indexOf(' ') + 1)
     if (parseInt(said) >= NODE_MAJOR && usable(real, avoid)) return real
   }
@@ -266,12 +281,14 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true, cause: 'limit' })
   /** The checkout the thread has the larger heap for. */
   let wide: string | undefined
+  /** The commits where a search nobody asked for cost the process: none is started by itself there again. */
+  const quit = new Set<string>()
   const own = { busy: () => jobs.size > 0, drop: () => drop() }
   const isLarger = ({ disk, commit }: Source) => wide !== undefined && disk === wide && !larger.ended.has(commit)
   /** Starts over with the larger heap, for the search at work and those that wait. */
   const widen = (job: Job | undefined, free: unknown) => {
     const other = larger.held === own ? undefined : larger.held
-    if (!job?.source.disk || job.signal.aborted || isLarger(job.source) || larger.ended.has(job.source.commit) || other?.busy() || !(Number(free) > SPARE)) return false
+    if (!job?.source.disk || job.yields || job.signal.aborted || isLarger(job.source) || larger.ended.has(job.source.commit) || other?.busy() || !(Number(free) > SPARE)) return false
     other?.drop()
     const loaded = [...inThread].filter(([, key]) => key === job.source.key)
     end()
@@ -298,8 +315,9 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     const job = jobs.get(turn!)
     jobs.delete(turn!)
     if (!job?.signal.aborted) tooMuch()
+    if (job?.yields) quit.add(job.source.commit)
     end()
-    job?.done(cut(job))
+    job?.done(job.yields?.signal.aborted ? { state: 'cancelled' } : cut(job))
     again()
   }
   const post = ({ message, source, signal }: Job) => {
@@ -344,7 +362,9 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   }
   life.addEventListener('abort', () => (clearTimeout(idle), drop()), { once: true })
 
-  function start() {
+  const checkouts = (source?: Source) => [...new Set([...sources.values(), ...[...jobs.values()].map((job) => job.source), source].flatMap((s) => s?.disk ?? s?.top ?? []))]
+  function start(source?: Source) {
+    if (process.versions.bun && !usable(program, checkouts(source))) throw new Error(coded('symbols.noNode'))
     // Nothing of this process: no flags, no environment but what makes Orca's program run as Node. The thread only computes;
     // every read is asked for here. JSON: Bun and Node cannot read each other's other form.
     const w = fork(fileURLToPath(new URL('./symbols-process.mjs', import.meta.url)), wide === undefined ? [] : ['large'], { execPath: program, execArgv: [], env: { ELECTRON_RUN_AS_NODE: '1' }, serialization: 'json', stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
@@ -362,7 +382,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
         heard()
         const { signal, room } = jobs.get(m.id) ?? {}
         const from = sources.get(m.source)
-        const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'more' ? Promise.resolve(false) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], signal, room).then(sent) : from.grep(m.args[0] as string[], (m.args[1] ?? undefined) as string | undefined, signal, room)
+        const answer = !from ? Promise.reject(new Error('unknown source')) : m.what === 'more' ? Promise.resolve(false) : m.what === 'tree' ? from.tree(signal) : m.what === 'read' ? from.read(m.args[0] as string[], signal, room).then(sent) : from.grep(m.args[0] as string[], (m.args[1] ?? undefined) as string | false | undefined, signal, room)
         const tell = (told: object) => {
           if (w !== thread) return
           owed--
@@ -409,7 +429,8 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     return w
   }
 
-  const begin = (message: { type: string; id: number; [more: string]: unknown }, job: Pick<Job, 'source' | 'room' | 'signal' | 'send'>) => new Promise<Answer>((done, fail) => {
+  const begin = (message: { type: string; id: number; [more: string]: unknown }, job: Pick<Job, 'source' | 'room' | 'signal' | 'send' | 'yields'>) => new Promise<Answer>((done, fail) => {
+    if (!job.yields) for (const other of jobs.values()) other.yields?.abort()
     job.signal.addEventListener('abort', () => {
       thread?.send?.({ type: 'cancel', id: message.id })
       if (turn === message.id) heard()
@@ -421,31 +442,34 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   })
 
   return {
-    /** Before `find` and `prove`: they start the process at once. */
+    /** Before `find` and `compare`: they start the process at once. */
     async ready(source: Source) {
-      if (!thread) program = await nodeProgram(source.disk ?? source.top).catch((e: Error) => {
+      if (!thread) program = await nodeProgram(checkouts(source)).catch((e: Error) => {
         orca.log(`symbols process: no Node.js ${NODE_MAJOR} or later found to run it`)
         throw e
       })
     },
+    /** Whether nothing is to be looked for by itself there. */
+    leaves: (source: Source) => quit.has(source.commit),
     /** Whether a search still reads from it. */
     reads: (key: string) => [...jobs.values()].some((j) => j.source.key === key),
     /** What the thread has loaded for a tab's side. */
     loaded: (commit: string) => (thread ? sources.get(inThread.get(commit) ?? '') : undefined),
-    find(commit: string, source: Source, what: object, stop: AbortSignal, room?: Room, send?: Job['send']): Promise<SymbolAnswer> {
+    find(commit: string, source: Source, what: object, stop: AbortSignal, room?: Room, send?: Job['send'], yields?: AbortController): Promise<SymbolAnswer> {
       stop.throwIfAborted()
       clearTimeout(idle)
-      thread ??= start()
+      thread ??= start(source)
       inThread.set(commit, source.key)
       const n = ++count
       const message = { type: 'find', id: n, source: source.key, disk: source.disk, remote: !!source.scope, ...what }
-      return begin(message, { source, room, signal: stop, send }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a) as SymbolAnswer)
+      return begin(message, { source, room, signal: yields ? AbortSignal.any([stop, yields.signal]) : stop, send, yields }).then((a) => (a.state === 'found' && a.more ? { ...a, resume: n } : a) as SymbolAnswer)
     },
-    prove(what: object, source: Source, stop: AbortSignal) {
+    /** `forms`, or `changed`: from two texts. */
+    compare(type: 'forms' | 'changed', what: object, source: Source, stop: AbortSignal, yields?: AbortController) {
       stop.throwIfAborted()
       clearTimeout(idle)
-      thread ??= start()
-      return begin({ type: 'forms', id: ++count, ...what }, { source, signal: stop })
+      thread ??= start(source)
+      return begin({ type, id: ++count, ...what }, { source, signal: yields ? AbortSignal.any([stop, yields.signal]) : stop, yields })
     }
   }
 }
@@ -459,9 +483,12 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   const hovers = engine(orca, sources, life, larger, true)
   /** How many files hovers read from GitHub for each commit. */
   const hovered = new Map<string, number>()
+  const mergeBases = new Map<string, string>()
+  let retry: AbortController | undefined
+  const fetchCommit = objectStores(life, (path) => [...sources.values()].some((s) => s.storePath === path && (searches.reads(s.key) || hovers.reads(s.key))))
 
   /** The commit a side is read at, from where this machine or GitHub has it. */
-  async function sourceOf(panel: string, { ref, github, files }: SymbolWhere): Promise<Source> {
+  async function sourceOf(panel: string, { ref, github, files }: SymbolWhere, follow?: (result: Promise<Source | 'limit' | 'fetch' | undefined>) => void): Promise<Source> {
     const refs = typeof ref === 'string' ? ref.split('...') : []
     if (!refs.length || refs.length > 2 || !refs.every(isSafeRef)) throw new Error('ref must be a plain git ref')
     if (github && (!isRepoSlug(github.owner, github.repo) || !refs.every((x) => /^[0-9a-f]{40}$/.test(x)))) throw new Error(coded('gh.err.invalid', { detail: 'expected a PR repository and commit' }))
@@ -471,8 +498,8 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     })
     const top = ws && await gitTop(ws.path)
     if (top) {
-      const at = refs.length === 2 ? run(top, ['merge-base', ...refs]) : run(top, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
-      const sha = await at.then((x) => x.trim(), (e: unknown) => {
+      const args = refs.length === 2 ? ['merge-base', ...refs] : ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]
+      const sha = await run(top, args).then((x) => x.trim(), (e: unknown) => {
         if (!github) throw e
         return undefined
       })
@@ -489,51 +516,124 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         return over(source, await unsaved(top, review, sha, base))
       }
     }
-    const exec = ghExec()
+    const checkout = top ?? ws?.path
+    const exec = ghExec([checkout])
     // A bound tab reads as the account it was opened with, as file.read does.
     const account = ws ? await githubAccount(exec) : undefined
     const gh = account ? githubCom(exec) : new GitHub(exec)
-    const same = async () => {
-      if (account && (await viewerNow(gh)).toLowerCase() !== account) throw new GhError('account', '')
+    const verify = async (login?: string) => {
+      if (login && (await viewerNow(githubCom(exec))).toLowerCase() !== login) throw new GhError('account', '')
+    }
+    const same = () => verify(account)
+    const pr = { owner: github!.owner, repo: github!.repo, number: github!.number }
+    const compare = JSON.stringify([pr.owner, pr.repo, ref])
+    const sha = refs[1] ? mergeBases.get(compare) ?? await (same().then(() => mergeBaseOf(gh, pr, refs[0], refs[1]))) : ref
+    if (typeof sha !== 'string' || !/^[a-f0-9]{40}$/.test(sha)) throw new Error(coded('gh.err.invalid', { detail: 'expected a PR commit' }))
+    if (refs[1] && !mergeBases.has(compare)) {
+      mergeBases.set(compare, sha)
+      if (mergeBases.size > 16) mergeBases.delete(mergeBases.keys().next().value!)
+    }
+    const slug = `${pr.owner.toLowerCase()}/${pr.repo.toLowerCase()}`
+    const identify = () => account ? Promise.resolve(account) : githubAccount(exec)
+    const local = (store: ObjectStore) => ({ ...fromGit(store.path, sha, store), top: checkout, storePath: store.path })
+    const use = async (result: FetchResult) => {
+      if (!result || typeof result === 'string') return result
+      return !result.account || await identify() === result.account ? local(result) : 'fetch' as const
+    }
+    const store = await fetchCommit.ready(slug, sha, checkout)
+    if (store) {
+      const source = await use(store)
+      if (typeof source === 'object') return source
+    } else if (follow) {
+      follow(fetchCommit.start(slug, sha, checkout, identify, verify).then(use))
     }
     await same()
-    const pr = { owner: github!.owner, repo: github!.repo, number: github!.number }
-    return { ...fromGithub(gh, pr, refs[1] ? await mergeBaseOf(gh, pr, refs[0], refs[1]) : ref, (files ?? []).filter(isTreePath), same), top }
+    const source = fromGithub(gh, pr, sha, (files ?? []).filter(isTreePath), same)
+    return { ...source, key: JSON.stringify([source.key, checkout]), top: checkout }
   }
-  async function kept(panel: string, where: SymbolWhere) {
-    const source = await sourceOf(panel, where)
-    const had = sources.get(source.key)
-    if (had && source.top) had.top = source.top // a tab without a checkout may have read it, before or since
+  function keep(source: Source) {
+    const had = sources.get(source.key) ?? source
     sources.delete(source.key)
-    sources.set(source.key, had ?? source)
+    sources.set(source.key, had)
     // The thread keeps two sides loaded; a search still running holds its own.
     for (const key of [...sources.keys()].slice(0, -4)) if (!searches.reads(key) && !hovers.reads(key)) sources.delete(key)
-    return had ?? source
+    return had
   }
-  const validSpot = (s: SymbolSpot) => isTreePath(s?.path) && [s.line, s.col].every((n) => Number.isSafeInteger(n) && n > 0) && typeof s.word === 'string' && /^#?[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]{0,199}$/u.test(s.word)
+  async function kept(panel: string, where: SymbolWhere, follow?: Parameters<typeof sourceOf>[2]) {
+    return keep(await sourceOf(panel, where, follow))
+  }
 
-  orca.panels.handle('symbols.find', async ({ id, want, where, spot, resume, loaded }, { panel, signal }) => {
+  async function afterFetch(initial: Promise<SymbolAnswer>, pending: Promise<Source | 'limit' | 'fetch' | undefined> | undefined, signal: AbortSignal, read: (source: Source) => Promise<SymbolAnswer>): Promise<SymbolAnswer> {
+    if (!pending) return initial
+    const original = await initial.then((answer) => ({ answer }), (error: unknown) => ({ error }))
+    const answer = 'answer' in original ? original.answer : undefined
+    if (answer && ['type', 'found', 'library', 'none'].includes(answer.state)) return answer
+    const result = await new Promise<Source | 'limit' | 'fetch' | undefined>((done, fail) => {
+      const cancel = () => done(undefined)
+      if (signal.aborted) return cancel()
+      signal.addEventListener('abort', cancel, { once: true })
+      void pending.then(done, fail).finally(() => signal.removeEventListener('abort', cancel))
+    })
+    if (!signal.aborted && typeof result === 'object') return read(keep(result))
+    if ('error' in original) throw original.error
+    if (result && original.answer.state === 'unknown' && original.answer.cause === 'remote') return { ...original.answer, cause: result === 'limit' ? 'fetchLimit' : 'fetch' }
+    return original.answer
+  }
+  /** A name of the code, or of a package in a package.json. */
+  const validSpot = (s: SymbolSpot) => isTreePath(s?.path) && [s.line, s.col].every((n) => Number.isSafeInteger(n) && n > 0) && typeof s.word === 'string' && (PACKAGE_JSON.test(s.path) ? /^(@[\w.~-]+\/)?[\w.~-]{1,214}$/ : /^#?[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]{0,199}$/u).test(s.word)
+
+  orca.panels.handle('symbols.find', async ({ id, want, where, spot, resume, loaded, quiet }, { panel, signal }) => {
     if (!validSpot(spot)) throw new Error('expected a name at a line and column of a file')
     const commit = JSON.stringify([panel.id, where?.ref, where?.github])
     const stop = AbortSignal.any([signal, life])
+    let pending: Promise<Source | 'limit' | 'fetch' | undefined> | undefined
+    const follow = (result: NonNullable<typeof pending>) => { pending = result }
+    // Only what somebody asked for fetches a commit.
+    const explicit = !loaded && !quiet && (want === 'type' || want === 'definition')
+    if (explicit) {
+      retry?.abort()
+      retry = new AbortController()
+    }
+    const waiting = explicit && retry ? AbortSignal.any([stop, retry.signal]) : stop
     if (want === 'type') {
       const at = JSON.stringify([where?.ref, where?.github])
       const left = HOVER_REMOTE_TOTAL - (hovered.get(at) ?? 0)
-      // Before the commit is looked for and the account checked: those are requests too.
-      if (left <= 0) return { state: 'unknown', limit: true, cause: 'remote' } as SymbolAnswer
-      const source = await kept(panel.id, where)
-      await hovers.ready(source)
       const most = Math.min(HOVER_REMOTE_FILES, left)
-      const room = source.scope ? { left: most } : undefined
-      return hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
+      const read = async (source: Source): Promise<SymbolAnswer> => {
+        if (left <= 0 && source.scope) return { state: 'unknown', limit: true, cause: 'remote' }
+        await hovers.ready(source)
+        const room = source.scope ? { left: most } : undefined
+        return hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
+      }
+      const source = await kept(panel.id, where, explicit ? follow : undefined)
+      return afterFetch(read(source), pending, waiting, read)
     }
     const ready = searches.loaded(commit)
     // The link under the pointer starts nothing and asks GitHub nothing.
     if (loaded && (!ready || ready.scope)) return { state: 'gone' as const }
-    const source = loaded ? ready! : await kept(panel.id, where)
-    await searches.ready(source)
-    return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,
-      source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }))
+    const read = async (source: Source) => {
+      await searches.ready(source)
+      return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,
+        source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }), quiet && new AbortController())
+    }
+    const source = loaded ? ready! : await kept(panel.id, where, explicit ? follow : undefined)
+    if (quiet && searches.leaves(source)) return { state: 'gone' as const }
+    return afterFetch(read(source), pending, waiting, read)
+  })
+  /** The exports of a file that changed for the code that uses them. Null: without a clone only the review's own files can be searched, or a
+   *  search here ended the process. */
+  orca.panels.handle('symbols.changed', async ({ was, now }, { panel, signal }) => {
+    if (![was, now].every((side) => isTreePath(side?.path))) throw new Error('path must be inside the repository')
+    const stop = AbortSignal.any([signal, life])
+    const after = await kept(panel.id, now)
+    if (after.scope || searches.leaves(after)) return { changes: null }
+    const before = await kept(panel.id, was)
+    const texts = await Promise.all([before.read([was.path], stop), after.read([now.path], stop)])
+    const [a, b] = texts.map(([text]) => text ?? '')
+    if (!a || a.length + b.length > MAX_FORM_TEXT) return { changes: [] }
+    await searches.ready(after)
+    const answer = await searches.compare('changed', { was: [was.path, a], now: [now.path, b] }, after, stop, new AbortController())
+    return { changes: answer.state === 'changed' ? answer.changes : undefined }
   })
   orca.panels.handle('forms.prove', async ({ was, now, spans, shown }, { panel, signal }) => {
     if (!isTreePath(was?.path) || !isTreePath(now?.path)) throw new Error('path must be inside the repository')
@@ -547,7 +647,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     // The file may have changed since its lines were read.
     if (!showsThese(shown, before.text.split('\n'), after.text.split('\n'))) return none
     await searches.ready(after.source)
-    const answer = await searches.prove({ path: now.path, was: before.text, now: after.text, spans }, after.source, stop)
+    const answer = await searches.compare('forms', { path: now.path, was: before.text, now: after.text, spans }, after.source, stop)
     return answer.state === 'forms' ? { same: answer.same } : none
   })
   /** A file as its review shows it, for the reader: with uncommitted lines it is not the commit's. */

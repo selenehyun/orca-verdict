@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { lstat, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { BASIS_KINDS, CONFIDENCES, FILE_STATUSES, FINDING_KINDS, TONES, fileStatus, freeId, isPlace, isRepoPath, label, MAX_REVIEW_BYTES, parseExplain, parseReview, placeRef, readHead, serializeReview, REACHES, REVIEW_ID_RE, type AnswerAgentId, type Finding, type Fix, type FixNote, type Hunk, type LeftOut, type Note, type Review, type ReviewFile, type ReviewStatus, type Step, checksOf } from '../src/format'
-import { findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, sessionMarks, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
+import { commentAnswered, findingState, fixAnswers, handedOver, newestSent, openQuestion, progress, QUOTE_SEARCH, sessionMarks, SUMMARY_MAX, softWarnings, unfixed } from '../src/decisions'
 import { branchOf, cameWith, checkout, commitOf, decidedBefore, emptyLedger, excludeReviews, importReview, ledgerBranch, ledgerPath, NO_ADDITIONS, onBranch, ownRemarks, realReviewsDir, recordDecisions, reviewsDirOf, sameSpot, sameSymptom, syncedLedger } from '../src/ledger-io'
 import { fitted, isOwn, repoOfRemote, sideText } from '../src/gh-model'
 import { sameReview } from '../src/merge'
@@ -827,11 +827,11 @@ async function reviewGetDecisions(args: Obj, ctx: Context) {
         const q = openQuestion(f)
         return q ? [{ findingId: f.id, question: q.text, ...tracked(q, f) }] : []
       }),
-    // Every comment the person wrote that no agent entry follows yet. One box for questions and notes:
+    // Every comment the person wrote that no answer follows yet. One box for questions and notes:
     // the agent decides which each one is.
     comments: r.findings.flatMap((f) =>
       f.thread.flatMap((e, i) =>
-        e.from === 'human' && !f.thread.slice(i + 1).some((x) => x.from === 'agent')
+        e.from === 'human' && !commentAnswered(f.thread, i)
           ? [{ findingId: f.id, entryId: e.id, text: e.text, at: e.at, handedOver: e.handoff !== false, ...tracked(e, f) }]
           : []
       )

@@ -182,8 +182,8 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await sleep(600)
     await ev('window.__held = undefined')
 
-    // Off in View settings, a click shows none.
-    await ev(`document.querySelector('.ac-gear').click()`)
+    // Off in Editor settings, a click shows none.
+    await ev(`document.querySelector('[data-anchor="editorSet.open"]').click()`)
     await sleep(400)
     await capture('settings')
     await ev(`document.querySelector('[data-anchor="settings.notes"]').click()`)
@@ -192,7 +192,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await click(x, y)
     await sleep(600)
     assert.equal(await ev(`!!${note}`), false)
-    await ev(`document.querySelector('.ac-gear').click()`)
+    await ev(`document.querySelector('[data-anchor="editorSet.open"]').click()`)
     await ev(`document.querySelector('[data-anchor="settings.notes"]').click()`)
     await real('Escape', 27)
     await ev('__asked.length = 0')
@@ -241,11 +241,26 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await wait(`!!${button}`)
   assert.match(await ev(`${button}.title`), /\(T\)$/)
   await capture('before')
+  await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+    const colour = editor.colorize
+    editor.colorize = async (text, ...args) => {
+      if (text.includes('const tax = flatTax(cart.total)')) {
+        await new Promise(resolve => { window.__releaseAdded = resolve })
+      }
+      return colour(text, ...args)
+    }
+    window.__restoreColour = () => { editor.colorize = colour }
+  })`)
   const [x, y] = await ev(`(() => { const b = ${button}.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] })()`)
   // The end of a long line, and its buttons, can be past the edge of a narrow window.
   if (narrow) await key('t', 'KeyT')
   else await click(x, y)
   await wait(`${chosen} === ${JSON.stringify(rows[0].subject)}`) // its PR is not known yet
+  await wait('!!window.__releaseAdded')
+  const deletion = `document.querySelector('${box} .lh-commit:first-of-type .row.del .code [class^=mtk]')`
+  for (let i = 0; i < 20 && !await ev(`!!${deletion}`); i++) await sleep(25)
+  assert.equal(await ev(`!!${deletion}`), true, 'deletion is coloured while the addition is held')
+  await ev('window.__restoreColour(); window.__releaseAdded()')
   const asked = await ev('__asked[0]')
   // The three lines the new ones took the place of, on the old side.
   assert.deepEqual([asked.path, asked.line, asked.endLine, asked.ref.slice(0, 40), asked.since], [path, 4, 6, 'b'.repeat(40), undefined])
@@ -436,6 +451,61 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
     await key('t', 'KeyT')
     await wait(`__asked.filter((x) => x.number === 301).length > ${before}`)
   }
+  // A listed file with a missing patch keeps the same history while the checkout read is pending.
+  await ev(`(() => {
+    const old = JSON.parse(window.__text)
+    const file = old.files.find(f => f.path === ${JSON.stringify(path)})
+    window.__waitingHistory = document.querySelector('.line-history')
+    window.__handlers['review.refreshDiff'] = () => new Promise(done => {
+      window.__givePatch = () => done({ files: old.files })
+    })
+    window.__replace(JSON.stringify({ ...old, files: old.files.map(f => f === file ? { ...f, note: 'missing', hunks: undefined } : f) }))
+  })()`)
+  await wait('!!window.__givePatch')
+  assert.ok(await ev('window.__waitingHistory.childElementCount > 0'), 'missing patch keeps the open history while it is read')
+  await ev('window.__givePatch()')
+  await wait(`document.querySelector('.file[aria-label="${path}"] .host:not([hidden]) .view-line')`)
+  assert.equal(await ev('document.querySelector(".line-history") === window.__waitingHistory'), true, 'reading the patch back keeps the same history')
+
+  // Removing the file at the same review and head leaves no code editor to check its old history.
+  await real('Escape', 27)
+  await closed()
+  await ev(`(() => {
+    window.__ten = ${JSON.stringify([rows[0], { ...rows[1], hunks: undefined }])}
+    const request = orca.plugin.request
+    orca.plugin.request = (name, input, options) => {
+      if (name === 'history.patch') window.__patchSignal = options.signal
+      return request(name, input, options)
+    }
+    window.__handlers['history.patch'] = () => new Promise(resolve => { window.__replyToOldPatch = resolve })
+  })()`)
+  // Split keeps the original review-switch case. Unified also checks same-head file removal.
+  const another = name.includes('-split-')
+  await key('t', 'KeyT')
+  await count(2)
+  await wait(`!!${deletion}`)
+  await real('End', 35)
+  await wait('!!window.__replyToOldPatch')
+  await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+    const colour = window.__originalColour ??= editor.colorize
+    window.__oldColourCalls = 0
+    editor.colorize = (text, ...args) => {
+      if (text.includes('export function checkout(cart: Cart)')) window.__oldColourCalls++
+      return colour(text, ...args)
+    }
+    const old = JSON.parse(window.__text)
+    window.__retiredHistory = document.querySelector('.line-history')
+    window.__replace(JSON.stringify(${another}
+      ? { ...old, id: 'binary-review', title: 'Binary review', findings: [], notes: [], files: [{ path: 'sample.bin', note: 'binary' }] }
+      : { ...old, findings: [], notes: [], files: old.files.filter(f => f.path !== ${JSON.stringify(path)}) }))
+  })`)
+  await wait(`!document.querySelector('.file[aria-label="${path}"]')`)
+  await closed()
+  assert.equal(await ev('window.__patchSignal.aborted'), true, another ? 'replacing the review aborts the pending history patch' : 'removing the file at the same head aborts the pending history patch')
+  await ev(`window.__replyToOldPatch(${JSON.stringify(patch)}); window.__on.theme.forEach(tell => tell())`)
+  await ev('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+  assert.equal(await ev('window.__retiredHistory.childElementCount'), 0, 'the removed file releases its history root')
+  assert.equal(await ev('window.__oldColourCalls'), 0, 'the replaced history stops receiving colour callbacks')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
   console.log(`PASS line-history ${name}`)
 }

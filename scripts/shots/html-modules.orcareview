@@ -1,0 +1,35 @@
+{
+ "version": 4,
+ "id": "sample-html-modules",
+ "title": "Team board mockup",
+ "status": "open",
+ "github": {
+  "owner": "fixture",
+  "repo": "orders",
+  "number": 8,
+  "url": "https://github.com/fixture/orders/pull/8",
+  "baseSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "mergeBase": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+ },
+ "files": [
+  {
+   "path": "design/board.html",
+   "status": "added",
+   "hunks": [
+    {
+     "header": "@@ -0,0 +1,1 @@",
+     "lines": [
+      {
+       "type": "add",
+       "newNo": 1,
+       "text": "<title>Board</title>"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "findings": [],
+ "notes": []
+}

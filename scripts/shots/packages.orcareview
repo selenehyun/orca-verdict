@@ -1,0 +1,141 @@
+{
+ "version": 4,
+ "id": "packages",
+ "title": "#14 Take the new date-kit",
+ "summary": "",
+ "status": "open",
+ "github": {
+  "url": "https://github.com/acme/shop/pull/14",
+  "owner": "acme",
+  "repo": "shop",
+  "number": 14,
+  "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "baseSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "mergeBase": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+ },
+ "findings": [],
+ "notes": [],
+ "files": [
+  {
+   "path": "package.json",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -6,10 +6,10 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "text": "  ],",
+       "oldNo": 6,
+       "newNo": 6
+      },
+      {
+       "type": "ctx",
+       "text": "  \"dependencies\": {",
+       "oldNo": 7,
+       "newNo": 7
+      },
+      {
+       "type": "ctx",
+       "text": "    \"cart-kit\": \"^2.1.0\",",
+       "oldNo": 8,
+       "newNo": 8
+      },
+      {
+       "type": "del",
+       "text": "    \"date-kit\": \"^3.6.0\",",
+       "oldNo": 9
+      },
+      {
+       "type": "del",
+       "text": "    \"slugs\": \"^1.4.0\"",
+       "oldNo": 10
+      },
+      {
+       "type": "add",
+       "text": "    \"date-kit\": \"^4.0.0\",",
+       "newNo": 9
+      },
+      {
+       "type": "add",
+       "text": "    \"pay-kit\": \"^1.0.0\"",
+       "newNo": 10
+      },
+      {
+       "type": "ctx",
+       "text": "  },",
+       "oldNo": 11,
+       "newNo": 11
+      },
+      {
+       "type": "ctx",
+       "text": "  \"devDependencies\": {",
+       "oldNo": 12,
+       "newNo": 12
+      },
+      {
+       "type": "del",
+       "text": "    \"lint-kit\": \"^8.0.0\"",
+       "oldNo": 13
+      },
+      {
+       "type": "add",
+       "text": "    \"lint-kit\": \"^9.0.0\"",
+       "newNo": 13
+      },
+      {
+       "type": "ctx",
+       "text": "  }",
+       "oldNo": 14,
+       "newNo": 14
+      },
+      {
+       "type": "ctx",
+       "text": "}",
+       "oldNo": 15,
+       "newNo": 15
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "path": "src/checkout.ts",
+   "status": "modified",
+   "hunks": [
+    {
+     "header": "@@ -1,3 +1,4 @@",
+     "lines": [
+      {
+       "type": "ctx",
+       "text": "import { addDays } from 'date-kit'",
+       "oldNo": 1,
+       "newNo": 1
+      },
+      {
+       "type": "ctx",
+       "text": "",
+       "oldNo": 2,
+       "newNo": 2
+      },
+      {
+       "type": "del",
+       "text": "export const due = (day: Date) => addDays(day, 14)",
+       "oldNo": 3
+      },
+      {
+       "type": "add",
+       "text": "export const due = (day: Date, days = 14) => addDays(day, days)",
+       "newNo": 3
+      },
+      {
+       "type": "add",
+       "text": "export const slugs = ['due']",
+       "newNo": 4
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

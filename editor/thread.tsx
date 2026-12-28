@@ -5,8 +5,8 @@ import { commentTime, type GhComment, type GhThread, threadState } from '../src/
 import { textTag } from '../src/format'
 import { nameOf } from '../src/merge'
 import { t, text as textOf } from '../src/i18n'
-import { Cut, foldCode, markEntry, wideId } from './conversation'
-import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
+import { Cut, markEntry, wideId } from './conversation'
+import { active, askBoxes, avatarEl, busy, cards, checkCheckout, checkoutFailure, choose, desk, draftOf, editComment, focusAnchor, focusKey, fullTime, ghMark, hasCheckout, host, hover, keepFolded, lineLabel, load, loadSource, markdown, markdownSummary, nowAt, openResolved, picked, placementOf, r, remote, replyTurn, reveal, showBox, stateLabel, takesMore, threadContext, threads, write } from './github'
 import { FoldArrow } from './icons'
 import { Btn, BusyBtn, Own, type ReactElement, type ReactNode, TextBox } from './ui'
 import { AskBox, askedCard } from './questions'
@@ -29,12 +29,8 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
   const own = !readOnly && (c.viewerCanUpdate || c.viewerCanDelete)
   const key = `edit:${c.id}`
   const isEditing = !readOnly && on.editing === c.id
-  const words = () => {
-    const el = markdown(c.body, undefined, false, undefined, `comment:${c.id}`)
-    if (short) foldCode(el)
-    return el
-  }
-  const said = () => short ? <Cut c={c} words={words()} /> : <Own el={words()} />
+  const words = () => markdown(c.body, { cardId: `comment:${c.id}`, compact: short })
+  const said = () => short ? <Cut c={c} words={words()} /> : words()
   // What an edit or a delete goes by: the comment as this card shows it.
   const was = { body: c.body, state: c.state }
   const save = () => {
@@ -67,7 +63,7 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
             <Btn className="btn sm" onClick={() => { desk.editing = undefined; desk.drafts.delete(key); host.render() }}>{t('action.cancel')}</Btn>
           </div>
         </div>
-      ) : c.hidden !== undefined ? <details><summary><FoldArrow />{t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })}</summary><Own el={words()} /></details> : said()}
+      ) : c.hidden !== undefined ? <details><summary><FoldArrow />{t('gh.hidden', { reason: c.hidden.toLowerCase() || '–' })}</summary>{words()}</details> : said()}
     </div>
   )
 }
@@ -90,14 +86,13 @@ function Thread({ x, tab }: { x: GhThread; tab?: Tab }) {
   const mine = cards().filter((a) => a.thread === x.id)
   const asks = mine.map(askedCard)
   const firstLine = (x.comments[0]?.body ?? '').split('\n')[0]!
-  const firstWords = folded ? markdown(firstLine) : undefined
-  firstWords?.querySelector('.md-code-head button')?.remove() // a fence alone: its language's name stays, "Copy" is no word of the comment
+  const firstWords = folded ? markdownSummary(firstLine) : undefined
   const heading = <>
     {!tab && <><Own el={ghMark()} /><span className="gh-where">{lineLabel(x)}</span></>}
     {x.isOutdated && <span className="gh-badge">{t('gh.state.outdated')}</span>}
     {x.isResolved && <span className="gh-badge ok">{t('gh.state.resolved')}</span>}
     {tab?.reason && tab.reason !== 'outdated' && <span className="gh-badge">{t(`gh.apart.${tab.reason as 'unanchored' | 'headDiffers' | 'noFile'}`)}</span>}
-    {folded && <span className="gh-sum">{`${x.comments[0]?.author ?? t('gh.ghost')}: ${(firstWords?.textContent || firstLine).slice(0, 80)}`}</span>}
+    {folded && <span className="gh-sum">{`${x.comments[0]?.author ?? t('gh.ghost')}: ${(firstWords || firstLine).slice(0, 80)}`}</span>}
   </>
   const unfold = (head: HTMLElement) => {
     const focused = document.activeElement === head
