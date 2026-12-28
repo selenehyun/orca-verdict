@@ -1,6 +1,7 @@
 // Formatting changes hidden, or folded by kind, on the real screen (PERSIST=1 FORMS='<stored settings>' real.mjs off formatting unified|split
 // formatting hide|kinds): the code and the answers of formatting-scene.mjs. The stored settings come back after a reload.
 // `real.mjs off white-space unified|split formatting space`: a realigned Markdown table, a Python block that went into a `with`, and a YAML line.
+// `real.mjs active white-space unified formatting point`: the agent's cursor points into one of its rows.
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -40,10 +41,40 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
     return { x: word.left + 12, y: at.top + at.height / 2, top: at.top, changed }
   })()`)
   const seen = async (text, side) => { for (let i = 0; i < 40; i++) { const at = await line(text, side); if (at) return at; await sleep(100) } throw new Error(`Not drawn: ${text}`) }
+  const scrollTo = async (text, to = 90) => {
+    for (let i = 0; i < 40; i++) {
+      const at = await line(text)
+      await ev(`document.querySelector('main.diff').scrollTop += ${at ? at.top - to : 120}`)
+      await sleep(80)
+      if (at && Math.abs(at.top - to) < 2) break
+    }
+    await sleep(400)
+  }
   const gone = (text) => ev(`[...document.querySelectorAll('${split ? '.editor.original .view-line' : '.view-lines.line-delete .view-line'}')].some((x) => x.textContent.replaceAll('\\u00a0', ' ').includes(${JSON.stringify(text)}))`)
   const counts = (path) => ev(`[...${section(path)}.querySelector('.file-head').querySelectorAll('.plus, .minus')].map((x) => x.textContent)`)
   const turn = (path) => `document.querySelector('[data-anchor="forms.turn.${path}"]')`
   const listed = (path) => ev(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.plus, .minus, .form)')].map((x) => x.textContent)`)
+  if (kind === 'point') {
+    // The agent's cursor points at a line in a row, which opens for it: nobody pressed anything, so the code being read stays.
+    await seen('retry_statuses')
+    await ev(`window.__handlers['director.plan'] = async ({ screen }) => ({ dropped: [], source: 'director', ms: 5, cues: [
+      { id: 'remark', form: 'label', target: { kind: 'lines', path: 'jobs/clean_up.py', side: 'new', line: 11, endLine: 11 }, text: 'Seeded remark', durationMs: 6000, priority: 90, kind: 'compat', hunk: screen.hunk?.key }] })`)
+    await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 244, deviceScaleFactor: 1, mobile: false })
+    await sleep(700)
+    await scrollTo('kept += 1', 112) // at the middle: the code being read, and the first line below the title
+    const row = `!!document.querySelector('[data-anchor="form.jobs/clean_up.py:7"]')`
+    assert.equal(await ev(row), true)
+    const { top } = await seen('kept += 1')
+    await capture('before')
+    for (let i = 0; i < 160 && await ev(row); i++) await sleep(100) // it speaks once the same code was read for 8 s
+    assert.equal(await ev(row), false, 'the row opened')
+    await sleep(900)
+    await capture('pointed')
+    const now = (await line('kept += 1'))?.top
+    assert.ok(Math.abs(now - top) <= 1, `the code being read stood still: ${top} ${now}`)
+    console.log(`PASS formatting point ${name}`)
+    process.exit(0)
+  }
   if (kind === 'space') {
     // White space alone needs no proof, in any language: the rows are there at once, and nothing is asked.
     const [hide, indent] = [process.env.FORMS.includes('hideForms'), !process.env.FORMS.includes('indent')]
@@ -72,6 +103,13 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
       if (!indent) assert.equal((await seen('store.compact()')).changed, true)
     }
     await capture(hide ? 'hidden' : indent ? 'folded' : 'indent-off')
+    /** Lines of white space alone in a block that needs a proof: a change to its last statement. */
+    const mix = () => ev(`(() => {
+      const r = JSON.parse(window.__text), was = ['  one()', '  two()', '  three()', '  send(b, c)'], now = ['one()', 'two()', 'three()', 'send(', '  b,', '  c', ')']
+      r.files.unshift({ path: 'src/mix.ts', status: 'modified', hunks: [{ header: '@@ -1 +1 @@', lines: [...was.map((text, i) => ({ type: 'del', oldNo: i + 1, text })), ...now.map((text, i) => ({ type: 'add', newNo: i + 1, text }))] }] })
+      window.__replace(JSON.stringify(r))
+    })()`)
+    const finding = (file = 'config/jobs.yaml', line = 3) => ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'f1', file: '${file}', line: ${line}, severity: 'warning', title: 'Too early', message: 'Seeded.', thread: [] }); window.__replace(JSON.stringify(r)) })()`)
     if (!hide && indent) {
       // An opened row shows what moved in its colours.
       const row = async (sel) => { await wait(`!!document.querySelector('${sel}')`); await ev(`document.querySelector('${sel}').click()`); await sleep(700) }
@@ -81,11 +119,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
       assert.equal((await seen('store.compact()')).changed, true)
       await capture('opened')
       // Opened while it was still checked, a block stays open when the answer is no: its white-space lines do not fold again by themselves.
-      await ev(`(() => {
-        const r = JSON.parse(window.__text), was = ['  one()', '  two()', '  three()', '  send(b, c)'], now = ['one()', 'two()', 'three()', 'send(', '  b,', '  c', ')']
-        r.files.unshift({ path: 'src/mix.ts', status: 'modified', hunks: [{ header: '@@ -1 +1 @@', lines: [...was.map((text, i) => ({ type: 'del', oldNo: i + 1, text })), ...now.map((text, i) => ({ type: 'add', newNo: i + 1, text }))] }] })
-        window.__replace(JSON.stringify(r))
-      })()`)
+      await mix()
       await row('[data-anchor="form.src/mix.ts:1"]')
       await wait('window.__asked?.length')
       await ev('__asked[0].done({ same: [false] })')
@@ -93,11 +127,75 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
       assert.equal(await ev(`document.querySelectorAll('[data-anchor^="form.src/mix.ts"]').length`), 0)
       assert.equal((await seen('three()')).changed, true)
     }
+    const box = async () => {
+      await wait("document.activeElement.closest('.gh-compose textarea')")
+      await sleep(900) // a hold can take back what brought the box into view
+    }
+    if (hide) {
+      // Opened while the rest of its block was still checked, a line stays a change when the answer is yes.
+      await mix()
+      await ev(`document.querySelector('main.diff').scrollTop = 0`)
+      await wait('window.__asked?.length')
+      await sleep(700)
+      const at = await seen('three()')
+      assert.equal(at.changed, false)
+      await drag([at.x - 8, at.y], [at.x + 30, at.y])
+      await wait(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)
+      await ev(`document.querySelector('.gh-sel button[aria-keyshortcuts="?"]').click()`)
+      await box()
+      await press('Escape', 'Escape', 27)
+      await wait("!document.querySelector('.gh-compose')")
+      assert.equal((await seen('three()')).changed, true)
+      await ev('__asked[0].done({ same: [true] })')
+      await sleep(900)
+      assert.equal((await seen('three()')).changed, true, 'the opened line is a change after the proof as well')
+    }
     // A finding on such a line keeps it a change.
-    await ev(`(() => { const r = JSON.parse(window.__text); r.findings.push({ id: 'f1', file: 'config/jobs.yaml', line: 3, severity: 'warning', title: 'Too early', message: 'Seeded.', thread: [] }); window.__replace(JSON.stringify(r)) })()`)
+    await finding()
     await wait(`!document.querySelector('[data-anchor="form.config/jobs.yaml:3"]') && !${turn('config/jobs.yaml')}`)
     await sleep(500)
     assert.equal((await seen('schedule:')).changed, true)
+    if (!hide && indent) {
+      // The code stands still however little there is below it to scroll to.
+      const fresh = async (height) => {
+        await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height, deviceScaleFactor: 1, mobile: false })
+        await cdp('Page.reload')
+        await sleep(1500)
+        await wait(`!!document.querySelector('[data-anchor="form.jobs/clean_up.py:7"]')`)
+        await sleep(700)
+      }
+      for (const height of [960, 1000, 1100]) {
+        await fresh(height)
+        const { top } = await seen('kept += 1')
+        await ev(`document.querySelector('[data-anchor="form.jobs/clean_up.py:7"]').click()`)
+        await sleep(900)
+        assert.equal((await seen('store.compact()')).changed, true)
+        assert.ok(Math.abs((await seen('kept += 1')).top - top) <= 1, `the code above the row stood still at ${height}: ${top} ${(await seen('kept += 1')).top}`)
+      }
+      // The "+" dragged over a row: the page stays, and moves only for a box that would not be in view.
+      for (const height of [1100, 640]) {
+        await fresh(height)
+        await finding('jobs/clean_up.py', 1) // the "+" needs one to ask about
+        await wait("document.querySelector('.card')")
+        await sleep(900)
+        await ev(`document.querySelector('main.diff').scrollTop = 0`)
+        await scrollTo('with store.lock()', 300)
+        const [from, to] = [await seen('with store.lock()'), await seen('return freed')]
+        const mouse = (type, x, y, buttons) => cdp('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: 1 })
+        await mouse('mouseMoved', from.x + 20, from.y, 0)
+        const [x, y] = await wait(`(() => { const b = document.querySelector('.editor.modified .gh-plus')?.getBoundingClientRect(); return b && Math.abs(b.top + b.height / 2 - ${from.y}) < 8 && [b.left + b.width / 2, b.top + b.height / 2] })()`)
+        await mouse('mousePressed', x, y, 1)
+        for (const part of [0.5, 1]) await mouse('mouseMoved', x, y + (to.y - y) * part, 1)
+        await mouse('mouseReleased', x, to.y, 0)
+        await box()
+        assert.deepEqual(await ev("document.querySelector('.gh-compose .gh-where').textContent.match(/\\d+/g).map(Number)"), [3, 13])
+        const { top, bottom } = await ev("(({ top, bottom }) => ({ top, bottom }))(document.querySelector('.gh-compose').getBoundingClientRect())")
+        const { top: now } = await seen('with store.lock()')
+        await capture(`drag-${height}`)
+        assert.ok(top > 0 && bottom <= height, `the box is in view at ${height}: ${top} ${bottom}`)
+        if (height === 1100) assert.ok(Math.abs(now - from.top) <= 1, `the first line stood still: ${from.top} ${now}`)
+      }
+    }
     console.log(`PASS formatting space ${name}`)
     process.exit(0)
   }
@@ -134,15 +232,6 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs, kind
   assert.equal(await ev(`${turn('src/send.ts')}.textContent`), '26 formatting lines hidden')
   assert.deepEqual(await counts('src/send.ts'), ['+9', '−4'])
   // Read below the first of them: its old line goes above the screen's top, and the code stays.
-  const scrollTo = async (text, to = 90) => {
-    for (let i = 0; i < 40; i++) {
-      const at = await line(text)
-      await ev(`document.querySelector('main.diff').scrollTop += ${at ? at.top - to : 120}`)
-      await sleep(80)
-      if (at && Math.abs(at.top - to) < 2) break
-    }
-    await sleep(400)
-  }
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 500, deviceScaleFactor: 1, mobile: false })
   await scrollTo('daysLate(', 300) // below the headers at 320 px too
   const read = await seen('daysLate(')

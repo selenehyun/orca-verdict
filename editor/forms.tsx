@@ -27,13 +27,14 @@ export const foldAgain = () => (opened.clear(), shownAll.clear(), spacesSeen.cle
  *  asked about by itself. */
 const proofs = new Map<string, boolean | 'asked'>()
 const idOf = (path: string, span: FormSpan) => `${path}\0${span.id}`
-/** What it is known as when opened: itself, or the block it is a part of (spacedParts), opened before its proof failed. */
+/** What it is known as when opened: itself, or the block it is a part of (spacedParts). */
 const idsOf = (path: string, span: FormSpan) => [idOf(path, span), `${path}\0${span.id.split('+')[0]}`]
 const isOpened = (path: string, span: FormSpan) => idsOf(path, span).some((id) => opened.has(id))
 /** Files in which the person opened lines with other white space: those show its colours, which the editor has for a whole file or not at all. */
 export const spacesSeen = new Set<string>()
 function openSpan(path: string, span: FormSpan) {
-  opened.add(idOf(path, span))
+  // Hidden, the parts of a block go before its proof is in and the whole block after it: the block is opened, so that neither answer hides these lines again.
+  opened.add(hideForms ? idsOf(path, span)[1] : idOf(path, span))
   if (kindsOf(span)?.every((kind) => kind !== 'indent' && kind !== 'spaces')) return
   spacesSeen.add(path)
 }

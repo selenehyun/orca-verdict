@@ -880,6 +880,7 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   /** For a drag, a row of formatting changes is code like the lines around it. */
   const through = () => nos().map((no, i) => no ?? (rowsIn(s, view, i + 1, i + 1).length ? 0 : undefined))
   const finish = (lo: number, hi: number, start: number, extend: boolean) => {
+    if (standIns(s, view, lo, hi).length) holdDiff({ s, view, line: start })
     const at = openRows(s, path, view, lo, hi)
     if (at) [lo, hi, start] = [at({ lineNumber: lo, column: 1 }).lineNumber, at({ lineNumber: hi, column: 1 }, true).lineNumber, at({ lineNumber: start, column: 1 }, start === hi).lineNumber]
     const anchor = rangeAnchor(nos().slice(lo - 1, hi), side())
@@ -1571,6 +1572,13 @@ export function showInZone(el: Element) {
   const by = Math.min(box.top - top, Math.max(0, box.bottom - top - height))
   if (by) diffEl.scrollBy({ top: by, behavior: 'instant' })
   return true
+}
+
+/** Shows all of a box that just opened, once no line is held any more: a hold takes back every other scroll. */
+export function showOpened(find: () => Element | null) {
+  if (restore?.anchor) return void requestAnimationFrame(() => showOpened(find))
+  const box = find()
+  if (box && !showInZone(box)) box.scrollIntoView({ block: 'nearest' })
 }
 
 /** No text of the box is in view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */

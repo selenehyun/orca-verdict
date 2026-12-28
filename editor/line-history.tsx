@@ -8,7 +8,7 @@ import { t, text as textOf } from '../src/i18n'
 import { selectionHead } from '../src/cursor/interact'
 import type { HistoryAnswer, HistoryRow } from '../src/protocol'
 import { memo } from '../vendor/react/react.js'
-import { h, newId, paintRows, showInZone } from './diff'
+import { h, newId, paintRows, showOpened } from './diff'
 import { shownFile } from './forms'
 import { announce, avatarEl, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
@@ -117,7 +117,7 @@ function show(o: Open) {
   requestAnimationFrame(() => {
     if (open !== o) return
     ;(commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
-    showInZone(o.el)
+    showOpened(() => o.el)
   })
 }
 export function closeHistory(): boolean {
