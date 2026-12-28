@@ -126,10 +126,11 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
         const line = now.width * ${percent / 100}, beside = 3 * now.width / ${width}
         const sides = { left: { wrong: 0, differ: 0 }, right: { wrong: 0, differ: 0 } }
         for (let i = 0; i < now.data.length; i += 4) {
-          const x = i / 4 % now.width
-          if (Math.abs(x - line) <= beside) continue
+          const x = i / 4 % now.width, y = Math.floor(i / 4 / now.width)
+          // Not the line, nor the outermost pixels: the frame starts between two of them.
+          if (Math.abs(x - line) <= beside || !x || !y || x === now.width - 1 || y === now.height - 1) continue
           const side = x < line ? sides.left : sides.right
-          if (!near(now, x < line ? old : late, i)) side.wrong++, side.at ??= [x, Math.floor(i / 4 / now.width), ...[now, old, late].map((picture) => picture.data.slice(i, i + 3).join())]
+          if (!near(now, x < line ? old : late, i)) side.wrong++, side.at ??= [x, y, ...[now, old, late].map((picture) => picture.data.slice(i, i + 3).join())]
           side.differ += !near(old, late, i)
         }
         return sides
