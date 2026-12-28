@@ -20,9 +20,10 @@ export function choose(scenes, patterns) {
   if (!patterns) return scenes
   const wanted = patterns.split(',').map((pattern) => pattern.trim())
   if (wanted.includes('')) throw new Error(`An empty scene pattern in "${patterns}"`)
-  const lost = wanted.filter((pattern) => !scenes.some((scene) => new RegExp(pattern).test(scene.command)))
+  const matches = (pattern, { command }) => new RegExp(pattern).test(command.replace(/^HOME=\$SCENE_HOME /, ''))
+  const lost = wanted.filter((pattern) => !scenes.some((scene) => matches(pattern, scene)))
   if (lost.length) throw new Error(`No scene in scenes.txt matches: ${lost.join(', ')}`)
-  return scenes.filter((scene) => wanted.some((pattern) => new RegExp(pattern).test(scene.command)))
+  return scenes.filter((scene) => wanted.some((pattern) => matches(pattern, scene)))
 }
 
 /** About five minutes of scenes per job, in 12 jobs at most. */

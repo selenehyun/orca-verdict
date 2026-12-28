@@ -100,6 +100,11 @@ test('a choice takes the matching scenes once, and fails when any pattern matche
   for (const empty of ['ask,', ' ', ',']) assert.throws(() => names(empty), /empty scene pattern/)
 })
 
+test('anchored choices ignore the leading scene HOME but keep it for execution', () => {
+  const scenes = parse('7 HOME=$SCENE_HOME GH=checkout node example.mjs\n6 GH=remote node example.mjs')
+  assert.deepEqual(choose(scenes, '^GH=checkout').map(({ command }) => command), ['HOME=$SCENE_HOME GH=checkout node example.mjs'])
+})
+
 test('a choice gets only the jobs its seconds need', () => {
   assert.equal(jobs(parse('20 a\n30 b')), 1)
   assert.equal(jobs(parse('200 a\n101 b')), 2)
