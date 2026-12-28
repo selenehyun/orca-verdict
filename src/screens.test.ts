@@ -59,11 +59,13 @@ test('a renamed picture is one to compare: GitHub calls it unchanged also when i
 })
 
 test('pictures past the room are forgotten, never the newest 20: those near the screen would be read again without end', () => {
-  const big = (n: number) => Array.from({ length: n }, () => 7)
+  const big = (n: number) => Array.from({ length: n }, () => ({ img: { src: '7 chars' } }))
   assert.deepEqual(pastRoom(big(20), 64), [])
   assert.deepEqual(pastRoom(big(23), 64), [20, 21, 22])
   assert.deepEqual(pastRoom(big(23), 1000), [])
   assert.deepEqual(pastRoom(big(42), 1000), [40, 41])
+  // With less motion the first frame is kept beside what was read, and can be the longer one.
+  assert.deepEqual(pastRoom(big(21).map((x) => ({ ...x, data: 'gif' })), 200), [20])
 })
 
 test('changed pixels become boxes: near ones one box, far ones their own, cut at the edge', () => {

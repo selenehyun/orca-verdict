@@ -52,9 +52,10 @@ export function pictureOf(r: Review, file: ReviewFile): PictureChange | 'reading
 }
 function weigh(path: string, keys: (string | undefined)[]) {
   const sides = keys.map((key) => (key ? pictures.get(key) : undefined))
-  if (keys.some((key, i) => key && (!sides[i] || sides[i].state === 'reading' || sides[i].state === 'failed'))) return
   const [before, after] = sides.map((x) => x && dataOf(x))
-  changes.set(path, { pair: keys.join(), ...(keys[0] && !before || keys[1] && !after ? {} : { change: pictureChange(before, after) }) })
+  const lost = sides.some((x) => x?.state === 'never' && !dataOf(x)) // whatever comes of the other side
+  if (!lost && (keys[0] && !before || keys[1] && !after)) return
+  changes.set(path, { pair: keys.join(), ...(lost ? {} : { change: pictureChange(before, after) }) })
 }
 /** What changed between two of them. */
 const compared = new Map<string, { areas: Area[]; /** What the comparison left out. */ not?: 'frames' | 'colours' | 'both' } | 'comparing' | 'failed'>()
@@ -82,13 +83,15 @@ const drawSoon = () => { due ||= requestAnimationFrame(() => ((due = 0), render(
 
 function near(path: string) {
   if (!review) return
-  const keys = keysOf(review, path)
-  // A story that differs from itself: comparing its pictures says nothing.
+  // By the keys of now: a read of an older head can end after those of this one.
   const both = () => {
+    if (!review) return
+    const keys = keysOf(review, path)
     weigh(path, keys)
+    // A story that differs from itself: comparing its pictures says nothing.
     if (!unstable(path)) void compare(keys)
   }
-  for (const key of keys) {
+  for (const key of keysOf(review, path)) {
     const was = key && pictures.get(key)
     if (was) (pictures.delete(key), pictures.set(key, was))
     else if (key) void read(key).then(both)
@@ -109,7 +112,7 @@ async function read(key: string) {
   const read = data && img?.src !== data ? { data } : {}
   pictures.set(key, img ? { state: 'shown', img, ...read, ...(moves ? { moves } : {}), exact: /^data:image\/(?:png|gif)/.test(data!) } : { state: data || never ? 'never' : 'failed', ...read })
   const newest = [...pictures].reverse()
-  for (const i of pastRoom(newest.map(([, x]) => dataOf(x)?.length ?? 0), MOST_CHARS)) if (newest[i]![1].state !== 'reading') pictures.delete(newest[i]![0])
+  for (const i of pastRoom(newest.map(([, x]) => x), MOST_CHARS)) if (newest[i]![1].state !== 'reading') pictures.delete(newest[i]![0])
   for (const [id, { el }] of boxes) if (!el.isConnected) (seen.unobserve(el), boxes.delete(id))
   drawSoon()
 }

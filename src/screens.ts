@@ -21,9 +21,9 @@ export function sizeChange({ before, after }: PictureChange): string {
   return `${grown < 0 ? '−' : '+'}${size}${share}`
 }
 
-/** Which of the pictures read, the newest first, to forget by their lengths: past 40, or past the room for them. The newest 20 stay: one near the
+/** Which of the pictures read, the newest first, to forget by what is kept of each: past 40, or past the room for them. The newest 20 stay: one near the
  *  screen that went would be read again, and push out the next. */
-export const pastRoom = (lengths: number[], room: number) => lengths.flatMap((length, i) => ((room -= length) < 0 && i >= 20) || i >= 40 ? [i] : [])
+export const pastRoom = (kept: { data?: string; img?: { src: string } }[], room: number) => kept.flatMap(({ data = '', img }, i) => ((room -= data.length + (img?.src.length ?? 0)) < 0 && i >= 20) || i >= 40 ? [i] : [])
 
 /** One snapshot picture of a UI file: its path in the review, and the name of its test or story. */
 export type Screen = { path: string; name: string }
