@@ -171,7 +171,7 @@ export const ko: Catalog = {
   'symbols.memory': "메모리 한도에 도달해 일찍 멈췄어요. 사용처가 더 있을 수 있어요.",
   'symbols.prOnly': "이 PR의 커밋이 로컬 클론에 없어서 이 PR의 파일만 확인했어요.",
   'symbols.prLimit': "이 PR의 커밋이 로컬 클론에 없어서 GitHub에서 파일을 80개까지만 읽었어요. 사용처가 더 있을 수 있어요.",
-  'symbols.unsure': "이름이 같은 {n}곳은 같은 대상인지 확인하지 못했어요.",
+  'symbols.unsure': "{n}곳은 사용처인지 확인하지 못했어요.",
   'symbols.library': "{name}은(는) 이 저장소 밖의 {library}에 정의되어 있어요.",
   'symbols.unknown': "{name}의 정의를 확인할 수 없어요. 타입이 없거나 여기서 알 수 없어요.",
   'symbols.noType': "{name}의 타입을 확인할 수 없어요.",

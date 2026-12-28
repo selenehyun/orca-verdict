@@ -171,7 +171,7 @@ export const pt: Catalog = {
   'symbols.memory': "Parou antes do fim: a busca usou toda a memória permitida. Pode haver mais.",
   'symbols.prOnly': "Só os arquivos deste PR foram pesquisados, porque o commit dele não está em um clone local.",
   'symbols.prLimit': "O commit deste PR não está em um clone local, então a busca leu no máximo 80 arquivos do GitHub. Pode haver mais usos.",
-  'symbols.unsure': "{n, plural, one {Não foi possível verificar mais # lugar com este nome.} other {Não foi possível verificar mais # lugares com este nome.}}",
+  'symbols.unsure': "{n, plural, one {Não foi possível verificar mais # lugar.} other {Não foi possível verificar mais # lugares.}}",
   'symbols.library': "{name} é definido em {library}, fora deste repositório.",
   'symbols.unknown': "Não foi possível determinar onde {name} é definido. O tipo está ausente ou não é conhecido aqui.",
   'symbols.noType': "Não foi possível determinar o tipo de {name}.",

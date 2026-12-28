@@ -171,7 +171,7 @@ export const ja: Catalog = {
   'symbols.memory': "メモリの上限に達したため途中で止まりました。ほかにもある可能性があります。",
   'symbols.prOnly': "この PR のコミットがローカルのクローンにないため、この PR のファイルだけを検索しました。",
   'symbols.prLimit': "この PR のコミットがローカルのクローンにないため、GitHub から 80 ファイルまでしか読んでいません。使用箇所はほかにもある可能性があります。",
-  'symbols.unsure': "同じ名前の {n}件は確認できませんでした。",
+  'symbols.unsure': "ほかに {n}件は確認できませんでした。",
   'symbols.library': "{name} はこのリポジトリの外の {library} で定義されています。",
   'symbols.unknown': "{name} の定義を特定できませんでした。型がないか、ここでは分かりません。",
   'symbols.noType': "{name} の型を特定できませんでした。",
