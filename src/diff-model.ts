@@ -1,17 +1,20 @@
 /** A review file's hunks as the two texts Monaco's diff editor compares, plus the maps between real file
  *  line numbers and model lines. Pure: the editor and its tests share it. */
 import { fileStatus, type Finding, type ReviewFile } from './format'
+import { TITLE } from './moved'
 
 export type Sides = {
   original: string
   modified: string
-  /** Real line number per model line (index = model line - 1); undefined on hunk header lines, 0 on the title of moved code (moved.ts addTitles). */
+  /** Real line number per model line (index = model line - 1); undefined on hunk header lines, 0 on the title of moved code and on a line dropped on its way (moved.ts addTitles). */
   oldNos: (number | undefined)[]
   newNos: (number | undefined)[]
   /** Model lines holding a hunk header, the same on both sides. */
   headers: number[]
   /** Modified model lines that stand for folded lines (foldSpans). */
   folds: number[]
+  /** Runs of lines dropped on the way of moved code: the original model line of the first, and the modified one right below them. */
+  dropped: { at: [number, number]; size: number }[]
   /** [original, modified] model lines that are the same line on both sides (hunk headers and context), in
    *  order: split view lines these up, so a card or a wrapped line on one side never paints over the other. */
   pairs: [number, number][]
@@ -27,7 +30,7 @@ export function buildSides(file: ReviewFile): Sides {
   }
   const orig: string[] = []
   const mod: string[] = []
-  const s: Sides = { original: '', modified: '', oldNos: [], newNos: [], headers: [], folds: [], pairs: [] }
+  const s: Sides = { original: '', modified: '', oldNos: [], newNos: [], headers: [], folds: [], dropped: [], pairs: [] }
   for (const hunk of file.hunks ?? []) {
     orig.push(hunk.header)
     mod.push(hunk.header)
@@ -39,6 +42,11 @@ export function buildSides(file: ReviewFile): Sides {
       if (l.type !== 'add') {
         orig.push(l.text)
         s.oldNos.push(l.oldNo)
+        if (l.oldNo === 0 && l.text !== TITLE.old) {
+          const last = s.dropped.at(-1)
+          if (last && last.at[1] === mod.length + 1) last.size++
+          else s.dropped.push({ at: [orig.length, mod.length + 1], size: 1 })
+        }
       }
       if (l.type !== 'del') {
         mod.push(l.text)
@@ -91,7 +99,7 @@ export function hunkRanges(s: Sides): { old: [number, number]; new: [number, num
  *  shortcut: none when the old side's own text changed (another merge base); follow its lines too if people miss what they had unfolded then. */
 export function sameShared(was: Sides, now: Sides, lines: number[]): number[] {
   const texts = new Map(now.original.split('\n').map((text, i) => [now.oldNos[i], text]))
-  if (was.original.split('\n').some((text, i) => was.oldNos[i] !== undefined && (texts.get(was.oldNos[i]) ?? text) !== text)) return []
+  if (was.original.split('\n').some((text, i) => was.oldNos[i] && (texts.get(was.oldNos[i]) ?? text) !== text)) return []
   const wanted = new Set(was.pairs.filter(([, m]) => lines.includes(m)).map(([o]) => was.oldNos[o - 1]))
   wanted.delete(undefined)
   // A hunk header goes with its first line.
@@ -227,15 +235,22 @@ export const asMode = (v: unknown): DiffMode | undefined => (v === 'split' || v 
 /** Where the person had scrolled the diff and the list, and when, kept per review: a tab Orca tore down comes
  *  back there. `tall`: the height each open file had, by its index in the review, so a return can hold a file's room before it draws it. */
 export type Scroll = { diff: number; list: number; at: number; read?: Place; tall?: Record<string, number> }
-/** What was being read: a file, or a line of its editor (counted there) when the file starts above the screen, at `y` px on screen. */
-export type Place = { file: string; y: number; line?: number }
+/** What was being read: a file, or a line of its editor (counted there) when the file starts above the screen, at `y` px on screen. `no`: the line's
+ *  own number, as rows above it can be open that a return finds closed. */
+export type Place = { file: string; y: number; line?: number; no?: number }
+/** The model line of a place: the one with its number, or where that does not show the next one that does. */
+export function placeLine({ newNos }: Pick<Sides, 'newNos'>, { line, no }: Pick<Place, 'line' | 'no'>): number | undefined {
+  if (!no || !newNos.length) return line
+  const at = newNos.findIndex((n) => n !== undefined && n >= no)
+  return at < 0 ? newNos.length : at + 1
+}
 const offset = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 /** Storage holds what an older build or another hand wrote: anything but two offsets and a time is no scroll. */
 export function asScroll(v: unknown): Scroll | undefined {
   const s = v && typeof v === 'object' ? (v as Partial<Record<keyof Scroll, unknown>>) : {}
   if (!offset(s.diff) || !offset(s.list) || !offset(s.at)) return
-  const { file, y, line } = (s.read ?? {}) as Partial<Record<keyof Place, unknown>>
-  const read = typeof file === 'string' && Number.isFinite(y) && { file, y: y as number, ...(offset(line) && line >= 1 ? { line } : {}) }
+  const { file, y, line, no } = (s.read ?? {}) as Partial<Record<keyof Place, unknown>>
+  const read = typeof file === 'string' && Number.isFinite(y) && { file, y: y as number, ...(offset(line) && line >= 1 ? { line, ...(offset(no) && no >= 1 ? { no } : {}) } : {}) }
   const tall = s.tall && typeof s.tall === 'object' && Object.values(s.tall).every(offset) ? (s.tall as Record<string, number>) : undefined
   return { diff: s.diff, list: s.list, at: s.at, ...(read ? { read } : {}), ...(tall ? { tall } : {}) }
 }

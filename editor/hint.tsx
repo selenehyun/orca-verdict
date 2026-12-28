@@ -29,7 +29,7 @@ const draw = () => flushSync(() => (root ??= createRoot(slots.hint)).render(
 export function showHint(r: Review, gh: ReturnType<typeof hub.banners>, lost: LostText[], narrow: string) {
   made++
   const delta = deltaLine()
-  above = <><Brief r={r} /><DraftReady /><Unread {...gh} /></>
+  above = <><Brief r={r} /><LeftOut all={r.leftOut ?? []} /><DraftReady /><Unread {...gh} /></>
   below = <><Banners {...gh} />{lost.map((x, i) => <Lost key={i} {...x} />)}<Tab /><Unsent boxes={unsentBoxes()} />{narrow && <div className="hintbar" data-say="">{narrow}</div>}{delta && <Delta {...delta} />}</>
   draw()
 }
@@ -48,10 +48,24 @@ function Brief({ r }: { r: Review }) {
   return lines.length ? <section className="brief" data-anchor="header.brief" aria-label={t('head.aria')}>{lines.map(([cls, k, v], i) => <p key={i} className={cls}><b>{t(k)}</b><span>{v}</span></p>)}</section> : null
 }
 
-/** A finished draft of REVIEW.md the person has not been told of, until they go there or put it away. */
+let leftOutOpen = false
+/** The findings the agent left out for a decision that came with the branch, to look at. */
+function LeftOut({ all }: { all: NonNullable<Review['leftOut']> }) {
+  if (!all.length) return null
+  const from = [...new Set(all.map((x) => x.from))]
+  const title = t('head.leftOut', { n: all.length, file: from.join(', ') })
+  return (
+    <section className="gh-apart left-out">
+      <Btn className="fold-toggle" data-anchor="btn.leftOut" aria-expanded={leftOutOpen} onClick={() => ((leftOutOpen = !leftOutOpen), render())}><b>{title}</b></Btn>
+      {leftOutOpen && <div className="gh-apart-list" role="region" tabIndex={0} aria-label={title}><ul>{all.map((x, i) => <li key={i}>{x.title} <code>{`${x.file}:${x.line}`}</code>{from.length > 1 && <> <code>{x.from}</code></>}</li>)}</ul></div>}
+    </section>
+  )
+}
+
+/** The one line about REVIEW.md (skills.ts notice), until the person presses its button or puts it away. */
 function DraftReady() {
   const n = skills.notice()
-  return n && <div className="hintbar draft-ready" data-say={n.said}>{n.said}{' '}<BusyBtn className="btn sm" busy={n.busy} onClick={n.view}>{t('skills.viewDraft')}</BusyBtn><Close onClick={n.close} /></div>
+  return n && <div className="hintbar draft-ready" data-say={n.said}>{n.said}{' '}<BusyBtn className="btn sm" busy={n.busy} onClick={n.press}>{n.label}</BusyBtn><Close onClick={n.close} /></div>
 }
 
 const Close = ({ onClick }: { onClick: () => void }) => <Btn className="icon-btn" aria-label={t('action.close')} onClick={onClick}>×</Btn>
