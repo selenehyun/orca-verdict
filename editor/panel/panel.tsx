@@ -71,10 +71,10 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .fold-toggle .d { flex: 1; min-width: 0; color: var(--orca-muted-foreground); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .done-line { padding: 6px 16px; font-size: 12px; color: var(--add); }
 
-.pfoot { flex: none; }
+.pfoot { flex: none; min-height: 38px; }
 .cov { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 16px; box-shadow: 0 -1px 0 var(--orca-border); text-align: left; }
 .cov:hover { background: var(--ctl-hover); }
-.cov .tx { font-size: 12px; color: var(--focus); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cov .tx { font-size: 12px; color: var(--focus); font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 18px; }
 .cov .covbar { flex: 1; height: 4px; min-width: 24px; border-radius: 2px; background: var(--orca-muted); overflow: hidden; display: block; }
 .cov .covbar i { display: block; height: 100%; background: var(--add); }
 .resize { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
@@ -91,10 +91,9 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 /* Orca's Tabs, its line variant. The chosen one has the same weight, so that no tab moves. */
 .tab { position: relative; display: inline-grid; align-items: center; height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); }
-.cov .tx { display: inline-grid; }
 /* Keep the neighbouring controls still when a count disappears or gains a digit. */
-:is(.tab, .cov .tx) > span, :is(.tab, .cov .tx)::before { grid-area: 1 / 1; }
-:is(.tab, .cov .tx)::before { content: attr(data-count-space); visibility: hidden; }
+.tab > span, .tab::before { grid-area: 1 / 1; }
+.tab::before { content: attr(data-count-space); visibility: hidden; }
 .tab:hover { color: var(--orca-foreground); }
 .tab[aria-selected="true"] { color: var(--orca-foreground); }
 .tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0 -4px; border-bottom: 2px solid; }
@@ -331,14 +330,12 @@ const fileSeen = (f: FileRow, pr: boolean) => pr ? f.viewed === 'VIEWED' : f.see
 function Coverage({ files, pr }: { files: FileRow[]; pr: boolean }) {
   const total = files.length
   const count = files.filter((f) => fileSeen(f, pr)).length
-  const withCount = (seen: number) => pr
-    ? [t('gh.viewed'), seen ? `${seen}/${total}` : ''].filter(Boolean).join(' ')
-    : t('panel.seenFiles', { seen, total })
-  const label = withCount(count)
+  if (!count) return null
+  const label = pr ? `${t('gh.viewed')} ${count}/${total}` : t('panel.seenFiles', { seen: count, total })
   const openFiles = t('panel.openFiles', { status: label })
-  return total > 0 && (
+  return (
     <button type="button" className="cov" data-anchor="panel.progress" aria-label={openFiles} title={openFiles} onClick={() => host?.setTab('files')}>
-      <span className="tx" data-count-space={withCount(total)}><span>{label}</span></span>
+      <span className="tx">{label}</span>
       <span className="covbar" aria-hidden="true"><i style={{ width: `${(100 * count) / total}%` }} /></span>
     </button>
   )
@@ -378,7 +375,7 @@ const fileTree = (rows: FileRow[], pr: boolean, directories = true) => (
       <Fragment key={f.path}>
         {directories && dirOf(f.path) && (!i || dirOf(rows[i - 1]!.path) !== dirOf(f.path)) && <div className="dir">{dirOf(f.path)}</div>}
         <div className={`frow${f.current ? ' cur' : ''}${fileSeen(f, pr) ? ' mute' : ''}`} role="listitem" data-anchor={`file.${f.path}`}>
-          {pr && f.viewed && host?.viewedToggle ? <ViewedBox f={f} toggle={host.viewedToggle(f.path)} /> : <span className="g" aria-hidden="true">{fileSeen(f, pr) ? '✓' : '○'}</span>}
+          {pr && f.viewed && host?.viewedToggle ? <ViewedBox f={f} toggle={host.viewedToggle(f.path)} /> : <span className="g" aria-hidden="true">{pr && !f.viewed ? '' : fileSeen(f, pr) ? '✓' : '○'}</span>}
           <button type="button" className="fname" aria-description={pr ? (!f.viewed ? t('files.viewedUnknown') : undefined) : t(f.seen ? 'clean.seen' : 'files.unseen')} aria-current={f.current} onClick={() => host!.showFile(f.path)}>
             <span className="t" title={f.path}>{short(f.path)}</span>
             {f.viewed === 'DISMISSED' && <span className="badge warn" title={t('gh.dismissedTitle')}>{t('gh.dismissed')}</span>}

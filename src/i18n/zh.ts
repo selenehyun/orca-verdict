@@ -509,7 +509,7 @@ export const zh: Catalog = {
 
   'panel.widthAria': '列表宽度',
   'panel.widthTitle': '拖动调整宽度',
-  'panel.openFiles': '打开文件。{status}',
+  'panel.openFiles': '打开“文件”选项卡。{status}',
   'panel.seenFiles': '{seen, plural, =0 {已查看文件} other {已查看文件 #/{total}}}',
 
   'row.places': '同一原因 {n} 处 · {files}',

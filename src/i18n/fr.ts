@@ -509,7 +509,7 @@ export const fr: Catalog = {
 
   'panel.widthAria': 'Largeur de la liste',
   'panel.widthTitle': 'Faites glisser pour redimensionner',
-  'panel.openFiles': 'Ouvrir Fichiers. {status}',
+  'panel.openFiles': 'Ouvrir l’onglet Fichiers. {status}',
   'panel.seenFiles': '{seen, plural, =0 {Fichiers vus} other {Fichiers vus #/{total}}}',
 
   'row.places': 'Même cause, {n} endroits · {files}',
@@ -1103,7 +1103,7 @@ export const fr: Catalog = {
   'order.skim': "À parcourir",
   'order.skimReason': "Parcourez les fichiers générés, les verrous, les mocks, les stories, les images, les renommages et les imports modifiés.",
   'files.unseen': 'Non vu',
-  'files.viewedUnknown': 'État de lecture GitHub indisponible',
+  'files.viewedUnknown': 'État Vu de GitHub indisponible',
   'files.viewedAria': "Vu sur GitHub : {path} ({key.viewed})",
   'files.threads': "{n, plural, one {# fil ouvert} other {# fils ouverts}}",
   'agent.choose': "Choisir un agent et un modèle",

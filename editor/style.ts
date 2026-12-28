@@ -332,10 +332,22 @@ body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: 
 
 /* Header */
 header.top { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; min-width: 0; min-height: 48px; }
-.top-title { display: flex; align-items: center; gap: 12px; flex: 1 1 160px; min-width: 0; }
+.top-title { container-type: inline-size; display: flex; align-items: center; gap: 12px; flex: 1 1 160px; min-width: 0; }
 .top h1 { margin: 0; font-size: 13px; font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top :is(.progress, .review-numbers) { font-size: var(--ctl-font); color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.top .review-numbers { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.top .review-numbers { flex: none; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.review-numbers > span + span::before { content: ' · '; white-space: pre; }
+@container (max-width: 350px) {
+  .review-numbers .blocking { display: none; }
+  .review-numbers .blocking:first-child + .waiting::before { content: none; }
+}
+@media (max-width: 600px) {
+  .top-title { flex-basis: calc(100% - var(--ctl-h) - 12px); }
+}
+@container (max-width: 280px) {
+  .review-numbers .decided { display: none; }
+  .review-numbers > .waiting::before { content: none; }
+}
 .top .progress b { color: var(--orca-foreground); }
 .meter { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--orca-border); }
 .meter span { display: block; height: 100%; background: var(--focus); transition: width .3s; }

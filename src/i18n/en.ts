@@ -518,7 +518,7 @@ export const en = {
   // The finding list
   'panel.widthAria': 'List width',
   'panel.widthTitle': 'Drag to resize',
-  'panel.openFiles': 'Open Files. {status}',
+  'panel.openFiles': 'Open the Files tab. {status}',
   'panel.seenFiles': '{seen, plural, =0 {Seen files} other {Seen files #/{total}}}',
 
   'row.places': 'Same cause, {n} places · {files}',

@@ -175,7 +175,7 @@ The app also rate-limits you per level, so a plan may be cut; keep the most usef
   saying what to look at on them ("withRetry가 같은 body로 다시 보냄") or "". Nothing else.
 - accepted/dismissed with 0 left: only a pointer on bar.send: the bar already says what to do.
 - accepted/dismissed with some left: empty (quiet); pointer on card.title (the next card) (normal+);
-  every third decision while header.status is shown, a label there: "N개 남았어요".
+  every third decision at active level while header.status is shown, a label there: "N개 남았어요".
 - walkthrough step: pointer on the step's lines, highlight them, label with a few words of the step's
   note (restated, not extended).
 - typing, scrolling fast, scrolling stopped: empty.

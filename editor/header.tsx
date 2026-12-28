@@ -53,11 +53,9 @@ function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
   const p = progress(r)
   const waiting = waitingCount(r)
   const waitingText = waiting ? t('progress.waiting', { n: waiting }) : ''
-  const text = [
-    p.decided ? t('progress.decided', { decided: p.decided, total: p.total }) : '',
-    p.blockingLeft ? t('progress.left', { label: p.mustLabel, n: p.blockingLeft }) : '',
-    waitingText
-  ].filter(Boolean).join(' · ')
+  const decided = p.decided ? t('progress.decided', { decided: p.decided, total: p.total }) : ''
+  const blocking = p.blockingLeft ? t('progress.left', { label: p.mustLabel, n: p.blockingLeft }) : ''
+  const text = [decided, blocking, waitingText].filter(Boolean).join(' · ')
   const listLabel = folded ? t('list.expand') : t('list.collapse')
   const status = statusPill(r)
   const sent = sentChip(r)
@@ -68,7 +66,11 @@ function Header({ r, folded, gh, session, menu, chips, checks, gear }: Parts) {
       <button type="button" className="icon-btn" data-anchor="header.list" aria-label={listLabel} title={withKey(listLabel, 'list')} aria-keyshortcuts={ariaKey('list')} aria-expanded={!folded} onClick={toggleList}>≡</button>
       <div className="top-title">
         <h1 title={r.summary || r.title} data-anchor="header.title">{r.title}</h1>
-        {text && <span className="review-numbers" title={text} data-say="" data-anchor={sent || done ? undefined : 'header.status'}>{text}</span>}
+        {text && <span className="review-numbers" title={text} data-say="" data-anchor={sent || done ? undefined : 'header.status'}>
+          {decided && <span className="decided">{decided}</span>}
+          {blocking && <span className="blocking">{blocking}</span>}
+          {waitingText && <span className="waiting">{waitingText}</span>}
+        </span>}
       </div>
       {gh && <Pr {...gh} />}
       {session && <Session {...session} />}

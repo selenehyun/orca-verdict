@@ -49,7 +49,7 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
 
   const isKo = process.env.LOC === 'ko'
   const waiter = isKo ? '에이전트 답변 대기 1' : '1 waiting for the agent'
-  const openFiles = isKo ? '파일 열기.' : 'Open Files.'
+  const openFiles = isKo ? '파일 탭 열기.' : 'Open the Files tab.'
   await wait("!!window.__gh && !!document.querySelector('#tab-conversation')")
   const initial = await ev('JSON.parse(window.__ackBuffer())')
   const seeded = JSON.parse(readFileSync(new URL(`./sandbox-pr1-finding${REVIEW_EXT}`, import.meta.url), 'utf8')).findings[0]
@@ -94,7 +94,8 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await wait(`document.querySelector('${number}')?.innerText.includes('1/2')`)
   assert.ok(await noCost(), 'tokens alone do not create a cost')
   const coverageName = await ev(`document.querySelector('${coverage}').ariaLabel`)
-  assert.ok(coverageName.startsWith(openFiles) && coverageName.includes('3/5'), coverageName)
+  const viewedText = isKo ? '확인' : 'Viewed'
+  assert.equal(coverageName, `${openFiles} ${viewedText} 3/5`)
   await shot('partial')
   await ev("document.querySelector('#tab-findings').focus()")
   for (let i = 0; i < 30 && !await ev(`document.activeElement.matches('${coverage}')`); i++) await key('Tab', 'Tab')
@@ -106,28 +107,44 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await openGroups()
   assert.deepEqual(await ev("[...document.querySelectorAll('.frow input')].map((f) => f.checked).sort()"), [false, false, true, true, true])
 
-  const absent = '[data-anchor="file.assets/logo.png"]'
+  const absent = '[data-anchor="file.src/legacy.ts"]'
   await click(`${absent} .fname`)
   await ev(`(() => {
     for (const name of ['gh.load', 'gh.reload']) {
       const read = window.__handlers[name];
       window.__handlers[name] = async (input) => {
         const data = await read(input);
-        data.first.viewed.items = data.first.viewed.items.filter(([path]) => path !== 'assets/logo.png');
+        data.first.viewed.items = data.first.viewed.items.filter(([path]) => !window.__noViewed && path !== 'src/legacy.ts');
         return data;
       };
     }
   })()`)
   await view({})
   await wait(`!!document.querySelector('${absent} .fname')?.ariaDescription`)
+  assert.equal(await ev(`document.querySelector('${absent} .fname').ariaDescription`), isKo ? 'GitHub 확인 상태를 알 수 없음' : 'Viewed status unavailable')
+  assert.equal(await label(`${absent} .g`), '')
   assert.equal(await ev(`document.querySelector('${absent}').classList.contains('mute')`), false)
   assert.match(await label(`${coverage} .tx`), /3\/5/, 'opening a PR file without a GitHub mark does not count')
-  const bar = await boxes(`${coverage} .covbar`)
+  const foot = await boxes('.pfoot')
   await view(Object.fromEntries(tracked.map((path) => [path, 'UNVIEWED'])))
-  const zero = isKo ? '확인' : 'Viewed'
-  await wait(`document.querySelector('${coverage} .tx').innerText.trim() === '${zero}'`)
-  assert.deepEqual(await boxes(`${coverage} .covbar`), bar, 'no Viewed number leaves the progress bar in place')
+  await wait(`!document.querySelector('${coverage}')`)
+  assert.deepEqual(await boxes('.pfoot'), foot)
+  await ev("document.querySelector('#tab-files').focus()")
+  for (let i = 0; i < 30; i++) {
+    await key('Tab', 'Tab')
+    assert.ok(await ev(`!document.activeElement.matches('${coverage}')`))
+    if (await ev("document.activeElement.matches('.panel .resize')")) break
+  }
+  assert.ok(await ev("document.activeElement.matches('.panel .resize')"), 'the list reaches the resize handle without a coverage tab stop')
   await shot('zero-viewed')
+  await view({ 'src/text.ts': 'VIEWED' })
+  await wait(`document.querySelector('${coverage}')?.ariaLabel === ${JSON.stringify(`${openFiles} ${viewedText} 1/5`)}`)
+  assert.deepEqual(await boxes('.pfoot'), foot)
+  await shot('one-viewed')
+  await ev('window.__noViewed = true')
+  await view({})
+  await wait(`!document.querySelector('${coverage}')`)
+  assert.deepEqual(await boxes('.pfoot'), foot)
 
   await click('[data-anchor="header.list"]')
   await wait("document.body.classList.contains('list-collapsed')")
@@ -138,16 +155,23 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   await wait(`!!document.querySelector('${action}') && !!document.querySelector('.bar .cost')`)
   assert.match(await label('.bar .cost'), /\$0\.000/, 'an explicit zero is still shown')
   assert.match(await label(action), isKo ? /다시 보내기/ : /Resend/)
+  await ev('document.activeElement.blur()')
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+  await wait("innerWidth === 320")
   const sentIdle = await label(number)
   const footerAt = await boxes('.bar .send')
   const headerAt = await boxes('.top button')
   const waitingText = `document.querySelector('${number}')?.innerText.includes(${JSON.stringify(waiter)})`
   await replace([waiting, accepted], resend)
   await wait(waitingText)
-  assert.deepEqual((await label(number)).split(' · ').at(-1), waiter)
+  assert.equal(await label(number), waiter)
+  assert.ok(await ev(`(() => {
+    const e = document.querySelector('${number} .waiting');
+    return e.getBoundingClientRect().right <= innerWidth && e.parentElement.scrollWidth <= e.parentElement.clientWidth + 1;
+  })()`), 'the full waiting count is readable at 320px')
   assert.deepEqual(await boxes('.top button'), headerAt, 'the waiting count leaves sent-state buttons in place')
   assert.deepEqual(await boxes('.bar .send'), footerAt)
-  await shot('resend-waiting')
+  await shot('resend-320')
 
   const answered = { ...waiting, explain: { ...waiting.explain, requests: waiting.explain.requests.map((q) => ({ ...q, answeredAt: new Date().toISOString() })) } }
   await replace([answered, accepted], resend)
@@ -155,10 +179,18 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   assert.deepEqual(await boxes('.top button'), headerAt, 'buttons stay in place once the answer arrives')
   assert.deepEqual(await boxes('.bar .send'), footerAt)
 
-  await replace([{ ...waiting, decision: accepted.decision }, accepted])
+  await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
+  const decided = [{ ...waiting, decision: accepted.decision }, accepted]
+  await replace(decided)
   await wait(`!!document.querySelector('${action}') && ${waitingText}`)
   assert.match(await label(number), /2\/2/)
   assert.match(await label(action), isKo ? /리뷰 완료/ : /Finish review/)
-  await shot('done-waiting')
+  const sent = { handoff: { ...handoff, key: 'v6;empty-cart:accepted,negative-total:accepted' }, status: 'submitted' }
+  await replace(decided, sent)
+  await wait(`!!document.querySelector('.top .progress[data-anchor="header.status"]') && ${waitingText}`)
+  assert.match(await label(number), /2\/2/)
+  assert.equal(await label(`${number} .waiting`), waiter)
+  await replace([{ ...answered, decision: accepted.decision }, accepted], sent)
+  await wait(`!(${waitingText}) && !!document.querySelector('.top .progress[data-anchor="header.status"]')`)
   console.log('PASS review-numbers')
 }

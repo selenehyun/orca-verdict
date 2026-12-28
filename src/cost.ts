@@ -23,6 +23,8 @@ const num = (v: unknown) => amount(v) ?? 0
 /** This turn's usage from a `result` event, or nothing when it carries none. `prevTotal` is the
  *  process's `total_cost_usd` at the turn before, for a CLI without the per-turn field. */
 export function usageOf(msg: Record<string, unknown>, prevTotal = 0): CallUsage | undefined {
+  const total = amount(msg.total_cost_usd)
+  const costUsd = total === undefined ? undefined : Math.max(0, total - prevTotal)
   const per = msg.model_usage_since_last_result
   const ms = num(msg.duration_ms)
   if (per && typeof per === 'object') {
@@ -34,13 +36,19 @@ export function usageOf(msg: Record<string, unknown>, prevTotal = 0): CallUsage 
       cacheRead: num(u.cacheReadInputTokens),
       cacheCreation: num(u.cacheCreationInputTokens)
     }))
-    if (models.length) return { models, ms }
+    if (models.length) {
+      if (costUsd !== undefined && models.every((m) => m.costUsd === undefined)) {
+        if (models.length === 1) models[0].costUsd = costUsd
+        // The empty model is a total row, with no price assigned to any of the reported models.
+        else models.push({ model: '', costUsd, input: 0, output: 0, cacheRead: 0, cacheCreation: 0 })
+      }
+      return { models, ms }
+    }
   }
-  const total = amount(msg.total_cost_usd)
   const u = (msg.usage ?? {}) as Record<string, unknown>
   if (total === undefined && !u.output_tokens) return undefined
   const model = Object.keys((msg.modelUsage as object | undefined) ?? {})[0] ?? 'unknown'
-  return { models: [{ model, costUsd: total === undefined ? undefined : Math.max(0, total - prevTotal), input: num(u.input_tokens), output: num(u.output_tokens), cacheRead: num(u.cache_read_input_tokens), cacheCreation: num(u.cache_creation_input_tokens) }], ms }
+  return { models: [{ model, costUsd, input: num(u.input_tokens), output: num(u.output_tokens), cacheRead: num(u.cache_read_input_tokens), cacheCreation: num(u.cache_creation_input_tokens) }], ms }
 }
 
 /** Running totals of one (source, model): calls and warm-up calls, cost, tokens, time. */
@@ -109,7 +117,7 @@ export function breakdown(l: Ledger, agents: { review?: AgentUsage; fix?: AgentU
   for (const s of SOURCES)
     for (const [model, a] of Object.entries(l.by[s] ?? {})) {
       const input = a.input + a.cacheRead + a.cacheCreation
-      rows.push({ label: sourceLabel(s), model, calls: a.calls, warm: a.warm, costUsd: a.costUsd, warmUsd: a.warmUsd, tokens: input + a.output, cacheShare: input ? a.cacheRead / input : 0, ms: a.ms })
+      rows.push({ label: sourceLabel(s), model: model || undefined, calls: a.calls, warm: a.warm, costUsd: a.costUsd, warmUsd: a.warmUsd, tokens: input + a.output, cacheShare: input ? a.cacheRead / input : 0, ms: a.ms })
     }
   for (const k of ['review', 'fix'] as const) {
     const u = agents[k]

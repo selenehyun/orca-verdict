@@ -509,7 +509,7 @@ export const ko: Catalog = {
 
   'panel.widthAria': '목록 너비',
   'panel.widthTitle': '드래그해서 너비 조절',
-  'panel.openFiles': '파일 열기. {status}',
+  'panel.openFiles': '파일 탭 열기. {status}',
   'panel.seenFiles': '{seen, plural, =0 {확인한 파일} other {확인한 파일 #/{total}}}',
 
   'row.places': '같은 원인 {n}곳 · {files}',

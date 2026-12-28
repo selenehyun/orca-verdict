@@ -70,6 +70,16 @@ test('missing prices stay unknown and a recorded zero stays zero', () => {
   const reports = { review: { model: 'fixture-model' }, fix: { costUsd: 0 } }
   assert.deepEqual(breakdown(l, reports).rows.map((row) => row.costUsd), [undefined, undefined, 0])
   assert.equal(usageOf({ total_cost_usd: 0 })?.models[0].costUsd, 0)
+  const tokens = { outputTokens: 2 }
+  for (const [per, expected] of [
+    [{ example: tokens }, [['example', 0.5]]],
+    [{ example: tokens, other: tokens }, [['example', undefined], ['other', undefined], [undefined, 0.5]]],
+    [{ example: { ...tokens, costUSD: 0 }, other: tokens }, [['example', 0], ['other', undefined]]]
+  ] as const) {
+    const call = usageOf({ total_cost_usd: 0.75, model_usage_since_last_result: per }, 0.25)!
+    const { rows } = breakdown(addCall(emptyLedger(), 'explain', call))
+    assert.deepEqual(rows.map((row) => [row.model, row.costUsd]), expected)
+  }
 })
 
 hostedTest('the CLI process reports each turn’s usage, the warm-up marked', async () => {

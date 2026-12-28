@@ -509,7 +509,7 @@ export const pt: Catalog = {
 
   'panel.widthAria': 'Largura da lista',
   'panel.widthTitle': 'Arraste para ajustar a largura',
-  'panel.openFiles': 'Abrir Arquivos. {status}',
+  'panel.openFiles': 'Abrir a aba Arquivos. {status}',
   'panel.seenFiles': '{seen, plural, =0 {Arquivos vistos} other {Arquivos vistos #/{total}}}',
 
   'row.places': 'Mesma causa, {n} lugares · {files}',
@@ -1103,7 +1103,7 @@ export const pt: Catalog = {
   'order.skim': "Revisão rápida",
   'order.skimReason': "Passe pelos arquivos gerados, arquivos de bloqueio, mocks, stories, imagens, renomeações e mudanças de importação.",
   'files.unseen': 'Não visto',
-  'files.viewedUnknown': 'Estado de visualização do GitHub indisponível',
+  'files.viewedUnknown': 'Estado Visto do GitHub indisponível',
   'files.viewedAria': "Visto no GitHub: {path} ({key.viewed})",
   'files.threads': "{n, plural, one {# thread aberta} other {# threads abertas}}",
   'agent.choose': "Escolher agente e modelo",
