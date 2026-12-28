@@ -680,6 +680,8 @@ export const ja: Catalog = {
   'gh.err.notFound': "GitHub に見つからないか、gh のアカウントから見えません: {detail}",
   'gh.err.rateLimited': "GitHub のレート制限に達しました。{at} 以降に再試行してください。",
   'gh.err.network': "GitHub に接続できませんでした: {detail}",
+  'gh.late': "{command} が時間内に終わらなかったため停止しました。接続を確認して再試行してください。",
+  'gh.fetching': "Git がまだデータを取得しています。バックグラウンドで続くので、数分後に再試行してください。",
   'gh.err.invalid': "GitHub がリクエストを拒否しました: {detail}",
   'gh.err.graphql': "GitHub エラー: {detail}",
   'gh.err.stale': "PR に新しいコミットがあります (head {detail})。書き込む前に更新してください。入力した文は残っています。",
