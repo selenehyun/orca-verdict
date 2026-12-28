@@ -137,7 +137,7 @@ ${module(`import { C } from './rules/method.js'; log('method ' + new C().method(
 function worker(files, sites) {
   Object.assign(window, { __asked: [], __said: [], __files: files })
   const kept = () => JSON.parse(localStorage.getItem('allowed') ?? '{"loads":[],"sites":[],"versions":[]}')
-  window.__tell = () => { for (const tell of window.__pon['page.allowedNow']) tell({}) }
+  window.__tell = (takenBack) => { for (const tell of window.__pon['page.allowedNow']) tell({ takenBack }) }
   const keep = (now) => localStorage.setItem('allowed', JSON.stringify(now))
   // Only the frame that shows: one that is on its way out may still speak.
   addEventListener('message', (e) => { if (e.data?.said && e.source === document.querySelector('.page-frames iframe')?.contentWindow) window.__said = e.data.said })
@@ -154,17 +154,19 @@ function worker(files, sites) {
         const text = whole(token), next = offset + 500_000
         return { text: text.slice(offset, next), ...(next < text.length ? { next } : {}) }
       },
-      // `__unread`: nothing that is stored can be read. `__trouble`: `held`, which takes long, `full`, or whatever else keeps it from being stored. `__unknown`: GitHub was not read yet.
+      // `__unread`: nothing that is stored can be read; `__unlisted`: only this can't. `__trouble`: `held`, which takes long, `late`, which is stored and answered long after, `full`, or whatever else keeps it from being stored. `__unknown`: GitHub was not read yet.
       'page.allowed': async ({ load = [], always = [], takeBack }) => {
-        if (window.__unread) throw new Error('not readable')
+        if (window.__unread || window.__unlisted) throw new Error('not readable')
         const was = kept()
         if (load.length || always.length || takeBack) {
-          if (window.__trouble) await new Promise((go) => setTimeout(go, window.__trouble === 'held' ? 2000 : 200)) // long enough that its button loses the focus
+          const isLate = window.__trouble === 'late'
+          if (window.__trouble && !isLate) await new Promise((go) => setTimeout(go, window.__trouble === 'held' ? 2000 : 200)) // long enough that its button loses the focus
           if (window.__trouble === 'full') return { ...was, repo: true, full: true }
-          if (window.__trouble) throw new Error('storage is full')
+          if (window.__trouble && !isLate) throw new Error('storage is full')
           const add = (list, more = []) => [...new Set([...list, ...more])].filter((x) => x !== takeBack)
           keep({ loads: [...new Set([...was.loads, ...load])], sites: add(was.sites, always), versions: add(was.versions) })
-          if (always.length || takeBack) window.__tell()
+          if (always.length || takeBack) window.__tell(takeBack)
+          if (isLate) await new Promise((go) => setTimeout(go, 2000))
         }
         return window.__unknown ? { loads: kept().loads, sites: [], versions: [], repo: false } : { ...kept(), repo: true }
       },

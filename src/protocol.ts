@@ -326,8 +326,9 @@ declare module 'orca' {
     'page.library': { input: { address: string; github?: { owner: string; repo: string; number: number }; allow?: string; sites?: string[]; within?: { address: string; version?: string } } & PageRead; output: PageFile | Parts }
     /** What the person lets the HTML page at `path` load, after this change: `load`, these addresses in this page; `always`, these hosts in all pages
      *  of the repository; `takeBack`, this host or version of a package no more. */
-    'page.allowed': { input: { github?: { owner: string; repo: string; number: number }; commits: { base: string; head: string }; path: string; load?: string[]; always?: string[]; takeBack?: string }; output: PageAllowed & { /** There was no room for it: nothing changed. */ full?: true } }
-    'page.stop': { input: { page: string }; output: Record<string, never> }
+    'page.allowed': { input: { preview: string; github?: { owner: string; repo: string; number: number }; commits: { base: string; head: string }; path: string; load?: string[]; always?: string[]; takeBack?: string }; output: PageAllowed & { /** There was no room for it: nothing changed. */ full?: true } }
+    /** Ends that page of a preview, or without `page` the preview with all that is of it. */
+    'page.stop': { input: { preview: string; page?: string }; output: Record<string, never> }
     'gh.prInfo': { input: { url: string }; output: { github: { owner: string; repo: string; number: number }; title: string; headRef: string; cross: boolean; canPush: boolean; projects: { id: string; name: string }[]; existing?: { id: string; name: string; path: string } } }
     'gh.openLocal': { input: { github: { owner: string; repo: string; number: number }; projectId?: string }; output: { file: string; workspaceId: string; created: boolean } }
     /** 에이전트 열기: the Orca workspace for this review and its live agent; `start` focuses it, or launches one. */
@@ -386,8 +387,9 @@ declare module 'orca' {
     'review.ordering': { key: string }
     /** The sidebar opened this PR's kept review file: a tab already showing it reads GitHub again. */
     'gh.reopened': { owner: string; repo: string; number: number }
-    /** What is always allowed in some repository changed, or the worker knows by now which one a review is of: an open HTML page asks `page.allowed` again. */
-    'page.allowedNow': Record<string, never>
+    /** What is always allowed in some repository changed, or the worker knows by now which one a review is of: an open HTML page asks `page.allowed` again.
+     *  `takenBack`: this host or version of a package is what changed, so what came by it goes. */
+    'page.allowedNow': { takenBack?: string }
     /** The "Review: finish" palette command: open review editors show their finish screen. */
     'review.finish': Record<string, never>
     /** The status bar item was clicked while this editor's review is open: show the next finding to decide. */

@@ -1023,29 +1023,35 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     return { cwd: ws?.path, ...(github ? { gh: { gh: githubCom(ghExec(undefined, undefined, undefined, signal)), pr: github } } : {}) }
   }
 
-  /** Each HTML page that is being put together: what ends it, how much base64 it was handed over, and the repository whose choices it reads by.
-   *  The editor gives one a minute: it ends here after two, and never because others came. Until then one that was ended stays, so that what comes
-   *  late for it does not open it again. */
-  const pages = new Map<string, { end: AbortController; sent: number; since: number; repo?: Repo }>()
-  const madeFor = (panel: string, page: string) => {
-    const key = `${panel} ${page}`, now = Date.now()
-    for (const [old, { end, since }] of pages) if (now - since > 120_000) (end.abort(), pages.delete(old))
-    const at = pages.get(key) ?? { end: new AbortController(), sent: 0, since: now }
-    pages.set(key, at)
+  /** An open HTML preview at one pair of commits, by its panel and its own id. All that is of it hangs here: its pages, each with what it was handed over
+   *  in base64, and what its two sides are, as they were when it was opened. So ending it ends them all, and what comes late finds it ended. It stays
+   *  until the editor ends it, and then two minutes more. */
+  type Open = { end: AbortController; ended?: number; pages: Map<string, { end: AbortController; stop: AbortSignal; sent: number }>; pair?: Promise<Commits>; /** Whose choices its pages read by. */ repo?: Repo }
+  const previews = new Map<string, Open>()
+  function previewOf(panel: string, preview: string) {
+    const key = `${panel} ${preview}`
+    for (const [old, { ended }] of previews) if (ended && Date.now() - ended > 120_000) previews.delete(old)
+    const at: Open = previews.get(key) ?? { end: new AbortController(), pages: new Map() }
+    previews.set(key, at)
     return at
   }
-  /** What the two sides of an open preview are, by its panel and its own id: as they were when it was opened, until it is closed. */
-  const pins = new Map<string, Commits>()
-  async function pin(key: string, cwd: string, commits: Commits, stop: AbortSignal) {
-    const now = pins.get(key) ?? await pinned(cwd, commits, stop)
-    stop.throwIfAborted()
-    if (!pins.has(key)) pins.set(key, now) // of two that ask at once, the first
-    return pins.get(key)!
+  function pageIn({ end: { signal }, pages }: Open, page: string) {
+    const end = new AbortController()
+    const at = pages.get(page) ?? { end, stop: AbortSignal.any([signal, end.signal]), sent: 0 }
+    pages.set(page, at)
+    return at
   }
-  /** `page`: also a whole preview. */
-  orca.panels.handle('page.stop', async ({ page }, { panel }) => {
-    madeFor(panel.id, page).end.abort()
-    pins.delete(`${panel.id} ${page}`)
+  const pairOf = (at: Open, cwd: string, commits: Commits) => at.pair ??= pinned(cwd, commits, at.end.signal).catch((e: unknown) => {
+    at.pair = undefined
+    throw e
+  })
+  orca.panels.handle('page.stop', async ({ preview, page }, { panel }) => {
+    const at = previewOf(panel.id, preview)
+    if (page !== undefined) pageIn(at, page).end.abort()
+    else {
+      at.ended = Date.now()
+      at.end.abort()
+    }
     return {}
   })
   /** The two commits of each open review, as long as its file is the one they were read from. */
@@ -1078,30 +1084,30 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   /** One answer for a page: read and handed over, in all its parts, only while the review shows the page's commits and the page is open.
    *  `room`: how much it may be handed over in all; `take` counts an answer in it, before it is stored or sent, and so also between those that are read
    *  at once. One that then does not come gives its room back. */
-  async function forPage({ page, room, github, commits }: { page: string; room: number; github?: PrRef; commits: Commits }, panel: string, signal: AbortSignal, read: (stop: AbortSignal, take: (size: number) => boolean, left: number) => Promise<PageFile>): Promise<PageFile | Parts> {
-    const mine = madeFor(panel, page)
-    const stop = AbortSignal.any([signal, mine.end.signal])
+  async function forPage({ preview, page, room, github, commits }: { preview: string; page: string; room: number; github?: PrRef; commits: Commits }, panel: string, signal: AbortSignal, read: (at: Open, stop: AbortSignal, take: (size: number) => boolean, left: number) => Promise<PageFile>): Promise<PageFile | Parts> {
+    const at = previewOf(panel, preview), mine = pageIn(at, page)
+    const stop = AbortSignal.any([signal, mine.stop])
     let took = 0
     const take = (size: number) => mine.sent + size <= room && !!(mine.sent += took = size)
     const lost = () => void (mine.sent -= took)
     const still = () => ofReview(panel, github, commits, stop)
     try {
       await still()
-      const got = await read(stop, take, room - mine.sent)
+      const got = await read(at, stop, take, room - mine.sent)
       await still()
       // The signal of a request ends with it, so what comes later in parts goes by the page's own.
-      return partsOf(got, { panel, still: () => ofReview(panel, github, commits, mine.end.signal), lost })
+      return partsOf(got, { panel, end: mine.stop, still: () => ofReview(panel, github, commits, mine.stop), lost })
     } catch (e) {
       lost()
       if (stop.aborted) return { not: 'offline' }
       throw e
     }
   }
-  orca.panels.handle('page.file', async ({ github, ref, path, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (stop, take, left) => {
+  orca.panels.handle('page.file', async ({ github, ref, path, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (at, stop, take, left) => {
     if (![of.commits.base, of.commits.head].includes(ref)) throw new Error(coded('gh.err.invalid', { detail: 'expected a commit of the open review' }))
     const from = await commitOf(panel.id, { github, ref, path }, stop)
     try {
-      const { base, head } = github ? of.commits : await pin(`${panel.id} ${of.preview}`, from.cwd!, of.commits, stop)
+      const { base, head } = github ? of.commits : await pairOf(at, from.cwd!, of.commits)
       const bytes = await bytesAt(from, path, ref === of.commits.base ? base : head, left > 0 ? Math.min(PICTURE_BYTES, Math.floor(left / 4) * 3) : 0, true, stop)
       if (bytes === 'link') return { not: 'link' }
       const data = bytes ? base64(bytes) : undefined
@@ -1116,9 +1122,9 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   /** The packages the base branch names, by its commit: only that side counts, as the other is the pull request's own word. */
   const named = new Map<string, Promise<Set<string>>>()
   /** Every open preview reads what holds again. What led to it is done, also when they can't be told. */
-  function tellAllowed() {
+  function tellAllowed(takenBack?: string) {
     try {
-      orca.panels.post('page.allowedNow', {})
+      orca.panels.post('page.allowedNow', { takenBack })
     } catch (e) {
       orca.log(`previews not told: ${(e as Error).message}`)
     }
@@ -1141,25 +1147,36 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   const isRepo = (x: Repo, y: Repo) => x.id === y.id && x.name === y.name && x.dir === y.dir
   /** Whose choices count for the open review: of a pull request, also in a checkout that has a commit of it, the repository it goes to. No `repo`
    *  before GitHub was read. */
-  async function placeOf(panel: string, github: PrRef | undefined, commits: Commits, stop: AbortSignal): Promise<{ file: string; branch?: string; cwd?: string; repo?: Repo }> {
-    const { file, branch } = await ofReview(panel, github, commits, stop)
+  async function repoAt(panel: string, file: string, branch: string | undefined, at: Open, github: PrRef | undefined, commits: Commits, stop: AbortSignal): Promise<{ cwd?: string; repo?: Repo }> {
     if (github) {
       const pr = prs.get(file)
-      return { file, ...(pr?.id && !pr.branch && samePr(pr.ref, github) && pr.heads.has(commits.head) ? { repo: { id: pr.id } } : {}) }
+      return { ...(pr?.id && !pr.branch && samePr(pr.ref, github) && pr.heads.has(commits.head) ? { repo: { id: pr.id } } : {}) }
     }
     const cwd = (await deps.tabWs(panel)).path, pr = prs.get(file)
     if (pr?.id && pr.branch === branch) {
-      const own = await revParse(cwd, commits.head)
-      for (const head of own ? pr.heads : []) if (await run(cwd, ['merge-base', '--is-ancestor', own!, head], [0], stop).then(() => true, () => false)) return { file, branch, cwd, repo: { id: pr.id } }
+      const { head: own } = await pairOf(at, cwd, commits)
+      for (const head of pr.heads) if (await run(cwd, ['merge-base', '--is-ancestor', own, head], [0], stop).then(() => true, () => false)) return { cwd, repo: { id: pr.id } }
     }
     const remotes = await remotesOf(cwd, stop)
     const name = repoOfRemote((remotes.find(([name]) => name === 'origin') ?? remotes[0])?.[1] ?? '')
-    return { file, branch, cwd, repo: name ? { name } : await commonDir(cwd, stop).then((dir) => ({ dir }), () => undefined) }
+    return { cwd, repo: name ? { name } : await commonDir(cwd, stop).then((dir) => ({ dir }), () => undefined) }
   }
-  /** Asked right before a choice is stored: refuses once the tab, its review, a commit or the repository is another one. */
-  const stillAt = (was: object, ...of: Parameters<typeof placeOf>) => async () => {
-    if (JSON.stringify(await placeOf(...of)) !== JSON.stringify(was)) throw new Error(coded('gh.err.invalid', { detail: 'expected the open review' }))
+  /** Where a choice of the person counts, and `store`, the only way to keep one. The repository is looked up once more first, as that takes a while. What can
+   *  change meanwhile comes last, and nothing is awaited between that and the write: the tab still shows that review at those commits, and neither the
+   *  request, the page nor the preview has ended. */
+  async function placeOf(panel: string, at: Open, github: PrRef | undefined, commits: Commits, stop: AbortSignal) {
+    const { file, branch } = await ofReview(panel, github, commits, stop)
+    const repo = () => repoAt(panel, file, branch, at, github, commits, stop), was = await repo()
+    const store = async (key: string, value: unknown) => {
+      const isSame = JSON.stringify(await repo()) === JSON.stringify(was), now = await ofReview(panel, github, commits, stop)
+      stop.throwIfAborted()
+      if (!isSame || now.file !== file || now.branch !== branch) throw new Error(coded('gh.err.invalid', { detail: 'expected the open review' }))
+      // A write that has begun can't be taken back, and one that fails may be done: what is stored says which.
+      await orca.storage.set(key, value as never).catch(async (e: unknown) => { if (JSON.stringify(await orca.storage.get(key)) !== JSON.stringify(value)) throw e })
+    }
+    return { ...was, branch, store }
   }
+  type Store = Awaited<ReturnType<typeof placeOf>>['store']
   /** What the person always allows, one entry for each repository, and what they let load once, by review and file. Each list has an end. */
   const ALLOWED = 'pages.allowed', LOADS = 'pages.loads', MOST = 200
   type Allowed = Repo & { sites: string[]; versions: string[] }
@@ -1176,18 +1193,17 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
   let keeping: Promise<unknown> = Promise.resolve()
   const inTurn = <T>(work: () => Promise<T>) => (keeping = keeping.catch(() => {}).then(work)) as Promise<T>
   /** Adds and takes away, in one write, and gives what holds now. `full`: there is no room, and nothing changed. */
-  const changeAllowed = (repo: Repo, { sites = [], versions = [], takeBack }: { sites?: string[]; versions?: string[]; takeBack?: string }, still: () => Promise<void>): Promise<{ sites: string[]; versions: string[]; full?: true }> => inTurn(async () => {
+  const changeAllowed = (repo: Repo, { sites = [], versions = [], takeBack }: { sites?: string[]; versions?: string[]; takeBack?: string }, store: Store): Promise<{ sites: string[]; versions: string[]; full?: true }> => inTurn(async () => {
     const { all, mine, ...was } = await allowedIn(repo)
     if (!all) throw unknown()
     const now = { sites: [...new Set([...was.sites, ...sites])].filter((x) => x !== takeBack), versions: [...new Set([...was.versions, ...versions])].filter((x) => x !== takeBack) }
     const [before, after] = [was, now].map((x) => x.sites.length + x.versions.length)
     if (after === before) return was
     if (after! > before! && (now.sites.length > MOST || now.versions.length > MOST)) return { ...was, full: true }
-    await still()
-    await orca.storage.set(ALLOWED, [...all.filter((x) => x !== mine), { ...repo, ...now }])
+    await store(ALLOWED, [...all.filter((x) => x !== mine), { ...repo, ...now }])
     // Every page that reads by them ends, with the rest of an answer that is on its way.
-    if (takeBack !== undefined) for (const x of pages.values()) if (x.repo && isRepo(x.repo, repo)) x.end.abort()
-    tellAllowed()
+    if (takeBack !== undefined) for (const x of previews.values()) if (x.repo && isRepo(x.repo, repo)) for (const { end } of x.pages.values()) end.abort()
+    tellAllowed(takeBack)
     return now
   })
   /** The addresses let once: all, and those of the page `key`. No `all`, or no `mine`: that has another form. */
@@ -1196,36 +1212,35 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     const mine = all && Object.hasOwn(all, key) ? all[key] : []
     return { all, mine: texts(mine) ? mine : undefined }
   }
-  const addLoads = (key: string, add: string[], still: () => Promise<void>): Promise<{ loads: string[]; full?: true }> => inTurn(async () => {
+  const addLoads = (key: string, add: string[], store: Store): Promise<{ loads: string[]; full?: true }> => inTurn(async () => {
     const { all, mine } = await loadsOf(key)
     if (!all || !mine) throw unknown()
     const loads = [...new Set([...mine, ...add])]
     if (loads.length === mine.length) return { loads }
     if (loads.length > MOST || (!Object.hasOwn(all, key) && Object.keys(all).length >= MOST)) return { loads: mine, full: true }
-    await still()
-    await orca.storage.set(LOADS, { ...all, [key]: loads } as Record<string, string[]>)
+    await store(LOADS, { ...all, [key]: loads } as Record<string, string[]>)
     return { loads }
   })
-  orca.panels.handle('page.allowed', async ({ github, commits, path, load = [], always = [], takeBack }, { panel, signal }) => {
+  orca.panels.handle('page.allowed', async ({ preview, github, commits, path, load = [], always = [], takeBack }, { panel, signal }) => {
     if (!isTreePath(path)) throw new Error(coded('gh.err.invalid', { detail: 'expected a file path' }))
-    const at = await placeOf(panel.id, github, commits, signal), { repo, cwd, branch } = at
-    const still = stillAt(at, panel.id, github, commits, signal)
+    const at = previewOf(panel.id, preview), stop = AbortSignal.any([signal, at.end.signal])
+    const { store, repo, cwd, branch } = await placeOf(panel.id, at, github, commits, stop)
     const key = JSON.stringify([github ? [github.owner.toLowerCase(), github.repo.toLowerCase(), github.number] : [cwd, branch], path])
     const may = (address: string) => siteAt(address) instanceof URL && address.length <= 2000
     const sites = always.filter((host) => may(`https://${host}/`) && new URL(`https://${host}/`).host === host)
     // Read before anything is written: what was stored is not answered with a read that failed.
     const was = await inTurn(async () => ({ loads: (await loadsOf(key)).mine ?? [], ...(await allowedIn(repo)) }))
-    const loaded = load.length ? await addLoads(key, load.filter(may), still) : undefined
+    const loaded = load.length ? await addLoads(key, load.filter(may), store) : undefined
     const changes = sites.length > 0 || takeBack !== undefined
     if (changes && !repo) throw new Error(coded('gh.err.invalid', { detail: 'the repository is not known yet' }))
-    return { loads: was.loads, sites: was.sites, versions: was.versions, repo: !!repo, ...loaded, ...(changes ? await changeAllowed(repo!, { sites, takeBack }, still) : {}) }
+    return { loads: was.loads, sites: was.sites, versions: was.versions, repo: !!repo, ...loaded, ...(changes ? await changeAllowed(repo!, { sites, takeBack }, store) : {}) }
   })
-  orca.panels.handle('page.library', async ({ github, address, allow, within, sites, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (stop, take) => {
+  orca.panels.handle('page.library', async ({ github, address, allow, within, sites, ...of }, { panel, signal }) => forPage({ github, ...of }, panel.id, signal, async (at, stop, take) => {
     if (typeof address !== 'string' || address.length > 2000) return { not: 'address' }
     const from = await commitOf(panel.id, { github, ref: of.commits.base, path: 'package.json' }, stop)
-    const { base: ref } = github ? of.commits : await pin(`${panel.id} ${of.preview}`, from.cwd!, of.commits, stop)
-    const at = await placeOf(panel.id, github, of.commits, stop), { repo } = at
-    madeFor(panel.id, of.page).repo = repo // before the choices are read, so none is taken back unseen
+    const { base: ref } = github ? of.commits : await pairOf(at, from.cwd!, of.commits)
+    const { store, repo } = await placeOf(panel.id, at, github, of.commits, stop)
+    at.repo = repo // before the choices are read, so none is taken back unseen
     const mine = await allowedIn(repo)
     const got = await library(address, {
       allowed: async (id) => (!!allow && id.endsWith(`@${allow}`)) || mine.versions.includes(id),
@@ -1240,7 +1255,7 @@ export function githubRequests(orca: OrcaWorkerApi, deps: Deps, reviewed?: (ref:
     }, stop, { within, sites: [...(sites ?? []), ...mine.sites] })
     if (got.data !== undefined && !take(got.data.length)) return { name: got.name, version: got.version, not: 'large' }
     if (!allow || got.data === undefined || got.version !== allow) return got
-    const kept = repo && await changeAllowed(repo, { versions: [`${got.name}@${got.version}`] }, stillAt(at, panel.id, github, of.commits, stop)).catch((e: Error) => orca.log(`version not kept: ${e.message}`))
+    const kept = repo && await changeAllowed(repo, { versions: [`${got.name}@${got.version}`] }, store).catch((e: Error) => orca.log(`version not kept: ${e.message}`))
     return kept && !kept.full ? got : { ...got, notKept: true }
   }))
 
