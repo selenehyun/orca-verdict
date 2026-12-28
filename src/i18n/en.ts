@@ -314,6 +314,7 @@ export const en = {
   'statusbar.noWorkspaceHow': "Verdict opens the focused workspace's reviews. Choose a workspace in the sidebar, then click again.",
   'statusbar.converting': "Agent is moving the review into Verdict",
   'statusbar.convertingHow': "The {target} self-review went to an agent. The review opens here once it exists.",
+  'statusbar.selfTracked': "The self-review {target} came with the branch.",
   'statusbar.failed': "Couldn't open a review",
   'statusbar.importFailed': "Couldn't import the self-review",
   'statusbar.importFailedHow': 'Click again to open the newest review instead. {error}',
@@ -660,6 +661,7 @@ export const en = {
   'head.whatItDoes': "What this change does",
   'head.verdict': "Verdict",
   'head.notChecked': "Not checked",
+  'head.leftOut': "{n, plural, one {# finding} other {# findings}} left out: already decided in {file}, which came with the branch",
   'head.aria': "Review summary",
 
   // GitHub PR sync (src/github.ts errors cross from the worker as coded text)
@@ -692,6 +694,8 @@ export const en = {
   'gh.err.notFound': "Not found on GitHub, or gh's account can't see it: {detail}",
   'gh.err.rateLimited': "GitHub's rate limit is used up. Try again after {at}.",
   'gh.err.network': "Couldn't reach GitHub: {detail}",
+  'gh.late': "{command} did not finish in time, so it was stopped. Check your connection and try again.",
+  'gh.fetching': "Git is still fetching. It goes on in the background: try again in a few minutes.",
   'gh.err.invalid': "GitHub refused the request: {detail}",
   'gh.err.graphql': "GitHub error: {detail}",
   'gh.err.stale': "The PR has new commits (head {detail}). Refresh before you write; your text is kept.",

@@ -4,7 +4,7 @@ import { REVIEW_EXT } from './build.mjs'
 import { mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, assert, mountWorker, test, type TestWorker } from 'orca/testing'
-import { usedVerdictHost as mockHost, makeRepo } from './test-repo'
+import { usedVerdictHost as mockHost, makeRepo, tagsOf } from './test-repo'
 import { parseReview } from './format'
 import * as main from './worker'
 
@@ -81,4 +81,27 @@ test('open latest imports a newer self-review report once and opens it; a change
   assert.match((await said()).tooltip, /EISDIR/)
   assert.match(String(await worker.command('review.openLatest')), /^Opened /, 'both were said')
   assert.deepEqual(worker.refusals, [])
+})
+
+test('a review imported from a report that came with the branch says so on the item, with its progress', async () => {
+  for (const [tracked, said] of [[false, '1/2'], [true, 'The self-review pr-8 came with the branch. 1/2']] as const) {
+    const { root, git } = await makeRepo()
+    cleanup = root
+    const dir = join(root, '_workspace', 'code-review', 'pr-8')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, '10_report.json'), JSON.stringify({ schema: 'self-review-report/1', target: 'pr-8', root: 'r', base: 'main', head: 'feature', summary: 's', items: [] }))
+    if (tracked) await git('add', '_workspace')
+    const host = hostFor(root)
+    worker = await mountWorker(main, { host })
+    await worker.request('review.status', { text: '', tone: 'neutral', locale: 'en' })
+    const file = join(root, String(await worker.command('review.openLatest')).replace('Imported and opened ', ''))
+    const r = parseReview(await readFile(file, 'utf8'))
+    if (!r.ok) throw new Error(r.errors.join())
+    const tab = { id: r.review.id, title: r.review.title, findingIds: [], tags: await tagsOf(file) }
+    await worker.request('review.bind', tab)
+    await worker.request('review.status', { text: '1/2', tone: 'neutral', review: tab })
+    assert.equal((host.callsOf('statusBar.update').at(-1) as { tooltip: string }).tooltip, said)
+    await worker.deactivate()
+    await rm(root, { recursive: true, force: true })
+  }
 })
