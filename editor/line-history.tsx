@@ -133,9 +133,9 @@ function show(o: Open) {
   draw()
   render()
   requestAnimationFrame(() => {
-    if (open !== o) return
+    if (open !== o || since !== movesBegun) return // they went on: the keyboard stays with them too
     ;(commitsOf(o)[0] ?? o.el.querySelector<HTMLElement>('[role="feed"]') ?? o.el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true })
-    showOpened(() => o.el, 0, since)
+    showOpened(() => o.el)
   })
 }
 /** The box as it was left for a commit's tab, before the review is drawn again (main.ts). False: these lines are another version's, or not on the page. */

@@ -252,7 +252,7 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   const own = await ev(`(() => {
     const pane = ${diff};
     document.querySelector('[data-anchor="ask-file:src/widget-24.tsx"]').click();
-    pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+    pane.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -160 }));
     return pane.scrollTop = 0;
   })()`)
   await sleep(400)
@@ -268,6 +268,26 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
   })()`), 'the box takes the keys')
   await sleep(400)
   assert.ok(await ev(withinDiff('.gh-compose')), 'the box is shown after keys in it')
+
+  // Nor does input that is no new scroll of the diff: a tap, the press that opened the box (it takes up room above the screen), and the rest of a wheel.
+  const tap = `head.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))`
+  for (const [n, what, input] of [
+    ['24', 'a tap', `ask.click(); ${tap}`],
+    ['01', 'the Space that opened it', `ask.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); ask.click()`],
+    ['24', 'the rest of a wheel', `ask.click(); pane.dispatchEvent(rest); pane.scrollTop += 10`],
+    ['01', 'the tap that opened it', `${tap}; ask.click()`]
+  ]) {
+    await ev(`(() => {
+      const pane = ${diff}, ask = document.querySelector('[data-anchor="ask-file:src/widget-${n}.tsx"]'), head = ask.closest('.file-head');
+      const [wheel, rest] = [120, 60].map((deltaY) => new WheelEvent('wheel', { bubbles: true, deltaY }));
+      pane.dispatchEvent(wheel);
+      ask.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      ${input};
+      return true;
+    })()`)
+    await sleep(400)
+    assert.ok(await ev(withinDiff('.gh-compose')), 'the box is shown after ' + what)
+  }
   await start(0)
   for (const n of ['24', '01']) {
     const focused = await ev(`${diff}.classList.contains('focus')`)

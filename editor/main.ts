@@ -1688,6 +1688,36 @@ function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
   if (e instanceof KeyboardEvent) return SCROLL_KEYS.includes(e.key) && (at === document.body || (diffEl.contains(at) && !(at as Element).matches(BOX)))
   return diffEl.contains(at) && (e.type === 'wheel' || at === diffEl || e.button === 1 || (e as PointerEvent).pointerType === 'touch')
 }
+/** The person's newest input that can scroll the diff, until it does: from where, and which way (1 down, -1 up, 0 either). Input alone is no
+ *  move, and neither is a scroll without it (a hold, a height that changes): only both raise movesBegun. */
+let push: { from: number; way: number } | undefined
+let wheeled = { at: -Infinity, y: 0 }
+function countPush() {
+  const by = push ? diffEl.scrollTop - push.from : 0
+  if (!by || by * push!.way < 0) return
+  push = undefined
+  movesBegun++
+}
+diffEl.addEventListener('scroll', countPush, { passive: true })
+function takePush(e: WheelEvent | PointerEvent | KeyboardEvent) {
+  countPush() // the scroll event of the one before may still be to come
+  let way = 0
+  if (e instanceof WheelEvent) {
+    if (!e.deltaY) return
+    // The rest of an earlier wheel comes without a pause, the same way and no stronger.
+    const rest = e.timeStamp - wheeled.at < 150 && e.deltaY * wheeled.y > 0 && Math.abs(e.deltaY) <= Math.abs(wheeled.y)
+    wheeled = { at: e.timeStamp, y: e.deltaY }
+    if (rest) return
+    way = Math.sign(e.deltaY)
+  } else if (e instanceof KeyboardEvent) way = ['PageUp', 'Home', 'ArrowUp'].includes(e.key) || e.shiftKey && e.key === ' ' ? -1 : 1
+  push = undefined
+  // A finger scrolls once it is dragged (below), and Space on a button presses it.
+  if (!scrollsDiff(e) || (e as PointerEvent).pointerType === 'touch' || ((e as KeyboardEvent).key === ' ' && (e.target as Element).closest('button, a, summary, input'))) return
+  const from = diffEl.scrollTop
+  const room = way < 0 ? from : diffEl.scrollHeight - diffEl.clientHeight - from
+  if (!way || room >= 1) push = { from, way }
+}
+addEventListener('touchmove', (e) => { if (diffEl.contains(e.target as Node)) push ??= { from: diffEl.scrollTop, way: 0 } }, { capture: true, passive: true })
 /** The newest key or press ended a hold: lines may still be on their way in. */
 export let endedHold = false
 for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListener(type, (e) => {
@@ -1696,9 +1726,8 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
   cancelAnswerJump() // here, before the key handler below can stop the event
   mapArrival = undefined
   // An opening's settling goes on without a restore too, and any other input leaves it alone: B while the lines are read still opens at the finding.
-  const scrolls = scrollsDiff(e)
-  if (scrolls) movesBegun++
-  if (restore || scrolls) endRestore()
+  if (restore || scrollsDiff(e)) endRestore()
+  takePush(e)
 }, { capture: true, passive: true })
 // A key or a click (a screen reader sends only the click) can go to any file, so all of them are there first.
 for (const type of ['keydown', 'click'] as const) addEventListener(type, () => drawRest(true), { capture: true, passive: true })
