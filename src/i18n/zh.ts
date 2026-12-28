@@ -509,7 +509,8 @@ export const zh: Catalog = {
 
   'panel.widthAria': '列表宽度',
   'panel.widthTitle': '拖动调整宽度',
-  'panel.seenFiles': '已查看文件 {seen}/{total}',
+  'panel.openFiles': '打开文件。{status}',
+  'panel.seenFiles': '{seen, plural, =0 {已查看文件} other {已查看文件 #/{total}}}',
 
   'row.places': '同一原因 {n} 处 · {files}',
   'row.verify': '◐ 需要确认修复',
@@ -1101,6 +1102,8 @@ export const zh: Catalog = {
   'order.testsReason': "检查变更覆盖了哪些情况。",
   'order.skim': "可略读",
   'order.skimReason': "略读生成文件、锁文件、mock、story、图片、重命名和导入变更。",
+  'files.unseen': '未查看',
+  'files.viewedUnknown': '无法获取 GitHub 查看状态',
   'files.viewedAria': "在 GitHub 上已查看：{path} ({key.viewed})",
   'files.threads': "{n} 个未解决讨论",
   'agent.choose': "选择智能体和模型",

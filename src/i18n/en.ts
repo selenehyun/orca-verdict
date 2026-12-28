@@ -518,7 +518,8 @@ export const en = {
   // The finding list
   'panel.widthAria': 'List width',
   'panel.widthTitle': 'Drag to resize',
-  'panel.seenFiles': 'Seen files {seen}/{total}',
+  'panel.openFiles': 'Open Files. {status}',
+  'panel.seenFiles': '{seen, plural, =0 {Seen files} other {Seen files #/{total}}}',
 
   'row.places': 'Same cause, {n} places · {files}',
   'row.verify': '◐ Check the fix',
@@ -1113,6 +1114,8 @@ export const en = {
   'order.testsReason': "Check which cases the change covers.",
   'order.skim': "Safe to skim",
   'order.skimReason': "Skim generated files, lockfiles, mocks, stories, images, renames and import changes.",
+  'files.unseen': 'Unseen',
+  'files.viewedUnknown': 'Viewed status unavailable',
   'files.viewedAria': "Viewed on GitHub: {path} ({key.viewed})",
   'files.threads': "{n, plural, one {# open thread} other {# open threads}}",
   'agent.choose': "Choose an agent and model",

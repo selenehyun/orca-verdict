@@ -927,7 +927,7 @@ if (process.argv[5] === 'margin') {
   process.exit(0)
 }
 if (process.argv[5] === 'review-numbers') {
-  await (await import('./review-numbers-scene.mjs')).scene({ ev, cdp, sleep, OUT })
+  await (await import('./review-numbers-scene.mjs')).scene({ ev, cdp, key, sleep, OUT })
   process.exit(0)
 }
 if (process.argv[5] === 'file-heads') {

@@ -90,8 +90,11 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .conv .gh-sub, .plist > .gh-sub, .files .dir { padding: 8px 16px 2px; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 /* Orca's Tabs, its line variant. The chosen one has the same weight, so that no tab moves. */
-.tab { position: relative; display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); }
-.tab.no-count::before { content: ' 0'; white-space: pre; visibility: hidden; order: 1; }
+.tab { position: relative; display: inline-grid; align-items: center; height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--orca-muted-foreground); }
+.cov .tx { display: inline-grid; }
+/* Keep the neighbouring controls still when a count disappears or gains a digit. */
+:is(.tab, .cov .tx) > span, :is(.tab, .cov .tx)::before { grid-area: 1 / 1; }
+:is(.tab, .cov .tx)::before { content: attr(data-count-space); visibility: hidden; }
 .tab:hover { color: var(--orca-foreground); }
 .tab[aria-selected="true"] { color: var(--orca-foreground); }
 .tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0 -4px; border-bottom: 2px solid; }
@@ -268,7 +271,7 @@ function paint(r: Review) {
     inviteWaits = hold && !was && !!wanted
     content = <Fragment key={draw}>
       {(hold ? was > 0 : wanted) && <div className="invite">{wanted}</div>}
-      {host!.fileGroups?.(files, fileTree) ?? fileTree(files)}
+      {host!.fileGroups?.(files, (rows, directories) => fileTree(rows, !!r.github, directories)) ?? fileTree(files, !!r.github)}
     </Fragment>
     settle = () => {
       if (hold && was && inviteRoom() < was) {
@@ -294,7 +297,7 @@ function paint(r: Review) {
     <CleanFiles r={r} />
   </Fragment>
   root ??= createRoot(at)
-  flushSync(() => root!.render(<Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<Tabs r={r} cur={tab} talk={talk} />} foot={<Coverage files={files} />}>{content}</Panel>))
+  flushSync(() => root!.render(<Panel draw={draw} tab={tab} changed={places.length > 0} kept={kept} top={<Tabs r={r} cur={tab} talk={talk} />} foot={<Coverage files={files} pr={!!r.github} />}>{content}</Panel>))
   settle()
   if (tab !== 'conversation' || shownTab !== tab) list.current!.scrollTop = scroll
   shownTab = tab
@@ -323,13 +326,19 @@ function Panel({ draw, tab, changed, kept, top, foot, children }: { draw: number
     </aside>
   )
 }
-function Coverage({ files }: { files: FileRow[] }) {
-  const viewed = host?.viewed?.()
+const fileSeen = (f: FileRow, pr: boolean) => pr ? f.viewed === 'VIEWED' : f.seen
+
+function Coverage({ files, pr }: { files: FileRow[]; pr: boolean }) {
   const total = files.length
-  const count = files.filter((f) => f.viewed ? f.viewed === 'VIEWED' : f.seen).length
+  const count = files.filter((f) => fileSeen(f, pr)).length
+  const withCount = (seen: number) => pr
+    ? [t('gh.viewed'), seen ? `${seen}/${total}` : ''].filter(Boolean).join(' ')
+    : t('panel.seenFiles', { seen, total })
+  const label = withCount(count)
+  const openFiles = t('panel.openFiles', { status: label })
   return total > 0 && (
-    <button type="button" className="cov" data-anchor="panel.progress" onClick={() => host?.setTab('files')}>
-      <span className="tx">{viewed ? `${t('gh.viewed')} ${count}/${total}` : t('panel.seenFiles', { seen: count, total })}</span>
+    <button type="button" className="cov" data-anchor="panel.progress" aria-label={openFiles} title={openFiles} onClick={() => host?.setTab('files')}>
+      <span className="tx" data-count-space={withCount(total)}><span>{label}</span></span>
       <span className="covbar" aria-hidden="true"><i style={{ width: `${(100 * count) / total}%` }} /></span>
     </button>
   )
@@ -337,14 +346,20 @@ function Coverage({ files }: { files: FileRow[] }) {
 
 /** 지적 n | 파일 n | 대화 n: the lists. */
 function Tabs({ r, cur, talk }: { r: Review; cur: ListTab; talk: ReturnType<NonNullable<PanelHost['conversation']>> }) {
-  const tab = (id: ListTab, label: string, count?: number) => (
-    <button type="button" className={count ? 'tab' : 'tab no-count'} role="tab" id={`tab-${id}`} aria-controls="list-panel" tabIndex={cur === id ? 0 : -1} aria-selected={cur === id} data-anchor={`tab.${id}`} onClick={() => host!.setTab(id)}>{label}</button>
-  )
+  const tab = (id: ListTab, count: number) => {
+    const key = `tabs.${id}` as const
+    const label = id === 'conversation' && !count ? t('gh.conversation') : t(key, { n: count })
+    return (
+      <button type="button" className="tab" role="tab" id={`tab-${id}`} aria-controls="list-panel" tabIndex={cur === id ? 0 : -1} aria-selected={cur === id} data-anchor={`tab.${id}`} data-count-space={t(key, { n: 99 })} onClick={() => host!.setTab(id)}>
+        <span>{label}</span>
+      </button>
+    )
+  }
   return (
     <div className="tabs" role="tablist" aria-label={t('tabs.aria')}>
-      {tab('findings', t('tabs.findings', { n: r.findings.length }), r.findings.length)}
-      {tab('files', t('tabs.files', { n: r.files.length }), r.files.length)}
-      {talk && tab('conversation', !talk.count ? t('gh.conversation') : t('tabs.conversation', { n: talk.count }), talk.count)}
+      {tab('findings', r.findings.length)}
+      {tab('files', r.files.length)}
+      {talk && tab('conversation', talk.count ?? 0)}
     </div>
   )
 }
@@ -357,14 +372,14 @@ export function Counts({ of }: { of: ReturnType<typeof countsOf> }) {
 }
 const dirOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1)
 /** The files tab: like a "Files changed" list, by folder, each with its counts, threads and Viewed box. */
-const fileTree = (rows: FileRow[], directories = true) => (
+const fileTree = (rows: FileRow[], pr: boolean, directories = true) => (
   <div className="section files" role="list" data-anchor="section.files">
     {rows.map((f, i) => (
       <Fragment key={f.path}>
         {directories && dirOf(f.path) && (!i || dirOf(rows[i - 1]!.path) !== dirOf(f.path)) && <div className="dir">{dirOf(f.path)}</div>}
-        <div className={`frow${f.current ? ' cur' : ''}${f.viewed === 'VIEWED' || (!f.viewed && f.seen) ? ' mute' : ''}`} role="listitem" data-anchor={`file.${f.path}`}>
-          {f.viewed && host?.viewedToggle ? <ViewedBox f={f} toggle={host.viewedToggle(f.path)} /> : <span className="g" aria-hidden="true">{f.seen ? '✓' : '○'}</span>}
-          <button type="button" className="fname" aria-current={f.current} onClick={() => host!.showFile(f.path)}>
+        <div className={`frow${f.current ? ' cur' : ''}${fileSeen(f, pr) ? ' mute' : ''}`} role="listitem" data-anchor={`file.${f.path}`}>
+          {pr && f.viewed && host?.viewedToggle ? <ViewedBox f={f} toggle={host.viewedToggle(f.path)} /> : <span className="g" aria-hidden="true">{fileSeen(f, pr) ? '✓' : '○'}</span>}
+          <button type="button" className="fname" aria-description={pr ? (!f.viewed ? t('files.viewedUnknown') : undefined) : t(f.seen ? 'clean.seen' : 'files.unseen')} aria-current={f.current} onClick={() => host!.showFile(f.path)}>
             <span className="t" title={f.path}>{short(f.path)}</span>
             {f.viewed === 'DISMISSED' && <span className="badge warn" title={t('gh.dismissedTitle')}>{t('gh.dismissed')}</span>}
             {f.threads > 0 && <span className="badge" title={t('files.threads', { n: f.threads })}><CommentIcon />{f.threads}</span>}

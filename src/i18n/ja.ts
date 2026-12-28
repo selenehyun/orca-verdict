@@ -509,7 +509,8 @@ export const ja: Catalog = {
 
   'panel.widthAria': '一覧の幅',
   'panel.widthTitle': 'ドラッグして幅を調整',
-  'panel.seenFiles': '確認したファイル {seen}/{total}',
+  'panel.openFiles': 'ファイルを開く。{status}',
+  'panel.seenFiles': '{seen, plural, =0 {確認したファイル} other {確認したファイル #/{total}}}',
 
   'row.places': '同じ原因 {n} か所 · {files}',
   'row.verify': '◐ 修正の確認が必要',
@@ -1101,6 +1102,8 @@ export const ja: Catalog = {
   'order.testsReason': "検証するケースを確認します。",
   'order.skim': "流し読みできるファイル",
   'order.skimReason': "生成ファイル、ロックファイル、モック、ストーリー、画像、リネーム、インポート変更を確認します。",
+  'files.unseen': '未確認',
+  'files.viewedUnknown': 'GitHub の確認状態は不明',
   'files.viewedAria': "GitHub で確認済み: {path} ({key.viewed})",
   'files.threads': "未解決スレッド {n} 件",
   'agent.choose': "エージェントとモデルを選択",

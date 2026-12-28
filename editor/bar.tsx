@@ -76,7 +76,7 @@ function Cost() {
   const b = breakdown(ledger, review?.agentUsage)
   const [wrap, setWrap] = useState<HTMLElement | null>(null)
   const stay = (e: Event) => e.preventDefault()
-  if (!b.rows.length) return null
+  if (!b.rows.some((r) => r.costUsd !== undefined)) return null
   return (
     <span className="cost-wrap" data-anchor="bar.cost" ref={setWrap}>
       <Popover open={costOpen} onOpenChange={toggleCost}>
@@ -97,13 +97,13 @@ function Cost() {
             <tbody>
               {b.rows.map((r, i) => (
                 <tr key={i}>
-                  <td>{r.label}{r.warm ? <div className="warm">{t('cost.warm', { n: r.warm, usd: usd(r.warmUsd) })}</div> : null}</td>
+                  <td>{r.label}{r.warm && r.warmUsd !== undefined ? <div className="warm">{t('cost.warm', { n: r.warm, usd: usd(r.warmUsd) })}</div> : null}</td>
                   <td className="model">{r.model ?? '—'}</td>
                   <td>{r.calls ? String(r.calls) : '—'}</td>
                   <td>{r.tokens ? kTokens(r.tokens) : '—'}</td>
                   <td>{r.tokens ? `${Math.round(r.cacheShare * 100)}%` : '—'}</td>
                   <td>{r.ms ? t('cost.seconds', { s: (r.ms / 1000).toFixed(1) }) : '—'}</td>
-                  <td className="usd">{usd(r.costUsd)}</td>
+                  <td className="usd">{r.costUsd === undefined ? '—' : usd(r.costUsd)}</td>
                 </tr>
               ))}
             </tbody>

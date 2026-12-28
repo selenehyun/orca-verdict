@@ -346,10 +346,10 @@ export function tutorialCues(ctx: TutorialContext): Cue[] {
         say('header.github', 'tut.pr.open', 4000)
       ]
     : [
-        (s) => [
-          { form: 'spotlight', target: el('header.status'), dim: el('header.status'), durationMs: 650 },
-          { form: 'label', target: el('header.status'), dim: el('header.status'), text: t('tut.1', { n: ctx.todo, step: s }), until: 'input', durationMs: 3200 }
-        ],
+        ...(ctx.todo > 0 ? [((s) => [
+          { form: 'spotlight', target: el('header.title'), dim: el('header.title'), durationMs: 650 },
+          { form: 'label', target: el('header.title'), dim: el('header.title'), text: t('tut.1', { n: ctx.todo, step: s }), until: 'input', durationMs: 3200 }
+        ]) satisfies Step] : []),
         ...(f
           ? [
               ...findingSteps,

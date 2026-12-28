@@ -76,6 +76,12 @@ export const actionOf = (f: Finding): keyof typeof ACTION_LEVELS | 'outside' => 
   return s === 'fix' && f.reach === 'hypothetical' ? 'together' : s
 }
 
+/** The waiting part of review progress, with the same scope as the panel. */
+export function waitingCount(r: Review, turn: (f: Finding) => Turn = turnOf) {
+  const action = byAction(r)
+  return r.findings.filter((f) => (!action || needsDecision(f)) && turn(f) === 'agent').length
+}
+
 export function panelModel(r: Review): PanelModel {
   if (byAction(r)) return actionModel(r)
   const order = orderFindings(r)
@@ -93,7 +99,7 @@ export function panelModel(r: Review): PanelModel {
   for (const f of open) left[f.severity] = (left[f.severity] ?? 0) + 1
   const decided = order.filter((f) => f.decision)
   return {
-    counts: { open: open.length, agent: open.filter((f) => turnOf(f) === 'agent').length, done: decided.length, total: order.length, left },
+    counts: { open: open.length, agent: waitingCount(r), done: decided.length, total: order.length, left },
     first: scale.filter((l) => !l.batch).map(section),
     batch: scale.filter((l) => l.batch).map(section),
     decided,
@@ -118,7 +124,7 @@ function actionModel(r: Review): PanelModel {
   const left: Record<Severity, number> = {}
   for (const f of open) left[f.severity] = (left[f.severity] ?? 0) + 1
   return {
-    counts: { open: open.length, agent: open.filter((f) => turnOf(f) === 'agent').length, done: own.length - open.length, total: own.length, left },
+    counts: { open: open.length, agent: waitingCount(r), done: own.length - open.length, total: own.length, left },
     first: [section('fix'), section('decide'), section('note')],
     batch: [section('together')],
     decided: own.filter((f) => f.decision),

@@ -1673,7 +1673,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
       const usage = out.result && usageOf(out.result)
       if (usage) costTo(orca, cost, 'skills')(usage, false)
       if (typeof out.list === 'string') throw new Error(out.list)
-      orca.log(`skills list (${model}): ${out.list.length} skills, ${usage ? `$${usage.models.reduce((a, m) => a + m.costUsd, 0).toFixed(4)}, ${usage.ms} ms` : 'no usage'}`)
+      orca.log(`skills list (${model}): ${out.list.length} skills, ${usage ? `$${usage.models.reduce((a, m) => a + (m.costUsd ?? 0), 0).toFixed(4)}, ${usage.ms} ms` : 'no usage'}`)
       return { list: out.list, agent: 'claude' }
     }, force ? 'force' : undefined)
     return value

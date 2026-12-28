@@ -334,7 +334,7 @@ body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: 
 header.top { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; min-width: 0; min-height: 48px; }
 .top-title { display: flex; align-items: center; gap: 12px; flex: 1 1 160px; min-width: 0; }
 .top h1 { margin: 0; font-size: 13px; font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.top .progress { font-size: var(--ctl-font); color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.top :is(.progress, .review-numbers) { font-size: var(--ctl-font); color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .top .review-numbers { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .top .progress b { color: var(--orca-foreground); }
 .meter { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--orca-border); }

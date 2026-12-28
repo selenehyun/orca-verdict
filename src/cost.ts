@@ -13,11 +13,12 @@ export const SOURCES: readonly Source[] = ['cursor', 'cursor·pr', 'explain', 'i
 export const sourceLabel = (s: Source | 'review' | 'fix') => t(`source.${s}`)
 
 /** One model's share of one turn. */
-export type ModelUse = { model: string; costUsd: number; input: number; output: number; cacheRead: number; cacheCreation: number }
+export type ModelUse = { model: string; costUsd?: number; input: number; output: number; cacheRead: number; cacheCreation: number }
 /** One turn: per model, and the turn's time. */
 export type CallUsage = { models: ModelUse[]; ms: number }
 
-const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
+const amount = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined
+const num = (v: unknown) => amount(v) ?? 0
 
 /** This turn's usage from a `result` event, or nothing when it carries none. `prevTotal` is the
  *  process's `total_cost_usd` at the turn before, for a CLI without the per-turn field. */
@@ -27,7 +28,7 @@ export function usageOf(msg: Record<string, unknown>, prevTotal = 0): CallUsage 
   if (per && typeof per === 'object') {
     const models = Object.entries(per as Record<string, Record<string, unknown>>).map(([model, u]) => ({
       model,
-      costUsd: num(u.costUSD),
+      costUsd: amount(u.costUSD),
       input: num(u.inputTokens),
       output: num(u.outputTokens),
       cacheRead: num(u.cacheReadInputTokens),
@@ -35,19 +36,19 @@ export function usageOf(msg: Record<string, unknown>, prevTotal = 0): CallUsage 
     }))
     if (models.length) return { models, ms }
   }
-  const total = num(msg.total_cost_usd)
+  const total = amount(msg.total_cost_usd)
   const u = (msg.usage ?? {}) as Record<string, unknown>
-  if (!total && !u.output_tokens) return undefined
+  if (total === undefined && !u.output_tokens) return undefined
   const model = Object.keys((msg.modelUsage as object | undefined) ?? {})[0] ?? 'unknown'
-  return { models: [{ model, costUsd: Math.max(0, total - prevTotal), input: num(u.input_tokens), output: num(u.output_tokens), cacheRead: num(u.cache_read_input_tokens), cacheCreation: num(u.cache_creation_input_tokens) }], ms }
+  return { models: [{ model, costUsd: total === undefined ? undefined : Math.max(0, total - prevTotal), input: num(u.input_tokens), output: num(u.output_tokens), cacheRead: num(u.cache_read_input_tokens), cacheCreation: num(u.cache_creation_input_tokens) }], ms }
 }
 
 /** Running totals of one (source, model): calls and warm-up calls, cost, tokens, time. */
-export type Agg = { calls: number; warm: number; costUsd: number; warmUsd: number; input: number; output: number; cacheRead: number; cacheCreation: number; ms: number }
+export type Agg = { calls: number; warm: number; costUsd?: number; warmUsd?: number; input: number; output: number; cacheRead: number; cacheCreation: number; ms: number }
 /** One review's running cost for this person, kept in `orca.storage`. */
 export type Ledger = { v: 1; by: Partial<Record<Source, Record<string, Agg>>> }
 export const emptyLedger = (): Ledger => ({ v: 1, by: {} })
-const zero = (): Agg => ({ calls: 0, warm: 0, costUsd: 0, warmUsd: 0, input: 0, output: 0, cacheRead: 0, cacheCreation: 0, ms: 0 })
+const zero = (): Agg => ({ calls: 0, warm: 0, input: 0, output: 0, cacheRead: 0, cacheCreation: 0, ms: 0 })
 
 /** The ledger after one call. A warm-up turn counts in the totals and is also counted apart. */
 export function addCall(l: Ledger, source: Source, u: CallUsage, warm = false): Ledger {
@@ -55,8 +56,10 @@ export function addCall(l: Ledger, source: Source, u: CallUsage, warm = false): 
   u.models.forEach((m, i) => {
     const a = { ...(by[source]![m.model] ?? zero()) }
     if (i === 0) (a.calls++, (a.ms += u.ms), warm && a.warm++)
-    a.costUsd += m.costUsd
-    if (warm) a.warmUsd += m.costUsd
+    if (m.costUsd !== undefined) {
+      a.costUsd = (a.costUsd ?? 0) + m.costUsd
+      if (warm) a.warmUsd = (a.warmUsd ?? 0) + m.costUsd
+    }
     a.input += m.input
     a.output += m.output
     a.cacheRead += m.cacheRead
@@ -99,7 +102,7 @@ export function addAgentUsage(a: AgentUsage | undefined, b: AgentUsage): AgentUs
   return out
 }
 
-export type Row = { label: string; model?: string; calls: number; warm: number; costUsd: number; warmUsd: number; tokens: number; cacheShare: number; ms: number }
+export type Row = { label: string; model?: string; calls: number; warm: number; costUsd?: number; warmUsd?: number; tokens: number; cacheShare: number; ms: number }
 /** The breakdown: one row per (source, model) with calls, then the agents' reports. */
 export function breakdown(l: Ledger, agents: { review?: AgentUsage; fix?: AgentUsage } = {}): { total: number; rows: Row[] } {
   const rows: Row[] = []
@@ -112,9 +115,9 @@ export function breakdown(l: Ledger, agents: { review?: AgentUsage; fix?: AgentU
     const u = agents[k]
     if (!u) continue
     const input = (u.inputTokens ?? 0) + (u.cacheReadTokens ?? 0) + (u.cacheCreationTokens ?? 0)
-    rows.push({ label: sourceLabel(k), ...(u.model ? { model: u.model } : {}), calls: 0, warm: 0, costUsd: u.costUsd ?? 0, warmUsd: 0, tokens: input + (u.outputTokens ?? 0), cacheShare: input ? (u.cacheReadTokens ?? 0) / input : 0, ms: u.durationMs ?? 0 })
+    rows.push({ label: sourceLabel(k), ...(u.model ? { model: u.model } : {}), calls: 0, warm: 0, costUsd: u.costUsd, tokens: input + (u.outputTokens ?? 0), cacheShare: input ? (u.cacheReadTokens ?? 0) / input : 0, ms: u.durationMs ?? 0 })
   }
-  return { total: rows.reduce((t, r) => t + r.costUsd, 0), rows }
+  return { total: rows.reduce((t, r) => t + (r.costUsd ?? 0), 0), rows }
 }
 
 /** `$0.123`: three decimals, as the bar shows it. */
