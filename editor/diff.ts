@@ -9,7 +9,7 @@ import { behaviorId, composerReturns, failNote, focusAnchor, focusSoon, type Com
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, movesBegun, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -1646,9 +1646,12 @@ export function showInZone(el: Element) {
   return true
 }
 
-/** Shows all of a box that just opened, once no line is held any more: a hold takes back every other scroll. */
-export function showOpened(find: () => Element | null) {
-  if (restore?.anchor) return void requestAnimationFrame(() => showOpened(find))
+/** Shows all of a box that just opened, after `wait` ms and once no line is held any more: a hold takes back every other scroll. Not when the
+ *  person has begun to go elsewhere since. */
+export function showOpened(find: () => Element | null, wait = 0, since = movesBegun) {
+  if (since !== movesBegun) return
+  if (wait) return void setTimeout(() => showOpened(find, 0, since), wait)
+  if (restore?.anchor) return void requestAnimationFrame(() => showOpened(find, 0, since))
   const box = find()
   if (box && !showInZone(box)) scrollIntoDiffView(box, { block: 'nearest' })
 }

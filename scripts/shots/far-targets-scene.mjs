@@ -14,9 +14,11 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     assert.fail(condition)
   }
   const press = (where) => ev(`document.querySelector(${JSON.stringify(where)}).click(); true`)
-  const pressGlide = async (where) => {
+  /** `first`: pressed just before, in the same moment. */
+  const pressGlide = async (where, first) => {
     const landed = await ev(`new Promise(done => {
       const pane = ${diff};
+      ${first ? `document.querySelector(${JSON.stringify(first)}).click();` : ''}
       document.querySelector(${JSON.stringify(where)}).click();
       let began = false;
       const until = performance.now() + 5000;
@@ -238,5 +240,12 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     return [began, pane.style.overflowAnchor];
   })()`), [true, ''], 'the nearby file cancels the preceding far file before taking over')
   await wait(`Math.abs(${diff}.scrollTop - ${fileTop}) <= 2 && ${withinDiff(fileHead)}`)
+
+  // A box shows itself a moment after it opens: it must not end the move to a far file that began since.
+  await pressGlide(farFile, '[data-anchor="ask-file:src/widget-01.tsx"]')
+  await sleep(300)
+  assert.ok(await ev(`!!document.querySelector('.file[aria-label="src/widget-01.tsx"] .gh-compose')`), 'the box is open')
+  assert.ok(await ev(withinDiff('.file[aria-label="src/widget-24.tsx"] .file-head')), 'the file chosen after the box wins')
+  await shot('file-after-box')
   console.log('PASS far-targets')
 }
