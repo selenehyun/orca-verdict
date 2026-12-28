@@ -28,6 +28,7 @@ var en = {
   "error.host.timeout": "Verdict's worker didn't answer in time. It may still finish; if nothing changes, try again.",
   "error.host.consent": "Verdict is off or this version isn't approved yet. Approve it under Settings \u2192 Plugins, then try again.",
   "error.noSource": "The review has neither repository info nor file contents",
+  "save.busy": "This change wasn't saved: other programs are saving the same review right now. Wait a few seconds, then try again.",
   "error.cantShow": "Can't show this review file",
   "error.fixInSource": "Fix it in the source view and it shows again right away.",
   // Handing the fix to an agent
@@ -1290,6 +1291,7 @@ var es = {
   "error.host.timeout": "El worker de Verdict no respondi\xF3 a tiempo. Puede que a\xFAn termine; si nada cambia, int\xE9ntalo de nuevo.",
   "error.host.consent": "Verdict est\xE1 desactivado o esta versi\xF3n a\xFAn no est\xE1 aprobada. Apru\xE9bala en Ajustes \u2192 Plugins y vuelve a intentarlo.",
   "error.noSource": "La revisi\xF3n no tiene ni datos del repositorio ni contenido de archivos",
+  "save.busy": "Este cambio no se guard\xF3: otros programas est\xE1n guardando la misma revisi\xF3n en este momento. Espera unos segundos y vuelve a intentarlo.",
   "error.cantShow": "No se puede mostrar este archivo de revisi\xF3n",
   "error.fixInSource": "Corr\xEDgelo en la vista de c\xF3digo fuente y se volver\xE1 a mostrar al instante.",
   "handoff.sending": "Entregando al agente",
@@ -2541,6 +2543,7 @@ var fr = {
   "error.host.timeout": "Le worker de Verdict n'a pas r\xE9pondu \xE0 temps. Il peut encore aboutir ; si rien ne change, r\xE9essayez.",
   "error.host.consent": "Verdict est d\xE9sactiv\xE9 ou cette version n'est pas encore approuv\xE9e. Approuvez-la dans R\xE9glages \u2192 Plugins, puis r\xE9essayez.",
   "error.noSource": "La revue n'a ni informations de d\xE9p\xF4t ni contenu de fichiers",
+  "save.busy": "Cette modification n'a pas \xE9t\xE9 enregistr\xE9e : d'autres programmes enregistrent la m\xEAme revue en ce moment. Attendez quelques secondes, puis r\xE9essayez.",
   "error.cantShow": "Impossible d'afficher ce fichier de revue",
   "error.fixInSource": "Corrigez-le dans la vue source et il s'affiche de nouveau aussit\xF4t.",
   "handoff.sending": "Transmission \xE0 l'agent",
@@ -3792,6 +3795,7 @@ var ja = {
   "error.host.timeout": "Verdict \u306E\u30EF\u30FC\u30AB\u30FC\u304C\u6642\u9593\u5185\u306B\u5FDC\u7B54\u3057\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u307E\u3060\u5B8C\u4E86\u3059\u308B\u53EF\u80FD\u6027\u304C\u3042\u308A\u307E\u3059\u3002\u5909\u5316\u304C\u306A\u3051\u308C\u3070\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "error.host.consent": "Verdict \u304C\u30AA\u30D5\u304B\u3001\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u304C\u307E\u3060\u627F\u8A8D\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002\u8A2D\u5B9A \u2192 \u30D7\u30E9\u30B0\u30A4\u30F3\u3067\u627F\u8A8D\u3057\u3066\u304B\u3089\u518D\u8A66\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
   "error.noSource": "\u30EC\u30D3\u30E5\u30FC\u306B\u30EA\u30DD\u30B8\u30C8\u30EA\u60C5\u5831\u3082\u30D5\u30A1\u30A4\u30EB\u5185\u5BB9\u3082\u3042\u308A\u307E\u305B\u3093",
+  "save.busy": "\u307B\u304B\u306E\u30D7\u30ED\u30B0\u30E9\u30E0\u304C\u540C\u3058\u30EC\u30D3\u30E5\u30FC\u3092\u4FDD\u5B58\u3057\u3066\u3044\u308B\u305F\u3081\u3001\u3053\u306E\u5909\u66F4\u306F\u4FDD\u5B58\u3055\u308C\u3066\u3044\u307E\u305B\u3093\u3002\u6570\u79D2\u5F85\u3063\u3066\u304B\u3089\u3001\u3082\u3046\u4E00\u5EA6\u304A\u8A66\u3057\u304F\u3060\u3055\u3044\u3002",
   "error.cantShow": "\u3053\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u3092\u8868\u793A\u3067\u304D\u307E\u305B\u3093",
   "error.fixInSource": "\u30BD\u30FC\u30B9\u8868\u793A\u3067\u4FEE\u6B63\u3059\u308B\u3068\u3001\u3059\u3050\u306B\u518D\u8868\u793A\u3055\u308C\u307E\u3059\u3002",
   "handoff.sending": "\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u6E21\u3057\u3066\u3044\u307E\u3059",
@@ -5043,6 +5047,7 @@ var ko = {
   "error.host.timeout": "Verdict \uC6CC\uCEE4\uC758 \uC751\uB2F5\uC774 \uB2A6\uC5B4\uC9C0\uACE0 \uC788\uC5B4\uC694. \uC7A0\uC2DC \uAE30\uB2E4\uB9B0 \uB4A4 \uACC4\uC18D \uC751\uB2F5\uC774 \uC5C6\uC73C\uBA74 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "error.host.consent": "Verdict\uAC00 \uAEBC\uC838 \uC788\uAC70\uB098 \uC774 \uBC84\uC804\uC774 \uC544\uC9C1 \uC2B9\uC778\uB418\uC9C0 \uC54A\uC558\uC5B4\uC694. \uC124\uC815 \u2192 \uD50C\uB7EC\uADF8\uC778\uC5D0\uC11C \uC2B9\uC778\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.",
   "error.noSource": "\uB9AC\uBDF0\uC5D0 \uC800\uC7A5\uC18C \uC815\uBCF4\uC640 \uD30C\uC77C \uB0B4\uC6A9\uC774 \uBAA8\uB450 \uC5C6\uC5B4\uC694",
+  "save.busy": "\uB2E4\uB978 \uD504\uB85C\uADF8\uB7A8\uC774 \uAC19\uC740 \uB9AC\uBDF0\uB97C \uC800\uC7A5\uD558\uACE0 \uC788\uC5B4\uC11C \uC774\uBC88 \uBCC0\uACBD\uC740 \uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694. \uBA87 \uCD08 \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.",
   "error.cantShow": "\uC774 \uB9AC\uBDF0 \uD30C\uC77C\uC744 \uD45C\uC2DC\uD560 \uC218 \uC5C6\uC5B4\uC694",
   "error.fixInSource": "\uC18C\uC2A4 \uBCF4\uAE30\uC5D0\uC11C \uACE0\uCE58\uBA74 \uBC14\uB85C \uB2E4\uC2DC \uD45C\uC2DC\uB3FC\uC694.",
   "handoff.sending": "\uC5D0\uC774\uC804\uD2B8\uC5D0\uAC8C \uC804\uB2EC\uD558\uB294 \uC911",
@@ -6294,6 +6299,7 @@ var pt = {
   "error.host.timeout": "O worker do Verdict n\xE3o respondeu a tempo. Ele ainda pode terminar; se nada mudar, tente de novo.",
   "error.host.consent": "O Verdict est\xE1 desativado ou esta vers\xE3o ainda n\xE3o foi aprovada. Aprove em Configura\xE7\xF5es \u2192 Plugins e tente de novo.",
   "error.noSource": "A revis\xE3o n\xE3o tem dados do reposit\xF3rio nem conte\xFAdo de arquivos",
+  "save.busy": "Esta altera\xE7\xE3o n\xE3o foi salva: outros programas est\xE3o salvando a mesma revis\xE3o agora. Aguarde alguns segundos e tente de novo.",
   "error.cantShow": "N\xE3o foi poss\xEDvel mostrar este arquivo de revis\xE3o",
   "error.fixInSource": "Corrija na visualiza\xE7\xE3o do c\xF3digo-fonte e ele aparece de novo na hora.",
   "handoff.sending": "Entregando ao agente",
@@ -7545,6 +7551,7 @@ var zh = {
   "error.host.timeout": "Verdict \u7684 worker \u6CA1\u6709\u53CA\u65F6\u54CD\u5E94\u3002\u5B83\u53EF\u80FD\u4ECD\u4F1A\u5B8C\u6210\uFF1B\u5982\u679C\u6CA1\u6709\u53D8\u5316\uFF0C\u8BF7\u91CD\u8BD5\u3002",
   "error.host.consent": "Verdict \u5DF2\u5173\u95ED\uFF0C\u6216\u6B64\u7248\u672C\u5C1A\u672A\u6279\u51C6\u3002\u8BF7\u5728 \u8BBE\u7F6E \u2192 \u63D2\u4EF6 \u4E2D\u6279\u51C6\u540E\u91CD\u8BD5\u3002",
   "error.noSource": "\u8BC4\u5BA1\u4E2D\u65E2\u6CA1\u6709\u4ED3\u5E93\u4FE1\u606F\uFF0C\u4E5F\u6CA1\u6709\u6587\u4EF6\u5185\u5BB9",
+  "save.busy": "\u5176\u4ED6\u7A0B\u5E8F\u6B63\u5728\u4FDD\u5B58\u540C\u4E00\u8BC4\u5BA1\uFF0C\u56E0\u6B64\u8FD9\u6B21\u66F4\u6539\u672A\u4FDD\u5B58\u3002\u8BF7\u7B49\u5F85\u51E0\u79D2\u540E\u91CD\u8BD5\u3002",
   "error.cantShow": "\u65E0\u6CD5\u663E\u793A\u6B64\u8BC4\u5BA1\u6587\u4EF6",
   "error.fixInSource": "\u5728\u6E90\u7801\u89C6\u56FE\u4E2D\u4FEE\u6B63\u540E\u4F1A\u7ACB\u5373\u91CD\u65B0\u663E\u793A\u3002",
   "handoff.sending": "\u6B63\u5728\u4EA4\u7ED9\u667A\u80FD\u4F53",
@@ -10065,7 +10072,7 @@ import { basename as basename2, dirname as dirname3, join as join3, resolve } fr
 
 // src/ask-reply.ts
 import { DATA_DIR } from "../src/build.mjs";
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 function changeProposal(value) {
@@ -10083,12 +10090,47 @@ function suggestedReply(value) {
 var ASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 var changeContextFile = (home, id) => /^work-[a-f0-9-]{36}$/.test(id) ? join(repliesDir(home), `${id}.context.json`) : void 0;
 var repliesDir = (home) => join(home, DATA_DIR, "replies");
-async function writeAtomic(file, text2, mode) {
+async function writeAtomic(file, text2) {
   const tmp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`);
-  await writeFile(tmp, text2, { flag: "wx", ...mode === void 0 ? {} : { mode } }).then(() => rename(tmp, file)).catch(async (e) => {
+  await writeFile(tmp, text2, { flag: "wx", mode: 384 }).then(() => rename(tmp, file)).catch(async (e) => {
     await rm(tmp, { force: true });
     throw e;
   });
+}
+var LOCK_STALE_MS = 2e3;
+var LOCK_WAIT_MS = 5e3;
+var SAVE_TRIES = 20;
+var TAKEN = /* @__PURE__ */ new Set(["ENOTEMPTY", "EEXIST", "EPERM", "EACCES", "EBUSY"]);
+async function writeOver(file, was, text2) {
+  const own2 = randomUUID();
+  const lock = join(dirname(file), `.${basename(file)}.lock`);
+  const made = join(dirname(file), `.${basename(file)}.${own2}.tmp`);
+  try {
+    await mkdir(made, { mode: 448 });
+    await writeFile(join(made, own2), text2, { flag: "wx", mode: 384 });
+    if (!await takeLock(made, lock)) return "held";
+    const now = await readFile(file, "utf8").catch((e) => e.code === "ENOENT" ? void 0 : Promise.reject(e));
+    if (now !== was) return "moved";
+    return await rename(join(lock, own2), file).then(() => "saved", (e) => e.code === "ENOENT" ? "moved" : Promise.reject(e));
+  } finally {
+    await rm(made, { recursive: true, force: true }).catch(() => void 0);
+    await rm(join(lock, own2), { force: true }).catch(() => void 0);
+    await rmdir(lock).catch(() => void 0);
+  }
+}
+async function takeLock(made, lock) {
+  let holder;
+  let since2 = performance.now();
+  for (const end = since2 + LOCK_WAIT_MS; ; ) {
+    if (await rename(made, lock).then(() => true, (e) => TAKEN.has(e.code ?? "") ? false : Promise.reject(e))) return true;
+    const now = performance.now();
+    if (now > end) return false;
+    const [name] = await lstat(lock).then((s) => s.isDirectory() ? readdir(lock) : []).catch(() => []);
+    if (!name) await rmdir(lock).catch(() => void 0);
+    else if (name !== holder) holder = name, since2 = now;
+    else if (now - since2 > LOCK_STALE_MS) await rm(join(lock, name), { force: true }).catch(() => void 0);
+    await new Promise((r) => setTimeout(r, 5 + Math.random() * 20));
+  }
 }
 async function writeReply(home, id, reply) {
   if (!ASK_ID_RE.test(id)) throw new Error('id: letters, digits, "-" and "_" only (max 80)');
@@ -10454,14 +10496,28 @@ async function branchOf(root, r, making) {
 }
 var ledgerPath = (root, branch) => join3(reviewsDirOf(root), ledgerName(branch));
 var ledgerPaths = (root, branch) => LEDGER_PREFIX ? [ledgerPath(root, branch)] : [ledgerPath(root, branch), join3(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, "__").replace(/^\.+/, "_")}.decisions.json`)];
-async function readLedger(root, branch) {
+var readLedger = (root, branch) => updateLedger(root, branch, (l) => migrate(root, l));
+async function updateLedger(root, branch, change) {
+  const file = ledgerPath(root, branch);
+  for (let tries = 0; tries < SAVE_TRIES; tries++) {
+    const raw = await readFile2(file, "utf8").catch(() => void 0);
+    const l = await storedLedger(root, branch);
+    const next = await change(l);
+    if (next === l) return l;
+    const end = await writeOver(join3(await realReviewsDir(root), ledgerName(branch)), raw, JSON.stringify(next, null, 2) + "\n");
+    if (end === "saved") return next;
+    if (end === "held") break;
+  }
+  throw new Error(`nothing was saved to the decision ledger ${file}: other programs are saving it at the same time; try again in a few seconds`);
+}
+async function storedLedger(root, branch) {
   const own2 = ledgerPath(root, branch);
   for (const file of ledgerPaths(root, branch)) {
     const l = await ledgerFile(file);
-    if (l?.branch === branch) return migrate(root, l);
+    if (l?.branch === branch) return l;
     if (l && file === own2) throw unreadable(file, `it is not the ledger of ${branch}`);
   }
-  return migrate(root, emptyLedger(branch));
+  return emptyLedger(branch);
 }
 var unreadable = (file, why) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`);
 async function ledgerFile(file, history = false) {
@@ -10496,7 +10552,6 @@ async function migrate(root, l) {
     const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at));
     next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies, e)), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...next.migrated ?? [], old] };
   }
-  if (next !== l) await writeAtomic(join3(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + "\n");
   return next;
 }
 function takenBack(copies, e) {
@@ -10567,13 +10622,17 @@ async function fold(root, branch, entries, settled, aliases = []) {
   if (!next.added && ledger === original) return { ledger, added: 0 };
   const known2 = new Map(ledger.entries.map((e) => [e.id, e]));
   const fresh = next.ledger.entries.filter((e) => known2.get(e.id) !== e);
-  const dir = await realReviewsDir(root);
+  await realReviewsDir(root);
   await excludeReviews(root);
-  const latest = await readLedger(root, branch);
-  const keyed = await rekey(root, latest, aliases);
-  const out = addEntries(keyed, fresh, settled, dates);
-  if (out.added || keyed !== latest) await writeAtomic(join3(dir, ledgerName(branch)), JSON.stringify(out.ledger, null, 2) + "\n");
-  return out;
+  let added = 0;
+  const saved = await updateLedger(root, branch, async (l) => {
+    const latest = await migrate(root, l);
+    const keyed = await rekey(root, latest, aliases);
+    const out = addEntries(keyed, fresh, settled, dates);
+    added = out.added;
+    return added || keyed !== latest ? out.ledger : latest;
+  });
+  return { ledger: saved, added };
 }
 async function stampEntries(root, branch, entries, saved) {
   const known2 = new Map(saved.entries.map((e) => [e.id, e]));
@@ -10999,7 +11058,7 @@ async function locate(args, ctx) {
   return {
     ...at2,
     review,
-    update: (change, read) => updateReview(at2.file, (r) => change(check(r)), read ?? { review })
+    update: (change, read) => updateReview(at2.file, (r) => change(check(r)), read ?? { review }).catch((e) => codeOf(e.message) === "save.busy" ? fail("nothing was saved: other programs are saving this review at the same time. Wait a few seconds, call review_get_decisions and send again what still holds") : Promise.reject(e))
   };
 }
 async function locateFile(args, ctx) {
@@ -11031,21 +11090,20 @@ var parsed = (raw) => {
 ${p.errors.join("\n")}`);
 };
 var load = async (file) => parsed(await readRaw(file));
-async function save(file, review, exclusive = false) {
+var written = (review) => {
   const text2 = serializeReview(review);
   const check = parseReview(text2);
   if (!check.ok) fail(`refusing to write an invalid review:
 ${check.errors.join("\n")}`);
   if (bytes(text2) > MAX_REVIEW_BYTES) fail("review is too large to write (8 MiB at most)");
-  if (exclusive) {
-    await writeFile2(file, text2, { flag: "wx" }).catch(async (e) => {
-      if (e.code === "EEXIST") return fail(`${basename3(file)} already exists`);
-      if (e.syscall !== "open") await rm2(file, { force: true }).catch(() => void 0);
-      fail(`${basename3(file)} could not be written: ${e.message}`);
-    });
-    return;
-  }
-  await writeAtomic(file, text2);
+  return text2;
+};
+async function save(file, review) {
+  await writeFile2(file, written(review), { flag: "wx", mode: 384 }).catch(async (e) => {
+    if (e.code === "EEXIST") return fail(`${basename3(file)} already exists`);
+    if (e.syscall !== "open") await rm2(file, { force: true }).catch(() => void 0);
+    fail(`${basename3(file)} could not be written: ${e.message}`);
+  });
 }
 var pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== void 0).map((k) => [k, o[k]]));
 var linesIn = (text2, from) => {
@@ -11380,7 +11438,7 @@ ${errors.join("\n")}`);
   if (!parsed2.ok) return fail(`invalid review:
 ${parsed2.errors.join("\n")}`);
   const file = join4(dir, `${id}${EXT}`);
-  await save(file, parsed2.review, true);
+  await save(file, parsed2.review);
   const revisits = parsed2.review.findings.filter((f) => f.revisit).map((f) => f.id);
   return { id, path: file, files: parsed2.review.files.length, findings: parsed2.review.findings.length, ...warnings.length ? { warnings } : {}, ...dropped.length ? { dropped } : {}, ...revisits.length ? { revisits } : {}, ledger: { ...branch !== void 0 ? { branch } : {}, entries: ledger.entries.length } };
 }
@@ -11433,10 +11491,10 @@ function movedOn({ review: was, findings = [], refuse }, now) {
   return lost.length ? refuse ?? `the review changed since this call read it: finding ${lost.join(", ")}; nothing was written: call review_get_decisions and send again what still holds` : void 0;
 }
 var writing = /* @__PURE__ */ new Map();
-function updateReview(file, change, read, written) {
+function updateReview(file, change, read, saved) {
   const fresh = newReviewId();
   const run2 = async () => {
-    for (let tries = 0; ; tries++) {
+    for (let tries = 0; tries < SAVE_TRIES; tries++) {
       const raw = await readRaw(file);
       const was = parsed(raw);
       const changed = (read && movedOn(read, was)) ?? await change(was);
@@ -11453,11 +11511,11 @@ function updateReview(file, change, read, written) {
         ledgerFrom = { name, marks: Object.fromEntries(marks) };
       }
       const next = { ...changed, id, ...ledgerFrom ? { ledgerFrom } : {} };
-      if (tries < 5 && await readRaw(file) !== raw) continue;
-      await save(file, next);
-      written?.(raw, next);
-      return next;
+      const end = await writeOver(file, raw, written(next));
+      if (end === "saved") return saved?.(raw, next), next;
+      if (end === "held") break;
     }
+    throw new Error(coded("save.busy"));
   };
   const done = (writing.get(file) ?? Promise.resolve()).then(run2, run2);
   const tail = done.catch(() => void 0);

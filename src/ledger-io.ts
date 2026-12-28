@@ -3,7 +3,7 @@ import { REVIEW_EXT, LEDGER_PREFIX } from './build.mjs'
 import { createHash } from 'node:crypto'
 import { appendFile, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { writeAtomic } from './ask-reply'
+import { SAVE_TRIES, writeOver } from './ask-reply'
 import { compareSaid, decidedAt, handedOver, type Said, SUMMARY_MAX, time, unchanged } from './decisions'
 import { DIFF, isSafeRef, lineOf, literal, parseUnifiedDiff, run as git } from './git'
 import { type DismissReason, type Finding, notReview, isRepoPath, type Level, parseReview, readHead, REVIEW_ID_RE, type Review } from './format'
@@ -117,14 +117,31 @@ export const ledgerPath = (root: string, branch: string) => join(reviewsDirOf(ro
 const ledgerPaths = (root: string, branch: string) => LEDGER_PREFIX ? [ledgerPath(root, branch)] : [ledgerPath(root, branch), join(reviewsDirOf(root), `${branch.replace(/[^A-Za-z0-9._-]+/g, '__').replace(/^\.+/, '_')}.decisions.json`)]
 /** The branch's ledger, empty when there is none. One that is there but cannot be read throws: taken as empty, the
  *  next write would replace every decision in it. */
-export async function readLedger(root: string, branch: string): Promise<Ledger> {
+export const readLedger = (root: string, branch: string): Promise<Ledger> => updateLedger(root, branch, (l) => migrate(root, l))
+/** Every write of a ledger. It is replaced only while it still holds what was read, under a lock between processes (writeOver);
+ *  when another process wrote it meanwhile, `change` runs again on that one. The same ledger back from `change` writes nothing. */
+async function updateLedger(root: string, branch: string, change: (l: Ledger) => Promise<Ledger>): Promise<Ledger> {
+  const file = ledgerPath(root, branch)
+  for (let tries = 0; tries < SAVE_TRIES; tries++) {
+    // Read before the ledger itself is: one written in between is told by it.
+    const raw = await readFile(file, 'utf8').catch(() => undefined) // storedLedger says why it cannot be read
+    const l = await storedLedger(root, branch)
+    const next = await change(l)
+    if (next === l) return l
+    const end = await writeOver(join(await realReviewsDir(root), ledgerName(branch)), raw, JSON.stringify(next, null, 2) + '\n')
+    if (end === 'saved') return next
+    if (end === 'held') break
+  }
+  throw new Error(`nothing was saved to the decision ledger ${file}: other programs are saving it at the same time; try again in a few seconds`)
+}
+async function storedLedger(root: string, branch: string): Promise<Ledger> {
   const own = ledgerPath(root, branch)
   for (const file of ledgerPaths(root, branch)) {
     const l = await ledgerFile(file)
-    if (l?.branch === branch) return migrate(root, l)
+    if (l?.branch === branch) return l
     if (l && file === own) throw unreadable(file, `it is not the ledger of ${branch}`)
   }
-  return migrate(root, emptyLedger(branch))
+  return emptyLedger(branch)
 }
 const unreadable = (file: string, why: string) => new Error(`the decision ledger ${file} cannot be read (${why}); repair it, or delete it to start over`)
 /** A ledger file as written (entries checked), undefined when there is none. */
@@ -164,7 +181,6 @@ async function migrate(root: string, l: Ledger): Promise<Ledger> {
     const settled = copies.flatMap(settledOf).filter((x) => ids.has(x.id) && dated(x.at))
     next = { ...addEntries(next, from.entries.filter((e) => !takenBack(copies!, e)), settled, await datesOf(root, [...next.entries, ...from.entries])).ledger, migrated: [...(next.migrated ?? []), old] }
   }
-  if (next !== l) await writeAtomic(join(await realReviewsDir(root), ledgerName(l.branch)), JSON.stringify(next, null, 2) + '\n')
   return next
 }
 /** Whether a copy of the entry's review took the decision back since (settledOf), or, when none says when, whether a copy has it
@@ -291,8 +307,8 @@ async function rekey(root: string, ledger: Ledger, aliases: LedgerAlias[]): Prom
 }
 
 /** Brings the branch's ledger up to date with what reviews hold (`entries`, `settled`) by addEntries' rule, and writes it when that
- *  changes it. Only the changes go to the write, made on the ledger as it is on disk then: entries another writer added since the
- *  first read stay, and one it dropped stays dropped. */
+ *  changes it. Only the changes go to the write, made on the ledger as it is on disk then (updateLedger): entries another writer added
+ *  since the first read stay, and one it dropped stays dropped. */
 async function fold(root: string, branch: string, entries: LedgerEntry[], settled: Settled[], aliases: LedgerAlias[] = []): Promise<{ ledger: Ledger; added: number }> {
   const original = await readLedger(root, branch)
   const ledger = await rekey(root, original, aliases)
@@ -301,13 +317,17 @@ async function fold(root: string, branch: string, entries: LedgerEntry[], settle
   if (!next.added && ledger === original) return { ledger, added: 0 }
   const known = new Map(ledger.entries.map((e) => [e.id, e]))
   const fresh = next.ledger.entries.filter((e) => known.get(e.id) !== e)
-  const dir = await realReviewsDir(root)
+  await realReviewsDir(root)
   await excludeReviews(root)
-  const latest = await readLedger(root, branch)
-  const keyed = await rekey(root, latest, aliases)
-  const out = addEntries(keyed, fresh, settled, dates)
-  if (out.added || keyed !== latest) await writeAtomic(join(dir, ledgerName(branch)), JSON.stringify(out.ledger, null, 2) + '\n')
-  return out
+  let added = 0
+  const saved = await updateLedger(root, branch, async (l) => {
+    const latest = await migrate(root, l)
+    const keyed = await rekey(root, latest, aliases)
+    const out = addEntries(keyed, fresh, settled, dates)
+    added = out.added
+    return added || keyed !== latest ? out.ledger : latest
+  })
+  return { ledger: saved, added }
 }
 
 /** Prefer where the branch pointed when the decision was made, before a later amend or rebase. */

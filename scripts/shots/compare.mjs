@@ -131,7 +131,7 @@ function checkout(of, name, temp) {
     const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: of, encoding: 'utf8' }).split('\0').filter((f) => f && existsSync(join(of, f)))
     for (const file of files) cpSync(join(of, file), join(dir, file))
   } else execFileSync('sh', ['-c', 'git archive "$1" | tar x -C "$2"', '-', of, dir], { cwd: root })
-  // Its own build script (the entry's name may change), then this checkout's scenes.
+  // Its own build script (the entry's name may change), then this checkout's scenes. Only the script of an older commit, with esbuild, reads the flags.
   execFileSync('sh', ['scripts/shots/build.sh', '--external:./vendor/monaco/monaco.js', '--log-override:tsconfig.json=silent'], { cwd: dir, stdio: 'inherit', env: { ...process.env, SHOTS_DIR: '.shots' } })
   rmSync(join(dir, 'scripts/shots'), { recursive: true })
   cpSync(import.meta.dirname, join(dir, 'scripts/shots'), { recursive: true })

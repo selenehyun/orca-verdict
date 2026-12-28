@@ -21,6 +21,7 @@ export const fr: Catalog = {
   'error.host.timeout': "Le worker de Verdict n'a pas répondu à temps. Il peut encore aboutir ; si rien ne change, réessayez.",
   'error.host.consent': "Verdict est désactivé ou cette version n'est pas encore approuvée. Approuvez-la dans Réglages → Plugins, puis réessayez.",
   'error.noSource': "La revue n'a ni informations de dépôt ni contenu de fichiers",
+  'save.busy': "Cette modification n'a pas été enregistrée : d'autres programmes enregistrent la même revue en ce moment. Attendez quelques secondes, puis réessayez.",
   'error.cantShow': "Impossible d'afficher ce fichier de revue",
   'error.fixInSource': "Corrigez-le dans la vue source et il s'affiche de nouveau aussitôt.",
 

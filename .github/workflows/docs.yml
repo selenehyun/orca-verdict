@@ -1,4 +1,4 @@
-# Shared checks that run without Orca or Chrome.
+# Shared checks that run without Orca, and one scene in Chrome.
 name: docs
 on:
   pull_request:
@@ -47,3 +47,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: sh scripts/check-ci.sh ${{ github.event_name == 'push' && '--skip-readme-policy' || '' }}
+      # Its modules run in the order they have in Orca, so a value read before its module ran fails here.
+      - name: The editor loads
+        env:
+          SCENES: THEME=dark node scripts/shots/real.mjs off moved unified moved
+        run: node scripts/shots/scenes.mjs

@@ -954,7 +954,7 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
     try {
       await mkdir(dirname(t.file), { recursive: true, mode: 0o700 })
       if (!(await lstat(dirname(t.file))).isDirectory()) throw new Error(`${dirname(t.file)} is a link`)
-      await writeAtomic(t.file, JSON.stringify(t.doc, null, 2) + '\n', 0o600)
+      await writeAtomic(t.file, JSON.stringify(t.doc, null, 2) + '\n')
     } catch (e) {
       orca.log(`trace not written: ${String(e)}`)
     }

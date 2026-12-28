@@ -2,7 +2,7 @@
 // into the reviews folder that says which lines and which commit, as it does for the open-PR form (gh-worker.ts openPrForm). It is no review:
 // what reads that folder skips it (format.ts notReview).
 import { randomUUID } from 'node:crypto'
-import { chmod, lstat, readFile, rm, writeFile } from 'node:fs/promises'
+import { lstat, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { writeAtomic } from './ask-reply'
@@ -14,8 +14,6 @@ import { realReviewsDir } from './ledger-io'
 import type { CommitTab } from './protocol'
 
 const KEY = 'commit-tabs'
-/** For the person only: it names their code and its authors. */
-const MODE = 0o600
 /** A larger file is none of Verdict's. */
 const TEXT_MAX = 16_000
 /** Orca tells neither which tabs are open nor when one closes: a file goes once its tab has not been shown for this long. */
@@ -88,15 +86,11 @@ export function commitTabRequests(orca: OrcaWorkerApi, { tabAt, reach, openInEdi
   async function write(ws: Workspace, doc: CommitTab, had: string | undefined): Promise<string> {
     const dir = await realReviewsDir(ws.path)
     const text = JSON.stringify({ verdict: COMMIT_TAB, ...doc }) + '\n'
-    if (had && await ours(join(dir, basename(had)), doc.id)) {
-      await writeAtomic(join(dir, basename(had)), text)
-      await chmod(join(dir, basename(had)), MODE) // the new file has not the rights of the one before
-      return basename(had)
-    }
+    if (had && await ours(join(dir, basename(had)), doc.id)) return await writeAtomic(join(dir, basename(had)), text), basename(had)
     const stem = stemOf(doc.lines)
     for (let n = 1; ; n++) {
       const name = `${stem}${n > 1 ? ` ${n}` : ''}${REVIEW_EXT}`
-      if (await writeFile(join(dir, name), text, { flag: 'wx', mode: MODE }).then(() => true, (e: { code?: string }) => (e.code === 'EEXIST' ? false : Promise.reject(e)))) return name
+      if (await writeFile(join(dir, name), text, { flag: 'wx', mode: 0o600 }).then(() => true, (e: { code?: string }) => (e.code === 'EEXIST' ? false : Promise.reject(e)))) return name
     }
   }
   /** The files whose tabs were not shown for long. */

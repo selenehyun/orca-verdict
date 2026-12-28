@@ -1,6 +1,7 @@
 // Harness only: the parts of the review screen in their named states, drawn by the product's own functions with invented data.
 // parts.sh bundles this in place of editor/main.ts; it starts the real editor (on the stub, with thread-scroll.js's PR) and then
 // covers it. `data-part-state` on the page says `ready`, or `error` with the reason in `data-part-error`.
+import '../../editor/main' // first, as in Orca: its files import each other, and run in the order in which the first one asks for them
 import { Bar } from '../../editor/bar'
 import { Merge } from '../../editor/header'
 import { findingCard } from '../../editor/finding-card'

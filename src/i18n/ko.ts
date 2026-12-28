@@ -21,6 +21,7 @@ export const ko: Catalog = {
   'error.host.timeout': "Verdict 워커의 응답이 늦어지고 있어요. 잠시 기다린 뒤 계속 응답이 없으면 다시 시도하세요.",
   'error.host.consent': "Verdict가 꺼져 있거나 이 버전이 아직 승인되지 않았어요. 설정 → 플러그인에서 승인한 뒤 다시 시도하세요.",
   'error.noSource': '리뷰에 저장소 정보와 파일 내용이 모두 없어요',
+  'save.busy': "다른 프로그램이 같은 리뷰를 저장하고 있어서 이번 변경은 저장하지 못했어요. 몇 초 뒤 다시 시도해 주세요.",
   'error.cantShow': '이 리뷰 파일을 표시할 수 없어요',
   'error.fixInSource': '소스 보기에서 고치면 바로 다시 표시돼요.',
 
