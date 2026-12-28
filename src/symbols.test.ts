@@ -817,7 +817,7 @@ test('why a type or a definition is not known is said only where that is certain
     'app/package.json': '{ "dependencies": { "toast-kit": "^2.0.0" } }',
     'save.ts': [
       "import { useToast } from 'toast-kit'", "import { plain } from 'plain-js'", "import { gone } from './not-there'", "import { other } from 'not-asked-for'", "import { join } from 'node:path'", "import { big } from 'big-kit'",
-      'const { showToast } = useToast()', 'const a = plain()', 'const b = gone()', 'const c = other()', 'const d = join()', 'const e = nowhere()', 'const f = (x: any) => x.y', 'const g = [useToast(), gone()]', 'showToast.later()', 'const h = big', 'export {}'
+      'const { showToast } = useToast()', 'const a = plain()', 'const b = gone()', 'const c = other()', 'const d = join()', 'const e = nowhere()', 'const f = (x: any) => x.y', 'const g = [useToast(), gone()]', 'showToast.later()', 'const h = big', 'const i = [big, gone()]', 'export {}'
     ].join('\n')
   }
   const why = async (at: string, word: string, path = 'save.ts') => {
@@ -833,8 +833,8 @@ test('why a type or a definition is not known is said only where that is certain
       ['{ showToast }', 'showToast', 'packages'], ['= useToast', 'useToast', 'packages'], ['d = ', 'd', 'packages'], ['h = ', 'h', 'limit'],
       // Installed without types, no file, no package of the project, a global nothing declares: something else than an install is missing.
       ['a = ', 'a', undefined], ['b = ', 'b', undefined], ['c = ', 'c', undefined], ['e = ', 'e', undefined],
-      // Installing would still leave the other half open.
-      ['g = ', 'g', undefined]
+      // Installing, or more room, would still leave the other half open.
+      ['g = ', 'g', undefined], ['i = ', 'i', undefined]
     ] as const) assert.equal(await why(at, word), want, at)
     // It may be there: by Yarn's own loader, also in a folder of the repository; above the checkout; for another app; in another version.
     for (const path of ['.pnp.cjs', '.pnp.js', 'web/.pnp.cjs', '../node_modules/toast-kit/package.json', 'web/node_modules/toast-kit/package.json', 'app/node_modules/toast-kit/package.json', 'node_modules/toast-kit/package.json']) {

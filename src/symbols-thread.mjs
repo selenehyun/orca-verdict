@@ -611,13 +611,13 @@ export class Finder {
   }
 
   /** What `look` finds, and what TypeScript asked for on the way and did not get: `unread` files of the repository (an answer is
-   *  only trusted without any), `apart` when an import leads to nothing that can be read here. A checker keeps what it once
+   *  only trusted without any), `apart` when an import leads to nothing that can be read here: to no file (`nowhere`) or to one there was no room for (`lost`). A checker keeps what it once
    *  found missing without asking again, so each look has its own. `stand`: a file in place of an import that leads to nothing;
    *  `other`: settings to look with instead of the program's. `some`: what `stand` leaves out stays missing. */
   asking(look, stand, files = [], other, some = false) {
     const program = this.svc.getProgram()
     const unread = new Set()
-    const met = { unread, apart: false, lost: false }
+    const met = { unread, apart: false, lost: false, nowhere: false }
     const checker = ts.createTypeChecker({
       ...program,
       ...(other ? { getCompilerOptions: () => ({ ...program.getCompilerOptions(), ...other }) } : {}),
@@ -633,7 +633,7 @@ export class Finder {
       getResolvedModule: (...at) => {
         const found = program.getResolvedModule(...at)
         if (found?.resolvedModule) return found
-        met.apart = true
+        met.apart = met.nowhere = true
         const file = stand?.(at[1], at[0])
         return file ? { resolvedModule: { resolvedFileName: file.fileName, extension: '.d.ts', isExternalLibraryImport: false } } : found
       }
@@ -641,7 +641,7 @@ export class Finder {
     program.getTypeChecker = () => checker
     // What TypeScript could not work out prints as `any` and stays that through calls, members and unions: here it has another name.
     if (stand && this.types && !some) checker.getTypeAtLocation(undefined).aliasSymbol = files[0].locals.get('$Any')
-    met.apart = met.lost = false // what only starting asked for, as the packages whose types the repository adds to
+    met.apart = met.lost = met.nowhere = false // what only starting asked for, as the packages whose types the repository adds to
     return Object.assign(met, look())
   }
 
@@ -962,8 +962,9 @@ export class Finder {
         const given = () => ts.isJsxAttribute(node.parent) && met.defs.some((d) => d.fileName === ROOT + path && d.textSpan.start === node.getStart(file))
         const vague = () => (met.apart || this.absent.length > 0) && (/\bany\b/.test(ts.displayPartsToString(met.info?.displayParts)) || given() || guessed())
         if (!open && !(this.types ? met.lost || vague() || moves() : met.apart && moves())) return { state: 'found', defs: met.defs, info: met.info }
-        // Why, only where it is certain: a declaration there was no room for, or a package whose own types would change the answer.
-        if (this.types && met.lost && this.libFull) return { state: 'unknown', cause: 'limit' }
+        // Why, only where it is certain: a declaration there was no room for, and no import on the way that leads to nothing as well;
+        // or a package whose own types would change the answer.
+        if (this.types && met.lost && this.libFull && !met.nowhere) return { state: 'unknown', cause: 'limit' }
         return { state: 'unknown', ...(this.otherwise([node.text], look, undefined, (spec, from) => this.uninstalled(spec, from)).some((x) => places(x) !== places(met)) ? { cause: 'packages' } : {}) }
       }
     }
