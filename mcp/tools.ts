@@ -244,7 +244,7 @@ async function createReview(args: Obj, ctx: Context, opts: { strict: boolean; sk
   let files = into ? into.files : args.files
   // A new or changed file named without its lines or a repo is read from the working tree, so the agent need not type it out.
   if (!into && !repo && Array.isArray(files))
-    files = await Promise.all(files.map(async (f: unknown) => (isObj(f) && (f.status === 'untracked' || f.status === 'modified') && !f.hunks && !f.content && typeof f.path === 'string' ? { ...f, ...pick((await gitWorkingDiff(root, f.path).catch((e) => (f.status === 'modified' ? { files: [] } : Promise.reject(e)))).files[0] ?? (f.status === 'untracked' ? fail(`files: ${f.path} is not an untracked file here`) : {}), ['hunks']) } : f)))
+    files = await Promise.all(files.map(async (f: unknown) => (isObj(f) && (f.status === 'untracked' || f.status === 'modified') && !f.hunks && !f.content && typeof f.path === 'string' ? { ...f, ...pick((await gitWorkingDiff(root, f.path).catch((e) => (f.status === 'modified' ? { files: [] } : Promise.reject(e)))).files[0] ?? (f.status === 'untracked' ? fail(`files: ${f.path} is not an untracked file here`) : {}), ['note', 'hunks']) } : f)))
   const fromGit = files === undefined
   if (files === undefined) {
     if (!repo) fail('files: give the diff, or repo { base, head } to read it from git')

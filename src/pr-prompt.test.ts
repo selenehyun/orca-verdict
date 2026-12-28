@@ -230,3 +230,9 @@ test('a pure deletion keeps its exact old-side anchor', () => {
   assert.deepEqual(validateChecks({ checks: [check] }, prChecksOf(files).hunks), [check])
   assert.deepEqual(behaviorAnchor(files, check), { path: 'a.ts', line: 4, side: 'old' })
 })
+
+test('the agent hears no line counts for a binary file or one whose lines were not read', () => {
+  const files = [{ path: 'a.png', hunks: [], note: 'binary' as const }, { path: 'b.csv', hunks: [], note: 'missing' as const }, { path: 'c.png', previousPath: 'd.png', hunks: [], note: 'renamed' as const }, { path: 'e.sh', hunks: [] }]
+  const told = systemPromptPr({ ...brief, pr: prBriefOf(undefined, files, { viewed: () => false, threads: () => 0 }, '') })
+  for (const line of ['- a.png modified binary', '- b.csv modified lines unknown', '- c.png modified lines unknown', '- e.sh modified +0 −0']) assert.ok(told.includes(`${line}\n`), line)
+})

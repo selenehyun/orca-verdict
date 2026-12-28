@@ -3,13 +3,14 @@
 import { Fragment } from '../vendor/react/react.js'
 import { fileStatus, type Review, type ReviewFile, type SelectionExplanation } from '../src/format'
 import { ariaKey, keyOf, t } from '../src/i18n'
+import { sizeChange } from '../src/screens'
 import { selectionChanged } from '../src/cursor/interact'
 import { onlyForm, whyOnly } from './forms'
 import { linesNote, markTitle, pressMark, sections, selIcon } from './diff'
 import { canComment, headMatches, refused, snapshotHead, startReason, viewed, viewedToggle, waitsFor } from './github'
 import { foldFile, hub, lineCounts, openFileSection, openInOrca, render } from './main'
-import { Binary } from './panel/panel'
-import { pictureSize, screensEl, ScreensButton } from './screens'
+import { Counts } from './panel/panel'
+import { pictureOf, screensEl, ScreensButton } from './screens'
 import { Own, type ReactElement } from './ui'
 
 /** Drawn over the last one (drawOver): new elements for every file at each draw made the browser lay out the whole page again. The key gives
@@ -18,8 +19,8 @@ import { Own, type ReactElement } from './ui'
 export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: boolean, marks: SelectionExplanation[]) {
   const { path, previousPath, note } = file
   const status = fileStatus(file)
-  const { plus, minus } = lineCounts(file)
-  const size = file.note === 'binary' ? pictureSize(r, path) : undefined
+  const picture = pictureOf(r, file)
+  const size = typeof picture === 'object' && !picture.same && sizeChange(picture)
   return <Fragment key={JSON.stringify([collapsed, snapshotHead, viewed[path]])}>
     <span role="heading" aria-level={2} style={{ display: 'contents' }}><button type="button" className="name" aria-expanded={!collapsed} onClick={() => {
       foldFile(path, !collapsed)
@@ -31,7 +32,7 @@ export function fileHead(r: Review, file: ReviewFile, collapsed: boolean, away: 
     {status !== 'modified' && note !== 'emptied' && <span className={`file-status ${status}`}>{t(`file.${status}`)}</span>}
     {note === 'rebuilt' && <span className="file-status" title={t('file.note.rebuiltTitle')}>{t('file.note.rebuilt')}</span>}
     {!away && onlyForm(r, file) && <span className="file-status" title={whyOnly(file)}>{t('forms.file')}</span>}
-    {!away && <>{file.note === 'binary' ? <span className={size === undefined ? undefined : `bin-size${status === 'modified' ? ' both' : ''}`}><Binary />{size && <span className={size[0] === '+' ? 'plus' : 'minus'}>{size}</span>}</span> : <><span className="plus">{`+${plus}`}</span><span className="minus">{`−${minus}`}</span></>}<ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
+    {!away && <><span className={`counts${picture ? ' picture' : ''}${size || picture === 'reading' ? ` sized${status === 'modified' ? ' both' : ''}` : ''}`}><Counts of={lineCounts(file, picture)} />{size && <span className={`size ${size[0] === '+' ? 'plus' : 'minus'}`}>{size}</span>}</span><ScreensButton r={r} path={path} collapsed={collapsed} />{hub.active() && <Viewed path={path} />}</>}
     <span className="gh-pair">
       {(hub.active() && !away ? ['comment', 'ask'] as const : ['ask'] as const).map((x) => {
         const name = t(x === 'ask' ? 'gh.askFile' : 'gh.commentFile')

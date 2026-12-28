@@ -138,6 +138,9 @@ var en = {
   "file.untracked": "New file \xB7 not tracked by Git",
   "file.deleted": "Deleted file",
   "file.binary": "Binary file",
+  "size.bytes": "{n, plural, one {# Byte} other {# Bytes}}",
+  "size.kb": "{n} KB",
+  "size.mb": "{n} MB",
   "file.open": "\u2197 Open file",
   "file.openAria": "Open file: {path}",
   "file.differs": "On disk, {path} is another version than the one shown here. Press again to open it anyway.",
@@ -786,7 +789,7 @@ var en = {
   "make.failed.other": "The pictures could not be made.",
   "file.note.binary": "Binary file: no lines to show or comment on.",
   "file.note.missing": "This file's diff isn't here: GitHub sent no patch for it, or the PR is too big for one review file. Open it on GitHub.",
-  "file.note.renamed": "Renamed without changes.",
+  "file.note.renamed": "Renamed. GitHub reports no changed lines.",
   "file.note.rebuilt": "rebuilt diff",
   "file.note.rebuiltTitle": "GitHub sent no patch; this diff was rebuilt from the base and head files. GitHub may refuse comments on lines outside its own diff.",
   "gh.loading": "GitHub: loading the PR\u2026",
@@ -1395,6 +1398,9 @@ var es = {
   "file.untracked": "Archivo nuevo \xB7 sin seguimiento en Git",
   "file.deleted": "Archivo eliminado",
   "file.binary": "Archivo binario",
+  "size.bytes": "{n, plural, one {# byte} other {# bytes}}",
+  "size.kb": "{n} KB",
+  "size.mb": "{n} MB",
   "file.open": "\u2197 Abrir archivo",
   "file.openAria": "Abrir archivo: {path}",
   "file.differs": "En el disco, {path} es otra versi\xF3n que la que se muestra aqu\xED. Pulsa otra vez para abrirlo de todos modos.",
@@ -2035,7 +2041,7 @@ var es = {
   "make.failed.other": "No se pudieron crear las im\xE1genes.",
   "file.note.binary": "Archivo binario: no hay l\xEDneas que mostrar ni comentar.",
   "file.note.missing": "El diff de este archivo no est\xE1 aqu\xED: GitHub no envi\xF3 su parche, o el PR es demasiado grande para un solo archivo de revisi\xF3n. \xC1brelo en GitHub.",
-  "file.note.renamed": "Renombrado sin cambios.",
+  "file.note.renamed": "Renombrado. GitHub no indica l\xEDneas cambiadas.",
   "file.note.rebuilt": "diff reconstruido",
   "file.note.rebuiltTitle": "GitHub no envi\xF3 parche; este diff se reconstruy\xF3 con los archivos base y head. GitHub puede rechazar comentarios en l\xEDneas fuera de su propio diff.",
   "gh.loading": "GitHub: cargando el PR\u2026",
@@ -2644,6 +2650,9 @@ var fr = {
   "file.untracked": "Nouveau fichier \xB7 non suivi par Git",
   "file.deleted": "Fichier supprim\xE9",
   "file.binary": "Fichier binaire",
+  "size.bytes": "{n, plural, one {# octet} other {# octets}}",
+  "size.kb": "{n} Ko",
+  "size.mb": "{n} Mo",
   "file.open": "\u2197 Ouvrir le fichier",
   "file.openAria": "Ouvrir le fichier : {path}",
   "file.differs": "Sur le disque, {path} est une autre version que celle affich\xE9e ici. Appuyez encore pour l\u2019ouvrir quand m\xEAme.",
@@ -3284,7 +3293,7 @@ var fr = {
   "make.failed.other": "Les images n'ont pas pu \xEAtre cr\xE9\xE9es.",
   "file.note.binary": "Fichier binaire : aucune ligne \xE0 afficher ni \xE0 commenter.",
   "file.note.missing": "Le diff de ce fichier n'est pas ici : GitHub n'a pas envoy\xE9 de patch, ou la PR est trop grosse pour un seul fichier de revue. Ouvrez-le sur GitHub.",
-  "file.note.renamed": "Renomm\xE9 sans modification.",
+  "file.note.renamed": "Renomm\xE9. GitHub ne signale aucune ligne modifi\xE9e.",
   "file.note.rebuilt": "diff reconstruit",
   "file.note.rebuiltTitle": "GitHub n'a pas envoy\xE9 de patch ; ce diff a \xE9t\xE9 reconstruit \xE0 partir des fichiers base et head. GitHub peut refuser les commentaires hors de son propre diff.",
   "gh.loading": "GitHub : chargement de la PR\u2026",
@@ -3893,6 +3902,9 @@ var ja = {
   "file.untracked": "\u65B0\u898F\u30D5\u30A1\u30A4\u30EB \xB7 Git \u672A\u8FFD\u8DE1",
   "file.deleted": "\u524A\u9664\u3055\u308C\u305F\u30D5\u30A1\u30A4\u30EB",
   "file.binary": "\u30D0\u30A4\u30CA\u30EA\u30D5\u30A1\u30A4\u30EB",
+  "size.bytes": "{n} \u30D0\u30A4\u30C8",
+  "size.kb": "{n} KB",
+  "size.mb": "{n} MB",
   "file.open": "\u2197 \u30D5\u30A1\u30A4\u30EB\u3092\u958B\u304F",
   "file.openAria": "\u30D5\u30A1\u30A4\u30EB\u3092\u958B\u304F: {path}",
   "file.differs": "\u30C7\u30A3\u30B9\u30AF\u4E0A\u306E {path} \u306F\u3001\u3053\u3053\u306B\u8868\u793A\u3055\u308C\u3066\u3044\u308B\u7248\u3068\u7570\u306A\u308A\u307E\u3059\u3002\u305D\u308C\u3067\u3082\u958B\u304F\u306B\u306F\u3001\u3082\u3046\u4E00\u5EA6\u62BC\u3057\u3066\u304F\u3060\u3055\u3044\u3002",
@@ -4533,7 +4545,7 @@ var ja = {
   "make.failed.other": "\u753B\u50CF\u3092\u4F5C\u6210\u3067\u304D\u307E\u305B\u3093\u3067\u3057\u305F\u3002",
   "file.note.binary": "\u30D0\u30A4\u30CA\u30EA\u30D5\u30A1\u30A4\u30EB: \u8868\u793A\u3084\u30B3\u30E1\u30F3\u30C8\u3067\u304D\u308B\u884C\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
   "file.note.missing": "\u3053\u306E\u30D5\u30A1\u30A4\u30EB\u306E diff \u306F\u3053\u3053\u306B\u3042\u308A\u307E\u305B\u3093\u3002GitHub \u304C\u30D1\u30C3\u30C1\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F\u304B\u3001PR \u304C 1 \u3064\u306E\u30EC\u30D3\u30E5\u30FC\u30D5\u30A1\u30A4\u30EB\u306B\u53CE\u307E\u3089\u306A\u3044\u5927\u304D\u3055\u3067\u3059\u3002GitHub \u3067\u958B\u3044\u3066\u304F\u3060\u3055\u3044\u3002",
-  "file.note.renamed": "\u5909\u66F4\u306A\u3057\u306E\u540D\u524D\u5909\u66F4\u3067\u3059\u3002",
+  "file.note.renamed": "\u540D\u524D\u304C\u5909\u66F4\u3055\u308C\u307E\u3057\u305F\u3002GitHub \u306B\u3088\u308B\u3068\u5909\u66F4\u3055\u308C\u305F\u884C\u306F\u3042\u308A\u307E\u305B\u3093\u3002",
   "file.note.rebuilt": "\u518D\u69CB\u6210\u3057\u305F diff",
   "file.note.rebuiltTitle": "GitHub \u304C\u30D1\u30C3\u30C1\u3092\u8FD4\u3055\u306A\u304B\u3063\u305F\u305F\u3081\u3001base \u3068 head \u306E\u30D5\u30A1\u30A4\u30EB\u304B\u3089 diff \u3092\u518D\u69CB\u6210\u3057\u307E\u3057\u305F\u3002GitHub \u306E diff \u5916\u306E\u884C\u3078\u306E\u30B3\u30E1\u30F3\u30C8\u306F\u62D2\u5426\u3055\u308C\u308B\u3053\u3068\u304C\u3042\u308A\u307E\u3059\u3002",
   "gh.loading": "GitHub: PR \u3092\u8AAD\u307F\u8FBC\u307F\u4E2D\u2026",
@@ -5142,6 +5154,9 @@ var ko = {
   "file.untracked": "\uC0C8 \uD30C\uC77C \xB7 Git \uCD94\uC801 \uC804",
   "file.deleted": "\uC0AD\uC81C\uB41C \uD30C\uC77C",
   "file.binary": "\uBC14\uC774\uB108\uB9AC \uD30C\uC77C",
+  "size.bytes": "{n}\uBC14\uC774\uD2B8",
+  "size.kb": "{n} KB",
+  "size.mb": "{n} MB",
   "file.open": "\u2197 \uD30C\uC77C \uC5F4\uAE30",
   "file.openAria": "\uD30C\uC77C \uC5F4\uAE30: {path}",
   "file.differs": "\uB514\uC2A4\uD06C\uC5D0 \uC788\uB294 {path} \uD30C\uC77C\uC740 \uC5EC\uAE30 \uBCF4\uC774\uB294 \uBC84\uC804\uACFC \uB2EC\uB77C\uC694. \uADF8\uB798\uB3C4 \uC5F4\uB824\uBA74 \uD55C \uBC88 \uB354 \uB204\uB974\uC138\uC694.",
@@ -5782,7 +5797,7 @@ var ko = {
   "make.failed.other": "\uADF8\uB9BC\uC744 \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC5B4\uC694.",
   "file.note.binary": "\uBC14\uC774\uB108\uB9AC \uD30C\uC77C\uC774\uB77C \uD45C\uC2DC\uD558\uAC70\uB098 \uB313\uAE00\uC744 \uB2EC \uC218 \uC788\uB294 \uC904\uC774 \uC5C6\uC5B4\uC694.",
   "file.note.missing": "\uC774 \uD30C\uC77C\uC758 \uBCC0\uACBD \uB0B4\uC6A9\uC774 \uC5C6\uC5B4\uC694. GitHub\uAC00 \uD328\uCE58\uB97C \uBCF4\uB0B4\uC9C0 \uC54A\uC558\uAC70\uB098 PR\uC774 \uB108\uBB34 \uCEE4\uC11C \uB9AC\uBDF0\uC5D0 \uBAA8\uB450 \uB2F4\uC9C0 \uBABB\uD588\uC5B4\uC694. GitHub\uC5D0\uC11C \uD655\uC778\uD558\uC138\uC694.",
-  "file.note.renamed": "\uB0B4\uC6A9 \uBCC0\uACBD \uC5C6\uC774 \uC774\uB984\uB9CC \uBC14\uB00C\uC5C8\uC5B4\uC694.",
+  "file.note.renamed": "\uC774\uB984\uC774 \uBC14\uB00C\uC5C8\uC5B4\uC694. GitHub\uC5D0 \uB530\uB974\uBA74 \uBCC0\uACBD\uB41C \uC904\uC740 \uC5C6\uC5B4\uC694.",
   "file.note.rebuilt": "\uB2E4\uC2DC \uB9CC\uB4E0 \uBCC0\uACBD \uB0B4\uC6A9",
   "file.note.rebuiltTitle": "GitHub\uAC00 \uD328\uCE58\uB97C \uBCF4\uB0B4\uC9C0 \uC54A\uC544 \uBCC0\uACBD \uC804\uD6C4 \uD30C\uC77C\uB85C \uBCC0\uACBD \uB0B4\uC6A9\uC744 \uB2E4\uC2DC \uB9CC\uB4E4\uC5C8\uC5B4\uC694. GitHub\uC758 \uBCC0\uACBD \uB0B4\uC6A9\uC5D0 \uC5C6\uB294 \uC904\uC5D0\uB294 \uB313\uAE00\uC744 \uB2EC\uC9C0 \uBABB\uD560 \uC218 \uC788\uC5B4\uC694.",
   "gh.loading": "GitHub PR \uBD88\uB7EC\uC624\uB294 \uC911\u2026",
@@ -6391,6 +6406,9 @@ var pt = {
   "file.untracked": "Arquivo novo \xB7 n\xE3o rastreado pelo Git",
   "file.deleted": "Arquivo exclu\xEDdo",
   "file.binary": "Arquivo bin\xE1rio",
+  "size.bytes": "{n, plural, one {# byte} other {# bytes}}",
+  "size.kb": "{n} KB",
+  "size.mb": "{n} MB",
   "file.open": "\u2197 Abrir arquivo",
   "file.openAria": "Abrir arquivo: {path}",
   "file.differs": "No disco, {path} \xE9 outra vers\xE3o, diferente da mostrada aqui. Pressione de novo para abrir mesmo assim.",
@@ -7031,7 +7049,7 @@ var pt = {
   "make.failed.other": "N\xE3o foi poss\xEDvel criar as imagens.",
   "file.note.binary": "Arquivo bin\xE1rio: n\xE3o h\xE1 linhas para mostrar nem comentar.",
   "file.note.missing": "O diff deste arquivo n\xE3o est\xE1 aqui: o GitHub n\xE3o enviou o patch, ou o PR \xE9 grande demais para um \xFAnico arquivo de revis\xE3o. Abra-o no GitHub.",
-  "file.note.renamed": "Renomeado sem altera\xE7\xF5es.",
+  "file.note.renamed": "Renomeado. O GitHub n\xE3o informa linhas alteradas.",
   "file.note.rebuilt": "diff reconstru\xEDdo",
   "file.note.rebuiltTitle": "O GitHub n\xE3o enviou patch; este diff foi reconstru\xEDdo a partir dos arquivos base e head. O GitHub pode recusar coment\xE1rios em linhas fora do pr\xF3prio diff.",
   "gh.loading": "GitHub: carregando o PR\u2026",
@@ -7640,6 +7658,9 @@ var zh = {
   "file.untracked": "\u65B0\u6587\u4EF6 \xB7 \u672A\u88AB Git \u8DDF\u8E2A",
   "file.deleted": "\u5DF2\u5220\u9664\u7684\u6587\u4EF6",
   "file.binary": "\u4E8C\u8FDB\u5236\u6587\u4EF6",
+  "size.bytes": "{n} \u5B57\u8282",
+  "size.kb": "{n} KB",
+  "size.mb": "{n} MB",
   "file.open": "\u2197 \u6253\u5F00\u6587\u4EF6",
   "file.openAria": "\u6253\u5F00\u6587\u4EF6\uFF1A{path}",
   "file.differs": "\u78C1\u76D8\u4E0A\u7684 {path} \u4E0E\u6B64\u5904\u663E\u793A\u7684\u7248\u672C\u4E0D\u540C\u3002\u518D\u6309\u4E00\u6B21\u4ECD\u53EF\u6253\u5F00\u3002",
@@ -8280,7 +8301,7 @@ var zh = {
   "make.failed.other": "\u65E0\u6CD5\u751F\u6210\u56FE\u7247\u3002",
   "file.note.binary": "\u4E8C\u8FDB\u5236\u6587\u4EF6\uFF1A\u6CA1\u6709\u53EF\u663E\u793A\u6216\u8BC4\u8BBA\u7684\u884C\u3002",
   "file.note.missing": "\u8FD9\u91CC\u6CA1\u6709\u6B64\u6587\u4EF6\u7684 diff\uFF1AGitHub \u6CA1\u6709\u8FD4\u56DE\u8865\u4E01\uFF0C\u6216 PR \u592A\u5927\uFF0C\u4E00\u4E2A\u8BC4\u5BA1\u6587\u4EF6\u653E\u4E0D\u4E0B\u3002\u8BF7\u5728 GitHub \u4E0A\u6253\u5F00\u3002",
-  "file.note.renamed": "\u4EC5\u91CD\u547D\u540D\uFF0C\u65E0\u6539\u52A8\u3002",
+  "file.note.renamed": "\u5DF2\u91CD\u547D\u540D\u3002GitHub \u663E\u793A\u6CA1\u6709\u66F4\u6539\u7684\u884C\u3002",
   "file.note.rebuilt": "\u91CD\u5EFA\u7684 diff",
   "file.note.rebuiltTitle": "GitHub \u6CA1\u6709\u8FD4\u56DE\u8865\u4E01\uFF0C\u6B64 diff \u7531 base \u548C head \u6587\u4EF6\u91CD\u5EFA\u3002GitHub \u53EF\u80FD\u62D2\u7EDD\u5BF9\u5176\u81EA\u8EAB diff \u4E4B\u5916\u7684\u884C\u8BC4\u8BBA\u3002",
   "gh.loading": "GitHub\uFF1A\u6B63\u5728\u52A0\u8F7D PR\u2026",
@@ -8936,10 +8957,10 @@ function resolveKeys(settings) {
   });
   const owner = /* @__PURE__ */ new Map();
   const out = /* @__PURE__ */ new Map();
-  for (const { a, key, chosen, unread } of [...wants.filter((w) => w.chosen), ...wants.filter((w) => !w.chosen)]) {
+  for (const { a, key, chosen, unread: unread2 } of [...wants.filter((w) => w.chosen), ...wants.filter((w) => !w.chosen)]) {
     const to = key ? owner.get(key) : void 0;
     if (key && !to) owner.set(key, a);
-    out.set(a, { ...to ? { key: "", lost: { key, to } } : { key }, changed: chosen || !!unread, ...unread ? { unread } : {} });
+    out.set(a, { ...to ? { key: "", lost: { key, to } } : { key }, changed: chosen || !!unread2, ...unread2 ? { unread: unread2 } : {} });
   }
   return out;
 }
@@ -9473,14 +9494,14 @@ function parseReview(text2) {
       err("$.selectionExplanations: expected an object");
       continue;
     }
-    const { id, path, side, line, endLine, col, endCol, head: head2, baseRevision, code, summary: summary2, text: text3, question, unread, steps, diffTag } = entry;
+    const { id, path, side, line, endLine, col, endCol, head: head2, baseRevision, code, summary: summary2, text: text3, question, unread: unread2, steps, diffTag } = entry;
     if (typeof id !== "string" || !id || selectionExplanations.has(id) || !isTreePath(path) || side !== "old" && side !== "new" || !isLineNo(line) || !isLineNo(endLine) || !isLineNo(col) || !isLineNo(endCol) || endLine < line || line === endLine && endCol <= col || typeof head2 !== "string" || typeof code !== "string" || typeof summary2 !== "string" || !summary2 || typeof text3 !== "string" || !text3) {
       err("$.selectionExplanations: invalid entry");
       continue;
     }
     const agentId = answerAgentId(entry.agentId);
     const parsedSteps = steps === void 0 ? void 0 : parseExplain({ steps }, "$.selectionExplanations", err)?.steps;
-    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3, ...typeof question === "string" && question ? { question, ...agentId ? { agentId } : {}, ...unread === true ? { unread } : {}, ...parsedSteps?.length ? { steps: parsedSteps } : {}, ...typeof diffTag === "string" ? { diffTag } : {} } : {} });
+    selectionExplanations.set(id, { id, path, side, line, endLine, col, endCol, head: head2, ...typeof baseRevision === "string" && baseRevision ? { baseRevision } : {}, code, summary: summary2, text: text3, ...typeof question === "string" && question ? { question, ...agentId ? { agentId } : {}, ...unread2 === true ? { unread: unread2 } : {}, ...parsedSteps?.length ? { steps: parsedSteps } : {}, ...typeof diffTag === "string" ? { diffTag } : {} } : {} });
   }
   const opt = (o, k) => typeof o[k] === "string" && o[k].trim() ? { [k]: o[k] } : {};
   let createdBy;
@@ -10337,7 +10358,7 @@ async function gitFileAt(cwd, ref, path, resolveSuffix = false) {
 function gitDiff(cwd, base, head) {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error("base and head must be plain git refs"));
   const span = [`${base}...${head}`];
-  return run(cwd, [...DIFF, "-U3", ...span, "--"]).then(parseUnifiedDiff, (e) => tooMuch(e) ? fileByFile(cwd, "-U3", span, ({ path, previousPath, status }) => ({ path, ...previousPath ? { previousPath } : {}, ...status ? { status } : {}, hunks: [], note: "missing" }), MOST) : Promise.reject(e));
+  return run(cwd, [...DIFF, "-U3", ...span, "--"]).then(parseUnifiedDiff, (e) => tooMuch(e) ? fileByFile(cwd, "-U3", span, ({ path, previousPath, status, binary }) => ({ path, ...previousPath ? { previousPath } : {}, ...status ? { status } : {}, hunks: [], note: binary ? "binary" : "missing" }), MOST) : Promise.reject(e));
 }
 var DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "-M"];
 var MOST = 16 * 1024 * 1024;
@@ -10407,7 +10428,7 @@ ${r.blob}
     if (previousPath !== void 0) i += 2;
     const n = all.length;
     const { blob, kind } = raw[n];
-    all.push({ path, ...previousPath !== void 0 ? { previousPath } : {}, ...kind === "A" ? { status: "added" } : kind === "D" ? { status: "deleted" } : {}, adds: Number(adds) || 0, dels: Number(dels) || 0, blob, size: sizes[2 * n] + sizes[2 * n + 1] });
+    all.push({ path, ...previousPath !== void 0 ? { previousPath } : {}, ...kind === "A" ? { status: "added" } : kind === "D" ? { status: "deleted" } : {}, adds: Number(adds) || 0, dels: Number(dels) || 0, ...adds === "-" ? { binary: true } : {}, blob, size: sizes[2 * n] + sizes[2 * n + 1] });
   }
   const read = ({ path, previousPath }) => {
     const paths = [...previousPath !== void 0 ? [previousPath] : [], path];
@@ -10546,10 +10567,10 @@ async function cameWithBranch(root, dir) {
   return (path) => theirs.get(plain(path)) ?? (own2.has(plain(path)) ? void 0 : path);
 }
 var LEDGER_EXT = ".decisions.json";
-async function marker(root, unread = []) {
+async function marker(root, unread2 = []) {
   const names = await folderNames(reviewsDirOf(root));
   const came = await cameWithBranch(root, ".orca/reviews").catch((e) => {
-    unread.push(`git does not say which decisions came with the branch: ${e.message}`);
+    unread2.push(`git does not say which decisions came with the branch: ${e.message}`);
     return () => void 0;
   });
   const key = (e) => JSON.stringify([e.findingId, e.state, e.at]);
@@ -10783,9 +10804,9 @@ async function readReviews(dir, names, branch, warnings) {
 async function syncedLedger(root, branch, from) {
   const own2 = await readLedger(root, branch);
   const dir = reviewsDirOf(root);
-  const unread = [];
-  const mark = await marker(root, unread);
-  const { reviews, bad } = await readReviews(dir, await folderNames(dir), branch, unread);
+  const unread2 = [];
+  const mark = await marker(root, unread2);
+  const { reviews, bad } = await readReviews(dir, await folderNames(dir), branch, unread2);
   const entries = [];
   const settled = [];
   const aliases = [];
@@ -10793,7 +10814,7 @@ async function syncedLedger(root, branch, from) {
     const there = await syncedLedger(from, branch).catch((e) => ({ ...emptyLedger(branch), unread: [e.message] }));
     entries.push(...there.entries);
     settled.push(...Object.entries(there.dropped ?? {}).map(([id, at2]) => ({ id, at: at2 })));
-    unread.push(...there.unread ?? []);
+    unread2.push(...there.unread ?? []);
   }
   for (const review of reviews) {
     if (review.status === "open") continue;
@@ -10804,7 +10825,7 @@ async function syncedLedger(root, branch, from) {
       settled.push(...settledOf(review));
       if (review.ledgerFrom) aliases.push(review);
     } catch (e) {
-      unread.push(e.message);
+      unread2.push(e.message);
     }
   }
   let l = own2;
@@ -10812,12 +10833,12 @@ async function syncedLedger(root, branch, from) {
     const fresh = await stampEntries(root, branch, entries, own2);
     l = (await fold(root, branch, fresh, settled, aliases)).ledger;
   } catch (e) {
-    unread.push(e.message);
+    unread2.push(e.message);
     l = addEntries(own2, [], settled).ledger;
   }
   const undated = new Set(settled.filter((x) => !dated(x.at) && !entries.some((e) => e.id === x.id)).map((x) => x.id));
-  if (l.entries.some((e) => undated.has(e.id))) unread.push("a take-back has no recorded time; its finding stays visible");
-  return { ...l, entries: mark(l.entries.filter((e) => !bad.has(reviewKey(e.id)) && !undated.has(e.id))), ...unread.length ? { unread: [...new Set(unread)] } : {} };
+  if (l.entries.some((e) => undated.has(e.id))) unread2.push("a take-back has no recorded time; its finding stays visible");
+  return { ...l, entries: mark(l.entries.filter((e) => !bad.has(reviewKey(e.id)) && !undated.has(e.id))), ...unread2.length ? { unread: [...new Set(unread2)] } : {} };
 }
 var NEAR = 3;
 var NEIGHBOUR = 10;
@@ -11274,7 +11295,7 @@ async function createReview(args, ctx, opts = { strict: true }) {
   const branch = await (into ? onBranch(into) ? branchOf(root, into) : void 0 : at2 && branchOf(root, { repo }, at2))?.catch(warnGit);
   let files = into ? into.files : args.files;
   if (!into && !repo && Array.isArray(files))
-    files = await Promise.all(files.map(async (f) => isObj4(f) && (f.status === "untracked" || f.status === "modified") && !f.hunks && !f.content && typeof f.path === "string" ? { ...f, ...pick((await gitWorkingDiff(root, f.path).catch((e) => f.status === "modified" ? { files: [] } : Promise.reject(e))).files[0] ?? (f.status === "untracked" ? fail(`files: ${f.path} is not an untracked file here`) : {}), ["hunks"]) } : f));
+    files = await Promise.all(files.map(async (f) => isObj4(f) && (f.status === "untracked" || f.status === "modified") && !f.hunks && !f.content && typeof f.path === "string" ? { ...f, ...pick((await gitWorkingDiff(root, f.path).catch((e) => f.status === "modified" ? { files: [] } : Promise.reject(e))).files[0] ?? (f.status === "untracked" ? fail(`files: ${f.path} is not an untracked file here`) : {}), ["note", "hunks"]) } : f));
   const fromGit = files === void 0;
   if (files === void 0) {
     if (!repo) fail("files: give the diff, or repo { base, head } to read it from git");
@@ -11311,7 +11332,7 @@ ${shaped.errors.join("\n")}`);
   const deleted = new Set(reviewFiles.filter((f) => fileStatus(f) === "deleted").map((f) => f.path));
   const shown = new Map(reviewFiles.map((f) => [f.path, f.hunks ? new Set(f.hunks.flatMap((h) => h.lines.map((l) => (deleted.has(f.path) ? l.oldNo : l.newNo) ?? 0))) : void 0]));
   const without = new Set(reviewFiles.filter((f) => f.note === "missing" && !f.hunks?.length).map((f) => f.path));
-  const unread = (path) => without.has(path) ? `the diff of ${String(path)} is too large or was not sent, so the review does not hold its lines and no finding can be on one; tell the person about it in your answer` : void 0;
+  const unread2 = (path) => without.has(path) ? `the diff of ${String(path)} is too large or was not sent, so the review does not hold its lines and no finding can be on one; tell the person about it in your answer` : void 0;
   const pathOf = async (p, quotes = []) => given.get(p) ?? (shown.has(p) ? p : fromTop(p, quotes));
   const basisPath = async (path, quotes = []) => {
     if (!isRepoPath(path) || path.includes("://")) return;
@@ -11371,7 +11392,7 @@ ${shaped.errors.join("\n")}`);
       const whole = places.find((l) => fits2(l, l.endLine));
       const hit = whole ?? places.map(({ endLine: _e, ...l }) => l).find((l) => fits2(l));
       if (!hit) {
-        dropped.push({ id: String(f.id), why: places.map((l) => unread(l.path)).find(Boolean) ?? `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(", ")})` });
+        dropped.push({ id: String(f.id), why: places.map((l) => unread2(l.path)).find(Boolean) ?? `no place it names is a line the diff shows (${places.map((l) => `${String(l.path)}:${String(l.line)}`).join(", ")})` });
         continue;
       }
       Object.assign(f, { file: hit.path, line: hit.line }, hit.endLine !== void 0 ? { endLine: hit.endLine } : {});
@@ -11447,7 +11468,7 @@ ${shaped.errors.join("\n")}`);
     if (typeof f.title === "string" && typeof f.message === "string" && typeof f.id === "string")
       warnings.push(...softWarnings({ id: f.id, title: f.title, message: f.message, ...typeof f.background === "string" ? { background: f.background } : {}, ...typeof f.consequence === "string" ? { consequence: f.consequence } : {}, ...typeof f.category === "string" ? { category: f.category } : {} }));
     const lines2 = file2 ? shown.get(file2) : void 0;
-    const why = f.kind === "pre-existing" ? void 0 : unread(file2);
+    const why = f.kind === "pre-existing" ? void 0 : unread2(file2);
     if (opts.strict && why) bad(`file: ${why}`);
     if (!opts.strict && f.kind !== "pre-existing" && file2 && Number.isInteger(f.line) && (!shown.has(file2) || lines2 && !lines2.has(f.line))) {
       dropped.push({ id: String(f.id), why: why ?? `${file2}:${String(f.line)} is not a line the diff shows` });
@@ -11899,10 +11920,10 @@ ${unexplained.join("\n")}`);
     const ids = (l) => l.map((f) => f.id).join(", ");
     const notSent = fixed.filter((f) => f.decision?.state !== "accepted" || !handedOver(r2, f));
     if (notSent.length) return `fixes[]: only accepted findings the person handed over are fixed; not: ${ids(notSent)}. Leave them out (nothing else left: fixes [] with status "done"); one the person hands over later comes back as accepted`;
-    const unread = read === void 0 ? fixed.filter((f) => f.decision?.sentAt !== void 0) : [];
+    const unread2 = read === void 0 ? fixed.filter((f) => f.decision?.sentAt !== void 0) : [];
     const newest2 = newestSent(r2);
     const unreadChecks = read === void 0 && checks !== void 0 && newest2 !== void 0;
-    if (unread.length || unreadChecks) return `read: required for ${unread.length ? ids(unread) : "checks"}; pass the read value review_get_decisions returned (call it again if you do not have it)`;
+    if (unread2.length || unreadChecks) return `read: required for ${unread2.length ? ids(unread2) : "checks"}; pass the read value review_get_decisions returned (call it again if you do not have it)`;
     const choices = fixed.flatMap((f) => {
       const [got, now] = [byId.get(f.id).choice, f.decision?.choice];
       if (!now) return got === void 0 || f.options?.includes(got) ? [] : [`${f.id}: no option is picked, leave choice out`];

@@ -1,20 +1,24 @@
 // The pictures of screens in a change: which changed files are pictures, which UI file each belongs to, and where two pictures differ.
 import type { ReviewFile } from './format'
+import { locale, t } from './i18n'
 
 /** Named as a picture the frame can show. */
 export const PICTURE = /\.(?:png|jpe?g|gif|webp)$/i
 /** A picture the frame can show that git or GitHub gave no lines for. (A Git LFS pointer has lines: those are shown.) GitHub calls a renamed one unchanged also when it is not. */
 export const isPicture = (f: ReviewFile) => PICTURE.test(f.path) && !f.hunks?.length && (f.note === 'binary' || f.note === 'missing' || (f.note === 'renamed' && !!f.previousPath))
 
-const sized = (bytes: number) => {
-  if (bytes < 1024) return `${bytes} ${bytes === 1 ? 'Byte' : 'Bytes'}`
-  const mega = bytes >= 1024 ** 2
-  return `${Number((bytes / (mega ? 1024 ** 2 : 1024)).toPrecision(3))} ${mega ? 'MB' : 'KB'}`
-}
-/** What a binary file grew or shrank by, as GitHub writes it: `+3.77 KB (110%)`, the new size of the old one to two digits. A side it does not have is undefined. */
-export function sizeChange(before: number | undefined, after: number | undefined): string {
+/** A picture's change by its data URIs, as they were read; a side it does not have is undefined. The same length may still be another picture. */
+export type PictureChange = { same: boolean; before?: number; after?: number }
+export const pictureChange = (before?: string, after?: string): PictureChange => ({ same: before === after, before: before && bytesOf(before), after: after && bytesOf(after) } as PictureChange)
+const bytesOf = (data: string) => (data.length - data.indexOf(',') - 1) * 3 / 4 - /=*$/.exec(data)![0].length
+/** What a binary file grew or shrank by, with the digits and units GitHub uses: `+3.77 KB (110%)`, the new size of the old one. */
+export function sizeChange({ before, after }: PictureChange): string {
   const grown = (after ?? 0) - (before ?? 0)
-  return `${grown < 0 ? '−' : '+'}${sized(Math.abs(grown))}${before && after !== undefined ? ` (${Number((after / before * 100).toPrecision(2))}%)` : ''}`
+  const n = Math.abs(grown)
+  const short = (x: number) => x.toLocaleString(locale(), { maximumSignificantDigits: 3, useGrouping: false })
+  const size = n < 1024 ? t('size.bytes', { n }) : n < 1024 ** 2 ? t('size.kb', { n: short(n / 1024) }) : t('size.mb', { n: short(n / 1024 ** 2) })
+  const share = before && after !== undefined ? ` (${(after / before).toLocaleString(locale(), { style: 'percent', maximumSignificantDigits: 2, useGrouping: false })})` : ''
+  return `${grown < 0 ? '−' : '+'}${size}${share}`
 }
 
 /** Which of the pictures read, the newest first, to forget by their lengths: past 40, or past the room for them. The newest 20 stay: one near the
