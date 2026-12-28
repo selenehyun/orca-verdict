@@ -26,6 +26,8 @@ import { noteHistory, noteLine, noteRemoved, yieldNote } from './line-note'
 import { noteCard } from './note'
 import { drawReach, seekReach, wireReach } from './reach'
 import { drawIn, drawOver, dropDraw, type ReactElement } from './ui'
+import { createElement as jsx } from '../vendor/react/react.js'
+import { SelectionMarks, SelectionTools } from './line-tools'
 
 type Child = Node | string | false | undefined | null
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | boolean | undefined> = {}, ...children: Child[]) {
@@ -84,6 +86,7 @@ export type Section = {
   deco?: { original: monaco.editor.IEditorDecorationsCollection; modified: monaco.editor.IEditorDecorationsCollection }
   behaviorWidgets?: { widgets: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IContentWidget }[]; key: string }
   marks?: { editor: monaco.editor.ICodeEditor; widget: monaco.editor.IGlyphMarginWidget }[]
+  selectionTools?: (() => void)[]
   /** The moved code it shows (moved.tsx), and what that was drawn for. */
   moved?: End[]
   moves?: { key: unknown[]; paint(): void; clear(): void }
@@ -269,6 +272,8 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       dropDraw(s.top)
       dropDraw(s.loose)
       dropDraw(s.head)
+      for (const clear of s.selectionTools ?? []) clear()
+      clearMarks(s)
       s.editor?.dispose()
       s.models?.original.dispose()
       s.models?.modified.dispose()
@@ -754,12 +759,6 @@ const SEL_ICONS = {
   history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>'
 }
 export const selIcon = (icon: keyof typeof SEL_ICONS) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEL_ICONS[icon]}</svg>`
-function selButton(icon: keyof typeof SEL_ICONS, attrs: Record<string, string | undefined>, onClick: () => void) {
-  const b = button([], { class: 'btn sm icon', ...attrs }, onClick)
-  b.innerHTML = selIcon(icon)
-  return b
-}
-
 /** Whether GitHub's diff has these lines: not where the person opened lines it skips. */
 const inDiff = (path: string, anchor: LineAnchor) => !!review?.files.some((f) => f.path === path && showsAnchor(f, anchor))
 /** A selection of lines gets its buttons at its end: a GitHub comment on those lines (pending review; only with GitHub), Ask, and the lines' history.
@@ -770,6 +769,22 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
   let opening = false
   let pos: monaco.editor.IContentWidgetPosition | null = null
   const widget: monaco.editor.IContentWidget = { getId: () => `gh-sel-${view}-${path}`, getDomNode: () => node, getPosition: () => pos }
+  let release: (() => void) | undefined
+  let opened = 0
+  const hide = () => {
+    if (shown) ed.removeContentWidget(widget)
+    shown = false
+    dropDraw(node)
+    if (buttonsEd === ed) buttonsEd = drawButtons = undefined
+  }
+  ;(s.selectionTools ??= []).push(() => {
+    release?.()
+    clearTimeout(opened)
+    hide()
+    if (codeSel?.ed === ed) codeSel = undefined
+    if (tookEd === ed) tookEd = undefined
+  })
+
   /** The person is in this editor: its file is the one in view, and its selection (none: none) the one ? is about. */
   const take = (sel: monaco.editor.ISelection | null) => {
     codeSel = undefined
@@ -827,8 +842,12 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (over && !opening && e.source !== 'modelChange') {
       opening = true
       const go = () => {
+        release?.()
+        opened = window.setTimeout(() => (openSelected(e.source), (opening = false)))
+      }
+      release = () => {
         for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, go, true)
-        setTimeout(() => (openSelected(e.source), (opening = false)))
+        release = undefined
       }
       if (e.source !== 'mouse') go()
       else for (const type of ['pointerup', 'pointercancel']) addEventListener(type, go, true)
@@ -838,7 +857,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     if (e.source !== 'api') noted(e.source === 'modelChange' ? null : sel)
     const at = over || e.source === 'api' ? undefined : take(sel)
     if (!at) {
-      if (shown) (ed.removeContentWidget(widget), (shown = false))
+      if (shown) hide()
       if (codeSel?.ed === ed) codeSel = undefined
       return
     }
@@ -847,24 +866,18 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
     const before = buttonsEd !== ed && buttonsEd?.getPosition()
     if (before) buttonsEd!.setPosition(before)
     buttonsEd = ed
-    if (typeof anchor === 'string') drawButtons = undefined, node.replaceChildren(h('span', { class: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
+    if (typeof anchor === 'string') drawButtons = undefined, drawIn(node, jsx('span', { className: 'gh-sel-why' }, t(anchor === 'crossHunk' ? 'gh.crossHunk' : 'gh.notInDiff')))
     else {
       const open = (action?: 'ask') => () => {
         if (action) cursor?.askedSelection()
-        ed.removeContentWidget(widget)
-        shown = false
+        hide()
         openBox(s, path, view, sel.startLineNumber, end, anchor, action)
       }
-      const ask = t('select.askAgent')
-      drawButtons = () => node.replaceChildren(h('div', { class: 'btn-group' },
-        ...(hub.active() && inDiff(path, anchor) ? [selButton('comment', { 'aria-label': t('gh.comment'), title: t('gh.commentTitle') }, open())] : []),
-        selButton('ask', { 'aria-label': ask, title: withKey(ask, 'ask'), 'aria-keyshortcuts': ariaKey('ask') }, open('ask')),
-        ...(hasHistory(path) ? [selButton('history', { 'aria-label': t('history.title'), title: withKey(t('history.title'), 'lineHistory'), 'aria-keyshortcuts': ariaKey('lineHistory') }, () => {
-          ed.removeContentWidget(widget)
-          shown = false
-          historyFrom.get(ed)?.()
-        })] : [])
-      ))
+      drawButtons = () => drawIn(node, jsx(SelectionTools, {
+        comment: hub.active() && inDiff(path, anchor) ? open() : undefined,
+        ask: open('ask'),
+        history: hasHistory(path) ? () => { hide(); historyFrom.get(ed)?.() } : undefined
+      }))
       drawButtons()
     }
     // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.
@@ -1249,7 +1262,7 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
     for (const n of m.modified) mod.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
     for (const n of m.original) orig.push({ range: new monaco.Range(n, 1, n, 1), options: opts })
   }
-  for (const { editor, widget } of s.marks ?? []) editor.removeGlyphMarginWidget(widget)
+  clearMarks(s)
   s.marks = []
   if (ghFile && explanationMarks !== 'off') {
     const groups = new Map<string, { old: boolean; line: number; marks: SelectionExplanation[] }>()
@@ -1281,7 +1294,8 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
       const editor = old ? s.editor!.getOriginalEditor() : s.editor!.getModifiedEditor()
       const beside = old ? undefined : dots.get(line)
       if (beside) dots.delete(line)
-      const node = h('div', { class: `selection-mark-gutter${beside ? ' with-finding' : ''}` }, beside && findingDot(beside), marks.length === 1 ? markButton(r, marks[0]!) : markPicker(r, marks))
+      const node = h('div', { class: `selection-mark-gutter${beside ? ' with-finding' : ''}` })
+      drawIn(node, jsx(SelectionMarks, { r, marks, findings: beside }))
       const widget = {
         getId: () => `selection-mark-${key}`,
         getDomNode: () => node,
@@ -1298,6 +1312,13 @@ function decorate(s: Section, path: string, r: Review, news: Set<string>) {
   deco.original.set(orig)
 }
 
+function clearMarks(s: Section) {
+  for (const { editor, widget } of s.marks ?? []) {
+    editor.removeGlyphMarginWidget(widget)
+    dropDraw(widget.getDomNode())
+  }
+}
+
 function markRows(r: Review, sides: Sides, file: ReviewFile, split: boolean, x: SelectionExplanation): [number, number][] {
   if (x.question && selectionChanged(r, x)) return []
   const map = x.side === 'old' && fileStatus(file) !== 'deleted' ? sides.oldNos : sides.newNos
@@ -1312,52 +1333,6 @@ export function markTitle(r: Review, x: SelectionExplanation) {
 }
 /** What a dot of one explanation does; `at`: the dot. */
 export const pressMark = (x: SelectionExplanation, at: HTMLElement) => x.question ? openSelectionAnswer(x) : cursor?.reopenExplanation(x, at)
-/** The findings of a line that has an explanation too, as one button that looks as Monaco draws them without it: with the classes of all. A press opens the first, as there. */
-function findingDot(found: { f: Finding; cls: string; label: string }[]) {
-  const title = [...new Set(found.flatMap(({ f, label }) => [`${lvl(f).label}: ${f.title}`, label]))].join(' · ')
-  const b = button([], { class: found.map((x) => x.cls).join(' '), title, 'aria-label': title }, () => focusFinding(found[0].f.id, false))
-  b.addEventListener('mousedown', (e) => e.stopPropagation())
-  return b
-}
-function markButton(r: Review, x: SelectionExplanation) {
-  const title = markTitle(r, x)
-  const b = button(h('span', { class: 'selection-mark-point', 'aria-hidden': 'true' }), {
-    class: `selection-mark-dot${selectionChanged(r, x) ? ' changed' : ''}`,
-    title, 'aria-label': `${t('selectionMarks.count', { n: 1 })} · ${title}`, 'data-line': String(x.line)
-  }, () => pressMark(x, b))
-  b.addEventListener('mousedown', (e) => e.stopPropagation())
-  return b
-}
-function markPicker(r: Review, marks: SelectionExplanation[]) {
-  const title = t('selectionMarks.count', { n: marks.length })
-  const picker = h('div', { class: 'selection-mark-picker', popover: 'auto', role: 'dialog', 'aria-label': title }, h('strong', {}, t('select.explanation')))
-  const points = marks.slice(0, 3).map(() => h('span', { class: 'selection-mark-point' }))
-  const opener = button(h('span', { class: 'selection-mark-points', 'aria-hidden': 'true' }, ...points), {
-    class: 'selection-mark-dot selection-mark-stack', title, 'aria-label': title, 'aria-haspopup': 'dialog',
-    'aria-expanded': 'false', 'data-line': String(marks[0]!.line)
-  }, () => {
-    if (picker.matches(':popover-open')) return picker.hidePopover()
-    const at = opener.getBoundingClientRect()
-    picker.showPopover()
-    picker.style.left = `${Math.max(8, Math.min(at.right + 4, innerWidth - picker.offsetWidth - 8))}px`
-    picker.style.top = `${Math.max(8, Math.min(at.top, innerHeight - picker.offsetHeight - 8))}px`
-    picker.querySelector('button')?.focus()
-  })
-  picker.addEventListener('toggle', () => opener.setAttribute('aria-expanded', String(picker.matches(':popover-open'))))
-  for (const x of marks) {
-    const text = markTitle(r, x)
-    picker.append(button([h('span', {}, text), h('code', {}, x.code)], {
-      class: 'selection-mark-choice', title: text, 'data-line': String(x.line)
-    }, () => {
-      picker.hidePopover()
-      if (x.question) openSelectionAnswer(x)
-      else cursor?.reopenExplanation(x, opener)
-    }))
-  }
-  const wrap = h('div', { class: 'selection-mark-group' }, opener, picker)
-  opener.addEventListener('mousedown', (e) => e.stopPropagation())
-  return wrap
-}
 function inlineMark(target: Element, path: string) {
   const token = [...target.classList].find((cls) => /^selection-mark-\d+$/.test(cls))
   return token ? review?.selectionExplanations?.filter((x) => x.path === path)[Number(token.slice('selection-mark-'.length))] : undefined

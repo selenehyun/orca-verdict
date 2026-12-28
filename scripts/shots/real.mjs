@@ -870,6 +870,14 @@ if (process.argv[5] === 'pr-read-state') await cdp('Page.addScriptToEvaluateOnNe
   } })
 ` })
 if (limitFixture) await cdp('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Seoul' })
+if (process.argv[6] === 'line-tools') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{
+  const ready = new MutationObserver(() => {
+    if (!document.querySelector('.diff .view-line')) return
+    ready.disconnect()
+    requestAnimationFrame(() => { window.__firstCode = performance.now() })
+  })
+  ready.observe(document, { subtree: true, childList: true })
+}` })
 await cdp('Page.navigate', { url: `${site}/index.html?pickerPr=${process.argv[5] === 'agent-picker-pr' ? process.env.PICKER_PR ?? 'ok' : ''}&part=${process.argv[5] === 'parts' ? process.argv[6] ?? '' : ''}&file=${file}&level=${level}&mode=${mode}&color=${process.env.COLOR ?? 'purple'}&theme=${process.env.THEME ?? 'dark'}&wrap=${process.env.WRAP ?? 'off'}&explainLineHeight=${process.env.EXPLAIN_LINE_HEIGHT ?? ''}&gh=${process.env.GH ?? ''}&rec=${process.env.REC ?? 'sandbox-pr1.rec.json'}&moved=${process.env.MOVED ?? ''}&agent=${process.env.AGENT ?? ''}&locale=${process.argv[5] === 'pr-read-state' ? 'en' : process.env.LOC ?? 'ko'}&director=${process.env.DIRECTOR ?? ""}&avatars=${process.env.AVATARS ?? ''}&many=${process.env.MANY ?? ''}&local=${process.env.LOCAL ?? ''}&real=${process.env.REAL_DIRECTOR ? 1 : ''}&stale=${process.env.STALE ?? ''}&home=${process.env.HOME_WS ?? (['popup', 'finish-dialog'].includes(process.argv[5]) ? '1' : '')}&live=${process.env.LIVE ?? ''}&persist=${process.env.PERSIST ?? (process.argv[5] === 'finding-height' ? 'marks' : process.argv[5] === 'order' ? '1' : '')}&nohunks=${process.env.NOHUNKS ?? ''}&answerBox=${process.env.ANSWER_BOX ?? ""}&answerSelf=${process.env.ANSWER_SELF ?? ""}&selectionSlow=${process.env.SELECTION_SLOW ?? ''}&selection=${limitFixture ? 'limit' : sandbox ? process.env.SELECTION_LIVE ? 'live' : '1' : ''}${limitFixture?.mode === 'behavior' ? '&behavior=on' : process.argv[5] === 'order' ? `&order=${process.argv[6] ?? 'mixed'}` : process.argv[5] === 'changed-behavior' ? `&behavior=${process.argv[6] ?? 'on'}&behaviorDefault=${JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8')).contributes.settings.find((s) => s.key === 'changedBehavior').default}` : ''}` })
 if (process.argv[5] === 'pr-read-state') {
   const assert = (await import('node:assert/strict')).default
@@ -9521,6 +9529,30 @@ if (process.argv[5] === 'finding-ask') {
 // verdict-sandbox PR replayed by gh-stub.js, driven with trusted input; each scene saves .shots/gh-<scene>-*.png.
 if (process.argv[5] === 'gh') {
   const fs = await import('node:fs')
+  const lineToolsSnapshot = async (name, selector, keys) => {
+    const { root } = await cdp('DOM.getDocument')
+    const { nodeIds } = await cdp('DOM.querySelectorAll', { nodeId: root.nodeId, selector })
+    const ax = []
+    for (const nodeId of nodeIds) {
+      const { nodes: [node] } = await cdp('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false })
+      ax.push({ role: node.role?.value, name: node.name?.value, description: node.description?.value })
+    }
+    const shown = () => ev(`[
+      document.activeElement.ariaLabel ?? document.activeElement.className,
+      !!document.querySelector('.selection-mark-picker:popover-open'),
+      !!document.querySelector('.gh-compose textarea'),
+      !!document.querySelector('.gh-sel button')
+    ]`)
+    const traces = []
+    for (const [target, label, code, modifiers] of keys) {
+      if (target) await ev(`document.querySelector(${JSON.stringify(target)}).focus()`)
+      const vk = { Tab: 9, Enter: 13, Escape: 27, Space: 32, F10: 121 }[code]
+      for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: label, code, modifiers, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && code === 'Enter' ? { text: '\r' } : {}) })
+      await sleep(200)
+      traces.push([label, await shown()])
+    }
+    fs.writeFileSync(join(OUT, `${name}.json`), JSON.stringify({ ax, traces, firstCode: await ev('window.__firstCode') }, null, 2))
+  }
   const scene = process.argv[6]
   const shot = async (name) => { const s = await cdp('Page.captureScreenshot'); fs.writeFileSync(join(OUT, `${process.env.PREFIX ?? 'gh-'}${name}.png`), Buffer.from(s.data, 'base64')); console.log('shot', `${process.env.PREFIX ?? 'gh-'}${name}.png`) }
   const rectOf = (sel, text) => ev(`(() => { for (const e of document.querySelectorAll(${JSON.stringify(sel)})) { if (${JSON.stringify(text ?? '')} && !e.textContent.trim().startsWith(${JSON.stringify(text ?? '')})) continue; const b = e.getBoundingClientRect(); if (!b.width || b.top < 0 || b.bottom > innerHeight - 50) continue; return [b.left + b.width / 2, b.top + b.height / 2] } return null })()`)
@@ -12699,6 +12731,57 @@ if (process.argv[5] === 'gh') {
     await measure('list')
     await scrollTo('.gh-c', 'kept range'); await sleep(500)
     await measure('card')
+  }
+  if (scene === 'line-tools') {
+    const assert = (await import('node:assert/strict')).default
+    const wait = async (expr) => {
+      for (let n = 0; n < 120; n++) {
+        const result = await ev(expr)
+        if (result) return result
+        await sleep(50)
+      }
+      throw new Error('Timed out: ' + expr)
+    }
+    await ev(`(() => {
+      const r = JSON.parse(window.__text), path = 'src/line-tools.ts'
+      r.files = [{ path, hunks: [{ header: '@@ -1 +1 @@', lines: [
+        { type: 'del', oldNo: 1, text: 'let a = 0' }, { type: 'add', newNo: 1, text: 'let x = 1' }
+      ] }] }]
+      r.findings = []; r.notes = []
+      r.selectionExplanations = [[1, 4, 'let', 'Declaration'], [5, 6, 'x', 'Binding']].map(([col, endCol, code, summary]) => ({
+        id: code, path, side: 'new', line: 1, endLine: 1, col, endCol, code, summary, text: summary + ' on this line.', head: r.github.headSha
+      }))
+      window.__replace(JSON.stringify(r))
+    })()`)
+    const stack = '.selection-mark-stack', picker = '.selection-mark-picker:popover-open'
+    await wait(`!!document.querySelector('${stack}')?.getClientRects().length`)
+    await press(stack)
+    await wait(`!!document.querySelector('${picker}') && document.activeElement.matches('.selection-mark-choice')`)
+    await shot('line-tools-picker')
+    await lineToolsSnapshot('line-tools-picker', `${stack}, ${picker}, ${picker} button`, [
+      [null, 'Tab', 'Tab'], [null, 'Escape', 'Escape'], [stack, ' ', 'Space'], [null, 'Escape', 'Escape'],
+      [stack, 'Enter', 'Enter'], [null, 'Escape', 'Escape'], [stack, 'F10', 'F10', 8]
+    ])
+    assert.equal(await ev(`!!document.querySelector('${picker}')`), false)
+    const points = await wait(`(() => {
+      const row = [...document.querySelectorAll('.editor.modified .view-line')].find(e => e.textContent.replaceAll('\\u00a0', ' ').includes('let x = 1'))
+      const b = row?.firstElementChild?.getBoundingClientRect()
+      if (b?.height && row.contains(document.elementFromPoint(b.left + 2, b.top + b.height / 2))) {
+        const y = b.top + b.height / 2
+        return [b.left + 2, y]
+      }
+    })()`)
+    await click(...points)
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', modifiers: 8, windowsVirtualKeyCode: 39 })
+    const buttons = '.gh-sel button', ask = `${buttons}[aria-keyshortcuts="?"]`
+    await wait(`!!document.querySelector('${ask}')?.getClientRects().length`)
+    await shot('line-tools-selection')
+    await lineToolsSnapshot('line-tools-selection', buttons, [
+      [buttons, 'Tab', 'Tab'], [ask, 'F10', 'F10', 8], [ask, 'Enter', 'Enter'], [null, 'Escape', 'Escape']
+    ])
+    assert.ok(!logs.some(l => l.startsWith('EXC')), logs.join('\n'))
+    console.log('PASS line-tools')
+    process.exit(0)
   }
   // LOCAL=merge: the agent's cursor rests on the finding, and goes while a GitHub dialog is open.
   if (scene === 'dialog-cursor') {
