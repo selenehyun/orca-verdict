@@ -188,7 +188,7 @@ function worker(files, libraries, sketch, BASE) {
         if (!address.includes('acme-sketch')) return { name: new URL(address).host, not: 'site', ask: true }
         const of = { name: 'acme-sketch', version: '1.0.0' }
         if (allow && window.__offline) return { ...of, not: 'offline' }
-        if (allow === '1.0.0') allowed.add(address)
+        if (allow === '1.0.0' && !allowed.has(address)) (allowed.add(address), window.__pon['page.allowedNow'].forEach((tell) => tell({})))
         return allowed.has(address) ? { ...of, data: btoa(sketch) } : { ...of, not: 'little', ask: true }
       }),
       'page.allowed': async () => ({ loads: [], sites: [], versions: allowed.size ? ['acme-sketch@1.0.0'] : [], repo: true }),

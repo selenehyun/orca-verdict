@@ -14,7 +14,7 @@ const SITES = Object.fromEntries([
   site('https://cdn.example/board.css', 'text/css', { text: 'main { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px } section { padding: 12px; background: #fff; border: 1px solid #d1d9e0; border-radius: 8px }' }),
   site('https://cdn.example/sans', 'font/woff2', { text: 'a font without an ending' }),
   site('https://cdn.example/board.js', 'text/javascript', { text: `log('board')` }),
-  site('https://chat.example/chat.js', 'text/javascript', { text: `log('chat')` }),
+  site('https://chat.example/chat.js', 'text/javascript', { via: ['chat.example', 'middle.example', 'end.example'], text: `log('chat')` }),
   [FONTS, { name: 'fonts.googleapis.com, fonts.gstatic.com', not: 'site', type: 'text/css', text: `@font-face { font-family: 'Acme Mono'; src: url(${FONT}) }` }],
   site(FONT, 'font/woff2', { text: 'a font' }),
   site('https://media.example/tour.webm', 'video/webm', { make: '__clip' }),
@@ -179,6 +179,13 @@ export async function scene(o) {
   assert.equal(await ev(`!!${query('.page-told[role="alert"]')}`), false)
   assert.deepEqual(await let_(), ['https://cdn.example/board.css', 'https://cdn.example/board.js', 'https://cdn.example/sans'])
   assert.deepEqual(await kept(), { sites: ['old.example', 'cdn.example'], versions: [] })
+  // The row of Google's fonts names both hosts it would store.
+  assert.deepEqual(await menu('page.load:fonts.googleapis.com, fonts.gstatic.com'), ['불러오고 항상 허용\n이 저장소의 미리보기에서 fonts.googleapis.com, fonts.gstatic.com의 파일을 다음부터 묻지 않고 불러와요. 이 컴퓨터에만 저장돼요.'])
+  await sleep(300)
+  await fits()
+  await shot('fonts')
+  await key('Escape', 'Escape')
+  await wait(`!${query('.gh-merge-menu')}`)
   // All sites of the list, for good. A package is not a site: it still waits.
   await menu('page.loadAll', '모두 불러오고 항상 허용')
   await wait(`!${query(at('page.load:fonts.googleapis.com, fonts.gstatic.com'))}`)
@@ -242,6 +249,33 @@ export async function scene(o) {
   await wait(query(at('page.load:chat.example')))
   await wait(`window.__said.includes('parsed')`)
   assert.ok(!(await ev('window.__said')).includes('chat') && (await page()).includes('data:font/woff2'))
+  // It came by way of another site: when that one is taken back, it is asked for again.
+  const allow = (sites) => ev(`{ window.__said = []; window.__asked = []; localStorage.setItem('allowed', JSON.stringify({ loads: [], versions: [], sites: ${JSON.stringify(sites)} })); window.__tell() }`)
+  await allow(['fonts.googleapis.com', 'chat.example', 'middle.example'])
+  await wait(`window.__said.includes('chat')`)
+  await allow(['fonts.googleapis.com', 'chat.example'])
+  await wait(`window.__asked.includes('https://chat.example/chat.js of its site')`) // the page is the same one, so it runs on
+  // Told of a change, and what is stored can't be read: nothing is always allowed any more.
+  await ev(`{ window.__said = []; window.__unread = true; window.__tell() }`)
+  await wait(query(at('page.load:chat.example')))
+  await wait(`window.__said.includes('parsed')`)
+  assert.ok(!(await ev('window.__said')).includes('chat') && !(await page()).includes('Acme Mono\';'))
+  // The repository is not known: a package loads, and it says that it asks again.
+  await ev(`{ window.__unread = false; window.__unknown = true }`)
+  await press(at('page.load:acme-scale 1.0.3'))
+  await wait(`window.__said.includes('scale')`)
+  await idle()
+  assert.equal(await told(), '불러온 항목: acme-scale 1.0.3 · 선택을 저장하지 못해서 다음에 이 페이지를 열면 다시 물어요.')
+  // A choice is on its way when a newer commit comes: it ends with the old one, as Orca ends a request by its signal.
+  await ev(`{ window.__unknown = false; window.__tell(); const { request } = orca.plugin; orca.plugin.request = (name, input, o) => name !== 'page.allowed' || !o?.signal ? request(name, input, o) : Promise.race([request(name, input, o), new Promise((_, no) => o.signal.addEventListener('abort', () => { window.__ended ||= !!input.takeBack; no(o.signal.reason) }))]) }`)
+  await wait(query(at('page.takeBack:chat.example')))
+  await idle()
+  await ev(`window.__trouble = 'held'`)
+  await press(at('page.takeBack:chat.example'))
+  await commit('f', PAGE.replace('<title>Team', '<title>Newest team'))
+  await sleep(2200)
+  await idle()
+  assert.deepEqual([await ev('window.__ended'), await told()], [true, undefined])
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS html-sites')
 }

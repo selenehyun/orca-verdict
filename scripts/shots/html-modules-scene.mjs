@@ -142,11 +142,12 @@ function worker(files, sites) {
         const text = JSON.stringify({ data: base64(files[token]) }), next = offset + 500_000
         return { text: text.slice(offset, next), ...(next < text.length ? { next } : {}) }
       },
-      // `__trouble`: `full`, or whatever else keeps it from being stored. `__unknown`: GitHub was not read yet.
+      // `__unread`: nothing that is stored can be read. `__trouble`: `held`, which takes long, `full`, or whatever else keeps it from being stored. `__unknown`: GitHub was not read yet.
       'page.allowed': async ({ load = [], always = [], takeBack }) => {
+        if (window.__unread) throw new Error('not readable')
         const was = kept()
         if (load.length || always.length || takeBack) {
-          if (window.__trouble) await new Promise((go) => setTimeout(go, 200)) // long enough that its button loses the focus
+          if (window.__trouble) await new Promise((go) => setTimeout(go, window.__trouble === 'held' ? 2000 : 200)) // long enough that its button loses the focus
           if (window.__trouble === 'full') return { ...was, repo: true, full: true }
           if (window.__trouble) throw new Error('storage is full')
           const add = (list, more = []) => [...new Set([...list, ...more])].filter((x) => x !== takeBack)
@@ -156,16 +157,16 @@ function worker(files, sites) {
         return window.__unknown ? { loads: kept().loads, sites: [], versions: [], repo: false } : { ...kept(), repo: true }
       },
       'page.library': async ({ address, allow, sites: let_ = [] }) => {
-        const { sites: always, versions } = window.__unknown ? { sites: [], versions: [] } : kept()
+        const { sites: always, versions } = window.__unknown || window.__unread ? { sites: [], versions: [] } : kept()
         const lets = (to) => let_.includes(new URL(to).host) || always.includes(new URL(to).host)
         window.__asked.push(`${address}${allow ? ` ${allow}` : ''}${lets(address) ? ' of its site' : ''}`)
         await new Promise((go) => setTimeout(go, 20))
         const { text, base64: data, not, make, ...of } = sites[address] ?? { not: 'missing' }
         const id = `${of.name}@${of.version}`
-        if (allow && !versions.includes(id)) keep({ ...kept(), versions: [...versions, id] })
+        if (allow && !versions.includes(id) && !window.__unknown) (keep({ ...kept(), versions: [...versions, id] }), window.__tell())
         if (not === 'site' && lets(address) && !lets(of.at ?? address)) return { name: new URL(of.at).host, at: of.at, not, ask: true }
         if (not && !(not === 'site' ? lets(address) : allow || versions.includes(id))) return { ...(of.name ? { name: of.name } : {}), ...(of.version ? { version: of.version } : {}), not, ...(not === 'local' || not === 'missing' ? {} : { ask: true }) }
-        return { at: address, ...(not === 'site' ? { via: [...new Set([address, of.at ?? address].map((x) => new URL(x).host))] } : {}), ...of, data: data ?? (make ? await window[make]() : base64(text)) }
+        return { at: address, ...(allow && window.__unknown ? { notKept: true } : {}), ...(not === 'site' ? { via: [...new Set([address, of.at ?? address].map((x) => new URL(x).host))] } : {}), ...of, data: data ?? (make ? await window[make]() : base64(text)) }
       },
       'page.stop': async () => ({})
     })

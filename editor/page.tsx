@@ -45,8 +45,9 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   /** Of each side: the last build started. A newer one ends it. */
   const last: Partial<Record<Side, AbortController>> = {}
   let view: View = has.head ? 'after' : 'before'
-  /** What the person just let load. `once`: not because its site is always allowed. `came`: what is there, or was sent on to a site that waits for them. */
-  let letting: { files: Asked[]; once: boolean; came: Set<string> } | undefined
+  /** What the person just let load. `once`: not because its site is always allowed. `came`: what is there, or was sent on to a site that waits for them.
+   *  `notKept`: a version is not stored, so it asks again. */
+  let letting: { files: Asked[]; once: boolean; came: Set<string>; notKept?: true } | undefined
   /** The button that was pressed for it, or for something the person takes back. */
   let busy: string | undefined
   /** What came of it. `alert`: something went wrong. */
@@ -72,13 +73,23 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   }
   /** What the person lets load, after this change. What came by something they take back is gone from here, and the answer says so. */
   async function choose(change: { load?: string[]; always?: string[]; takeBack?: string } = {}) {
+    const { full, ...now } = await frameRequest('page.allowed', { ...review(), path: id, ...change }, { signal: AbortSignal.any([signal, commits.signal]) })
+    return { full, gone: hold(now) }
+  }
+  /** Takes it as what holds. True: something is taken back. */
+  function hold(now: PageAllowed) {
     const was = kept
-    const { full, ...now } = await frameRequest('page.allowed', { ...review(), path: id, ...change })
     const gone = [...was.sites, ...was.versions].filter((x) => ![...now.sites, ...now.versions].includes(x))
     kept = now
     for (const [key, file] of had) if (gone.some((x) => file.via?.includes(x) || x === `${file.name}@${file.version}`)) had.delete(key)
-    return { full, gone: gone.length > 0, known: now.repo && !was.repo }
+    return gone.length > 0
   }
+  /** Reads what holds. Where it can't be read nothing is always allowed: it may just have been taken back. */
+  const readChoices = (now = commits) => choose().then(({ gone }) => gone, (e: unknown) => {
+    if (signal.aborted || now.signal.aborted) return false // a newer one reads it
+    console.warn('choices not read', e)
+    return hold({ loads: kept.loads, sites: [], versions: [], repo: false })
+  })
   /** Reads for a page, until `stop`; then the worker drops what still waits. `keep`: gets what was read, by its key and address. */
   function reader(stop: AbortSignal, keep: (key: string, file: PageFile, address: string) => void) {
     const page = crypto.randomUUID(), letNow = letting
@@ -111,6 +122,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
           ...of, address, room, ...(version ? { allow: version } : {}), ...(within ? { within } : {}),
           ...(isLet ? { sites: [...new Set([...(from ?? []), ...lets.map((x) => new URL(x).host)])] } : {})
         }, o, take))
+        if (file.notKept && letNow) letNow.notKept = true
         for (const x of letNow?.files ?? []) if (address === x.address ? file.data !== undefined || file.at : file.at === x.address && file.data !== undefined) letNow!.came.add(x.address)
         return { ...file, sites: isLet && file.name && !file.version ? file.name.split(', ') : [] }
       },
@@ -159,8 +171,9 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     const now = commits
     let notKept: 'page.failed' | 'page.full' | 'page.notKept' | undefined
     if (always) notKept = await choose({ always: [...new Set(files.flatMap(hostsOf))] }).then(({ full }) => full && 'page.full', (e: unknown) => (console.warn('site not allowed', e), 'page.failed' as const))
+    if (now.signal.aborted) return back()
     if (notKept) return back({ text: t(notKept), alert: true })
-    const mine = letting = { files, once: !always, came: new Set<string>() }
+    const mine: NonNullable<typeof letting> = letting = { files, once: !always, came: new Set() }
     await again()
     if (letting === mine) letting = undefined
     if (signal.aborted || now.signal.aborted) return back() // the page of the new commit says what it waits for
@@ -171,7 +184,9 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     const come = files.filter((x) => mine.came.has(x.address) && !left.has(x.address))
     const mayStay = always ? [] : come.filter((x) => !x.version).map((x) => x.address)
     for (const x of mayStay) loads.add(x)
-    notKept = await choose({ load: mayStay }).then(({ full }) => full || (kept.repo && come.some((x) => x.version && !isKept(kept, x))) ? 'page.notKept' : undefined, (e: unknown) => (console.warn('choice not kept', e), 'page.notKept' as const))
+    const isLost = mayStay.length > 0 && await choose({ load: mayStay }).then(({ full }) => full, (e: unknown) => (console.warn('choice not kept', e), true))
+    if (now.signal.aborted) return back()
+    notKept = isLost || mine.notKept ? 'page.notKept' : undefined
     const [one] = left.values()
     back({
       text: [come.length ? t('page.loaded', { list: [...new Set(come.map((x) => [x.name, x.version].filter(Boolean).join(' ')))].join(', ') }) : '',
@@ -181,10 +196,11 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   }
   /** The page is made again without what came by it. */
   async function takeBack(name: string, at: string) {
-    const back = leave(at)
+    const back = leave(at), now = commits
     try {
       await choose({ takeBack: name })
     } catch (e) {
+      if (now.signal.aborted) return back()
       console.warn('choice not taken back', e)
       return back({ text: t('page.failed'), alert: true })
     }
@@ -282,17 +298,17 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     draw()
   }, { signal })
 
-  // Changed in another preview, or by now the worker knows the repository: what is no more allowed ends here too.
+  // Changed in another preview, or by now the worker knows the repository: what is no more allowed ends here too, and what is by now comes.
   const listener = onFrame('page.allowedNow', async () => {
-    const got = await choose().catch((e: unknown) => console.warn('choices not read', e))
-    if (signal.aborted || !got) return
-    const waits = Object.values(made).some((page) => page === 'reading' || (typeof page === 'object' && page.asked.some((x) => x.ask && isKept(kept, x))))
-    if (got.gone || (got.known && waits)) await again()
+    const now = commits, gone = await readChoices()
+    if (signal.aborted || now.signal.aborted) return
+    const waits = !busy && Object.values(made).some((page) => page === 'reading' || (typeof page === 'object' && page.asked.some((x) => x.ask && isKept(kept, x))))
+    if (gone || waits) await again()
     draw()
   })
   signal.addEventListener('abort', () => listener.dispose(), { once: true })
 
-  await choose().catch((e: unknown) => console.warn('choices not read', e))
+  await readChoices()
   await build(sidesOf(view)[0]!)
   return async (now: Review, file: ReviewFile) => {
     commits.abort()
@@ -307,7 +323,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     for (const side of ['base', 'head'] as const) if (!has[side]) last[side]?.abort(), delete made[side]
     for (const side of sidesOf(view)) made[side] ??= 'reading'
     const mine = commits
-    await choose().catch((e: unknown) => console.warn('choices not read', e))
+    await readChoices()
     if (!mine.signal.aborted) await again()
   }
 }

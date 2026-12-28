@@ -354,15 +354,15 @@ async function pages(npms: Record<string, ReturnType<typeof npm>>, body: (o: { a
     const told: string[] = []
     const kept: Record<string, unknown> = {}, held: { get?: () => Promise<void> } = {}
     let previews = 0
-    const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string; parts?: string }>> = {}
+    const handlers: Record<string, (input: object, from: object) => Promise<{ data?: string; not?: string; parts?: string; notKept?: true }>> = {}
     const start = () => githubRequests({
       log: () => {}, storage: { get: async (key: string) => { const was = kept[key]; await held.get?.(); return was }, set: async (key: string, value: unknown) => void (kept[key] = value) },
       panels: { handle: (name: string, fn: never) => void (handlers[name] = fn), post: (name: string) => void told.push(name) }
     } as unknown as OrcaWorkerApi, { tabWs: async () => ({ path: repos[now]!.root }), tabPath: async () => join(repos[now]!.root, `r${REVIEW_EXT}`) } as never)
     start()
     const ask = async (name: string, input: object) => {
-      const { not, data, parts } = await handlers[name]!({ page: `p${++previews}`, preview: `v${previews}`, commits: { base: 'main...feature', head: 'feature' }, room: 1e7, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
-      return not ?? parts ?? text(data)
+      const { not, data, parts, notKept } = await handlers[name]!({ page: `p${++previews}`, preview: `v${previews}`, commits: { base: 'main...feature', head: 'feature' }, room: 1e7, ...input }, { panel: { id: 'p' }, signal: new AbortController().signal })
+      return `${not ?? parts ?? text(data)}${notKept ? ', asks again' : ''}`
     }
     const from = { panel: { id: 'p' }, signal: new AbortController().signal }
     await body({
@@ -500,12 +500,73 @@ test('a choice is added to what is stored now, is refused when the list is full,
   const other = { name: 'acme/other', sites: ['c.example'], versions: [] }, [{ dir }] = kept['pages.allowed'] as [{ dir: string }]
   for (const odd of [null, 7, 'x', { dir }, { dir, sites: 'evil.example', versions: [] }, { dir, sites: [1], versions: [] }, { dir, sites: [], versions: null }]) {
     kept['pages.allowed'] = [odd, other]
-    kept['pages.loads'] = odd
+    kept['pages.loads'] = { other: odd }
     assert.deepEqual(await choose(), { loads: [], sites: [], versions: [], repo: true })
     await choose({ always: ['d.example'], load: [one] })
     assert.deepEqual(kept['pages.allowed'], [odd, other, { dir, sites: ['d.example'], versions: [] }])
     assert.deepEqual((await choose()).loads, [one])
   }
+
+  // As a whole in another form: it lets nothing load, and stays.
+  for (const odd of [7, 'x', { dir, sites: ['d.example'], versions: [] }]) {
+    kept['pages.allowed'] = odd
+    kept['pages.loads'] = [one]
+    assert.deepEqual(await choose(), { loads: [], sites: [], versions: [], repo: true })
+    for (const change of [{ always: ['d.example'] }, { takeBack: 'd.example' }, { load: [two] }]) await assert.rejects(choose(change), /another form/)
+    assert.deepEqual([kept['pages.allowed'], kept['pages.loads']], [odd, [one]])
+  }
+}))
+
+test('what was let once is kept for 200 pages, and one more changes nothing', () => pages({}, async ({ choose, kept }) => {
+  const [one, two] = ['one', 'two'].map((x) => `https://files.example/${x}.png`)
+  await choose({ load: [one] })
+  const [key] = Object.keys(kept['pages.loads'] as object)
+  kept['pages.loads'] = { odd: 7, ...Object.fromEntries(Array.from({ length: 198 }, (_, i) => [`other ${i}`, [one]])), [key!]: [one] }
+  const before = JSON.stringify(kept)
+  assert.deepEqual(await choose({ path: 'new.html', load: [one] }), { loads: [], sites: [], versions: [], repo: true, full: true })
+  assert.equal(JSON.stringify(kept), before)
+  assert.deepEqual(await choose({ load: [two] }), { loads: [one, two], sites: [], versions: [], repo: true })
+  // Its own entry in another form is not written over.
+  kept['pages.loads'] = { [key!]: 'x' }
+  await assert.rejects(choose({ load: [two] }), /another form/)
+  assert.deepEqual(kept['pages.loads'], { [key!]: 'x' })
+}))
+
+test('what was stored is answered so, also when nothing can be read after it', () => pages({}, async ({ choose, kept, held }) => {
+  const before = (now: unknown) => { held.get = async () => { if (JSON.stringify(kept) !== now) throw new Error('not readable') } }
+  before(JSON.stringify(kept))
+  assert.deepEqual(await choose({ always: ['a.example'] }), { loads: [], sites: ['a.example'], versions: [], repo: true })
+  before(JSON.stringify(kept))
+  assert.deepEqual(await choose({ takeBack: 'a.example' }), { loads: [], sites: [], versions: [], repo: true })
+}))
+
+test('a choice that waits is not stored once the review shows other commits, or its repository is another one', () => pages({ kit: npm('kit', { '1.0.0': { files: js } }, 10) }, async ({ choose, load, show, kept, held, repos: [one] }) => {
+  await choose({ always: ['a.example'] })
+  const before = JSON.stringify(kept)
+  /** It has read what is stored, for the last time before it writes. */
+  const meanwhile = (reads: number, act: () => Promise<unknown>) => { held.get = async () => { if (!--reads) await act() } }
+  for (const change of [{ always: ['b.example'] }, { takeBack: 'a.example' }, { load: ['https://b.example/a.png'] }]) {
+    await show({ repo: { base: 'main', head: 'feature' } })
+    meanwhile(3, () => show({ repo: { base: 'feature', head: 'main' } }))
+    await assert.rejects(choose(change), /gh\.err\.invalid/)
+    assert.equal(JSON.stringify(kept), before)
+  }
+  await show({ repo: { base: 'main', head: 'feature' } })
+  meanwhile(2, () => show({ repo: { base: 'feature', head: 'main' } }))
+  await assert.rejects(load('kit', { allow: '1.0.0' }), /gh\.err\.invalid/)
+  assert.equal(JSON.stringify(kept), before)
+  await show({ repo: { base: 'main', head: 'feature' } })
+  meanwhile(3, () => one!.git('remote', 'add', 'origin', 'https://github.com/acme/kit.git'))
+  await assert.rejects(choose({ always: ['b.example'] }), /gh\.err\.invalid/)
+  assert.equal(JSON.stringify(kept), before)
+}))
+
+test('the rest of a large answer ends when something is taken back', () => pages({ 'large-kit': large }, async ({ choose, load }) => {
+  await choose({ always: ['a.example'] })
+  const parts = (await load('large-kit'))!
+  assert.equal((await partNow(parts, 0, 'p')).next, 300_000)
+  await choose({ takeBack: 'a.example' })
+  await assert.rejects(partNow(parts, 300_000, 'p'), /abort/i)
 }))
 
 test('two packages that are let at once are both kept', () => pages(
@@ -532,7 +593,7 @@ test('what the person let is not kept once the page is closed, also while it wai
   assert.deepEqual(kept, {})
 }))
 
-test('of a pull request, the repository that counts is the one GitHub says it goes to, also under another name and from a fork’s checkout', () => inDir((bin) => pages({}, async ({ ask, choose, loadPr, show, kept, repos: [one] }) => {
+test('of a pull request, the repository that counts is the one GitHub says it goes to, also under another name and from a fork’s checkout', () => inDir((bin) => pages({ kit: npm('kit', { '1.0.0': { files: js } }, 10) }, async ({ ask, choose, load, loadPr, show, kept, repos: [one] }) => {
   const [base, head] = ['b', 'a'].map((x) => x.repeat(40))
   const at = join(bin, 'github.json')
   const github = (id: number, repo: string, headRefOid = head) => writeFile(at, JSON.stringify({ id, repo, headRefOid }))
@@ -556,7 +617,10 @@ else process.exitCode = 1
     const { of, read } = await open('app')
     assert.equal((await choose(of)).repo, false)
     await assert.rejects(choose({ ...of, always: ['files.invalid'] }), /gh\.err\.invalid/)
+    assert.equal(await load('kit', { ...of, allow: '1.0.0' }), 'main, asks again')
     await read()
+    assert.equal(await load('kit', { ...of, allow: '1.0.0' }), 'main')
+    await choose({ ...of, takeBack: 'kit@1.0.0' })
     assert.deepEqual(await choose({ ...of, always: ['files.invalid'] }), { loads: [], sites: ['files.invalid'], versions: [], repo: true })
     const from = (x: object) => ask('page.library', { address: 'https://files.invalid/a.png', ...x })
     assert.equal(await from(of), 'offline')
@@ -577,7 +641,8 @@ else process.exitCode = 1
     assert.deepEqual(await choose(taken.of), { loads: [], sites: [], versions: [], repo: true })
 
     // In a fork's checkout: the same pull request counts for the repository it goes to, a branch without one for the fork.
-    await github(1, 'acme/board')
+    const feature = (await one!.git('rev-parse', 'feature')).trim()
+    await github(1, 'acme/board', feature)
     await one!.git('remote', 'add', 'origin', 'https://github.com/me/board.git')
     await one!.git('remote', 'add', 'upstream', 'https://github.com/acme/board.git')
     await show({ repo: { base: 'main', head: 'feature' } })
@@ -587,6 +652,20 @@ else process.exitCode = 1
     await loadPr({ review: 'r', repo: { base: 'main', head: 'feature' } })
     assert.deepEqual((await choose()).sites, ['files.invalid'])
     assert.equal((kept['pages.allowed'] as object[]).length, 1)
+    // A commit that is not in the pull request does not count for it.
+    await one!.git('commit', '-q', '--allow-empty', '-m', 'mine')
+    assert.deepEqual((await choose()).sites, [])
+    await one!.git('reset', '-q', '--hard', 'HEAD~')
+    assert.deepEqual((await choose()).sites, ['files.invalid'])
+    // Known by its name only, it neither uses nor changes what was let for the repository GitHub gave.
+    await one!.git('remote', 'set-url', 'origin', 'https://github.com/acme/board.git')
+    await one!.git('branch', '-q', 'other', 'feature')
+    await show({ repo: { base: 'main', head: 'other' } })
+    const byName = { commits: { base: 'main...other', head: 'other' } }
+    assert.deepEqual((await choose(byName)).sites, [])
+    await choose({ ...byName, always: ['name.example'] })
+    await choose({ ...byName, takeBack: 'files.invalid' })
+    assert.deepEqual(kept['pages.allowed'], [{ id: 1, sites: ['files.invalid'], versions: [] }, { name: 'acme/board', sites: ['name.example'], versions: [] }])
   } finally {
     process.env.PATH = PATH
   }
@@ -672,10 +751,9 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify(input
     await show(review(later!))
     await assert.rejects(partNow(parts, 300_000, 'p'), /gh\.err\.invalid/)
     await assert.rejects(partNow(parts, 300_000, 'p'), /is gone/)
-    // Its page is closed, and 50 newer ones have come since: a part asked for later does not open it again.
+    // 50 newer pages have come since: nothing could end it any more, so it ended.
     await show(review(head!))
     const old = (await load('large-kit', { github, commits, page: 'old' }))!
-    await ask('page.stop', { page: 'old' })
     for (let i = 0; i < 51; i++) await ask('page.stop', { page: `newer${i}` })
     await assert.rejects(partNow(old, 0, 'p'), /abort/i)
   } finally {

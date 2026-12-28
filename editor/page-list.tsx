@@ -101,7 +101,7 @@ export function PageList({ asked, kept, busy, folds, redraw, load, takeBack, aga
             const key = `site:${name}`, open = isOpen(key, false), start = hostsOf(files[0]!).length === 1 ? `https://${name}/` : 'https://'
             return <li key={key}>
               {fold(key, open, what(name, counts(files)))}
-              <Load {...both} at={`page.load:${name}`} text={t('page.loadIt')} name={t('page.load', { name })} files={files} items={kept.repo ? [{ text: t('page.always'), about: t('page.alwaysHow', { site: name }), go: () => load(files, `page.load:${name}`, true) }] : []} />
+              <Load {...both} at={`page.load:${name}`} text={t('page.loadIt')} name={t('page.load', { name })} files={files} items={kept.repo ? [{ text: t('page.always'), about: t('page.alwaysHow', { site: [...new Set(files.flatMap(hostsOf))].join(', ') }), go: () => load(files, `page.load:${name}`, true) }] : []} />
               {open && <ul>{files.map((x) => <li key={x.address}>
                 <code>{x.address.startsWith(start) && x.address.length > start.length ? x.address.slice(start.length) : x.address}</code>
                 {x.not !== 'site' && <span className="page-about">{reason(x)}</span>}

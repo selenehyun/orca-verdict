@@ -47,11 +47,12 @@ test('it is sent on only to a site the person let, and each address is checked a
   const to = (location: string) => ({ status: 302, headers: { location } })
   const { get, asked } = world({ 'in.example': ['10.0.0.1'] }, {
     'https://a.example/1': to('/2'), 'https://a.example/2': to('https://b.example/3'), 'https://b.example/3': { body: 'there' },
-    'https://a.example/ip': to('https://127.0.0.1/x'), 'https://a.example/name': to('https://in.example/x'), 'https://a.example/http': to('http://b.example/3'), 'https://a.example/round': to('/round')
+    'https://a.example/ip': to('https://127.0.0.1/x'), 'https://a.example/name': to('https://in.example/x'), 'https://a.example/http': to('http://b.example/3'), 'https://a.example/round': to('/round'), 'https://a.example/far': to('https://b.example/far'), 'https://b.example/far': to('https://c.example/far'), 'https://c.example/far': { body: 'far' }
   })
   assert.deepEqual(await get('https://a.example/1'), { not: 'site', at: 'https://b.example/3' })
   assert.deepEqual(asked, [`https://a.example/1 at ${PUBLIC}`, `https://a.example/2 at ${PUBLIC}`])
   assert.deepEqual(await get('https://a.example/1', { sites: ['a.example', 'b.example'] }), { at: 'https://b.example/3', via: ['a.example', 'b.example'], text: 'there' })
+  assert.deepEqual((await get('https://a.example/far', { sites: ['a.example', 'b.example', 'c.example'] })).via, ['a.example', 'b.example', 'c.example'], 'also the one in the middle')
   const sites = ['a.example', 'b.example', 'in.example', '127.0.0.1']
   assert.deepEqual([await get('https://a.example/ip', { sites }), await get('https://a.example/name', { sites }), await get('https://a.example/http', { sites })], [{ not: 'local' }, { not: 'local' }, { not: 'address' }])
   assert.ok(!asked.some((x) => /127\.0|in\.example|http:/.test(x)))
