@@ -103,7 +103,7 @@ These stay outside the steps for a reason:
 - **A finding's claim** (14px) is the one sentence the person decides on.
 - **Marks drawn as text** (`●`, `▸`, `+`, `•`) take the size at which they look right.
 - **Dialogs** have Orca's own radius (`.gh-submit`, `.summary`). A `.gh-submit` title is 14px; in the one that opens a PR (`.gh-open`) it is 16px.
-- **The one-line field** `.gh-url` is 34px high: on the welcome page and in the dialog that opens a PR, it is what people came for.
+- **The address field** `.gh-url` on Get Started and in the dialog that opens a PR uses Orca's 36px input.
 - **A joined pair**, such as a button and its menu arrow, is round on its outer side only.
 
 Orca's radius is 10px by default and can change with a theme, so `--ctl-radius` is not the same as 6px. The seeded shots use 6px.
