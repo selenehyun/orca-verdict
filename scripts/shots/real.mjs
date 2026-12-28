@@ -306,8 +306,8 @@ const drag = async ([x1, y1], [x2, y2], prime = true) => {
   for (let i = 1; i <= 10; i++) { await mouse('mouseMoved', x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10, 1, 1); await sleep(16) }
   await mouse('mouseReleased', x2, y2, 1, 0)
 }
-/** Whether a small button takes presses 24px high, whatever draws them. */
-const tall = (selector) => ev(`(() => { const b = document.querySelector(${JSON.stringify(selector)}), r = b.getBoundingClientRect(), mid = (r.top + r.bottom) / 2; return [mid - 11.9, mid + 11.9].every((y) => b.contains(document.elementFromPoint(r.x + r.width / 2, y))) })()`)
+/** Whether a small button takes presses 24px high: itself, or the ::before laid over it. */
+const tall = (selector) => ev(`(() => { const b = document.querySelector(${JSON.stringify(selector)}), r = b.getBoundingClientRect(), mid = (r.top + r.bottom) / 2; return Math.max(r.height, parseFloat(getComputedStyle(b, '::before').height) || 0) >= 24 && [mid - 11.9, mid + 11.9].every((y) => b.contains(document.elementFromPoint(r.x + r.width / 2, y))) })()`)
 const MOD = process.platform === 'darwin' ? 4 : 2 // Cmd, Ctrl elsewhere: what the page takes for Mod
 // A title is empty while the pointer is there (editor/tip.tsx): its text is the description then, or the name where both are the same.
 const titleOf = (el) => `(${el}.title || (${el}.hasAttribute('title') ? ${el}.ariaDescription || ${el}.ariaLabel : ''))`
@@ -6505,6 +6505,11 @@ if (process.argv[5] === 'menus') {
   await sleep(300)
   const starts = await ev(`[...document.querySelectorAll('.checks-pop .ck > :nth-child(2)')].map((x) => { const r = document.createRange(); r.selectNodeContents(x); return [x.tagName, Math.round(r.getBoundingClientRect().left)] })`)
   assert.deepEqual(starts, [['BUTTON', starts[1][1]], ['SPAN', starts[1][1]]], 'names of checks start in line')
+  await ev(`window.__opened = []; orca.shell = { openExternal: async (u) => (window.__opened.push(u), { opened: true }) }`)
+  const unit = await ev(`(() => { const r = document.querySelector('.checks-pop .ck button').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+  for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, ...unit)
+  await sleep(300)
+  assert.deepEqual(await ev('window.__opened'), ['https://example.com/unit'], 'a press on the name opens its page, once')
   await press('.checks')
   // Many checks: the popover stays in the window, under its button and in line with it wherever the header wraps, and scrolls.
   await checks(45)
@@ -18897,7 +18902,7 @@ async function looks(check) {
   })()`)
   check(Object.values(handles).every(Boolean), `the two resize handles take presses 24px wide and leave the rows and buttons alone: ${JSON.stringify(handles)}`)
   const more = '.card .more, .more-row .link'
-  check(await tall(more) && await ev(`document.querySelector('${more}').offsetHeight >= 24`), 'a small text button is 24px high, and takes presses there')
+  check(await tall(more) && await ev(`document.querySelector('${more}').getBoundingClientRect().height >= 24`), 'a small text button is 24px high, and takes presses there')
 
   await weak('the place in a list row', '.panel .row .m > span')
   await weak('a line number', '.host .line-numbers')
