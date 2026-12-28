@@ -1,0 +1,41 @@
+# Throwaway: renders the draft film on every push of this branch and keeps it as an artifact.
+name: film
+on:
+  push:
+    branches: [demo/story-c]
+permissions:
+  contents: read
+concurrency:
+  group: film
+  cancel-in-progress: true
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HYPERFRAMES_NO_TELEMETRY: 1
+      HYPERFRAMES_NO_UPDATE_CHECK: 1
+      HYPERFRAMES_SKIP_SKILLS: 1
+      DO_NOT_TRACK: 1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.5
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && ffmpeg -version | head -1
+      - run: npm install --global --no-audit --no-fund hyperframes@0.10.79
+      - run: hyperframes lint
+        working-directory: film
+      - name: Render
+        working-directory: film
+        run: mkdir -p ../out && time hyperframes render --fps 60 --quality looks --output ../out/verdict-story-c.mp4
+      - name: Preview, transition sheet and jumps
+        run: sh check.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: film
+          path: out
+          retention-days: 14
