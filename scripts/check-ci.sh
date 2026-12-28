@@ -48,8 +48,8 @@ node scripts/terms-policy.mjs
 
 echo '== README blocks, links and image descriptions =='
 node scripts/docs.mjs --check
-echo '== README, style, screenshot policy and scene shard regression =='
-node --test scripts/docs-policy.test.mjs scripts/style-policy.test.mjs scripts/terms-policy.test.mjs scripts/dev.test.mjs scripts/shots/scenes.test.mjs scripts/shots/compare.test.mjs scripts/shots/compare-jobs.test.mjs scripts/shots/chrome.test.mjs scripts/shots/wire.test.mjs scripts/shots/agent-events.test.mjs
+echo '== README, style, screenshot policy, tests that end processes and scene shard regression =='
+node --test scripts/docs-policy.test.mjs scripts/style-policy.test.mjs scripts/terms-policy.test.mjs scripts/hosted.test.mjs scripts/dev.test.mjs scripts/shots/scenes.test.mjs scripts/shots/compare.test.mjs scripts/shots/compare-jobs.test.mjs scripts/shots/chrome.test.mjs scripts/shots/wire.test.mjs scripts/shots/agent-events.test.mjs
 echo '== The bundled MCP server works =='
 node scripts/smoke.mjs
 echo "== The search runs in Orca's Bun =="

@@ -8,14 +8,13 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { assert } from 'orca/testing'
+import { elsewhere, hosted } from './hosted.mjs'
 
 const E = process.env
 export const MAC = process.platform === 'darwin'
-const hosted = E.GITHUB_ACTIONS === 'true' && E.RUNNER_ENVIRONMENT === 'github-hosted'
-// On another runner of GitHub Actions too: skipped there, the tests would run nowhere and the check would be green.
-if ((E.JAIL_JOB || E.GITHUB_ACTIONS === 'true') && !hosted) throw new Error('These tests are only for a machine GitHub made for the job: .github/workflows/jail.yml')
-/** A test that ends a process or a group, or where one wrong line of `make` would: elsewhere it is reported as skipped. */
-export const hostedTest = (name: string, body: () => Promise<void>) => test(name, { skip: !hosted && 'only on a GitHub-hosted runner' }, body)
+/** A test that ends a process, or where anything signals a group or a number (every agent CLI is ended by its group: spawnCli), or
+ *  where one wrong line of `make` would: elsewhere it is reported as skipped. Closing its own child by its handle at the end is no reason. */
+export const hostedTest = (name: string, body: () => unknown) => test(name, { skip: elsewhere }, body)
 /** The part broken on purpose in this run (scripts/jail-broken.sh): then our own cleanup may fail, a program that is not ours may not end. */
 export const BROKEN = E.JAIL_BROKEN ?? ''
 

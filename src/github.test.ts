@@ -7,8 +7,9 @@ import { join } from 'node:path'
 import { GhError, GitHub, repoOf, buildRemoteReview, citedFileAt, diffTexts, fetchAvatar, fetchPicture, forgetPosts, listPosts, listThreads, listViewed, mutate, pictureFile, prMeta, type Exec, type Mutation, type Seen } from './github'
 import { run } from './git'
 import { codeOf } from './i18n'
-import { parseReview, serializeReview } from './format'
+import { countsOf, parseReview, serializeReview } from './format'
 import type { PrMeta } from './gh-model'
+import { pictureChange } from './screens'
 
 const http = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   `HTTP/2.0 ${status} X\n${Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n${typeof body === 'string' ? body : JSON.stringify(body)}`
@@ -896,4 +897,32 @@ process.stdout.write('HTTP/2.0 200 OK\\nX-Fake: 1\\n\\n' + JSON.stringify({ data
 test('two texts git calls binary are no empty diff: rebuilding that file fails, so the file is shown as missing', async () => {
   await assert.rejects(diffTexts('a\0b\n', 'a\0c\n'), /no text diff/)
   assert.deepEqual(await diffTexts('same\n', 'same\n'), [])
+})
+
+test('line counts are said only where GitHub’s list or the pictures it gave prove them', async () => {
+  const [base, head] = ['b'.repeat(40), 'a'.repeat(40)]
+  const png = (end: string) => ({ type: 'file', encoding: 'base64', size: 9, sha: 's', content: btoa(`\x89PNG\r\n\x1a\n${end}`) })
+  const { exec, calls } = fake(({ path }) => {
+    if (path === 'repos/o/r/pulls/7') return http(200, { title: 'T', body: '', html_url: 'https://github.com/o/r/pull/7', changed_files: 5, head: { sha: head }, base: { sha: base, ref: 'main' } })
+    if (path.startsWith('repos/o/r/pulls/7/files')) return http(200, [
+      { filename: 'new.png', previous_filename: 'old.png', status: 'renamed', additions: 0, deletions: 0, changes: 0 },
+      { filename: 'moved.png', previous_filename: 'was.png', status: 'renamed', additions: 0, deletions: 0, changes: 0 },
+      { filename: 'big.csv', status: 'modified', additions: 9000, deletions: 1, changes: 9001 },
+      { filename: 'photo.jpg', status: 'added', additions: 0, deletions: 0, changes: 0 },
+      { filename: 'a.ts', status: 'modified', additions: 1, deletions: 0, changes: 1, patch: '@@ -1 +1,2 @@\n one\n+two' }
+    ])
+    if (path.startsWith('repos/o/r/compare/')) return http(200, { merge_base_commit: { sha: base }, files: [] })
+    if (path === `repos/o/r/contents/old.png?ref=${base}`) return http(200, png('A'))
+    if (path === `repos/o/r/contents/new.png?ref=${head}`) return http(200, png('B')) // of the same length
+    if (/contents\/(was|moved)\.png/.test(path)) return http(200, png('C'))
+    return { stdout: http(404, { message: 'Not Found' }) }
+  })
+  const gh = new GitHub(exec, noSleep)
+  const { files } = await buildRemoteReview(gh, ref)
+  assert.deepEqual(files.map((f) => countsOf(f)), [undefined, undefined, undefined, 'binary', { plus: 1, minus: 0 }])
+  assert.equal(calls.some((c) => c.path.includes('.png?')), false, 'opening it reads no picture')
+  const read = async (path: string, sha: string) => (await pictureFile({ gh: { gh, pr: ref } }, path, sha))!.data
+  const both = async (i: number) => countsOf(files[i]!, pictureChange(await read(files[i]!.previousPath!, base), await read(files[i]!.path, head)).same)
+  assert.equal(await both(0), 'binary', 'renamed and changed')
+  assert.deepEqual(await both(1), { plus: 0, minus: 0 }, 'only renamed')
 })
