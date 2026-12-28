@@ -126,7 +126,9 @@ test('names in a PR without a clone resolve through its imports, and usages say 
   const files = {
     'src/cart.ts': "import { taxFor } from './tax'\nexport const sum = taxFor('north')\n",
     'src/tax.ts': 'export function taxFor(region: string) {\n  return region.length\n}\n',
-    'src/elsewhere.ts': "import { taxFor } from './tax'\ntaxFor('south')\n"
+    'src/elsewhere.ts': "import { taxFor } from './tax'\ntaxFor('south')\n",
+    'src/kit.ts': "import { make } from 'kit'\nexport const made = make()\n",
+    'package.json': '{ "dependencies": { "kit": "1" } }'
   }
   await withGh(`const files = ${JSON.stringify(files)}, path = args.at(-1)
     if (path === 'repos/o/app/git/commits/${head}') return api({ tree: { sha: 'e1' } })
@@ -143,6 +145,8 @@ test('names in a PR without a clone resolve through its imports, and usages say 
       assert.equal(uses.state === 'found' && uses.scope, 'pr')
       const rows = worker.posts.flatMap((p) => (p.event === 'symbols.live' ? (p.payload as { rows: { path: string; line: number }[] }).rows : []))
       assert.deepEqual(rows.map((r) => `${r.path}:${r.line}`), ['src/cart.ts:1', 'src/cart.ts:2'])
+      // No package is read from GitHub: that is why, not an install.
+      assert.deepEqual(await worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/kit.ts', line: 2, col: 14, word: 'made' } }), { state: 'unknown', cause: 'remote' })
       // Another PR from the same commit has files of its own.
       const before = worker.posts.length
       await worker.request('symbols.find', { id: 'v', want: 'usages', where: { ...where, github: { ...where.github, number: 4 }, files: ['src/elsewhere.ts'] }, spot })
@@ -171,7 +175,7 @@ test('usages in a PR without a clone say so when its files are more than a searc
   })
 })
 
-test('a hover in a PR without a clone reads 20 files at most, says nothing until they are enough, and goes on from there', async () => {
+test('a hover in a PR without a clone reads 20 files at most, says so until they are enough, and goes on from there', async () => {
   const head = 'a'.repeat(40)
   const uses = Array.from({ length: 30 }, (_, i) => `src/use${i}.ts`)
   await withGh(`const uses = ${JSON.stringify(uses)}, path = args.at(-1)
@@ -182,7 +186,7 @@ test('a hover in a PR without a clone reads 20 files at most, says nothing until
     try {
       const where = { ref: head, github: { owner: 'o', repo: 'app', number: 3 }, files: ['src/all.ts'] }
       const rest = () => worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/all.ts', line: 31, col: 14, word: 'all' } })
-      assert.deepEqual(await rest(), { state: 'unknown', limit: true, scope: 'pr' })
+      assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'remote' })
       assert.deepEqual(await rest(), { state: 'type', signature: 'const all: number[]', docs: '' })
     } finally {
       await worker.deactivate()
@@ -206,10 +210,10 @@ test('hovers in a PR without a clone ask GitHub nothing more once they read 200 
       const where = { ref: `${'b'.repeat(40)}...${'c'.repeat(40)}`, github: { owner: 'o', repo: 'app', number: 3 }, files: ['src/all.ts'] }
       const rest = () => worker.request('symbols.find', { id: 't', want: 'type', where, spot: { path: 'src/all.ts', line: 231, col: 14, word: 'all' } })
       const files = async () => (await readFile(asked, 'utf8')).split('\n').filter(Boolean)
-      for (let i = 0; i < 10; i++) assert.deepEqual(await rest(), { state: 'unknown', limit: true, scope: 'pr' })
+      for (let i = 0; i < 10; i++) assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'remote' })
       const before = await files()
       assert.equal(before.filter((p) => p.includes('/contents/')).length, 200)
-      assert.deepEqual(await rest(), { state: 'unknown', limit: true, scope: 'pr' })
+      assert.deepEqual(await rest(), { state: 'unknown', limit: true, cause: 'remote' })
       assert.deepEqual((await files()).slice(before.length), [])
     } finally {
       await worker.deactivate()

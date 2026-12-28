@@ -140,7 +140,7 @@ test('a hover gets a type and its comment, from a process of its own that a sear
     assert.deepEqual((await find('definition', 'src/cart.ts', 5, 'taxFor', { loaded: true })).answer, { state: 'gone' })
     await find('definition', 'src/cart.ts', 5, 'taxFor')
     assert.ok(pids.length > hovers)
-    assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'unknown' })
+    assert.deepEqual((await find('type', 'src/cart.ts', 11, 'post')).answer, { state: 'unknown', cause: 'packages' })
   } finally {
     unsubscribe('child_process', started)
   }
@@ -717,8 +717,8 @@ for (const [how, errno] of [['cancelled'], ['aborted'], ['aborted with no file d
       if (errno) refuseNext(errno)
       if (how === 'cancelled') stop.abort()
       else engine.kill('SIGABRT')
-      assert.deepEqual(await stuck, { state: 'unknown', limit: true })
-      if (errno) assert.deepEqual(await waiting, { state: 'unknown', limit: true })
+      assert.deepEqual(await stuck, { state: 'unknown', limit: true, cause: 'limit' })
+      if (errno) assert.deepEqual(await waiting, { state: 'unknown', limit: true, cause: 'limit' })
       const { places } = await (errno ? search('src/cart.ts', 6, 33, 'apply') : waiting)
       assert.deepEqual(places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
     } finally {
@@ -753,7 +753,7 @@ test('a search that takes all the memory ends alone', async () => {
   const search = await handler(life.signal)
   try {
     const [first, waiting] = await Promise.all([search('huge/all.ts', 9, 27, 'n'), search('src/cart.ts', 6, 33, 'apply')])
-    assert.deepEqual(first, { state: 'unknown', limit: true })
+    assert.deepEqual(first, { state: 'unknown', limit: true, cause: 'limit' })
     assert.deepEqual(waiting.places?.map((p) => `${p.path}:${p.line}`), ['src/theme.ts:2'])
   } finally {
     life.abort()
@@ -806,6 +806,97 @@ test('a type something missing decides is not told, and one the code states is',
     ['const v = () => [1].sum()', 'v =', 'v', 'unknown'],
     ['const v = document.title', 'v =', 'v', 'const v: string']
   ]) assert.equal(await type(code, at, word), want, code)
+})
+
+test('why a type or a definition is not known is said only where that is certain', async () => {
+  const above = await mkdtemp(join(tmpdir(), 'verdict-why-'))
+  const disk = join(above, 'repo')
+  const put = async (path: string, text: string) => (await mkdir(dirname(join(disk, path)), { recursive: true }), writeFile(join(disk, path), text))
+  const files = {
+    'package.json': '{ "dependencies": { "toast-kit": "^2.0.0", "plain-js": "1", "big-kit": "1" }, "devDependencies": { "@types/node": "20" } }',
+    'app/package.json': '{ "dependencies": { "toast-kit": "^2.0.0" } }',
+    'save.ts': [
+      "import { useToast } from 'toast-kit'", "import { plain } from 'plain-js'", "import { gone } from './not-there'", "import { other } from 'not-asked-for'", "import { join } from 'node:path'", "import { big } from 'big-kit'",
+      'const { showToast } = useToast()', 'const a = plain()', 'const b = gone()', 'const c = other()', 'const d = join()', 'const e = nowhere()', 'const f = (x: any) => x.y', 'const g = [useToast(), gone()]', 'showToast.later()', 'const h = big', 'const i = [big, gone()]', 'export {}'
+    ].join('\n')
+  }
+  const why = async (at: string, word: string, path = 'save.ts') => {
+    const { finder, spot } = engine({ ...files, 'web/save.ts': files['save.ts'] }, { types: true, disk })
+    const a = (await finder.type(spot(path, at, word))) as SymbolAnswer
+    return a.state === 'unknown' ? a.cause : a.state
+  }
+  try {
+    await put('node_modules/plain-js/package.json', '{ "version": "1.0.0" }') // there, and has no types
+    await put('node_modules/big-kit/package.json', '{ "version": "1.0.0", "types": "i.d.ts" }')
+    await put('node_modules/big-kit/i.d.ts', `export declare const big: 1\n${'//'.padEnd(12_000_000)}\n`)
+    for (const [at, word, want] of [
+      ['{ showToast }', 'showToast', 'packages'], ['= useToast', 'useToast', 'packages'], ['d = ', 'd', 'packages'], ['h = ', 'h', 'limit'],
+      // Installed without types, no file, no package of the project, a global nothing declares: something else than an install is missing.
+      ['a = ', 'a', undefined], ['b = ', 'b', undefined], ['c = ', 'c', undefined], ['e = ', 'e', undefined],
+      // Installing, or more room, would still leave the other half open.
+      ['g = ', 'g', undefined], ['i = ', 'i', undefined]
+    ] as const) assert.equal(await why(at, word), want, at)
+    // It may be there: by Yarn's own loader, also in a folder of the repository; above the checkout; for another app; in another version.
+    for (const path of ['.pnp.cjs', '.pnp.js', 'web/.pnp.cjs', '../node_modules/toast-kit/package.json', 'web/node_modules/toast-kit/package.json', 'app/node_modules/toast-kit/package.json', 'node_modules/toast-kit/package.json']) {
+      await put(path, '{ "version": "1.0.0" }')
+      assert.equal(await why('{ showToast }', 'showToast', 'web/save.ts'), undefined, path)
+      await rm(join(disk, path.replace('/package.json', '')), { recursive: true })
+    }
+    assert.equal(await why('{ showToast }', 'showToast', 'web/save.ts'), 'packages')
+    const { finder, spot } = engine(files)
+    assert.deepEqual(await finder.definition(spot('save.ts', '.later', 'later')), { state: 'unknown', cause: 'packages' })
+    assert.deepEqual(await finder.definition(spot('save.ts', 'x.y', 'y')), { state: 'unknown' })
+  } finally {
+    await rm(above, { recursive: true, force: true })
+  }
+})
+
+test('what is installed as resolutions, overrides or a dependency next to a peer range ask is read', async () => {
+  const disk = await mkdtemp(join(tmpdir(), 'verdict-asked-'))
+  try {
+    await mkdir(join(disk, 'node_modules/kit'), { recursive: true })
+    await writeFile(join(disk, 'node_modules/kit/i.d.ts'), 'export declare const kit: 1\n')
+    const type = async (version: string, manifest: object, more: Record<string, string> = {}) => {
+      await writeFile(join(disk, 'node_modules/kit/package.json'), JSON.stringify({ version, types: 'i.d.ts' }))
+      const { finder, spot } = engine({ 'package.json': JSON.stringify(manifest), 'a.ts': "import { kit } from 'kit'\nconst v = kit\n", ...more }, { types: true, disk })
+      const a = (await finder.type(spot('a.ts', 'v = ', 'v'))) as SymbolAnswer
+      return a.state === 'type' ? a.signature : a.state
+    }
+    const dependencies = { kit: '^2' }
+    for (const more of [{ resolutions: { kit: '1.0.0' } }, { resolutions: { 'x/kit': '1.0.0' } }, { overrides: { kit: '1.0.0' } }, { overrides: { x: { kit: '1.0.0' } } }, { pnpm: { overrides: { 'x>kit@^2': '1.0.0' } } }])
+      assert.equal(await type('1.0.0', { dependencies, ...more }), 'const v: 1', JSON.stringify(more))
+    assert.equal(await type('1.0.0', { dependencies }, { 'pnpm-workspace.yaml': "packages:\n  - a\noverrides:\n  'kit': 1.0.0\n" }), 'const v: 1')
+    assert.equal(await type('2.0.0', { devDependencies: dependencies, peerDependencies: { kit: '^1' } }), 'const v: 1')
+    assert.equal(await type('abc', { dependencies }), 'const v: 1')
+    // No version is said: what is installed counts.
+    for (const kit of ['npm:kit-fork@3.0.0', '$kit', 'workspace:*']) assert.equal(await type('1.0.0', { dependencies, overrides: { kit } }), 'const v: 1', kit)
+    // The override was raised as well, and nothing is installed since; or it is for another package.
+    for (const more of [{ overrides: { kit: '2.0.0' } }, { overrides: { kit: { '.': '2.0.0', x: '1.0.0' } } }, { resolutions: { '@a/kit': '1.0.0' } }, { overrides: { kit: { x: '1.0.0' } } }])
+      assert.equal(await type('1.0.0', { dependencies, ...more }), 'unknown', JSON.stringify(more))
+    assert.equal(await type('1.0.0', { dependencies }, { 'pnpm-workspace.yaml': "overrides:\n  kit: '2.0.0' # raised\n" }), 'unknown')
+    for (const at of ['@a/x/kit', '**/kit']) assert.equal(await type('1.0.0', { dependencies, resolutions: { [at]: '1.0.0' } }), 'const v: 1', at)
+    // Another version than asked for, by nothing that says so.
+    assert.equal(await type('1.0.0', { dependencies, resolutions: { 'kit-more': '1.0.0' } }), 'unknown')
+    // An install that ends while the first look loads is one after it.
+    const { finder, spot } = engine({ 'package.json': JSON.stringify({ dependencies }), 'a.ts': 'const v = 1\n' }, { types: true, disk })
+    const { grep } = finder.io
+    Object.assign(finder.io, { grep: async (...at: unknown[]) => (await writeFile(join(disk, 'node_modules/.package-lock.json'), '{}'), grep(...at)) })
+    await finder.type(spot('a.ts', 'v = ', 'v'))
+    assert.notEqual(finder.stamp, finder.installed())
+  } finally {
+    await rm(disk, { recursive: true, force: true })
+  }
+})
+
+test('a package installed while the search process runs is read by the next hover', async () => {
+  await open()
+  const type = async () => (await find('type', 'src/cart.ts', 11, 'post')).answer
+  assert.deepEqual(await type(), { state: 'unknown', cause: 'packages' })
+  await mkdir(join(root, 'node_modules/ledger-kit'), { recursive: true })
+  await writeFile(join(root, 'node_modules/ledger-kit/package.json'), '{ "version": "1.0.0", "types": "i.d.ts" }')
+  await writeFile(join(root, 'node_modules/ledger-kit/i.d.ts'), 'export declare function post(sum: number): void\n')
+  await writeFile(join(root, 'node_modules/.package-lock.json'), '{}')
+  assert.equal((await type() as { signature?: string }).signature, '(alias) post(sum: number): void\nimport post')
 })
 
 test('a type is not told where the project may have another one', async () => {
