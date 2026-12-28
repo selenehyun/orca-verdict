@@ -196,15 +196,16 @@ export class Finder {
     this.dependencies = new Set()
     /** What each folder's package.json asks of its packages. */
     this.ranges = new Map()
-    /** What `resolutions` and `overrides` install in another version than a range says, as they write it: `k`, `a/k`, `a>k@^1`. */
+    /** What `resolutions` and `overrides` install in another version than a range says, as they write it (`k`, `a/k`, `a>k@^1`), and what they ask for. */
     this.overridden = []
-    const keys = (x) => (x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => [k, ...keys(v)]) : [])
+    // npm puts a package's own under `.` where it also says some for what that one takes.
+    const pairs = (x) => (x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => (v && typeof v === 'object' ? [...(v['.'] ? [[k, v['.']]] : []), ...pairs(v)] : [[k, v]])) : [])
     const names = new Map()
     for (const dir of dirs) {
       const json = manifest(dir)
       if (typeof json.name === 'string' && dir !== '.') names.set(dir, json.name)
       const block = /^overrides:[^\S\n]*\n((?:[^\S\n]+.*\n?)*)/m.exec(this.texts.get(posix.join(dir, 'pnpm-workspace.yaml')) ?? '')?.[1] ?? ''
-      this.overridden.push(...keys(json.resolutions), ...keys(json.overrides), ...keys(json.pnpm?.overrides), ...[...block.matchAll(/^\s*(['"]?)(.+?)\1:\s/gm)].map((m) => m[2]))
+      this.overridden.push(...pairs(json.resolutions), ...pairs(json.overrides), ...pairs(json.pnpm?.overrides), ...[...block.matchAll(/^\s*(['"]?)(.+?)\1:[^\S\n]+(['"]?)([^'"#\n]*)/gm)].map((m) => [m[2], m[4].trim()]))
       // Peers first: what is installed here is what the others say.
       for (const key of ['peerDependencies', 'dependencies', 'devDependencies', 'optionalDependencies']) for (const [name, range] of Object.entries(json[key] ?? {})) {
         this.dependencies.add(name)
@@ -212,6 +213,7 @@ export class Finder {
         this.ranges.set(at, { ...this.ranges.get(at), [name]: String(range) })
       }
     }
+    this.stamp = this.installed()
     this.partial = all.length > dirs.length
     // Only a workspace's own packages stand for their name, and only below it: a fixture or a copy may have the name of a real one.
     this.packages.clear()
@@ -278,7 +280,6 @@ export class Finder {
       },
       onUnRecoverableConfigFileDiagnostic() {}
     }
-    this.stamp = this.installed()
     this.ready = true
   }
 
@@ -319,11 +320,12 @@ export class Finder {
   }
 
   otherVersion(dir, name) {
-    const overrides = new RegExp(`(^|[/>\\s])${escape(name)}(@|$)`)
-    if (this.overridden.some((x) => overrides.test(x))) return false
+    // `a/k` is the `k` that `a` takes, `@a/k` another package.
+    const overrides = new RegExp(`(^|[>\\s]|(^|[/>\\s])[^@/>\\s][^/>\\s]*/)${escape(name)}(@|$)`)
     const own = this.ranges.get(dir)?.[name]
-    // One that lies higher may be there for any folder below. `catalog:`, a tag or a link says no version.
-    const asked = (own ? [own] : [...this.ranges.values()].map((x) => x[name]).filter(Boolean)).map((x) => ts.VersionRange.tryParse(x))
+    // One that lies higher may be there for any folder below. `catalog:`, a tag or a link says no version, in an override as well.
+    const ranges = own ? [own] : [...this.ranges.values()].map((x) => x[name]).filter(Boolean)
+    const asked = ranges.length ? [...ranges, ...this.overridden.filter(([x]) => overrides.test(x)).map(([, x]) => String(x))].map((x) => ts.VersionRange.tryParse(x)) : []
     const version = asked.length && asked.every(Boolean) ? ts.Version.tryParse(String(this.versionAt(`${dir}/node_modules/${name}`))) : undefined
     return !!version && !asked.some((x) => x.test(version))
   }
