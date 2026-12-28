@@ -573,6 +573,7 @@ if (process.argv[5] === 'large-open') {
   }` })
 }
 if (process.argv[5] === 'margin') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./margin-scene.mjs')).seed())})` })
+if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH) })
 if (process.argv[5] === 'reading-place') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
 if (process.argv[5] === 'start-together') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.__asked = []
@@ -692,6 +693,9 @@ if (process.argv[5] === 'opening-press') {
 }
 if (process.argv[5] === 'moved') {
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
+}
+if (process.argv[5] === 'gaps') {
+  await (await import('./gaps-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, github: !!process.env.GH, name: [process.env.THEME ?? 'dark', mode].join('-') })
 }
 if (process.argv[5] === 'formatting') {
   await (await import('./formatting-scene.mjs')).scene({ ev, cdp, click, drag, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
@@ -2361,9 +2365,9 @@ if (process.argv[5] === 'order') {
 
       // A key, or a wheel turn over the left list, ends the restore before the lines are in: the line that was read is still kept, and the list's own new place.
       const listTop = "Math.round(document.querySelector('.plist').scrollTop)"
-      for (const what of ['a key while the lines load', 'B opens the list while the lines load', 'the list scrolled while the lines load']) {
+      for (const what of ['a key while the lines load', 'B opens the list while the lines load', 'B in a taller window, where the file ends on screen', 'the list scrolled while the lines load']) {
         // B with the list folded, in a high window: elsewhere its new width scrolls the page by itself, and a scrolled page has a new place.
-        await size(what.startsWith('B') ? 900 : 300)
+        await size(what.startsWith('B in') ? 1000 : what.startsWith('B') ? 900 : 300)
         await start(80)
         if (what.startsWith('B')) await key('b', 'KeyB')
         await scrollTo(fileTop, -900)

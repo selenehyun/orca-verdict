@@ -10,6 +10,7 @@ import type { HistoryAnswer, HistoryRow } from '../src/protocol'
 import { memo } from '../vendor/react/react.js'
 import { h, newId, paintRows, showInZone } from './diff'
 import { shownFile } from './forms'
+import { openedFile } from './gaps'
 import { announce, avatarEl, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
 import { render, review, shows } from './main'
@@ -72,7 +73,7 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void) 
   const file = source?.files.find((f) => f.path === path)
   if (!source || !file || !hasHistory(path)) return
   open?.stop.abort()
-  const of = historyLines(file, anchor.side, anchor.startLine ?? anchor.line, anchor.line)
+  const of = historyLines(openedFile(file), anchor.side, anchor.startLine ?? anchor.line, anchor.line)
   const el = h('div', { class: 'line-history', role: 'group', 'aria-label': t('history.title') })
   el.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.isComposing) return
