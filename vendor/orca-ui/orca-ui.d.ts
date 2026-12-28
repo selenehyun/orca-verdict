@@ -1,5 +1,5 @@
 // Hand-written: only what this plugin uses of the components in src/. The variants and sizes are button.tsx's.
-import type { ComponentProps, FocusEvent, ReactNode } from '../react/react'
+import type { ComponentProps, Context, FocusEvent, ReactNode } from '../react/react'
 type Side = 'top' | 'right' | 'bottom' | 'left'
 type Align = 'start' | 'center' | 'end'
 
@@ -30,3 +30,21 @@ export function Tooltip(props: { open?: boolean; children: ReactNode }): ReactNo
 export function TooltipTrigger(props: { asChild: true; onFocus?(event: FocusEvent): void; children: ReactNode }): ReactNode
 export function TooltipContent(props: { style?: Record<string, string>; portalContainer?: HTMLElement | null; onEscapeKeyDown?(event: KeyboardEvent): void; className?: string; children: ReactNode }): ReactNode
 export const orcaCss: string
+
+export function Select(props: { value?: string; onValueChange(value: string): void; children: ReactNode }): ReactNode
+export function SelectContent(props: { position?: 'popper'; className?: string; children: ReactNode }): ReactNode
+export function SelectItem(props: { value: string; children: ReactNode }): ReactNode
+export function SelectTrigger(props: ComponentProps<'button'> & { size?: 'xs' }): ReactNode
+export function SelectValue(): ReactNode
+export function Slider(props: ComponentProps<'div'> & {
+  min?: number; max?: number; step?: number; value: number[]
+  thumbLabels: string[]; thumbValueLabels: string[]
+  onValueChange(value: number[]): void; onValueCommit(value: number[]): void
+}): ReactNode
+
+export const PortalContainerContext: Context<HTMLElement | null | undefined>
+export function Dialog(props: { open: boolean; children: ReactNode }): ReactNode
+export function DialogContent(props: ComponentProps<'div'> & {
+  showCloseButton?: boolean; overlayClassName?: string; surface?: 'opaque-panel'
+  onOpenAutoFocus?(event: Event): void; onEscapeKeyDown?(event: KeyboardEvent): void; children: ReactNode
+}): ReactNode

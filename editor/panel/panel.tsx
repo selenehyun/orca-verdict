@@ -8,7 +8,7 @@ import { createRef, type CSSProperties, Fragment, type PointerEvent as Press, ty
 import { createRoot, flushSync, type Root } from '../../vendor/react/react-dom.js'
 import { type countsOf, type Finding, type Review, levelOf } from '../../src/format'
 import { inPopup } from '../../src/cursor/geometry'
-import { t } from '../../src/i18n'
+import { t, text as textOf } from '../../src/i18n'
 import { store } from '../pending'
 import { bulkIds, cleanFiles, groupTargets, latestAgentAnswer, listTitle, panelModel, rowAt, stepRow, turnOf, undecidedAfter, TURN_GLYPH, type Group, type PanelModel, type SevSection } from '../../src/panel-model'
 
@@ -37,7 +37,7 @@ body.list-collapsed .invite { width: calc(var(--panel-w, 340px) - 1px); }
 .sec .name { font-weight: 600; }
 .sec .cnt { color: var(--orca-foreground); font-weight: 600; }
 .sec .sp { flex: 1; }
-.panel .row { position: relative; display: grid; grid-template-columns: 16px 1fr auto; column-gap: 8px; width: calc(100% - 12px); margin: 0 6px; padding: 5px 14px 5px 16px; border-radius: 6px; text-align: left; }
+.panel .row { position: relative; display: grid; grid-template-columns: 16px 1fr auto; column-gap: 8px; width: calc(100% - 12px); margin: 0 6px; padding: 5px 14px 5px 16px; border-radius: var(--btn-radius); text-align: left; }
 .panel .row::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--sev); }
 .panel .row:hover { background: var(--ctl-hover); }
 .panel .row .g { color: var(--orca-muted-foreground); font-size: 12px; line-height: 19px; text-align: center; }
@@ -81,21 +81,25 @@ html.dark .panel .row .m .badge.waiting { color: #a78bfa; }
 .cov .covbar { flex: 1; height: 4px; min-width: 24px; border-radius: 2px; background: var(--orca-muted); overflow: hidden; display: block; }
 .cov .covbar i { display: block; height: 100%; background: var(--add); }
 .resize { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
-.resize::after { content: ''; position: absolute; left: 2px; top: 50%; height: 28px; margin-top: -14px; width: 2px; border-radius: 1px; background: var(--ctl-line); }
+/* On the panel's own edge, which is its line at rest. A border: high contrast drops backgrounds. */
+.resize::after { content: ''; position: absolute; inset: 0 auto 0 3px; border-left: 1px solid transparent; }
 /* A 24px press area: into the diff's own margin, not over the list's rows. */
 .resize::before { content: ''; position: absolute; inset: 0 -18px 0 0; }
-.resize:hover::after { background: var(--focus); }
+.resize:hover::after { border-color: color-mix(in oklab, var(--focus) 50%, transparent); }
 
 .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 12px 8px 26px; }
 .bulk .d { flex: 1 1 100%; font-size: 12px; color: var(--orca-muted-foreground); }
 /* Sub-headings under a section (a folder) and the conversation's own words: one size, on the rows' left edge. */
 .conv .gh-sub, .plist > .gh-sub, .files .dir { padding: 8px 16px 2px; font-size: 11px; color: var(--orca-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
-.tab { display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 var(--ctl-px); border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
+/* Orca's Tabs, its line variant. The chosen one has the same weight, so that no tab moves. */
+.tab { position: relative; display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); font-weight: 500; color: var(--orca-muted-foreground); }
 .tab:hover { color: var(--orca-foreground); }
-.tab[aria-selected="true"] { background: var(--orca-accent); color: var(--orca-accent-foreground); font-weight: 600; }
+.tab[aria-selected="true"] { color: var(--orca-foreground); }
+.tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto 0 -4px; border-bottom: 2px solid; }
 .files .dir { font-family: var(--orca-font-mono); }
-.frow { display: flex; align-items: center; gap: 4px; padding: 0 12px 0 11px; }
+.frow { display: flex; align-items: center; gap: 4px; margin: 0 6px; padding: 0 6px 0 5px; border-radius: var(--btn-radius); }
+.panel .frow:hover:not(.cur) { background: var(--ctl-hover); }
 .frow.cur { background: var(--orca-accent); }
 .frow.mute .t { color: var(--orca-muted-foreground); }
 /* The checkbox sits in a 24px label so the hit target is not just the 14px box. */
@@ -119,6 +123,7 @@ html .frow.cur .plus { color: color-mix(in srgb, var(--add) 70%, var(--orca-fore
 /** What the panel needs from the editor. */
 export type PanelHost = {
   behavior?(): { path: string; line: number; side: 'old' | 'new'; text: string; open: boolean; id: string }[]
+  behaviorReason?(): string | undefined
   focusBehavior?(place: { path: string; line: number; side: 'old' | 'new'; text: string }): void
   review(): Review | undefined
   currentId(): string | undefined
@@ -246,6 +251,7 @@ function paint(r: Review) {
   if (shownTab === 'files' && shownTab !== tab) inviteLeft = inviteRoom()
   let scroll = shownTab && shownTab !== tab ? scrolls[tab] ?? 0 : list.current?.scrollTop ?? 0
   const places = tab === 'findings' ? host!.behavior?.() ?? [] : []
+  const behaviorReason = tab === 'findings' ? host!.behaviorReason?.() : undefined
   const draw = ++made
   let content: ReactNode
   let kept: HTMLElement | undefined
@@ -277,9 +283,10 @@ function paint(r: Review) {
     }
   } else content = <Fragment key={draw}>
     <Findings m={rows === r ? m : panelModel(rows)} cur={host!.currentId()} />
-    {places.length > 0 && (
+    {(places.length > 0 || behaviorReason) && (
       <div className="section changed-behavior-list">
         <div className="changed-behavior-head" role="heading" aria-level={2}>{t('behavior.title')}</div>
+        {behaviorReason && <div className="changed-behavior-head" role="status">{textOf(behaviorReason)}</div>}
         {places.map((p) => (
           <button key={p.id} type="button" className="row changed-behavior-row" title={p.text} aria-expanded={p.open} data-anchor={`row:${p.id}`} data-now-row={p.id} onClick={() => host!.focusBehavior?.(p)}>
             <span className="tx">{p.text}</span><small>{`${p.path.split('/').at(-1)}:${p.side === 'old' ? '−' : ''}${p.line}`}</small>

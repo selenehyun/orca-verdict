@@ -38,7 +38,7 @@ function worker() {
         await window.__held
         if (sessionStorage.getItem('automatic')) await window.orca.settings.set('screenPictures', 'automatic')
         const story = (name) => [`src/ui/${name}.stories.tsx`]
-        return { projects: [{ key: 'k'.repeat(40), project: '', files: { 'src/ui/OrderSummary.tsx': story('OrderSummary'), 'src/ui/Receipt.tsx': story('Receipt') }, making: { state: 'none' } }, ...(sessionStorage.getItem('two') ? [{ key: 'm'.repeat(40), project: 'web', files: { 'src/cart.ts': story('cart') }, making: { state: 'none' } }] : [])], mac: true, ...(sessionStorage.getItem('lacks') ? { lacks: sessionStorage.getItem('lacks') } : {}) }
+        return { projects: [{ key: 'k'.repeat(40), project: '', files: { 'src/ui/OrderSummary.tsx': story('OrderSummary'), 'src/ui/Receipt.tsx': story('Receipt') }, making: { state: 'none' }, setup: { id: 's'.repeat(40), build: { command: 'yarn turbo run build-storybook --filter=web', output: 'apps/web/storybook-static', ran: true } } }, ...(sessionStorage.getItem('two') ? [{ key: 'm'.repeat(40), project: 'web', files: { 'src/cart.ts': story('cart') }, making: { state: 'none' }, setup: { id: 's'.repeat(40), build: { command: 'yarn turbo run build-storybook --filter=web', output: 'apps/web/storybook-static', ran: true } } }] : [])], mac: true, ...(sessionStorage.getItem('lacks') ? { lacks: sessionStorage.getItem('lacks') } : {}) }
       },
       'screens.make': async (input) => { window.__first = input.paths[0]; window.__runs.push(['make', input.key.length, !!input.auto].join(' ')); return { making: { state: 'running', step: 'files' } } },
       'screens.stop': async () => { window.__runs.push('stop'); window.__say({ state: 'stopped' }); return { ok: true } },

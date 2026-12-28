@@ -6,16 +6,16 @@ import type { Hunk, Review, ReviewFile } from '../src/format'
 import { agoTime, anchorLine, around, changeBlocks, changedWords, type GhThread, historyLines, type LineAnchor, oldAnchor, threadOn } from '../src/gh-model'
 import { t, text as textOf } from '../src/i18n'
 import { selectionHead } from '../src/cursor/interact'
-import type { HistoryAnswer, HistoryRow } from '../src/protocol'
+import type { CommitTab, HistoryAnswer, HistoryRow } from '../src/protocol'
+import { stillness } from '../src/diff-model'
 import { memo } from '../vendor/react/react.js'
 import { h, newId, paintRows, showOpened } from './diff'
 import { shownFile } from './forms'
 import { openedFile } from './gaps'
 import { announce, avatarEl, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
-import { render, review, shows } from './main'
-import { historyRead, openCommit } from './history-window'
-import { onFrame, whole, why } from './pending'
+import { codeViews, keepHistory, prefersSplit, render, review, shows } from './main'
+import { onFrame, tab, whole, why } from './pending'
 import { commentCard } from './thread'
 import { Btn, drawOver, Own, type ReactElement, type ReactNode } from './ui'
 import { whereOf } from './walk'
@@ -26,19 +26,28 @@ export const HISTORY = 'line-history'
 type Read<T> = { value?: T; error?: string }
 /** A commit's diff of the lines, the name its file had, and, where the diff has other lines too, which of its new ones they are. */
 type Patch = { hunks: Hunk[]; path: string; on?: number[] }
-export type Open = {
+/** The commits of some lines, as far as they are read: for the box, and for a commit's tab (commit-tab.tsx). */
+export type Lines = {
   id: string
+  /** What the worker is asked for. */
+  ask: CommitTab['lines']
+  /** From answers that ended, in order, and where the next one goes on: a failed one is asked again. */
+  placed: HistoryRow[]
+  /** Known, with others between them and the placed ones that may still come. */
+  loose: HistoryRow[]
+  next?: number
+  end?: HistoryAnswer | { error: string }
+  stop: AbortController
+}
+/** Where the box was left for a commit's tab: it opens again there. `y`: the commit's place in the box. */
+export type LeftHistory = { path: string; anchor: LineAnchor; head: string; sha: string; y: number }
+type Open = Lines & {
   path: string
   anchor: LineAnchor
   /** The lines it is of. `head`: new ones, so only this change's own commits. */
   of: ReturnType<typeof historyLines>
   source: Review
   head: string
-  /** From answers that ended, in order, and where the next one goes on: a failed one is asked again. */
-  placed: HistoryRow[]
-  /** Known, with others between them and the placed ones that may still come. */
-  loose: HistoryRow[]
-  next?: number
   /** The shas of the commits in view: only what they need is read. */
   seen: Set<string>
   view: IntersectionObserver
@@ -47,10 +56,12 @@ export type Open = {
   near: IntersectionObserver
   /** And of those whose comments are open. */
   said: Set<string>
-  end?: HistoryAnswer | { error: string }
   patches: Map<string, Read<Patch>>
   threads: Map<string, Read<GhThread[]>>
-  stop: AbortController
+  /** The commit whose tab is on its way, or could not be opened. */
+  tab?: { sha: string; error?: string }
+  /** It was a timeline when it was left: as high from the start. */
+  listed?: boolean
   el: HTMLElement
   /** Puts the keyboard back on the lines. */
   back(): void
@@ -68,11 +79,12 @@ function placed(): Open | undefined {
   return waiting ? undefined : open
 }
 
-export function openHistory(path: string, anchor: LineAnchor, back: () => void) {
+export function openHistory(path: string, anchor: LineAnchor, back: () => void, left?: LeftHistory) {
   const source = review
   const file = source?.files.find((f) => f.path === path)
   if (!source || !file || !hasHistory(path)) return
   open?.stop.abort()
+  if (!left) keepHistory()
   const of = historyLines(openedFile(file), anchor.side, anchor.startLine ?? anchor.line, anchor.line)
   const el = h('div', { class: 'line-history', role: 'group', 'aria-label': t('history.title') })
   el.addEventListener('keydown', (e) => {
@@ -90,10 +102,14 @@ export function openHistory(path: string, anchor: LineAnchor, back: () => void) 
     for (const { target, isIntersecting } of entries) if (isIntersecting) o.drawn.add((target as HTMLElement).dataset.sha!)
     if (o.drawn.size > from && open === o) draw()
   }, { scrollMargin: '600px' } as IntersectionObserverInit)
-  const o: Open = open = { id: newId(), path, anchor, of, source, head: selectionHead(source), placed: [], loose: [], seen: new Set(), view, drawn: new Set(), near, said: new Set(), patches: new Map(), threads: new Map(), stop: new AbortController(), el, back }
+  const { path: name, ref } = whereOf(of.ref, path, source).where!
+  const since = of.ref === 'head' ? whereOf('base', path, source).where?.ref : undefined
+  const ask = { path: name, line: of.line, endLine: of.endLine, ref, ...(since ? { since } : {}), ...repoOf(source) }
+  const o: Open = open = { id: newId(), path, anchor, of, ask, source, head: selectionHead(source), listed: !!left, placed: [], loose: [], seen: new Set(), view, drawn: new Set(), near, said: new Set(), patches: new Map(), threads: new Map(), stop: new AbortController(), el, back }
   // What they still had to say would keep the next box from reading.
   o.stop.signal.onabort = () => (view.disconnect(), near.disconnect())
-  waiting = of.ref === 'head'
+  waiting = of.ref === 'head' && !left
+  if (left) return void comeBack(o, left)
   const from = document.activeElement
   const slow = waiting && setTimeout(() => {
     if (open !== o) return
@@ -121,8 +137,47 @@ function show(o: Open) {
     showOpened(() => o.el)
   })
 }
+/** The box as it was left for a commit's tab, before the review is drawn again (main.ts). False: these lines are another version's, or not on the page. */
+export function reopenHistory(left: LeftHistory): boolean {
+  if (!review || selectionHead(review) !== left.head) return false
+  const { path, anchor: { side, line, startLine = line } } = left
+  const file = review.files.find((f) => f.path === path)
+  // Skipped lines that were opened (gaps.ts) are closed again: the box would have no place, and ask about other lines.
+  if (file?.hunks && ![startLine, line].every((n) => anchorLine(file, side, n))) return false
+  openHistory(path, left.anchor, () => {
+    const view = codeViews().find((x) => x.path === path && x.side === (side === 'LEFT' ? 'old' : 'new'))
+    const at = view?.toModel(line)
+    if (at) view!.editor.setPosition({ lineNumber: at, column: 1 }), view!.editor.focus()
+  }, left)
+  return true
+}
+async function comeBack(o: Open, { sha, y }: LeftHistory) {
+  draw()
+  const known = () => rowsOf(o).some((r) => r.sha === sha)
+  do await read(o, false)
+  while (open === o && !known() && o.end && 'next' in o.end && o.end.next !== undefined)
+  // The box comes on the page with its file's editor, which takes it off once more as it settles: that puts its scroll to 0. Until the person acts.
+  let mine = true
+  for (const type of ['wheel', 'pointerdown', 'keydown']) addEventListener(type, () => { mine = false }, { capture: true, once: true, passive: true })
+  const still = stillness(300, 2000)
+  for (let i = 0, focused = false; i < 600 && mine && open === o; i++) {
+    const el = commitsOf(o).find((x) => x.dataset.sha === sha)
+    if (!el) return
+    if (el.offsetHeight) {
+      const body = el.parentElement!
+      const was = body.scrollTop
+      body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - y
+      // Not when they went on to something else.
+      if (!focused && (document.activeElement === document.body || o.el.contains(document.activeElement))) el.focus({ preventScroll: true })
+      focused = true
+      if (still(`${was} ${body.scrollTop} ${body.scrollHeight}`, performance.now())) return
+    }
+    await new Promise((go) => requestAnimationFrame(go))
+  }
+}
 export function closeHistory(): boolean {
   if (!open) return false
+  keepHistory()
   const { back, stop } = open
   const seen = !waiting
   stop.abort()
@@ -133,12 +188,43 @@ export function closeHistory(): boolean {
   return true
 }
 
+/** A commit's whole file, in a tab. Orca drops the review's frame for it: where the box is goes first. */
+async function openCommit(o: Open, row: HistoryRow, el: HTMLElement) {
+  if (o.tab && !o.tab.error) return
+  const { sha, path, author, date, subject } = row
+  const mine = o.tab = { sha } as NonNullable<Open['tab']>
+  const read = patchOf(o, row)?.value?.path
+  keepHistory({ path: o.path, anchor: o.anchor, head: o.head, sha, y: Math.round(el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top) })
+  draw()
+  try {
+    await tab('history.open', { lines: o.ask, row: { sha, path, author, date, subject }, split: prefersSplit(o.path), ...(read ? { read } : {}) }, { timeoutMs: 30_000 })
+    delete o.tab
+  } catch (e) {
+    mine.error = textOf(why(e))
+  }
+  if (open === o) draw()
+}
+
 export const repoOf = ({ github }: Review) => (github ? { github: { owner: github.owner, repo: github.repo } } : {})
-/** The first commits, or those after the ones shown. */
-async function read(o: Open) {
-  const { next: skip, end: was } = o
-  o.end = undefined
-  if (was) {
+/** The first commits, or those after the ones known. */
+export async function readLines(o: Lines) {
+  const { next: skip } = o
+  delete o.end
+  const end = await whole('history.find', { id: o.id, ...o.ask, ...(skip ? { skip } : {}) }, { signal: o.stop.signal, timeoutMs: 90_000 })
+    .catch((e: unknown) => ({ error: textOf(why(e)) }))
+  o.end = end
+  if ('error' in end) return
+  o.placed = [...o.placed, ...end.rows]
+  const last = end.last ?? []
+  o.loose = [...o.loose.filter((r) => skip && !last.some((x) => x.sha === r.sha)), ...last]
+  if (end.next === undefined) delete o.next
+  else o.next = end.next
+}
+/** `asked`: by the person, at the end of the timeline. */
+async function read(o: Open, asked = true) {
+  const was = o.end
+  delete o.end
+  if (was && asked) {
     draw()
     // The button that asked is gone while it reads.
     ;(commitsOf(o).at(-1) ?? o.el.querySelector<HTMLElement>('[role="feed"]'))?.focus({ preventScroll: true })
@@ -146,19 +232,8 @@ async function read(o: Open) {
   const { repo } = o.source
   // Lines no commit has yet are new, and that is all there is to say.
   if (o.of.ref === 'head' && repo && !repo.headSha && !o.source.github) return void (o.end = { rows: [] })
-  const { where } = whereOf(o.of.ref, o.path, o.source)
-  const since = o.of.ref === 'head' ? whereOf('base', o.path, o.source).where?.ref : undefined
-  const end = await whole('history.find', { id: o.id, path: where!.path, line: o.of.line, endLine: o.of.endLine, ref: where!.ref, ...(since ? { since } : {}), ...repoOf(o.source), ...(skip ? { skip } : {}) }, { signal: o.stop.signal, timeoutMs: 90_000 })
-    .catch((e: unknown) => ({ error: textOf(why(e)) }))
-  if (open !== o) return historyRead(o)
-  o.end = end
-  if ('rows' in end) {
-    o.placed = [...o.placed, ...end.rows]
-    const last = end.last ?? []
-    o.loose = [...o.loose.filter((r) => skip && !last.some((x) => x.sha === r.sha)), ...last]
-    o.next = end.next
-  }
-  draw()
+  await readLines(o)
+  if (open === o) draw()
 }
 /** Commits found so far; their PRs come with the answer. */
 function receive({ id, rows }: { id: string; rows: HistoryRow[] }) {
@@ -188,11 +263,11 @@ function readSeen(o: Open) {
     }
   }, 200)
 }
-export const patchOf = (o: Open, { sha, hunks, path }: HistoryRow): Read<Patch> | undefined => (hunks ? { value: { hunks, path } } : o.patches.get(sha))
+const patchOf = (o: Open, { sha, hunks, path }: HistoryRow): Read<Patch> | undefined => (hunks ? { value: { hunks, path } } : o.patches.get(sha))
 /** The threads are on the file as the PR named it. */
 const threadsKey = ({ pull }: HistoryRow, path: string) => `${pull?.number} ${path}`
 
-export const rowsOf = ({ placed, loose }: Open) => [...placed, ...loose.filter((r) => !placed.some((x) => x.sha === r.sha))]
+export const rowsOf = ({ placed, loose }: Lines) => [...placed, ...loose.filter((r) => !placed.some((x) => x.sha === r.sha))]
 
 const commitsOf = (o: Open) => [...o.el.querySelectorAll<HTMLElement>('.lh-commit')]
 function draw() {
@@ -218,23 +293,6 @@ function draw() {
   // Waited on before there were any.
   if (document.activeElement?.matches('.lh-body')) commits[0]?.focus({ preventScroll: true })
   readSeen(o)
-  historyRead(o)
-}
-
-// ---- for the window of a commit (history-window.tsx) ----
-/** Older commits may come: the search goes on, or can. */
-export const canReadOlder = (o: Open) => open === o && (!o.end || 'error' in o.end || o.end.next !== undefined)
-/** `again`: also after a failure. */
-export const readOlder = (o: Open, again = false) => { if (o.end && canReadOlder(o) && (again || !('error' in o.end))) void read(o) }
-/** The keyboard goes to the first of these commits that is here, else to the lines. */
-export function backToCommit(o: Open, ...shas: string[]) {
-  const commits = open === o ? commitsOf(o) : []
-  const el = shas.map((sha) => commits.find((x) => x.dataset.sha === sha)).find((x) => !!x)
-  if (!el) return o.back()
-  el.focus({ preventScroll: true })
-  const body = el.parentElement!
-  const [box, at] = [body.getBoundingClientRect(), el.getBoundingClientRect()]
-  if (at.top < box.top || at.bottom > box.bottom) body.scrollTop = el.offsetTop
 }
 
 function noteOf(o: Open): string {
@@ -250,7 +308,7 @@ function noteOf(o: Open): string {
 function History({ o }: { o: Open }) {
   const { end, of } = o
   const rows = rowsOf(o)
-  const listed = of.ref === 'base' || rows.length > 1
+  const listed = of.ref === 'base' || rows.length > 1 || (!!o.listed && !end)
   const note = noteOf(o)
   const failed = end && 'error' in end
   const lines = `${of.line}${of.endLine > of.line ? `–${of.endLine}` : ''}`
@@ -294,17 +352,20 @@ function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, o
   const others = count(read?.value) - count(threads)
   const retry = (from: Map<string, unknown>, key: string) => <Btn className="link" onClick={(e) => { e.currentTarget.closest('article')!.focus({ preventScroll: true }); from.delete(key); draw() }}>{t('action.retry')}</Btn>
   const isOpen = o.said.has(sha)
+  const opening = o.tab?.sha === sha ? o.tab : undefined
   return <article className="lh-commit" data-sha={sha} tabIndex={0} aria-labelledby={`lh-${sha}`} aria-describedby={`lh-by-${sha} lh-pr-${sha}`} aria-posinset={at} aria-setsize={of} aria-keyshortcuts="Enter" onDoubleClick={(e) => {
     // On code it takes a word, on a control or a comment it is theirs.
-    if (!(e.target as Element).closest('button, a, .lh-diff, .lh-thread')) openCommit(o, row)
+    if (!(e.target as Element).closest('button, a, .lh-diff, .lh-thread')) void openCommit(o, row, e.currentTarget)
   }} onKeyDown={(e) => {
     if (e.key !== 'Enter' || e.target !== e.currentTarget || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
     e.preventDefault()
-    openCommit(o, row)
+    void openCommit(o, row, e.currentTarget)
   }}>
     <Own el={avatarEl(row.author, undefined)} />
-    <CommitHead row={row} id={sha}><Btn className="btn sm lh-file" onClick={() => openCommit(o, row)}>{t('history.file')}</Btn></CommitHead>
+    <CommitHead row={row} id={sha}><Btn className="btn sm lh-file" title={t('history.fileTab')} aria-busy={opening && !opening.error} onClick={(e) => void openCommit(o, row, e.currentTarget.closest('article')!)}>{t('history.file')}</Btn></CommitHead>
     <div className="gh lh-of">
+      {/* Always there: React cannot put one before the diff, which is not its own. */}
+      <p className="gh-hint" role="alert" hidden={!opening?.error}>{opening?.error && t('history.openFailed', { error: opening.error, button: t('history.file') })}</p>
       {hunks?.length ? <LinesDiff hunks={hunks} path={path} drawn={o.drawn.has(sha)} /> : <p className="gh-hint">{patch?.error ? <>{t('history.diffFailed', { error: patch.error })} {retry(o.patches, sha)}</> : t(hunks ? 'history.noDiff' : 'history.diffReading')}</p>}
       {/* As high while they are read, and with none. */}
       <div className="lh-comments">

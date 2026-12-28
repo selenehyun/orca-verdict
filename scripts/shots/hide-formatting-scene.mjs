@@ -509,6 +509,12 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await ev(`document.querySelector('main.diff').scrollTop = 0`)
     await sleep(500)
     const [from, to] = [await seen('currency: invoice.currency,', 'original'), await seen('locale: invoice.locale,', 'original')]
+    // Copied with only the caret on it, a hidden line gives its text, not nothing.
+    await click(from.x, from.y)
+    await ev(`window.__copied = undefined; addEventListener('copy', (e) => { window.__copied = [e.clipboardData.getData('text/plain')] }, { once: true })`)
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67, modifiers: process.platform === 'darwin' ? 4 : 2, commands: ['copy'] })
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'c', code: 'KeyC', windowsVirtualKeyCode: 67 })
+    assert.match((await wait('window.__copied'))[0], /^ *currency: invoice\.currency,\r?\n$/)
     await drag([from.x, from.y], [to.x + 40, to.y])
     await wait(`[...document.querySelectorAll('.editor.original .view-line')].some((x) => x.textContent.replaceAll('\\u00a0', ' ').includes('render(invoice, { currency'))`)
     await wait(`document.querySelector('.editor.original .gh-sel button[aria-keyshortcuts="?"]')?.checkVisibility()`)

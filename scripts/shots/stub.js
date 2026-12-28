@@ -21,6 +21,7 @@ const rpc = async (name, input) => {
   return result.ok
 }
 const syntax = file === `syntax${REVIEW_EXT}` ? await import('./syntax.js') : undefined
+const markdown = file === `markdown-preview${REVIEW_EXT}` ? await import('./markdown-preview.js') : undefined
 const scenario = window.__syntaxScenario
 if (syntax && scenario === 'missing') {
   const { editor } = await import('/vendor/monaco/monaco.js')
@@ -28,7 +29,7 @@ if (syntax && scenario === 'missing') {
     if (m.uri.scheme === 'review-original') m.tokenization.resetTokenization = undefined
   })
 }
-const seeded = (syntax && (['many', 'closed'].includes(scenario) ? syntax.many : ['deleted', 'jump'].includes(scenario) ? syntax[scenario] : scenario === 'thread' ? syntax.threadReview : syntax.review)) ?? (file === `symbols${REVIEW_EXT}` ? (await import('./symbols.js')).review : undefined) ?? (file === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).review : undefined)
+const seeded = markdown?.review ?? (syntax && (['many', 'closed'].includes(scenario) ? syntax.many : ['deleted', 'jump'].includes(scenario) ? syntax[scenario] : scenario === 'thread' ? syntax.threadReview : syntax.review)) ?? (file === `symbols${REVIEW_EXT}` ? (await import('./symbols.js')).review : undefined) ?? (file === `thread-scroll${REVIEW_EXT}` ? (await import('./thread-scroll.js')).review : undefined)
 let text = seeded ? JSON.stringify(seeded)
   : panel ? await rpc('host.read') : (q.get('persist') && sessionStorage.getItem('review-document')) || await (await fetch('./' + file)).text()
 // ?nohunks=1: the diff is read from the workspace after open (review.refreshDiff), as for a review the agent wrote
@@ -249,11 +250,27 @@ const handlers = {
     return { files: JSON.parse(await (await fetch('./' + file)).text()).files }
   },
   'file.read': async ({ ref, path }) => {
+    if (markdown) {
+      ;(window.__markdownReads ??= []).push({ ref, path })
+      await window.__markdownHold
+      if (window.__markdownFail === path) throw new Error('Preview fixture read failed')
+      return { text: markdown.read({ ref, path }) }
+    }
     if (!syntax) return { text: '' }
     ;(window.__syntaxPaths ??= []).push(path)
     await new Promise((resolve) => (window.__syntaxReads ??= []).push(resolve))
     return { text: ref.includes('...') ? syntax.source.base : syntax.source.head }
   },
+  ...(markdown ? { 'file.picture': async ({ ref, path }) => {
+    ;(window.__markdownPictures ??= []).push([ref, path])
+    if (ref === '8'.repeat(40)) return {}
+    if (ref.startsWith('d')) await new Promise(resolve => { window.__releasePicture = resolve })
+    const canvas = Object.assign(document.createElement('canvas'), { width: 260, height: 340 })
+    const context = canvas.getContext('2d')
+    context.fillStyle = ref.startsWith('d') ? 'blue' : 'black'
+    context.fillRect(0, 0, 24, 16)
+    return { data: canvas.toDataURL() }
+  } } : {}),
   // ?order=review-md: a project whose REVIEW.md speaks of the order; held back while `hold-rules` is set, as a first read is; `long-reason`: a path stands in for a reason; `first-pattern`: other files to read first.
   'review.rules': async (input) => {
     // Scene review-md-draft: the answer it wants (null: a read that failed).
@@ -299,7 +316,8 @@ if (['refined', 'retry', 'model-pr'].includes(q.get('order'))) handlers['review.
   return output
 }
 if (q.get('selection')) {
-  const names = ['cursor.selectionTrace', ...(q.get('selection') === 'live' ? ['director.open', 'director.plan', 'explain.warm', 'explain.ask'] : [])]
+  const names = q.get('selection') === 'limit' ? ['director.open', 'director.plan', ...(q.has('behavior') ? ['explain.changedBehavior'] : [])] :
+    ['cursor.selectionTrace', ...(q.get('selection') === 'live' ? ['director.open', 'director.plan', 'explain.warm', 'explain.ask'] : [])]
   for (const name of names) handlers[name] = async (input) => {
     const response = await fetch(`/selection/${name}`, { method: 'POST', body: JSON.stringify(input) })
     let pending = ''

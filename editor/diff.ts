@@ -9,11 +9,12 @@ import { behaviorId, failNote, focusAnchor, focusSoon, type HubHost } from './gi
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
-import { fileHead, noLines, underHead } from './file-head'
+import { fileHead, noLines, underHead, type FileView } from './file-head'
+import { hasPreview, mountPreview, previewReview, previewsFile, removePreview, showFileCode, showFilePreview } from './preview'
 import { formLook, hiddenIn, holdForms, keptForm, onlyForm, openNew, openRows, rowsIn, shownFile, showForms, spacesSeen, standIns } from './forms'
 import { gapSig, type Look, lookOf, openedFile, openedLines, showGaps } from './gaps'
 import { codeNos, copyCodeOnly, endsIn, findMoved, keepMoves, showMoves } from './moved'
@@ -112,6 +113,7 @@ export type Section = {
   sig?: string
   syntaxContent?: ReviewFile['content']
   drawn?: Hunk[]
+  preview?: ReturnType<typeof mountPreview>
 }
 export const sections = new Map<string, Section>()
 /** Open files without their editor yet: a return draws the ones on screen first (drawSeen), the others once those show (drawRest). */
@@ -190,6 +192,7 @@ export const fileFolded = (r: Review, path: string) => foldKept(r, path) ?? !(op
 
 /** `first`: a return's first draw, given the heights the files had. Only what is on screen gets its editor. */
 export function renderDiff(r: Review, returning = false, resizeCard?: string, first?: Record<string, number>) {
+  previewReview(r)
   diffEl.classList.toggle('focus', focusMode)
   const cur = current()
   const files = filesShown(r)
@@ -221,18 +224,28 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       const sides = s.drawn === file.hunks && s.gaps === lookOf(file) ? s.sides : buildSides(foldSpans(foldSpans(openedFile(file), look.rows), look.hidden, true))
       marks = marks.filter((x) => !markRows(r, sides, file, room && isSplit(file.path), x).some(([no]) => no === x.line))
     }
-    s.drawHead = () => drawOver(s.head, fileHead(r, file, collapsed, away, marks))
+    const canPreview = !away && hasPreview(file.path)
+    const preview = canPreview && previewsFile(file.path)
+    s.drawHead = () => drawOver(s.head, fileHead(r, file, collapsed, away, marks, canPreview ? {
+      view: preview ? 'preview' : 'code', choose: (view) => switchFileView(file.path, view),
+    } : undefined))
     s.drawHead()
     // A file GitHub gave no lines for (binary, no patch, a pure rename) says so instead of an empty editor.
     const cards = () => [...findings.map(findingCard), ...r.notes.filter((n) => n.file === file.path).map(noteCard)]
     const note = away ? t('section.outside') : file.note && file.note !== 'rebuilt' && file.note !== 'emptied' && !file.hunks?.length ? t(`file.note.${file.note}`) : undefined
-    s.track.hidden = s.host.hidden = collapsed || !file.hunks || !!note
+    const showPreview = !collapsed && preview
+    s.track.hidden = s.host.hidden = collapsed || showPreview || !file.hunks || !!note
+    if (showPreview) s.preview = mountPreview(s.preview, s.track, r, file)
+    else if (s.preview) {
+      removePreview(s.preview)
+      s.preview = undefined
+    }
     const pictures = !collapsed && !away && screensShown(r, file.path)
     drawIn(s.top, collapsed ? null : underHead(pictures ? file.path : undefined, hub.fileThreads(file.path)))
-    drawIn(s.loose, collapsed ? null
+    drawIn(s.loose, collapsed || showPreview ? null
       : note ? [!pictures && noLines(note), ...cards()]
       : !file.hunks ? [noLines(), ...cards()] : null)
-    if (!collapsed && file.hunks && !note) {
+    if (!collapsed && !showPreview && file.hunks && !note) {
       if (first && !s.editor) {
         undrawn.add(file.path)
         s.tall = first[r.files.indexOf(file)]
@@ -243,6 +256,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
   })
   for (const [path, s] of sections)
     if (!files.some((f) => f.path === path)) {
+      removePreview(s.preview)
       s.editor?.dispose()
       s.models?.original.dispose()
       s.models?.modified.dispose()
@@ -262,6 +276,24 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
     layOut(card)
     card.querySelector<HTMLElement>('.card-resize')?.focus({ preventScroll: true })
   }
+}
+
+/** Keep the title in place when a long editor gives way to a shorter document. */
+function switchFileView(path: string, view: FileView) {
+  const s = sections.get(path)
+  if (!s) return
+  const top = s.head.getBoundingClientRect().top
+  const inBody = s.section.getBoundingClientRect().top < top
+  if (view === 'preview') showFilePreview(path)
+  else showFileCode(path)
+  foldFile(path, false)
+  openFileSection(path)
+  undrawn.delete(path)
+  cancelAnswerJump()
+  endRestore()
+  render()
+  const newTop = (inBody ? s.section : s.head).getBoundingClientRect().top
+  if (newTop !== top) diffEl.scrollTop += newTop - top
 }
 
 /** Draws an open file: its editor is only redone when something it shows changed (each redo relays its zones). */
@@ -711,7 +743,7 @@ const SEL_ICONS = {
 }
 export const selIcon = (icon: keyof typeof SEL_ICONS) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SEL_ICONS[icon]}</svg>`
 function selButton(icon: keyof typeof SEL_ICONS, attrs: Record<string, string | undefined>, onClick: () => void) {
-  const b = button([], { class: 'btn sm', ...attrs }, onClick)
+  const b = button([], { class: 'btn sm icon', ...attrs }, onClick)
   b.innerHTML = selIcon(icon)
   return b
 }
@@ -812,7 +844,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
         openBox(s, path, view, sel.startLineNumber, end, anchor, action)
       }
       const ask = t('select.askAgent')
-      drawButtons = () => node.replaceChildren(
+      drawButtons = () => node.replaceChildren(h('div', { class: 'btn-group' },
         ...(hub.active() && inDiff(path, anchor) ? [selButton('comment', { 'aria-label': t('gh.comment'), title: t('gh.commentTitle') }, open())] : []),
         selButton('ask', { 'aria-label': ask, title: withKey(ask, 'ask'), 'aria-keyshortcuts': ariaKey('ask') }, open('ask')),
         ...(hasHistory(path) ? [selButton('history', { 'aria-label': t('history.title'), title: withKey(t('history.title'), 'lineHistory'), 'aria-keyshortcuts': ariaKey('lineHistory') }, () => {
@@ -820,7 +852,7 @@ function commentWidget(s: Section, path: string, ed: monaco.editor.ICodeEditor, 
           shown = false
           historyFrom.get(ed)?.()
         })] : [])
-      )
+      ))
       drawButtons()
     }
     // On the last selected line, right of its text: below it a thread card (a view zone) would cover the button.

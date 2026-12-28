@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-npm install --silent --no-save typescript@5.9.3 esbuild@0.28.2 >/dev/null
+npm install --silent --no-save typescript@6.0.3 esbuild@0.28.2 >/dev/null
 lib=node_modules/typescript/lib
 mkdir out
 npx esbuild "$lib/typescript.js" --bundle --platform=node --format=cjs --minify --legal-comments=none --log-level=error --outfile=out/typescript.cjs

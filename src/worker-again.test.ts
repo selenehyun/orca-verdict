@@ -18,7 +18,7 @@ let cleanup: string | undefined
 afterEach(async () => {
   await worker?.deactivate()
   worker = undefined
-  if (cleanup) await rm(cleanup, { recursive: true, force: true })
+  if (cleanup) await rm(cleanup, { recursive: true, force: true, maxRetries: 5 })
 })
 // Run inside a Claude Code session or not, reviews here record no session of their own.
 delete process.env.CLAUDE_CODE_SESSION_ID
