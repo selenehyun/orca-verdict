@@ -7,14 +7,15 @@ import { agoTime, anchorLine, around, changeBlocks, changedWords, type GhThread,
 import { t, text as textOf } from '../src/i18n'
 import { selectionHead } from '../src/cursor/interact'
 import type { CommitTab, HistoryAnswer, HistoryRow } from '../src/protocol'
+import { sameReview } from '../src/merge'
 import { stillness } from '../src/diff-model'
 import { memo, useEffect, useMemo, useState } from '../vendor/react/react.js'
-import { h, newId, onRowColours, rowRuns, showInZone } from './diff'
+import { h, newId, onRowColours, type RowColours, rowRuns, showInZone } from './diff'
 import { shownFile } from './forms'
 import { openedFile } from './gaps'
 import { announce, avatarEl, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
-import { codeViews, keepHistory, prefersSplit, render, review, shows } from './main'
+import { codeViews, keepHistory, prefersSplit, render, review } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { commentCard } from './thread'
 import { Btn, drawOver, dropDraw, Own, type ReactElement, type ReactNode } from './ui'
@@ -73,10 +74,14 @@ let waiting = false
 /** The review names a place its history can be read from. */
 export const hasHistory = (path: string) => !!review && !!whereOf('base', path, review).where
 export const historySig = (path: string) => (placed()?.path === path ? open!.id : undefined)
-/** The one on the page. Lines of another review or another head are not these: it ends. */
-function placed(): Open | undefined {
-  if (open && review && (!shows(open.source) || selectionHead(review) !== open.head)) open.stop.abort(), open = undefined
-  return waiting ? undefined : open
+const placed = () => waiting ? undefined : open
+/** The selected lines belong to one review and head, even while layout detaches their box. */
+export function followHistory(next: Review) {
+  if (!open || (sameReview(open.source, next) && selectionHead(next) === open.head)) return
+  const { stop } = open
+  open = undefined
+  waiting = false
+  stop.abort()
 }
 
 export function openHistory(path: string, anchor: LineAnchor, back: () => void, left?: LeftHistory) {
@@ -377,7 +382,7 @@ function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, o
     <div className="gh lh-of">
       {/* Always there: React cannot put one before the diff, which is not its own. */}
       <p className="gh-hint" role="alert" hidden={!opening?.error}>{opening?.error && t('history.openFailed', { error: opening.error, button: t('history.file') })}</p>
-      {hunks?.length ? <LinesDiff hunks={hunks} path={path} drawn={o.drawn.has(sha)} /> : <p className="gh-hint">{patch?.error ? <>{t('history.diffFailed', { error: patch.error })} {retry(o.patches, sha)}</> : t(hunks ? 'history.noDiff' : 'history.diffReading')}</p>}
+      {hunks?.length ? <LinesDiff hunks={hunks} path={path} drawn={o.drawn.has(sha)} signal={o.stop.signal} /> : <p className="gh-hint">{patch?.error ? <>{t('history.diffFailed', { error: patch.error })} {retry(o.patches, sha)}</> : t(hunks ? 'history.noDiff' : 'history.diffReading')}</p>}
       {/* As high while they are read, and with none. */}
       <div className="lh-comments">
         {!!threads.length && <Btn className="btn sm" aria-expanded={isOpen} onClick={() => { o.said[isOpen ? 'delete' : 'add'](sha); draw() }}><span aria-hidden="true">{isOpen ? '▾' : '▸'}</span> {t('history.said', { n: count(threads) })}</Btn>}
@@ -404,28 +409,38 @@ export const PullChip = ({ pull, id }: Pick<HistoryRow, 'pull'> & { id?: string 
 export const subjectOf = ({ subject, pull }: HistoryRow) => (pull ? subject.replace(` (#${pull.number})`, '') : subject)
 
 /** What a commit changed, with three lines around. Monaco supplies colours, while React keeps the text and marks. */
-export const LinesDiff = memo(({ hunks, path, drawn }: { hunks: Hunk[]; path: string; drawn: boolean }) => {
+export const LinesDiff = memo(({ hunks, path, drawn, signal }: { hunks: Hunk[]; path: string; drawn: boolean; signal?: AbortSignal }) => {
   const changed = new Set(hunks.flatMap((x) => x.lines).filter((l) => l.type !== 'ctx'))
   const shown = around(hunks, changed, 3)
   // As high as it will be: the browser cuts each row's height to 1/64 px.
   return <div className="lh-diff">{shown.map(({ lines }, i) => drawn
-    ? <HistoryRows key={i} lines={lines} path={path} />
+    ? <HistoryRows key={i} lines={lines} path={path} signal={signal} />
     : <div key={i} className="rows" style={{ height: `calc(${lines.length} * round(down, 1lh, .015625px))` }} />)}</div>
 })
 
-function HistoryRows({ lines, path }: { lines: Hunk['lines']; path: string }) {
-  const [painted, setPainted] = useState<{ lines: Hunk['lines']; path: string; colours: Awaited<ReturnType<typeof rowRuns>> }>()
+function HistoryRows({ lines, path, signal }: { lines: Hunk['lines']; path: string; signal?: AbortSignal }) {
+  const [painted, setPainted] = useState<{ lines: Hunk['lines']; path: string; colours: RowColours }>()
   const colours = painted?.lines === lines && painted.path === path ? painted.colours : []
   useEffect(() => {
+    if (signal?.aborted) return
     let last = 0
     const draw = () => {
       const id = ++last
-      void rowRuns(lines, path).then((colours) => { if (last === id) setPainted({ lines, path, colours }) })
+      void rowRuns(lines, path, (colours) => {
+        if (last !== id) return false
+        setPainted((was) => last !== id ? was : ({
+          lines, path,
+          colours: Object.assign(was?.lines === lines && was.path === path ? [...was.colours] : [], colours)
+        }))
+        return true
+      })
     }
     const off = onRowColours(draw)
+    const stop = () => { last++; off() }
+    signal?.addEventListener('abort', stop, { once: true })
     draw()
-    return () => { last++; off() }
-  }, [lines, path])
+    return () => { signal?.removeEventListener('abort', stop); stop() }
+  }, [lines, path, signal])
   // As many out as in: line for line.
   const marks = useMemo(() => new Map(changeBlocks(lines).flatMap(({ dels, adds }) => dels.length === adds.length ? dels.map((l, i) => ({ dels: [l], adds: [adds[i]!] })) : [{ dels, adds }]).flatMap(({ dels, adds }) => {
     const words = changedWords(dels.map((l) => l.text).join('\n'), adds.map((l) => l.text).join('\n'))

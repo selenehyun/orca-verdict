@@ -1777,6 +1777,7 @@ export function paint(code: HTMLElement, tag: string): string {
   return lang.aliases?.[0] ?? lang.id
 }
 type Runs = { of: string; n: number }[]
+export type RowColours = (Runs | undefined)[]
 /** Of Monaco's HTML only each stretch's length and class are read. */
 const runsOf = async (text: string, lang: string): Promise<Runs> => {
   const html = await monaco.editor.colorize(text, lang, { tabSize: 1 }).catch(() => '')
@@ -1788,10 +1789,9 @@ export async function colour(code: HTMLElement) {
   putRuns(code, await runsOf(code.textContent!, code.dataset.lang!))
 }
 /** The rows of a hunk, a side at a time: what a line is can be told by the ones before it, as in a comment over several lines. */
-export async function rowRuns(all: readonly { type: string; text: string }[], path: string): Promise<Runs[]> {
+export async function rowRuns(all: readonly { type: string; text: string }[], path: string, publish: (colours: RowColours) => boolean) {
   const lang = langOf(path.slice(path.lastIndexOf('.') + 1))?.id
-  const result: Runs[] = []
-  if (!lang) return result
+  if (!lang) return
   for (const other of ['add', 'del']) {
     const side = all.map((row, index) => ({ row, index })).filter(({ row }) => row.type !== other)
     // shortcut: a hunk that begins inside a comment is known by the `*` of its line alone, other text over several lines is not. Needs the file's text.
@@ -1803,12 +1803,13 @@ export async function rowRuns(all: readonly { type: string; text: string }[], pa
       if (!run.of) lines.push([])
     }
     if (inside) lines.shift()
+    const result: RowColours = []
     side.forEach(({ row, index }, i) => {
       const runs = lines[i]
       if ((other === 'del' || row.type === 'del') && runs?.reduce((sum, x) => sum + x.n, 0) === row.text.length + 1) result[index] = runs
     })
+    if (!publish(result)) return
   }
-  return result
 }
 /** The text on screen stays the very same, with its links. */
 function putRuns(code: HTMLElement, runs: Runs) {
