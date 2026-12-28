@@ -1,6 +1,5 @@
 // Replays a measured review session (PR 5108: the actions, the director's real latencies and plans)
 // through the engine and the controller's decisions, to count how the cursor moves. Tests only.
-import { t } from '../i18n'
 import type { AnchorRef, Cue } from './cue'
 import { COALESCE_MS, CueEngine, RESPONSE_GAP_MS, type Planned } from './engine'
 import { rulesFor, type CursorEvent, type Level } from './screen'
@@ -29,13 +28,13 @@ const linesOf = (f: (typeof findings)[number], shift = 0): AnchorRef => ({ kind:
 function plan(e: CursorEvent, f: (typeof findings)[number], n: number): Cue[] {
   const id = (i: number) => `director:${n}:${i}`
   if (e.kind === 'finding-focused' || e.kind === 'evidence-offscreen')
-    return [{ id: id(0), form: 'scroll-hint', target: linesOf(f, 1), arrive: 'highlight', text: t('cue.retryFixed'), durationMs: 3000, priority: 60 }]
+    return [{ id: id(0), form: 'scroll-hint', target: linesOf(f, 1), arrive: 'highlight', text: 'The retry count is fixed here', durationMs: 3000, priority: 60 }]
   if (e.kind === 'dwell' && e.seconds < 20)
     return [
       { id: id(0), form: 'highlight', target: linesOf(f), durationMs: 1400, priority: 40 },
-      { id: id(1), form: 'label', target: linesOf(f), text: t('cue.twoLines'), durationMs: 4000, priority: 40 }
+      { id: id(1), form: 'label', target: linesOf(f), text: 'These two lines are the evidence', durationMs: 4000, priority: 40 }
     ]
-  if (e.kind === 'dwell') return [{ id: id(0), form: 'pointer', target: { kind: 'element', id: 'btn.ask' }, durationMs: 1000, priority: 40 }, { id: id(1), form: 'label', target: { kind: 'element', id: 'btn.ask' }, text: t('cue.askC'), durationMs: 4000, priority: 40 }]
+  if (e.kind === 'dwell') return [{ id: id(0), form: 'pointer', target: { kind: 'element', id: 'btn.ask' }, durationMs: 1000, priority: 40 }, { id: id(1), form: 'label', target: { kind: 'element', id: 'btn.ask' }, text: 'Not sure? Press C to ask', durationMs: 4000, priority: 40 }]
   if (e.kind === 'decision') return [{ id: id(0), form: 'pointer', target: { kind: 'element', id: 'card.title' }, durationMs: 900, priority: 10 }]
   return []
 }

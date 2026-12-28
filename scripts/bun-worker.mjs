@@ -3,7 +3,7 @@
 // node scripts/bun-worker.mjs
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,7 +32,12 @@ if (!process.versions.bun) {
     mkdirSync(join(dir, 'old'))
     writeFileSync(join(dir, 'old/node'), `#!/bin/sh\n[ "$1" = -p ] && echo '16.13.0 ${dir}/old/node' || exit 4\n`)
     chmodSync(join(dir, 'old/node'), 0o755)
-    execFileSync(join(dir, 'host'), [fileURLToPath(import.meta.url), repo, join(dir, 'broken')], { stdio: 'inherit', env: { PATH: `${join(dir, 'old')}:${process.env.PATH}`, HOME: dir } })
+    // First of all, one of the reviewed checkout, which must never run.
+    mkdirSync(join(repo, 'bin'))
+    writeFileSync(join(repo, 'bin/node'), `#!/bin/sh\necho ran > '${dir}/planted'\nexec '${process.execPath}' "$@"\n`)
+    chmodSync(join(repo, 'bin/node'), 0o755)
+    execFileSync(join(dir, 'host'), [fileURLToPath(import.meta.url), repo, join(dir, 'broken')], { stdio: 'inherit', env: { PATH: `${join(repo, 'bin')}:${join(dir, 'old')}:${process.env.PATH}`, HOME: dir } })
+    assert(!existsSync(join(dir, 'planted')), 'a node of the reviewed checkout was run')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

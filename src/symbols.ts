@@ -39,6 +39,8 @@ export type Source = {
   /** The commit it is, whole: none when the review has lines no commit has. */
   sha?: string
   disk?: string
+  /** The tab's checkout, also where the commit is read from GitHub: no program of it is run. */
+  top?: string
   scope?: 'pr'
   tree(signal?: AbortSignal): Promise<string[]>
   /** Null: there is no room to read it. */
@@ -248,7 +250,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     clearTimeout(watch)
     const job = turn === undefined || owed ? undefined : jobs.get(turn)
     // It takes no search up: it cannot, or it ended and nothing told of it.
-    if (turn === undefined && !owed && jobs.size) watch = setTimeout(() => (orca.log('symbols process: no answer'), drop()), SILENT_MS)
+    if (turn === undefined && !owed && jobs.size) watch = setTimeout(() => (orca.log('symbols process: no answer'), fail('symbols process: no answer')), SILENT_MS)
     if (job) watch = setTimeout(stuck, job.signal.aborted && !hovers ? STOP_MS : SILENT_MS)
   }
   const cut = (job: Job): SymbolAnswer => (job.rows ? { state: 'found', limit: true, sent: job.rows } : { state: 'unknown', limit: true })
@@ -283,6 +285,11 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   const drop = () => {
     end()
     for (const [id, job] of jobs) (jobs.delete(id), job.done(cut(job)))
+  }
+  /** Ends it when it never ran: that says nothing about the code, nor about a limit. */
+  const fail = (why: string) => {
+    for (const [id, job] of jobs) (jobs.delete(id), job.fail(new Error(why)))
+    drop()
   }
   const rest = () => {
     clearTimeout(idle)
@@ -338,8 +345,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
     w.on('exit', (code, signal) => {
       const why = `symbols process ended: ${signal ?? code}`
       if (w === thread) orca.log(why)
-      // It never ran: that says nothing about the code.
-      if (w === thread && !spoke) for (const [id, job] of jobs) (jobs.delete(id), job.fail(new Error(why)))
+      if (w === thread && !spoke) fail(why)
       fell(w)
     })
     return w
@@ -358,7 +364,7 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
   return {
     /** Before `find` and `prove`: they start the process at once. */
     async ready(source: Source) {
-      if (!thread) program = await nodeProgram(source.disk).catch((e: Error) => {
+      if (!thread) program = await nodeProgram(source.disk ?? source.top).catch((e: Error) => {
         orca.log(`symbols process: no Node.js ${NODE_MAJOR} or later found to run it`)
         throw e
       })
@@ -403,8 +409,8 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       if (!github) throw e
       return undefined
     })
-    if (ws) {
-      const top = await gitTop(ws.path)
+    const top = ws && await gitTop(ws.path)
+    if (top) {
       const at = refs.length === 2 ? run(top, ['merge-base', ...refs]) : run(top, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
       const sha = await at.then((x) => x.trim(), (e: unknown) => {
         if (!github) throw e
@@ -432,7 +438,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     }
     await same()
     const pr = { owner: github!.owner, repo: github!.repo, number: github!.number }
-    return fromGithub(gh, pr, refs[1] ? await mergeBaseOf(gh, pr, refs[0], refs[1]) : ref, (files ?? []).filter(isTreePath), same)
+    return { ...fromGithub(gh, pr, refs[1] ? await mergeBaseOf(gh, pr, refs[0], refs[1]) : ref, (files ?? []).filter(isTreePath), same), top }
   }
   async function kept(panel: string, where: SymbolWhere) {
     const source = await sourceOf(panel, where)

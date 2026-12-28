@@ -277,8 +277,8 @@ const KEYBOARD = 2
 const HOVER_MS = 300
 /** What was said of each name of a diff: resting on one again asks nothing. */
 const types = new WeakMap<Review['files'], Map<string, SymbolAnswer>>()
-/** Whether it was said that types cannot be looked up here: once, as every name would say it again. */
-let saidWhy = false
+/** Why types cannot be looked up here, as it was last said: once, as every name would say it again. */
+let saidWhy = ''
 /** The one whose hover may be on screen. */
 let hovered: HoverController | undefined
 function hoverOf(editor: monaco.editor.ICodeEditor) {
@@ -299,7 +299,8 @@ async function typeOf(spot: Spot, signal: AbortSignal): Promise<NameType | undef
   // Without a clone the files are part of what the worker keeps its reads under.
   const answer = known.get(key) ?? await tab('symbols.find', { id: newId(), want: 'type', where: where.github ? where : { ...where, files: [] }, spot: { ...spot, path: gitPath(source, spot) } }, { signal, timeoutMs: 60_000 }).catch((e: unknown) => {
     // A refused tab says why itself.
-    if (!signal.aborted && !refusal && !saidWhy) (saidWhy = true), flash(t('symbols.failed', { error: textOf(why(e)) }), 8000)
+    const error = textOf(why(e))
+    if (!signal.aborted && !refusal && error !== saidWhy) (saidWhy = error), flash(t('symbols.failed', { error }), 8000)
     return undefined
   })
   // A limit may leave more room the next time.

@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { callTool } from '../mcp/tools'
 import * as main from './worker'
-import { recordSession, repliesDir, sessionHasReply, sessionsDir, sweep, takeReplies, tracesDir } from './ask-reply'
+import { recordSession, repliesDir, sessionHasReply, sessionsDir, sweep, takeReplies, tracesDir, writeOver } from './ask-reply'
 
 test('review_reply routes each answer to its question id; taking one leaves the others', async () => {
   const home = await mkdtemp(join(tmpdir(), 'verdict-reply-'))
@@ -209,5 +209,21 @@ test('old traces are swept by their own name only, and not through a link', asyn
     assert.deepEqual((await readdir(dir)).sort(), ['director-plan.json', 'notes.md'])
   } finally {
     await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('two that wait for a crashed holder at once: one saves, the other is told the file moved on', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'verdict-lock-'))
+  try {
+    const file = join(dir, 'a.json')
+    await writeFile(file, 'old')
+    await mkdir(join(dir, '.a.json.lock'))
+    await writeFile(join(dir, '.a.json.lock', 'crashed'), 'half')
+    const ends = await Promise.all(['one', 'two'].map(async (text) => ({ text, end: await writeOver(file, 'old', text) })))
+    assert.deepEqual(ends.map((x) => x.end).sort(), ['moved', 'saved'])
+    assert.equal(await readFile(file, 'utf8'), ends.find((x) => x.end === 'saved')!.text)
+    assert.deepEqual(await readdir(dir), ['a.json'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
   }
 })
