@@ -21,8 +21,6 @@ if (q.get('local') === 'merge') {
 // Avatars: the recording has none; ?avatars=1 gives each comment one, and gh.avatar answers a drawn face
 // (?avatars=fail answers nothing, so the initial stays).
 if (q.get('avatars')) for (const t of threads) for (const c of t.comments) c.author && (c.avatarUrl = `https://avatars.githubusercontent.com/u/${c.author.length}?s=40&v=4`)
-// ?left=1: a LEFT-side range on cart.ts's deleted lines (old 4-5), to see the old side marked.
-if (q.get('left')) { const k = structuredClone(rec.threads[1]); threads.push({ ...k, id: 'PRRT_left', line: 5, startLine: 4, diffSide: 'LEFT', startDiffSide: 'LEFT', originalLine: 5, originalStartLine: 4, comments: k.comments.map((c) => ({ ...c, id: c.id + 'L', body: 'left range' })) }) }
 const viewed = { ...rec.viewed }
 let pendingId, n = 0
 const now = () => new Date().toISOString()

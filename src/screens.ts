@@ -1,8 +1,10 @@
 // The pictures of screens in a change: which changed files are pictures, which UI file each belongs to, and where two pictures differ.
 import type { ReviewFile } from './format'
 
+/** Named as a picture the frame can show. */
+export const PICTURE = /\.(?:png|jpe?g|gif|webp)$/i
 /** A picture the frame can show that git or GitHub gave no lines for. (A Git LFS pointer has lines: those are shown.) GitHub calls a renamed one unchanged also when it is not. */
-export const isPicture = (f: ReviewFile) => /\.(?:png|jpe?g|gif|webp)$/i.test(f.path) && !f.hunks?.length && (f.note === 'binary' || f.note === 'missing' || (f.note === 'renamed' && !!f.previousPath))
+export const isPicture = (f: ReviewFile) => PICTURE.test(f.path) && !f.hunks?.length && (f.note === 'binary' || f.note === 'missing' || (f.note === 'renamed' && !!f.previousPath))
 
 /** Which of the pictures read, the newest first, to forget by their lengths: past 40, or past the room for them. The newest 20 stay: one near the
  *  screen that went would be read again, and push out the next. */

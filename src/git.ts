@@ -1,8 +1,8 @@
 /** `git diff base...head` → review files. Node only: used by the worker and the MCP server, never the editor. */
 import { execFile, spawn } from 'node:child_process'
 import { accessSync, constants, realpathSync, statSync } from 'node:fs'
-import { lstat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { lstat, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve as fullPath, sep } from 'node:path'
 import { bothSides, type CitedFile, isRepoPath, isTreePath, type DiffLine, type Hunk, type ReviewFile } from './format'
 import { coded } from './i18n'
@@ -345,7 +345,7 @@ export async function gitFileAt(cwd: string, ref: string, path: string, resolveS
     if (!matches.length) throw new Error(coded('cited.none', { path }))
     return { path, text: '', matches }
   }
-  if (isDir) throw new Error(coded('git.notFile', { path }))
+  if (isDir || listed?.startsWith('160000 commit ')) throw new Error(coded('git.notFile', { path })) // a folder, or a submodule
   throw new Error(listed === '' ? coded('git.noPath', { path, ref }) : `git cat-file failed: ${error.message}`)
 }
 
@@ -364,10 +364,13 @@ export async function smallFileAtTip(cwd: string, refs: string[], path: string, 
   return Number(size) > max ? 'tooLarge' : run(cwd, ['cat-file', 'blob', blob])
 }
 
-/** The branch's own changes: from the merge base, so commits that landed on base since are not shown as reverted. */
+/** The branch's own changes: from the merge base, so commits that landed on base since are not shown as reverted. Past run's 16 MiB
+ *  the largest files are `missing` their lines, always the same ones for the same commits. */
 export function gitDiff(cwd: string, base: string, head: string): Promise<ReviewFile[]> {
   if (!isSafeRef(base) || !isSafeRef(head)) return Promise.reject(new Error('base and head must be plain git refs'))
-  return run(cwd, [...DIFF, '-U3', `${base}...${head}`, '--']).then(parseUnifiedDiff)
+  const span = [`${base}...${head}`]
+  return run(cwd, [...DIFF, '-U3', ...span, '--']).then(parseUnifiedDiff, (e: Error) =>
+    tooMuch(e) ? fileByFile(cwd, '-U3', span, ({ path, previousPath, status }) => ({ path, ...(previousPath ? { previousPath } : {}), ...(status ? { status } : {}), hunks: [], note: 'missing' }), MOST) : Promise.reject(e))
 }
 
 /** `git diff` as parseUnifiedDiff reads it, whatever the user's color, external tool, text converter, prefix or rename
@@ -375,15 +378,60 @@ export function gitDiff(cwd: string, base: string, head: string): Promise<Review
  *  A converter (textconv) may decrypt, and the review file and the agents would hold that text; diff.submodule=diff runs
  *  a nested diff that does not pass --no-textconv on. */
 export const DIFF = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/', '-M']
+/** What one git may print. */
+const MOST = 16 * 1024 * 1024
+const tooMuch = (e: Error) => /maxBuffer/.test(e.message)
 /** `git -C cwd …`, paths always from the repo's top (the config, not --no-relative: git before 2.28 refuses that); rejects on an exit code not in `ok`. */
 export const run = (cwd: string, args: string[], ok = [0]) =>
   new Promise<string>((resolve, reject) =>
-    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+    execProgram('git', ['-C', cwd, '-c', 'diff.relative=false', ...args], { maxBuffer: MOST }, (error, stdout) => {
       const code = (error as { code?: unknown } | null)?.code
       if (error && (typeof code !== 'number' || !ok.includes(code))) reject(new Error(`git ${args[0]} failed: ${error.message}`))
       else resolve(stdout)
     })
   )
+
+/** How long a fetch is waited for, counted from the press or read it is for: under the editor's own 120 s, so the person reads
+ *  why, and nothing is made from a fetch that ends after they were told. */
+export const FETCH_MS = 100_000
+/** What is left of the time until `until`. */
+export const timeLeft = (until: number) => Math.max(1, until - Date.now())
+export const tooLate = (command: string) => new Error(coded('gh.late', { command }))
+const SILENT_MS = 90_000
+const FETCH_MOST_MS = 30 * 60_000
+const PROGRESS = /^(remote: )?[A-Z][a-z ]+: +\d+(%|, done)/
+const fetches = new Map<string, Promise<string>>()
+/** `git fetch …args`, waited for `ms`. One that still brings data then goes on by itself, as git keeps nothing of one that is
+ *  ended: the same fetch asked again waits for it, or finds its commits. One that says nothing for SILENT_MS is ended: with
+ *  --progress git talks while data moves, over HTTP and SSH alike.
+ *  shortcut: ends git, not its ssh or git-remote-http, which waits on the dead connection; end the group if they pile up. When the first git in PATH
+ *  cannot start, the next one is not listened to: it gets SILENT_MS in all. */
+export function gitFetch(cwd: string, args: string[], ms = FETCH_MS): Promise<string> {
+  const key = JSON.stringify([cwd, args])
+  let going = fetches.get(key)
+  if (!going) {
+    going = new Promise((resolve, reject) => {
+      const silent = new AbortController()
+      const listen = () => setTimeout(() => silent.abort(), SILENT_MS)
+      let timer = listen()
+      const child = execProgram('git', ['fetch', '--progress', ...args], { cwd, timeout: FETCH_MOST_MS, signal: silent.signal }, (error, out, err) => {
+        clearTimeout(timer)
+        if (!error) return resolve(out)
+        if (silent.signal.aborted || (error as { killed?: boolean }).killed) return reject(tooLate('git fetch'))
+        reject(new Error(String(err).split(/[\r\n]+/).filter((line) => line.trim() && !PROGRESS.test(line)).join('\n') || error.message))
+      })
+      child?.stderr?.on('data', () => (clearTimeout(timer), (timer = listen())))
+    })
+    fetches.set(key, going)
+    const end = () => void fetches.delete(key)
+    going.then(end, end)
+  }
+  const fetch = going
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(coded('gh.fetching'))), ms)
+    fetch.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
 
 /** A pathspec naming exactly this file: `src/[id]/page.ts` is not a glob. From the repo's top, as review paths are. */
 export const literal = (path: string) => `:(top,literal)${path}`
@@ -429,8 +477,24 @@ export async function gitWorkingDiff(cwd: string, path: string): Promise<{ base:
  *  (no ref, the working tree and the stash list stay as they are); a clean tree gives HEAD. Untracked
  *  files are not in it. */
 export async function gitSnapshot(cwd: string): Promise<string> {
-  const stash = (await run(cwd, ['stash', 'create'])).trim()
-  return stash || (await run(cwd, ['rev-parse', 'HEAD'])).trim()
+  const dir = await mkdtemp(join(tmpdir(), 'verdict-index-'))
+  try {
+    // On a copy of the index: git locks the one it reads, and an agent's `git add` or commit at that moment would fail.
+    const index = join(dir, 'index')
+    const copy = async () => {
+      const from = fullPath(cwd, lineOf(await run(cwd, ['rev-parse', '--git-path', 'index'])))
+      // With its time: git reads a file again only when it is as new as the index, so a newer copy would hide an edit of the same second and length.
+      const time = new Date((await stat(from)).mtimeMs)
+      await writeFile(index, await readFile(from))
+      await utimes(index, time, time)
+      return { ...process.env, GIT_INDEX_FILE: index }
+    }
+    const own = await copy().catch(() => undefined)
+    const stash = await new Promise<string>((ok, no) => execProgram('git', ['-C', cwd, 'stash', 'create'], { env: own }, (e, out) => (e ? no(new Error(`git stash failed: ${e.message}`)) : ok(String(out).trim()))))
+    return stash || (await run(cwd, ['rev-parse', 'HEAD'])).trim()
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 }
 
 /** The commit HEAD names, or '' outside a repository. */
@@ -438,37 +502,61 @@ export async function gitSnapshot(cwd: string): Promise<string> {
 export const lineOf = (out: string) => out.replace(/\r?\n$/, '')
 export const gitHead = (cwd: string) => run(cwd, ['rev-parse', 'HEAD']).then((x) => x.trim(), () => '')
 
+type Cut = { path: string; previousPath?: string; status?: 'added' | 'deleted'; adds: number; dels: number; blob: string; size: number }
+/** The files of `git diff <span>`, each read alone, six at a time and the smallest first: for a diff over run's 16 MiB. A file too
+ *  large alone, one whose path cannot be asked for again (bytes that are not UTF-8 read as U+FFFD), and one that
+ *  does not fit in `most` with those kept before it, are what `cut` makes of them. */
+async function fileByFile(cwd: string, context: '-U0' | '-U3', span: string[], cut: (f: Cut) => ReviewFile | Promise<ReviewFile>, most = Infinity): Promise<ReviewFile[]> {
+  // --raw -z: `:mode mode old new M\0path\0` per file (a rename or copy: two paths); then, in the same order,
+  // --numstat -z: `adds\tdels\tpath\0`, or `adds\tdels\t\0old\0new\0` for a rename; `-` counts for a binary file.
+  const out = (await run(cwd, [...DIFF, '--raw', '--no-abbrev', '--numstat', '-z', ...span, '--'])).split('\0')
+  const raw: { old: string; blob: string; kind: string }[] = []
+  let i = 0
+  for (let m; (m = /^:\d+ \d+ (\w+) (\w+) (\w)/.exec(out[i]!)); i += /[RC]/.test(m[3]!) ? 3 : 2) raw.push({ old: m[1]!, blob: m[2]!, kind: m[3]! })
+  // By bytes, not lines: a bundle of megabytes may be one line. An id that names no blob here (none on that side, a submodule) counts 0.
+  const sizes = (await new Promise<string>((ok, no) => execProgram('git', ['-C', cwd, 'cat-file', '--batch-check=%(objectsize)'], { maxBuffer: MOST }, (e, text) => (e ? no(e) : ok(String(text))), raw.map((r) => `${r.old}\n${r.blob}\n`).join('')))).split('\n').map((x) => Number(x) || 0)
+  const all: Cut[] = []
+  for (; i < out.length - 1; i++) {
+    const [adds, dels, ...name] = out[i]!.split('\t')
+    const [path, previousPath] = name.join('\t') ? [name.join('\t')] : [out[i + 2]!, out[i + 1]!]
+    if (previousPath !== undefined) i += 2
+    const n = all.length
+    const { blob, kind } = raw[n]!
+    all.push({ path, ...(previousPath !== undefined ? { previousPath } : {}), ...(kind === 'A' ? { status: 'added' as const } : kind === 'D' ? { status: 'deleted' as const } : {}), adds: Number(adds) || 0, dels: Number(dels) || 0, blob, size: sizes[2 * n]! + sizes[2 * n + 1]! })
+  }
+  const read = ({ path, previousPath }: Cut) => {
+    const paths = [...(previousPath !== undefined ? [previousPath] : []), path]
+    return paths.some((p) => p.includes('\ufffd')) ? undefined : run(cwd, [...DIFF, context, ...span, '--', ...paths.map(literal)]).catch((e: Error) => (tooMuch(e) ? undefined : Promise.reject(e)))
+  }
+  const files = new Map<Cut, ReviewFile[]>()
+  const order = [...all].sort((a, b) => a.size - b.size)
+  let left = most
+  for (let n = 0; n < order.length; n += 6) {
+    const some = order.slice(n, n + 6)
+    const texts = await Promise.all(some.map(read))
+    for (const [k, f] of some.entries()) {
+      const text = texts[k] !== undefined && texts[k].length <= left ? texts[k] : undefined
+      left -= text?.length ?? 0
+      // A literal pathspec also matches what is below it (`config` turned into `config/default.json`): that is its own record.
+      const mine = text === undefined ? [] : parseUnifiedDiff(text).filter((x) => x.path === f.path && (x.previousPath ?? x.path) === (f.previousPath ?? f.path))
+      files.set(f, mine.length ? mine : [await cut(f)])
+    }
+  }
+  return all.flatMap((f) => files.get(f)!)
+}
+
 /** What changed since `snap` in the working tree, or up to the later snapshot `to` (tracked files), as hunks without
- *  context. Past run's 16 MiB the files are read one by one; a file too large alone, or one whose path cannot be asked
- *  for again (bytes that are not UTF-8 read as U+FFFD), is listed cut: its sizes and its new content's id, no lines (as capFiles cuts). */
+ *  context. Past run's 16 MiB the files are read one by one (fileByFile); one that is cut is listed with its sizes and its new
+ *  content's id, no lines (as capFiles cuts). */
 export async function gitChangedSince(cwd: string, snap: string, to?: string): Promise<ReviewFile[]> {
   if (![snap, to ?? snap].every((c) => /^[0-9a-f]{7,64}$/.test(c))) throw new Error('snap must be a commit sha')
-  const tooBig = (e: Error) => (/maxBuffer/.test(e.message) ? undefined : Promise.reject(e))
-  const all = await run(cwd, [...DIFF, '-U0', snap, ...(to ? [to] : []), '--']).catch(tooBig)
+  const all = await run(cwd, [...DIFF, '-U0', snap, ...(to ? [to] : []), '--']).catch((e: Error) => (tooMuch(e) ? undefined : Promise.reject(e)))
   if (all !== undefined) return parseUnifiedDiff(all)
   // Between two commits git names each new blob itself, so no path has to be asked for again to tell one content from another.
   // Without a snapshot (an unmerged index) it is the working tree's.
   const end = to ?? (await gitSnapshot(cwd).catch(() => undefined))
-  const span = [snap, ...(end ? [end] : [])]
-  // --raw -z: `:mode mode old new M\0path\0` per file (a rename or copy: two paths); then, in the same order,
-  // --numstat -z: `adds\tdels\tpath\0`, or `adds\tdels\t\0old\0new\0` for a rename; `-` counts for a binary file.
-  const out = (await run(cwd, [...DIFF, '--raw', '--no-abbrev', '--numstat', '-z', ...span, '--'])).split('\0')
-  const blobs: string[] = []
-  let i = 0
-  for (let m; (m = /^:\d+ \d+ \w+ (\w+) (\w)/.exec(out[i]!)); i += /[RC]/.test(m[2]!) ? 3 : 2) blobs.push(m[1]!)
   const top = end ? cwd : await gitTop(cwd)
   // The new side's blob: a rebuild with the same line counts is a new change, not the one seen.
-  const blob = (n: number, p: string) => (end ? blobs[n]!.slice(0, 12) : run(top, ['hash-object', '--', p]).then((x) => x.trim().slice(0, 12), () => ''))
-  const files: ReviewFile[] = []
-  for (let n = 0; i < out.length - 1; i++, n++) {
-    const [adds, dels, ...name] = out[i]!.split('\t')
-    const paths = name.join('\t') ? [name.join('\t')] : [out[++i]!, out[++i]!]
-    const path = paths.at(-1)!
-    const one = paths.some((p) => p.includes('\ufffd')) ? undefined : await run(cwd, [...DIFF, '-U0', ...span, '--', ...paths.map(literal)]).catch(tooBig)
-    // A literal pathspec also matches what is below it (`config` turned into `config/default.json`): that is its own record.
-    const mine = one === undefined ? [] : parseUnifiedDiff(one).filter((f) => f.path === path && (f.previousPath ?? path) === (paths[1] ? paths[0] : path))
-    if (mine.length) files.push(...mine)
-    else files.push({ path, ...(paths[1] ? { previousPath: paths[0] } : {}), hunks: [{ header: `@@ -1,${Number(dels) || 0} +1,${Number(adds) || 0} @@ ${await blob(n, path)}`, lines: [] }] })
-  }
-  return files
+  const id = (f: Cut) => (end ? f.blob.slice(0, 12) : run(top, ['hash-object', '--', f.path]).then((x) => x.trim().slice(0, 12), () => ''))
+  return fileByFile(cwd, '-U0', [snap, ...(end ? [end] : [])], async (f) => ({ path: f.path, ...(f.previousPath ? { previousPath: f.previousPath } : {}), hunks: [{ header: `@@ -1,${f.dels} +1,${f.adds} @@ ${await id(f)}`, lines: [] }] }))
 }

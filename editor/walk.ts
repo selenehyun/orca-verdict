@@ -12,7 +12,7 @@ import { promptPath } from '../src/pr-digest'
 import { coded, codeOf, locale, t, text as textOf } from '../src/i18n'
 import { onFrame, frameRequest, ofTab, sent, tab, waits, whole, why, store } from './pending'
 import { asLedger, emptyLedger, type Ledger, ledgerKey } from '../src/cost'
-import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
+import { act, bound, boundIn, cancelAnswerJump, endBatch, endRestore, current, currentId, cursor, diffEl, discardBox, discarded, draft, drawBar, drawn, flash, focusBox, focusFinding, heldQuestion, hub, intoReview, inWorkspace, listFile, mode, notKept, openMode, openSelectionAnswer, render, review, selectWalkFile, scrollBehavior, setDraft, setMode, setReview, sevVar, shows, syncDisk, typography, walkEl } from './main'
 import { addZone, exposeZones, fitHeight, h, measureAgain, measureZones, newId, now, overflow, scrollDiffTo, sections, syncScroll } from './diff'
 import { previewStop, showMatches, showNarration, showNote, showUnreadable } from './walkthrough'
 import { drawIn } from './ui'
@@ -107,6 +107,8 @@ export function diffText(ref: CodeRef, path: string, source: Review) {
  *  the agent moved (same id), or a file read elsewhere now (other commit, old path, embedded text), is checked again. A read
  *  that ends after its source changed stores nothing (each completion takes the key again and compares). */
 export const checks = new Map<string, Check | 'pending'>()
+/** What a check that is made again said before: shown until the new one is in, or its card would shrink for a moment and move the code below it. */
+const lastFailed = new Map<string, Check>()
 // Cleared when the workspace or commits change, so old keys do not pile up.
 let checksFor = ''
 function missingFile(found: FileText) {
@@ -143,8 +145,15 @@ export async function readCitation(place: CitationPlace, source: Review): Promis
 }
 const sourceOfWalk = (f: Finding) => walk?.answer?.finding === f ? walk.answer.review : undefined
 const checkKey = (f: Finding, s: Stop) => JSON.stringify([sourceKey(s.ref, s.path, sourceOfWalk(f)), f.id, s.key, s.path, s.ref, s.line, s.endLine, s.snippet, s.unconfirmed, s.resolveSuffix, s.pick, s.deletedFallback, s.verification, s.preferred])
-const verifyStop = (s: Stop, found: FileText) => verifyPlace(found.preferred ? { path: found.path ?? s.path, ref: found.ref ?? s.ref, line: s.line } : { ...s, ...s.verification }, found.text)
-export const checkOf = (f: Finding, s: Stop) => (s.kind === 'claim' ? undefined : checks.get(checkKey(f, s)))
+/** GitHub says the same of a file that is not there, a commit that is gone and a repository the account cannot see. */
+const unseen = (found: FileText) => codeOf(found.error) === 'gh.err.notFound'
+/** A read that failed says why: that is no word on whether the file exists. */
+const verifyStop = (s: Stop, found: FileText): Check => found.error !== undefined && (!missingFile(found) || unseen(found)) ? { ok: false, reason: found.error } : verifyPlace(found.preferred ? { path: found.path ?? s.path, ref: found.ref ?? s.ref, line: s.line } : { ...s, ...s.verification }, found.text)
+export const checkOf = (f: Finding, s: Stop) => {
+  if (s.kind === 'claim') return
+  const key = checkKey(f, s), check = checks.get(key)
+  return check && check !== 'pending' ? check : lastFailed.get(key) ?? check
+}
 const stopsOf = (f: Finding) => [walkStops(f), ...answersOf(f).map((a) => walkStops(f, a.id))].flat()
 /** A step or hop by its answer, its id and what it says where: written again by the agent, it is another one (its line may move with the diff).
  *  Indistinguishable stops have no key: the question belongs on the card. */
@@ -165,8 +174,8 @@ export function questionStop(f: Finding, s: Stop | undefined, track?: string) {
 }
 /** Whether the finding still has that step, in its own chain or an answer's. */
 export const hasStop = (f: Finding, key: string) => [undefined, ...answersOf(f).map((a) => a.id)].some((track) => walkStops(f, track).some((s) => stopKey(f, s, track) === key))
-/** A card's step checks as they stand, for its redraw key (editor/diff.ts sectionSig). */
-export const checksOf = (f: Finding) => stopsOf(f).map((s) => checkOf(f, s))
+/** A card's step checks as they stand, for its redraw key (editor/diff.ts sectionSig): without what a dropped one said, as the redraw makes it again. */
+export const checksOf = (f: Finding) => stopsOf(f).map((s) => checks.get(checkKey(f, s)))
 /** One redraw for a burst of checks landing together (a card's stops resolve in the same few ms on open). */
 let soonFrame = 0
 function renderSoon() {
@@ -175,7 +184,7 @@ function renderSoon() {
 }
 export function checkStops(f: Finding) {
   const src = JSON.stringify([inWorkspace(review), review?.repo, review?.github])
-  if (src !== checksFor) ((checksFor = src), checks.clear())
+  if (src !== checksFor) ((checksFor = src), checks.clear(), lastFailed.clear())
   for (const s of stopsOf(f)) {
     const key = checkKey(f, s)
     if (s.kind === 'claim' || checks.has(key)) continue
@@ -208,7 +217,7 @@ let rowMotion: Animation | undefined
 let shownAt = 0
 let walkZone: { id: string; zone: monaco.editor.IViewZone } | undefined
 /** Each step file's text as it was read: Monaco's own has one kind of line end. */
-const walkTexts = new WeakMap<monaco.editor.ITextModel, string>()
+const walkTexts = new Map<monaco.editor.ITextModel, string>()
 /** The file a jump shows, and the tag of its text: none while it is read, nor when that `failed`. */
 export function trailFile(): { path: string; shown?: string; failed?: boolean } | undefined {
   const model = walkStop && walkEditor?.getModel()
@@ -391,7 +400,7 @@ export function requestMore(quote = cursor?.selectionQuote()) {
   void tab('explain.warm', { cost: costKey }).catch(() => null)
 }
 export function sendMore(choice: ExplainChoice = 'more') {
-  if (mode.kind !== 'more' || !drawn) return // not on screen yet (act): the text stays
+  if (mode.kind !== 'more' || !drawn || notKept()) return // not on screen yet (act), or read-only: the text stays
   const f = review?.findings.find((x) => x.id === (mode as { id: string }).id)
   if (!f) return
   // A quick choice is its own question: the guide's example goes only with a plain send.
@@ -457,6 +466,12 @@ export function leaveReview(was: Review) {
   changesTimer = 0
   gh = undefined
   clearTimeout(checksTimer)
+  // Its whole files: nothing shows them any more.
+  fileCache.clear()
+  walkViews.clear()
+  walkEditor?.setModel(null)
+  for (const model of walkTexts.keys()) model.dispose()
+  walkTexts.clear()
 }
 function questionTarget(f: Finding, request: ExplainRequest) {
   const place = questionOrigin(request, review?.files)
@@ -465,6 +480,7 @@ function questionTarget(f: Finding, request: ExplainRequest) {
   return { kind: 'lines' as const, path: place?.path ?? f.file, side, line: place?.line ?? f.line, endLine: place ? place.endLine ?? place.line : f.endLine ?? f.line } as const
 }
 export async function askLive(f: Finding, choice: ExplainChoice, text: string, stepId?: string, quote?: Quote, origin?: Stop | Pick<ExplainRequest, 'walkStop' | 'walkOrigin' | 'origin'>, retry?: ExplainRequest) {
+  if (notKept()) return // the answer would be lost with the tab
   stepBack() // one answer shows at a time
   const investigate = !retry && choice === 'more' && routeMode(text) === 'investigate'
   const requestId = newId()
@@ -503,9 +519,8 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
   // A check reads the workspace itself, and an attached session is told only the finding's own lines.
   const session = !investigate && hub.sessionReady()
   const read = [...places.values()].filter((p) => !investigate && (!session || (p.ref === 'head' && p.path === f.file)))
-  const files: ExplainFile[] = (
-    await Promise.all(read.map(async (p) => ((text) => (text === undefined ? [] : fileWindows(text, p.focus).map((w) => ({ path: p.path, ref: p.ref, ...w }))))((await fileText(p.ref, p.path)).text)))
-  ).flat()
+  const found = await Promise.all(read.map(async (p) => ({ ...p, file: await fileText(p.ref, p.path) })))
+  const files: ExplainFile[] = found.flatMap(({ path, ref, focus, file }) => (file.text === undefined ? [] : fileWindows(file.text, focus).map((w) => ({ path, ref, ...w }))))
   // Cancelled, or replaced (also by another review in the tab), while the code was read: nothing was sent yet, so nothing starts.
   if (live?.requestId !== requestId) return void replaced.delete(requestId)
   if (live.cancelled) {
@@ -518,6 +533,16 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     record(live)
     live = undefined
     cursor?.thinking(false)
+    return render()
+  }
+  // The finding's own code, on the first side that has the file, else GitHub's word that it sees the file on neither: a PR's file is
+  // always on one. Unread, an answer about it would be a guess. (An attached session reads the workspace itself; a step's other file says on its card that it could not be read.)
+  const sides = session ? [] : found.filter(({ path }) => path === f.file)
+  const own = sides.find(({ file }) => !missingFile(file)) ?? sides.find(({ file }) => unseen(file))
+  if (own?.file.error !== undefined) {
+    cursor?.thinking(false)
+    record(live)
+    live = { ...live, state: 'error', error: own.file.error }
     return render()
   }
   const earlier = answersOf(f).flatMap((a) => a.steps)
@@ -705,9 +730,9 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
       const stops = walkStops(probe, to.answerId).filter((s) => s.kind !== 'claim')
       for (const s of stops) {
         const key = checkKey(f, s)
-        const { text } = await fileText(s.ref, s.path)
+        const found = await fileText(s.ref, s.path)
         if (!shows(to.asked)) return wait()
-        if (checkKey(f, s) === key) checks.set(key, verifyPlace(s, text))
+        if (checkKey(f, s) === key) checks.set(key, verifyStop(s, found))
         else moved = true
       }
       // Right before it is stored, every hop against the code the question was asked about: a source that changed since (새로고침,
@@ -742,7 +767,7 @@ export function addLive(requestId: string, piece: { answer?: string; step?: Step
     if (shown && first) cursor?.thinking(false)
     // Only when the person is still on that card and not already walking: never move them.
     if (shown && firstStep && currentId === f.id && mode.kind === 'none' && !walk && hub.wideEl.hidden) openWalk(f.id, 0, l.answerId)
-  })
+  }).catch(reportError) // the pieces after this one still land
 }
 
 export function renderWalk() {
@@ -1101,14 +1126,16 @@ export let costTick = 0
 export const toggleCost = () => ((costOpen = !costOpen), drawBar())
 /** The worker adds each call to the ledger in storage; this editor shows what is there. */
 export async function loadCost(r: Review) {
-  costKey = ledgerKey(r)
-  ledger = asLedger(await orca.storage.get(costKey).catch(() => null))
+  const key = (costKey = ledgerKey(r))
+  const read = asLedger(await orca.storage.get(key).catch(() => null))
+  if (key === costKey) ledger = read // else another review took the tab
 }
 
 export function wireIndicators() {
   orca.storage.onDidChange(({ key }) => {
     if (key !== costKey) return
     void orca.storage.get(key).then((v) => {
+      if (key !== costKey) return
       ledger = asLedger(v)
       costTick = Date.now()
       drawBar()
@@ -1249,9 +1276,9 @@ async function renewSeen(r: Review) {
   }
 }
 let changesAt = 0
-/** Checks and files read while the tab had no file: read again. */
+/** Checks that failed, perhaps only because the file could not be read then: made again. */
 export function dropFailedChecks() {
-  for (const [k, c] of checks) if (c !== 'pending' && !c.ok) checks.delete(k)
+  for (const [k, c] of checks) if (c !== 'pending' && !c.ok) (lastFailed.set(k, c), checks.delete(k))
 }
 let changesTimer = 0
 const CHANGES_GAP_MS = 1500
