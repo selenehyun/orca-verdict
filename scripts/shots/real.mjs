@@ -1765,14 +1765,17 @@ if (process.argv[5] === 'changed-behavior') {
     // Closed, the note is back with its button; asked again, the card follows its line onto the next head.
     await press('.changed-behavior-row')
     await sleep(500)
-    await press(`${card} header [data-anchor^="close."]`)
+    // On the icon itself: Monaco hears every press in the code, and an SVG element as its target is an error there (finish).
+    await press(`${card} header [data-anchor^="close."] svg`)
     await focused(button)
     await press(button)
     await focused(input)
     await cdp('Input.insertText', { text: '테스트는 있어?' })
     const again = /review_reply \{ id: "([^"]+)"/.exec(await send())[1]
-    await ev(`window.__replies = { ${JSON.stringify(again)}: '아직 없어요.' }`)
+    await ev(`window.__replies = { ${JSON.stringify(again)}: '아직 없어요.\\n\\n<details><summary>근거</summary>\\n\\n찾은 테스트가 없어요.\\n\\n</details>' }`)
     await wait(`document.querySelector('${card}').innerText.includes('아직 없어요')`)
+    await press(`${card} summary .fold-arrow`)
+    assert.equal(await ev(`document.querySelector('${card} details').open`), true, 'a press on the arrow opens the fold')
     await ev(`(() => {
       const doc = JSON.parse(window.__text)
       window.__gh.pr.headSha = doc.github.headSha = 'f'.repeat(40)
@@ -8868,7 +8871,7 @@ if (process.argv[5] === 'answer-place') {
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   await sleep(500)
   assert.ok(await ev('window.__blurs'), 'the window lost the focus')
-  assert.deepEqual(await ev(`[window.__bubble(), document.activeElement.className]`), [sixth, 'btn sm ac-question-close'], 'the bubble and the keyboard are where they were')
+  assert.deepEqual(await ev(`[window.__bubble(), document.activeElement.className]`), [sixth, 'btn sm icon ac-question-close'], 'the bubble and the keyboard are where they were')
   await key('Escape', 'Escape')
   await until(`!window.__bubble() && ${landed(sixth)}`, 'Esc still closes it')
   await ev('document.activeElement.blur()')
