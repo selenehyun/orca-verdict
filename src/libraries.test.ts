@@ -89,13 +89,16 @@ test('an address means a package, a version and a file, or nothing', () => {
     return typeof want === 'object' && 'name' in want ? [want.name, want.spec, want.cdn?.('9.9.9')] : want
   }
   assert.deepEqual([
-    'https://esm.sh/react', 'https://esm.sh/react-dom@18.3.1/client?external=react', 'https://esm.sh/react@18.3.1/es2022/react.mjs', 'https://esm.sh/scheduler@^0.23.2?target=es2022', 'https://esm.sh/v135/@acme/kit@1/a',
-    'https://esm.sh/*kit@1', 'https://esm.sh/kit@1&deps=react@18/es2022/kit.mjs', 'https://esm.sh/node/process.mjs', 'https://esm.sh/gh/acme/kit', 'https://cdn.jsdelivr.net/npm/lit@3/+esm', 'https://cdn.jsdelivr.net/npm/@acme/kit/a.js/+esm', 'https://unpkg.com/lit@3/a.js?module'
+    'https://esm.sh/react', 'https://esm.sh/react-dom@18.3.1/client', 'https://esm.sh/react@18.3.1/es2022/react.mjs', 'https://esm.sh/scheduler@^0.23.2?target=es2022', 'https://esm.sh/v135/@acme/kit@1/a',
+    'https://esm.sh/node/process.mjs', 'https://esm.sh/gh/acme/kit', 'https://cdn.jsdelivr.net/npm/lit@3/+esm', 'https://cdn.jsdelivr.net/npm/@acme/kit/a.js/+esm', 'https://unpkg.com/lit@3/a.js?module'
   ].map(made), [
-    ['react', '', 'https://esm.sh/react@9.9.9?target=es2022'], ['react-dom', '18.3.1', 'https://esm.sh/react-dom@9.9.9/client?external=react&target=es2022'], ['react', '18.3.1', 'https://esm.sh/react@9.9.9/es2022/react.mjs'],
-    ['scheduler', '^0.23.2', 'https://esm.sh/scheduler@9.9.9?target=es2022'], ['@acme/kit', '1', 'https://esm.sh/v135/@acme/kit@9.9.9/a?target=es2022'], ['kit', '1', 'https://esm.sh/*kit@9.9.9?target=es2022'], ['kit', '1', 'https://esm.sh/kit@9.9.9&deps=react@18/es2022/kit.mjs'],
+    ['react', '', 'https://esm.sh/react@9.9.9?target=es2022'], ['react-dom', '18.3.1', 'https://esm.sh/react-dom@9.9.9/client?target=es2022'], ['react', '18.3.1', 'https://esm.sh/react@9.9.9/es2022/react.mjs'],
+    ['scheduler', '^0.23.2', 'https://esm.sh/scheduler@9.9.9?target=es2022'], ['@acme/kit', '1', 'https://esm.sh/v135/@acme/kit@9.9.9/a?target=es2022'],
     'trusted', { not: 'site' }, ['lit', '3', 'https://cdn.jsdelivr.net/npm/lit@9.9.9/+esm'], ['@acme/kit', '', 'https://cdn.jsdelivr.net/npm/@acme/kit@9.9.9/a.js/+esm'], ['lit', '3', 'https://unpkg.com/lit@9.9.9/a.js?module']
   ])
+  // Other packages come in with these, or stay out: no build of the one that is named.
+  for (const x of ['kit@1?deps=react@17', 'kit@1?external=react', 'kit@1?alias=react:evil', 'kit@1?bundle', 'kit@1?target=es2022&deps=evil@1', 'kit@1?target=es2022&target=x', '*kit@1', 'kit@1&deps=evil@1/es2022/kit.mjs', 'kit@1/X-ZXZpbA/es2022/kit.mjs', 'kit@1/es2022/kit.bundle.mjs'])
+    assert.deepEqual(libraryAt(`https://esm.sh/${x}`), { not: 'site' }, x)
   assert.deepEqual(['', '/3', '/3.4', '/3.4.17'].map((x) => libraryAt(`https://cdn.tailwindcss.com${x}`)), Array(4).fill('tailwind'))
   assert.deepEqual(['/3.4.1', '/3.1', '/4.0.0', '/3.4.17?plugins=forms'].map((x) => libraryAt(`https://cdn.tailwindcss.com${x}`)), [...Array(3).fill({ not: 'site' }), { not: 'plugins' }], 'an exact version is no other one')
   // cdnjs has its own names: one that is not known as a package says nothing about npm.

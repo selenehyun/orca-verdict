@@ -11,7 +11,7 @@ import { announce, LONG } from './github'
 import { keepRead, render } from './main'
 import { type Asked, buildPage, type Page, type Take } from './page-build'
 import { SANDBOX } from './page-guard'
-import { compiler } from './page-modules'
+import { type Compiled, compiler } from './page-modules'
 import { frameRequest, store, whole } from './pending'
 import { Btn, BusyBtn, drawOver } from './ui'
 import { whereOf } from './walk'
@@ -40,6 +40,8 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   let view: View = next === undefined ? 'before' : 'after'
   /** The row whose package or site the person just let load. */
   let letting: Asked | undefined
+  /** It came, or was sent on to a site that waits for the person. */
+  let came = false
   /** The addresses of other sites the person let load for this file, of this pull request or branch. */
   const key = JSON.stringify([r.github ? [r.github.owner, r.github.repo, r.github.number] : [r.repo?.workspacePath, r.repo?.head], id])
   const sites = new Set((await sitesOf())[key])
@@ -52,7 +54,8 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   let had = new Map<string, PageFile>()
   /** Ends all that is read at the commits that show. */
   let commits = new AbortController()
-  let compile = compiler(AbortSignal.any([signal, commits.signal]))
+  /** The modules of these commits, by their text. */
+  let compiled = new Map<string, Compiled>()
   /** Reads for a page, until `stop`; then the worker drops what still waits. `keep`: gets what was read, by its key and address. */
   function reader(stop: AbortSignal, keep: (key: string, file: PageFile, address: string) => void) {
     const page = crypto.randomUUID(), letNow = letting
@@ -69,14 +72,15 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
       return file
     }
     return {
-      compile: (at: string, text: string) => compile(at, text, stop),
-      library(address: string, room: number, take: Take, { within, sites: from }: { within?: { address: string; version?: string }; sites?: string[] }) {
+      async library(address: string, room: number, take: Take, { within, sites: from }: { within?: { address: string; version?: string }; sites?: string[] }) {
         const lets = [...sites, ...(letNow && !letNow.version ? [letNow.address] : [])]
-        return once(within ? `${address} ${within.address} ${within.version}` : address, address, take, (take) => whole('page.library', {
+        const file = await once(within ? `${address} ${within.address} ${within.version}` : address, address, take, (take) => whole('page.library', {
           ...of, address, room, ...(letNow?.address === address && letNow.version ? { allow: letNow.version } : {}), ...(within ? { within } : {}),
           // The address itself waits for the person, or came with one that did. It may be sent on to any site they let.
           ...(from || lets.includes(address) ? { sites: [...new Set([...(from ?? []), ...lets.map((x) => new URL(x).host)])] } : {})
         }, o, take))
+        if (letNow && (address === letNow.address ? file.data !== undefined || file.at : file.at === letNow.address && file.data !== undefined)) came = true
+        return file
       },
       file: (side: Side, path: string, room: number, take: Take) => once(`${side} ${path}`, path, take, (take) => whole('page.file', { ...of, path, ref: of.commits[side], room }, o, take))
     }
@@ -90,10 +94,12 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     const stop = AbortSignal.any([signal, commits.signal, mine.signal, time.signal])
     const got: [key: string, file: PageFile, address: string][] = []
     const read = reader(stop, (...x) => got.push(x))
+    const over = new AbortController()
     made[side] ??= 'reading'
-    const page = await buildPage(text[side]!, whereOf(side, id, r).where!.path, { ...read, file: (...x) => read.file(side, ...x) }, stop)
+    const page = await buildPage(text[side]!, whereOf(side, id, r).where!.path, { ...read, file: (...x) => read.file(side, ...x), compile: compiler(compiled, AbortSignal.any([stop, over.signal])) }, stop)
       .catch((e: unknown) => (console.warn('page not built', e), 'failed' as const))
     clearTimeout(timer)
+    over.abort()
     if (signal.aborted || mine.signal.aborted) return
     // What the page did not take is not kept.
     if (typeof page === 'object') for (const [key, file, address] of got) if (!page.asked.some((x) => x.not && x.address === address)) had.set(key, file)
@@ -115,6 +121,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   async function allow(x: Asked) {
     const place = [...el.querySelectorAll('.page-out .btn')].indexOf(document.activeElement!)
     letting = x
+    came = false
     draw()
     const now = commits
     await again()
@@ -125,14 +132,13 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
     for (const page of pagesOn()) page.asked = page.asked.map((y) => y.address === x.address && y.not ? { ...x, ...y, ask: y.ask ?? (y.not === 'offline' || undefined) } : y)
     draw()
     const row = pagesOn().flatMap((page) => page.asked).find((y) => y.address === x.address && y.not)
-    if (!x.version && !row) await letSite(x.address)
-    announce(row?.not ? reason(row) : t('page.loaded', { list: usedBy(pagesOn()).join(', ') }))
+    if (!x.version && came && !row) await letSite(x.address)
+    announce(row ? reason(row) : !came ? t('preview.failed') : t('page.loaded', { list: usedBy(pagesOn()).join(', ') }))
     if (document.activeElement === document.body) {
       const left = el.querySelectorAll<HTMLElement>('.page-out .btn')
       ;(left[Math.min(place, left.length - 1)] ?? el.querySelector<HTMLElement>('summary, .btn'))?.focus({ preventScroll: true })
     }
   }
-  /** Kept only once it has loaded, or was sent on to a site that waits for the person. */
   async function letSite(address: string) {
     sites.add(address)
     await (keeping = keeping.then(async () => {
@@ -227,7 +233,7 @@ export async function drawPage(el: HTMLElement, signal: AbortSignal, r: Review, 
   return async (now: Review, old?: string, next?: string) => {
     commits.abort()
     commits = new AbortController()
-    compile = compiler(AbortSignal.any([signal, commits.signal]))
+    compiled = new Map()
     r = now
     text = { base: old, head: next }
     had = new Map()

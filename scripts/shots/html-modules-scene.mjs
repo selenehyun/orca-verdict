@@ -76,7 +76,14 @@ export const move = (x) => { x.done = !x.done }`,
   'design/rules/reads.js': `import { late, old } from './early.js'; export const read = () => late; log('old ' + old); try { read() } catch (e) { log(e.name) }`,
   'design/rules/star-a.js': `export * from './star-b.js'; export const a = 1`,
   'design/rules/star-b.js': `export * from './star-a.js'; export const b = 2`,
-  'design/rules/config.js': `log(new URL(import.meta.url).search); export default 0`,
+  'design/rules/config.js': `const { search, hash } = new URL(import.meta.url); log(search + hash); export default 0`,
+  // Names that something has to give a module to run it, one variable under two names, and two that only look like one.
+  'design/rules/names.js': `export function __verdict() { return 'ok' } export const System = 1, exports_1 = 2; const require = 3, exports = 4, context_1 = 5; export let __moduleName = 6; const { p, ...__rest } = { p: 0, q: 7 }; export { __rest }; export const sum = ({ __verdict_ }) => { const __verdict__ = __verdict_; return require + exports + context_1 + __verdict__ }`,
+  'design/rules/go.js': `export let go; export const went = new Promise((ok) => { go = ok })`,
+  'design/rules/base.js': `let n = 3; export { n as x, n as y }; export let z = 3`,
+  'design/rules/as-x.js': `export { x as item, x as other } from './base.js'`,
+  'design/rules/as-y.js': `import { y, z } from './base.js'; export { y as item, z as other }`,
+  'design/rules/barrel.js': `export * from './as-x.js'; export * from './as-y.js'`,
   'design/rules/in/blocked.js': `import { other } from 'other'; import { lib } from 'lib'; log('not here ' + other + lib)`,
   'design/rules/in/other.js': `import { other } from 'other'; log(other)`,
   'design/rules/data': `{ "n": 7 }`,
@@ -100,11 +107,16 @@ ${module(`import './rules/waits.js'; import './rules/opens.js'; log('entry')`)}
 ${module(`import { lib, none } from 'lib'; log('not here')`)}
 <script type="module" src="rules/early.js"></script>
 ${module(`import * as a from './rules/star-a.js'; import * as b from './rules/star-b.js'; log(Object.keys(a) + ' ' + Object.keys(b))`)}
-${module(`import './rules/config.js?variant=a'; import './rules/config.js?variant=b'; import './rules/config.js?variant=a'`)}
+${module(`import './rules/config.js?variant=a'; import './rules/config.js?variant=b'; import './rules/config.js?variant=a'; import './rules/config.js#one'; import './rules/config.js#two'; import './rules/config.js#one'`)}
 <script type="module" src="rules/in/blocked.js"></script>
 <script type="module" src="rules/in/other.js"></script>
 ${module(`import data from './rules/data' with { type: 'json' }; log('data ' + data.n)`)}
 ${module(`import data from './rules/data.json'; log('not here')`)}
+${module(`import data from './rules/data.json' with { type: 'json' }; import('./rules/data.json').catch((e) => log('json ' + data.n + ' ' + e.name))`)}
+${module(`import { __verdict, System, exports_1, __moduleName, __rest, sum } from './rules/names.js'; log([typeof context_1, __verdict(), System, exports_1, __moduleName, __rest.q, sum({ __verdict_: 8 })].join())`)}
+${module(`import { go, went } from './rules/go.js'; go('went'); log(await went)`)}
+${module(`import { item } from './rules/barrel.js'; log('item ' + item)`)}
+${module(`import { other } from './rules/barrel.js'; log('not here')`)}
 ${module(`import data from './rules/bad.json' with { type: 'json' }; log('not here')`)}
 ${module(`log('stops'); throw new Error('no board')`)}
 ${module(`import 'gone'; log('not here')`)}
@@ -115,13 +127,18 @@ ${module(`import 'gone'; log('not here')`)}
 function worker(files, sites) {
   Object.assign(window, { __asked: [], __said: [], __files: files })
   const allowed = new Set()
-  addEventListener('message', (e) => { if (e.data?.said) window.__said = e.data.said })
+  // Only the frame that shows: one that is on its way out may still speak.
+  addEventListener('message', (e) => { if (e.data?.said && e.source === document.querySelector('.page-frames iframe')?.contentWindow) window.__said = e.data.said })
   const base64 = (text) => btoa(Array.from(new TextEncoder().encode(text), (x) => String.fromCharCode(x)).join(''))
   let handlers
   Object.defineProperty(window, '__handlers', { get: () => handlers, set: (v) => {
     handlers = Object.assign(v, {
       'file.read': async ({ path }) => ({ text: files[path] ?? '' }),
-      'page.file': async ({ path }) => (window.__asked.push(path), files[path]) === undefined ? { not: 'missing' } : { data: base64(files[path]) },
+      'page.file': async ({ path }) => (window.__asked.push(path), files[path]) === undefined ? { not: 'missing' } : files[path].length > 1_000_000 ? { parts: path, size: files[path].length * 4 } : { data: base64(files[path]) },
+      'answer.part': async ({ token, offset }) => { // as src/gh-model.ts partOf
+        const text = JSON.stringify({ data: base64(files[token]) }), next = offset + 500_000
+        return { text: text.slice(offset, next), ...(next < text.length ? { next } : {}) }
+      },
       'page.library': async ({ address, allow, sites: let_ }) => {
         window.__asked.push(`${address}${allow ? ` ${allow}` : ''}${let_ ? ' of its site' : ''}`)
         await new Promise((go) => setTimeout(go, 20))
@@ -166,20 +183,18 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
     assert.fail(`Nothing to press at ${selector}`)
   }
   const rows = () => ev(`[...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('b')?.textContent ?? '', x.querySelector('code').textContent, !!x.querySelector('button')])`)
-  const load = async (address) => {
-    await ev('window.__said = []')
+  /** Lets a row load, and waits for a new frame that has `part` in it and has said `last`. */
+  const load = async (address, part, last) => {
+    await ev(`window.__said = []; window.__was = ${query('iframe')}`)
     await press(`[data-anchor="page.load:${address}"]`)
-    await wait(`!${query(`[data-anchor="page.load:${address}"]`)} && window.__said.length`)
-    await sleep(500)
+    await wait(`${query('iframe')} && ${query('iframe')} !== window.__was && ${query('iframe')}.srcdoc.includes(${JSON.stringify(part)}) && window.__said.includes(${JSON.stringify(last)}) && !${query(`[data-anchor="page.load:${address}"]`)}`)
   }
-  const page = () => ev(`${query('iframe')}.srcdoc`)
 
   await wait(query('.file .view-lines'))
   await ev(`document.head.append(Object.assign(document.createElement('meta'), { httpEquiv: 'Content-Security-Policy', content: ${JSON.stringify(ORCA)} }))`)
   assert.deepEqual(await ev('window.__asked'), [])
   await press('[data-anchor="file-view:preview:design/board.html"]')
-  await wait('window.__said.length >= 10')
-  await sleep(300)
+  await wait(`window.__said.includes('TypeError') && window.__said.length >= 10`)
   // Each module ran once, after the page was read, what is imported first, with the values the others have by now.
   const ran = ['parsed', 'view', 'store function', 'card', 'main /design/board/main.js', 'drawn 1 1', 'late', 'late is here', 'TypeError']
   const said = await ev('window.__said')
@@ -194,20 +209,17 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
   await shot('before')
 
   // A package deep in the graph, by its button: the page goes on with it.
-  await load(SCALE)
-  await wait(`window.__said.includes('chart')`)
+  await load(SCALE, 'acme-scale@1.0.3', 'chart')
   assert.ok((await ev('window.__asked')).includes(`${SCALE} 1.0.3`))
   // A font: its style sheet and its file with one press, of the two sites the row names. No other site comes with it.
-  await load(FONTS)
+  await load(FONTS, 'data:font/woff2;base64,d09G', 'chart')
   assert.deepEqual((await ev('window.__asked')).filter((x) => x.endsWith('of its site') && !x.startsWith(FONTS)), [`${FONT} of its site`])
-  assert.ok((await page()).includes('data:font/woff2;base64,d09G'))
   // The picture is sent on to a site that no row named: that one asks for itself, and nothing was taken from it.
   await press(`[data-anchor="page.load:${LOGO}"]`)
   await wait(query(`[data-anchor="page.load:${MOVED}"]`))
   assert.deepEqual((await rows()).filter(([, , ask]) => ask), [['files.example', MOVED, true]])
   assert.equal(await ev(`document.activeElement.dataset.anchor`), `page.load:${MOVED}`, 'the next row that waits has the focus')
-  await load(MOVED)
-  assert.ok((await page()).includes('<img src="data:image/svg+xml;base64,'))
+  await load(MOVED, '<img src="data:image/svg+xml;base64,', 'chart')
   assert.deepEqual((await rows()).toSorted(), waits.filter(([, , ask]) => !ask).toSorted())
   await ev(`${query('.file')}.scrollIntoView()`)
   await sleep(300)
@@ -227,22 +239,22 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
 
   // What a browser does with modules, one rule each. The order is a browser's own.
   await commit('e', RULES)
-  await wait(`window.__said.includes('stops') && document.querySelectorAll('.page-out li').length >= 6`)
-  await sleep(300)
+  await wait(`window.__said.includes('stops') && document.querySelectorAll('.page-out li').length >= 7`)
   assert.deepEqual(await ev('window.__said'), [
-    'parsed', 'no import', 'plain waited', 'defer', 'waits', 'opens', 'waited', 'entry', 'slow', 'two', 'one two', 'old undefined', 'ReferenceError', 'late 1', 'a,b a,b', '?variant=a', '?variant=b', 'other', 'data 7', 'stops'
+    'parsed', 'no import', 'plain waited', 'defer', 'waits', 'opens', 'waited', 'entry', 'slow', 'two', 'one two', 'old undefined', 'ReferenceError', 'late 1', 'a,b a,b', '?variant=a', '?variant=b', '#one', '#two', 'other', 'data 7', 'json 8 TypeError', 'undefined,ok,1,2,6,7,20', 'went', 'item 3', 'stops'
   ])
   // What a browser refuses is in the list with its reason, and stops nothing else.
   assert.deepEqual(await ev(`Object.fromEntries([...document.querySelectorAll('.page-out li')].map((x) => [x.querySelector('code').textContent, x.querySelector('span').textContent]))`), {
     'design/board.html: <script> 10': "모듈이 실행 중에 멈췄어요: SyntaxError: The requested module 'lib' does not provide an export named 'none'",
-    'design/board.html: <script> 19': '모듈이 실행 중에 멈췄어요: Error: no board',
+    'design/board.html: <script> 22': "모듈이 실행 중에 멈췄어요: SyntaxError: The requested module './rules/barrel.js' contains conflicting star exports for name 'other'",
+    'design/board.html: <script> 24': '모듈이 실행 중에 멈췄어요: Error: no board',
     lib: 'import map에서 이 모듈의 주소를 찾지 못했어요.',
     gone: 'import map에서 이 모듈의 주소를 찾지 못했어요.',
     'design/rules/bad.json': '올바른 JavaScript나 JSON이 아니에요.',
     'design/rules/data.json': "JSON은 import에 type: 'json'이 있어야 불러와요."
   })
 
-  // The limits of one page: 150 files, and 32 MB of characters with what a module of JSON becomes in the page.
+  // The limits of one page: 150 files, and 32 MB with what a module of JSON becomes in the page. A module of 5 MB is one by its bytes.
   const parsed = `<script>window.said = []; window.log = (what) => { said.push(what); parent.postMessage({ said }, '*') }; log('parsed')</script>`
   await commit('f', `<title>Many</title>${Array.from({ length: 151 }, (_, i) => `<img src="p/${i + 1}.png">`).join('')}${parsed}`)
   assert.equal(await ev('new Set(window.__asked).size'), 150)
@@ -251,6 +263,15 @@ export async function scene({ ev, cdp, click, sleep, OUT, logs, name }) {
   await commit('9', `<title>Big</title>${parsed}${Array.from({ length: 34 }, (_, i) => module(`import x from './big${i}.json' with { type: 'json' }; log(x.length)`)).join('')}`)
   await wait(`window.__said.length + document.querySelectorAll('.page-out li').length === 35`)
   assert.ok((await ev('window.__said')).length > 5 && await ev(`${query('iframe')}.srcdoc.length`) < 32 * 1024 * 1024)
+  // 2 million letters of 3 bytes. And 60 short modules, each with 100 names whose addresses have 8,000 letters: what they mean is in the page too.
+  await ev(`window.__files['design/long.js'] = '/*' + '가'.repeat(2_000_000) + '*/ log("not here")'; window.__files['design/table.js'] = 'export {}'`)
+  const names = Array.from({ length: 100 }, (_, i) => `far${i}`)
+  await commit('8', `<title>Long</title><script type="importmap">${JSON.stringify({ imports: Object.fromEntries(names.map((x) => [x, `./table.js?${x}${'x'.repeat(8000)}`])) })}</script>${parsed}${module(`import './long.js'`)}${module(`log('after')`)}${
+    Array.from({ length: 60 }, (_, i) => module(`${names.map((x) => `import '${x}'`).join(';')}; log('far ${i}')`)).join('')}`)
+  await wait(`window.__said.includes('after')`)
+  const large = (await rows()).map(([, address]) => address)
+  assert.ok(large.includes('design/long.js') && large.filter((x) => x.includes('<script>')).length > 5, large.join())
+  assert.ok(!(await ev('window.__said')).includes('not here') && await ev(`${query('iframe')}.srcdoc.length`) < 32 * 1024 * 1024)
   assert.equal(await ev('document.documentElement.scrollWidth <= innerWidth'), true)
   assert.deepEqual(logs.filter((line) => line.startsWith('EXC ')), [])
   console.log('PASS html-modules')

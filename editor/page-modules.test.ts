@@ -13,7 +13,7 @@ async function threads(body: (o: { threads: { ended: boolean; onmessage?: (e: ob
       ended = false
       onmessage?: (e: object) => void
       constructor() { made.push(this); setTimeout(() => act.ready(this)) }
-      postMessage({ at }: { at: string }) { setTimeout(() => !this.ended && this.onmessage?.({ data: { code: at } })) }
+      postMessage(text: string) { if (text !== 'endless') setTimeout(() => !this.ended && this.onmessage?.({ data: { code: text } })) }
       terminate() { this.ended = true }
     }
   })
@@ -26,25 +26,38 @@ async function threads(body: (o: { threads: { ended: boolean; onmessage?: (e: ob
 const after = (ms: number) => { const stop = new AbortController(); setTimeout(() => stop.abort(new Error('late')), ms); return stop.signal }
 const never = new AbortController().signal
 
-test('a thread that does not start is not waited for, and the next page gets a new one', () => threads(async ({ threads, act }) => {
-  const compile = compiler(never)
+test('a thread that does not start is not waited for, and the next build gets a new one', () => threads(async ({ threads, act }) => {
   const { fetch, ready } = act
   act.fetch = (stop) => new Promise((_, no) => stop.addEventListener('abort', () => no(stop.reason)))
-  await assert.rejects(compile('a', '', after(10)), /late/)
+  await assert.rejects(compiler(new Map(), after(10))('a'), /late/)
   assert.equal(threads.length, 0)
   act.fetch = fetch
   act.ready = () => {}
-  await assert.rejects(compile('a', '', after(10)), /late/)
+  await assert.rejects(compiler(new Map(), after(10))('a'), /late/)
   act.ready = (one) => one.onerror?.({ message: 'no thread' })
-  await assert.rejects(compile('a', '', never), /no thread/)
+  const compile = compiler(new Map(), never)
+  await assert.rejects(compile('a'), /no thread/)
   act.ready = ready
-  assert.deepEqual([await compile('a', '', never), await compile('b', '', never)], [{ code: 'a' }, { code: 'b' }])
+  assert.deepEqual([await compile('a'), await compile('b')], [{ code: 'a' }, { code: 'b' }])
   assert.deepEqual(threads.map((x) => x.ended), [true, true, false])
 }))
 
 test('closing the preview ends the thread, also one that is still starting', () => threads(async ({ threads, act }) => {
   const closed = new AbortController()
   act.ready = () => closed.abort(new Error('closed'))
-  await assert.rejects(compiler(closed.signal)('a', '', closed.signal), /closed/)
+  await assert.rejects(compiler(new Map(), closed.signal)('a'), /closed/)
   assert.deepEqual(threads.map((x) => x.ended), [true])
+}))
+
+test('two builds that share a module: one that ends, or never gets an answer, holds up no other', () => threads(async ({ threads }) => {
+  const done = new Map(), first = new AbortController()
+  const [one, two] = [compiler(done, first.signal), compiler(done, never)]
+  const stuck = one('endless'), waits = one('shared')
+  assert.deepEqual(await two('shared'), { code: 'shared' })
+  first.abort(new Error('ended'))
+  await assert.rejects(stuck, /ended/)
+  await assert.rejects(waits, /ended/)
+  // What one made, the next has without a thread.
+  assert.deepEqual([await compiler(done, never)('shared'), await two('other')], [{ code: 'shared' }, { code: 'other' }])
+  assert.deepEqual(threads.map((x) => x.ended), [true, false])
 }))

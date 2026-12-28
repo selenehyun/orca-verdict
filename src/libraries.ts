@@ -54,10 +54,12 @@ export function libraryAt(address: string): Wanted | 'tailwind' | 'trusted' | { 
   let name: string | undefined, spec = '', file: string | undefined, by: Wanted['by'], cdn: Wanted['cdn'], own: true | undefined
   if (host === 'esm.sh') {
     if (/^\/(?:v\d+\/)?node\/\w+\.mjs$/.test(pathname)) return 'trusted'
-    const m = /^(\/(?:v\d+\/|stable\/)?\*?)((?:@[^/@]+\/)?[^/@&]+)(?:@([^/&]+))?((?:&[^/]*)?(?:\/.*)?)$/.exec(pathname)
+    // What has the CDN put other packages into it, or leave some out, is no build of this package: `?deps=`, `*`, `&…`, `/X-…/`, `.bundle.mjs`.
+    if ((search && !/^\?target=\w+$/.test(search)) || /&|\/X-[^/]*\/|\.bundle\b/.test(pathname)) return no
+    const m = /^(\/(?:v\d+\/|stable\/)?)((?:@[^/@]+\/)?[^/@]+)(?:@([^/]+))?(\/.*)?$/.exec(pathname)
     if (m && !['gh', 'jsr', 'pr'].includes(m[2]!)) [name, spec] = [m[2], m[3] ?? '']
     // For this browser, not for one it does not know.
-    if (m) cdn = (v) => `https://esm.sh${m[1]}${m[2]}@${v}${m[4]}${/[?&]target=/.test(search) || /\/es(?:\d{4}|next)\//.test(m[4]!) ? search : `${search ? `${search}&` : '?'}target=es2022`}`
+    if (m) cdn = (v) => `https://esm.sh${m[1]}${m[2]}@${v}${m[4] ?? ''}${search || (/\/es(?:\d{4}|next)\//.test(m[4] ?? '') ? '' : '?target=es2022')}`
   } else if (host === 'cdn.jsdelivr.net' || host === 'unpkg.com') {
     by = host === 'unpkg.com' ? 'unpkg' : 'jsdelivr'
     const from = by === 'unpkg' ? '/' : '/npm/'
