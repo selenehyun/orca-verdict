@@ -16,7 +16,7 @@ export type Look = Pick<ReviewMdLook, 'at' | 'result' | 'why' | 'found' | 'read'
   /** An agent was started here without a press before: the person was told what that uses. */
   told?: true
 }
-type Reviews = { submittedAt: string | null }[]
+type Reviews = { submittedAt: string | null; state: string; body: string; comments: { nodes: { replyTo: object | null }[] } }[]
 export type Reviewed = { url: string; reviews: { nodes: Reviews } }
 
 /** So many more pull requests of other people, and at most one look by itself a day. */
@@ -28,8 +28,10 @@ const HABIT = 3
 const MOST_CHARS = 60_000
 export const REMARKS_FILE = 'own-remarks.txt'
 
+/** GitHub stores a reply in a thread as a review of its own, with nothing but the reply. */
+const isReview = (x: Reviews[number]) => x.state !== 'COMMENTED' || !!x.body.trim() || x.comments.nodes.some((c) => !c.replyTo)
 /** The pull requests with a review sent after `since`. GitHub can search by the last update only, which may be anyone's. */
-export const reviewedSince = (prs: Reviewed[], since = 0) => prs.filter((p) => p.reviews.nodes.some((x) => x.submittedAt && Date.parse(x.submittedAt) > since)).map((p) => p.url)
+export const reviewedSince = (prs: Reviewed[], since = 0) => prs.filter((p) => p.reviews.nodes.some((x) => x.submittedAt && Date.parse(x.submittedAt) > since && isReview(x))).map((p) => p.url)
 /** `n`: how many were reviewed since the last look. */
 export const isDue = (look: Look, n: number, now: number) => n >= EVERY && (look.at === undefined || now - look.at >= DAY_MS)
 /** A clock that was set back: a look in the future would hold back every next one until then. */
@@ -73,7 +75,7 @@ const viewer = async (exec: Exec) => (await githubAccount(exec)) ?? viewerNow(gi
 
 /** Pull requests of other people in `repo` (owner/repo) that the person reviewed, updated since then: one search. */
 export const reviewedPrs = async (exec: Exec, repo: string, since?: number) =>
-  search<Reviewed>(githubCom(exec), await viewer(exec), `${theirs(repo)}${since === undefined ? '' : ` updated:>=${new Date(since).toISOString()}`}`, 'reviews(last: 5, author: $me) { nodes { submittedAt } }')
+  search<Reviewed>(githubCom(exec), await viewer(exec), `${theirs(repo)}${since === undefined ? '' : ` updated:>=${new Date(since).toISOString()}`}`, 'reviews(last: 20, author: $me) { nodes { submittedAt state body comments(first: 5) { nodes { replyTo { id } } } } }')
 
 type RemarksPr = { url: string; headRefName: string; reviews: { nodes: { submittedAt: string | null; body: string; comments: { nodes: { url: string; path: string; body: string; replyTo: object | null }[] } }[] } }
 /** The person's own remarks as the text the agent reads: on GitHub on the 100 pull requests of other people they reviewed last, and in
@@ -82,6 +84,8 @@ type RemarksPr = { url: string; headRefName: string; reviews: { nodes: { submitt
 export async function collectRemarks(exec: Exec, root: string, repo: string, since = 0) {
   const prs = await search<RemarksPr>(githubCom(exec), await viewer(exec), theirs(repo), 'reviews(first: 50, author: $me) { nodes { submittedAt body comments(first: 20) { nodes { url path body replyTo { id } } } } }')
   const inVerdict = (await ownRemarks(root, new Set([repo]))).filter((x) => x.said?.length)
+  // As JSON: the author of a pull request names its branch and files, and a line break in a name must not pose as a line of the person's.
+  const quoted = (body: string) => JSON.stringify(body.slice(0, 500))
   const parts: string[] = []
   const changes = new Set<string>()
   let fresh = false
@@ -99,11 +103,11 @@ export async function collectRemarks(exec: Exec, root: string, repo: string, sin
     // A review not submitted yet is still the person's draft.
     const reviews = pr.reviews.nodes.filter((r) => r.submittedAt)
     const lines = reviews.flatMap((r) => [
-      ...(r.body.trim() ? [r.body.slice(0, 500)] : []),
-      ...r.comments.nodes.filter((c) => !c.replyTo).map((c) => `${c.url.replace(pr.url, '')} ${c.path}: ${c.body.slice(0, 500)}`)
+      ...(r.body.trim() ? [quoted(r.body)] : []),
+      ...r.comments.nodes.filter((c) => !c.replyTo).map((c) => `${c.url.replace(pr.url, '')} ${JSON.stringify(c.path)}: ${quoted(c.body)}`)
     ])
     const newest = reviews.filter((r) => r.body.trim() || r.comments.nodes.some((c) => !c.replyTo)).map((r) => r.submittedAt!).sort().at(-1)
-    if (lines.length && !put(pr.url, [`== ${pr.url} ${pr.headRefName}`, ...lines].join('\n'), newest!)) break
+    if (lines.length && !put(pr.url, [`== ${pr.url} ${JSON.stringify(pr.headRefName)}`, ...lines].join('\n'), newest!)) break
     read++
   }
   for (const { change, at, file, finding, state, reason, said } of inVerdict) put(change, `== In Verdict: ${JSON.stringify({ change, file, finding, state, reason, said })}`, at)
@@ -117,3 +121,5 @@ export async function writeRemarks(worktree: string, text: string | undefined) {
   await Promise.all([NO_ADDITIONS, REMARKS_FILE].map((name) => rm(join(dir, name), { force: true })))
   if (text !== undefined) await writeFile(join(dir, REMARKS_FILE), text, { mode: 0o600 })
 }
+/** The agent is done with them. */
+export const dropRemarks = async (worktree: string) => rm(join(await realReviewsDir(worktree), REMARKS_FILE), { force: true })

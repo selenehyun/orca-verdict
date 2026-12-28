@@ -306,7 +306,7 @@ function notice() {
   if (host.draftable() !== 'add') return
   const close = () => tellLook({ later: true })
   if (known?.look?.started) return { said: t('skills.lookStarted'), busy: false, label: t('skills.lookSetting'), press: () => (close(), showLook()), close }
-  if (known?.look?.due && !known.draft) return { said: t('skills.lookDue'), busy: presses.busy(draftKey()), label: t('skills.addReviewMd'), press: () => draft('skills-md'), close }
+  if (known?.look?.due && !['writing', 'ready'].includes(known.draft?.kind ?? '')) return { said: t('skills.lookDue'), busy: presses.busy(draftKey()), label: t('skills.addReviewMd'), press: () => draft('skills-md'), close }
 }
 /** Opens the menu at the choice of what happens after ten more reviews. */
 function showLook() {
