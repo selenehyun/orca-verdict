@@ -12579,10 +12579,45 @@ if (process.argv[5] === 'gh') {
         return el.contains(document.elementFromPoint(x, y)) && [x, y]
       })()`)
       assert.ok(again, 'the sidebar row can be clicked after opening the thread')
+      if (scenario === 'interrupt-wheel-gap') await ev(`(() => {
+        const diff = document.querySelector('.diff'), later = window.setTimeout
+        document.querySelector('${row}').addEventListener('click', () => {
+          // Let the first layout run, but hold zero-delay work from the close until trusted wheel input.
+          window.setTimeout = (fn, delay, ...args) => {
+            if (delay) return later(fn, delay, ...args)
+            const id = setInterval(() => {
+              if (!window.__wheelAt) return
+              clearInterval(id)
+              fn(...args)
+            }, 16)
+            return id // clearTimeout can still cancel it
+          }
+        }, { capture: true, once: true })
+        diff.addEventListener('wheel', () => {
+          window.setTimeout = later
+          window.__wheelAt = { top: diff.scrollTop, max: diff.scrollHeight - diff.clientHeight }
+        }, { capture: true, once: true })
+      })()`)
       await click(...again)
+      if (scenario === 'interrupt-wheel-gap') {
+        assert.equal(await ev(`!!document.querySelector('${comment}')`), false)
+        assert.ok(await ev(`new Promise((done) => {
+          const diff = document.querySelector('.diff'), until = performance.now() + 3000
+          const look = () => diff.scrollTop !== ${before.top} || diff.scrollHeight - diff.clientHeight < ${before.max}
+            ? done(true) : performance.now() > until ? done(false) : requestAnimationFrame(look)
+          look()
+        })`), 'the close starts moving the diff')
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 650, y: 400, deltaY: -500, deltaX: 0 })
+        const after = await settled(), wheelAt = await ev('window.__wheelAt')
+        const result = JSON.stringify({ before, wheelAt, after })
+        console.log('CLOSE WITH WHEEL', result)
+        assert.ok(after.stable && Math.abs(after.y - before.y - 500) <= 2, `only the wheel moves the thread: ${result}`)
+        assert.ok(wheelAt.max === after.max && after.max < before.max, `the wheel sees the final track height: ${result}`)
+        assert.ok(Math.abs(after.top - wheelAt.top + 500) <= 2, `the wheel keeps control of the scroll: ${result}`)
+        process.exit(0)
+      }
       if (scenario === 'interrupt-wheel') {
-        // Split, the closed thread is laid out in two steps, and the first moves the code 306 px down for a moment. The wheel comes after the
-        // second, while the thread is still held: between them the scroll would be measured from a place that does not last.
+        // The wheel comes after the page gets shorter, while the thread is still held.
         assert.ok(await ev(`new Promise((done) => {
           const diff = document.querySelector('.diff'), until = performance.now() + 5000
           const look = () => diff.scrollHeight - diff.clientHeight < ${before.max} ? done(true) : performance.now() > until ? done(false) : requestAnimationFrame(look)

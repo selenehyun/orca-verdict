@@ -625,6 +625,11 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   s.narrow = narrow
   decorate(s, file.path, r, news)
   placeZones(s, file.path, r)
+  // Fit the track with the new zones before restoring the anchor. Otherwise Monaco clamps its own scroll while the track is still tall.
+  if (restore?.zoneHost === s.host) {
+    restore.zoneHost = undefined
+    ed.flushViewZoneAlignment()
+  }
   fitHeight(s)
   syncScroll(s) // fitHeight puts it off while one side is longer
 }
