@@ -376,7 +376,7 @@ export const pt: Catalog = {
   'cursorSet.notSaved': "Não foi possível salvar a configuração, e ela foi restaurada. Tente de novo.",
   'cursorSet.sample': "Aumenta as tentativas de 3 para 5",
   'cursorSet.drag': "Explicação da seleção",
-  'cursorSet.drag.about': "Mostra uma explicação ao lado do código que você seleciona ao arrastar. Mesmo desativada, os botões ao lado da seleção continuam aparecendo.",
+  'cursorSet.drag.about': "Mostra uma explicação ao lado do código que você seleciona ao arrastar. Mesmo com o recurso desativado, os botões ao lado da seleção continuam aparecendo.",
   'cursorSet.names': "Usos e definição",
   'cursorSet.names.about': "Clique duas vezes em um nome para destacar seus usos, ou clique em um valor alterado para ver o antes e o depois. Só aponta a definição quando “Explicação da seleção” está desativada.",
   'cursorSet.answers': "Balões de resposta",
