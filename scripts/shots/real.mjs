@@ -834,7 +834,7 @@ if (process.argv[5] === 'large-open') {
   }` })
 }
 if (process.argv[5] === 'margin') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./margin-scene.mjs')).seed())})` })
-if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH) })
+if (process.argv[5] === 'gaps') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: (await import('./gaps-scene.mjs')).seed(!!process.env.GH, process.argv[6] === 'late') })
 if (process.argv[5] === 'reading-place') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./reading-place-scene.mjs')).seed(process.argv[6]))})` })
 if (process.argv[5] === 'comment-return') await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('review-document', ${JSON.stringify((await import('./comment-return-scene.mjs')).seed(mode, process.argv[6]))})` })
 // The start-together scene: what the page asks for while Orca holds the answer to its first read of the settings.
@@ -1034,7 +1034,7 @@ if (process.argv[5] === 'markup') {
   process.exit(0)
 }
 if (process.argv[5] === 'gaps') {
-  await (await import('./gaps-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, github: !!process.env.GH, name: [process.env.THEME ?? 'dark', mode].join('-') })
+  await (await import('./gaps-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, github: !!process.env.GH, late: process.argv[6] === 'late', name: [process.env.THEME ?? 'dark', mode].join('-') })
 }
 if (process.argv[5] === 'formatting') {
   if (process.argv[6] && process.argv[6] !== 'again') await (await import('./hide-formatting-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, kind: process.argv[6], name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })

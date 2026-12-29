@@ -519,15 +519,17 @@ Line counts, **Viewed** and line numbers are those of the plain diff.
 
 ### Skipped lines
 
-An `@@` row stands for the unchanged lines between two hunks, or before the first one. The buttons in its line-number column (on the old side in Split) open them, by click or by `Tab` and `Enter`:
+An `@@` row stands for the unchanged lines between two hunks, or before the first one. Where lines are skipped, the row is a faint blue band over both columns and their line numbers. In Split both sides open together, and either one can be used:
 
-- **20 lines or fewer:** one button opens them all.
-- **More:** 20 lines on from the hunk above, 20 lines back from the hunk below, or all. Before the first hunk there is nothing above to go on from, so the first of the three is missing.
+- **Drag an edge** of the band: the upper one shows the lines that follow the hunk above, the lower one those before the hunk below. Drag back to hide them. The edge stays at the pointer, to half the height of the line there; a line with a card under it opens and closes with its card. At the top or bottom of the view the code scrolls along. The band stays while you drag, also when no line is left.
+- **Click an edge** without dragging: 20 more lines, or what is left. Before the first hunk there is nothing above to go on from, so that band has only its lower edge.
+- **The button** in the line-number column shows all lines that are left, and folds them all again.
+- **Keyboard:** `Tab` goes to the upper edge, the button and the lower edge, once for both sides of Split. On an edge, `↑` and `↓` move it by a line and `Page Up` and `Page Down` by 20; `Home` hides its lines and `End` shows all that are left. `Enter` presses the button.
 
 Opened lines are slightly shaded and have their real numbers on both sides. When all of them are open they stand under their row, which then reads **Fold 5 lines** and closes them again. They close when a new commit comes in or you go to another file tab; back in the review, the line you were reading is where it was, or the next line that shows.
 
-- **Nothing is read before a press.** The number of lines comes from the `@@` rows. A press takes the file from what the colours of the code already read, else it reads one side of it, once per version. The text is not saved in the review.
-- **Only the right version shows.** The file must have the same lines as every hunk. If it doesn't, or it can't be read, the row says why and what to do, and stays; a press tries again. The tooltip of its button has the original message.
+- **Nothing is read before you open lines.** The number of lines comes from the `@@` rows. The first drag or press takes the file from what the colours of the code already read, else it reads one side of it, once per version. While a drag waits for that, the lines show with their numbers and no text; the text comes in under the pointer. The text is not saved in the review.
+- **Only the right version shows.** The file must have the same lines as every hunk. If it doesn't, or it can't be read, the row says why and what to do, and stays, and a drag ends; the next press or drag tries again. The tooltip of its button has the original message.
 - **They are not part of the change.** Line counts, **Viewed**, the hand-over and what changed since your last look are those of the plain diff.
 - **Comments:** GitHub takes them only on lines of its own diff, so the comment button is missing on opened lines, and the `+` beside one says so and opens a question to your agent. A selection from the diff into opened lines counts as one of them. An explanation of opened lines is not saved, and a question about them leaves no dot. Folded under a question, the question moves to the file's header.
 - The lines after the last hunk don't open: how many there are is not known before the file is read.

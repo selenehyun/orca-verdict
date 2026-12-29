@@ -1692,12 +1692,12 @@ diffEl.addEventListener('scrollend', () => {
   mapArrival?.()
 })
 const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']
-/** Input that scrolls the diff: the wheel, a finger, the middle button or the scrollbar (a press on the scroller itself), and the keys for it. */
+/** Input that scrolls the diff: the wheel, a finger, the middle button or the scrollbar (a press on the scroller itself), an edge of skipped lines, and the keys for it. */
 function scrollsDiff(e: WheelEvent | PointerEvent | KeyboardEvent) {
   const at = e.target as Node
   // In a text box such a key types or moves the caret.
   if (e instanceof KeyboardEvent) return SCROLL_KEYS.includes(e.key) && (at === document.body || (diffEl.contains(at) && !(at as Element).matches(BOX)))
-  return diffEl.contains(at) && (e.type === 'wheel' || at === diffEl || e.button === 1 || (e as PointerEvent).pointerType === 'touch')
+  return diffEl.contains(at) && (e.type === 'wheel' || at === diffEl || e.button === 1 || !!(at as Element).closest?.('.gap-edge') || (e as PointerEvent).pointerType === 'touch')
 }
 /** The person's newest input that can scroll the diff, until it does: from where, and which way (1 down, -1 up, 0 either). Input alone is no
  *  move, and neither is a scroll without it (a hold, a height that changes): only both raise movesBegun. */
@@ -1744,7 +1744,7 @@ for (const type of ['wheel', 'pointerdown', 'keydown'] as const) addEventListene
 for (const type of ['keydown', 'click'] as const) addEventListener(type, () => drawRest(true), { capture: true, passive: true })
 
 /** Makes room to scroll to `top` near the end of the diff as well. */
-function roomBelow(top: number) {
+export function roomBelow(top: number) {
   // A diff shorter than the pane gives the pane's height as its own, but not with this much below it.
   if (diffEl.scrollHeight <= diffEl.clientHeight) diffEl.style.paddingBottom = `${top + diffEl.clientHeight}px`
   const pad = Number.parseFloat(diffEl.style.paddingBottom) || 48
