@@ -23,6 +23,7 @@ import { createElement as jsx } from '../vendor/react/react.js'
 import { ReviewLoadError } from './launcher'
 import { drawWindow, dropWindow, windowDialog } from './window'
 import { onFrame, onFull, PIECE, bindSettles, frameRequest, ofTab, pendingActions, sent, tab, waits, whole, why, store } from './pending'
+import { lookAgain } from './make-screens'
 import { showMoves } from './moved'
 import { css, reviewOrderCss } from './style'
 import { type Action as KeyAction, actionOf, coded, codeOf, isKeySetting, type Key, locale, setKeys, setLocale, t, text as textOf } from '../src/i18n'
@@ -2830,6 +2831,7 @@ async function loads() {
     cursor?.bound()
     void recoverBoxes(r)
   }
+  lookAgain()
   skills.sessionLooked()
   hub.confirmPicker()
   if (bound || r.github) hub.sync(r, restarted ? 'all' : bound ? 'failed' : undefined) // a refused tab's banner says it once

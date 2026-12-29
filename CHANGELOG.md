@@ -2,12 +2,22 @@
 
 ## Unreleased
 
-- **Fold or hide moved code.** Choose it under **Moved code** in **Editor settings…**. Lines changed on the way always show, and a file’s title says how many lines are hidden and shows them again.
-- **See what changed in before and after images.** Side by side dims both images around changed areas and marks changed pixels in green on the after image. Turn off **Highlight** above either image for the original colors. Long images open at the first change, and changed stories come first.
 - Comments and findings among skipped lines now appear as you drag over them, instead of an empty space. When you let go, they open or close completely.
-- **Shared type server (beta).** In **Cursor features**, turn on type and definition lookups that share one local server across reviews to use less memory. The beta is off by default.
+
+## 0.18.0
+
+- **Fold or hide moved code.** Choose **Fold** or **Hide** for **Moved code** in **Editor settings…**. Lines changed on the way always show. With **Hide**, a file’s title says how many lines are hidden, and a press shows them.
+- **See what changed in before and after images.** **Side by side** dims both images around the changes and marks changed pixels in green on the after image. Turn off **Highlight** above either image for its original colors. This replaces the **Changes** view. Very tall images open at the first change, and changed images come first once all are compared.
+- **Less noise in image comparisons.** Small color differences and blended edges are left out in every image format. Point at the position, such as **1 / 3**, to see how many images changed.
+- **Shared type server (beta).** On macOS and Linux, turn it on in **Cursor features** to look up types and definitions with one local server for all reviews, which uses less memory when several are open. Verdict asks before it downloads the server and then updates it by itself, or you can install it yourself with `npm install -g shared-tsserver`. It is off by default.
+- **Types and definitions with other package versions (beta).** With the shared type server on, turn on **Symbol lookup with mismatched packages** to use the installed packages when they differ from the pull request. A note says that they differ. It is off by default.
+- **Steadier Storybook images.** Verdict holds animations and videos still before it takes a picture, and tries again when that fails. If one side of a story still can’t be captured, that side says so and the other images stay.
 - Fixed the keyboard staying in the code when **Line history** is opened with its shortcut right after `Esc`.
 - Fixed the page losing the caret when a selection made with the arrow keys opened folded formatting changes at the edge of the screen on a slow computer.
+- Fixed moved code losing its titles in Unified when the text of a file got shorter.
+- Fixed missing **Images** and **Make before/after images** buttons when a review was in two workspaces and its file was picked after the tab opened. They now appear without opening the tab again.
+- If one part of the review screen can’t be drawn, the other parts keep working.
+- **Orca asks you to approve this update** because it adds two settings: one for the shared type server and one for lookups with mismatched packages. Both are off by default. Verdict gets no new permissions.
 
 ## 0.17.0
 

@@ -25,6 +25,7 @@ import { Btn, Own, type ReactElement, type ReactNode } from './ui'
 import { cloneElement, createElement as jsx, Fragment, isValidElement, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ToggleEvent } from '../vendor/react/react.js'
 import { createPortal, createRoot, flushSync } from '../vendor/react/react-dom.js'
 import { Button } from '../vendor/orca-ui/orca-ui.js'
+import { lookAgain } from './make-screens'
 import { AgentDisclosure, Effort, LaunchButton, Launcher, PickerLoading, PickerRow, PickerView, WelcomeAgent, WelcomeGitHub, WelcomeKeys } from './launcher'
 import { askedCard, behaviorNote, composeBox } from './questions'
 import { overlay } from './pr-dialogs'
@@ -1282,6 +1283,7 @@ async function readPr(full: boolean, mode: 'restore' | 'force') {
     const retryViewed = reconcileViewed(next, got, no)
     const waited = (desk.submitOpen || !!mergeHere()) && settling()
     if (applyLoad(next, got, r()!, all) || wasProvisional || waited) host.render()
+    lookAgain()
     void readStackHere()
     mergeReading = readMergeInfo()
     if (stale || retryViewed) void refresh(!!stale, 'force')

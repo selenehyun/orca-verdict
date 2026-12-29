@@ -28,7 +28,7 @@ test('scenes.txt runs every scene of the harness but those by hand, and names no
   ].map(([, name]) => name)
   const known = new Set([...names('process\\.argv\\[5\\]').filter((name) => name !== 'gh'), ...names('\\bscene').map((name) => `gh ${name}`)])
   // Scenes behind `gh` in files of their own.
-  for (const name of ['screens', 'make-screens', 'make-setup']) if (names('process\\.argv\\[6\\]').includes(name)) known.add(`gh ${name}`)
+  for (const name of ['screens', 'make-screens', 'find-stories', 'make-setup']) if (names('process\\.argv\\[6\\]').includes(name)) known.add(`gh ${name}`)
   const listed = parse(readFileSync(new URL('scenes.txt', at), 'utf8')).flatMap(({ command }) => command.match(/real\.mjs \S+ \S+ \S+ ((?:gh )?\S+)/)?.[1] ?? [])
   assert.deepEqual([...known].filter((name) => !listed.includes(name) && !BY_HAND.includes(name)), [], 'in real.mjs, but in neither list')
   assert.deepEqual([...listed, ...BY_HAND].filter((name) => !known.has(name)), [], 'in a list, but not in real.mjs')

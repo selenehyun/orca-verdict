@@ -1105,6 +1105,10 @@ if (process.argv[6] === 'make-screens') {
   await (await import('./make-screens-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
 }
+if (process.argv[6] === 'find-stories') {
+  await (await import('./find-stories-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, name: [process.env.GH, process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
+  process.exit(0)
+}
 if (process.argv[6] === 'make-setup') {
   await (await import('./make-setup-scene.mjs')).scene({ ev, cdp, key, sleep, OUT, logs, name: [process.env.THEME ?? 'dark', process.env.W ?? 1400].join('-') })
   process.exit(0)
