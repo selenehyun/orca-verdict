@@ -14,10 +14,13 @@ test('the former Korean Explain term is absent from shipped copy and documentati
   for (const file of files) assert.ok(!readFileSync(new URL(file, root), 'utf8').includes(oldTerm), file)
 })
 
-test('docs checks the review when a PR becomes ready', () => {
+test('docs checks PR text on edits and when a PR becomes ready', () => {
   const workflow = readFileSync(new URL('../.github/workflows/docs.yml', import.meta.url), 'utf8')
-  assert.match(workflow, /^    types: \[opened, synchronize, reopened, edited, ready_for_review\]$/m)
-  assert.match(workflow, /^  ponytail-review:\n    name: ponytail-review\n    if: github\.event_name == 'pull_request' && !github\.event\.pull_request\.draft$/m)
+  const textJob = workflow.split('\n  pr-text:\n')[1]?.split('\n  check:\n')[0] ?? ''
+  assert.match(workflow, /^    types: \[.*\bedited\b.*\bready_for_review\b.*\]$/m)
+  assert.match(textJob, /^    if: github\.event_name == 'pull_request'$/m)
+  assert.match(textJob, /node scripts\/readme-policy\.mjs "\$BASE_SHA" "\$HEAD_SHA"/)
+  assert.match(textJob, /node scripts\/ponytail-review-policy\.mjs/)
 })
 
 test('docs CI and the full check use the shared checks first', () => {
