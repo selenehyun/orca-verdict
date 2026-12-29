@@ -360,6 +360,18 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
     fade: `
       document.body.innerHTML = '<style>@keyframes fade { from { opacity: 0 } to { opacity: 1 } }</style><b>card</b>'
       if (${side === 'after'}) document.querySelector('b').style.animation = 'fade 10s both'`,
+    slowFade: `
+      document.body.innerHTML = '<style>@keyframes arm { to { opacity: 1 } }' +
+        '@keyframes fade { from { opacity: 0 } to { opacity: 1 } }</style><i></i><b>card</b>'
+      if (${side === 'after'}) {
+        const frame = requestAnimationFrame
+        window.requestAnimationFrame = (fn) => setTimeout(() => frame(fn), 250)
+        const arm = document.querySelector('i')
+        arm.addEventListener('animationend', () => {
+          document.querySelector('b').style.animation = 'fade 10s both'
+        }, { once: true })
+        arm.style.animation = 'arm 10s'
+      }`,
     svg: `
       document.body.innerHTML = '<svg width="120" height="40"><circle cx="10" cy="20" r="8">' +
         (${side === 'after'} ? '<animate attributeName="cx" from="10" to="110" dur="1s" repeatCount="indefinite"/>' : '') +
@@ -384,7 +396,7 @@ jailTest('pictures hold animations still while canvas drawing goes on', async ()
   try {
     const shots = await p.make()
     assert.deepEqual(Object.fromEntries(shots.map((s) => [s.name, [!!s.base && !!s.head, !!s.same, !!s.unstable]])), {
-      spinner: [true, true, false], fade: [true, true, false], svg: [true, true, false], expands: [true, true, false], canvas: [true, false, true]
+      spinner: [true, true, false], fade: [true, true, false], slowFade: [true, true, false], svg: [true, true, false], expands: [true, true, false], canvas: [true, false, true]
     })
     const png = await readFile(join(p.at, 'made/k', shots.find((s) => s.name === 'expands')!.head!)) as Uint8Array<ArrayBuffer>
     assert.equal(new DataView(png.buffer, png.byteOffset).getUint32(20), 1404)
