@@ -52,14 +52,15 @@ function Comment({ c, readOnly, short, names, twice, end, wide }: { c: GhComment
     if (!deleting) return
     const row = actions.current?.closest('.gh-c')
     const thread = row?.closest('.gh-thread')
-    const next = [...(thread?.querySelectorAll<HTMLElement>('[data-anchor]:not([inert] *)') ?? [])]
-      .filter((el) => row && !row.contains(el) && row.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const threadId = thread?.id.slice('ght-'.length)
+    const next = [...(thread?.querySelectorAll<HTMLElement>('button[data-anchor]:not([inert] *)') ?? [])]
+      .filter((el) => row && !row.contains(el) && (row.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))
       .map((el) => el.dataset.anchor!)
     const file = row?.closest('.file')?.getAttribute('aria-label')
     const fallback = file ? [`comment-file:${file}`, `ask-file:${file}`] : ['tab.conversation', 'header.list']
     setDeleting(false)
     void write(on, 'delete', { op: 'delete', commentId: c.id, was }, undefined, undefined,
-      (failed) => focusAnchor(...(failed ? [bin, ...fallback] : [...next, ...fallback])))
+      (failed) => focusAnchor(...(failed ? [bin] : threads.some((x) => x.id === threadId) ? next : []), ...fallback))
   }
   return (
     <div className="gh-c" id={twice ? undefined : `ghc-${c.id}`}>
