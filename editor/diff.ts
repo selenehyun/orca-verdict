@@ -1461,9 +1461,14 @@ function placeZones(s: Section, path: string, r: Review) {
   for (const [line, cards] of beingWritten) add(placed, line, ...cards)
   const first = ({ key }: ReactElement) => key === HISTORY ? 2 : Number(key === cardId) // right under its lines, then the open card
   const historyScroll = keepHistoryScroll()
+  const sendingHeight = s.split && live?.state === 'thinking' && live.id === currentId ? live.sendingHeight : undefined
   // Drawn while the zones before them are still on the page: a thread open at full width leaves a card as high as that one.
   const drawn = (at: Cards) => [...at].map(([line, cards]) => {
     const inner = h('div', { class: 'zone-inner' })
+    // Keep the outgoing box's room until the attached agent's waiting row replaces it.
+    if (sendingHeight && cards.some(({ key }) => key === cardId)) {
+      inner.style.minHeight = `${sendingHeight}px`
+    }
     drawIn(inner, cards.sort((a, b) => first(b) - first(a)))
     return { line, inner, sort: [...inner.children].map((e) => e.className).join(), guess: inner.childElementCount * 40 }
   })

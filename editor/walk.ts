@@ -376,7 +376,7 @@ export function walkStep(delta: number) {
 // ---- 묻기 (?): asked in the card or at a walkthrough step, answered on the spot (explained, or checked) ----
 // The answer is its own track (explain.answers): the finding's chain is never changed by it.
 /** `asked`: the review as the question was sent: the code the model reads is that one's (sourceOf). */
-export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; /** The person's words; the code they quoted apart (routeMode). */ text: string; quote?: Quote; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean; delivered?: true }
+export type Live = { id: string; asked: Review; requestId: string; answerId: string; choice: ExplainChoice; /** The person's words; the code they quoted apart (routeMode). */ text: string; quote?: Quote; request: ExplainRequest; state: 'thinking' | 'error' | 'partial'; error?: string; got: number; stepId?: string; investigate?: boolean; progress?: string[]; cancelled?: boolean; delivered?: true; sendingHeight?: number }
 /** The one answer being written (or that failed), for its card. */
 export let live: Live | undefined
 export function setLive(next: Live | undefined) {
@@ -501,7 +501,10 @@ export async function askLive(f: Finding, choice: ExplainChoice, text: string, s
     ? { path: stop.path, ref: stop.ref, line: stop.line, ...(stop.endLine ? { endLine: stop.endLine } : {}) }
     : undefined)
   const request: ExplainRequest = { id: requestId, kind: retry?.kind ?? (choice === 'path' ? 'trace' : full ? 'question' : 'more'), ...(retry ? { retryOf: retry.id } : {}), ...(walkStop ? { walkStop } : {}), ...(walkOrigin ? { walkOrigin } : {}), ...(said ? { text: said } : {}), ...(citationOrigin ? { origin: citationOrigin } : {}), ...(retry?.citationsStale ? { citationsStale: true } : {}), at: now() }
-  live = { id: f.id, asked: review!, requestId, answerId, choice, text, ...(quote ? { quote } : {}), request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}) }
+  const sendingHeight = !walk && !investigate && sections.get(f.file)?.split && hub.sessionReady()
+    ? document.getElementById(`card-${f.id}`)?.querySelector('.ask-more')?.closest<HTMLElement>('.zone-inner')?.offsetHeight
+    : undefined
+  live = { id: f.id, asked: review!, requestId, answerId, choice, text, ...(quote ? { quote } : {}), request, state: 'thinking', got: 0, ...(stepId ? { stepId } : {}), ...(investigate ? { investigate, progress: [] } : {}), ...(sendingHeight ? { sendingHeight } : {}) }
   render()
   cursor?.thinking(true, investigate ? t('ask.checking') : choice === 'more' ? undefined : choiceLabel(choice))
 
