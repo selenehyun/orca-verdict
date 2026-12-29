@@ -6723,8 +6723,9 @@ if (process.argv[5] === 'hint-line') {
     await until(`!!document.querySelector('.delta .outside')`, 'the change outside every finding is not told')
     await replace(`(doc) => { const f = doc.findings.find((x) => x.id === 'magic-retries'); f.thread = [...(f.thread ?? []), { from: 'agent', text: 'Named it.', at: '2026-12-21T08:58:00Z' }] }`)
     assert.match(await line(), /답변.* 1.*N/, 'the answer is told too, with the key')
+    const landed = ev(`new Promise(done => document.querySelector('.diff').addEventListener('scrollend', () => done(true), { once: true }))`)
     await key('n', 'KeyN')
-    await sleep(500)
+    await landed
     assert.equal(await ev(`document.querySelector('.row[aria-current="true"]')?.dataset.anchor`), 'row.magic-retries', 'N opens the answered finding')
     await until(`!document.querySelector('.delta .answered')`, 'the opened answer is still told as new')
     await key('n', 'KeyN')
