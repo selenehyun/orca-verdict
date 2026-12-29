@@ -1220,6 +1220,16 @@ gh api repos/stablyai/orca-community-plugins/contents/orca-catalog.json -H 'Acce
 
 The catalog picks up the tag by itself, usually within two hours but sometimes only after four, so check again until the version is there. Leave the installed Verdict to the owner, who updates it themselves: `orca plugin install` replaces the installed copy at once, without an approval prompt, when the new version asks for no new access.
 
+Last, once the release is published, open a pull request that brings `README.md` and `docs/features/` up to it. Their GIFs are files of the release, so this can only follow it. The release is finished when that pull request is merged. Compare the pages with the version's new features and big changes:
+
+- Replace a GIF that shows an older look or a control that is gone.
+- Give a new feature a cell in the README when a person would look for it, or let it take the place of a weaker one.
+- Update the alt texts and the feature page to match.
+
+If the release has no GIF for one of these, shoot it and attach it to the release first.
+
+Bug fixes and small improvements need nothing, unless a sentence or a GIF became untrue.
+
 ## Known limits
 
 - A call cancelled or cut off by its time limit before its `result` event (취소, 시간 초과) is not counted: the CLI reports usage only at the end of a turn.

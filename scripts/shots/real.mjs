@@ -15902,12 +15902,30 @@ if (process.argv[5] === 'gh') {
         await until("document.activeElement.matches('[data-cancel-delete]')")
         assert.equal(await row(), height, 'confirming deletion keeps the comment row height')
         await shot(`delete-${width}`)
+        // An agent writes the review meanwhile: every card is made anew, and the question stays, with the focus on the same button.
+        for (const button of ['cancel', 'confirm']) {
+          if (button === 'confirm') await ev(`document.querySelector('${thread} [data-confirm-delete]').focus()`)
+          await until(`document.activeElement.matches('[data-${button}-delete]')`)
+          await ev(`window.__card = document.querySelector('${thread}'); window.__replace(window.__text)`)
+          await sleep(700)
+          assert.deepEqual(await ev(`[window.__card.isConnected, document.activeElement.matches('${thread} .comment-delete:not([inert]) [data-${button}-delete]')]`), [false, true], `a redraw keeps the delete question and its ${button} button`)
+        }
         await key('Escape', 'Escape')
         await until(`document.activeElement.matches('${trash}')`)
         assert.equal(await ev('window.__gh.writes.length'), 0)
       }
       const viewport = width => cdp('Emulation.setDeviceMetricsOverride', { width, height: 1080, deviceScaleFactor: 1, mobile: false })
       await deleteRow(1200)
+      // Edited elsewhere meanwhile: the question was about the text before, so it closes.
+      await press(trash)
+      await until("document.activeElement.matches('[data-cancel-delete]')")
+      await ev(`(() => {
+        window.__gh.threads().find((x) => 'ght-' + x.id === '${thread.slice(1)}').comments[0].body = '할인이 합계보다 큰 경우를 확인해 주세요.'
+        document.querySelector('[data-anchor="btn.ghRefresh"]').click()
+      })()`)
+      await until(`document.querySelector('${thread}').innerText.includes('경우를')`)
+      await sleep(700)
+      assert.equal(await ev(`!!document.querySelector('${thread} .comment-delete:not([inert])')`), false, 'an edited comment is asked about anew')
       for (const action of ['comment', 'ask']) {
         await press(`[data-anchor="${action}-file:src/cart.ts"]`)
         await until("document.activeElement.matches('.gh-compose textarea')")

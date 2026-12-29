@@ -2,6 +2,7 @@
 // A GitHub thread and a GitHub comment: on the diff, in the conversation tab and at full width. What they show and do is github.ts's
 // (desk, threads, write); they keep nothing of their own.
 import { useLayoutEffect, useRef, useState } from '../vendor/react/react.js'
+import { flushSync } from '../vendor/react/react-dom.js'
 import { commentTime, type GhComment, type GhThread, threadState } from '../src/gh-model'
 import { textTag } from '../src/format'
 import { nameOf } from '../src/merge'
@@ -43,9 +44,11 @@ function Comment({ c, readOnly, short, names, end, wide }: { c: GhComment; readO
     const text = draftOf(key)
     if (text) void write(on, 'edit', { op: 'edit', commentId: c.id, body: text, was }, key, () => (on.editing = undefined))
   }
-  const [deleting, setDeleting] = useState(false)
-  const actions = useRef<HTMLSpanElement>(null)
   const bin = `delete.${c.id}`
+  // A redraw makes the card anew while the one before is still on the page: a question the person is at goes on in the new one, about the same text only.
+  const asks = `${c.id}:${textTag(JSON.stringify(was))}`
+  const [deleting, setDeleting] = useState(() => document.activeElement?.closest<HTMLElement>('.comment-delete:not([inert])')?.dataset.asks === asks)
+  const actions = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     if (deleting) actions.current?.querySelector<HTMLButtonElement>('[data-cancel-delete]')?.focus({ preventScroll: true })
   }, [deleting])
@@ -63,7 +66,7 @@ function Comment({ c, readOnly, short, names, end, wide }: { c: GhComment; readO
       .map((el) => el.dataset.anchor!)
     const file = row?.closest('.file')?.getAttribute('aria-label')
     const fallback = file ? [`comment-file:${file}`, `ask-file:${file}`] : ['tab.conversation', 'header.list']
-    setDeleting(false)
+    flushSync(() => setDeleting(false)) // `write` redraws at once: the new card is not to go on asking
     void write(on, 'delete', { op: 'delete', commentId: c.id, was }, undefined, undefined,
       (failed, stillHere) => { if (stillHere) focusAnchor(...(failed ? [bin] : threads.some((x) => x.id === threadId) ? next : []), ...fallback) })
   }
@@ -90,7 +93,7 @@ function Comment({ c, readOnly, short, names, end, wide }: { c: GhComment; readO
             {c.viewerCanUpdate && <Btn orca="ghost-muted" title={t('gh.edit')} aria-label={t('gh.edit')} data-anchor={`edit.${c.id}`} disabled={!!busy} data-write="" onClick={() => editComment(c)}><Icon name="edit" size={12} /></Btn>}
             {c.viewerCanDelete && <Btn orca="ghost-muted" title={t('gh.delete')} aria-label={t('gh.delete')} needs="pr" data-anchor={bin} disabled={!!busy} data-write="" onClick={() => setDeleting(true)}><Icon name="trash" size={12} /></Btn>}
           </span>
-          {c.viewerCanDelete && <span className="comment-delete" inert={!deleting} role="group" aria-label={t('gh.deleteConfirm')}>
+          {c.viewerCanDelete && <span className="comment-delete" data-asks={asks} inert={!deleting} role="group" aria-label={t('gh.deleteConfirm')}>
             <Btn needs="pr" className="btn sm danger" data-confirm-delete="" disabled={!!busy} data-write="" onClick={deleteComment}>{t('gh.delete')}</Btn>
             <Btn className="btn sm" data-cancel-delete="" onClick={cancelDelete}>{t('action.cancel')}</Btn>
           </span>}

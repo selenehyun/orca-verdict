@@ -1,12 +1,12 @@
 # Ask an agent
 
-<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/ask-selection.gif" alt="Dragging over the cart subtotal reveals the question button, which opens a box for the selected code." width="720">
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/ask-selection.gif" alt="Two lines of a cart total are selected, a question is typed in the box below them, and Claude’s answer appears there." width="720">
 
 Drag to select code and use **Ask about the selection** beside it. The answer opens under the lines. The same area has the button for a [GitHub comment](submit-review.md).
 
 ## Ask about a whole file
 
-<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.11.0/ask-file.gif" alt="The cart file’s question button opens an input, then the answer appears below the header." width="720">
+<img src="https://github.com/selenehyun/orca-verdict/releases/download/v0.18.1/ask-file.gif" alt="The question button in a file’s header opens a box, and Claude’s answer about the whole file appears above the code." width="720">
 
 Press the question icon in a file's header. The agent reads the file, and its answer opens right under the header.
 
