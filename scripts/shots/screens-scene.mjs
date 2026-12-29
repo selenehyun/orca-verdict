@@ -104,8 +104,10 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   /** Drags the line of Swipe by hand: left of it are the pixels of the old picture, right of it those of the new one. Leaves it at 40 %. */
   const swipes = async (where, end) => {
     const frame = `document.querySelector('${where} .swipe')`
-    const [x, y, width, height] = await ev(`(() => { const r = ${frame}.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })()`)
-    const picture = async () => `data:image/png;base64,${(await cdp('Page.captureScreenshot', { clip: { x, y, width, height, scale: 1 } })).data}`
+    const [x, y, width, height, scale] = await ev(`(() => { const r = ${frame}.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, devicePixelRatio] })()`)
+    // A CDP clip temporarily changes the viewport and can make the next range focus scroll.
+    const crop = [x, y, width, height].map((value) => Math.round(value * scale))
+    const picture = async () => `data:image/png;base64,${(await cdp('Page.captureScreenshot')).data}`
     const mouse = (type, percent) => cdp('Input.dispatchMouseEvent', { type, x: x + (width * percent) / 100, y: y + height / 2, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 })
     // What to expect: each picture alone, from its source and not from the product's sides.
     const alone = []
@@ -136,7 +138,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
           const x = new Image(); x.src = src; await x.decode()
           const g = Object.assign(document.createElement('canvas'), { width: x.width, height: x.height }).getContext('2d')
           g.drawImage(x, 0, 0)
-          return g.getImageData(0, 0, x.width, x.height)
+          return g.getImageData(${crop.join(', ')})
         }))
         // Without a GPU, Chrome weighs the pixels of a scaled picture in 16 steps, and a cut can move an edge by one: up to 16 of 255. The grounds of the default pair differ by 27 in red.
         const near = (a, b, i) => [0, 1, 2].every((c) => Math.abs(a.data[i + c] - b.data[i + c]) <= 16)
