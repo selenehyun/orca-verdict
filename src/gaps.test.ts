@@ -59,6 +59,12 @@ test('all open, each line shows once, under a row that says so', () => {
   assert.equal(file.hunks![1].lines.length, 1, 'the review keeps its own hunks')
 })
 
+test('while an edge is held, the row stays between its lines, all open or not', () => {
+  const sides = buildSides(openGaps(file, text, 'old', new Map([[1, { top: 20, bottom: 30, held: true }]]), none))
+  assert.deepEqual(sides.headers, [1, 24])
+  assert.deepEqual([sides.newNos[22], sides.newNos[24]], [22, 23])
+})
+
 test('the lines of the new side open with the numbers of both', () => {
   const now = ['line 1', 'new', ...lines(60).slice(1)]
   const open = openGaps(file, now, 'new', new Map([[1, { top: 1, bottom: 0 }]]), none)

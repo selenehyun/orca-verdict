@@ -46,7 +46,7 @@ Verdict adds these on top. Cards and controls sit one step off the page, in both
 | --- | --- |
 | `--add`, `--del` | Added and removed lines. `--add` is also "passed" and "done" |
 | `--moved`, `--moved-tint` | Code that only moved: its bar, title and lines. A selection (`--focus`) never tints the line numbers and has no bar |
-| `--tone-critical`, `--tone-caution`, `--tone-minor`, `--tone-info`, `--tone-neutral` | Severity of a finding. `--tone-caution` is also the warning colour, `--tone-info` the tint of an agent's message |
+| `--tone-critical`, `--tone-caution`, `--tone-minor`, `--tone-info`, `--tone-neutral` | Severity of a finding. `--tone-caution` is also the warning colour, `--tone-info` the tint of an agent's message and of a row of skipped lines |
 
 - **A tint** mixes an existing variable, so both themes follow: `color-mix(in srgb, var(--add) 14%, transparent)`. Coloured text on its own tint is mixed toward the foreground to stay readable: `color-mix(in srgb, var(--add) 80%, var(--orca-foreground))`.
 - **A new colour** is a new variable in `:root` and in `html.dark`, both in `editor/style.ts`.
@@ -149,7 +149,7 @@ The looks are those of Orca's `Button`: `outline-strong`, and `default` for `.pr
 
 - `.btn.primary`: the single affirmative action. A screen or dialog has one.
 - `.btn`: every other action. All have the same weight.
-- `.link`: actions inside text and in the head of a comment (Ask, Edit, Fold).
+- `.link`: the quiet action beside text or in the head of a comment (Ask, Edit, Fold), as Orca's `ghost-muted` `xs`; `.link.inline` is one inside a sentence (Retry after an error), without a box. In the **Conversation** tab and the wide view it is blue.
 - `.icon-btn`: an icon alone, always with a [tooltip](#tooltips). Inside a `.btn-group` it is `.btn.icon`, with a tooltip too.
 - `.danger` on `.btn` or `.link`: delete and discard of written text.
 - **The way back stays quiet.** Cancel, Close and Dismiss lose nothing, so they are a `.link`, or a plain `.btn` beside another one: no colour, no fill. `Esc` does the same.
@@ -160,8 +160,9 @@ A tooltip (`title`, with the same words in `aria-label`) names a control that ha
 
 ### Icons
 
-- Octicons (MIT) or the SVG already used nearby, inline and with `currentColor`. No icon library, and no new icon written as text (`↻`, `×`, `▾`).
-- 16px, or 14px beside 12px text. The colour comes from the text around it.
+- `Icon` (`editor/icons.tsx`) has the Lucide icons Orca shows; add one there. Else Octicons (MIT) or the SVG already used nearby, inline and with `currentColor`. No icon library, and no new icon written as text (`↻`, `×`, `▾`).
+- What folds has `FoldArrow` before its words, in the button with `aria-expanded` or in the `summary`.
+- 16px, 14px beside 12px text, or 12px alone in a 24px button. The colour comes from the text around it.
 - `aria-hidden="true"` when words stand beside it.
 
 ### Shortcut chips

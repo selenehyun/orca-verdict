@@ -1,8 +1,9 @@
 import { atom, Badge, Box, Button, Callout, Checkbox, Collapsible, EmptyState, env, Heading, IconButton, Image, Input, List, ListItem, on, plugin, read, RelativeTime, Row, Separator, set, settings, Skeleton, Spinner, Stack, storage, Text, update, type Atom, type JsonValue, type OrcaNode, type PanelContext } from 'orca'
 import { applied, atFirst, builtIns, MOST, MOST_ASKED, savedFilters, searchOf, setOf, undone, wordsOf } from '../src/pr-filters'
 import { hiddenRepos, IN_PROGRESS_SETTING, inProgressLabels, rehide, withoutMerged } from '../src/pr-labels'
+import { combineHits, currentSearch, localHits, searchInput } from '../src/pr-search'
 import { codeOf, setLocale, t, text } from '../src/i18n'
-import type { HiddenRepo, PrFilter, PrList, PrListKey, PrOrder, PrProject, PrRead, PrResult, PrSnapshot, PrTerm, PrView, SidebarPr } from 'orca'
+import type { HiddenRepo, PrFilter, PrList, PrListKey, PrOrder, PrProject, PrRead, PrResult, PrSearchHit, PrSearchPage, PrSnapshot, PrTerm, PrView, SidebarPr } from 'orca'
 
 /** The worker keeps as many, one for each set of filters used last. */
 const LISTS = 6
@@ -50,6 +51,97 @@ const error = atom('')
 const opening = atom('')
 const openError = atom<{ id: string; message: string } | null>(null)
 const more = atom('')
+const found = atom<{ query: string; account: string; result: PrSearchPage } | null>(null)
+const searchError = atom('')
+const searchPending = atom(false)
+const searchKeys = atom<string[] | null>(null)
+const displayedSearch = atom('')
+let searchRead = 0
+const searchOffsets = atom({ exact: 0, open: 0, closed: 0 })
+type SearchRequest = { account: string; query: string; page?: { section: 'open' | 'closed'; after: string } }
+let wantedSearch = ''
+const hitId = (pr: PrSearchHit) => `${pr.key}#${pr.number}`
+const requestSearch = currentSearch(async ({ account, query, page }: SearchRequest, signal) => {
+  let shown = !!page
+  const show = () => {
+    if (shown) return
+    shown = true
+    set(displayedSearch, query)
+    set(searchKeys, null)
+    set(found, null)
+    set(searchOffsets, { exact: 0, open: 0, closed: 0 })
+    set(searchError, '')
+    set(searchPending, true)
+  }
+  const readId = ++searchRead
+  const scope = plugin.on('prs.searchScope', part => {
+    if (!signal.aborted && part.read === readId) {
+      show()
+      set(searchKeys, part.keys)
+    }
+  })
+  try {
+    const result = await plugin.request('prs.search', { account, query, read: readId, hidden: hidden.value() ?? [], ...(page && { page }) }, { signal, timeoutMs: 35_000 })
+    if (signal.aborted || account !== read(state).account || query !== read(view).search.trim()) return
+    show()
+    if (!result.ok) {
+      if (accountFailure(result.error)) fail(result.error)
+      else set(searchError, result.error)
+      return
+    }
+    const before = read(found)
+    const next = result.value
+    if (next.projectKeys) set(searchKeys, next.projectKeys)
+    const latest = new Set((page && !next.restarted ? next[page.section].rows :
+      [...next.exact, ...next.open.rows, ...next.closed.rows]).map(hitId))
+    const unseen = (pr: PrSearchHit) => !latest.has(hitId(pr))
+    if (page && before && next.restarted) {
+      for (const section of ['open', 'closed'] as const) {
+        const kept = before.result[section].rows.filter(pr => unseen(pr) && next.projectKeys?.includes(pr.key))
+        next[section].rows = combineHits(next[section].rows, kept)
+      }
+      next.exact = combineHits(next.exact, before.result.exact.filter(pr => unseen(pr) && next.projectKeys?.includes(pr.key)))
+      set(found, { account, query, result: next })
+    } else if (page && before) {
+      const section = next[page.section]
+      const previous = before.result[page.section]
+      const rows = combineHits(section.rows, previous.rows)
+      const other = page.section === 'open' ? 'closed' : 'open'
+      set(found, { account, query, result: {
+        ...before.result, exact: before.result.exact.filter(unseen),
+        [other]: { ...before.result[other], rows: before.result[other].rows.filter(unseen) },
+        limited: before.result.limited || next.limited,
+        ...(next.truncated && { truncated: true }),
+        failed: next.failed,
+        missing: [...(before.result.missing ?? []).filter(part => part.section !== page.section), ...(next.missing ?? [])],
+        [page.section]: { ...section, count: previous.count + section.count, rows }
+      } })
+    } else {
+      set(searchOffsets, { exact: 0, open: 0, closed: 0 })
+      set(found, { account, query, result: next })
+    }
+  } catch (e) {
+    if (!signal.aborted) {
+      show()
+      set(searchError, String(e))
+    }
+  } finally {
+    scope.dispose()
+    if (!signal.aborted) set(searchPending, false)
+  }
+})
+
+function syncSearch(query: string, account: string, immediate = false) {
+  const next = JSON.stringify([query, account, hidden.value()])
+  if (next === wantedSearch && !immediate) return
+  wantedSearch = next
+  if (!query || !account) {
+    set(displayedSearch, '')
+    set(searchPending, false)
+  }
+  requestSearch(account && query ? { account, query } : undefined, immediate ? 0 : undefined)
+}
+
 const moreError = atom<{ id: string; message: string } | null>(null)
 /** Projects that turned out empty during this read keep their heading until it ends, so they leave the list in one move. */
 const held = atom<string[]>([])
@@ -74,7 +166,7 @@ let currentRevision = 0
 let accountRevision = 0
 /** The row whose request runs, and the last other one pressed meanwhile: it opens once that request ends. */
 let running = ''
-let pressed: [PrProject, SidebarPr] | undefined
+let pressed: [Pick<PrProject, 'key'>, SidebarPr, (true | undefined)?] | undefined
 let recovery: Promise<void>
 let viewEdits: Partial<PrView> | undefined
 let foldEdits = 0
@@ -145,6 +237,11 @@ const loadFirstOrder = () => loadOrder(() => !visible || !!orderTaken || !Object
 
 function clear() {
   accountRevision++
+  wantedSearch = ''
+  requestSearch()
+  set(found, null)
+  set(searchPending, false)
+  set(searchError, '')
   pressed = undefined
   set(opening, running)
   set(state, { account: '', list: {}, current: null })
@@ -289,6 +386,7 @@ export function setup(ctx: PanelContext) {
   visibility = ctx.visible
   panelSignal = ctx.signal
   visible = false
+  wantedSearch = ''
   const cached = (slot?: number) => plugin.request('prs.cache', slot === undefined ? {} : { slot }, { signal: ctx.signal }).catch(() => null)
   viewEdits = undefined
   running = ''
@@ -392,6 +490,7 @@ export function setup(ctx: PanelContext) {
   }))
   return () => {
     visible = false
+    requestSearch()
     request?.abort()
     globalThis.removeEventListener?.('focus', focus)
   }
@@ -582,10 +681,10 @@ function hiddenChanged(now: HiddenRepo[], before: HiddenRepo[]) {
   if (visible && before.some(repo => !now.some(({ key }) => key === repo.key))) void refresh(refreshing())
 }
 
-async function open(project: PrProject, pr: SidebarPr) {
+async function open(project: Pick<PrProject, 'key'>, pr: SidebarPr, address?: true) {
   const id = `${project.key}#${pr.number}`
   if (running) {
-    pressed = id === running ? undefined : [project, pr]
+    pressed = id === running ? undefined : [project, pr, address]
     set(opening, id)
     return
   }
@@ -597,7 +696,7 @@ async function open(project: PrProject, pr: SidebarPr) {
   set(opening, id)
   set(openError, null)
   try {
-    const result = await plugin.request('prs.open', { account, key: project.key, number: pr.number }, { signal, timeoutMs: 120000 })
+    const result = await plugin.request('prs.open', { account, key: project.key, number: pr.number, ...(address && { address }) }, { signal, timeoutMs: 120000 })
     if (signal.aborted || revision !== accountRevision) return
     if (!result.ok && accountFailure(result.error)) fail(result.error)
     else if (!result.ok) set(openError, { id, message: result.error })
@@ -724,10 +823,13 @@ function placeholder(all: boolean) {
 
 function rowDetails(pr: SidebarPr, message: string, failed: boolean, labelCount: number) {
   const theme = env.theme.colorScheme
-  const state = pr.review === 'draft' ? 'draft' : 'open'
+  const state = pr.state ?? (pr.review === 'draft' ? 'draft' : 'open')
   const author = pr.author
   const time = '\u0000'
-  const opened = pr.created === undefined
+  const at = pr.state ? pr.ended : pr.created
+  const opened = pr.state
+    ? [author, at !== undefined && t(pr.state === 'merged' ? 'prs.mergedAt' : 'prs.closedAt', { time })].filter(Boolean).join(' · ')
+    : pr.created === undefined
     ? author ? t('prs.openedBy', { author }) : ''
     : t(author ? 'prs.openedByAt' : 'prs.openedAt', { author, time })
   const [before, after] = opened.split(time)
@@ -747,10 +849,10 @@ function rowDetails(pr: SidebarPr, message: string, failed: boolean, labelCount:
     </>,
     <>
       <Text size="xs" muted>{`#${pr.number}`}{opened && ' · '}{before?.trimEnd()}</Text>
-      {pr.created !== undefined && <Text size="xs" muted truncate><RelativeTime at={pr.created} muted />{after}</Text>}
+      {at !== undefined && <Text size="xs" muted truncate><RelativeTime at={at} muted />{after}</Text>}
     </>,
     message ? <Text size="xs" tone={failed ? 'warning' : 'neutral'} muted={!failed} truncate>{message}</Text> :
-      (status || pr.updated !== undefined) && <>
+      (!pr.state && (status || pr.updated !== undefined)) && <>
         {status && <Text size="xs" muted truncate>{status + (pr.updated === undefined ? '' : ' ·')}</Text>}
         {pr.updated !== undefined && <Text size="xs" muted truncate>{updateBefore}<RelativeTime at={pr.updated} muted />{updateAfter}</Text>}
       </>,
@@ -847,9 +949,17 @@ function conditionOf({ field, not, values }: PrTerm): string {
   if (field === 'draft') return t((values[0] === 'true') === !not ? 'prs.condDraft' : 'prs.condNoDraft')
   if (values.join() === '@me' && field === 'author') return t(not ? 'prs.condOthers' : 'prs.condMine')
   if (values.join() === '@me' && field === 'review-requested') return t(not ? 'prs.condNotRequested' : 'prs.condRequested')
-  if (field === 'created' || field === 'updated') {
+  if (field === 'state') {
+    const states = values.map(value => t(value === 'open' ? 'prs.open' : value === 'merged' ? 'prs.merged' :
+      value === 'unmerged' ? 'prs.unmerged' : 'prs.closed')).join(' / ')
+    return not ? t('prs.condNot', { condition: states }) : states
+  }
+  if (field === 'created' || field === 'updated' || field === 'merged' || field === 'closed') {
     const [side, n, unit] = values[0]!.split(' ')
     const time = new Intl.NumberFormat(env.locale, { style: 'unit', unit: unit === 'days' ? 'day' : 'hour', unitDisplay: 'long' }).format(Number(n))
+    if (field === 'merged' || field === 'closed') return t(field === 'merged'
+      ? side === 'older' ? 'prs.condMergedBefore' : 'prs.condMergedWithin'
+      : side === 'older' ? 'prs.condClosedBefore' : 'prs.condClosedWithin', { time })
     return t(field === 'created' ? side === 'older' ? 'prs.condOpenedBefore' : 'prs.condOpenedWithin' : side === 'older' ? 'prs.condUpdatedBefore' : 'prs.condUpdatedWithin', { time })
   }
   if (field === 'comments') return t(values[0]!.startsWith('>') ? 'prs.condCommentsMin' : 'prs.condCommentsMax', { count: Number(values[0]!.slice(2)).toLocaleString(env.locale) })
@@ -1006,7 +1116,100 @@ function askBox(value: PrRead) {
   </>
 }
 
-function content(key: PrListKey, value: PrRead, query: string) {
+function searchContent(value: PrRead, query: string) {
+  const account = value.account
+  const input = searchInput(query)
+  const saved = read(found)
+  const matching = saved?.account === account && saved.query === query
+  const pending = read(searchPending) || (!matching && !read(searchError) && (!!account || read(busy)))
+  const hiddenKeys = new Set((hidden.value() ?? []).map(p => p.key))
+  const recent = [read(order).focused, ...read(order).recent]
+  const rank = (key: string) => recent.indexOf(key) + 1 || recent.length + 1
+  const loaded = Object.values(value.list).flatMap(page => page?.projects ?? [])
+  const immediate = combineHits([], localHits(loaded.filter(project => !hiddenKeys.has(project.key)), query)).sort((a, b) => rank(a.key) - rank(b.key))
+  const answer = matching ? saved.result : undefined
+  const verified = read(searchKeys)
+  const inScope = (pr: PrSearchHit) => !verified || verified.includes(pr.key)
+  const remote = new Map([...(answer?.open.rows ?? []), ...(answer?.closed.rows ?? []), ...(answer?.exact ?? [])]
+    .filter(inScope).map(pr => [hitId(pr), pr]))
+  const local = immediate.filter(pr => verified?.includes(pr.key) &&
+    (!remote.has(hitId(pr)) || remote.get(hitId(pr))?.state === pr.state))
+  const loadedById = new Map(local.map(pr => [hitId(pr), pr]))
+  const withDetails = (rows: PrSearchHit[]) => rows.map(pr => {
+    const loaded = loadedById.get(hitId(pr))
+    return loaded?.updated !== undefined && loaded.updated === pr.updated ? { ...loaded, ...pr } : pr
+  })
+  const exact = combineHits(withDetails((answer?.exact ?? []).filter(pr => remote.get(hitId(pr)) === pr)), local.filter(pr => pr.number === input.number))
+  const exactIds = new Set(exact.map(hitId))
+  const other = (section: 'open' | 'closed') => combineHits(withDetails((answer?.[section].rows ?? []).filter(pr => remote.get(hitId(pr)) === pr)), local.filter(pr => !!pr.state === (section === 'closed')))
+    .filter(pr => !exactIds.has(hitId(pr)) && !hiddenKeys.has(pr.key))
+  const openingId = read(opening)
+  const failure = read(openError)
+  const rows = (hits: PrSearchHit[], label: string) => <List label={label}>{hits.map(pr => {
+    const id = `${pr.key}#${pr.number}`
+    const reason = failure?.id === id ? text(failure.message) : answer?.failed.some(p => p.key === pr.key) ? t('prs.unreadable') : ''
+    return <ListItem key={id} current={id === value.current} onPress={() => open(pr, pr, input.key === pr.key ? true : undefined)}>
+      {rowDetails(pr, reason || (openingId === id ? t('prs.opening') : ''), !!reason, 2)}
+    </ListItem>
+  })}</List>
+  const groups = (hits: PrSearchHit[], section: 'exact' | 'open' | 'closed') => {
+    const size = section === 'open' ? 50 : section === 'closed' ? 40 : 25
+    const offset = Math.min(read(searchOffsets)[section], Math.max(0, Math.ceil(hits.length / size) - 1) * size)
+    const move = (to: number) => set(searchOffsets, { ...read(searchOffsets), [section]: to })
+    const after = section !== 'exact' && answer?.[section].next
+    const moreLabel = t(section === 'closed' ? 'prs.moreClosed' : 'prs.moreOpen')
+    const runs: PrSearchHit[][] = []
+    for (const hit of hits.slice(offset, offset + size)) {
+      const last = runs.at(-1)
+      if (last && last[0]?.key === hit.key) last.push(hit)
+      else runs.push([hit])
+    }
+    return <>
+      {runs.map((batch, i) => <Stack key={`${section}:${i}:${batch[0]!.key}`} gap="xs">
+        <Row justify="between"><Text muted truncate>{batch[0]!.project}</Text>
+          {section !== 'exact' && <Badge>{batch.length.toLocaleString(env.locale)}</Badge>}
+        </Row>
+        {rows(batch, batch[0]!.project)}
+      </Stack>)}
+      {(!!offset || hits.length > offset + size || after) && <Row gap="xs" wrap>
+        {!!offset && <Button size="sm" variant="ghost" onPress={() => move(offset - size)}>{t(section === 'closed' ? 'prs.previousClosed' : section === 'open' ? 'prs.previousOpen' : 'prs.previous')}</Button>}
+        {hits.length > offset + size && <Button size="sm" variant="ghost" onPress={() => move(offset + size)}>{t(section === 'closed' ? 'prs.nextClosed' : section === 'open' ? 'prs.nextOpen' : 'prs.next')}</Button>}
+        {after && <Button size="sm" variant="ghost" onPress={() => {
+          if (pending || query !== read(view).search.trim()) return
+          set(searchError, '')
+          set(searchPending, true)
+          requestSearch({ account, query, page: { section, after } }, 0)
+        }}>{moreLabel}</Button>}
+      </Row>}
+    </>
+  }
+  const openHits = other('open')
+  const closedHits = other('closed')
+  const error = read(searchError)
+  return <Stack gap="sm">
+    {!!exact.length && groups(exact.filter(pr => pr.key === input.key || !hiddenKeys.has(pr.key)), 'exact')}
+    {groups(openHits, 'open')}
+    {!!(closedHits.length || answer?.closed.count || answer?.closed.next) && <Stack gap="xs">
+      <Row justify="between"><Text muted>{t('prs.closedHeading')}</Text><Badge>{Math.max(closedHits.length, answer?.closed.count ?? 0).toLocaleString(env.locale)}</Badge></Row>
+      {groups(closedHits, 'closed')}
+    </Stack>}
+    {pending && <Row><Spinner label={t('prs.searching')} /></Row>}
+    {matching && !pending && !exact.length && !openHits.length && !closedHits.length && !error &&
+      !answer?.truncated && !answer?.failed.length && !answer?.missing?.length && <EmptyState title={t('prs.noMatch')} />}
+    {error && <Callout tone="warning" title={t('prs.searchFailed')}>{text(error)}</Callout>}
+    {!!answer?.failed.length && <Callout tone="warning" title={t('prs.partial')}>
+      {answer.failed.slice(0, 8).map(project => <Text key={project.key} size="sm" truncate>{project.name}</Text>)}
+    </Callout>}
+    {answer?.missing?.map(({ section, projects }, i) => <Callout key={i} tone="warning"
+      title={t(section === 'open' ? 'prs.openMissing' : 'prs.closedMissing')}>
+      {projects.map(p => p.name).join(', ')}
+    </Callout>)}
+    {answer?.limited && <Callout tone="warning">{t('prs.resultLimit')}</Callout>}
+    {answer?.truncated && <Callout tone="warning">{t('prs.truncated')}</Callout>}
+  </Stack>
+}
+
+function content(key: PrListKey, value: PrRead) {
   const all = showsAll(filters.value())
   const own = value.list[key]
   const old = listBehind(key)
@@ -1030,9 +1233,9 @@ function content(key: PrListKey, value: PrRead, query: string) {
   let remainingLabels = 320 - (read(choosing) ? (filters.value()?.length ?? 0) * 2 : 0) - (read(hiddenOpen) ? Math.ceil((hidden.value()?.length ?? 0) * 6 / 5) : 0)
   const reserve = Math.floor(remainingLabels / 80)
   const groups = projects.flatMap((project): GroupPage[] => {
-    const rows = project.rows.filter(pr => `${project.name} ${project.key} ${pr.title} #${pr.number} ${pr.author}`.toLowerCase().includes(query))
-    if (!rows.length && (query || !(project.count || (project.loading && read(busy)) || read(held).includes(project.key)))) return []
-    const expanded = query || !(fold[project.key] ?? (isOld(project) ? read(behind)!.all : all))
+    const rows = project.rows
+    if (!rows.length && !(project.count || (project.loading && read(busy)) || read(held).includes(project.key))) return []
+    const expanded = !(fold[project.key] ?? (isOld(project) ? read(behind)!.all : all))
     const offset = Math.min(offsetsByGroup[`${listOf(project)}:${project.key}`] ?? 0, Math.max(0, Math.ceil(rows.length / limit) - 1) * limit)
     const visibleRows = expanded ? rows.slice(offset, offset + limit) : null
     for (const row of visibleRows ?? []) remainingLabels -= Math.min(reserve, row.labels?.length ?? 0)
@@ -1057,8 +1260,7 @@ function content(key: PrListKey, value: PrRead, query: string) {
       {page.more && <Button size="sm" variant="ghost" onPress={() => refresh(true, groupOffset + 50)}>{t('prs.more')}</Button>}
     </Row>}
     {groups.length ? rendered : !!page.at && !unread && <EmptyState description={allHidden ? t('prs.allHiddenHint') : undefined}
-      title={t(allHidden ? 'prs.allHidden' : query ? 'prs.noMatch' : key ? 'prs.noneLeft' : 'prs.noAll')} />}
-    {query && unread && read(busy) && <Skeleton lines={1} label={t('prs.loading')} />}
+      title={t(allHidden ? 'prs.allHidden' : key ? 'prs.noneLeft' : 'prs.noAll')} />}
     {page.warning && <Callout tone="warning">{text(page.warning)}</Callout>}
     {!!failed.length && <Callout tone="warning" title={t('prs.partial')}>
       {failed.map(project => <Text key={project.key} size="sm">{project.name} · {text(project.error ?? '')}</Text>)}
@@ -1073,6 +1275,8 @@ export default function Sidebar() {
     visible = shown
     if (!shown) {
       request?.abort()
+      requestSearch()
+      wantedSearch = ''
       queueMicrotask(() => { set(manual, false); set(hiddenOpen, false); loadHiddenOrder() })
     }
     else queueMicrotask(() => { if (visible) void refresh() })
@@ -1080,7 +1284,10 @@ export default function Sidebar() {
   setLocale(env.locale)
   const value = read(state)
   const { search, groups } = read(view)
-  const query = search.trim().toLowerCase()
+  const query = search.trim()
+  const displayed = read(displayedSearch)
+  const target = JSON.stringify([query, value.account, hidden.value()])
+  if (shown && target !== wantedSearch) queueMicrotask(() => { if (visible) syncSearch(read(view).search.trim(), read(state).account) })
   const list = keyNow()
   const when = value.list[list]?.at || listBehind(list)?.at || undefined
   const spinning = refreshing()
@@ -1093,16 +1300,24 @@ export default function Sidebar() {
         <Box direction="row" justify="center" width={32} height={32} shrink={false}>
           {/* Clipped to nothing, not removed or disabled: either would drop the keyboard focus. */}
           <Box width={spinning ? 0 : 32} height={spinning ? 0 : 32} shrink={false} scroll={spinning ? 'both' : undefined}>
-            <IconButton icon="refresh" variant="outline" label={t('prs.refresh')} onPress={() => { if (!refreshing()) return refresh(true, groups[list]) }} />
+            <IconButton icon="refresh" variant="outline" label={t('prs.refresh')} onPress={() => { if (refreshing()) return
+              if (query) syncSearch(query, value.account, true)
+              return refresh(true, groups[list]) }} />
           </Box>
           {spinning && <Spinner label={t('prs.loading')} labelHidden />}
         </Box>
       </Row>
     </Row>
-    <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" value={search} onChange={s => editView({ search: s, offsets: {} })} />
+    <Input label={t('prs.search')} labelHidden placeholder={t('prs.search')} type="search" maxLength={2_048} value={search} onChange={search => {
+      editView({ search })
+      syncSearch(search.trim(), read(state).account)
+    }} onSubmit={() => {
+      const submitted = read(view).search.trim()
+      if (submitted && submitted !== read(displayedSearch)) syncSearch(submitted, read(state).account, true)
+    }} />
     {filterButtons(value)}
     {read(choosing) && filterList(value)}
-    {shown && content(list, value, query)}
+    {shown && (query && displayed ? searchContent(value, displayed) : content(list, value))}
     {failure && <Callout tone="warning" title={when ? t('prs.refreshFailed') : undefined}>{text(failure)}</Callout>}
     {hiddenList()}
   </Box>

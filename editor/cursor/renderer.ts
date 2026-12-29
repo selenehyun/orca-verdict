@@ -545,7 +545,6 @@ html:not(.dark) .ac-det .ac-basis { color: rgb(var(--agent-deep)); }
 .ac-selection [aria-busy=true]::before { animation: ac-wait 1s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .ac-selection [aria-busy=true]::before { animation: none; } }
 .ac-selection-actions { display: flex; gap: 6px; margin: 6px 0; }
-.ac-selection summary { cursor: pointer; }
 .ac-selection p { margin: 5px 0 0; }
 .ac-selection:not(.ac-question):lang(ko) > [role=status] { word-break: keep-all; }
 .ac-selection [hidden], .ac-selection[hidden] { display: none; }
@@ -575,8 +574,7 @@ button.ac-row { flex-wrap: nowrap; }
 .ac-menu:lang(ko) small { word-break: keep-all; }
 .ac-menu .ac-keys { display: block; padding: 4px 8px; }
 .ac-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
-.ac-row [aria-expanded]::after { content: '▾'; }
-.ac-row [aria-expanded="true"]::after { content: '▴'; }
+.ac-row [aria-expanded="true"] > svg { rotate: 180deg; }
 /* Orca's Switch, black and white, faint while off: the owner's choice. */
 [role="switch"] > i { display: inline-flex; align-items: center; box-sizing: border-box; flex: none; width: 36px; height: 20px; padding: 2px; border: 1px solid transparent; border-radius: 99px; background: color-mix(in oklab, var(--orca-muted-foreground) 30%, transparent); transition: background-color .15s; }
 [role="switch"] > i::after { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--orca-background); box-shadow: var(--thumb-shadow); translate: 0; transition: translate .15s; }

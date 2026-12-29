@@ -400,18 +400,19 @@ const FILE_TOOLS = new Set(['grok', 'cursor', 'droid', 'antigravity'])
 const workspaceSelector = (id: string) => /^(identity|folder):/.test(id) ? id : `id:${id}`
 const agentName = (choice: AgentChoice, agents?: InstalledAgent[]) => agents?.find((a) => a.id === choice.id)?.name ?? (choice.id === 'claude' ? 'Claude' : choice.id)
 
-const orcaAgent = (command: string, workspaceId: string, args: string[], timeout: number) =>
-  orcaCli(['agent', command, '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json', ...args], timeout)
+const orcaAgent = (orca: OrcaWorkerApi, command: string, workspaceId: string, args: string[], timeout: number) =>
+  orcaCli(['agent', command, '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json', ...args], timeout,
+    () => localWorkspaces(orca).then((all) => all.find((w) => w.id === workspaceId)?.path, () => undefined))
 /** Orca refuses it while the worktree has changes that are not committed, and keeps its branch. */
-export const removeWorktree = (workspaceId: string) => orcaCli(['worktree', 'rm', '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json'], 60_000)
+export const removeWorktree = (workspaceId: string, checkout: string) => orcaCli(['worktree', 'rm', '--environment=local', `--worktree=${workspaceSelector(workspaceId)}`, '--json'], 60_000, async () => checkout)
 
-function orcaCli(flags: string[], timeout: number): Promise<Record<string, unknown>> {
+function orcaCli(flags: string[], timeout: number, checkoutOf: () => Promise<string | undefined>): Promise<Record<string, unknown>> {
   const resources = (process as typeof process & { resourcesPath?: string }).resourcesPath
   const bundled = resources ?? (process.platform === 'darwin' ? '/Applications/Orca.app/Contents/Resources' : undefined)
   const name = process.platform === 'linux' ? 'orca-ide' : process.platform === 'win32' ? 'orca.exe' : 'orca'
   const cli = process.env.ORCA_CLI_COMMAND || (bundled && join(bundled, 'bin', process.platform === 'win32' ? name : 'orca'))
-  return new Promise((resolve, reject) => {
-    const run = (program: string) => execProgram(program, flags, { timeout, maxBuffer: 256 * 1024 }, (error, out) => {
+  return checkoutOf().then((checkout) => new Promise((resolve, reject) => {
+    const run = (program: string) => execProgram(program, flags, { timeout, maxBuffer: 256 * 1024, avoid: checkout ? [checkout] : [] }, (error, out) => {
       if (program !== name && (error as { code?: string } | null)?.code === 'ENOENT') return run(name)
       try {
         const response = JSON.parse(String(out))
@@ -423,7 +424,7 @@ function orcaCli(flags: string[], timeout: number): Promise<Record<string, unkno
       reject(error ?? new Error('Invalid Orca agent response'))
     })
     run(cli || name)
-  })
+  }))
 }
 
 // Shared worker snapshots. Outstanding reads are separate from the retained data so a tab can
@@ -495,7 +496,7 @@ function briefly<T extends unknown[]>(orca: OrcaWorkerApi, kind: string, read: (
 
 function installedAgents(orca: OrcaWorkerApi, id: string, restore?: true) {
   return briefly(orca, 'installed list', async () => {
-    const result = await orcaAgent('installed', id, [], 8000)
+    const result = await orcaAgent(orca, 'installed', id, [], 8000)
     const list = result?.agents
     if (!Array.isArray(list) || !list.every((a) => a && typeof a.id === 'string' && a.id && typeof a.name === 'string' && a.name && typeof a.default === 'boolean')) throw new Error('Invalid installed list')
     return list.map(({ id, name, default: preferred }): InstalledAgent => ({
@@ -515,7 +516,9 @@ export async function agentModels(orca: OrcaWorkerApi, id: string, agent: string
 
 export function modelCatalog(orca: OrcaWorkerApi, id: string, agent: string, restore?: true) {
   return briefly(orca, 'model list', async () => {
-    const result = await orcaAgent('models', id, [`--agent=${agent}`], 95_000)
+    // OpenCode 2's listed models are for Orca Chat. Verdict opens a terminal.
+    if (agent === 'opencode2') return []
+    const result = await orcaAgent(orca, 'models', id, [`--agent=${agent}`], 95_000)
     const rows = result?.models
     if (!Array.isArray(rows) || !rows.every((m) => m && typeof m.id === 'string' && m.id && typeof m.label === 'string')) throw new Error('Invalid model list')
     return rows.map((m): AgentModel => {
@@ -572,7 +575,8 @@ async function agentToOpen(orca: OrcaWorkerApi, id: string): Promise<{ choice: A
 
 /** Only called once a new session is needed. An uncertain CLI result is never retried as another launch. */
 export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: string, agent?: string | AgentChoice, before?: () => Promise<unknown>): Promise<Opened> {
-  const { choice, agents } = agent === undefined ? await agentToOpen(orca, workspaceId) : { choice: typeof agent === 'string' ? { id: agent } : agent, agents: undefined }
+  const { choice: requested, agents } = agent === undefined ? await agentToOpen(orca, workspaceId) : { choice: typeof agent === 'string' ? { id: agent } : agent, agents: undefined }
+  const choice = requested.id === 'opencode2' ? { id: requested.id } : requested
   const name = agentName(choice, agents)
   const refused = (key: 'agent.choiceUnavailable' | 'agent.modelUnavailable', detail = '') =>
     nothingTyped(new Error(coded(key, { agent: name, model: choice.model ?? '', detail: detail ? ` ${detail}` : '' })))
@@ -583,7 +587,7 @@ export async function launch(orca: OrcaWorkerApi, workspaceId: string, prompt: s
     const models = cached?.value
     if (models && !models.some((m) => m.id === choice.model)) return refused('agent.modelUnavailable')
     await before?.().catch(nothingTyped)
-    const out = await orcaAgent('launch', workspaceId, [
+    const out = await orcaAgent(orca, 'launch', workspaceId, [
       `--agent=${choice.id}`, `--model=${choice.model}`, ...(choice.effort ? [`--effort=${choice.effort}`] : []),
       '--surface=terminal', `--prompt=${typable(prompt)}`
     ], 110_000).catch((e: Error) => {

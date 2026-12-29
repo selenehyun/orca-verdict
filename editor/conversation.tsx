@@ -6,6 +6,7 @@
 import { commentTime, type conversationOf, type GhComment, type GhThread, type PostsFailed } from '../src/gh-model'
 import { locale, t, text as textOf } from '../src/i18n'
 import { cardLeft, checkCheckout, focusAnchor, focusKey, h, lineLabel, openResolved, picked, placementOf, threadSig, writtenOn } from './github'
+import { FoldArrow } from './icons'
 import { screensEl } from './screens'
 import { commentCard, threadCard, threadStart } from './thread'
 import { Btn, drawIn, dropDraw, elementOf, Own, type ReactNode } from './ui'
@@ -198,7 +199,7 @@ export function conversationEl(rows: ReturnType<typeof conversationOf>, failed: 
     const focused = !!toggle && toggle === was
     drawIn(fold!, (
       <div className={`fold${showDone ? ' open' : ''}`}>
-        <Btn className="fold-toggle" aria-expanded={showDone} data-anchor="conversation.resolved" onClick={() => (shownWhole.has(RESOLVED) ? shownWhole.delete(RESOLVED) : shownWhole.add(RESOLVED), o.draw())}><span className="n">{label}</span></Btn>
+        <Btn className="fold-toggle" aria-expanded={showDone} data-anchor="conversation.resolved" onClick={() => (shownWhole.has(RESOLVED) ? shownWhole.delete(RESOLVED) : shownWhole.add(RESOLVED), o.draw())}><FoldArrow /><span className="n">{label}</span></Btn>
       </div>
     ))
     if (focused) fold!.querySelector('button')!.focus({ preventScroll: true })
@@ -253,7 +254,7 @@ export function drawWideScreens(): boolean {
   return true
 }
 
-/** The code is in front again. The focus goes back to its entry's button (gone: the tab; list folded: ≡) if it was in here, or with `back`: the person closed it. */
+/** The code is in front again. The focus goes back to its entry's button (gone: the tab; list folded: the header's) if it was in here, or with `back`: the person closed it. */
 export function closeWide(back = false) {
   if (!wideAt) return
   const button = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(`convwide.${wideAt.id}`)}"]`)

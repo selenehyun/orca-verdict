@@ -44,7 +44,7 @@ type Deps = {
   tabFile: (panel: string, tags: string[] | undefined) => Promise<{ file: string; ws: Ws; text: string }>
   /** The verified workspace of the file the panel's tab is bound to (worker.ts): every tab request runs there, never in the
    *  focused workspace nor one the editor names. */
-  tabWs: (panel: string) => Promise<Ws>
+  tabWs: (panel: string, tell?: boolean) => Promise<Ws>
   tabPath?: (panel: string) => Promise<string>
   peekWorkspace?: (review?: string, tag?: string) => string | undefined
   sessionWrite: typeof updateReview
@@ -1038,8 +1038,8 @@ export function directorRequests(orca: OrcaWorkerApi, deps: Pick<Deps, 'tabWs' |
    *  that it is behind, as the PR's base commit does not move with the branch. For a local review from the checkout, without a
    *  fetch. Undefined: no such file. */
   const readReviewMd = async (panel: string, github: PluginRequestInput<'review.rules'>['github'], base: string | undefined) => {
-    if (github) return smallFileAt(githubCom(ghExec(undefined, 6000)), github, 'REVIEW.md', github.baseRef ?? github.baseSha, REVIEW_MD_MAX_BYTES)
-    const cwd = (await deps.tabWs(panel).catch(() => undefined))?.path
+    const cwd = (await deps.tabWs(panel, !github).catch(() => undefined))?.path
+    if (github) return smallFileAt(githubCom(ghExec([cwd], 6000)), github, 'REVIEW.md', github.baseRef ?? github.baseSha, REVIEW_MD_MAX_BYTES)
     const text = cwd && base ? await smallFileAtTip(cwd, [base, `refs/remotes/origin/${base}`], 'REVIEW.md', REVIEW_MD_MAX_BYTES) : null
     if (text === null) throw new Error('no base branch here')
     return text
@@ -1515,7 +1515,7 @@ Put a narrower pattern before a wider one: the first rule that matches a file de
         const cli = await findCli(path, undefined, 'claude', checkout)
         if (stopped() || !cli || !outside(cli, checkout)) return {}
         const login = await new Promise<boolean>((done) => {
-          const options = { cwd: homedir(), timeout: 5000, signal: active }
+          const options = { cwd: homedir(), timeout: 5000, signal: active, avoid: [checkout] }
           execProgram(cli, ['auth', 'status', '--json'], options, (err, out) => {
             try { done(!err && JSON.parse(String(out)).loggedIn === true) } catch { done(false) }
           })

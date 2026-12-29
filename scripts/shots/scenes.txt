@@ -421,6 +421,10 @@
 12 THEME=light W=1800 node scripts/shots/real.mjs off reach split reach
 12 THEME=dark W=1800 node scripts/shots/real.mjs off reach split reach
 12 THEME=light node scripts/shots/real.mjs off reach unified reach
+9 THEME=dark node scripts/shots/real.mjs off packages unified packages
+9 THEME=light node scripts/shots/real.mjs off packages unified packages
+9 THEME=dark W=1800 node scripts/shots/real.mjs off packages split packages
+9 THEME=light W=1800 node scripts/shots/real.mjs off packages split packages
 7 THEME=dark node scripts/shots/real.mjs off symbols unified line-history
 7 THEME=light node scripts/shots/real.mjs off symbols split line-history
 7 THEME=light W=320 node scripts/shots/real.mjs off symbols unified line-history
@@ -437,7 +441,10 @@
 5 LOC=en THEME=light W=320 node scripts/shots/real.mjs off moved unified moved
 15 LOC=en THEME=dark PERSIST=1 node scripts/shots/real.mjs off sample unified gaps
 15 LOC=en THEME=light WRAP=on PERSIST=1 node scripts/shots/real.mjs off sample split gaps
+12 LOC=en THEME=dark PERSIST=1 node scripts/shots/real.mjs off sample unified gaps late
+12 LOC=en THEME=light PERSIST=1 node scripts/shots/real.mjs off sample split gaps late
 10 GH=remote LOC=en THEME=dark PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 unified gaps
+10 GH=remote LOC=en THEME=light PERSIST=1 node scripts/shots/real.mjs quiet sandbox-pr1 split gaps
 20 LOC=en THEME=dark WRAP=on node scripts/shots/real.mjs off moved unified moved
 5 LOC=en THEME=dark node scripts/shots/real.mjs off markup unified markup
 5 LOC=en THEME=light node scripts/shots/real.mjs off markup unified markup
@@ -515,3 +522,6 @@
 16 GH=remote HOME_WS=1 PERSIST=1 THEME=light LOC=ko W=900 PREFIX=light- node scripts/shots/real.mjs off sandbox-pr1 unified gh review-md-progress
 5! THEME=light node scripts/shots/real.mjs quiet sample unified first-background
 5! THEME=dark node scripts/shots/real.mjs quiet sample unified first-background
+8 GH=remote LOC=en node scripts/shots/real.mjs off sandbox-pr1-finding unified review-numbers
+12 GH=remote LOC=ko THEME=light node scripts/shots/real.mjs off sandbox-pr1-finding unified review-numbers
+5 LOC=en node scripts/shots/real.mjs off sample unified review-numbers local

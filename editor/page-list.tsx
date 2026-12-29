@@ -3,7 +3,7 @@
 import { t } from '../src/i18n'
 import type { PageAllowed } from '../src/protocol'
 import { btn, dropDown, h } from './github'
-import { Chevron } from './header'
+import { FoldArrow, Icon } from './icons'
 import { type Asked, KINDS } from './page-build'
 import { Btn, BusyBtn, type ReactNode } from './ui'
 
@@ -62,7 +62,7 @@ function Load({ at, name, text, files, busy, items, load }: { at: string; /** Wh
       menu?.hidePopover()
       currentTarget.focus()
     }, { capture: true })
-  }}><Chevron /></Btn></span>
+  }}><Icon name="down" size={14} /></Btn></span>
 }
 
 export function PageList({ asked, kept, busy, folds, redraw, load, takeBack, again }: Props) {
@@ -76,7 +76,7 @@ export function PageList({ asked, kept, busy, folds, redraw, load, takeBack, aga
   const always = [...kept.sites, ...kept.versions]
   const others = always.filter((x) => !got.some(({ files }) => files.some((y) => namesOf(y).includes(x))))
   const isOpen = (key: string, first: boolean) => folds.get(key) ?? first
-  const fold = (key: string, open: boolean, body: ReactNode) => <Btn /* own-control: a whole row that folds, with its text to read */ className="page-fold" aria-expanded={open} data-anchor={`page.fold:${key}`} onClick={() => (folds.set(key, !open), redraw())}><Chevron /><span>{body}</span></Btn>
+  const fold = (key: string, open: boolean, body: ReactNode) => <Btn /* own-control: a whole row that folds, with its text to read */ className="page-fold" aria-expanded={open} data-anchor={`page.fold:${key}`} onClick={() => (folds.set(key, !open), redraw())}><FoldArrow /><span>{body}</span></Btn>
   const what = (name: string, about: string) => <><b>{name.split('.').flatMap((x, i) => i ? ['.', <wbr key={i} />, x] : [x])}</b> <span className="page-about">{about}</span></>
   /** `named`: its host is in the row already. Each of several is taken back by itself. */
   const allowed = (name: string, named?: boolean) => <span key={name} className="page-kept">{!named && <span>{name}</span>}<span className="gh-badge">{t('page.allowed')}</span>

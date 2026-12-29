@@ -19,12 +19,15 @@ const VALUES: Record<PrTerm['field'], (value: string) => boolean> = {
   comments: value => /^[<>]=\d{1,4}$/.test(value),
   created: age,
   updated: age,
+  merged: age,
+  closed: age,
+  state: value => ['open', 'closed', 'merged', 'unmerged'].includes(value),
   draft: value => value === 'true' || value === 'false',
   review: value => ['none', 'required', 'approved', 'changes_requested'].includes(value),
   label: value => !!value.trim() && value.length <= 200
 }
 
-const ONE: PrTerm['field'][] = ['draft', 'comments', 'created', 'updated']
+const ONE: PrTerm['field'][] = ['draft', 'comments', 'created', 'updated', 'merged', 'closed']
 export const PEOPLE: PrTerm['field'][] = ['review-requested', 'author', 'reviewed-by', 'commenter', 'mentions', 'assignee']
 export const FIELDS = Object.keys(VALUES) as PrTerm['field'][]
 
@@ -42,6 +45,10 @@ export function validSet(set: unknown): set is PrFilterSet {
   return [show, narrow].every(group => Array.isArray(group) && group.every(validTerms))
 }
 
+const STATES = { open: 'is:open', closed: 'is:closed', merged: 'is:merged', unmerged: '(is:closed is:unmerged)' } as const
+const lifecycle = (terms: PrTerm[]) => terms.some(({ field }) => field === 'state' || field === 'closed' || field === 'merged')
+export const explicitState = ({ show, narrow }: PrFilterSet) => [...show, ...narrow].some(lifecycle)
+
 const quoted = (value: string) => `"${value.replace(/[\\"]/g, '\\$&')}"`
 function termText({ field, not, values }: PrTerm, me: string) {
   // Only labels may be joined with a comma: GitHub finds nothing for `author:a,b`.
@@ -49,9 +56,10 @@ function termText({ field, not, values }: PrTerm, me: string) {
   const texts = values.map(value => {
     // `-"word" in:title` finds nothing.
     if (field === 'title') return `${not ? 'NOT ' : ''}${quoted(value)} in:title`
+    if (field === 'state') return `${not ? 'NOT ' : ''}${STATES[value as keyof typeof STATES]}`
     const [side, n, unit] = value.split(' ')
     const text = field === 'base' ? quoted(value) : value === '@me' ? me
-      : (field === 'created' || field === 'updated') && me !== '@me' ? `${side === 'older' ? '<' : '>'}${new Date(Date.now() - Number(n) * (unit === 'days' ? 24 : 1) * 3_600_000).toISOString().slice(0, 19)}Z` : value
+      : (field === 'created' || field === 'updated' || field === 'merged' || field === 'closed') && me !== '@me' ? `${side === 'older' ? '<' : '>'}${new Date(Date.now() - Number(n) * (unit === 'days' ? 24 : 1) * 3_600_000).toISOString().slice(0, 19)}Z` : value
     return `${not ? '-' : ''}${field}:${text}`
   })
   return not || texts.length < 2 ? texts.join(' ') : `(${texts.join(' OR ')})`
@@ -59,10 +67,24 @@ function termText({ field, not, values }: PrTerm, me: string) {
 
 /** The GitHub search of a set of filters: any of `show`, and all of `narrow`. Empty for every open PR. With `@me` it is not sent
  *  but names the set's list, so an age stays as it is saved. */
-export function searchOf({ show, narrow }: PrFilterSet, me = '@me'): string {
+export function searchOf(set: PrFilterSet, me = '@me'): string {
+  if (explicitState(set)) return githubSearchOf(set, me)
+  const { show, narrow } = set
   const texts = show.map(terms => terms.map(term => termText(term, me)).join(' '))
   const any = texts.length > 1 ? `(${texts.map((text, i) => show[i]!.length > 1 ? `(${text})` : text).join(' OR ')})` : texts[0]
   return [any, ...narrow.flat().map(term => termText(term, me))].filter(Boolean).join(' ')
+}
+
+/** Each show filter keeps its open scope unless it asks about a lifecycle state. Narrow filters intersect the result. */
+export function githubSearchOf(set: PrFilterSet, account: string): string {
+  if (!explicitState(set)) return `is:open ${searchOf(set, account)}`.trim()
+  const branch = (terms: PrTerm[]) => terms.map(term => termText(term, account)).join(' ')
+  const branches = set.show.map(terms => {
+    const condition = branch(terms)
+    return `(${lifecycle(terms) ? '' : 'is:open '}${condition})`
+  })
+  const any = branches.length ? `(${branches.join(' OR ')})` : ''
+  return [any, ...set.narrow.map(branch)].filter(Boolean).join(' ')
 }
 
 /** The filters that are on. */
