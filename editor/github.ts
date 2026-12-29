@@ -2748,7 +2748,7 @@ function stackMergeView() {
     : !headMatches() ? t('gh.merge.why.moved')
     : stack?.readOnly ? t('gh.stack.readOnly')
     : why ? `#${why.pr} · ${why.reason === 'draft' || why.reason === 'closed' ? t(`gh.pr.${why.reason}`) : why.reason === 'checks' ? t('gh.stack.checks') : t(`gh.merge.why.${why.reason}`)}` : ''
-  const off = !!note || !!busy || settling()
+  const off = !stack || stack.readOnly || !!stack.block || stack.queued || !headMatches() || !!busy || settling() || (!!status && status !== 'failed')
   const on = desk
   return { stack, entries, note, off, current: pr.number, merge: () => {
     if (!stack || off || stack !== stackHere()?.stack) return

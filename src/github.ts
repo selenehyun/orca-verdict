@@ -633,7 +633,7 @@ export async function readStack(gh: GitHub, ref: PrRef, viewer: string): Promise
   const queue = rules.some((rule) => rule.type === 'MERGE_QUEUE')
   const methods = MERGE_METHODS.filter((method) => allowed[method] && !(linear && method === 'MERGE') && pulls.every((rule) => rule?.allowedMergeMethods?.includes(method)))
   const method = queue ? undefined : methods.find((method) => method === repo.viewerDefaultMergeMethod) ?? methods[0]
-  const answer: PrStack = { number: raw.number, base: raw.baseRefName, target: pr.baseRefName, entries, method,
+  const answer: PrStack = { number: raw.number, base: raw.baseRefName, target: pr.baseRefName, entries, ...(method ? { method } : {}),
     readOnly: repo.isArchived || !['ADMIN', 'MAINTAIN', 'WRITE'].includes(repo.viewerPermission ?? ''), queued: ordered[layer]!.pullRequest!.isInMergeQueue }
   for (const { pullRequest: p } of ordered.slice(0, layer + 1)) {
     if (!p || p.state === 'MERGED') continue
@@ -688,7 +688,7 @@ export async function mergeStack(gh: GitHub, ref: PrRef, viewer: string, head: s
     return { status: 'merged', ...(merged?.length ? { merged } : {}) }
   }
   if (answer?.status === 'enqueued') return { status: 'enqueued' }
-  if (answer?.status === 'failed') return { status: 'failed', message: answer.details?.message?.slice(0, 300) }
+  if (answer?.status === 'failed') return { status: 'failed', ...(answer.details?.message ? { message: answer.details.message.slice(0, 300) } : {}) }
   return { status: 'unknown' }
 }
 
