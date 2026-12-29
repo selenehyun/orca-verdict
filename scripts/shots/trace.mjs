@@ -344,11 +344,13 @@ export const passing = (send, sleep) => (ms) => Promise.all([sleep(ms), send('Ru
 const NEW_ID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g
 
 /** `send` with a record before and after each step, for real.mjs to use as its own. */
+export const tracePage = (send) => send('Page.addScriptToEvaluateOnNewDocument', { source: `(${page})()` })
+
 export async function traced(folder, send) {
   mkdirSync(folder, { recursive: true })
   const steps = []
   let before
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${page})()` })
+  await tracePage(send)
   return async (method, params = {}) => {
     const scripted = method === 'Runtime.evaluate' && SCRIPTED.test(params.expression)
     const step = scripted ? 'script ' + params.expression.trim().replace(/\s+/g, ' ')
@@ -366,12 +368,12 @@ export async function traced(folder, send) {
 }
 
 /** The last record, taken before Chrome goes. A scene ends in process.exit, which waits for nothing: another process does it. */
-export function traceEnd(folder, port, ws, chrome) {
+export function traceEnd(folder, ws, chrome) {
   let done = false
   const end = () => {
     if (done) return
     done = true
-    try { execFileSync(process.execPath, [import.meta.filename, folder, port], { stdio: ['ignore', 'inherit', 'inherit'], timeout: 30_000 }) } catch {
+    try { execFileSync(process.execPath, [import.meta.filename, folder, ws.url], { stdio: ['ignore', 'inherit', 'inherit'], timeout: 30_000 }) } catch {
       console.error('Error: the end of the scene was not recorded')
       process.on('exit', () => { process.exitCode = 1 })
       process.exitCode = 1
@@ -384,9 +386,8 @@ export function traceEnd(folder, port, ws, chrome) {
 }
 
 if (import.meta.main) {
-  const [folder, port] = process.argv.slice(2)
-  const tabs = await (await fetch(`http://127.0.0.1:${port}/json`)).json()
-  const ws = new WebSocket(tabs.find((t) => t.type === 'page').webSocketDebuggerUrl)
+  const [folder, url] = process.argv.slice(2)
+  const ws = new WebSocket(url)
   await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
   const waits = new Map()
   ws.onmessage = ({ data }) => { const d = JSON.parse(data); waits.get(d.id)?.(d.result) }

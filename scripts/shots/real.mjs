@@ -394,7 +394,7 @@ if (process.env.TRACE) {
   const { passing, traced, traceEnd } = await import('./trace.mjs')
   sleep = passing(cdp, sleep)
   cdp = await traced(process.env.TRACE, cdp)
-  traceEnd(process.env.TRACE, port, ws, chrome)
+  traceEnd(process.env.TRACE, ws, chrome)
 }
 if (process.env.SELECTION_REDUCED || process.argv[5] === 'parts') await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
 await cdp('Emulation.setDeviceMetricsOverride', { width: Number(process.env.W ?? 1400), height: process.argv[5] === 'order' && process.argv[6] === 'short' ? 320 : process.argv[5] === 'finding-height' ? 1100 : process.argv[5]?.match(/^tabswitch(-first)?$/) ? 520 : 900, deviceScaleFactor: Number(process.env.DSF ?? 1), mobile: false })
@@ -6909,9 +6909,13 @@ if (process.argv[5] === 'hint-line') {
         setTimeout(() => { window.__hintReadAfterFocus = true })
         return answer
       }
+      const now = Date.now
+      Date.now = () => now() + 1500 // Focus comes after the change-read throttle.
+      window.__restoreHintClock = () => { Date.now = now }
       window.dispatchEvent(new Event('focus'))
     })()`)
     await until('window.__hintReadAfterFocus', 'focus checks for new changes')
+    await ev('window.__restoreHintClock()')
     assert.equal(await ev(`!!document.querySelector('.delta')`), false, 'Clear still leaves the line after focus')
     console.log('PASS N through the new things')
   } else if (process.argv[6] === 'came') {
@@ -7137,6 +7141,7 @@ if (process.argv[5] === 'header') {
   const second = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sessionId
   sessionId = second
   await cdp('Runtime.enable')
+  if (process.env.TRACE) await (await import('./trace.mjs')).tracePage(cdp)
   await cdp('Page.navigate', { url })
   await until(`!!document.querySelector('.top h1') && !!window.__replace`, 'the second tab did not load')
   sessionId = undefined
