@@ -56,6 +56,7 @@ function pictures(BASE) {
     handlers = Object.assign(v, { 'file.picture': async ({ path, ref }) => {
       window.__asked.push([path.split('/').at(-1), ref.startsWith(BASE) ? 'base' : 'head'].join(' '))
       await window.__held
+      if (path.includes('/badge-') && ref.endsWith('c'.repeat(40))) await window.__heldBadge
       if (window.__broken.some((x) => `${path} ${ref.startsWith(BASE) ? 'base' : 'head'}`.includes(x))) return {}
       const answer = Object.entries(of).find(([end]) => path.endsWith(end))[1](ref.startsWith(BASE))
       // Bytes after a picture's end, which are not drawn, give it a known size.
@@ -434,16 +435,30 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     assert.deepEqual(covered, [], `nothing covers the size, from ${from}`)
   }
   await shot('renamed')
-  // A new head comes while the one before is still read, and is read sooner; its row is folded, so nothing reads it again.
+  // Hold only the older badge pair. The host can keep reading after the frame has cancelled its requests.
   const push = (sha) => ev(`(() => { const r = JSON.parse(window.__text); r.github.headSha = ${JSON.stringify(sha)}.repeat(40); window.__replace(JSON.stringify(r)) })(); true`)
   const reads = async () => (await asked()).filter((x) => x.startsWith('badge-')).length
   const had = await reads()
-  await ev('window.__held = new Promise((go) => { window.__letGo = go }); true')
+  await ev(`{
+    window.__heldBadge = new Promise((go) => { window.__letGo = go })
+    window.__badgeAborts = 0
+    const { request } = orca.plugin
+    orca.plugin.request = (name, input, options) => {
+      const pending = request(name, input, options)
+      const signal = options?.signal
+      if (name !== 'file.picture' || !input.path.includes('/badge-') || !input.ref.endsWith('c'.repeat(40)) || !signal) return pending
+      return Promise.race([pending, new Promise((_, reject) => signal.addEventListener('abort', () => {
+        window.__badgeAborts++
+        reject(signal.reason)
+      }, { once: true }))])
+    }
+    true
+  }`)
   await push('c')
   await wait(`window.__asked.filter((x) => x.startsWith('badge-')).length === ${had + 2}`)
-  await ev('window.__held = undefined; true')
   await push('d')
   await wait(`!!document.querySelector('${file(renamed)} .file-head .bin')`)
+  assert.equal(await ev('window.__badgeAborts'), 2)
   await press(`${file(renamed)} .file-head .name`)
   const newer = [await inHead(renamed), await inList(renamed)]
   assert.deepEqual(newer, [process.env.W ? 'BIN' : 'BIN +0바이트 (100%)', 'BIN'])
@@ -458,7 +473,7 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
     await sleep(400)
     assert.deepEqual([await ev('cancelAnimationFrame(window.__look), window.__blanks'), await inHead(renamed), await inList(renamed), await reads()], [0, ...newer, all], `${row}, back to a head already read`)
   }
-  await back('c', 'folded')
+  await back('a', 'folded')
   await press(`${file(renamed)} .file-head .name`)
   await wait(`document.querySelectorAll('${file(renamed)} img').length === 2`)
   await back('d', 'open')
