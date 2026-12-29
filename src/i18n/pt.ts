@@ -1108,6 +1108,7 @@ export const pt: Catalog = {
   'gh.stack.list': "PRs da pilha",
   'gh.stack.position': "{position} de {total}",
   'gh.stack.merge': "{n, plural, one {Mesclar # PR} other {Mesclar # PRs}}",
+  'gh.stack.outsideMerge': "Não faz parte desta mesclagem",
   'gh.stack.checks': "Faltam verificações obrigatórias da branch base ou elas não passaram",
   'gh.stack.readOnly': "Somente leitura",
   'gh.stack.failed': "O GitHub não conseguiu mesclar a pilha. {reason}",

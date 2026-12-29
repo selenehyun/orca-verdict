@@ -1609,9 +1609,12 @@ button.stack-entry-body:focus-visible { outline-offset: -2px; }
 .stack-ref { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--btn-radius); }
 code.stack-ref { padding: 0 6px; background: var(--ctl); color: var(--orca-foreground); }
 .stack-base { align-items: center; }
+.stack-base > .stack-ref { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stack-entry:is([data-outside-merge], [data-closed]) .stack-entry-body { color: var(--orca-muted-foreground); }
+.stack-entry-body .stack-reason[title] { white-space: nowrap; }
 .stack-header { display: inline-flex; align-items: center; gap: 4px; }
 .stack-pop { position: fixed; inset: auto; margin: 0; width: min(352px, calc(100vw - 16px)); max-height: calc(100dvh - 160px); overflow: auto; padding: var(--btn-radius) 0; border: 0; border-radius: var(--btn-radius); background: var(--orca-popover); color: var(--orca-foreground); box-shadow: var(--pop-shadow); white-space: normal; }
-.stack-merge-box { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--orca-border); border-radius: var(--btn-radius); margin: 12px 8px; background: var(--surface); }
+.stack-merge-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; border: 1px solid var(--orca-border); border-radius: var(--btn-radius); margin: 12px 8px; background: var(--surface); }
 .stack-merge-box .stack-entries { border: 0; }
 .stack-merge-box .gh-merge-line { display: flex; align-items: flex-start; flex-direction: column; }
 .stack-exclude { flex: none; margin-inline-end: 8px; }

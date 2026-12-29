@@ -1120,6 +1120,7 @@ export const en = {
   'gh.stack.list': "Pull requests in the stack",
   'gh.stack.position': "{position} of {total}",
   'gh.stack.merge': "{n, plural, one {Merge # pull request} other {Merge # pull requests}}",
+  'gh.stack.outsideMerge': "Not included in this merge",
   'gh.stack.checks': "Checks required by the stack’s base branch are missing or have not passed",
   'gh.stack.readOnly': "Read only",
   'gh.stack.failed': "GitHub could not merge the stack. {reason}",

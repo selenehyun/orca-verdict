@@ -1024,7 +1024,7 @@ A `decide` finding comes back `accepted` with `decision.choice`: fix it that way
 
 ## Stacked pull requests
 
-The position by the target branch opens the stack. Choose a row to open that pull request’s review. At the end of **Conversation**, the merge box lists the current pull request and the unmerged pull requests below it.
+The position by the target branch opens the stack. Choose a row to open that pull request’s review. At the end of **Conversation**, the merge box lists the whole stack. The merge button counts the current pull request and the unmerged pull requests below it. Pull requests above it stay open after the merge.
 
 For eligible pull requests, **Preview stack** appears under the merge button in the review header. Review the list, leave out top layers if needed, and choose **Create stack**. GitHub uses the stack’s target branch for merge rules and runs its checks on each pull request.
 

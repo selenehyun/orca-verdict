@@ -1108,6 +1108,7 @@ export const fr: Catalog = {
   'gh.stack.list': "PR de la pile",
   'gh.stack.position': "{position} sur {total}",
   'gh.stack.merge': "Fusionner {n} PR",
+  'gh.stack.outsideMerge': "Cette fusion ne l’inclut pas",
   'gh.stack.checks': "Des vérifications obligatoires de la branche de base sont manquantes ou ont échoué",
   'gh.stack.readOnly': "Lecture seule",
   'gh.stack.failed': "GitHub n’a pas pu fusionner la pile. {reason}",

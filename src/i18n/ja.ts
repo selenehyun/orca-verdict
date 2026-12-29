@@ -1108,6 +1108,7 @@ export const ja: Catalog = {
   'gh.stack.list': "スタック内の PR",
   'gh.stack.position': "{total} 件中 {position} 件目",
   'gh.stack.merge': "PR {n} 件をマージ",
+  'gh.stack.outsideMerge': "今回のマージには含まれません。",
   'gh.stack.checks': "スタックのベースブランチの必須チェックがないか、成功していません。",
   'gh.stack.readOnly': "読み取り専用",
   'gh.stack.failed': "GitHub はスタックをマージできませんでした。{reason}",
