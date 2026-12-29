@@ -295,7 +295,8 @@ declare module 'orca' {
     /** The loaded threads, Viewed states or general comments and review texts, in pages under Orca's 1 MiB answer limit. */
     'gh.page': { input: { snap: string; kind: 'threads' | 'viewed' | 'posts'; offset: number }; output: { items: unknown[]; next?: number } }
     /** Whether and how the loaded PR can be merged; none while merging is not offered (not open, no approval, no write access). `unapproved`: only an approval is missing. */
-    'gh.stack': { input: { key: string; refresh?: true }; output: { stack?: PrStack; result?: StackMergeResult; unread?: true; settled?: true } }
+    'gh.stack': { input: { key: string; refresh?: true }; output: { stack?: PrStack; unread?: true } }
+    'gh.stackPoll': { input: { key: string; uuid: string }; output: StackMergeResult }
     'gh.mergeInfo': { input: { key: string; /** A merge this tab knows to have no outcome. */ lost?: LostMerge }; output: { info?: MergeInfo; unapproved?: true } }
     /** One write; refused when GitHub no longer matches what the person saw (src/github.ts changedSince), or while
      *  another write to the PR runs. `id` names the write: `again` asks for its outcome after a lost answer, never sends it. */

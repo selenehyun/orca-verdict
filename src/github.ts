@@ -634,21 +634,26 @@ export async function readStack(gh: GitHub, ref: PrRef, viewer: string): Promise
 }
 
 type AsyncStackAnswer = { status?: string; details?: { uuid?: string; message?: string } }
+const STACK_UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const asyncStackPath = (ref: PrRef) => `repos/${ref.owner}/${ref.repo}/pulls/${ref.number}/merge-async`
 function stackResult(answer?: AsyncStackAnswer): StackMergeResult {
-  if (answer?.status === 'pending' && answer.details?.uuid && /^[\da-f-]{36}$/i.test(answer.details.uuid)) return { status: 'pending', uuid: answer.details.uuid }
+  if (answer?.status === 'pending' && answer.details?.uuid && STACK_UUID.test(answer.details.uuid)) return { status: 'pending', uuid: answer.details.uuid }
   if (answer?.status === 'merged' || answer?.status === 'enqueued') return { status: answer.status }
   if (answer?.status === 'failed') return { status: 'failed', ...(answer.details?.message ? { message: answer.details.message.slice(0, 300) } : {}) }
   return { status: 'unknown' }
 }
 export async function pollStackMerge(gh: GitHub, ref: PrRef, uuid: string): Promise<StackMergeResult> {
+  if (!STACK_UUID.test(uuid)) throw new GhError('invalid', 'merge UUID')
   const answer = await gh.request(`${asyncStackPath(ref)}/${uuid}`, { noWait: true, acceptStatus: [404] })
   if (answer.status === 404) return { status: 'unknown' }
-  const next = stackResult(JSON.parse(answer.body) as AsyncStackAnswer)
-  return next.status === 'pending' || next.status === 'unknown' ? { status: 'pending', uuid } : next
+  const body = JSON.parse(answer.body) as AsyncStackAnswer
+  if (body?.status === 'pending') return { status: 'pending', uuid }
+  const next = stackResult(body)
+  if (next.status === 'unknown') throw new GhError('unknownOutcome', 'merge')
+  return next
 }
 
-/** Send once. The worker records the accepted UUID and may resume its reads independently. */
+/** Send once. The calling tab follows the accepted UUID. */
 export async function mergeStack(gh: GitHub, ref: PrRef, viewer: string, head: string, shown: PrStack, method = shown.method): Promise<StackMergeResult | { changed: PrStack | null }> {
   const latest = await readStack(gh, ref, viewer)
   if (!latest || JSON.stringify(latest) !== JSON.stringify(shown)) return { changed: latest ?? null }
