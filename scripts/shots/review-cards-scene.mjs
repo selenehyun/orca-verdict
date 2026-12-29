@@ -117,6 +117,7 @@ export async function scene({ ev, cdp, sleep, OUT, logs, mode, throws }) {
   /** The skipped line opens and closes: its card leaves and comes back, the box being written in is the same one, and its composition goes on. */
   const partAndMeet = async (...beside) => {
     const reply = `document.querySelector('${lines} .zone-inner .gh-reply textarea')`
+    await until(`${reply}?.checkVisibility()`) // Monaco shows a new zone only as it draws the next frame: before, the box takes no focus
     await ev(`${reply}.focus(); true`)
     await cdp('Input.insertText', { text: 'Half' })
     await compose('ㅎ')
