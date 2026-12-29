@@ -799,7 +799,7 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .bar .keys:has(+ .msg-line:not(:empty)) { flex-basis: 0; visibility: hidden; }
 .bar .keys:has(+ .msg-line.passing:not(:empty)) { display: none; }
 .bar:has(.msg-line.passing:not(:empty)) { height: auto; min-height: 48px; }
-.bar .msg-line.passing:not(:empty) { flex: 1; line-height: 16px; white-space: normal; overflow-wrap: anywhere; }
+.bar .msg-line.passing:not(:empty) { flex: 1; line-height: normal; white-space: normal; overflow-wrap: anywhere; }
 .bar .msg-line.passing:not(:empty) + .spacer { display: none; }
 body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidden; } /* ⌘↵ sends that text */
 .bar .spacer { flex: 1; }

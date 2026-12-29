@@ -19461,18 +19461,22 @@ if (process.argv[5] === 'view-settings') {
     for (const w of [320, 361, 400, 480]) {
       await width(w)
       await key('f', 'KeyF')
-      const [x, y, read] = await ev(`(() => {
+      const [x, y, read, layout] = await ev(`(async () => {
         const m = document.querySelector('.msg-line.passing')
         m.textContent = ${JSON.stringify(strings['handoff.recalled'])}
+        // Lay out the replacement text before waiting for its font and the frame at this width.
+        m.getBoundingClientRect()
+        await document.fonts.ready
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         const b = m.getBoundingClientRect(), button = document.querySelector('.bar .send').getBoundingClientRect()
         const range = document.createRange()
         range.selectNodeContents(m)
         const rows = [...range.getClientRects()]
         const whole = rows.length && b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= button.left &&
           rows.every(rect => rect.left >= b.left && rect.right <= b.right + 0.5 && rect.top >= b.top && rect.bottom <= b.bottom)
-        return [button.left + button.width / 2, button.top + button.height / 2, whole]
+        return [button.left + button.width / 2, button.top + button.height / 2, whole, whole ? null : { width: innerWidth, message: b, button, rows }]
       })()`)
-      assert.ok(read, `${locale} ${w}px: the whole hand-off message is visible beside Finish review`)
+      assert.ok(read, `${locale} ${w}px: the whole hand-off message is visible beside Finish review (${JSON.stringify(layout)})`)
       await click(x, y)
       await sleep(100)
       assert.ok(await ev(`!!document.querySelector('.overlay .summary')`), `${locale} ${w}px: clicking Finish review opens the dialog`)
