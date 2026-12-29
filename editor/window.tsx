@@ -35,11 +35,15 @@ function close() {
   render()
   document.querySelector<HTMLElement>('.ac-gear')?.focus()
 }
-export const drawWindow = () => flushSync(() => open?.root.render(open.shown.draw()))
-/** For render(): the same node while it is open, so a redraw leaves the element in its place. */
+const draw = () => flushSync(() => open?.root.render(open.shown.draw()))
+export function drawWindow() {
+  draw()
+  if (open?.el.isConnected && !open.el.firstChild) render() // it threw: its empty overlay would cover the page
+}
+/** For render(): the same node while it is open, so a redraw leaves the element in its place. None when the window threw. */
 export function windowDialog(): ReactNode {
-  drawWindow()
-  return open?.own
+  draw()
+  return open?.el.firstChild ? open.own : undefined
 }
 
 /** `head` stays in place above `children`, which scroll. */

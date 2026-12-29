@@ -31,10 +31,5 @@ export function drawSlot(target: Element, node: ReactNode) {
 }
 const drawPortals = () => flushSync(() => root.render(Array.from(slots.values(), ({ portal }) => portal)))
 
-/** For a target that does not come back, such as the element of a dialog that closed. */
-export function dropSlot(target: Element) {
-  if (slots.delete(target)) drawPortals()
-}
-
 /** Several over each other in one slot, the last on top. One that throws leaves the others. */
 export const drawLayers = (target: Element, nodes: ReactNode[]) => drawSlot(target, nodes.map((node, i) => <Slot key={i} node={node} />))
