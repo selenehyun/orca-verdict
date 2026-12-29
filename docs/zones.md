@@ -6,7 +6,7 @@ The review screen moves from `h()` to React zone by zone. This is what a move mu
 
 ## What every zone relies on
 
-`render()` in `editor/main.ts` draws all zones again, each into its slot (`top`, `hint`, `list`, `bar`, `overlay`) or its element (`diffEl`, `walkEl`, the wide comment). Around that:
+`render()` in `editor/main.ts` draws all zones again. The review root (`editor/review-root.tsx`) owns the body layout and draws the header, reading order, hint, list, bottom bar and load error through portals into the existing slots. Each portal commits where the caller needs its DOM for focus, scroll or measurement. When a slot throws during a React draw, the other slots stay mounted and the failed slot tries again on its next draw. Monaco still owns its editor elements and the open forms and dialogs keep their own mounts. Around that:
 
 | Promise | Kept by | Scene |
 | --- | --- | --- |

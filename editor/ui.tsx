@@ -6,6 +6,12 @@ import { createElement, Fragment } from '../vendor/react/react.js'
 import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
 import { Button as OrcaButton } from '../vendor/orca-ui/orca-ui.js'
 import { desk, focusKey, refused, startReason, waitsFor, wireBox } from './github'
+import { mountReviewRoot } from './review-root'
+
+export function mountReviewSlots(top: HTMLElement[], body: HTMLElement[], bottom: HTMLElement[]) {
+  const slots = (nodes: HTMLElement[]) => nodes.map((el, i) => <Own key={i} el={el} />)
+  mountReviewRoot(<>{slots(top)}<div className="body">{slots(body)}</div>{slots(bottom)}</>)
+}
 
 const roots = new WeakMap<Element, Root>()
 const outerRoots = new WeakMap<Element, HTMLElement>()
