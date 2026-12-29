@@ -17,6 +17,7 @@ import { shownFile } from './forms'
 import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
 import { focusedLabel, lightMove } from './moved'
 import { onFrame, tab, whole, why } from './pending'
+import { seekReach } from './reach'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
 const LANGUAGE = /\.[cm]?[jt]sx?$/
@@ -478,6 +479,7 @@ function endSearch() {
   search = undefined
   document.documentElement.classList.remove('symbols-busy')
 }
+export let searchReads = 0
 async function runSearch(l: Listing, signal: AbortSignal, { resume, quiet }: { resume?: number; quiet?: true } = {}): Promise<Listing['end']> {
   const { source, spot } = l
   const where = whereFor(source, spot)
@@ -486,6 +488,10 @@ async function runSearch(l: Listing, signal: AbortSignal, { resume, quiet }: { r
   // By itself the review's files are not looked at first: a limit would leave the others out. For a package they come last.
   const end = await tab('symbols.find', { id: l.id, want: l.want, where: quiet && !PACKAGE_JSON.test(spot.path) ? { ...where, files: [] } : where, spot: { ...spot, path: gitPath(source, spot) }, ...(resume ? { resume } : {}), ...(quiet ? { quiet } : {}) }, { signal, timeoutMs: 110_000 })
     .catch((e: unknown) => ({ state: 'failed' as const, error: textOf(why(e)) }))
+  if (!quiet && !signal.aborted && end.state !== 'cancelled' && end.state !== 'failed' && end.state !== 'gone') {
+    searchReads++
+    seekReach()
+  }
   // The answer can overtake the rows, and "nothing found" must not be said of rows on their way.
   const sent = end.state === 'found' ? end.sent ?? 0 : 0
   for (const until = performance.now() + 3000; l.places.length - had < sent && !signal.aborted;) {

@@ -128,13 +128,22 @@ test('which exports changed for their users is told, and a search nobody asked f
   await writeFile(join(root, 'src/tax.ts'), FILES['src/tax.ts'].replace('region: string', 'region: string, date: Date'))
   await git('commit', '-qam', 'dated')
   const sides = { was: { ref: 'feature', path: 'src/tax.ts' }, now: { ref: 'dated', path: 'src/tax.ts' } }
-  const { changes } = await worker!.request('symbols.changed', sides)
-  assert.deepEqual(changes?.map((x) => [x.word, x.side, x.line, x.what]), [['taxFor', 'new', 2, 'added']])
-  const spot = { path: 'src/tax.ts', line: 2, col: 17, word: 'taxFor' }
-  const byItself = () => worker!.request('symbols.find', { id: 'quiet', want: 'usages', where: { ref: 'dated' }, spot, quiet: true })
-  const from = worker!.posts.length
-  assert.equal((await byItself()).state, 'found')
-  assert.ok(worker!.posts.slice(from).flatMap((p) => (p.payload as SymbolRows).rows).some((r) => `${r.path}:${r.line}` === 'src/cart.ts:5'))
+  const commands: string[][] = []
+  const started = (m: unknown) => commands.push((m as { process: ChildProcess }).process.spawnargs)
+  subscribe('child_process', started)
+  try {
+    const { changes } = await worker!.request('symbols.changed', sides)
+    assert.deepEqual(changes?.map((x) => [x.word, x.side, x.line, x.what]), [['taxFor', 'new', 2, 'added']])
+    const spot = { path: 'src/tax.ts', line: 2, col: 17, word: 'taxFor' }
+    const byItself = () => worker!.request('symbols.find', { id: 'quiet', want: 'usages', where: { ref: 'dated' }, spot, quiet: true })
+    const from = worker!.posts.length
+    assert.equal((await byItself()).state, 'found')
+    assert.ok(worker!.posts.slice(from).flatMap((p) => (p.payload as SymbolRows).rows).some((r) => `${r.path}:${r.line}` === 'src/cart.ts:5'))
+    assert.ok(commands.some((args) => args.includes('--batch')))
+    assert.ok(!commands.some(([bin, ...args]) => /(?:^|[/\\])gh(?:\.exe)?$/.test(bin!) || args.includes('--batch-check=%(objecttype)')))
+  } finally {
+    unsubscribe('child_process', started)
+  }
 })
 
 test('a package in another version is told, and where it is imported', async () => {

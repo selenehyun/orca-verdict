@@ -70,9 +70,9 @@ const git = (cwd: string, args: string[], signal?: AbortSignal, stdin?: string, 
   )
 
 /** `git cat-file --batch`: one process for a level of imports, however many files. */
-async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSignal, store?: ObjectStore, noLazy = false, readGit = git): Promise<(string | null | undefined)[]> {
+async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSignal, store?: ObjectStore, noLazy = false): Promise<(string | null | undefined)[]> {
   const asked = paths.filter((p) => !p.includes('\n'))
-  const out = await readGit(cwd, ['cat-file', '--batch'], signal, asked.map((p) => `${sha}:${p}\n`).join(''), [0], store, noLazy)
+  const out = await git(cwd, ['cat-file', '--batch'], signal, asked.map((p) => `${sha}:${p}\n`).join(''), [0], store, noLazy)
   const found = new Map<string, string | null>()
   let at = 0
   for (const path of asked) {
@@ -87,7 +87,7 @@ async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSi
   if (store || noLazy) {
     const missing = asked.filter((p) => !found.has(p))
     if (missing.length) {
-      const tracked = await readGit(cwd, ['ls-tree', '-r', '-z', '--name-only', sha, '--', ...missing.map((p) => `:(literal)${p}`)], signal, undefined, [0], store, noLazy)
+      const tracked = await git(cwd, ['ls-tree', '-r', '-z', '--name-only', sha, '--', ...missing.map((p) => `:(literal)${p}`)], signal, undefined, [0], store, noLazy)
       const paths = tracked.toString('utf8').split('\0').filter(Boolean)
       if (store && paths.length) throw new Error(coded('git.notFile', { path: paths[0] }))
       for (const path of paths) found.set(path, null)
@@ -96,18 +96,18 @@ async function blobs(cwd: string, sha: string, paths: string[], signal?: AbortSi
   return paths.map((p) => found.get(p))
 }
 
-function fromGit(top: string, sha: string, store?: ObjectStore, noLazy = false, readGit = git): Source {
+function fromGit(top: string, sha: string, store?: ObjectStore, noLazy = false): Source {
   return {
     key: JSON.stringify([top, sha, noLazy]),
     commit: JSON.stringify([top, sha]),
     sha,
     disk: store ? store.disk : top,
-    tree: async (signal) => (await readGit(top, ['ls-tree', '-r', '-z', '--full-tree', sha], signal, undefined, [0], store, noLazy)).toString('utf8').split('\0').filter(Boolean).map((x) => x.slice(x.indexOf('\t') + 1) + (x.startsWith('100') ? '' : '/')),
-    read: (paths, signal) => blobs(top, sha, paths, signal, store, noLazy, readGit),
+    tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--full-tree', sha], signal, undefined, [0], store, noLazy)).toString('utf8').split('\0').filter(Boolean).map((x) => x.slice(x.indexOf('\t') + 1) + (x.startsWith('100') ? '' : '/')),
+    read: (paths, signal) => blobs(top, sha, paths, signal, store, noLazy),
     grep: async (names, within, signal) => {
       const files = within === false ? [':(top)', ...CODE.map((e) => `:(top,exclude,glob)**/*.${e}`)] : Array.isArray(within) ? within.map((p) => `:(top,literal)${p}`) : CODE.map((e) => `:(top,glob)${within === undefined ? '' : `${within.replace(/[\\*?[\]]/g, '\\$&')}/`}**/*.${e}`)
       // The name is an argument of its own and a fixed string, never a pattern nor a flag. Exit 1: no file holds it.
-      const out = await readGit(top, ['grep', '-l', '-z', '-I', '-F', ...(within === false ? ['-w'] : []), '--full-name', ...names.flatMap((n) => ['-e', n]), sha, '--', ...files], signal, undefined, [0, 1], store, noLazy)
+      const out = await git(top, ['grep', '-l', '-z', '-I', '-F', ...(within === false ? ['-w'] : []), '--full-name', ...names.flatMap((n) => ['-e', n]), sha, '--', ...files], signal, undefined, [0, 1], store, noLazy)
       return out.toString('utf8').split('\0').filter(Boolean).map((p) => p.slice(sha.length + 1))
     }
   }
@@ -195,11 +195,11 @@ function stillThere(lines: string[], base: string | undefined, hunks: Hunk[]): b
 }
 
 /** The review's files whose new side is not the commit's: uncommitted lines under review. Null: the review deletes it. */
-async function unsaved(top: string, review: Review, head: string, base: string | undefined, noLazy: boolean, readGit: typeof git): Promise<Map<string, string | null>> {
+async function unsaved(top: string, review: Review, head: string, base: string | undefined, noLazy: boolean): Promise<Map<string, string | null>> {
   const files = review.files.filter((f) => isTreePath(f.path) && (f.hunks?.length || f.content?.head !== undefined || fileStatus(f) === 'deleted'))
   const [heads, bases] = await Promise.all([
-    blobs(top, head, files.map((f) => f.path), undefined, undefined, noLazy, readGit),
-    base ? blobs(top, base, files.map((f) => (f.previousPath && isTreePath(f.previousPath) ? f.previousPath : f.path)), undefined, undefined, noLazy, readGit) : []
+    blobs(top, head, files.map((f) => f.path), undefined, undefined, noLazy),
+    base ? blobs(top, base, files.map((f) => (f.previousPath && isTreePath(f.previousPath) ? f.previousPath : f.path)), undefined, undefined, noLazy) : []
   ])
   const out = new Map<string, string | null>()
   files.forEach((f, i) => {
@@ -490,30 +490,6 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   let retry: AbortController | undefined
   const fetchCommit = objectStores(life, (path) => [...sources.values()].some((s) => s.storePath === path && (searches.reads(s.key) || hovers.reads(s.key))))
 
-  const unread = new Map<string, { panel: string; watch: string; objects: { top: string; at: string }[] }>()
-  async function tellAvailable(top: string) {
-    const waiting = [...unread].filter(([, entry]) => entry.objects.some((object) => object.top === top))
-    if (!waiting.length || life.aborted) return
-    const objects = [...new Set(waiting.flatMap(([, entry]) => entry.objects.filter((object) => object.top === top).map((object) => object.at)))]
-    const out = await git(top, ['cat-file', '--batch-check=%(objecttype)'], life, objects.join('\n') + '\n', [0], undefined, true)
-    const types = out.toString('utf8').split('\n')
-    const present = new Set(objects.filter((_, i) => types[i] === 'blob'))
-    const news = new Map<string, string[]>()
-    for (const [key, entry] of waiting) {
-      if (unread.get(key) !== entry || !entry.objects.some((object) => object.top === top && present.has(object.at))) continue
-      unread.delete(key)
-      const watches = news.get(entry.panel) ?? []
-      watches.push(entry.watch)
-      news.set(entry.panel, watches)
-    }
-    for (const [panel, watches] of news) orca.panels.post('symbols.objects', { watches }, { panel })
-  }
-  const readGit: typeof git = (top, args, signal, stdin, ok, store, noLazy) =>
-    git(top, args, signal, stdin, ok, store, noLazy).finally(() => {
-      // Git may have written objects even when its reader was cancelled.
-      if (!store && !noLazy) void tellAvailable(top).catch(() => {})
-    })
-
   /** The commit a side is read at, from where this machine or GitHub has it. */
   async function sourceOf(panel: string, { ref, github, files }: SymbolWhere, { follow, noLazy = false }: {
     follow?: (result: Promise<Source | 'limit' | 'fetch' | undefined>) => void
@@ -537,7 +513,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         return undefined
       })
       if (sha) {
-        const source = fromGit(top, sha, undefined, noLazy, readGit)
+        const source = fromGit(top, sha, undefined, noLazy)
         if (github || refs.length === 2) return source
         const parsed = parseReview(await deps.tabText(panel))
         if (!parsed.ok) return source
@@ -546,7 +522,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
         const { repo } = review
         if (!repo || repo.headSha || ref === repo.mergeBase) return source
         const base = repo.mergeBase && isSafeRef(repo.mergeBase) ? repo.mergeBase : isSafeRef(repo.base) ? await readRef(['merge-base', repo.base, sha]).catch(() => undefined) : undefined
-        return over(source, await unsaved(top, review, sha, base, noLazy, readGit))
+        return over(source, await unsaved(top, review, sha, base, noLazy))
       }
     }
     const checkout = top ?? ws?.path
@@ -655,26 +631,14 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
   })
   /** The exports of a file that changed for the code that uses them. Null: without a clone only the review's own files can be searched, or a
    *  search here ended the process. */
-  orca.panels.handle('symbols.changed', async ({ was, now, watch }, { panel, signal }) => {
+  orca.panels.handle('symbols.changed', async ({ was, now }, { panel, signal }) => {
     if (![was, now].every((side) => isTreePath(side?.path))) throw new Error('path must be inside the repository')
     const stop = AbortSignal.any([signal, life])
     const after = await kept(panel.id, now, { noLazy: true })
     if (after.scope || searches.leaves(after)) return { changes: null }
     const before = await kept(panel.id, was, { noLazy: true })
     const texts = await Promise.all([before.read([was.path], stop), after.read([now.path], stop)])
-    if (texts.some(([text]) => text === null)) {
-      if (watch && !stop.aborted) {
-        const objects = [{ source: before, path: was.path }, { source: after, path: now.path }].flatMap(({ source, path }, i) =>
-          texts[i]?.[0] === null && source.disk && source.sha && !source.storePath && !path.includes('\n')
-            ? [{ top: source.disk, at: `${source.sha}:${path}` }] : [])
-        if (objects.length) {
-          unread.set(JSON.stringify([panel.id, was.ref, now.ref, was.path, now.path]), { panel: panel.id, watch, objects })
-          // The object can arrive between the unsuccessful read and registration.
-          for (const top of new Set(objects.map((object) => object.top))) void tellAvailable(top).catch(() => {})
-        }
-      }
-      return { missing: true as const }
-    }
+    if (texts.some(([text]) => text === null)) return { missing: true as const }
     const [a, b] = texts.map(([text]) => text ?? '')
     if (!a || a.length + b.length > MAX_FORM_TEXT) return { changes: [] }
     await searches.ready(after)

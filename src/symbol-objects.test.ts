@@ -170,24 +170,15 @@ if (url >= 0 && ${held}) {
       return
     }
     type Find = (input: { want: string; id: string; where: SymbolWhere; spot: SymbolSpot; loaded?: true; quiet?: true }, context: { panel: { id: string }; signal: AbortSignal }) => Promise<SymbolAnswer>
-    let changed!: (input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string }; watch?: string }, context: Parameters<Find>[1]) => Promise<unknown>
+    let changed!: (input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string } }, context: Parameters<Find>[1]) => Promise<unknown>
     let find!: Find
-    let text!: (input: { where: SymbolWhere; path: string }, context: Parameters<Find>[1]) => Promise<unknown>
-    const news: unknown[] = []
-    const host = { log() {}, panels: {
-      post(name: string, payload: unknown) { if (name === 'symbols.objects') news.push(payload) },
-      handle(name: string, fn: Find | typeof changed | typeof text) {
-        if (name === 'symbols.find') find = fn as Find
-        if (name === 'symbols.changed') changed = fn as typeof changed
-        if (name === 'symbols.text') text = fn as typeof text
-      }
-    } }
+    const host = { log() {}, panels: { post() {}, handle(name: string, fn: Find | typeof changed) { if (name === 'symbols.find') find = fn as Find; if (name === 'symbols.changed') changed = fn as typeof changed } } }
     symbolRequests(host as unknown as OrcaWorkerApi, { tabWs: async () => { if (cloned) return { path: clone }; throw new Error('no checkout') }, tabText: async () => '' }, stop.signal)
     const context = { panel: { id: 'review' }, signal: stop.signal }
     const input = { id: 'hover', where: { ref, github: { owner: 'demo', repo: 'shop', number: 3 } }, spot: { path: 'total.ts', line: 1, col: 14, word: 'total' } }
     if (present) {
       const now = { ...input.where, path: 'total.ts' }
-      assert.deepEqual(await changed({ was: now, now, watch: 'visible-file' }, context), { missing: true })
+      assert.deepEqual(await changed({ was: now, now }, context), { missing: true })
       const local = { ...input.where, path: 'look.ts' }
       assert.deepEqual(await changed({ was: local, now: local }, context), { changes: [] })
       const blob = await git(seed, 'rev-parse', `${ref}:total.ts`)
@@ -206,12 +197,6 @@ if (url >= 0 && ${held}) {
       assert.deepEqual(await find({ ...input, want: 'type', spot: { path: 'sure.ts', line: 1, col: 14, word: 'sure' } }, context), { state: 'type', signature: 'const sure: 1', docs: '' })
       assert.deepEqual(await find({ ...input, want: 'type', spot: { path: 'absent.ts', line: 1, col: 1, word: 'absent' } }, context), { state: 'none' })
       await writeFile(release, '')
-    }
-    if (present) {
-      assert.deepEqual(news, [])
-      await text({ where: input.where, path: 'total.ts' }, context)
-      await until(() => news.length === 1, 'the preview made the missing blob available')
-      assert.deepEqual(news, [{ watches: ['visible-file'] }])
     }
     assert.deepEqual(await find({ ...input, want: 'type' }, context), { state: 'type', signature: 'const total: 42', docs: '' })
     if (present) {
