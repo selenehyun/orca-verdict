@@ -426,11 +426,12 @@ export async function scene({ ev, cdp, key, sleep, OUT }) {
     const controls = document.createElement('div');
     controls.id = 'other-fields';
     controls.style.cssText = 'position:fixed;top:200px;left:500px';
-    controls.innerHTML = '<button tabindex="1">Other</button><input tabindex="2">';
+    controls.innerHTML = '<input tabindex="2">';
     document.body.append(controls);
-    controls.firstElementChild.focus({ preventScroll: true });
-    ${askLast}.click();
+    ${openLast};
+    ${field}.tabIndex = 1;
   })()`)
+  await wait(`document.activeElement === ${field}`)
   await key('Tab', 'Tab')
   await wait(`document.activeElement === document.querySelector('#other-fields input')`)
   const other = await top()

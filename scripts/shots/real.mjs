@@ -7624,6 +7624,10 @@ if (process.argv[5] === 'new-card') {
     if (sel === reply) await place(reply, 300), await press(reply)
     else await key(...(sel === compose ? ['c', 'KeyC'] : ['?', 'Slash', 8]))
     await until(`document.activeElement?.matches('${sel}')`)
+    if (sel === compose) await until(`(() => {
+      const field = document.querySelector('${compose}').getBoundingClientRect(), pane = document.querySelector('.diff').getBoundingClientRect()
+      return field.bottom > pane.top && field.top < pane.bottom
+    })()`)
   }
   const send = async (sel, op, at, end, syllable) => {
     const why = `${op}, ${at} px ${end ? 'before the end' : 'below the top'}${syllable ? ', in a syllable' : ''}`
@@ -7747,7 +7751,7 @@ if (process.argv[5] === 'sent-composing') {
   }
   const thread = 'PRRT_kwDOWX9GK87F8EU-'
   const compose = async (...texts) => { for (const text of texts) await cdp('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 }) }
-  const press = (sel) => ev(`(() => { const b = document.querySelector('${sel}'); b.scrollIntoView({ block: 'center' }); b.click() })()`)
+  const press = (sel) => ev(`(() => { const b = document.querySelector('${sel}'); b.scrollIntoView({ block: 'center' }); b.click(); return document.activeElement.matches('textarea:not(.inputarea)') })()`)
   const select = async (button) => {
     // Double-click a word of the change: its line gets the buttons.
     const words = await ev(`[...document.querySelectorAll('.editor.modified .view-line span span')].filter((x) => /[a-z]{4}/.test(x.textContent)).map((x) => [x, x.getBoundingClientRect()]).filter(([x, r]) => r.width > 20 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === x).map(([, r]) => [r.x + r.width / 2, r.y + r.height / 2])`)
@@ -7788,6 +7792,7 @@ if (process.argv[5] === 'sent-composing') {
   await ready()
   const url = await ev('location.href')
   const own = await ev(`window.__gh.threads().find((x) => !x.isResolved && x.comments[0].viewerCanUpdate).comments[0].id`)
+  const listRow = 'button.row[data-anchor^="row."]'
   /** What is sent, and how its box opens. A question's box closes as it is sent. */
   const boxes = {
     question: ['ask', () => select('[aria-keyshortcuts]')],
@@ -7795,8 +7800,19 @@ if (process.argv[5] === 'sent-composing') {
     threadQuestion: ['ask', () => press(`.diff [data-anchor="ask:${thread}"]`)],
     findingQuestion: ['ask', async () => (await press('.row[data-anchor^="row."]'), await sleep(300), await key('?', 'Slash', 8))],
     comment: ['thread', () => select(':not([aria-keyshortcuts])')],
+    listComment: ['thread', async () => {
+      await press(listRow)
+      await sleep(300)
+      assert.ok(await ev(`document.querySelector('${listRow}').focus({ preventScroll: true }); document.activeElement.matches('${listRow}')`))
+      await key('c', 'KeyC')
+    }],
     fileComment: ['thread', () => press('[data-anchor^="comment-file:"]')],
-    reply: ['reply', () => ev(`(() => { const b = document.querySelector('#ght-${thread} .gh-reply textarea'); b.scrollIntoView({ block: 'center' }); b.focus() })()`)],
+    reply: ['reply', async () => {
+      const button = `#ght-${thread} .gh-reply button.one-line`
+      if (!await ev(`!!document.querySelector('${button}')`)) await press(`#ght-${thread} [data-anchor="ask:${thread}"]`)
+      await until(`!!document.querySelector('${button}')`)
+      return press(button)
+    }],
     edit: ['edit', () => press(`[data-anchor="edit.${own}"]`)],
     submit: ['submit', () => press('[data-anchor="btn.ghSubmit"]')]
   }
@@ -7806,16 +7822,18 @@ if (process.argv[5] === 'sent-composing') {
   const broken = []
   for (const [name, [op, open]] of Object.entries(boxes)) for (const how of ['key', 'late', 'button', ...(op === 'ask' ? [] : ['typed', 'next', 'answered', 'answeredPlain']), ...(['comment', 'reply', 'findingQuestion', 'edit'].includes(name) ? ['waited'] : []), ...(op === 'edit' ? ['waitedKey', 'changed', 'changedKey'] : [])]) {
     if (only && !only.includes(name)) continue
+    if (name === 'listComment' && how !== 'key') continue
     try {
       await cdp('Page.navigate', { url: 'about:blank' })
       await cdp('Page.navigate', { url })
       await ready()
-      await open()
-      const first = how === 'key' && ['fileComment', 'fileQuestion', 'comment', 'question', 'reply', 'findingQuestion'].includes(name)
+      const focusedAtOpen = await open()
+      const first = how === 'key' && ['fileComment', 'fileQuestion', 'comment', 'listComment', 'question', 'reply', 'findingQuestion', 'edit'].includes(name)
       if (first) await cdp('Input.insertText', { text: 'ok' })
+      if (first && (name === 'reply' || name === 'edit')) assert.ok(focusedAtOpen, 'the button hands over the keyboard before the next frame')
       await until(`document.activeElement.matches('textarea:not(.inputarea)')`)
-      if (first) assert.equal(await ev('document.activeElement.value'), 'ok', 'the box takes the first typed letters')
-      else {
+      if (first) assert.equal(await ev(name === 'edit' ? 'document.activeElement.value.slice(-2)' : 'document.activeElement.value'), 'ok', 'the box takes the first typed letters')
+      if (!first || name === 'edit') {
         await sleep(150)
         await ev('document.activeElement.select()')
         await cdp('Input.insertText', { text: 'ok' })
@@ -7914,6 +7932,27 @@ if (process.argv[5] === 'sent-composing') {
     }
   }
   assert.deepEqual(broken, [])
+  if (!only || only.includes('edit')) {
+    await cdp('Page.navigate', { url: 'about:blank' })
+    await cdp('Page.navigate', { url })
+    await ready()
+    await boxes.edit[1]()
+    await until(`document.activeElement.matches('.gh-edit textarea')`)
+    await ev('document.activeElement.select()')
+    await cdp('Input.insertText', { text: 'Keep this draft' })
+    await ev(`window.__handlers['gh.mutate'] = () => new Promise((_, reject) => {
+      window.__refuseEdit = () => reject(new Error('Seeded refusal'))
+    })`)
+    await key('Enter', 'Enter', MOD)
+    await until('!!window.__refuseEdit')
+    assert.ok(await ev(`document.querySelector('.gh-edit [data-send]').disabled`))
+    await ev('window.__refuseEdit()')
+    await until(`document.querySelector('.gh-edit [data-send]')?.disabled === false`)
+    await ev(`document.querySelector('${listRow}').focus({ preventScroll: true })`)
+    await sleep(400)
+    assert.ok(await ev(`document.activeElement.matches('${listRow}')`), 'moving to the list after a refusal keeps the keyboard there')
+    assert.equal(await ev(`document.querySelector('.gh-edit textarea').value`), 'Keep this draft')
+  }
   assert.equal(logs.some((l) => l.startsWith('EXC')), false, logs.join('\n'))
   console.log('PASS sent-composing')
   process.exit(0)

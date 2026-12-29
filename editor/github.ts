@@ -1901,7 +1901,7 @@ async function send(from: Desk, m: Mutation, draftKey?: string, done?: () => voi
   from.inflight = undefined
   busy = ''
   // Not sent: back to its text, unless the person went on to something else.
-  if (failed && draftKey && from === desk && presses === pressesThen && document.hasFocus()) focusKey = draftKey
+  if (failed && draftKey && from === desk && presses === pressesThen && document.hasFocus()) return renderAndFocus(draftKey)
   host.render()
 }
 
@@ -1955,6 +1955,13 @@ export function keepOn(el: HTMLElement) {
 }
 /** The box `key` takes the focus when it is drawn. */
 export const focusOn = (key: string) => { focusKey = key }
+function renderAndFocus(key: string) {
+  focusKey = key
+  host.render()
+  const fields = document.querySelectorAll<HTMLTextAreaElement>(`textarea[data-key="${CSS.escape(key)}"][data-box-scope="${desk.scope}"]`)
+  const box = [...fields].find((field) => !field.closest('[hidden], [inert]'))
+  if (box && document.hasFocus() && document.activeElement !== box) host.focusUnseen(box)
+}
 let focusEpoch = 0
 addEventListener('blur', () => focusEpoch++)
 /** Give a specific control focus a frame later, while the person is still here. */
@@ -2106,8 +2113,13 @@ export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: strin
     queueMicrotask(() => ta.classList.remove('gets-focus'))
     // Given back already, its caret too (editor/main.ts keepTyping)? Then this does nothing.
     // Monaco draws a box in a file that just opened some frames later, and until then it takes no focus.
+    const asked = presses
     const give = (tries: number) => focusSoon(() => {
-      if (!ta.isConnected || document.activeElement === ta) return
+      if (!ta.isConnected || document.activeElement === ta || focusKey !== key) return
+      if (asked !== presses) {
+        if (due === key) focusKey = due = ''
+        return
+      }
       ta.focus({ preventScroll: true })
       if (document.activeElement === ta) ta.setSelectionRange(ta.value === example ? 0 : ta.value.length, ta.value.length)
       else if (tries) give(tries - 1)
@@ -2246,8 +2258,8 @@ const askBoxes = (thread: string) => [thread, ...cards().filter((a) => a.thread 
 function showBox(thread: string, box?: string, key?: string) {
   for (const id of askBoxes(thread)) desk.askOpen.delete(id)
   if (box) desk.askOpen.add(box)
-  if (key) focusKey = key
-  host.render()
+  if (key) renderAndFocus(key)
+  else host.render()
 }
 const behaviorTitle = (anchor?: LineAnchor) => `${t('behavior.title')}${anchor?.side === 'LEFT' ? ` · −L${anchor.line}` : ''}`
 /** The sentence, its line and the hunk around it, as data: a model and the PR's author wrote them. */
@@ -2394,8 +2406,7 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   // The first key can arrive before the box's measured height.
   queueMicrotask(() => {
     const box = field()
-    const active = document.activeElement
-    if (box && (active === document.body || box.closest('.diff')?.contains(active))) focus(box)
+    if (box) focus(box)
   })
 }
 
@@ -2497,8 +2508,7 @@ function lostTexts(): LostText[] {
 export function editComment({ id, body }: GhComment) {
   if (untouched(desk, `edit:${desk.editing}`)) desk.drafts.delete(`edit:${desk.editing}`)
   Object.assign(desk, { editing: id, editFrom: body })
-  focusKey = `edit:${id}`
-  host.render()
+  renderAndFocus(`edit:${id}`)
 }
 /** An edit box opened and left as it was holds nothing of the person's. */
 const untouched = (d: Desk, key: string) => key === `edit:${d.editing}` && d.drafts.get(key) === d.editFrom
