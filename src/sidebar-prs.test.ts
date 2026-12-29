@@ -51,7 +51,7 @@ const node = (number: number) => ({
 })
 const connection = (n: number, more = true) => ({ totalCount: 6537, issueCount: 1, nodes: [node(n)], pageInfo: { hasNextPage: more, endCursor: more ? 'seed-next' : null } })
 
-async function seed(options: { filtered?: (query: string) => ReturnType<typeof node>[]; search?: (query: string, variables: Record<string, unknown>) => unknown; pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void>; /** What GitHub lists as open for Org/App, a page each. */ open?: () => number[][] } = {}) {
+async function seed(options: { onScope?: (part: { read: number; keys: string[] }) => void; filtered?: (query: string) => ReturnType<typeof node>[]; search?: (query: string, variables: Record<string, unknown>) => unknown; pause?: () => Promise<void>; focus?: string | null; many?: number; limited?: boolean; metadata?: boolean; readableDenied?: boolean; moreSignal?: AbortSignal; count?: number; onViewer?: () => Promise<void>; onRemote?: (path: string) => Promise<void>; storage?: Record<string, JsonValue>; localAccount?: string | null; onBatch?: (repos: string[]) => Promise<void>; /** What GitHub lists as open for Org/App, a page each. */ open?: () => number[][] } = {}) {
   const host = mockHost({ capabilities: ['workspace:read', 'storage:own', 'settings:own'], storage: options.storage, results: {
     'project.list': { projects: options.many ? Array.from({ length: options.many }, (_, i) => project(`p${i}`, `${"🧪".repeat(160)} ${i}`)) : projects, truncated: false },
     'workspace.list': { workspaces, truncated: false },
@@ -75,7 +75,7 @@ async function seed(options: { filtered?: (query: string) => ReturnType<typeof n
     assert.equal(args.at(-1), 'graphql')
     const { variables, query } = JSON.parse(stdin!)
     const login = account
-    if (variables.qopen0 || variables.qclosed0) return answer(options.search?.(query, variables))
+    if (variables.qopen0 || variables.qclosed0) return answer(await options.search?.(query, variables))
     const data: Record<string, unknown> = { viewer: { login } }
     if (variables.q0 && !variables.repo0) {
       counted.push(...Object.values(variables) as string[])
@@ -157,7 +157,12 @@ async function seed(options: { filtered?: (query: string) => ReturnType<typeof n
       if (!value) throw new Error('unreadable seed')
       return value
     } }
-    const panels: typeof orca.panels = { ...orca.panels, handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
+    const panels: typeof orca.panels = { ...orca.panels,
+      post(...args: Parameters<typeof orca.panels.post>) {
+        if (args[0] === 'prs.searchScope') options.onScope?.(args[1] as { read: number; keys: string[] })
+        return orca.panels.post(...args)
+      },
+      handle(...[name, handler]: Parameters<typeof orca.panels.handle>) {
       return orca.panels.handle(name, (input, ctx) =>
         // The kit gives every caller one id; Orca gives each open panel its own.
         handler(input, { panel: { ...ctx.panel, id: ctx.panel.contributionId },
@@ -502,8 +507,37 @@ test('renders GitHub metadata and omits absent fields in the sidebar', async () 
   }
 })
 
+async function searchFrames(view: Awaited<ReturnType<typeof mount>>, settled: Promise<unknown>) {
+  const contains = (node: TreeSnapshot | string | null, words: string): boolean =>
+    typeof node === 'string' ? node === words :
+      !!node && (node.props?.label === words || !!node.children?.some(child => contains(child, words)))
+  const frames: ('match' | 'pending' | 'empty')[] = []
+  let done = false
+  void settled.then(() => { done = true }, () => { done = true })
+  do {
+    const tree = view.tree()
+    frames.push(contains(tree, 'Seed PR 1') ? 'match' : contains(tree, 'Searching GitHub…') ? 'pending' : 'empty')
+    if (done) break
+    await turn()
+  } while (true)
+  return frames
+}
+
 test('an inaccessible repository does not invalidate fresh sidebar lists on return or tab switch', async () => {
-  const { worker, host, switchTo } = await seed()
+  const started = [gate(), gate()]
+  const release = [gate(), gate()]
+  let phase = 0
+  let login = 'dev'
+  let relayScope: ((part: { read: number; keys: string[] }) => void) | undefined
+  const { worker, host, switchTo } = await seed({ onScope: part => relayScope?.(part), search: async () => {
+    const i = phase
+    started[i]?.open()
+    await release[i]?.wait
+    return { data: {
+      viewer: { login }, repo0: { id: 'app' }, repo1: { id: 'denied' },
+      open0: { ...connection(1, false), nodes: [] }, closed0: { ...connection(1, false), nodes: [] }
+    } }
+  } })
   const reads = () => host.callsOf('plugin.request').filter(call => (call as { name: string }).name === 'prs.read')
   const row = { type: 'ListItem', text: /Seed PR 1/ }
   let view = await mount(sidebar, { host, locale: 'en' })
@@ -519,20 +553,38 @@ test('an inaccessible repository does not invalidate fresh sidebar lists on retu
     await storage.set('prs.filters', filtersOn('requested', 'wip'))
     await view.settled()
     assert.equal(reads().length, 2)
-    await view.type({ type: 'Input' }, 'Seed PR 1')
-    assert.ok(view.find(row))
+    // This kit records worker posts. Deliver the early event to the mounted panel as the host does.
+    relayScope = part => { void view.post('prs.searchScope', part) }
+    const typing = view.type({ type: 'Input' }, 'Seed PR 1')
+    const watching = searchFrames(view, typing)
+    await started[0]!.wait
+    assert.ok(view.find(row), 'the scope event exposes the local row before the GitHub answer')
+    release[0]!.open()
+    const frames = await watching
+    assert.ok(!frames.includes('empty'), frames.join(', '))
+    assert.ok(frames.includes('match'))
+    assert.ok(frames.slice(frames.indexOf('match')).every(frame => frame === 'match'))
+    relayScope = undefined
     await view.unmount()
-    view = await mount(sidebar, { host, locale: 'en' })
+    phase = 1
+    const restoring = mount(sidebar, { host, locale: 'en' })
+    await started[1]!.wait
+    release[1]!.open()
+    view = await restoring
+    const restoredFrames = await searchFrames(view, view.settled())
     assert.equal(reads().length, 2)
     assert.equal(view.valueOf({ type: 'Input' }), 'Seed PR 1')
-    assert.ok(view.find(row))
+    assert.ok(!restoredFrames.includes('empty'), restoredFrames.join(', '))
+    assert.equal(restoredFrames.at(-1), 'match')
     await view.setVisible(false)
-    switchTo('another')
+    phase = 2
+    switchTo(login = 'another')
     await view.setVisible(true)
     assert.equal(view.find(row), null)
     assert.equal(reads().length, 3)
     assert.deepEqual(Object.entries(host.data().storage).filter(([key]) => key.startsWith('prs.list')).map(([, list]) => (list as { account: string }).account), ['another'])
   } finally {
+    release.forEach(g => g.open())
     await view.unmount()
     await worker.deactivate()
   }
@@ -1505,6 +1557,10 @@ test('an exact project name searches only that project and never reads the next 
 test('a failed search part leaves the number result and the other section', async () => {
   const { worker } = await seed({ search: (_, variables) => {
     assert.equal(variables.name1, undefined)
+    if (!variables.qopen0) {
+      assert.equal(variables.afterclosed0, null)
+      return { data: { viewer: { login: 'dev' }, closed0: { ...connection(21, false), issueCount: 5, nodes: [] } } }
+    }
     return {
       data: {
         viewer: { login: 'dev' }, repo0: { pullRequest: { ...node(12), state: 'MERGED' } },
@@ -1519,6 +1575,13 @@ test('a failed search part leaves the number result and the other section', asyn
     assert.deepEqual(reply.value.exact.map(pr => pr.number), [12])
     assert.deepEqual(reply.value.open.rows.map(pr => pr.number), [19])
     assert.equal(reply.value.missing?.[0]?.section, 'closed')
+    assert.ok(reply.value.closed.next)
+    const retry = await worker.request('prs.search', { account: 'dev', query: '#12', hidden: hide('org/denied'),
+      page: { section: 'closed', after: reply.value.closed.next } })
+    assert.ok(retry.ok)
+    assert.equal(retry.value.closed.count, 5)
+    assert.equal(retry.value.closed.next, null)
+    assert.equal(retry.value.missing, undefined)
   } finally {
     worker.deactivate()
   }

@@ -16,14 +16,14 @@ import { execProgram, FETCH_MS, gitFetch, lineOf, timeLeft, tooLate } from './gi
 import { GhError, ghExec, githubAccount, githubCom, prOfHead, type PrRef, viewerNow } from './github'
 import { explicitState, githubSearchOf, searchOf, validSet } from './pr-filters'
 import { byName, hiddenRepos, rehide, withoutMerged } from './pr-labels'
-import { SEARCH_LIMIT, SEARCH_PAGE, namedProjects, searchInput, textSearch } from './pr-search'
+import { SEARCH_LIMIT, SEARCH_PAGE, SEARCH_PAUSE, namedProjects, searchInput, textSearch } from './pr-search'
 import { isPrBranch, jsonSize, parsePrUrl, repoOfRemote, samePr } from './gh-model'
 import { coded, codeOf } from './i18n'
 import { parseReview } from './format'
 import { NO_ADDITIONS, reviewsDirOf } from './ledger-io'
 import { collectRemarks, dropRemarks, EVERY, isDue, lookStore, REMARKS_FILE, reviewedPrs, reviewedSince, writeRemarks } from './review-md-looks'
 
-export type Run = (bin: 'git' | 'gh', args: string[], cwd: string, /** For git fetch: how long it is waited for. */ timeout?: number) => Promise<string>
+export type Run = (bin: 'git' | 'gh', args: string[], cwd: string, timeout?: number) => Promise<string>
 export const run: Run = async (bin, args, cwd, timeout) => {
   if (bin === 'gh') {
     const r = await ghExec(cwd)(args)
@@ -33,7 +33,7 @@ export const run: Run = async (bin, args, cwd, timeout) => {
     return r.stdout
   }
   if (args[0] === 'fetch') return gitFetch(cwd, args.slice(1), timeout)
-  return new Promise((ok, no) => execProgram('git', args, { cwd }, (e, out, err) => (e ? no(new Error(String(err).trim() || e.message)) : ok(String(out)))))
+  return new Promise((ok, no) => execProgram('git', args, { cwd, timeout }, (e, out, err) => (e ? no(new Error(String(err).trim() || e.message)) : ok(String(out)))))
 }
 
 type WorktreeProject = { id: string; name: string; path: string; remote: string }
@@ -693,8 +693,9 @@ const safeLogin = (s: string) => {
 const repoKeyOf = (remotes: string) => fetchRemotes(remotes).sort(([a], [b]) => Number(b === 'origin') - Number(a === 'origin'))
   .map(([, url]) => repoOfRemote(url!)).find(repo => repo && parsePrUrl(`${repo}#1`))
 
-async function projectsOf(orca: OrcaWorkerApi, remotes: (path: string) => Promise<string>, previous?: Remotes): Promise<Projects> {
+async function projectsOf(orca: OrcaWorkerApi, remotes: (path: string) => Promise<string>, previous?: Remotes, signal?: AbortSignal): Promise<Projects> {
   const { projects, truncated } = await orca.host.call('project.list')
+  signal?.throwIfAborted()
   const all = projects.filter(p => p.kind === 'git' && local(p.hostId)).sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
   const failed: PrProject[] = []
   const groups = new Map<string, Group>()
@@ -763,11 +764,15 @@ const PAGE_INFO = 'pageInfo { hasNextPage endCursor }'
 
 type Reply<T> = { data?: { viewer?: { login: string } } & Record<string, T | null>; errors?: { message: string; type?: string; path?: string[] }[] }
 /** One GraphQL read that must be answered as `account`. Errors of single fields are the caller's. */
-async function readAs<T>(gh: ReturnType<typeof githubCom>, account: string, query: string, variables: Record<string, string | number | null>) {
+async function readAs<T>(gh: ReturnType<typeof githubCom>, account: string, query: string, variables: Record<string, string | number | null>, pause?: (until: number) => void) {
   const reply = await gh.rest<Reply<T>>('graphql', { method: 'POST', noWait: true, body: { query, variables } })
   const limited = reply.errors?.find(e => e.type === 'RATE_LIMITED')
-  if (limited) throw new GhError('rateLimited', limited.message, { retryAt: Date.now() + 60_000 })
-  if (reply.errors?.some(e => !e.path) || !reply.data?.viewer) {
+  if (limited) {
+    const retryAt = Date.now() + 60_000
+    pause?.(retryAt)
+    if (!pause || !reply.data?.viewer) throw new GhError('rateLimited', limited.message, { retryAt })
+  }
+  if (reply.errors?.some(e => !e.path && !(pause && e.type === 'RATE_LIMITED')) || !reply.data?.viewer) {
     throw new Error(coded('gh.err.graphql', { detail: reply.errors?.[0]?.message ?? '' }))
   }
   if (safeLogin(reply.data.viewer.login) !== account) throw new Error(coded('prs.account'))
@@ -845,7 +850,7 @@ export function sidebarRequests(
     gh: githubCom(ghExec(undefined, 25_000)),
     searchGh: signal => githubCom(ghExec(undefined, 25_000, undefined, signal)),
     localAccount: () => githubAccount(ghExec(undefined, 5_000)),
-    remotes: (path: string) => run('git', ['remote', '-v'], path)
+    remotes: (path: string) => run('git', ['remote', '-v'], path, 5_000)
   }
 ) {
   let nextRead = 0
@@ -874,10 +879,19 @@ export function sidebarRequests(
   // The sidebar run is disposable. Keep its last view and lists in worker memory, and the lists in storage for the next worker.
   let knownRemotes: Remotes = new Map()
   let discovery: Promise<Projects> | undefined
-  const discover = () => discovery ??= projectsOf(orca, io.remotes, knownRemotes).then(projects => {
-    knownRemotes = projects.known
-    return projects
-  }).finally(() => { discovery = undefined })
+  let projectReads: Promise<unknown> = Promise.resolve()
+  const readProjects = (signal?: AbortSignal) => {
+    const next = projectReads.then(async () => {
+      signal?.throwIfAborted()
+      const projects = await projectsOf(orca, io.remotes, knownRemotes, signal)
+      knownRemotes = projects.known
+      return projects
+    })
+    projectReads = next.catch(() => {})
+    return next
+  }
+  const discover = () => discovery ??= readProjects().finally(() => { discovery = undefined })
+  let searchRetryAt = 0
   let reviewRevision = 0
   /** PRs merged here. GitHub Search lists one as open for some seconds more, a read under way may hold it, and none ever opens again. */
   const merged = new Set<string>()
@@ -892,7 +906,7 @@ export function sidebarRequests(
     if (slot < 0) return
     saves = saves.then(() => {
       const [key, kept] = [...cachedPages].find(([, kept]) => kept.slot === slot) ?? []
-      const value = kept && !kept.memoryOnly && storedList(cachedAccount, key!, kept)
+      const value = kept && storedList(cachedAccount, key!, kept)
       return value ? orca.storage.set(slotKey(slot), value) : orca.storage.delete(slotKey(slot))
     }).catch((e: unknown) => orca.log(`pull request list not saved: ${String(e)}`))
   }
@@ -1177,15 +1191,16 @@ export function sidebarRequests(
       setHidden(hide)
     }
     // After a restart nothing was read yet.
-    if (!knownRemotes.size) knownRemotes = (await projectsOf(orca, io.remotes)).known
+    if (!knownRemotes.size) await discover()
     const repos = [...new Set([...knownRemotes.values()].map(({ key }) => key))].filter(key => !isHidden(key))
     const login = safeLogin(account)
     return fetchCounts(io.gh, login, lists.map(filters => githubSearchOf(filters, login)), repos)
   }))
-  orca.panels.handle('prs.search', ({ account, query, page, hidden: searchHidden }, { signal }) => result(async (): Promise<PrSearchPage> => {
+  orca.panels.handle('prs.search', ({ account, query, read, page, hidden: searchHidden }, { signal, panel }) => result(async (): Promise<PrSearchPage> => {
     if (typeof query !== 'string' || query.length > 2_048 || (page &&
       (!['open', 'closed'].includes(page.section) || typeof page.after !== 'string' || page.after.length > 16_384)))
       throw new Error(coded('prs.unreadable'))
+    const started = Date.now()
     const input = searchInput(query)
     const out: PrSearchPage = {
       open: { rows: [], next: null, count: 0 }, closed: { rows: [], next: null, count: 0 },
@@ -1193,7 +1208,8 @@ export function sidebarRequests(
     }
     if (!input.query) return out
     const excluded = new Set(hiddenRepos(searchHidden ?? hidden).map(p => p.key))
-    const registered = await projectsOf(orca, io.remotes)
+    const registered = await readProjects(signal)
+    signal.throwIfAborted()
     const available = registered.groups.filter(group => !excluded.has(group.key) || group.key === input.key)
       .map(group => ({ key: group.key, name: nameOf(group), unreadable: group.unreadable }))
     const failures = registered.failed.map(({ key, name }) => ({ key, name, unreadable: true }))
@@ -1202,10 +1218,11 @@ export function sidebarRequests(
     const targets = input.key
       ? [available.find(p => p.key === input.key) ?? { key: input.key, name: input.key }]
       : scope.filter(p => !p.unreadable)
-    out.projectKeys = targets.map(p => p.key)
+    out.projectKeys = input.key ? [input.key] : scope.map(p => p.key)
+    if (read !== undefined) orca.panels.post('prs.searchScope', { read, keys: out.projectKeys }, { panel: panel.id })
     const visible = new Map(targets.map(project => [project.key, project.name]))
     out.failed = input.key ? [] : (named.length ? named : [...scope, ...failures])
-      .filter(p => p.unreadable).slice(0, GROUPS).map(({ key, name }) => ({ key, name }))
+      .filter(p => p.unreadable).map(({ key, name }) => ({ key, name }))
     if (!input.key && registered.truncated) out.truncated = true
     const revision = createHash('sha256').update(JSON.stringify([query, account, available, failures, [...excluded].sort()])).digest('hex')
     const cursor: unknown = page ? JSON.parse(page.after) : undefined
@@ -1244,14 +1261,19 @@ export function sidebarRequests(
       if (!q || after === null) return []
       const alias = `${section}${i}`
       definitions.push(`$q${alias}: String!, $after${alias}: String`)
-      Object.assign(variables, { [`q${alias}`]: q, [`after${alias}`]: after ?? null })
+      Object.assign(variables, { [`q${alias}`]: q, [`after${alias}`]: after || null })
       selections.push(`${alias}: search(type: ISSUE_ADVANCED, query: $q${alias}, first: ${first}, after: $after${alias}) { issueCount ${PAGE_INFO} nodes { ... on PullRequest { ${SEARCH_FIELDS} repository { nameWithOwner } } } }`)
-      return [{ alias, i, section }]
+      return [{ alias, i, section, after }]
     }))
     if (signal.aborted) throw new Error(coded('prs.account'))
     if (!selections.length) return out
+    const remaining = SEARCH_PAUSE - (Date.now() - started)
+    if (read !== undefined && !page && remaining > 0)
+      await new Promise<void>(resolve => setTimeout(resolve, remaining))
+    signal.throwIfAborted()
+    if (Date.now() < searchRetryAt) throw new GhError('rateLimited', '', { retryAt: searchRetryAt })
     const { data, errors } = await readAs<{ pullRequest?: Node } & Connection>(io.searchGh?.(signal) ?? io.gh, login,
-      `query(${definitions.join(',')}) { viewer { login } ${selections.join(' ')} }`, variables)
+      `query(${definitions.join(',')}) { viewer { login } ${selections.join(' ')} }`, variables, until => { searchRetryAt = until })
     for (const [i, project] of repos.entries()) {
       const repo = data[repoAliases[i]!]
       if (!repo) {
@@ -1263,15 +1285,17 @@ export function sidebarRequests(
     for (const section of sections) {
       const found: PrSearchSection = out[section]
       const next: (string | null)[] = groups.map(() => null)
-      for (const { alias, i } of queries.filter(q => q.section === section)) {
+      for (const { alias, i, after } of queries.filter(q => q.section === section)) {
         const connection = data[alias]
-        if (!connection || errors?.some(e => e.path?.[0] === alias)) {
+        if (!connection?.nodes || errors?.some(e => e.path?.[0] === alias)) {
           (out.missing ??= []).push({ section, projects: groups[i]!.map(({ key, name }) => ({ key, name })) })
+          next[i] = after ?? ''
+        } else {
+          if (!after) found.count += connection.issueCount ?? 0
+          out.limited ||= (connection.issueCount ?? 0) > SEARCH_LIMIT
+          next[i] = connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null
         }
         if (!connection?.nodes) continue
-        found.count += connection.issueCount ?? 0
-        out.limited ||= (connection.issueCount ?? 0) > SEARCH_LIMIT
-        next[i] = connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null
         for (const pr of connection.nodes) {
           const key = pr?.repository?.nameWithOwner.toLowerCase()
           const project = key && visible.get(key)
@@ -1279,7 +1303,7 @@ export function sidebarRequests(
         }
       }
       found.rows.sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0))
-      if (next.some(Boolean)) found.next = JSON.stringify([revision, ...next])
+      if (next.some(cursor => cursor !== null)) found.next = JSON.stringify([revision, ...next])
     }
     out.failed = out.failed.slice(0, GROUPS)
     return out
@@ -1311,7 +1335,7 @@ export function sidebarRequests(
     opening = true
     try {
       const [registered, { workspaces }, focus] = await Promise.all([
-        projectsOf(orca, io.remotes), orca.host.call('workspace.list'), orca.host.call('workspace.readContext')
+        readProjects(signal), orca.host.call('workspace.list'), orca.host.call('workspace.readContext')
       ])
       const id = idOf(ref)
       const group = registered.groups.find(p => p.key === key)

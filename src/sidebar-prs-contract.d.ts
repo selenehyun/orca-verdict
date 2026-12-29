@@ -62,6 +62,7 @@ declare module 'orca' {
     'prs.active': string | null
     'prs.opened': null
     'prs.part': PrPart
+    'prs.searchScope': { read: number; keys: string[] }
     /** A review was sent in this repository, or its PR `merged` was merged. */
     'prs.reviewed': { account: string; key: string; merged?: number }
   }
@@ -79,7 +80,7 @@ declare module 'orca' {
     /** The person's words for what to add, change or delete, turned into changes by their agent. The filters carry the names on screen. */
     'prs.ask': { input: { text: string; filters: PrFilter[] }; output: PrResult<{ changes: PrFilterChange[] } | { refusal: string }> }
     'prs.search': {
-      input: { account: string; query: string; hidden?: HiddenRepo[]; page?: { section: 'open' | 'closed'; after: string } }
+      input: { account: string; query: string; read?: number; hidden?: HiddenRepo[]; page?: { section: 'open' | 'closed'; after: string } }
       output: PrResult<PrSearchPage>
     }
     'prs.more': { input: { account: string; filters: PrFilterSet; key: string; after: string }; output: PrResult<PrProject> }

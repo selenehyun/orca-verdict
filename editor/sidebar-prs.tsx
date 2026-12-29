@@ -54,12 +54,18 @@ const more = atom('')
 const found = atom<{ query: string; account: string; result: PrSearchPage } | null>(null)
 const searchError = atom('')
 const searchPending = atom(false)
+const searchKeys = atom<string[] | null>(null)
+let searchRead = 0
 const searchOffsets = atom({ exact: 0, open: 0, closed: 0 })
 type SearchRequest = { account: string; query: string; page?: { section: 'open' | 'closed'; after: string } }
 let wantedSearch = ''
 const requestSearch = currentSearch(async ({ account, query, page }: SearchRequest, signal) => {
+  const readId = ++searchRead
+  const scope = plugin.on('prs.searchScope', part => {
+    if (!signal.aborted && part.read === readId) set(searchKeys, part.keys)
+  })
   try {
-    const result = await plugin.request('prs.search', { account, query, hidden: hidden.value() ?? [], ...(page && { page }) }, { signal, timeoutMs: 35_000 })
+    const result = await plugin.request('prs.search', { account, query, read: readId, hidden: hidden.value() ?? [], ...(page && { page }) }, { signal, timeoutMs: 35_000 })
     if (signal.aborted || account !== read(state).account || query !== read(view).search.trim()) return
     if (!result.ok) {
       if (accountFailure(result.error)) fail(result.error)
@@ -68,16 +74,24 @@ const requestSearch = currentSearch(async ({ account, query, page }: SearchReque
     }
     const before = read(found)
     const next = result.value
-    if (page && before && !next.restarted) {
+    if (next.projectKeys) set(searchKeys, next.projectKeys)
+    if (page && before && next.restarted) {
+      for (const section of ['open', 'closed'] as const) {
+        const kept = before.result[section].rows.filter(pr => next.projectKeys?.includes(pr.key))
+        next[section].rows = combineHits(next[section].rows, kept)
+      }
+      next.exact = combineHits(next.exact, before.result.exact.filter(pr => next.projectKeys?.includes(pr.key)))
+      set(found, { account, query, result: next })
+    } else if (page && before) {
       const section = next[page.section]
       const previous = before.result[page.section]
       const rows = combineHits(section.rows, previous.rows)
       set(found, { account, query, result: {
         ...before.result, limited: before.result.limited || next.limited,
         ...(next.truncated && { truncated: true }),
-        failed: [...new Map([...before.result.failed, ...next.failed].map(p => [p.key, p])).values()],
-        missing: [...(before.result.missing ?? []), ...(next.missing ?? [])],
-        [page.section]: { ...section, count: previous.count, rows }
+        failed: next.failed,
+        missing: [...(before.result.missing ?? []).filter(part => part.section !== page.section), ...(next.missing ?? [])],
+        [page.section]: { ...section, count: previous.count + section.count, rows }
       } })
     } else {
       set(searchOffsets, { exact: 0, open: 0, closed: 0 })
@@ -86,6 +100,7 @@ const requestSearch = currentSearch(async ({ account, query, page }: SearchReque
   } catch (e) {
     if (!signal.aborted) set(searchError, String(e))
   } finally {
+    scope.dispose()
     if (!signal.aborted) set(searchPending, false)
   }
 })
@@ -94,11 +109,12 @@ function syncSearch(query: string, account: string) {
   const next = JSON.stringify([query, account, hidden.value()])
   if (next === wantedSearch) return
   wantedSearch = next
+  set(searchKeys, null)
   set(found, null)
   set(searchOffsets, { exact: 0, open: 0, closed: 0 })
   set(searchError, '')
   set(searchPending, !!(account && query))
-  requestSearch(account && query ? { account, query } : undefined)
+  requestSearch(account && query ? { account, query } : undefined, 0)
 }
 
 const moreError = atom<{ id: string; message: string } | null>(null)
@@ -1090,7 +1106,8 @@ function searchContent(value: PrRead, query: string) {
   const idOf = (pr: PrSearchHit) => `${pr.key}#${pr.number}`
   const remote = [...(answer?.exact ?? []), ...(answer?.open.rows ?? []), ...(answer?.closed.rows ?? [])]
   const states = new Map(remote.map(pr => [idOf(pr), pr.state]))
-  const local = immediate.filter(pr => (!matching || !answer?.projectKeys || answer.projectKeys.includes(pr.key)) &&
+  const verified = read(searchKeys)
+  const local = immediate.filter(pr => verified?.includes(pr.key) &&
     (!states.has(idOf(pr)) || states.get(idOf(pr)) === pr.state))
   const loadedById = new Map(local.map(pr => [idOf(pr), pr]))
   const withDetails = (rows: PrSearchHit[]) => rows.map(pr => {
@@ -1105,21 +1122,22 @@ function searchContent(value: PrRead, query: string) {
   const failure = read(openError)
   const rows = (hits: PrSearchHit[], label: string) => <List label={label}>{hits.map(pr => {
     const id = `${pr.key}#${pr.number}`
-    const reason = failure?.id === id ? text(failure.message) : ''
+    const reason = failure?.id === id ? text(failure.message) : answer?.failed.some(p => p.key === pr.key) ? t('prs.unreadable') : ''
     return <ListItem key={id} current={id === value.current} onPress={() => open(pr, pr, input.key === pr.key ? true : undefined)}>
       {rowDetails(pr, reason || (openingId === id ? t('prs.opening') : ''), !!reason, 2)}
     </ListItem>
   })}</List>
   const groups = (hits: PrSearchHit[], section: 'exact' | 'open' | 'closed') => {
-    const offset = read(searchOffsets)[section]
     const size = section === 'open' ? 50 : section === 'closed' ? 40 : 25
+    const offset = Math.min(read(searchOffsets)[section], Math.max(0, Math.ceil(hits.length / size) - 1) * size)
     const move = (to: number) => set(searchOffsets, { ...read(searchOffsets), [section]: to })
     const after = section !== 'exact' && answer?.[section].next
     const moreLabel = t(section === 'closed' ? 'prs.moreClosed' : 'prs.moreOpen')
     const runs: PrSearchHit[][] = []
     for (const hit of hits.slice(offset, offset + size)) {
-      if (runs.at(-1)?.[0]?.key !== hit.key) runs.push([])
-      runs.at(-1)!.push(hit)
+      const last = runs.at(-1)
+      if (last && last[0]?.key === hit.key) last.push(hit)
+      else runs.push([hit])
     }
     return <>
       {runs.map((batch, i) => <Stack key={`${section}:${i}:${batch[0]!.key}`} gap="xs">
@@ -1129,8 +1147,8 @@ function searchContent(value: PrRead, query: string) {
         {rows(batch, batch[0]!.project)}
       </Stack>)}
       {(!!offset || hits.length > offset + size || after) && <Row gap="xs" wrap>
-        {!!offset && <Button size="sm" variant="ghost" onPress={() => move(offset - size)}>{t('prs.previous')}</Button>}
-        {hits.length > offset + size && <Button size="sm" variant="ghost" onPress={() => move(offset + size)}>{t('prs.next')}</Button>}
+        {!!offset && <Button size="sm" variant="ghost" onPress={() => move(offset - size)}>{t(section === 'closed' ? 'prs.previousClosed' : section === 'open' ? 'prs.previousOpen' : 'prs.previous')}</Button>}
+        {hits.length > offset + size && <Button size="sm" variant="ghost" onPress={() => move(offset + size)}>{t(section === 'closed' ? 'prs.nextClosed' : section === 'open' ? 'prs.nextOpen' : 'prs.next')}</Button>}
         {after && <Button size="sm" variant="ghost" onPress={() => {
           if (pending) return
           set(searchError, '')
