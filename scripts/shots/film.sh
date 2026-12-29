@@ -2,14 +2,11 @@
 set -eu
 cd "$(dirname "$0")/../.."
 name=${1:-demo}
-films='moved formatting history hover pictures ask review-md usages'
 case "$name" in
-  all) names=$films ;;
-  demo|--shoot) ;;
-  *) case " $films " in
-       *" $name "*) names=$name ;;
-       *) echo "Unknown film: $name" >&2; exit 2 ;;
-     esac ;;
+  all) names='moved formatting history hover pictures ask review-md usages' ;;
+  demo|--shoot) names= ;;
+  moved|formatting|history|hover|pictures|ask|review-md|usages) names=$name ;;
+  *) echo "Unknown film: $name" >&2; exit 2 ;;
 esac
 work=.shots/film
 mkdir -p "$work"
@@ -46,7 +43,7 @@ if [ -e "$work/old" ]; then echo "Recover $work/old before filming again." >&2; 
 git rev-parse HEAD > "$work/commit.txt"
 # Let the foreground npm or render tools finish before releasing the lock.
 SHOTS_DIR="$work" run sh -c 'trap "exit 143" TERM; sh scripts/shots/build.sh'
-if [ -n "${names:-}" ]; then
+if [ -n "$names" ]; then
   mkdir -p "$work/readme"
   for film in $names; do
     mkdir -p "$work/stage"
