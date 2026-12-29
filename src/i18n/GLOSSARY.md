@@ -73,6 +73,12 @@ Severity names are not here: each review declares its own scale (`scale[].label`
 | outdated thread (its line is gone) | Outdated | 이전 코드 | 古いコード | 已过时 | Desactualizados | Obsolètes | Desatualizadas |
 | GitHub Viewed (the "seen file" check when a PR is linked) / changed since | Viewed / Changed since | 확인 / 확인 후 변경됨 | 確認済み / 確認後に変更あり | 已查看 / 查看后有改动 | Visto / Cambió tras verlo | Vu / Modifié depuis | Visto / Mudou desde então |
 | agent session (the one questions go to) | Open agent | 에이전트 열기 | エージェントを開く | 打开智能体 | Abrir agente | Ouvrir l'agent | Abrir agente |
+| closed PR group | Closed PRs | 닫힌 PR | 閉じたPR | 已关闭的 PR | PR cerradas | PR fermées | PRs fechadas |
+| merged PR state | Merged | 머지 | マージ済み | 已合并 | Fusionada | Fusionnée | Mesclada |
+| closed PR state | Closed | 닫힘 | クローズ済み | 已关闭 | Cerrada | Fermée | Fechada |
+| closed without merging filter | Closed without merging | 머지 없이 닫힌 PR | マージせずに閉じたPR | 已关闭但未合并 | Cerrada sin fusionar | Fermée sans fusion | Fechada sem mesclar |
+| more search results by PR state | Load more open PRs / Load more closed PRs | 열린 PR 더 보기 / 닫힌 PR 더 보기 | 開いているPRをさらに表示 / 閉じたPRをさらに表示 | 加载更多开放的 PR / 加载更多已关闭的 PR | Cargar más PR abiertas / Cargar más PR cerradas | Charger plus de PR ouvertes / Charger plus de PR fermées | Carregar mais PRs abertas / Carregar mais PRs fechadas |
+| search page navigation by PR state | Previous open PRs / Next open PRs / Previous closed PRs / Next closed PRs | 이전 열린 PR / 다음 열린 PR / 이전 닫힌 PR / 다음 닫힌 PR | 前の開いているPR / 次の開いているPR / 前の閉じたPR / 次の閉じたPR | 上页开放的 PR / 下页开放的 PR / 上页已关闭的 PR / 下页已关闭的 PR | PR abiertas anteriores / PR abiertas siguientes / PR cerradas anteriores / PR cerradas siguientes | PR ouvertes précédentes / PR ouvertes suivantes / PR fermées précédentes / PR fermées suivantes | PRs abertas anteriores / Próximas PRs abertas / PRs fechadas anteriores / Próximas PRs fechadas |
 
 Register: ko 해요체; ja です/ます; zh neutral written Mandarin; es tú; fr vous; pt você (Brazil).
 
