@@ -199,7 +199,7 @@ declare module 'orca' {
      *  shows of it, from a process of its own. */
     'symbols.find': { input: { id: string; want: 'definition' | 'usages' | 'type'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true; /** Nobody asked: it ends as `cancelled` when somebody asks for anything. */ quiet?: true }; output: SymbolAnswer }
     /** `changes`: null when the usages of a review's exports cannot be looked for, none when a search came first. */
-    'symbols.changed': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string } }; output: { changes?: SymbolChange[] | null } }
+    'symbols.changed': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string } }; output: { changes?: SymbolChange[] | null; missing?: true } }
     /** Whether the changed lines `spans` of a file differ only in form, one answer for each (src/forms.mjs): all no when its texts are not the ones the review shows (`shown`). `was`, `now`: where each side is, as for `symbols.find`. */
     'forms.prove': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string }; spans: Pick<FormSpan, 'old' | 'new'>[]; shown: Shown }; output: { same: boolean[] } }
     /** A file as the review shows it, uncommitted lines included. */

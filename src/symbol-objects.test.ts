@@ -59,6 +59,7 @@ async function prove({ cloned = false, held = false, partial = false, present = 
       await git(seed, 'config', 'uploadpack.allowFilter', 'true')
       await git(clone, 'remote', 'set-url', 'origin', 'file://' + seed)
       await git(clone, 'fetch', '-q', '--filter=blob:none', 'origin', ref)
+      await git(clone, 'cat-file', '-p', `${ref}:look.ts`)
       const blob = await git(seed, 'rev-parse', `${ref}:total.ts`)
       assert.ok((await git(clone, 'rev-list', '--objects', '--missing=print', ref)).split('\n').includes(`?${blob}`))
     }
@@ -133,7 +134,9 @@ if (url >= 0 && ${held}) {
     const input = { id: 'hover', where: { ref, github: { owner: 'demo', repo: 'shop', number: 3 } }, spot: { path: 'total.ts', line: 1, col: 14, word: 'total' } }
     if (present) {
       const now = { ...input.where, path: 'total.ts' }
-      assert.deepEqual(await changed({ was: now, now }, context), { changes: null })
+      assert.deepEqual(await changed({ was: now, now }, context), { missing: true })
+      const local = { ...input.where, path: 'look.ts' }
+      assert.deepEqual(await changed({ was: local, now: local }, context), { changes: [] })
       const blob = await git(seed, 'rev-parse', `${ref}:total.ts`)
       assert.ok((await git(clone, 'rev-list', '--objects', '--missing=print', ref)).split('\n').includes(`?${blob}`))
     }
@@ -153,6 +156,8 @@ if (url >= 0 && ${held}) {
     }
     assert.deepEqual(await find({ ...input, want: 'type' }, context), { state: 'type', signature: 'const total: 42', docs: '' })
     if (present) {
+      const now = { ...input.where, path: 'total.ts' }
+      assert.deepEqual(await changed({ was: now, now }, context), { changes: [] })
       assert.equal(await readFile(activity, 'utf8').catch(() => ''), '', 'the reader already has the commit')
       return
     }

@@ -638,7 +638,7 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (after.scope || searches.leaves(after)) return { changes: null }
     const before = await kept(panel.id, was, { noLazy: true })
     const texts = await Promise.all([before.read([was.path], stop), after.read([now.path], stop)])
-    if (texts.some(([text]) => text === null)) return { changes: null }
+    if (texts.some(([text]) => text === null)) return { missing: true as const }
     const [a, b] = texts.map(([text]) => text ?? '')
     if (!a || a.length + b.length > MAX_FORM_TEXT) return { changes: [] }
     await searches.ready(after)
