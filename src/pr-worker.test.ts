@@ -467,7 +467,7 @@ ${prApi('o', '1'.repeat(40), '2'.repeat(40))}`, async () => {
       const rel = await openPullRequest(orca, {
         resolveWorkspace: async () => {
           // Leave the workspace pending while the initial account is available.
-          await until(() => readFile(checked).then(() => true, () => false), 'account read before workspace', 3000).catch(() => {})
+          await until(() => readFile(checked).then(() => true, () => false), 'account read before workspace', 3000)
           await writeFile(ready, '')
           return { id: 'w', name: 'review', path: root }
         },
