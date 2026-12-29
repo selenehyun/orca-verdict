@@ -173,6 +173,8 @@ export declare namespace editor {
   }
   type IDiffEditorViewModel = IDisposable & { waitForDiff(): Promise<void> }
   type IStandaloneDiffEditor = IDisposable & {
+    /** Verdict's vendor patch: apply queued view zone alignment and report whether it ran. */
+    flushViewZoneAlignment(): boolean
     createViewModel(model: { original: ITextModel; modified: ITextModel }): IDiffEditorViewModel
     setModel(model: { original: ITextModel; modified: ITextModel } | IDiffEditorViewModel | null): void
     getOriginalEditor(): ICodeEditor
