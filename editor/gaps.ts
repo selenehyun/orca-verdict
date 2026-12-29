@@ -53,37 +53,27 @@ export function openedLines(s: Section, file: ReviewFile): [number, number][] {
 
 const NONE: Opened = { top: 0, bottom: 0 }
 const fileOf = (path: string) => review?.files.find((f) => f.path === path)
-const split = (got: { text?: string }) => got.text?.split('\n')
-/** Why this text can't be shown in the file's gaps, if so. */
-const wrong = (file: ReviewFile, text: string[] | undefined, error = '') =>
-  text ? (fits(text, file.hunks!, sideOf(file) === 'old' ? 'oldNo' : 'newNo') ? undefined : coded('gap.other')) : error
-
 /** The button: opens what is left of the gap, or folds it. It waits for the text. */
 async function press(path: string, k: number, byKey: boolean) {
   const file = fileOf(path)
   const row = sections.get(path)?.gapRows?.rows.get(k)
   if (!file?.hunks || !row || row.own.ariaBusy) return
   const at = versionOf(file)
-  let text = lookOf(file)?.text
-  let error: string | undefined
-  if (!text) {
+  if (!lookOf(file)?.text) {
     row.own.ariaBusy = row.twin.ariaBusy = 'true'
-    const got = await sourceOf(file).load()
+    const ready = await read(path, k, at, (s) => bandAt(s, k, 'top'))
     row.own.ariaBusy = row.twin.ariaBusy = null
-    const now = fileOf(path)
-    if (!now?.hunks || versionOf(now) !== at) return // another commit meanwhile: these lines are not its lines
-    error = wrong(now, split(got), got.error)
-    if (error === undefined) text = split(got)
+    if (!ready) return
   }
-  const had = looks.get(path)?.at === at ? looks.get(path) : undefined
-  const [opened, failed] = [new Map(had?.opened), new Map(had?.failed)]
+  const had = lookOf(file)
+  const text = had?.text
+  if (!text || dragged?.path === path) return
+  const opened = new Map(had.opened)
   const { top, bottom } = opened.get(k) ?? NONE
   const fold = top + bottom >= row.gap.size
-  if (text) failed.clear() // the file is here now, for all its gaps
-  if (error !== undefined) (failed.set(k, error), announce(failure(error)))
-  else if (fold) opened.delete(k)
+  if (fold) opened.delete(k)
   else opened.set(k, { top: row.gap.size, bottom: 0 })
-  looks.set(path, { at, side: sideOf(file), text, opened, failed })
+  looks.set(path, { ...had, opened, failed: new Map() })
   holdDiff()
   render()
   const s = sections.get(path)
@@ -116,7 +106,7 @@ function hunkAt(s: Section, k: number, edge: Edge, size: number) {
   return yOf(s, edge === 'top' ? row - (all ? 0 : open.top) : row + (all ? size : open.bottom) + 1)
 }
 /** `room`: what is empty above the first file while an edge is dragged there: with nothing more to scroll, the edge would leave the pointer. */
-let dragged: { path: string; section: Section; room: number; settle(): void; refit(): void; end(): void } | undefined
+let dragged: { path: string; section: Section; room: number; refit(): void } | undefined
 export const gapDragActive = (s: Section) => dragged?.section === s
 export function refitGapDrag(editor: monaco.editor.ICodeEditor) {
   const diff = dragged?.section.editor
@@ -146,26 +136,33 @@ function change(path: string, at: string, stays: (s: Section) => number, to: Par
   return true
 }
 
-const reading = new Set<string>()
-/** Reads the text for lines that an edge shows already, with their numbers alone. */
-async function read(path: string, k: number, at: string, stays: (s: Section) => number) {
+const reading = new Map<string, Promise<boolean>>()
+/** Read and check the whole file before any control opens its lines. */
+function read(path: string, k: number, at: string, stays: (s: Section) => number): Promise<boolean> {
+  const key = JSON.stringify([path, at])
+  const pending = reading.get(key)
+  if (pending) return pending
   const file = fileOf(path)
-  if (!file || lookOf(file)?.text || reading.has(at + path)) return
-  reading.add(at + path)
-  const got = await sourceOf(file).load()
-  reading.delete(at + path)
-  const now = fileOf(path)
-  if (!now?.hunks || versionOf(now) !== at || lookOf(now)?.text) return
-  const text = split(got)
-  const error = wrong(now, text, got.error)
-  if (error === undefined) {
-    change(path, at, stays, { text, failed: new Map() })
-    if (dragged?.path === path) dragged.settle() // with their text the lines can be higher
-    return
-  }
-  if (dragged?.path === path) dragged.end()
-  announce(failure(error))
-  change(path, at, stays, { opened: new Map(), failed: new Map(lookOf(now)?.failed).set(k, error) })
+  if (!file?.hunks || versionOf(file) !== at) return Promise.resolve(false)
+  const load = sourceOf(file).load().then((got) => {
+    const now = fileOf(path)
+    if (!now?.hunks || versionOf(now) !== at) return false
+    const side = sideOf(now)
+    const text = got.text && !got.partial ? got.text.split('\n') : undefined
+    const had = lookOf(now)
+    const count = text ? text.length - Number(text.at(-1) === '') : 0
+    if (text && fits(text, now.hunks, side === 'old' ? 'oldNo' : 'newNo')
+      && gapsOf(now.hunks).every((gap) => !gap || gap[side] + gap.size - 1 <= count)) {
+      looks.set(path, { at, side, opened: new Map(), failed: new Map(), ...had, text })
+      return true
+    }
+    const error = got.error || coded(text ? 'gap.other' : 'error.noSource')
+    announce(failure(error))
+    change(path, at, stays, { failed: new Map(had?.failed).set(k, error) })
+    return false
+  }).finally(() => reading.delete(key))
+  reading.set(key, load)
+  return load
 }
 
 /** An edge of a gap's row as it stands now. `show`: with so many lines open beside it; `held` while it is dragged. */
@@ -181,18 +178,23 @@ function edgeAt(path: string, k: number, edge: Edge) {
   const [from, most] = below ? [bottom, gap.size - top] : [top, gap.size - bottom]
   const hunk = (now: Section) => hunkAt(now, k, edge, gap.size)
   const band = (now: Section) => bandAt(now, k, edge)
+  const ready = () => {
+    const look = looks.get(path)
+    return look?.at === at && !!look.text
+  }
+  const load = () => read(path, k, at, band)
   const show = (n: number, held?: true, way?: PullWay) => {
+    if (!ready()) return false
     const opened = new Map(looks.get(path)?.at === at ? looks.get(path)!.opened : [])
     if (n || held || top + bottom - from) opened.set(k, { ...openedEdge(open, edge, n, way), ...(held && { held }) })
     else opened.delete(k)
     // All open, the row goes above its lines: the line beside the edge stays.
     const no = below ? gap.new + gap.size - n : gap.new + n - 1
     const anchor = way === outward(edge) ? band : hunk
-    if (!change(path, at, !held && n === most ? (now) => yOf(now, now.sides.newNos.indexOf(no) + 1) : anchor, { opened })) return false
-    void read(path, k, at, anchor)
+    if (!change(path, at, !held && n === most ? (now) => yOf(now, now.sides.newNos.indexOf(no) + 1) : anchor, { opened, failed: new Map() })) return false
     return true
   }
-  return { s, at, from, most, open, show, band, hunk, fits: (n: number) => Math.max(0, Math.min(most, n)) }
+  return { s, at, from, most, open, show, band, hunk, ready, load, fits: (n: number) => Math.max(0, Math.min(most, n)) }
 }
 /** As Monaco has it between unchanged regions: line by line with the pointer, and 20 lines for a press without a drag. But Monaco counts rows
  *  from where the drag began, and its edge leaves the pointer at the first line that wraps. Here every frame measures where the edge is and shows
@@ -258,7 +260,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
     return on.show((n = to), true, way)
   }
   const scrollEdge = () => {
-    if (!moved || !way || apart()) return 0
+    if (!moved || !way || apart() || !on.ready()) return 0
     const { top, height } = roomIn(s, true)
     const out = Math.min(0, pointer - top - row) || Math.max(0, pointer - top - height + row)
     return out * (pointer - e.clientY) < 0 ? 0 : out
@@ -269,7 +271,7 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
   }
   const fitEdge = () => {
     if (!here()) return leave()
-    if (!moved || !way) return
+    if (!moved || !way || !on.ready()) return
     const { top, height } = roomIn(s, true)
     const cursor = Math.max(top, Math.min(top + height, pointer))
     const goal = cursor - grip
@@ -377,9 +379,27 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
       settle()
     })
   }
-  dragged = { path, section: s, room: 0, settle: () => ((next = undefined), settle()), refit, end }
+  dragged = { path, section: s, room: 0, refit }
   frame = requestAnimationFrame(tick)
   const listen = (type: 'pointermove' | 'pointerup' | 'lostpointercapture', then: (e: PointerEvent) => void) => held.addEventListener(type, (to) => { if (to.pointerId === e.pointerId) then(to) }, { signal: stop.signal })
+  let released = false
+  let loading = false
+  const release = () => {
+    settle()
+    if (stop.signal.aborted) return
+    end()
+    on.show(moved ? n : on.fits(on.from + STEP), undefined, moved ? way : undefined)
+  }
+  const load = () => {
+    if (loading) return
+    loading = true
+    void on.load().then((ready) => {
+      if (stop.signal.aborted) return
+      if (!ready) end()
+      else if (released) release()
+      else settle()
+    })
+  }
   listen('pointermove', (to) => {
     pointer = to.clientY
     way = pullWay(on.open, edge, pointer - e.clientY, way)
@@ -387,15 +407,20 @@ function drag(e: PointerEvent, path: string, k: number, edge: Edge, bar: HTMLEle
       grip = e.clientY - handle()
       moved = true
     }
-    settle()
+    if (on.ready()) settle()
+    else if (moved) load()
   })
   listen('pointerup', () => {
-    settle()
-    if (!dragged) return
-    end()
-    on.show(moved ? n : on.fits(on.from + STEP), undefined, moved ? way : undefined)
+    released = true
+    if (on.ready()) release()
+    else {
+      const options = { capture: true, signal: stop.signal }
+      window.addEventListener('pointerdown', end, options)
+      window.addEventListener('keydown', end, options)
+      load()
+    }
   })
-  listen('lostpointercapture', leave)
+  listen('lostpointercapture', () => { if (!released) leave() })
 }
 /** The same by keyboard: the arrows move the edge a line, Page Up and Down 20, Home and End show none or all of the lines. */
 function slide(e: KeyboardEvent, path: string, k: number, edge: Edge) {
@@ -406,7 +431,13 @@ function slide(e: KeyboardEvent, path: string, k: number, edge: Edge) {
   const on = !dragged && edgeAt(path, k, edge)
   if (!on) return
   const n = on.fits(on.from + (Number.isFinite(by) ? by * -outward(edge) : by))
-  if (n === on.from || !on.show(n)) return
+  if (n === on.from) return
+  if (!on.ready()) {
+    const active = document.activeElement
+    void on.load().then((ready) => { if (ready && on.ready() && active === document.activeElement) slide(e, path, k, edge) })
+    return
+  }
+  if (!on.show(n)) return
   // End can move focus to the row button, and an extended handle can be far from its row.
   const active = document.activeElement
   if (!active || !on.s.gapRows?.rows.get(k)?.box.contains(active)) return
@@ -428,7 +459,9 @@ function rowOf(path: string, k: number): Omit<Row, 'gap' | 'line'> {
     el.addEventListener('keydown', (e) => slide(e, path, k, edge))
     el.addEventListener('click', (e) => { // a screen reader's press has no pointer
       const on = !e.detail && !dragged && edgeAt(path, k, edge)
-      if (on) on.show(on.fits(on.from + STEP))
+      if (!on) return
+      if (on.ready()) on.show(on.fits(on.from + STEP))
+      else void on.load().then((ready) => { if (ready && on.ready() && !dragged && el.isConnected) el.click() })
     })
     return el
   }

@@ -81,7 +81,8 @@ function fileText(ref: CodeRef, path: string, resolveSuffix = false, source?: Re
   })
   const pending = Promise.race([whole('file.read', { ref: at, path: where.path, ...(resolveSuffix ? { resolveSuffix } : {}), ...('github' in where && where.github ? { github: where.github } : {}) }, { signal: limit.signal }), deadline])
     .then((file) => {
-      entry.text = file.text
+      if (file.text && !file.partial) entry.text = file.text
+      else if (fileCache.get(key) === entry) fileCache.delete(key)
       return file
     }, (e: unknown) => (fileCache.delete(key), { error: why(e) }))
     .finally(() => clearTimeout(timer))
