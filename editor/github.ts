@@ -71,11 +71,12 @@ export type HubHost = {
   /** The person went to this box (`data-now`): the outline is its. */
   chooseBox(box: string): void
   /** Scrolls the diff by the least that shows all of a box that just opened. */
-  showOpened(find: () => Element | null, wait?: number): void
+  showOpened(find: () => HTMLElement | null | undefined, wait?: number): void
   scrollIntoDiffView(el: Element, options: ScrollIntoViewOptions): void
   revealZone(path: string, target: () => HTMLElement | null, height: (target: HTMLElement, top: number) => number, arrived?: () => void): void
   /** Opens the conversation tab, also from a folded list. */
   showConversation(): void
+  keepReadingScroll(draw: () => void): void
   keepZonePosition(target: () => HTMLElement | null, top: number): void
   /** Monaco draws the card's zone where the page is now; one it has put away can still have a rectangle (split view). */
   zoneIsDrawn(card: Element): boolean
@@ -252,8 +253,10 @@ function drawLate(el: HTMLElement, draw: () => void) {
   if (!el.getClientRects().length || !host.zoneIsDrawn(card.firstElementChild!)) return pictureSeen.observe(el)
   const code = card.closest('.host')!.getBoundingClientRect()
   const above = el.getBoundingClientRect().bottom <= code.top && code.bottom > card.closest('.diff')!.getBoundingClientRect().top
-  draw()
-  card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
+  host.keepReadingScroll(() => {
+    draw()
+    card.dispatchEvent(new CustomEvent('finding-card-resize', { detail: above && 'above' }))
+  })
 }
 /** Shows the picture in its link once that comes near the screen, in the room the comment's size gives it. */
 function showPicture(a: HTMLAnchorElement, { asset, width, height }: Picture, id: string) {
@@ -1984,6 +1987,7 @@ export function wireBox(ta: HTMLTextAreaElement, key: string, placeholder: strin
   const example = on.drafts.has(key) ? undefined : composer?.example
   ta.value = on.drafts.get(key) ?? example ?? ''
   if (carets.has(key)) ta.setSelectionRange(...carets.get(key)!)
+  else if (example) ta.setSelectionRange(0, 0)
   /** What a dismissed suggestion is remembered by. */
   const offer = () => composer ?? replyTurn(key)
   const ghost = () => {
@@ -2379,11 +2383,10 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
     desk.drafts.set(key, before)
     if (was && was !== key) desk.drafts.delete(was) // moved, not copied: one text is posted once
   }
-  focusKey = key
   host.openFiles([path], 'inPlace', !!anchor)
   host.render()
-  // After the zone has taken the composer's measured height (a ResizeObserver frame later), or its buttons stay cut off.
-  host.showOpened(() => document.querySelector('.gh-compose'), 150)
+  // Wait for the measured height, or the buttons stay cut off.
+  host.showOpened(() => desk.composer === next ? document.querySelector('.gh-compose textarea') : undefined, 150)
 }
 
 function findingAnchor(file: ReviewFile, f: Finding): LineAnchor | undefined {
