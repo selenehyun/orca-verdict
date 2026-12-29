@@ -16,5 +16,5 @@ ffmpeg -v error -i "$film" -an -vf "signalstats,metadata=print:file=$work/frames
 frames=$(node scripts/shots/film/verify.mjs)
 ffmpeg -v error -y -i "$film" -an -vf 'scale=1280:-2:flags=lanczos,fps=30' -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p -movflags +faststart "$out/preview.mp4"
 ffmpeg -v error -y -ss 2.25 -i "$film" -frames:v 1 "$out/poster.png"
-ffmpeg -v error -y -i "$film" -vf "select='$frames',scale=480:-2:flags=lanczos,tile=3x5:padding=6:margin=6" -frames:v 1 "$out/contact.png"
+ffmpeg -v error -y -i "$film" -vf "select='$frames',scale=480:-2:flags=lanczos,tile=3x6:padding=6:margin=6" -frames:v 1 "$out/contact.png"
 git rev-parse HEAD > "$out/commit.txt"

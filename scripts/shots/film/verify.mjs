@@ -31,4 +31,5 @@ const frames = readFileSync(`${work}/frames.log`, 'utf8').split(/^frame:/m).slic
   return { min: value('YMIN'), max: value('YMAX'), diff: value('YDIF') }
 })
 check(frames, count)
+console.error(`Checked ${count} frames. Largest luma difference: ${Math.max(...frames.map((frame) => frame.diff))}`)
 console.log(heldFrames(film).map((t) => `eq(n\\,${Math.round(t * fps)})`).join('+'))

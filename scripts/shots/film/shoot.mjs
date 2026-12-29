@@ -78,13 +78,16 @@ async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra =
       const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
       if (e.contains(document.elementFromPoint(x, y))) return [x, y]
     })()`, 'press target ' + el)
-    await click(target) }
+    await click(target)
+    return target
+  }
   const box = (selector) => p.ev(`(() => {
     const element = (${selector})
     if (!element?.checkVisibility()) return null
     const r = element.getBoundingClientRect()
     return r.width && r.height ? [r.x, r.y, r.width, r.height] : null
   })()`)
+  const save = (name, marks) => writeFileSync(join(out, `${name}.json`), JSON.stringify(marks))
   /** spots: buttons for the pointer. rows: every line of code and every head of a file, by which two pictures are laid over each other. */
   const snap = async (name, spots = {}, { rest = true, text = [] } = {}) => {
     scene = name
@@ -100,14 +103,16 @@ async function screen(data, run, { w = 700, h = 1500, list = false, rec, extra =
     for (const [k, e] of Object.entries(spots)) { m.spots[k] = typeof e === 'string' ? await box(e) : e; if (!m.spots[k]) throw new Error(`${name}: missing ${k} (${e})`)
       const [x, y, width, height] = m.spots[k]
       if (x + width / 2 < 0 || x + width / 2 >= w || y + height / 2 < 0 || y + height / 2 >= h) throw new Error(`${name}: ${k} is outside the shot`) }
-    writeFileSync(join(out, `${name}.json`), JSON.stringify(m)); console.log(name, m.w, m.h, JSON.stringify(m.spots), rows.length)
+    save(name, m)
+    console.log(name, w, h, JSON.stringify(m.spots), rows.length)
+    return m
   }
   try {
     await p.go(`/scripts/shots/index.html?file=d-${job}${REVIEW_EXT}&level=off&mode=unified&theme=dark&locale=en&color=purple&director=off&gh=${rec ? 'remote' : ''}&rec=d-${job}.rec.json${query}`)
     await p.until(ready ?? `document.querySelector('.view-line, .card, .chip, .file')`, job)
     await p.ev(`Promise.all(['400 13px "Verdict Sans"', '600 13px "Verdict Sans"', '400 12px "Verdict Mono"'].map((x) => document.fonts.load(x)))`)
     if (!list) await p.ev(`(() => { const b = document.querySelector('[data-anchor="header.list"]'); if (b.ariaExpanded === 'true') b.click() })()`)
-    await p.still(); await run({ p, mouse, until, word, click, press, snap, box })
+    await p.still(); await run({ p, mouse, until, word, click, press, snap, save })
     if (p.errors.length) throw new Error(p.errors[0])
   } catch (e) { const failed = await p.shot().catch(() => null); if (failed) writeFileSync(join(out, `failed-${job}.png`), failed); throw new Error(`${job}: ${e.message}`, { cause: e }) } finally { await p.close() }
 }
@@ -130,15 +135,17 @@ const jobs = {
     await p.ev(`window.__list({ agent: 'claude', list: ${JSON.stringify(D.SKILLS)} }), 1`); await until(`document.querySelectorAll('.skills-list li').length === 4`)
     await snap('s2', { pop, a: tick(0), b: tick(1) }, { text: ['code-review', 'checkout-rules'] }); await press(tick(0)); await snap('s3', { pop, b: tick(1) }); await press(tick(1)); await snap('s4', { pop, run: button('Run (') })
   }, { extra: `'agent.attach': async () => ({ workspace: { id: 'ws1', name: 'shop' }, next: null })` }),
-  tour: () => screen(D.review({ skillRun: run('running', 'queued') }), async ({ p, until, word, click, press, snap }) => {
+  tour: () => screen(D.review({ skillRun: run('running', 'queued') }), async ({ p, until, word, click, press, snap, save }) => {
     await until(`document.querySelector('.skill-chip')`)
     await until(`document.querySelectorAll('.moved-title').length >= 2`)
-    await snap('t0', { chip: `document.querySelector('.skill-chip')`, move: `document.querySelector('.moved-title.old .moved-go') ?? document.querySelector('.moved-go')`, tax: [...await word('shipping(cart)', 'shipping'), 0, 0] })
-    await click(await word('shipping(cart)', 'return')); await until(`document.querySelector('.line-note')?.getBoundingClientRect().width`); await press(`document.querySelector('.line-note')`)
+    const tour = await snap('t0', { chip: `document.querySelector('.skill-chip')`, move: `document.querySelector('section[aria-label="src/total.ts"] .moved-go')` })
+    await click(await word('shipping(cart)', 'return'))
+    tour.spots.tax = [...await press(`document.querySelector('.line-note')`), 0, 0]
+    save('t0', tour)
     await until(`document.querySelectorAll('.line-history .lh-commit').length === 2 && document.querySelector('.line-history .lh-of [aria-expanded]')`)
     await p.ev(`document.querySelector('.line-history .lh-of [aria-expanded]').click()`); await until(`document.querySelector('.line-history .gh-c')`)
     await snap('t1', { history: `document.querySelector('.line-history')`, comment: `document.querySelector('.line-history .gh-c')` }, { text: ['Round once, on the invoice'] })
-    await press(`document.querySelector('[data-anchor^="screens:"]')`); await until(`document.querySelectorAll('.screens')[0]?.querySelectorAll('img').length === 2 && document.querySelector('.screens').innerText.includes('changed area')`)
+    await press(`document.querySelector('[data-anchor^="screens:"]')`); await until(`[...document.querySelectorAll('.screens img')].filter((img) => img.naturalWidth > 0).length === 2 && document.querySelector('.screens').innerText.includes('changed area')`)
     await snap('t2', { screens: `document.querySelector('.screens')`, open: `document.querySelector('[data-anchor^="screens:"]')` }, { text: ['Images 1'] })
   }, { h: 3600 }),
   usages: () => screen(D.review({ skillRun: run('running', 'queued') }), async ({ p, until, word, click, press, snap }) => {
