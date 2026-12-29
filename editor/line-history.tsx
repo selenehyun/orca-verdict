@@ -15,6 +15,7 @@ import { shownFile } from './forms'
 import { openedFile } from './gaps'
 import { announce, avatarEl, copyText, fullTime } from './github'
 import { ExtIcon } from './header'
+import { FoldArrow, Icon } from './icons'
 import { codeViews, keepHistory, movesBegun, prefersSplit, render, review } from './main'
 import { onFrame, tab, whole, why } from './pending'
 import { commentCard } from './thread'
@@ -341,7 +342,7 @@ function History({ o }: { o: Open }) {
       <span className="where">{`${o.path.slice(o.path.lastIndexOf('/') + 1)}:${lines} · ${t(of.ref === 'base' ? 'side.base' : 'side.head')}`}</span>
       {listed && end && !!rows.length && <span className="lh-count">{t('history.count', { n: rows.length })}</span>}
       <span className="spacer" />
-      <Btn className="icon-btn" title={t('action.close')} aria-label={t('action.close')} onClick={() => closeHistory()}>×</Btn>
+      <Btn className="icon-btn" title={t('action.close')} aria-label={t('action.close')} onClick={() => closeHistory()}><Icon name="close" /></Btn>
     </div>
     {listed && <div className="lh-body" role="feed" tabIndex={rows.length ? -1 : 0} aria-label={t('history.title')} aria-busy={!end} onKeyDown={(e) => {
       const commits = commitsOf(o)
@@ -372,7 +373,7 @@ function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, o
   const threads = (hunks && read?.value?.filter((x) => threadOn(x, hunks, on))) ?? []
   const count = (of: GhThread[] = []) => of.reduce((n, x) => n + x.comments.length, 0)
   const others = count(read?.value) - count(threads)
-  const retry = (from: Map<string, unknown>, key: string) => <Btn className="link" onClick={(e) => { e.currentTarget.closest('article')!.focus({ preventScroll: true }); from.delete(key); draw() }}>{t('action.retry')}</Btn>
+  const retry = (from: Map<string, unknown>, key: string) => <Btn className="link inline" onClick={(e) => { e.currentTarget.closest('article')!.focus({ preventScroll: true }); from.delete(key); draw() }}>{t('action.retry')}</Btn>
   const isOpen = o.said.has(sha)
   const opening = o.tab?.sha === sha ? o.tab : undefined
   return <article className="lh-commit" data-sha={sha} tabIndex={0} aria-labelledby={`lh-${sha}`} aria-describedby={`lh-by-${sha} lh-pr-${sha}`} aria-posinset={at} aria-setsize={of} aria-keyshortcuts="Enter" onDoubleClick={(e) => {
@@ -391,7 +392,7 @@ function Commit({ o, row, at, of }: { o: Open; row: HistoryRow; /** Its place, o
       {hunks?.length ? <LinesDiff hunks={hunks} path={path} drawn={o.drawn.has(sha)} signal={o.stop.signal} /> : <p className="gh-hint">{patch?.error ? <>{t('history.diffFailed', { error: patch.error })} {retry(o.patches, sha)}</> : t(hunks ? 'history.noDiff' : 'history.diffReading')}</p>}
       {/* As high while they are read, and with none. */}
       <div className="lh-comments">
-        {!!threads.length && <Btn className="btn sm" aria-expanded={isOpen} onClick={() => { o.said[isOpen ? 'delete' : 'add'](sha); draw() }}><span aria-hidden="true">{isOpen ? '▾' : '▸'}</span> {t('history.said', { n: count(threads) })}</Btn>}
+        {!!threads.length && <Btn className="btn sm" aria-expanded={isOpen} onClick={() => { o.said[isOpen ? 'delete' : 'add'](sha); draw() }}><FoldArrow />{t('history.said', { n: count(threads) })}</Btn>}
         {read?.error && <span className="gh-hint">{t('history.commentsFailed', { error: read.error })} {retry(o.threads, threadsKey(row, path))}</span>}
         {!!others && <span className="gh-hint">{t('history.otherComments', { n: others })}</span>}
       </div>

@@ -27,7 +27,7 @@ export async function drawMarkdownPreview(el: HTMLElement, signal: AbortSignal, 
   } catch (error) {
     if (!(error instanceof MarkdownPreviewLimit)) throw error
     const message = h('p', { class: 'preview-status', role: 'status' }, t('preview.tooLong'), ' ',
-      button(t('file.view.code'), { class: 'link' }, () => message.closest('.file')?.querySelector<HTMLButtonElement>('[data-anchor^="file-view:code:"]')?.click()))
+      button(t('file.view.code'), { class: 'link inline' }, () => message.closest('.file')?.querySelector<HTMLButtonElement>('[data-anchor^="file-view:code:"]')?.click()))
     el.append(message)
     return
   }

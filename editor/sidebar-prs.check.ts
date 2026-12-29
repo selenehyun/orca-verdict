@@ -1,6 +1,6 @@
 import { defineCheck } from 'orca/testing'
 import { searchOf } from '../src/pr-filters'
-import type { PrFilter, PrFilterSet, PrRead, PrResult, PrSnapshot } from 'orca'
+import type { PrFilter, PrFilterSet, PrRead, PrResult, PrSearchPage, PrSnapshot } from 'orca'
 
 const noWip = '-label:"WIP","DMG"'
 const unapproved = '-author:@me draft:false -review:approved'
@@ -87,7 +87,46 @@ const loading = (...on: string[]) => ({
   storage: { 'prs.filters': filtersOn(...on, 'wip') }
 })
 const saved = (...on: string[]) => ({ requests: listRequests, storage: { 'prs.filters': filtersOn(...on) } })
+const shop = { key: 'example/shop-web', project: 'shop-web' }
+const merged = { ...shop, number: 1284, title: 'Round totals per line', author: 'minji', state: 'merged' as const, ended: now - 21 * 86_400_000 } // i18n-exempt: seeded GitHub title
+const closed = { ...shop, number: 1266, title: 'Try a new invoice layout', author: 'june', state: 'closed' as const, ended: now - 30 * 86_400_000 } // i18n-exempt: seeded GitHub title
+const invoice = { ...shop, number: 1391, title: 'Send the invoice mail again on failure', author: 'dana', created: now - 7_200_000 } // i18n-exempt: seeded GitHub title
+const invoiceDate = { ...invoice, number: 1377, title: 'Show the invoice date in local time', author: 'june', created: now - 86_400_000 } // i18n-exempt: seeded GitHub title
+const invoiceMerged = { ...merged, number: 1302, title: 'Format the invoice mails', author: 'dana', ended: now - 7 * 86_400_000 } // i18n-exempt: seeded GitHub title
+const section = { rows: [], count: 0, next: null }
+export function searchSample(query: string): PrResult<PrSearchPage> {
+  return { ok: true, value: {
+    exact: query === '#1284' ? [merged] : [],
+    open: query === 'invoice' ? { ...section, rows: [invoice, invoiceDate], count: 2 } : section,
+    closed: query === 'invoice' ? { rows: [invoiceMerged, closed], count: 14, next: 'fixture-more' } : section,
+    failed: [], limited: false
+  } }
+}
+const searchFilters = (...on: string[]) => filtersOn(...on).map(filter => filter.id === 'unapproved' ? { ...filter, kept: false } : filter)
+const pickSearch = (search: string) => ({
+  requests: { ...listRequests, 'prs.search': searchSample(search), 'prs.counts': { ok: true as const, value: [3, 5, 0] } },
+  storage: { 'prs.filters': searchFilters('requested') },
+  persisted: { plugin: { 'prs.lastView': { search } } }
+})
+const recentMerged: PrFilter = {
+  id: 'own-merged', name: '최근 머지', group: 'show', on: true, kept: true, // i18n-exempt: seeded filter
+  terms: [{ field: 'state', values: ['merged'] }, { field: 'merged', values: ['newer 14 days'] }]
+}
+const mergedPage = { ...review, projects: [{
+  key: shop.key, name: shop.project, count: 8, error: null, next: null,
+  rows: [invoiceMerged, { ...merged, number: 1298, title: 'Keep the cart after sign-in', ended: now - 8 * 86_400_000 }, // i18n-exempt: seeded GitHub title
+    { ...merged, number: 1291, title: 'Drop the old price field', ended: now - 13 * 86_400_000 }] // i18n-exempt: seeded GitHub title
+}] }
 export default defineCheck({
+  searchNumber: pickSearch('#1284'),
+  searchText: pickSearch('invoice'),
+  searchEmpty: pickSearch('zebra cutoff'),
+  filterMerged: {
+    requests: { ...listRequests, 'prs.counts': { ok: true, value: [3, 5, 0, 8] }, 'prs.read': { ok: true, value: { account: 'dev', current: null, list: {
+      [searchOf({ show: [recentMerged.terms], narrow: [] })]: mergedPage
+    } } } },
+    storage: { 'prs.filters': [...searchFilters().filter(filter => filter.id !== 'wip'), recentMerged] }
+  },
   grouped: { requests: listRequests },
   needsReview: saved('requested', 'unapproved', 'wip'),
   withInProgress: saved('requested'),

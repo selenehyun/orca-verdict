@@ -336,7 +336,19 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     assert.equal(await ev(`${retry}?.checkVisibility()`), false, 'no alert in the Markdown preview')
     await ev(`${inFile('[data-anchor="file-view:code:notes.md"]')}.click()`)
     assert.equal(await ev(`${retry}?.checkVisibility()`), true, 'returning to code shows the same alert')
-    await ev(`window.__restoreLongDiff(); window.__replace(${JSON.stringify(originalReview)})`)
+    await ev(`(() => {
+      const head = ${inFile('.file-head')}
+      window.__removedHeadDraws = 0
+      new MutationObserver(records => {
+        for (const record of records) for (const node of record.addedNodes) {
+          if (node instanceof Element && (node.matches('.name') || node.querySelector('.name'))) window.__removedHeadDraws++
+        }
+      }).observe(head, { childList: true })
+      window.__restoreLongDiff()
+      window.__replace(${JSON.stringify(originalReview)})
+    })()`)
+    await wait(`!${inFile('.file-head')}`)
+    assert.equal(await ev('window.__removedHeadDraws'), 0, 'removing a warned file does not mount its title again')
     await wait(`document.querySelector(${JSON.stringify(call)})`)
   }
 
@@ -385,6 +397,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
     })()`)
     assert.ok(Math.abs(indent - 2 * 7.83) < 1, `two letters in, as the code around: ${indent}`)
     assert.deepEqual(same, [true, true, true])
+    assert.equal(await ev(`getComputedStyle(document.querySelector('.form-row code.more')).marginTop`), '2px', 'the code of several lines stands where it did')
     await capture('code')
     await openSettings()
   }

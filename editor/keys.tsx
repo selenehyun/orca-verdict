@@ -5,6 +5,7 @@
 import { type Action, ACTIONS, ariaKey, isChanged, keyOf, locale, lostKeys, recordKey, settingOf, t, unreadKeys } from '../src/i18n'
 import { keyLabel } from '../src/cursor/geometry'
 import { Fragment, useLayoutEffect, useRef, useState } from '../vendor/react/react.js'
+import { Icon } from './icons'
 import { saveKeys } from './main'
 import { drawWindow as update, isEsc, openWindow, Window } from './window'
 
@@ -63,8 +64,8 @@ function Row({ a, hidden }: { a: Action; hidden: boolean }) {
   const lost = lostKeys().find((x) => x.action === a)
   const unread = unreadKeys().find((x) => x.id === a)
   const bad = notes.get(a) ?? (on ? undefined : lost ? t('keys.taken', { action, key: lost.key, other: nameOf(lost.to) }) : unread && t('keys.unread', unread))
-  const icon = (mark: string, label: string, cls: string, value: string, off: boolean) =>
-    <button type="button" className={`icon-btn ${cls}`} title={label} aria-label={label} hidden={off} onClick={() => void save([a], value)}>{mark}</button>
+  const icon = (mark: 'close' | 'reset', label: string, cls: string, value: string, off: boolean) =>
+    <button type="button" className={`icon-btn ${cls}`} title={label} aria-label={label} hidden={off} onClick={() => void save([a], value)}><Icon name={mark} size={12} /></button>
   return (
     <div ref={row} className="keys-row" role="group" aria-label={action} hidden={hidden}>
       <div className="keys-name">
@@ -72,8 +73,8 @@ function Row({ a, hidden }: { a: Action; hidden: boolean }) {
         <span className="gh-badge" hidden={!isChanged(a)}>{t('keys.changed')}</span>
         <small id={`keys-note-${a}`} role="status" className={bad ? 'bad' : undefined}>{bad && on ? t('keys.refused', { why: bad }) : bad ?? (on ? t('keys.hint') : '')}</small>
       </div>
-      {icon('×', t('keys.remove', { action }), 'keys-remove', 'none', !now)}
-      {icon('↺', t('keys.reset', { action }), 'keys-reset', '', !isChanged(a))}
+      {icon('close', t('keys.remove', { action }), 'keys-remove', 'none', !now)}
+      {icon('reset', t('keys.reset', { action }), 'keys-reset', '', !isChanged(a))}
       <button type="button" className="keys-rec" data-key={`keys.${a}`} aria-describedby={`keys-note-${a}`} aria-pressed={on}
         aria-label={on ? `${action}: ${t('keys.press')}` : t('keys.change', { action, key: now ?? t('keys.none') })} onClick={() => recording !== a && record(a)}>
         {on ? t('keys.press') : now ? now.match(/(Ctrl|Alt|Meta)\+|[⌘⌃⌥⇧]|.+/g)!.map((x, i) => <kbd key={i}>{x.length > 1 ? x.replace('+', '') : x}</kbd>) : t('keys.none')}

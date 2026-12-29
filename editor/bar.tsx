@@ -24,13 +24,10 @@ export const clearBar = () => flushSync(() => root?.render(null))
 export function Bar() {
   const p = review ? progress(review) : undefined
   const done = !!p && p.total > 0 && p.decided === p.total
-  const left = p ? p.total - p.decided : 0
   const next = done && !blocked() ? keyLabel(t('cue.allDone')) : undefined
   const opened = currentLine?.file
   const unchecked = review && !currentId && opened && prefs.opened.includes(opened) ? finishSummary(review, new Set(prefs.opened)).unopenedFiles : []
   const nextUnchecked = review && nextUncheckedFile(review, unchecked, opened)
-  const status = t('bar.status', { selected: selected.size, decided: p?.decided ?? 0, left })
-  const picked = selected.size ? status.indexOf(' · ') : 0 // where what X picked ends: a narrow bar shows only that
   const sign = hub.startSign()
   const same = blocked() === 'same' && !again()
   const ready = done && !same && !again()
@@ -57,7 +54,7 @@ export function Bar() {
             document.querySelector<HTMLElement>('[data-anchor="bar.nextUnchecked"], [data-anchor="bar.send"]')?.focus({ preventScroll: true })
           }}>{t('summary.nextUnchecked')}</Button>
         )}
-        <span className={`st${picked ? ' picked' : ''}`}>{status.slice(0, picked)}<span>{status.slice(picked)}</span></span>
+        {selected.size > 0 && <span className="st picked">{t('bar.picked', { selected: selected.size })}</span>}
         <Button type="button" variant={ready ? 'default' : 'outline-strong'} size="toolbar" className={ready ? 'send primary' : 'send'} aria-label={send.ariaLabel} aria-keyshortcuts={modEnter()} data-anchor="bar.send" disabled={same || handoffBusy()} onClick={() => openMode({ kind: 'finish' })}>
           {send.text}<ShortcutKeyCombo keys={[keyLabel('⌘↵')]} size="compact" onFill={ready} />
         </Button>
@@ -80,39 +77,39 @@ function Cost() {
   const b = breakdown(ledger, review?.agentUsage)
   const [wrap, setWrap] = useState<HTMLElement | null>(null)
   const stay = (e: Event) => e.preventDefault()
+  const total = usd(b.total)
+  if (total === usd(0)) return null
   return (
     <span className="cost-wrap" data-anchor="bar.cost" ref={setWrap}>
       <Popover open={costOpen} onOpenChange={toggleCost}>
         <PopoverTrigger asChild>
           <Button type="button" variant="ghost-muted-disclosure" size="xs" className="cost" title={t('cost.estimate')}>
-            <span key={costTick} className={Date.now() - costTick < 1500 ? 'tick' : undefined}><span className="cost-label">{t('cost.label')}</span> {usd(b.total)}</span>
+            <span key={costTick} className={Date.now() - costTick < 1500 ? 'tick' : undefined}><span className="cost-label">{t('cost.label')}</span> {total}</span>
           </Button>
         </PopoverTrigger>
         {/* Beside its button, so that Tab goes from one to the other. The focus stays, and Esc and a click elsewhere are ours, as with every popover
             here: after a click the next key is the review's. */}
         <PopoverContent className="cost-pop" aria-label={t('cost.aria')} portalContainer={wrap} side="top" align="end" sideOffset={6} collisionPadding={12} onOpenAutoFocus={stay} onCloseAutoFocus={stay} onEscapeKeyDown={stay} onInteractOutside={stay}>
-          <div className="cost-head"><b>{t('cost.head', { usd: usd(b.total) })}</b>
+          <div className="cost-head"><b>{t('cost.head', { usd: total })}</b>
             {/* Radix would send Tab from the last control back to the first. */}
             <Button type="button" variant="ghost-muted" size="xs" onKeyDown={(e) => { if (e.key === 'Tab') e.stopPropagation() }} onClick={toggleCost}>{t('action.close')}</Button>
           </div>
-          {b.rows.length ? (
-            <table>
-              <thead><tr><th />{(['model', 'calls', 'tokens', 'cache', 'time', 'cost'] as const).map((c) => <th key={c}>{t(`cost.col.${c}`)}</th>)}</tr></thead>
-              <tbody>
-                {b.rows.map((r, i) => (
-                  <tr key={i}>
-                    <td>{r.label}{r.warm ? <div className="warm">{t('cost.warm', { n: r.warm, usd: usd(r.warmUsd) })}</div> : null}</td>
-                    <td className="model">{r.model ?? '—'}</td>
-                    <td>{r.calls ? String(r.calls) : '—'}</td>
-                    <td>{r.tokens ? kTokens(r.tokens) : '—'}</td>
-                    <td>{r.tokens ? `${Math.round(r.cacheShare * 100)}%` : '—'}</td>
-                    <td>{r.ms ? t('cost.seconds', { s: (r.ms / 1000).toFixed(1) }) : '—'}</td>
-                    <td className="usd">{usd(r.costUsd)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : <p className="hint">{t('cost.none')}</p>}
+          <table>
+            <thead><tr><th />{(['model', 'calls', 'tokens', 'cache', 'time', 'cost'] as const).map((c) => <th key={c}>{t(`cost.col.${c}`)}</th>)}</tr></thead>
+            <tbody>
+              {b.rows.map((r, i) => (
+                <tr key={i}>
+                  <td>{r.label}{r.warm ? <div className="warm">{t('cost.warm', { n: r.warm, usd: usd(r.warmUsd) })}</div> : null}</td>
+                  <td className="model">{r.model ?? '—'}</td>
+                  <td>{r.calls ? String(r.calls) : '—'}</td>
+                  <td>{r.tokens ? kTokens(r.tokens) : '—'}</td>
+                  <td>{r.tokens ? `${Math.round(r.cacheShare * 100)}%` : '—'}</td>
+                  <td>{r.ms ? t('cost.seconds', { s: (r.ms / 1000).toFixed(1) }) : '—'}</td>
+                  <td className="usd">{usd(r.costUsd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
           <p className="hint">{t('cost.where', { estimate: t('cost.estimate') })}</p>
         </PopoverContent>
       </Popover>

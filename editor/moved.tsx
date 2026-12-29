@@ -7,8 +7,8 @@ import type { Hunk, Review } from '../src/format'
 import { codeOf, type End, type MoveEnd, moveEnds, type Part, partsAt, type Step, tally, withoutTitles } from '../src/moved'
 import { locale, t } from '../src/i18n'
 import * as monaco from '../vendor/monaco/monaco.js'
-import { h, lineHeight, type Section, sections } from './diff'
-import { diffEl, holdDiff, markLine, typography } from './main'
+import { foldsOf, h, lineHeight, type Section, sections } from './diff'
+import { diffEl, focusMode, holdDiff, markLine, typography } from './main'
 import { jumpToMoved } from './symbols'
 import { type CSSProperties, Fragment } from '../vendor/react/react.js'
 import { drawIn } from './ui'
@@ -89,7 +89,7 @@ export function keepMoves(s: Section, path: string) {
       const [a, b] = lines.map((text) => monaco.editor.createModel(text.join('\n')))
       return then(a, b).finally(() => [a, b].forEach((x) => x.dispose()))
     }
-    provider.computeDiff = async (original, modified, options, token) => {
+    const compareTexts: DiffProvider['computeDiff'] = async (original, modified, options, token) => {
       const moved = stays.get(original)?.()
       const [was, now] = [original.getLinesContent(), modified.getLinesContent()]
       if (!moved?.parts.length || was.length !== moved.sides.oldNos.length || now.length !== moved.sides.newNos.length) return compare(original, modified, options, token, moved)
@@ -99,6 +99,17 @@ export function keepMoves(s: Section, path: string) {
         classes = undefined
         return compare(original, modified, options, token, moved)
       })
+    }
+    // Monaco shows every answer, and folds by it, also when the texts changed since it asked. Such an answer never leaves here: Monaco asks
+    // again after each change. The answer for the texts of now goes in next, and leaves folded only what is folded at this moment (updateEditor).
+    provider.computeDiff = async (original, modified, options, token) => {
+      const gone = () => original.isDisposed() || modified.isDisposed()
+      const asked = [original.getVersionId(), modified.getVersionId()]
+      const found = await compareTexts(original, modified, options, token)
+      if (!gone() && (original.getVersionId() !== asked[0] || modified.getVersionId() !== asked[1])) return new Promise(() => {})
+      const s = [...sections.values()].find((x) => x.models?.original === original)
+      if (s?.diffed && focusMode && !s.refold) s.folds = foldsOf(s.editor!)
+      return found
     }
     const inParts = async (original: monaco.editor.ITextModel, modified: monaco.editor.ITextModel, was: string[], now: string[], options: unknown, token: unknown, moved: Kept & { parts: Part[] }): Promise<Changes> => {
       const { Lines, Inner, Change } = await (classes ??= texts([['a'], ['b']], (a, b) => compute(a, b, { ignoreTrimWhitespace: false, maxComputationTimeMs: 0, computeMoves: false }, NEVER)).then(({ changes: [change] }) => ({

@@ -324,7 +324,7 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const [owner, repo] = at ? [] : (top && repoOfRemote((await run(top, ['remote', 'get-url', 'origin']).catch(() => '')).trim()) || '').split('/')
     return at ?? (owner && isRepoSlug(owner, repo!) ? { owner, repo: repo! } : undefined)
   }
-  const hub = (signal: AbortSignal) => githubCom(ghExec(undefined, GH_MS, undefined, AbortSignal.any([signal, life])))
+  const hub = (signal: AbortSignal, top?: string) => githubCom(ghExec([top], GH_MS, undefined, AbortSignal.any([signal, life])))
 
   /** When. */
   const failed = new WeakMap<Promise<unknown>, number>()
@@ -339,11 +339,11 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
   }
   /** Files blamed on GitHub, whatever lines are asked about. The newest twenty. `again`: also one that failed just now. */
   const blames = new Map<string, Promise<Blamed>>()
-  const blamedFile = (at: Repo, path: string, ref: string, again = false): Promise<Blamed> => {
+  const blamedFile = (at: Repo, path: string, ref: string, top: string | undefined, again = false): Promise<Blamed> => {
     const key = JSON.stringify([at.owner, at.repo, path, ref])
     if (again && failed.has(blames.get(key)!)) blames.delete(key)
     const read = once(blames, key, async () => {
-      const gh = hub(life)
+      const gh = hub(life, top)
       const [base, head] = ref.split('...')
       return blameOf(gh, at, path, head ? await mergeBaseOf(gh, { ...at, number: 0 }, base!, head) : ref)
     })
@@ -404,12 +404,12 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     let unnamed = false
     return partsOf(await remember<HistoryAnswer>(['find', top, at, sha ?? ask.ref, since ?? ask.since, ask.path, ask.line, ask.endLine, ask.skip], stop, async (stop) => {
       const withPulls = async (at: Repo, rows: HistoryRow[]) => {
-        const named = await pullsOf(hub(stop), at, rows).catch((e: Error) => (orca.log(`line history: ${e.message}`), unnamed = true, rows))
+        const named = await pullsOf(hub(stop, top), at, rows).catch((e: Error) => (orca.log(`line history: ${e.message}`), unnamed = true, rows))
         stop.throwIfAborted()
         return named
       }
       const blamed = async (at: Repo, ref: string) => {
-        const rows = fromGitHub(await blamedFile(at, ask.path, ref, true), ask)
+        const rows = fromGitHub(await blamedFile(at, ask.path, ref, top, true), ask)
         stop.throwIfAborted()
         live(rows)
         return withPulls(at, rows)
@@ -433,8 +433,8 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
   /** Of a commit: many lines have the same one. */
   const pulls = new Map<string, Promise<HistoryPull | undefined>>()
   /** What shows a commit waits for its PR's number, not for a network that is away: null. */
-  const pullSoon = (at: Repo, row: HistoryRow) =>
-    Promise.race([once(pulls, `${at.owner}/${at.repo} ${row.sha}`, async () => (await pullsOf(hub(life), at, [row]))[0]!.pull), new Promise<null>((go) => setTimeout(go, PULL_MS, null))]).catch(() => null)
+  const pullSoon = (at: Repo, row: HistoryRow, top?: string) =>
+    Promise.race([once(pulls, `${at.owner}/${at.repo} ${row.sha}`, async () => (await pullsOf(hub(life, top), at, [row]))[0]!.pull), new Promise<null>((go) => setTimeout(go, PULL_MS, null))]).catch(() => null)
   orca.panels.handle('history.line', async (ask, { panel, signal }) => {
     checkAsk(ask, [ask.ref])
     const pr = github(ask.github)
@@ -443,21 +443,21 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const at = await repoAt(pr, top)
     const [sha, edge] = top ? await Promise.all([commitOf(top, ask.ref), edgeOf(top)]) : []
     let row = top && sha ? (await lastOnes(top, ask, [sha], edge!, stop)).rows[0] : undefined
-    if (!row && at && (!sha || edge!.size)) row = fromGitHub(await blamedFile(at, ask.path, sha ?? ask.ref), ask)[0]
+    if (!row && at && (!sha || edge!.size)) row = fromGitHub(await blamedFile(at, ask.path, sha ?? ask.ref, top), ask)[0]
     stop.throwIfAborted()
     if (!row || !at) return partsOf(row ? { row } : {})
     const mine = row
-    const pull = await pullSoon(at, mine)
+    const pull = await pullSoon(at, mine, top)
     return partsOf({ row: { ...row, ...(pull ? { pull } : {}) }, ...(pull === null ? { late: true as const } : {}) })
   })
 
   /** What GitHub says of a commit. The newest twenty. */
   type Commit = { parents?: { sha: string }[]; files?: { filename: string; previous_filename?: string; status: string; patch?: string }[] }
   const commits = new Map<string, Promise<Commit>>()
-  const commitAt = ({ owner, repo }: Repo, sha: string) => {
+  const commitAt = ({ owner, repo }: Repo, sha: string, top?: string) => {
     const key = `repos/${owner}/${repo}/commits/${sha}`
     if (failed.has(commits.get(key)!)) commits.delete(key)
-    const read = once(commits, key, () => hub(life).rest<Commit>(key, { noWait: true }))
+    const read = once(commits, key, () => hub(life, top).rest<Commit>(key, { noWait: true }))
     if (commits.size > 20) commits.delete(commits.keys().next().value!)
     return read
   }
@@ -466,14 +466,15 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
   orca.panels.handle('history.patch', async ({ github: g, sha, path, lines }, { panel }) => {
     if (!SHA.test(sha) || !isTreePath(path) || !Array.isArray(lines)) throw new Error('expected a commit, a path and lines')
     const pr = github(g)
-    const at = await repoAt(pr, await topOf(panel.id, !pr))
+    const top = await topOf(panel.id, !pr)
+    const at = await repoAt(pr, top)
     if (!at) throw new Error(coded('error.noSource'))
-    const { files = [] } = await commitAt(at, sha)
+    const { files = [] } = await commitAt(at, sha, top)
     return partsOf(hunksWith(files, path, lines))
   })
 
   /** GitHub's list of a path begins with the commit that gave the file this name: before that it goes on under the old one. */
-  async function commitsOnGitHub(gh: GitHub, at: Repo, path: string, ref: string, n: number, until?: string): Promise<HistoryCommits> {
+  async function commitsOnGitHub(gh: GitHub, at: Repo, path: string, ref: string, n: number, until?: string, top?: string): Promise<HistoryCommits> {
     type Entry = { sha: string; commit: { message: string; author: { name?: string; date?: string } | null } }
     const rows: HistoryRow[] = []
     const enough = () => rows.length >= COMMITS_MAX || (rows.length >= n && (!until || rows.some((r) => r.sha === until)))
@@ -483,7 +484,7 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
       const last = rows.at(-1)
       if (got.length < 100) {
         if (last?.path !== path) return { rows }
-        const { parents = [], files = [] } = await commitAt(at, last.sha)
+        const { parents = [], files = [] } = await commitAt(at, last.sha, top)
         const was = files.find((f) => f.filename === path && f.status === 'renamed')?.previous_filename
         if (!was || !parents[0]) return { rows };
         [path, ref, page] = [was, parents[0].sha, 0]
@@ -503,9 +504,9 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     return partsOf(await remember<HistoryCommits>(['commits', top, at, sha ?? ref, path, max, until], stop, async (stop) => {
       if (top && sha && !edge!.size) return commitsInClone(top, path, sha, max, until, stop)
       if (at) {
-        const gh = hub(stop)
+        const gh = hub(stop, top)
         const [base, head] = ref.split('...')
-        const read = async () => commitsOnGitHub(gh, at, path, sha ?? (head ? await mergeBaseOf(gh, { ...at, number: 0 }, base!, head) : ref), max, until)
+        const read = async () => commitsOnGitHub(gh, at, path, sha ?? (head ? await mergeBaseOf(gh, { ...at, number: 0 }, base!, head) : ref), max, until, top)
         const found = await read().catch((e: Error) => { if (!sha) throw e; orca.log(`file history: ${e.message}`) })
         stop.throwIfAborted()
         if (found?.rows.length) return found
@@ -526,10 +527,10 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     const [file, lines, by] = await Promise.all([
       fileOf(top, at, sha, path, stop),
       from && textAt(top, at, from.sha, from.path, stop).catch(() => undefined),
-      pull && at ? pullSoon(at, { sha, path, author: '', date: '', subject: '' }) : undefined
+      pull && at ? pullSoon(at, { sha, path, author: '', date: '', subject: '' }, top) : undefined
     ])
     // Not known is said by none, never by a guess.
-    const on = async (side: HistorySide) => ('text' in side && lines !== undefined ? followed(await diffTexts(lines, side.text), from!.lines) : [])
+    const on = async (side: HistorySide) => ('text' in side && lines !== undefined ? followed(await diffTexts(lines, side.text, top), from!.lines) : [])
     const [old, now] = from ? await Promise.all([file.before, file.after].map((side) => on(side).catch(() => []))) : []
     stop.throwIfAborted()
     return partsOf({ ...file, ...(old && now ? { lines: { old, new: now } } : {}), ...(by ? { pull: by } : {}) })
@@ -538,17 +539,17 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
     remember(['file', top, at, sha, path], signal, (stop) => wholeFile(top, at, sha, path, stop))
   const inClone = async (top: string | undefined, sha: string): Promise<boolean> => !!top && !!(await commitOf(top, sha))
   async function textAt(top: string | undefined, at: Repo | undefined, sha: string, path: string, stop: AbortSignal): Promise<string | undefined> {
-    const text = await inClone(top, sha) ? await textIn(top!, `${sha}:${path}`, stop) : at && await smallFileAt(hub(stop), at, path, sha, FILE_MAX)
+    const text = await inClone(top, sha) ? await textIn(top!, `${sha}:${path}`, stop) : at && await smallFileAt(hub(stop, top), at, path, sha, FILE_MAX)
     return text === 'tooLarge' || (text && isBinary(text)) ? undefined : text
   }
   async function wholeFile(top: string | undefined, at: Repo | undefined, sha: string, path: string, stop: AbortSignal): Promise<{ before: HistorySide; after: HistorySide }> {
     if (await inClone(top, sha) && !(await edgeOf(top!)).has(sha)) return fileInClone(top!, sha, path, stop)
     if (!at) throw new Error(coded('error.noSource'))
-    const { parents = [], files = [] } = await commitAt(at, sha)
+    const { parents = [], files = [] } = await commitAt(at, sha, top)
     // shortcut: GitHub names the first 300 files of a commit. The others are on its next pages.
     const file = files.find((f) => f.filename === path)
     if (!file) throw new Error(coded('git.noPath', { path, ref: sha }))
-    const gh = hub(stop)
+    const gh = hub(stop, top)
     const old = (file.status === 'renamed' && file.previous_filename) || path
     const read = async (name: string, ref: string) => {
       const text = await smallFileAt(gh, at, name, ref, FILE_MAX)
@@ -563,9 +564,10 @@ export function historyRequests(orca: OrcaWorkerApi, tabWs: (panel: string, file
   orca.panels.handle('history.threads', async ({ github: g, number, path }, { panel, signal }) => {
     if (!isLineNo(number) || !isTreePath(path)) throw new Error('expected a pull request and a path')
     const pr = github(g)
-    const at = await repoAt(pr, await topOf(panel.id, !pr))
+    const top = await topOf(panel.id, !pr)
+    const at = await repoAt(pr, top)
     if (!at) throw new Error(coded('error.noSource'))
-    const all = await remember(['threads', at, number], AbortSignal.any([signal, life]), (stop) => listThreads(hub(stop), { ...at, number }, undefined, { noWait: true }), () => true)
+    const all = await remember(['threads', at, number], AbortSignal.any([signal, life]), (stop) => listThreads(hub(stop, top), { ...at, number }, undefined, { noWait: true }), () => true)
     return partsOf({ threads: all.filter((x) => x.path === path) })
   })
 

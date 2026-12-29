@@ -21,7 +21,7 @@ export const storeEnv = (alternate?: string, avoid?: string) => programEnv(avoid
 })
 
 const git = (path: string, args: string[], alternate: string | undefined, avoid: string | undefined) => new Promise<string>((resolve, reject) =>
-  execProgram('git', ['-C', path, ...args], { maxBuffer: 64_000, timeout: 1000, env: storeEnv(alternate, avoid) }, (error, out) => error ? reject(error) : resolve(String(out).trim())))
+  execProgram('git', ['-C', path, ...args], { maxBuffer: 64_000, timeout: 1000, env: storeEnv(alternate, avoid), avoid: avoid ? [avoid] : [] }, (error, out) => error ? reject(error) : resolve(String(out).trim())))
 
 async function borrowed(top: string | undefined, slug: string) {
   if (!top) return
@@ -49,10 +49,12 @@ function fetchPack(store: ObjectStore, slug: string, sha: string, top: string | 
   const avoid = top ? [top, path] : [path]
   const gitPath = findPrograms('git', pathOr(process.env.PATH), ['/opt/homebrew/bin', '/usr/local/bin'], avoid)[0]
   if (!gitPath) return Promise.resolve('fetch' as const)
-  const ghDir = findPrograms('gh', pathOr(process.env.PATH), ['/opt/homebrew/bin', '/usr/local/bin'], avoid)[0]
+  const ghPath = findPrograms('gh', pathOr(process.env.PATH), ['/opt/homebrew/bin', '/usr/local/bin'], avoid)[0]
+  if (account && !ghPath) return Promise.resolve('fetch' as const)
+  const helper = account && ghPath ? `credential.helper=!'${ghPath.replaceAll("'", "'\\''")}' auth git-credential` : undefined
   const env = programEnv(avoid, {
     ...storeEnv(alternate),
-    PATH: [dirname(gitPath), ...(ghDir ? [dirname(ghDir)] : []), pathOr(process.env.PATH)].join(DELIMITER),
+    PATH: [dirname(gitPath), pathOr(process.env.PATH)].join(DELIMITER),
     XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, APPDATA: process.env.APPDATA ?? process.env.AppData,
     HTTPS_PROXY: process.env.HTTPS_PROXY, https_proxy: process.env.https_proxy,
     NO_PROXY: process.env.NO_PROXY, no_proxy: process.env.no_proxy,
@@ -62,7 +64,7 @@ function fetchPack(store: ObjectStore, slug: string, sha: string, top: string | 
   return new Promise<true | 'limit' | 'fetch'>((done) => {
     if (signal.aborted) return done('fetch')
     const child = spawn(gitPath, [
-      '-c', 'credential.interactive=never', '-c', 'credential.helper=', ...(account ? ['-c', 'credential.helper=!gh auth git-credential'] : []),
+      '-c', 'credential.interactive=never', '-c', 'credential.helper=', ...(helper ? ['-c', helper] : []),
       '-c', 'http.followRedirects=false', '-c', 'fetch.unpackLimit=1',
       'fetch', '--depth=1', '--no-tags', '--no-recurse-submodules', '--no-auto-maintenance', '--no-write-fetch-head',
       `https://github.com/${slug}.git`, sha

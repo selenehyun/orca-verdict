@@ -124,17 +124,38 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .host .monaco-diff-editor.side-by-side .editor.original { box-shadow: none; }
 .host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }
 .host .monaco-editor:not([data-caret]) .cursors-layer { display: none; }
+/* A press on an icon is one on what it stands in: Monaco reads the className of what is pressed as a string, which an SVG element's is not. A diagram's names are pressed themselves. */
+.host svg:not(.answer-diagram svg) { pointer-events: none; }
 .host .monaco-editor .hunk-line { background: var(--orca-muted); }
-.host .monaco-editor .gap-line { background: color-mix(in srgb, var(--orca-muted) 55%, transparent); }
-/* The buttons of a gap fill the line numbers' column of its row; Monaco makes the box as wide as its glyph margin. */
-.gap-at { position: relative; }
-.gap-at > div { position: absolute; top: calc((var(--row) - 24px) / 2); left: 0; display: flex; justify-content: flex-end; width: var(--margin-w); }
-.gap-at > div[hidden] { display: none; }
-.gap-btn { display: grid; place-items: center; width: min(24px, var(--margin-w) / 3); height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-muted-foreground); cursor: pointer; }
-.gap-btn:hover { background: var(--ctl-hover); color: var(--orca-foreground); }
+.host .monaco-editor .gap-line { background: color-mix(in srgb, var(--tone-info) 5%, transparent); }
+/* A row with skipped lines, in both columns with their numbers. Opaque, as the grey under it ends at the code. */
+.host .monaco-editor .gap-row { background: color-mix(in srgb, var(--tone-info) 13%, var(--orca-background)); }
+/* On such a row: its button at the end of the line numbers of each column, and its two edges to drag, which leave the buttons free.
+   The line on an edge is as Monaco draws it between unchanged regions; what takes the pointer lies on the row, not on the code beside it. */
+/* A file can have hundreds of them: those out of view cost no layout. The edges reach 2 px over the row. */
+.gap-row-on { position: absolute; z-index: 4; top: 0; left: 0; right: 0; pointer-events: none; content-visibility: auto; overflow-clip-margin: 2px; --new-code: calc(var(--code-left) + var(--new-x)); --new-side: calc(var(--code-left) + var(--old-w)); }
+.gap-btn { position: absolute; top: 0; left: calc(var(--new-code) - 24px); display: grid; place-items: center; width: 24px; height: var(--row); padding: 0; border: 0; border-radius: 4px; background: none; color: var(--orca-foreground); cursor: pointer; pointer-events: auto; }
+.gap-btn.old { left: calc(var(--code-left) - 24px); }
+.gap-btn[hidden] { display: none; }
+.gap-btn:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--orca-foreground) 14%, transparent); }
+.gap-edge { position: absolute; left: 0; right: 0; height: 9px; }
+.gap-edge.top { top: -2px; }
+.gap-edge.bottom { bottom: -2px; }
+.gap-edge::after { content: ''; position: absolute; left: 0; right: 0; height: 4px; transition: background-color .1s ease-out; }
+.gap-edge.bottom::after { bottom: 0; }
+.gap-edge:is(:hover, :focus-visible, .dragging)::after { background: var(--focus); }
+.gap-edge:focus-visible { outline: 2px solid transparent; }
+.gap-edge > i { position: absolute; top: 0; bottom: 0; pointer-events: auto; touch-action: none; }
+.gap-edge > :nth-child(1) { left: 0; width: calc(var(--code-left) - 24px); }
+.gap-edge > :nth-child(2) { left: var(--code-left); width: var(--old-w); }
+.gap-edge > :nth-child(3) { left: var(--new-side); width: calc(var(--new-code) - var(--new-side) - 24px); }
+.gap-edge > :nth-child(4) { left: var(--new-code); right: 0; }
+.gap-edge.n > i { cursor: n-resize; }
+.gap-edge.s > i { cursor: s-resize; }
+.gap-edge.n.s > i { cursor: ns-resize; }
 .gap-btn:focus-visible { outline-offset: -2px; }
 .gap-btn[aria-busy="true"] { opacity: .5; }
-.gap-btn svg { pointer-events: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.gap-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* The handles of Focus view's "N hidden lines": Monaco sizes them without their borders, and places the row by that. */
 .host .diff-hidden-lines :is(.top, .bottom) { box-sizing: content-box; }
 .host .monaco-editor .hunk-text { color: var(--orca-muted-foreground); }
@@ -194,8 +215,16 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .step:hover { border-color: var(--ctl-line-hover); background: var(--ctl-hover); }
 .step[aria-current="true"] { border-color: var(--focus); background: color-mix(in srgb, var(--focus) 18%, var(--surface)); }
 .step.unverified { color: var(--orca-muted-foreground); text-decoration: line-through dotted; border-style: dashed; }
-.link { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--orca-muted-foreground); }
-.link:hover { color: var(--orca-foreground); }
+/* Orca's ghost-muted button in its size xs. */
+.link { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: var(--ctl-h-sm); padding: 0 8px; border-radius: var(--btn-radius); font-size: var(--ctl-font); font-weight: 500; line-height: 16px; color: var(--orca-muted-foreground); transition: color .15s, background-color .15s; }
+.link:hover { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
+/* In a sentence, Orca's inlineText: no box of its own. */
+.link.inline { justify-content: start; min-height: 0; padding: 0; line-height: inherit; text-align: start; }
+.link.inline:hover { background: none; text-decoration: underline; text-underline-offset: 4px; }
+/* Under text: the words stay in line with it, and the row keeps its height. */
+.link.more, .more-row .link, .answer-earlier > .link, .conv-more, .wide-old > .link { margin-inline-start: -8px; }
+.more-row .link, .answer-earlier > .link, .cost-head .link, .skills-head .link { margin-block: -3px; } .answer-earlier > .link { align-self: start; }
+.cost-head .link, .skills-head .link { margin-inline-end: -8px; }
 .link kbd { height: 16px; min-width: 16px; }
 .unverified-why { font-size: 12px; color: var(--orca-muted-foreground); margin: 4px 0; }
 span.unverified-why { margin-left: 8px; }
@@ -213,6 +242,7 @@ span.unverified-why { margin-left: 8px; }
 /* The selected code the question is about: kept as code (its line breaks), a few lines then scroll. */
 .ask-quote { margin: 0; border: 1px solid var(--line); border-radius: var(--orca-radius); background: var(--orca-muted); }
 .ask-quote figcaption { display: flex; justify-content: space-between; align-items: center; padding: 2px 8px; font-size: 11px; color: var(--orca-muted-foreground); border-bottom: 1px solid var(--line); }
+.ask-quote .link { width: var(--ctl-h-sm); margin-block: -3px; padding: 0; }
 .ask-quote pre { margin: 0; padding: 6px 8px; font: 12px/1.45 var(--orca-font-mono); white-space: pre; overflow: auto; max-height: calc(6 * 1.45em + 12px); }
 /* An on-the-spot answer: its own short track under the chain, set off by a rule on the left. */
 .answer-row { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--line); }
@@ -288,7 +318,7 @@ body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: 
 .line-history { container-type: inline-size; box-sizing: border-box; display: flex; flex-direction: column; height: min(400px, 60vh); min-height: 160px; overflow: hidden; resize: vertical; border-block: 1px solid var(--focus); border-bottom-color: var(--orca-border); background: var(--surface); color: var(--orca-foreground); font: 12px/1.5 var(--orca-font-sans, sans-serif); }
 .line-history.lh-only-note { height: auto; min-height: 0; resize: none; }
 .lh-head { display: flex; align-items: center; gap: 8px; min-height: var(--ctl-h); padding-left: 20px; border-bottom: 1px solid var(--line); }
-.lh-head > b { flex: none; } .lh-head > :is(.where, .lh-count) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lh-head .where, .lh-meta, .lh-count { color: var(--orca-muted-foreground); } .lh-head .icon-btn { font-size: 15px; }
+.lh-head > b { flex: none; } .lh-head > :is(.where, .lh-count) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lh-head .where, .lh-meta, .lh-count { color: var(--orca-muted-foreground); }
 .lh-body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; padding: 4px 20px 12px; background: var(--orca-background); } /* draw() holds the place */
 .lh-commit { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 12px; margin-inline: -8px; padding: 6px 8px 2px; }
 .lh-commit:focus-visible, .lh-body:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 6px; }
@@ -343,14 +373,33 @@ body:has(${SPEAKS}, .line-card:popover-open) .monaco-resizable-hover { display: 
 
 /* Header */
 header.top { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px; min-width: 0; min-height: 48px; }
-.top h1 { margin: 0; font-size: 13px; font-weight: 600; flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.top .progress { font-size: var(--ctl-font); color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.top-title { container-type: inline-size; display: flex; align-items: center; gap: 12px; flex: 1 1 160px; min-width: 0; }
+.top h1 { margin: 0; font-size: 13px; font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top :is(.progress, .review-numbers) { font-size: var(--ctl-font); color: var(--orca-muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.top .review-numbers { flex: none; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.review-numbers > span + span::before { content: ' · '; white-space: pre; }
+@container (max-width: 350px) {
+  .review-numbers:has(> .waiting) > .blocking { display: none; }
+  .review-numbers .blocking:first-child + .waiting::before { content: none; }
+}
+@media (max-width: 600px) {
+  .top-title { flex-basis: calc(100% - var(--ctl-h) - 12px); }
+}
+@container (max-width: 280px) {
+  .review-numbers:has(> .waiting) > .decided { display: none; }
+  .review-numbers > .waiting::before { content: none; }
+}
 .top .progress b { color: var(--orca-foreground); }
 .meter { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--orca-border); }
 .meter span { display: block; height: 100%; background: var(--focus); transition: width .3s; }
 .icon-btn { width: var(--ctl-h); height: var(--ctl-h); flex: none; border-radius: var(--btn-radius); display: inline-grid; place-items: center; color: var(--orca-muted-foreground); transition: color .15s, background-color .15s, opacity .15s; }
 .icon-btn:where(:hover:not(:disabled, [aria-disabled="true"])) { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
 /* Orca's segmented control, small. */
+/* What folds: FoldArrow (icons.tsx) before its words, on their first line. */
+.fold-arrow { flex: none; }
+:is([aria-expanded="true"], details[open] > summary) .fold-arrow { rotate: 90deg; }
+summary:has(> .fold-arrow) { position: relative; padding-left: 18px; list-style: none; cursor: pointer; }
+summary > .fold-arrow { position: absolute; left: 0; top: calc((1lh - 14px) / 2); }
 .segmented { display: inline-flex; flex: none; padding: 2px; border: 1px solid var(--orca-border); border-radius: var(--btn-radius); background: color-mix(in oklab, var(--orca-background) 50%, transparent); }
 .seg { padding: 2px var(--ctl-px); border-radius: calc(var(--orca-radius) * .6); /* style-ok: Orca's rounded-sm */ font-size: var(--ctl-font); line-height: 16px; color: var(--orca-muted-foreground); white-space: nowrap; transition: color .15s, background-color .15s; }
 .seg:hover { color: var(--orca-foreground); }
@@ -358,6 +407,7 @@ header.top { position: relative; display: flex; flex-wrap: wrap; align-items: ce
 .hintbar { padding: 4px 16px; font-size: 11px; color: var(--orca-muted-foreground); background: var(--orca-muted); }
 .hintbar:has(.btn, .gh-pick):not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .hintbar .gh-pick { flex: 0 1 auto; min-width: 0; max-width: 100%; height: var(--ctl-h-sm); min-height: 0; font: 12px var(--code-font); color: var(--orca-foreground); }
+.narrow-icon svg { margin-inline: 2px; vertical-align: -3px; }
 .hintbar.draft-ready { color: var(--orca-foreground); }
 .hintbar .btn { max-width: 100%; height: auto; min-height: var(--ctl-h-sm); white-space: normal; overflow-wrap: anywhere; }
 .checks.fail { color: var(--tone-critical); border-color: color-mix(in srgb, var(--tone-critical) 45%, var(--btn-line)); }
@@ -469,7 +519,6 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .page-fold { display: flex; align-items: baseline; gap: 6px; min-width: 0; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .page-fold svg { display: block; align-self: center; color: var(--orca-muted-foreground); }
 .page-fold > [aria-hidden] { flex: none; align-self: flex-start; margin-top: 3px; }
-.page-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .page-fold:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; }
 .page-fold > span, .page-what { min-width: 0; overflow-wrap: anywhere; }
 .page-what { min-height: 24px; align-content: center; }
@@ -632,6 +681,7 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 /* Too long for the screen, the code gives way first, down to its start; then the reason. */
 .form-code { display: contents; }
 .form-row code { flex: 0 1000 auto; min-width: min(var(--least), var(--form-room) * .45); overflow: hidden; text-overflow: ellipsis; white-space: pre; tab-size: 4; margin-right: 6px; color: inherit; font: var(--form-font); line-height: var(--row); }
+.form-row code.more { margin-top: 2px; }
 .form-row code.more::after { content: ' …'; }
 .form-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .form-row:hover .form-why { text-decoration: underline; }
@@ -661,14 +711,12 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 .claim { margin: 0; font-size: 14px; line-height: 1.55; max-width: 960px; }
 .claim.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .claim-more { margin: 8px 0 0; color: var(--orca-muted-foreground); max-width: 960px; }
-.more { font-size: 12px; color: var(--focus); margin-top: 2px; }
+.link.more { color: var(--focus); margin-block: -1px -3px; }
 .sugg, .fix { margin: 12px 0 0; border-radius: 6px; border: 1px solid var(--line); overflow: hidden; }
 .sugg { width: fit-content; max-width: 100%; }
 .sugg[open] { width: auto; }
-.sugg summary { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 12px; color: var(--orca-muted-foreground); background: var(--ctl); cursor: pointer; list-style: none; }
-.sugg summary::-webkit-details-marker { display: none; }
-.sugg summary::before { content: '▸'; font-size: 10px; }
-.sugg[open] summary::before { content: '▾'; }
+.sugg > summary:has(> .fold-arrow) { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 12px; color: var(--orca-muted-foreground); background: var(--ctl); }
+.sugg summary > .fold-arrow { position: static; }
 .sugg summary:hover { color: var(--orca-foreground); background: var(--ctl-hover); }
 .sugg[open] summary { border-bottom: 1px solid var(--line); }
 .fix .label { padding: 6px 10px; font-size: 12px; color: var(--orca-muted-foreground); border-bottom: 1px solid var(--line); }
@@ -679,7 +727,7 @@ button.moved-count:focus-visible { outline-offset: -2px; }
 .basis .k { font-weight: 600; color: var(--orca-foreground); white-space: nowrap; }
 .basis q { quotes: '“' '”'; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; flex: 1 1 240px; }
 .basis .ref { font: 11px var(--code-font); }
-.basis .link.ref { color: var(--focus); text-decoration: underline; text-underline-offset: 2px; }
+.basis .link.ref { min-height: 0; padding: 0; font-weight: 400; color: var(--focus); text-decoration: underline; text-underline-offset: 2px; }
 .parts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; max-width: 960px; }
 .parts dt { font-size: 12px; font-weight: 600; color: var(--orca-muted-foreground); line-height: 1.55; padding-top: 1px; }
 .parts dd { margin: 0; line-height: 1.55; }
@@ -752,13 +800,13 @@ div.revisit b { color: color-mix(in srgb, var(--tone-caution) 80%, var(--orca-fo
 .bar { position: relative; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px 0 20px; min-width: 0; }
 .bar .keys { color: var(--orca-muted-foreground); font-size: var(--ctl-font); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .bar .msg-line { font-size: 12px; color: var(--focus); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-/* The keys give way to a message. One that goes by itself lies over the bar, so it is readable at any width and moves nothing. */
-.bar .keys:has(+ .msg-line:not(:empty)) { visibility: hidden; }
-.bar .keys:has(+ .msg-line:not(.passing, :empty)) { flex-basis: 0; }
-.bar .msg-line.passing:not(:empty) { position: absolute; z-index: 1; inset: 0 auto 0 20px; max-width: calc(100% - 36px); padding-right: 8px; background: var(--orca-background); line-height: 48px; }
-.bar .msg-line.passing:not(:empty) + .spacer { margin-left: 12px; } /* the gap it left */
+/* The keys give way to a message. A timed message takes the space beside the controls. */
+.bar .keys:has(+ .msg-line:not(:empty)) { flex-basis: 0; visibility: hidden; }
+.bar .keys:has(+ .msg-line.passing:not(:empty)) { display: none; }
+.bar:has(.msg-line.passing:not(:empty)) { height: auto; min-height: 48px; }
+.bar .msg-line.passing:not(:empty) { flex: 1; line-height: normal; white-space: normal; overflow-wrap: anywhere; }
+.bar .msg-line.passing:not(:empty) + .spacer { display: none; }
 body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidden; } /* ⌘↵ sends that text */
-.bar .send:not(:disabled) { position: relative; z-index: 2; } /* a long message may ask for it */
 .bar .spacer { flex: 1; }
 .bar .starting { min-width: 11px; font-size: var(--ctl-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar .starting .spin { margin-right: 6px; }
@@ -777,7 +825,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .summary-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--orca-primary); }
 .summary-remaining { display: grid; gap: 8px; border-top: 1px solid var(--orca-border); margin-top: 16px; padding-top: 16px; }
 .summary-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-variant-numeric: tabular-nums; }
-.summary details > summary { width: fit-content; color: var(--orca-muted-foreground); font-size: 12px; cursor: pointer; }
+.summary details > summary { width: fit-content; color: var(--orca-muted-foreground); font-size: 12px; }
 .summary details > summary:hover { color: var(--orca-foreground); }
 .summary-files { max-height: 256px; overflow: auto; overscroll-behavior: contain; margin-top: 8px; border-top: 1px solid var(--orca-border); scroll-padding-top: 24px; }
 .summary-files .dir { position: sticky; top: 0; z-index: 1; margin: 0; padding: 4px 8px; font-weight: 400; line-height: 16px; background: var(--orca-popover); }
@@ -792,7 +840,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 @media (max-width: 520px) {
   .summary { padding: 16px; }
   .bar { flex-wrap: wrap; justify-content: flex-end; height: auto; min-height: 48px; }
-  .bar :is(.keys, .st:not(.picked), .st > span) { display: none; } /* no room for the keys, and the header has the counts, but not what A and D act on */
+  .bar .keys { display: none; }
 }
 .summary [role="alert"] { overflow-wrap: anywhere; }
 /* A hand-off on its way: the spinner, the text, then the way to the terminal of an agent that asks for input at the right. */
@@ -824,7 +872,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .btn.sm { height: var(--ctl-h-sm); gap: 4px; padding: 0 8px; }
 /* A button that is only an icon: a square. */
 .btn.icon { width: var(--ctl-h); padding: 0; }
-.btn.icon.sm { width: var(--ctl-h-sm); }
+.btn.icon.sm { width: var(--ctl-h-sm); } .gh-asked > .gh-th-head .btn.icon { width: var(--ctl-h); }
 :is(.btn.icon, .skills-btn) svg { display: block; }
 /* Orca's ButtonGroup: joined buttons share one line. An error or a note may follow them. */
 .btn-group { display: inline-flex; }
@@ -851,6 +899,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 /* Its height is all the room the line takes, its margin too. */
 .gh-away-room { display: flow-root; }
 #gh-away > .fold-toggle, .left-out > .fold-toggle { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; padding: 6px 0; font-size: 12px; color: var(--orca-muted-foreground); }
+:is(#gh-away, .left-out) > .fold-toggle > .fold-arrow { align-self: start; margin-top: calc((1lh - 14px) / 2); }
 #gh-away > .fold-toggle b, .left-out > .fold-toggle b { color: var(--orca-foreground); }
 .left-out { overflow-wrap: anywhere; }
 .left-out b { min-width: 0; }
@@ -878,7 +927,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-th-head { min-height: var(--ctl-h-sm); } .gh-th-head .gh-where, .gh-th-head .gh-sum { flex: 0 1 auto; }
 .gh-th-head { font-size: 12px; color: var(--orca-muted-foreground); }
 .gh-disclosure { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; text-align: left; }
-.gh-disclosure:hover .link { color: var(--orca-foreground); }
+.gh-disclosure:hover .link { background: var(--ghost-hover); color: var(--orca-accent-foreground); }
 .gh-mark { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--orca-foreground); }
 .gh-mark svg { width: 100%; height: 100%; fill: currentColor; }
 :is(.gh-hint, .hint):has(> .ask-mark) { display: flex; align-items: center; gap: 8px; }
@@ -897,9 +946,11 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-meta { font-size: 12px; min-height: var(--ctl-h-sm); }
 .gh-avatar { margin-left: -28px; display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; background: var(--orca-muted); color: var(--orca-muted-foreground); font: 600 11px/1 var(--orca-font-sans); }
 .gh-avatar img { display: block; width: 100%; height: 100%; }
-/* Text actions (질문, 수정, 삭제, 접기): links, with a 24px hit area. */
-.gh .link, .gh-pr .link { min-height: var(--ctl-h-sm); padding: 0 4px; border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
-.gh .link:hover, .gh-pr .link:hover { background: var(--ctl-hover); } .gh-meta time { color: var(--orca-muted-foreground); }
+/* The header keeps its width for the title. */
+.gh-pr .link { padding-inline: 4px; }
+/* A place in the code, not an action. */
+.link.gh-where { padding: 0 4px; font-weight: 400; }
+.gh-meta time { color: var(--orca-muted-foreground); }
 /* A GitHub comment's lines: a faint grey line and gutter with a 2px bar at the gutter's outer edge (the
    finding's 3px edge sits by the code); --gh-k 1 (card
    hovered or focused, or picked in the list) makes them strong. Grey keeps them apart from the finding's
@@ -937,7 +988,6 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .md .md-task > input { margin: 0 6px 0 -20px; vertical-align: middle; accent-color: var(--focus); }
 .md .md-task > p:first-of-type { display: inline; }
 .md details { margin: 4px 0; }
-.md summary { cursor: pointer; }
 .md-table { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--orca-radius); }
 .md-table table { border-collapse: collapse; border-style: hidden; width: 100%; text-align: left; }
 .md-table th, .md-table td { border: 1px solid var(--line); min-width: 72px; padding: 6px 8px; vertical-align: top; overflow-wrap: break-word; }
@@ -981,13 +1031,13 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .gh-place > .gh-where { justify-self: start; }
 .gh-folder { grid-column: 1 / -1; font-family: var(--code-font); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.conv-item, .wide) .gh-thread { margin: 0; padding: 0; background: none; border: 0; }
-.conv-item .conv-wide { margin-left: auto; padding-inline: 0; white-space: nowrap; }
+.conv-item .conv-wide { margin: 0 -8px 0 auto; white-space: nowrap; }
 .conv-item .gh-thread[data-now] { outline-offset: 10px !important; } /* main.ts showNow draws it inside, over the boxes: here along the entry's edge */
 .conv-item > .gh-c { padding-block: 0; }
 .conv-item > .gh-c ~ .gh-hint { margin-left: 28px; }
 .conv-item button.gh-where { font-family: var(--code-font); font-size: 12px; padding-inline: 0; color: var(--focus); text-align: left; }
 .conv-item .gh-where { white-space: normal; }
-.conv-item .link { color: var(--focus); min-height: var(--ctl-h-sm); border-radius: var(--ctl-radius); font-size: var(--ctl-font); }
+.conv-item .link { color: var(--focus); }
 .conv-item[aria-current="true"] :is(.link, .md a) { color: color-mix(in srgb, var(--focus) 80%, var(--orca-foreground)); }
 .conv-cut { max-height: 9em; overflow: hidden; }
 .conv-cut.bot { max-height: 3.4em; }
@@ -1014,7 +1064,7 @@ body:has(.gh :is(textarea, input):focus) .bar .msg-line.next { visibility: hidde
 .wide > .gh-c { padding: 0; }
 .wide > .gh-c .gh-avatar { margin-left: 0; }
 .wide button.gh-where { padding-inline: 0; color: var(--focus); text-align: left; }
-.wide .link { color: var(--focus); min-height: var(--ctl-h-sm); }
+.wide .link { color: var(--focus); }
 /* The agent's cursor and its cards are about the code behind. */
 body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .ac-det, .ac-ask) { visibility: hidden !important; }
 .host .monaco-editor .shown-line { background: color-mix(in srgb, var(--focus) 28%, transparent); }
@@ -1033,7 +1083,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .keys-head { position: relative; display: grid; gap: 4px; padding: 16px 24px 12px; }
 .keys-head h2 { font-size: 15px; }
 .keys-head .gh-url { margin-top: 8px; height: 32px; }
-.keys-head .icon-btn { position: absolute; top: 12px; right: 16px; font-size: 15px; }
+.keys-head .icon-btn { position: absolute; top: 12px; right: 16px; }
 .keys-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 24px 16px; border-top: 1px solid var(--line); }
 .keys-list h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; }
 .keys-box { border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; }
@@ -1044,7 +1094,7 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .keys-name small { display: block; font-size: 11px; line-height: 16px; color: var(--orca-muted-foreground); }
 .keys-name small.bad { color: var(--tone-caution); }
 .keys-win:lang(ko) :is(small, .gh-hint) { word-break: keep-all; }
-.keys-row .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); font-size: 15px; }
+.keys-row .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); }
 @media (hover: hover) { .keys-row:not(:hover, :focus-within) .keys-remove { opacity: 0; } }
 .keys-rec { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: var(--ctl-h); padding: 0 6px; margin-right: -6px; border: 1px solid transparent; border-radius: var(--ctl-radius); font-size: var(--ctl-font); color: var(--orca-muted-foreground); }
 .keys-rec:hover { border-color: var(--ctl-line); background: var(--ctl-hover); }
@@ -1264,7 +1314,7 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 @media (max-width: 390px) { .skills-look-steps li { min-height: 2lh; } }
 .invite { box-sizing: border-box; padding: 4px 8px 8px; }
 .invite .skills-md { margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: var(--ctl-font); }
-.invite .skills-head { align-items: flex-start; margin: 0; } .invite .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin: -4px -8px 0 0; font-size: 15px; } .invite .skills-foot { flex-wrap: wrap; }
+.invite .skills-head { align-items: flex-start; margin: 0; } .invite .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); margin: -4px -8px 0 0; } .invite .skills-foot { flex-wrap: wrap; }
 /* A slow press that failed (editor/pending.ts): why, beside the control, with 다시 시도. */
 .fail-note { color: var(--tone-critical, var(--del)); } .fail-note .link { margin-left: 2px; }
 .skills-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
@@ -1275,10 +1325,13 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 .skills-typed { margin-left: 6px; padding: 0 5px; border: 1px solid var(--orca-border); border-radius: 8px; font-family: var(--orca-font-sans, system-ui); font-size: 10px; font-weight: 400; color: var(--orca-muted-foreground); cursor: help; vertical-align: 1px; }
 .skills-desc { color: var(--orca-muted-foreground); grid-column: 2; }
 .skill-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.skill-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 1px solid var(--orca-border); border-radius: 11px; background: none; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
-.skill-chip[aria-pressed="true"] { background: var(--orca-accent); border-color: var(--focus); }
+/* Orca's Toggle, its variant chip; a pressed one keeps the blue border. */
+.skill-chip { display: inline-flex; align-items: center; gap: 4px; height: var(--ctl-h-sm); padding: 0 8px; border: 1px solid var(--orca-input); border-radius: var(--btn-radius); background: none; color: var(--orca-muted-foreground); font: 500 12px/16px var(--orca-font-sans); cursor: pointer; transition: color .15s, background-color .15s; }
+.skill-chip:hover { background: color-mix(in oklab, var(--orca-foreground) 6%, transparent); color: var(--orca-foreground); }
+.skill-chip[aria-pressed="true"] { background: color-mix(in oklab, var(--orca-foreground) 12%, transparent); border-color: var(--focus); color: var(--orca-foreground); }
+html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill-chip[aria-pressed="true"] { background: var(--orca-accent); }
 .skill-chip.done .ic { color: var(--add); } .skill-chip.failed .ic { color: var(--tone-critical, var(--del)); font-weight: 700; }
-.skill-chip.queued, .skill-chip.cancelled { color: var(--orca-muted-foreground); } .skill-chip.cancelled { text-decoration: line-through; }
+.skill-chip.cancelled { text-decoration: line-through; }
 .gh-ask { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: var(--orca-muted); }
 .msg > :is(.gh-ask, .gh-row) { margin: 8px 0 0; padding: 0; background: none; }
 .gh-thread .gh-ask { padding: 0; background: none; } /* as wide as the reply box below it */
@@ -1287,10 +1340,8 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* A press area of 24px around smaller controls; their look stays. Links in running text keep their line. */
-:where(.more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize) { position: relative; }
-:where(.more, .more-row .link, .question-progress .link, .progress .link, .live-error .link, .answer-earlier > .link, .ask-quote .link, .skills-head .link, .skills-foot .link, .cost-head .link, .summary .link, .summary summary, .skill-chip, .card-resize)::before { content: ''; position: absolute; inset: -3px -2px; }
-.ask-quote .link::before { inset-inline: -8px; }
-.skill-chip::before { inset: -2px 0; }
+:where(.question-progress .link, .progress .link, .fail-note .link, .summary summary, .card-resize) { position: relative; }
+:where(.question-progress .link, .progress .link, .fail-note .link, .summary summary, .card-resize)::before { content: ''; position: absolute; inset: -3px -2px; }
 /* The card clips below its handle, so the area goes up, under the footer's buttons. */
 .card-resize::before { inset: -17px 0 0; }
 .card-foot button { position: relative; z-index: 1; }
@@ -1301,7 +1352,7 @@ html.dark :is(.welcome .gh-url, .gh-open :is(.gh-url, .gh-pick)) { background: c
   .host .monaco-diff-editor.side-by-side .editor.modified { border-left: 1px solid; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
-  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .host [class*='form-edge'], .moved-bar, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
   .host .form-row code span { color: inherit; }
 }
 `
@@ -1345,7 +1396,7 @@ export const reviewOrderCss = String.raw`
 .review-order-step:focus-visible, .review-order-box:focus-visible, .review-order-disclosure:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .review-order-group { padding: 2px 6px; }
 .review-order-group .files { padding-bottom: 2px; }
-.review-order-disclosure { width: 100%; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 5px; border-radius: 6px; padding: 5px 8px; border: 0; background: transparent; color: var(--orca-foreground); text-align: left; font-size: 12px; font-weight: 600; }
+.review-order-disclosure { width: 100%; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 5px; border-radius: 6px; padding: 5px 8px; border: 0; background: transparent; color: var(--orca-foreground); text-align: left; font-size: 12px; font-weight: 600; }
 .review-order-disclosure > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .review-order-group > p { color: var(--orca-muted-foreground); font-size: 12px; margin: 1px 8px 5px 25px; overflow-wrap: anywhere; }
 .review-order-group > :not(button) + p { margin-top: 10px; }
