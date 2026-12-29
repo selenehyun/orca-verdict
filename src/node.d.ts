@@ -20,6 +20,7 @@ declare module 'node:child_process' {
     on(event: 'spawn', fn: () => void): void
     on(event: 'error', fn: (error: Error) => void): void
     kill: (signal?: 'SIGTERM' | 'SIGKILL') => boolean
+    unref(): void
     pid?: number
     /** Both null until Node has seen it end. */
     exitCode: number | null
@@ -108,9 +109,11 @@ declare module 'node:net' {
     end(chunk?: string): void
     destroy(): void
     pipe(to: Socket): Socket
+    setEncoding(encoding: 'utf8'): Socket
+    on(event: 'data', fn: (chunk: string) => void): Socket
     on(event: 'close' | 'error', fn: () => void): Socket
   }
-  export function connect(to: { host: string; port: number }, ready: () => void): Socket
+  export function connect(to: { host: string; port: number } | { path: string }, ready: () => void): Socket
   export class BlockList {
     addSubnet(net: string, bits: number, family: 'ipv4' | 'ipv6'): void
     addAddress(address: string, family: 'ipv4' | 'ipv6'): void

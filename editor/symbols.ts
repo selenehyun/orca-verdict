@@ -15,7 +15,7 @@ import { button, h, newId, sections, syncScroll } from './diff'
 import { shownFile } from './forms'
 import { cancelAnswerJump, cancelFarTravel, codeViews, diffEl, flash, glideTo, hub, type LineAt, mode, refusal, review, showInDiff, shows, travelToLine } from './main'
 import { focusedLabel, lightMove } from './moved'
-import { onFrame, tab, whole, why } from './pending'
+import { frameRequest, onFrame, tab, whole, why } from './pending'
 import { diffText, onceWalkShown, openTrail, resumeWalk, walk, walkEditor, whereOf } from './walk'
 
 const LANGUAGE = /\.[cm]?[jt]sx?$/
@@ -1015,7 +1015,10 @@ export function wireSymbols() {
   }, { passive: true })
   addEventListener('scroll', (e) => (e.target as Element).closest?.('.monaco-hover') || hideTypeHover(), true)
   addEventListener('pointerout', (e) => { if (!e.relatedTarget) hideTypeHover() })
-  addEventListener('pagehide', hideTypeHover)
+  addEventListener('pagehide', () => {
+    hideTypeHover()
+    void frameRequest('symbols.close', {}).catch(() => {})
+  })
   document.addEventListener('visibilitychange', () => { if (document.hidden) hideTypeHover() })
   for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, () => void (pointer.down = false), true)
   // Monaco opens a link by itself, which goes nowhere in Orca's frame.

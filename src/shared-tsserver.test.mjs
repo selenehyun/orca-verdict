@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { symbolWorker } from '../scripts/shots/symbol-worker.mjs'
+
+test('a review uses committed TS and JS over the shared socket and recovers with the existing worker', {
+  timeout: 15_000, skip: !['darwin', 'linux'].includes(process.platform)
+}, async (t) => {
+  const home = mkdtempSync('/tmp/verdict-ts-test-')
+  const previousHome = process.env.HOME
+  process.env.HOME = home
+  const socketDir = join(home, '.shared-tsserver', 'run')
+  mkdirSync(socketDir, { recursive: true, mode: 0o700 })
+  const executable = process.env.VERDICT_SHARED_TSSERVER
+  process.env.VERDICT_SHARED_TSSERVER = join(socketDir, 'unused-binary')
+  const sockets = new Set()
+  const accepted = []
+  const opened = []
+  const fallback = []
+  let reason
+  const server = createServer((socket) => {
+    sockets.add(socket)
+    accepted.push(socket)
+    socket.on('close', () => sockets.delete(socket))
+    let buffer = ''
+    socket.setEncoding('utf8').on('data', (chunk) => {
+      buffer += chunk
+      let end
+      while ((end = buffer.indexOf('\n')) >= 0) {
+        const { id, method, params } = JSON.parse(buffer.slice(0, end))
+        buffer = buffer.slice(end + 1)
+        if (method === 'openView') opened.push(params)
+        const at = { uri: 'file:///__tsd__/root/use.js', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } } }
+        const declaration = { uri: 'file:///__tsd__/root/main.ts', range: { start: { line: 0, character: 16 }, end: { line: 0, character: 21 } } }
+        const result = method === 'hello' ? { version: 1 } : method === 'openView' ? { viewId: 'sample' } : method === 'references' ? { items: params.includeDeclaration ? [declaration, at] : [], nextCursor: null, truncated: false } : method === 'definition' ? [params.path === 'main.ts' ? declaration : at] : { contents: { kind: 'markdown', value: '```typescript\nfunction label(): "committed"\n```\n\nA label.' } }
+        const reply = reason && method === 'hover' ? { error: { code: -32001, data: { reason } } } : { result }
+        socket.write(JSON.stringify({ jsonrpc: '2.0', id, ...reply }) + '\n')
+      }
+    })
+  })
+  t.after(() => {
+    for (const socket of sockets) socket.destroy()
+    server.close()
+    rmSync(home, { recursive: true, force: true })
+    if (previousHome === undefined) delete process.env.HOME
+    else process.env.HOME = previousHome
+    if (executable === undefined) delete process.env.VERDICT_SHARED_TSSERVER
+    else process.env.VERDICT_SHARED_TSSERVER = executable
+  })
+  server.listen(join(socketDir, 'server.sock'))
+  await once(server, 'listening')
+  const worker = symbolWorker({ 'main.ts': 'export function label() { return 1 }\n', 'use.js': "label()\n" }, { 'main.ts': 'export function label() { return 2 }\n' }, (why) => fallback.push(why))
+  t.after(() => worker.dispose())
+  let id = 0
+  const ask = (want, path, panel = 'one') => worker.find({
+    id: String(++id), want, where: { ref: worker.before, files: ['use.js'] },
+    spot: { path, line: 1, col: path.endsWith('.js') ? 1 : 17, word: 'label' }
+  }, panel)
+  assert.deepEqual((await ask('type', 'main.ts')).answer, { state: 'type', signature: 'function label(): "committed"', docs: 'A label.' })
+  assert.equal(opened[0].commit, worker.before)
+  assert.ok(opened[0].gitDir.endsWith('/.git'))
+  assert.deepEqual((await ask('definition', 'use.js', 'two')).answer, {
+    state: 'found', places: [{ path: 'use.js', line: 1, col: 1, name: 'label', text: 'label()' }], self: true
+  })
+  assert.deepEqual((await ask('usages', 'main.ts', 'two')).rows.flatMap((batch) => batch.rows.map((row) => row.path)), ['use.js'])
+  const closed = once(accepted[0], 'close')
+  worker.close('one')
+  await closed
+  assert.equal(sockets.size, 1)
+  for (reason of ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED']) {
+    assert.deepEqual((await ask('type', 'main.ts', 'two')).answer, { state: 'type', signature: 'function label(): number', docs: '' })
+  }
+  assert.deepEqual(fallback, ['PACKAGES_DIFFER', 'NOT_READY', 'MEMORY_LIMIT', 'STOPPED'].map((value) => 'symbols shared fallback: ' + value))
+})

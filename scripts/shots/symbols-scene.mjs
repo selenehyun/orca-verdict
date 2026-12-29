@@ -41,6 +41,11 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       }
     })
   })()`)
+  const sharedScene = process.argv[6] === 'shared-worker'
+  const workerLog = []
+  const config = { 'tsconfig.json': JSON.stringify({ include: ['src/**/*.ts'] }) }
+  const worker = sharedScene ? (await import('./symbol-worker.mjs')).symbolWorker({ ...base, ...config }, { ...head, ...config }, (message) => workerLog.push(message)) : undefined
+  if (worker) await ev(`__handlers['symbols.close'] = async () => { window.__symbolsClosed = true }`)
   let answered = 0
   let started = false
   const engine = { a: finder(head), b: finder(base) }
@@ -50,6 +55,14 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       const input = await ev(`__asked[${answered}]`)
       if (!input) { await sleep(30); continue }
       const n = answered++
+      if (worker) {
+        const from = input.where.ref[0]
+        const begin = performance.now()
+        const answer = await worker.find({ ...input, where: { ...input.where, ref: from === 'a' ? worker.after : from === 'b' ? worker.before : worker.before + '...' + worker.after } })
+        console.log(`worker ${input.want} ${input.spot.word} ${Math.round(performance.now() - begin)} ms`)
+        await ev(`__answers[${n}](${JSON.stringify(answer)}), true`)
+        continue
+      }
       const f = engine[input.where.ref[0]]
       const rows = []
       const typed = input.want === 'type'
@@ -118,6 +131,35 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const enter = () => real('Enter', 13, '\r')
   const down = () => real('ArrowDown', 40)
   const linked = `document.querySelector('.goto-definition-link')?.textContent`
+
+  if (worker) {
+    try {
+      const tax = await at('taxFor(cart.region)', 'taxFor')
+      await press('mouseMoved', tax)
+      const hover = await wait(`[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((x) => x.innerText.includes('taxFor(region: string): number'))?.innerText`)
+      assert.match(hover, /Tax share of a region; unknown regions pay none\./)
+      await sleep(350)
+      await capture('worker-hover')
+      await press('mouseMoved', [5, 5])
+      await click(...tax)
+      await key('F12', 'F12')
+      await reader('src/billing/tax.ts:65')
+      await onName('taxFor')
+      await sleep(350)
+      await capture('worker-definition')
+      await key('F12', 'F12', 8)
+      const listings = await wait(`${files}.length === 3 && ${files}`)
+      assert.deepEqual([...listings].sort(), ['checkout.ts src 2', 'report.ts src/admin 2', 'total.ts src/invoice 2'])
+      await sleep(350)
+      await capture('worker-usages')
+      await ev(`dispatchEvent(new Event('pagehide')), true`)
+      await wait('window.__symbolsClosed')
+      worker.close()
+      assert.deepEqual(workerLog.filter((line) => line.startsWith('symbols shared fallback:')), [])
+      console.log('SYMBOLS SCREEN', JSON.stringify({ mode, hover, definition: 'src/billing/tax.ts:65', usages: listings, title: await ev(title) }))
+    } finally { worker.dispose() }
+    return
+  }
 
   const progress = process.argv[6] === 'types-progress'
   const fetched = process.argv[6] === 'types-fetch'

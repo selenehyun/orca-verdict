@@ -13,6 +13,7 @@ import { execProgram, findPrograms, gitTop, isSafeRef, pathOr, run, usable } fro
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
 import { coded } from './i18n'
 import { objectStores, storeEnv, type FetchResult, type ObjectStore } from './symbol-objects'
+import { sharedTypeScript } from './shared-tsserver'
 import type { SymbolAnswer, SymbolChange, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
 
 /** Typical 300 to 800 MB, and up to 2 GB in the one with the larger heap: given back once nobody has searched for this long. */
@@ -43,6 +44,7 @@ export type Source = {
   commit: string
   /** The commit it is, whole: none when the review has lines no commit has. */
   sha?: string
+  gitRoot?: string
   disk?: string
   /** The tab's checkout, also where the commit is read from GitHub: no program of it is run. */
   top?: string
@@ -98,6 +100,7 @@ function fromGit(top: string, sha: string, store?: ObjectStore): Source {
     key: JSON.stringify([top, sha]),
     commit: JSON.stringify([top, sha]),
     sha,
+    gitRoot: store?.alternate ? undefined : top,
     disk: store ? store.disk : top,
     tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--full-tree', sha], signal, undefined, [0], store)).toString('utf8').split('\0').filter(Boolean).map((x) => x.slice(x.indexOf('\t') + 1) + (x.startsWith('100') ? '' : '/')),
     read: (paths, signal) => blobs(top, sha, paths, signal, store),
@@ -474,6 +477,9 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
 /** Orca's worker context (an aborted request ends its search there). */
 export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal) {
   const sources = new Map<string, Source>()
+  const shared = sharedTypeScript(life, (reason) => orca.log(`symbols shared fallback: ${reason}`))
+  let sharedQuiet = new AbortController()
+  orca.panels.handle('symbols.close', (_, { panel }) => { shared?.close(panel.id) })
   const larger: Larger = { ended: new Set() }
   const searches = engine(orca, sources, life, larger)
   // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
@@ -592,11 +598,29 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       retry = new AbortController()
     }
     const waiting = explicit && retry ? AbortSignal.any([stop, retry.signal]) : stop
+    if (shared && !quiet && !loaded && want !== 'type') {
+      sharedQuiet.abort()
+      sharedQuiet = new AbortController()
+    }
+    const share = async (source: Source) => {
+      if (!shared || resume) return
+      const first = (where.files ?? []).filter(isTreePath)
+      const result = await shared.find(panel.id, commit, source, want, spot, first, quiet ? AbortSignal.any([stop, sharedQuiet.signal]) : stop, loaded)
+      if (!result) return
+      const { answer, rows } = result
+      if (rows) {
+        const files = new Set(rows.map((row) => row.path)).size
+        for (let i = 0; i < rows.length; i += 40) orca.panels.post('symbols.live', { id, rows: rows.slice(i, i + 40), searched: files, files, unsure: 0 }, { panel: panel.id })
+      }
+      return answer
+    }
     if (want === 'type') {
       const at = JSON.stringify([where?.ref, where?.github])
       const left = HOVER_REMOTE_TOTAL - (hovered.get(at) ?? 0)
       const most = Math.min(HOVER_REMOTE_FILES, left)
       const read = async (source: Source): Promise<SymbolAnswer> => {
+        const sharedAnswer = await share(source)
+        if (sharedAnswer) return sharedAnswer
         if (left <= 0 && source.scope) return { state: 'unknown', limit: true, cause: 'remote' }
         await hovers.ready(source)
         const room = source.scope ? { left: most } : undefined
@@ -605,10 +629,18 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       const source = await kept(panel.id, where, explicit ? follow : undefined)
       return afterFetch(read(source), pending, waiting, read)
     }
+    if (loaded && shared?.loaded(panel.id, commit)) {
+      const answer = await share(await kept(panel.id, where))
+      if (answer) return answer
+    }
     const ready = searches.loaded(commit)
     // The link under the pointer starts nothing and asks GitHub nothing.
     if (loaded && (!ready || ready.scope)) return { state: 'gone' as const }
     const read = async (source: Source) => {
+      if (!loaded) {
+        const answer = await share(source)
+        if (answer) return answer
+      }
       await searches.ready(source)
       return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,
         source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }), quiet && new AbortController())
