@@ -1,0 +1,46 @@
+name: film
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to shoot
+        type: string
+        required: true
+  push:
+    branches: [feature/reproducible-demo-filming]
+permissions:
+  contents: read
+jobs:
+  film:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HYPERFRAMES_NO_TELEMETRY: 1
+      DO_NOT_TRACK: 1
+      HYPERFRAMES_NO_UPDATE_CHECK: 1
+      HYPERFRAMES_SKIP_SKILLS: 1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg imagemagick
+      - run: npm install --global --no-audit --no-fund hyperframes@0.10.79
+      - run: sh scripts/shots/film.sh demo
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verdict-demo
+          path: .shots/film/out/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: film-shoot-failure
+          path: .shots/film/pics/failed-*.png
+          include-hidden-files: true
+          retention-days: 14

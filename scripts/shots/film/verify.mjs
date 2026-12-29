@@ -1,0 +1,34 @@
+// Check the rendered frames before publishing. The approved cut has no hard cuts.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+import { heldFrames } from './times.mjs'
+
+const work = '.shots/film'
+const window = {}
+for (const file of ['marks.js', 'scenes.js']) vm.runInNewContext(readFileSync(`${work}/composition/${file}`, 'utf8'), { window })
+const film = window.FILM, fps = 60
+const count = film.length * fps
+const { streams: [stream] } = JSON.parse(readFileSync(`${work}/stream.json`, 'utf8'))
+assert.deepEqual(stream, { width: 1920, height: 1080, avg_frame_rate: '60/1', nb_frames: String(count) }, 'Demo: expected a 1920×1080 film at 60 fps for the full duration')
+
+function check(frames, expected) {
+  assert.equal(frames.length, expected, 'Demo: incomplete frame scan')
+  for (const [i, frame] of frames.entries()) {
+    const t = i / fps
+    const name = t >= film.end[0] ? 'End card' : film.titles.findLast(([at]) => at <= t).slice(1).join(' ')
+    const label = `${name} at ${t.toFixed(3)}s (frame ${i})`
+    assert(frame && [frame.min, frame.max, frame.diff].every(Number.isFinite), `${label}: no pixel stats`)
+    assert(frame.max - frame.min >= 12, `${label}: blank frame`)
+    assert(frame.diff < 2.5, `${label}: jumps from the previous frame (luma difference ${frame.diff})`)
+  }
+}
+
+assert.throws(() => check([{ min: 15, max: 15, diff: 0 }], 1), /Your review, your own skills.*blank frame/)
+assert.throws(() => check([{ min: 15, max: 220, diff: 6 }], 1), /Your review, your own skills.*jumps/)
+const frames = readFileSync(`${work}/frames.log`, 'utf8').split(/^frame:/m).slice(1).map((block) => {
+  const value = (field) => Number(block.match(new RegExp(`^lavfi.signalstats.${field}=(.+)$`, 'm'))?.[1])
+  return { min: value('YMIN'), max: value('YMAX'), diff: value('YDIF') }
+})
+check(frames, count)
+console.log(heldFrames(film).map((t) => `eq(n\\,${Math.round(t * fps)})`).join('+'))

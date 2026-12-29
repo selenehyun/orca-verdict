@@ -1096,6 +1096,16 @@ PERSIST=1 node scripts/shots/real.mjs quiet sample.orcareview unified tabswitch 
 
 `real.mjs` takes `THEME=light`, `W=<width>`, `DSF=2`, `LOC=<locale>` and more (see the query string it builds). Set `CHROME` when Chrome is not at its macOS default path.
 
+#### Shoot the demo film
+
+Run `sh scripts/shots/film.sh --shoot` from the repository root with Node 24, Chrome and ImageMagick. It builds the editor, shoots the seeded English review and builds the composition in `.shots/film/`. The held frames in `.shots/film/holds/` show what the camera sees.
+
+On GitHub, start **film** with the branch, tag or commit in the `ref` input. The workflow runs `sh scripts/shots/film.sh demo` and uploads the 1920 × 1080 film at 60 fps, a 1280 px preview, a poster, a contact sheet and the source commit.
+
+Shoot it again before a release that changes a screen in the film. Compare the contact sheet to the approved film, then play the preview at speed. Look at the button under the pointer, the code and text inside each crop, and the motion between shots. The command stops on missing targets or required text, an out-of-frame target, or an invalid render.
+
+The agent terminal and pointer are drawn. The GitHub thread, example image pair and worker replies use seeded data. The top tab strip is drawn until a real crop arrives. Put that crop at `scripts/shots/film/orca-tab.png`, 1776 × 68 px, aligned to the left edge of the stage at (72, 212) in the film. Replace it when the Orca chrome changes. The shoot logs the date of the crop's last commit and its age in days.
+
 ### Same-screen check
 
 `compare.mjs` plays the same scenes on two commits and reports what a person or the worker would notice: before and after each step, and at the end, the picture, the accessibility tree, the focus, the current row, the scroll, and over the scene what is said, what is sent to the worker, which pages are opened, what is saved or deleted last under each key, how it ends, and the time to the first drawn diff. Use it for a change that must not show, such as [moving a zone to React](zones.md).
