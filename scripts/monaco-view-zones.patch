@@ -1,0 +1,24 @@
+--- a/esm/vs/editor/browser/widget/diffEditor/components/diffEditorViewZones/diffEditorViewZones.js
++++ b/esm/vs/editor/browser/widget/diffEditor/components/diffEditorViewZones/diffEditorViewZones.js
+@@ -66,6 +66,13 @@
+-        const updateImmediately = this._register(new RunOnceScheduler(() => {
++        this.align = () => {
+             state.set(state.get() + 1, undefined);
+-        }, 0));
++        };
++        const updateImmediately = this._register(new RunOnceScheduler(this.align, 0));
++        this.flush = () => {
++            if (!updateImmediately.isScheduled()) return false;
++            updateImmediately.cancel();
++            this.align();
++            return true;
++        };
+         this._register(this._editors.original.onDidChangeViewZones((_args) => { if (!this._canIgnoreViewZoneUpdateEvent()) {
+             updateImmediately.schedule();
+         } }));
+--- a/esm/vs/editor/browser/widget/diffEditor/diffEditorWidget.js
++++ b/esm/vs/editor/browser/widget/diffEditor/diffEditorWidget.js
+@@ -170,2 +170,3 @@
+         const viewZoneManager = derivedDisposable(this, reader => /** @description ViewZoneManager */ this._instantiationService.createInstance(readHotReloadableExport(DiffEditorViewZones), getWindow(this._domElement), this._editors, this._diffModel, this._options, this, () => isUpdatingViewZones || unchangedRangesFeature.read(undefined).isUpdatingHiddenAreas, origViewZoneIdsToIgnore, modViewZoneIdsToIgnore)).recomputeInitiallyAndOnChange(this._store);
++        this.flushViewZoneAlignment = () => viewZoneManager.get().flush();
+         const originalViewZones = derived(this, (reader) => {

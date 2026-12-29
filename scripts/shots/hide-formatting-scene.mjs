@@ -3,6 +3,7 @@
 // `real.mjs off white-space unified|split formatting space`: a realigned Markdown table, a Python block that went into a `with`, and a YAML line.
 // `real.mjs active white-space unified formatting point`: the agent's cursor points into one of its rows.
 import assert from 'node:assert/strict'
+import { checkMark, moveMark } from './settings-preview-mark.mjs'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { REVIEW_EXT } from '../../src/build.mjs'
@@ -228,9 +229,23 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     // The first press goes to what is chosen, and the sample folds as the code behind it.
     assert.equal(await ev('document.activeElement.dataset.anchor'), 'settings.forms.fold')
     assert.deepEqual(await stage(), ['forms.fold', 4, 1, 1])
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 })
+    const group = (name) => `.ed-part:has(${anchor('settings.' + name)})`
+    if (Number(process.env.W) === 320) await ev(`document.querySelector('${group('forms.fold')}').scrollIntoView({ block: 'nearest' })`)
+    await checkMark(ev, group('forms.fold'))
     await capture('fold')
+    assert.deepEqual(await ev(`(() => {
+      const { backgroundColor, boxShadow } = getComputedStyle(document.activeElement.closest('.ed-part'))
+      return [backgroundColor, boxShadow]
+    })()`), ['rgba(0, 0, 0, 0)', 'none'], 'the group shown in the example has no fill or shadow')
     const fits = () => ev(`(() => { const w = document.querySelector('.keys-win'), b = w.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && [w, ...w.querySelectorAll('.cur-set, .cur-list, .cur-show, .ed-stage')].every((x) => x.scrollWidth <= x.clientWidth) })()`)
     assert.equal(await fits(), true, 'nothing is cut off')
+    await moveMark(ev, anchor('settings.notes'))
+    assert.equal((await stage())[0], 'notes')
+    if (Number(process.env.W) === 320) await ev(`document.querySelector('${group('notes')}').scrollIntoView({ block: 'nearest' })`)
+    await checkMark(ev, group('notes'))
+    await capture('notes-preview')
+    await ev(`document.querySelector('${anchor('settings.forms.fold')}').focus()`)
     // Against the sample: at 320 px the window scrolls.
     const at = () => ev(`document.querySelector('${anchor('settings.forms.fold')}').getBoundingClientRect().top - document.querySelector('.ed-stage').getBoundingClientRect().top`)
     const top = await at()
@@ -283,6 +298,13 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await open()
     assert.deepEqual(await stage(), ['forms.hide', 0, 5, 2], 'kept')
     assert.equal(await ev(`document.querySelector('[data-key="form.commas"]').checked`), false)
+    await ev("document.documentElement.style.setProperty('--orca-foreground', '#b69aef')")
+    await checkMark(ev, group('forms.hide'))
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }, { name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
+    await ev(`document.querySelector('${group('notes')}').scrollIntoView({ block: 'nearest' })`)
+    await moveMark(ev, anchor('settings.notes'), true)
+    await checkMark(ev, group('notes'), true)
     assert.ok(logs.every((x) => !/error|exception/i.test(x)), logs.join('\n'))
     console.log(`PASS formatting window ${name}`)
     process.exit(0)

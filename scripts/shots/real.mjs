@@ -7268,21 +7268,43 @@ if (process.argv[5] === 'hidden-box') {
   await sleep(1200)
 
   // 1. The agent's answer makes the card above grow. The caret is inside the word.
+  const roomBelow = () => ev(`(() => {
+    const t = document.querySelector('${reply}').getBoundingClientRect(), d = document.querySelector('.diff').getBoundingClientRect()
+    return t.height ? Math.round(t.bottom <= d.top ? t.bottom - d.top : d.bottom - t.top) : null
+  })()`)
   for (let i = 0; i < 12; i++) {
     const by = await ev(`(() => { const t = document.querySelector('${reply}').closest('.gh-reply').getBoundingClientRect(); return t.height ? Math.round(t.bottom - document.querySelector('.diff').getBoundingClientRect().bottom + 12) : 300 })()`)
     if (Math.abs(by) < 3) break
     await wheel(by)
     await sleep(200)
   }
+  const room = await roomBelow()
   await press(reply)
   await type('hello')
   await ev(`document.querySelector('${reply}').setSelectionRange(3, 3)`)
+  const [width, height] = await ev('[innerWidth, innerHeight]')
+  const answerHeight = height - Math.max(0, room - 18)
+  await cdp('Emulation.setDeviceMetricsOverride', { width, height: answerHeight, deviceScaleFactor: 1, mobile: false })
+  await sleep(300)
+  const beforeAnswer = await roomBelow()
+  assert.ok(beforeAnswer > 0 && await inView(reply), 'the reply is in view before the answer arrives')
+  const readingPlace = () => ev(`(() => {
+    const d = document.querySelector('.diff')
+    return Math.round(d.scrollTop - d.getBoundingClientRect().top)
+  })()`)
+  const answerTop = await readingPlace()
   const answer = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the answer.`).join('\n\n')
   await ev(`(() => { const r = JSON.parse(window.__text); r.findings[0].thread = [{ id: 'h1', from: 'human', text: 'Why?', at: '2026-12-18T09:00:00Z' }, { id: 'a1', from: 'agent', text: ${JSON.stringify(answer)}, at: '2026-12-18T10:00:00Z' }]; window.__replace(JSON.stringify(r)) })()`)
   await until(`document.querySelector('.diff').textContent.includes('Line 40 of the answer.')`)
+  await sleep(600)
+  assert.ok(Math.abs(await readingPlace() - answerTop) <= 1, 'the answer leaves the reading place unchanged')
+  const afterAnswer = await roomBelow()
+  assert.ok(afterAnswer === null || afterAnswer <= -12, `the answer puts the reply outside the viewport: ${afterAnswer}px`)
   await gone(reply, 'answer')
+  console.log('ANSWER REPLY ROOM', JSON.stringify({ before: beforeAnswer, after: afterAnswer, beforePlace: answerTop, afterPlace: await readingPlace() }))
   await type('axc')
   await back(reply, 'helaxclo', 6, 'answer')
+  await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
   assert.equal(await ev('JSON.parse(window.__text).findings.some((f) => f.decision)'), false, 'a accepted nothing')
 
   // 2. Scrolled away. A syllable that starts there is one composition, and one that is scrolled away goes on.
@@ -7621,7 +7643,75 @@ if (process.argv[5] === 'new-card') {
     await sleep(300)
     assert.deepEqual(await ev('window.__sends'), [[op, syllable ? 'ok한' : 'ok']], why + ': sent once, whole')
   }
-  if (process.argv[6] === 'others') {
+  if (process.argv[6] === 'shared-zone') {
+    await ev(`(() => {
+      const r = JSON.parse(window.__text), f = r.findings[0]
+      const t = window.__gh.threads().find(t => 'ght-' + t.id === '${thread.slice(1)}')
+      const file = r.files.find(f => f.path === t.path)
+      const line = file.hunks.flatMap(h => h.lines).find(l => l.type === 'ctx' && l.newNo >= t.line).newNo
+      Object.assign(t, { line, startLine: line })
+      Object.assign(f, { file: t.path, line })
+      f.title = 'Check the total and preserve the current discount for the next cart. '.repeat(8).trim()
+      f.options = ['Keep the current discount and show the amount covered in the order summary.',
+        'Apply the discount after the shipping charge and list both amounts in the order summary.',
+        'Keep the shipping charge separate and show the previous total beside the current total.']
+      delete f.endLine
+      delete file.content
+      window.__replace(JSON.stringify(r))
+      document.querySelector('[data-anchor="btn.ghRefresh"]').click()
+    })()`)
+    await until(`document.querySelector('${thread}')?.closest('.zone-inner')?.querySelector('.card')`)
+    await ev(`document.querySelector('.card-resize')?.focus({ preventScroll: true })`)
+    for (let i = 0; i < 16; i++) await key('ArrowUp', 'ArrowUp')
+    await open(question)
+    await place(question, 300)
+    await type('ok')
+    await ev(`(() => {
+      const r = JSON.parse(window.__text), read = window.__handlers['file.read']
+      const path = r.findings[0].file, ref = r.repo?.headSha ?? r.repo?.readAt ?? r.repo?.head ?? r.github.headSha
+      window.__handlers['file.read'] = (x) => x.path === path && x.ref === ref
+        ? new Promise(resolve => { window.__readQuestionFile = resolve })
+        : read(x)
+    })()`)
+    await key('Enter', 'Enter', MOD)
+    await until('window.__readQuestionFile && !!document.querySelector(".answer-row.live")')
+    await settled()
+    const measure = () => ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+      const thread = document.querySelector('${thread}'), track = thread.closest('.track')
+      const diff = document.querySelector('.diff'), top = diff.getBoundingClientRect().top
+      const ed = editor.getEditors().find(ed => track.contains(ed.getDomNode()) && ed.getDomNode().classList.contains('modified-in-monaco-diff-editor'))
+      return { track: track.offsetHeight, thread: thread.offsetHeight, scroll: diff.scrollTop - top,
+        line: track.getBoundingClientRect().top + ed.getTopForLineNumber(ed.getModel().getLineCount()),
+        sameZone: thread.closest('.zone-inner').contains(document.querySelector('.answer-row.live')) }
+    })`)
+    const before = await measure()
+    await ev(`window.__gh.threads().find(t => 'ght-' + t.id === '${thread.slice(1)}').isResolved = true
+      document.querySelector('[data-anchor="btn.ghRefresh"]').click()`)
+    await until(`!document.querySelector('${thread} .gh-c')`)
+    await settled()
+    const after = await measure()
+    const removed = before.thread - after.thread
+    console.log('FOLD DURING READ', JSON.stringify({ before, after, removed }))
+    assert.ok(before.sameZone && after.sameZone && removed > 100, 'the neighboring thread folds while the shared question is still reading')
+    assert.ok(Math.abs(before.track - after.track - removed) <= 2, 'the track shrinks by the folded thread before the read returns')
+    assert.ok(Math.abs(before.scroll - after.scroll) <= 1 && Math.abs(before.line - after.line - removed) <= 2, 'the page stays put and the code below follows the fold')
+    const cardSizes = () => ev(`(() => {
+      const card = document.querySelector('.card:has(.answer-row.live)'), handle = card.querySelector('.card-resize')
+      return { saved: parseFloat(card.style.getPropertyValue('--finding-card-height')), height: card.offsetHeight, width: card.offsetWidth,
+        foot: card.querySelector('.card-foot').offsetHeight,
+        minimum: Number(handle.getAttribute('aria-valuemin')), under: handle.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom,
+        split: !!card.closest('.host').querySelector('.side-by-side') }
+    })()`)
+    const wide = await cardSizes()
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 820, height: 900, deviceScaleFactor: 1, mobile: false })
+    await settled()
+    const narrow = await cardSizes()
+    console.log('CARD DURING READ', JSON.stringify({ wide, narrow }))
+    assert.ok(wide.saved > 0 && narrow.split && narrow.minimum > wide.height, 'narrower Split has a larger minimum than the manually shortened card')
+    assert.ok(narrow.height >= narrow.minimum && narrow.under <= 0, 'the current minimum keeps the resize handle and controls inside the card')
+    await ev(`window.__readQuestionFile({ text: '' })`)
+    await until('window.__sends.length === 1 && !document.querySelector(".answer-row.live")')
+  } else if (process.argv[6] === 'others') {
     for (const syllable of [false, true]) {
       await send(reply, 'reply', 300, false, syllable)
       await send(question, 'ask', 300, false, syllable)
@@ -12585,10 +12675,84 @@ if (process.argv[5] === 'gh') {
         return el.contains(document.elementFromPoint(x, y)) && [x, y]
       })()`)
       assert.ok(again, 'the sidebar row can be clicked after opening the thread')
-      await click(...again)
+      const refreshGap = scenario === 'refresh-wheel-gap'
+      const scrollbarGap = scenario === 'interrupt-wheel-scrollbar'
+      const gap = refreshGap || scrollbarGap || scenario === 'interrupt-wheel-gap'
+      if (scrollbarGap) {
+        const panes = await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => editor.getEditors()
+        .filter(ed => ed.getDomNode()?.closest('${section}'))
+        .map(ed => ({ original: ed.getDomNode().classList.contains('original-in-monaco-diff-editor'),
+          overflows: ed.getScrollWidth() > ed.getLayoutInfo().contentWidth, height: ed.getContentHeight() })))`)
+        console.log('SCROLLBAR PANES', JSON.stringify(panes))
+        assert.equal(panes.filter(p => p.overflows && p.original).length, 1)
+        assert.equal(panes.filter(p => p.overflows && !p.original).length, 0)
+        assert.equal(panes.find(p => p.original).height - panes.find(p => !p.original).height, 12)
+      }
+      const tracks = `[...document.querySelectorAll('.file:is([aria-label="src/widget-23.tsx"], [aria-label="src/widget-24.tsx"]) .track')].map(x => x.offsetHeight)`
+      const tall = refreshGap && await ev(`(() => {
+        if (!document.querySelector('${section} ${comment}') || !document.querySelector('#ght-earlier-thread .gh-c')) throw Error('both threads are open')
+        return ${tracks}
+      })()`)
+      if (gap) await ev(`(() => {
+        const diff = document.querySelector('.diff'), later = window.setTimeout, cancel = window.clearTimeout
+        const pending = new Set()
+        window.__alignedBeforeWheel = 0
+        const holdTimers = () => {
+          // Hold deferred layout until trusted wheel input, while preserving cancellation of the actual Monaco timer.
+          window.setTimeout = (fn, delay, ...args) => {
+            if (delay) return later(fn, delay, ...args)
+            const align = new Error().stack.includes('monaco.js') && fn.name === 'bound onTimeout'
+            const id = setInterval(() => {
+              if (!window.__wheelAt) return
+              pending.delete(id)
+              clearInterval(id)
+              fn(...args)
+            }, 16)
+            if (align) pending.add(id)
+            return id
+          }
+          window.clearTimeout = (id) => {
+            if (pending.delete(id) && new Error().stack.includes('flushViewZoneAlignment')) window.__alignedBeforeWheel++
+            cancel(id)
+          }
+        }
+        if (${refreshGap}) {
+          holdTimers()
+          for (const thread of window.__gh.threads()) thread.isResolved = true
+        } else document.querySelector('${row}').addEventListener('click', holdTimers, { capture: true, once: true })
+        diff.addEventListener('wheel', () => {
+          window.setTimeout = later
+          window.clearTimeout = cancel
+          window.__wheelAt = { top: diff.scrollTop, max: diff.scrollHeight - diff.clientHeight, tracks: ${tracks} }
+        }, { capture: true, once: true })
+      })()`)
+      if (refreshGap) await press('[data-anchor="btn.ghRefresh"]')
+      else await click(...again)
+      if (gap) {
+        assert.ok(await ev(`new Promise((done) => {
+          const diff = document.querySelector('.diff'), until = performance.now() + 3000
+          const look = () => !document.querySelector('${comment}') && ${refreshGap ? "!document.querySelector('#ght-earlier-thread .gh-c')" : `(diff.scrollTop !== ${before.top} || diff.scrollHeight - diff.clientHeight < ${before.max})`}
+            ? done(true) : performance.now() > until ? done(false) : requestAnimationFrame(look)
+          look()
+        })`), 'the threads close')
+        await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 650, y: 400, deltaY: -500, deltaX: 0 })
+        const after = await settled(), wheelAt = await ev('window.__wheelAt')
+        const aligned = await ev('window.__alignedBeforeWheel')
+        const finalTracks = await ev(tracks)
+        const result = JSON.stringify({ before, wheelAt, after, aligned, tall, finalTracks })
+        console.log('CLOSE WITH WHEEL', result)
+        assert.ok(after.stable, `the layout settles after the wheel: ${result}`)
+        if (refreshGap) {
+          assert.ok(tall?.length === 2 && finalTracks.every((height, i) => height < tall[i]), `both tracks shrink: ${result}`)
+          assert.deepEqual(wheelAt.tracks, finalTracks, 'both tracks are final by the wheel event')
+        } else if (!scrollbarGap) assert.ok(Math.abs(after.y - before.y - 500) <= 2, `only the wheel moves the thread: ${result}`)
+        if (mode === 'split') assert.equal(aligned, refreshGap ? 2 : 1, `each closing editor flushes its scheduled alignment: ${result}`)
+        assert.ok(wheelAt.max === after.max && after.max < before.max, `the wheel sees the final track height: ${result}`)
+        assert.ok(Math.abs(after.top - wheelAt.top + 500) <= 2, `the wheel keeps control of the scroll: ${result}`)
+        process.exit(0)
+      }
       if (scenario === 'interrupt-wheel') {
-        // Split, the closed thread is laid out in two steps, and the first moves the code 306 px down for a moment. The wheel comes after the
-        // second, while the thread is still held: between them the scroll would be measured from a place that does not last.
+        // The wheel comes after the page gets shorter, while the thread is still held.
         assert.ok(await ev(`new Promise((done) => {
           const diff = document.querySelector('.diff'), until = performance.now() + 5000
           const look = () => diff.scrollHeight - diff.clientHeight < ${before.max} ? done(true) : performance.now() > until ? done(false) : requestAnimationFrame(look)
