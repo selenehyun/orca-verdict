@@ -7,7 +7,21 @@ const packagePath = (path) => path.split('/').includes('node_modules')
 const safePath = (path) => !/[\\:\0]/.test(path) && path.split('/').every((part) => part && part !== '.' && part !== '..' && part.toLowerCase() !== '.git')
 const MAX_CONFIG_BYTES = 256 * 1024
 
-async function installedConfig(root, checkout, path, tree, source, signal) {
+const LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'package-lock.json', 'npm-shrinkwrap.json', 'bun.lock', 'bun.lockb']
+
+async function configStat(path) {
+  try {
+    return await lstat(path, { bigint: true })
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error
+  }
+}
+
+function stamp(info) {
+  return info && [info.dev, info.ino, info.mode, info.size, info.mtimeNs, info.ctimeNs].join('/')
+}
+
+async function installedConfig(root, checkout, path, tree, source, stat, signal) {
   for (let linkCount = 0; linkCount < 24; linkCount++) {
     signal?.throwIfAborted()
     if (!safePath(path)) throw new Error('Invalid package config path')
@@ -21,7 +35,8 @@ async function installedConfig(root, checkout, path, tree, source, signal) {
     const parts = path.split('/')
     for (const [index, part] of parts.entries()) {
       file = join(file, part)
-      info = await lstat(file)
+      info = await stat(file)
+      if (!info) return
       if (!info.isSymbolicLink()) continue
       const target = await readlink(file)
       if (target.replace(/^(?:\.\.?\/)+/, '').split('/').includes('..'))
@@ -33,15 +48,16 @@ async function installedConfig(root, checkout, path, tree, source, signal) {
       break
     }
     if (info.isSymbolicLink()) continue
-    if (!info.isFile() || info.size > MAX_CONFIG_BYTES) throw new Error('Unreadable package config')
+    if (info.isDirectory()) return
+    if (!path.endsWith('.json') || !info.isFile() || info.size > MAX_CONFIG_BYTES) throw new Error('Unreadable package config')
     const fd = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
-      const opened = await fd.stat()
-      if (opened.dev !== info.dev || opened.ino !== info.ino || opened.size !== info.size || await realpath(file) !== file)
+      const opened = await fd.stat({ bigint: true })
+      if (stamp(opened) !== stamp(info) || await realpath(file) !== file)
         throw new Error('Package config changed while opening')
-      const bytes = Buffer.alloc(info.size + 1)
+      const bytes = Buffer.alloc(Number(info.size) + 1)
       const { bytesRead } = await fd.read(bytes, 0, bytes.length, 0)
-      if (bytesRead !== info.size) throw new Error('Package config changed while reading')
+      if (BigInt(bytesRead) !== info.size) throw new Error('Package config changed while reading')
       return { path, text: bytes.toString('utf8', 0, bytesRead) }
     } finally {
       await fd.close()
@@ -70,15 +86,20 @@ export function projectConfig(ts, file, has, parse) {
 
 export async function committedProject(ts, source, tree, path, signal) {
   const file = ROOT + path
-  const inTree = (name) => name.startsWith(ROOT) && tree.has(name.slice(ROOT.length))
+  const inTree = (name) => name.startsWith(ROOT) && !packagePath(name.slice(ROOT.length)) && tree.has(name.slice(ROOT.length))
   const texts = new Map()
   // Config parsing is synchronous. Retry once the requested files have been read.
   const missing = new Set()
   const installed = new Map()
   let root
+  const observed = new Map()
+  const stat = (name) => {
+    if (!observed.has(name)) observed.set(name, configStat(name))
+    return observed.get(name)
+  }
   const fileExists = (name) => {
     if (inTree(name)) return true
-    if (!source.disk || !name.startsWith(ROOT) || !name.endsWith('.json')) return false
+    if (!source.disk || !name.startsWith(ROOT)) return false
     const path = name.slice(ROOT.length)
     if (!safePath(path) || !packagePath(path)) return false
     if (!installed.has(name)) missing.add(name)
@@ -113,7 +134,17 @@ export async function committedProject(ts, source, tree, path, signal) {
     if (!missing.size) {
       if (!selected) return undefined
       if (!selected.includes || selected.config.errors.length) return null
-      return selected.name.slice(3)
+      const config = selected.name.slice(3)
+      if (!observed.size) return { config }
+      const entries = await Promise.all([...observed].sort(([a], [b]) => a.localeCompare(b)).map(async ([name, info]) => [name, stamp(await info)]))
+      return {
+        config,
+        installation: JSON.stringify(entries),
+        async unchanged() {
+          if (await realpath(source.disk) !== root) return false
+          return (await Promise.all(entries.map(async ([name, before]) => stamp(await configStat(name)) === before))).every(Boolean)
+        }
+      }
     }
     const paths = [...missing]
     missing.clear()
@@ -126,11 +157,16 @@ export async function committedProject(ts, source, tree, path, signal) {
     if (!candidates.length) continue
     if (installed.size + candidates.length > 128) return null
     try {
-      root ??= await realpath(source.disk)
+      if (!root) {
+        root = await realpath(source.disk)
+        await Promise.all([stat(root), ...LOCKFILES.map((name) => stat(join(root, name)))])
+      }
       for (const name of candidates) {
-        const loaded = await installedConfig(root, source.disk, name.slice(ROOT.length), tree, source, signal).catch((error) => {
-          if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error
-        })
+        const loaded = await installedConfig(root, source.disk, name.slice(ROOT.length), tree, source, stat, signal)
+        if (loaded?.text != null && name.endsWith('/package.json')) {
+          const { config, error } = ts.parseConfigFileTextToJson(name, loaded.text)
+          if (error || /"(?:typesVersions|types@[^"]*)":/.test(JSON.stringify(config))) return null
+        }
         installed.set(name, loaded)
       }
     } catch {

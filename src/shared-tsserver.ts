@@ -242,7 +242,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
     warming = client(AbortSignal.any([life, warmStop.signal])).then((socket) => socket.close(), () => {}).finally(() => { warming = undefined })
   }
 
-  const configs = new WeakMap<Source, { tree: Promise<Set<string>>; selected: Map<string, Promise<string | null | undefined>> }>()
+  const configs = new WeakMap<Source, { tree: Promise<Set<string>>; selected: Map<string, ReturnType<typeof committedProject>> }>()
   async function projectOf(source: Source, path: string, stop: AbortSignal) {
     let state = configs.get(source)
     if (!state) {
@@ -300,7 +300,13 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       const timeout = AbortSignal.timeout(30_000)
       try {
         if (loaded && !p?.views.has(key)) return
-        const config = await projectOf(source, spot.path, stop)
+        const project = await projectOf(source, spot.path, stop)
+        const config = project?.config
+        const checkInstallation = async () => {
+          if (project?.unchanged && !(await project.unchanged())) throw new ServerError('PROJECT_SCOPE')
+        }
+        await checkInstallation()
+        const viewSource = JSON.stringify([source.key, allowPackagesDiffer, project?.installation && config, project?.installation])
         stop.throwIfAborted()
         p = panels.get(panel)
         if (loaded && !p?.views.has(key)) return
@@ -316,7 +322,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
         const conn = await p.conn
         signal.throwIfAborted()
         view = p.views.get(key)
-        if (view?.source !== JSON.stringify([source.key, allowPackagesDiffer])) {
+        if (view?.source !== viewSource) {
           if (loaded) return
           if (view) void view.id.then(({ viewId }) => conn.ask('closeView', { viewId }, timeout)).catch(() => {})
           const views = p.views
@@ -326,7 +332,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
             if (!opened.viewId) throw new ServerError('PROTOCOL')
             return opened
           })
-          view = { id, source: JSON.stringify([source.key, allowPackagesDiffer]) }
+          view = { id, source: viewSource }
           views.set(key, view)
           void id.catch(() => { if (views.get(key)?.id === id) views.delete(key) })
           if (views.size > 2) {
@@ -341,6 +347,10 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
         if (packagesDiffer && !allowPackagesDiffer) throw new ServerError('PACKAGES_DIFFER')
         const params = { viewId, path: spot.path, position, ...(config ? { config } : {}) }
         const definitions = () => conn.ask<Location[] | null>('definition', params, signal)
+        const confirmed = async <T>(answer: T) => {
+          await checkInstallation()
+          return answer
+        }
         const notice = async (targets?: Location[] | null): Promise<{ packagesDiffer?: SymbolPackageNotice }> => {
           if (!packagesDiffer) return {}
           const choices = targets === undefined ? await definitions().catch(() => null) : targets
@@ -364,13 +374,13 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           }
           return { packagesDiffer: true }
         }
-        if (want === 'type') return { ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() }
+        if (want === 'type') return confirmed({ ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() })
         const locations = await definitions() ?? []
         const warning = await notice(locations)
-        if (!locations.length) return { state: 'none', ...warning }
+        if (!locations.length) return confirmed({ state: 'none', ...warning })
         const targets = locations.map(location)
         const paths = [...new Set(targets.filter((at) => !at.library).map((at) => at.path))]
-        if (targets.length && !paths.length) return targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning }
+        if (targets.length && !paths.length) return confirmed(targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning })
         const texts = new Map<string, string[]>()
         for (let i = 0; i < paths.length; i += 32) {
           const batch = paths.slice(i, i + 32)
@@ -388,7 +398,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           self ||= path === spot.path && position.line === start.line && position.character >= start.character && (end.line > start.line || position.character < end.character)
         }
         const places = [...rows.values()]
-        return { state: 'found', places, ...warning, ...(self ? { self: true } : {}) }
+        return confirmed({ state: 'found', places, ...warning, ...(self ? { self: true } : {}) })
       } catch (error) {
         if (stop.aborted || p?.stop.signal.aborted) return { state: 'cancelled' }
         if (error instanceof ServerOff) return
