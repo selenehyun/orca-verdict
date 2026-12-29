@@ -7941,7 +7941,7 @@ if (process.argv[5] === 'sent-composing') {
     await ev('document.activeElement.select()')
     await cdp('Input.insertText', { text: 'Keep this draft' })
     await ev(`window.__handlers['gh.mutate'] = () => new Promise((_, reject) => {
-      window.__refuseEdit = () => reject(new Error('Seeded refusal'))
+      window.__refuseEdit = () => reject(new Error('\\u2063i18n:gh.err.graphql{"detail":"Seeded refusal"}'))
     })`)
     await key('Enter', 'Enter', MOD)
     await until('!!window.__refuseEdit')
