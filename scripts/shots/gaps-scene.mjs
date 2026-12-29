@@ -448,7 +448,7 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
     await letGo(wide)
     if (split) {
       // One pixel more can go to the old side alone. Where the line wraps once less there, it is lower on both sides.
-      const high = await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
+      const midpoint = await ev(`import('/vendor/monaco/monaco.js').then(({ editor }) => {
         const ed = editor.getDiffEditors().find((x) => ${section(plain)}.contains(x.getContainerDomNode())), host = ed.getContainerDomNode()
         const size = (width) => ed.layout({ width, height: host.clientHeight })
         const [old, now] = [ed.getOriginalEditor(), ed.getModifiedEditor()].map((x) => {
@@ -457,18 +457,19 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
         })
         for (let width = host.clientWidth; width > 600; width--) {
           size(width)
-          const [low, columns] = [old()[1], now()[0]]
+          const [low, [columns, newHeight]] = [old()[1], now()]
           size(width - 1)
-          if (old()[1] === low || now()[0] !== columns) continue
+          const high = old()[1]
+          if (high <= low || newHeight > low || now()[0] !== columns || now()[1] !== newHeight) continue
           host.style.width = width - 1 + 'px'
           window.__pixel = () => { host.style.width = width + 'px'; size(width) }
-          return old()[1]
+          return (high + low) / 4
         }
       })`)
-      assert.ok(high, 'a width where one pixel changes the old side alone')
+      assert.ok(midpoint, 'a width where one pixel changes the old side alone')
       await sleep(500)
       await home(plain, 1)
-      const pixel = await pull(plain, 1, 'top', 3 + (high / 2 - 5) / row, { hold: true })
+      const pixel = await pull(plain, 1, 'top', 3 + midpoint / row, { hold: true })
       assert.deepEqual(await open(1, plain), [3, 0])
       await ev(`__pixel()`)
       await sleep(300)
