@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -12,7 +12,7 @@ import { sharedTypeScript } from './shared-tsserver.ts'
 test('starts an npm launcher outside PATH and stops choosing it after removal', {
   timeout: 12_000, skip: !['darwin', 'linux'].includes(process.platform)
 }, async (t) => {
-  const home = await mkdtemp('/tmp/verdict-npm-')
+  const home = await mkdtemp(join(await realpath('/tmp'), 'verdict-npm-'))
   const bin = join(home, '.nvm', 'versions', 'node', 'v24.0.0', 'bin')
   const launcher = join(bin, 'shared-tsserver')
   const life = new AbortController()
