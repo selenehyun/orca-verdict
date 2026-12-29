@@ -6546,7 +6546,7 @@ if (process.argv[5] === 'menus') {
   await cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
   // Orca's own parts, in a box that is not seen.
   await ev(`(async () => {
-    const [{ createElement: e }, { createRoot }, O, { Input }] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/compare.js', 'orca-ui/orca-ui.js'].map((x) => import('/vendor/' + x)))
+    const [{ createElement: e }, { createRoot }, O, { Input, Popover, PopoverTrigger, PopoverContent }] = await Promise.all(['react/react.js', 'react/react-dom.js', 'orca-ui/compare.js', 'orca-ui/orca-ui.js'].map((x) => import('/vendor/' + x)))
     const box = document.createElement('div')
     box.id = 'orca-parts'
     box.style.cssText = 'position: fixed; left: 0; top: 0; width: 400px; opacity: 0; pointer-events: none'
@@ -6555,6 +6555,9 @@ if (process.argv[5] === 'menus') {
       e(O.Switch, { key: 1, id: 'orca-off' }), e(O.Switch, { key: 2, id: 'orca-on', defaultChecked: true }),
       e(O.SettingsSegmentedControl, { key: 3, size: 'sm', wrap: false, value: 1, onChange() {}, options: [1, 2].map((value) => ({ value, label: 'One' })) }),
       e(O.RadioGroup, { key: 5, defaultValue: 'a' }, ['a', 'b'].map((value) => e(O.RadioGroupItem, { key: value, value, id: 'orca-radio-' + value }))),
+      e(Popover, { key: 7, open: true, onOpenChange() {} },
+        e(PopoverTrigger, { asChild: true }, e('button', null, 'Popover')),
+        e(PopoverContent, { id: 'orca-popover', portalContainer: box }, 'Popover')),
       e(Input, { key: 6, id: 'orca-input', density: 'compact', className: 'border-muted-foreground/75 bg-transparent text-[13px] md:text-[13px]' }), // as in the bar
       e(O.DropdownMenu, { key: 4, open: true, modal: false }, e(O.DropdownMenuTrigger, null, 'x'), e(O.DropdownMenuContent, { id: 'orca-menu', style: { opacity: 0 } }, e(O.DropdownMenuRadioGroup, { value: 'a' }, ['a', 'b'].map((value) => e(O.DropdownMenuRadioItem, { key: value, value, indicator: 'check' }, value)))))
     ])
@@ -6573,10 +6576,7 @@ if (process.argv[5] === 'menus') {
   const frame = ['border', 'borderRadius', 'backgroundColor', 'color', 'boxShadow']
   await checks(4)
   await sleep(500)
-  await press('.bar .cost')
-  await sleep(400)
-  const orca = await styleOf('.cost-pop', frame)
-  await press('.bar .cost')
+  const orca = await styleOf('#orca-popover', frame)
   for (const [button, box] of popovers) {
     assert.deepEqual(await comesIn(click(button), box), ['150 0 0.95 0px -8px'], `how ${box} comes in`)
     await sleep(300)
