@@ -3730,8 +3730,21 @@ if (process.argv[5] === 'agent-picker') {
   await wait(`!document.querySelector('.agent-picker-loading')`)
   assert.deepEqual(await ev(`[...document.querySelectorAll('.agent-picker-row')].map((row) => row.dataset.pick)`), ['default:opencode2'])
   await capture('opencode-saved')
+  // Both actions are in one browser task, before the old popover's toggle event.
+  for (const input of ['Enter', 'click']) {
+    const reopened = await ev(`(() => {
+      const old = document.querySelector('.agent-picker:popover-open')
+      old.querySelector('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      const trigger = document.querySelector('.agent-picker-toggle')
+      if ('${input}' === 'Enter') trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      else trigger.click()
+      const next = document.querySelector('.agent-picker:popover-open')
+      old.dispatchEvent(new Event('toggle'))
+      return !!next && next !== old && next.matches(':popover-open') && trigger.getAttribute('aria-expanded') === 'true'
+    })()`)
+    assert.equal(reopened, true, `${input} opens a new picker before the old toggle`)
+  }
   await pressKey('Escape', 27)
-  await wait(`!document.querySelector('.agent-picker')`)
   await ev(`document.querySelector('.agent-chip').click()`)
   await wait(`window.__openCodeStarts.length === 1 && !!document.querySelector('.agent-chip:not([aria-busy])')`)
   await ev(`document.querySelector('.agent-picker-toggle').focus()`)
