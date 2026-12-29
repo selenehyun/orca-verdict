@@ -9,7 +9,7 @@ import { behaviorId, composerReturns, failNote, focusAnchor, focusSoon, type Com
 import { anchorLine, type DiffSide, dragLines, type LineAnchor, oldAnchor, rangeAnchor, showsAnchor } from '../src/gh-model'
 import { type Action, ariaKey, keyOf, keyStamp, locale, mac, t, withKey } from '../src/i18n'
 import { quoteOf, selectionBase, selectionChanged, selectionHead } from '../src/cursor/interact'
-import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, movesBegun, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
+import { allDrawn, cancelAnswerJump, endRestore, foldFile, openFileSection, visibilityChanged, leaveReadingPlace, readingPlace, keepReadingScroll, render, foldForms, formKindsOff, hideForms, changedPlaces, fileSizes, focusBehavior, pickedBehavior, autoOpen, beforePress, cancelFarTravel, counts, cursor, explanationMarks, current, currentId, currentLine, diffEl, endedHold, farTravelActive, diffLoad, loadDiff, expanded, flash, focusFinding, focusMode, foldKept, holdDiff, holdZone, hub, isSplit, prefersSplit, lvl, mode, openInOrca, openSelectionAnswer, openTexts, putBack, readingOrder, restore, review, setCurrentLine, settleUntil, sevVar, splitRoom, typography } from './main'
 import { checksOf, delta, diffText, live, pendingAgentRequests, scrollToCurrent, walk } from './walk'
 import { deferFindingCardRedraw, earlierOpen, openSuggestions } from './cards'
 import { findingCard } from './finding-card'
@@ -291,13 +291,12 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
 }
 
 /** Keep the title in place when a long editor gives way to a shorter document. */
-function switchFileView(path: string, view: FileView) {
+const switchFileView = (path: string, view: FileView) => keepReadingScroll(() => {
   const s = sections.get(path)
   if (!s) return
   const top = s.head.getBoundingClientRect().top
   const inBody = s.section.getBoundingClientRect().top < top
-  if (view === 'preview') showFilePreview(path)
-  else showFileCode(path)
+  view === 'preview' ? showFilePreview(path) : showFileCode(path)
   foldFile(path, false)
   openFileSection(path)
   undrawn.delete(path)
@@ -306,7 +305,7 @@ function switchFileView(path: string, view: FileView) {
   render()
   const newTop = (inBody ? s.section : s.head).getBoundingClientRect().top
   if (newTop !== top) diffEl.scrollTop += newTop - top
-}
+})
 
 /** Draws an open file: its editor is only redone when something it shows changed (each redo relays its zones). */
 function drawFile(s: Section, file: ReviewFile, r: Review, fixed: Set<string>, news: Set<string>, returning = false, room = splitRoom()) {
@@ -1013,9 +1012,13 @@ function plusGutter(s: Section, path: string, ed: monaco.editor.ICodeEditor, vie
   }
   ed.onDidFocusEditorText(() => pressed === 'Tab' && byKey())
   ed.onDidBlurEditorText(() => document.hasFocus() && keyed?.ed === ed && setKeyed())
+  let caretLine = ed.getPosition()?.lineNumber
   ed.onDidChangeCursorSelection((e) => {
+    const line = e.selection.positionLineNumber
+    if (line !== caretLine && (e.source === 'keyboard' || e.source === 'mouse')) leaveReadingPlace()
     if (e.source === 'keyboard') /^(Arrow|Home|End|Page)/.test(pressed) && byKey()
     else if (keyed?.ed === ed) setKeyed() // moved by code (new text): not a line the person chose
+    caretLine = line
   })
   const press = (e: PointerEvent | MouseEvent) => {
     if (e.button !== 0 || !(e.target as Element | null)?.closest?.('.gh-plus')) return
@@ -1163,11 +1166,15 @@ export function offPlace(el: Element) {
   return s ? zoneTop(s, zone) - slot!.getBoundingClientRect().top + (parseFloat(slot!.style.marginTop) || 0) : 0
 }
 
+// Monaco allows up to five seconds to compute a split diff before laying out its zones.
+export const DIFF_ZONE_WAIT = 6000
+const zoneReady = (s: Section, box: Element) => !zoneOf.has(box) || !s.split || s.diffed
+
 /** Puts a thread at `y` on screen (first where it is) if it fits there whole, else at the usual place. Returns its `y`, or
  *  undefined while it has none. */
 export function scrollToZone(s: Section, element: HTMLElement, height: (top: number) => number, y?: number): number | undefined {
   const zone = zoneOf.get(element)
-  if (zone && s.split && !s.diffed) return
+  if (!zoneReady(s, element)) return
   if (zone && !zoneIsDrawn(element)) {
     // A virtual zone has no useful rectangle until Monaco draws it. Use its model line first.
     // Several model lines can share one folded row in Focus view.
@@ -1627,7 +1634,7 @@ export function addZone(
     ed.changeViewZones((a) => a.layoutZone(id))
     measured?.(px)
   }
-  inner.addEventListener('finding-card-resize', (e) => {
+  inner.addEventListener('finding-card-resize', (e) => keepReadingScroll(() => {
     const [was, top] = [zone.heightInPx!, diffEl.scrollTop]
     resize()
     // It grew above the reading place (github.ts showPicture): the browser keeps that place only outside Monaco. All in this
@@ -1635,18 +1642,18 @@ export function addZone(
     const s = (e as CustomEvent).detail === 'above' && [...sections.values()].find((x) => x.host.contains(inner))
     if (!s) return
     fitHeight(s, true)
-    if (restore || diffEl.scrollTop !== top) return // held in place there
+    if (restore || (holdZone && diffEl.scrollTop !== top)) return // held in place there
     diffEl.scrollTop = top + zone.heightInPx! - was
     zoneIsDrawn(inner.firstElementChild!)
-  })
+  }))
   let retired = false
-  const observer = new ResizeObserver(([entry]) => requestAnimationFrame(() => {
+  const observer = new ResizeObserver(([entry]) => requestAnimationFrame(() => keepReadingScroll(() => {
     if (retired) return
     // Hidden since that report: observe afresh, or a zone shown again at the same size is never measured. The fresh
     // report of a zone still hidden says 0, which ends it.
     if (entry!.contentRect.height && !inner.offsetHeight) observer.unobserve(inner), observer.observe(inner)
     else resize()
-  }))
+  })))
   observer.observe(inner)
   return { id, zone, inner, measured, dispose: () => {
     retired = true
@@ -1673,14 +1680,26 @@ export function showInZone(el: Element) {
   return true
 }
 
-/** Shows all of a box that just opened, after `wait` ms and once no line is held any more: a hold takes back every other scroll. Not when the
- *  person has begun to go elsewhere since. */
-export function showOpened(find: () => Element | null, wait = 0, since = movesBegun) {
-  if (since !== movesBegun) return
-  if (wait) return void setTimeout(() => showOpened(find, 0, since), wait)
-  if (restore?.anchor) return void requestAnimationFrame(() => showOpened(find, 0, since))
-  const box = find()
-  if (box && !showInZone(box)) scrollIntoDiffView(box, { block: 'nearest' })
+export function showOpened(find: () => HTMLElement | null | undefined, wait = 0, { here, done } = readingPlace()) {
+  let left = DIFF_ZONE_WAIT, last = performance.now()
+  const show = () => {
+    const field = find(), now = performance.now(), elapsed = last ? now - Math.max(last, visibilityChanged) : 0
+    if (field === undefined || !here()) return done()
+    const box = field?.closest('.gh-compose, .line-history') ?? field
+    const s = box && sections.get(box.closest('.file')?.getAttribute('aria-label') ?? '')
+    if (restore || document.hidden || !document.hasFocus() || !diffEl.clientWidth || (s && !zoneReady(s, box!))) last = 0
+    else {
+      last = now
+      if ((left -= elapsed) <= 0) return done()
+      if (field && box && here()) {
+        keepReadingScroll(() => { if (!showInZone(box)) scrollIntoDiffView(box, { block: 'nearest' }) })
+        if (here() && field.checkVisibility({ visibilityProperty: true }) && !outOfView(field) && !scrolledAway(field) && performance.now() - last < left) field.focus({ preventScroll: true })
+      }
+    }
+    if (document.activeElement !== field) requestAnimationFrame(show)
+    else done()
+  }
+  wait ? setTimeout(show, wait) : requestAnimationFrame(show)
 }
 
 /** No text of the box is in view: Monaco hid its zone, only another part of its card is on screen, or the card's own scroll covers it. */

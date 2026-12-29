@@ -360,6 +360,87 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name, narro
   await real('Escape', 27)
   await closed()
 
+  // Scrolling while the answer is on its way leaves the keyboard on the original control.
+  await ev('window.__late = true; window.__go = undefined')
+  await key('t', 'KeyT')
+  await wait('!!window.__go')
+  assert.equal(await ev(`(async () => {
+    const pane = document.querySelector('.diff'), spacer = document.createElement('div');
+    spacer.style.height = '1600px';
+    pane.append(spacer);
+    window.__historyPlace = { from: document.activeElement, top: pane.scrollTop, spacer };
+    const scrolled = () => new Promise(done => pane.addEventListener('scroll', done, { once: true }));
+    let moved = scrolled();
+    pane.scrollTop += 300;
+    const by = pane.scrollTop - __historyPlace.top;
+    await moved;
+    moved = scrolled();
+    pane.scrollTop = __historyPlace.top;
+    await moved;
+    __go();
+    return by;
+  })()`), 300)
+  await wait(`!!document.querySelector('${box}')`)
+  await ev(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`)
+  assert.equal(await ev('document.activeElement === __historyPlace.from'), true, 'going away and back keeps the original focus')
+  await ev(`document.querySelector('${box} .icon-btn').click();
+    const pane = document.querySelector('.diff');
+    pane.scrollTop = __historyPlace.top;
+    __historyPlace.spacer.remove();
+    window.__go = undefined`)
+  await closed()
+
+  const selectCoupon = () => ev(`(async () => {
+    const { editor } = await import('/vendor/monaco/monaco.js');
+    const pane = document.querySelector('.diff'), file = pane.querySelector('.file[aria-label="src/coupon.ts"]');
+    const ed = editor.getEditors().find(e => file.querySelector('.editor.modified').contains(e.getDomNode()));
+    const number = ed.getModel().getLinesContent().findIndex(text => text.includes('apply(total: number)')) + 1;
+    pane.scrollTop += file.querySelector('.track').getBoundingClientRect().top + ed.getTopForLineNumber(number) - pane.getBoundingClientRect().top - 150;
+    ed.setSelection({ startLineNumber: number, endLineNumber: number, startColumn: 3, endColumn: 8 });
+    ed.focus();
+  })()`)
+  for (const move of ['key', 'mouse', 'away']) {
+    await selectCoupon()
+    await real('ArrowLeft', 37)
+    await key('t', 'KeyT')
+    await wait('!!window.__go')
+    const [caretLine, pageTop] = await ev(`(async () => {
+      const { editor } = await import('/vendor/monaco/monaco.js');
+      __historyPlace.editor = editor.getEditors().find(ed => ed.hasTextFocus());
+      __historyPlace.from = document.activeElement;
+      __historyPlace.caret = __historyPlace.editor.getPosition();
+      return [__historyPlace.caret.lineNumber, document.querySelector('.diff').scrollTop];
+    })()`)
+    if (move === 'mouse') await click(...(await line('return total * (1 - this.rate)')).slice(0, 2))
+    if (move === 'key') await real('ArrowDown', 40)
+    assert.equal(await ev('__historyPlace.editor.getPosition().lineNumber'), caretLine + (move === 'away' ? 0 : 1))
+    assert.equal(await ev(`document.querySelector('.diff').scrollTop`), pageTop, 'the page did not need to scroll')
+    const kept = await ev(`(async () => {
+      const now = Date.now;
+      if (${move === 'away'}) {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        Date.now = () => now() + 31_000;
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+      try {
+        __go();
+        const until = performance.now() + 2000;
+        while (!document.querySelector('${box}') && performance.now() < until) await new Promise(requestAnimationFrame);
+        if (!document.querySelector('${box}')) throw new Error('the history did not open');
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return document.activeElement === __historyPlace.from;
+      } finally { Date.now = now }
+    })()`)
+    assert.equal(kept, true, move === 'away' ? 'an old line history request cannot take the keyboard on return' : 'the new caret line keeps the keyboard')
+    if (move === 'away') assert.equal(await ev(`document.querySelector('.diff').scrollTop`), pageTop, 'old history leaves the page in place')
+    await ev(`document.querySelector('${box} .icon-btn').click(); window.__go = undefined`)
+    await closed()
+  }
+  await selectCoupon()
+  await select('apply(total: number)')
+
   // An answer that comes late leaves the keyboard where they write by then.
   await ev('window.__late = true')
   await key('t', 'KeyT')
