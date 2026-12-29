@@ -3,7 +3,7 @@
 import { pictureOf, type ScreensState } from './screens'
 import { type Came, type CodeRef, countsOf, type Decision, DISMISS_REASONS, fileStatus, type Finding, isOneSided, MAX_REVIEW_BYTES, parseReview, selectionMarkKey, readHead, type ParseResult, type Review, type ReviewFile, type SelectionExplanation, serializeReview, textTag, inferLevel, isPrForm, levelOf, welcomeWorkspace, isCommitTab } from '../src/format'
 import { type CitationPlace, verifyPlace, walkStops } from '../src/explain'
-import { type Action, needsDecision, newMarks, orderFindings, progress, reasonLabel, reduce, roundDone, sameDecision, type Undo } from '../src/decisions'
+import { type Action, needsDecision, newMarks, orderFindings, progress, reasonLabel, reduce, sameDecision, type Undo } from '../src/decisions'
 import { asMode, asScroll, type DiffMode, isSplit as splitIn, modelLine, type Place, placeLine, type Scroll, stillness, toggleAll, toggleFile, type ViewState } from '../src/diff-model'
 import type { Candidate } from '../src/protocol'
 import * as monaco from '../vendor/monaco/monaco.js'
@@ -50,7 +50,7 @@ import { orcaCss } from '../vendor/orca-ui/orca-ui.js'
 import { clearBar, showBar } from './bar'
 import { clearHeader, showHeader } from './header'
 import { drawAway, type LostText, showHint } from './hint'
-import { againBusy, bindKeys, carryCardHeights, listenHandoff, openFinish, updateQuestionFeedback } from './cards'
+import { againBusy, bindKeys, carryCardHeights, lastHandoff, listenHandoff, openFinish, offersAgain, updateQuestionFeedback } from './cards'
 import { questionAnswer } from './finding-card'
 import { finishDialog } from './finish'
 
@@ -322,7 +322,7 @@ export function setCurrentLine(next: { file: string; line: number }) {
   if (fileChanged) queueMicrotask(() => {
     if (!review || !drawn || walk || currentLine?.file !== next.file) return
     readingOrder.redraw()
-    if (listTab() === 'files') panel.render(review)
+    if (listTab() === 'files') panel.render(review, lastHandoff(review))
     drawBar()
     cursor?.refresh()
   })
@@ -2502,7 +2502,7 @@ export function render() {
   const orderMode = cursor?.orderMode() ?? 'loading'
   readingOrder.update(r, JSON.stringify([viewKey(r), head, base, orderDiff.fingerprint, locale()]), orderMode, bound || !!r.github, orderMode === 'enabled' && keyMode() === 'none', costKey)
   dropObsoleteEntries()
-  panel.render(r)
+  panel.render(r, lastHandoff(r))
   hub.drawWide()
   sweepSnips()
   // Covered, not hidden: its place, folds and texts stay, and nothing in it takes the keyboard.
@@ -2570,7 +2570,8 @@ function pushStatus(r: Review) {
   clearTimeout(statusTimer)
   statusTimer = window.setTimeout(() => {
     const p = progress(r)
-    const status = { text: againBusy ? t('again.busy') : roundDone(r) ? t('again.offer') : t('statusbar.open', { progress: p.text }), tone: p.blockingLeft ? 'warning' : p.decided === p.total ? 'success' : 'neutral', tooltip: againBusy ? t('again.busyHow') : roundDone(r) ? t('again.offerHow') : t('statusbar.openTitle', { title: r.title }), locale: locale(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...(r.id ? { id: r.id } : {}), tags: diskTags() } } as const
+    const next = offersAgain(r)
+    const status = { text: againBusy ? t('again.busy') : next ? t('again.offer') : t('statusbar.open', { progress: p.text }), tone: p.blockingLeft ? 'warning' : p.decided === p.total ? 'success' : 'neutral', tooltip: againBusy ? t('again.busyHow') : next ? t('again.offerHow') : t('statusbar.openTitle', { title: r.title }), locale: locale(), review: { title: r.title, findingIds: r.findings.map((f) => f.id), ...(r.id ? { id: r.id } : {}), tags: diskTags() } } as const
     const key = JSON.stringify(status)
     if (key === statusSent) return
     statusSent = key

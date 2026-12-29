@@ -6901,8 +6901,113 @@ if (process.argv[5] === 'header') {
   await press('.skill-chip.done')
   assert.equal((await rows()).length, all, 'pressed again: all')
 
-  // A finished round: what was handed over, no finding, is what the review holds.
-  await replace(`(doc) => { delete doc.skillRun; doc.findings = []; doc.status = 'done'; doc.handoff = { agent: 'claude', terminalId: 't1', path: 'live', workspace: 'sample', at: '2026-12-21T08:58:00Z', key: 'v6;' } }`)
+  // One state of a sent review at a time: working, done once the agent answered all of it, working again once sent again.
+  bundle('src/decisions.ts', 'src/format.ts')
+  const { parseReview, serializeReview } = await import(join(OUT, 'rd', 'format.mjs'))
+  const { reduce, submissionKey } = await import(join(OUT, 'rd', 'decisions.mjs'))
+  const send = (r, at) => {
+    const next = reduce(r, { type: 'submit', at }).review
+    return { ...next, handoff: { agent: 'claude', terminalId: 't1', path: 'live', workspace: 'sample', at, key: submissionKey(next), send: at } }
+  }
+  const en = process.env.LOC === 'en'
+  const working = en ? 'Sent · claude working' : '전달 완료 · claude 작업 중'
+  const done = en ? 'Done' : '완료'
+  const resend = en ? 'Resend 1 change' : '변경 1개 다시 보내기'
+  const request = en ? 'Request another review' : '리뷰 다시 요청'
+  const retry = en ? 'Retry' : '다시 시도'
+  const expectHeader = async (label, next = null, change = null) => {
+    const state = await ev(`[
+      [...document.querySelectorAll('.top .progress, .top .st')].map((x) => x.textContent.split(' · ').slice(0, 2).join(' · ')),
+      document.querySelector('[data-anchor="header.again"]:not(:disabled)')?.textContent ?? null,
+      document.querySelector('.top button[data-anchor="header.status"]')?.firstChild.textContent ?? null
+    ]`)
+    assert.deepEqual(state, [label ? [label] : [], next, change])
+  }
+  const show = async (r, name) => {
+    await ev(`window.__replace(${JSON.stringify(serializeReview(r))})`)
+    await sleep(400)
+    if (name) writeFileSync(join(OUT, `header-${name}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+  }
+  const T = ['2026-12-21T08:58:00Z', '2026-12-21T09:10:00Z', '2026-12-21T09:20:00Z']
+  const read = parseReview(await ev('window.__ackBuffer()'))
+  const clean = { ...read.review, findings: read.review.findings.map((f) => ({ ...f, thread: [] })) }
+  const id = clean.findings[0].id
+  const sentOnce = send(reduce(clean, { type: 'accept', ids: clean.findings.map((f) => f.id), at: T[0] }).review, T[0])
+  const over = { ...sentOnce, status: 'done', findings: sentOnce.findings.map((f) => ({ ...f, fix: { base: 'abc1234', at: T[1], read: T[0], choice: f.decision?.choice ?? '', noChange: 'Already right.', hunks: [] } })) }
+  const reopened = reduce(over, { type: 'fixVerdict', id, verdict: 'reopened', at: T[2] }).review
+  await show(sentOnce, 'working')
+  await expectHeader(working)
+  const sendBtn = '[data-anchor="bar.send"]'
+  const sendText = () => ev(`document.querySelector('${sendBtn}').firstChild.textContent`)
+  const changeDecision = (r) => reduce(r, { type: 'dismiss', ids: [id], reason: 'intended', at: T[2] }).review
+  await show(changeDecision(sentOnce), 'working-with-change')
+  await expectHeader(working)
+  assert.equal(await sendText(), resend)
+  await show(changeDecision(over))
+  await expectHeader(null, null, resend)
+  await show(over, 'done')
+  await expectHeader(done, request)
+  await show(reopened, 'changed')
+  await expectHeader(null, null, resend)
+  const resent = send(reopened, T[2])
+  await show(resent, 'sent-again')
+  await expectHeader(working)
+
+  // Tab A gets a result before its file, then both tabs see later writes to the same review.
+  const url = await ev('location.href')
+  const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' })
+  const second = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sessionId
+  sessionId = second
+  await cdp('Runtime.enable')
+  await cdp('Page.navigate', { url })
+  await until(`!!document.querySelector('.top h1') && !!window.__replace`, 'the second tab did not load')
+  sessionId = undefined
+  const dismissed = { ...send(reduce(over, { type: 'dismiss', ids: [id], reason: 'intended', at: T[2] }).review, T[2]), status: 'done' }
+  await show({ ...dismissed, handoff: over.handoff })
+  await expectHeader(null, null, resend)
+  await ev(`window.__pon['handoff.done'].forEach((fn) => fn({ result: ${JSON.stringify({ ...dismissed.handoff, file: 'sample' })} }))`)
+  await expectHeader(done)
+  const nextButton = '[data-anchor="header.again"]'
+  assert.equal(await ev(`document.querySelector('${nextButton}')?.disabled`), true)
+  await press(nextButton)
+  assert.equal(await ev('window.__again'), 0, 'the tab result cannot start another review before the file catches up')
+  const both = async (r, label, next) => {
+    for (const tab of [undefined, second]) {
+      sessionId = tab
+      await show(r)
+      await expectHeader(label, next)
+    }
+    sessionId = undefined
+  }
+  await both(dismissed, done, request)
+  const when = '2026-12-21T09:30:00Z'
+  const question = 'Why is this already right?'
+  const next = send(reduce(dismissed, { type: 'ask', id, entryId: 'q-header', text: question, at: when, handoff: true }).review, when)
+  const late = { id: 'late-header', from: 'agent', at: '2026-12-21T09:35:00Z', text: 'An answer to an older question.' }
+  const asked = { ...next, findings: next.findings.map((f, i) => i === 1 ? { ...f, thread: [...f.thread, late] } : f) }
+  assert.equal(asked.status, 'submitted')
+  await both(asked, working, null)
+  assert.equal(await sendText(), retry)
+  assert.equal(await ev(`document.querySelector(${JSON.stringify(sendBtn)}).ariaLabel`), `${retry} · ${question}`)
+  await press(sendBtn)
+  const finishSend = '[data-anchor="finish.send"]:not(:disabled)'
+  assert.deepEqual(await ev(`[document.querySelector('${finishSend}')?.textContent, document.querySelector('${finishSend}')?.ariaLabel]`), [retry, `${retry} · ${question}`])
+  await press('[data-anchor="finish.cancel"]')
+  const answered = { ...asked, findings: asked.findings.map((f) => f.id === id ? { ...f, thread: [...f.thread, { id: 'a-header', from: 'agent', at: '2026-12-21T09:40:00Z', text: 'The caller already checks it.' }] } : f) }
+  await both(answered, done, request)
+  const empty = { ...clean, notes: [], findings: clean.findings.map(({ decision, fix, ...f }) => f) }
+  const questionDraft = reduce(empty, { type: 'ask', id, entryId: 'q-only', text: question, at: late.at, handoff: true }).review
+  await show(questionDraft)
+  await press('[data-anchor="tab.findings"]')
+  const waiting = () => ev(`!!document.querySelector('[data-anchor="row.${id}"] .badge.waiting')`)
+  assert.equal(await waiting(), false, 'a draft question is not waiting for the agent')
+  const onlyQuestion = send(questionDraft, late.at)
+  await both(onlyQuestion, working, null)
+  assert.equal(await waiting(), true, 'the delivered question is waiting for the agent')
+  await both({ ...onlyQuestion, findings: onlyQuestion.findings.map((f) => ({ ...f, thread: [] })) }, done, request)
+  await cdp('Target.closeTarget', { targetId })
+
+  // The finished round can ask the same agent for another review.
   const again = () => ev(`(() => { const b = document.querySelector('[data-anchor="header.again"]'); return b && b.disabled })()`)
   await until(`!!document.querySelector('[data-anchor="header.again"]')`, 'Review again is not offered')
   await press('[data-anchor="header.again"]')
@@ -6911,7 +7016,7 @@ if (process.argv[5] === 'header') {
   await sleep(300)
   assert.equal(await again(), false, 'offered again when it ended')
   assert.deepEqual(logs.filter((l) => l.startsWith('EXC ')), [], 'uncaught browser errors')
-  console.log('PASS the skills popover, a skill chip and Review again')
+  console.log('PASS the skills popover, a skill chip, one state of a sent review and Review again')
   process.exit(0)
 }
 // node scripts/shots/real.mjs active sample unified walk-anchor
@@ -19741,9 +19846,14 @@ if (process.argv[5] === 'popup') {
   await sleep(800)
   check(await ev(`window.__sent.length === 1 && window.__sent[0].again === true && !!document.querySelector('.summary [data-anchor="handoff.check"]')`), 'asked again with no answer: 확인 still waits, the old record is not this delivery')
   // It arrives, but its dismissals could not be kept for the next review: the open dialog stays and says so.
-  await ev(`window.__pon['handoff.done'].forEach((f) => f({ result: { ...${JSON.stringify(handoff)}, key: ${JSON.stringify(delivering.key)}, file: 'x' }, unrecorded: true }))`)
+  const landed = { ...handoff, at: await ev('new Date().toISOString()'), key: delivering.key }
+  await ev(`window.__pon['handoff.done'].forEach((f) => f({ result: ${JSON.stringify({ ...landed, file: 'x' })}, unrecorded: true }))`)
   await sleep(500)
   check(await ev(`!!document.querySelector('.summary .handoff .warn')?.textContent`), 'decisions not kept for the next review: the finish dialog says so')
+  // The file's own record of that delivery comes in after it.
+  await ev(`window.__replace(${JSON.stringify(JSON.stringify({ ...reduce(parseReview(JSON.stringify(mine)).review, { type: 'submit', at: handoff.at }).review, status: 'fixing', handoff: landed }))})`)
+  await sleep(500)
+  check(await ev(`!!document.querySelector('.summary .handoff .warn')?.textContent`), 'and still says so once the file has the record')
   await ev(`window.__pon['handoff.done'].forEach((f) => f({ of: { id: 'another', title: 'Another', findings: [] }, result: { ...${JSON.stringify(handoff)}, key: ${JSON.stringify(delivering.key)}, file: 'x' }, unrecorded: true }))`)
   await sleep(500)
   check(await ev(`!document.querySelector('.summary .handoff .warn') && !document.body.textContent.includes("Verdict couldn't keep your decisions")`), 'decisions of another review not kept: this tab does not say so')
