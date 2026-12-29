@@ -1108,6 +1108,10 @@ Shoot it again before a release that changes a screen in the film. Compare the c
 
 The agent terminal and pointer are drawn. The GitHub thread, example image pair and worker replies use seeded data. The top tab strip is drawn until a real crop arrives. Put that crop at `scripts/shots/film/orca-tab.png`, 1776 × 68 px, aligned to the left edge of the stage at (72, 212) in the film. Replace it when the Orca chrome changes. The shoot logs the date of the crop's last commit and its age in days.
 
+#### Shoot the README films
+
+Run `sh scripts/shots/film.sh moved` to shoot one film or `sh scripts/shots/film.sh all` to shoot all eight. The other names are `formatting`, `history`, `hover`, `pictures`, `ask`, `review-md` and `usages`. Run locally with the demo's shooting tools and `img2webp`. On GitHub, both the workflow's Branch selection and the filmed `ref` need the README filming command. Both themes go to `.shots/film/readme/<name>/` as WebP, GIF and still PNG. Check the title, action and result in both themes at README width before using a new set of files.
+
 ### Same-screen check
 
 `compare.mjs` plays the same scenes on two commits and reports what a person or the worker would notice: before and after each step, and at the end, the picture, the accessibility tree, the focus, the current row, the scroll, and over the scene what is said, what is sent to the worker, which pages are opened, what is saved or deleted last under each key, how it ends, and the time to the first drawn diff. Use it for a change that must not show, such as [moving a zone to React](zones.md).

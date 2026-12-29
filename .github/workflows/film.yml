@@ -6,6 +6,11 @@ on:
         description: Branch, tag or commit to shoot
         type: string
         required: true
+      film:
+        description: The demo, one README film, or all eight README films
+        type: choice
+        default: demo
+        options: [demo, moved, formatting, history, hover, pictures, ask, review-md, usages, all]
 permissions:
   contents: read
 jobs:
@@ -26,13 +31,16 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg imagemagick
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg imagemagick webp
       - run: npm install --global --no-audit --no-fund hyperframes@0.10.79
-      - run: sh scripts/shots/film.sh demo
+        if: inputs.film == 'demo'
+      - run: sh scripts/shots/film.sh "$FILM"
+        env:
+          FILM: ${{ inputs.film }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: verdict-demo
-          path: .shots/film/out/
+          name: verdict-${{ inputs.film }}
+          path: .shots/film/${{ inputs.film == 'demo' && 'out' || 'readme' }}/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
