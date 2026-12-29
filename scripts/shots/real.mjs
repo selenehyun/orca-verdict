@@ -1020,6 +1020,10 @@ if (process.argv[5] === 'opening-press') {
 if (process.argv[5] === 'moved') {
   await (await import('./moved-scene.mjs')).scene({ ev, cdp, click, key, sleep, OUT, logs, mode, name: [process.env.THEME ?? 'dark', mode, process.env.W ?? 1400].join('-') })
 }
+if (process.argv[5] === 'markup') {
+  await (await import('./markup-scene.mjs')).scene({ ev, cdp, sleep, OUT, logs, name: process.env.THEME ?? 'dark' })
+  process.exit(0)
+}
 if (process.argv[5] === 'gaps') {
   await (await import('./gaps-scene.mjs')).scene({ ev, cdp, click, drag, key, sleep, OUT, logs, github: !!process.env.GH, name: [process.env.THEME ?? 'dark', mode].join('-') })
 }
