@@ -1188,7 +1188,7 @@ if (process.argv[5] === 'syntax') {
     // The language loads after the first paint: deleted lines get their colours then, without a source.
     await wait(split ? "document.querySelector('.view-line span[class*=mtk]')" : `__color('const low = 2;') === '${keyword}'`)
     await wait('window.__syntaxReads?.length === 2')
-    await ev("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Focus view')).click(); true")
+    await key('f', 'KeyF')
     await wait("document.querySelector('.diff-hidden-lines')")
     await key('j', 'KeyJ')
     await key('c', 'KeyC')
@@ -3631,17 +3631,19 @@ if (process.argv[5] === 'explanation-toggle-copy') {
   const { writeFileSync } = await import('node:fs')
   const en = process.env.LOC === 'en'
   const labels = en ? ['Dots', 'Highlight', 'Off'] : ['점', '형광펜', '끔']
-  const title = en ? 'Choose how to show explanations on code you dragged (M)' : '드래그해서 받은 설명을 코드에 어떻게 표시할지 (M)'
+  const name = en ? 'Explanations' : '설명 표시'
+  const about = en ? 'Marks the code you got an explanation for, with a dot or a highlight.' : '설명을 받은 코드를 점이나 형광펜으로 표시해요.'
+  await ev(`document.querySelector('[data-anchor="editorSet.open"]').click()`)
   for (const label of labels) {
     const actual = await ev(`(() => {
       const group = document.querySelector('[role="radiogroup"][aria-keyshortcuts="M"]')
-      return [group?.querySelector('[aria-checked="true"]').textContent, group?.title]
+      return [group?.querySelector('[aria-checked="true"]').textContent, group?.ariaLabel, document.getElementById(group?.getAttribute('aria-describedby'))?.textContent]
     })()`)
-    assert.deepEqual(actual, [label, title])
+    assert.deepEqual(actual, [label, name, about])
     await key('m', 'KeyM')
   }
   const bounds = await ev(`(() => {
-    const {left, top, width, height} = document.querySelector('header.top').getBoundingClientRect()
+    const {left, top, width, height} = document.querySelector('.keys-win').getBoundingClientRect()
     return { x: left, y: top, width, height, scale: 1 }
   })()`)
   const shot = await cdp('Page.captureScreenshot', { clip: bounds })
@@ -6516,25 +6518,28 @@ if (process.argv[5] === 'menus') {
       assert.equal(await chosen(), 'false,true', 'End goes to the last choice')
       await key('Home', 'Home')
       assert.equal(await chosen(), 'true,false', 'Home goes to the first')
-      const flip = async (id) => {
-        await same(`the switch, ${id}`, [`#${id}`], ['.ac-menu [role="switch"] > i'], ['width', 'height', 'padding', 'backgroundColor', 'borderColor', 'round', 'alignItems'])
-        await same('its thumb', [`#${id} > span`], ['.ac-menu [role="switch"] > i', '::after'], ['width', 'height', 'backgroundColor', 'translate', 'boxShadow', 'round'])
-        await press('.ac-menu [role="switch"]')
-        await sleep(300)
-      }
-      if (await ev(`document.querySelector('.ac-menu [role="switch"]').ariaChecked === 'true'`)) await press('.ac-menu [role="switch"]'), await sleep(300)
-      await flip('orca-off')
-      await flip('orca-on')
     }
     await press(button)
     await sleep(200)
   }
+  await ev(`document.querySelector('[data-anchor="editorSet.open"]').click()`)
+  const flip = async (id) => {
+    await same(`the switch, ${id}`, [`#${id}`], ['.ed-set [role="switch"] > i'], ['width', 'height', 'padding', 'backgroundColor', 'borderColor', 'round', 'alignItems'])
+    await same('its thumb', [`#${id} > span`], ['.ed-set [role="switch"] > i', '::after'], ['width', 'height', 'backgroundColor', 'translate', 'boxShadow', 'round'])
+    await press('.ed-set [role="switch"]')
+    await sleep(300)
+  }
+  if (await ev(`document.querySelector('.ed-set [role="switch"]').ariaChecked === 'true'`)) await press('.ed-set [role="switch"]'), await sleep(300)
+  await flip('orca-off')
+  await flip('orca-on')
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
   await sleep(300)
-  const [track, thumb] = await ev(`['', '::after'].map((p) => getComputedStyle(document.querySelector('.ac-menu [role="switch"] > i'), p || null).backgroundColor)`)
+  const [track, thumb] = await ev(`['', '::after'].map((p) => getComputedStyle(document.querySelector('.ed-set [role="switch"] > i'), p || null).backgroundColor)`)
   assert.notEqual(track, thumb, 'the switch shows its state in high contrast')
-  assert.equal((await styleOf('.ac-menu [role="switch"] > i', ['borderColor']))[0], thumb, 'and its edge')
+  assert.equal((await styleOf('.ed-set [role="switch"] > i', ['borderColor']))[0], thumb, 'and its edge')
   await cdp('Emulation.setEmulatedMedia', { features: [] })
+  await key('Escape', 'Escape')
+  await sleep(200)
   assert.deepEqual(await comesIn(click('[data-anchor="btn.ghMergeMenu"]'), '.gh-merge-menu'), ['150 0 0.98 0px -8px'], 'how the menu comes in')
   await sleep(300)
   await same('the menu', ['#orca-menu'], ['.gh-merge-menu'], ['border', 'borderRadius', 'backgroundColor', 'boxShadow', 'padding', 'minWidth'])
@@ -13144,7 +13149,6 @@ if (process.argv[5] === 'gh') {
       const ink = '.selection-mark-ink'
       const saved = '.ac-selection:not([hidden]) [role=status]'
       const has = (sel) => `!!document.querySelector(${JSON.stringify(sel)})`
-      const mode = `document.querySelector('[aria-keyshortcuts="M"] [aria-checked="true"]')?.textContent`
       const diagram = `${saved} .diagram-image svg`
       await until(`${has(dot)} && ${has(diagram)}`, 3000)
       await ev('window.__finishSelectionPlan()')
@@ -13156,18 +13160,18 @@ if (process.argv[5] === 'gh') {
       await until(`${has(dot)} && !${has(ink)}`, 3000)
       await shot('selection-marks-dot')
       await key('m', 'KeyM')
-      await until(`${has(ink)} && ${mode} === '형광펜'`, 3000)
+      await until(`${has(ink)}`, 3000)
       await until(`[...document.querySelectorAll('${ink}')].map(x => x.textContent).join('') === 'Math.max'`, 1000)
       await shot('selection-marks-highlight')
       await key('m', 'KeyM')
-      await until(`!document.querySelector('.selection-mark-dot, ${ink}') && ${mode} === '끔'`, 3000)
+      await until(`!document.querySelector('.selection-mark-dot, ${ink}')`, 3000)
       await key('m', 'KeyM')
       await until(has(dot), 3000)
       await key('m', 'KeyM')
       await until(has(ink), 3000)
       await ev('window.__ackBuffer()')
       await cdp('Page.reload')
-      await until(`${has(dot)} && ${has(ink)} && ${mode} === '형광펜'`, 12000)
+      await until(`${has(dot)} && ${has(ink)}`, 12000)
       const calls = () => ev('window.__log.filter(e => e.selectionId).length')
       const reopen = async (sel) => {
         await press(sel)
@@ -18392,15 +18396,13 @@ if (process.argv[5] === 'focus-view') {
     }
     throw new Error(`Missing ${expr}\n${logs.join('\n')}`)
   }
-  const toggle = `document.querySelector('.ac-menu [role="switch"]')`
   const url = await ev('location.href')
   const failed = []
   const open = async (read) => {
     const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
       window.__focusFrames = []
       const look = () => {
-        const b = ${toggle}
-        if (b) window.__focusFrames.push(b.getAttribute('aria-checked') + ':' + !!document.querySelector('.diff.focus'))
+        if (document.querySelector('.ac-gear')) window.__focusFrames.push(!!document.querySelector('.diff.focus'))
         requestAnimationFrame(look)
       }
       requestAnimationFrame(look)
@@ -18421,10 +18423,10 @@ if (process.argv[5] === 'focus-view') {
     await sleep(500)
   }
   for (const [name, read, want] of [
-    ['saved on', 'return true', 'true:true'],
-    ['saved off', 'return false', 'false:false'],
-    ['failed read', "throw new Error('storage failed')", 'false:false'],
-    ['never set', 'return null', 'false:false']
+    ['saved on', 'return true', 'true'],
+    ['saved off', 'return false', 'false'],
+    ['failed read', "throw new Error('storage failed')", 'false'],
+    ['never set', 'return null', 'false']
   ]) {
     await open(read)
     const seen = await ev('[...new Set(window.__focusFrames)].join()')
@@ -18459,7 +18461,7 @@ if (process.argv[5] === 'focus-view') {
   for (const on of ['true', 'false']) {
     await key('f', 'KeyF')
     await sleep(400)
-    assert.equal(await ev(`${toggle}.getAttribute('aria-checked')`), on)
+    assert.equal(await ev(`String(!!document.querySelector('.diff.focus'))`), on)
     assert.equal(await label(), text, `the step stays after F (${on})`)
     if (on === 'true') await shot('guide-on')
   }
@@ -18480,7 +18482,7 @@ if (process.argv[5] === 'keys') {
   const set = async (o) => { await ev(`(async () => { for (const [k, v] of Object.entries(${JSON.stringify(o)})) await orca.settings.set(k, v) })()`); await sleep(600) }
   const listOpen = () => ev(`document.querySelector('header.top button').getAttribute('aria-expanded') === 'true'`)
   const commenting = () => ev(`document.activeElement.matches('textarea:not(.inputarea)')`)
-  const marks = () => ev(`document.querySelector('.ac-menu [aria-label="설명 표시"] > [aria-checked="true"]')?.textContent`)
+  const marks = () => ev("orca.storage.get('selectionExplanationMarks')")
   const at = () => ev(`[document.querySelector('main.diff').scrollTop, document.activeElement === document.querySelector('.ac-gear')]`)
   for (let i = 0; i < 200 && !(await ev(`!!document.querySelector('[data-anchor="btn.accept"]')`)); i++) await sleep(50)
   await sleep(500)
@@ -18569,7 +18571,9 @@ if (process.argv[5] === 'keys') {
   await shot('bar')
   // F12 goes to definitions: chosen for a review action, it stays that, and the action keeps its own key.
   await set({ keyFocusView: 'F12' })
-  assert.equal(await aria('.ac-menu [role="switch"]'), 'F')
+  await ev(`document.querySelector('[data-anchor="editorSet.open"]').click()`)
+  assert.equal(await aria('.ed-set [role="switch"]'), 'F')
+  await press('Escape', 'Escape')
   assert.ok(await ev(`[...document.querySelectorAll('.ac-menu .ac-keys')].some((e) => e.textContent.includes('“F12” 키는 쓸 수 없어요. 지금은 F 키가'))`))
   // The cursor's session names the keys: another one for another key only.
   await set({ cursorLevel: 'normal' })
@@ -18827,22 +18831,19 @@ if (process.argv[5] === 'view-settings') {
   assert.ok(await isOpen(), 'the gear opens the menu')
   await shot('open')
   await press('[aria-label="변경 내용"] > :nth-child(2)')
-  await press('.ac-menu [role="switch"]')
-  await press('[aria-label="설명 표시"] > :nth-child(3)')
   await press('[aria-controls="ac-levels"]')
   assert.equal(await ev(`[...document.querySelectorAll('.ac-levels small')].filter((x) => x.getClientRects().length && x.textContent).length`), 4, 'each level says what it does')
   await shot('levels')
   await press('.ac-levels > :nth-child(2)')
   await press('[aria-label="커서 색"] > :nth-child(4)')
-  assert.deepEqual(await saved(), ['split', true, 'highlight', 'quiet', 'green'], 'each choice is saved')
-  assert.deepEqual([await chosen('변경 내용'), await chosen('설명 표시'), await chosen('커서 안내'), await chosen('커서 색')], ['분할', '형광펜', '최소', '초록'])
-  assert.ok(await ev(`!!document.querySelector('.diff.focus')`), 'focus view is on')
+  assert.deepEqual(await saved(), ['split', false, null, 'quiet', 'green'], 'each choice is saved')
+  assert.deepEqual([await chosen('변경 내용'), await chosen('커서 안내'), await chosen('커서 색')], ['분할', '최소', '초록'])
   assert.ok(await isOpen(), 'choosing keeps the menu open')
 
   // The keys, with the menu open.
   for (const [k, code] of [['s', 'KeyS'], ['f', 'KeyF'], ['m', 'KeyM'], ['l', 'KeyL']]) await key(k, code)
   await sleep(400)
-  assert.deepEqual(await saved(), ['unified', false, 'off', 'normal', 'green'], 'S, F, M and L work in the open menu')
+  assert.deepEqual(await saved(), ['unified', true, 'highlight', 'normal', 'green'], 'S, F, M and L work in the open menu')
   assert.ok((await isOpen()) && !(await message()), 'the menu shows it: no message')
 
   // A redraw (an answer arrives) on a short screen, where the menu scrolls: 320 px wide, as 640 px at 200% zoom.
@@ -18874,23 +18875,23 @@ if (process.argv[5] === 'view-settings') {
   await type('ArrowRight', 'ArrowRight', 39)
   assert.equal(await chosen('변경 내용'), '분할', 'an arrow moves the choice')
   const stops = []
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 6; i++) {
     stops.push(await ev(`(() => { const e = document.activeElement.closest('[role="radiogroup"]') ?? document.activeElement; return e.getAttribute('aria-keyshortcuts') ?? e.className })()`))
     assert.ok(await ev(`document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle === 'solid'`), `the focus shows on stop ${i}`)
     await type('Tab', 'Tab', 9)
   }
-  assert.deepEqual(stops, ['S', 'F', 'segmented', 'ac-row', 'M', 'L', 'ac-levels', 'ac-row', 'ac-swatches'], 'Tab goes through the menu, one stop for each group')
+  assert.deepEqual(stops, ['S', 'ac-row', 'L', 'ac-levels', 'ac-row', 'ac-swatches'], 'Tab goes through the menu, one stop for each group')
   assert.equal(await ev(`document.activeElement.getAttribute('aria-keyshortcuts')`), 'H')
   await press('header.top h1')
   assert.ok(!(await isOpen()) && (await onGear()), 'a press outside closes it and the focus goes back to the gear')
 
   // The keys, with the menu closed: the bottom message says it.
-  for (const [k, code, says] of [['s', 'KeyS', '변경 내용: 통합'], ['m', 'KeyM', '설명: 점'], ['l', 'KeyL', '커서 안내: 자세히'], ['f', 'KeyF', '집중 보기: 켬']]) {
+  for (const [k, code, says] of [['s', 'KeyS', '변경 내용: 통합'], ['m', 'KeyM', '설명: 끔'], ['l', 'KeyL', '커서 안내: 자세히'], ['f', 'KeyF', '집중 보기: 끔']]) {
     await key(k, code)
     await sleep(300)
     assert.equal(await message(), says)
   }
-  assert.deepEqual(await saved(), ['unified', true, 'dot', 'active', 'green'])
+  assert.deepEqual(await saved(), ['unified', false, 'off', 'active', 'green'])
 
   for (const start of [() => key('h', 'KeyH'), () => press('.ac-menu [aria-keyshortcuts="H"]')]) {
     await press(gear)
@@ -19182,7 +19183,7 @@ if (process.argv[5] === 'popup') {
         const { left, right } = menu.getBoundingClientRect()
         return { labels, edges, swatchRows, inFrame: left >= 0 && right <= innerWidth }
       })()`)
-      check(layout.labels.length === 14 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
+      check(layout.labels.length === 11 && layout.labels.every(lines => lines === 1), `cursor menu labels each take one line: ${layout.labels}`)
       check(new Set(layout.edges).size === 1 && layout.inFrame, `cursor descriptions share a left edge inside the frame: ${layout.edges}`)
       check(layout.swatchRows === 1, 'cursor colour swatches stay on one row')
       if (process.argv[6] === 'cursor-menu') {

@@ -1,5 +1,5 @@
 // Formatting changes hidden, or folded by kind, on the real screen (PERSIST=1 FORMS='<stored settings>' real.mjs off formatting unified|split
-// formatting hide|kinds|gaps): the code and the answers of formatting-scene.mjs. The stored settings come back after a reload.
+// formatting hide|kinds|gaps|window; window: the settings themselves, in Editor settings): the code and the answers of formatting-scene.mjs. The stored settings come back after a reload.
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -43,6 +43,91 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   const counts = (path) => ev(`[...${section(path)}.querySelector('.file-head').querySelectorAll('.plus, .minus')].map((x) => x.textContent)`)
   const turn = (path) => `document.querySelector('[data-anchor="forms.turn.${path}"]')`
   const listed = (path) => ev(`[...document.querySelectorAll('[data-anchor="file.${path}"] :is(.plus, .minus, .form)')].map((x) => x.textContent)`)
+  const scrollTo = async (text, to = 90) => {
+    for (let i = 0; i < 40; i++) {
+      const at = await line(text)
+      await ev(`document.querySelector('main.diff').scrollTop += ${at ? at.top - to : 120}`)
+      await sleep(80)
+      if (at && Math.abs(at.top - to) < 2) break
+    }
+    await sleep(400)
+  }
+  if (kind === 'window') {
+    const real = async (sel) => { const [x, y] = await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'nearest' }); const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`); await click(x, y); await sleep(300) }
+    const anchor = (name) => `[data-anchor="${name}"]`
+    const stage = () => ev(`(() => { const s = document.querySelector('.ed-stage'); return [s.dataset.of, s.querySelectorAll('.ed-fold').length, s.querySelectorAll('.add').length, s.querySelectorAll('.del').length] })()`)
+    const stored = () => ev(`Promise.all(['foldForms', 'hideForms', 'formKindsOff'].map((k) => orca.storage.get(k)))`)
+    const open = async () => { await real(anchor('header.settings')); await real(anchor('editorSet.open')); await wait("document.querySelector('.ed-set')") }
+    await wait("document.querySelector('.form-row')")
+    await answer()
+    await sleep(500)
+    await real(anchor('header.settings'))
+    await capture('menu')
+    assert.equal(await ev(`document.querySelectorAll('.ac-menu :is([data-anchor^="settings."], [role="switch"])').length`), 0, 'no control in two places')
+    await real(anchor('editorSet.open'))
+    // The first press goes to what is chosen, and the sample folds as the code behind it.
+    assert.equal(await ev('document.activeElement.dataset.anchor'), 'settings.forms.fold')
+    assert.deepEqual(await stage(), ['forms.fold', 4, 1, 1])
+    await capture('fold')
+    const fits = () => ev(`(() => { const w = document.querySelector('.keys-win'), b = w.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && [w, ...w.querySelectorAll('.cur-set, .cur-list, .cur-show, .ed-stage')].every((x) => x.scrollWidth <= x.clientWidth) })()`)
+    assert.equal(await fits(), true, 'nothing is cut off')
+    // Against the sample: at 320 px the window scrolls.
+    const at = () => ev(`document.querySelector('${anchor('settings.forms.fold')}').getBoundingClientRect().top - document.querySelector('.ed-stage').getBoundingClientRect().top`)
+    const top = await at()
+    // Without commas the block with one is a normal change, in the sample and in the code.
+    const rows = await ev("document.querySelectorAll('.host .form-row').length")
+    await real('[data-key="form.commas"]')
+    assert.deepEqual(await stage(), ['forms.fold', 3, 5, 2])
+    assert.ok(await ev("document.querySelectorAll('.host .form-row').length") < rows)
+    assert.deepEqual(await stored(), ['lines', false, ['commas']])
+    await capture('commas')
+    await real(anchor('settings.forms.code'))
+    assert.match(await ev("document.querySelector('.ed-fold').textContent"), /log\(tax\)/)
+    await ev(`document.querySelector('${anchor('settings.forms.fold')}').focus()`)
+    await press('ArrowRight', 'ArrowRight', 39)
+    await sleep(300)
+    assert.deepEqual(await stage(), ['forms.hide', 0, 5, 2])
+    assert.equal(await ev(`!!document.querySelector('${anchor('settings.forms.code')}')`), false, 'the look of the row goes with it')
+    assert.deepEqual(await stored(), ['code', true, ['commas']], 'an older version goes on folding')
+    assert.equal(await at(), top, 'the choices stay where they are')
+    await capture('hide')
+    await ev(`document.querySelector('${anchor('settings.forms.hide')}').focus()`)
+    await press('Home', 'Home', 36)
+    await sleep(300)
+    assert.deepEqual(await stage(), ['forms.off', 0, 8, 5])
+    assert.equal(await ev("document.querySelectorAll('.ed-set input').length"), 0)
+    // The code behind the window, too: a line that only moved sideways is a change like any other.
+    await scrollTo('const due = dueDate', 300)
+    assert.equal((await seen('const due = dueDate')).changed, true)
+    await capture('as-is')
+    await press('ArrowRight', 'ArrowRight', 39)
+    assert.deepEqual(await stored(), ['code', false, ['commas']], 'the look from before')
+    await real(anchor('settings.forms.hide'))
+    // What helps to read: each with its sample, and its key works in the window.
+    for (const [name, sel] of [['focus', anchor('settings.focus')], ['notes', anchor('settings.notes')], ['marks', anchor('settings.marks.highlight')]]) {
+      await real(sel)
+      assert.equal((await stage())[0], name)
+      await capture(name)
+    }
+    assert.deepEqual(await ev("[document.querySelectorAll('.ed-stage .selection-mark-ink').length, document.querySelector('[data-anchor=\"settings.focus\"]').ariaChecked]"), [1, 'true'])
+    await press('f', 'KeyF', 70)
+    await press('m', 'KeyM', 77)
+    await sleep(300)
+    assert.deepEqual(await ev(`['settings.focus', 'settings.marks.off'].map((x) => document.querySelector('[data-anchor="' + x + '"]').ariaChecked)`), ['false', 'true'])
+    await press('Escape', 'Escape', 27)
+    await sleep(300)
+    assert.equal(await ev(`!document.querySelector('.ed-set') && document.activeElement.matches('.ac-gear')`), true)
+    await cdp('Page.reload')
+    await sleep(1500)
+    await wait("document.querySelector('.diff .view-line')")
+    await open()
+    assert.deepEqual(await stage(), ['forms.hide', 0, 5, 2], 'kept')
+    assert.equal(await ev(`document.querySelector('[data-key="form.commas"]').checked`), false)
+    assert.ok(logs.every((x) => !/error|exception/i.test(x)), logs.join('\n'))
+    console.log(`PASS formatting window ${name}`)
+    process.exit(0)
+  }
+
   if (kind === 'gaps') {
     // Lines the diff skips, right beside lines of form only: opened, they and the row or the hidden lines keep their numbers and looks.
     const hide = process.env.FORMS.includes('hideForms')
@@ -157,15 +242,6 @@ export async function scene({ ev, cdp, click, drag, key, sleep, OUT, name, logs,
   assert.equal(await ev(`!!${turn('src/send.ts')}`), false)
   assert.deepEqual(await counts('src/send.ts'), ['+22', '−17'])
   // Read below the first of them: its old line goes above the screen's top, and the code stays.
-  const scrollTo = async (text, to = 90) => {
-    for (let i = 0; i < 40; i++) {
-      const at = await line(text)
-      await ev(`document.querySelector('main.diff').scrollTop += ${at ? at.top - to : 120}`)
-      await sleep(80)
-      if (at && Math.abs(at.top - to) < 2) break
-    }
-    await sleep(400)
-  }
   await cdp('Emulation.setDeviceMetricsOverride', { width: await ev('innerWidth'), height: 500, deviceScaleFactor: 1, mobile: false })
   await scrollTo('daysLate(', 300) // below the headers at 320 px too
   const read = await seen('daysLate(')

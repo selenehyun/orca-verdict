@@ -49,15 +49,15 @@ export type CursorHost = AnchorHost & {
   review(): Review | undefined
   cachedFileText(ref: CodeRef, path: string, source: Review): string | undefined
   saveExplanation(entry: SelectionExplanation, source: Review): void
-  /** The view settings the header's menu shows beside the cursor's own. */
-  view(): { layout: DiffMode; focus: boolean; forms: (typeof FORMS)[number]; notes: boolean; marks: (typeof MARKS)[number] }
+  /** What the header's menu and the key of the marks go by. */
+  view(): { layout: DiffMode; marks: (typeof MARKS)[number] }
   toggleLayout(): void
   toggleFocus(): void
-  setForms(next: (typeof FORMS)[number]): void
-  toggleNotes(): void
   setMarks(next: (typeof MARKS)[number]): void
   /** The window that changes the review's keys (editor/keys.tsx). */
   openKeys(): void
+  /** The window with how the diff shows the code (editor/editor-settings.tsx). */
+  openEditor(): void
   /** The window with a switch for each thing the cursor does (editor/cursor-settings.tsx). */
   openSettings(settings: CursorSettings): void
   /** What it shows changed. */

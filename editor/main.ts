@@ -18,6 +18,7 @@ import { announce, announceDrawn, awayDue, behaviorId, closeCodeQuestion, closeO
 import { mountSkills } from './skills'
 import { openKeys } from './keys'
 import { openCursorSettings } from './cursor-settings'
+import { openEditorSettings } from './editor-settings'
 import { createElement as jsx } from '../vendor/react/react.js'
 import { ReviewLoadError } from './launcher'
 import { createRoot, flushSync, type Root } from '../vendor/react/react-dom.js'
@@ -401,10 +402,12 @@ function toggleNotes() {
   void store(NOTES_KEY, lineNotes).catch((e: unknown) => console.warn('line notes not saved', e))
   render()
 }
-function setForms(next: typeof foldForms) {
-  foldForms = next
+function setForms({ forms = foldForms, hide = hideForms, kindsOff = formKindsOff }: { forms?: typeof foldForms; hide?: boolean; kindsOff?: typeof formKindsOff }) {
+  foldForms = forms
+  hideForms = hide
+  formKindsOff = kindsOff
   foldAgain()
-  void store(FORMS_KEY, foldForms).catch((e: unknown) => console.warn('folding of formatting changes not saved', e))
+  void Promise.all([store(FORMS_KEY, forms), store(HIDE_FORMS_KEY, hide), store(FORM_KINDS_KEY, [...kindsOff])]).catch((e: unknown) => console.warn('formatting changes setting not saved', e))
   holdDiff()
   render()
 }
@@ -3264,13 +3267,12 @@ cursor = mountCursor({
   saveExplanation,
   followSelectionAnswer: openAnswerWalk,
   selectionRange: hub.selectionRange,
-  view: () => ({ layout: diffMode, focus: focusMode, forms: foldForms, notes: lineNotes, marks: explanationMarks }),
+  view: () => ({ layout: diffMode, marks: explanationMarks }),
   toggleLayout: () => toggleLayout(),
   toggleFocus: () => toggleFocus(),
-  setForms,
-  toggleNotes,
   setMarks,
   openKeys,
+  openEditor: () => openEditorSettings({ view: () => ({ forms: foldForms, hide: hideForms, kindsOff: formKindsOff, focus: focusMode, notes: lineNotes, marks: explanationMarks }), setForms, toggleFocus: () => toggleFocus(), toggleNotes, setMarks }),
   openSettings: openCursorSettings,
   settingsChanged: drawWindow,
   cost: () => costKey,

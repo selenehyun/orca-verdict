@@ -67,13 +67,13 @@ The review-order bar shows where to start and what you’ve seen. Open the chang
 
 A project can decide that order in a `REVIEW.md` at the top of its repository, [in its own words](docs/reference.md#reviewmd): what to look at first and what is safe to skim.
 
-The gear at the right end of the review header opens **View settings**: Unified or Split, Focus view, Fold formatting changes, Explanations, the cursor's guidance level and color, and the guide. **Change shortcuts…** there lets you [change the review's keys](docs/reference.md#changing-keys): press an action's key, then the new one.
+The gear at the right end of the review header opens **View settings**: Unified or Split, the cursor's guidance level and color, the guide, and **Editor settings…**, which has formatting changes, Focus view, who last changed a line, and Explanations. **Change shortcuts…** there lets you [change the review's keys](docs/reference.md#changing-keys): press an action's key, then the new one.
 
 ## Understand the change
 
 **See what only moved.** Code cut in one place and pasted in another is blue instead of red and green, with a bar at its left, and only the lines changed on the way keep their colors. A title above it, at both ends, says what moved, where to or where from, which lines it is here, and how many were removed, added or edited on the way: press that to go through them. A line dropped on the way shows in red at the new place too. **View new place** and **View old place** take you to the other end. Verdict marks only [moves it is sure of](docs/reference.md#moved-code).
 
-**Skip what a formatter did.** Changed lines that differ only in white space, line breaks, quotes and the like fold into one row in the diff's colors that says what changed, such as **−1 +4 Only line breaks, commas, semicolons changed**. Press it to see them. Verdict folds only [what it can prove](docs/reference.md#formatting-changes), and never a line with a finding, comment, note, explanation or changed behavior. **Fold formatting changes** in View settings shows the first line of the code in place of the line counts, or turns it off.
+**Skip what a formatter did.** Changed lines that differ only in white space, line breaks, quotes and the like fold into one row in the diff's colors that says what changed, such as **−1 +4 Only line breaks, commas, semicolons changed**. Press it to see them. Verdict folds only [what it can prove](docs/reference.md#formatting-changes), and never a line with a finding, comment, note, explanation or changed behavior. **Editor settings…** in View settings shows the first line of the code in place of the line counts, picks which kinds of formatting count, hides such lines like GitHub's **Hide whitespace**, or shows them as is. When they are hidden, a file's title says how many, and a press shows them.
 
 **Open the lines a diff skips.** The `@@` row opens all skipped lines or, for longer gaps, opens them 20 at a time. Once they're all open, fold them from the same row. You can ask your agent about those lines. See the [skipped-line controls and limits](docs/reference.md#skipped-lines).
 
