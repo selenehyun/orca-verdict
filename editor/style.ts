@@ -118,7 +118,6 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* The box's top line and corners, over the code and the title row's last pixel, with the page's colour outside the corners. */
 .track::before { content: ''; position: sticky; z-index: 3; height: calc(var(--orca-radius) + 2px); margin-bottom: calc(var(--box-end) - var(--orca-radius) - 2px); border-radius: var(--orca-radius) var(--orca-radius) 0 0; outline: 1px solid var(--orca-border); box-shadow: 0 0 0 var(--orca-radius) var(--orca-background); clip-path: inset(-2px -2px 2px); /* 2px, or its bottom line shows in a zoomed window */ pointer-events: none; }
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; outline: 1px solid var(--orca-border); }
-.form-diff-note { position: absolute; z-index: 3; inset: auto 0 0; background: var(--orca-background); padding: 4px 8px; font-size: 12px; }
 .host.rediffing-forms .monaco-editor :is(.line-delete-selectable, .inline-deleted-margin-view-zone, .view-overlays .line-delete, .view-overlays .line-insert, .gutter-delete, .gutter-insert, .delete-sign, .insert-sign) { visibility: hidden; }
 .host.rediffing-forms .monaco-editor :is(.char-insert, .char-delete) { background: none; border: 0; }
 /* The halves meet in the box's own line, not in Monaco's shadows. */

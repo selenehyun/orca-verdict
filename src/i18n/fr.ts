@@ -150,6 +150,7 @@ export const fr: Catalog = {
   'meter.aria': 'Progression des décisions',
   'narrow.folded': 'La fenêtre est étroite : la liste est repliée · ≡ ou {key.list} pour l’ouvrir',
   'narrow.split': 'La vue côte à côte demande une fenêtre plus large · ≡ ou {key.list} pour replier la liste · {key.layout} pour la vue unifiée',
+  'diff.marksUnavailable': 'Les modifications de ce fichier ne peuvent pas encore être signalées.',
   'diff.loading': 'Chargement des modifications…',
   'file.added': 'Nouveau fichier',
   'file.untracked': 'Nouveau fichier · non suivi par Git',

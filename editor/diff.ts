@@ -273,7 +273,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       dropDraw(s.top)
       dropDraw(s.loose)
       dropDraw(s.head)
-      clearTimeout(s.formDiffTimer)
+      formDiff(s, 'shown')
       s.editor?.dispose()
       s.models?.original.dispose()
       s.models?.modified.dispose()
@@ -489,26 +489,30 @@ function replaceLines(model: monaco.editor.ITextModel, text: string) {
   model.applyEdits([{ range: new monaco.Range(start + 1, 1, last, model.getLineMaxColumn(last)), text: now.slice(start, now.length - end).join('\n') }])
 }
 
-const FORM_DIFF_WAIT = 3_000
+// Monaco's normal budget is 5 s, before worker delivery and render.
+const FORM_DIFF_WAIT = 7_000
 
-function waitForFormDiff(s: Section, retry = false) {
+function formDiff(s: Section, state: 'shown' | 'waiting' | 'retrying' | 'failed') {
   clearTimeout(s.formDiffTimer)
-  s.formDiffTimer = window.setTimeout(() => {
-    if (!s.stale || !s.host.isConnected) return
-    const tryAgain = () => waitForFormDiff(s, true)
-    s.formDiffNote?.remove()
-    if (!retry) return tryAgain()
-    const failed = t('gap.failed', { error: t('live.timeout', { s: FORM_DIFF_WAIT / 1000 }) })
-    s.formDiffNote = h('div', { class: 'form-diff-note fail-note', role: 'alert' }, failed, ' ', btn(t('action.retry'), { class: 'link' }, tryAgain))
-    s.host.append(s.formDiffNote)
-  }, FORM_DIFF_WAIT)
-  if (!retry) return
+  s.host.classList.toggle('rediffing-forms', state !== 'shown')
+  if (s.formDiffNote?.contains(document.activeElement)) s.head.querySelector<HTMLElement>('.name')?.focus({ preventScroll: true })
   s.formDiffNote?.remove()
-  s.formDiffNote = h('div', { class: 'form-diff-note', role: 'status' }, t('diff.loading'))
-  s.host.append(s.formDiffNote)
-  // Changing the comparison budget re-runs Monaco on the current models without resetting the editor.
-  s.formDiffLimit = s.formDiffLimit === 10_000 ? 5_000 : 10_000
-  s.editor?.updateOptions({ maxComputationTime: s.formDiffLimit })
+  s.formDiffNote = undefined
+  if (state === 'shown') return
+  if (state === 'failed') {
+    s.formDiffNote = h('div', { class: 'hunk-head fail-note', role: 'alert' }, t('diff.marksUnavailable'), ' ',
+      btn(t('action.retry'), { class: 'link' }, () => formDiff(s, 'retrying')))
+    s.head.after(s.formDiffNote)
+    return
+  }
+  s.formDiffTimer = window.setTimeout(() => {
+    if (s.host.isConnected && s.host.classList.contains('rediffing-forms')) formDiff(s, state === 'waiting' ? 'retrying' : 'failed')
+  }, FORM_DIFF_WAIT)
+  if (state === 'retrying') {
+    // A different budget asks Monaco to compare the same models again.
+    s.formDiffLimit = s.formDiffLimit === 6_000 ? 5_000 : 6_000
+    s.editor?.updateOptions({ maxComputationTime: s.formDiffLimit })
+  }
 }
 
 /** The numbers of folded lines, for their row: the last one too when there is room. */
@@ -590,18 +594,13 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       }
       layTwins(s)
       positionBehavior()
-      requestAnimationFrame(() => {
-        if (s.editor !== ed) return
-        if (!s.stale && s.host.classList.contains('rediffing-forms')) {
-          ed.getOriginalEditor().render(true)
-          mod.render(true)
-          s.host.classList.remove('rediffing-forms')
-          clearTimeout(s.formDiffTimer)
-          s.formDiffNote?.remove()
-          s.formDiffNote = undefined
-        }
-        revealAnchors(s, file.path)
+      if (s.host.classList.contains('rediffing-forms')) queueMicrotask(() => {
+        if (s.editor !== ed || s.stale) return
+        ed.getOriginalEditor().render(true)
+        mod.render(true)
+        formDiff(s, 'shown')
       })
+      requestAnimationFrame(() => { if (s.editor === ed) revealAnchors(s, file.path) })
       fit()
     })
     s.host.addEventListener('pointerover', (e) => { // before the page's tooltip looks for a title (tip.tsx)
@@ -642,21 +641,17 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   if (s.key !== key) {
     s.key = key
     s.stale = true
-    if (s.drawn === file.hunks) {
-      // Only rows or gaps opened or closed, or code found moved: the code around them keeps its colours meanwhile.
-      s.sides = buildSides(shownFile(file))
-      // Monaco's old change ranges still refer to the previous model lines.
-      if (changedForms && (s.models!.original.getValue() !== s.sides.original || s.models!.modified.getValue() !== s.sides.modified)) {
-        s.host.classList.add('rediffing-forms')
-        s.formDiffNote?.remove()
-        s.formDiffNote = undefined
-        waitForFormDiff(s)
-      }
+    const replaced = s.drawn !== file.hunks
+    const sides = buildSides(shownFile(file))
+    if ((changedForms || replaced || s.host.classList.contains('rediffing-forms')) &&
+      (s.models!.original.getValue() !== sides.original || s.models!.modified.getValue() !== sides.modified)) formDiff(s, 'waiting')
+    if (!replaced) {
+      s.sides = sides
       replaceLines(s.models!.original, s.sides.original)
       replaceLines(s.models!.modified, s.sides.modified)
     } else {
       s.refold ??= { sides: s.sides, lines: focusMode ? unfolded(ed) : [] }
-      s.sides = buildSides(shownFile(file))
+      s.sides = sides
       s.models!.original.setValue(s.sides.original)
       s.models!.modified.setValue(s.sides.modified)
       if (lastPlus?.path === file.path) lastPlus = undefined // its number can be another line now

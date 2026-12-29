@@ -11,8 +11,8 @@ import ts from '../../vendor/typescript/typescript.cjs'
 
 export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   const { files } = JSON.parse(readFileSync(new URL(`./formatting${REVIEW_EXT}`, import.meta.url), 'utf8'))
-  const wait = async (expr) => {
-    for (let i = 0; i < 80; i++) {
+  const wait = async (expr, tries = 80) => {
+    for (let i = 0; i < tries; i++) {
       const result = await ev(expr)
       if (result) return result
       await sleep(100)
@@ -218,33 +218,70 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   }
   await capture("refolded")
 
-  // send.ts also deletes "return early", well below the formatting row. A compare that never
-  // answers must not leave that real deletion silently hidden.
+  // send.ts also deletes "return early", well below the formatting row. Finish opening
+  // while the tab has no frames, then load a new commit whose worker never answers.
   assert.ok((await ev(painted)).some(([kind, , text]) => kind === 'removed' && text === 'return early'))
+  const file = '.file[aria-label="src/send.ts"]'
   await ev(`(() => {
     const post = Worker.prototype.postMessage
+    const raf = window.requestAnimationFrame
+    const frames = []
     window.__heldFormDiffs = 0
+    window.__formDiffReply = false
     window.__resumeFormDiffs = () => { Worker.prototype.postMessage = post }
+    window.__resumeFormFrames = () => {
+      delete document.visibilityState
+      window.requestAnimationFrame = raf
+      for (const frame of frames) raf(frame)
+    }
     Worker.prototype.postMessage = function (message, ...rest) {
       if (message.method === '$computeDiff' && message.args[0].includes('src/send.ts')) {
-        window.__heldFormDiffs++
-        return
+        if (window.__holdNewCommit) { window.__heldFormDiffs++; return }
+        const received = ({ data }) => {
+          if (data.seq !== message.req) return
+          this.removeEventListener('message', received)
+          window.__formDiffReply = true
+        }
+        this.addEventListener('message', received)
       }
       return post.call(this, message, ...rest)
     }
+    document.querySelector(${JSON.stringify(call)}).click()
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    window.requestAnimationFrame = (frame) => frames.push(frame)
   })()`)
-  await ev(`document.querySelector(${JSON.stringify(call)}).click()`)
   await expanded(call, true)
+  await wait('window.__formDiffReply')
+  await sleep(3600)
+  await ev(`(() => {
+    window.__holdNewCommit = true
+    const r = JSON.parse(window.__text)
+    const file = r.files.find(f => f.path === 'src/send.ts')
+    file.content.head = file.content.head.replace('const RETRIES = 5', 'const RETRIES = 6')
+    for (const hunk of file.hunks) for (const line of hunk.lines) line.text = line.text.replace('const RETRIES = 5', 'const RETRIES = 6')
+    window.__handlers['review.reload'] = async () => ({ text: JSON.stringify(r) })
+    window.__pon['review.reloadDisk'].forEach(fn => fn({}))
+  })()`)
   await wait('window.__heldFormDiffs > 0')
-  const failed = `document.querySelector(${JSON.stringify(call)}).closest('.host').querySelector('[role="alert"] .link')`
-  await wait(`${failed}?.checkVisibility()`)
+  await ev('window.__resumeFormFrames()')
+  const failed = `document.querySelector(${JSON.stringify(file)}).querySelector('[role="alert"] .link')`
+  await wait(`${failed}?.checkVisibility()`, 175)
   assert.equal(await ev('window.__heldFormDiffs'), 2, 'one automatic retry')
-  await ev(`window.__resumeFormDiffs(); ${failed}.click()`)
+  assert.ok(await ev(`${failed}.closest('[role="alert"]').getBoundingClientRect().bottom <= document.querySelector(${JSON.stringify(file + ' .track')}).getBoundingClientRect().top`),
+    'the file alert does not cover the code')
+  await ev(`window.__resumeFormDiffs(); ${failed}.focus(); ${failed}.click()`)
+  assert.equal(await ev(`document.activeElement.matches(${JSON.stringify(file + ' .file-head .name')})`), true)
   await wait("!document.querySelector('.rediffing-forms')")
   assert.ok((await ev(painted)).some(([kind, , text]) => kind === 'removed' && text === 'return early'))
-  await ev(`document.querySelector(${JSON.stringify(call)}).click()`)
-  await expanded(call, false)
-  await wait("!document.querySelector('.rediffing-forms')")
+  if (await ev(`document.querySelector(${JSON.stringify(call)}).ariaExpanded`) === 'true') {
+    await ev(`document.querySelector(${JSON.stringify(call)}).click()`)
+    await expanded(call, false)
+    await wait("!document.querySelector('.rediffing-forms')")
+  }
+  // The rest of the scene expects the original seeded commit.
+  await ev(`window.__handlers['review.reload'] = async () => ({ text: ${JSON.stringify(JSON.stringify(JSON.parse(readFileSync(new URL(`./formatting${REVIEW_EXT}`, import.meta.url), 'utf8'))))} });
+    window.__pon['review.reloadDisk'].forEach(fn => fn({}))`)
+  await wait(`document.querySelector(${JSON.stringify(file)}).innerText.includes('RETRIES\\u00a0=\\u00a05')`)
 
   // Editor settings: as they are shows every line, on again folds them all, also what was opened.
   const choose = async (anchor) => { await ev(`document.querySelector('[data-anchor="${anchor}"]').click()`); await sleep(500) }

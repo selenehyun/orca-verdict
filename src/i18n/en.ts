@@ -153,6 +153,7 @@ export const en = {
   'meter.aria': 'Decision progress',
   'narrow.folded': 'The window is narrow, so the list is folded · ≡ or {key.list} to open',
   'narrow.split': 'Split view needs a wider window · ≡ or {key.list} to fold the list · {key.layout} for unified',
+  'diff.marksUnavailable': 'This file’s changes can’t be marked yet.',
   'diff.loading': 'Loading the changes…',
   'file.added': 'New file',
   'file.untracked': 'New file · not tracked by Git',

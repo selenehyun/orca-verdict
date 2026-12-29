@@ -150,6 +150,7 @@ export const es: Catalog = {
   'meter.aria': 'Progreso de las decisiones',
   'narrow.folded': 'La ventana es estrecha, así que la lista está plegada · ≡ o {key.list} para abrirla',
   'narrow.split': 'La vista dividida necesita una ventana más ancha · ≡ o {key.list} para plegar la lista · {key.layout} para la vista unificada',
+  'diff.marksUnavailable': 'Aún no se pueden marcar los cambios de este archivo.',
   'diff.loading': 'Cargando los cambios…',
   'file.added': 'Archivo nuevo',
   'file.untracked': 'Archivo nuevo · sin seguimiento en Git',
