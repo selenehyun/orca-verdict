@@ -648,16 +648,6 @@ export async function pollStackMerge(gh: GitHub, ref: PrRef, uuid: string): Prom
   return next.status === 'pending' || next.status === 'unknown' ? { status: 'pending', uuid } : next
 }
 
-/** The PRs can outlive either the stack or the asynchronous merge resource. */
-export async function stackMerged(gh: GitHub, ref: PrRef, viewer: string, numbers: number[]) {
-  if (!numbers.length || !numbers.every((n) => Number.isSafeInteger(n) && n > 0)) return false
-  const answer = await pageAs<{ repository: Record<string, { state: string } | null> }>(gh,
-    `query($owner: String!, $repo: String!) { viewer { login } repository(owner: $owner, name: $repo) {
-      ${numbers.map((n) => `p${n}: pullRequest(number: ${n}) { state }`).join(' ')}
-    } }`, { owner: ref.owner, repo: ref.repo }, viewer, { noWait: true })
-  return numbers.every((n) => answer.repository?.[`p${n}`]?.state === 'MERGED')
-}
-
 /** Send once. The worker records the accepted UUID and may resume its reads independently. */
 export async function mergeStack(gh: GitHub, ref: PrRef, viewer: string, head: string, shown: PrStack, method = shown.method): Promise<StackMergeResult | { changed: PrStack | null }> {
   const latest = await readStack(gh, ref, viewer)

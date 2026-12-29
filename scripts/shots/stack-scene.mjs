@@ -8,7 +8,6 @@ export async function assertCurrentRowAtRest(ev, container) {
     const current = rows.find(row => row.hasAttribute('data-current'))
     if (!current || rows.length < 2) return false
     const plain = getComputedStyle(rows.find(row => row !== current)).backgroundColor
-    current.removeAttribute('data-current')
     return rows.every(row => {
       current.removeAttribute('data-current')
       row.setAttribute('data-current', 'true')
@@ -65,10 +64,12 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
     const pr = window.__gh.pr
     const stack = { number: 1, base: 'main', target: 'cart/subtotal', readOnly: false, queued: false, method: 'SQUASH', methods: ['SQUASH', 'REBASE'],
       entries: [
+        { number: 70, title: '장바구니 항목 정리', branch: 'cart/items', head: 'a'.repeat(40), state: 'OPEN' },
         { number: 71, title: '장바구니 소계 계산 분리', branch: 'cart/subtotal', head: 'a'.repeat(40), state: 'OPEN' },
         { number: pr.number, title: '주문에 할인 적용', branch: 'cart/discounts', head: pr.headSha, state: 'OPEN' },
         { number: 73, title: '장바구니에 할인 금액 표시', branch: 'cart/discount-label', head: 'b'.repeat(40), state: 'OPEN' }
       ] }
+    if (${JSON.stringify(variant)} === 'first') stack.entries.push(stack.entries.splice(2, 1)[0])
     if (${JSON.stringify(variant)} === 'blocked') {
       stack.entries[0].reason = 'checks'
       stack.block = { pr: 71, reason: 'checks' }
@@ -92,15 +93,14 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   await press('[data-anchor="stack.position"]')
   await until(has('#stack-list:popover-open'))
   await assertCurrentRowAtRest(ev, "#stack-list")
-  await ev(`document.querySelector('#stack-list .stack-entries').prepend(document.querySelector('#stack-list [data-current]'))`)
   await shot('list')
-  await ev(`const list = document.querySelector('#stack-list .stack-entries'); list.insertBefore(list.children[0], list.children[2])`)
-  await press('#stack-list li:first-child button')
+  await press('#stack-list li:not([data-current]) button')
   await until('window.__openedStackPr?.endsWith("#73")')
   if (await ev('document.body.classList.contains("list-collapsed")')) await press('[data-anchor="header.list"]')
   await conversation()
   await until(has('[data-anchor="tab.conversation"][aria-selected="true"]'))
   await until(has('[data-anchor="stack.merge"]'))
+  const note = 'document.querySelector("#stack-merge-note")?.textContent.includes("병합됨")'
   if (variant === 'blocked') await until(has('.stack-merge-box .stack-reason'))
   if (variant === 'queue') await until(`document.querySelector('[data-anchor="stack.merge"]').textContent.includes("대기열")`)
   await ev(`document.querySelector('.stack-merge-box').scrollIntoView({ block: 'end' })`)
@@ -114,13 +114,13 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   await until('window.__pendingReads > 0')
   await sleep(150)
   await ev(`Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange'))`)
-  await ev(`window.__stackResult = { status: 'merged' }`)
+  await ev(`window.__stackResult = { status: 'merged' }; const read = window.__handlers['gh.stack']; window.__handlers['gh.stack'] = async () => { const answer = await read(); answer.stack.entries.find(row => row.number === window.__gh.pr.number).state = 'MERGED'; return answer }`)
   await sleep(5200)
-  assert.equal(await ev('document.querySelector("#stack-merge-note")?.textContent.includes("병합됨")'), false)
+  assert.equal(await ev(note), false)
   await until('window.__pendingReads > 0')
   await sleep(150)
   await ev(`Object.defineProperty(document, 'hidden', { configurable: true, value: false }); document.dispatchEvent(new Event('visibilitychange'))`)
-  await until('document.querySelector("#stack-merge-note")?.textContent.includes("병합됨")')
+  await until(note)
   assert.equal(await ev('window.__gh.writes.some((write) => write.op === "merge")'), false)
 
   // Destroy the frame. The stand-in's journal lives outside it, as the worker's does.
