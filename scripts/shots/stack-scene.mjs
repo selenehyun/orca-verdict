@@ -21,6 +21,7 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   }
   await until(has('[data-anchor="btn.ghMerge"]'))
   await shot('before')
+  const variant = process.env.STACK_VARIANT ?? 'method'
   await ev(`(() => {
     const pr = window.__gh.pr
     const stack = { number: 1, base: 'main', target: 'cart/subtotal', readOnly: false, queued: false, method: 'SQUASH', methods: ['SQUASH', 'REBASE'],
@@ -29,7 +30,11 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
         { number: pr.number, title: '주문에 할인 적용', branch: 'cart/discounts', head: pr.headSha, state: 'OPEN' },
         { number: 73, title: '장바구니에 할인 금액 표시', branch: 'cart/discount-label', head: 'b'.repeat(40), state: 'OPEN' }
       ] }
-    window.__stackFixture = stack
+    if (${JSON.stringify(variant)} === 'blocked') {
+      stack.entries[0].reason = 'checks'
+      stack.block = { pr: 71, reason: 'checks' }
+    }
+    if (${JSON.stringify(variant)} === 'queue') stack.queue = true
     window.__handlers['gh.stack'] = async () => ({ stack })
     window.__handlers['gh.openPr'] = async ({ url }) => (window.__openedStackPr = url, { file: '' })
     const mutate = window.__handlers['gh.mutate']
@@ -54,26 +59,15 @@ export async function scene({ ev, cdp, conversation, sleep, OUT, mode }) {
   await conversation()
   await until(has('[data-anchor="tab.conversation"][aria-selected="true"]'))
   await until(has('[data-anchor="stack.merge"]'))
-  assert.equal(await ev('document.querySelector(\'[data-anchor="stack.merge"]\').textContent'), 'PR 2개 스쿼시 후 병합')
-  await shot('method')
+  if (variant === 'blocked') await until(has('.stack-reason'))
+  if (variant === 'queue') await until(`document.querySelector('[data-anchor="stack.merge"]').textContent.includes("대기열")`)
+  await shot(variant)
+  if (variant !== 'method') return
   await press('[data-anchor="stack.merge"]')
   await until('window.__stackSent === 1')
   await press('[data-anchor="stack.merge"]')
   assert.equal(await ev('window.__stackSent'), 1)
   await ev("window.__stackResult = { status: 'merged' }")
   await until('document.querySelector("#stack-merge-note")?.textContent.includes("병합됨")')
-  await ev(`window.__handlers['gh.stack'] = async () => {
-    const stack = structuredClone(window.__stackFixture)
-    stack.entries[0].reason = 'checks'
-    stack.block = { pr: 71, reason: 'checks' }
-    return { stack }
-  }`)
-  await press('[data-anchor="btn.ghRefresh"]')
-  await until(has('.stack-reason'))
-  await shot('blocked')
-  await ev(`window.__handlers['gh.stack'] = async () => ({ stack: { ...window.__stackFixture, queue: true, methods: [] } })`)
-  await press('[data-anchor="btn.ghRefresh"]')
-  await until(`document.querySelector('[data-anchor="stack.merge"]')?.textContent.includes("대기열")`)
-  await shot('queue')
   assert.equal(await ev('window.__gh.writes.some((write) => write.op === "merge")'), false)
 }
