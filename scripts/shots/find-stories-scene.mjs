@@ -36,9 +36,11 @@ function worker() {
         const say = (what) => window.__finds.push(`${linked ? 'linked' : 'not linked'}: ${what}`)
         if (how === 'none') return say('none'), none
         if (how === 'offline' ? !window.__online : !linked && how === 'failed') { say('failed'); throw new Error('no connection') }
+        if (how === 'restart' && !window.__restarted) await new Promise(() => say('no answer'))
         if (!linked) {
-          if (how === 'late') await window.__late
-          if (how === 'restart') await new Promise(() => say('no answer'))
+          if (how === 'found') return say('found'), all
+          // Its answer comes after the newer one, and knows no pictures.
+          if (how === 'open') return say('no answer'), await window.__late, say('late'), { ...all, projects: [{ ...all.projects[0], making: { state: 'none' } }] }
           return say('none'), none
         }
         return say('found'), all
@@ -88,11 +90,10 @@ export async function scene({ ev, cdp, sleep, OUT, logs, name }) {
   }
   const github = process.env.GH === 'remote'
   // A checkout's review asks nothing of the worker before its file is known; a pull request's does.
-  for (const [how, before] of github ? [['empty', ['not linked: none']], ['late', []], ['failed', ['not linked: failed']], ['offline', ['not linked: failed']], ['restart', ['not linked: no answer']]] : [['refused', []]]) {
+  for (const [how, before] of github ? [['empty', ['not linked: none']], ['open', ['not linked: no answer']], ['found', ['not linked: found']], ['failed', ['not linked: failed']], ['offline', ['not linked: failed']], ['restart', ['not linked: no answer']]] : [['refused', []]]) {
     await pick(how, before)
     const reading = await read()
-    if (how === 'late') await ev('window.__answerLate(); true')
-    if (how === 'restart') await ev(`window.__pon['worker.started'].forEach((f) => f({ gen: 'another-worker' })); true`)
+    if (how === 'restart') await wait('window.__finds.length === 2'), await ev(`window.__restarted = true; window.__pon['worker.started'].forEach((f) => f({ gen: 'another-worker' })); true`)
     if (how === 'offline') {
       // Picking the file asked again, still without GitHub; no new question goes by itself.
       await until('window.__finds.length === 2', 60)
@@ -101,7 +102,18 @@ export async function scene({ ev, cdp, sleep, OUT, logs, name }) {
       if (asked.join() !== 'not linked: failed,linked: failed') wrong.push([how, 'asked', asked])
       await ev(`window.__online = true; document.querySelector('[data-anchor="btn.ghRefresh"]').click(); true`)
     }
+    if (how === 'found') {
+      // What is there stays: no second question, which would take the buttons away meanwhile.
+      await sleep(2000)
+      if ((await finds()).length !== 1) wrong.push([how, 'asked', await finds()])
+    }
     await shows(how, reading)
+    if (how === 'open') {
+      await ev('window.__answerLate(); true')
+      await sleep(500)
+      if ((await finds()).join() !== 'not linked: no answer,linked: found,not linked: late') wrong.push([how, 'asked', await finds()])
+      if (!(await ev(`!!document.querySelector('${button}')?.innerText.includes('이미지 1') && document.querySelectorAll('${ui} .screens img').length === 2`))) wrong.push([how, 'the late answer took the pictures'])
+    }
     writeFileSync(join(OUT, `find-stories-${name}-${how}.png`), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'))
   }
   // A project without a Storybook: asked once with the file, and never again.

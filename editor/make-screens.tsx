@@ -15,8 +15,8 @@ import { whereOf } from './walk'
 
 type Found = { r: Review; ask: { base: string; where: SymbolWhere; paths: string[] }; projects: ScreenProject[]; lacks?: 'sandbox' | 'browser' | 'node'; mac?: true }
 let found: Found | undefined
-/** The last question which files have a story. `file`: the tab's file when it was sent, none before the tab has one. */
-let looked: { id: string; files: ReviewFile[]; file?: string; got?: 'none' | 'failed' } | undefined
+/** The last question which files have a story. `file`: there once it is sent, with the tab's file then (undefined before the tab has one). */
+let looked: { id: string; files: ReviewFile[]; file?: string; got?: 'found' | 'none' | 'failed' } | undefined
 /** The file whose run the person started last: how far it is is said. */
 let pressed = ''
 /** What the person types about a Storybook's build, by its id, until it is kept. `refused`: they pressed Save on it. */
@@ -77,7 +77,8 @@ export function lookForStories(r: Review, files: ReviewFile[]) {
       const got = await tab('screens.find', ask, LONG)
       if (looked !== mine) return
       // None to make, or a worker that does not know the question.
-      if (!got?.projects.length) return void ((mine.got = 'none'), otherFile() && lookAgain())
+      if (!got?.projects.length) return void (mine.got = 'none')
+      mine.got = 'found'
       found = { r, ask, ...got }
       for (const { key, making } of got.projects) if (making.state === 'made') last.set(key, making.screens)
       else if (making.state === 'none') last.delete(key)
@@ -85,16 +86,14 @@ export function lookForStories(r: Review, files: ReviewFile[]) {
       void automatic()
     } catch (e) {
       console.warn('stories not looked for', e)
-      if (looked !== mine) return
-      mine.got = 'failed'
-      if (otherFile()) lookAgain()
+      if (looked === mine) mine.got = 'failed'
     }
   }), 1000)
 }
-const otherFile = () => !!keptFile() && keptFile() !== looked?.file
-/** Asks once more when the tab got its file or GitHub could be read: a question that failed, or that found none without this file. */
+/** Asks once more when the tab got its file or GitHub could be read: a question that failed, or that found none or is still open without this file. */
 export function lookAgain() {
-  if (!review || !looked?.got || (looked.got === 'none' && !otherFile())) return
+  if (!review || !looked || looked.got === 'found') return
+  if (looked.got !== 'failed' && (!('file' in looked) || !keptFile() || keptFile() === looked.file)) return
   const { files } = looked
   looked = undefined
   lookForStories(review, files)
