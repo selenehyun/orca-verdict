@@ -149,15 +149,60 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   assert.deepEqual(await ev(`[...document.querySelectorAll('.file-head')].map((x) => [Number(x.querySelector('.plus').textContent.slice(1)), Number(x.querySelector('.minus').textContent.slice(1))])`), counts, 'the counts stay')
 
   const expanded = (sel, value) => wait(`document.querySelector(${JSON.stringify(sel)})?.ariaExpanded === "${value}"`)
+  const painted = `(() => {
+    const root = document.querySelector(${JSON.stringify(call)}).closest('.host')
+    const frame = root.querySelector(':scope > .form-frame') ?? root
+    const lines = [...frame.querySelectorAll('.editor .view-line')]
+      .sort((a, b) => a.closest('.editor').classList.contains('modified') - b.closest('.editor').classList.contains('modified')
+        || a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+    return lines.flatMap((line) => {
+      const rect = line.getBoundingClientRect()
+      if (!rect.width || !line.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return []
+      const ed = line.closest('.editor')
+      const at = (sel) => [...ed.querySelectorAll(sel)].find((x) => Math.abs(x.getBoundingClientRect().top - rect.top) < 1)
+      const change = line.closest('.line-delete') ?? at('.view-overlays :is(.line-delete, .line-insert)')
+      return [[change?.classList.contains('line-delete') ? 'removed' : change ? 'added' : 'context',
+        at('.margin .line-numbers')?.textContent ?? '', line.textContent.replaceAll(String.fromCharCode(160), ' ').trim()]]
+    })
+  })()`
+  const contextOnly = new Set(files[0].hunks.flatMap((h) => h.lines.filter((l) => l.type === 'ctx').map((l) => l.text.trim())))
+  for (const { lines } of files[0].hunks) for (const l of lines) if (l.type !== 'ctx') contextOnly.delete(l.text.trim())
+  const beforeToggle = () => ev(`(() => {
+    window.__formFramesDone = new Promise((done) => {
+      document.querySelector(${JSON.stringify(call)}).addEventListener('pointerdown', () => {
+        const start = performance.now(), frames = []
+        const frame = () => {
+          frames.push(${painted})
+          if (performance.now() - start < 400) requestAnimationFrame(frame)
+          else done(frames)
+        }
+        requestAnimationFrame(frame)
+      }, { once: true, capture: true })
+    })
+    return true
+  })()`)
+  const checkFrames = async () => {
+    const frames = await ev('window.__formFramesDone')
+    for (const lines of frames) assert.deepEqual(lines.filter(([kind, , text]) => kind !== 'context' && contextOnly.has(text)), [],
+      'an unchanged line never looks removed or added during a frame')
+  }
+  const folded = await ev(painted)
   const at = await box(call)
+  await beforeToggle()
   await click(at.x, at.y)
   await expanded(call, true)
   await wait(`[...document.querySelectorAll('.editor.modified .${split ? 'view-lines' : 'line-delete'} .view-line')].some((line) => line.textContent.includes(${JSON.stringify(split ? 'currency:' : 'locale:')}))`)
+  await checkFrames()
+  await wait("!document.querySelector('.form-frame')")
   assert.equal((await box(call)).top, at.top)
   assert.match(await code("src/send.ts"), /currency: invoice\.currency,/)
   await capture("opened")
+  await beforeToggle()
   await click(at.x, at.y)
   await expanded(call, false)
+  await checkFrames()
+  await wait("!document.querySelector('.form-frame')")
+  assert.deepEqual(await ev(painted), folded, 'the settled kind, number and text match before opening')
   assert.equal((await box(call)).top, at.top)
   assert.doesNotMatch(await code("src/send.ts"), /currency: invoice\.currency,/)
   await sleep(300)
@@ -167,6 +212,7 @@ export async function scene({ ev, cdp, click, drag, sleep, OUT, name, logs }) {
   for (const [key, keyCode, state] of [["Enter", 13, true], [" ", 32, false]]) {
     for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent', { type, key, code: keyCode === 13 ? 'Enter' : 'Space', windowsVirtualKeyCode: keyCode, ...(type === 'keyDown' ? { text: keyCode === 13 ? '\r' : ' ' } : {}) })
     await expanded(body, state)
+    await wait("!document.querySelector('.form-frame')")
     assert.equal((await box(body)).top, keyboardTop)
     assert.equal(await ev(`document.activeElement.matches(${JSON.stringify(body)})`), true)
   }

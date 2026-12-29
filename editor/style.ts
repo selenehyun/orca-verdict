@@ -118,6 +118,8 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* The box's top line and corners, over the code and the title row's last pixel, with the page's colour outside the corners. */
 .track::before { content: ''; position: sticky; z-index: 3; height: calc(var(--orca-radius) + 2px); margin-bottom: calc(var(--box-end) - var(--orca-radius) - 2px); border-radius: var(--orca-radius) var(--orca-radius) 0 0; outline: 1px solid var(--orca-border); box-shadow: 0 0 0 var(--orca-radius) var(--orca-background); clip-path: inset(-2px -2px 2px); /* 2px, or its bottom line shows in a zoomed window */ pointer-events: none; }
 .host { position: sticky; isolation: isolate; border-radius: var(--orca-radius); overflow: hidden; outline: 1px solid var(--orca-border); }
+.form-frame { position: absolute; inset: 0; z-index: 4; background: var(--orca-background); }
+.host:has(> .form-frame) > :not(.form-frame) { opacity: 0; }
 /* The halves meet in the box's own line, not in Monaco's shadows. */
 .host .monaco-diff-editor.side-by-side .editor.original { box-shadow: none; }
 .host .monaco-diff-editor.side-by-side .editor.modified { box-shadow: -1px 0 var(--orca-border); }

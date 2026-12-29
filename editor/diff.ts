@@ -68,6 +68,9 @@ export type Section = {
   /** Split view: cards sit here, across both columns, over empty zones that hold their place. */
   layer: HTMLElement
   editor?: monaco.editor.IStandaloneDiffEditor
+  diffView?: monaco.editor.IDiffEditorViewModel
+  formFrame?: HTMLElement
+  formFrameUpdate?: Promise<void>
   models?: { original: monaco.editor.ITextModel; modified: monaco.editor.ITextModel }
   sides: Sides
   key: string
@@ -271,6 +274,7 @@ export function renderDiff(r: Review, returning = false, resizeCard?: string, fi
       dropDraw(s.loose)
       dropDraw(s.head)
       s.editor?.dispose()
+      s.diffView?.dispose()
       s.models?.original.dispose()
       s.models?.modified.dispose()
       s.section.remove()
@@ -485,6 +489,37 @@ function replaceLines(model: monaco.editor.ITextModel, text: string) {
   model.applyEdits([{ range: new monaco.Range(start + 1, 1, last, model.getLineMaxColumn(last)), text: now.slice(start, now.length - end).join('\n') }])
 }
 
+/** The old diff's ranges refer to the old text until Monaco finishes comparing the new models. */
+function keepFormFrame(s: Section) {
+  if (s.formFrame || !s.diffed || s.stale) return
+  const pictures = Array.from(s.host.children, (child) => child.cloneNode(true) as HTMLElement)
+  for (const picture of pictures) {
+    picture.inert = true
+    for (const node of [picture, ...picture.querySelectorAll('[id], [data-anchor], [data-key]')]) {
+      node.removeAttribute('id')
+      node.removeAttribute('data-anchor')
+      node.removeAttribute('data-key')
+    }
+  }
+  s.formFrame = h('div', { class: 'form-frame', 'aria-hidden': 'true' }, ...pictures)
+  s.host.append(s.formFrame)
+}
+
+function showFormFrameWhenReady(s: Section) {
+  const view = s.diffView
+  if (!s.formFrame || !view) return
+  const update = s.formFrameUpdate = view.waitForDiff()
+  void update.then(() => {
+    if (s.formFrameUpdate !== update || !s.host.isConnected) return
+    syncScroll(s)
+    s.editor?.getModifiedEditor().render(true)
+    if (s.split) s.editor?.getOriginalEditor().render(true)
+    s.formFrame?.remove()
+    s.formFrame = undefined
+    s.formFrameUpdate = undefined
+  })
+}
+
 /** The numbers of folded lines, for their row: the last one too when there is room. */
 const rowNos = ([from, to]: [number, number]) => (from === to ? `${from}` : `${from}–${`${from}${to}`.length > 6 ? '' : to}`)
 /** The number of each line. */
@@ -500,6 +535,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
   const look = formLook(file)
   const moved = endsIn(file.path)
   const key = JSON.stringify([file.hunks, look.rows.map((x) => x.id), look.open && [...look.open].map((x) => x.id), look.hidden.map((x) => x.id), moved, gapSig(file)])
+  if (s.drawn === file.hunks && (s.openForms?.size !== look.open?.size || [...s.openForms ?? []].some((span) => !look.open?.has(span)))) keepFormFrame(s)
   if (s.key !== key) (s.forms = look.rows, s.openForms = look.open, s.hidden = look.hidden, s.moved = moved)
   s.formWait = look.wait
   s.gaps = lookOf(file)
@@ -516,7 +552,8 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
     exposeZones(s.editor.getModifiedEditor())
     keepMoves(s, file.path)
     copyCodeOnly(s.editor.getModifiedEditor())
-    s.editor.setModel(s.models)
+    s.diffView = s.editor.createViewModel(s.models)
+    s.editor.setModel(s.diffView)
     repaintDeleted(s.editor, s.models.original, () => !!s.split)
     s.host.append(s.layer)
     const sideways = (e: WheelEvent) => {
@@ -615,6 +652,7 @@ function updateEditor(s: Section, file: ReviewFile, r: Review, news: Set<string>
       s.models!.modified.setValue(s.sides.modified)
       if (lastPlus?.path === file.path) lastPlus = undefined // its number can be another line now
     }
+    showFormFrameWhenReady(s)
   }
   const sides = s.sides
   colorDiff(s, file, r)
