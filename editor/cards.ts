@@ -497,7 +497,7 @@ export function bindKeys() {
     const t = e.target as HTMLElement
     // A held Enter presses a button once (the browser would press it again and again), in the Open PR form too.
     if (e.repeat && e.key === 'Enter' && t.closest('button, a, summary')) return e.preventDefault()
-    if (!review || e.defaultPrevented) return
+    if (!review || e.defaultPrevented || (e.key === 'Escape' && t.matches('[data-cancel-delete], [data-confirm-delete]'))) return
     /** What a held key does once: decisions, sends and toggles. Moves (J/K, N, the walkthrough's steps) and text repeat. */
     const once = (act: () => unknown) => void (e.repeat || act())
     const typing = t.matches('textarea, input:not([type="range"])') && !t.classList.contains('inputarea')

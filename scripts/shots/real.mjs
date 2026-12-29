@@ -7867,7 +7867,7 @@ if (process.argv[5] === 'new-card') {
 const composerBounds = (frame, footer = ':scope > .gh-row') => ev(`(() => {
   const box = document.querySelector(${JSON.stringify(frame)}), row = box.querySelector(${JSON.stringify(footer)});
   const bounds = box.getBoundingClientRect();
-  const buttons = [...row.querySelectorAll('button')].filter(button => button.checkVisibility());
+  const buttons = [...row.querySelectorAll('button:not([inert] *)')].filter(button => button.checkVisibility());
   return {
     padding: getComputedStyle(box).padding,
     bottom: buttons.length > 0 && buttons.every(button => {
@@ -12403,7 +12403,7 @@ if (process.argv[5] === 'gh') {
     assert.deepEqual(thread, { said: ['This one repeats the label above.', 'It is: the header uses it.'], rules: ['0px', '0px'], line: false, beside: false, last: ['reply:apart-1', '질문', '해결'] })
 
     // Tab goes on as the eye does, and the place is heard whole.
-    const stops = await ev(`[...document.querySelectorAll('${item('apart-1')} :is(button, a, textarea)')].filter((e) => e.checkVisibility()).map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top + b.height / 2), b.left] })`)
+    const stops = await ev(`[...document.querySelectorAll('${item('apart-1')} :is(button, a, textarea):not([inert] *)')].filter((e) => e.checkVisibility()).map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top + b.height / 2), b.left] })`)
     assert.ok(stops.every(([y, x], i) => !i || y > stops[i - 1][0] + 4 || x > stops[i - 1][1]), JSON.stringify(stops))
     assert.deepEqual(await ev(`(() => { const e = document.querySelector('${item('apart-1')}'), place = e.querySelector('.gh-where'); return [place.textContent, place.ariaLabel, e.querySelector('.gh-folder').textContent, e.querySelector('.gh-folder').title] })()`),
       ['widget-03.tsx:90', 'src/widget-03.tsx:90', 'src', 'src/widget-03.tsx'])
