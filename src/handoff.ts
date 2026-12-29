@@ -515,6 +515,8 @@ export async function agentModels(orca: OrcaWorkerApi, id: string, agent: string
 
 export function modelCatalog(orca: OrcaWorkerApi, id: string, agent: string, restore?: true) {
   return briefly(orca, 'model list', async () => {
+    // OpenCode 2's listed models are for Orca Chat. Verdict opens a terminal.
+    if (agent === 'opencode2') return []
     const result = await orcaAgent('models', id, [`--agent=${agent}`], 95_000)
     const rows = result?.models
     if (!Array.isArray(rows) || !rows.every((m) => m && typeof m.id === 'string' && m.id && typeof m.label === 'string')) throw new Error('Invalid model list')

@@ -12,7 +12,7 @@ import { afterEach, assert, hostError, mountWorker, test, type MockHost, type Te
 import { callTool, updateReview } from '../mcp/tools'
 import { reduce, resend, sendBlocked } from './decisions'
 import { parseReview, serializeReview, textTag, type Review } from './format'
-import { AGAIN_PROMPT, CONVERT_PROMPT, deliver, findReviewFile, FIX_PROMPT, handOff, newestReviewFile, typeInto, WORKER_GEN, writeSubmitted } from './handoff'
+import { AGAIN_PROMPT, CONVERT_PROMPT, deliver, findReviewFile, FIX_PROMPT, handOff, modelCatalog, newestReviewFile, typeInto, WORKER_GEN, writeSubmitted } from './handoff'
 import { nameOf, sameReview } from './merge'
 import { usedVerdictHost as mockHost, makeRepo, strict, tagsOf, until } from './test-repo'
 import * as main from './worker'
@@ -72,6 +72,22 @@ async function orcaOn(host: MockHost): Promise<OrcaWorkerApi> {
 }
 const session = (sessionId: string, running = false, agent = 'claude') => ({ sessionId, agent, title: 't', workspaceId: 'ws-1', hostId: 'local', branch: 'feature', createdAt: 1, updatedAt: 2, messageCount: 3, totalTokens: 4, running })
 const opts = { fixAgent: 'claude', pollMs: 1, focused: async () => true }
+
+test('the terminal picker omits OpenCode 2 chat models', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'verdict-opencode2-catalog-'))
+  const cli = join(dir, 'orca')
+  const env = process.env.ORCA_CLI_COMMAND
+  cleanupPicker = async () => {
+    if (env === undefined) delete process.env.ORCA_CLI_COMMAND
+    else process.env.ORCA_CLI_COMMAND = env
+    await rm(dir, { recursive: true, force: true })
+  }
+  const result = { ok: true, result: { models: [{ id: 'provider/model', label: 'Model' }] } }
+  await writeFile(cli, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify(result))})\n`, { mode: 0o700 })
+  process.env.ORCA_CLI_COMMAND = cli
+  const orca = await orcaOn(mockHost({ capabilities: CAPS }))
+  assert.deepEqual(await modelCatalog(orca, 'opencode2-catalog', 'opencode2'), { value: [] })
+})
 
 test('the review opens and hands off to the saved Orca agent independently of its headless runner', async () => {
   const { root, file } = await reviewFile()
