@@ -62,6 +62,11 @@ export async function scene({ ev, cdp, conversation, key, sleep, OUT, mode }) {
   assert.equal(bounds, true)
   assert.equal(await ev('document.querySelector("#stack-effects").textContent'), '병합에는 main의 규칙이 적용되고, main의 검사가 스택의 모든 PR에서 실행돼요.')
   await assertCurrentRowAtRest(ev, '.stack-dialog')
+  assert.equal(await ev(`(() => {
+    const preview = getComputedStyle(document.querySelector('[data-anchor="stack.create"]'))
+    const ordinary = getComputedStyle(document.querySelector('[data-anchor="btn.ghMerge"]'))
+    return preview.backgroundColor === ordinary.backgroundColor && preview.color === ordinary.color
+  })()`), true)
   await shot('preview')
   if (process.env.STACK_VARIANT === 'first') return
   await key('Escape', 'Escape')
