@@ -17,6 +17,8 @@ declare module 'node:child_process' {
     stdout: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     stderr: { setEncoding(encoding: 'utf8'): void; destroy(): void; on(event: 'data', fn: (chunk: { toString(): string }) => void): void }
     on(event: 'exit' | 'close', fn: (code: number | null, signal?: string | null) => void): void
+    once(event: 'close', fn: () => void): void
+    once(event: 'error', fn: (error: Error) => void): void
     on(event: 'spawn', fn: () => void): void
     on(event: 'error', fn: (error: Error) => void): void
     kill: (signal?: 'SIGTERM' | 'SIGKILL') => boolean
@@ -43,7 +45,7 @@ declare module 'node:child_process' {
   export function fork(file: string, args: string[], options?: { execPath: string; execArgv: string[]; env: Record<string, string>; serialization: 'json'; stdio: string[] }): ChildProcess
 }
 declare module 'node:fs/promises' {
-  type Stats = { mode: number; mtimeMs: number; birthtimeMs: number; size: number; dev: number; ino: number; uid: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
+  type Stats = { mode: number; mtimeMs: number; birthtimeMs: number; size: number; nlink: number; dev: number; ino: number; uid: number; isFile(): boolean; isDirectory(): boolean; isSymbolicLink(): boolean }
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function readFile(path: string): Promise<Uint8Array>
   export function writeFile(path: string, data: string | Uint8Array, options?: { flag?: string; mode?: number }): Promise<void>

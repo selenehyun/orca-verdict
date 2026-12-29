@@ -1,11 +1,12 @@
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { readdirSync } from 'node:fs'
 import { gunzip } from 'node:zlib'
 import { DATA_DIR } from './build.mjs'
-import { execProgram, findPrograms, pathOr } from './git'
+import { execProgram, findPrograms, pathOr, programEnv } from './git'
 
 const ROOT = 'https://github.com/selenehyun/shared-tsserver/releases'
 const PROTOCOL = 1
@@ -18,7 +19,7 @@ export function sharedServerEnv(path: string) {
 }
 type File = { name: string; size: number; sha256: string }
 type Release = File & { version: string }
-type State = { current?: string; pending?: string; checked?: number }
+type State = { current?: string; pending?: string; checked?: number; consent?: boolean; hashes?: Record<string, string>; starting?: string; epoch?: number }
 export type SharedServerStatus = { enabled?: boolean } & (
   | { state: 'off' | 'checking' | 'unavailable' | 'incompatible' }
   | { state: 'failed'; reason: 'download' | 'start' }
@@ -27,7 +28,7 @@ export type SharedServerStatus = { enabled?: boolean } & (
   | { state: 'ready'; version: string; installed: boolean }
 )
 export type SharedServerChoice = { path: string; version: string; installed: boolean; home: string }
-export type SharedServerAction = 'status' | 'enable' | 'accept' | 'cancel' | 'off'
+export type SharedServerAction = 'open' | 'status' | 'enable' | 'accept' | 'cancel' | 'off'
 
 async function bytes(address: string, max: number, signal: AbortSignal, request: typeof fetch, progress?: (n: number) => void) {
   for (let i = 0; i < 5; i++) {
@@ -90,25 +91,93 @@ export function sharedServerRelease(options: {
   }))
   let status: SharedServerStatus = { state: available ? 'off' : 'unavailable' }
   let plan: Release | undefined
+  let planEpoch = 0
   let running: Promise<void> | undefined
   let checking: Promise<void> | undefined
   let enabled = false
   let controller = new AbortController()
   let updateAt = 0
   const location = (v: string) => join(directory, 'v' + v, 'shared-tsserver')
+  const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
+  async function privatePath(path: string, folder: boolean) {
+    const info = await lstat(path)
+    if ((folder ? !info.isDirectory() : !info.isFile()) || (info.mode & 0o022) ||
+      (process.getuid && info.uid !== process.getuid()) || (!folder && info.nlink !== 1))
+      throw new Error('Check the folder and the file before starting it')
+    return info
+  }
+  async function locked<T>(run: () => Promise<T>): Promise<T> {
+    if (!options.directory) {
+      await mkdir(dirname(directory), { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error })
+      await privatePath(dirname(directory), true)
+    }
+    await mkdir(directory, { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error })
+    await privatePath(directory, true)
+    const path = join(directory, 'lock')
+    await writeFile(path, '', { flag: 'wx', mode: 0o600 }).catch((error) => { if (error.code !== 'EEXIST') throw error })
+    await privatePath(path, false)
+    // The OS releases this lock even if the worker or the helper leaves unexpectedly.
+    const mac = process.platform === 'darwin'
+    const processLock = spawn(mac ? '/usr/bin/lockf' : '/usr/bin/flock', [
+      ...(mac ? ['-k', '-t', '120'] : ['-w', '120']), path,
+      '/bin/sh', '-c', 'printf ready; /bin/cat >/dev/null'
+    ], { stdio: ['pipe', 'pipe', 'ignore'] })
+    processLock.stdin.on('error', () => {})
+    const closed = new Promise<void>((done) => processLock.once('close', () => done()))
+    try {
+      await new Promise<void>((resolve, reject) => {
+        processLock.stdout.on('data', () => resolve())
+        processLock.once('error', reject)
+        void closed.then(() => reject(new Error('Server state lock unavailable')))
+      })
+      await writeFile(path, JSON.stringify(owner))
+      return await run()
+    } finally {
+      processLock.stdin.end()
+      await closed
+    }
+  }
+  const owner = { pid: process.pid, started: Date.now() }
   const read = async (): Promise<State> => {
     try {
-      const saved = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8'))
-      return { current: VERSION.test(saved.current) ? saved.current : undefined, pending: VERSION.test(saved.pending) ? saved.pending : undefined, checked: typeof saved.checked === 'number' ? saved.checked : undefined }
-    } catch { return {} }
+      await privatePath(directory, true)
+      const path = join(directory, 'state.json')
+      await privatePath(path, false)
+      const saved = JSON.parse(await readFile(path, 'utf8'))
+      const versionOf = (value: unknown) => typeof value === 'string' && VERSION.test(value) ? value : undefined
+      return { current: versionOf(saved.current), pending: versionOf(saved.pending), starting: versionOf(saved.starting),
+        epoch: typeof saved.epoch === 'number' ? saved.epoch : 0, consent: saved.consent === true, hashes: saved.hashes, checked: typeof saved.checked === 'number' ? saved.checked : undefined }
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'ENOENT') throw error
+      return {}
+    }
   }
   const save = async (state: State) => {
-    await mkdir(directory, { recursive: true, mode: 0o700 })
     const temp = await mkdtemp(join(directory, 'state-'))
     try {
       await writeFile(join(temp, 'state'), JSON.stringify(state), { mode: 0o600 })
       await rename(join(temp, 'state'), join(directory, 'state.json'))
     } finally { await rm(temp, { recursive: true, force: true }) }
+  }
+  async function verified(state: State, v: string) {
+    const path = location(v)
+    await privatePath(dirname(path), true)
+    const info = await privatePath(path, false)
+    if (info.size > MAX * 2 || !state.hashes?.[v] || digest(await readFile(path)) !== state.hashes[v])
+      throw new Error('Check the folder and the file before starting it')
+    return path
+  }
+  async function clean(state: State) {
+    for (const folder of await readdir(directory)) {
+      const v = folder.slice(1)
+      if (!folder.startsWith('v') || !VERSION.test(v) || [state.current, state.pending, state.starting].includes(v)) continue
+      const home = join(directory, folder)
+      if (await lstat(join(home, '.shared-tsserver', 'run', 'server.sock')).catch((error) => {
+        if (error.code !== 'ENOENT') throw error
+      })) continue
+      await rm(home, { recursive: true, force: true })
+      if (state.hashes) delete state.hashes[v]
+    }
   }
   const inspect = async (path: string, installed: boolean): Promise<SharedServerChoice> => {
     const info = await version(path) as { name?: unknown; protocol?: unknown; version?: unknown }
@@ -127,39 +196,21 @@ export function sharedServerRelease(options: {
       throw new Error('Release asset unavailable')
     return { name: file, size: asset.size, sha256: asset.sha256, version: manifest.version }
   }
-  async function install(release: Release, signal: AbortSignal, progress?: (n: number) => void) {
-    await mkdir(directory, { recursive: true, mode: 0o700 })
-    const lock = join(directory, 'download-' + release.version + '.lock')
-    for (;;) {
-      signal.throwIfAborted()
-      try { await mkdir(lock, { mode: 0o700 }); break }
-      catch (error) {
-        if ((error as { code?: string }).code !== 'EEXIST') throw error
-        await new Promise((done) => setTimeout(done, 200))
-      }
-    }
-    try {
-      const ready = await inspect(location(release.version), false).catch(() => undefined)
-      if (ready?.version !== release.version) await download(release, signal, progress)
-    } finally {
-      await rm(lock, { recursive: true, force: true })
-    }
-  }
-
-  async function download(release: Release, signal: AbortSignal, progress?: (n: number) => void) {
+  async function install(state: State, release: Release, signal: AbortSignal, progress?: (n: number) => void) {
+    if (await verified(state, release.version).catch(() => undefined)) return
     const contents = await bytes(ROOT + '/download/v' + release.version + '/' + release.name, release.size, signal, request, progress)
-    if (contents.length !== release.size || createHash('sha256').update(contents).digest('hex') !== release.sha256)
+    if (contents.length !== release.size || digest(contents) !== release.sha256)
       throw new Error('Release checksum or size differs')
     const binary = await new Promise<Uint8Array>((ok, no) => gunzip(contents, { maxOutputLength: MAX * 2 }, (error, result) => error ? no(error) : ok(result)))
     signal.throwIfAborted()
-    await mkdir(directory, { recursive: true, mode: 0o700 })
     const temp = await mkdtemp(join(directory, 'download-'))
     try {
       const path = join(temp, 'shared-tsserver')
       await writeFile(path, binary, { flag: 'wx', mode: 0o700 })
       if ((await inspect(path, false)).version !== release.version) throw new Error('Release version differs')
       signal.throwIfAborted()
-      await rename(temp, join(directory, 'v' + release.version))
+      await rename(temp, dirname(location(release.version)))
+      state.hashes = { ...state.hashes, [release.version]: digest(binary) }
     } finally { await rm(temp, { recursive: true, force: true }) }
   }
   function newer(next: string, current: string) {
@@ -170,26 +221,34 @@ export function sharedServerRelease(options: {
     if (checking || updateAt + DAY > clock()) return
     updateAt = clock()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
-    checking = (async () => {
-      const lock = join(directory, 'update.lock')
-      await mkdir(lock, { mode: 0o700 })
-      let state: State
-      try {
-        state = await read()
-        if ((state.checked ?? 0) + DAY > updateAt) return
-        signal.throwIfAborted()
-        await save({ ...state, checked: updateAt })
-      } finally { await rm(lock, { force: true, recursive: true }) }
-      const release = await latest(signal)
-      if (!newer(release.version, state.pending ?? current) || global()) return
-      await install(release, signal)
+    checking = locked(async () => {
+      const state = await read()
+      if (!state.consent || (state.checked ?? 0) + DAY > updateAt) return
       signal.throwIfAborted()
-      await save({ ...await read(), pending: release.version })
-    })().catch(() => {}).finally(() => { checking = undefined })
+      state.checked = updateAt
+      await save(state)
+      const release = await latest(signal)
+      if (!newer(release.version, state.pending ?? state.current ?? current) || global()) return
+      await install(state, release, signal)
+      state.pending = release.version
+      await clean(state)
+      await save(state)
+    }).catch(() => {}).finally(() => { checking = undefined })
   }
   return {
     enabled: () => enabled,
     exclude(checkout: string) { if (checkouts.size < 64) checkouts.add(checkout) },
+    launchEnv(path: string) { return programEnv([...checkouts], sharedServerEnv(path)) },
+    async changed(choice: SharedServerChoice) {
+      try {
+        const installed = global()
+        if (choice.installed || installed) return installed !== choice.path
+        const state = await read()
+        if (state.current && enabled) background(state.current)
+        return !state.consent || (state.pending ?? state.current) !== choice.version ||
+          !await lstat(choice.path).then((info) => info.isFile(), () => false)
+      } catch { return true }
+    },
     async tick() {
       if (!enabled || global()) return
       const state = await read()
@@ -203,35 +262,60 @@ export function sharedServerRelease(options: {
         catch { status = { state: 'incompatible' }; return }
       }
       const state = await read()
+      if (!state.consent) return
       for (const v of [state.pending, state.current]) {
         if (!v) continue
         try {
-          const choice = await inspect(location(v), false)
+          const path = await verified(state, v)
           background(state.current ?? v)
-          return choice
+          return { path, version: v, installed: false, home: dirname(path) }
         } catch { /* A damaged executable cannot answer a review. */ }
       }
       status = { state: 'failed', reason: 'start' }
     },
-    async started(choice: SharedServerChoice) {
-      if (!enabled) return
-      status = { state: 'ready', version: choice.version, installed: choice.installed }
-      if (!choice.installed) {
+    async connect<T>(choice: SharedServerChoice, stop: AbortSignal, dial: () => Promise<T>): Promise<T> {
+      return locked(async () => {
+        stop.throwIfAborted()
+        if (!enabled) throw new Error('Server is off')
         const state = await read()
-        if (state.pending === choice.version)
-          await save({ ...state, current: choice.version, pending: undefined })
-      }
+        if (choice.installed) {
+          if (global() !== choice.path) throw new Error('Installed server changed')
+        } else {
+          if (!state.consent || (state.pending ?? state.current) !== choice.version && state.current !== choice.version)
+            throw new Error('Downloaded server changed')
+          await verified(state, choice.version)
+          // Keep an unresolved launch until the socket is present, so off cannot remove its files.
+          state.starting = choice.version
+          await save(state)
+        }
+        const connection = await dial()
+        status = { state: 'ready', version: choice.version, installed: choice.installed }
+        if (!choice.installed) {
+          if (state.pending === choice.version) {
+            state.current = choice.version
+            delete state.pending
+          }
+          delete state.starting
+          await clean(state).then(() => save(state)).catch(() => {})
+        }
+        return connection
+      })
     },
     async failed(choice: SharedServerChoice) {
       if (!enabled) return
       status = { state: 'failed', reason: 'start' }
-      if (!choice.installed) {
+      if (!choice.installed) await locked(async () => {
         const state = await read()
-        if (state.pending === choice.version) {
-          await save({ ...state, pending: undefined })
-          await rm(join(directory, 'v' + choice.version), { recursive: true, force: true })
-        }
-      }
+        if (state.pending !== choice.version) return
+        delete state.pending
+        await save(state)
+      })
+    },
+    stop() {
+      enabled = false
+      status = { state: available ? 'off' : 'unavailable' }
+      controller.abort()
+      controller = new AbortController()
     },
     async action(action: SharedServerAction): Promise<SharedServerStatus> {
       if (!available || action === 'status') return status
@@ -240,7 +324,15 @@ export function sharedServerRelease(options: {
         plan = undefined
         controller.abort()
         await Promise.allSettled([running, checking])
-        if (action === 'off') await rm(directory, { recursive: true, force: true })
+        if (action === 'off' && await lstat(directory).catch(() => undefined)) await locked(async () => {
+          const state = await read()
+          delete state.current
+          delete state.pending
+          delete state.consent
+          state.epoch = (state.epoch ?? 0) + 1
+          await clean(state)
+          await save(state)
+        })
         controller = new AbortController()
         return status = { state: 'off' }
       }
@@ -264,26 +356,45 @@ export function sharedServerRelease(options: {
           } catch { status = { state: 'incompatible' } }
           return
         }
-        const state = await read()
         if (consent) {
-          await install(consent, signal, (received) => { status = { state: 'download', ...consent, received } })
-          signal.throwIfAborted()
-          await save({ current: consent.version, checked: clock() })
+          await locked(async () => {
+            const state = await read()
+            if (planEpoch !== (state.epoch ?? 0)) throw new Error('Please confirm the download again')
+            const selected = state.pending ?? state.current
+            const existing = selected && await verified(state, selected).catch(() => undefined)
+            if (!selected || newer(consent.version, selected) || !existing && selected === consent.version) {
+              if (!existing && selected === consent.version) {
+                delete state.current
+                delete state.pending
+                await save(state)
+              }
+              await clean(state)
+              await install(state, consent, signal, (received) => { status = { state: 'download', ...consent, received } })
+              state.current = consent.version
+              delete state.pending
+            }
+            signal.throwIfAborted()
+            state.consent = true
+            state.checked = clock()
+            await save(state)
+            status = { state: 'ready', version: (state.pending ?? state.current)!, installed: false }
+          })
           await options.onEnabled?.()
           signal.throwIfAborted()
           enabled = true
           plan = undefined
-          status = { state: 'ready', version: consent.version, installed: false }
-        } else if (state.current) {
-          reason = 'start'
-          await inspect(location(state.current), false)
-          signal.throwIfAborted()
-          await options.onEnabled?.()
-          signal.throwIfAborted()
-          enabled = true
-          status = { state: 'ready', version: state.current, installed: false }
-          background(state.current)
         } else {
+          const state = await read()
+          if (state.consent && state.current && await verified(state, state.current).catch(() => undefined)) {
+            reason = 'start'
+            await options.onEnabled?.()
+            signal.throwIfAborted()
+            enabled = true
+            status = { state: 'ready', version: state.current, installed: false }
+            background(state.current)
+            return
+          }
+          planEpoch = state.epoch ?? 0
           plan = await latest(signal)
           signal.throwIfAborted()
           status = { state: 'confirm', version: plan.version, size: plan.size }

@@ -490,22 +490,40 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
     if (await orca.settings.get('symbolServerBeta') !== true) await orca.settings.set('symbolServerBeta', true)
   } })
   const shared = sharedTypeScript(life, (reason) => orca.log(`symbols shared fallback: ${reason}`), release)
-  void orca.settings?.get('symbolServerBeta').then((enabled) => { if (enabled === true) void release.action('enable').then(() => shared?.warm()) }, () => {})
-  const checkServer = setInterval(() => void release.tick().catch(() => {}), 60 * 60 * 1000)
-  life.addEventListener('abort', () => clearInterval(checkServer), { once: true })
+  const syncServer = async () => {
+    if (await orca.settings.get('symbolServerBeta') === true) {
+      if (!release.enabled() && (await release.action('enable')).state === 'ready') shared?.warm()
+    } else {
+      shared?.disable()
+      release.stop()
+    }
+  }
+  const watched = orca.settings.onDidChange(({ key }) => {
+    if (key === 'symbolServerBeta') void syncServer().catch(() => {})
+  })
+  void syncServer().catch(() => {})
+  life.addEventListener('abort', () => watched.dispose(), { once: true })
   orca.panels.handle('symbols.server', async ({ action }, { panel }) => {
-    if (action === 'enable' || action === 'accept') {
+    if (action === 'enable' || action === 'accept' || action === 'open') {
       const workspace = await deps.tabWs(panel.id, false).catch(() => undefined)
       if (workspace) release.exclude(workspace.path)
     }
-    if (action === 'off') shared?.disable()
-    try {
-      const state = await release.action(action)
-      if (state.state === 'ready') shared?.warm()
-      return { ...state, enabled: release.enabled() }
-    } finally {
-      if (action === 'off' || action === 'cancel') await orca.settings.set('symbolServerBeta', false)
+    if (action === 'open') {
+      const state = await release.action('status')
+      if (state.state === 'confirm') {
+        await release.action('cancel')
+        if (await orca.settings.get('symbolServerBeta') === true) await release.action('enable')
+      }
+      return { ...await release.action('status'), enabled: release.enabled() }
     }
+    if (action === 'off' || action === 'cancel') {
+      shared?.disable()
+      release.stop()
+      await orca.settings.set('symbolServerBeta', false)
+    }
+    const state = await release.action(action)
+    if (state.state === 'ready') shared?.warm()
+    return { ...state, enabled: release.enabled() }
   })
   let sharedQuiet = new AbortController()
   orca.panels.handle('symbols.close', (_, { panel }) => { shared?.close(panel.id) })
@@ -633,6 +651,10 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       retry = new AbortController()
     }
     const waiting = explicit && retry ? AbortSignal.any([stop, retry.signal]) : stop
+    if (shared?.enabled() && await orca.settings.get('symbolServerBeta').catch(() => false) !== true) {
+      release.stop()
+      shared.disable()
+    }
     if (shared?.enabled() && !quiet && !loaded && want !== 'type') {
       sharedQuiet.abort()
       sharedQuiet = new AbortController()

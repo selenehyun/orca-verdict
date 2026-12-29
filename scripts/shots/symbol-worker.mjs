@@ -39,12 +39,20 @@ export function symbolWorker(base, head = base, log = () => {}, beta = false, be
   const handlers = new Map()
   const calls = new Map()
   const review = { version: 3, title: 'Sample', summary: '', status: 'open', files: [], findings: [], notes: [], repo: { base: before, head: after, mergeBase: before, headSha: after } }
-  symbolRequests({ log, settings: { get: betaEnabled }, panels: {
+  let enabled = false
+  const subscribers = new Set()
+  const settings = {
+    get: async (key) => key === 'symbolServerBeta' ? enabled : betaEnabled(),
+    set: async (key, value) => { enabled = value; for (const tell of subscribers) tell({ key }) },
+    onDidChange: (tell) => { subscribers.add(tell); return { dispose: () => subscribers.delete(tell) } }
+  }
+  symbolRequests({ log, settings, panels: {
     handle: (method, fn) => handlers.set(method, fn),
     post: (method, { id, ...batch }) => { if (method === 'symbols.live') calls.get(id)?.push(batch) }
   } }, { tabWs: async () => ({ path: dir }), tabText: async () => JSON.stringify(review) }, life.signal)
   return {
     before, after,
+    server: (action) => handlers.get('symbols.server')({ action }, { panel: { id: 'review' } }),
     async find(input, panel = 'review') {
       const rows = []
       calls.set(input.id, rows)

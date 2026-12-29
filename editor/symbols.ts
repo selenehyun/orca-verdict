@@ -359,7 +359,17 @@ function packageNote(answer?: { packagesDiffer?: SymbolAnswer['packagesDiffer'] 
   const warning = answer?.packagesDiffer
   return warning === true ? t('symbols.packagesDiffer') : warning ? t('symbols.packageVersion', warning) : ''
 }
-orca.settings.onDidChange(({ key }) => { if (key === 'symbolPackageBeta') types = new WeakMap() })
+let sharedEnabled = false
+const readSharedEnabled = () => void orca.settings.get('symbolServerBeta').then((value) => { sharedEnabled = value === true }, () => {})
+readSharedEnabled()
+orca.settings.onDidChange(({ key }) => {
+  if (key === 'symbolServerBeta') readSharedEnabled()
+  if (key === 'symbolServerBeta' || key === 'symbolPackageBeta') {
+    types = new WeakMap()
+    hideTypeHover()
+    if (key === 'symbolServerBeta') shown?.close()
+  }
+})
 const reason = (cause: NonNullable<Unknown['cause']>) => t(`symbols.why.${cause}`)
 const whyType = ({ cause }: Unknown) => t('symbols.typeWhy', { why: reason(cause!) })
 /** Where the box of a name at `y` leaves the buttons of a selection in sight; between two of them, nowhere. */
@@ -1053,7 +1063,7 @@ export function wireSymbols() {
   addEventListener('pointerout', (e) => { if (!e.relatedTarget) hideTypeHover() })
   addEventListener('pagehide', () => {
     hideTypeHover()
-    void frameRequest('symbols.close', {}).catch(() => {})
+    if (sharedEnabled) void frameRequest('symbols.close', {}).catch(() => {})
   })
   document.addEventListener('visibilitychange', () => { if (document.hidden) hideTypeHover() })
   for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, () => void (pointer.down = false), true)

@@ -9,7 +9,7 @@ import { gzipSync } from 'node:zlib'
 import { sharedServerRelease } from './shared-server-release.ts'
 import { sharedTypeScript } from './shared-tsserver.ts'
 
-test('starts an npm launcher outside PATH and stops choosing it after removal', {
+test('retries a racing hello through the npm launcher and rechecks after removal', {
   timeout: 12_000, skip: !['darwin', 'linux'].includes(process.platform)
 }, async (t) => {
   const home = await mkdtemp(join(await realpath('/tmp'), 'verdict-npm-'))
@@ -17,7 +17,7 @@ test('starts an npm launcher outside PATH and stops choosing it after removal', 
   const launcher = join(bin, 'shared-tsserver')
   const life = new AbortController()
   const env = { HOME: home, PATH: '/usr/bin:/bin', NVM_BIN: undefined, NVM_DIR: undefined,
-    npm_config_prefix: undefined, VERDICT_SHARED_TSSERVER: undefined }
+    npm_config_prefix: undefined }
   const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]))
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete process.env[key]
@@ -42,7 +42,9 @@ if (process.argv.slice(2).join(' ') === 'version --json') {
   console.log(JSON.stringify({ name: 'shared-tsserver', version: '1.2.3', protocol: 1 }))
 } else if (process.argv[2] === 'serve') {
   mkdirSync(path, { recursive: true })
+  let first = true
   const server = createServer((socket) => {
+    if (first) { first = false; return socket.destroy() }
     socket.once('data', (data) => {
       const { id, method } = JSON.parse(data)
       if (method !== 'hello') return socket.destroy()
@@ -74,7 +76,7 @@ test('consent, one download, verified staging, update and rollback', async (t) =
   let now = 100_000_000, release = '1.0.0', bad = false, foreign = false
   let metadata = 0, assets = 0
   const expected = (version) => ({ name: 'shared-tsserver', protocol: 1, version })
-  const client = sharedServerRelease({
+  const options = {
     directory, platform: 'darwin', arch: 'arm64', global: () => undefined, clock: () => now,
     version: async (path) => expected(await readFile(path, 'utf8')),
     request: async (url, options) => {
@@ -94,7 +96,9 @@ test('consent, one download, verified staging, update and rollback', async (t) =
       assert.match(url, /\/download\/v[\d.]+\/shared-tsserver-darwin-arm64.gz$/)
       return new Response(packed)
     },
-  })
+  }
+  const client = sharedServerRelease(options)
+  const other = sharedServerRelease(options)
   async function until(fn) {
     for (let attempt = 0; attempt < 100; attempt++) {
       if (await fn()) return
@@ -116,8 +120,10 @@ test('consent, one download, verified staging, update and rollback', async (t) =
   await until(async () => (await client.action('status')).state === 'failed')
   await assert.rejects(access(join(directory, 'v1.0.0', 'shared-tsserver')))
   bad = false
-  await client.action('enable')
-  await Promise.all([client.action('accept'), client.action('accept')])
+  await Promise.all([client.action('enable'), other.action('enable')])
+  await writeFile(join(directory, 'lock'), JSON.stringify({ pid: 2147483647, started: 1 }))
+  await Promise.all([client.action('accept'), other.action('accept')])
+  await until(async () => (await other.action('status')).state === 'ready')
   await until(async () => (await client.action('status')).state === 'ready')
   assert.equal(assets, 2)
   const old = await client.choose()
@@ -133,9 +139,19 @@ test('consent, one download, verified staging, update and rollback', async (t) =
   await client.failed(pending)
   assert.deepEqual(await client.action('status'), { state: 'failed', reason: 'start' })
   assert.equal((await client.choose()).version, old.version)
-  assert.equal(metadata, before + 1)
+  await writeFile(old.path, 'changed bytes')
+  assert.equal(await client.choose(), undefined)
+  assert.equal((await client.action('enable')).state, 'confirm')
+  assert.equal(metadata, before + 2)
+  const socket = join(old.home, '.shared-tsserver', 'run', 'server.sock')
+  await mkdir(join(old.home, '.shared-tsserver', 'run'), { recursive: true })
+  await writeFile(socket, '')
   assert.equal((await client.action('off')).state, 'off')
-  await assert.rejects(access(directory))
+  await access(old.path)
+  assert.equal(await other.choose(), undefined)
+  await rm(socket)
+  await client.action('off')
+  await assert.rejects(access(old.path))
 })
 
 test('global precedence and unavailable platforms never request a release', async () => {

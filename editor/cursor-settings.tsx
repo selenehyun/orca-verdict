@@ -9,7 +9,7 @@ import { Preview } from './cursor-preview'
 import { SettingsPreviewMark } from './settings-preview-mark'
 import type { SharedServerAction, SharedServerStatus } from '../src/shared-server-release'
 import { tab } from './pending'
-import { openWindow, Window } from './window'
+import { isEsc, openWindow, Window } from './window'
 
 export type CursorSettings = { level(): Level; off(): ReadonlySet<Feature>; set(f: Feature, on: boolean): void; /** The last change was not saved, and is undone. */ unsaved(): boolean; /** What this tab counted and has not sent yet. */ sendUse(): Promise<unknown> }
 
@@ -17,7 +17,16 @@ const GROUPS: ['asked' | 'first', Feature[]][] = [['asked', ['drag', 'names', 'a
 const all = GROUPS.flatMap(([, features]) => features)
 
 export function openCursorSettings(settings: CursorSettings) {
-  openWindow({ draw: () => <Features key={locale()} settings={settings} /> })
+  openWindow({
+    draw: () => <Features key={locale()} settings={settings} />,
+    key: (event) => {
+      const cancel = document.querySelector<HTMLButtonElement>('[data-key="symbolServerBeta.cancel"]')
+      if (!cancel || !isEsc(event)) return false
+      event.preventDefault()
+      if (!event.repeat) cancel.click()
+      return true
+    }
+  })
   document.querySelector<HTMLElement>('.cur-set [role=switch]')?.focus()
 }
 
@@ -82,16 +91,22 @@ function Features({ settings }: { settings: CursorSettings }) {
     return () => change.dispose()
   }, [])
   const [server, setServer] = useState<SharedServerStatus>()
-  const serverAction = (action: SharedServerAction) =>
+  const serverAction = (action: SharedServerAction) => {
+    if (action === 'enable' || action === 'accept') setServer({ state: 'checking' })
     void tab('symbols.server', { action }).then(setServer, () => setServer({ state: 'failed', reason: 'start' }))
+  }
+  useEffect(() => { serverAction('open') }, [])
   useEffect(() => {
-    serverAction('status')
-    const timer = window.setInterval(() => serverAction('status'), 1000)
-    return () => clearInterval(timer)
-  }, [])
+    if (server?.state === 'confirm') document.querySelector<HTMLButtonElement>('[data-key="symbolServerBeta.cancel"]')?.focus()
+  }, [server?.state])
   const available = !!server && server.state !== 'unavailable'
   const on = available && (server.enabled ?? server.state === 'ready')
   const busy = server?.state === 'checking' || server?.state === 'download'
+  useEffect(() => {
+    if (!busy) return
+    const timer = window.setInterval(() => serverAction('status'), 1000)
+    return () => clearInterval(timer)
+  }, [busy])
   let at = selected
   if (server?.state === 'confirm' || selected === 'packageBeta' && !on) at = 'serverBeta'
   if (at === 'serverBeta' && !available) at = 'names'
@@ -131,7 +146,7 @@ function Features({ settings }: { settings: CursorSettings }) {
                         <span>{t('symbols.server.beta')}</span><i />
                       </button>
                       {serverLine && <p id="cur-server-status" className="gh-hint cur-server-status" role="status">{serverLine}</p>}
-                      {on && (server.state === 'failed' || server.state === 'incompatible') &&
+                      {(server.state === 'failed' || on && server.state === 'incompatible') &&
                         <button type="button" className="btn sm" onClick={() => serverAction('enable')}>{t('action.retry')}</button>}
                       {busy && <button type="button" className="btn sm" onClick={() => serverAction('off')}>{t('action.cancel')}</button>}
                     </div>
@@ -162,7 +177,7 @@ function Features({ settings }: { settings: CursorSettings }) {
                 ? <section role="alertdialog" aria-labelledby="cur-name-serverBeta" aria-describedby="cur-about-serverBeta cur-server-download">
                   <p id="cur-server-download">{t('symbols.server.confirm', { version: server.version, size: (server.size / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 }) })}</p>
                   <div className="gh-row gh-actions">
-                    <button type="button" className="btn" onClick={() => serverAction('cancel')}>{t('action.cancel')}</button>
+                    <button type="button" className="btn" data-key="symbolServerBeta.cancel" onClick={() => serverAction('cancel')}>{t('action.cancel')}</button>
                     <button type="button" className="btn primary" onClick={() => serverAction('accept')}>{t('symbols.server.get')}</button>
                   </div>
                 </section>

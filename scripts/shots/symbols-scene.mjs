@@ -25,7 +25,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   // The page asks; the engine here answers, its rows first. `__hold`: the end waits, as in a big repository.
   await wait('!!window.__handlers')
   if (process.argv[6] === 'server-beta') {
-    await ev("window.__asked = []; window.__serverState = { state: 'off' }; window.__handlers['symbols.server'] = async () => __serverState; true")
+    await ev("window.__asked = []; window.__serverState = { state: 'off' }; window.__handlers['symbols.server'] = async ({action}) => action === 'cancel' ? (__serverState = { state: 'off' }) : __serverState; true")
     await ev("document.querySelector('[data-anchor=\"header.settings\"]').click(), true")
     await wait("!!document.querySelector('[data-anchor=\"cursorSet.open\"]')")
     await ev("document.querySelector('[data-anchor=\"cursorSet.open\"]').click(), true")
@@ -51,7 +51,10 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       ['incompatible', { state: 'incompatible' }, '설치된 shared-tsserver 버전이 맞지 않아요'],
       ['unavailable', { state: 'unavailable' }, '사용처와 정의']
     ]) {
-      await ev(`window.__serverState = ${JSON.stringify(state)}, true`)
+      await ev(`document.querySelector('[data-key="cursor-set.close"]').click(), true`)
+      await ev(`window.__serverState = ${JSON.stringify(state)}, document.querySelector('[data-anchor="header.settings"]').click(), true`)
+      await wait("!!document.querySelector('[data-anchor=\"cursorSet.open\"]')")
+      await ev(`document.querySelector('[data-anchor="cursorSet.open"]').click(), true`)
       await wait(`document.querySelector('.cur-set')?.innerText.includes(${JSON.stringify(text)})`)
       if (shot === 'unavailable') await wait(`!document.querySelector('${row}')`)
       else await selectServer()
@@ -68,6 +71,11 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       }
       await sleep(200)
       await capture('server-' + shot)
+      if (shot === 'confirmation') {
+        assert.equal(await ev("document.activeElement?.dataset.key"), 'symbolServerBeta.cancel')
+        await key('Escape', 'Escape')
+        await wait(`!document.querySelector('[role="alertdialog"]') && !!document.querySelector('${row}')`)
+      }
     }
     return
   }
@@ -90,7 +98,7 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
     })
   })()`)
   const beta = process.argv[6] === 'package-beta'
-  const sharedScene = beta || process.argv[6] === 'shared-worker'
+  const sharedScene = process.argv[6] === 'shared-worker'
   const workerLog = []
   const config = { 'tsconfig.json': JSON.stringify({ include: ['src/**/*.ts'] }) }
   const worker = sharedScene ? (await import('./symbol-worker.mjs')).symbolWorker({ ...base, ...config }, { ...head, ...config }, (message) => workerLog.push(message), beta, () => ev(`orca.settings.get('symbolPackageBeta')`)) : undefined
@@ -116,7 +124,12 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
       const rows = []
       const typed = input.want === 'type'
       started ||= !input.loaded && !typed
-      const answer = typed ? await hovers[input.where.ref[0]].type(input.spot) : !started ? { state: 'gone' } : input.want === 'definition' ? await f.definition(input.spot) : await take(f.usages(input.spot, input.where.files), (x) => rows.push(x))
+      let answer = typed ? await hovers[input.where.ref[0]].type(input.spot) : !started ? { state: 'gone' } : input.want === 'definition' ? await f.definition(input.spot) : await take(f.usages(input.spot, input.where.files), (x) => rows.push(x))
+      if (beta && typed && await ev("orca.settings.get('symbolPackageBeta')") && await ev("orca.settings.get('symbolServerBeta')")) {
+        const name = input.spot.word
+        answer = { state: 'type', signature: name + ': number', docs: '',
+          packagesDiffer: name === 'taxFor' ? true : { name: 'fixture-coupon', installed: '1.0.0', expected: '2.0.0' } }
+      }
       if (rows.length) answer.sent = rows.flatMap((x) => x.rows).length
       await ev(`__answers[${n}](${JSON.stringify({ answer, rows })}), true`)
     }
@@ -181,47 +194,47 @@ export async function scene({ ev, cdp, mouse, click, key, sleep, MOD, OUT, mode,
   const down = () => real('ArrowDown', 40)
   const linked = `document.querySelector('.goto-definition-link')?.textContent`
 
+  if (beta) {
+    assert.equal(await ev("orca.settings.get('cursorLevel')"), 'off')
+    await ev("orca.settings.set('symbolServerBeta', true)")
+    await ev("window.__handlers['symbols.server'] = async () => ({ state: 'ready', installed: true, version: '1.2.3' }), true")
+    await ev(`document.querySelector('[data-anchor="header.settings"]').click(), true`)
+    await wait(`!!document.querySelector('[data-anchor="cursorSet.open"]')`)
+    await ev(`document.querySelector('[data-anchor="cursorSet.open"]').click(), true`)
+    const toggle = 'button[data-key="symbolPackageBeta"]'
+    await wait(`document.querySelector('${toggle}')?.getAttribute('aria-checked') === 'false'`)
+    await ev(`document.querySelector('${toggle}').focus(), true`)
+    await wait(`!document.querySelector('#cur-about-packageBeta').parentElement.hidden`)
+    await sleep(350)
+    await capture('beta-settings')
+    await ev(`document.querySelector('${toggle}').click(), true`)
+    await wait("orca.settings.get('symbolPackageBeta')")
+    await key('Escape', 'Escape')
+    await sleep(250)
+    const tax = await at('taxFor(cart.region)', 'taxFor')
+    await press('mouseMoved', tax)
+    await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('설치된 패키지가 이 PR과 달라')`)
+    await sleep(350)
+    await capture('beta-general')
+    await press('mouseMoved', [5, 5])
+    const coupon = await at('coupon.apply(cart.total)', 'coupon')
+    await press('mouseMoved', coupon)
+    await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('설치된 패키지가 이 PR과 달라') || document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('fixture-coupon 1.0.0')`)
+    const method = await at('coupon.apply(cart.total)', 'apply')
+    await press('mouseMoved', method)
+    await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('fixture-coupon 1.0.0')`)
+    await sleep(350)
+    await capture('beta-package')
+    await ev("orca.settings.set('symbolServerBeta', false)")
+    await wait(`!document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('fixture-coupon')`)
+    await press('mouseMoved', [5, 5])
+    await press('mouseMoved', method)
+    await wait(`!!document.querySelector('.monaco-hover:not(.hidden)')`)
+    assert.ok(!(await ev(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText`)).includes('설치된 패키지가'))
+    return
+  }
   if (worker) {
     try {
-      if (beta) {
-        assert.equal(await ev("orca.settings.get('cursorLevel')"), 'off')
-        await ev("window.__handlers['symbols.server'] = async () => ({ state: 'ready', installed: true, version: '1.2.3' }), true")
-        await ev(`document.querySelector('[data-anchor="header.settings"]').click(), true`)
-        await wait(`!!document.querySelector('[data-anchor="cursorSet.open"]')`)
-        await ev(`document.querySelector('[data-anchor="cursorSet.open"]').click(), true`)
-        const toggle = 'button[data-key="symbolPackageBeta"]'
-        await wait(`document.querySelector('${toggle}')?.getAttribute('aria-checked') === 'false'`)
-        await ev(`document.querySelector('${toggle}').focus(), true`)
-        await wait(`!document.querySelector('#cur-about-packageBeta').parentElement.hidden`)
-        await sleep(350)
-        await capture('beta-settings')
-        await ev(`document.querySelector('${toggle}').click(), true`)
-        await wait("orca.settings.get('symbolPackageBeta')")
-        await key('Escape', 'Escape')
-        await sleep(250)
-        const tax = await at('taxFor(cart.region)', 'taxFor')
-        await press('mouseMoved', tax)
-        await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('설치된 패키지가 이 PR과 달라')`)
-        await sleep(350)
-        await capture('beta-general')
-        await press('mouseMoved', [5, 5])
-        const coupon = await at('coupon.apply(cart.total)', 'coupon')
-        await press('mouseMoved', coupon)
-        await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('설치된 패키지가 이 PR과 달라') || document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('fixture-coupon 1.0.0')`)
-        const method = await at('coupon.apply(cart.total)', 'apply')
-        await press('mouseMoved', method)
-        await wait(`document.querySelector('.monaco-hover:not(.hidden)')?.innerText.includes('fixture-coupon 1.0.0')`)
-        await sleep(350)
-        await capture('beta-package')
-        await press('mouseMoved', [5, 5])
-        await click(...tax)
-        await key('F12', 'F12', 8)
-        await wait(`document.querySelector('.peek-note')?.innerText.includes('설치된 패키지가 이 PR과 달라')`)
-        await capture('beta-usages')
-        worker.close()
-        assert.deepEqual(workerLog.filter((line) => line.startsWith('symbols shared fallback:')), [])
-        return
-      }
       const tax = await at('taxFor(cart.region)', 'taxFor')
       await press('mouseMoved', tax)
       const hover = await wait(`[...document.querySelectorAll('.monaco-hover:not(.hidden)')].find((x) => x.innerText.includes('taxFor(region: string): number'))?.innerText`)

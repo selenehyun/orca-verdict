@@ -1,10 +1,9 @@
 import type { SharedServerChoice, sharedServerRelease } from './shared-server-release'
-import { sharedServerEnv } from './shared-server-release'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { connect, type Socket } from 'node:net'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { isTreePath } from './format'
 import type { SymbolAnswer, SymbolPackageNotice, SymbolPlace, SymbolSpot } from './protocol'
 import type { Source } from './symbols'
@@ -13,13 +12,11 @@ import { lockedPackageVersion, uniqueYarnPackageVersion } from './libraries'
 import { committedProject } from './symbol-project.mjs'
 
 const WAIT = 10_000
-const PAGE_ROWS = 200
 const PREFIX = 'file:///__tsd__/root/'
 const reasons = new Set(['NOT_READY', 'PACKAGES_DIFFER', 'MEMORY_LIMIT', 'STOPPED', 'CANCELLED'])
 type Position = { line: number; character: number }
 type Range = { start: Position; end: Position }
 type Location = { uri: string; range: Range } | { targetUri: string; targetSelectionRange: Range }
-type Page = { items: Location[]; nextCursor: string | null; truncated: boolean; incomplete: boolean; projects: string[] }
 
 class ServerError extends Error {}
 
@@ -108,11 +105,8 @@ function location(at: Location) {
   return { path, range, library: library && (library.replace(/^@types\//, '').match(/^(@[^/]+\/)?[^/]+/)?.[0] ?? library) }
 }
 
-export function sharedTypeScript(life: AbortSignal, log: (text: string) => void, release?: ReturnType<typeof sharedServerRelease>) {
-  const binary = process.env.VERDICT_SHARED_TSSERVER
-  if (binary && !isAbsolute(binary)) return
-  if (!binary && !release || !['darwin', 'linux'].includes(process.platform)) return
-  const override = binary
+export function sharedTypeScript(life: AbortSignal, log: (text: string) => void, release: ReturnType<typeof sharedServerRelease>) {
+  if (!release || !['darwin', 'linux'].includes(process.platform)) return
   let active: SharedServerChoice | undefined
   let warming: Promise<void> | undefined
   const launching = new Set<string>()
@@ -125,7 +119,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       signal.throwIfAborted()
       if (!launching.has(path)) {
         launching.add(path)
-        const child = spawn(executable, ['serve'], { cwd: homedir(), env: { ...sharedServerEnv(executable), HOME: home }, detached: true, stdio: 'ignore' })
+        const child = spawn(executable, ['serve'], { cwd: homedir(), env: { ...release.launchEnv(executable), HOME: home }, detached: true, stdio: 'ignore' })
         const closed = () => {
           launching.delete(path)
           if (active?.path === executable) active = undefined
@@ -150,19 +144,20 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
   }
 
   async function client(stop: AbortSignal) {
-    if (override) return connectServer(stop, override, homedir())
     if (!release?.enabled()) throw new ServerError('NOT_READY')
-    if (active) {
-      const previous = active
-      const connected = await connectServer(stop, previous.path, previous.home, true).catch(() => undefined)
-      if (connected) return connected
-      if (active === previous) active = undefined
-    }
     for (let attempt = 0; attempt < 2; attempt++) {
       const choice = await release.choose()
       if (!choice) throw new ServerError('NOT_READY')
       let conn
-      try { conn = await connectServer(stop, choice.path, choice.home) }
+      try {
+        conn = await release.connect(choice, stop, async () => {
+          try { return await connectServer(stop, choice.path, choice.home) }
+          catch (error) {
+            if (!(error instanceof ServerError) || error.message !== 'STOPPED') throw error
+            return connectServer(stop, choice.path, choice.home)
+          }
+        })
+      }
       catch (error) {
         active = undefined
         if (stop.aborted) throw error
@@ -175,7 +170,6 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
         stop.throwIfAborted()
       }
       active = choice
-      void release.started(choice).catch(() => {})
       return conn
     }
     throw new ServerError('NOT_READY')
@@ -183,7 +177,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
 
   let warmStop = new AbortController()
   function warm() {
-    if (override || active || warming || !release?.enabled()) return
+    if (warming || !release.enabled()) return
     warming = client(AbortSignal.any([life, warmStop.signal])).then((conn) => conn.close(), () => {}).finally(() => { warming = undefined })
   }
 
@@ -210,8 +204,8 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
     return config
   }
 
-  let nextResume = 0
-  type View = { id: Promise<{ viewId: string; packagesDiffer: boolean }>; source: string; refs: Promise<unknown>; page?: { resume: number; cursor: string; projects: string[] } }
+  let requests = 0
+  type View = { id: Promise<{ viewId: string; packagesDiffer: boolean }>; source: string }
   const panels = new Map<string, { stop: AbortController; conn: ReturnType<typeof client>; views: Map<string, View> }>()
   const close = (panel: string) => {
     const p = panels.get(panel)
@@ -231,22 +225,25 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
       active = undefined
       for (const panel of panels.keys()) close(panel)
     },
-    enabled: () => !!override || release?.enabled() === true,
+    enabled: () => release.enabled(),
     loaded: (panel: string, key: string) => panels.get(panel)?.views.has(key),
     async find(panel: string, key: string, source: Source, want: 'type' | 'definition' | 'usages', spot: SymbolSpot, files: string[], stop: AbortSignal, loaded?: true, resume?: number, allowPackagesDiffer = false): Promise<{ answer: SymbolAnswer; rows?: SymbolPlace[] } | undefined> {
-      if (!override && !release?.enabled() || !/\.(?:[jt]sx?|[cm][jt]s)$/.test(spot.path)) return
-      if (!override && !active) {
-        warm()
-        return
-      }
+      // The server reports the projects it was asked to search, which does not prove coverage across the review.
+      if (!release.enabled() || want === 'usages' || !/\.(?:[jt]sx?|[cm][jt]s)$/.test(spot.path)) return
       if (!source.sha || !/^[0-9a-f]{40}$/.test(source.sha) || !source.gitRoot || !source.disk) {
         if (source.sha) log('NOT_READY')
         return
       }
+      if (!requests && active && await release.changed(active) && !requests) {
+        for (const panel of panels.keys()) close(panel)
+        active = undefined
+      }
+      if (!release.enabled()) return
       const { sha, gitRoot, gitAlternate, disk } = source
       let p = panels.get(panel)
       let view: View | undefined
       const timeout = AbortSignal.timeout(30_000)
+      requests++
       try {
         if (loaded && !p?.views.has(key)) return
         const config = await projectOf(source, spot.path, stop)
@@ -276,7 +273,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
             if (!opened.viewId) throw new ServerError('PROTOCOL')
             return opened
           })
-          view = { id, source: JSON.stringify([source.key, allowPackagesDiffer]), refs: Promise.resolve() }
+          view = { id, source: JSON.stringify([source.key, allowPackagesDiffer]) }
           views.set(key, view)
           void id.catch(() => { if (views.get(key)?.id === id) views.delete(key) })
           if (views.size > 2) {
@@ -315,40 +312,9 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           return { packagesDiffer: true }
         }
         if (want === 'type') return { answer: { ...hoverAnswer(await conn.ask('hover', params, signal), spot.word, !!config), ...await notice() } }
-        const take = async () => {
-          if (want === 'definition') return await definitions() ?? []
-          if (!config) throw new ServerError('PROJECT_SCOPE')
-          const active = view!
-          if (resume && active.page?.resume !== resume) throw new ServerError('STOPPED')
-          let projects = active.page?.projects ?? []
-          if (!resume) {
-            const declarations = (await definitions() ?? []).map(location).filter((at) => !at.library)
-            const declarationFiles = [...new Set(declarations.map((at) => at.path))]
-            const text = declarationFiles.length ? await source.read(declarationFiles, signal) : []
-            const exported = declarations.some((at) => {
-              const lines = text[declarationFiles.indexOf(at.path)]?.split(/\r?\n/)
-              return /^(?:export\b|\s*export\s)/.test(lines?.[at.range.start.line] ?? '')
-            })
-            const candidates = exported ? [...new Set([...files, ...await source.grep([spot.word], undefined, signal)])] : files
-            if (candidates.length > 256) throw new ServerError('PROJECT_SCOPE')
-            projects = [...new Set(await Promise.all(candidates.filter((file) => file !== spot.path && /\.[cm]?[jt]sx?$/.test(file))
-              .map((file) => projectOf(source, file, signal))))].filter((name): name is string => !!name && name !== config).sort()
-            if (projects.length > 15) throw new ServerError('PROJECT_SCOPE')
-          }
-          const page: Page = await conn.ask('references', {
-            ...params, projects, pageSize: PAGE_ROWS, limit: 25000, ...(resume ? { cursor: active.page!.cursor } : {})
-          }, signal)
-          if (page.incomplete || page.truncated) throw new ServerError('PAGE_SCOPE')
-          if (JSON.stringify(page.projects) !== JSON.stringify([config, ...projects])) throw new ServerError('PROJECT_SCOPE')
-          active.page = page.nextCursor ? { resume: --nextResume, cursor: page.nextCursor, projects } : undefined
-          return page.items
-        }
-        const result = want === 'usages' ? view.refs.then(take) : take()
-        if (want === 'usages') view.refs = result.catch(() => {})
-        const locations = await result
-        const page = view.page
-        const warning = await notice(want === 'definition' ? locations : undefined)
-        if (want === 'definition' && !locations.length) return { answer: { state: 'none', ...warning } }
+        const locations = await definitions() ?? []
+        const warning = await notice(locations)
+        if (!locations.length) return { answer: { state: 'none', ...warning } }
         const targets = locations.map(location)
         const paths = [...new Set(targets.filter((at) => !at.library).map((at) => at.path))]
         if (targets.length && !paths.length) return { answer: targets[0]?.library ? { state: 'library', name: targets[0].library, ...warning } : { state: 'none', ...warning } }
@@ -369,8 +335,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
           self ||= path === spot.path && position.line === start.line && position.character >= start.character && (end.line > start.line || position.character < end.character)
         }
         const places = [...rows.values()]
-        if (want === 'definition') return { answer: { state: 'found', places, ...warning, ...(self ? { self: true } : {}) } }
-        return { rows: places, answer: { state: 'found', sent: places.length, ...warning, ...(page ? { more: true, resume: page.resume } : {}) } }
+        return { answer: { state: 'found', places, ...warning, ...(self ? { self: true } : {}) } }
       } catch (error) {
         if (stop.aborted || p?.stop.signal.aborted) return { answer: { state: 'cancelled' } }
         if (error instanceof ServerError && error.message === 'CANCELLED') return { answer: { state: 'cancelled' } }
@@ -379,7 +344,7 @@ export function sharedTypeScript(life: AbortSignal, log: (text: string) => void,
         }
         log(error instanceof ServerError ? error.message : timeout.aborted ? 'TIMEOUT' : 'UNAVAILABLE')
         return
-      }
+      } finally { requests-- }
     }
   }
 }
