@@ -12418,7 +12418,29 @@ if (process.argv[5] === 'gh') {
     assert.equal(current[0], idle[0])
     assert.notEqual(current[1], idle[1], 'the single card border marks the current thread')
     assert.equal(current[2], idle[2], 'the marked thread keeps the same surface')
-    assert.equal(await ev(`getComputedStyle(document.querySelector('${item('apart-1')}')).boxShadow`), 'none', 'there is no second border')
+    const frame = await ev(`(() => {
+      const card = document.querySelector('${item('apart-1')}'), s = getComputedStyle(card), b = card.getBoundingClientRect()
+      const content = {
+        left: b.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft),
+        right: b.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight),
+        top: b.top + parseFloat(s.borderTopWidth) + parseFloat(s.paddingTop),
+        bottom: b.bottom - parseFloat(s.borderBottomWidth) - parseFloat(s.paddingBottom)
+      }
+      const surrounds = [card, ...[...card.querySelectorAll('*')].filter((e) => {
+        const r = e.getBoundingClientRect()
+        return e.checkVisibility({ visibilityProperty: true }) && r.left <= content.left && r.right >= content.right && r.top <= content.top && r.bottom >= content.bottom
+      })]
+      return {
+        border: ['Top', 'Right', 'Bottom', 'Left'].map((side) => [s['border' + side + 'Width'], s['border' + side + 'Style']]),
+        extra: surrounds.flatMap((e) => {
+          const style = getComputedStyle(e)
+          return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 || style.boxShadow.includes('inset')
+            ? [{ element: e.className, outline: style.outline, shadow: style.boxShadow }] : []
+        })
+      }
+    })()`)
+    assert.deepEqual(frame.border, Array.from({ length: 4 }, () => ['1px', 'solid']), 'each side has one solid pixel')
+    assert.deepEqual(frame.extra, [], 'neither the card nor a full-size descendant draws a second border')
 
     // The empty reply box is open: one press on Ask below it is enough.
     await press(`${item('apart-1')} .gh-reply textarea`)
