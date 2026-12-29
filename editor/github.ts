@@ -2394,7 +2394,8 @@ function compose(path: string, anchor?: LineAnchor, source?: Finding, quote?: Co
   // The first key can arrive before the box's measured height.
   queueMicrotask(() => {
     const box = field()
-    if (box) focus(box)
+    const active = document.activeElement
+    if (box && (active === document.body || box.closest('.diff')?.contains(active))) focus(box)
   })
 }
 

@@ -5066,9 +5066,8 @@ if (process.argv[5] === 'tutorial') {
       await showFinding('abort-listener-leak')
       await select('const sleep =', 'const sleep =')
       await key('?', 'Slash', 8)
-      await until(`${box}?.value === '${example}'`, 'the example')
-      await until(label('예시 질문을'), 'its words')
       await cdp('Input.insertText', { text: mine })
+      assert.equal(await ev(`${box}?.value`), mine, 'the first letters replace the selected example')
       await sleep(600)
       assert.ok(await ev(`${label('보내면 답이')} && !${label('예시 질문을')}`), 'the words follow the box')
       await ev(`window.__handlers['agent.ask'] = async ({ prompt }) => (window.__asked = [...(window.__asked ?? []), prompt], { terminalId: 't1', agent: 'claude', workspace: { id: 'ws1', name: 'sample' } })`)
@@ -5129,11 +5128,6 @@ if (process.argv[5] === 'tutorial') {
     await until(label('4/10'), 'the ask step again')
   }
   await key('?', 'Slash', 8)
-  if (what === 'reduced') {
-    await cdp('Input.insertText', { text: 'x' })
-    assert.equal(await ev(`${box}?.value`), 'x', 'the first letter replaces the selected example')
-    await key('z', 'KeyZ', MOD)
-  }
   await until(`document.activeElement === ${box}`, 'the ask box')
   const text = await ev(`(({ value, selectionStart: a, selectionEnd: b }) => [value, value.slice(a, b)])(${box})`)
   if (what === 'draft') {
