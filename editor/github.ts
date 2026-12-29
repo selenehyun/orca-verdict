@@ -2812,8 +2812,9 @@ function stackMergeView() {
     const status = result?.status
   const note = status === 'merged' ? t('gh.pr.merged')
     : current?.error || (stack?.queued || status === 'enqueued' ? t('gh.merge.queued')
+    : status === 'pending' && result?.existing ? t('gh.stack.existing')
     : status === 'pending' || busy === 'mergeStack' ? t('gh.sending')
-    : status === 'unknown' ? t('gh.merge.why.unknown')
+    : status === 'unknown' ? t('gh.stack.unknown')
     : status === 'failed' ? t('gh.stack.failed', { reason: result?.message ?? '' })
     : !headMatches() ? t('gh.merge.why.moved')
     : stack?.readOnly ? t('gh.stack.readOnly') : '')
@@ -2821,7 +2822,8 @@ function stackMergeView() {
   const off = !stack || !!current?.error || stack.readOnly || !!stack.block || stack.queued || (!stack.queue && !method) || !headMatches() || !!busy || settling() || (!!status && status !== 'failed')
   const on = desk
   return { stack, entries, note, off, method, current: pr.number,
-    pick: stack?.methods?.length && stack.methods.length > 1 ? (at: HTMLButtonElement) => pickMethod(at, { methods: stack.methods!, method }) : undefined,
+    retry: status === 'unknown' ? () => void readStackHere() : undefined,
+    pick: !stack?.queue && stack?.methods?.length && stack.methods.length > 1 ? (at: HTMLButtonElement) => pickMethod(at, { methods: stack.methods!, method }) : undefined,
     merge: () => {
       if (!stack || off || stack !== stackHere()?.stack) return
       void write(on, 'mergeStack', { op: 'mergeStack', stack, ...(method ? { method } : {}) })

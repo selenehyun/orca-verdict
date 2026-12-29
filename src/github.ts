@@ -578,7 +578,7 @@ export async function readMerge(gh: GitHub, ref: PrRef, viewer: string): Promise
 
 const noStackField = (e: unknown) => e instanceof GhError && e.code === 'graphql' && /(?:field|selection).*['"\x60]stack['"\x60].*(?:doesn.t exist|not defined|not found)/i.test(e.detail)
 type StackPr = Pick<RawPr, 'state' | 'isDraft' | 'mergeStateStatus' | 'reviewDecision' | 'headRefOid' | 'isInMergeQueue' | 'isMergeQueueEnabled'> & {
-  number: number; title: string; headRefName: string
+  number: number; title: string; headRefName: string; baseRefName: string
 }
 
 export async function readStack(gh: GitHub, ref: PrRef, viewer: string): Promise<PrStack | null | undefined> {
@@ -588,7 +588,7 @@ export async function readStack(gh: GitHub, ref: PrRef, viewer: string): Promise
     baseRefName stack {
       number baseRefName size
       entries(first: 100) { nodes { position pullRequest {
-        number title headRefOid headRefName state isDraft mergeStateStatus reviewDecision isInMergeQueue isMergeQueueEnabled
+        number title headRefOid headRefName baseRefName state isDraft mergeStateStatus reviewDecision isInMergeQueue isMergeQueueEnabled
       } } }
     }
   `)
@@ -606,7 +606,8 @@ export async function readStack(gh: GitHub, ref: PrRef, viewer: string): Promise
   const layer = ordered.findIndex((entry) => entry.pullRequest?.number === ref.number)
   if (layer < 0 || ordered.length !== raw.size || ordered.some((entry, index) => !entry.pullRequest || entry.position !== index + 1)) throw new GhError('mergePolicy', raw.baseRefName)
   const current = ordered[layer]!.pullRequest!
-  const queue = current.isMergeQueueEnabled === true || ordered[0]?.pullRequest?.isMergeQueueEnabled === true
+  const baseLayer = ordered.find(({ pullRequest }) => pullRequest?.state === 'OPEN' && pullRequest.baseRefName === raw.baseRefName)?.pullRequest
+  const queue = baseLayer?.isMergeQueueEnabled === true
   const allowed = { MERGE: repo.mergeCommitAllowed, SQUASH: repo.squashMergeAllowed, REBASE: repo.rebaseMergeAllowed }
   const methods = queue ? [] : MERGE_METHODS.filter((method) => allowed[method] === true)
   const method = methods.find((method) => method === repo.viewerDefaultMergeMethod) ?? methods[0]
@@ -623,7 +624,7 @@ export async function readStack(gh: GitHub, ref: PrRef, viewer: string): Promise
       : p.isDraft ? 'draft' : p.mergeStateStatus === 'DIRTY' ? 'conflicts'
       : p.mergeStateStatus === 'BLOCKED' && p.reviewDecision === 'REVIEW_REQUIRED' ? 'approvals'
       : checks?.some((check) => check.isRequired && !['passed', 'skipped'].includes(checkState(check))) ? 'checks'
-      : !RULES_MET.includes(p.mergeStateStatus) || (!queue && !method) ? 'blocked' : undefined
+      : !RULES_MET.includes(p.mergeStateStatus) || typeof baseLayer?.isMergeQueueEnabled !== 'boolean' || (!queue && !method) ? 'blocked' : undefined
     return { number: p.number, title: p.title, branch: p.headRefName, head: p.headRefOid, state: p.state as PrStack['entries'][number]['state'], ...(reason ? { reason } : {}) }
   })
   const first = entries.slice(0, layer + 1).find((item) => item.reason)
@@ -641,8 +642,20 @@ function stackResult(answer?: AsyncStackAnswer): StackMergeResult {
   return { status: 'unknown' }
 }
 export async function pollStackMerge(gh: GitHub, ref: PrRef, uuid: string): Promise<StackMergeResult> {
-  const next = stackResult(await gh.rest<AsyncStackAnswer>(`${asyncStackPath(ref)}/${uuid}`, { noWait: true }))
+  const answer = await gh.request(`${asyncStackPath(ref)}/${uuid}`, { noWait: true, acceptStatus: [404] })
+  if (answer.status === 404) return { status: 'unknown' }
+  const next = stackResult(JSON.parse(answer.body) as AsyncStackAnswer)
   return next.status === 'pending' || next.status === 'unknown' ? { status: 'pending', uuid } : next
+}
+
+/** The PRs can outlive either the stack or the asynchronous merge resource. */
+export async function stackMerged(gh: GitHub, ref: PrRef, viewer: string, numbers: number[]) {
+  if (!numbers.length || !numbers.every((n) => Number.isSafeInteger(n) && n > 0)) return false
+  const answer = await pageAs<{ repository: Record<string, { state: string } | null> }>(gh,
+    `query($owner: String!, $repo: String!) { viewer { login } repository(owner: $owner, name: $repo) {
+      ${numbers.map((n) => `p${n}: pullRequest(number: ${n}) { state }`).join(' ')}
+    } }`, { owner: ref.owner, repo: ref.repo }, viewer, { noWait: true })
+  return numbers.every((n) => answer.repository?.[`p${n}`]?.state === 'MERGED')
 }
 
 /** Send once. The worker records the accepted UUID and may resume its reads independently. */
@@ -652,9 +665,12 @@ export async function mergeStack(gh: GitHub, ref: PrRef, viewer: string, head: s
   if (latest.readOnly || latest.block || latest.queued || (!latest.queue && (!method || !latest.methods?.includes(method))) ||
       latest.entries.find((entry) => entry.number === ref.number)?.head !== head || !stackScope(latest, ref.number).length) throw new GhError('mergeChanged', '')
   try {
-    return stackResult(await gh.rest<AsyncStackAnswer>(asyncStackPath(ref), { method: 'PUT', write: true, acceptStatus: [400, 409], body: {
-      sha: head, ...(!latest.queue && method ? { merge_method: method.toLowerCase() } : {})
-    } }))
+    const answer = await gh.request(asyncStackPath(ref), { method: 'PUT', write: true, acceptStatus: [400, 409], body: {
+      sha: head, merge_action: latest.queue ? 'merge_queue' : 'direct_merge',
+      ...(!latest.queue && method ? { merge_method: method.toLowerCase() } : {})
+    } })
+    const result = stackResult(JSON.parse(answer.body) as AsyncStackAnswer)
+    return answer.status === 409 ? { ...result, existing: true } : result
   } catch (e) {
     if (e instanceof GhError && !['unknownOutcome', 'network'].includes(e.code)) throw e
     return { status: 'unknown' }
@@ -745,11 +761,12 @@ async function createStack(gh: GitHub, ref: PrRef, viewer: string, head: string,
     if (!Number.isInteger(made?.number) || !Array.isArray(made.pull_requests) || !selected.every((part) => made.pull_requests!.some((entry) => entry.number === part.number))) throw new GhError('unknownOutcome', 'create stack')
   } catch (error) {
     const made = await readStack(gh, ref, viewer).catch(() => undefined)
-    if (made) return { stackChanged: made }
+    if (made && selected.every((part) => made.entries.some((entry) => entry.number === part.number))) return { stackChanged: made }
+    if (error instanceof SyntaxError) throw new GhError('unknownOutcome', 'create stack')
     throw error
   }
   const stack = await readStack(gh, ref, viewer).catch(() => undefined)
-  if (!stack) throw new GhError('unknownOutcome', 'create stack')
+  if (!stack || !selected.every((part) => stack.entries.some((entry) => entry.number === part.number))) throw new GhError('unknownOutcome', 'create stack')
   return { stackChanged: stack }
 }
 

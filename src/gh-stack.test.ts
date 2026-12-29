@@ -8,7 +8,7 @@ const http = (status: number, body: unknown): Awaited<ReturnType<Exec>> => ({
   code: status >= 400 ? 1 : 0, stdout: `HTTP/2 ${status} Test\nX: 1\n\n${JSON.stringify(body)}`, stderr: ''
 })
 const pr = (number: number, extra: object = {}) => ({
-  number, title: `Cart ${number}`, headRefName: `cart/${number}`, headRefOid: head, state: 'OPEN', isDraft: false,
+  number, title: `Cart ${number}`, headRefName: `cart/${number}`, baseRefName: number === 71 ? 'main' : 'cart/71', headRefOid: head, state: 'OPEN', isDraft: false,
   reviewDecision: 'APPROVED', isInMergeQueue: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', isMergeQueueEnabled: false, ...extra,
 })
 const stack = (lower = pr(71)) => ({
@@ -59,11 +59,11 @@ test('202 and 409 retain the UUID for GET, including after a lost read', async (
     const gh = new GitHub(async (args, body, write) => {
       if (args.at(-1) === 'graphql') return graph(stack())
       if (!write) return http(404, {})
-      assert.deepEqual(JSON.parse(body!), { sha: head, merge_method: 'squash' })
+      assert.deepEqual(JSON.parse(body!), { sha: head, merge_action: 'direct_merge', merge_method: 'squash' })
       return http(status, { status: 'pending', details: { uuid } })
     })
-    assert.deepEqual(await mergeStack(gh, ref, 'me', head, shown), { status: 'pending', uuid })
-    await assert.rejects(pollStackMerge(gh, ref, uuid))
+    assert.deepEqual(await mergeStack(gh, ref, 'me', head, shown), { status: 'pending', uuid, ...(status === 409 ? { existing: true } : {}) })
+    assert.deepEqual(await pollStackMerge(gh, ref, uuid), { status: 'unknown' })
   }
   for (const status of ['merged', 'enqueued', 'failed'] as const) {
     const gh = new GitHub(async (args) => {
