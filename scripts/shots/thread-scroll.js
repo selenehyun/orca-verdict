@@ -52,6 +52,19 @@ if (mode === 'screens') {
   if (window.__swipeGripScene) files.push(picture('assets/grip-icon.png'), picture('assets/grip-banner.png'))
 }
 // LOCAL=make-screens (make-screens-scene.mjs): UI files that have stories and no snapshots.
+if (mode === 'picture-diff') {
+  files.splice(0, 28, { path: 'src/ui/Workspace.tsx', hunks: [{ header: '@@ -8,4 +8,4 @@', lines: [
+    { type: 'ctx', oldNo: 8, newNo: 8, text: 'export function Workspace() {' },
+    { type: 'del', oldNo: 9, text: '  return <Board title="내 작업" toolbar="inline" />' },
+    { type: 'add', newNo: 9, text: '  return <Board title="모든 작업" toolbar="right" />' },
+    { type: 'ctx', oldNo: 10, newNo: 10, text: '}' }
+  ] }] })
+  if (sessionStorage.getItem('broken-picture')) {
+    files.push({ path: 'src/ui/WorkspaceNotes.ts', hunks: [{ header: '@@ -1,0 +1,160 @@', lines: Array.from({ length: 160 }, (_, i) => added(i + 1)) }] })
+  }
+  if (sessionStorage.getItem('shared-picture')) for (const name of ['same', 'retry'])
+    files.push({ path: `src/ui/Workspace.spec.tsx-snapshots/${name}.png`, note: 'binary', hunks: [] })
+}
 if (mode === 'make-screens') {
   const code = (n, last) => [...Array.from({ length: n }, (_, i) => added(i + 1)), { type: 'add', newNo: n + 1, text: last }]
   files.splice(0, 28,

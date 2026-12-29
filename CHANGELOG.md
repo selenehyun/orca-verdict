@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Fold or hide moved code.** Choose it under **Moved code** in **Editor settings…**. Lines changed on the way always show, and a file’s title says how many lines are hidden and shows them again.
+- **See what changed in before and after images.** Side by side dims both images around changed areas and marks changed pixels in green on the after image. Turn off **Highlight** above either image for the original colors. Long images open at the first change, and changed stories come first.
+- **Shared type server (beta).** In **Cursor features**, turn on type and definition lookups that share one local server across reviews to use less memory. The beta is off by default.
+- Fixed the keyboard staying in the code when **Line history** is opened with its shortcut right after `Esc`.
+
 ## 0.17.0
 
 - **Review and merge stacked pull requests.** Switch layers from the review header, or see the whole stack in Conversation, where each row can show a blocker or say that the pull request is outside the merge. Long titles and branch names stay within the list.

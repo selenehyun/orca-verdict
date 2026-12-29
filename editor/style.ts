@@ -305,6 +305,11 @@ html.symbols-caret .monaco-editor .cursors-layer { display: block; }
 .peekview-widget .peekview-actions .action-label { border-radius: var(--ctl-radius); color: var(--orca-muted-foreground); }
 .peekview-widget .peekview-actions .action-label:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); }
 html .monaco-editor .monaco-editor-overlaymessage .message { border-radius: var(--ctl-radius); box-shadow: var(--shadow); }
+.symbol-package-note, .monaco-hover span[style*="--vscode-verdict-symbol-note"] {
+  --vscode-verdict-symbol-note: var(--orca-muted-foreground);
+  color: var(--orca-muted-foreground); font-size: 12px; font-style: normal;
+}
+.symbol-package-note { flex-basis: 100%; }
 /* Monaco's hover: the type of a name, and the definition behind the link. It goes while the agent cursor speaks. */
 html .monaco-editor .monaco-resizable-hover, html .monaco-editor .monaco-hover { border-radius: var(--ctl-radius); }
 html .monaco-editor .monaco-resizable-hover { box-shadow: var(--shadow); }
@@ -591,7 +596,42 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-make > pre { display: flex; flex-direction: column-reverse; max-height: 160px; overflow: auto; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--orca-radius); background: var(--well); font: 11px/1.5 var(--code-font); white-space: pre-wrap; overflow-wrap: anywhere; }
 .screens-frame { background: repeating-conic-gradient(#fff 0 25%, #d0d0d4 0 50%) 0 0 / 16px 16px; /* style-ok: under the clear parts of a picture, the same in both themes, as GitHub has it */ position: relative; width: min(100%, var(--w), calc(var(--screens-h) * var(--ratio))); aspect-ratio: var(--ratio); }
 .screens-frame img { position: absolute; top: 0; left: 0; }
-.screens-area { position: absolute; border-radius: 4px; outline: 2px solid var(--tone-caution); box-shadow: 0 0 0 3px var(--orca-background); }
+.screens-compare { flex-wrap: nowrap; }
+.screens-compare .screens-name { flex-basis: 0; block-size: 1lh; }
+.screens-compare .screens-name > b { min-width: min(8ch, 100%); }
+.screens-position { align-self: center; padding: 0 5px; white-space: nowrap; }
+@container (max-width: 620px) {
+  /* Title and Open wide keep both rows occupied even without comparison controls. */
+  .screens-compare { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: repeat(2, var(--ctl-h)); }
+  .screens-compare > .screens-step { grid-area: 1 / 2; justify-self: end; }
+  .screens-compare > .segmented { grid-area: 2 / 1; justify-self: start; max-width: 100%; box-sizing: border-box; }
+  .screens-compare .seg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .screens-compare > .btn { grid-area: 2 / 2; justify-self: end; }
+}
+@media (max-width: 369px) {
+  .wide:has(> .screens[data-owner]) { padding-inline: 8px; }
+  .screens-compare { padding-inline: 8px; grid-template-columns: minmax(0, 1fr) auto fit-content(9ch); }
+  .wide .screens-compare { grid-template-columns: minmax(0, 1fr) auto fit-content(14ch); }
+  .screens-compare .screens-name > .gh-hint:not(.screens-size) { flex-shrink: 1; }
+  .screens-compare > .screens-step { grid-area: 1 / 2 / 2 / 4; }
+  .screens-compare > .segmented { grid-area: 2 / 1 / 3 / 3; padding-block: 0; }
+  .screens-compare > .btn { grid-area: 2 / 3; }
+  .screens-compare .seg { min-width: min-content; min-height: 24px; padding: 1px 6px; line-height: 12px; white-space: normal; }
+  .screens-compare > .btn { white-space: normal; line-height: 12px; padding-inline: 6px; max-width: 9ch; }
+  .wide .screens-compare > .btn { max-width: 14ch; }
+  .wide .screens-compare > .btn kbd { display: none; }
+}
+.screens-switch { gap: 6px; }
+.screens-pair > figure { padding-top: 4px; }
+.screens .screens-caption { height: var(--ctl-h-sm); align-items: center; }
+.screens-caption > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.screens-caption-tools { display: flex; flex: none; align-items: center; gap: 6px; }
+.screens-paint { position: absolute; inset: 0; background-image: var(--paint); background-size: 100% 100%; pointer-events: none; }
+.screens-frame[data-emphasis="false"] > :is(.screens-paint, .screens-pixel-guide) { display: none; }
+.screens-shot.screens-crop { display: block; overflow: auto; }
+.screens .screens-crop .screens-frame { width: 100%; }
+.wide .screens .screens-shot.screens-crop { height: min(65vh, 560px); }
+.screens-pixel-guide { position: absolute; left: 0; width: 12px; height: 4px; background: var(--add); }
 /* Each side is cut at the line, so that nothing of the other shows through a clear picture. */
 .swipe { --cut: calc(var(--split) * 100%); }
 .swipe > div { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--cut)) 0 0); }
@@ -636,6 +676,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-layer.split > .new { left: var(--old-w); }
 .moved-beside { background: linear-gradient(var(--kept, transparent, transparent)); } .moved-beside.old { left: 0; width: calc(var(--old-w) + var(--new-x)); background: linear-gradient(var(--kept, transparent, transparent)) right / var(--new-x) 100% no-repeat, linear-gradient(var(--more, transparent, transparent)) left / var(--old-w) 100% no-repeat; } .moved-beside.new { width: var(--old-w); }
 .moved-bar { width: 4px; background: var(--moved); }
+.moved-cut { right: 0; height: 1px; background: var(--moved); } /* lines left out */
 .moved-title { container-type: inline-size; display: flex; align-items: center; gap: 8px; right: 0; box-sizing: border-box; height: var(--row); padding: 0 4px 0 12px; color: var(--orca-foreground); background: color-mix(in srgb, var(--moved) var(--moved-title), var(--orca-background)); font: 12px/var(--row) var(--orca-font-sans); white-space: nowrap; outline: 1px solid transparent; outline-offset: -1px; /* shows in high contrast */ }
 .moved-title.shown-line::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--block); background: color-mix(in srgb, var(--focus) 28%, transparent); }
 .moved-flight { position: fixed; z-index: 12; overflow: hidden; pointer-events: none; }
@@ -654,6 +695,11 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .moved-morph-new { background: var(--add); }
 @media (forced-colors: active) { .moved-side-glyph { border: 1px solid currentColor; } }
 .moved-title > * { flex: none; }
+/* The whole title opens and folds the block, but for the buttons in it. */
+.moved-title > button.moved-fold { position: static; display: grid; place-items: center; width: 24px; margin-inline: -6px; padding: 0; }
+.moved-fold::before { content: ''; position: absolute; inset: 0; cursor: pointer; }
+.moved-title:has(> .moved-fold:hover) { background: color-mix(in srgb, var(--moved) calc(var(--moved-title) + 8%), var(--orca-background)); }
+.moved-fold:focus-visible { outline-offset: -2px; }
 .moved-title svg { display: block; pointer-events: none; }
 /* What gives way, in turn: the folder of the place, the words, the name. The place keeps its line and its file, or the end of the row says nothing. */
 .moved-title > :is(b, .moved-what) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1176,6 +1222,10 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-list .gh-hint { margin: 8px 8px 0; }
 :is(.cur-list, .cur-keep) .bad { color: var(--tone-caution); }
 .cur-list .ac-row { min-height: 38px; }
+.cur-server:has(.cur-server-status) { padding-bottom: 8px; }
+.cur-server:has(.cur-server-status) .ac-row { min-height: 32px; }
+.cur-list .cur-server-status { margin: 0 8px; }
+.cur-server > .btn { margin: 4px 8px 0; }
 .cur-list .ac-row:hover { background: var(--ctl-hover); }
 .cur-list .gh-badge { margin-left: 0; white-space: nowrap; }
 .cur-show { overflow: auto; padding: 16px; }
@@ -1197,6 +1247,9 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .ed-stage .line-note { height: auto; }
 .ed-stage .selection-mark-point { position: absolute; top: 6px; left: 5px; height: 9px; color: var(--orca-primary); }
 .ed-stage .ed-fold { max-width: none; height: 20px; margin: 0; padding: 0 4px; border-radius: 0; cursor: default; box-shadow: none; background: linear-gradient(90deg, color-mix(in srgb, var(--del) var(--tint), transparent), color-mix(in srgb, var(--add) var(--tint), transparent) 45%); }
+.ed-stage .ed-moved { background: var(--moved-tint); }
+.ed-stage .ed-moved-title { display: flex; align-items: center; gap: 8px; height: 20px; padding: 0 8px; border-left: 4px solid var(--del); background: color-mix(in srgb, var(--moved) var(--moved-title), var(--orca-background)); font: 12px/20px var(--orca-font-sans); white-space: nowrap; overflow: hidden; }
+.ed-stage .ed-cut { height: 1px; background: var(--moved); }
 .cur-stage { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--orca-background); color: var(--orca-foreground); }
 .cur-agent { stroke: rgba(255,255,255,.92); stroke-width: 1.3; filter: drop-shadow(0 1px 3px rgba(0,0,0,.35)); } /* style-ok: the agent cursor's own border and shadow (cursor/renderer.ts) */
 .cur-start { fill: var(--orca-popover); stroke: rgb(var(--agent-line)); stroke-width: 1.3; }
@@ -1205,6 +1258,9 @@ body:has(> .body > .wide:not([hidden])) > :is(.ac, .ac-dim, .ac-tag, .ac-cap, .a
 .cur-about > [hidden] { display: block; visibility: hidden; }
 .cur-about b { font-size: 13px; }
 .cur-about p { margin: 4px 0 0; color: var(--orca-muted-foreground); }
+.cur-about .cur-server-about { color: var(--orca-foreground); }
+.cur-about .cur-server-about + :is(p, section) { margin-top: 8px; }
+.cur-about .gh-actions { margin-top: 8px; }
 :is(.cur-set, .cur-keep):lang(ko) { word-break: keep-all; }
 @media (max-width: 680px) {
   .cur-set { grid-template: none / minmax(0, 1fr); overflow: auto; overscroll-behavior: contain; }
@@ -1380,7 +1436,7 @@ html.dark .skill-chip:hover { background: var(--ghost-hover); } html.dark .skill
   .lh-what .gh-badge:hover { text-decoration: underline; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])) { outline: 2px solid Highlight; outline-offset: -2px; }
   :is([aria-current="true"], [aria-current="step"], [aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]:not([role="switch"])):focus-visible { outline-width: 4px; }
-  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
+  .dot, .cdot, .agent-dot, .summary-dot, .selection-mark-point, .hot-edge, .gap-edge::after, .host [class*='form-edge'], .moved-bar, .moved-cut, .host .gm::before, .zone-link::before, .zone-link::after, .panel .row::before, .meter span, .covbar i, .ac-swatches button, [role="switch"] > i { forced-color-adjust: none; }
   .host .form-row code span { color: inherit; }
 }
 :is(.gh-compose, .gh-thread:not(.gh-lost, .folded, [data-held]), .gh-asked:not(.about-behavior), .conv-item:has(> .gh-thread:not(.gh-lost)), .ask-more) {

@@ -104,7 +104,8 @@ export type SymbolRows = { rows: SymbolPlace[]; searched: number; files: number;
 /** `found`: the definitions (`self`: the name asked about is one), or the end of a usages search, `more` when a limit stopped it
  *  and it can go on. `library`: defined in that package. `unknown`: no certain answer. `none`: no name there. `gone`: a stopped
  *  search the worker no longer holds. `limit`: memory or file limits ended it. */
-export type SymbolAnswer =
+export type SymbolPackageNotice = true | { name: string; installed: string; expected: string }
+export type SymbolAnswer = { packagesDiffer?: SymbolPackageNotice } & (
   | { state: 'found'; places?: SymbolPlace[]; self?: true; more?: true; resume?: number; limit?: true; stopped?: true; scope?: 'pr'; /** No usages, and the name stands in a file of a kind that is not searched. */ elsewhere?: true; unsure?: number; searched?: number; files?: number; /** Rows this search sent as `symbols.live`, which may arrive after the answer. */ sent?: number }
   | { state: 'library'; name: string }
   /** `cause`: why, where that is certain. */
@@ -112,6 +113,7 @@ export type SymbolAnswer =
   | { state: 'none' | 'gone' | 'cancelled' }
   /** What a hover shows: the signature as TypeScript writes it, and its JSDoc as Markdown. It is text of the reviewed code. */
   | { state: 'type'; signature: string; docs: string }
+)
 
 /** Lines whose history is asked for, as `path` has them at `ref`. `since`: only the commits after that one. `skip`: those shown already. */
 export type HistoryAsk = { id: string; path: string; line: number; endLine: number; ref: string; since?: string; github?: Pick<GithubSource, 'owner' | 'repo'>; skip?: number }
@@ -133,7 +135,7 @@ export type CommitTab = { id: string; at: number; split: boolean; lines: Omit<Hi
 
 /** A story's pictures before and after, made by src/screen-maker.ts: `base` and `head` name the files, one alone for a story the other
  *  side does not have. `errors` names a side whose capture failed. `unstable`: two pictures of one commit differ. */
-export type MadeScreen = { /** The story's file. */ path: string; name: string; base?: string; head?: string; same?: true; unstable?: true; errors?: Partial<Record<'base' | 'head', 'freeze'>> }
+export type MadeScreen = { /** The story's file. */ path: string; name: string; base?: string; head?: string; /** Both PNG encodings are identical. */ same?: true; unstable?: true; errors?: Partial<Record<'base' | 'head', 'freeze'>> }
 /** How far the pictures of a Storybook's stories are, for the two commits of a review. */
 export type Making =
   | { state: 'none' }
@@ -198,6 +200,8 @@ declare module 'orca' {
      *  `symbols.live` while they are confirmed; aborting the request ends the search. `resume` goes on with one a limit cut. `type`: what a hover
      *  shows of it, from a process of its own. */
     'symbols.find': { input: { id: string; want: 'definition' | 'usages' | 'type'; where: SymbolWhere; spot: SymbolSpot; resume?: number; /** Only when the service has this commit loaded already (a pointer resting on a name); otherwise `gone`. */ loaded?: true; /** Nobody asked: it ends as `cancelled` when somebody asks for anything. */ quiet?: true }; output: SymbolAnswer }
+    'symbols.server': { input: { action: import('./shared-server-release').SharedServerAction; agreement?: { version: string; sha256: string } }; output: import('./shared-server-release').SharedServerStatus }
+    'symbols.close': { input: Record<string, never>; output: void }
     /** `changes`: null when the usages of a review's exports cannot be looked for, none when a search came first. */
     'symbols.changed': { input: { was: SymbolWhere & { path: string }; now: SymbolWhere & { path: string } }; output: { changes?: SymbolChange[] | null; missing?: true } }
     /** Whether the changed lines `spans` of a file differ only in form, one answer for each (src/forms.mjs): all no when its texts are not the ones the review shows (`shown`). `was`, `now`: where each side is, as for `symbols.find`. */

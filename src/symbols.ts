@@ -14,6 +14,8 @@ import { execProgram, findPrograms, gitTop, isSafeRef, pathOr, run, usable } fro
 import { fileAt, githubAccount, githubCom, ghExec, GhError, GitHub, mergeBaseOf, viewerNow, type PrRef } from './github'
 import { coded } from './i18n'
 import { objectStores, storeEnv, type FetchResult, type ObjectStore } from './symbol-objects'
+import { sharedServerRelease } from './shared-server-release'
+import { sharedTypeScript } from './shared-tsserver'
 import type { SymbolAnswer, SymbolChange, SymbolRows, SymbolSpot, SymbolWhere } from './protocol'
 
 /** Typical 300 to 800 MB, and up to 2 GB in the one with the larger heap: given back once nobody has searched for this long. */
@@ -44,6 +46,8 @@ export type Source = {
   commit: string
   /** The commit it is, whole: none when the review has lines no commit has. */
   sha?: string
+  gitRoot?: string
+  gitAlternate?: string
   disk?: string
   /** The tab's checkout, also where the commit is read from GitHub: no program of it is run. */
   top?: string
@@ -56,7 +60,7 @@ export type Source = {
   /** `within`: false for the files of other kinds than are read. */
   grep(names: string[], within: string | string[] | false | undefined, signal?: AbortSignal, room?: Room): Promise<string[]>
 }
-type Deps = { tabWs(panel: string, tell?: boolean): Promise<{ path: string }>; tabText(panel: string): Promise<string> }
+type Deps = { tabWs(panel: string, tell?: boolean): Promise<{ path: string }>; tabText(panel: string): Promise<string>; workspaces?(): Promise<string[]> }
 
 /** What git printed, as bytes: `cat-file --batch` counts in them. */
 type Bytes = Uint8Array & { toString(encoding: 'utf8', from?: number, to?: number): string }
@@ -101,6 +105,8 @@ function fromGit(top: string, sha: string, store?: ObjectStore, noLazy = false):
     key: JSON.stringify([top, sha, noLazy]),
     commit: JSON.stringify([top, sha]),
     sha,
+    gitRoot: top,
+    gitAlternate: store?.alternate,
     disk: store ? store.disk : top,
     tree: async (signal) => (await git(top, ['ls-tree', '-r', '-z', '--full-tree', sha], signal, undefined, [0], store, noLazy)).toString('utf8').split('\0').filter(Boolean).map((x) => x.slice(x.indexOf('\t') + 1) + (x.startsWith('100') ? '' : '/')),
     read: (paths, signal) => blobs(top, sha, paths, signal, store, noLazy),
@@ -480,6 +486,67 @@ function engine(orca: OrcaWorkerApi, sources: Map<string, Source>, life: AbortSi
 /** Orca's worker context (an aborted request ends its search there). */
 export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSignal) {
   const sources = new Map<string, Source>()
+  let wantsServer: boolean | undefined
+  let retryServerSetting = true
+  const readServerSetting = async () => {
+    try {
+      wantsServer = await orca.settings.get('symbolServerBeta') === true
+      retryServerSetting = false
+      return wantsServer
+    } catch {
+      retryServerSetting = true
+      return undefined
+    }
+  }
+  const release = sharedServerRelease({
+    log: (message) => orca.log(message),
+    workspaces: deps.workspaces,
+    onEnabled: async () => { await orca.settings.set('symbolServerBeta', true); wantsServer = true },
+    onDisabled: async () => { await orca.settings.set('symbolServerBeta', false); wantsServer = false }
+  })
+  const shared = sharedTypeScript(life, (reason) => orca.log(`symbols shared fallback: ${reason}`), release)
+  const syncServer = async () => {
+    const wasOn = wantsServer === true || release.enabled()
+    const value = await readServerSetting()
+    if (value === true) {
+      if (!release.enabled() && (await release.action('restore')).state === 'ready') shared?.warm()
+    } else if (value === false) {
+      shared?.disable()
+      release.stop()
+      if (wasOn) await release.action('off', undefined, async () => await readServerSetting() === false)
+    }
+  }
+  const watched = orca.settings.onDidChange(({ key }) => {
+    if (key === 'symbolServerBeta') void syncServer().catch(() => {})
+  })
+  void syncServer().catch(() => {})
+  void release.tick().catch(() => {})
+  const maintenance = setInterval(() => void release.tick().catch(() => {}), 60 * 60 * 1000)
+  life.addEventListener('abort', () => clearInterval(maintenance), { once: true })
+  life.addEventListener('abort', () => watched.dispose(), { once: true })
+  orca.panels.handle('symbols.server', async ({ action, agreement }, { panel }) => {
+    if (action === 'enable' || action === 'accept' || action === 'open') {
+      const workspace = await deps.tabWs(panel.id, false).catch(() => undefined)
+      if (workspace) release.exclude(workspace.path)
+    }
+    if (action === 'open') {
+      const state = await release.action('status')
+      if (state.state === 'confirm' || state.state === 'confirm-local') {
+        await release.action('cancel')
+        if (await readServerSetting()) await release.action('restore')
+      }
+      return { ...await release.action('status'), enabled: release.enabled() }
+    }
+    if (action === 'off' || action === 'cancel') {
+      shared?.disable()
+      release.stop()
+    }
+    const state = await release.action(action, agreement)
+    if (state.state === 'ready') shared?.warm()
+    return { ...state, enabled: release.enabled() }
+  })
+  let sharedQuiet = new AbortController()
+  orca.panels.handle('symbols.close', (_, { panel }) => { shared?.close(panel.id) })
   const larger: Larger = { ended: new Set() }
   const searches = engine(orca, sources, life, larger)
   // Not in the searches' process: F12 never waits for a hover, and what it loaded stays.
@@ -604,26 +671,59 @@ export function symbolRequests(orca: OrcaWorkerApi, deps: Deps, life: AbortSigna
       retry = new AbortController()
     }
     const waiting = explicit && retry ? AbortSignal.any([stop, retry.signal]) : stop
+    const useShared = want !== 'usages' && !!shared
+    if (useShared && retryServerSetting) await syncServer().catch(() => {})
+    if (useShared && shared.enabled() && await readServerSetting() === false) {
+      release.stop()
+      shared.disable()
+      void release.action('off', undefined, async () => await readServerSetting() === false).catch(() => {})
+    }
+    if (useShared && shared.enabled() && !quiet && !loaded && want !== 'type') {
+      sharedQuiet.abort()
+      sharedQuiet = new AbortController()
+    }
+    const answered = (engine: 'shared' | 'existing', answer: SymbolAnswer): SymbolAnswer => {
+      if (useShared && shared.enabled() && answer.state !== 'cancelled' && answer.state !== 'gone')
+        orca.log(`symbols engine: ${engine} ${want} (${answer.state})`)
+      return answer
+    }
+    const share = async (source: Source) => {
+      if (!useShared || !shared.enabled()) return
+      if (source.top) release.exclude(source.top)
+      if (source.disk) release.exclude(source.disk)
+      const answer = await shared.find(panel.id, commit, source, want, spot, quiet ? AbortSignal.any([stop, sharedQuiet.signal]) : stop, loaded, await orca.settings.get('symbolPackageBeta').catch(() => false) === true)
+      if (answer) return answered('shared', answer)
+    }
     if (want === 'type') {
       const at = JSON.stringify([where?.ref, where?.github])
       const left = HOVER_REMOTE_TOTAL - (hovered.get(at) ?? 0)
       const most = Math.min(HOVER_REMOTE_FILES, left)
       const read = async (source: Source): Promise<SymbolAnswer> => {
+        const sharedAnswer = await share(source)
+        if (sharedAnswer) return sharedAnswer
         if (left <= 0 && source.scope) return { state: 'unknown', limit: true, cause: 'remote' }
         await hovers.ready(source)
         const room = source.scope ? { left: most } : undefined
-        return hovers.find(commit, source, { want, spot }, stop, room).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
+        return hovers.find(commit, source, { want, spot }, stop, room).then((answer) => answered('existing', answer)).finally(() => { if (room) hovered.set(at, (hovered.get(at) ?? 0) + most - room.left) })
       }
       const source = await kept(panel.id, where, { follow: explicit ? follow : undefined, noLazy: !!quiet })
       return afterFetch(read(source), pending, waiting, read)
+    }
+    if (loaded && useShared && shared.loaded(panel.id, commit)) {
+      const answer = await share(await kept(panel.id, where))
+      if (answer) return answer
     }
     const ready = searches.loaded(commit)
     // The link under the pointer starts nothing and asks GitHub nothing.
     if (loaded && (!ready || ready.scope)) return { state: 'gone' as const }
     const read = async (source: Source) => {
+      if (useShared && !loaded) {
+        const answer = await share(source)
+        if (answer) return answer
+      }
       await searches.ready(source)
       return searches.find(commit, source, { want, spot, first: (where.files ?? []).filter(isTreePath), resume, loaded }, stop,
-        source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }), quiet && new AbortController())
+        source.scope ? { left: MAX_REMOTE_FILES } : undefined, (x) => orca.panels.post('symbols.live', { id, ...x }, { panel: panel.id }), quiet && new AbortController()).then((answer) => answered('existing', answer))
     }
     const source = loaded ? ready! : await kept(panel.id, where, { follow: explicit ? follow : undefined, noLazy: !!quiet })
     if (quiet && searches.leaves(source)) return { state: 'gone' as const }
