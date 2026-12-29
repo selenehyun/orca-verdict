@@ -65,6 +65,13 @@ function leave() {
   under = undefined
 }
 
+/** For a touch on a label whose full text doesn't fit. */
+export function touchTip(e: { pointerType: string; currentTarget: HTMLElement }) {
+  if (e.pointerType !== 'touch') return
+  const el = e.currentTarget
+  if (el.scrollWidth > el.clientWidth) show({ el, text: el.title })
+}
+
 export function wireTips() {
   addEventListener('pointerover', (e) => {
     const target = e.target as Element

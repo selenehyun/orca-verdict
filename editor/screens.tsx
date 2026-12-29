@@ -13,6 +13,7 @@ import { Icon } from './icons'
 import { lookForStories, madeKeys, madeOf, MakeScreens, projectOf, unstable } from './make-screens'
 import { diffEl, foldFile, keepScreenHighlight, keepScreens, openFileSection, prefs, render, review } from './main'
 import { whole } from './pending'
+import { touchTip } from './tip'
 import { Btn, drawIn, Own } from './ui'
 import { whereOf } from './walk'
 
@@ -513,7 +514,7 @@ function Screens({ r, path, list, at, ranks, title, keys, wide, scroll }: NonNul
   const split = splits.get(path) ?? 50
   return <>
     <div className="screens-head screens-compare">
-      <span className="screens-name"><b title={title}>{title}</b>{change && !change.same && <span className="gh-hint screens-size">{sizeChange(change)}</span>}<span className="gh-hint" title={shaky ? t('make.unstableTitle') : areasText(areas)}>{shaky ? t('make.unstable') : areasText(areas)}</span></span>
+      <span className="screens-name"><b title={title} tabIndex={0} onPointerUp={touchTip}>{title}</b>{change && !change.same && <span className="gh-hint screens-size">{sizeChange(change)}</span>}<span className="gh-hint" title={shaky ? t('make.unstableTitle') : areasText(areas)}>{shaky ? t('make.unstable') : areasText(areas)}</span></span>
       {canChoose && <Radios className="segmented" label={t('screens.views')} values={VIEWS} chosen={() => view} choose={(v) => put({ view: v })} item={(v) => ({ className: 'seg', children: t(`screens.view.${v}`), ...{ 'data-anchor': id(v) } })} />}
       {list.length > 1 && <span className="screens-step">
         <Btn className="btn icon" aria-label={t('screens.previous')} aria-description={`${position(at)} · ${count}`} title={t('screens.previous')} data-anchor={id('previous')} onClick={() => go((at + list.length - 1) % list.length)}><Icon name="left" size={14} /></Btn>

@@ -575,6 +575,7 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
 .screens-frame img { position: absolute; top: 0; left: 0; }
 .screens-compare { flex-wrap: nowrap; }
 .screens-compare .screens-name { flex-basis: 0; block-size: 1lh; }
+.screens-compare .screens-name > b { min-width: min(8ch, 100%); }
 .screens-position { align-self: center; padding: 0 5px; white-space: nowrap; }
 @container (max-width: 620px) {
   /* Title and Open wide keep both rows occupied even without comparison controls. */
@@ -583,6 +584,19 @@ body.list-collapsed .body { grid-template-columns: 0 1fr; }
   .screens-compare > .segmented { grid-area: 2 / 1; justify-self: start; max-width: 100%; box-sizing: border-box; }
   .screens-compare .seg { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .screens-compare > .btn { grid-area: 2 / 2; justify-self: end; }
+}
+@media (max-width: 359px) {
+  .wide:has(> .screens[data-owner]) { padding-inline: 8px; }
+  .screens-compare { padding-inline: 8px; grid-template-columns: minmax(0, 1fr) auto fit-content(9ch); }
+  .wide .screens-compare { grid-template-columns: minmax(0, 1fr) auto fit-content(14ch); }
+  .screens-compare .screens-name > .gh-hint:not(.screens-size) { flex-shrink: 1; }
+  .screens-compare > .screens-step { grid-area: 1 / 2 / 2 / 4; }
+  .screens-compare > .segmented { grid-area: 2 / 1 / 3 / 3; padding-block: 0; }
+  .screens-compare > .btn { grid-area: 2 / 3; }
+  .screens-compare .seg { min-width: min-content; min-height: 24px; padding: 1px 6px; line-height: 12px; white-space: normal; }
+  .screens-compare > .btn { white-space: normal; line-height: 12px; padding-inline: 6px; max-width: 9ch; }
+  .wide .screens-compare > .btn { max-width: 14ch; }
+  .wide .screens-compare > .btn kbd { display: none; }
 }
 .screens-switch { gap: 6px; }
 .screens-pair > figure { padding-top: 4px; }

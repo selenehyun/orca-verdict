@@ -166,6 +166,76 @@ export async function scene({ ev, cdp, click, key, sleep, OUT, logs, name }) {
   await wait(`!!document.querySelector('${button}') && !!document.querySelector('${ui} .view-line')`)
   await sleep(500)
   await ev(`document.head.append(Object.assign(document.createElement('style'), { textContent: '.pixel-check :is(.swipe-grip, .swipe-label) { visibility: hidden !important }' })); true`)
+  if (process.env.SCREENS_HEADER) {
+    const open = async () => {
+      if (await ev(`document.querySelector('${button}').ariaExpanded === 'false'`)) await press(button)
+    }
+    const header = (where) => ev(`(() => {
+      const h = document.querySelector('${where} .screens-compare')
+      return { height: h.offsetHeight, title: h.querySelector('b').offsetWidth, ways: [...h.querySelectorAll('.seg')].map(b => [b.innerText, b.scrollWidth, b.clientWidth, b.scrollHeight, b.clientHeight]) }
+    })()`)
+    await open()
+    await wait(`document.querySelectorAll('${box} img').length === 2 && !!document.querySelector('${box} .screens-switch')`)
+    const reference = Number(process.env.W) >= 370
+    if (reference) {
+      await ev(`document.querySelector('${box} [data-anchor^="screens.swipe"]').click(); true`)
+      await wait(`document.querySelectorAll('${box} .swipe img').length === 2`)
+    }
+    await ev(`document.querySelector('${ui}').scrollIntoView({block:'start'}); true`)
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
+    const normal = await header(box)
+    await shot(`header-${process.env.LOC ?? 'ko'}-normal`)
+    await ev(`document.querySelector('${box} [data-anchor^="screens.wide"]').click(); true`)
+    await wait(reference ? `document.querySelectorAll('.wide .swipe img').length === 2`
+      : `document.querySelectorAll('.wide .screens img').length === 2 && !!document.querySelector('.wide .screens-switch')`)
+    const wide = await header('.wide .screens')
+    await shot(`header-${process.env.LOC ?? 'ko'}-wide`)
+    if (process.env.SCREENS_HEADER === 'shots') return
+    const title = '.wide .screens-name > b'
+    const full = await ev(`document.querySelector('${title}').textContent`)
+    const tip = `[...document.querySelectorAll('[role="tooltip"]')].some(n => n.textContent === ${JSON.stringify(full)})`
+    const keyboardTitle = async () => {
+      await ev(`document.querySelector('.wide').focus(); true`)
+      await key('Tab', 'Tab')
+      assert.equal(await ev(`document.activeElement.matches('${title}')`), true, 'the title is reachable by Tab')
+      await wait(tip)
+    }
+    await keyboardTitle()
+    for (const { ways, title } of [normal, wide]) {
+      assert.equal(ways.length, 2)
+      for (const [name, width, room, height, tall] of ways) assert.ok(width <= room && height <= tall, `${name}: ${width}×${height} in ${room}×${tall}`)
+      assert.ok(title > 0)
+    }
+    await key('Escape', 'Escape')
+    const narrowTitle = `${box} .screens-name > b`
+    if (await ev(`(() => { const e = document.querySelector('${narrowTitle}'); return e.scrollWidth > e.clientWidth })()`)) {
+      await ev(`document.querySelector('${narrowTitle}').dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', bubbles: true })); true`)
+      await wait(tip)
+    }
+    for (const [broken, n] of [['default-1-snap.png head', 1], ['default-1-snap.png', 0]]) {
+      await ev(`sessionStorage.setItem('broken', ${JSON.stringify(JSON.stringify([broken]))}); true`)
+      await cdp('Page.reload')
+      await wait(`!!document.querySelector('${button}')`)
+      await open()
+      await wait(`!!document.querySelector('${box} [role="alert"]') && document.querySelectorAll('${box} img').length === ${n}`)
+      assert.equal((await header(box)).height, normal.height)
+      assert.ok((await header(box)).title > 0)
+      await ev(`document.querySelector('${box} [data-anchor^="screens.wide"]').click(); true`)
+      await wait(`!!document.querySelector('.wide .screens [role="alert"]')`)
+      assert.equal((await header('.wide .screens')).height, wide.height)
+      assert.ok((await header('.wide .screens')).title > 0)
+      await keyboardTitle()
+    }
+    await key('Escape', 'Escape')
+    const added = file('src/ui/Receipt.spec.tsx-snapshots/default-chromium-linux.png') + ' .screens'
+    await ev(`document.querySelector('${added}').scrollIntoView(); true`)
+    await wait(`document.querySelectorAll('${added} img').length === 1`)
+    assert.equal((await header(added)).height, normal.height)
+    await ev(`document.querySelector('${added} [data-anchor^="screens.wide"]').click(); true`)
+    await wait(`document.querySelectorAll('.wide .screens img').length === 1`)
+    assert.equal((await header('.wide .screens')).height, wide.height)
+    return
+  }
   if (process.env.SWIPE_GRIP) {
     await press(button)
     await wait(`document.querySelectorAll('${box} img').length === 2`)
